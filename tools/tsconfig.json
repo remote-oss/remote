@@ -62,6 +62,7 @@
     "../tests/acceptance/windows/stored-history.ts",
     "../tests/acceptance/windows/stored-hints.ts",
     "../tests/acceptance/windows/user-settings.ts",
+    "../tests/acceptance/windows/stored-platform.ts",
     "../tests/acceptance/extensionpack/obsolete-folders.ts"
   ],
   "exclude": ["**/fixtures", "**/node_modules"]
