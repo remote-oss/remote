@@ -1,0 +1,8 @@
+**
+!package.json
+!package.nls*.json
+!LICENSE
+!README.md
+!dist/extension.js
+!dist/web/extension.js
+!icon.png

@@ -3,6 +3,7 @@
   "displayName": "%displayName%",
   "description": "%description%",
   "version": "0.0.0",
+  "icon": "icon.png",
   "publisher": "remote-oss",
   "private": true,
   "license": "MIT",

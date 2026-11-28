@@ -10,3 +10,4 @@
 !dist/devcontainers-cli/**
 !dist/cli-hashes.json
 !resources/**
+!icon.png

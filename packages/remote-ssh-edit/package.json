@@ -3,6 +3,7 @@
   "displayName": "Remote - SSH: Editing Configuration Files",
   "description": "%description%",
   "version": "0.1.0",
+  "icon": "icon.png",
   "publisher": "remote-oss",
   "private": true,
   "license": "MIT",
