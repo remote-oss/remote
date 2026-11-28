@@ -139,6 +139,7 @@ describe('the manifest of the Remote Explorer package', () => {
           'description',
           'version',
           'icon',
+          'galleryBanner',
           'publisher',
           'private',
           'license',

@@ -4,6 +4,10 @@
   "description": "%description%",
   "version": "0.0.0",
   "icon": "icon.png",
+  "galleryBanner": {
+    "color": "#1C7FD6",
+    "theme": "dark"
+  },
   "publisher": "remote-oss",
   "private": true,
   "license": "MIT",

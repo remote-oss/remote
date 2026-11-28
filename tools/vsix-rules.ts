@@ -28,12 +28,27 @@ export const BASE_BUNDLE_LEFT_OUT: readonly string[] = [
   'remote-oss.remote-containers',
 ];
 
+/**
+ * The marketplace banner colour of each shipped extension, from the user's icon table: a manifest that declares a
+ * `galleryBanner` must hold the colour of its own extension.
+ */
+export const GALLERY_BANNER_COLOURS: Readonly<Record<string, string>> = {
+  'remote-oss.remote-containers': '#E2552B',
+  'remote-oss.remote-explorer': '#C9357F',
+  'remote-oss.vscode-remote-extensionpack': '#0E9F77',
+  'remote-oss.remote-server': '#4A5868',
+  'remote-oss.remote-ssh-edit': '#6B4FD8',
+  'remote-oss.remote-ssh': '#CF8A00',
+  'remote-oss.remote-wsl': '#1C7FD6',
+};
+
 /** The manifest fields the rules read. */
 export interface VsixManifest {
   name?: string;
   publisher?: string;
   license?: string;
   icon?: string;
+  galleryBanner?: {color?: string; theme?: string};
   engines?: {vscode?: string};
 }
 
@@ -121,6 +136,14 @@ export function vsixProblems(
     if (!manifest.icon.endsWith('.png')) {
       problems.push(
         `packages/${folder}: the icon ${manifest.icon} is not a PNG`,
+      );
+    }
+  }
+  if (manifest.galleryBanner !== undefined) {
+    const colour = GALLERY_BANNER_COLOURS[extensionId];
+    if (colour !== undefined && manifest.galleryBanner.color !== colour) {
+      problems.push(
+        `packages/${folder}: the galleryBanner colour is ${manifest.galleryBanner.color ?? 'none'}, the table holds ${colour}`,
       );
     }
   }
