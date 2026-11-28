@@ -74,7 +74,7 @@ const CONFINED_SECRETS: readonly ConfinedSecret[] = [
   },
   {
     name: 'OVSX_PAT',
-    command: 'npx --yes ovsx@',
+    command: 'tools/publish/node_modules/.bin/ovsx ',
     stepName: 'the steps that run ovsx',
   },
 ];
@@ -312,7 +312,10 @@ export function unpinnedUseProblems(file: string, text: string): string[] {
   const document = (parseYaml(text) ?? {}) as CacheDocument;
   return [
     ...Object.entries(document.jobs ?? {}).map(
-      ([name, job]): [string, unknown] => [`jobs.${name}`, job.uses],
+      ([name, definition]): [string, unknown] => [
+        `jobs.${name}`,
+        definition.uses,
+      ],
     ),
     ...stepsOf(document).map(([where, step]): [string, unknown] => [
       where,
@@ -320,14 +323,14 @@ export function unpinnedUseProblems(file: string, text: string): string[] {
     ]),
   ]
     .filter(
-      ([, use]) =>
-        use !== undefined &&
-        (typeof use !== 'string' ||
-          (!use.startsWith('./') && !PINNED_USE.test(use))),
+      ([, reference]) =>
+        reference !== undefined &&
+        (typeof reference !== 'string' ||
+          (!reference.startsWith('./') && !PINNED_USE.test(reference))),
     )
     .map(
-      ([where, use]) =>
-        `${file}: ${where}.uses is ${String(use)}, which isn't pinned to a commit's full sha`,
+      ([where, reference]) =>
+        `${file}: ${where}.uses is ${String(reference)}, which isn't pinned to a commit's full sha`,
     );
 }
 

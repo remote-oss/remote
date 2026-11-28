@@ -245,6 +245,11 @@ jobs:
         env:
           # a release's VSIX names its tag in the README's links, so they keep that release's files (#3365)
           REMOTE_OSS_RELEASE_REF: ${{ github.ref_type == 'tag' && github.ref_name || 'HEAD' }}
+      # the interim publisher, installed as publish.yml installs it, uploads a prebuilt VSIX as it is, to a stand-in
+      # registry on the runner (#3385)
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: tools/publish
+      - run: node tools/publish-proof.ts dist/remote-explorer-*.vsix
       # the tag's VSIX, as packed and checked above, with its release's notes and title, for publish.yml (#3365)
       - if: github.ref_type == 'tag'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

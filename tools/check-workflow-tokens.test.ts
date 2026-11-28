@@ -225,14 +225,14 @@ describe('check-workflow-tokens: the reach of the CLI archives’ secret', () =>
     );
   });
 
-  it('#3365: the env of a step that runs ovsx may read the Open VSX token, and neither the CLI archives’ step, a job env nor another npx step may', () => {
+  it('#3365: the env of a step that runs ovsx may read the Open VSX token, and neither the CLI archives’ step, a job env nor ovsx run another way (npx) may', () => {
     const token = '${{ secrets.OVSX_PAT }}';
     deepStrictEqual(
       [
         confinedSecretProblems(
           'w.yml',
           secretWorkflow(
-            `    runs-on: x\n    steps:\n      - run: npx --yes ovsx@1.4.0 publish "$VSIX"\n        env:\n          OVSX_PAT: ${token}\n`,
+            `    runs-on: x\n    steps:\n      - run: tools/publish/node_modules/.bin/ovsx publish "$VSIX"\n        env:\n          OVSX_PAT: ${token}\n`,
           ),
         ),
         confinedSecretProblems(
@@ -244,13 +244,13 @@ describe('check-workflow-tokens: the reach of the CLI archives’ secret', () =>
         confinedSecretProblems(
           'w.yml',
           secretWorkflow(
-            `    runs-on: x\n    env:\n      OVSX_PAT: ${token}\n    steps:\n      - run: npx --yes ovsx@1.4.0 publish "$VSIX"\n`,
+            `    runs-on: x\n    env:\n      OVSX_PAT: ${token}\n    steps:\n      - run: tools/publish/node_modules/.bin/ovsx publish "$VSIX"\n`,
           ),
         ),
         confinedSecretProblems(
           'w.yml',
           secretWorkflow(
-            `    runs-on: x\n    steps:\n      - run: npx --yes other@1.0.0 "$VSIX"\n        env:\n          OVSX_PAT: ${token}\n`,
+            `    runs-on: x\n    steps:\n      - run: npx --yes ovsx@1.4.0 publish "$VSIX"\n        env:\n          OVSX_PAT: ${token}\n`,
           ),
         ),
       ],
@@ -270,17 +270,17 @@ describe('check-workflow-tokens: the reach of the CLI archives’ secret', () =>
   });
 
   it("#3365: every uses is a local path or a commit's full sha: a tag, a branch, a short sha, an image, a called workflow by tag and a non-string fail, in a workflow and a composite action", () => {
-    const sha = 'a'.repeat(40);
+    const pinnedSha = 'a'.repeat(40);
     const unpinned = "which isn't pinned to a commit's full sha";
     deepStrictEqual(
       [
         unpinnedUseProblems(
           'w.yml',
-          `on: push\njobs:\n  call:\n    uses: o/r/.github/workflows/x.yml@v1\n  pinned:\n    uses: o/r/.github/workflows/x.yml@${sha}\n  build:\n    runs-on: x\n    steps:\n      - uses: actions/checkout@v7\n      - uses: actions/checkout@main\n      - uses: actions/checkout@3d3c42e\n      - uses: docker://alpine:3\n      - uses: 7\n      - uses: actions/checkout@${sha}\n      - uses: ./.github/actions/setup-pnpm\n      - run: true\n`,
+          `on: push\njobs:\n  call:\n    uses: o/r/.github/workflows/x.yml@v1\n  pinned:\n    uses: o/r/.github/workflows/x.yml@${pinnedSha}\n  build:\n    runs-on: x\n    steps:\n      - uses: actions/checkout@v7\n      - uses: actions/checkout@main\n      - uses: actions/checkout@3d3c42e\n      - uses: docker://alpine:3\n      - uses: 7\n      - uses: actions/checkout@${pinnedSha}\n      - uses: ./.github/actions/setup-pnpm\n      - run: true\n`,
         ),
         unpinnedUseProblems(
           'action.yml',
-          `runs:\n  using: composite\n  steps:\n    - uses: pnpm/action-setup@v6\n    - uses: actions/setup-node@${sha}\n`,
+          `runs:\n  using: composite\n  steps:\n    - uses: pnpm/action-setup@v6\n    - uses: actions/setup-node@${pinnedSha}\n`,
         ),
       ],
       [

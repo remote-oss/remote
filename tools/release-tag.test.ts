@@ -24,7 +24,7 @@ describe('release-tag (card #3365)', () => {
   }
 
   /** Runs git in the workspace, a scratch repository with its own identity and no global or system configuration. */
-  function git(...gitArguments: string[]): void {
+  function runGit(...gitArguments: string[]): void {
     spawnSync(
       'git',
       [
@@ -49,10 +49,10 @@ describe('release-tag (card #3365)', () => {
 
   /** Makes the workspace a repository whose one commit holds its files and is main as a tag's run fetches it. */
   function commitOnMain(): void {
-    git('init', '-q', '-b', 'main');
-    git('add', '-A');
-    git('commit', '-q', '-m', 'one');
-    git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+    runGit('init', '-q', '-b', 'main');
+    runGit('add', '-A');
+    runGit('commit', '-q', '-m', 'one');
+    runGit('update-ref', 'refs/remotes/origin/main', 'HEAD');
   }
 
   beforeEach(() => {
@@ -264,13 +264,19 @@ describe('release-tag (card #3365)', () => {
   });
 
   it('#3365: refuses a commit that is not on main, and one whose ancestry git cannot tell, before it writes anything', () => {
-    git('init', '-q', '-b', 'main');
-    git('add', '-A');
-    git('commit', '-q', '-m', 'one');
+    runGit('init', '-q', '-b', 'main');
+    runGit('add', '-A');
+    runGit('commit', '-q', '-m', 'one');
     const unknown = String(mainProblem(workspace.root, 'remote-ssh-v0.1.0'));
-    git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+    runGit('update-ref', 'refs/remotes/origin/main', 'HEAD');
     const onMain = mainProblem(workspace.root, 'remote-ssh-v0.1.0');
-    git('commit', '-q', '--allow-empty', '-m', 'two, on a branch of its own');
+    runGit(
+      'commit',
+      '-q',
+      '--allow-empty',
+      '-m',
+      'two, on a branch of its own',
+    );
     deepStrictEqual(
       [
         unknown.startsWith(

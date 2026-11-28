@@ -52,7 +52,7 @@ function manifestOf(root: string, folder: string): Manifest | undefined {
 /** The variable a release tag's run names its tag in, for the base URLs (`ci.yml`'s package step sets it). */
 export const RELEASE_REF_VARIABLE = 'REMOTE_OSS_RELEASE_REF';
 
-/** The reference the base URLs name: the tag a release's run gives in `environment`, else `HEAD`. */
+/** The git ref the base URLs name: the tag a release's run gives in `environment`, else `HEAD`. */
 export function releaseReferenceOf(
   environment: Readonly<Record<string, string | undefined>>,
 ): string {
