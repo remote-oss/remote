@@ -4,7 +4,7 @@ import path from 'node:path';
 import {parse as parseYaml} from 'yaml';
 import {
   cliArchivesCacheProblems,
-  cliArchivesSecretProblems,
+  confinedSecretProblems,
   workflowsTokenProblems,
   workflowTokenProblems,
 } from './check-workflow-tokens.ts';
@@ -177,13 +177,13 @@ describe('check-workflow-tokens: the reach of the CLI archives’ secret', () =>
   it('the env of the CLI archives’ fetch step and a called workflow’s secret of that name may read it', () => {
     deepStrictEqual(
       [
-        cliArchivesSecretProblems(
+        confinedSecretProblems(
           'w.yml',
           secretWorkflow(
             `    runs-on: x\n    steps:\n      - run: ${FETCH}\n        env:\n          REMOTE_OSS_CLI_ARCHIVES_TOKEN: ${SECRET}\n      - run: pnpm test:acceptance:vscodium\n`,
           ),
         ),
-        cliArchivesSecretProblems(
+        confinedSecretProblems(
           'w.yml',
           secretWorkflow(
             `    uses: ./.github/workflows/acceptance-launches.yml\n    secrets:\n      REMOTE_OSS_CLI_ARCHIVES_TOKEN: ${SECRET}\n`,
@@ -203,10 +203,10 @@ describe('check-workflow-tokens: the reach of the CLI archives’ secret', () =>
         `    runs-on: x\n    steps:\n      - uses: actions/checkout@v7\n        with:\n          token: ${SECRET}\n`,
       ]
         .map(jobLines =>
-          cliArchivesSecretProblems('w.yml', secretWorkflow(jobLines)),
+          confinedSecretProblems('w.yml', secretWorkflow(jobLines)),
         )
         .concat([
-          cliArchivesSecretProblems(
+          confinedSecretProblems(
             'w.yml',
             secretWorkflow(
               '    runs-on: x\n    steps:\n      - run: true\n',
@@ -224,9 +224,44 @@ describe('check-workflow-tokens: the reach of the CLI archives’ secret', () =>
     );
   });
 
+  it('#3365: the env of a step that runs ovsx may read the Open VSX token, and the CLI archives’ step may not', () => {
+    const token = '${{ secrets.OVSX_PAT }}';
+    deepStrictEqual(
+      [
+        confinedSecretProblems(
+          'w.yml',
+          secretWorkflow(
+            `    runs-on: x\n    steps:\n      - run: npx --yes ovsx@1.4.0 publish "$VSIX"\n        env:\n          OVSX_PAT: ${token}\n`,
+          ),
+        ),
+        confinedSecretProblems(
+          'w.yml',
+          secretWorkflow(
+            `    runs-on: x\n    steps:\n      - run: ${FETCH}\n        env:\n          OVSX_PAT: ${token}\n`,
+          ),
+        ),
+        confinedSecretProblems(
+          'w.yml',
+          secretWorkflow(
+            `    runs-on: x\n    env:\n      OVSX_PAT: ${token}\n    steps:\n      - run: npx --yes ovsx@1.4.0 publish "$VSIX"\n`,
+          ),
+        ),
+      ],
+      [
+        [],
+        [
+          'w.yml: jobs.run.steps.0.env.OVSX_PAT reads secrets.OVSX_PAT, which only the env of the steps that run ovsx may',
+        ],
+        [
+          'w.yml: jobs.run.env.OVSX_PAT reads secrets.OVSX_PAT, which only the env of the steps that run ovsx may',
+        ],
+      ],
+    );
+  });
+
   it('a job that passes every secret to the workflow it calls fails', () => {
     deepStrictEqual(
-      cliArchivesSecretProblems(
+      confinedSecretProblems(
         'w.yml',
         secretWorkflow(
           '    uses: ./.github/workflows/acceptance-launches.yml\n    secrets: inherit\n',

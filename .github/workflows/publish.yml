@@ -1,0 +1,88 @@
+# The release of one extension to Open VSX (#3365). A release tag's push (`<package folder>-v<semver>`, such as
+# `remote-ssh-v0.1.0`, which only the user can create) waits in the environment `publish` for the user's approval. It
+# then publishes the VSIX that the tag's own ci run packed and checked, once that run has passed. No other tag starts
+# a run. A dispatch only checks the Open VSX token.
+#
+# The token: `OVSX_PAT`, a secret of the environment `publish`, is the first versions' credential. ovsx 1.4.0 reads it
+# from the step's env. With the secret deleted, the value is empty, and ovsx publishes through trusted publishing
+# with the job's OIDC token instead (`lib/publish.js`, `useTrustedPublishing`). Open VSX's trusted publishers name this
+# file, `publish.yml`, and the environment `publish`, so keep both names.
+#
+# ovsx runs through npx at an exact version with npm's install scripts off. It isn't a dependency of the repository:
+# no checkout and no code of the repository runs in these jobs.
+name: publish
+
+on:
+  push:
+    tags: ['remote-*-v[0-9]*.[0-9]*.[0-9]*'] # ci.yml's release tags, the same pattern
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: publish
+    permissions:
+      contents: read
+      actions: read # the tag's ci run and its artifact
+      id-token: write # trusted publishing, once the secret is deleted
+    steps:
+      - name: The tag's own ci run, which must have passed
+        id: tagrun
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          read -r run status conclusion < <(gh api \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=push&branch=$GITHUB_REF_NAME&head_sha=$GITHUB_SHA&per_page=1" \
+            --jq '.workflow_runs[0] | "\(.id) \(.status) \(.conclusion)"') || true
+          echo "the tag's ci run: ${run:-none}, ${status:-none}, ${conclusion:-none}"
+          if [ "$status" != completed ] || [ "$conclusion" != success ]; then
+            echo "publish waits for the tag's ci run to pass: re-run this job after it has" >&2
+            exit 1
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-vsix
+          run-id: ${{ steps.tagrun.outputs.run }}
+          github-token: ${{ github.token }}
+          path: release
+      - name: The one VSIX, with its checksum
+        run: |
+          set -- release/*.vsix
+          if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
+            echo "the tag's run holds $# VSIX files, not one" >&2
+            exit 1
+          fi
+          sha256sum "$1"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: npx --yes ovsx@1.4.0 publish release/*.vsix
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+          npm_config_ignore_scripts: 'true'
+
+  verify:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: publish
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: npx --yes ovsx@1.4.0 verify-pat remote-oss
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+          npm_config_ignore_scripts: 'true'

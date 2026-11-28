@@ -8,10 +8,11 @@
  * `workflow_run`, `issue_comment` and `issues` among them, fails the check, and so does a workflow that leaves its
  * token to the repository's default.
  *
- * The secret that reads the CLI archives' repository reaches one kind of step only: the step that fetches the CLI
- * archives, which holds it in its own `env`. A job that calls a workflow may pass it there by name; no job passes
- * every secret (`secrets: inherit`), and no workflow or job `env` holds it, so the acceptance step, which starts the
- * editor, the hosts and the containers with its environment, never sees it.
+ * Each confined secret reaches one kind of step only, which holds it in its own `env`: the secret that reads the CLI
+ * archives' repository reaches the step that fetches them, and the Open VSX token reaches the steps that run `ovsx`. A
+ * job that calls a workflow may pass one there by name; no job passes every secret (`secrets: inherit`), and no workflow
+ * or job `env` holds one, so the acceptance step, which starts the editor, the hosts and the containers with its
+ * environment, never sees it.
  *
  * No cache holds the CLI archives either: a cache saved on main can be restored by a fork's pull request. A cache path
  * inside the checkout that names one of them in the run's download cache, or a folder they are in, fails the check,
@@ -50,10 +51,29 @@ interface Workflow {
   jobs?: Record<string, {permissions?: Permissions; if?: unknown}>;
 }
 
-/** The secret that reads the CLI archives' repository, the expression that reads it, and the one step that may. */
-const CLI_ARCHIVES_SECRET = 'REMOTE_OSS_CLI_ARCHIVES_TOKEN';
-const CLI_ARCHIVES_EXPRESSION = `secrets.${CLI_ARCHIVES_SECRET}`;
-const CLI_ARCHIVES_STEP = 'node tools/fetch-cli-archives.ts';
+/** A secret one kind of step may read: its name, how that step's command starts, and what that step is. */
+interface ConfinedSecret {
+  name: string;
+  command: string;
+  stepName: string;
+}
+
+/**
+ * The confined secrets: the CLI archives' token, for their fetch, and the Open VSX token, for the publish and verify
+ * steps of the release workflow.
+ */
+const CONFINED_SECRETS: readonly ConfinedSecret[] = [
+  {
+    name: 'REMOTE_OSS_CLI_ARCHIVES_TOKEN',
+    command: 'node tools/fetch-cli-archives.ts',
+    stepName: "the CLI archives' fetch step",
+  },
+  {
+    name: 'OVSX_PAT',
+    command: 'npx --yes ovsx@',
+    stepName: 'the steps that run ovsx',
+  },
+];
 
 /** Each string in `value` with the path of keys and indexes to it. */
 function stringsOf(
@@ -74,25 +94,27 @@ function stringsOf(
 }
 
 /**
- * Whether the string at `keyPath` in `workflow` may read the CLI archives' secret: the value of that variable in the
- * `env` of a step that runs the CLI archives' fetch, or of that name in a job's `secrets` for the workflow it calls.
+ * Whether the string at `keyPath` in `workflow` may read the confined secret `secret`: the value of that variable in
+ * the `env` of a step whose command starts as the secret's step does, or of that name in a job's `secrets` for the
+ * workflow it calls.
  */
-function mayReadCliArchivesSecret(
+function mayReadSecret(
   workflow: Record<string, unknown>,
   keyPath: ReadonlyArray<string | number>,
+  secret: ConfinedSecret,
 ): boolean {
   const [jobsKey, jobName, part, index, field, variable] = keyPath;
   if (jobsKey !== 'jobs' || typeof jobName !== 'string') {
     return false;
   }
   if (keyPath.length === 4 && part === 'secrets') {
-    return index === CLI_ARCHIVES_SECRET;
+    return index === secret.name;
   }
   if (
     keyPath.length !== 6 ||
     part !== 'steps' ||
     field !== 'env' ||
-    variable !== CLI_ARCHIVES_SECRET
+    variable !== secret.name
   ) {
     return false;
   }
@@ -100,14 +122,11 @@ function mayReadCliArchivesSecret(
     workflow.jobs as Record<string, {steps?: Array<{run?: unknown}>}>
   )[jobName]?.steps;
   const command = steps?.[Number(index)]?.run;
-  return typeof command === 'string' && command.startsWith(CLI_ARCHIVES_STEP);
+  return typeof command === 'string' && command.startsWith(secret.command);
 }
 
-/** What is wrong with the workflow `file` whose text is `text` in the reach of the CLI archives' secret. */
-export function cliArchivesSecretProblems(
-  file: string,
-  text: string,
-): string[] {
+/** What is wrong with the workflow `file` whose text is `text` in the reach of the confined secrets. */
+export function confinedSecretProblems(file: string, text: string): string[] {
   const workflow = (parseYaml(text) ?? {}) as Record<string, unknown>;
   const problems = Object.entries(
     (workflow.jobs ?? {}) as Record<string, {secrets?: unknown}>,
@@ -118,13 +137,16 @@ export function cliArchivesSecretProblems(
         `${file}: job ${name} passes every secret to the workflow it calls (secrets: inherit)`,
     );
   for (const [keyPath, value] of stringsOf(workflow)) {
-    if (
-      value.includes(CLI_ARCHIVES_EXPRESSION) &&
-      !mayReadCliArchivesSecret(workflow, keyPath)
-    ) {
-      problems.push(
-        `${file}: ${keyPath.join('.')} reads ${CLI_ARCHIVES_EXPRESSION}, which only the env of the CLI archives' fetch step may`,
-      );
+    for (const secret of CONFINED_SECRETS) {
+      const expression = `secrets.${secret.name}`;
+      if (
+        value.includes(expression) &&
+        !mayReadSecret(workflow, keyPath, secret)
+      ) {
+        problems.push(
+          `${file}: ${keyPath.join('.')} reads ${expression}, which only the env of ${secret.stepName} may`,
+        );
+      }
     }
   }
   return problems;
@@ -396,7 +418,7 @@ export function workflowsTokenProblems(root: string): string[] {
       const text = readFileSync(path.join(folder, entry), 'utf8');
       return [
         ...workflowTokenProblems(file, text),
-        ...cliArchivesSecretProblems(file, text),
+        ...confinedSecretProblems(file, text),
         ...cliArchivesCacheProblems(file, text),
       ];
     })

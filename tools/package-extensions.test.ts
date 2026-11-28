@@ -104,7 +104,28 @@ describe('package-extensions', () => {
     );
   });
 
-  it('passes those flags on to vsce package for a manifest with a repository folder', () => {
+  it('names the release tag instead of HEAD in both base URLs when the run gives one', () => {
+    deepStrictEqual(
+      baseUrlArguments(
+        {
+          repository: {
+            url: 'https://github.com/remote-oss/remote.git',
+            directory: 'packages/remote-ssh',
+          },
+        },
+        'remote-ssh-v0.1.0',
+      ),
+      [
+        '--baseContentUrl',
+        'https://github.com/remote-oss/remote/blob/remote-ssh-v0.1.0/packages/remote-ssh',
+        '--baseImagesUrl',
+        'https://github.com/remote-oss/remote/raw/remote-ssh-v0.1.0/packages/remote-ssh',
+      ],
+    );
+  });
+
+  /** The manifest of `packages/remote-a`, shipped, with its repository folder. */
+  function writeFolderManifest(): void {
     workspace.writeManifest('remote-a', {
       version: '1.2.3',
       main: './dist/extension.js',
@@ -118,6 +139,10 @@ describe('package-extensions', () => {
         directory: 'packages/remote-a',
       },
     });
+  }
+
+  it('passes those flags on to vsce package for a manifest with a repository folder', () => {
+    writeFolderManifest();
     packageExtensions(workspace.root, ['remote-a'], recordingVsce);
     deepStrictEqual(calls.at(-1)?.[0].slice(0, 6), [
       'package',
@@ -126,6 +151,22 @@ describe('package-extensions', () => {
       'https://github.com/remote-oss/remote/blob/HEAD/packages/remote-a',
       '--baseImagesUrl',
       'https://github.com/remote-oss/remote/raw/HEAD/packages/remote-a',
+    ]);
+  });
+
+  it('passes the release tag the run names on to vsce package, in place of HEAD', () => {
+    writeFolderManifest();
+    packageExtensions(
+      workspace.root,
+      ['remote-a'],
+      recordingVsce,
+      'remote-ssh-v1.2.3',
+    );
+    deepStrictEqual(calls.at(-1)?.[0].slice(2, 6), [
+      '--baseContentUrl',
+      'https://github.com/remote-oss/remote/blob/remote-ssh-v1.2.3/packages/remote-a',
+      '--baseImagesUrl',
+      'https://github.com/remote-oss/remote/raw/remote-ssh-v1.2.3/packages/remote-a',
     ]);
   });
 
