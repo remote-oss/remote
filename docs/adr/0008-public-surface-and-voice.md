@@ -82,7 +82,10 @@ user amended decision 4 to match (2026-11-28).
 
 ## Check
 
-CI: the public-surface lint over the shipped surfaces of decision 4:
+CI: the public-surface lint over the shipped surfaces of decision 4. Decision 4's list is the binding one, and the
+lint's file set follows it. On 2026-11-28 the lint doesn't yet read the root `README.md`, `DEVELOPMENT.md`,
+`assets/**/*.svg` or `packages/*/icon.svg`: #3371 adds `packages/*/icon.svg`, and #3375 adds the other three before
+v0.1.0's tags. With those, it covers:
 - the root `README.md`, `DEVELOPMENT.md` and `CONTRIBUTING.md`;
 - `assets/**/*.svg` and `packages/*/icon.svg`;
 - `packages/*/README.md` and `CHANGELOG*`;
