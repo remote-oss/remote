@@ -180,14 +180,18 @@ describe('the extension in the core flows of an SSH window (card connect-125)', 
       );
       await new Promise(resolve => setTimeout(resolve, 3000));
       // 5.4: a node program is debugged to its end.
-      // The start returns once the session is up, which on a slow host takes longer than a command may; the program's
-      // output below is what the row waits for.
+      // The start is accepted before the session is up, and the remote host's first node session is the slow part: the
+      // bound is a pool measurement, doubled on a hosted runner, whose first session start ran past it (#2646).
+      const debugBound =
+        process.env.GITHUB_RUNNER_ENVIRONMENT === 'github-hosted'
+          ? 180_000
+          : 90_000;
       const debugStartAt = Date.now();
       await startInWindow(folder, 'workbench.action.debug.start');
       await waitFor(
         'the program to print in the Debug Console',
         async () => (await pageText(folder)).includes(`c125-ran-on-${host}`),
-        90_000,
+        debugBound,
       ).catch(async (caught: unknown) => {
         // What the window shows when the wait ends tells a program that did not start (a pick, a dialog) from one whose
         // output did not reach the console; the standing names the session's state and the seconds since the start. Each
