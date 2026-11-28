@@ -1,25 +1,28 @@
 import {deepStrictEqual, rejects} from 'node:assert';
 import {Duplex, PassThrough} from 'node:stream';
+import type {RelayTunnel} from 'lib-tunnels';
 import {
-  type Access,
   type LegOutcome,
   ProxyHandler,
   type TicketDesk,
 } from '../../src/handler.ts';
 
-const PROXY = {url: '', strictSsl: true, noProxy: []};
-const ACCESS: Access = {token: 'gho_token', proxy: PROXY};
-const ATTACH = {type: 'attach', token: 'gho_token', proxy: PROXY};
+const TUNNEL = {
+  tunnelId: 'abc123',
+  clusterId: 'local',
+  name: 'my-box',
+  endpoints: [{clientRelayUri: 'wss://relay/x'}],
+};
 
 /** Legs that record what they were asked and answer as `outcome` says. */
-function legsOf(outcome: (port: number) => LegOutcome) {
-  const asked: Array<[string, number, Access]> = [];
+function legsOf(outcome: () => LegOutcome) {
+  const asked: Array<[RelayTunnel, string, number]> = [];
   return {
     asked,
     legs: {
-      stream(tunnelName: string, port: number, access: Access) {
-        asked.push([tunnelName, port, access]);
-        return Promise.resolve(outcome(port));
+      stream(tunnel: RelayTunnel, connectToken: string, port: number) {
+        asked.push([tunnel, connectToken, port]);
+        return Promise.resolve(outcome());
       },
     },
   };
@@ -47,43 +50,25 @@ const STREAM: LegOutcome = {
 };
 
 describe("the local proxy's answers", () => {
-  it('opens a stream with the latest sign-in and hands it out for a ticket on the data socket', async () => {
+  it('opens a stream to the tunnel the window found, with its connect token, and hands it out for a ticket', async () => {
     const {legs, asked} = legsOf(() => STREAM);
     const desk = deskOf();
-    const handler = new ProxyHandler(legs, desk);
-    const attached = await handler.onRequest(ATTACH);
-    await handler.onRequest({...ATTACH, token: 'gho_later'});
-    const opened = await handler.onRequest({
+    const opened = await new ProxyHandler(legs, desk).onRequest({
       type: 'open',
-      tunnelName: 'my-box',
+      tunnel: TUNNEL,
+      connectToken: 'connect-token',
       port: 31545,
     });
     deepStrictEqual(
-      [attached, opened, asked, desk.streams.length],
-      [
-        {type: 'attached'},
-        {type: 'opened', socket: desk.address, ticket: '1'.padStart(64, '0')},
-        [['my-box', 31545, {...ACCESS, token: 'gho_later'}]],
-        1,
-      ],
-    );
-  });
-
-  it('refuses a stream before any window has signed in, and asks the legs nothing', async () => {
-    const {legs, asked} = legsOf(() => STREAM);
-    const handler = new ProxyHandler(legs, deskOf());
-    deepStrictEqual(
-      [
-        await handler.onRequest({type: 'open', tunnelName: 'my-box', port: 22}),
-        asked,
-      ],
+      [opened, asked, desk.streams.length],
       [
         {
-          type: 'failed',
-          reason: 'unauthorized',
-          detail: 'no window has signed in to the proxy',
+          type: 'opened',
+          socket: desk.address,
+          ticket: '1'.padStart(64, '0'),
         },
-        [],
+        [[TUNNEL, 'connect-token', 31545]],
+        1,
       ],
     );
   });
@@ -91,18 +76,28 @@ describe("the local proxy's answers", () => {
   it('passes on a failure of the legs with its reason, and hands nothing out', async () => {
     const {legs} = legsOf(() => ({
       kind: 'failed',
-      reason: 'notFound',
-      detail: 'no tunnel my-box',
+      reason: 'unauthorized',
+      detail: 'the connect token was refused',
     }));
     const desk = deskOf();
-    const handler = new ProxyHandler(legs, desk);
-    await handler.onRequest(ATTACH);
     deepStrictEqual(
       [
-        await handler.onRequest({type: 'open', tunnelName: 'my-box', port: 22}),
+        await new ProxyHandler(legs, desk).onRequest({
+          type: 'open',
+          tunnel: TUNNEL,
+          connectToken: 'old',
+          port: 22,
+        }),
         desk.streams,
       ],
-      [{type: 'failed', reason: 'notFound', detail: 'no tunnel my-box'}, []],
+      [
+        {
+          type: 'failed',
+          reason: 'unauthorized',
+          detail: 'the connect token was refused',
+        },
+        [],
+      ],
     );
   });
 

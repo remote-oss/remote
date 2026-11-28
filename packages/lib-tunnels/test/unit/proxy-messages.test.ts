@@ -2,18 +2,23 @@ import {deepStrictEqual} from 'node:assert';
 import type {PlainData} from 'lib-helper';
 import {readProxyReply, readProxyRequest} from '../../src/index.ts';
 
-const PROXY = {
-  url: 'http://proxy:3128',
-  strictSsl: true,
-  noProxy: ['localhost'],
+const TUNNEL = {
+  tunnelId: 'abc123',
+  clusterId: 'local',
+  name: 'my-box',
+  endpoints: [{connectionMode: 'TunnelRelay', clientRelayUri: 'wss://relay/x'}],
 };
 const TICKET = 'ab'.repeat(32);
 
 describe('what a window asks of the local proxy', () => {
-  it('reads each request it knows', () => {
+  it('reads each request it knows, the tunnel kept whole', () => {
     const requests: PlainData[] = [
-      {type: 'attach', token: 'gho_token', proxy: PROXY},
-      {type: 'open', tunnelName: 'my-box', port: 31545},
+      {
+        type: 'open',
+        tunnel: TUNNEL,
+        connectToken: 'connect-token',
+        port: 31545,
+      },
       {type: 'serveKept', tunnelName: 'my-box'},
       {type: 'keepServe', tunnelName: 'my-box', served: {port: 8000}},
     ];
@@ -24,27 +29,27 @@ describe('what a window asks of the local proxy', () => {
   });
 
   it('reads nothing from a body that is no request, or one with a field out of form', () => {
+    const open = {type: 'open', tunnel: TUNNEL, connectToken: 't', port: 22};
     deepStrictEqual(
       [
         null,
-        'attach',
+        'open',
         {type: 'other'},
-        {type: 'attach', token: '', proxy: PROXY},
-        {type: 'attach', token: 't', proxy: 'none'},
-        {type: 'attach', token: 't', proxy: {...PROXY, url: 3}},
-        {type: 'attach', token: 't', proxy: {...PROXY, strictSsl: 'yes'}},
-        {type: 'attach', token: 't', proxy: {...PROXY, noProxy: 'localhost'}},
-        {type: 'attach', token: 't', proxy: {...PROXY, noProxy: [7]}},
-        {type: 'open', tunnelName: '', port: 22},
-        {type: 'open', tunnelName: 'b', port: 0},
-        {type: 'open', tunnelName: 'b', port: 65536},
-        {type: 'open', tunnelName: 'b', port: 1.5},
-        {type: 'open', tunnelName: 'b', port: '22'},
+        {type: 'attach', token: 't'},
+        {...open, tunnel: 'my-box'},
+        {...open, tunnel: {...TUNNEL, tunnelId: ''}},
+        {...open, tunnel: {...TUNNEL, clusterId: 7}},
+        {...open, tunnel: {...TUNNEL, endpoints: 'wss://relay/x'}},
+        {...open, connectToken: ''},
+        {...open, port: 0},
+        {...open, port: 65536},
+        {...open, port: 1.5},
+        {...open, port: '22'},
         {type: 'serveKept', tunnelName: 7},
         {type: 'keepServe', tunnelName: 'b', served: null},
         {type: 'keepServe', tunnelName: 'b', served: [1]},
       ].map(body => readProxyRequest(body)),
-      Array<undefined>(17).fill(undefined),
+      Array<undefined>(16).fill(undefined),
     );
   });
 });
@@ -52,7 +57,6 @@ describe('what a window asks of the local proxy', () => {
 describe("the local proxy's replies", () => {
   it('reads each reply it knows', () => {
     const replies: PlainData[] = [
-      {type: 'attached'},
       {type: 'accepted'},
       {
         type: 'opened',
@@ -83,6 +87,7 @@ describe("the local proxy's replies", () => {
       [
         null,
         {type: 'other'},
+        {type: 'attached'},
         {type: 'opened', socket: '', ticket: TICKET},
         {type: 'opened', socket: '/s', ticket: 'short'},
         {type: 'opened', socket: '/s', ticket: 7},
@@ -91,7 +96,7 @@ describe("the local proxy's replies", () => {
         {type: 'failed', reason: 'limit'},
         {type: 'serve', served: 'yes'},
       ].map(body => readProxyReply(body)),
-      Array<undefined>(9).fill(undefined),
+      Array<undefined>(10).fill(undefined),
     );
   });
 });

@@ -1,112 +1,73 @@
 /**
- * @fileoverview The proxy's tunnel legs over the dev tunnels SDK: the management client for the relay's domain,
- * signed in as the window's GitHub token, finds a tunnel by name with a connect token, and one SDK client per tunnel
- * holds its client leg and opens a stream to any of its ports. No decision lives here: the answers are `handler.ts`'s;
- * the conformance job and the tunnels launch run this file against a relay.
+ * @fileoverview The proxy's tunnel legs over the dev tunnels SDK: one SDK client per tunnel holds its client leg,
+ * connected from the tunnel and the connect token a window found, and opens a stream to any of the tunnel's ports. The
+ * proxy makes no management call: those are the window's, over the editor's network. No decision lives here: the
+ * answers are `handler.ts`'s; the conformance job and the tunnels launch run this file against a relay.
  */
 
 import {TunnelRelayTunnelClient} from '@microsoft/dev-tunnels-connections';
-import {TunnelAccessScopes} from '@microsoft/dev-tunnels-contracts';
-import {
-  ManagementApiVersions,
-  type TunnelManagementClient,
-  TunnelManagementHttpClient,
-} from '@microsoft/dev-tunnels-management';
-import type {OpenFailureReason} from 'lib-tunnels';
-import type {Access, LegOutcome, TunnelLegs} from './handler.ts';
+import type {Tunnel} from '@microsoft/dev-tunnels-contracts';
+import type {OpenFailureReason, RelayTunnel} from 'lib-tunnels';
+import type {LegOutcome, TunnelLegs} from './handler.ts';
 
-/** A tunnel's client leg and the token it was opened with. */
+/** A tunnel's client leg and the connect token it was opened with. */
 interface Held {
   client: TunnelRelayTunnelClient;
-  token: string;
+  connectToken: string;
 }
 
-/** The reason a refusal of the relay gives, by its HTTP status; none for one the relay never answered. */
+/** The reason a failure of the relay's client leg gives, by the HTTP status of its refusal, if it has one. */
 function reasonOf(status: number | undefined): OpenFailureReason {
   if (status === undefined) {
     return 'unreachable';
   }
-  if (status === 401) {
+  if (status === 401 || status === 403) {
     return 'unauthorized';
   }
   return status === 429 ? 'limit' : 'refused';
 }
 
-/** What a failed call shows: the relay's own detail or title, else what its status says; never the request. */
+/** What a failed connect or stream shows: its message, never the token. */
 function failureOf(caught: unknown): LegOutcome {
-  const response = (
-    caught as {
-      response?: {status?: number; data?: {detail?: string; title?: string}};
-    }
-  ).response;
-  const status = response?.status;
+  const status = (caught as {statusCode?: unknown}).statusCode;
   return {
     kind: 'failed',
-    reason: reasonOf(status),
-    detail:
-      response?.data?.detail ??
-      response?.data?.title ??
-      (status === undefined
-        ? 'the relay could not be reached'
-        : `the relay answered ${String(status)}`),
+    reason: reasonOf(typeof status === 'number' ? status : undefined),
+    detail: caught instanceof Error ? caught.message : String(caught),
   };
 }
 
-/** The legs to the tunnels of the relay at `domain`, the proxy naming itself by `version`. */
-export function sdkLegs(domain: string, version: string): TunnelLegs {
+/** The legs to the relay's tunnels. */
+export function sdkLegs(): TunnelLegs {
   const held = new Map<string, Held>();
 
-  function managementOf(access: Access): TunnelManagementHttpClient {
-    return TunnelManagementHttpClient.forCustomDomain(
-      domain,
-      [{name: 'remote-oss-tunnel-proxy', version}],
-      ManagementApiVersions.Version20230927preview,
-      () => Promise.resolve(`github ${access.token}`),
-    );
-  }
-
-  async function legOf(
-    tunnelName: string,
-    access: Access,
-  ): Promise<Held | LegOutcome> {
-    const known = held.get(tunnelName);
-    if (known?.token === access.token) {
-      return known;
+  async function clientOf(
+    tunnel: RelayTunnel,
+    connectToken: string,
+  ): Promise<TunnelRelayTunnelClient> {
+    const known = held.get(tunnel.tunnelId);
+    if (known?.connectToken === connectToken) {
+      return known.client;
     }
-    const management = managementOf(access);
-    const tunnels = await management.listTunnels(undefined, undefined, {
-      tokenScopes: [TunnelAccessScopes.Connect],
-      includePorts: true,
-    });
-    const tunnel = tunnels.find(each => each.name === tunnelName);
-    if (tunnel === undefined) {
-      return {
-        kind: 'failed',
-        reason: 'notFound',
-        detail: `no tunnel ${tunnelName}`,
-      };
-    }
-    const client = new TunnelRelayTunnelClient(
-      management as TunnelManagementClient,
-    );
+    await known?.client.dispose();
+    const client = new TunnelRelayTunnelClient();
     client.acceptLocalConnectionsForForwardedPorts = false;
-    await client.connect(tunnel);
-    const opened = {client, token: access.token};
-    held.set(tunnelName, opened);
-    return opened;
+    await client.connect({
+      ...(tunnel as unknown as Tunnel),
+      accessTokens: {connect: connectToken},
+    });
+    held.set(tunnel.tunnelId, {client, connectToken});
+    return client;
   }
 
   return {
-    async stream(tunnelName, port, access) {
+    async stream(tunnel, connectToken, port) {
       try {
-        const found = await legOf(tunnelName, access);
-        if ('kind' in found) {
-          return found;
-        }
-        await found.client.waitForForwardedPort(port);
+        const client = await clientOf(tunnel, connectToken);
+        await client.waitForForwardedPort(port);
         return {
           kind: 'stream',
-          stream: await found.client.connectToForwardedPort(port),
+          stream: await client.connectToForwardedPort(port),
         };
       } catch (caught) {
         return failureOf(caught);

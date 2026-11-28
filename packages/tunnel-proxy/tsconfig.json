@@ -8,8 +8,5 @@
       "path": "../lib-tunnels"
     }
   ],
-  "compilerOptions": {
-    "resolveJsonModule": true
-  },
-  "include": ["src", "package.json"]
+  "include": ["src"]
 }

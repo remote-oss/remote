@@ -22,15 +22,16 @@ import {
   type ProxyChannel,
 } from '../../src/proxy/proxy-client.ts';
 
-const TICKET = 'ab'.repeat(32);
-const ACCESS = {
-  token: 'gho_token',
-  proxy: {url: '', strictSsl: true, noProxy: []},
+const TUNNEL = {
+  tunnelId: 'abc123',
+  clusterId: 'local',
+  name: 'my-box',
+  endpoints: [],
 };
+const TICKET = 'ab'.repeat(32);
 const PLACES = {
   runtimeFolder: '/run/user/1000',
   program: '/ext/dist/proxy.js',
-  domain: 'tunnels.example',
   profileKey: 'profile-1',
 };
 
@@ -78,7 +79,8 @@ describe("a window's lease on the local proxy", () => {
     });
     const connector = connectorOf();
     const outcome = await leaseOver(channel, connector.connect).open(
-      'my-box',
+      TUNNEL,
+      'connect-token',
       31545,
     );
     const [first] = (await Promise.all([
@@ -92,7 +94,12 @@ describe("a window's lease on the local proxy", () => {
         `${TICKET}\n`,
         [
           [
-            {type: 'open', tunnelName: 'my-box', port: 31545},
+            {
+              type: 'open',
+              tunnel: TUNNEL,
+              connectToken: 'connect-token',
+              port: 31545,
+            },
             PROXY_ANSWER_MILLISECONDS,
           ],
         ],
@@ -110,7 +117,7 @@ describe("a window's lease on the local proxy", () => {
       {kind: 'timeout'},
       {kind: 'rejected', reason: 'not a proxy request'},
       {kind: 'reply', body: {type: 'nonsense'}},
-      {kind: 'reply', body: {type: 'attached'}},
+      {kind: 'reply', body: {type: 'accepted'}},
       {
         kind: 'reply',
         body: {type: 'opened', socket: '/run/rtd.sock', ticket: TICKET},
@@ -119,7 +126,9 @@ describe("a window's lease on the local proxy", () => {
     const {channel} = channelOf(...outcomes);
     const lease = leaseOver(channel, () => Promise.reject(new Error('ENOENT')));
     const results = [];
-    for (const opening of outcomes.map(() => () => lease.open('my-box', 22))) {
+    for (const opening of outcomes.map(
+      () => () => lease.open(TUNNEL, 'connect-token', 22),
+    )) {
       results.push(await opening());
     }
     deepStrictEqual(results, [
@@ -196,18 +205,10 @@ describe("a window's lease on the local proxy", () => {
 describe('starting or joining the local proxy', () => {
   let clock: FakeClock;
   let environment: ClientEnvironment;
-  let answers: Map<string, PlainData>;
   let started: HelperParameters[];
 
-  let refusing: boolean;
-
   const handler: MessageHandler = {
-    onRequest: body =>
-      refusing
-        ? Promise.reject(new Error('no sign-in now'))
-        : Promise.resolve(
-            answers.get((body as {type: string}).type) ?? {type: 'attached'},
-          ),
+    onRequest: () => Promise.resolve({type: 'accepted'}),
     runAction: () => Promise.resolve(),
   };
 
@@ -218,14 +219,12 @@ describe('starting or joining the local proxy', () => {
   /** The outcome of attaching to the proxy, cancelled by `signal`. */
   function attached(signal = new AbortController().signal) {
     return driven(
-      attachProxy(environment, PLACES, ACCESS, connectorOf().connect, signal),
+      attachProxy(environment, PLACES, connectorOf().connect, signal),
     );
   }
 
   beforeEach(() => {
     clock = new FakeClock();
-    answers = new Map();
-    refusing = false;
     started = [];
     const endpoints = new FakeEndpointPort();
     const files = new MemoryFilePort();
@@ -250,7 +249,7 @@ describe('starting or joining the local proxy', () => {
     );
   });
 
-  it('starts the proxy at a vscode-tunneling- endpoint with the domain and a data socket, with a minute of grace, and signs it in', async () => {
+  it('starts the proxy at a vscode-tunneling- endpoint with a data socket and a minute of grace', async () => {
     const outcome = await attached();
     const [parameters] = started;
     deepStrictEqual(
@@ -260,7 +259,6 @@ describe('starting or joining the local proxy', () => {
           .split('/')
           .pop()
           ?.startsWith(PROXY_ENDPOINT_PREFIX),
-        parameters?.options.domain,
         String(parameters?.options.dataSocket).startsWith(
           '/run/user/1000/rtd-',
         ),
@@ -269,36 +267,10 @@ describe('starting or joining the local proxy', () => {
       [
         'attached',
         true,
-        'tunnels.example',
         true,
         {kind: 'graceAfterLastLease', milliseconds: 60_000},
       ],
     );
-  });
-
-  it('fails when the proxy refuses the sign-in, and gives its lease back', async () => {
-    answers.set('attach', {
-      type: 'failed',
-      reason: 'unauthorized',
-      detail: 'no',
-    });
-    deepStrictEqual(await attached(), {kind: 'failed', detail: 'no'});
-  });
-
-  it('fails when the proxy rejects the sign-in, with its reason', async () => {
-    refusing = true;
-    deepStrictEqual(await attached(), {
-      kind: 'failed',
-      detail: 'the local proxy refused the request: no sign-in now',
-    });
-  });
-
-  it('fails when the proxy answers the sign-in out of form', async () => {
-    answers.set('attach', {type: 'accepted'});
-    deepStrictEqual(await attached(), {
-      kind: 'failed',
-      detail: 'the local proxy answered out of form',
-    });
   });
 
   it('fails when the proxy could not be started, naming why', async () => {

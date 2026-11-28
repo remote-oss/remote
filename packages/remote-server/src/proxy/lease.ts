@@ -5,7 +5,7 @@
 
 import type {Duplex} from 'node:stream';
 import type {PlainData} from 'lib-helper';
-import type {OpenFailureReason} from 'lib-tunnels';
+import type {OpenFailureReason, RelayTunnel} from 'lib-tunnels';
 
 /** A stream to a tunnel's port, or why there is none. */
 export type OpenOutcome =
@@ -14,8 +14,12 @@ export type OpenOutcome =
 
 /** A window's lease on the local proxy. */
 export interface ProxyLease {
-  /** A byte stream to port `port` of tunnel `tunnelName`, through the proxy's client leg. */
-  open(tunnelName: string, port: number): Promise<OpenOutcome>;
+  /** A byte stream to port `port` of `tunnel`, through the proxy's client leg, which connects with `connectToken`. */
+  open(
+    tunnel: RelayTunnel,
+    connectToken: string,
+    port: number,
+  ): Promise<OpenOutcome>;
   /** The `serve` result the proxy keeps for `tunnelName`, or null when no window has served it yet. */
   serveKept(tunnelName: string): Promise<PlainData | null>;
   /** Keeps `served` for `tunnelName`; false when the proxy keeps one already, which then stays. */

@@ -6,11 +6,12 @@
 import {Duplex, PassThrough} from 'node:stream';
 import type {PlainData} from 'lib-helper';
 import type {OpenOutcome, ProxyLease} from '../proxy/lease.ts';
-import type {OpenFailureReason} from 'lib-tunnels';
+import type {OpenFailureReason, RelayTunnel} from 'lib-tunnels';
 
 /** The far end of an opened stream: what the window wrote, and the way to answer it. */
 export interface FarEnd {
-  tunnelName: string;
+  tunnel: RelayTunnel;
+  connectToken: string;
   port: number;
   /** The bytes the window wrote, from the far end's side. */
   received: PassThrough;
@@ -20,7 +21,7 @@ export interface FarEnd {
 
 /** How the fake answers `open` for a tunnel and port: a stream, or a failure. */
 export type OpenScript = (
-  tunnelName: string,
+  tunnel: RelayTunnel,
   port: number,
 ) => 'open' | {reason: OpenFailureReason; detail: string};
 
@@ -40,15 +41,19 @@ export class FakeProxy implements ProxyLease {
   }
 
   /** A stream whose far end the row holds, or the failure the script gives. */
-  open(tunnelName: string, port: number): Promise<OpenOutcome> {
-    const answer = this.script(tunnelName, port);
+  open(
+    tunnel: RelayTunnel,
+    connectToken: string,
+    port: number,
+  ): Promise<OpenOutcome> {
+    const answer = this.script(tunnel, port);
     if (answer !== 'open') {
       return Promise.resolve({kind: 'failed', ...answer});
     }
     const received = new PassThrough();
     const send = new PassThrough();
     const stream = Duplex.from({readable: send, writable: received});
-    this.opened.push({tunnelName, port, received, send});
+    this.opened.push({tunnel, connectToken, port, received, send});
     return Promise.resolve({kind: 'opened', stream});
   }
 

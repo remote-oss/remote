@@ -5,20 +5,19 @@
 
 import type {PlainData} from 'lib-helper';
 
-/** The editor's proxy settings the window passes, which the proxy uses for the relay's HTTPS and the client leg. */
-interface ProxySettings {
-  /** The address of the editor's proxy; empty for none. */
-  url: string;
-  /** Whether the proxy's certificate is checked. */
-  strictSsl: boolean;
-  /** The hosts reached without the proxy. */
-  noProxy: string[];
-}
+/**
+ * A tunnel as the relay answers it to the window, with its id, its cluster and its endpoints, which the proxy's client
+ * leg connects through. It's kept whole, so the proxy reads the same fields the window was given.
+ */
+export type RelayTunnel = Readonly<Record<string, PlainData>> & {
+  readonly tunnelId: string;
+  readonly clusterId: string;
+  readonly endpoints: readonly PlainData[];
+};
 
 /** What a window asks of the proxy. */
 export type ProxyRequest =
-  | {type: 'attach'; token: string; proxy: ProxySettings}
-  | {type: 'open'; tunnelName: string; port: number}
+  | {type: 'open'; tunnel: RelayTunnel; connectToken: string; port: number}
   | {type: 'serveKept'; tunnelName: string}
   | {type: 'keepServe'; tunnelName: string; served: PlainData};
 
@@ -28,7 +27,6 @@ export type OpenFailureReason =
 
 /** The proxy's answer to a request. */
 export type ProxyReply =
-  | {type: 'attached'}
   | {type: 'opened'; socket: string; ticket: string}
   | {type: 'failed'; reason: OpenFailureReason; detail: string}
   | {type: 'serve'; served: PlainData | null}
@@ -68,18 +66,15 @@ function isPort(value: PlainData | undefined): value is number {
   );
 }
 
-function readProxySettings(
+/** The tunnel `value` is, when it has an id, a cluster and a list of endpoints. */
+function readRelayTunnel(
   value: PlainData | undefined,
-): ProxySettings | undefined {
-  if (!isFields(value)) {
-    return undefined;
-  }
-  const {url, strictSsl, noProxy} = value;
-  return typeof url === 'string' &&
-    typeof strictSsl === 'boolean' &&
-    Array.isArray(noProxy) &&
-    noProxy.every(entry => typeof entry === 'string')
-    ? {url, strictSsl, noProxy}
+): RelayTunnel | undefined {
+  return isFields(value) &&
+    isText(value.tunnelId) &&
+    isText(value.clusterId) &&
+    Array.isArray(value.endpoints)
+    ? (value as RelayTunnel)
     : undefined;
 }
 
@@ -89,16 +84,19 @@ export function readProxyRequest(body: PlainData): ProxyRequest | undefined {
     return undefined;
   }
   switch (body.type) {
-    case 'attach': {
-      const proxy = readProxySettings(body.proxy);
-      return isText(body.token) && proxy !== undefined
-        ? {type: 'attach', token: body.token, proxy}
+    case 'open': {
+      const tunnel = readRelayTunnel(body.tunnel);
+      return tunnel !== undefined &&
+        isText(body.connectToken) &&
+        isPort(body.port)
+        ? {
+            type: 'open',
+            tunnel,
+            connectToken: body.connectToken,
+            port: body.port,
+          }
         : undefined;
     }
-    case 'open':
-      return isText(body.tunnelName) && isPort(body.port)
-        ? {type: 'open', tunnelName: body.tunnelName, port: body.port}
-        : undefined;
     case 'serveKept':
       return isText(body.tunnelName)
         ? {type: 'serveKept', tunnelName: body.tunnelName}
@@ -118,9 +116,8 @@ export function readProxyReply(body: PlainData): ProxyReply | undefined {
     return undefined;
   }
   switch (body.type) {
-    case 'attached':
     case 'accepted':
-      return {type: body.type};
+      return {type: 'accepted'};
     case 'opened':
       return isText(body.socket) &&
         typeof body.ticket === 'string' &&

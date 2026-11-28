@@ -1,6 +1,6 @@
 /**
- * @fileoverview The local proxy program: lib-helper's helper, started by a Remote - Tunnels window with the relay's
- * domain and its data socket's path in its start values, serving every window of the profile until its end policy
+ * @fileoverview The local proxy program: lib-helper's helper, started by a Remote - Tunnels window with its data
+ * socket's path in its start values, serving every window of the profile until its end policy
  * ends it. Its record and its data socket go with it.
  */
 
@@ -12,7 +12,6 @@ import {
   removeOwnRecord,
   serve,
 } from 'lib-helper';
-import manifest from '../package.json' with {type: 'json'};
 import {DataSocket} from './data-socket.ts';
 import {ProxyHandler} from './handler.ts';
 import {sdkLegs} from './sdk.ts';
@@ -27,7 +26,7 @@ function logLine(line: string): void {
 
 async function main(): Promise<void> {
   const parameters = helperParameters(process.env);
-  const {domain, dataSocket} = parameters.options;
+  const {dataSocket} = parameters.options;
   const socket = await DataSocket.listen(String(dataSocket), process.platform);
   try {
     await serve({
@@ -37,10 +36,7 @@ async function main(): Promise<void> {
       files: nodeFilePort,
       payload: {...parameters.payload, helperProcessId: process.pid},
       policy: parameters.policy,
-      handler: new ProxyHandler(
-        sdkLegs(String(domain), manifest.version),
-        socket,
-      ),
+      handler: new ProxyHandler(sdkLegs(), socket),
       port: nodeEndpointPort(process.platform),
       clock: Date.now,
       scheduler: {setTimer: nodeTimer},

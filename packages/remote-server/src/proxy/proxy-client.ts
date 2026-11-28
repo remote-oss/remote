@@ -1,7 +1,7 @@
 /**
  * @fileoverview A window's way to the profile's local proxy: it starts the proxy program through lib-helper, or joins
- * the one that runs, signs it in with the window's GitHub token and proxy settings, and gives the window a lease
- * whose streams it collects from the proxy's data socket with one-time tickets.
+ * the one that runs, and gives the window a lease whose streams it collects from the proxy's data socket with
+ * one-time tickets. The window finds each tunnel and its connect token itself; the proxy only holds the client leg.
  */
 
 import {randomBytes} from 'node:crypto';
@@ -40,14 +40,9 @@ export interface ProxyPlaces {
   runtimeFolder: string;
   /** The bundled proxy program. */
   program: string;
-  /** The relay's domain, from `relay.json`. */
-  domain: string;
   /** The profile the proxy serves: one proxy per profile, never shared across profiles. */
   profileKey: string;
 }
-
-/** The access a window gives the proxy. */
-export type ProxyAccess = Omit<Extract<ProxyRequest, {type: 'attach'}>, 'type'>;
 
 /** A lease on the proxy, or why there is none. */
 export type AttachOutcome =
@@ -58,10 +53,7 @@ async function asked(
   channel: ProxyChannel,
   body: ProxyRequest,
 ): Promise<ProxyReply | string> {
-  const outcome = await channel.request(
-    body as unknown as PlainData,
-    PROXY_ANSWER_MILLISECONDS,
-  );
+  const outcome = await channel.request(body, PROXY_ANSWER_MILLISECONDS);
   if (outcome.kind !== 'reply') {
     return outcome.kind === 'rejected'
       ? `the local proxy refused the request: ${outcome.reason}`
@@ -78,8 +70,13 @@ export function leaseOver(
   connectData: DataConnector,
 ): ProxyLease {
   return {
-    async open(tunnelName, port): Promise<OpenOutcome> {
-      const reply = await asked(channel, {type: 'open', tunnelName, port});
+    async open(tunnel, connectToken, port): Promise<OpenOutcome> {
+      const reply = await asked(channel, {
+        type: 'open',
+        tunnel,
+        connectToken,
+        port,
+      });
       if (typeof reply === 'string') {
         return {kind: 'failed', reason: 'unreachable', detail: reply};
       }
@@ -133,11 +130,10 @@ export function dataSocketPath(platform: string, folder: string): string {
     : path.posix.join(folder, `${name}.sock`);
 }
 
-/** Starts the profile's proxy, or joins the one that runs, and signs it in with `access`. */
+/** Starts the profile's proxy, or joins the one that runs. */
 export async function attachProxy(
   environment: ClientEnvironment,
   places: ProxyPlaces,
-  access: ProxyAccess,
   connectData: DataConnector,
   cancellation: AbortSignal,
 ): Promise<AttachOutcome> {
@@ -155,7 +151,6 @@ export async function attachProxy(
       Promise.resolve({
         kind: 'ready',
         options: {
-          domain: places.domain,
           dataSocket: dataSocketPath(
             environment.platform,
             places.runtimeFolder,
@@ -169,19 +164,6 @@ export async function attachProxy(
     return {
       kind: 'failed',
       detail: `the local proxy could not be started: ${acquired.failure}`,
-    };
-  }
-  const reply = await asked(acquired.lease, {type: 'attach', ...access});
-  if (typeof reply === 'string' || reply.type !== 'attached') {
-    acquired.lease.release();
-    return {
-      kind: 'failed',
-      detail:
-        typeof reply === 'string'
-          ? reply
-          : reply.type === 'failed'
-            ? reply.detail
-            : 'the local proxy answered out of form',
     };
   }
   return {kind: 'attached', lease: leaseOver(acquired.lease, connectData)};
