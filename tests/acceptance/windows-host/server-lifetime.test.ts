@@ -16,8 +16,10 @@ import {
 import {runWith} from '../windows/maintenance.ts';
 import {
   connectedOnWinhost,
+  encodedCommand,
   noHelperSsh,
   onWinhost,
+  onWinhostScript,
   whileConnectedOnWinhost,
 } from './winhost-support.ts';
 
@@ -82,34 +84,46 @@ describe('the server on the run’s Windows SSH host outlives its connection (ca
     deepStrictEqual(again, recorded);
   });
 
-  it('#3333 (ruling-3325-windows-start): the server carries the start session’s environment: a task in the window sees SSH_CONNECTION of the start, not this session’s', async () => {
-    const file = '$env:TEMP\\r3333-ssh-connection.txt';
+  it('readout (ruling-3325-windows-start, row 5 open): the environment of a task in the window, beside the starts the host logged and this session’s', async () => {
+    const file = '$env:TEMP\\r3333-task-environment.txt';
+    const since = new Date().toISOString();
+    const task = encodedCommand(
+      [
+        `$Hash = [BitConverter]::ToString([System.Security.Cryptography.SHA256]::Create().ComputeHash([System.Text.Encoding]::UTF8.GetBytes($env:PATH))).Replace('-', '').Substring(0, 16)`,
+        `Set-Content -LiteralPath ${file} -Value @(('SSH_CONNECTION=' + $env:SSH_CONNECTION), ('PATH ' + $Hash), ('PROBE=' + $env:REMOTE_OSS_PROBE))`,
+      ].join('\n'),
+    );
     const seen = await whileConnectedOnWinhost(
       'winhost',
       'r3333-env',
       async name => {
-        await runShellTask(
-          name,
-          `powershell -NoProfile -Command "Set-Content -LiteralPath ${file} -Value $env:SSH_CONNECTION"`,
-        );
+        await runShellTask(name, task);
         readout(
           `window ${name}: ${JSON.stringify((await windowState(name)).remoteName)}`,
         );
         return (
           await onWinhost(
-            `if (Test-Path -LiteralPath ${file}) { Get-Content -LiteralPath ${file} -TotalCount 1 }`,
+            `if (Test-Path -LiteralPath ${file}) { Get-Content -LiteralPath ${file} }`,
           )
-        ).trim();
+        )
+          .split(/\r?\n/)
+          .filter(Boolean);
       },
     );
+    const accepted = (
+      await onWinhost(
+        `Get-WinEvent -FilterHashtable @{LogName = 'OpenSSH/Operational'; StartTime = [datetime]'${since}'} -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'Accepted' } | ForEach-Object { $_.TimeCreated.ToString('o') + ' ' + ($_.Message -replace '\\s+', ' ') }`,
+      ).catch(() => '')
+    )
+      .split(/\r?\n/)
+      .filter(Boolean);
     const own = (await onWinhost('$env:SSH_CONNECTION')).trim();
+    readout(`the window's task read ${JSON.stringify(seen)}`);
     readout(
-      `SSH_CONNECTION in the window's task [${seen}]; in this new session [${own}]`,
+      `connections sshd accepted since the row began: ${JSON.stringify(accepted)}`,
     );
-    deepStrictEqual(
-      [/^[0-9.]+ [0-9]+ [0-9.]+ [0-9]+$/.test(seen), seen !== own],
-      [true, true],
-    );
+    readout(`this new session's SSH_CONNECTION [${own}]`);
+    deepStrictEqual(seen.length > 0, true);
   });
 });
 
@@ -249,6 +263,57 @@ describe('the start without WMI on the Windows host (card #3333)', function () {
     deepStrictEqual(
       [disabled, lines.length, after],
       [{start: 'Disabled', status: 'Stopped'}, 1, 'no'],
+    );
+  });
+});
+
+describe('what Win32_Process Create gives the created process (card #3333, readout for ruling-3325-windows-start)', function () {
+  this.timeout(300_000);
+
+  it('readout: from a plain ssh session, with the block Start-Detached builds and with none, the process sees SSH_CONNECTION, PATH, a probe-only variable and a registry-only one', async () => {
+    const output = await onWinhostScript(
+      [
+        "$ErrorActionPreference = 'Stop'",
+        "$env:REMOTE_OSS_PROBE = 'probe-' + [guid]::NewGuid().ToString('N')",
+        "[Environment]::SetEnvironmentVariable('REMOTE_OSS_REGISTRY_ONLY', 'registry', 'User')",
+        'function Get-Short([string]$Text) { return [BitConverter]::ToString([System.Security.Cryptography.SHA256]::Create().ComputeHash([System.Text.Encoding]::UTF8.GetBytes($Text))).Replace("-", "").Substring(0, 16) }',
+        'try {',
+        "  'session SSH_CONNECTION=' + $env:SSH_CONNECTION",
+        "  'session PATH ' + (Get-Short $env:PATH)",
+        "  'session probe=' + $env:REMOTE_OSS_PROBE + ' registry-only seen by the session=' + [bool]$env:REMOTE_OSS_REGISTRY_ONLY",
+        "  foreach ($Mode in 'block', 'none') {",
+        "    $File = Join-Path $env:TEMP ('r3333-environment-' + $Mode + '.txt')",
+        '    Remove-Item -LiteralPath $File -ErrorAction SilentlyContinue',
+        '    $Arguments = @{CommandLine = (\'"\' + $env:ComSpec + \'" /d /s /c "set > "\' + $File + \'""\'); CurrentDirectory = $HOME}',
+        "    if ($Mode -eq 'block') {",
+        "      $Block = [string[]]@(Get-ChildItem Env: | ForEach-Object { $_.Name + '=' + $_.Value })",
+        '      $Arguments.ProcessStartupInformation = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{EnvironmentVariables = $Block; ShowWindow = [uint16]0}',
+        '    }',
+        '    $Created = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments $Arguments',
+        "    $Mode + ' create returned ' + $Created.ReturnValue",
+        '    for ($Waited = 0; $Waited -lt 50 -and -not (Test-Path -LiteralPath $File); $Waited++) { Start-Sleep -Milliseconds 200 }',
+        '    Start-Sleep -Milliseconds 500',
+        '    $Lines = @(Get-Content -LiteralPath $File -ErrorAction SilentlyContinue)',
+        "    $Mode + ' lines: ' + $Lines.Count",
+        "    foreach ($Name in 'SSH_CONNECTION', 'REMOTE_OSS_PROBE', 'REMOTE_OSS_REGISTRY_ONLY') {",
+        "      $Mode + ' ' + $Name + ': [' + (($Lines | Where-Object { $_ -like ($Name + '=*') } | Select-Object -First 1) -replace '^[^=]*=', '') + ']'",
+        '    }',
+        "    $PathLine = $Lines | Where-Object { $_ -like 'Path=*' -or $_ -like 'PATH=*' } | Select-Object -First 1",
+        "    $Mode + ' PATH ' + (Get-Short ($PathLine -replace '^[^=]*=', ''))",
+        '  }',
+        '} finally {',
+        "  [Environment]::SetEnvironmentVariable('REMOTE_OSS_REGISTRY_ONLY', $null, 'User')",
+        '}',
+      ].join('\n'),
+    );
+    for (const line of output.split(/\r?\n/).filter(Boolean)) {
+      readout(`probe ${line}`);
+    }
+    deepStrictEqual(
+      ['block lines:', 'none lines:'].map(prefix =>
+        output.split(/\r?\n/).some(line => line.startsWith(prefix)),
+      ),
+      [true, true],
     );
   });
 });

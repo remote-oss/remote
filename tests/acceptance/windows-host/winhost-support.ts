@@ -141,3 +141,13 @@ export async function whileConnectedOnWinhost<Result>(
     await closeWindow(name).catch(() => undefined);
   }
 }
+
+/** The command that runs the PowerShell `script` as it is, without the quoting of any shell in between. */
+export function encodedCommand(script: string): string {
+  return `powershell -NoProfile -EncodedCommand ${Buffer.from(script, 'utf16le').toString('base64')}`;
+}
+
+/** The output of the PowerShell `script` run on the host over plain ssh, in a new session. */
+export function onWinhostScript(script: string): Promise<string> {
+  return onWinhost(encodedCommand(script));
+}
