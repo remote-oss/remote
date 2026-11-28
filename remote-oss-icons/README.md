@@ -35,8 +35,9 @@ The badge colours also work as `galleryBanner.color` (with `"theme": "dark"`) if
 
 A satellite inside a ring made of the eight badge colours.
 
-- `org/avatar-square-500.png`: a full-bleed square for the GitHub organization picture.
-- `org/mark-round-512.png`: the same mark as a round badge with transparent corners, matching the extension icons.
+- `org/avatar-transparent-500.png`: the round mark at 500 × 500 on a transparent background. This is the one to upload as the GitHub organization picture, since it works on light and dark pages.
+- `org/avatar-square-500.png`: the mark on a full-bleed dark square, for places that need an opaque picture.
+- `org/mark-round-512.png`: the round mark at 512 × 512, sized like the large extension icons.
 - `org/avatar-square.svg` and `org/mark-round.svg`: the vector sources.
 
 ## README hero
