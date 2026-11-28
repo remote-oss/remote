@@ -72,7 +72,15 @@ export {
   type PlanFailure,
   type PlanInput,
   type PlanNote,
+  serverDataFolderOf,
 } from './install/plan.ts';
+export {
+  exactEntry,
+  hostAlias,
+  type HostTarget,
+  type InstallFolder,
+  installFolderFor,
+} from './install/install-folder.ts';
 export {
   type ExtensionResult,
   type ExtensionsNotRun,
@@ -144,6 +152,7 @@ export {
   installCli,
   startCli,
   stopCli,
+  stopCliScript,
 } from './lifecycle/cli.ts';
 export {proxyVariableText} from './proxy-variable-text.ts';
 export {
@@ -207,6 +216,14 @@ export {
   type WatchedExecServer,
   watchedExecServer,
 } from './cli-control/exec-server.ts';
+export {endTree, execServerChannel} from './cli-control/exec-host-channel.ts';
+export {
+  type HostProcess,
+  type HostSpawn,
+  type HostSpawnRequest,
+  REPORTING_SCRIPT,
+  spawnOnHost,
+} from './cli-control/host-process.ts';
 export {
   cliServerFolderOf,
   type S045Event,

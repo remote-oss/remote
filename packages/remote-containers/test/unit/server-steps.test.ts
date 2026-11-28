@@ -25,6 +25,7 @@ import type {Clock} from 'lib-server';
 import {FakeClock} from 'lib-server/testing/fake-clock';
 import {
   containersOverridePolicy,
+  installedServerOnHost,
   lockWaitLine,
   runServerSteps,
   type ServerRequest,
@@ -34,26 +35,7 @@ import {
 } from '../../src/connect/server-steps.ts';
 import {CACHE_SCRIPT} from '../../src/connect/extension-cache.ts';
 import {VOLUME_FOLDERS_SCRIPT} from '../../src/connect/volume-folders.ts';
-
-const PROFILE: ProductProfile = {
-  applicationName: 'fixture',
-  commit: 'abc123',
-  version: '1.2.3',
-  release: '',
-  quality: 'stable',
-  serverApplicationName: 'fixture-server',
-  serverDataFolderName: '.fixture-server',
-  serverDownloadRedirectHosts: [],
-  serverDownloadUrlTemplate: '',
-  serverLicense: [],
-  serverLicenseUrl: '',
-  dataFolderName: '.fixture',
-  tunnelApplicationName: 'fixture-tunnel',
-  urlProtocol: 'fixture',
-  cliDownloadUrlTemplate: '',
-  updateUrl: '',
-  downloadUrl: '',
-};
+import {answer, PROFILE} from './server-profile.fixture.ts';
 
 const OVERRIDE: OverrideValue = {
   value: 'https://example.invalid/server-${os}-${arch}.tar.gz',
@@ -115,19 +97,6 @@ const REUSED = blockOf(
   'server.token=abcdefghijklmnopqrstuvwxyz012345',
   'server.reused=yes',
 );
-
-function answer(
-  matches: (script: string) => boolean,
-  lines: readonly string[],
-  status = 0,
-): ScriptAnswer {
-  return {
-    interpreter: 'posixShell',
-    matches,
-    lines,
-    ending: {kind: 'exit', status},
-  };
-}
 
 function isProbe(script: string): boolean {
   return script.includes('fact host.os');
@@ -329,6 +298,19 @@ function rootChannelOf(
   });
 }
 
+/** What a run saw, before it has seen anything. */
+function freshSeen(): Seen {
+  return {
+    downloads: [],
+    renames: [],
+    removed: [],
+    asked: [],
+    phases: [],
+    percents: [],
+    sink: new MemorySink(),
+  };
+}
+
 async function runSteps(
   channel: RecordingChannel,
   options: Parameters<typeof dependenciesOf>[1] & {
@@ -344,15 +326,7 @@ async function runSteps(
     beforeStart?: ServerRequest['beforeStart'];
   } = {},
 ): Promise<{result: ServerResult; seen: Seen}> {
-  const seen: Seen = {
-    downloads: [],
-    renames: [],
-    removed: [],
-    asked: [],
-    phases: [],
-    percents: [],
-    sink: new MemorySink(),
-  };
+  const seen = freshSeen();
   const request: ServerRequest = {
     channel,
     rootChannel: options.root ?? rootChannelOf(),
@@ -1946,6 +1920,39 @@ describe('the waits for the install lock (card containers-65)', () => {
       [
         'the server start waits for the install lock (attempt 4 of 30)',
         'the server start took the install lock after 5 attempts',
+      ],
+    );
+  });
+});
+
+describe('the server installed for the CLI on an SSH host (ruling-3268-install-root)', () => {
+  it('with an install root and no server on the host, the probe and the install are both told the root, and the server’s node and data folder are under it', async () => {
+    const channel = channelOf();
+    const installed = await installedServerOnHost(dependenciesOf(freshSeen()), {
+      channel,
+      remoteUser: 'node',
+      installRoot: '/opt/vs',
+      onPhase: () => undefined,
+      onDownloadPercent: () => undefined,
+      cancellation: NEVER,
+    });
+    const bootstrap = scriptsOf(channel).filter(script =>
+      script.includes('INSTALL_ROOT='),
+    );
+    deepStrictEqual(
+      [
+        installed,
+        bootstrap.length,
+        bootstrap.every(script => script.includes("INSTALL_ROOT='/opt/vs'")),
+      ],
+      [
+        {
+          kind: 'installed',
+          nodeFolder: '/opt/vs/.fixture-server/bin/abc123',
+          dataFolder: '/opt/vs/.fixture-server',
+        },
+        2,
+        true,
       ],
     );
   });
