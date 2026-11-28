@@ -6,5 +6,6 @@
 !syntaxes/**
 !dist/extension.js
 !LICENSE
+!CHANGELOG.md
 !NOTICE.md
 !icon.png
