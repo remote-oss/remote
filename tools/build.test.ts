@@ -364,6 +364,40 @@ describe("build: a service's program shipped in a package", () => {
   });
 });
 
+describe("the local proxy's bundle", function () {
+  this.timeout(60000);
+
+  it('starts from the package alone, as a VSIX holds it, and stops only for the start values it lacks', async () => {
+    await buildPackages(REPOSITORY_ROOT, ['remote-server']);
+    const installed = new TemporaryWorkspace('proxy-bundle');
+    try {
+      for (const file of ['package.json', 'dist/proxy.js']) {
+        installed.write(
+          file,
+          readFileSync(
+            path.join(REPOSITORY_ROOT, 'packages/remote-server', file),
+            'utf8',
+          ),
+        );
+      }
+      const started = spawnSync(
+        process.execPath,
+        [path.join(installed.root, 'dist/proxy.js')],
+        {cwd: installed.root, encoding: 'utf8', env: {PATH: process.env.PATH}},
+      );
+      deepStrictEqual(
+        [started.status, started.stderr],
+        [
+          1,
+          'the local proxy stopped: REMOTE_OSS_HELPER_PARAMETERS is not set\n',
+        ],
+      );
+    } finally {
+      installed.remove();
+    }
+  });
+});
+
 describe('the extension bundle of Dev Containers', function () {
   this.timeout(60000);
 

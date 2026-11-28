@@ -1,4 +1,4 @@
-import {deepStrictEqual} from 'node:assert';
+import {deepStrictEqual, strictEqual} from 'node:assert';
 import {Duplex, PassThrough} from 'node:stream';
 import {
   type ClientEnvironment,
@@ -105,6 +105,10 @@ describe("a window's lease on the local proxy", () => {
         ],
       ],
     );
+  });
+
+  it('waits 30 seconds for each answer of the proxy before it counts the proxy as silent', () => {
+    strictEqual(PROXY_ANSWER_MILLISECONDS, 30_000);
   });
 
   it("passes on the proxy's refusal, and fails a stream when the proxy is gone, silent, refusing, out of form, or its data socket can't be reached", async () => {

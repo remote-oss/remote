@@ -23,7 +23,7 @@ import {
 } from 'node:fs';
 import {createRequire} from 'node:module';
 import path from 'node:path';
-import {build} from 'esbuild';
+import {build, type Plugin} from 'esbuild';
 import {NODE_TARGET} from './editor-floor.ts';
 import {checkStringTables} from './string-tables.ts';
 import {
@@ -101,12 +101,29 @@ export const SHIPPED_SERVICES: Readonly<Record<string, ShippedService>> = {
 };
 
 /**
- * The optional modules a shipped service's dependencies ask for only when they can do without: `websocket`'s two
- * native addons, which it replaces with its JavaScript paths, and the pure JavaScript RSA library the ssh library
- * loads only on a runtime with no built-in RSA key generation, which the editor's runtime has. They stay out of the
- * bundle.
+ * The pure JavaScript RSA library the ssh library loads, guarded, only on a runtime with no built-in RSA key
+ * generation, which the editor's runtime has. It stays out of the bundle.
  */
-const OPTIONAL_REQUIRES = ['bufferutil', 'utf-8-validate', 'node-rsa'];
+const OPTIONAL_REQUIRES = ['node-rsa'];
+
+/**
+ * The modules a shipped service's dependencies require unguarded that load a native addon when one is built and their
+ * own JavaScript fallback otherwise. The bundle takes the fallback, so it holds no native addon and needs no module
+ * beside it.
+ */
+const FALLBACK_MODULES = /^(bufferutil|utf-8-validate)$/;
+
+/** Resolves each of the fallback modules to its fallback file, from the folder of the package that requires it. */
+const FALLBACK_PLUGIN: Plugin = {
+  name: 'fallback-modules',
+  setup(plugins) {
+    plugins.onResolve(
+      {filter: FALLBACK_MODULES},
+      ({path: name, resolveDir, kind}) =>
+        plugins.resolve(`${name}/fallback.js`, {resolveDir, kind}),
+    );
+  },
+};
 
 /**
  * The licence texts of the bundled packages that ship no licence file of their own, by exact package name, from
@@ -185,6 +202,7 @@ async function buildShippedService(
     target: NODE_TARGET,
     mainFields: MAIN_FIELDS,
     external: OPTIONAL_REQUIRES,
+    plugins: [FALLBACK_PLUGIN],
     metafile: true,
     sourcemap: true,
     logLevel: 'warning',
