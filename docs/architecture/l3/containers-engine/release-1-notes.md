@@ -118,6 +118,24 @@ the catalogue allows a reason only on `core` and `deferred` rows (dike on #931).
     workspace through a link. The reference writes through the link (athena on #2148, after dike's review; ruling
     `ruling-2148-write-guard`).
 
+- **A container's `devcontainer.metadata` label records the configuration as the Dev Containers CLI writes it; the
+  resolved remote user isn't added to it.**
+  - F-0409 AC-4 has the label's JSON array end with the resolved `remoteUser`. Ours is the pinned CLI's, so a reader of
+    the label doesn't find that entry (athena on #737, 2026-10-19, "acceptable, no pre-pass"; athena on #1609).
+    Rows: `ruling-13`.
+
+- **When you copy a configuration from the user data folder into the workspace, the copy is made before the question
+  "Delete the configuration from the user data folder?", so it stays when you choose Keep.** If the workspace already
+  has a configuration, the Overwrite, Cancel or Skip question comes first, with Skip as the primary button.
+  - F-0801 AC-8 has the copy made only when the user chooses Delete. Ours follows F-0302's order, which owns the copy
+    and delete surface (daedalus on #1204, 2026-10-20; athena on #1609). Rows: `ruling-d100-copy`.
+
+- **In a container, the server's connection token and log are kept next to its `bin/` folder, as `.<commit>.token` and
+  `.<commit>.log`.**
+  - F-0503 AC-9 and AC-43 name `data/Machine/.connection-token-{commit}` and `data/logs/…/remoteagent.log`; a script
+    that reads those paths doesn't find ours. The token file is readable by its owner only, and every connection line of
+    the log comes from 127.0.0.1 (daedalus on #1372, 2026-10-31; athena on #1609). Rows: `ruling-server-layout`.
+
 ## Interim behaviour
 
 - **Editing the dev container configuration shows no rebuild prompt.** Reload the window, or run "Rebuild
