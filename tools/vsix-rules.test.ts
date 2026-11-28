@@ -233,6 +233,17 @@ describe('vsix-rules', () => {
     );
   });
 
+  it('#3355: the package of Remote - Tunnels is a shipped id', () => {
+    deepStrictEqual(
+      vsixProblems(
+        'remote-server',
+        {...manifest, name: 'remote-server'},
+        files,
+      ),
+      [],
+    );
+  });
+
   it('tooling-95: an engines value off the floor, or none, is a problem', () => {
     deepStrictEqual(
       [
@@ -281,7 +292,7 @@ describe('vsix-rules', () => {
     );
   });
 
-  it('tooling-95: the shipped ids are the release one and 0.2 set, and WSL', () => {
+  it('tooling-95: the shipped ids are the release one and 0.2 set, WSL, and Remote - Tunnels', () => {
     deepStrictEqual(SHIPPED_EXTENSION_IDS, [
       'remote-oss.remote-containers',
       'remote-oss.remote-ssh',
@@ -289,6 +300,7 @@ describe('vsix-rules', () => {
       'remote-oss.remote-explorer',
       'remote-oss.vscode-remote-extensionpack',
       'remote-oss.remote-wsl',
+      'remote-oss.remote-server',
     ]);
   });
 

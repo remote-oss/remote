@@ -45,7 +45,7 @@ export function readRelayDomain(extensionFolder: string): RelayDomain {
     return {
       kind: 'failed',
       file,
-      reason: `${RELAY_FILE} cannot be read: ${caught instanceof Error ? caught.message : String(caught)}`,
+      reason: `${RELAY_FILE} cannot be read: ${String(caught)}`,
     };
   }
   const domain = domainOf(text);

@@ -6,7 +6,7 @@
 
 import {EDITOR_ENGINE} from './editor-floor.ts';
 
-/** The extensions release 1 and 0.2 ship, and WSL, by `${publisher}.${name}`. */
+/** The extension ids this repository packages: release 1 and 0.2's, WSL's, and Remote - Tunnels'. Which of them a release publishes is the user's. */
 export const SHIPPED_EXTENSION_IDS: readonly string[] = [
   'remote-oss.remote-containers',
   'remote-oss.remote-ssh',
@@ -14,6 +14,7 @@ export const SHIPPED_EXTENSION_IDS: readonly string[] = [
   'remote-oss.remote-explorer',
   'remote-oss.vscode-remote-extensionpack',
   'remote-oss.remote-wsl',
+  'remote-oss.remote-server',
 ];
 
 /**
