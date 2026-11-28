@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {NoAnswerError} from '../tests/acceptance/windows/page-protocol.ts';
 import {
+  agentDescription,
   type DebugTarget,
   type CloseAttempt,
   closeUntilGone,
@@ -112,6 +113,24 @@ describe('the pages a failure names (card #2890)', () => {
         window => window !== 'empty-6',
       ),
       '[] #local-pa remembered by local; [c2623-labels [SSH: harness]] #labels-p remembered by none; [] #fresh-pa remembered by empty-6 (closed)',
+    );
+  });
+});
+
+describe('what a failure says of the window’s agent (card #2432)', () => {
+  it('#2432: the activations and deactivations the agent reported, and whether it gave its state to the page choice', () => {
+    deepStrictEqual(
+      [
+        agentDescription(
+          ['activated', 'deactivated', 'progress', 'activated'],
+          'gave no state',
+        ),
+        agentDescription([], 'not asked'),
+      ],
+      [
+        'its agent: activated 2, deactivated 1, gave no state',
+        'its agent: activated 0, deactivated 0, not asked',
+      ],
     );
   });
 });

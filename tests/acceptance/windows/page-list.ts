@@ -77,6 +77,23 @@ function cutTo(text: string, width: number): string {
   return text.length <= width ? text : `${text.slice(0, width)}…`;
 }
 
+/** Whether the window's agent gave its state when the page choice asked for it. */
+export type AgentAnswer = 'not asked' | 'gave its state' | 'gave no state';
+
+/**
+ * What a failure says of a window's agent: how many times it reported being activated and deactivated, and whether it
+ * answered the page choice, so that a window whose own page is listed but whose agent never answers is told apart from
+ * a page that cannot be chosen among several.
+ */
+export function agentDescription(
+  events: readonly string[],
+  answer: AgentAnswer,
+): string {
+  const activated = events.filter(each => each === 'activated').length;
+  const deactivated = events.filter(each => each === 'deactivated').length;
+  return `its agent: activated ${String(activated)}, deactivated ${String(deactivated)}, ${answer}`;
+}
+
 /**
  * The pages of `found` as a failure names them: each title with the start of its id and the windows that remember it,
  * a closed one marked, so that a wait that ends on two pages with one title says which is whose. It is bounded by

@@ -17,7 +17,13 @@ import {
 } from '../../../tools/view-rows.ts';
 import path from 'node:path';
 import type {InputBoxFacts} from './settled-answer.ts';
-import {inWindow, isOpen, variable, windowState} from './harness.ts';
+import {
+  inWindow,
+  isOpen,
+  variable,
+  windowEvents,
+  windowState,
+} from './harness.ts';
 import {
   activateWindowWithin,
   activeWindowName,
@@ -34,6 +40,8 @@ import {
   unavailableWhenNoAnswer,
 } from './page-protocol.ts';
 import {
+  type AgentAnswer,
+  agentDescription,
   type DebugTarget,
   listedTargets,
   localPageAmong,
@@ -438,10 +446,14 @@ export async function pageOf(
 ): Promise<string> {
   let titles: string[] = [];
   let described = '';
+  let answer: AgentAnswer = 'not asked';
   const started = Date.now();
   return settled(
     () =>
-      `one page of window ${name} among ${JSON.stringify(titles)}; the pages and who remembers each: ${described}`,
+      `one page of window ${name} among ${JSON.stringify(titles)}; the pages and who remembers each: ${described}; ${agentDescription(
+        windowEvents(name).map(each => each.event),
+        answer,
+      )}`,
     async () => {
       const found = (await pages()).map(page => ({
         ...page,
@@ -483,6 +495,7 @@ export async function pageOf(
         name,
         milliseconds - (Date.now() - started),
       );
+      answer = state === undefined ? 'gave no state' : 'gave its state';
       if (state === undefined) {
         return undefined;
       }
