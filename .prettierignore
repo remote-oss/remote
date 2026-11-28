@@ -4,6 +4,7 @@ docs/
 tests/conformance/runner/
 tests/conformance/packages/
 pnpm-lock.yaml
+tools/publish/package-lock.json
 dist/
 dist-*/
 .vscode-test/

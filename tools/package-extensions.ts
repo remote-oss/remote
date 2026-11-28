@@ -49,12 +49,27 @@ function manifestOf(root: string, folder: string): Manifest | undefined {
     : undefined;
 }
 
+/** The variable a release tag's run names its tag in, for the base URLs (`ci.yml`'s package step sets it). */
+export const RELEASE_REF_VARIABLE = 'REMOTE_OSS_RELEASE_REF';
+
+/** The git ref the base URLs name: the tag a release's run gives in `environment`, else `HEAD`. */
+export function releaseReferenceOf(
+  environment: Readonly<Record<string, string | undefined>>,
+): string {
+  const named = environment[RELEASE_REF_VARIABLE];
+  return named === undefined || named === '' ? 'HEAD' : named;
+}
+
 /**
  * The vsce flags that make the README's relative links and images resolve from the package's own folder of the
- * repository, as they do on GitHub. vsce reads `repository.url` only, so without them `../../docs/x.md` resolves from
- * the repository's `blob/HEAD` and names a page that does not exist. None for a manifest with no GitHub repository.
+ * repository at `reference`, as they do on GitHub. vsce reads `repository.url` only, so without them `../../docs/x.md`
+ * resolves from the repository's `blob/HEAD` and names a page that does not exist. A release's VSIX names its tag, so
+ * its links keep the files of that release. None for a manifest with no GitHub repository.
  */
-export function baseUrlArguments(manifest: Manifest): string[] {
+export function baseUrlArguments(
+  manifest: Manifest,
+  reference = 'HEAD',
+): string[] {
   const {url, directory} = manifest.repository ?? {};
   const match = /^https:\/\/github\.com\/([^/]+\/[^/]+?)(?:\.git)?$/.exec(
     url ?? '',
@@ -65,9 +80,9 @@ export function baseUrlArguments(manifest: Manifest): string[] {
   const base = `https://github.com/${match[1] ?? ''}`;
   return [
     '--baseContentUrl',
-    `${base}/blob/HEAD/${directory}`,
+    `${base}/blob/${reference}/${directory}`,
     '--baseImagesUrl',
-    `${base}/raw/HEAD/${directory}`,
+    `${base}/raw/${reference}/${directory}`,
   ];
 }
 
@@ -94,6 +109,7 @@ export function packageExtensions(
   root: string,
   folders: string[],
   vsce: VsceRunner = runVsce,
+  reference = 'HEAD',
 ): string[] {
   const selected =
     folders.length > 0
@@ -144,7 +160,7 @@ export function packageExtensions(
       [
         'package',
         '--no-dependencies',
-        ...baseUrlArguments(manifest),
+        ...baseUrlArguments(manifest, reference),
         '--out',
         output,
       ],
@@ -157,9 +173,12 @@ export function packageExtensions(
 
 if (isMainModule(import.meta.url)) {
   try {
+    // A release tag's run names its tag, so the VSIX's README links keep that release's files.
     for (const outcome of packageExtensions(
       REPOSITORY_ROOT,
       process.argv.slice(2),
+      runVsce,
+      releaseReferenceOf(process.env),
     )) {
       console.log(`package: ${outcome}`);
     }

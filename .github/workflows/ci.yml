@@ -67,7 +67,8 @@ on:
   # request's run.
   push:
     branches: [main]
-    tags: ['*-v*']
+    # a release tag, `<package folder>-v<semver>` (tools/release-tag.ts), and no other tag; publish.yml's is the same
+    tags: ['remote-*-v[0-9]*.[0-9]*.[0-9]*']
 
 permissions:
   contents: read
@@ -101,7 +102,7 @@ jobs:
     outputs:
       docs-only: ${{ steps.diff.outputs.docs-only }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
       - id: diff
@@ -142,7 +143,7 @@ jobs:
       containers-parts: ${{ steps.plan.outputs.containers-parts }}
       cli-parts: ${{ steps.plan.outputs.cli-parts }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2 # the pushed commit's parent, for main-push-skip
       - uses: ./.github/actions/setup-pnpm
@@ -197,9 +198,17 @@ jobs:
       issues: read
       actions: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
+      # a release tag names a package tools/release-packages.json lists, at its manifest's version, with a CHANGELOG
+      # section for that version, on a commit of main (fetched here with its history), or the run stops before anything
+      # is packed (#3365)
+      - id: release
+        if: github.ref_type == 'tag'
+        run: |
+          git fetch -q --no-tags --unshallow origin +refs/heads/main:refs/remotes/origin/main
+          node tools/release-tag.ts "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
       - run: pnpm identifiers # the git-ignored tables every later step reads
       - run: pnpm check-layout
       - run: pnpm check-ci-gate # every job is one ci-gate needs (athena on #1076)
@@ -207,8 +216,10 @@ jobs:
       - run: pnpm check-identifiers
       - run: pnpm check-consumed
         if: github.ref_type != 'tag'
-      - run: node tools/identifiers.ts --consumed --release "${GITHUB_REF_NAME%-v*}"
+      - run: node tools/identifiers.ts --consumed --release "$RELEASE_FOLDER"
         if: github.ref_type == 'tag'
+        env:
+          RELEASE_FOLDER: ${{ steps.release.outputs.folder }}
       - run: pnpm check-public-surface
       - run: pnpm check-coverage # every acceptance criterion tagged, and every tagged one cited by a test (#142)
       # every known red's issue is open and its evidence a run of main, so a fixed red leaves the list (#2445)
@@ -231,6 +242,25 @@ jobs:
       # job (lib-server's fake host left about 350 folders per run in /tmp and filled a runner's disk; #386 fixes the cause)
       - run: pnpm build
       - run: pnpm package # vsce --no-dependencies; fails on node_modules in a VSIX (ADR-0002)
+        env:
+          # a release's VSIX names its tag in the README's links, so they keep that release's files (#3365)
+          REMOTE_OSS_RELEASE_REF: ${{ github.ref_type == 'tag' && github.ref_name || 'HEAD' }}
+      # the interim publisher, installed as publish.yml installs it, uploads a prebuilt VSIX as it is, to a stand-in
+      # registry on the runner (#3385)
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: tools/publish
+      - run: node tools/publish-proof.ts dist/remote-explorer-*.vsix
+      # the tag's VSIX, as packed and checked above, with its release's notes and title, for publish.yml (#3365)
+      - if: github.ref_type == 'tag'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-vsix
+          path: |
+            ${{ steps.release.outputs.vsix }}
+            ${{ steps.release.outputs.notes }}
+            ${{ steps.release.outputs.title }}
+          if-no-files-found: error
+          retention-days: 7
 
   # dupes: jscpd; dead: knip; coverage: c8 with the gates and the ratchet.
   # The unit tests, in parallel on GitHub's runner (2026-10-20): in checks they ran one file at a time, 8.4 of its
@@ -244,7 +274,7 @@ jobs:
       fromJSON(format('["{0}","X64","ephemeral"]', vars.CI_POOL_RUNS_ON)) || 'ubuntu-24.04' }}
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
       # the pinned pwsh and PSScriptAnalyzer, first on the PATH, for the unit rows of the PowerShell host scripts
@@ -273,7 +303,7 @@ jobs:
       fromJSON(format('["{0}","X64","ephemeral"]', vars.CI_POOL_RUNS_ON)) || 'ubuntu-24.04' }}
     timeout-minutes: 10 # the slowest shard took 6 minutes with each unit's tests in parallel (2026-10-31, #1383)
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm identifiers
@@ -300,7 +330,7 @@ jobs:
       'ubuntu-24.04' }}
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
       # A machine that keeps its Docker state between jobs gets what an earlier attempt of this run left removed, by
@@ -341,7 +371,7 @@ jobs:
       'ubuntu-24.04' }}
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm acceptance:clean
@@ -361,7 +391,7 @@ jobs:
       'ubuntu-24.04' }}
     timeout-minutes: 20 # 10 cut the job on the pool with its variants still passing (2026-11-04)
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm acceptance:clean
@@ -384,7 +414,7 @@ jobs:
       'ubuntu-24.04' }}
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm acceptance:clean
@@ -407,7 +437,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15 # the suite takes seconds once built; a fresh runner also builds and pulls one image
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
       # the suite skips its container rows when Docker does not answer, so the job stops here instead
@@ -470,7 +500,7 @@ jobs:
     # the part's own limit: twice its measured minutes and ten more, at least thirty (tools/acceptance-parts.ts)
     timeout-minutes: ${{ matrix.part.minutes }}
     steps: &vscodium-steps
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
       # the pinned VSCodium archives, the editor's and the servers', in the run's download cache, cached under a digest of
@@ -479,7 +509,7 @@ jobs:
       # repository's, and a fork's pull request can restore a cache (tools/check-workflow-tokens.ts)
       - id: vscodium-pins
         run: node tools/vscodium-pins-key.ts >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             .vscode-test/downloads/VSCodium-*
@@ -503,7 +533,7 @@ jobs:
       # the pinned OpenSSH client of the ssh-newclient launch (tools/install-openssh), cached under its version and digest;
       # the harness finds it built, and builds it itself when this step did not run
       - if: contains(matrix.part.launches, 'ssh-newclient') || contains(matrix.part.launches, '@ssh')
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/remote-oss
           key: openssh-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/install-openssh') }}
@@ -561,7 +591,7 @@ jobs:
     runs-on: ${{ inputs.runner-arch == 'ARM64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: ${{ matrix.part.minutes }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
       # the pinned VSCodium archives, the editor's and the servers', in the run's download cache, cached under a digest of
@@ -570,7 +600,7 @@ jobs:
       # repository's, and a fork's pull request can restore a cache (tools/check-workflow-tokens.ts)
       - id: vscodium-pins
         run: node tools/vscodium-pins-key.ts >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             .vscode-test/downloads/VSCodium-*
@@ -594,7 +624,7 @@ jobs:
       # the pinned OpenSSH client of the ssh-newclient launch (tools/install-openssh), cached under its version and digest;
       # the harness finds it built, and builds it itself when this step did not run
       - if: contains(matrix.part.launches, 'ssh-newclient') || contains(matrix.part.launches, '@ssh')
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/remote-oss
           key: openssh-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/install-openssh') }}
@@ -655,7 +685,7 @@ jobs:
     # 30 minutes keeps its margin.
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
       # the containerd image store, the one Docker 29 uses by default and the image-build rows are written against, and a
