@@ -201,7 +201,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
-      # a release tag names a shipped package at its manifest's version, or the run stops before anything is packed (#3365)
+      # a release tag names a shipped package at its manifest's version, with a CHANGELOG section for that version, or the
+      # run stops before anything is packed (#3365)
       - id: release
         if: github.ref_type == 'tag'
         run: node tools/release-tag.ts "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
@@ -241,12 +242,15 @@ jobs:
         env:
           # a release's VSIX names its tag in the README's links, so they keep that release's files (#3365)
           REMOTE_OSS_RELEASE_REF: ${{ github.ref_type == 'tag' && github.ref_name || 'HEAD' }}
-      # the tag's VSIX, as packed and checked above, for the release workflow (publish.yml) to publish (#3365)
+      # the tag's VSIX, as packed and checked above, with its release's notes and title, for publish.yml (#3365)
       - if: github.ref_type == 'tag'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-vsix
-          path: ${{ steps.release.outputs.vsix }}
+          path: |
+            ${{ steps.release.outputs.vsix }}
+            ${{ steps.release.outputs.notes }}
+            ${{ steps.release.outputs.title }}
           if-no-files-found: error
           retention-days: 7
 
