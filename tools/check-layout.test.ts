@@ -160,6 +160,30 @@ describe('check-layout', () => {
     ]);
   });
 
+  it('reports a .vscodeignore that leaves out a CHANGELOG.md the package has, and accepts one that keeps it', () => {
+    workspace.writeManifest('remote-ssh', {
+      publisher: 'remote-oss',
+      engines: {vscode: '^1.125.0'},
+    });
+    workspace.write('packages/remote-ssh/LICENSE', 'text\n');
+    workspace.write('packages/remote-ssh/CHANGELOG.md', '# Changelog\n');
+    workspace.write('packages/remote-ssh/.vscodeignore', '**\n!LICENSE\n');
+    const leftOut = checkLayout(workspace.root);
+    workspace.write(
+      'packages/remote-ssh/.vscodeignore',
+      '**\n!LICENSE\n!CHANGELOG.md\n',
+    );
+    deepStrictEqual(
+      [leftOut, checkLayout(workspace.root)],
+      [
+        [
+          'packages/remote-ssh/.vscodeignore leaves CHANGELOG.md out of the package',
+        ],
+        [],
+      ],
+    );
+  });
+
   it('reports a repository without vsce or a lockfile', () => {
     workspace.write('package.json', {name: 'root', private: true});
     deepStrictEqual(checkLayout(workspace.root), [
