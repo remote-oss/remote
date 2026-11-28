@@ -4,6 +4,11 @@
   "publisher": "remote-oss",
   "description": "%description%",
   "version": "0.1.0",
+  "icon": "icon.png",
+  "galleryBanner": {
+    "color": "#CF8A00",
+    "theme": "dark"
+  },
   "private": true,
   "license": "MIT",
   "repository": {

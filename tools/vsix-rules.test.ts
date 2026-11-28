@@ -3,6 +3,7 @@ import {EDITOR_ENGINE} from './editor-floor.ts';
 import {
   BASE_BUNDLE_LEFT_OUT,
   BUNDLED_DEPENDENCY_FOLDERS,
+  GALLERY_BANNER_COLOURS,
   SHIPPED_EXTENSION_IDS,
   vsixProblems,
 } from './vsix-rules.ts';
@@ -281,6 +282,43 @@ describe('vsix-rules', () => {
     );
   });
 
+  it('tooling-95: a galleryBanner off the table colour is a problem, and the table colour, or none, passes', () => {
+    deepStrictEqual(
+      [
+        vsixProblems(
+          'remote-ssh',
+          {...manifest, galleryBanner: {color: '#123456', theme: 'dark'}},
+          files,
+        ),
+        vsixProblems(
+          'remote-ssh',
+          {...manifest, galleryBanner: {color: '#CF8A00', theme: 'dark'}},
+          files,
+        ),
+        vsixProblems('remote-ssh', manifest, files),
+      ],
+      [
+        [
+          'packages/remote-ssh: the galleryBanner colour is #123456, the table holds #CF8A00',
+        ],
+        [],
+        [],
+      ],
+    );
+  });
+
+  it('tooling-95: the banner colour table is the user icon table, all seven extensions', () => {
+    deepStrictEqual(GALLERY_BANNER_COLOURS, {
+      'remote-oss.remote-containers': '#E2552B',
+      'remote-oss.remote-explorer': '#C9357F',
+      'remote-oss.vscode-remote-extensionpack': '#0E9F77',
+      'remote-oss.remote-server': '#4A5868',
+      'remote-oss.remote-ssh-edit': '#6B4FD8',
+      'remote-oss.remote-ssh': '#CF8A00',
+      'remote-oss.remote-wsl': '#1C7FD6',
+    });
+  });
+
   it('tooling-95: the shipped ids are the release one and 0.2 set, and WSL', () => {
     deepStrictEqual(SHIPPED_EXTENSION_IDS, [
       'remote-oss.remote-containers',
@@ -318,6 +356,31 @@ describe('vsix-rules', () => {
           'packages/remote-containers: remote-oss.remote-containers ships l10n/bundle.l10n.json, the English base table; only its locale bundles ship',
         ],
         [],
+        [],
+      ],
+    );
+  });
+
+  it('tooling-95: the l10n tables sit in the folder the manifest names, a table outside it is a problem, and no table passes', () => {
+    const wslManifest = {...manifest, name: 'remote-wsl', l10n: './l10n'};
+    deepStrictEqual(
+      [
+        vsixProblems('remote-wsl', wslManifest, [
+          ...files,
+          'l10n/bundle.l10n.json',
+          'l10n/bundle.l10n.de.json',
+        ]),
+        vsixProblems('remote-wsl', wslManifest, [
+          ...files,
+          'locales/bundle.l10n.de.json',
+        ]),
+        vsixProblems('remote-wsl', wslManifest, files),
+      ],
+      [
+        [],
+        [
+          'packages/remote-wsl: locales/bundle.l10n.de.json is an l10n table outside l10n, the folder the manifest names',
+        ],
         [],
       ],
     );
