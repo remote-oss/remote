@@ -104,6 +104,40 @@ describe('package-extensions', () => {
     );
   });
 
+  it('reads a repository url with and without the .git suffix as the same repository', () => {
+    deepStrictEqual(
+      [
+        'https://github.com/remote-oss/remote',
+        'https://github.com/remote-oss/remote.git',
+      ].map(url =>
+        baseUrlArguments({repository: {url, directory: 'packages/remote-ssh'}}),
+      ),
+      [
+        [
+          '--baseContentUrl',
+          'https://github.com/remote-oss/remote/blob/HEAD/packages/remote-ssh',
+          '--baseImagesUrl',
+          'https://github.com/remote-oss/remote/raw/HEAD/packages/remote-ssh',
+        ],
+        [
+          '--baseContentUrl',
+          'https://github.com/remote-oss/remote/blob/HEAD/packages/remote-ssh',
+          '--baseImagesUrl',
+          'https://github.com/remote-oss/remote/raw/HEAD/packages/remote-ssh',
+        ],
+      ],
+    );
+  });
+
+  it('gives vsce no base for a manifest whose repository has a url and no directory, which would put the links at the repository root', () => {
+    deepStrictEqual(
+      baseUrlArguments({
+        repository: {url: 'https://github.com/remote-oss/remote.git'},
+      }),
+      [],
+    );
+  });
+
   it('passes those flags on to vsce package for a manifest with a repository folder', () => {
     workspace.writeManifest('remote-a', {
       version: '1.2.3',
