@@ -56,6 +56,13 @@ function Complete-Step([string]$Status) {
 function Test-Program([string]$Name) {
   return $null -ne (Get-Command -Name $Name -CommandType Application -ErrorAction SilentlyContinue)
 }
+function Stop-ServerTree([int]$ServerId) {
+  if (Test-Program 'taskkill.exe') {
+    & taskkill.exe /PID $ServerId /T /F *> $null
+  } else {
+    Stop-Process -Id $ServerId -Force -ErrorAction SilentlyContinue
+  }
+}
 function New-Folder([string]$Path) {
   [void][System.IO.Directory]::CreateDirectory($Path)
 }

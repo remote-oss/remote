@@ -1833,7 +1833,10 @@ function isNewToken(parameters: ScriptParameters): boolean {
 }
 
 /** Stand-ins for the CIM cmdlets of the CLI's start: Create names process 999999, and `child` is what its children are. */
-function cliCimStub(child: 'present' | 'absent'): string {
+function cliCimStub(
+  child: 'present' | 'absent' | 'shortPath',
+  record = '',
+): string {
   return [
     'function New-CimInstance {',
     '  param($ClassName, [switch]$ClientOnly, $Property)',
@@ -1846,10 +1849,19 @@ function cliCimStub(child: 'present' | 'absent'): string {
     '}',
     'function Get-CimInstance {',
     '  param($ClassName, $Filter, $ErrorAction)',
-    child === 'present'
-      ? '  return [pscustomobject]@{ProcessId = $PID; ExecutablePath = $CLI_FILE}'
-      : '  return $null',
+    child === 'absent'
+      ? '  return $null'
+      : `  return [pscustomobject]@{ProcessId = $PID; Name = [System.IO.Path]::GetFileName($CLI_FILE); ExecutablePath = ${
+          child === 'shortPath' ? "'C:\\\\RUNNER~1\\\\cli.exe'" : '$CLI_FILE'
+        }}`,
     '}',
+    ...(record === ''
+      ? []
+      : [
+          'function Stop-ServerTree([int]$ServerId) {',
+          `  Add-Content -LiteralPath '${record}' -Value ('tree ' + $ServerId)`,
+          '}',
+        ]),
   ].join('\n');
 }
 
@@ -1867,8 +1879,71 @@ function cliStartedWith(stub: string): ResultBlock | 'none' {
   );
 }
 
+/** The CLI's start with the CIM calls of `child` stood in, the block it gave and the process trees it ended. */
+function cliStartedRecording(child: 'present' | 'absent' | 'shortPath'): {
+  block: ResultBlock | 'none';
+  trees: string[];
+} {
+  const host = powershellHost();
+  const parameters = cliParameters(host);
+  standInCli(host, parameters, READY_CLI);
+  const record = path.join(host.root, 'trees.txt');
+  const block = runOn(
+    host,
+    single('startCli'),
+    parameters,
+    {...CLI_VARIABLES, ComSpec: 'C:\\Windows\\System32\\cmd.exe'},
+    `${cliStub(host, THREE_PRINCIPALS, 4242)}\n${cliCimStub(child, record)}`,
+  );
+  return {
+    block,
+    trees: existsSync(record)
+      ? readFileSync(record, 'utf8').split('\n').filter(Boolean)
+      : [],
+  };
+}
+
 describe('the PowerShell CLI start, run under pwsh', function () {
   this.timeout(60000);
+
+  it('#3333: a CLI that does not show ends the whole tree of the process Create returned, not only that process', () => {
+    deepStrictEqual(cliStartedRecording('absent').trees, ['tree 999999']);
+  });
+
+  it('#3333: a CLI that shows under the wrapper is found by its name when the host lists its path with 8.3 short names, and no tree is ended', () => {
+    const {block, trees} = cliStartedRecording('shortPath');
+    deepStrictEqual(
+      [
+        factsOf(block, ['cli.startDetached']),
+        block !== 'none' && block.cliFacts.pid !== '999999',
+        trees,
+      ],
+      [{status: 'Ok', 'cli.startDetached': undefined}, true, []],
+    );
+  });
+
+  it('#3333: the CLI log is emptied and the server and CLI PID writes are made by Set-Content, which a constrained language mode allows', () => {
+    const parameters = parametersFor();
+    const startCli = scriptFor(
+      single('startCli'),
+      'powershell',
+      cliParameters(powershellHost()),
+    );
+    const start = scriptFor(single('start'), 'powershell', parameters);
+    deepStrictEqual(
+      [
+        startCli.includes(
+          "Set-Content -LiteralPath $CliLog -Value '' -NoNewline",
+        ),
+        startCli.includes('WriteAllText($CliLog'),
+        start.includes(
+          "Set-Content -LiteralPath $PID_FILE -Value ([string]$ServerProcess.Id + ' ' + [string]$ServerProcess.StartTime.Ticks) -NoNewline -Encoding ascii",
+        ),
+        start.includes('WriteAllText($PID_FILE'),
+      ],
+      [true, false, true, false],
+    );
+  });
 
   it('#3333: the CLI created through cmd is recorded by its own process, the child of the one Create returned', () => {
     const block = cliStartedWith(cliCimStub('present'));

@@ -37,6 +37,13 @@ const COMMON_FUNCTIONS: readonly string[] = [
   'function Test-Program([string]$Name) {',
   '  return $null -ne (Get-Command -Name $Name -CommandType Application -ErrorAction SilentlyContinue)',
   '}',
+  'function Stop-ServerTree([int]$ServerId) {',
+  "  if (Test-Program 'taskkill.exe') {",
+  '    & taskkill.exe /PID $ServerId /T /F *> $null',
+  '  } else {',
+  '    Stop-Process -Id $ServerId -Force -ErrorAction SilentlyContinue',
+  '  }',
+  '}',
   'function New-Folder([string]$Path) {',
   '  [void][System.IO.Directory]::CreateDirectory($Path)',
   '}',
@@ -378,13 +385,6 @@ const SECRET_TOKEN_FUNCTIONS: readonly string[] = [
  * processes show a program path, so no other user's process is touched.
  */
 const STOP_FUNCTIONS: readonly string[] = [
-  'function Stop-ServerTree([int]$ServerId) {',
-  "  if (Test-Program 'taskkill.exe') {",
-  '    & taskkill.exe /PID $ServerId /T /F *> $null',
-  '  } else {',
-  '    Stop-Process -Id $ServerId -Force -ErrorAction SilentlyContinue',
-  '  }',
-  '}',
   'function Stop-Servers {',
   "  foreach ($Recorded in @(Get-ChildItem -LiteralPath $DATA_DIR -Filter '.*.pid' -Force -File -ErrorAction SilentlyContinue)) {",
   '    $ServerProcess = Get-RecordedServer $Recorded.FullName',
@@ -437,10 +437,11 @@ const FOLDER_KIND_FUNCTIONS: readonly string[] = [
  * and is none where the host refuses to compile it.
  */
 const CLI_START_FUNCTIONS: readonly string[] = [
-  // The process of `$Path` that is a child of `$ParentId`, waited for up to 5 s, or nothing.
+  // The process named like the program at `$Path` that is a child of `$ParentId`, waited for up to 5 s, or nothing. The name
+  // is compared, not the path: a host may spell the path with 8.3 short names where the process lists its long form.
   'function Find-ChildProgram([int]$ParentId, [string]$Path) {',
   '  for ($Waited = 0; $Waited -lt 25; $Waited++) {',
-  "    $Child = @(Get-CimInstance -ClassName Win32_Process -Filter ('ParentProcessId=' + [string]$ParentId) -ErrorAction SilentlyContinue | Where-Object { [string]::Equals([string]$_.ExecutablePath, $Path, [System.StringComparison]::OrdinalIgnoreCase) })",
+  "    $Child = @(Get-CimInstance -ClassName Win32_Process -Filter ('ParentProcessId=' + [string]$ParentId) -ErrorAction SilentlyContinue | Where-Object { [string]::Equals([string]$_.Name, [System.IO.Path]::GetFileName($Path), [System.StringComparison]::OrdinalIgnoreCase) })",
   '    if ($Child.Count -gt 0) {',
   '      return Get-Process -Id ([int]$Child[0].ProcessId) -ErrorAction SilentlyContinue',
   '    }',
