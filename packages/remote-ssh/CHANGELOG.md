@@ -39,7 +39,7 @@ need to run next to the code run on the host.
   finish, and the connect fails.
 - `remote.SSH.serverInstallPath` accepts `~` and paths that start with `~/`, for your home folder on the host.
 - With `remote.SSH.localServerDownload`, the server is copied over your connection and installed once the copy is
-  complete, and nothing of the copy is left on the host.
+  complete, and no marker file or download folder of the copy is left on the host.
 - In socket mode, one server socket per host is reused across reloads and windows.
 - "Open Setting" in the dialog about the server's download source opens your user settings file at the setting.
 - The log shows any run of 32 or more letters, digits, `_` or `-` as `[redacted]`, except commit ids, digests and key
