@@ -33,7 +33,7 @@ The relay is `brief-relay.md`, and the host is `brief-agent.md`.
     hosted runner confirms this before §8's rows rely on it; the fallback is a local DNS for the run's domain;
   - the editor gets the run's CA as `NODE_EXTRA_CA_CERTS` in its environment, never `NODE_TLS_REJECT_UNAUTHORIZED`.
     The local proxy inherits that environment, so its `https` and the client leg's TLS both trust it. The skeleton card's first row proves it
-    with a management-client `GET`.
+    with a `GET` through the window's REST client, and the client leg with its first open.
 - **The management calls** (`ruling-3346-network`): the listing, a tunnel's get, its connect token, `/userlimits`
   and delete run **in the window**, over the editor's fetch through an injected HTTP port (transport-and-server
   contracts §5, the user's network rule). So the editor's proxy settings, system proxy and PAC apply, as F-8101
