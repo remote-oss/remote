@@ -1,7 +1,7 @@
 /**
  * @fileoverview vsix-rules: the release's packaging rules checked against each VSIX's manifest and file list before
- * `vsce package` runs: the MIT licence, no terms or notices files, the shipped identity, the editor floor and the
- * icon.
+ * `vsce package` runs: the MIT licence, no terms or notices files, the shipped identity, the editor floor, the icon and the l10n folder
+ * the manifest names.
  */
 
 import {EDITOR_ENGINE} from './editor-floor.ts';
@@ -28,13 +28,39 @@ export const BASE_BUNDLE_LEFT_OUT: readonly string[] = [
   'remote-oss.remote-containers',
 ];
 
+/**
+ * The marketplace banner colour of each shipped extension, from the user's icon table: a manifest that declares a
+ * `galleryBanner` must hold the colour of its own extension.
+ */
+export const GALLERY_BANNER_COLOURS: Readonly<Record<string, string>> = {
+  'remote-oss.remote-containers': '#E2552B',
+  'remote-oss.remote-explorer': '#C9357F',
+  'remote-oss.vscode-remote-extensionpack': '#0E9F77',
+  'remote-oss.remote-server': '#4A5868',
+  'remote-oss.remote-ssh-edit': '#6B4FD8',
+  'remote-oss.remote-ssh': '#CF8A00',
+  'remote-oss.remote-wsl': '#1C7FD6',
+};
+
 /** The manifest fields the rules read. */
 export interface VsixManifest {
   name?: string;
   publisher?: string;
   license?: string;
   icon?: string;
+  l10n?: string;
+  galleryBanner?: {color?: string; theme?: string};
   engines?: {vscode?: string};
+}
+
+/** Whether the file's base name is an l10n table by the VS Code naming: the base table or a locale bundle. */
+function isL10nTable(file: string): boolean {
+  return /^bundle\.l10n(\..+)?\.json$/u.test(baseName(file));
+}
+
+/** The l10n folder the manifest names, without a leading `./` or a trailing `/`. */
+function namedL10nFolder(declared: string): string {
+  return declared.replace(/^\.\//u, '').replace(/\/$/u, '');
 }
 
 /** The base name of a listed file. */
@@ -122,6 +148,24 @@ export function vsixProblems(
       problems.push(
         `packages/${folder}: the icon ${manifest.icon} is not a PNG`,
       );
+    }
+  }
+  if (manifest.galleryBanner !== undefined) {
+    const colour = GALLERY_BANNER_COLOURS[extensionId];
+    if (colour !== undefined && manifest.galleryBanner.color !== colour) {
+      problems.push(
+        `packages/${folder}: the galleryBanner colour is ${manifest.galleryBanner.color ?? 'none'}, the table holds ${colour}`,
+      );
+    }
+  }
+  if (manifest.l10n !== undefined) {
+    const l10nFolder = namedL10nFolder(manifest.l10n);
+    for (const file of files) {
+      if (isL10nTable(file) && !file.startsWith(`${l10nFolder}/`)) {
+        problems.push(
+          `packages/${folder}: ${file} is an l10n table outside ${l10nFolder}, the folder the manifest names`,
+        );
+      }
     }
   }
   if (

@@ -24,6 +24,7 @@ describe('public-surface', () => {
   });
 
   const FILES = [
+    'icon.svg',
     'README.md',
     'CHANGELOG.md',
     'package.nls.json',
@@ -167,6 +168,25 @@ describe('public-surface', () => {
         problem.slice(0, problem.indexOf(' is wording')),
       ),
       ["docs/remote-ssh/connect.md:1: 'worker'"],
+    );
+  });
+
+  it('checks the documentation assets under docs/, the hero images of #3369 among them', () => {
+    workspace.write('docs/assets/hero.svg', '<svg>the worker</svg>\n');
+    deepStrictEqual(
+      checkPublicSurface(workspace.root).map(problem =>
+        problem.slice(0, problem.indexOf(' is wording')),
+      ),
+      ["docs/assets/hero.svg:1: 'worker'"],
+    );
+  });
+
+  it('ruling-3361-icons: the repository icon sources and documentation assets hold no process wording and no foreign address', () => {
+    deepStrictEqual(
+      checkPublicSurface(REPOSITORY_ROOT).filter(problem =>
+        /icon\.svg$|docs\/assets\//.test(problem),
+      ),
+      [],
     );
   });
 

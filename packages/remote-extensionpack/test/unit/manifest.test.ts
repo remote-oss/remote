@@ -362,7 +362,14 @@ describe('the pack’s package (card pack-01)', () => {
         ),
       ],
       [
-        ['**', '!package.json', '!package.nls*.json', '!README.md', '!LICENSE'],
+        [
+          '**',
+          '!package.json',
+          '!package.nls*.json',
+          '!README.md',
+          '!LICENSE',
+          '!icon.png',
+        ],
         true,
         true,
         [],

@@ -23,6 +23,9 @@ import {
 const PACKAGE_FILES =
   /^(README.*|CHANGELOG.*|package(\.nls.*)?\.json|language-configuration\.json)$/;
 
+/** The package's icon source beside its shipped PNG: text, so it is scanned like the shipped text; the PNG is binary and no scan reads it. */
+const PACKAGE_ICON_SOURCE = /^icon\.svg$/;
+
 /** The folders of a package whose files all ship. */
 const PACKAGE_FOLDERS = ['l10n', 'syntaxes', 'translations'];
 
@@ -65,7 +68,12 @@ function surfaceFiles(root: string): string[] {
     const directory = path.join(root, 'packages', folder);
     absolute.push(
       ...sortedEntries(directory)
-        .filter(entry => entry.isFile() && PACKAGE_FILES.test(entry.name))
+        .filter(
+          entry =>
+            entry.isFile() &&
+            (PACKAGE_FILES.test(entry.name) ||
+              PACKAGE_ICON_SOURCE.test(entry.name)),
+        )
         .map(entry => path.join(directory, entry.name)),
       ...PACKAGE_FOLDERS.flatMap(name =>
         filesBelow(path.join(directory, name)),
