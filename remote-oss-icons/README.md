@@ -1,0 +1,36 @@
+# remote-oss extension icons
+
+Seven icons, one per extension. Each is a round badge with a ring edge and a two-tone pictogram on a colour of its own.
+
+## What is here
+
+- `packages/<folder>/icon.png`: the icon at 256 × 256, laid out like the repository so the tree can be copied over `packages/`.
+- `source/<folder>.svg`: the vector sources.
+- `large/<folder>-512.png`: 512 × 512 copies for READMEs and listings.
+
+| Folder | Extension | Pictogram | Badge colour |
+|---|---|---|---|
+| `remote-extensionpack` | Remote Development | Satellite dish | `#0E9F77` |
+| `remote-containers` | Dev Containers | Shipping container | `#E2552B` |
+| `remote-ssh` | Remote - SSH | Key | `#CF8A00` |
+| `remote-ssh-edit` | Remote - SSH: Editing Configuration Files | Gear with a keyhole | `#6B4FD8` |
+| `remote-explorer` | Remote Explorer | Compass | `#C9357F` |
+| `remote-wsl` | WSL | Penguin in a window | `#1C7FD6` |
+| `remote-server` | Remote - Tunnels | Road into a hillside tunnel | `#4A5868` |
+
+## Wiring an icon into a package
+
+1. Copy `packages/<folder>/icon.png` to the package root.
+2. Add `"icon": "icon.png"` to the package's `package.json`.
+3. Add `!icon.png` to the package's `.vscodeignore`, which leaves everything out unless it is listed.
+
+`tools/vsix-rules.ts` already checks that a declared icon is a PNG and is in the VSIX.
+`remote-wsl` has no `.vscodeignore` yet and `remote-server` is still a placeholder manifest, so those two icons wait for their packaging.
+
+The badge colours also work as `galleryBanner.color` (with `"theme": "dark"`) if the listing header should match the icon.
+
+## Regenerating a PNG
+
+```sh
+rsvg-convert -w 256 -h 256 source/remote-ssh.svg -o packages/remote-ssh/icon.png
+```
