@@ -18,6 +18,10 @@
  * inside the checkout that names one of them in the run's download cache, or a folder they are in, fails the check,
  * and so does any path outside the checkout that is not on the check's list of outside cache paths, since the check
  * cannot place it. The cache steps of the composite actions under `.github/actions` are read as the workflows' are.
+ *
+ * Every action a step uses, and every workflow a job calls, is a local path or is pinned to a commit's full sha: a tag
+ * or a branch can be moved to other code under the same name, and a release tag's run builds the VSIX that ships
+ * behind them (#3365). The composite actions' steps are read the same way.
  */
 
 import {existsSync, readdirSync, readFileSync} from 'node:fs';
@@ -246,15 +250,15 @@ function cachePathProblems(
   );
 }
 
-/** A step as the cache rule reads it. */
+/** A step as the cache and pin rules read it. */
 interface CacheStep {
   uses?: unknown;
   with?: {path?: unknown};
 }
 
-/** A workflow or a composite action, as the cache rule reads it. */
+/** A workflow or a composite action, as the cache and pin rules read it. */
 interface CacheDocument {
-  jobs?: Record<string, {steps?: CacheStep[]}>;
+  jobs?: Record<string, {uses?: unknown; steps?: CacheStep[]}>;
   runs?: {steps?: CacheStep[]};
 }
 
@@ -295,6 +299,36 @@ export function cliArchivesCacheProblems(file: string, text: string): string[] {
             )
         : [],
   );
+}
+
+/** An action or a called workflow pinned to a commit: `<owner>/<repository>[/<path>]@<full sha>`. */
+const PINNED_USE = /^[\w.-]+\/[\w.-]+(?:\/[\w./-]+)?@[0-9a-f]{40}$/;
+
+/**
+ * What is wrong with the workflow or composite action `file` whose text is `text` in its pins: each `uses` of a step,
+ * or of a job that calls a workflow, that names neither a local path (`./`) nor a commit's full sha.
+ */
+export function unpinnedUseProblems(file: string, text: string): string[] {
+  const document = (parseYaml(text) ?? {}) as CacheDocument;
+  return [
+    ...Object.entries(document.jobs ?? {}).map(
+      ([name, job]): [string, unknown] => [`jobs.${name}`, job.uses],
+    ),
+    ...stepsOf(document).map(([where, step]): [string, unknown] => [
+      where,
+      step.uses,
+    ]),
+  ]
+    .filter(
+      ([, use]) =>
+        use !== undefined &&
+        (typeof use !== 'string' ||
+          (!use.startsWith('./') && !PINNED_USE.test(use))),
+    )
+    .map(
+      ([where, use]) =>
+        `${file}: ${where}.uses is ${String(use)}, which isn't pinned to a commit's full sha`,
+    );
 }
 
 /**
@@ -405,8 +439,9 @@ export function workflowTokenProblems(file: string, text: string): string[] {
 }
 
 /**
- * The problems of every workflow under `root`'s `.github/workflows`: its tokens, the reach of the CLI archives' secret
- * and its caches' reach of their bytes; then those of the caches of every composite action under `.github/actions`.
+ * The problems of every workflow under `root`'s `.github/workflows`: its tokens, the reach of the confined secrets, its
+ * caches' reach of the CLI archives' bytes and its pins; then those of the caches and the pins of every composite
+ * action under `.github/actions`.
  */
 export function workflowsTokenProblems(root: string): string[] {
   const folder = path.join(root, WORKFLOWS);
@@ -420,12 +455,14 @@ export function workflowsTokenProblems(root: string): string[] {
         ...workflowTokenProblems(file, text),
         ...confinedSecretProblems(file, text),
         ...cliArchivesCacheProblems(file, text),
+        ...unpinnedUseProblems(file, text),
       ];
     })
     .concat(
-      actionFilesOf(root).flatMap(([file, text]) =>
-        cliArchivesCacheProblems(file, text),
-      ),
+      actionFilesOf(root).flatMap(([file, text]) => [
+        ...cliArchivesCacheProblems(file, text),
+        ...unpinnedUseProblems(file, text),
+      ]),
     );
 }
 

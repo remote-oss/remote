@@ -5,6 +5,7 @@ import {parse as parseYaml} from 'yaml';
 import {
   cliArchivesCacheProblems,
   confinedSecretProblems,
+  unpinnedUseProblems,
   workflowsTokenProblems,
   workflowTokenProblems,
 } from './check-workflow-tokens.ts';
@@ -224,7 +225,7 @@ describe('check-workflow-tokens: the reach of the CLI archives’ secret', () =>
     );
   });
 
-  it('#3365: the env of a step that runs ovsx may read the Open VSX token, and the CLI archives’ step may not', () => {
+  it('#3365: the env of a step that runs ovsx may read the Open VSX token, and neither the CLI archives’ step, a job env nor another npx step may', () => {
     const token = '${{ secrets.OVSX_PAT }}';
     deepStrictEqual(
       [
@@ -246,6 +247,12 @@ describe('check-workflow-tokens: the reach of the CLI archives’ secret', () =>
             `    runs-on: x\n    env:\n      OVSX_PAT: ${token}\n    steps:\n      - run: npx --yes ovsx@1.4.0 publish "$VSIX"\n`,
           ),
         ),
+        confinedSecretProblems(
+          'w.yml',
+          secretWorkflow(
+            `    runs-on: x\n    steps:\n      - run: npx --yes other@1.0.0 "$VSIX"\n        env:\n          OVSX_PAT: ${token}\n`,
+          ),
+        ),
       ],
       [
         [],
@@ -255,6 +262,37 @@ describe('check-workflow-tokens: the reach of the CLI archives’ secret', () =>
         [
           'w.yml: jobs.run.env.OVSX_PAT reads secrets.OVSX_PAT, which only the env of the steps that run ovsx may',
         ],
+        [
+          'w.yml: jobs.run.steps.0.env.OVSX_PAT reads secrets.OVSX_PAT, which only the env of the steps that run ovsx may',
+        ],
+      ],
+    );
+  });
+
+  it("#3365: every uses is a local path or a commit's full sha: a tag, a branch, a short sha, an image, a called workflow by tag and a non-string fail, in a workflow and a composite action", () => {
+    const sha = 'a'.repeat(40);
+    const unpinned = "which isn't pinned to a commit's full sha";
+    deepStrictEqual(
+      [
+        unpinnedUseProblems(
+          'w.yml',
+          `on: push\njobs:\n  call:\n    uses: o/r/.github/workflows/x.yml@v1\n  pinned:\n    uses: o/r/.github/workflows/x.yml@${sha}\n  build:\n    runs-on: x\n    steps:\n      - uses: actions/checkout@v7\n      - uses: actions/checkout@main\n      - uses: actions/checkout@3d3c42e\n      - uses: docker://alpine:3\n      - uses: 7\n      - uses: actions/checkout@${sha}\n      - uses: ./.github/actions/setup-pnpm\n      - run: true\n`,
+        ),
+        unpinnedUseProblems(
+          'action.yml',
+          `runs:\n  using: composite\n  steps:\n    - uses: pnpm/action-setup@v6\n    - uses: actions/setup-node@${sha}\n`,
+        ),
+      ],
+      [
+        [
+          `w.yml: jobs.call.uses is o/r/.github/workflows/x.yml@v1, ${unpinned}`,
+          `w.yml: jobs.build.steps.0.uses is actions/checkout@v7, ${unpinned}`,
+          `w.yml: jobs.build.steps.1.uses is actions/checkout@main, ${unpinned}`,
+          `w.yml: jobs.build.steps.2.uses is actions/checkout@3d3c42e, ${unpinned}`,
+          `w.yml: jobs.build.steps.3.uses is docker://alpine:3, ${unpinned}`,
+          `w.yml: jobs.build.steps.4.uses is 7, ${unpinned}`,
+        ],
+        [`action.yml: runs.steps.0.uses is pnpm/action-setup@v6, ${unpinned}`],
       ],
     );
   });
@@ -469,7 +507,7 @@ describe('check-workflow-tokens: no cache holds the CLI archives (card #3197)', 
       for (const [file, cachePath] of actions) {
         workspace.write(
           file,
-          `runs:\n  using: composite\n  steps:\n    - uses: actions/cache@v6\n      with:\n        path: ${cachePath}\n        key: k\n`,
+          `runs:\n  using: composite\n  steps:\n    - uses: actions/cache@${'c'.repeat(40)}\n      with:\n        path: ${cachePath}\n        key: k\n`,
         );
       }
       deepStrictEqual(
@@ -551,7 +589,7 @@ describe('check-workflow-tokens: no cache holds the CLI archives (card #3197)', 
       jobs.map(() => [
         'pnpm install --frozen-lockfile',
         'node tools/vscodium-pins-key.ts >> "$GITHUB_OUTPUT"',
-        'actions/cache@v6',
+        'actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9',
         {
           path: '.vscode-test/downloads/VSCodium-*\n.vscode-test/downloads/vscodium-reh-*\n',
           key: 'vscodium-archives-${{ runner.os }}-${{ runner.arch }}-${{ steps.vscodium-pins.outputs.key }}',

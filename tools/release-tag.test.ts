@@ -1,7 +1,10 @@
 import {deepStrictEqual} from 'node:assert';
+import {spawnSync} from 'node:child_process';
 import {existsSync, readFileSync} from 'node:fs';
 import path from 'node:path';
-import {releaseOf, writeRelease} from './release-tag.ts';
+import {mainProblem, releaseOf, writeRelease} from './release-tag.ts';
+import {packageFolders, REPOSITORY_ROOT} from './repository.ts';
+import {SHIPPED_EXTENSION_IDS} from './vsix-rules.ts';
 import {TemporaryWorkspace} from './temporary-workspace.ts';
 
 describe('release-tag (card #3365)', () => {
@@ -20,8 +23,48 @@ describe('release-tag (card #3365)', () => {
     });
   }
 
+  /** Runs git in the workspace, a scratch repository with its own identity and no global or system configuration. */
+  function git(...gitArguments: string[]): void {
+    spawnSync(
+      'git',
+      [
+        '-c',
+        'user.name=release-tag',
+        '-c',
+        'user.email=release-tag@example.invalid',
+        '-c',
+        'commit.gpgsign=false',
+        ...gitArguments,
+      ],
+      {
+        cwd: workspace.root,
+        env: {
+          ...process.env,
+          GIT_CONFIG_NOSYSTEM: '1',
+          GIT_CONFIG_GLOBAL: '/dev/null',
+        },
+      },
+    );
+  }
+
+  /** Makes the workspace a repository whose one commit holds its files and is main as a tag's run fetches it. */
+  function commitOnMain(): void {
+    git('init', '-q', '-b', 'main');
+    git('add', '-A');
+    git('commit', '-q', '-m', 'one');
+    git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  }
+
   beforeEach(() => {
     workspace = new TemporaryWorkspace('release-tag');
+    workspace.write('tools/release-packages.json', [
+      'remote-containers',
+      'remote-explorer',
+      'remote-extensionpack',
+      'remote-other',
+      'remote-ssh',
+      'remote-ssh-edit',
+    ]);
     writeShipped('remote-ssh', '0.1.0', 'Remote - SSH');
     workspace.write(
       'packages/remote-ssh/CHANGELOG.md',
@@ -73,6 +116,59 @@ describe('release-tag (card #3365)', () => {
     );
   });
 
+  it("takes the package's own CHANGELOG over docs/<folder>'s when both exist", () => {
+    workspace.write(
+      'docs/remote-ssh/CHANGELOG.md',
+      '## 0.1.0\n\nThe docs copy.\n',
+    );
+    deepStrictEqual(
+      (releaseOf(workspace.root, 'remote-ssh-v0.1.0') as {notes: string}).notes,
+      "### What's in this release\n\nSSH hosts.",
+    );
+  });
+
+  it('refuses a package that tools/release-packages.json does not list, shipped or not: Remote - WSL and the server at 0.0.0', () => {
+    writeShipped('remote-wsl', '0.0.0', 'WSL');
+    workspace.write('packages/remote-wsl/CHANGELOG.md', '## 0.0.0\n\nWSL.\n');
+    workspace.writeManifest('remote-server', {version: '0.0.0'});
+    deepStrictEqual(
+      [
+        releaseOf(workspace.root, 'remote-wsl-v0.0.0'),
+        releaseOf(workspace.root, 'remote-server-v0.0.0'),
+      ],
+      [
+        "remote-wsl-v0.0.0 names packages/remote-wsl, which tools/release-packages.json doesn't list as releasable",
+        "remote-server-v0.0.0 names packages/remote-server, which tools/release-packages.json doesn't list as releasable",
+      ],
+    );
+  });
+
+  it("the repository's releasable packages are folders of shipped extensions", () => {
+    const releasable = JSON.parse(
+      readFileSync(
+        path.join(REPOSITORY_ROOT, 'tools', 'release-packages.json'),
+        'utf8',
+      ),
+    ) as string[];
+    deepStrictEqual(
+      releasable.filter(folder => {
+        if (!packageFolders(REPOSITORY_ROOT).includes(folder)) {
+          return true;
+        }
+        const manifest = JSON.parse(
+          readFileSync(
+            path.join(REPOSITORY_ROOT, 'packages', folder, 'package.json'),
+            'utf8',
+          ),
+        ) as {publisher?: string; name?: string};
+        return !SHIPPED_EXTENSION_IDS.includes(
+          `${String(manifest.publisher)}.${String(manifest.name)}`,
+        );
+      }),
+      [],
+    );
+  });
+
   it('takes a pre-release version as the manifest and the CHANGELOG hold it', () => {
     writeShipped('remote-ssh', '0.1.0-rc.1', 'Remote - SSH');
     workspace.write(
@@ -92,6 +188,7 @@ describe('release-tag (card #3365)', () => {
       [
         releaseOf(workspace.root, 'suite-scope-v1'),
         releaseOf(workspace.root, 'remote-ssh-0.1.0'),
+        releaseOf(workspace.root, 'x\nremote-ssh-v0.1.0'),
         releaseOf(workspace.root, 'vscode-remote-extensionpack-v0.1.0'),
         releaseOf(workspace.root, 'packages/remote-ssh-v0.1.0'),
         releaseOf(workspace.root, 'remote-other-v0.1.0'),
@@ -100,6 +197,7 @@ describe('release-tag (card #3365)', () => {
       [
         'suite-scope-v1 is no release tag: a tag is <folder>-v<version>',
         'remote-ssh-0.1.0 is no release tag: a tag is <folder>-v<version>',
+        'x\nremote-ssh-v0.1.0 is no release tag: a tag is <folder>-v<version>',
         'vscode-remote-extensionpack-v0.1.0 names no package: there is no folder packages/vscode-remote-extensionpack',
         'packages/remote-ssh-v0.1.0 names no package: there is no folder packages/packages/remote-ssh',
         "remote-other-v0.1.0 names packages/remote-other, which the release doesn't ship",
@@ -136,6 +234,7 @@ describe('release-tag (card #3365)', () => {
 
   it("writes a release's notes and title beside its VSIX and gives the step's outputs, and writes nothing for a refused tag", () => {
     const notesFile = path.join(workspace.root, 'dist', 'release-notes.md');
+    commitOnMain();
     const refused = writeRelease(workspace.root, 'remote-ssh-v0.2.0');
     const refusedWrote = existsSync(notesFile);
     deepStrictEqual(
@@ -160,6 +259,32 @@ describe('release-tag (card #3365)', () => {
         ],
         "### What's in this release\n\nSSH hosts.\n",
         'Remote - SSH 0.1.0',
+      ],
+    );
+  });
+
+  it('#3365: refuses a commit that is not on main, and one whose ancestry git cannot tell, before it writes anything', () => {
+    git('init', '-q', '-b', 'main');
+    git('add', '-A');
+    git('commit', '-q', '-m', 'one');
+    const unknown = String(mainProblem(workspace.root, 'remote-ssh-v0.1.0'));
+    git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+    const onMain = mainProblem(workspace.root, 'remote-ssh-v0.1.0');
+    git('commit', '-q', '--allow-empty', '-m', 'two, on a branch of its own');
+    deepStrictEqual(
+      [
+        unknown.startsWith(
+          "remote-ssh-v0.1.0: git can't tell whether its commit is on main: ",
+        ),
+        onMain,
+        writeRelease(workspace.root, 'remote-ssh-v0.1.0'),
+        existsSync(path.join(workspace.root, 'dist')),
+      ],
+      [
+        true,
+        undefined,
+        'remote-ssh-v0.1.0: its commit is not on main (refs/remotes/origin/main)',
+        false,
       ],
     );
   });

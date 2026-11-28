@@ -49,6 +49,17 @@ function manifestOf(root: string, folder: string): Manifest | undefined {
     : undefined;
 }
 
+/** The variable a release tag's run names its tag in, for the base URLs (`ci.yml`'s package step sets it). */
+export const RELEASE_REF_VARIABLE = 'REMOTE_OSS_RELEASE_REF';
+
+/** The reference the base URLs name: the tag a release's run gives in `environment`, else `HEAD`. */
+export function releaseReferenceOf(
+  environment: Readonly<Record<string, string | undefined>>,
+): string {
+  const named = environment[RELEASE_REF_VARIABLE];
+  return named === undefined || named === '' ? 'HEAD' : named;
+}
+
 /**
  * The vsce flags that make the README's relative links and images resolve from the package's own folder of the
  * repository at `reference`, as they do on GitHub. vsce reads `repository.url` only, so without them `../../docs/x.md`
@@ -167,7 +178,7 @@ if (isMainModule(import.meta.url)) {
       REPOSITORY_ROOT,
       process.argv.slice(2),
       runVsce,
-      process.env.REMOTE_OSS_RELEASE_REF ?? 'HEAD',
+      releaseReferenceOf(process.env),
     )) {
       console.log(`package: ${outcome}`);
     }

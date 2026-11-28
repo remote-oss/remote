@@ -1,8 +1,15 @@
 import {deepStrictEqual, strictEqual, throws} from 'node:assert';
-import {existsSync} from 'node:fs';
+import {existsSync, readFileSync} from 'node:fs';
 import path from 'node:path';
 import {EDITOR_ENGINE} from './editor-floor.ts';
-import {baseUrlArguments, packageExtensions} from './package-extensions.ts';
+import {parse as parseYaml} from 'yaml';
+import {
+  baseUrlArguments,
+  packageExtensions,
+  RELEASE_REF_VARIABLE,
+  releaseReferenceOf,
+} from './package-extensions.ts';
+import {REPOSITORY_ROOT} from './repository.ts';
 import {TemporaryWorkspace} from './temporary-workspace.ts';
 
 describe('package-extensions', () => {
@@ -101,6 +108,29 @@ describe('package-extensions', () => {
         [],
         [],
       ],
+    );
+  });
+
+  it("#3365: takes the release reference from the run, HEAD when the variable is unset or empty, and ci.yml's package step sets that variable", () => {
+    const workflow = parseYaml(
+      readFileSync(
+        path.join(REPOSITORY_ROOT, '.github', 'workflows', 'ci.yml'),
+        'utf8',
+      ),
+    ) as {
+      jobs: {checks: {steps: Array<{run?: string; env?: object}>}};
+    };
+    const packageStep = workflow.jobs.checks.steps.find(step =>
+      step.run?.startsWith('pnpm package'),
+    );
+    deepStrictEqual(
+      [
+        releaseReferenceOf({}),
+        releaseReferenceOf({[RELEASE_REF_VARIABLE]: ''}),
+        releaseReferenceOf({[RELEASE_REF_VARIABLE]: 'remote-ssh-v0.1.0'}),
+        Object.keys(packageStep?.env ?? {}),
+      ],
+      ['HEAD', 'HEAD', 'remote-ssh-v0.1.0', [RELEASE_REF_VARIABLE]],
     );
   });
 
