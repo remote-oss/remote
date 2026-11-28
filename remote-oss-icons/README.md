@@ -1,6 +1,6 @@
 # remote-oss extension icons
 
-Seven icons, one per extension. Each is a round badge with a ring edge and a two-tone pictogram on a colour of its own.
+Eight icons, one per extension. Each is a round badge with a ring edge and a two-tone pictogram on a colour of its own.
 
 ## What is here
 
@@ -17,6 +17,7 @@ Seven icons, one per extension. Each is a round badge with a ring edge and a two
 | `remote-explorer` | Remote Explorer | Compass | `#C9357F` |
 | `remote-wsl` | WSL | Penguin in a window | `#1C7FD6` |
 | `remote-server` | Remote - Tunnels | Road into a hillside tunnel | `#4A5868` |
+| `remote-repositories` | Remote Repositories | Git branch in a cloud | `#5E9C1E` |
 
 ## Wiring an icon into a package
 
@@ -26,6 +27,7 @@ Seven icons, one per extension. Each is a round badge with a ring edge and a two
 
 `tools/vsix-rules.ts` already checks that a declared icon is a PNG and is in the VSIX.
 `remote-wsl` has no `.vscodeignore` yet and `remote-server` is still a placeholder manifest, so those two icons wait for their packaging.
+`remote-repositories` is not a folder in the repository yet; the name follows the layout rule that a folder is named after its extension id.
 
 The badge colours also work as `galleryBanner.color` (with `"theme": "dark"`) if the listing header should match the icon.
 
