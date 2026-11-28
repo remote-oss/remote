@@ -129,6 +129,19 @@ describe('the install folder setting', () => {
     });
   }
 
+  it('F-2407: an absolute folder holding any printable ASCII character the setting does not allow is refused, keeping its value', () => {
+    const allowed = /[A-Za-z0-9/_. -]/;
+    const refused = [...Array(95).keys()]
+      .map(offset => String.fromCharCode(32 + offset))
+      .filter(character => !allowed.test(character));
+    deepStrictEqual(
+      refused.map(character =>
+        installFolderFor({devbox: `/a${character}b`}, 'devbox'),
+      ),
+      refused.map(character => ({kind: 'invalid', value: `/a${character}b`})),
+    );
+  });
+
   it('F-2407 BR-3, AC-8 (card #3204): a configured install folder with a drive letter is refused here, before the plan, though the shared test of an absolute host path accepts a drive and a separator', () => {
     const entries = ['C:\\vs', 'C:/vs', 'c:\\'];
     deepStrictEqual(
