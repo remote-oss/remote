@@ -896,16 +896,16 @@ describe('the manifest', () => {
     ]);
   });
 
-  it('containers-01, containers-30: the manifest has no browser entry or icon, and contributes the commands, their menus, the view with its welcome texts, the settings and the two edit-session entries', () => {
+  it('containers-01, containers-30, #3361: the manifest has no browser entry, its icon is icon.png, and it contributes the commands, their menus, the view with its welcome texts, the settings and the two edit-session entries', () => {
     deepStrictEqual(
       [
         'browser' in MANIFEST,
-        'icon' in MANIFEST,
+        MANIFEST.icon,
         Object.keys(MANIFEST.contributes as object),
       ],
       [
         false,
-        false,
+        'icon.png',
         [
           'commands',
           'menus',
