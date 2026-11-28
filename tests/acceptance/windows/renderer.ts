@@ -43,16 +43,16 @@ import {
 } from './page-protocol.ts';
 import {
   type AgentAnswer,
-  activatedSinceDeactivation,
   agentDescription,
+  answerOf,
   type DebugTarget,
   listedTargets,
   localPageAmong,
-  logTail,
   pageAmong,
   pagesDescription,
   portIn,
   REMEMBERED_PAGES,
+  restartDescription,
 } from './page-list.ts';
 
 /** How long a wait for the renderer lasts, in milliseconds. */
@@ -455,22 +455,15 @@ function agentsSinceDeactivation(name: string): string {
 
 /** The restart's facts of window `name`, which throw when a record or the log cannot be read. */
 function agentsSinceDeactivationOf(name: string): string {
-  const own = windowEvents(name);
-  const others = new Map(
-    windowNames()
-      .filter(other => other !== name)
-      .map(other => [other, windowEvents(other)] as const),
+  return restartDescription(
+    windowEvents(name),
+    new Map(
+      windowNames()
+        .filter(other => other !== name)
+        .map(other => [other, windowEvents(other)] as const),
+    ),
+    file => (existsSync(file) ? readFileSync(file, 'utf8') : undefined),
   );
-  const logFolder = own.findLast(each => each.event === 'activated')?.logFolder;
-  const logFile =
-    logFolder === undefined
-      ? undefined
-      : path.join(path.dirname(logFolder), 'exthost.log');
-  return `activated since its last deactivation: ${JSON.stringify(activatedSinceDeactivation(own, others))}; its extension host log: ${
-    logFile !== undefined && existsSync(logFile)
-      ? logTail(readFileSync(logFile, 'utf8'))
-      : 'not found'
-  }`;
 }
 
 /**
@@ -532,7 +525,7 @@ export async function pageOf(
         name,
         milliseconds - (Date.now() - started),
       );
-      answer = state === undefined ? 'gave no state' : 'gave its state';
+      answer = answerOf(state);
       if (state === undefined) {
         return undefined;
       }

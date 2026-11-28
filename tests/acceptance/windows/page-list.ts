@@ -5,6 +5,7 @@
  * agent is busy with a command that waits on a pick or a dialog still finds its page.
  */
 
+import {redact} from 'lib-log';
 import {existsSync, readFileSync} from 'node:fs';
 import path from 'node:path';
 import {NoAnswerError} from './page-protocol.ts';
@@ -128,14 +129,45 @@ export function activatedSinceDeactivation(
 const LOG_TAIL_LINES = 12;
 const LOG_TAIL_WIDTH = 200;
 
-/** The last lines of `text`, each cut at 200 characters, at most twelve, as one line with ` | ` between them. */
+/**
+ * The last lines of `text`, each cut at 200 characters, at most twelve, as one line with ` | ` between them. CI logs are
+ * public, so what is kept is redacted after the cap (R-26): a run of 32 or more word characters prints `[redacted]`.
+ */
 export function logTail(text: string): string {
-  return text
-    .split('\n')
-    .filter(line => line !== '')
-    .slice(-LOG_TAIL_LINES)
-    .map(line => cutTo(line, LOG_TAIL_WIDTH))
-    .join(' | ');
+  return redact(
+    text
+      .split('\n')
+      .filter(line => line !== '')
+      .slice(-LOG_TAIL_LINES)
+      .map(line => cutTo(line, LOG_TAIL_WIDTH))
+      .join(' | '),
+    [],
+  );
+}
+
+/** Whether the agent gave its state to the page choice: `state` is what the wait for it returned. */
+export function answerOf(state: object | undefined): AgentAnswer {
+  return state === undefined ? 'gave no state' : 'gave its state';
+}
+
+/**
+ * What a failure says of the window's restart: the windows whose agent activated after its last deactivation, and the
+ * tail of the extension host's log, `exthost.log` in the folder above the one its last `activated` reported. `readLog`
+ * gives a file's text, or nothing when there is none.
+ */
+export function restartDescription(
+  own: ReadonlyArray<TimedEvent & {logFolder?: string}>,
+  others: ReadonlyMap<string, readonly TimedEvent[]>,
+  readLog: (file: string) => string | undefined,
+): string {
+  const logFolder = own.findLast(each => each.event === 'activated')?.logFolder;
+  const logText =
+    logFolder === undefined
+      ? undefined
+      : readLog(path.join(path.dirname(logFolder), 'exthost.log'));
+  return `activated since its last deactivation: ${JSON.stringify(activatedSinceDeactivation(own, others))}; its extension host log: ${
+    logText === undefined ? 'not found' : logTail(logText)
+  }`;
 }
 
 /**
