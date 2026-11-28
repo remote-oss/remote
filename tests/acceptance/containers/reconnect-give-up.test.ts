@@ -1,6 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {
   closeWindow,
+  commandEventsSince,
   connectedToContainer,
   containersLog,
   devContainersOf,
@@ -468,7 +469,7 @@ describe('F-0502 reconnection and the give-up rules (card containers-43)', funct
           newPort: true,
           started: true,
         },
-        `the reload took ${String(seconds)} s from the click to the connected window (${spans}); the window every ${String(SAMPLE_MILLISECONDS / 1000)} s after the click: ${JSON.stringify(seen)}; the log since the click: ${JSON.stringify(logSince(reloadMark).filter(line => /Resolving Remote|Starting container|Starting VS Code Server|server listening|lifecycle commands finished|Reading configuration/.test(line)))}; ${labelNote('c43-five')}`,
+        `the reload took ${String(seconds)} s from the click to the connected window (${spans}); the window every ${String(SAMPLE_MILLISECONDS / 1000)} s after the click: ${JSON.stringify(seen)}; what the agent reported of the commands sent since the click: ${JSON.stringify(commandEventsSince(name, began))}; the log since the click: ${JSON.stringify(logSince(reloadMark).filter(line => /Resolving Remote|Starting container|Starting VS Code Server|server listening|lifecycle commands finished|Reading configuration/.test(line)))}; ${labelNote('c43-five')}`,
       );
     } finally {
       await removeContainers(folder);
