@@ -1,6 +1,6 @@
 # remote-oss extension icons
 
-Eight icons, one per extension. Each is a round badge with a ring edge and a two-tone pictogram on a colour of its own.
+Eight icons, one per extension, with the organization mark and a README hero. Each icon is a round badge with a ring edge and a two-tone pictogram on a colour of its own.
 
 ## What is here
 
@@ -30,6 +30,27 @@ Eight icons, one per extension. Each is a round badge with a ring edge and a two
 `remote-repositories` is not a folder in the repository yet; the name follows the layout rule that a folder is named after its extension id.
 
 The badge colours also work as `galleryBanner.color` (with `"theme": "dark"`) if the listing header should match the icon.
+
+## Organization mark
+
+A satellite inside a ring made of the eight badge colours.
+
+- `org/avatar-square-500.png`: a full-bleed square for the GitHub organization picture.
+- `org/mark-round-512.png`: the same mark as a round badge with transparent corners, matching the extension icons.
+- `org/avatar-square.svg` and `org/mark-round.svg`: the vector sources.
+
+## README hero
+
+- `hero/hero.png`: 2000 × 700, with rounded transparent corners so it sits on light and dark pages.
+- `hero/hero.svg`: the vector source. Its text is converted to outlines, so it needs no font.
+
+```html
+<p align="center">
+  <img src="hero.png" width="100%" alt="remote-oss: remote development for Code - OSS and the editors built on it">
+</p>
+```
+
+The wordmark and the line under it are part of the image. The line is trimmed from the first sentence of the repository README.
 
 ## Regenerating a PNG
 
