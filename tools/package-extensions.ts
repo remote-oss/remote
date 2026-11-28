@@ -32,6 +32,7 @@ interface Manifest {
   license?: string;
   icon?: string;
   engines?: {vscode?: string};
+  repository?: {url?: string; directory?: string};
 }
 
 /** Whether a manifest is a code-less pack: it lists an `extensionPack` and has no `main`, so there is no bundle to build. */
@@ -46,6 +47,28 @@ function manifestOf(root: string, folder: string): Manifest | undefined {
   return existsSync(file)
     ? (JSON.parse(readFileSync(file, 'utf8')) as Manifest)
     : undefined;
+}
+
+/**
+ * The vsce flags that make the README's relative links and images resolve from the package's own folder of the
+ * repository, as they do on GitHub. vsce reads `repository.url` only, so without them `../../docs/x.md` resolves from
+ * the repository's `blob/HEAD` and names a page that does not exist. None for a manifest with no GitHub repository.
+ */
+export function baseUrlArguments(manifest: Manifest): string[] {
+  const {url, directory} = manifest.repository ?? {};
+  const match = /^https:\/\/github\.com\/([^/]+\/[^/]+?)(?:\.git)?$/.exec(
+    url ?? '',
+  );
+  if (match === null || directory === undefined) {
+    return [];
+  }
+  const base = `https://github.com/${match[1] ?? ''}`;
+  return [
+    '--baseContentUrl',
+    `${base}/blob/HEAD/${directory}`,
+    '--baseImagesUrl',
+    `${base}/raw/HEAD/${directory}`,
+  ];
 }
 
 function runVsce(vsceArguments: string[], folder: string): string {
@@ -117,7 +140,16 @@ export function packageExtensions(
       `${manifest.name ?? folder}-${manifest.version ?? '0.0.0'}.vsix`,
     );
     mkdirSync(path.dirname(output), {recursive: true});
-    vsce(['package', '--no-dependencies', '--out', output], directory);
+    vsce(
+      [
+        'package',
+        '--no-dependencies',
+        ...baseUrlArguments(manifest),
+        '--out',
+        output,
+      ],
+      directory,
+    );
     outcomes.push(`${folder}: ${path.relative(root, output)}`);
   }
   return outcomes;

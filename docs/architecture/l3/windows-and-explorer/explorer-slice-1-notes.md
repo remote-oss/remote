@@ -7,7 +7,7 @@ the catalogue allows a reason only on `core` and `deferred` rows (dike on #931).
 
 - **The README names no other extension.** It says the extension stands down beside another Remote Explorer and should
   be installed directly, without naming that extension's id.
-  - F-5901 AC-14 names `ms-vscode.remote-explorer` (athena on #737; D-56, D-59).
+  - F-5901 AC-14 names `ms-vscode.remote-explorer` (athena on #737; D-56, D-59). Rows: `ruling-737-readme`.
 - **The extension's repository and issue tracker are the family's repository.** Its manifest names
   `remote-oss/remote`, with the folder `packages/remote-explorer`, and issues go to that repository's tracker, as the
   pack's and every other member's do.
