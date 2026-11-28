@@ -34,11 +34,11 @@ The relay is `brief-relay.md`, and the host is `brief-agent.md`.
   - the editor gets the run's CA as `NODE_EXTRA_CA_CERTS` in its environment, never `NODE_TLS_REJECT_UNAUTHORIZED`.
     The local proxy inherits that environment, so its `https` and the client leg's TLS both trust it. The skeleton card's first row proves it
     with a management-client `GET`.
-- **The management client:** the SDK's, with our domain as its custom domain (`[dev-tunnels]`
-  `ts/src/management/tunnelManagementHttpClient.ts:275`), at the relay's API version (brief-relay §2). Its HTTPS runs
-  in the local proxy (§5.1), so the editor's proxy settings don't reach it by themselves. The window passes
-  `http.proxy`, `http.proxyStrictSSL` and `http.noProxy` to the proxy at attach, and the proxy uses them for the
-  relay's HTTPS and the client leg's WebSocket (F-8203).
+- **The management calls** (`ruling-3346-network`): the listing, a tunnel's get, its connect token, `/userlimits`
+  and delete run **in the window**, over the editor's fetch through an injected HTTP port (transport-and-server
+  contracts §5, the user's network rule). So the editor's proxy settings, system proxy and PAC apply, as F-8101
+  AC-26 and F-8203 7.E5 and 7.E7 observe. The client is a small one of ours in `lib-tunnels`, over brief-relay §2's
+  shapes, at the relay's API version. It isn't the SDK's management client.
 
 ## 3. Sign-in (F-8102)
 
@@ -86,11 +86,15 @@ The relay is `brief-relay.md`, and the host is `brief-agent.md`.
   there, still in this extension only.
   - **How it starts:** lib-helper's detached start, on the editor's own runtime (`ELECTRON_RUN_AS_NODE`), running the
     extension's bundled proxy program.
-  - **Where its code lives** (`ruling-3340-proxy-package`): the proxy program, with the SDK client (§5.3) and the
-    management client (§2), is a **service** package, `packages/tunnel-proxy` (layout.md rule 5), bundled under
+  - **Where its code lives** (`ruling-3340-proxy-package`): the proxy program, with the SDK client (§5.3), is a
+    **service** package, `packages/tunnel-proxy` (layout.md rule 5), bundled under
     ADR-0016's bundle rules. The repository's build copies that bundle into the extension as `dist/proxy.js`, so
     `remote-server`'s manifest names no SDK package and its VSIX passes ADR-0008's public-surface scan. The window's
-    side (the messages, the lease and the proxy client) stays in `remote-server`, on lib-helper.
+    side (the messages, the lease, the proxy client and the management calls of §2) stays in `remote-server`, on
+    lib-helper and `lib-tunnels`, which holds the window-to-proxy protocol and the REST client.
+  - **Its network:** only the client leg. At each open the window hands it the tunnel, with its endpoints, and a
+    fresh connect token. Its WebSocket inherits the environment, as every spawned program does under the network
+    rule (`HTTPS_PROXY`, `NO_PROXY`). Nothing reads `http.proxy`.
   - **Its socket** is `vscode-tunneling-<16 hex>.sock`, a new random name each time, in the user's runtime folder
     (`$XDG_RUNTIME_DIR` on Linux, else lib-helper's endpoint folder; a named pipe on Windows).
   - **Its record:** the profile's proxy record goes in the same runtime folder, not global storage. lib-helper gains a
@@ -104,8 +108,8 @@ The relay is `brief-relay.md`, and the host is `brief-agent.md`.
   - **After the last tunnel window of the profile disconnects,** it ends within about a minute. It can outlive a
     window and the editor until then (AC-21, AC-29).
   - **A proxy that can't start** leaves the window failed with an error message and no modal dialog (AC-30).
-- **The window gives the proxy the GitHub session's token** over the owner-checked local socket (lib-helper's nonce).
-  The proxy uses it for the relay only, and never logs it (R-26).
+- **The GitHub session's token stays in the window,** which makes the management calls (§2). The proxy gets only each
+  open's connect token, over the owner-checked local socket (lib-helper's nonce), and never logs it (R-26).
 - **`serve` runs once per proxy:** at its first resolve, with the default-extension list effective then. A window that
   reuses the proxy reuses that server, so a changed list applies only after the proxy has ended (F-8104 AC-10).
 
@@ -195,7 +199,8 @@ For a per-tunnel limit, the current value is the highest count over the account'
   coverage line it doesn't name. daedalus replaces `C1` to `C11` with card numbers there as he cuts them.
 - **Client cards:**
   - **C1, the package and activation** (F-8001's desktop items, F-8901): manifest, activation, coexistence,
-    localisation, no telemetry, and `relay.json` (§2). The management client is C5's, in `tunnel-proxy`.
+    localisation, no telemetry, and `relay.json` (§2). The management calls are C3's, C4's and C8's, each over
+    `lib-tunnels`' REST client in the window.
   - **C2, sign-in** (F-8102): §3, Switch Account, `signIntoTunnelWithDifferentAccount`, and the providers answer.
   - **C3, Connect to Tunnel** (F-8101): its commands, menus, context keys, settings, and the picker with its groups,
     Learn More, Switch Account, the list's bound, Online and Offline, descriptions, and Create a Tunnel (§4).
@@ -203,8 +208,8 @@ For a per-tunnel limit, the current value is the highest count over the account'
     `deleteFolderFromHistory`, `unregisterTunnel`, `isConnectedToRemote`, `setActiveFolders`, and the folder history
     in global state (§4).
   - **C5, the local proxy** (§5.1): lib-helper's record-location option, the `tunnel-proxy` service package with the
-    SDK client (§5.3) and the management client (§2), the build's copy into the extension, its socket, sharing,
-    lifetime, the once-per-proxy `serve`, and the token hand-over.
+    SDK client (§5.3), `lib-tunnels`, the build's copy into the extension, its socket, sharing, lifetime, the
+    once-per-proxy `serve`, and the hand-over of each open's tunnel and connect token.
   - **C6, the resolver and the connected window** (F-8103, F-8104's client side): §5.2, progress, the output
     channel, the label formatter, Close Remote Connection, reconnection, and the connection's error paths.
   - **C7, forwarded ports** (F-8202): §6.
