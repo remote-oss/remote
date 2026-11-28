@@ -154,10 +154,11 @@ The relay is `brief-relay.md`, and the host is `brief-agent.md`.
     `ruling-3159-sdk-pin`), so the family has one SDK and one ssh. 1.3.50 already has `TunnelRelayTunnelClient`, so
     the client needs no other version. A later SDK move moves all three users (relay, agent, client) in one change.
   - **The bundle, per ADR-0016's bundle rules:** esbuild into `tunnel-proxy`'s bundle, with no native addon. The
-    connections package's WebSocket is the `websocket` package, whose two addons (`bufferutil`, `utf-8-validate`)
-    are left out, so it runs on its JavaScript paths. The build fails if the metafile names a `.node` file or
-    `node-gyp-build` (ADR-0002 rule 8). Every bundled package's licence goes into the extension's notices: the SDK
-    and ssh (MIT), `websocket` (Apache-2.0, with its `NOTICE` whole) and `es5-ext` (ISC), by ADR-0002 decision 8.
+    connections package's WebSocket is the `websocket` package, which requires two addon packages (`bufferutil`,
+    `utf-8-validate`); the bundle takes each one's JavaScript fallback (`fallback.js`), so it holds no native addon. The
+    build fails if the metafile names a `.node` file or `node-gyp-build` (ADR-0002 rule 8). Every bundled package's
+    licence goes into the extension's notices: the SDK and ssh (MIT), `websocket` (Apache-2.0, with its `NOTICE` whole),
+    `es5-ext` (ISC), and `bufferutil` and `utf-8-validate` (MIT), by ADR-0002 decision 8.
 
 ## 6. Forwarded ports (F-8202)
 
