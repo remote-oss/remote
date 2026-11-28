@@ -107,7 +107,10 @@ export function hasRuntimeCode(text: string): boolean {
   );
 }
 
-/** Whether `file` (relative to a unit) is a source the coverage run measures: not a test, a generated file, a fixture or a build output. */
+/**
+ * Whether `file` (relative to a unit) is a source the coverage run measures: not a test, a generated file, a fixture,
+ * a build output or an installed package (`tools/publish/node_modules`, once the publisher is installed).
+ */
 function isMeasuredSource(file: string): boolean {
   const segments = file.split(path.sep);
   return (
@@ -115,7 +118,8 @@ function isMeasuredSource(file: string): boolean {
     !file.endsWith('.test.ts') &&
     !file.endsWith('.generated.ts') &&
     !segments.includes('fixtures') &&
-    !segments.includes('.tsc')
+    !segments.includes('.tsc') &&
+    !segments.includes('node_modules')
   );
 }
 
@@ -238,6 +242,7 @@ export function measureUnit(
       '**/*.generated.ts',
       '**/fixtures/**',
       '**/.tsc/**',
+      '**/node_modules/**',
       ...excluded.map(file => path.join(relativeDirectory, file)),
     ].flatMap(pattern => ['--exclude', pattern]);
     const result = spawnSync(

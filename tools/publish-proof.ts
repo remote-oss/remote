@@ -31,10 +31,16 @@ interface Received {
   body: Buffer;
 }
 
+/**
+ * The version the stand-in registry reports: open-vsx.org's own (`GET /api/version`, 2026-11-28). ovsx sends the token
+ * in the query as well to a registry it reads as older than 1.3.0, so the proof is made against the current one.
+ */
+const REGISTRY_VERSION = 'v1.4.0-ef.1';
+
 /** The answer of the stand-in registry to `request`: its version, a publish, or no such call. */
 function answerOf(request: Received): [number, object] {
   if (request.pathname === '/api/version') {
-    return [200, {version: 'stand-in'}];
+    return [200, {version: REGISTRY_VERSION}];
   }
   if (request.method === 'POST' && request.pathname === '/api/-/publish') {
     return [201, {namespace: 'stand-in', name: 'stand-in', version: '0.0.0'}];
