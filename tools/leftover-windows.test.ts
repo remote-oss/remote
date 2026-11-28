@@ -256,7 +256,7 @@ describe('the leftover close on the display (card #3210)', () => {
   async function passesOf(
     own: Array<[string, DisplayWindow]>,
     left: Array<[string, DisplayWindow]>,
-    editor: string,
+    editor: string | undefined,
     passes = 1,
   ): Promise<string[]> {
     const table = new Map<string, DisplayWindow>(own);
@@ -313,8 +313,8 @@ describe('the leftover close on the display (card #3210)', () => {
     );
   });
 
-  it('tells once of a top-level that will not close, holds it in its record, and does not ask it again', async function () {
-    this.timeout(45_000);
+  it('tells once of a top-level that will not close, and re-sends its close on every later pass', async function () {
+    this.timeout(90_000);
     deepStrictEqual(
       await passesOf(
         [['1', displayWindowOf('[]', '42', true)]],
@@ -333,7 +333,18 @@ describe('the leftover close on the display (card #3210)', () => {
         '42',
         2,
       ),
-      ['2'],
+      ['2', '2'],
+    );
+  });
+
+  it('names the editor from the launch\u2019s folderless window while its recorded agents name no group, so a pass before any agent is recorded still closes a row\u2019s window', async () => {
+    deepStrictEqual(
+      await passesOf(
+        [['1', displayWindowOf('[]', '42', true)]],
+        [['3', displayWindowOf('VSCodium - Insiders', '42', true)]],
+        undefined,
+      ),
+      ['3'],
     );
   });
 

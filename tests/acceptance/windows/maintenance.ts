@@ -391,7 +391,9 @@ function launchDisplayStep(): DisplayStep {
 /**
  * The window ids of the display the launch's last clean settle held, so a close pass closes what a row left after it, and never what
  * the launch found. The first pass settles before it closes, with the display's windows as the launch found them: the launch's own
- * window has no bracketed title in a launch that does not set one, so the record, not the title, spares it.
+ * window has no bracketed title in a launch that does not set one, so the record, not the title, spares it. The settle
+ * after a pass drops what the display dropped and adds nothing, so a window a pass attempted to close stays a row's to
+ * close on the next pass.
  */
 let settledWindows: Set<string> | undefined;
 
@@ -404,7 +406,7 @@ let inertTold = false;
 /**
  * The launch's editor main process: the launch starts the editor detached, and every window process the agents record
  * in their pid files shares the editor's process group, whose id is the group leader's pid, the editor's own. A launch
- * whose recorded window processes are all ended, or whose display says no process, cannot say which process it is.
+ * whose recorded window processes are all ended, or none, names no group.
  */
 function editorMainProcess(): Promise<string | undefined> {
   const folder = variable('REMOTE_OSS_ACCEPTANCE_WINDOWS');
@@ -440,19 +442,38 @@ function editorMainProcess(): Promise<string | undefined> {
 }
 
 /**
+ * The launch's editor main process, while the launch can say which process it is: the group of the window processes its
+ * agents recorded, or, while those name no group, the pid the display gives its folderless window, which the launch's
+ * editor opened and so is the editor's own. A launch whose window is gone or unnamed names no process.
+ */
+async function launchEditorPid(step: DisplayStep): Promise<string | undefined> {
+  const editor = await step.editorPid();
+  if (editor !== undefined) {
+    return editor;
+  }
+  for (const window of await step.windows()) {
+    if (window.name === '[]') {
+      return step.pidOf(window.id);
+    }
+  }
+  return undefined;
+}
+
+/**
  * Closes, on the display, the editor top-levels the launch's rows left: a visible top-level the launch's editor opened
  * (its _NET_WM_PID is the editor's main process) that the launch's last clean settle did not hold, that no window's
  * agent reports, and that asks its window manager for a close. The first pass settles the display the launch found,
  * whatever the titles of its windows are, before it closes anything. A top-level that will not close, or that does not
- * accept one, is told once and held in the record, as a named window that will not close is not failed.
+ * accept one, is told once, and a pass that does not close it re-asks it on every later pass, so a window that lingers
+ * is re-attempted until it closes and never fails the launch.
  */
 async function closeUnownedDisplayWindows(step: DisplayStep): Promise<void> {
-  const editor = await step.editorPid();
+  const editor = await launchEditorPid(step);
   if (editor === undefined) {
     if (!inertTold) {
       inertTold = true;
       process.stderr.write(
-        'acceptance: the display leftover close is inert: no window of the launch names its editor\n',
+        'acceptance: the display leftover close is inert: the launch names no editor, by its recorded agents or its folderless window\n',
       );
     }
     return;
@@ -502,7 +523,10 @@ async function closeUnownedDisplayWindows(step: DisplayStep): Promise<void> {
       `acceptance: display ${gone ? 'close' : 'leftover'}: ${said} by closeLeftoverWindows\n`,
     );
   }
-  settledWindows = new Set((await step.windows()).map(each => each.id));
+  const present = new Set((await step.windows()).map(each => each.id));
+  settledWindows = new Set(
+    [...settledWindows].filter(settled => present.has(settled)),
+  );
 }
 
 /** Tells once of the window `window` the display pass will not close, naming it and the step that saw it. */
