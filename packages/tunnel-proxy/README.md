@@ -16,4 +16,4 @@ owner-only data socket, with a one-time ticket per stream.
 | Maintainers | remote-oss |
 | Entry points | `src/main.ts`, bundled into `remote-server`'s `dist/proxy.js` |
 | Allowed imports | `lib-helper`, `lib-tunnels`, the dev tunnels SDK at the agent's pin (ADR-0016) |
-| Coverage exclusions | none |
+| Coverage exclusions | `src/main.ts`, which starts the local proxy. `src/sdk.ts`: the relay's service and the client leg over the dev tunnels SDK, which the conformance job and the tunnels launch run against a relay |

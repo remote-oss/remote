@@ -111,7 +111,13 @@ describe('the window side against a helper that does not follow the protocol', (
         files,
         endpoints,
         spawn: specification => {
-          serveInProcess(specification, {files, endpoints, handler, clock});
+          serveInProcess(specification, {
+            files,
+            endpoints,
+            handler,
+            clock,
+            logLine: () => undefined,
+          });
           return Promise.resolve();
         },
       },

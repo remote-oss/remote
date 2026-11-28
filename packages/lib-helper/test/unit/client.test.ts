@@ -176,7 +176,13 @@ describe('helper client', () => {
             return Promise.reject(new Error('no such file'));
           }
           if (helperListens) {
-            serveInProcess(specification, {files, endpoints, handler, clock});
+            serveInProcess(specification, {
+              files,
+              endpoints,
+              handler,
+              clock,
+              logLine: () => undefined,
+            });
           }
           return Promise.resolve();
         },

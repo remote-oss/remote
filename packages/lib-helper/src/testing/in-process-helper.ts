@@ -20,6 +20,8 @@ export interface InProcessPlace {
   endpoints: FakeEndpointPort;
   handler: MessageHandler;
   clock: FakeClock;
+  /** Where the helper's log lines go. */
+  logLine: (line: string) => void;
 }
 
 /** Serves the helper `specification` starts, as a real helper reads its parameters, and gives those parameters. */
@@ -35,10 +37,10 @@ export function serveInProcess(
     files: place.files,
     handler: place.handler,
     port: place.endpoints,
-    clock: () => place.clock.now(),
+    clock: place.clock.now.bind(place.clock),
     scheduler: place.clock.scheduler(),
     helloLimitMilliseconds: 500,
-    logLine: () => undefined,
+    logLine: place.logLine,
   });
   return parameters;
 }

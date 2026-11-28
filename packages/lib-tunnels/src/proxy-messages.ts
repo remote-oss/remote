@@ -7,11 +7,11 @@ import type {PlainData} from 'lib-helper';
 
 /** The editor's proxy settings the window passes, which the proxy uses for the relay's HTTPS and the client leg. */
 interface ProxySettings {
-  /** `http.proxy`; empty for none. */
+  /** The address of the editor's proxy; empty for none. */
   url: string;
-  /** `http.proxyStrictSSL`. */
+  /** Whether the proxy's certificate is checked. */
   strictSsl: boolean;
-  /** `http.noProxy`. */
+  /** The hosts reached without the proxy. */
   noProxy: string[];
 }
 

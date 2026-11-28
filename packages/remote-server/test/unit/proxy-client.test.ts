@@ -235,7 +235,13 @@ describe('starting or joining the local proxy', () => {
         endpoints,
         spawn: specification => {
           started.push(
-            serveInProcess(specification, {files, endpoints, handler, clock}),
+            serveInProcess(specification, {
+              files,
+              endpoints,
+              handler,
+              clock,
+              logLine: () => undefined,
+            }),
           );
           return Promise.resolve();
         },
