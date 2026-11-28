@@ -3,6 +3,10 @@
 Each entry is worded for users, then cites where it comes from. A deviation from the spec lives here and nowhere else:
 the catalogue allows a reason only on `core` and `deferred` rows (dike on #931).
 
+Ships as 0.1.0 (#3368). The user-facing text is `packages/remote-containers/CHANGELOG.md` (ruling-3366-release-notes):
+each entry's headline, worded as a product fact under "Known limits", with no id, ruling or comparison. The mapping to
+the rulings stays here.
+
 ## Deviations
 
 - **"Open Setting" in the dialog that says the server has no download source opens your user settings file at the
@@ -137,11 +141,6 @@ the catalogue allows a reason only on `core` and `deferred` rows (dike on #931).
     the log comes from 127.0.0.1 (daedalus on #1372, 2026-10-31; athena on #1609). Rows: `ruling-server-layout`.
 
 ## Interim behaviour
-
-- **Editing the dev container configuration shows no rebuild prompt.** Reload the window, or run "Rebuild
-  Container", to use the edit. The notification that offers the rebuild (F-0303) comes in a later release.
-  - F-0416 AC-25, AC-31, AC-34 and AC-35 answer that notification with "Ignore", and their rows reload instead
-    (ruling 15 on #737).
 
 - **"show log" in the progress notification, and the log commands, open the Dev Containers log in the Output panel.**
   They do not open a terminal named "Dev Containers". The log terminal (F-0104) comes in a later release.

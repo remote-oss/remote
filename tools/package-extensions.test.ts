@@ -1,8 +1,15 @@
 import {deepStrictEqual, strictEqual, throws} from 'node:assert';
-import {existsSync} from 'node:fs';
+import {existsSync, readFileSync} from 'node:fs';
 import path from 'node:path';
 import {EDITOR_ENGINE} from './editor-floor.ts';
-import {baseUrlArguments, packageExtensions} from './package-extensions.ts';
+import {parse as parseYaml} from 'yaml';
+import {
+  baseUrlArguments,
+  packageExtensions,
+  RELEASE_REF_VARIABLE,
+  releaseReferenceOf,
+} from './package-extensions.ts';
+import {REPOSITORY_ROOT} from './repository.ts';
 import {TemporaryWorkspace} from './temporary-workspace.ts';
 
 describe('package-extensions', () => {
@@ -104,7 +111,51 @@ describe('package-extensions', () => {
     );
   });
 
-  it('passes those flags on to vsce package for a manifest with a repository folder', () => {
+  it("#3365: takes the release reference from the run, HEAD when the variable is unset or empty, and ci.yml's package step sets that variable", () => {
+    const workflow = parseYaml(
+      readFileSync(
+        path.join(REPOSITORY_ROOT, '.github', 'workflows', 'ci.yml'),
+        'utf8',
+      ),
+    ) as {
+      jobs: {checks: {steps: Array<{run?: string; env?: object}>}};
+    };
+    const packageStep = workflow.jobs.checks.steps.find(step =>
+      step.run?.startsWith('pnpm package'),
+    );
+    deepStrictEqual(
+      [
+        releaseReferenceOf({}),
+        releaseReferenceOf({[RELEASE_REF_VARIABLE]: ''}),
+        releaseReferenceOf({[RELEASE_REF_VARIABLE]: 'remote-ssh-v0.1.0'}),
+        Object.keys(packageStep?.env ?? {}),
+      ],
+      ['HEAD', 'HEAD', 'remote-ssh-v0.1.0', [RELEASE_REF_VARIABLE]],
+    );
+  });
+
+  it('names the release tag instead of HEAD in both base URLs when the run gives one', () => {
+    deepStrictEqual(
+      baseUrlArguments(
+        {
+          repository: {
+            url: 'https://github.com/remote-oss/remote.git',
+            directory: 'packages/remote-ssh',
+          },
+        },
+        'remote-ssh-v0.1.0',
+      ),
+      [
+        '--baseContentUrl',
+        'https://github.com/remote-oss/remote/blob/remote-ssh-v0.1.0/packages/remote-ssh',
+        '--baseImagesUrl',
+        'https://github.com/remote-oss/remote/raw/remote-ssh-v0.1.0/packages/remote-ssh',
+      ],
+    );
+  });
+
+  /** The manifest of `packages/remote-a`, shipped, with its repository folder. */
+  function writeFolderManifest(): void {
     workspace.writeManifest('remote-a', {
       version: '1.2.3',
       main: './dist/extension.js',
@@ -118,6 +169,10 @@ describe('package-extensions', () => {
         directory: 'packages/remote-a',
       },
     });
+  }
+
+  it('passes those flags on to vsce package for a manifest with a repository folder', () => {
+    writeFolderManifest();
     packageExtensions(workspace.root, ['remote-a'], recordingVsce);
     deepStrictEqual(calls.at(-1)?.[0].slice(0, 6), [
       'package',
@@ -126,6 +181,22 @@ describe('package-extensions', () => {
       'https://github.com/remote-oss/remote/blob/HEAD/packages/remote-a',
       '--baseImagesUrl',
       'https://github.com/remote-oss/remote/raw/HEAD/packages/remote-a',
+    ]);
+  });
+
+  it('passes the release tag the run names on to vsce package, in place of HEAD', () => {
+    writeFolderManifest();
+    packageExtensions(
+      workspace.root,
+      ['remote-a'],
+      recordingVsce,
+      'remote-ssh-v1.2.3',
+    );
+    deepStrictEqual(calls.at(-1)?.[0].slice(2, 6), [
+      '--baseContentUrl',
+      'https://github.com/remote-oss/remote/blob/remote-ssh-v1.2.3/packages/remote-a',
+      '--baseImagesUrl',
+      'https://github.com/remote-oss/remote/raw/remote-ssh-v1.2.3/packages/remote-a',
     ]);
   });
 

@@ -185,6 +185,10 @@ describe('coverage', () => {
         'packages/remote-a/src/shape.test.ts',
         'export type Tested = string;\n',
       );
+      workspace.write(
+        'packages/remote-a/src/node_modules/dependency/types.ts',
+        'export type Installed = string;\n',
+      );
       deepStrictEqual(typesOnlyFiles(packageUnit(), workspace.root), [
         'src/deep/kinds.ts',
         'src/shapes.ts',

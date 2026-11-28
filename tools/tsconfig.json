@@ -45,5 +45,5 @@
     "../tests/acceptance/windows/stored-hints.ts",
     "../tests/acceptance/extensionpack/obsolete-folders.ts"
   ],
-  "exclude": ["**/fixtures"]
+  "exclude": ["**/fixtures", "**/node_modules"]
 }
