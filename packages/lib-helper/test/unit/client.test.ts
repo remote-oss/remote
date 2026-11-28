@@ -20,11 +20,10 @@ import {clientEnvironment} from '../../src/testing/client-environment.ts';
 import {drive as driveClock} from '../../src/testing/drive.ts';
 import {FakeClock} from '../../src/testing/fake-clock.ts';
 import {FakeEndpointPort} from '../../src/testing/fake-endpoint.ts';
+import {serveInProcess} from '../../src/testing/in-process-helper.ts';
 import type {EndpointConnection} from '../../src/endpoint/protocol.ts';
 import {MemoryFilePort} from '../../src/testing/memory-file-port.ts';
 import {helperParameters} from '../../src/runtime/helper-main.ts';
-
-const PARAMETERS = 'REMOTE_OSS_HELPER_PARAMETERS';
 
 async function settled(rounds = 20): Promise<void> {
   for (let round = 0; round < rounds; round++) {
@@ -177,20 +176,7 @@ describe('helper client', () => {
             return Promise.reject(new Error('no such file'));
           }
           if (helperListens) {
-            // The fake helper reads its parameters as a real one does.
-            const parameters = JSON.parse(
-              specification.environment[PARAMETERS] ?? '',
-            ) as HelperParameters;
-            void serve({
-              ...parameters,
-              files,
-              handler,
-              port: endpoints,
-              clock: () => clock.now(),
-              scheduler: clock.scheduler(),
-              helloLimitMilliseconds: 500,
-              logLine: () => undefined,
-            });
+            serveInProcess(specification, {files, endpoints, handler, clock});
           }
           return Promise.resolve();
         },

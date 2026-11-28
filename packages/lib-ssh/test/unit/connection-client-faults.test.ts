@@ -2,15 +2,14 @@ import {deepStrictEqual} from 'node:assert';
 import {
   acquire,
   type ClientEnvironment,
-  type HelperParameters,
   type MessageHandler,
   type PlainData,
-  serve,
 } from 'lib-helper';
 import {clientEnvironment} from 'lib-helper/testing/client-environment';
 import {drive as driveClock} from 'lib-helper/testing/drive';
 import {FakeClock} from 'lib-helper/testing/fake-clock';
 import {FakeEndpointPort} from 'lib-helper/testing/fake-endpoint';
+import {serveInProcess} from 'lib-helper/testing/in-process-helper';
 import {MemoryFilePort} from 'lib-helper/testing/memory-file-port';
 import {
   type ConnectionLimits,
@@ -19,7 +18,6 @@ import {
   SharedConnection,
 } from '../../src/index.ts';
 
-const PARAMETERS = 'REMOTE_OSS_HELPER_PARAMETERS';
 import {RUN_FACTS} from './connection-fixture.ts';
 
 const LIMITS: ConnectionLimits = {
@@ -113,18 +111,7 @@ describe('the window side against a helper that does not follow the protocol', (
         files,
         endpoints,
         spawn: specification => {
-          void serve({
-            files,
-            ...(JSON.parse(
-              specification.environment[PARAMETERS] ?? '',
-            ) as HelperParameters),
-            handler,
-            port: endpoints,
-            clock: () => clock.now(),
-            scheduler: clock.scheduler(),
-            helloLimitMilliseconds: 500,
-            logLine: () => undefined,
-          });
+          serveInProcess(specification, {files, endpoints, handler, clock});
           return Promise.resolve();
         },
       },
