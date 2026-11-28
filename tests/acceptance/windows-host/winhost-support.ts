@@ -8,9 +8,11 @@ import {promisify} from 'node:util';
 import {
   closeWindow,
   connectionLog,
+  inWindow,
   openWindow,
   variable,
   waitFor,
+  windowEvents,
   windowState,
 } from '../windows/harness.ts';
 
@@ -83,16 +85,48 @@ export async function onWinhost(script: string): Promise<string> {
   return stdout;
 }
 
-/** Opens window `name` on `alias`, waits until it is on the remote and has resolved, runs `body` with it open, then closes it. */
+/**
+ * Opens window `name` on `alias` on a folder of that name in the host account's home, which exists on the Windows host
+ * (the harness's own folders are POSIX paths), and waits until its agent has activated.
+ */
+async function openOnHomeFolder(alias: string, name: string): Promise<void> {
+  const home = (
+    await onWinhost('(Get-Item -LiteralPath $HOME).FullName')
+  ).trim();
+  await onWinhost(
+    `New-Item -ItemType Directory -Force -Path (Join-Path $HOME '${name}') | Out-Null`,
+  );
+  await inWindow(
+    'local',
+    'acceptance.agent.openWindow',
+    `vscode-remote://ssh-remote+${alias}/${home.replaceAll('\\', '/')}/${name}`,
+  );
+  await waitFor(
+    `window ${name} to activate its agent`,
+    () =>
+      Promise.resolve(
+        windowEvents(name).some(each => each.event === 'activated'),
+      ),
+    120_000,
+  );
+}
+
+/**
+ * Opens window `name` on `alias`, waits until it is on the remote and has resolved, runs `body` with it open, then
+ * closes it. With `watchHelpers` false, no CIM call is made by the harness: a row with WMI off cannot list processes.
+ */
 export async function whileConnectedOnWinhost<Result>(
   alias: string,
   name: string,
   body: (name: string) => Promise<Result>,
+  watchHelpers = true,
 ): Promise<Result> {
-  await noHelperSsh();
+  if (watchHelpers) {
+    await noHelperSsh();
+  }
   const mark = connectionLog().length;
   try {
-    await openWindow(alias, name);
+    await openOnHomeFolder(alias, name);
     await waitFor(
       `${name} to be on the remote`,
       async () =>

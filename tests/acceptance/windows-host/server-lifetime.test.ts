@@ -226,8 +226,12 @@ describe('the start without WMI on the Windows host (card #3333)', function () {
     );
     const disabled = await winmgmt();
     const mark = connectionLog().length;
-    await connectedOnWinhost('winhost', 'r3333-fallback', () => true);
-    await noHelperSsh();
+    await whileConnectedOnWinhost(
+      'winhost',
+      'r3333-fallback',
+      () => Promise.resolve(undefined),
+      false,
+    );
     const recorded = await recordedServer();
     const processId = recorded.split(' ')[0] ?? '';
     const lines = connectionLog()
