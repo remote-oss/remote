@@ -21,42 +21,40 @@ import {
   type AcceptanceStore,
   addressForLog,
   type ArchiveCache,
-  type ClientFilePort,
   classifyServerLicence,
   cleanup,
-  type DownloadBounds,
-  type DirectReason,
-  heldServer,
+  type ClientFilePort,
   type CredentialsPort,
+  type DirectReason,
+  type DownloadBounds,
   type DownloadPort,
   ensureAccepted,
-  installExtensions,
+  heldServer,
+  hostAlias,
   type HostLockLoop,
   installCli,
+  installExtensions,
   kill,
   type LicenceModal,
   type Plan,
   plan,
-  type ProbedHost,
   type PlanInput,
   probe,
+  type ProbedHost,
   type ScriptParameters,
   type ServerPolicyRecord,
   startCli,
   type StartFailure,
   startOrReuse,
   stopCli,
+  stopCliScript,
   templatePlatformOf,
   transfer,
   type TransferFailure,
   uninstall,
 } from 'lib-server';
 import {validateTarget} from 'lib-ssh';
-import {
-  hostAlias,
-  sshTargetOf,
-  type HostServerSettings,
-} from './host-settings.ts';
+import {sshTargetOf, type HostServerSettings} from './host-settings.ts';
 import {
   type ParameterInput,
   runtimeOptionsFor,
@@ -178,7 +176,8 @@ type ServerStepNames =
   | 'maintain'
   | 'heldServer'
   | 'certainlyDirect'
-  | 'installExtensions';
+  | 'installExtensions'
+  | 'stopCliScript';
 
 /** The archive source the planner reads, from what the resolution found. */
 function sourceOf(resolution: ArchiveResolution): PlanInput['source'] {
@@ -679,6 +678,8 @@ export function createServerSteps(
         );
       }
     },
+    stopCliScript: (input, lease, host, cliPlan, processId) =>
+      stopCliScript(lease.channel, cliParametersFor(cliPlan, host), processId),
     installExtensions: async (input, lease, cancellation, dataFolder) => {
       await installExtensions(
         lease.channel,

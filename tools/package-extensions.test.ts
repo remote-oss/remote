@@ -2,7 +2,7 @@ import {deepStrictEqual, strictEqual, throws} from 'node:assert';
 import {existsSync} from 'node:fs';
 import path from 'node:path';
 import {EDITOR_ENGINE} from './editor-floor.ts';
-import {packageExtensions} from './package-extensions.ts';
+import {baseUrlArguments, packageExtensions} from './package-extensions.ts';
 import {TemporaryWorkspace} from './temporary-workspace.ts';
 
 describe('package-extensions', () => {
@@ -73,6 +73,59 @@ describe('package-extensions', () => {
         ],
         path.join('packages', 'remote-a'),
       ],
+    ]);
+  });
+
+  it('gives vsce the package folder as the base of the README links and images, so ../../docs resolves as on GitHub', () => {
+    const github = {
+      repository: {
+        url: 'https://github.com/remote-oss/remote.git',
+        directory: 'packages/remote-ssh',
+      },
+    };
+    deepStrictEqual(
+      [
+        baseUrlArguments(github),
+        baseUrlArguments({}),
+        baseUrlArguments({
+          repository: {url: 'https://example.org/x.git', directory: 'p'},
+        }),
+      ],
+      [
+        [
+          '--baseContentUrl',
+          'https://github.com/remote-oss/remote/blob/HEAD/packages/remote-ssh',
+          '--baseImagesUrl',
+          'https://github.com/remote-oss/remote/raw/HEAD/packages/remote-ssh',
+        ],
+        [],
+        [],
+      ],
+    );
+  });
+
+  it('passes those flags on to vsce package for a manifest with a repository folder', () => {
+    workspace.writeManifest('remote-a', {
+      version: '1.2.3',
+      main: './dist/extension.js',
+      publisher: 'remote-oss',
+      name: 'remote-ssh',
+      license: 'MIT',
+      engines: {vscode: EDITOR_ENGINE},
+      repository: {
+        type: 'git',
+        url: 'https://github.com/remote-oss/remote.git',
+        directory: 'packages/remote-a',
+      },
+    });
+    packageExtensions(workspace.root, ['remote-a'], recordingVsce);
+    deepStrictEqual(calls.at(-1)?.[0].slice(0, 6), [
+      'package',
+      '--no-dependencies',
+      '--baseContentUrl',
+      'https://github.com/remote-oss/remote/blob/HEAD/packages/remote-a',
+      '--baseImagesUrl',
+      'https://github.com/remote-oss/remote/raw/HEAD/packages/remote-a',
     ]);
   });
 

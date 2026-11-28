@@ -36,7 +36,9 @@ import {
   type ConnectionRequest,
   readConnectionRequest,
   SESSION_PROBE_MILLISECONDS,
+  SHARED_CLI_STOP_MILLISECONDS,
   type SharedRecord,
+  STOP_SHARED_CLI,
 } from './messages.ts';
 import {LoginOwnership} from './ownership.ts';
 import {
@@ -163,9 +165,62 @@ export class ConnectionHandler implements MessageHandler {
     this.askpass.closeAll();
   }
 
-  /** The helper has no end action: its policy only waits out a grace. */
-  runAction(): Promise<void> {
-    return Promise.resolve();
+  /**
+   * The helper's end action: it stops the command-line program the connection shares, by the script the record keeps,
+   * over the session while it still runs, and forgets the program. With no program, or no session, nothing runs: a
+   * program whose session is gone is left to its own end.
+   */
+  async runAction(action: string): Promise<void> {
+    const record = this.sharedRecord;
+    const runs = this.runs;
+    if (
+      action !== STOP_SHARED_CLI ||
+      record?.sharedCli === undefined ||
+      this.state !== 'connected' ||
+      runs === undefined
+    ) {
+      return;
+    }
+    const {sharedCli, ...kept} = record;
+    this.sharedRecord = kept;
+    const end = await runs.execute(
+      {
+        script: sharedCli.stopScript,
+        environment: {},
+        inputBase64: null,
+        deadlineMilliseconds: SHARED_CLI_STOP_MILLISECONDS,
+      },
+      () => undefined,
+    );
+    if (end.kind !== 'ended' || end.status !== 0) {
+      this.options.logLine(
+        `the shared CLI was not stopped: ${end.kind === 'ended' ? `status ${String(end.status)}` : end.reason}`,
+      );
+    }
+  }
+
+  /**
+   * Takes a window's record. A record with no program keeps the one the connection shares: the direct and the
+   * program's parts stay apart. A record with a program replaces the one the window found, or none; when the
+   * connection shares another program by then, it keeps that one and names it, so that the window takes it up.
+   */
+  private storeRecord(
+    record: SharedRecord,
+    replacing: string | null | undefined,
+  ): PlainData {
+    const shared = this.sharedRecord?.sharedCli;
+    if (shared !== undefined && record.sharedCli === undefined) {
+      this.sharedRecord = {...record, sharedCli: shared};
+    } else if (
+      shared !== undefined &&
+      replacing !== undefined &&
+      replacing !== shared.controlToken
+    ) {
+      return {type: 'sharedCliKept', sharedCli: {...shared}};
+    } else {
+      this.sharedRecord = record;
+    }
+    return {type: 'accepted'};
   }
 
   /** Answers one request of a window. */
@@ -190,8 +245,7 @@ export class ConnectionHandler implements MessageHandler {
         if (this.state !== 'connected') {
           throw new Error('the connection is not set up');
         }
-        this.sharedRecord = request.record;
-        return {type: 'accepted'};
+        return this.storeRecord(request.record, request.replacing);
       case 'answer':
         return this.answer(request.promptId, request.text);
       case 'refuse':

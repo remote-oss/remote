@@ -126,6 +126,8 @@ export interface Recording {
   releasesAtCheck: number[];
   tunnelCloses: number;
   records: SharedRecord[];
+  /** What each offer of a started program named as the program it replaces, in order. */
+  replacing: Array<string | null>;
   phases: PhaseEvent[];
   /** The fake CLI the last control connection reached. */
   program?: FakeCli;
@@ -269,6 +271,11 @@ export function leaseOf(recording: Recording): ConnectionLease {
       recording.records.push(record);
       return Promise.resolve(true);
     },
+    storeSharedCli: (record, replacing) => {
+      recording.records.push(record);
+      recording.replacing.push(replacing);
+      return Promise.resolve({kind: 'stored'});
+    },
     onNotice: listener => {
       recording.notice = listener;
       return () => {
@@ -361,6 +368,8 @@ export function steps(
         }),
       ),
     startCli: () => Promise.resolve(note('startCli', CLI_STARTED)),
+    stopCliScript: (input, lease, host, plan, processId) =>
+      `stop the CLI ${String(processId)}`,
     stopCli: (input, lease, host, plan, processId) => {
       note(`stopCli ${String(processId)}`, undefined);
       return Promise.resolve();
@@ -432,6 +441,7 @@ export function emptyRecording(): Recording {
     releasesAtCheck: [],
     tunnelCloses: 0,
     records: [],
+    replacing: [],
     phases: [],
     presented: [],
     secrets: 0,
@@ -458,6 +468,7 @@ export function setup(level: Level = 'info'): {
       },
       maximumReconnectionAttempts: null,
       preconnectMilliseconds: 1000,
+      cliTakeUpMilliseconds: 50,
       logger: createLogger(logSink, {minimumLevel: () => level}),
       serve: {commit: 'c1', quality: 'insider'},
       useExecServer: true,

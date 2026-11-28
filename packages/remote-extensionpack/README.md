@@ -71,7 +71,8 @@ Neither this pack nor its members collect or send telemetry.
 
 The pack is licensed under the MIT License; see the `LICENSE` file in the package.
 
-## For maintainers
+<details>
+<summary>For maintainers</summary>
 
 | | |
 |---|---|
@@ -79,3 +80,5 @@ The pack is licensed under the MIT License; see the `LICENSE` file in the packag
 | Components | none |
 | Allowed imports | none |
 | Coverage exclusions | none |
+
+</details>
