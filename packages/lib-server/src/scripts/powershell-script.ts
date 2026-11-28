@@ -523,7 +523,7 @@ const START_CLI_BODY: readonly string[] = [
   '  if ($Detached.Id -ne 0) {',
   '    $CliProcess = Find-ChildProgram $Detached.Id $CLI_FILE',
   '    if ($null -eq $CliProcess) {',
-  '      Stop-Process -Id $Detached.Id -Force -ErrorAction SilentlyContinue',
+  '      Stop-ServerTree $Detached.Id',
   "      $Detached = @{Id = 0; Reason = 'the CLI did not start under process ' + [string]$Detached.Id + ' within 5 s'}",
   '    }',
   '  }',

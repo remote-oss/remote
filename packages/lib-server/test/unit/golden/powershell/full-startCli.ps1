@@ -56,6 +56,13 @@ function Complete-Step([string]$Status) {
 function Test-Program([string]$Name) {
   return $null -ne (Get-Command -Name $Name -CommandType Application -ErrorAction SilentlyContinue)
 }
+function Stop-ServerTree([int]$ServerId) {
+  if (Test-Program 'taskkill.exe') {
+    & taskkill.exe /PID $ServerId /T /F *> $null
+  } else {
+    Stop-Process -Id $ServerId -Force -ErrorAction SilentlyContinue
+  }
+}
 function New-Folder([string]$Path) {
   [void][System.IO.Directory]::CreateDirectory($Path)
 }
@@ -123,7 +130,7 @@ if ($INSTALL_TREE -ne '') {
 }
 function Find-ChildProgram([int]$ParentId, [string]$Path) {
   for ($Waited = 0; $Waited -lt 25; $Waited++) {
-    $Child = @(Get-CimInstance -ClassName Win32_Process -Filter ('ParentProcessId=' + [string]$ParentId) -ErrorAction SilentlyContinue | Where-Object { [string]::Equals([string]$_.ExecutablePath, $Path, [System.StringComparison]::OrdinalIgnoreCase) })
+    $Child = @(Get-CimInstance -ClassName Win32_Process -Filter ('ParentProcessId=' + [string]$ParentId) -ErrorAction SilentlyContinue | Where-Object { [string]::Equals([string]$_.Name, [System.IO.Path]::GetFileName($Path), [System.StringComparison]::OrdinalIgnoreCase) })
     if ($Child.Count -gt 0) {
       return Get-Process -Id ([int]$Child[0].ProcessId) -ErrorAction SilentlyContinue
     }
@@ -255,7 +262,7 @@ try {
   if ($Detached.Id -ne 0) {
     $CliProcess = Find-ChildProgram $Detached.Id $CLI_FILE
     if ($null -eq $CliProcess) {
-      Stop-Process -Id $Detached.Id -Force -ErrorAction SilentlyContinue
+      Stop-ServerTree $Detached.Id
       $Detached = @{Id = 0; Reason = 'the CLI did not start under process ' + [string]$Detached.Id + ' within 5 s'}
     }
   }
