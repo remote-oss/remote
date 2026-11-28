@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {NoAnswerError} from '../tests/acceptance/windows/page-protocol.ts';
 import {
+  activatedSinceDeactivation,
   agentDescription,
   type DebugTarget,
   type CloseAttempt,
@@ -15,6 +16,7 @@ import {
   listedPages,
   listedTargets,
   localPageAmong,
+  logTail,
   pagesDescription,
   pagesOfNoOpenWindow,
   portIn,
@@ -131,6 +133,52 @@ describe('what a failure says of the window’s agent (card #2432)', () => {
         'its agent: activated 2, deactivated 1, gave no state',
         'its agent: activated 0, deactivated 0, not asked',
       ],
+    );
+  });
+});
+
+describe('what a failure says of the window’s restart (card #2432)', () => {
+  it('#2432: the windows whose agent activated after this one’s last deactivation, by name, and none when it never deactivated', () => {
+    const own = [
+      {event: 'activated', time: 1},
+      {event: 'deactivated', time: 10},
+      {event: 'activated', time: 12},
+    ];
+    const others = new Map([
+      ['empty', [{event: 'activated', time: 11}]],
+      ['old', [{event: 'activated', time: 5}]],
+      ['quiet', [{event: 'deactivated', time: 20}]],
+    ]);
+    deepStrictEqual(
+      [
+        activatedSinceDeactivation(own, others),
+        activatedSinceDeactivation([{event: 'activated', time: 1}], others),
+      ],
+      [['empty'], []],
+    );
+  });
+
+  it('#2432: only an activation after the last of several deactivations counts, and one at the very moment of it does not', () => {
+    const own = [
+      {event: 'deactivated', time: 10},
+      {event: 'activated', time: 15},
+      {event: 'deactivated', time: 30},
+    ];
+    const others = new Map([
+      ['between', [{event: 'activated', time: 20}]],
+      ['tied', [{event: 'activated', time: 30}]],
+      ['after', [{event: 'activated', time: 31}]],
+    ]);
+    deepStrictEqual(activatedSinceDeactivation(own, others), ['after']);
+  });
+
+  it('#2432: the tail of a log is its last twelve lines, each cut at 200 characters, joined by a bar', () => {
+    const lines = Array.from({length: 15}, (unused, index) =>
+      index === 14 ? 'z'.repeat(250) : `line ${String(index)}`,
+    );
+    deepStrictEqual(
+      logTail(`${lines.join('\n')}\n`),
+      [...lines.slice(3, 14), `${'z'.repeat(200)}…`].join(' | '),
     );
   });
 });

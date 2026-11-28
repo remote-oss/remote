@@ -94,6 +94,50 @@ export function agentDescription(
   return `its agent: activated ${String(activated)}, deactivated ${String(deactivated)}, ${answer}`;
 }
 
+/** The part of an agent's event that tells when a window activated or deactivated. */
+export interface TimedEvent {
+  event: string;
+  time: number;
+}
+
+/**
+ * The windows whose agent activated after window `own` last deactivated: a window that restarted its extension host
+ * and came back under another name shows there as a name that has no window of its own. Their names, in order; none
+ * when `own` never deactivated.
+ */
+export function activatedSinceDeactivation(
+  own: readonly TimedEvent[],
+  others: ReadonlyMap<string, readonly TimedEvent[]>,
+): string[] {
+  const deactivations = own
+    .filter(each => each.event === 'deactivated')
+    .map(each => each.time);
+  if (deactivations.length === 0) {
+    return [];
+  }
+  const since = Math.max(...deactivations);
+  return [...others]
+    .filter(([, events]) =>
+      events.some(each => each.event === 'activated' && each.time > since),
+    )
+    .map(([name]) => name)
+    .sort();
+}
+
+/** How many lines, and how long a line, the tail of a log in a failure keeps. */
+const LOG_TAIL_LINES = 12;
+const LOG_TAIL_WIDTH = 200;
+
+/** The last lines of `text`, each cut at 200 characters, at most twelve, as one line with ` | ` between them. */
+export function logTail(text: string): string {
+  return text
+    .split('\n')
+    .filter(line => line !== '')
+    .slice(-LOG_TAIL_LINES)
+    .map(line => cutTo(line, LOG_TAIL_WIDTH))
+    .join(' | ');
+}
+
 /**
  * The pages of `found` as a failure names them: each title with the start of its id and the windows that remember it,
  * a closed one marked, so that a wait that ends on two pages with one title says which is whose. It is bounded by

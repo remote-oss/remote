@@ -15,6 +15,7 @@ import {
   wheelTopProbe,
   type ViewRowRead,
 } from '../../../tools/view-rows.ts';
+import {existsSync, readFileSync} from 'node:fs';
 import path from 'node:path';
 import type {InputBoxFacts} from './settled-answer.ts';
 import {
@@ -22,6 +23,7 @@ import {
   isOpen,
   variable,
   windowEvents,
+  windowNames,
   windowState,
 } from './harness.ts';
 import {
@@ -41,10 +43,12 @@ import {
 } from './page-protocol.ts';
 import {
   type AgentAnswer,
+  activatedSinceDeactivation,
   agentDescription,
   type DebugTarget,
   listedTargets,
   localPageAmong,
+  logTail,
   pageAmong,
   pagesDescription,
   portIn,
@@ -437,6 +441,39 @@ async function stateForPage(
 }
 
 /**
+ * What a failure says of the window's restart: the windows whose agent activated after its last deactivation, and the
+ * tail of the extension host's log from the folder its last activation reported.
+ */
+function agentsSinceDeactivation(name: string): string {
+  try {
+    return agentsSinceDeactivationOf(name);
+  } catch (caught) {
+    // A failure's own text must not hide the failure: a record that cannot be read is said so.
+    return `the restart could not be read: ${caught instanceof Error ? caught.message : String(caught)}`;
+  }
+}
+
+/** The restart's facts of window `name`, which throw when a record or the log cannot be read. */
+function agentsSinceDeactivationOf(name: string): string {
+  const own = windowEvents(name);
+  const others = new Map(
+    windowNames()
+      .filter(other => other !== name)
+      .map(other => [other, windowEvents(other)] as const),
+  );
+  const logFolder = own.findLast(each => each.event === 'activated')?.logFolder;
+  const logFile =
+    logFolder === undefined
+      ? undefined
+      : path.join(path.dirname(logFolder), 'exthost.log');
+  return `activated since its last deactivation: ${JSON.stringify(activatedSinceDeactivation(own, others))}; its extension host log: ${
+    logFile !== undefined && existsSync(logFile)
+      ? logTail(readFileSync(logFile, 'utf8'))
+      : 'not found'
+  }`;
+}
+
+/**
  * The protocol address of window `name`'s page: the one page its name gives a title to, or else the one page that
  * carries the title its state gives it (a folder-less window, or a folder name the title decodes).
  */
@@ -453,7 +490,7 @@ export async function pageOf(
       `one page of window ${name} among ${JSON.stringify(titles)}; the pages and who remembers each: ${described}; ${agentDescription(
         windowEvents(name).map(each => each.event),
         answer,
-      )}`,
+      )}; ${agentsSinceDeactivation(name)}`,
     async () => {
       const found = (await pages()).map(page => ({
         ...page,
