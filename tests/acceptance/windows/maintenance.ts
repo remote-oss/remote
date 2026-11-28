@@ -400,6 +400,9 @@ let settledWindows: Set<string> | undefined;
 /** The windows the display pass told of, once each, so a window that will not close is not re-told at every settle. */
 const toldWindows = new Set<string>();
 
+/** A window the close pass already settled once and that stayed, so its close re-asked on a later pass waits no settle: one read, and on. */
+const settledOnce = new Set<string>();
+
 /** Whether the launch's inert pass has told once, so a launch that cannot own the display says so once and not at every row. */
 let inertTold = false;
 
@@ -464,8 +467,9 @@ async function launchEditorPid(step: DisplayStep): Promise<string | undefined> {
  * (its _NET_WM_PID is the editor's main process) that the launch's last clean settle did not hold, that no window's
  * agent reports, and that asks its window manager for a close. The first pass settles the display the launch found,
  * whatever the titles of its windows are, before it closes anything. A top-level that will not close, or that does not
- * accept one, is told once, and a pass that does not close it re-asks it on every later pass, so a window that lingers
- * is re-attempted until it closes and never fails the launch.
+ * accept one, is told once, and a pass that does not close it re-asks it on every later pass: its first ask settles, and
+ * each re-ask reads once and moves on, so a window that lingers costs one settle per launch, is re-attempted until it
+ * closes, and never fails the launch.
  */
 async function closeUnownedDisplayWindows(step: DisplayStep): Promise<void> {
   const editor = await launchEditorPid(step);
@@ -511,14 +515,21 @@ async function closeUnownedDisplayWindows(step: DisplayStep): Promise<void> {
     } catch {
       // A close the display refuses is the window staying; the settle says so.
     }
-    // The settle asks the window for its pid, one read at a time: a window the display dropped has no pid to give.
-    const gone = await waitFor(
-      `the display to drop window ${said}`,
-      async () => (await step.pidOf(window.id)) === undefined,
-      30_000,
-    )
-      .then(() => true)
-      .catch(() => false);
+    // The settle asks the window for its pid, one read at a time: a window the display dropped has no pid to give. A
+    // window a pass already settled once is re-asked without it: one read, and on.
+    const reAsk = settledOnce.has(window.id);
+    const gone = reAsk
+      ? (await step.pidOf(window.id)) === undefined
+      : await waitFor(
+          `the display to drop window ${said}`,
+          async () => (await step.pidOf(window.id)) === undefined,
+          30_000,
+        )
+          .then(() => true)
+          .catch(() => false);
+    if (!gone) {
+      settledOnce.add(window.id);
+    }
     process.stderr.write(
       `acceptance: display ${gone ? 'close' : 'leftover'}: ${said} by closeLeftoverWindows\n`,
     );
