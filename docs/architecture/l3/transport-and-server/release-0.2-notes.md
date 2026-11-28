@@ -23,7 +23,7 @@ the catalogue allows a reason only on `core` and `deferred` rows (dike on #931).
 - **Remote - SSH installs in VS Code and VSCodium from version 1.125.0 on**, eight minor versions earlier than 1.133.0.
   - F-2001 AC-19 asks for an `engines.vscode` range whose minimum is 1.133.0 or higher. Ours is `^1.125.0`, the
     family's floor (ADR-0007 as amended, the user's decision D-102 on #1368). The proposed APIs it uses read the same
-    at 1.125.0 (athena on #1373). Spec question on remote-oss/remote-ssh#11.
+    at 1.125.0 (athena on #1373). Spec question on remote-oss/remote-ssh#11. Rows: `ruling-d102-floor`.
 
 - **In VS Code without the proposed APIs Remote - SSH needs, "Connect to Host..." opens no window.** The window you ran
   it from shows the notification that says how to enable them. A window opened directly on an SSH host shows the same
@@ -32,20 +32,21 @@ the catalogue allows a reason only on `core` and `deferred` rows (dike on #931).
     offer. The window opened from "Connect to Host..." can't connect without the proposals, and it took the focus
     from the notification. VS Code shows its own offer whenever no extension resolves the host, which no extension can
     change (athena on #737; spec question on remote-oss/remote-ssh#11).
+    Rows: `ruling-1171-calling-window`, `ruling-1171-direct`.
 
 - **"Open Setting" in the dialog that says the editor names no server source opens your user settings file at the
   setting**, not the Settings editor. Nothing is written to the file.
   - F-3902 AC-9 describes the Settings editor on the User tab, searching for the setting. The Settings editor can't
     open in a window whose remote authority did not resolve, which is the window this dialog belongs to (measured on
     VS Code 1.139.1 and VSCodium); the settings file opens there (athena on #737; spec question on
-    remote-oss/remote-ssh#79).
+    remote-oss/remote-ssh#79). Rows: `ruling-ac9-json`.
 
 - **A password you dismiss in the window that New Window on Active Host opens fails that window with "Permission denied
   (password,keyboard-interactive)"**, not with "Connecting was canceled".
   - F-2303 AC-15 describes the cancel message. F-2306 7.E2 and AC-20 govern every first connection, the new window's
     included, so the dismissed question reaches ssh as an empty answer and the connect reports the authentication
     failure; the window that ran the command is unchanged (athena on #253; spec question on
-    remote-oss/remote-ssh#36).
+    remote-oss/remote-ssh#36). Rows: `ruling-253-dismiss`.
 - **A pre-connection script that a signal ends fails the connect with "ended by a signal"**, in the dialog and the log.
   - F-2108 7.E2 leaves the detail to us when there is no exit status (remote-oss/remote-ssh#26; card connect-87).
 - **A pre-connection script that is still running when the connect gives up waiting is left to finish.** The five-minute
@@ -54,14 +55,14 @@ the catalogue allows a reason only on `core` and `deferred` rows (dike on #931).
 - **`remote.SSH.serverInstallPath` accepts `~` and a path that starts with `~/`**, meaning the remote user's home.
   - F-2407 AC-7 describes the reference refusing such a value with "Provided: …". Ours installs under the home
     folder, and every other value that doesn't start with `/` is still refused (athena on #1277, D-99; spec question
-    on remote-oss/remote-ssh#52).
+    on remote-oss/remote-ssh#52). Rows: `ruling-1277-tilde`.
 - **A startup file that reads a line from the terminal fails the connect within a few seconds with "Could not establish
   connection to <host>."**, not after the connect timeout with "Connecting with SSH timed out".
   - F-2704 AC-11 describes the timeout dialog for a `.bash_profile` that runs `read`. Ours starts the login shell with no
     terminal and no input, so the `read` ends at once and the session ends before the host reports its platform; the
     dialog is AC-13's, and the log's cause line is "the SSH session ended before the host reported its platform" (athena
     on #1221; spec question on remote-oss/remote-ssh#77). A startup file that sleeps past the connect timeout still gets
-    the timeout dialog.
+    the timeout dialog. Rows: `ruling-1221-read`.
 - **Remote - SSH's socket mode keeps one server socket per host and reuses it across reloads and windows**; the
   reference creates a new `/tmp/code-<uuid>` socket per connect.
   - F-2410 AC-8, AC-11, AC-26 and AC-27 describe the per-connect socket, which belongs to the reference's per-connect
