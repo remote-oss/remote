@@ -360,4 +360,29 @@ describe('vsix-rules', () => {
       ],
     );
   });
+
+  it('tooling-95: the l10n tables sit in the folder the manifest names, a table outside it is a problem, and no table passes', () => {
+    const wslManifest = {...manifest, name: 'remote-wsl', l10n: './l10n'};
+    deepStrictEqual(
+      [
+        vsixProblems('remote-wsl', wslManifest, [
+          ...files,
+          'l10n/bundle.l10n.json',
+          'l10n/bundle.l10n.de.json',
+        ]),
+        vsixProblems('remote-wsl', wslManifest, [
+          ...files,
+          'locales/bundle.l10n.de.json',
+        ]),
+        vsixProblems('remote-wsl', wslManifest, files),
+      ],
+      [
+        [],
+        [
+          'packages/remote-wsl: locales/bundle.l10n.de.json is an l10n table outside l10n, the folder the manifest names',
+        ],
+        [],
+      ],
+    );
+  });
 });

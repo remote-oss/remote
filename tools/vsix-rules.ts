@@ -1,7 +1,7 @@
 /**
  * @fileoverview vsix-rules: the release's packaging rules checked against each VSIX's manifest and file list before
- * `vsce package` runs: the MIT licence, no terms or notices files, the shipped identity, the editor floor and the
- * icon.
+ * `vsce package` runs: the MIT licence, no terms or notices files, the shipped identity, the editor floor, the icon and the l10n folder
+ * the manifest names.
  */
 
 import {EDITOR_ENGINE} from './editor-floor.ts';
@@ -48,8 +48,19 @@ export interface VsixManifest {
   publisher?: string;
   license?: string;
   icon?: string;
+  l10n?: string;
   galleryBanner?: {color?: string; theme?: string};
   engines?: {vscode?: string};
+}
+
+/** Whether the file's base name is an l10n table by the VS Code naming: the base table or a locale bundle. */
+function isL10nTable(file: string): boolean {
+  return /^bundle\.l10n(\..+)?\.json$/u.test(baseName(file));
+}
+
+/** The l10n folder the manifest names, without a leading `./` or a trailing `/`. */
+function namedL10nFolder(declared: string): string {
+  return declared.replace(/^\.\//u, '').replace(/\/$/u, '');
 }
 
 /** The base name of a listed file. */
@@ -145,6 +156,16 @@ export function vsixProblems(
       problems.push(
         `packages/${folder}: the galleryBanner colour is ${manifest.galleryBanner.color ?? 'none'}, the table holds ${colour}`,
       );
+    }
+  }
+  if (manifest.l10n !== undefined) {
+    const l10nFolder = namedL10nFolder(manifest.l10n);
+    for (const file of files) {
+      if (isL10nTable(file) && !file.startsWith(`${l10nFolder}/`)) {
+        problems.push(
+          `packages/${folder}: ${file} is an l10n table outside ${l10nFolder}, the folder the manifest names`,
+        );
+      }
     }
   }
   if (
