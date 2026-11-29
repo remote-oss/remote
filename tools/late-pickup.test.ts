@@ -1,5 +1,8 @@
 import {deepStrictEqual} from 'node:assert';
-import {pickedUp} from '../tests/acceptance/windows/late-pickup.ts';
+import {
+  pickedUp,
+  pickupLimitOf,
+} from '../tests/acceptance/windows/late-pickup.ts';
 
 /**
  * Runs `pickedUp` with a clock that each read advances by 20 s and a read that finds the change at read number
@@ -58,5 +61,12 @@ describe('a read that waits for the editor to pick a change up (card #2861)', ()
       notes: ['the view: never picked up in 20 s'],
       said: ['the view: never picked up in 20 s'],
     });
+  });
+
+  it('#2861: Windows and macOS get 90 s beyond the first read, where a late pickup has been seen, and Linux gets none', () => {
+    deepStrictEqual(
+      ['win32', 'darwin', 'linux'].map(pickupLimitOf),
+      [90_000, 90_000, 0],
+    );
   });
 });
