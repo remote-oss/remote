@@ -330,9 +330,12 @@ describe('what Win32_Process Create gives the created process (card #3333, reado
     );
     const sessionProbe =
       /^session probe=(probe-[0-9a-f]+) /m.exec(output)?.[1] ?? '';
-    const pathHash = (subject: 'block' | 'none' | 'session'): string =>
-      new RegExp(`^${subject} PATH ([0-9A-F]{16})$`, 'm').exec(output)?.[1] ??
-      '';
+    function pathHash(subject: 'block' | 'none' | 'session'): string {
+      return (
+        new RegExp(`^${subject} PATH ([0-9A-F]{16})$`, 'm').exec(output)?.[1] ??
+        ''
+      );
+    }
     deepStrictEqual(
       [
         [
