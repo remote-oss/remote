@@ -54,6 +54,7 @@ import {
   waitForQuickPick,
   windowTitle,
 } from '../windows/renderer.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 
 /** The texts a setup that fails may show in its dialog: the general one of F-0410 (STR:S034) or, as in the reference, the missing-Docker one (STR:S339). */
 const SETUP_DETAILS = [
@@ -64,7 +65,11 @@ const SETUP_DETAILS = [
 /** The setup-failure dialog as the rows compare it, its details excepted: the message and its buttons. */
 const SETUP_FAILED = {
   message: '',
-  buttons: ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
+  buttons: coreButtons([
+    'Edit devcontainer.json Locally',
+    'More Actions...',
+    'Retry',
+  ]),
 };
 
 async function statesRead(folder: string): Promise<StatesRead> {

@@ -25,6 +25,7 @@ import {paletteItems} from '../windows/palette.ts';
 import {mkdirSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 
 /** The string of the editor's table the failed-setup dialog shows. */
 const S034 = 'An error occurred setting up the container.';
@@ -83,7 +84,11 @@ describe('A setup that fails leaves a disconnected dev container window (card co
         dialog: [
           '',
           S034,
-          ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
+          coreButtons([
+            'Edit devcontainer.json Locally',
+            'More Actions...',
+            'Retry',
+          ]),
           'error',
         ],
         pick: [

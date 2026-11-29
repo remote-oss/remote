@@ -47,6 +47,7 @@ import {
   setUserSetting,
 } from '../windows/folder-windows.ts';
 import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -448,11 +449,11 @@ describe('F-0503 server install (card containers-41)', function () {
         {
           message: '',
           details: S034,
-          buttons: [
+          buttons: coreButtons([
             'Edit devcontainer.json Locally',
             'More Actions...',
             'Retry',
-          ],
+          ]),
         },
       );
     } finally {
@@ -505,7 +506,11 @@ describe('F-0503 server install (card containers-41)', function () {
   const FAILED_SETUP = {
     message: '',
     details: S034,
-    buttons: ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
+    buttons: coreButtons([
+      'Edit devcontainer.json Locally',
+      'More Actions...',
+      'Retry',
+    ]),
   };
 
   /** What a connect to a folder whose download fails shows: the dialog, its primary button, the notices and the log's URL. */
