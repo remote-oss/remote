@@ -216,6 +216,24 @@ export function partsOfTable(
  */
 export const PLATFORM_TARGET_MINUTES = 40;
 
+/** The platform targets a run may ask for, in measured minutes: from a job of a few files to most of a launch. */
+export const PLATFORM_TARGET_RANGE = {least: 10, most: 120} as const;
+
+/**
+ * The platform target that `text` asks for: the default when it is empty, else a whole number of minutes in
+ * `PLATFORM_TARGET_RANGE`; any other text gives the error that says so.
+ */
+export function platformTargetOf(text: string): number | string {
+  if (text === '') {
+    return PLATFORM_TARGET_MINUTES;
+  }
+  const minutes = /^[0-9]+$/.test(text) ? Number(text) : Number.NaN;
+  return minutes >= PLATFORM_TARGET_RANGE.least &&
+    minutes <= PLATFORM_TARGET_RANGE.most
+    ? minutes
+    : `the platform target is a whole number of minutes from ${String(PLATFORM_TARGET_RANGE.least)} to ${String(PLATFORM_TARGET_RANGE.most)}, not '${text}'`;
+}
+
 /** One job of the platform workflow: what it is called, and the launches it makes, as the run's `--launches` takes them. */
 export interface PlatformGroup {
   name: string;
@@ -224,7 +242,7 @@ export interface PlatformGroup {
 
 /**
  * The platform workflow's jobs for `text`, its groups separated by `;`, blanks dropped: a group that is one plain
- * launch the table measures by file, over `PLATFORM_TARGET_MINUTES`, is a job per run of its files, each named by the
+ * launch the table measures by file, over `target` measured minutes, is a job per run of its files, each named by the
  * launch and its place; every other group is one job, named as written.
  */
 export function platformGroupsOf(
@@ -232,6 +250,7 @@ export function platformGroupsOf(
   launches: readonly Launch[],
   table: PartsTable,
   suiteFiles: (suite: string) => string[],
+  target: number = PLATFORM_TARGET_MINUTES,
 ): PlatformGroup[] {
   return text
     .split(';')
@@ -242,7 +261,7 @@ export function platformGroupsOf(
       const runs =
         launch === undefined
           ? undefined
-          : fileRunsOf(launch, table, suiteFiles, PLATFORM_TARGET_MINUTES);
+          : fileRunsOf(launch, table, suiteFiles, target);
       if (runs === undefined || runs.length === 1) {
         return [{name: group, launches: group}];
       }
@@ -318,7 +337,7 @@ export function refreshedTable(
 }
 
 const USAGE =
-  'usage: node tools/acceptance-parts.ts --matrix | --platform-groups <groups> | --refresh <job log>...';
+  'usage: node tools/acceptance-parts.ts --matrix | --platform-groups <groups> [<target minutes>] | --refresh <job log>...';
 
 if (isMainModule(import.meta.url)) {
   const commandArguments = process.argv.slice(2);
@@ -334,19 +353,26 @@ if (isMainModule(import.meta.url)) {
       ),
     );
   } else if (
-    commandArguments.length === 2 &&
+    (commandArguments.length === 2 || commandArguments.length === 3) &&
     commandArguments[0] === '--platform-groups'
   ) {
-    console.log(
-      JSON.stringify(
-        platformGroupsOf(
-          String(commandArguments[1]),
-          launchesOf(REPOSITORY_ROOT),
-          table,
-          suiteFilesIn(REPOSITORY_ROOT),
+    const target = platformTargetOf(commandArguments[2] ?? '');
+    if (typeof target === 'string') {
+      console.error(`acceptance-parts: ${target}`);
+      process.exitCode = 2;
+    } else {
+      console.log(
+        JSON.stringify(
+          platformGroupsOf(
+            String(commandArguments[1]),
+            launchesOf(REPOSITORY_ROOT),
+            table,
+            suiteFilesIn(REPOSITORY_ROOT),
+            target,
+          ),
         ),
-      ),
-    );
+      );
+    }
   } else if (
     commandArguments.length > 1 &&
     commandArguments[0] === '--refresh'
