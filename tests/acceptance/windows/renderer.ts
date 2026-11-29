@@ -53,6 +53,8 @@ import {
   portIn,
   REMEMBERED_PAGES,
   restartDescription,
+  stateOrComeBack,
+  watchUntil,
 } from './page-list.ts';
 
 /** How long a wait for the renderer lasts, in milliseconds. */
@@ -419,25 +421,24 @@ export function pageTitleByName(
 
 /**
  * The state of window `name` for the page choice, or `undefined` when it doesn't arrive within `remaining`
- * milliseconds: a window that never reports a page of its own fails with the titles, not the agent's wait.
+ * milliseconds: a window that never reports a page of its own fails with the titles, not the agent's wait. A window
+ * that was between two extension hosts when the wait began (`isOpen` false) and has come back before the state does
+ * ends the wait with `'came back'`: the agent that was asked may be running the command the row started, a pick it
+ * opened, and answer nothing until the pick closes, so the choice is made again with the window's remembered page.
  */
 async function stateForPage(
   name: string,
   remaining: number,
-): Promise<Awaited<ReturnType<typeof windowState>> | undefined> {
+): Promise<Awaited<ReturnType<typeof windowState>> | 'came back' | undefined> {
   const state = windowState(name);
   state.catch(() => undefined);
-  let timer: NodeJS.Timeout | undefined;
-  try {
-    return await Promise.race([
-      state,
-      new Promise<undefined>(resolve => {
-        timer = setTimeout(resolve, remaining, undefined);
-      }),
-    ]);
-  } finally {
-    clearTimeout(timer);
-  }
+  return stateOrComeBack(
+    state,
+    remaining,
+    isOpen(name)
+      ? undefined
+      : watchUntil(() => isOpen(name), POLL_MILLISECONDS),
+  );
 }
 
 /**
@@ -525,6 +526,9 @@ export async function pageOf(
         name,
         milliseconds - (Date.now() - started),
       );
+      if (state === 'came back') {
+        return undefined;
+      }
       answer = answerOf(state);
       if (state === undefined) {
         return undefined;
