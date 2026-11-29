@@ -37,9 +37,8 @@ cold tree. CI runs the same scripts. Run `pnpm identifiers` once before `npx moc
 `pnpm check-consumed` fails on a contributed setting, command or view that no production source consumes: it reads
 the generated identifier tables, decides a reference with the TypeScript checker, finds the modules only tests
 import with a production-mode knip run, and reports them against the one allowlist `tools/unconsumed-allowlist.json`,
-whose entries name the key, the issue that wires it, and its release. On the tag of a release the check runs
+whose entries name the key, the issue that wires it, and which release or part of the work it belongs to. On the tag of a release the check runs
 `--consumed --release`, where every entry without a recorded decision must be wired already.
 
-The specifications and the conformance suites live in the seven repos `remote-oss/remote-<x>` until they move here;
-`docs/architecture` and `docs/adr` are private working documents (ADR-0008) and leave this repository before it
-is published.
+The design documents are in `docs/architecture` and `docs/adr`. They record how the extensions are built and why, and no
+extension package carries them.
