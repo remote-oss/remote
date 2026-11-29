@@ -5,6 +5,7 @@ import {
   containerLabel,
   coreButtons,
   engineSuffix,
+  configFileUriOf,
   folderUriOf,
   posixPath,
   shownLabel,
@@ -43,6 +44,49 @@ describe('the forms of a value on the platform of the run (card #2828)', () => {
             'remove /run/probe-case-a',
           ],
         ],
+      ],
+    );
+  });
+
+  it("#3423: the configuration file of a folder stands in its URI as the platform writes it, the harness path on Linux and macOS and the editor's lower-case drive form on Windows", () => {
+    const configuration =
+      'C:\\Users\\selene\\run\\c54-identity\\.devcontainer\\devcontainer.json';
+    const asWritten = {
+      $mid: 1,
+      fsPath: configuration,
+      external: `file://${configuration}`,
+      path: configuration,
+      scheme: 'file',
+    };
+    deepStrictEqual(
+      [
+        configFileUriOf(configuration, 'linux'),
+        configFileUriOf(
+          '/home/selene/run/c54-identity/.devcontainer/devcontainer.json',
+          'darwin',
+        ),
+        configFileUriOf(configuration, 'win32'),
+      ],
+      [
+        asWritten,
+        {
+          $mid: 1,
+          fsPath:
+            '/home/selene/run/c54-identity/.devcontainer/devcontainer.json',
+          external:
+            'file:///home/selene/run/c54-identity/.devcontainer/devcontainer.json',
+          path: '/home/selene/run/c54-identity/.devcontainer/devcontainer.json',
+          scheme: 'file',
+        },
+        {
+          $mid: 1,
+          fsPath:
+            'c:\\Users\\selene\\run\\c54-identity\\.devcontainer\\devcontainer.json',
+          external:
+            'file:///c%3A/Users/selene/run/c54-identity/.devcontainer/devcontainer.json',
+          path: '/c:/Users/selene/run/c54-identity/.devcontainer/devcontainer.json',
+          scheme: 'file',
+        },
       ],
     );
   });

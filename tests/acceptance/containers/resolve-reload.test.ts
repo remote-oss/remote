@@ -19,6 +19,7 @@ import {
   windowTitle,
   withoutAdministratorMark,
 } from '../windows/renderer.ts';
+import {editorFolderOf} from '../windows/editor-folder.ts';
 import {containerLabel, engineSuffix} from '../windows/platform-forms.ts';
 import {
   connectedWindow,
@@ -368,8 +369,12 @@ describe('F-0502 the resolution of a dev container window (card containers-43)',
         },
         {
           defaultName: true,
-          folder,
-          config: path.join(folder, '.devcontainer', 'devcontainer.json'),
+          folder: editorFolderOf(folder),
+          config: path.join(
+            editorFolderOf(folder),
+            '.devcontainer',
+            'devcontainer.json',
+          ),
           metadata: true,
           workspace: folder,
           ports: {},

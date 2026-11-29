@@ -31,6 +31,7 @@ import {
   windowTitle,
   withoutAdministratorMark,
 } from '../windows/renderer.ts';
+import {editorFolderOf} from '../windows/editor-folder.ts';
 import {coreButtons, engineSuffix} from '../windows/platform-forms.ts';
 import {
   activations,
@@ -448,7 +449,7 @@ describe('F-0409 the container of a folder: stops, removals, failures and worksp
           await devContainersOf(folder),
           await docker('inspect', '-f', '{{.State.Status}}', containerId),
         ],
-        [folder, [containerId], 'running'],
+        [editorFolderOf(folder), [containerId], 'running'],
       );
       await closeWindow(second);
     } finally {

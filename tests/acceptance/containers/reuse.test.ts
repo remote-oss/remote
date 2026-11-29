@@ -47,7 +47,9 @@ import {
   removeContainers,
   setUserSetting,
 } from '../windows/folder-windows.ts';
+import {editorFolderOf} from '../windows/editor-folder.ts';
 import {
+  configFileUriOf,
   coreButtons,
   containerLabel,
   engineSuffix,
@@ -367,8 +369,12 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
         {
           generatedName: true,
           labels: [
-            folder,
-            path.join(folder, '.devcontainer', 'devcontainer.json'),
+            editorFolderOf(folder),
+            path.join(
+              editorFolderOf(folder),
+              '.devcontainer',
+              'devcontainer.json',
+            ),
           ],
           containers: 1,
           sameId: true,
@@ -1012,8 +1018,12 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
           ),
         },
         {
-          localFolder: folder,
-          configFile: path.join(folder, '.devcontainer', 'devcontainer.json'),
+          localFolder: editorFolderOf(folder),
+          configFile: path.join(
+            editorFolderOf(folder),
+            '.devcontainer',
+            'devcontainer.json',
+          ),
           metadataIsArray: true,
           vscodeLabels: [],
         },
@@ -1591,7 +1601,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
         dialog: undefined,
         volume: true,
         status: 'running',
-        folder,
+        folder: editorFolderOf(folder),
       });
     } finally {
       await removeContainers(folder);
@@ -1621,15 +1631,9 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
       deepStrictEqual(state, {
         inside: '/workspaces/c54-identity',
         payload: {
-          hostPath: folder,
+          hostPath: editorFolderOf(folder),
           localDocker: false,
-          configFile: {
-            $mid: 1,
-            fsPath: configuration,
-            external: `file://${configuration}`,
-            path: configuration,
-            scheme: 'file',
-          },
+          configFile: configFileUriOf(configuration),
         },
         title: true,
         indicator: containerLabel('Identity Name'),

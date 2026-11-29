@@ -23,6 +23,7 @@ import {
   windowTitle,
   withoutAdministratorMark,
 } from '../windows/renderer.ts';
+import {editorFolderOf} from '../windows/editor-folder.ts';
 import {coreButtons} from '../windows/platform-forms.ts';
 import {
   activations,
@@ -239,8 +240,12 @@ describe('F-0411 workspace mount and folder (card containers-26)', function () {
           path: `/workspaces/${path.basename(folder)}`,
           title: true,
           labels: [
-            folder,
-            path.join(folder, '.devcontainer', 'devcontainer.json'),
+            editorFolderOf(folder),
+            path.join(
+              editorFolderOf(folder),
+              '.devcontainer',
+              'devcontainer.json',
+            ),
           ],
         },
       );
@@ -274,7 +279,7 @@ describe('F-0411 workspace mount and folder (card containers-26)', function () {
             },
           ],
           path: '/workspaces/c26-repo/sub/inner',
-          label: folder,
+          label: editorFolderOf(folder),
         },
       );
     } finally {
@@ -706,7 +711,7 @@ describe('F-0411 workspace mount and folder (card containers-26)', function () {
           workspaces: [
             {Type: 'bind', Source: folder, Destination: '/workspaces/a,b=c'},
           ],
-          label: folder,
+          label: editorFolderOf(folder),
         },
       );
     } finally {

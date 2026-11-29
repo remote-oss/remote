@@ -140,3 +140,32 @@ export function folderUriOf(
     ? `file:///${editorFolderOf(folder).replaceAll('\\', '/')}`
     : `file://${folder}`;
 }
+
+/**
+ * The URI object core stores as the configuration file in the authority of a container window's folder, in the
+ * platform's form: on Windows the editor names the drive path's letter in lower case and the URI encodes it as `c%3A`
+ * (observed on the Windows job), while on Linux and macOS the path is as the harness wrote it.
+ */
+export function configFileUriOf(
+  configuration: string,
+  platform: string = process.platform,
+): {$mid: 1; fsPath: string; external: string; path: string; scheme: 'file'} {
+  if (platform !== 'win32') {
+    return {
+      $mid: 1,
+      fsPath: configuration,
+      external: `file://${configuration}`,
+      path: configuration,
+      scheme: 'file',
+    };
+  }
+  const fsPath = editorFolderOf(configuration);
+  const slashes = fsPath.replaceAll('\\', '/');
+  return {
+    $mid: 1,
+    fsPath,
+    external: `file:///${slashes.charAt(0)}%3A${slashes.slice(1)}`,
+    path: `/${slashes.charAt(0)}:${slashes.slice(1)}`,
+    scheme: 'file',
+  };
+}
