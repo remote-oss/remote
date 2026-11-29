@@ -2,7 +2,7 @@
 
 <img src="../../assets/icons/remote-explorer.png" width="96" align="right" alt="">
 
-Every remote target in one view: SSH hosts, containers and WSL distros, one click away.
+Every remote target in one view: SSH hosts and containers, one click away.
 
 Remote Explorer adds a view to the editor's side bar that lists the places you can connect to. Your SSH hosts are there,
 each with the folders you opened on it, most recent first, and a click opens one in the current window or in a new one.
