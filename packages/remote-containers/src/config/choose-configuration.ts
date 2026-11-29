@@ -5,6 +5,7 @@
  */
 
 import path from 'node:path';
+import {hostPathOfFolder} from '../host-path.ts';
 import type {Logger} from 'lib-log';
 import type {FeatureSettings} from '../cli/cli-arguments.ts';
 import type {CliBridge} from '../cli/cli-bridge.ts';
@@ -36,6 +37,11 @@ import {
   discoverConfigurations,
 } from './discovery.ts';
 import {joinedCandidates} from './candidates.ts';
+
+/** Whether `file` is the connected configuration `current` names, compared as the host that holds it compares paths. */
+function isCurrent(file: string, current: string | undefined): boolean {
+  return current !== undefined && hostPathOfFolder(file).equal(file, current);
+}
 
 /** The English templates of the texts of the picker and its dialogs, by their string ids. */
 const CONFIG_TEMPLATES = {
@@ -303,10 +309,9 @@ export async function chooseConfiguration(
             : parseConfiguration(decodeConfiguration(bytes));
         return {
           label: labelOf(candidate.place, parsed, translate),
-          description:
-            candidate.file === request.switching?.current
-              ? `${candidate.relative} ${textOf(translate, CONFIG_TEMPLATES.S001)}`
-              : candidate.relative,
+          description: isCurrent(candidate.file, request.switching?.current)
+            ? `${candidate.relative} ${textOf(translate, CONFIG_TEMPLATES.S001)}`
+            : candidate.relative,
         };
       }),
     );
@@ -358,8 +363,8 @@ export async function chooseConfiguration(
     return (await engineAllows()) ? {kind: 'dismissed'} : stopped;
   }
   if (
-    request.switching?.current === candidate.file &&
-    !request.switching.reconnectCurrent
+    isCurrent(candidate.file, request.switching?.current) &&
+    request.switching?.reconnectCurrent !== true
   ) {
     return (await engineAllows()) ? {kind: 'dismissed'} : stopped;
   }
