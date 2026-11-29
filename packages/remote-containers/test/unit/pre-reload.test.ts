@@ -13,6 +13,7 @@ import {
   commandBeforeReload,
   type PreReloadPorts,
 } from '../../src/open/pre-reload.ts';
+import type {HostRequirementsCheck} from '../../src/open/host-requirements-step.ts';
 import {type Pending, pendingOf, settled, unhandledDuring} from './pending.ts';
 
 const FOLDER = '/w/p';
@@ -572,8 +573,11 @@ describe('the checks an open command runs before its reload (card coverage-117)'
     lines: () => string[];
   }
 
-  /** The command over its scene, whose chosen configuration asks for `FEATURE`. */
-  function commandOf(): {
+  /** The command over its scene, whose chosen configuration asks for `feature`, with the host requirements check `requirements`. */
+  function commandOf(
+    feature = FEATURE,
+    requirements?: HostRequirementsCheck,
+  ): {
     scene: CommandScene;
     start: () => Promise<BeforeReload>;
   } {
@@ -634,7 +638,7 @@ describe('the checks an open command runs before its reload (card coverage-117)'
             readConfiguration: () =>
               Promise.resolve({
                 kind: 'configuration',
-                configuration: {image: 'i', features: {[FEATURE]: {}}},
+                configuration: {image: 'i', features: {[feature]: {}}},
                 workspaceFolder: '/workspaces/p',
                 workspaceMount: undefined,
                 mergedConfiguration: undefined,
@@ -671,6 +675,10 @@ describe('the checks an open command runs before its reload (card coverage-117)'
         () => Promise.resolve('proceed'),
         FOLDER,
         '/usr/bin/docker',
+        undefined,
+        undefined,
+        undefined,
+        requirements,
       );
     }
     return {scene, start};
@@ -698,6 +706,43 @@ describe('the checks an open command runs before its reload (card coverage-117)'
     scene.cancels[0]?.();
     scene.warn.reject(new Error('the dialog died'));
     scene.warn.promise.catch(() => undefined);
+    const outcome = await running;
+    deepStrictEqual(
+      [
+        [outcome.choice, outcome.cancellation.aborted],
+        scene.lines().filter(line => line.includes('cancelled')),
+      ],
+      [
+        [{kind: 'cancelled'}, true],
+        ['info: the command was cancelled while reading the configuration'],
+      ],
+    );
+  });
+
+  it('F-0408 AC-7: a cancel while the daemon is read for the host requirements gives a cancelled choice, though the read gave nothing', async () => {
+    const sink = new MemorySink();
+    const {scene, start} = commandOf('ghcr.io/owner/features/good', {
+      stage: 'merged',
+      base: FOLDER,
+      ports: {
+        daemonFigures: (base, cancellation) =>
+          new Promise(resolve => {
+            cancellation.addEventListener('abort', () => {
+              resolve(undefined);
+            });
+          }),
+        containerRequirements: noOperation,
+        imageMissing: noOperation,
+        readText: noOperation,
+        confirm: () => Promise.resolve(true),
+        translate: identity,
+        logger: createLogger(sink, {minimumLevel: () => 'info'}),
+      },
+    });
+    const running = start();
+    await settled();
+    scene.timers[1]?.();
+    scene.cancels[0]?.();
     const outcome = await running;
     deepStrictEqual(
       [

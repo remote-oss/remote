@@ -318,5 +318,9 @@ export async function commandBeforeReload(
       };
     }
   }
-  return result;
+  return {
+    ...cancelledOr(result.choice, result.cancellation, ports.logger),
+    progress: result.progress,
+    cancellation: result.cancellation,
+  };
 }
