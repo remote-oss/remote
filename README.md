@@ -13,7 +13,7 @@ to the code run where the code is.
 > [!NOTE]
 > remote-oss is in active development and has not reached 1.0. Remote - SSH and Dev Containers come first, with Remote
 > Explorer and the SSH configuration editor alongside them. WSL and Remote - Tunnels are being built and are not part
-> of the first release.
+> of the first release. Remote Repositories is planned.
 
 ## The extensions
 
@@ -59,6 +59,11 @@ Each extension has its own page with what it needs and how to start.
     <td width="68" align="center"><img src="assets/icons/remote-server.png" width="44" alt=""></td>
     <td><a href="packages/remote-server#readme"><b>Remote - Tunnels</b></a><br>Reach your machines from anywhere through a secure tunnel, with nothing to expose and no ports to forward.</td>
     <td>In development</td>
+  </tr>
+  <tr>
+    <td width="68" align="center"><img src="assets/icons/remote-repositories.png" width="44" alt=""></td>
+    <td><b>Remote Repositories</b><br>Open a remote repository and work on it without cloning it to your disk.</td>
+    <td>Planned</td>
   </tr>
 </table>
 
