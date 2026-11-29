@@ -54,6 +54,15 @@ export function folderProgram(
   return 'tools\\dk.exe';
 }
 
+/**
+ * Whether the run's host can start the shell script that records Docker's calls as `dev.containers.dockerPath`: Windows
+ * starts no script without a shell, so the recorded calls are proved on Linux and macOS (reading-2828-dockerpath-windows).
+ */
+export const RECORDS_CALLS = process.platform !== 'win32';
+
+/** What a row compares in place of the recorded calls on Windows: they are proved on the other platforms. */
+export const NOT_RECORDED = 'recorded on Linux and macOS only';
+
 /** The calls the recording wrapper got, one per line; none when it was never run. */
 export function recordedCalls(calls: string): string[] {
   return existsSync(calls)

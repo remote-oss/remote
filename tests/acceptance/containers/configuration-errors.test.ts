@@ -25,8 +25,11 @@ import {
   waitForDialog,
   waitForQuickPick,
   windowTitle,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
+import {editorFolderOf} from '../windows/editor-folder.ts';
 
 describe('F-0301 configuration errors (card containers-50)', function () {
   this.timeout(900_000);
@@ -84,7 +87,11 @@ describe('F-0301 configuration errors (card containers-50)', function () {
 
   const FAILED_SETUP = {
     details: 'An error occurred setting up the container.',
-    buttons: ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
+    buttons: coreButtons([
+      'Edit devcontainer.json Locally',
+      'More Actions...',
+      'Retry',
+    ]),
   };
 
   /** The configuration of a folder whose `image` is a number, which the connect rejects before the CLI runs. */
@@ -109,7 +116,7 @@ describe('F-0301 configuration errors (card containers-50)', function () {
         dialog: {
           details:
             "Failed to read Dev Container configuration '.devcontainer/devcontainer.json' file.",
-          buttons: ['Cancel', 'Show Log'],
+          buttons: coreButtons(['Cancel', 'Show Log']),
         },
         behind: behind.map(entry => [entry.label, entry.active, entry.preview]),
         after: [
@@ -139,7 +146,7 @@ describe('F-0301 configuration errors (card containers-50)', function () {
       'utf8',
     );
     const shown = await reopenToDialog(folder);
-    const titleOpen = await windowTitle(shown.window);
+    const titleOpen = withoutAdministratorMark(await windowTitle(shown.window));
     await answerDialog(shown.window, 'More Actions...');
     const pick = await waitForQuickPick(shown.window, 30_000);
     const rows = await quickPickRows(shown.window);
@@ -158,14 +165,14 @@ describe('F-0301 configuration errors (card containers-50)', function () {
         placeholder: pick.placeholder,
         rows,
         after: [
-          await windowTitle(shown.window),
+          withoutAdministratorMark(await windowTitle(shown.window)),
           (await statusItem(shown.window, 'status.host')).text,
         ],
       },
       {
         dialog: {
           ...FAILED_SETUP,
-          details: `Configuration "${path.join(folder, '.devcontainer', 'devcontainer.json')}" not valid.`,
+          details: `Configuration "${path.join(editorFolderOf(folder), '.devcontainer', 'devcontainer.json')}" not valid.`,
         },
         containers: [],
         file: true,
@@ -282,11 +289,11 @@ describe('F-0301 configuration errors (card containers-50)', function () {
         dialogs: [
           {
             ...FAILED_SETUP,
-            details: `Configuration "${path.join(folder, '.devcontainer', 'a', 'devcontainer.json')}" not valid.`,
+            details: `Configuration "${path.join(editorFolderOf(folder), '.devcontainer', 'a', 'devcontainer.json')}" not valid.`,
           },
           {
             ...FAILED_SETUP,
-            details: `Configuration "${path.join(folder, '.devcontainer', 'a', 'devcontainer.json')}" not valid.`,
+            details: `Configuration "${path.join(editorFolderOf(folder), '.devcontainer', 'a', 'devcontainer.json')}" not valid.`,
           },
         ],
         picker: undefined,

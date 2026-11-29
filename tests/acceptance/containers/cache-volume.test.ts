@@ -46,7 +46,9 @@ import {
   toastsOnceSettled,
   waitForDialog,
   windowTitle,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
+import {containerLabel, coreButtons} from '../windows/platform-forms.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -559,8 +561,16 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
             reserved('mounts', '/vscode/data'),
           ],
           offered: [
-            ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
-            ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
+            coreButtons([
+              'Edit devcontainer.json Locally',
+              'More Actions...',
+              'Retry',
+            ]),
+            coreButtons([
+              'Edit devcontainer.json Locally',
+              'More Actions...',
+              'Retry',
+            ]),
           ],
           containers: [[], []],
           volumes: [false, false],
@@ -802,7 +812,7 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
         looks.push({
           toasts: [...toasts].sort(),
           indicator: await statusBarText(name, 'status.host'),
-          title: (await windowTitle(name)).replace(
+          title: withoutAdministratorMark(await windowTitle(name)).replace(
             path.basename(folder),
             '<folder>',
           ),
@@ -814,8 +824,8 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
     }
     await setUserSetting('dev.containers.cacheVolume', undefined);
     deepStrictEqual(looks.map(baseOf), [
-      {...baseOf(looks[0]), indicator: 'Dev Container: Volume Look'},
-      {...baseOf(looks[0]), indicator: 'Dev Container: Volume Look'},
+      {...baseOf(looks[0]), indicator: containerLabel('Volume Look')},
+      {...baseOf(looks[0]), indicator: containerLabel('Volume Look')},
     ]);
   });
 
@@ -1207,7 +1217,11 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
         {
           dialog: [
             S034,
-            ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
+            coreButtons([
+              'Edit devcontainer.json Locally',
+              'More Actions...',
+              'Retry',
+            ]),
           ],
           withinThirtySeconds: true,
           goneAtDialog: true,
