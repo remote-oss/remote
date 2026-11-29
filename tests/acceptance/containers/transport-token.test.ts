@@ -10,6 +10,7 @@ import {
   variable,
 } from '../windows/harness.ts';
 import {removeContainers, setUserSetting} from '../windows/folder-windows.ts';
+import {hostListeningAddresses} from '../windows/host-listeners.ts';
 import {notificationCentre} from '../windows/renderer.ts';
 import {
   connectedWindow,
@@ -136,11 +137,9 @@ describe('F-0502 the transport, the token and the log (card containers-43)', fun
         return match === null ? [] : [[Number(match[1]), Number(match[2])]];
       });
       const [hostPort = 0, containerPort = 0] = forwards[0] ?? [];
-      const {stdout} = await execFileAsync('ss', ['-ltn']);
-      const listeners = stdout
-        .split('\n')
-        .map(line => line.trim().split(/\s+/)[3] ?? '')
-        .filter(address => address.endsWith(`:${String(hostPort)}`));
+      const listeners = (await hostListeningAddresses()).filter(address =>
+        address.endsWith(`:${String(hostPort)}`),
+      );
       const published = await docker('port', containerId);
       await connectedToContainer(name);
       await closeWindow(name);
