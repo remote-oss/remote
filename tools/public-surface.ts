@@ -26,6 +26,9 @@ const PACKAGE_FILES =
 /** The package's icon source beside its shipped PNG: text, so it is scanned like the shipped text; the PNG is binary and no scan reads it. */
 const PACKAGE_ICON_SOURCE = /^icon\.svg$/;
 
+/** The texts at the repository root that a user reads: the README, the contributing guide and the development guide. */
+const ROOT_TEXTS = ['README.md', 'CONTRIBUTING.md', 'DEVELOPMENT.md'];
+
 /** The folders of a package whose files all ship. */
 const PACKAGE_FOLDERS = ['l10n', 'syntaxes', 'translations'];
 
@@ -41,7 +44,7 @@ function inventoryFixture(fixtureFolder: string): string[] {
 /** Third-party texts keep their own words (ADR-0008, decision 5). */
 const THIRD_PARTY_FILE = /^(LICENSE|NOTICE|ThirdPartyNotices)/;
 
-/** The folders under docs/ that are working documents and leave before publication (ADR-0008, decision 4). */
+/** The folders under docs/ that are design documents, outside the product voice (ADR-0008, decision 4 as amended). */
 const PRIVATE_DOCS = new Set(['architecture', 'adr']);
 
 function filesBelow(directory: string): string[] {
@@ -57,9 +60,18 @@ function filesBelow(directory: string): string[] {
 /** The shipped and user-facing files under `root`, as paths relative to it. */
 function surfaceFiles(root: string): string[] {
   const absolute: string[] = [];
-  if (existsSync(path.join(root, 'CONTRIBUTING.md'))) {
-    absolute.push(path.join(root, 'CONTRIBUTING.md'));
+  for (const name of ROOT_TEXTS) {
+    if (existsSync(path.join(root, name))) {
+      absolute.push(path.join(root, name));
+    }
   }
+  // An editor can leave a name or a tool comment in the metadata of an SVG, so the sources of the images are read; the
+  // PNGs carry no text.
+  absolute.push(
+    ...filesBelow(path.join(root, 'assets')).filter(file =>
+      file.endsWith('.svg'),
+    ),
+  );
   absolute.push(...filesBelow(path.join(root, '.github')));
   // A service ships to no user, so its files are not shipped text (ADR-0015).
   for (const folder of packageFolders(root).filter(

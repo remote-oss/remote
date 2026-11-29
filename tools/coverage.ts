@@ -44,13 +44,24 @@ export interface CoverageConfiguration {
   ratchet?: CoverageNumbers;
 }
 
+/**
+ * The file of a package that lists its coverage exclusions: its MAINTAINERS.md where it has one (an extension's README is
+ * its store page and holds no such list), else its README.md.
+ */
+function exclusionsDocumentOf(root: string, folder: string): string {
+  const maintainers = path.join(root, 'packages', folder, 'MAINTAINERS.md');
+  return existsSync(maintainers)
+    ? maintainers
+    : path.join(root, 'packages', folder, 'README.md');
+}
+
 /** A unit of measurement: tools/ or one package. */
 export interface CoverageUnit {
   name: string;
   directory: string;
   sources: string;
   tests: string[];
-  readme?: string;
+  exclusionsDocument?: string;
 }
 
 /** The minimum numbers of ADR-0003, per unit. */
@@ -78,7 +89,7 @@ export function coverageUnits(root: string): CoverageUnit[] {
           existsSync(path.join(root, 'packages', folder, 'test', kind)),
         )
         .map(kind => `packages/${folder}/test/${kind}/**/*.test.ts`),
-      readme: path.join(root, 'packages', folder, 'README.md'),
+      exclusionsDocument: exclusionsDocumentOf(root, folder),
     }));
   return [
     {
@@ -146,7 +157,7 @@ export function typesOnlyFiles(unit: CoverageUnit, root: string): string[] {
 /**
  * The problems with a unit's exclusions: a generated file or a file without runtime code (`typesOnly`, relative to the
  * unit), which are excluded by rule and never named; an exclusion without a reason; one naming a file that no longer
- * exists; and, for a package, one its README does not list.
+ * exists; and, for a package, one that its MAINTAINERS.md (its README.md where it has none) does not list.
  */
 export function exclusionProblems(
   unit: CoverageUnit,
@@ -154,9 +165,9 @@ export function exclusionProblems(
   typesOnly: readonly string[],
 ): string[] {
   const problems: string[] = [];
-  const readme =
-    unit.readme !== undefined && existsSync(unit.readme)
-      ? readFileSync(unit.readme, 'utf8')
+  const document =
+    unit.exclusionsDocument !== undefined && existsSync(unit.exclusionsDocument)
+      ? readFileSync(unit.exclusionsDocument, 'utf8')
       : undefined;
   for (const [file, reason] of Object.entries(configuration.exclude ?? {})) {
     if (file.endsWith('.generated.ts')) {
@@ -177,9 +188,12 @@ export function exclusionProblems(
     if (!existsSync(path.join(unit.directory, file))) {
       problems.push(`${unit.name}: exclusion ${file} names no file`);
     }
-    if (unit.readme !== undefined && !(readme ?? '').includes(file)) {
+    if (
+      unit.exclusionsDocument !== undefined &&
+      !(document ?? '').includes(file)
+    ) {
       problems.push(
-        `${unit.name}: exclusion ${file} is not listed in README.md`,
+        `${unit.name}: exclusion ${file} is not listed in ${path.basename(unit.exclusionsDocument ?? '')}`,
       );
     }
   }

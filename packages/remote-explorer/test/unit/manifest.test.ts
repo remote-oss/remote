@@ -40,7 +40,7 @@ const REMOVE_CLAUSE = `viewItem == remote-explorer.remoteFolder && ${GATE}`;
 
 const STRINGS_TABLE = {
   description:
-    'Every remote target in one view: SSH hosts, containers and WSL distros, one click away.',
+    'Every remote target in one view: SSH hosts and containers, one click away.',
   'views.remote.title': 'Remotes (Tunnels/SSH)',
   'commands.refresh.title': 'Refresh',
   'commands.connectToRemoteInNewWindow.title': 'Connect in New Window...',

@@ -134,6 +134,40 @@ describe('package-extensions', () => {
     );
   });
 
+  it('reads a repository url with and without the .git suffix as the same repository', () => {
+    deepStrictEqual(
+      [
+        'https://github.com/remote-oss/remote',
+        'https://github.com/remote-oss/remote.git',
+      ].map(url =>
+        baseUrlArguments({repository: {url, directory: 'packages/remote-ssh'}}),
+      ),
+      [
+        [
+          '--baseContentUrl',
+          'https://github.com/remote-oss/remote/blob/HEAD/packages/remote-ssh',
+          '--baseImagesUrl',
+          'https://github.com/remote-oss/remote/raw/HEAD/packages/remote-ssh',
+        ],
+        [
+          '--baseContentUrl',
+          'https://github.com/remote-oss/remote/blob/HEAD/packages/remote-ssh',
+          '--baseImagesUrl',
+          'https://github.com/remote-oss/remote/raw/HEAD/packages/remote-ssh',
+        ],
+      ],
+    );
+  });
+
+  it('gives vsce no base for a manifest whose repository has a url and no directory, which would put the links at the repository root', () => {
+    deepStrictEqual(
+      baseUrlArguments({
+        repository: {url: 'https://github.com/remote-oss/remote.git'},
+      }),
+      [],
+    );
+  });
+
   it('names the release tag instead of HEAD in both base URLs when the run gives one', () => {
     deepStrictEqual(
       baseUrlArguments(
