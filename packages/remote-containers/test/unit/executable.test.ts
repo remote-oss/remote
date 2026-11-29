@@ -73,7 +73,7 @@ describe('the executable of dev.containers.dockerComposePath', () => {
       'docker',
     ];
     deepStrictEqual(
-      values.map(value => executableOf(value, base, 'docker', 'win32')),
+      values.map(value => executableOf(value, base, 'docker')),
       values.map((value, index) => ({
         kind: 'spawn',
         file: files[index],
@@ -85,8 +85,8 @@ describe('the executable of dev.containers.dockerComposePath', () => {
   it("F-0201 AC-55: in a Windows UI a POSIX folder, such as a WSL folder, is the base by its own host's rules, and a backslash there is part of a bare name", () => {
     deepStrictEqual(
       [
-        executableOf('tools/dk', '/home/u/proj', 'docker', 'win32'),
-        executableOf('tools\\dk', '/home/u/proj', 'docker', 'win32'),
+        executableOf('tools/dk', '/home/u/proj', 'docker'),
+        executableOf('tools\\dk', '/home/u/proj', 'docker'),
       ],
       [
         {kind: 'spawn', file: '/home/u/proj/tools/dk', written: 'tools/dk'},
@@ -95,16 +95,17 @@ describe('the executable of dev.containers.dockerComposePath', () => {
     );
   });
 
-  it('F-0201 AC-55: with no base, a value is read by the rules of the host the program would run on: a backslash is a separator on Windows only', () => {
+  it('F-0201 AC-55: with no base, a value with a separator of either host that is absolute on neither names no program, and an absolute or bare one is spawned as written', () => {
     deepStrictEqual(
       [
-        executableOf('tools\\dk.exe', undefined, 'docker', 'win32'),
-        executableOf('tools\\dk', undefined, 'docker', 'linux'),
-      ],
-      [
-        {kind: 'notFound', written: 'tools\\dk.exe'},
-        {kind: 'spawn', file: 'tools\\dk', written: 'tools\\dk'},
-      ],
+        'tools\\dk.exe',
+        'tools/dk',
+        'C:/docker/docker.exe',
+        '\\x\\dk',
+        '/usr/bin/docker',
+        'docker',
+      ].map(value => executableOf(value, undefined).kind),
+      ['notFound', 'notFound', 'spawn', 'spawn', 'spawn', 'spawn'],
     );
   });
 

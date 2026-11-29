@@ -1,4 +1,4 @@
-import {hostPathOf, hostPathOfFolder} from '../host-path.ts';
+import {type HostPath, hostPathOfFolder, WINDOWS_PATHS} from '../host-path.ts';
 
 /** The program a check spawns, or the news that the written value names none. */
 export type Executable =
@@ -27,30 +27,39 @@ export function engineBaseOf(window: WindowFolder): string | undefined {
 }
 
 /**
+ * Whether `written` is relative by the rules of `paths`: it holds one of the host's separators and is not absolute
+ * there.
+ */
+function relativeOn(paths: HostPath, written: string): boolean {
+  return paths.holdsSeparator(written) && !paths.isAbsolute(written);
+}
+
+/**
  * The program that `dev.containers.dockerPath` names. The value is literal: nothing is expanded or split, and no
  * shell reads it. An absolute or bare name is spawned as written (a bare name is searched for on the PATH by the
- * spawn); a relative one, which holds a separator of the host that holds `base` (of a Windows folder `\` as well as
- * `/`), is resolved against `base` by that host's rules, and has no program when there is none, when it's read by the
- * rules of the host on `platform`. An empty or absent value names `defaultProgram`.
+ * spawn). A relative one is resolved against `base` by the rules of the host that holds it, so a Windows folder takes
+ * `\` as well as `/`, and a POSIX folder, a WSL one in a Windows UI included, only `/`. With no `base`, a value that
+ * holds a separator of either host and is absolute on neither has no program: Windows' rules hold POSIX's, so it is
+ * relative on Windows, and on any other host it is relative or names no program found there. An empty or absent value
+ * names `defaultProgram`.
  */
 export function executableOf(
   value: unknown,
   base: string | undefined,
   defaultProgram: string = DEFAULT_PROGRAM,
-  platform: string = process.platform,
 ): Executable {
   const written =
     typeof value === 'string' && value !== '' ? value : defaultProgram;
-  const paths =
-    base === undefined ? hostPathOf(platform) : hostPathOfFolder(base);
-  const relative =
-    paths.holdsSeparator(written) &&
-    !paths.isAbsolute(written) &&
-    !isShellForm(written);
-  if (!relative) {
+  if (isShellForm(written)) {
     return {kind: 'spawn', file: written, written};
   }
-  return base === undefined
-    ? {kind: 'notFound', written}
-    : {kind: 'spawn', file: paths.resolve(base, written), written};
+  if (base === undefined) {
+    return relativeOn(WINDOWS_PATHS, written)
+      ? {kind: 'notFound', written}
+      : {kind: 'spawn', file: written, written};
+  }
+  const paths = hostPathOfFolder(base);
+  return relativeOn(paths, written)
+    ? {kind: 'spawn', file: paths.resolve(base, written), written}
+    : {kind: 'spawn', file: written, written};
 }
