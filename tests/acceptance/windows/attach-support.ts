@@ -1,11 +1,11 @@
 /**
  * @fileoverview What the rows that attach to a running container share: the containers they start under a label of
- * their own, the Docker program that lists only those, and their removal.
+ * their own, the engine rules that list only those, and their removal.
  */
 
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
-import {dockerWrapper} from './dev-containers-view.ts';
+import type {EngineRule} from '../../../tools/engine-stand-in.ts';
 import {
   runLabelArguments,
   startInWindow,
@@ -25,12 +25,21 @@ const execFileAsync = promisify(execFile);
 /** The label every container of these rows carries, so that a listing sees these alone. */
 const GROUP = 'remote-oss.c162';
 
-/** A program for the Docker setting that lists the running containers of the group `group` and nothing else. */
-export function listingOnly(name: string, group: string): string {
-  return dockerWrapper(
-    name,
-    `if [ "$1" = ps ]; then shift; exec docker ps --filter label=${GROUP}=${group} "$@"; fi`,
-  );
+/** The rules of an engine that lists the running containers of the group `group` and nothing else. */
+export function listingOnly(group: string): EngineRule[] {
+  return [
+    {
+      name: `listing-${group}`,
+      method: 'GET',
+      path: /^\/containers\/json$/,
+      action: {
+        kind: 'filterContainers',
+        keep: container =>
+          (container.Labels as Record<string, string> | undefined)?.[GROUP] ===
+          group,
+      },
+    },
+  ];
 }
 
 /** Runs `docker` with `parameters`. */
