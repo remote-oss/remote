@@ -330,6 +330,9 @@ describe('what Win32_Process Create gives the created process (card #3333, reado
     );
     const sessionProbe =
       /^session probe=(probe-[0-9a-f]+) /m.exec(output)?.[1] ?? '';
+    const pathHash = (subject: 'block' | 'none' | 'session'): string =>
+      new RegExp(`^${subject} PATH ([0-9A-F]{16})$`, 'm').exec(output)?.[1] ??
+      '';
     deepStrictEqual(
       [
         [
@@ -339,16 +342,20 @@ describe('what Win32_Process Create gives the created process (card #3333, reado
           fields.get('block REMOTE_OSS_PROBE') === sessionProbe,
           sessionProbe !== '',
           fields.get('block REMOTE_OSS_REGISTRY_ONLY'),
+          pathHash('block') === pathHash('session'),
+          pathHash('session') !== '',
         ],
         [
           fields.get('none SSH_CONNECTION'),
           fields.get('none REMOTE_OSS_PROBE'),
           fields.get('none REMOTE_OSS_REGISTRY_ONLY'),
+          pathHash('none') !== pathHash('session'),
+          pathHash('none') !== '',
         ],
       ],
       [
-        [true, true, true, true, ''],
-        ['', '', 'registry'],
+        [true, true, true, true, '', true, true],
+        ['', '', 'registry', true, true],
       ],
     );
   });
