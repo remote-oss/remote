@@ -1481,7 +1481,7 @@ describe('acceptance', () => {
         writeUserSettings(
           workspace.root,
           '/run/ssh_config',
-          settingsOfLaunch(launch) ?? {},
+          settingsOfLaunch(launch),
           launch,
           '32768\t60999',
         );
@@ -1494,7 +1494,7 @@ describe('acceptance', () => {
         failures,
         launches.some(
           launch =>
-            settingsOfLaunch(launch)?.['remote.SSH.preferredLocalPortRange'] ===
+            settingsOfLaunch(launch)['remote.SSH.preferredLocalPortRange'] ===
             '41060-41061',
         ),
       ],
@@ -2587,6 +2587,7 @@ describe('acceptance', () => {
     const BASE = {
       'remote.SSH.configFile': '/run/ssh_config',
       'remote.SSH.preferredLocalPortRange': WINDOW_PORT_RANGE,
+      'terminal.integrated.gpuAcceleration': 'off',
     };
     const TERMINAL: Launch = {
       label: 'terminal',

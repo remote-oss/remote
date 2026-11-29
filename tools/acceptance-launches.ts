@@ -2000,15 +2000,26 @@ export function launchGroupOf(launch: Launch): LaunchGroup {
     : 'ssh';
 }
 
-/** The user settings a launch gets: its own, the window port range of a launch of the `ssh` group that is not an exception, and the engine's `dev.containers.dockerPath` when it names one. */
+/**
+ * The setting that picks how a terminal is drawn. The harness sets it to `off` on every client, so that core draws the
+ * terminal with its DOM renderer, whose `.xterm-rows` the renderer helpers read: with the default (`auto`) the Windows
+ * runner draws it on canvases and has none (reading-2829-terminal-renderer; the probe of platform run 46274878617 found
+ * the terminal present, two canvases and no rows).
+ */
+const TERMINAL_RENDERER_SETTING = 'terminal.integrated.gpuAcceleration';
+
+/** The user settings a launch gets: the terminal's renderer, its own, the window port range of a launch of the `ssh` group that is not an exception, and the engine's `dev.containers.dockerPath` when it names one. */
 export function settingsOfLaunch(
   launch: Launch,
-): Readonly<Record<string, unknown>> | undefined {
-  const own = launch.settings;
+): Readonly<Record<string, unknown>> {
+  const own: Record<string, unknown> = {
+    [TERMINAL_RENDERER_SETTING]: 'off',
+    ...launch.settings,
+  };
   const ranged =
     launchGroupOf(launch) === 'ssh' &&
     !(launch.label in WINDOW_PORT_DEFAULT_LAUNCHES) &&
-    own?.[WINDOW_PORT_RANGE_SETTING] === undefined
+    own[WINDOW_PORT_RANGE_SETTING] === undefined
       ? {...own, [WINDOW_PORT_RANGE_SETTING]: WINDOW_PORT_RANGE}
       : own;
   return launch.engine === undefined
