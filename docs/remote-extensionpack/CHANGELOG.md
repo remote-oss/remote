@@ -10,6 +10,6 @@ Remote - SSH: Editing Configuration Files come with them.
 
 ### Known limits
 
-- The pack's description is in English in every display language. Its name is translated into 14 languages.
+- The pack's name and description are in English in every display language.
 - A pack installs the extensions it lists by id, so a pack that lists another publisher's Remote Development extensions
   installs those. Install one Remote Development pack, and install this one directly.
