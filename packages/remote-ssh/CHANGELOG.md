@@ -27,6 +27,7 @@ need to run next to the code run on the host.
   lists until you have opened a terminal. Open one first.
 - When a reconnection fails, for example after you cancel a passphrase, you may see no "Cannot reconnect" dialog, and
   the status bar reads "Disconnected from SSH: <host>". Reload the window to connect again.
+- The interface is in English in every display language.
 
 ### Good to know
 
