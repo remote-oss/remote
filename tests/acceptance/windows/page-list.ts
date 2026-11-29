@@ -145,6 +145,95 @@ export function logTail(text: string): string {
   );
 }
 
+/** A wait for a condition to turn true, and the way to end it. */
+export interface Watch {
+  /** Resolves with `true` the first time the condition holds when checked; never resolves once stopped. */
+  turned: Promise<true>;
+  /** Stops the checks. */
+  stop(): void;
+}
+
+/**
+ * Checks `condition` every `intervalMilliseconds` until it holds. A page choice that waits for the window's agent
+ * watches whether the window has come back meanwhile: the agent that was asked may be busy with the very command the
+ * row started (a pick it opened), so its answer may never come, while the window's remembered page is there to take.
+ */
+export function watchUntil(
+  condition: () => boolean,
+  intervalMilliseconds: number,
+): Watch {
+  let timer: NodeJS.Timeout | undefined;
+  const turned = new Promise<true>(resolve => {
+    timer = setInterval(() => {
+      if (condition()) {
+        clearInterval(timer);
+        resolve(true);
+      }
+    }, intervalMilliseconds);
+  });
+  return {
+    turned,
+    stop() {
+      clearInterval(timer);
+    },
+  };
+}
+
+/**
+ * What a page choice gets from asking the window's agent for its state: the state when it arrives first, `'came back'`
+ * when `back` turns first (the window's agent restarted meanwhile and may be busy with the row's own command), and
+ * `undefined` when `remaining` milliseconds pass. The watch is stopped whichever comes first.
+ */
+export async function stateOrComeBack<State>(
+  state: Promise<State>,
+  remaining: number,
+  back: Watch | undefined,
+): Promise<State | 'came back' | undefined> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      state,
+      new Promise<undefined>(resolve => {
+        timer = setTimeout(resolve, remaining, undefined);
+      }),
+      ...(back === undefined
+        ? []
+        : [back.turned.then((): 'came back' => 'came back')]),
+    ]);
+  } finally {
+    clearTimeout(timer);
+    back?.stop();
+  }
+}
+
+/** How often a page choice that waits for the agent checks whether the window has come back, in milliseconds. */
+const WINDOW_WATCH_MILLISECONDS = 200;
+
+/**
+ * What a page choice goes on with after asking window `window`'s agent for its state: the state, or nothing, which ends
+ * this attempt so that the next one starts again, with the window's remembered page when it is open then. Nothing comes
+ * when `remaining` milliseconds pass, and at once when the window was not open as the wait began (`open(window)`: it was
+ * between two extension hosts) and has come back before the state does. The agent may be busy with the very command
+ * the row started, a pick it opened, and answer nothing until the pick closes.
+ */
+export async function askedState<State>(
+  askForState: () => Promise<State>,
+  window: string,
+  open: (window: string) => boolean,
+  remaining: number,
+): Promise<State | undefined> {
+  const state = askForState();
+  state.catch(() => undefined);
+  const answer = await stateOrComeBack(
+    state,
+    remaining,
+    open(window)
+      ? undefined
+      : watchUntil(() => open(window), WINDOW_WATCH_MILLISECONDS),
+  );
+  return answer === 'came back' ? undefined : answer;
+}
+
 /** Whether the agent gave its state to the page choice: `state` is what the wait for it returned. */
 export function answerOf(state: object | undefined): AgentAnswer {
   return state === undefined ? 'gave no state' : 'gave its state';
