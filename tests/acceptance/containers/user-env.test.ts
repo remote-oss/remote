@@ -10,13 +10,16 @@ import {
   containersLogSince,
   devContainerFolder,
   devContainersOf,
+  environmentOf,
   inWindow,
   reloadWindow,
   relaunch,
   reopenInContainer,
   terminalBuffer,
+  terminalNames,
   variable,
   waitFor,
+  windowEvents,
 } from '../windows/harness.ts';
 import {
   dialogOf,
@@ -167,6 +170,19 @@ function printingAtStart(label: string, variables: readonly string[]): string {
     .join('; ');
 }
 
+/**
+ * Closes window `name`'s terminals and waits until it reports none, so that a restart or a reload that keeps the
+ * running server leaves no earlier shell for the editor to reconnect: such a shell keeps the environment it started with.
+ */
+async function withoutTerminals(name: string): Promise<void> {
+  await inWindow(name, 'workbench.action.terminal.killAll');
+  await waitFor(
+    'the window to have no terminal',
+    async () => (await terminalNames(name)).length === 0,
+    30_000,
+  );
+}
+
 /** What `printing(label, variables)` printed in a terminal of `name`, one value per variable. */
 async function printed(
   name: string,
@@ -180,6 +196,33 @@ async function printed(
     values.push(await resultAfter(name, `${label}${String(index)}`));
   }
   return values;
+}
+
+/**
+ * What `read` gives, or the text of its failure, within `milliseconds`: a read made to explain a mismatch must not
+ * replace the mismatch with its own error, nor hold it back for ever.
+ */
+async function attempt<Value>(
+  read: () => Promise<Value>,
+  milliseconds = 10_000,
+): Promise<Value | string> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      read(),
+      new Promise<string>(resolve => {
+        timer = setTimeout(
+          resolve,
+          milliseconds,
+          `no answer within ${String(milliseconds)} ms`,
+        );
+      }),
+    ]);
+  } catch (caught) {
+    return `failed: ${String(caught)}`;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Runs the task `probe` of window `name` and gives the text it printed after `task:`. */
@@ -311,6 +354,7 @@ describe('F-0416 the remote environment (card containers-42, group B)', function
       const containerId = await containerOf(folder);
       const names = ['MY_CONTAINER_VAR2', 'MY_REMOTE_VAR3'];
       const before = await printed(name, 'before', names);
+      await withoutTerminals(name);
       const mark = containersLog().length;
       await relaunch(name, {environment: {F0416_LOCAL_VAR: 'changed-local'}});
       await connectedToContainer(name);
@@ -324,8 +368,13 @@ describe('F-0416 the remote environment (card containers-42, group B)', function
         [containerId],
       ];
       if (JSON.stringify(seen) !== JSON.stringify(expected)) {
+        const hostValues = [
+          await attempt(() => environmentOf(name, 'MY_CONTAINER_VAR2')),
+          await attempt(() => environmentOf(name, 'MY_REMOTE_VAR3')),
+        ];
+        const again = await attempt(() => printed(name, 'again', names));
         console.log(
-          `x17 mismatch, the second reconnect's path:\n${reconnectPath(containersLogSince(mark)).join('\n')}`,
+          `x17 mismatch, the second reconnect's path:\n${reconnectPath(containersLogSince(mark)).join('\n')}\nthe whole log since the second relaunch:\n${containersLogSince(mark).join('\n')}\nthe window's last events: ${JSON.stringify(windowEvents(name).slice(-8))}\nthe remote extension host's values of the two variables: ${JSON.stringify(hostValues)}\na new terminal's values of them: ${JSON.stringify(again)}`,
         );
       }
       deepStrictEqual(seen, expected);
@@ -562,6 +611,7 @@ describe('F-0416 the remote environment (card containers-42, group B)', function
         file,
         JSON.stringify({...configuration, userEnvProbe: 'none'}),
       );
+      await withoutTerminals(name);
       await reloadWindow(name);
       await connectedToContainer(name);
       deepStrictEqual(

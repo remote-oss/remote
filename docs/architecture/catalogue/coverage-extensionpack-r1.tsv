@@ -2,7 +2,7 @@ ac	tag	reason
 F-9001.AC-1	unit	
 F-9001.AC-2	unit	
 F-9001.AC-3	unit	
-F-9001.AC-4	unit	
+F-9001.AC-4	todo	
 F-9001.AC-5	unit	
 F-9001.AC-6	unit	
 F-9001.AC-7	acceptance	
@@ -15,7 +15,7 @@ F-9001.AC-13	core	core: the gallery's Resources tooltips; ours is repository and
 F-9001.AC-14	acceptance	
 F-9001.AC-15	core	core: the gallery's version list in Install Specific Version; ours is version and engines.vscode, proved by F-9001 AC-15 (version) and F-9001 AC-5
 F-9001.AC-16	acceptance	
-F-9001.AC-17	acceptance	
+F-9001.AC-17	todo	
 F-9001.AC-18	acceptance	
 F-9001.AC-19	core	core: the gallery's details page of a pack not installed; ours is displayName, description, categories, repository and bugs, proved by F-9001 AC-1, F-9001 AC-2 and F-9001 AC-6
 F-9001.AC-20	acceptance	
@@ -37,7 +37,6 @@ F-9002.AC-12	unit
 F-9002.AC-13	unit	
 F-9002.AC-14	unit	
 F-9002.AC-15	unit	
-F-9002.AC-16	todo	
 F-9002.AC-17	unit	
 F-9002.AC-18	core	core: the gallery's Resources tooltips; ours is repository, bugs and license, proved by F-9001 AC-6 and F-9002 AC-18 (license)
 F-9002.AC-19	acceptance	

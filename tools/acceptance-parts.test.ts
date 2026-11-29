@@ -155,12 +155,18 @@ describe('acceptance-parts (card tooling-159)', () => {
     );
   });
 
-  it('tooling-159, tooling-168: host cases pack by their minutes like any group, a primer stays with its case, and a launch of the CLI-source editor is left out', () => {
+  it('tooling-159, tooling-168, #2355, #3203: host cases pack by their minutes like any group, a primer stays with its case, a launch of the CLI-source editor packs like any other, and one with WSL distros is left out', () => {
     const launches: Launch[] = [
       {label: 'case-one', runner: 'runner-remote', suite: 'suite-ports'},
       {label: 'case-two-prime', runner: 'runner-remote', suite: 'suite-ports'},
       {label: 'case-two', runner: 'runner-remote', suite: 'suite-ports'},
       {label: 'cli-copy', kind: 'plain', suite: 'cli-copy', cliSource: true},
+      {
+        label: 'distros',
+        runner: 'runner-remote',
+        suite: 'suite-ports',
+        wslDistros: true,
+      },
     ];
     deepStrictEqual(
       partsOfTable(
@@ -173,6 +179,7 @@ describe('acceptance-parts (card tooling-159)', () => {
             'case-two-prime': 5,
             'case-two': 10,
             'cli-copy': 1,
+            distros: 1,
           },
         },
         suiteFiles,
@@ -184,6 +191,7 @@ describe('acceptance-parts (card tooling-159)', () => {
           launches: 'case-two-prime,case-two',
           minutes: limitOf(15),
         },
+        {name: 'ssh 1/1', launches: 'cli-copy', minutes: limitOf(1)},
       ],
     );
   });
@@ -266,7 +274,30 @@ describe('acceptance-parts (card tooling-159)', () => {
     );
   });
 
-  it("tooling-159: the repository's parts make every launch but the genuine ones, each test file of a split launch exactly once, the same parts each time", () => {
+  it("#2643: the repository's table keeps remote with reconnect, whose suite reads the server remote kept, and its parts hold the two in one part", () => {
+    const table = JSON.parse(readFileSync(PARTS_TABLE, 'utf8')) as PartsTable;
+    const pair = ['remote', 'reconnect'];
+    const holding = partsOfTable(
+      launchesOf(REPOSITORY_ROOT),
+      table,
+      suiteFilesIn(REPOSITORY_ROOT),
+    )
+      .map(part =>
+        part.launches.split(',').filter(label => pair.includes(label)),
+      )
+      .filter(labels => labels.length > 0);
+    deepStrictEqual(
+      [
+        (table.together ?? []).some(labels =>
+          pair.every(label => labels.includes(label)),
+        ),
+        holding,
+      ],
+      [true, [pair]],
+    );
+  });
+
+  it("tooling-159, #2355, #3203: the repository's parts make every launch but the genuine ones, wsl, windows-host, containers-wsl and containers-desktop, cli-path among them, each test file of a split launch exactly once, the same parts each time", () => {
     const launches = launchesOf(REPOSITORY_ROOT);
     const table = JSON.parse(readFileSync(PARTS_TABLE, 'utf8')) as PartsTable;
     const parts = partsOfTable(launches, table, suiteFilesIn(REPOSITORY_ROOT));
@@ -290,7 +321,11 @@ describe('acceptance-parts (card tooling-159)', () => {
       '@hosts',
       '@explorer',
       '@containers',
-      '!cli-path',
+      'cli-path',
+      '!wsl',
+      '!windows-host',
+      '!containers-wsl',
+      '!containers-desktop',
     ]);
     deepStrictEqual(
       [

@@ -44,7 +44,7 @@ describe('coverage', () => {
     workspace.writeManifest('remote-a');
     workspace.writeManifest('remote-b');
     workspace.write('tools/.keep', '');
-    workspace.write('packages/remote-a/README.md', '# remote-a\n');
+    workspace.write('packages/remote-a/MAINTAINERS.md', '# remote-a\n');
     workspace.write(
       'packages/remote-a/src/sign.ts',
       "export function sign(value: number): string {\n  if (value < 0) {\n    return 'negative';\n  }\n  return 'positive';\n}\n",
@@ -80,7 +80,7 @@ describe('coverage', () => {
     it('accept a listed file with a reason', () => {
       workspace.write('packages/remote-a/src/editor.ts', '');
       workspace.write(
-        'packages/remote-a/README.md',
+        'packages/remote-a/MAINTAINERS.md',
         'Excluded: src/editor.ts\n',
       );
       deepStrictEqual(
@@ -93,18 +93,42 @@ describe('coverage', () => {
       );
     });
 
-    it('report a missing reason, a stale file and a missing README entry', () => {
+    it('report a missing reason, a stale file and a missing MAINTAINERS.md entry', () => {
       deepStrictEqual(
         exclusionProblems(packageUnit(), {exclude: {'src/gone.ts': ' '}}, []),
         [
           'remote-a: exclusion src/gone.ts has no reason',
           'remote-a: exclusion src/gone.ts names no file',
-          'remote-a: exclusion src/gone.ts is not listed in README.md',
+          'remote-a: exclusion src/gone.ts is not listed in MAINTAINERS.md',
         ],
       );
     });
 
-    it('need no README entry for tools/', () => {
+    it('read the list from README.md in a package that has no MAINTAINERS.md, and from MAINTAINERS.md in one that has', () => {
+      workspace.write('packages/remote-b/README.md', 'src/editor.ts\n');
+      workspace.write('packages/remote-b/src/editor.ts', '');
+      workspace.write('packages/remote-a/src/editor.ts', '');
+      deepStrictEqual(
+        [
+          exclusionProblems(
+            unitAt(2),
+            {exclude: {'src/editor.ts': 'only the editor calls it'}},
+            [],
+          ),
+          exclusionProblems(
+            packageUnit(),
+            {exclude: {'src/editor.ts': 'only the editor calls it'}},
+            [],
+          ),
+        ],
+        [
+          [],
+          ['remote-a: exclusion src/editor.ts is not listed in MAINTAINERS.md'],
+        ],
+      );
+    });
+
+    it('need no MAINTAINERS.md entry for tools/', () => {
       workspace.write('tools/run.ts', '');
       deepStrictEqual(
         exclusionProblems(unitAt(0), {exclude: {'run.ts': 'a script'}}, []),
@@ -184,6 +208,10 @@ describe('coverage', () => {
       workspace.write(
         'packages/remote-a/src/shape.test.ts',
         'export type Tested = string;\n',
+      );
+      workspace.write(
+        'packages/remote-a/src/node_modules/dependency/types.ts',
+        'export type Installed = string;\n',
       );
       deepStrictEqual(typesOnlyFiles(packageUnit(), workspace.root), [
         'src/deep/kinds.ts',
@@ -361,7 +389,7 @@ describe('coverage', () => {
         exclude: {'src/sign.ts': 'a reason'},
         ratchet: passing,
       });
-      workspace.write('packages/remote-a/README.md', 'src/sign.ts\n');
+      workspace.write('packages/remote-a/MAINTAINERS.md', 'src/sign.ts\n');
       workspace.write('tools/coverage.json', {ratchet: passing});
       const given: Array<[string, string[]]> = [];
       runCoverage(workspace.root, false, (root, unit, excluded) => {

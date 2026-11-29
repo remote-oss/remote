@@ -11,9 +11,15 @@
  * part is) or when it has a named exception. A package without a licence, or `UNLICENSED`, always fails, and so
  * does an excepted package that appears among the runtime dependencies. A failure names the dependency chain
  * through which the package is installed.
+ *
+ * The interim publisher's lockfile (`tools/publish/package-lock.json`, outside the workspace; only publish.yml installs
+ * it) is read the same way, package by package, with its own exception: ovsx itself, under EPL-2.0, which the user
+ * admitted for that folder only (ADR-0002, decision 8, amended for #3385).
  */
 
 import {spawnSync} from 'node:child_process';
+import {readFileSync} from 'node:fs';
+import path from 'node:path';
 import {isMainModule, messageOf, REPOSITORY_ROOT} from './repository.ts';
 
 /** The licences any dependency may carry, each with a note where its presence is not obvious. */
@@ -39,6 +45,18 @@ const PACKAGE_EXCEPTIONS = new Map<string, string>([
 ]);
 
 const MISSING_LICENCES = new Set(['', 'Unknown', 'UNLICENSED']);
+
+/** The interim publisher's lockfile, relative to the repository: npm's, outside the pnpm workspace. */
+const PUBLISHER_LOCKFILE = 'tools/publish/package-lock.json';
+
+/** The packages of the publisher's lockfile allowed despite their licence, each with the licence it is allowed under. */
+const PUBLISHER_EXCEPTIONS = new Map<string, string>([['ovsx', 'EPL-2.0']]);
+
+/** An entry of an npm lockfile's `packages`, as the check reads it. */
+interface LockedPackage {
+  version?: string;
+  license?: string;
+}
 
 /** One package as `pnpm licenses list --json` reports it. */
 export interface LicensedPackage {
@@ -192,9 +210,36 @@ export function checkLicences(runner: PnpmRunner = runPnpm): string[] {
   return problems;
 }
 
+/**
+ * The licence problems of the interim publisher's lockfile under `root`, each naming the package: one without a
+ * licence, or with one neither allowed nor its named exception.
+ */
+export function publisherLicenceProblems(root: string): string[] {
+  const lockfile = JSON.parse(
+    readFileSync(path.join(root, PUBLISHER_LOCKFILE), 'utf8'),
+  ) as {packages?: Record<string, LockedPackage>};
+  return Object.entries(lockfile.packages ?? {})
+    .filter(([key]) => key !== '')
+    .flatMap(([key, entry]) => {
+      const name = key.slice(key.lastIndexOf('node_modules/') + 13);
+      const licence = (entry.license ?? '').trim();
+      const label = `${PUBLISHER_LOCKFILE}: ${name}@${String(entry.version)}`;
+      if (MISSING_LICENCES.has(licence)) {
+        return [`${label} has no licence ('${licence}')`];
+      }
+      return isAllowedExpression(licence) ||
+        PUBLISHER_EXCEPTIONS.get(name) === licence
+        ? []
+        : [`${label} has licence '${licence}', which is not on the allowlist`];
+    });
+}
+
 if (isMainModule(import.meta.url)) {
   try {
-    const problems = checkLicences();
+    const problems = [
+      ...checkLicences(),
+      ...publisherLicenceProblems(REPOSITORY_ROOT),
+    ];
     for (const problem of problems) {
       console.error(`licences: ${problem}`);
     }

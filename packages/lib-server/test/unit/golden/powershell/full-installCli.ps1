@@ -7,6 +7,7 @@ $COMMIT = 'abc1230000000000000000000000000000000000'
 $ARCHIVE_URL = 'https://example.invalid/server.tar.gz'
 $ARCHIVE_PATH = '/tmp/a b.tar.gz'
 $ARCHIVE_REMOVE = 'yes'
+$ARCHIVE_INTO_INSTALL = 'no'
 $ARCHIVE_FORMAT = 'tar.gz'
 $STAGING_SUFFIX = '1700000000000'
 $INSTALL_TREE = '/srv/tree'
@@ -55,6 +56,13 @@ function Complete-Step([string]$Status) {
 function Test-Program([string]$Name) {
   return $null -ne (Get-Command -Name $Name -CommandType Application -ErrorAction SilentlyContinue)
 }
+function Stop-ServerTree([int]$ServerId) {
+  if (Test-Program 'taskkill.exe') {
+    & taskkill.exe /PID $ServerId /T /F *> $null
+  } else {
+    Stop-Process -Id $ServerId -Force -ErrorAction SilentlyContinue
+  }
+}
 function New-Folder([string]$Path) {
   [void][System.IO.Directory]::CreateDirectory($Path)
 }
@@ -79,6 +87,20 @@ function Start-Program([hashtable]$Launch) {
   }
   return Start-Process @Launch
 }
+function Start-Detached([string]$Program, [string]$Arguments, [string]$OutputFile, [string]$ErrorFile, [string]$Folder) {
+  try {
+    $Line = '"' + $env:ComSpec + '" /d /s /c "' + (ConvertTo-WindowsArgument $Program) + ' ' + $Arguments + ' > ' + (ConvertTo-WindowsArgument $OutputFile) + ' 2> ' + (ConvertTo-WindowsArgument $ErrorFile) + '"'
+    $Block = [string[]]@(Get-ChildItem Env: | ForEach-Object { $_.Name + '=' + $_.Value })
+    $Startup = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{EnvironmentVariables = $Block; ShowWindow = [uint16]0}
+    $Created = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine = $Line; CurrentDirectory = $Folder; ProcessStartupInformation = $Startup} -ErrorAction Stop
+    if ($Created.ReturnValue -ne 0) {
+      return @{Id = 0; Reason = 'Win32_Process.Create returned ' + [string]$Created.ReturnValue}
+    }
+    return @{Id = [int]$Created.ProcessId; Reason = ''}
+  } catch {
+    return @{Id = 0; Reason = Get-FailureMessage $_}
+  }
+}
 function ConvertTo-WindowsArgument([string]$Value) {
   return '"' + ([regex]::Replace($Value, '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1') + '"'
 }
@@ -100,7 +122,7 @@ if ($INSTALL_ROOT -ne '') {
 }
 $DATA_DIR = [System.IO.Path]::Combine($DATA_ROOT, $DATA_FOLDER)
 $INSTALL_DIR = [System.IO.Path]::Combine($DATA_DIR, 'bin', $COMMIT)
-$CLI_STAGING = [System.IO.Path]::Combine($DATA_DIR, 'cli-bin', $COMMIT)
+$CLI_STAGING = [System.IO.Path]::Combine($DATA_DIR, 'cli-bin', $COMMIT + '.' + $STAGING_SUFFIX + '.' + $PID)
 $CLI_FILE = [System.IO.Path]::Combine($DATA_DIR, $CLI_NAME)
 $BOOT_PREFIX = [System.IO.Path]::Combine($DATA_DIR, '.' + $COMMIT)
 if ($INSTALL_TREE -ne '') {
@@ -250,7 +272,6 @@ try {
 } catch {
   Write-Failed $INSTALL_DIR (Get-FailureMessage $_)
 }
-Enter-LockOrComplete $COMMIT
 if (Test-Path -LiteralPath $CLI_FILE -PathType Leaf) {
   Add-Fact 'cli.path' $CLI_FILE
   Exit-Step 'Ok'
@@ -258,9 +279,7 @@ if (Test-Path -LiteralPath $CLI_FILE -PathType Leaf) {
 try {
   New-Folder $CLI_STAGING
 } catch {
-  $Message = Get-FailureMessage $_
-  Exit-Lock
-  Write-Failed $CLI_STAGING $Message
+  Write-Failed $CLI_STAGING (Get-FailureMessage $_)
 }
 Initialize-Environment
 if ($ARCHIVE_PATH -ne '') {
@@ -282,6 +301,11 @@ $Staged = [System.IO.Path]::Combine($CLI_STAGING, $LAUNCHER)
 if (-not $Unpacked -or -not (Test-Path -LiteralPath $Staged -PathType Leaf)) {
   Clear-Staging
   Exit-Step 'UnpackFailed'
+}
+if (Test-Path -LiteralPath $CLI_FILE -PathType Leaf) {
+  Clear-Staging
+  Add-Fact 'cli.path' $CLI_FILE
+  Exit-Step 'Ok'
 }
 try {
   Move-Item -LiteralPath $Staged -Destination $CLI_FILE -Force -ErrorAction Stop

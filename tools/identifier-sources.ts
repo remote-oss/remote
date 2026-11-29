@@ -8,7 +8,7 @@
 
 import {existsSync, readFileSync} from 'node:fs';
 import path from 'node:path';
-import {isLibraryFolder, messageOf} from './repository.ts';
+import {isLibraryFolder, isServiceFolder, messageOf} from './repository.ts';
 
 /** The kinds an invented identifier or a namespace belongs to. */
 const LEDGER_KINDS = [
@@ -70,6 +70,8 @@ export interface ManifestIdentifiers {
 interface DeclaredContextKey {
   id: string;
   setter: 'extension' | 'core' | 'coreAndExtension';
+  /** For a `coreAndExtension` key: the one module of the package, relative to it, that may set it. */
+  settingModule?: string;
 }
 
 /** An id core sees but the manifest does not contribute. */
@@ -130,6 +132,8 @@ export interface DeclaredIdentifiers {
   ungated: UngatedEntry[];
   /** Whether the stand-down key also gates keybindings, views, walkthroughs and their steps; absent for a package that does not. */
   gateAlsoKinds?: boolean;
+  /** Whether the package's qps-ploc tables are generated from its English ones; absent for a package that does not. */
+  pseudoLocalized?: boolean;
   /** The locales the package ships string tables for; absent when the package states none. */
   locales?: string[];
 }
@@ -446,6 +450,7 @@ const DECLARED_FIELDS = [
   'settingPairs',
   'ungated',
   'gateAlsoKinds',
+  'pseudoLocalized',
   'locales',
 ];
 
@@ -455,6 +460,7 @@ export function readDeclared(file: string, where: string): DeclaredIdentifiers {
   const standingDownKey = declared.field('standingDownKey');
   const locales = declared.field('locales');
   const gateAlsoKinds = declared.field('gateAlsoKinds');
+  const pseudoLocalized = declared.field('pseudoLocalized');
   return {
     source: declared.field('source').nonEmptyString(),
     standsDownFor: declared.field('standsDownFor').string(),
@@ -462,12 +468,19 @@ export function readDeclared(file: string, where: string): DeclaredIdentifiers {
     contextKeys: declared
       .field('contextKeys')
       .optionalItems()
-      .map(entry => ({
-        id: entry.onlyFields(['id', 'setter']).field('id').string(),
-        setter: entry
-          .field('setter')
-          .oneOf(['extension', 'core', 'coreAndExtension'] as const),
-      })),
+      .map(entry => {
+        const cursor = entry.onlyFields(['id', 'setter', 'settingModule']);
+        const settingModule = cursor.field('settingModule');
+        return {
+          id: cursor.field('id').string(),
+          setter: cursor
+            .field('setter')
+            .oneOf(['extension', 'core', 'coreAndExtension'] as const),
+          ...(settingModule.isAbsent()
+            ? {}
+            : {settingModule: settingModule.string()}),
+        };
+      }),
     infoLineCommands: declared
       .field('infoLineCommands')
       .optionalItems()
@@ -537,6 +550,9 @@ export function readDeclared(file: string, where: string): DeclaredIdentifiers {
     ...(gateAlsoKinds.isAbsent()
       ? {}
       : {gateAlsoKinds: gateAlsoKinds.boolean()}),
+    ...(pseudoLocalized.isAbsent()
+      ? {}
+      : {pseudoLocalized: pseudoLocalized.boolean()}),
     ...(locales.isAbsent()
       ? {}
       : {locales: locales.items().map(locale => locale.string())}),
@@ -550,6 +566,7 @@ export function readDeclared(file: string, where: string): DeclaredIdentifiers {
 export function needsIdentifiers(packageDirectory: string): boolean {
   return (
     !isLibraryFolder(path.basename(packageDirectory)) &&
+    !isServiceFolder(path.basename(packageDirectory)) &&
     existsSync(path.join(packageDirectory, 'src'))
   );
 }

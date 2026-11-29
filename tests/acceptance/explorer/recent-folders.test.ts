@@ -1472,7 +1472,7 @@ describe('the recent folders under a target (card coverage-122)', function () {
               'remote-oss.remote-explorer',
             ),
           ),
-          await stateKeyNames('remote-oss.remote-explorer'),
+          stateKeyNames('remote-oss.remote-explorer'),
           readUserSettings(),
           await notifications(window),
           await notifications('c122-state-a'),

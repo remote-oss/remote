@@ -37,6 +37,25 @@ interface LaunchCommon {
   /** Whether the run starts its registry for this launch; its address is HARNESS_REGISTRY. */
   registry?: true;
   /**
+   * Whether the run imports its own WSL distros for this launch, one at WSL 2 and one at WSL 1, beside the installed
+   * one; their names are HARNESS_WSL_DISTROS. Only a Windows client can, and another refuses the launch.
+   */
+  wslDistros?: true;
+  /** Whether the launch needs a Windows client: left out of the Linux parts, named by platform.yml's Windows job. */
+  windowsClient?: true;
+  /**
+   * Whether the launch's windows open the run's Windows SSH host, the alias `winhost`: Windows' OpenSSH Server on
+   * 127.0.0.1, which the platform workflow's Windows job starts and passes as HARNESS_WINHOST_*. Only a Windows client
+   * has it, and another refuses the launch.
+   */
+  windowsHost?: true;
+  /**
+   * Whether the launch's Remote - SSH runs the pinned OpenSSH client (`tools/install-openssh`) through
+   * `remote.SSH.path`, which its settings name as `${HARNESS_SSH_CLIENT}`: the run builds the client once and passes its
+   * path as HARNESS_SSH_CLIENT, and a run that cannot build it refuses the launch.
+   */
+  sshClient?: 'pinned';
+  /**
    * Whether the run publishes its templates into its registry and serves its template index for this launch; it starts
    * the registry too. The index is REMOTE_OSS_TEMPLATE_INDEX, and the registry as the templates name it
    * HARNESS_TEMPLATE_REGISTRY.
@@ -81,6 +100,12 @@ export interface RunnerLaunch extends LaunchCommon {
   kind?: undefined;
   /** The development extension the tests run in: `runner` (a local window) or `runner-remote` (a remote one). */
   runner: 'runner' | 'runner-remote';
+  /**
+   * Whether the launch starts the run's CLI-source copy of VSCodium (`tools/acceptance-cli-editor.ts`) and the download
+   * host serves a stand-in archive of the editor's CLI under `/cli/<platform>/`, made by the run, with no pin and no
+   * token: for a host case that only needs the client to fetch the CLI and the host to receive it.
+   */
+  cliStandIn?: true;
   /** The suite folder under tests/acceptance, bundled into `dist-<suite without "suite-">`. */
   suite: string;
   /** Whether the launch answers from its own script and record files (`<label>-script.json`, `<label>-record.jsonl`). */
@@ -168,9 +193,60 @@ export const LAUNCH_EXTENSIONS: ReadonlyMap<string, string> = new Map([
   ['remote-oss.remote-explorer', 'remote-explorer'],
   ['remote-oss.remote-containers', 'remote-containers'],
   ['remote-oss.vscode-remote-extensionpack', 'vscode-remote-extensionpack'],
+  ['remote-oss.remote-wsl', 'remote-wsl'],
 ]);
 
 /** What a launch the renderer helpers read needs: the debugging port, and window titles they can find a window by. */
+/**
+ * The window's local ports for every launch of the `ssh` group but those of `WINDOW_PORT_DEFAULT_LAUNCHES` (#2585, #2586,
+ * #2616, #2639): below the client's ephemeral port range, which on Linux starts at 32768, so no outgoing connection of the
+ * client holds a port the search judges free by connecting. Without a range the search picks from 49152 up, inside it.
+ * The harness refuses a run on a machine whose ephemeral range overlaps it (`windowPortRangeProblem`).
+ */
+export const WINDOW_PORT_RANGE = '20000-20999';
+
+/** The lowest port of the client's ephemeral range on Linux by default: the ports a row names for the client to hold or search stay below it. */
+export const CLIENT_EPHEMERAL_LOWEST = 32_768;
+
+/** The setting that holds the window's port range. */
+export const WINDOW_PORT_RANGE_SETTING = 'remote.SSH.preferredLocalPortRange';
+
+/** The launches of the `ssh` group that keep the search's default window port, each with what needs it; a launch gets the range and its rows that need the default opt out for themselves, as `ssh-core`'s session-hints rows do. */
+export const WINDOW_PORT_DEFAULT_LAUNCHES: Readonly<Record<string, string>> = {
+  'ssh-agents':
+    "its rows read the settings with core's agent-host keys at their defaults",
+  'config-files':
+    'its rows compare the settings file the editor read with the one the launch was given',
+};
+
+/** What is wrong with the window port range `range` on a machine whose kernel's ephemeral range reads `ephemeral`, if anything. */
+export function windowPortRangeProblem(
+  range: string,
+  ephemeral: string,
+): string | undefined {
+  const [first, last] = range.split('-').map(Number);
+  const [lowest, highest] = ephemeral.trim().split(/\s+/u).map(Number);
+  if (
+    first === undefined ||
+    last === undefined ||
+    lowest === undefined ||
+    highest === undefined ||
+    [first, last, lowest, highest].some(Number.isNaN)
+  ) {
+    return `the window port range ${range} or the ephemeral range "${ephemeral.trim()}" cannot be read`;
+  }
+  return first <= highest && last >= lowest
+    ? `the window port range ${range} overlaps this machine's ephemeral port range ${String(lowest)}-${String(highest)}: an outgoing connection of the client can hold a port the search finds free, so the launch's rows would fail at random; set the range outside ${String(lowest)}-${String(highest)}`
+    : undefined;
+}
+
+/**
+ * The setting that switches off the palette's history of commands run from it ([oss]
+ * `src/vs/workbench/browser/workbench.contribution.ts`: "Set to 0 to disable command history"): a launch whose rows read
+ * the order of the palette's list has it from the start, so no earlier row's command leads the alphabetical list.
+ */
+const PALETTE_HISTORY_OFF = {'workbench.commandPalette.history': 0} as const;
+
 const RENDERER_LAUNCH = {
   kind: 'plain',
   debuggingPort: true,
@@ -462,10 +538,45 @@ const CONTAINERS_B_FILES: readonly string[] = [
 export const LABEL_FORM = /^[a-z][a-z0-9-]*$/;
 
 /**
- * The launches that may set `remote.SSH.configFile` themselves, by label: `ssh-agents`, whose rows name their own files. Every other launch uses the run's
+ * The launches that may set `remote.SSH.configFile` themselves, by label: `ssh-agents` and the three `ssh-askpass` launches, whose rows name their own files. Every other launch uses the run's
  * ssh_config, which the harness hosts reach.
  */
-export const CONFIG_FILE_LAUNCHES: readonly string[] = ['ssh-agents'];
+export const CONFIG_FILE_LAUNCHES: readonly string[] = [
+  'ssh-agents',
+  'ssh-askpass',
+  'ssh-askpass-env',
+  'ssh-askpass-space',
+];
+
+/**
+ * The environment of a run: `base` with its search path under the one key `PATH` and `variables` over it. A Windows
+ * process names the variable `Path`, and a copy of its environment keeps that key, so a `<path>` read from `PATH` would
+ * be empty, and a launch's own `PATH` would stand beside the key `Path`, of which Node passes the first in sorted order
+ * to a child: when both casings are present, `PATH` is the one that is kept.
+ */
+export function runEnvironmentOf(
+  base: Readonly<Record<string, string | undefined>>,
+  variables: object,
+): Record<string, string | undefined> {
+  const keys = pathKeysOf(base);
+  const [first] = keys;
+  return {
+    ...Object.fromEntries(
+      Object.entries(base).filter(([key]) => !keys.includes(key)),
+    ),
+    ...(first === undefined ? {} : {PATH: base[first]}),
+    ...variables,
+  };
+}
+
+/** The keys of `base` that name the search path, in sorted order, as the Windows job's log records them. */
+export function pathKeysOf(
+  base: Readonly<Record<string, string | undefined>>,
+): string[] {
+  return Object.keys(base)
+    .filter(key => key.toUpperCase() === 'PATH')
+    .sort();
+}
 
 /** The token for the run's folder, which a launch's settings and environment may name. */
 const RUN_FOLDER_TOKEN = '<run>';
@@ -511,7 +622,10 @@ export function withRunTokens<Value>(
   );
 }
 
-/** The harness variables a launch's settings and host setup may name, as `${<name>}`: the download host's bases, its port and its certificate file. */
+/**
+ * The harness variables a launch's settings and host setup may name, as `${<name>}`: the download host's bases (a WSL
+ * distro's too), its port and its certificate file, and the pinned OpenSSH client's path.
+ */
 const HARNESS_BASE_NAMES: readonly string[] = [
   'HARNESS_DOWNLOADS_HTTP',
   'HARNESS_DOWNLOADS_HTTPS',
@@ -519,6 +633,8 @@ const HARNESS_BASE_NAMES: readonly string[] = [
   'HARNESS_DOWNLOADS_LOCAL',
   'HARNESS_DOWNLOADS_PORT',
   'HARNESS_DOWNLOADS_CERTIFICATE',
+  'HARNESS_DOWNLOADS_DISTRO_BASE',
+  'HARNESS_SSH_CLIENT',
 ];
 
 /**
@@ -629,6 +745,8 @@ export interface HostCase {
   settingsTail?: string;
   /** The ports a non-product listener holds on the host before the connect. */
   holders?: number[];
+  /** The port the case expects the server to listen on: a number, or `random` for any port outside the ranges. */
+  port?: number | 'random';
   /** Keeps the previous launch's server, running, and its files on the host, so the case reuses them. */
   keepServer?: boolean;
   /** Keeps the previous launch's files on the host but stops its server. */
@@ -640,6 +758,8 @@ export interface HostCase {
    * a run makes it only when the case is named.
    */
   primer?: true;
+  /** Whether the case's launch starts the CLI-source editor, with a stand-in CLI archive on the download host. */
+  cliStandIn?: true;
   /** Further commands the host's `sh` runs, in order, after the suite's own setup. */
   setup?: string[];
   /** The script the case's window answers from; the suite's dialog script when absent. */
@@ -742,10 +862,45 @@ export function hostCaseLabel(
 }
 
 /**
+ * The command that waits, up to thirty seconds, until no socket of the host has `port` as its local port in a state
+ * that keeps a server from binding it (TIME_WAIT does not: a server sets SO_REUSEADDR), and, when one still does, prints
+ * the sockets that hold it and fails: a precondition of the case that the host does not meet is a fact of the host, not
+ * a red row (#2563).
+ */
+export function portFreeCommand(port: number): string {
+  const local = `netstat -tan | awk '$4 ~ /:${String(port)}$/ && $6 != "TIME_WAIT"'`;
+  return (
+    'for i in $(seq 1 120); do ' +
+    `${local} | grep -q . || exit 0; ` +
+    'sleep 0.25; done; ' +
+    `echo "port ${String(port)} is still in use on the host:"; ` +
+    `netstat -tanp | awk '$4 ~ /:${String(port)}$/'; exit 1`
+  );
+}
+
+/**
+ * The command that waits, up to five seconds, until a listener of the host has `port` on 127.0.0.1, and, when none has,
+ * prints the sockets that have `port` as their local port and the holders that run, and fails: a holder that could not
+ * bind its port leaves nothing else to read.
+ */
+export function holderListeningCommand(port: number): string {
+  return (
+    'for i in $(seq 1 20); do ' +
+    `netstat -ltn | grep -q ' 127.0.0.1:${String(port)} ' && exit 0; ` +
+    'sleep 0.25; done; ' +
+    `echo "nothing listens on 127.0.0.1:${String(port)} after 5 s; the sockets with that local port:"; ` +
+    `netstat -tanp | awk '$4 ~ /:${String(port)}$/'; ` +
+    'echo "the holders that run:"; ' +
+    "ps | grep '[n]c -lk'; exit 1"
+  );
+}
+
+/**
  * The host setup of a host case, in the order the run runs it: free the held ports; stop the server unless the case
  * keeps it; remove the suite's folders unless the case keeps the server or its files; hold the case's ports, each
- * waited on as it starts; then the case's own commands. The brackets keep `pkill` from matching the `sh -c` that runs
- * it.
+ * waited on to be free of other sockets as it starts (a client socket of the host that holds the port as its local port
+ * keeps the holder from binding it); then wait for each holder to listen; then the case's own commands. The brackets
+ * keep `pkill` from matching the `sh -c` that runs it.
  */
 export function hostSetupOf(
   hostCase: HostCase,
@@ -763,19 +918,22 @@ export function hostSetupOf(
     entries.push({command: `rm -rf ${suite.removed.join(' ')}`});
   }
   const holders = hostCase.holders ?? [];
+  if (
+    typeof hostCase.port === 'number' &&
+    hostCase.keepServer !== true &&
+    !holders.includes(hostCase.port)
+  ) {
+    entries.push({command: portFreeCommand(hostCase.port)});
+  }
   for (const holder of holders) {
+    entries.push({command: portFreeCommand(holder)});
     entries.push({
       command: `nc -lk -p ${String(holder)} -s 127.0.0.1 -e /bin/true`,
       detach: true,
     });
   }
   for (const holder of holders) {
-    entries.push({
-      command:
-        'for i in $(seq 1 20); do ' +
-        `netstat -ltn | grep -q ' 127.0.0.1:${String(holder)} ' && exit 0; ` +
-        'sleep 0.25; done; exit 1',
-    });
+    entries.push({command: holderListeningCommand(holder)});
   }
   for (const command of hostCase.setup ?? []) {
     entries.push({command});
@@ -956,6 +1114,7 @@ export function launchesOf(root: string): Launch[] {
       suite: 'terminal-login',
       settings: {
         ...RENDERER_LAUNCH.settings,
+        ...PALETTE_HISTORY_OFF,
         'remote.SSH.useLocalServer': false,
         'remote.SSH.showLoginTerminal': true,
         'remote.SSH.remotePlatform': {
@@ -1025,10 +1184,17 @@ export function launchesOf(root: string): Launch[] {
       },
     },
     // Its rows read the window's title and remote indicator, as the renderer helpers do.
-    {...RENDERER_LAUNCH, label: 'login-shells', suite: 'login-shells'},
     {
+      ...RENDERER_LAUNCH,
+      label: 'login-shells',
+      suite: 'login-shells',
+      settings: {
+        ...RENDERER_LAUNCH.settings,
+      },
+    },
+    {
+      ...RENDERER_LAUNCH,
       label: 'preconnect',
-      kind: 'plain',
       suite: 'preconnect',
       // A variable of the editor's environment, which the script of a row reports it received.
       environment: {REMOTE_OSS_F2108_VARIABLE: 'f2108-<run>'},
@@ -1077,7 +1243,43 @@ export function launchesOf(root: string): Launch[] {
       },
     },
     // The core features of the editor in a window on the SSH host, read through the renderer.
-    {...RENDERER_LAUNCH, label: 'ssh-core', suite: 'ssh-core'},
+    {
+      ...RENDERER_LAUNCH,
+      label: 'ssh-core',
+      suite: 'ssh-core',
+      settings: {
+        ...RENDERER_LAUNCH.settings,
+        // A new window opens no Welcome page of its own, as in the containers launches: a row reads the window's editors
+        // and the page it draws, and the page's focus is not what a row means to test.
+        'workbench.startupEditor': 'none',
+        ...PALETTE_HISTORY_OFF,
+      },
+    },
+    // The same with the pinned OpenSSH client as the user's `remote.SSH.path`, for the criteria about keywords newer than
+    // the runners' client; the rows run plain `ssh` through the same path.
+    {
+      ...RENDERER_LAUNCH,
+      label: 'ssh-newclient',
+      suite: 'ssh-newclient',
+      sshClient: 'pinned',
+      settings: {
+        ...RENDERER_LAUNCH.settings,
+        'remote.SSH.path': '${HARNESS_SSH_CLIENT}',
+      },
+    },
+    // The same client with the extension's own pickers: the empty script makes Remote - SSH show its real quick picks, which
+    // the host-key row reads (its items and the focused one), and the rows of ssh-newclient need the script.
+    {
+      ...RENDERER_LAUNCH,
+      label: 'ssh-newclient-pickers',
+      suite: 'ssh-newclient-pickers',
+      sshClient: 'pinned',
+      environment: {REMOTE_OSS_ACCEPTANCE_SCRIPT: ''},
+      settings: {
+        ...RENDERER_LAUNCH.settings,
+        'remote.SSH.path': '${HARNESS_SSH_CLIENT}',
+      },
+    },
     // Remote - SSH beside the core editor's own SSH agent hosts: AI features start off, and core's agent-host keys sit in the
     // settings at their defaults. The empty script makes Remote - SSH show its real pickers, in the run's own home.
     {
@@ -1086,6 +1288,7 @@ export function launchesOf(root: string): Launch[] {
       suite: 'ssh-agents',
       settings: {
         'window.title': '[${rootName}]${remoteName}',
+        ...PALETTE_HISTORY_OFF,
         'window.dialogStyle': 'custom',
         'chat.disableAIFeatures': true,
         'chat.remoteAgentHostsEnabled': true,
@@ -1097,6 +1300,78 @@ export function launchesOf(root: string): Launch[] {
         HOME: '<run>/home-agents',
         REMOTE_OSS_ACCEPTANCE_SCRIPT: '',
       },
+    },
+    // The user's own SSH_ASKPASS program: the editor's environment names the run's stand-in askpass and puts the
+    // run's ssh recorder first on the PATH, and the extension's own inputs are real, so a row sees which of the two
+    // answered. The stand-ins are written into `<run>/askpass-bin` by the suite's `before` hook.
+    {
+      ...RENDERER_LAUNCH,
+      label: 'ssh-askpass',
+      suite: 'ssh-askpass',
+      settings: {
+        'window.title': '[${rootName}]${remoteName}',
+        'window.dialogStyle': 'custom',
+      },
+      environment: {
+        REMOTE_OSS_ACCEPTANCE_SCRIPT: '',
+        SSH_ASKPASS: '<run>/askpass-bin/answer',
+        PATH: '<run>/askpass-bin:<path>',
+      },
+    },
+    // The same stand-ins with the askpass variables the editor's own environment can hold otherwise: an empty
+    // `SSH_ASKPASS` and `SSH_ASKPASS_REQUIRE=never`, which the extension must not let reach a login of its own.
+    {
+      ...RENDERER_LAUNCH,
+      label: 'ssh-askpass-env',
+      suite: 'ssh-askpass-env',
+      settings: {
+        'window.title': '[${rootName}]${remoteName}',
+        'window.dialogStyle': 'custom',
+      },
+      environment: {
+        REMOTE_OSS_ACCEPTANCE_SCRIPT: '',
+        SSH_ASKPASS: '',
+        SSH_ASKPASS_REQUIRE: 'never',
+        PATH: '<run>/askpass-bin:<path>',
+      },
+    },
+    // The same again with an `SSH_ASKPASS` of a single space, which names no program.
+    {
+      ...RENDERER_LAUNCH,
+      label: 'ssh-askpass-space',
+      suite: 'ssh-askpass-space',
+      settings: {
+        'window.title': '[${rootName}]${remoteName}',
+        'window.dialogStyle': 'custom',
+      },
+      environment: {
+        REMOTE_OSS_ACCEPTANCE_SCRIPT: '',
+        SSH_ASKPASS: ' ',
+        PATH: '<run>/askpass-bin:<path>',
+      },
+    },
+    // A window on the SSH host whose editor is killed, one case per launch like `containers-killed-*`: the harness kills the
+    // launch's editor tree (the connection is not closed), and the row goes on against the host, with an editor of its own
+    // only where its case relaunches one. Each case names itself in `HARNESS_KILLED_CASE`.
+    ...['12', '13', '14'].map(killedCase => ({
+      ...RENDERER_LAUNCH,
+      label: `ssh-killed-${killedCase}`,
+      suite: 'ssh-killed',
+      environment: {HARNESS_KILLED_CASE: killedCase},
+    })),
+    // The host's lock files while a window installs from the run's slow download source: one plain launch, each row a window of
+    // its own on a fresh host, with the settings it needs written to the user settings.
+    {
+      ...RENDERER_LAUNCH,
+      label: 'ssh-locks',
+      suite: 'ssh-locks',
+    },
+    // A host whose login PATH has neither curl nor wget, the account `nofetch`: one plain launch, each row a window of its
+    // own on that account.
+    {
+      ...RENDERER_LAUNCH,
+      label: 'ssh-downloaders',
+      suite: 'ssh-downloaders',
     },
     // Dev Containers beside Remote - SSH, in a window on the SSH host: the commands that edit a configuration where it lives.
     {
@@ -1115,13 +1390,98 @@ export function launchesOf(root: string): Launch[] {
       suite: 'no-proposals',
       proposedApi: false,
     },
-    // The CLI path: the editor's copy names a CLI source; named only until CI holds the CLI archives' token.
+    // The CLI path: the editor's copy names a CLI source. Named only, so a run that names no launch needs no CLI archives'
+    // token; CI's parts make it (tools/acceptance-parts.ts), in the job whose fetch step holds that token.
     {
+      ...RENDERER_LAUNCH,
       label: 'cli-path',
-      kind: 'plain',
       suite: 'cli-path',
-      cliSource: true,
+      cliSource: true as const,
       namedOnly: true,
+      settings: {
+        ...RENDERER_LAUNCH.settings,
+        // Core draws its dialogs natively on Linux unless asked otherwise, which a row's read of the page does not show.
+        'window.dialogStyle': 'custom',
+      },
+    },
+    // WSL on Linux: its commands stay out of the way where WSL cannot run, in a desktop window, in the browser build
+    // the editor stands in for with `remote.extensionKind`, and beside the other WSL extension, where it stands down.
+    {
+      ...RENDERER_LAUNCH,
+      label: 'wsl-linux',
+      suite: 'wsl',
+      files: ['activation.test.ts'],
+      withExtensions: ['remote-oss.remote-wsl'],
+      settings: {...RENDERER_LAUNCH.settings, ...PALETTE_HISTORY_OFF},
+    },
+    {
+      ...RENDERER_LAUNCH,
+      label: 'wsl-linux-web',
+      suite: 'wsl',
+      files: ['activation-web.test.ts'],
+      withExtensions: ['remote-oss.remote-wsl'],
+      settings: {
+        ...RENDERER_LAUNCH.settings,
+        'remote.extensionKind': {'remote-oss.remote-wsl': ['web']},
+      },
+    },
+    {
+      ...RENDERER_LAUNCH,
+      label: 'wsl',
+      suite: 'wsl',
+      files: [
+        'channel-contract.test.ts',
+        'detached-readout.test.ts',
+        'distros.test.ts',
+      ],
+      withExtensions: ['remote-oss.remote-wsl'],
+      namedOnly: true,
+      wslDistros: true,
+    },
+    // A Windows SSH host: the platform workflow's Windows job runs Windows' OpenSSH Server on 127.0.0.1, and the
+    // launch's windows open it as `winhost`, its platform known so no pick is asked, or as `winhost-unknown`, with none.
+    // Pseudo-terminals are permitted for the launch, so no row writes a setting the editor may read late.
+    {
+      ...RENDERER_LAUNCH,
+      label: 'windows-host',
+      suite: 'windows-host',
+      namedOnly: true,
+      windowsHost: true,
+      settings: {
+        ...RENDERER_LAUNCH.settings,
+        'remote.SSH.remotePlatform': {winhost: 'windows'},
+        'remote.SSH.permitPtyAllocation': true,
+      },
+    },
+    // Dev Containers on a Windows client whose engine is the WSL distro's own, reached through executeInWSL; the platform
+    // workflow's Windows job only, by name.
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-wsl',
+      suite: 'containers-wsl',
+      namedOnly: true,
+      windowsClient: true,
+    },
+    // Dev Containers on a Windows client with Docker Desktop's WSL 2 engine; the platform workflow's Windows job only,
+    // by name.
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-desktop',
+      suite: 'containers-desktop',
+      namedOnly: true,
+      windowsClient: true,
+      // The image's own docker.exe drives Windows containers, so Docker Desktop's client comes first.
+      environment: {
+        PATH: 'C:\\Program Files\\Docker\\Docker\\resources\\bin;<path>',
+      },
+    },
+    {
+      ...RENDERER_LAUNCH,
+      label: 'wsl-linux-standdown',
+      suite: 'wsl',
+      files: ['activation-standdown.test.ts'],
+      withExtensions: ['remote-oss.remote-wsl'],
+      standIns: ['ms-vscode-remote.remote-wsl'],
     },
     {...EXPLORER_LAUNCH, label: 'explorer', suite: 'explorer'},
     {
@@ -1155,7 +1515,11 @@ export function launchesOf(root: string): Launch[] {
       label: 'explorer-home',
       suite: 'explorer-home',
       // Core's dialogs are drawn in the window, where the renderer helpers read them.
-      settings: {...EXPLORER_LAUNCH.settings, 'window.dialogStyle': 'custom'},
+      settings: {
+        ...EXPLORER_LAUNCH.settings,
+        ...PALETTE_HISTORY_OFF,
+        'window.dialogStyle': 'custom',
+      },
       // The empty script makes Remote - SSH show its real pickers, which the rows of the SSH group's hand-overs read.
       environment: {
         ...EXPLORER_LAUNCH.environment,
@@ -1217,6 +1581,7 @@ export function launchesOf(root: string): Launch[] {
       suite: 'trust',
       settings: {
         ...TRUST_LAUNCH.settings,
+        ...PALETTE_HISTORY_OFF,
         // Core's default is never; the rows answer core's startup prompt, so this launch turns it on.
         'security.workspace.trust.startupPrompt': 'once',
       },
@@ -1235,6 +1600,7 @@ export function launchesOf(root: string): Launch[] {
       ...RENDERER_LAUNCH,
       label: 'web-ui',
       suite: 'web-ui',
+      settings: {...RENDERER_LAUNCH.settings, ...PALETTE_HISTORY_OFF},
       // A recording xdg-open that the suite writes into the run's folder comes first on the editor's PATH, so that
       // opening the web UI opens nothing on the machine.
       environment: {PATH: `${RUN_FOLDER_TOKEN}/browser-bin:${RUN_PATH_TOKEN}`},
@@ -1249,6 +1615,7 @@ export function launchesOf(root: string): Launch[] {
       // rows connect only through the local server.
       settings: {
         ...TRUST_LAUNCH.settings,
+        ...PALETTE_HISTORY_OFF,
         'security.workspace.trust.startupPrompt': 'never',
       },
       environment: {PATH: `${RUN_FOLDER_TOKEN}/browser-bin:${RUN_PATH_TOKEN}`},
@@ -1263,6 +1630,7 @@ export function launchesOf(root: string): Launch[] {
       partOf: 'containers',
       registry: true,
       templates: true,
+      settings: {...CONTAINERS_LAUNCH.settings, ...PALETTE_HISTORY_OFF},
       // A recording xdg-open first on the editor's PATH, so that a row can tell whether a link was opened.
       environment: {PATH: `${RUN_FOLDER_TOKEN}/browser-bin:${RUN_PATH_TOKEN}`},
       // The other Dev Containers, installed and disabled: the package works beside it and warns of nothing.
@@ -1393,6 +1761,7 @@ export function launchesOf(root: string): Launch[] {
       ...CONTAINERS_LAUNCH,
       label: 'containers-shutdown',
       suite: 'containers-shutdown',
+      settings: {...CONTAINERS_LAUNCH.settings, ...PALETTE_HISTORY_OFF},
       // The other Dev Containers, installed and disabled, as in `containers`.
       standIns: ['ms-vscode-remote.remote-containers'],
       disabledExtensions: ['ms-vscode-remote.remote-containers'],
@@ -1561,6 +1930,7 @@ export function launchesOf(root: string): Launch[] {
               partOf: hostCaseLabel(suite, cases[position + 1] ?? hostCase),
             }
           : {}),
+        ...(hostCase.cliStandIn === true ? {cliStandIn: true as const} : {}),
         ownScript: true,
         hostSetup: hostSetupOf(hostCase, suite),
       })),
@@ -1577,6 +1947,7 @@ export function launchesOf(root: string): Launch[] {
       label: 'containers-view',
       suite: 'containers-view',
       registry: true,
+      settings: {...CONTAINERS_LAUNCH.settings, ...PALETTE_HISTORY_OFF},
     },
   ];
   return launches;
@@ -1629,13 +2000,20 @@ export function launchGroupOf(launch: Launch): LaunchGroup {
     : 'ssh';
 }
 
-/** The user settings a launch gets: its own, and the engine's `dev.containers.dockerPath` when it names one. */
+/** The user settings a launch gets: its own, the window port range of a launch of the `ssh` group that is not an exception, and the engine's `dev.containers.dockerPath` when it names one. */
 export function settingsOfLaunch(
   launch: Launch,
 ): Readonly<Record<string, unknown>> | undefined {
+  const own = launch.settings;
+  const ranged =
+    launchGroupOf(launch) === 'ssh' &&
+    !(launch.label in WINDOW_PORT_DEFAULT_LAUNCHES) &&
+    own?.[WINDOW_PORT_RANGE_SETTING] === undefined
+      ? {...own, [WINDOW_PORT_RANGE_SETTING]: WINDOW_PORT_RANGE}
+      : own;
   return launch.engine === undefined
-    ? launch.settings
-    : {...launch.settings, 'dev.containers.dockerPath': launch.engine};
+    ? ranged
+    : {...ranged, 'dev.containers.dockerPath': launch.engine};
 }
 
 /** Whether a launch installs Dev Containers, whose rows need the run's dev container image; a launch that publishes its templates builds it too, because the run's `mini` template names it. */

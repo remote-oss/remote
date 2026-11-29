@@ -13,10 +13,11 @@ import {
   startCli,
   type StartOutcome,
   stopCli,
+  stopCliScript,
   type TransferDependencies,
 } from '../../src/index.ts';
 import {parametersFor} from './fake-host.ts';
-import {answering, block, runOnce} from './scripted-steps.fixture.ts';
+import {answering, block} from './scripted-steps.fixture.ts';
 
 const ADDRESS = 'https://download.example.invalid/cli.tar.gz';
 
@@ -74,21 +75,10 @@ function started(
   token = TOKEN,
 ): Promise<{outcome: StartOutcome; channel: RecordingChannel}> {
   const channel = startingChannel(output);
-  return startCli(
-    channel,
-    baseParameters(),
-    token,
-    {lockLoop: runOnce},
-    NEVER_CANCELLED,
-  ).then(outcome => ({outcome, channel}));
+  return startCli(channel, baseParameters(), token, NEVER_CANCELLED).then(
+    outcome => ({outcome, channel}),
+  );
 }
-
-/** A lock loop's answer after three attempts that all met a held lock. */
-const EXHAUSTED = {
-  kind: 'retriesExhausted' as const,
-  last: {kind: 'noResultBlock' as const, exitStatus: 0},
-  attempts: 3,
-};
 
 describe('the CLI on the host (card cli-03b, contracts V7a)', () => {
   describe('startCli', () => {
@@ -143,6 +133,35 @@ describe('the CLI on the host (card cli-03b, contracts V7a)', () => {
         },
         notices: [],
       });
+    });
+
+    it('#3333: a CLI the host started inside the session tells the notice with the reason, and one it did not gives none', async () => {
+      const inside = await started(
+        block(
+          'Ok',
+          'cli.port=41234',
+          'cli.pid=77',
+          'cli.log=/l',
+          `cli.connectionToken=${HOST_TOKEN}`,
+          'cli.startDetached=WMI unavailable',
+        ),
+      );
+      const outside = await started(STARTED);
+      deepStrictEqual(
+        [inside.outcome, outside.outcome].map(outcome =>
+          outcome.kind === 'started' ? outcome.notices : outcome.kind,
+        ),
+        [
+          [
+            {
+              kind: 'startedInsideSession',
+              program: 'CLI',
+              reason: 'WMI unavailable',
+            },
+          ],
+          [],
+        ],
+      );
     });
 
     it("athena on #412: the started CLI's connection token is the host's, never the control token", async () => {
@@ -234,20 +253,6 @@ describe('the CLI on the host (card cli-03b, contracts V7a)', () => {
       });
     });
 
-    it('V5: a lock loop that gives up is retriesExhausted', async () => {
-      const outcome = await startCli(
-        startingChannel(STARTED),
-        baseParameters(),
-        TOKEN,
-        {lockLoop: () => Promise.resolve(EXHAUSTED)},
-        NEVER_CANCELLED,
-      );
-      deepStrictEqual(outcome, {
-        kind: 'failed',
-        failure: {kind: 'retriesExhausted', attempts: 3},
-      });
-    });
-
     it('a channel that fails is channelFailed', async () => {
       const failure = {kind: 'channelClosed', detail: 'closed'} as const;
       const outcome = await startCli(
@@ -265,7 +270,6 @@ describe('the CLI on the host (card cli-03b, contracts V7a)', () => {
         }),
         baseParameters(),
         TOKEN,
-        {lockLoop: runOnce},
         NEVER_CANCELLED,
       );
       deepStrictEqual(outcome, {
@@ -334,7 +338,7 @@ describe('the CLI on the host (card cli-03b, contracts V7a)', () => {
       const redirects: RedirectRule[] = [];
       const phases: string[] = [];
       const results = [...downloadResults];
-      const dependencies: TransferDependencies = {
+      const dependencies: Omit<TransferDependencies, 'lockLoop'> = {
         channel,
         credentials: {readNetrc: () => Promise.resolve(undefined)},
         download: {
@@ -347,11 +351,13 @@ describe('the CLI on the host (card cli-03b, contracts V7a)', () => {
         files: {
           remove: () => Promise.resolve(),
           exists: () => Promise.resolve(false),
+          entryExists: () => Promise.resolve(false),
           size: () => Promise.resolve(0),
           sha256: () => Promise.resolve(''),
+          stage: () =>
+            Promise.resolve({kind: 'failed', detail: 'nothing is staged here'}),
           rename: () => Promise.resolve({kind: 'renamed'}),
         },
-        lockLoop: runOnce,
         logger: createLogger(new MemorySink(), {minimumLevel: () => 'info'}),
         onPhase: phase => {
           phases.push(phase.kind);
@@ -424,6 +430,17 @@ describe('the CLI on the host (card cli-03b, contracts V7a)', () => {
       );
     });
 
+    it('F-2408 BR-9 (ruling-2818-cli-no-host-lock): the install runs its step once, outside the host lock loop, so a busy answer is not tried again', async () => {
+      const installed = await install({download: false}, [
+        block('LockBusy'),
+        PLACED,
+      ]);
+      deepStrictEqual(
+        [scriptRequests(installed.channel).length, installed.outcome.kind],
+        [1, 'failed'],
+      );
+    });
+
     it('a failure of the install is the transfer failure', async () => {
       const {outcome} = await install({}, [block('ServerDownloadFailed')]);
       deepStrictEqual(outcome, {
@@ -453,6 +470,13 @@ describe("the CLI's stop (card cli-04, themis on #458)", () => {
     const script = scriptRequests(channel)[0];
     return script?.operation === 'runScript' ? script.request.script : '';
   }
+
+  it('ruling-3028-shared-cli: the script the connection server runs at its end is the one the stop runs, for the same process', async () => {
+    deepStrictEqual(
+      stopCliScript(startingChannel([]), baseParameters(), 4242),
+      await stopScript(),
+    );
+  });
 
   it('themis on #458: the stop checks the process is still the CLI, by its first two arguments, before it kills it', async () => {
     const text = await stopScript();

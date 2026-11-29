@@ -193,6 +193,38 @@ describe('D3: toWindows', () => {
     });
   });
 
+  const dotted = [
+    [
+      'a .. segment is resolved before the path is put on the share',
+      '/home/me/../you',
+      '\\\\wsl.localhost\\Ubuntu\\home\\you',
+    ],
+    [
+      'a . segment and a doubled slash are dropped',
+      '/home/./me//docs',
+      '\\\\wsl.localhost\\Ubuntu\\home\\me\\docs',
+    ],
+    [
+      '.. above the root stays at the root, so no other distro can be named',
+      '/../../Other/x',
+      '\\\\wsl.localhost\\Ubuntu\\Other\\x',
+    ],
+    ['the root alone is the share root', '/..', '\\\\wsl.localhost\\Ubuntu\\'],
+  ] as const;
+  for (const [label, linuxPath, share] of dotted) {
+    it(`#2515: ${label}`, async () => {
+      const {result} = await windowsOf(
+        {
+          kind: 'exits',
+          stdout: utf8Output('\\\\wsl.localhost\\Other\\anything\n'),
+          status: 0,
+        },
+        linuxPath,
+      );
+      deepStrictEqual(result, {kind: 'mapped', windowsPath: share});
+    });
+  }
+
   const unusable = [
     ['another UNC host', '\\\\server\\share\n', 0],
     ['a control character', 'C:\\a\u0007b\n', 0],
@@ -231,7 +263,12 @@ describe('D1: -u appears only on the root install’s path', () => {
       status: 0,
     });
     fake.local.set('C:\\x', new Uint8Array(1));
-    const channel = createWslHostChannel({runner, mapper, distro: 'Ubuntu'});
+    const channel = createWslHostChannel({
+      runner,
+      mapper,
+      distro: 'Ubuntu',
+      logLine: () => undefined,
+    });
     await channel.runScript(
       {
         script: 'true',
@@ -266,7 +303,12 @@ describe('D4: the channel’s own rules', () => {
     const {fake, runner, mapper} = mapperOver(behaviour);
     return {
       fake,
-      channel: createWslHostChannel({runner, mapper, distro: 'Ubuntu'}),
+      channel: createWslHostChannel({
+        runner,
+        mapper,
+        distro: 'Ubuntu',
+        logLine: () => undefined,
+      }),
     };
   }
 
@@ -414,6 +456,7 @@ describe('D4: the channel’s own rules', () => {
       runner,
       mapper: createPathMapper(runner),
       distro: 'Ubuntu',
+      logLine: () => undefined,
     });
     deepStrictEqual(
       [await channel.clientPathOnHost?.('C:\\x'), fake.started.length],
@@ -475,6 +518,7 @@ describe('D4: the channel’s own rules', () => {
       runner,
       mapper: createPathMapper(runner),
       distro: 'Ubuntu',
+      logLine: () => undefined,
     });
     const outcome = await channel.runScript(
       {

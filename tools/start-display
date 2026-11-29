@@ -5,14 +5,19 @@
 #
 # A machine whose :99 is already served keeps it. Otherwise Xvfb and then openbox start in the background, each
 # installed with apt-get when it is missing; both keep running until the job's processes are ended. xdotool, which the
-# row that answers the operating system's own folder chooser types with, is installed when it is missing on either
-# kind of machine. Without a window
+# row that answers the operating system's own folder chooser types with, and xprop, which tells the key driver whether a
+# window is a frame the window manager manages, are installed when they are missing on either kind of machine. Without a window
 # manager no window takes the focus, and the rows that type into a dialog, a menu or a picker are written against a
 # focused window.
+# shellcheck disable=SC2034 # the apt step of tools/apt-install.sh reads the settings below
 set -euo pipefail
 
 DISPLAY_NAME=:99
-SOCKET=/tmp/.X11-unix/X99
+# The display's socket, where apt keeps its sources and where the release is named; the rows of
+# tools/start-display.test.ts point them elsewhere.
+SOCKET=${START_DISPLAY_SOCKET:-/tmp/.X11-unix/X99}
+APT_SOURCES=${START_DISPLAY_APT_SOURCES:-/etc/apt}
+OS_RELEASE=${START_DISPLAY_OS_RELEASE:-/etc/os-release}
 LOGS=${RUNNER_TEMP:-/tmp}
 
 missing=()
@@ -22,11 +27,18 @@ if [ ! -S "$SOCKET" ]; then
 fi
 # The key driver is wanted on a machine whose display already runs as well.
 command -v xdotool >/dev/null || missing+=(xdotool)
+# The WM_STATE read of the key driver's window picks, in x11-utils.
+command -v xprop >/dev/null || missing+=(x11-utils)
+# The _NET_CLOSE_WINDOW of the leftover windows the display closes, in wmctrl.
+command -v wmctrl >/dev/null || missing+=(wmctrl)
+APT_TOOL=start-display
+# shellcheck source=tools/apt-install.sh
+source "${BASH_SOURCE[0]%/*}/apt-install.sh"
+
 if [ "${#missing[@]}" -gt 0 ]; then
   echo "start-display: installing ${missing[*]}"
-  # a fresh hosted runner's unattended-upgrades holds the dpkg lock at boot: wait for it, up to five minutes
-  sudo apt-get -o DPkg::Lock::Timeout=300 update -qq
-  sudo DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y -qq "${missing[@]}" >/dev/null
+  isolated_sources
+  apt_install "${missing[@]}"
 fi
 
 if [ ! -S "$SOCKET" ]; then

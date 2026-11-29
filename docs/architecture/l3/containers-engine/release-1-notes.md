@@ -3,13 +3,17 @@
 Each entry is worded for users, then cites where it comes from. A deviation from the spec lives here and nowhere else:
 the catalogue allows a reason only on `core` and `deferred` rows (dike on #931).
 
+Ships as 0.1.0 (#3368). The user-facing text is `packages/remote-containers/CHANGELOG.md` (ruling-3366-release-notes):
+each entry's headline, worded as a product fact under "Known limits", with no id, ruling or comparison. The mapping to
+the rulings stays here.
+
 ## Deviations
 
 - **"Open Setting" in the dialog that says the server has no download source opens your user settings file at the
   setting**, not the Settings editor. Nothing is written to the file.
   - F-3902 AC-9, which the family shares, describes the Settings editor on the User tab. The Settings editor can't
     open in a window whose remote authority did not resolve (measured on VS Code 1.139.1 and VSCodium); the settings
-    file opens there (athena on #737; spec question on remote-oss/remote-ssh#79).
+    file opens there (athena on #737; spec question on remote-oss/remote-ssh#79). Rows: `ruling-ac9-json`.
 
 - **A window that attaches to a container asks the attach warning again when the user never picked that container.**
   - F-0601 asks the warning once per profile. An `attached-container` authority can come from a link or an old recent
@@ -22,7 +26,7 @@ the catalogue allows a reason only on `core` and `deferred` rows (dike on #931).
   - F-0414 AC-28 and BR-14 have `features` win on the same id; the dev container CLI merges the two lists by their ids'
     text, so it would install both and let the defaults' options apply last. The extension leaves out of
     `--additional-features` every default whose id equals a key of `features` ignoring case (athena on #1204;
-    remote-oss/remote-containers#59, card containers-93).
+    remote-oss/remote-containers#59, card containers-93). Rows: `ruling-case-merge`.
 
 - **The pod listing of "Attach to Running Kubernetes Container" ends after 180 seconds with the listing's error.**
   - F-0604 7.E6 has the listing wait exactly as long as `kubectl` does (about 160 s against a black hole, and for ever
@@ -56,14 +60,22 @@ the catalogue allows a reason only on `core` and `deferred` rows (dike on #931).
   - F-1101 AC-40 describes the process, the icon with a process and the ports in the order `<container port>, <number>`.
     Core 1.139.1 takes a static row's process only when the authority resolves, and later processes update only the
     forwarded rows; the order is the one our resolver gives (athena on #1334; spec question on
-    remote-oss/remote-containers#42).
+    remote-oss/remote-containers#42). Rows: `ruling-1334`.
 
 - **A dev container whose setup failed is stopped about ten seconds after the failure dialog**, unless its
   `shutdownAction` is `none`; it is not left running. The dialog stays, and Retry or a reload starts the container
   again.
   - F-0415 AC-18b has the container keep running after the failure; F-0417 BR-5 stops a container whose window's
     connection ended, and a failed connect ends it (athena's ruling on #1331; spec question on
-    remote-oss/remote-containers#32).
+    remote-oss/remote-containers#32). Rows: `ruling-1331`.
+
+- **Picking a Recent entry of a dev container whose folder was deleted shows the setup failure, not "The 'docker'
+  command was not found."** The window shows the remembered title and "Opening Remote...", then "An error occurred
+  setting up the container." with Edit devcontainer.json Locally, More Actions... and Retry (the primary button).
+  Retry and Reload Window show the dialog again; nothing is connected or created, and the log names the missing folder.
+  - F-0502 AC-23 has the dialog say Docker was not found although Docker works; BR-20 itself calls that a side effect of
+    the reference not checking the host folder. Ours checks the folder first and names the cause in the log (athena
+    on #1053; spec question on remote-oss/remote-containers#57). Rows: `ruling-1053-folder`.
 
 - **Open in Container in New Window on the row of a folder the profile does not trust shows core's trust question in the
   new window while that window is already on the container's authority**, not on the local folder. Trusting connects
@@ -77,7 +89,8 @@ the catalogue allows a reason only on `core` and `deferred` rows (dike on #931).
   directory.** The download folder and the `vscode` volume are as they were before the attempt.
   - F-0503 AC-21 and AC-23 describe a `vscode-server-{platform}.tar.gz_{epoch-ms}` file per failed attempt and a
     `{commit}_{epoch-ms}` directory on the volume, both left behind (athena on #1591: `ruling-1591-no-partials`; spec
-    question on remote-oss/remote-containers#34).
+    question on remote-oss/remote-containers#34). Rows: `ruling-1591-no-partials` (AC-21), `ruling-1591-no-leftovers`
+    (AC-23).
 
 - **Add Files..., Add Dev Container Configuration Files... and Open Container Configuration File name a virtual
   folder in a saved workspace as the problem.** In a saved workspace whose first folder is not on the local file
@@ -109,12 +122,25 @@ the catalogue allows a reason only on `core` and `deferred` rows (dike on #931).
     workspace through a link. The reference writes through the link (athena on #2148, after dike's review; ruling
     `ruling-2148-write-guard`).
 
-## Interim behaviour
+- **A container's `devcontainer.metadata` label records the configuration as the Dev Containers CLI writes it; the
+  resolved remote user isn't added to it.**
+  - F-0409 AC-4 has the label's JSON array end with the resolved `remoteUser`. Ours is the pinned CLI's, so a reader of
+    the label doesn't find that entry (athena on #737, 2026-10-19, "acceptable, no pre-pass"; athena on #1609).
+    Rows: `ruling-13`.
 
-- **Editing the dev container configuration shows no rebuild prompt.** Reload the window, or run "Rebuild
-  Container", to use the edit. The notification that offers the rebuild (F-0303) comes in a later release.
-  - F-0416 AC-25, AC-31, AC-34 and AC-35 answer that notification with "Ignore", and their rows reload instead
-    (ruling 15 on #737).
+- **When you copy a configuration from the user data folder into the workspace, the copy is made before the question
+  "Delete the configuration from the user data folder?", so it stays when you choose Keep.** If the workspace already
+  has a configuration, the Overwrite, Cancel or Skip question comes first, with Skip as the primary button.
+  - F-0801 AC-8 has the copy made only when the user chooses Delete. Ours follows F-0302's order, which owns the copy
+    and delete surface (daedalus on #1204, 2026-10-20; athena on #1609). Rows: `ruling-d100-copy`.
+
+- **In a container, the server's connection token and log are kept next to its `bin/` folder, as `.<commit>.token` and
+  `.<commit>.log`.**
+  - F-0503 AC-9 and AC-43 name `data/Machine/.connection-token-{commit}` and `data/logs/…/remoteagent.log`; a script
+    that reads those paths doesn't find ours. The token file is readable by its owner only, and every connection line of
+    the log comes from 127.0.0.1 (daedalus on #1372, 2026-10-31; athena on #1609). Rows: `ruling-server-layout`.
+
+## Interim behaviour
 
 - **"show log" in the progress notification, and the log commands, open the Dev Containers log in the Output panel.**
   They do not open a terminal named "Dev Containers". The log terminal (F-0104) comes in a later release.
