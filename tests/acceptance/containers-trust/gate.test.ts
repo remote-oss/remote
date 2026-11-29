@@ -91,11 +91,13 @@ function inRun(name: string): string {
   return path.join(variable('HARNESS_RUN_FOLDER'), name);
 }
 
-/** An `initializeCommand` that creates the empty file `file` on the host, in the host's own shell. */
+/**
+ * An `initializeCommand` that creates the empty file `file` on the host, in the host's own shell. On Windows the CLI
+ * starts `cmd.exe /c <command>` with the command as one argument, whose inner quotes cmd cannot read, so the path,
+ * which holds no space, goes unquoted.
+ */
 function touchCommand(file: string): string {
-  return process.platform === 'win32'
-    ? `type nul > "${file}"`
-    : `touch ${file}`;
+  return process.platform === 'win32' ? `type nul > ${file}` : `touch ${file}`;
 }
 
 /**
