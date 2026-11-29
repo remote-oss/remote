@@ -353,3 +353,29 @@ export function joinedCandidates(local: readonly Candidate[], external: readonly
   in a local window of one folder.
 - The chosen candidate's own path is the payload's `configFile`; the reopen notification (F-0402) uses S368 whenever the folder's
   configuration is external, a stored one or a mirrored one, even when the folder has its own.
+
+## 9. Host paths (`src/host-path.ts`, reading-2828-host-paths on #2828)
+
+```ts
+export interface HostPath {
+  join(...parts: string[]): string;
+  nameOf(value: string): string;
+  equal(left: string, right: string): boolean;
+}
+export const WINDOWS_PATHS: HostPath;
+export const POSIX_PATHS: HostPath;
+export function hostPathOf(platform: string): HostPath;
+export function hostPathOfFolder(folder: string): HostPath;
+```
+
+- A path is joined, named and compared as the host that holds it writes it, and no module compares or joins a host path
+  any other way.
+  - **A local folder in a Windows UI** (a drive letter or UNC form) is a Windows path. `join` uses `\`, `nameOf` cuts at
+    either separator, and `equal` ignores case, the drive letter included, and treats `\` and `/` as one.
+  - **Every other folder** (a Linux or macOS UI's own, and any folder in a container or on a remote host) is a POSIX path.
+    It's joined and named at `/` and compared exactly.
+- `hostPathOf(platform)` is the UI's own, used where BR-3 names a folder label by the UI's platform: the Dev Containers
+  view's rows and the Details title.
+- `hostPathOfFolder(folder)` tells the host from the folder's form, used where the folder itself is at hand:
+  - configuration discovery's files (F-0301), whose `relative` keeps `/`;
+  - the store slot of a folder (F-0302 BR-4).
