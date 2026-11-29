@@ -1,15 +1,20 @@
 /**
  * @fileoverview The Add Dev Container Configuration Files command and the continuation every entry that adds a
  * configuration shares: the wizard runs, then the written configuration opens in a preview editor and the reopen
- * notification of the folder is offered. An untitled workspace that has no single on-disk folder holding all its
- * roots is told to save it first. Opening the folder in a container is the caller's own continuation.
+ * notification of the folder is offered. A saved workspace is checked as Reopen in Container checks it, an untitled
+ * workspace that has no single on-disk folder holding all its roots is told to save it first, and opening the folder
+ * in a container is the caller's own continuation.
  */
 
 import path from 'node:path';
 import type {Logger} from 'lib-log';
 import type {Translate} from '../surfaces/engine-dialogs.ts';
 import type {NotificationVariant} from '../open/reopen-notification.ts';
-import {untitledWorkspaceRefusal} from '../open/workspace-folders.ts';
+import {
+  untitledWorkspaceRefusal,
+  workspaceFoldersAccepted,
+  type WorkspaceFolderPorts,
+} from '../open/workspace-folders.ts';
 import type {WizardOutcome} from './wizard-stages.ts';
 
 /** The English templates of the command's texts, by their string ids. */
@@ -68,7 +73,8 @@ export function savedWorkspaceOf(
 }
 
 /** What the command needs of its surroundings. */
-export interface CreateFilePorts extends ContinuationPorts {
+export interface CreateFilePorts
+  extends ContinuationPorts, WorkspaceFolderPorts {
   window: {
     folders(): readonly WindowFolder[];
     /** The kind of remote the window is connected to; none for a local window. */
@@ -143,7 +149,9 @@ export function createDevContainerFile(
     // A saved multi-root workspace gets its configuration beside the workspace file; an untitled one gets none.
     const saved = savedWorkspaceOf(folders, ports.window.workspaceFile());
     if (saved !== undefined) {
-      await addConfiguration(ports, saved.folder, saved.roots);
+      if (await workspaceFoldersAccepted(ports, saved.file)) {
+        await addConfiguration(ports, saved.folder, saved.roots);
+      }
       return;
     }
     // An untitled workspace with no single on-disk folder holding all its roots is told to save it first.

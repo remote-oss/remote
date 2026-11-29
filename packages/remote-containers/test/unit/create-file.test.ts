@@ -31,6 +31,8 @@ function sceneOf(
   ],
   remoteName?: string,
   workspaceFile?: {scheme: string; fsPath: string},
+  workspaceText = '{"folders": [{"path": "one"}, {"path": "two"}]}',
+  confirmAnswer = true,
 ): Scene {
   const calls: string[] = [];
   const sink = new MemorySink();
@@ -70,6 +72,14 @@ function sceneOf(
       },
       offerReopen: variant => {
         calls.push(`offerReopen ${variant}`);
+      },
+      readWorkspaceFile: file => {
+        calls.push(`read ${file}`);
+        return Promise.resolve({kind: 'text', text: workspaceText});
+      },
+      confirmModal: text => {
+        calls.push(`confirm ${text}`);
+        return Promise.resolve(confirmAnswer);
       },
       translate: template => template,
       logger: createLogger(sink, {minimumLevel: () => 'info'}),
@@ -163,26 +173,37 @@ describe('the Add Dev Container Configuration Files command (card containers-80)
       null,
       [
         {scheme: 'file', fsPath: '/w/one'},
-        {scheme: 'vscode-vfs', fsPath: '/elsewhere'},
         {scheme: 'file', fsPath: '/w/two'},
       ],
       undefined,
       {scheme: 'file', fsPath: '/w/team.code-workspace'},
     );
     await createDevContainerFile(scene.ports)();
-    deepStrictEqual(scene.calls[0], 'wizard /w roots /w/one,/w/two');
+    deepStrictEqual(scene.calls, [
+      'read /w/team.code-workspace',
+      'wizard /w roots /w/one,/w/two',
+      'preview /w/p/.devcontainer/devcontainer.json',
+      'offerReopen folder',
+    ]);
   });
 
-  it('F-0404 AC-13, AC-23, F-0801 AC-25: an untitled workspace, of several on-disk folders or of one virtual folder, gets the save-first modal and nothing more', async () => {
+  it('F-0404 AC-13, AC-23, F-0801 AC-25, 7.E7: an untitled workspace, of several on-disk folders, of one virtual folder or of one dev-container folder, gets the save-first modal and nothing more', async () => {
     const seen: Array<[string[], number]> = [];
-    for (const folders of [
+    for (const [folders, remoteName] of [
       [
-        {scheme: 'file', fsPath: '/a'},
-        {scheme: 'file', fsPath: '/b'},
+        [
+          {scheme: 'file', fsPath: '/a'},
+          {scheme: 'file', fsPath: '/b'},
+        ],
+        undefined,
       ],
-      [{scheme: 'vscode-vfs', fsPath: '/a'}],
-    ]) {
-      const scene = sceneOf(WRITTEN, null, folders, undefined, {
+      [[{scheme: 'vscode-vfs', fsPath: '/a'}], undefined],
+      [
+        [{scheme: 'vscode-remote', fsPath: '/x/p', path: '/p'}],
+        'dev-container',
+      ],
+    ] as const) {
+      const scene = sceneOf(WRITTEN, null, [...folders], remoteName, {
         scheme: 'untitled',
         fsPath: '/u/workspace.json',
       });
@@ -195,7 +216,69 @@ describe('the Add Dev Container Configuration Files command (card containers-80)
       ],
       0,
     ];
-    deepStrictEqual(seen, [refused, refused]);
+    deepStrictEqual(seen, [refused, refused, refused]);
+  });
+
+  it('F-0404 AC-31: a saved workspace with a virtual first folder gets S363 with S408 from the command, in either folder order, and Cancel runs nothing', async () => {
+    const seen: Array<[string[], number]> = [];
+    for (const [folders, text] of [
+      [
+        [
+          {scheme: 'memfs', fsPath: '/'},
+          {scheme: 'file', fsPath: '/w/two'},
+        ],
+        '{"folders": [{"uri": "memfs:/"}, {"path": "two"}]}',
+      ],
+      [
+        [
+          {scheme: 'file', fsPath: '/w/two'},
+          {scheme: 'memfs', fsPath: '/'},
+        ],
+        '{"folders": [{"path": "two"}, {"uri": "memfs:/"}]}',
+      ],
+    ] as const) {
+      const scene = sceneOf(
+        WRITTEN,
+        null,
+        [...folders],
+        undefined,
+        {scheme: 'file', fsPath: '/w/team.code-workspace'},
+        text,
+        false,
+      );
+      await createDevContainerFile(scene.ports)();
+      seen.push([scene.calls, linesOf(scene.sink).length]);
+    }
+    const stopped: [string[], number] = [
+      [
+        'read /w/team.code-workspace',
+        "confirm The workspace could fail to open in a container: Workspace contains folder 'memfs:/' not on the local file system.",
+      ],
+      0,
+    ];
+    deepStrictEqual(seen, [stopped, stopped]);
+  });
+
+  it('F-0404 AC-31: Continue on the dialog goes on to the location pick, with the local roots', async () => {
+    const scene = sceneOf(
+      WRITTEN,
+      null,
+      [
+        {scheme: 'memfs', fsPath: '/'},
+        {scheme: 'file', fsPath: '/w/two'},
+      ],
+      undefined,
+      {scheme: 'file', fsPath: '/w/team.code-workspace'},
+      '{"folders": [{"uri": "memfs:/"}, {"path": "two"}]}',
+    );
+    await createDevContainerFile(scene.ports)();
+    deepStrictEqual(scene.calls, [
+      'read /w/team.code-workspace',
+      "confirm The workspace could fail to open in a container: Workspace contains folder 'memfs:/' not on the local file system.",
+      'wizard /w roots /w/two',
+      'preview /w/p/.devcontainer/devcontainer.json',
+      'offerReopen folder',
+    ]);
   });
 
   it('F-0801 AC-14: a dev container window runs the wizard with its folder’s path in the container', async () => {
