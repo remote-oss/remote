@@ -38,9 +38,19 @@ import {
 
 const execFileAsync = promisify(execFile);
 
-/** The runner's user and group ids, which are the host's the CLI syncs an account to. */
-const HOST_UID = process.getuid?.() ?? -1;
-const HOST_GID = process.getgid?.() ?? -1;
+/**
+ * The runner's user and group ids, which are the host's the CLI syncs an account to. A platform that has none (Windows)
+ * gives the ids of the run's image's own `node` account, so no fixture is built with an id that cannot exist.
+ */
+const HOST_UID = process.getuid?.() ?? 1000;
+const HOST_GID = process.getgid?.() ?? 1000;
+
+/**
+ * Whether the CLI syncs an account to the host's ids on this platform: it does on Linux only (CLI 0.89.0 returns no
+ * sync on any other platform but macOS with its option, which this suite does not set). On any other platform the
+ * account keeps the ids the image gave it and no `-uid` image is made.
+ */
+const SYNCS = process.platform === 'linux';
 
 /** An account id that is neither the host's nor one the run's image uses. */
 const OTHER_ID = 4711;
@@ -88,6 +98,31 @@ function configuredUserOf(containerId: string): Promise<string> {
 /** The ids of the host as `<userId>:<groupId>`. */
 function hostIds(): string {
   return `${String(HOST_UID)}:${String(HOST_GID)}`;
+}
+
+/** The ids an account that the host's ids would be synced to has: the host's where the CLI syncs, else the ones `unchanged`. */
+function syncedIds(unchanged: string): string {
+  return SYNCS ? hostIds() : unchanged;
+}
+
+/** What the CLI made for `folder`: its `-uid` images and whether the build image is among them. */
+interface FolderImages {
+  uidImages: string[];
+  built: boolean;
+}
+
+/** The images of `folder` as {@link FolderImages}. */
+async function imagesOf(folder: string): Promise<FolderImages> {
+  const images = await folderImagesOf(folder);
+  return {
+    uidImages: images.filter(each => each.endsWith('-uid')),
+    built: images.some(each => !each.endsWith('-uid')),
+  };
+}
+
+/** The images of `folder` after a connect whose account the CLI syncs: the `-uid` image where it syncs, none else, the build image either way. */
+function imagesAfterSync(folder: string): FolderImages {
+  return {uidImages: SYNCS ? [uidImageName(folder)] : [], built: true};
 }
 
 /** The image repositories the CLI made for `folder`: the build and the `-uid` image, sorted. */
@@ -301,11 +336,11 @@ describe('F-0416 users and the UID image (card containers-42)', function () {
       const name = await reopened(folder);
       const containerId = await containerOf(folder);
       const configuredUser = await configuredUserOf(containerId);
-      const uidImages = await uidImagesOf(folder);
+      const images = await imagesOf(folder);
       await closeWindow(name);
       deepStrictEqual(
-        {configuredUser, uidImages},
-        {configuredUser: HOST_ACCOUNT, uidImages: [uidImageName(folder)]},
+        {configuredUser, images},
+        {configuredUser: HOST_ACCOUNT, images: imagesAfterSync(folder)},
       );
     } finally {
       await removeContainers(folder);
@@ -334,7 +369,10 @@ describe('F-0416 users and the UID image (card containers-42)', function () {
       await closeWindow(name);
       deepStrictEqual(
         {accountIds, home},
-        {accountIds: hostIds(), home: hostIds()},
+        {
+          accountIds: syncedIds(`${String(OTHER_ID)}:${String(OTHER_ID)}`),
+          home: syncedIds(`${String(OTHER_ID)}:${String(OTHER_ID)}`),
+        },
       );
     } finally {
       await removeContainers(folder);
@@ -356,7 +394,10 @@ describe('F-0416 users and the UID image (card containers-42)', function () {
       await closeWindow(name);
       deepStrictEqual(
         {configuredUser, accountIds},
-        {configuredUser: 'root', accountIds: hostIds()},
+        {
+          configuredUser: 'root',
+          accountIds: syncedIds(`${String(OTHER_ID)}:${String(OTHER_ID)}`),
+        },
       );
     } finally {
       await removeContainers(folder);
@@ -464,7 +505,10 @@ describe('F-0416 users and the UID image (card containers-42)', function () {
       await closeWindow(name);
       deepStrictEqual(
         {tester, builder},
-        {tester: hostIds(), builder: `${String(THIRD_ID)}:${String(THIRD_ID)}`},
+        {
+          tester: syncedIds(`${String(OTHER_ID)}:${String(OTHER_ID)}`),
+          builder: `${String(THIRD_ID)}:${String(THIRD_ID)}`,
+        },
       );
     } finally {
       await removeContainers(folder);
@@ -481,22 +525,22 @@ describe('F-0416 users and the UID image (card containers-42)', function () {
     const from = `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}\n`;
     try {
       const name = await reopened(folder);
-      const afterFirst = await uidImagesOf(folder);
+      const afterFirst = await imagesOf(folder);
       await reopenInContainer(
         name,
         300_000,
         'remote-containers.rebuildContainer',
       );
-      const afterSecond = await uidImagesOf(folder);
+      const afterSecond = await imagesOf(folder);
       writeFileSync(dockerfile, `${from}${lines}RUN touch /changed\n`);
       await reopenInContainer(
         name,
         300_000,
         'remote-containers.rebuildContainer',
       );
-      const afterChange = await uidImagesOf(folder);
+      const afterChange = await imagesOf(folder);
       await closeWindow(name);
-      const expected = [uidImageName(folder)];
+      const expected = imagesAfterSync(folder);
       deepStrictEqual(
         {afterFirst, afterSecond, afterChange},
         {afterFirst: expected, afterSecond: expected, afterChange: expected},
@@ -517,11 +561,14 @@ describe('F-0416 users and the UID image (card containers-42)', function () {
       const name = await reopened(folder);
       const containerId = await containerOf(folder);
       const accountIds = await idsOf(containerId, 'tester');
-      const uidImages = await uidImagesOf(folder);
+      const images = await imagesOf(folder);
       await closeWindow(name);
       deepStrictEqual(
-        {accountIds, uidImages},
-        {accountIds: hostIds(), uidImages: [uidImageName(folder)]},
+        {accountIds, images},
+        {
+          accountIds: syncedIds(`${String(OTHER_ID)}:${String(OTHER_ID)}`),
+          images: imagesAfterSync(folder),
+        },
       );
     } finally {
       await removeContainers(folder);
