@@ -5,6 +5,7 @@ import {
   shellVariantOf,
   shellVariantsToRun,
 } from '../../../tools/host-variants.ts';
+import type {PlatformHint} from 'lib-host';
 import {NOISE_LINES} from 'lib-host/testing/noise';
 import {createLogger} from 'lib-log';
 import {probe, type RuntimeOptions, startOrReuse} from 'lib-server';
@@ -24,8 +25,13 @@ import {
   placeStandInArchive,
 } from './support.ts';
 
-/** How long the host is given to tear an ended session down, in milliseconds: the sleeps of the session are gone by then. */
-const SESSION_TEARDOWN_MILLISECONDS = 2000;
+/**
+ * How long the host is given to tear an ended session down, in milliseconds: the sleeps of the session are gone by then.
+ * A client that leaves first (its wait ends a little before the host's watchdog would) leaves the login shell to the
+ * watchdog, which looks once a second to see whether the bootstrap is still there: one tick, then the kill and the
+ * session's own teardown, so three seconds, far under the 30 s of the profile's sleep.
+ */
+const SESSION_TEARDOWN_MILLISECONDS = 3000;
 
 /** The connect timeout the session is opened with, as the host's own value. */
 const CONNECT_SECONDS = 5;
@@ -260,14 +266,12 @@ describe('#443, F-2704 BR-4: every login shell hands the session to POSIX sh', f
       async function inSession<Result>(
         files: readonly StartupFile[],
         action: (session: SharedSession) => Promise<Result>,
+        platform: PlatformHint = platformOfShell(shell.path),
       ): Promise<Result> {
         place(files);
         let session: SharedSession | undefined;
         try {
-          session = await openSharedSession(
-            boundedHost(host),
-            platformOfShell(shell.path),
-          );
+          session = await openSharedSession(boundedHost(host), platform);
           return await action(session);
         } finally {
           await session?.stop();
@@ -335,6 +339,22 @@ describe('#443, F-2704 BR-4: every login shell hands the session to POSIX sh', f
           );
           deepStrictEqual(lines, layer.expected);
         });
+        // fish never answers the platform probe, so it has no default mode to compare (F-2206 7.E5).
+        if (shell.path !== '/usr/bin/fish') {
+          it(`#443, F-2704 BR-4, ruling-3368-layer1: ${layer.title}, in the default mode as with the platform known`, async () => {
+            function environmentIn(platform: PlatformHint): Promise<string[]> {
+              return inSession(
+                layer.files,
+                async session => (await runOn(session, layer.script)).lines,
+                platform,
+              );
+            }
+            deepStrictEqual(
+              [await environmentIn('unknown'), await environmentIn('linux')],
+              [layer.expected, layer.expected],
+            );
+          });
+        }
       }
     });
   }
@@ -375,8 +395,8 @@ describe('#443, F-2704 BR-4: every login shell hands the session to POSIX sh', f
 
       /**
        * The `sleep` processes on the host once the sshd has torn the ended session down, which takes a moment after the
-       * client has returned: polled until none is left, or for `SESSION_TEARDOWN_MILLISECONDS`. Two seconds is far under
-       * the 7 s of the watchdog and the 30 s of the profile, so a sleep that outlives the session still shows.
+       * client has returned: polled until none is left, or for `SESSION_TEARDOWN_MILLISECONDS`. Three seconds is far under
+       * the 30 s of the profile, so a sleep that outlives the session still shows.
        */
       async function sleepsLeft(host: RunningHost): Promise<string[]> {
         const deadline = Date.now() + SESSION_TEARDOWN_MILLISECONDS;
@@ -393,9 +413,16 @@ describe('#443, F-2704 BR-4: every login shell hands the session to POSIX sh', f
       }
 
       /** The attempt to open a session, with the time it took, and the host's leftovers cleaned up. */
-      async function failedAttempt(host: RunningHost, seconds?: number) {
+      async function failedAttempt(
+        host: RunningHost,
+        seconds?: number,
+        platform: PlatformHint = 'unknown',
+      ) {
         const started = Date.now();
-        const attempt = await attemptSharedSession(boundedHost(host, seconds));
+        const attempt = await attemptSharedSession(
+          boundedHost(host, seconds),
+          platform,
+        );
         const milliseconds = Date.now() - started;
         if (attempt.kind === 'connected') {
           await attempt.session.stop();
@@ -458,9 +485,11 @@ describe('#443, F-2704 BR-4: every login shell hands the session to POSIX sh', f
         );
       });
 
-      it("#443: right after that session ends no sleep is left on the host, the profile's or the watchdog's", async () => {
+      it("#443: right after that session ends no sleep is left on the host, the profile's or the watchdog's, in the command mode (the platform known)", async () => {
+        // The rows before it, in the default mode, leave their profiles' sleeps to end by themselves (#3422): none of them is this row's.
+        bash.onHost('sh', '-c', 'pkill -x sleep || true');
         write(bash, '.bash_profile', 'sleep 30\n');
-        await failedAttempt(bash);
+        await failedAttempt(bash, undefined, 'linux');
         const left = await sleepsLeft(bash);
         // A sleep that is left says where it came from: the host's processes, with their parents, groups and ages.
         deepStrictEqual(
@@ -471,6 +500,28 @@ describe('#443, F-2704 BR-4: every login shell hands the session to POSIX sh', f
                 bash.onHost('ps', '-eo', 'pid,ppid,pgid,sid,stat,etime,args'),
               ],
           [],
+        );
+      });
+
+      it("#443, tool limitation #3422: in the default mode a host whose account shell reads the profile runs it in sshd's own login shell, which the client cannot end, so the connect fails as a timeout at the bound and the sleep is left to end by itself", async () => {
+        write(bash, '.bash_profile', 'sleep 30\n');
+        const attempt = await failedAttempt(bash);
+        deepStrictEqual(
+          [
+            attempt.kind,
+            attempt.kind === 'failed' ? attempt.failure : undefined,
+            attempt.milliseconds < WAIT_AND_MARGIN_MILLISECONDS,
+          ],
+          [
+            'failed',
+            {
+              kind: 'loginFailed',
+              failure: 'timeout',
+              hints: [],
+              exitStatus: 255,
+            },
+            true,
+          ],
         );
       });
 
@@ -509,18 +560,23 @@ describe('#443, F-2704 BR-4: every login shell hands the session to POSIX sh', f
         );
       });
 
-      it('F-2704 AC-14: a .bash_profile that pauses 25 s still connects when the connect timeout is 40 s', async function () {
-        this.timeout(120000);
-        write(bash, '.bash_profile', 'sleep 25\nexport PAUSED=yes\n');
-        const attempt = await failedAttempt(bash, 40);
-        // A connect that failed says how: its failure, how long it took and what the helper logged.
-        deepStrictEqual(
-          attempt.kind === 'connected'
-            ? 'connected'
-            : [attempt.failure, attempt.milliseconds, attempt.logged],
-          'connected',
-        );
-      });
+      for (const [mode, platform] of [
+        ['default', 'unknown'],
+        ['command', 'linux'],
+      ] as const) {
+        it(`F-2704 AC-14: a .bash_profile that pauses 25 s still connects when the connect timeout is 40 s, in the ${mode} mode`, async function () {
+          this.timeout(120000);
+          write(bash, '.bash_profile', 'sleep 25\nexport PAUSED=yes\n');
+          const attempt = await failedAttempt(bash, 40, platform);
+          // A connect that failed says how: its failure, how long it took and what the helper logged.
+          deepStrictEqual(
+            attempt.kind === 'connected'
+              ? 'connected'
+              : [attempt.failure, attempt.milliseconds, attempt.logged],
+            'connected',
+          );
+        });
+      }
 
       it('#443: while the first script runs on zsh the watchdog is gone once the login shell ended', async () => {
         write(zshell, '.zprofile', 'export LAYER1=x\n');
