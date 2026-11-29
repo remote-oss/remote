@@ -21,6 +21,7 @@ import {
   type PortsRow,
   waitForDialog,
 } from '../windows/renderer.ts';
+import {hostListeningAddresses} from '../windows/host-listeners.ts';
 import {
   folderOf,
   freePort,
@@ -44,12 +45,9 @@ const execFileAsync = promisify(execFile);
 /** How long after a declared port's row shows core has surely made its first scan of the listening ports. */
 const INITIAL_SCAN_MILLISECONDS = 10_000;
 
-/** The addresses the host listens on for local port `port`, as `ss -ltn` writes them. */
+/** The addresses the host listens on for local port `port`. */
 async function listeningFor(port: number): Promise<string[]> {
-  const {stdout} = await execFileAsync('ss', ['-ltn']);
-  return stdout
-    .split('\n')
-    .map(line => line.trim().split(/\s+/)[3] ?? '')
+  return (await hostListeningAddresses())
     .filter(address => address.endsWith(`:${String(port)}`))
     .sort();
 }

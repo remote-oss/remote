@@ -1,8 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
-import {execFile} from 'node:child_process';
 import {connect, createServer, type AddressInfo, type Server} from 'node:net';
-import {promisify} from 'node:util';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
+import {hostListeningAddresses} from '../windows/host-listeners.ts';
 import {
   closeWindow,
   containersLog,
@@ -24,8 +23,6 @@ import {
   logSince,
   serverPortsOf,
 } from './resolve-support.ts';
-
-const execFileAsync = promisify(execFile);
 
 /** The log line of the host relay: the host port it listens on and the container port it forwards to. */
 const FORWARDING = /^forwarding local port (\d+) to container port (\d+)$/;
@@ -69,10 +66,9 @@ async function connectedWith(
   return {...connected, lines: logSince(mark)};
 }
 
-/** Whether the host listens on 127.0.0.1:`port`, by `ss -ltn`. */
+/** Whether the host listens on 127.0.0.1:`port`. */
 async function hostListens(port: number): Promise<boolean> {
-  const {stdout} = await execFileAsync('ss', ['-ltn']);
-  return stdout.includes(`127.0.0.1:${String(port)} `);
+  return (await hostListeningAddresses()).includes(`127.0.0.1:${String(port)}`);
 }
 
 /** The ports the container publishes on the host, as Docker holds them. */
