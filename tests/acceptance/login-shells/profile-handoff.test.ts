@@ -18,17 +18,22 @@ describe('a login bash whose startup file hands the connect to zsh or names it, 
     await writeHomeFile('harness-bash', '.profile', 'export SHELL=/bin/zsh\n');
     await writeHomeFile('harness-bash', '.zshrc', 'export F2704_ZSHRC=1\n');
     try {
-      const seen = await withWindow('harness-bash', 'sf-ac8', async () => {
-        const environment = await taskEnvironment(
-          'sf-ac8',
-          'harness-bash',
-          'sf-ac8',
-        );
-        return {
-          task: marked(environment, 'F2704_'),
-          terminal: await newTerminalIs('sf-ac8', 'zsh'),
-        };
-      });
+      const seen = await withWindow(
+        'harness-bash',
+        'sf-ac8',
+        async () => {
+          const environment = await taskEnvironment(
+            'sf-ac8',
+            'harness-bash',
+            'sf-ac8',
+          );
+          return {
+            task: marked(environment, 'F2704_'),
+            terminal: await newTerminalIs('sf-ac8', 'zsh'),
+          };
+        },
+        'harness-bash',
+      );
       deepStrictEqual(seen, {task: ['F2704_ZSHRC'], terminal: true});
     } finally {
       await removeHomeFiles('harness-bash', '.profile', '.zshrc');
@@ -46,18 +51,23 @@ describe('a login bash whose startup file hands the connect to zsh or names it, 
     await writeHomeFile('harness-bash', '.bashrc', 'export F2704_BASHRC=1\n');
     await writeHomeFile('harness-bash', '.zshrc', 'export F2704_ZSHRC=1\n');
     try {
-      const seen = await withWindow('harness-bash', 'sf-ac9', async () => {
-        const environment = await taskEnvironment(
-          'sf-ac9',
-          'harness-bash',
-          'sf-ac9',
-        );
-        return {
-          task: marked(environment, 'F2704_'),
-          notices: surfaceLines('sf-ac9', 'notice'),
-          dialogs: surfaceLines('sf-ac9', 'failureDialog'),
-        };
-      });
+      const seen = await withWindow(
+        'harness-bash',
+        'sf-ac9',
+        async () => {
+          const environment = await taskEnvironment(
+            'sf-ac9',
+            'harness-bash',
+            'sf-ac9',
+          );
+          return {
+            task: marked(environment, 'F2704_'),
+            notices: surfaceLines('sf-ac9', 'notice'),
+            dialogs: surfaceLines('sf-ac9', 'failureDialog'),
+          };
+        },
+        'harness-bash',
+      );
       deepStrictEqual(seen, {
         task: ['F2704_PROFILE'],
         notices: [],
@@ -85,14 +95,19 @@ describe('a login bash whose startup file hands the connect to zsh or names it, 
     await writeHomeFile('harness-bash', '.zshenv', 'export F2704_ZSHENV=1\n');
     await writeHomeFile('harness-bash', '.zshrc', 'export F2704_ZSHRC=1\n');
     try {
-      const seen = await withWindow('harness-bash', 'ms-ac27', async () => ({
-        exports: marked(
-          await taskEnvironment('ms-ac27', 'harness-bash', 'ms-ac27'),
-          'F2704_',
-        ),
-        notices: surfaceLines('ms-ac27', 'notice'),
-        dialogs: surfaceLines('ms-ac27', 'failureDialog'),
-      }));
+      const seen = await withWindow(
+        'harness-bash',
+        'ms-ac27',
+        async () => ({
+          exports: marked(
+            await taskEnvironment('ms-ac27', 'harness-bash', 'ms-ac27'),
+            'F2704_',
+          ),
+          notices: surfaceLines('ms-ac27', 'notice'),
+          dialogs: surfaceLines('ms-ac27', 'failureDialog'),
+        }),
+        'harness-bash',
+      );
       deepStrictEqual(seen, {
         exports: ['F2704_BASHRC', 'F2704_ZSHENV'],
         notices: [],

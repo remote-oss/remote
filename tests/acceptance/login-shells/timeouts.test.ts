@@ -235,11 +235,16 @@ describe('login shells that do not finish or end early, on a host whose login ba
         '.profile',
         'sleep 25\nexport F2704_SLOW=1\n',
       );
-      const seen = await withWindow('harness-bash', 'to-ac14', async () => ({
-        notices: surfaceLines('to-ac14', 'notice'),
-        task: (await taskEnvironment('to-ac14', 'harness-bash', 'to-ac14'))
-          .F2704_SLOW,
-      }));
+      const seen = await withWindow(
+        'harness-bash',
+        'to-ac14',
+        async () => ({
+          notices: surfaceLines('to-ac14', 'notice'),
+          task: (await taskEnvironment('to-ac14', 'harness-bash', 'to-ac14'))
+            .F2704_SLOW,
+        }),
+        'harness-bash',
+      );
       deepStrictEqual(seen, {notices: [], task: '1'});
     } finally {
       await setting('remote.SSH.configFile', variable('HARNESS_SSH_CONFIG'));
