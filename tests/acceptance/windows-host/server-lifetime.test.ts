@@ -87,7 +87,7 @@ describe('the server on the run’s Windows SSH host outlives its connection (ca
     const file = '$env:TEMP\\r3333-task-environment.txt';
     const since = new Date().toISOString();
     await onWinhost(
-      `Remove-Item -LiteralPath ${file} -ErrorAction SilentlyContinue`,
+      `if (Test-Path -LiteralPath ${file}) { Remove-Item -LiteralPath ${file} }`,
     );
     const task = encodedCommand(
       `Set-Content -LiteralPath ${file} -Value ('SSH_CONNECTION=' + $env:SSH_CONNECTION)`,
