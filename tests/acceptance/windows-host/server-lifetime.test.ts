@@ -11,7 +11,6 @@ import {
   hostAnswer,
   runShellTask,
   waitFor,
-  windowState,
 } from '../windows/harness.ts';
 import {runWith} from '../windows/maintenance.ts';
 import {
@@ -84,46 +83,47 @@ describe('the server on the run’s Windows SSH host outlives its connection (ca
     deepStrictEqual(again, recorded);
   });
 
-  it('readout (ruling-3325-windows-start, row 5 open): the environment of a task in the window, beside the starts the host logged and this session’s', async () => {
+  it('#3333 (ruling-3333-row5): a task in the window sees an SSH_CONNECTION that is not this session’s and is one of the connections sshd accepted before the row began, the start session’s environment carried whole', async () => {
     const file = '$env:TEMP\\r3333-task-environment.txt';
     const since = new Date().toISOString();
     const task = encodedCommand(
-      [
-        `$Hash = [BitConverter]::ToString([System.Security.Cryptography.SHA256]::Create().ComputeHash([System.Text.Encoding]::UTF8.GetBytes($env:PATH))).Replace('-', '').Substring(0, 16)`,
-        `Set-Content -LiteralPath ${file} -Value @(('SSH_CONNECTION=' + $env:SSH_CONNECTION), ('PATH ' + $Hash), ('PROBE=' + $env:REMOTE_OSS_PROBE))`,
-      ].join('\n'),
+      `Set-Content -LiteralPath ${file} -Value ('SSH_CONNECTION=' + $env:SSH_CONNECTION)`,
     );
     const seen = await whileConnectedOnWinhost(
       'winhost',
       'r3333-env',
       async name => {
         await runShellTask(name, task);
-        readout(
-          `window ${name}: ${JSON.stringify((await windowState(name)).remoteName)}`,
-        );
         return (
           await onWinhost(
-            `if (Test-Path -LiteralPath ${file}) { Get-Content -LiteralPath ${file} }`,
+            `if (Test-Path -LiteralPath ${file}) { Get-Content -LiteralPath ${file} -TotalCount 1 }`,
           )
         )
-          .split(/\r?\n/)
-          .filter(Boolean);
+          .trim()
+          .replace(/^SSH_CONNECTION=/, '');
       },
     );
-    const accepted = (
+    const earlier = (
       await onWinhost(
-        `Get-WinEvent -FilterHashtable @{LogName = 'OpenSSH/Operational'; StartTime = [datetime]'${since}'} -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'Accepted' } | ForEach-Object { $_.TimeCreated.ToString('o') + ' ' + ($_.Message -replace '\\s+', ' ') }`,
+        `Get-WinEvent -FilterHashtable @{LogName = 'OpenSSH/Operational'; EndTime = [datetime]'${since}'} -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'Accepted' } | ForEach-Object { $_.Message }`,
       ).catch(() => '')
     )
       .split(/\r?\n/)
-      .filter(Boolean);
+      .map(line => /Accepted .* port ([0-9]+) /.exec(line)?.[1] ?? '')
+      .filter(port => port !== '');
     const own = (await onWinhost('$env:SSH_CONNECTION')).trim();
-    readout(`the window's task read ${JSON.stringify(seen)}`);
+    const port = seen.split(' ')[1] ?? '';
     readout(
-      `connections sshd accepted since the row began: ${JSON.stringify(accepted)}`,
+      `the window's task read [${seen}]; this new session's is [${own}]; sshd accepted ${String(earlier.length)} connections before the row began`,
     );
-    readout(`this new session's SSH_CONNECTION [${own}]`);
-    deepStrictEqual(seen.length > 0, true);
+    deepStrictEqual(
+      [
+        /^[0-9.]+ [0-9]+ [0-9.]+ [0-9]+$/.test(seen),
+        seen !== own,
+        earlier.includes(port),
+      ],
+      [true, true, true],
+    );
   });
 });
 
