@@ -5,7 +5,7 @@
  */
 
 import {deepStrictEqual} from 'node:assert';
-import {existsSync, readFileSync} from 'node:fs';
+import {existsSync, readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {REPOSITORY_ROOT} from './repository.ts';
 import {
@@ -46,7 +46,7 @@ const STAND_INS: Readonly<Record<string, string>> = {
   sudo: [
     'while [[ $1 == *=* ]]; do export "$1"; shift; done',
     'case "$1" in',
-    '  cp | mkdir | tee | install | chmod | usermod) echo "sudo $*" >>"$STAND_IN_CALLS"; cat >/dev/null 2>&1 </dev/null || true ;;',
+    '  cp | mkdir | tee | install | chmod | usermod) echo "sudo $*" >>"$STAND_IN_CALLS"; [ "${STAND_IN_CLOSE_STDIN:-}" = 1 ] || cat >/dev/null || true ;;',
     '  *) exec "$@" ;;',
     'esac',
   ].join('\n'),
@@ -63,7 +63,8 @@ const STAND_INS: Readonly<Record<string, string>> = {
   dpkg: 'echo "dpkg $*" >>"$STAND_IN_CALLS"\n[ "$1" != --print-architecture ] || echo amd64',
   sleep: 'echo "sleep $*" >>"$STAND_IN_CALLS"',
   curl: 'echo "curl $*" >>"$STAND_IN_CALLS"',
-  sha256sum: 'cat >/dev/null',
+  sha256sum:
+    'echo "sha256sum $*" >>"$STAND_IN_CALLS"\n[ "${STAND_IN_CLOSE_STDIN:-}" = 1 ] || cat >/dev/null',
   // eslint-disable-next-line id-length -- the program's name
   tar: 'echo "tar $*" >>"$STAND_IN_CALLS"',
   // eslint-disable-next-line id-length -- the program's name
@@ -97,6 +98,14 @@ function podmanRun(
     ...extra,
   });
 }
+
+/** The text of a BASH_ENV file that makes the script's own printf and echo wait before they write, as a busy machine does. */
+const SLOW_WRITERS = [
+  '[[ $0 == */install-podman ]] || return 0',
+  'wait_a_while() { timeout 0.3 tail -f /dev/null || true; }',
+  'printf() { wait_a_while; builtin printf "$@"; }',
+  'echo() { wait_a_while; builtin echo "$@"; }',
+].join('\n');
 
 /** The apt-get calls and the pauses of a run, in order. */
 function aptCalls(outcome: ScriptRun): string[] {
@@ -218,6 +227,26 @@ describe('install-podman (the hardening of release train 130’s gate)', () => {
         reachedGit: outcome.calls.some(call => call.startsWith('git init')),
       },
       {status: 1, calls: 1, said: true, reachedGit: false},
+    );
+  });
+
+  it('writes nothing through a pipe whose reader can end first: stand-ins that read no input, behind a slow writer, fail no step before apt', () => {
+    machine = ubuntuMachine();
+    const slow = path.join(machine.base, 'slow-writers.sh');
+    writeFileSync(slow, SLOW_WRITERS);
+    const outcome = podmanRun(machine, {
+      BASH_ENV: slow,
+      STAND_IN_CLOSE_STDIN: '1',
+    });
+    deepStrictEqual(
+      {
+        status: outcome.status,
+        installs: outcome.calls.filter(call =>
+          call.startsWith('apt-get install'),
+        ).length,
+        reachedGit: outcome.calls.some(call => call.startsWith('git init')),
+      },
+      {status: 1, installs: 1, reachedGit: true},
     );
   });
 
