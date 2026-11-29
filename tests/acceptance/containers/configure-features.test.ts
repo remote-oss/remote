@@ -42,6 +42,8 @@ import {
   toggleQuickPickRow,
   waitForDialog,
 } from '../windows/renderer.ts';
+import {editorFolderOf} from '../windows/editor-folder.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 import {
   FEATURES_PLACEHOLDER,
   screenWith,
@@ -166,7 +168,7 @@ describe('Configure Container Features: its file (card containers-150, part B)',
         },
         {
           detail: NO_FILE,
-          buttons: ['Cancel', 'Add Files...'],
+          buttons: coreButtons(['Cancel', 'Add Files...']),
           afterCancel: before,
           rows: [
             'Add configuration to workspace',
@@ -185,7 +187,7 @@ describe('Configure Container Features: its file (card containers-150, part B)',
     await answerDialog('local', 'Cancel');
     deepStrictEqual(
       [dialog.details, dialog.buttons],
-      [NO_FILE, ['Cancel', 'Add Files...']],
+      [NO_FILE, coreButtons(['Cancel', 'Add Files...'])],
     );
   });
 
@@ -358,7 +360,7 @@ describe('Configure Container Features: its file (card containers-150, part B)',
           modal: NO_FILE,
           problem:
             "The workspace could fail to open in a container: Workspace contains folder 'memfs:/' not on the local file system.",
-          buttons: ['Cancel', 'Continue'],
+          buttons: coreButtons(['Cancel', 'Continue']),
           afterCancel: before,
           where: 'Where would you like to create your container configuration?',
         },
@@ -541,7 +543,7 @@ describe('Configure Container Features: its file (card containers-150, part B)',
     writeFileSync(stored, '{"image": "x"}\n');
     writeFileSync(
       path.join(slot, '.devcontainer-internal.json'),
-      `// Maintained by the Dev Container extension\n${JSON.stringify({rootFolder: folder})}\n`,
+      `// Maintained by the Dev Container extension\n${JSON.stringify({rootFolder: editorFolderOf(folder)})}\n`,
     );
     const before = treeOf(folder);
     const window = await openFolderWindow(folder);

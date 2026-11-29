@@ -30,6 +30,7 @@ import {
   typeInQuickPick,
   waitForDialog,
 } from '../windows/renderer.ts';
+import {editorFolderOf} from '../windows/editor-folder.ts';
 import {
   FEATURES_PLACEHOLDER,
   screenWith,
@@ -170,7 +171,7 @@ describe('Configure Container Features around the window’s state (card contain
     );
     writeFileSync(
       path.join(slot, '.devcontainer-internal.json'),
-      `// Maintained by the Dev Container extension\n${JSON.stringify({rootFolder: folder})}\n`,
+      `// Maintained by the Dev Container extension\n${JSON.stringify({rootFolder: editorFolderOf(folder)})}\n`,
     );
     const window = await openFolderWindow(folder);
     try {

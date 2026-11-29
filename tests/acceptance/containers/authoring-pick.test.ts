@@ -25,7 +25,13 @@ import {
   statusItem,
   toastDetails,
   windowTitle,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
+import {
+  backLabel,
+  containerLabel,
+  engineSuffix,
+} from '../windows/platform-forms.ts';
 import {
   chooseWorkspace,
   closeScreen,
@@ -45,7 +51,7 @@ const TEMPLATE_PLACEHOLDER =
   'Select a container configuration template or enter a custom template id';
 
 /** The title button every option, feature and optional file pick has. */
-const BACK = 'Back (Ctrl+Alt+-)';
+const BACK = backLabel();
 
 /** The files of the run's pinned template index and of the templates it mirrors, which the rows take their expectations from. */
 const INDEX_FILE = fileURLToPath(
@@ -419,15 +425,15 @@ describe('the template pick and what follows it, against the run’s pinned temp
           indicators.has('Opening Remote...'),
           logTerminal,
           (await statusItem(window, 'status.host')).text,
-          await windowTitle(window),
+          withoutAdministratorMark(await windowTitle(window)),
         ],
         [
           null,
           ['More Actions...', 'Expand Notification'],
           true,
           true,
-          'Dev Container: Alpine',
-          '[c101-connect-alpine [Dev Container: Alpine]]',
+          containerLabel('Alpine'),
+          `[c101-connect-alpine [Dev Container: Alpine${engineSuffix()}]]`,
         ],
       );
     });

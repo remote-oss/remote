@@ -6,7 +6,64 @@
  * a row still fails on the wrong form.
  */
 
+import {existsSync, rmSync, writeFileSync} from 'node:fs';
+import path from 'node:path';
+
 import {editorFolderOf} from './editor-folder.ts';
+
+/**
+ * `relative`, a path under a folder as the platform writes it, in the one form the rows write: segments joined by `/`,
+ * whatever the platform's separator is (`separator`).
+ */
+export function posixPath(
+  relative: string,
+  separator: string = path.sep,
+): string {
+  return relative.split(separator).join('/');
+}
+
+/** What the case probe does on a file system: make a file, ask whether a name exists, remove a file. */
+export interface ProbeFiles {
+  make(file: string): void;
+  exists(file: string): boolean;
+  remove(file: string): void;
+}
+
+const REAL_FILES: ProbeFiles = {
+  make: file => {
+    writeFileSync(file, '');
+  },
+  exists: existsSync,
+  remove: file => {
+    rmSync(file, {force: true});
+  },
+};
+
+/**
+ * Whether the file system of `folder` tells two names that differ only in case apart: it makes `probe-a` there and asks
+ * for `PROBE-A`, and removes what it made. A fact of the file system, read from the folder, not from the platform's name.
+ */
+export function caseSensitive(
+  folder: string,
+  files: ProbeFiles = REAL_FILES,
+): boolean {
+  const probe = path.join(folder, 'probe-case-a');
+  files.make(probe);
+  try {
+    return !files.exists(path.join(folder, 'PROBE-CASE-A'));
+  } finally {
+    files.remove(probe);
+  }
+}
+
+/**
+ * The label of the title button that takes a quick input back, with the keybinding core gives the command on the
+ * platform: Ctrl+Alt+- on Linux, Alt+LeftArrow on Windows (observed on the Windows job). macOS is not observed, so it
+ * is taken as Linux, as `coreButtons` takes it.
+ */
+export function backLabel(platform: string = process.platform): string {
+  return platform === 'win32' ? 'Back (Alt+LeftArrow)' : 'Back (Ctrl+Alt+-)';
+}
 
 /**
  * The buttons of a core dialog in the order the platform lays them out. `linuxOrder` is the order observed on Linux, which

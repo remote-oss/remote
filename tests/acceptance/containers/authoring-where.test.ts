@@ -35,7 +35,9 @@ import {
   waitForDialog,
   waitForQuickPick,
   windowTitle,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
+import {coreButtons, engineSuffix} from '../windows/platform-forms.ts';
 import {
   ALPINE_OPTION,
   chooseWorkspace,
@@ -248,15 +250,15 @@ async function noSourceRebuild(
       [
         [
           [
-            `CancelUse Template${MISSING_IMAGE}`,
+            `${coreButtons(['Cancel', 'Use Template']).join('')}${MISSING_IMAGE}`,
             'warning',
-            ['Cancel', 'Use Template'],
+            coreButtons(['Cancel', 'Use Template']),
             'Use Template',
           ],
           [
-            `CancelUse Template${MISSING_IMAGE}`,
+            `${coreButtons(['Cancel', 'Use Template']).join('')}${MISSING_IMAGE}`,
             'warning',
-            ['Cancel', 'Use Template'],
+            coreButtons(['Cancel', 'Use Template']),
             'Use Template',
           ],
           true,
@@ -388,7 +390,7 @@ describe('the commands that make a container from a folder with no configuration
             readdirSync(folder),
             isOpen('c101-start'),
             windowNames().filter(isOpen).length === openBefore,
-            await windowTitle('c101-target'),
+            withoutAdministratorMark(await windowTitle('c101-target')),
           ],
           [
             [
@@ -412,7 +414,7 @@ describe('the commands that make a container from a folder with no configuration
             [],
             false,
             true,
-            '[c101-target [Dev Container: Alpine]]',
+            `[c101-target [Dev Container: Alpine${engineSuffix()}]]`,
           ],
         );
       } finally {

@@ -45,6 +45,7 @@ import {
   acceptQuickPick,
   windowTitle,
 } from '../windows/renderer.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 import {
   ALPINE_OPTION,
   BOOLEAN_SCREEN,
@@ -73,6 +74,7 @@ import {
   written,
   writtenToStore,
 } from '../windows/authoring-support.ts';
+import {editorFolderOf} from '../windows/editor-folder.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -109,7 +111,7 @@ const INTRODUCTION =
 
 /** The text of the marker of a slot that belongs to `folder`. */
 function markerText(folder: string): string {
-  return `// Maintained by the Dev Container extension\n${JSON.stringify({rootFolder: folder})}\n`;
+  return `// Maintained by the Dev Container extension\n${JSON.stringify({rootFolder: editorFolderOf(folder)})}\n`;
 }
 
 /** The file with the home folder written as `~`, as the overwrite question names it. */
@@ -159,7 +161,7 @@ async function containersOf(folder: string): Promise<string[]> {
     '--all',
     '--quiet',
     '--filter',
-    `label=devcontainer.local_folder=${folder}`,
+    `label=devcontainer.local_folder=${editorFolderOf(folder)}`,
   ]);
   return stdout.split('\n').filter(line => line !== '');
 }
@@ -478,9 +480,27 @@ describe('the location pick and the store of user data (card containers-91)', fu
         ]);
       }
       deepStrictEqual(outcomes, [
-        [true, ['Overwrite', 'Cancel', 'Skip'], 'Skip', 'mine', ['u5']],
-        [true, ['Overwrite', 'Cancel', 'Skip'], 'Skip', 'mine', ['u5']],
-        [true, ['Overwrite', 'Cancel', 'Skip'], 'Skip', 'replaced', ['u5']],
+        [
+          true,
+          coreButtons(['Overwrite', 'Cancel', 'Skip']),
+          'Skip',
+          'mine',
+          ['u5'],
+        ],
+        [
+          true,
+          coreButtons(['Overwrite', 'Cancel', 'Skip']),
+          'Skip',
+          'mine',
+          ['u5'],
+        ],
+        [
+          true,
+          coreButtons(['Overwrite', 'Cancel', 'Skip']),
+          'Skip',
+          'replaced',
+          ['u5'],
+        ],
       ]);
     });
   });
@@ -716,7 +736,7 @@ describe('a stored configuration is found, picked and copied to the workspace (c
           ],
           focused: [true, false, false],
           said: true,
-          buttons: ['Delete', 'Cancel', 'Keep'],
+          buttons: coreButtons(['Delete', 'Cancel', 'Keep']),
           primary: 'Keep',
           identical: true,
           slots: [],
@@ -841,7 +861,7 @@ describe('a stored configuration is found, picked and copied to the workspace (c
         deepStrictEqual(
           [first.buttons, said?.includes(OVERWRITE), primary, before, copied],
           [
-            ['Overwrite', 'Cancel', 'Skip'],
+            coreButtons(['Overwrite', 'Cancel', 'Skip']),
             true,
             'Skip',
             '{"name":"Mine","image":"x"}',
@@ -885,13 +905,15 @@ describe('a stored configuration is found, picked and copied to the workspace (c
         await waitForQuickPick(window, 180_000);
         const rows = await rowsOf(window);
         await closeScreen(window);
-        const local = path.join(folder, CONFIGURATION);
-        const ordered = [stored, local].sort();
+        // The product names a file as the editor does, with a Windows drive letter in lower case.
+        const local = editorFolderOf(path.join(folder, CONFIGURATION));
+        const editorStored = editorFolderOf(stored);
+        const ordered = [editorStored, local].sort();
         deepStrictEqual(
           [rows.map(each => each[1]), rows.map(each => each[3])],
           [
             ordered.map(file =>
-              file === stored ? tilde(stored) : CONFIGURATION,
+              file === editorStored ? tilde(editorStored) : CONFIGURATION,
             ),
             [true, false],
           ],

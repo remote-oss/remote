@@ -29,6 +29,7 @@ import {
   toggleQuickPickRow,
   typeInQuickPick,
 } from '../windows/renderer.ts';
+import {backLabel} from '../windows/platform-forms.ts';
 import {
   chooseWorkspace,
   configurationOf,
@@ -55,7 +56,7 @@ const DOCKER_IN_DOCKER = 'Docker (Docker-in-Docker)';
 const FEATURES_SCREEN = {
   title: 'Select Features',
   placeholder: FEATURES,
-  titleButtons: ['Back (Ctrl+Alt+-)', 'Finish'],
+  titleButtons: [backLabel(), 'Finish'],
   multiSelect: true,
 };
 
