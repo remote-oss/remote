@@ -86,6 +86,9 @@ describe('the server on the run’s Windows SSH host outlives its connection (ca
   it('#3333 (ruling-3333-row5): a task in the window sees an SSH_CONNECTION that is not this session’s and is one of the connections sshd accepted before the row began, the start session’s environment carried whole', async () => {
     const file = '$env:TEMP\\r3333-task-environment.txt';
     const since = new Date().toISOString();
+    await onWinhost(
+      `Remove-Item -LiteralPath ${file} -ErrorAction SilentlyContinue`,
+    );
     const task = encodedCommand(
       `Set-Content -LiteralPath ${file} -Value ('SSH_CONNECTION=' + $env:SSH_CONNECTION)`,
     );
@@ -106,7 +109,7 @@ describe('the server on the run’s Windows SSH host outlives its connection (ca
     const earlier = (
       await onWinhost(
         `Get-WinEvent -FilterHashtable @{LogName = 'OpenSSH/Operational'; EndTime = [datetime]'${since}'} -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'Accepted' } | ForEach-Object { $_.Message }`,
-      ).catch(() => '')
+      )
     )
       .split(/\r?\n/)
       .map(line => /Accepted .* port ([0-9]+) /.exec(line)?.[1] ?? '')
@@ -250,7 +253,9 @@ describe('the start without WMI on the Windows host (card #3333)', function () {
     const processId = recorded.split(' ')[0] ?? '';
     const lines = connectionLog()
       .slice(mark)
-      .filter(line => line.includes('was started inside the connection'));
+      .filter(line =>
+        line.includes("the server was started inside the connection's session"),
+      );
     await waitFor(
       'the server to end with its connection',
       async () => (await runs(processId)) === 'no',
@@ -309,11 +314,42 @@ describe('what Win32_Process Create gives the created process (card #3333, reado
     for (const line of output.split(/\r?\n/).filter(Boolean)) {
       readout(`probe ${line}`);
     }
+    const fields = new Map(
+      output
+        .split(/\r?\n/)
+        .map(line =>
+          /^(block|none|session) (SSH_CONNECTION|REMOTE_OSS_PROBE|REMOTE_OSS_REGISTRY_ONLY)[:=] ?\[?([^\]]*)\]?$/.exec(
+            line,
+          ),
+        )
+        .flatMap(match =>
+          match === null
+            ? []
+            : [[`${match[1] ?? ''} ${match[2] ?? ''}`, match[3] ?? '']],
+        ),
+    );
+    const sessionProbe =
+      /^session probe=(probe-[0-9a-f]+) /m.exec(output)?.[1] ?? '';
     deepStrictEqual(
-      ['block lines:', 'none lines:'].map(prefix =>
-        output.split(/\r?\n/).some(line => line.startsWith(prefix)),
-      ),
-      [true, true],
+      [
+        [
+          fields.get('block SSH_CONNECTION') ===
+            fields.get('session SSH_CONNECTION'),
+          fields.get('block SSH_CONNECTION') !== '',
+          fields.get('block REMOTE_OSS_PROBE') === sessionProbe,
+          sessionProbe !== '',
+          fields.get('block REMOTE_OSS_REGISTRY_ONLY'),
+        ],
+        [
+          fields.get('none SSH_CONNECTION'),
+          fields.get('none REMOTE_OSS_PROBE'),
+          fields.get('none REMOTE_OSS_REGISTRY_ONLY'),
+        ],
+      ],
+      [
+        [true, true, true, true, ''],
+        ['', '', 'registry'],
+      ],
     );
   });
 });
