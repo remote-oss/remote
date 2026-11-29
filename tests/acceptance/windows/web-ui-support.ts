@@ -36,6 +36,9 @@ export function installBrowser(): void {
   rmSync(urlsFile(), {force: true});
 }
 
+/** What a row compares the opened addresses with where nothing records them: the same constant on both sides, as only a Linux editor opens an address through the recording browser. */
+export const RECORDED_ON_LINUX_ONLY = 'recorded on Linux only';
+
 /** The addresses the browser was asked to open, in order. */
 export function openedUrls(): string[] {
   return existsSync(urlsFile())

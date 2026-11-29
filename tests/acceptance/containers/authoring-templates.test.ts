@@ -4,7 +4,11 @@ import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {closeWindow, inWindow, variable, waitFor} from '../windows/harness.ts';
-import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
+import {
+  installBrowser,
+  openedUrls,
+  RECORDED_ON_LINUX_ONLY,
+} from '../windows/web-ui-support.ts';
 import {
   acceptQuickPick,
   allQuickPickRows,
@@ -290,36 +294,38 @@ describe('the template screen of the wizard (card coverage-72)', function () {
     deepStrictEqual(seen, ['Show All Templates...', false]);
   });
 
-  it('F-0802 AC-18 (c72-learn-more): R-31, Learn More closes the whole wizard at once and opens our documentation, not the reference’s aka.ms page', async function () {
-    // The page the editor opens is recorded by an xdg-open stand-in on the editor's PATH, which a Windows or macOS editor does not use.
-    if (process.platform !== 'linux') {
-      this.skip();
-    }
+  it('F-0802 AC-18 (c72-learn-more): R-31, Learn More closes the whole wizard at once and opens our documentation, not the reference’s aka.ms page', async () => {
+    // The address the editor opens is recorded by an xdg-open stand-in on the editor's PATH, which only a Linux editor uses.
+    const recorded = process.platform === 'linux';
     installBrowser();
     await withWindow('c72-learn-more', {}, async (window, folder) => {
       await screenOf(window);
       await chooseQuickPickRow(window, 'Learn More');
       const confirmation = await waitForDialog(window, 30_000);
       await answerDialog(window, 'Open');
-      await waitFor(
-        'the page to be opened',
-        () => openedUrls().length > 0,
-        30_000,
-      );
+      if (recorded) {
+        await waitFor(
+          'the page to be opened',
+          () => openedUrls().length > 0,
+          30_000,
+        );
+      }
       await new Promise(resolve => setTimeout(resolve, 3000));
       deepStrictEqual(
         {
           asked: confirmation.message.endsWith('to open the external website?'),
           pick: await quickPickOf(window),
-          opened: openedUrls(),
+          opened: recorded ? openedUrls() : RECORDED_ON_LINUX_ONLY,
           written: filesIn(folder),
         },
         {
           asked: true,
           pick: undefined,
-          opened: [
-            'https://github.com/remote-oss/remote/blob/main/packages/remote-containers/README.md',
-          ],
+          opened: recorded
+            ? [
+                'https://github.com/remote-oss/remote/blob/main/packages/remote-containers/README.md',
+              ]
+            : RECORDED_ON_LINUX_ONLY,
           written: [],
         },
       );
