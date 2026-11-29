@@ -51,7 +51,10 @@ import {
   waitForDialogOfName,
   welcomeText,
   windowTitle,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
+import {coreButtons, folderUriOf} from '../windows/platform-forms.ts';
+import {editorFolderOf} from '../windows/editor-folder.ts';
 import {
   stateOf as containerStateOf,
   VIEW,
@@ -214,7 +217,7 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
         const text = await dialogText(name);
         const whileOpen = {
           host: await ranOnHost(folder),
-          title: await windowTitle(name),
+          title: withoutAdministratorMark(await windowTitle(name)),
         };
         const before = await notifications(name);
         await answerDialog(name, 'Cancel');
@@ -255,7 +258,7 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
         shown: [
           TRUST_QUESTION,
           true,
-          ['Manage', 'Cancel', 'Trust Folder & Continue'],
+          coreButtons(['Manage', 'Cancel', 'Trust Folder & Continue']),
         ],
         whileOpen: {host: NOTHING_RAN, title: `[${name}]`},
         after: {
@@ -406,7 +409,7 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
         declined: [S360, true, ['OK']],
         trusted: false,
         containers: [containerId],
-        folders: [`file://${folder}`],
+        folders: [folderUriOf(folder)],
       },
     );
     await closeWindow(name);
@@ -872,7 +875,7 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
     );
     deepStrictEqual(shown, {
       title: true,
-      hostPath: folder,
+      hostPath: editorFolderOf(folder),
       remoteName: 'dev-container',
       indicator: 'Opening Remote...',
     });
@@ -890,7 +893,7 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
       );
       deepStrictEqual(shown, {
         title: true,
-        hostPath: folder,
+        hostPath: editorFolderOf(folder),
         remoteName: 'dev-container',
         indicator: 'Opening Remote...',
       });
@@ -1015,7 +1018,7 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
   function declinedOpenExpected(folder: string) {
     return {
       declined: [S360, true, ['OK']],
-      folders: [`file://${folder}`],
+      folders: [folderUriOf(folder)],
       remoteName: null,
       trusted: false,
     };
@@ -1269,7 +1272,7 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
         remoteName: (await windowState(name)).remoteName,
         trusted: await isTrusted(name),
         activated: activations(name),
-        title: await windowTitle(name),
+        title: withoutAdministratorMark(await windowTitle(name)),
         newDockerCalls: commandDockerCalls().slice(callsBefore.length),
         initialized: existsSync(inRun('gate-trust-initialized')),
         containers: await devContainersOf(folder),
@@ -1278,7 +1281,7 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
       deepStrictEqual(state, {
         shown: [
           TRUST_QUESTION,
-          ['Manage', 'Cancel', 'Trust Folder & Continue'],
+          coreButtons(['Manage', 'Cancel', 'Trust Folder & Continue']),
         ],
         dialog: undefined,
         remoteName: null,
@@ -1357,7 +1360,7 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
           indicator: 'Opening Remote...',
         },
         declined: [S360, true, ['OK']],
-        after: {folders: [`file://${folder}`], trusted: false},
+        after: {folders: [folderUriOf(folder)], trusted: false},
       },
     );
   });
