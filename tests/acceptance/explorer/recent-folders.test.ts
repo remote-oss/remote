@@ -33,6 +33,7 @@ import {
   clickRowLabel,
   chooseSettingOption,
   dialogOf,
+  enumOptionsOf,
   hoverRow,
   notifications,
   pressControlAltF,
@@ -1382,6 +1383,13 @@ describe('the recent folders under a target (card coverage-122)', function () {
       const collapse = items.find(each =>
         each.title.includes('Collapse Recent Folders'),
       );
+      // The dropdown closes with Escape, so the user file holds the value it held before the dropdown opened.
+      const valueBefore = readUserSettings();
+      const options = await enumOptionsOf(
+        window,
+        'remote-explorer.foldersSortOrder',
+      );
+      const valueAfter = readUserSettings();
       await chooseSettingOption(window, 'alphabetical');
       await waitFor(
         `the user settings to hold the chosen sort order`,
@@ -1400,11 +1408,10 @@ describe('the recent folders under a target (card coverage-122)', function () {
           sort?.description,
           collapse?.title,
           collapse?.description,
+          options,
+          valueBefore === valueAfter,
           (sort?.control ?? []).includes('most recently used'),
           (sort?.control ?? []).includes('alphabetical'),
-          (sort?.control ?? []).includes(
-            'Display folders in order of the most recently opened at the top',
-          ),
           written,
         ],
         [
@@ -1412,6 +1419,17 @@ describe('the recent folders under a target (card coverage-122)', function () {
           'Specifies the order in which to display folders under Remote targets in the Remote Explorer.',
           'Remote-explorer: Collapse Recent Folders(Applies to all profiles)',
           'Collapse the recent folders under Remote targets in the Remote Explorer.',
+          [
+            {
+              label: 'most recently used',
+              description:
+                'Display folders in order of the most recently opened at the top',
+            },
+            {
+              label: 'alphabetical',
+              description: 'Display folders in alphabetical order',
+            },
+          ],
           true,
           true,
           true,

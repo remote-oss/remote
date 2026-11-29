@@ -4696,3 +4696,78 @@ export async function chooseSettingOption(
     throw new Error(`window ${name}: the settings editor lists no dropdown`);
   }
 }
+
+/** Each option of the enum setting `settingId`'s dropdown in window `name`, as its label and the description its details pane shows when highlighted; the dropdown is closed again with Escape and the setting is left as it was. */
+export async function enumOptionsOf(
+  name: string,
+  settingId: string,
+): Promise<Array<{label: string; description: string}>> {
+  const options = await evaluate<Array<{
+    label: string;
+    description: string;
+  }> | null>(
+    name,
+    `(async () => {
+      const item = document.querySelector('.settings-editor .setting-item[data-key=${JSON.stringify(settingId)}]');
+      if (item === null) {
+        return null;
+      }
+      const select = item.querySelector('select.monaco-select-box');
+      if (select === null) {
+        return null;
+      }
+      const tick = () => new Promise(resolve => setTimeout(resolve, 50));
+      const until = async (ask, failure) => {
+        for (let count = 0; count < 100; count += 1) {
+          if (ask()) {
+            return;
+          }
+          await tick();
+        }
+        throw new Error(failure());
+      };
+      const key = name => new KeyboardEvent('keydown', {
+        key: name,
+        code: name,
+        keyCode: name === 'ArrowDown' ? 40 : 27,
+        which: name === 'ArrowDown' ? 40 : 27,
+        bubbles: true,
+        cancelable: true,
+      });
+      const paneText = () => (
+        document.querySelector('.monaco-select-box-dropdown-container .select-box-details-pane')?.textContent ?? ''
+      ).trim();
+      const opened = () => document.querySelector('.monaco-select-box-dropdown-container .select-box-dropdown-list-container');
+      select.click();
+      await until(opened, () => 'the dropdown to open after the click on the dropdown');
+      const list = opened();
+      const options = [];
+      let previous = '';
+      const total = select.options.length;
+      for (let count = 0; count < total; count += 1) {
+        if (count > 0) {
+          list.dispatchEvent(key('ArrowDown'));
+        }
+        await until(
+          () => paneText() !== previous,
+          () => 'the details pane to show the description of ' + JSON.stringify(select.options[select.selectedIndex].text),
+        );
+        const description = paneText();
+        options.push({label: select.options[select.selectedIndex].text, description});
+        previous = description;
+      }
+      list.dispatchEvent(key('Escape'));
+      await until(
+        () => select.getAttribute('aria-expanded') === 'false',
+        () => 'the dropdown to close on Escape',
+      );
+      return options;
+    })()`,
+  );
+  if (options === null) {
+    throw new Error(
+      `window ${name}: the settings editor lists no dropdown for ${JSON.stringify(settingId)}`,
+    );
+  }
+  return options;
+}
