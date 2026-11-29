@@ -169,7 +169,9 @@ function updateServicePlatform(tree: string): string {
 /** The files under `folder`, relative, sorted; none when it does not exist. */
 function filesUnder(folder: string): string[] {
   return existsSync(folder)
-    ? (readdirSync(folder, {recursive: true}) as string[]).sort()
+    ? (readdirSync(folder, {recursive: true}) as string[])
+        .map(each => each.replaceAll('\\', '/'))
+        .sort()
     : [];
 }
 
