@@ -17,7 +17,9 @@ import {
   statusBarText,
   toastDetails,
   windowTitle,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
+import {containerLabel, engineSuffix} from '../windows/platform-forms.ts';
 import {
   connectedWindow,
   docker,
@@ -103,8 +105,8 @@ describe('F-0502 the resolution of a dev container window (card containers-43)',
         resolving: lines.includes('Resolving Remote'),
         newlyStarted: matching(lines, NEWLY_STARTED).length,
         alreadyRunning: matching(lines, ALREADY_RUNNING).length,
-        title: (await windowTitle(name)).startsWith(
-          '[c43-first [Dev Container: C43 First]]',
+        title: withoutAdministratorMark(await windowTitle(name)).startsWith(
+          `[c43-first [Dev Container: C43 First${engineSuffix()}]]`,
         ),
         indicator: await statusBarText(name, 'status.host'),
         dialog: await dialogOf(name),
@@ -115,7 +117,7 @@ describe('F-0502 the resolution of a dev container window (card containers-43)',
         newlyStarted: 1,
         alreadyRunning: 0,
         title: true,
-        indicator: 'Dev Container: C43 First',
+        indicator: containerLabel('C43 First'),
         dialog: undefined,
       });
     } finally {
@@ -138,8 +140,8 @@ describe('F-0502 the resolution of a dev container window (card containers-43)',
         alreadyRunning: matching(lines, ALREADY_RUNNING).length,
         newlyStarted: matching(lines, NEWLY_STARTED).length,
         underTwoSeconds: resolvedMilliseconds(lines) < 2000,
-        title: (await windowTitle(name)).startsWith(
-          '[c43-reload [Dev Container: c43-reload]]',
+        title: withoutAdministratorMark(await windowTitle(name)).startsWith(
+          `[c43-reload [Dev Container: c43-reload${engineSuffix()}]]`,
         ),
         indicator: await statusBarText(name, 'status.host'),
       };
@@ -151,7 +153,7 @@ describe('F-0502 the resolution of a dev container window (card containers-43)',
         newlyStarted: 0,
         underTwoSeconds: true,
         title: true,
-        indicator: 'Dev Container: c43-reload',
+        indicator: containerLabel('c43-reload'),
       });
     } finally {
       await removeContainers(folder);

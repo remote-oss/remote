@@ -21,7 +21,9 @@ import {
   type ShownDialog,
   waitForDialog,
   windowTitle,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 import {
   activations,
   openFolderWindow,
@@ -37,7 +39,7 @@ const DIALOG_MILLISECONDS = 180_000;
 const CORE_DIALOG = {
   message: 'Workspace does not exist',
   details: 'Please select another workspace to open.',
-  buttons: ['Cancel', 'Open Workspace...'],
+  buttons: coreButtons(['Cancel', 'Open Workspace...']),
 };
 
 /** The strings of the editor's table the failure dialogs show, as containers-11's rows have them. */
@@ -218,7 +220,7 @@ describe('F-0411 workspace mount and folder (card containers-26)', function () {
         {
           mounts: await workspaceMountsOf(containerId),
           path: await folderPathOf(name),
-          title: (await windowTitle(name)).startsWith(
+          title: withoutAdministratorMark(await windowTitle(name)).startsWith(
             `[${path.basename(folder)} [`,
           ),
           labels: [
@@ -325,7 +327,9 @@ describe('F-0411 workspace mount and folder (card containers-26)', function () {
           appNames: await namesIn(containerId, '/workspaces/app'),
           workspaces: await namesIn(containerId, '/workspaces'),
           path: await folderPathOf(live),
-          title: (await windowTitle(live)).startsWith('[app ['),
+          title: withoutAdministratorMark(await windowTitle(live)).startsWith(
+            '[app [',
+          ),
         },
         {
           mounts: [
@@ -609,7 +613,7 @@ describe('F-0411 workspace mount and folder (card containers-26)', function () {
           core: sayingAndButtons(dialog),
           workspaces: await workspaceMountsOf(containerId),
           path: await folderPathOf(name),
-          title: (await windowTitle(name)).startsWith(
+          title: withoutAdministratorMark(await windowTitle(name)).startsWith(
             `[${path.basename(folder)} [`,
           ),
         },
@@ -667,7 +671,7 @@ describe('F-0411 workspace mount and folder (card containers-26)', function () {
               details:
                 'Workspace folder in devcontainer.json must be an absolute path.',
             },
-            buttons: ['Cancel', 'Show Log'],
+            buttons: coreButtons(['Cancel', 'Show Log']),
           },
           activations: before,
           remoteName: null,
