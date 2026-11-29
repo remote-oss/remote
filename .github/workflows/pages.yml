@@ -1,0 +1,66 @@
+# The documentation site, remote-oss.org, on GitHub Pages (`ruling-site-01`, #3382): built from the repository's own
+# files by tools/site.ts and VitePress (site/), checked, and uploaded as the Pages artifact on every run, a run by hand
+# included, so the built site can be downloaded and read before any deploy. The deploy runs on main only, through the
+# github-pages environment, whose required reviewer is the user: nothing goes live without that approval. The build's
+# output carries the domain's CNAME.
+name: pages
+
+on:
+  push:
+    branches: [main]
+    # the files the site is made from, and what makes it; the design documents are never published
+    paths:
+      - 'docs/**'
+      - '!docs/adr/**'
+      - '!docs/architecture/**'
+      - README.md
+      - DEVELOPMENT.md
+      - 'packages/*/README.md'
+      - 'packages/*/CHANGELOG.md'
+      - 'assets/**'
+      - 'site/**'
+      - tools/site.ts
+      - tools/release-tag.ts
+      - pnpm-lock.yaml
+      - .github/workflows/pages.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# one deploy at a time, and a newer push waits for the one before it rather than cancelling it mid-deploy
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-pnpm
+      - run: pnpm install --frozen-lockfile
+      # every text a user reads carries no wording of the process, the site's sources among them (ADR-0008, decision 5)
+      - run: pnpm check-public-surface
+      - run: pnpm --filter site build
+      # the generated pages are exactly the published set, and none links into the design documents
+      - run: node tools/site.ts check
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site/.vitepress/dist
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
