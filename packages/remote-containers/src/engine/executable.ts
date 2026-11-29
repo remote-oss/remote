@@ -29,22 +29,25 @@ export function engineBaseOf(window: WindowFolder): string | undefined {
 /**
  * The program that `dev.containers.dockerPath` names. The value is literal: nothing is expanded or split, and no
  * shell reads it. An absolute or bare name is spawned as written (a bare name is searched for on the PATH by the
- * spawn); a relative one is resolved against `base`, and has no program when there is none. An empty or absent value
- * names `defaultProgram`.
+ * spawn); a relative one, which holds a separator of the host's `paths` (on Windows `\` as well as `/`), is resolved
+ * against `base`, and has no program when there is none. An empty or absent value names `defaultProgram`.
  */
 export function executableOf(
   value: unknown,
   base: string | undefined,
   defaultProgram: string = DEFAULT_PROGRAM,
+  paths: path.PlatformPath = path,
 ): Executable {
   const written =
     typeof value === 'string' && value !== '' ? value : defaultProgram;
   const relative =
-    written.includes('/') && !written.startsWith('/') && !isShellForm(written);
+    (written.includes('/') || written.includes(paths.sep)) &&
+    !paths.isAbsolute(written) &&
+    !isShellForm(written);
   if (!relative) {
     return {kind: 'spawn', file: written, written};
   }
   return base === undefined
     ? {kind: 'notFound', written}
-    : {kind: 'spawn', file: path.resolve(base, written), written};
+    : {kind: 'spawn', file: paths.resolve(base, written), written};
 }

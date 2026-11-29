@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import path from 'node:path';
 import {engineBaseOf, executableOf} from '../../src/engine/executable.ts';
 
 describe('the executable of dev.containers.dockerPath', () => {
@@ -54,6 +55,53 @@ describe('the base of a relative dockerPath (card containers-142, F-0201 AC-55)'
 });
 
 describe('the executable of dev.containers.dockerComposePath', () => {
+  it('F-0201 AC-55: on a Windows host a value with a backslash is relative to the base, as one with a slash is, and a drive or rooted path is spawned as written', () => {
+    deepStrictEqual(
+      [
+        'tools\\dk.exe',
+        'tools/dk.exe',
+        'C:\\Program Files\\Docker\\docker.exe',
+        'C:/docker/docker.exe',
+        '\\tools\\dk.exe',
+        'docker',
+      ].map(value =>
+        executableOf(value, 'c:\\Users\\u\\proj', 'docker', path.win32),
+      ),
+      [
+        {
+          kind: 'spawn',
+          file: 'c:\\Users\\u\\proj\\tools\\dk.exe',
+          written: 'tools\\dk.exe',
+        },
+        {
+          kind: 'spawn',
+          file: 'c:\\Users\\u\\proj\\tools\\dk.exe',
+          written: 'tools/dk.exe',
+        },
+        {
+          kind: 'spawn',
+          file: 'C:\\Program Files\\Docker\\docker.exe',
+          written: 'C:\\Program Files\\Docker\\docker.exe',
+        },
+        {
+          kind: 'spawn',
+          file: 'C:/docker/docker.exe',
+          written: 'C:/docker/docker.exe',
+        },
+        {kind: 'spawn', file: '\\tools\\dk.exe', written: '\\tools\\dk.exe'},
+        {kind: 'spawn', file: 'docker', written: 'docker'},
+      ],
+    );
+  });
+
+  it('F-0201 AC-55: on a POSIX host a backslash is part of a bare name, not a separator', () => {
+    deepStrictEqual(executableOf('tools\\dk', '/w/p', 'docker', path.posix), {
+      kind: 'spawn',
+      file: 'tools\\dk',
+      written: 'tools\\dk',
+    });
+  });
+
   it('F-0201 AC-44: an empty or absent value names the default program given, and a written one is itself', () => {
     deepStrictEqual(
       [
