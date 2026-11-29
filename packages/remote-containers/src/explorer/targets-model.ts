@@ -10,6 +10,7 @@ import {
   isDevContainer,
   localFolderOf,
 } from '../lifecycle/labels.ts';
+import {hostPathOf} from '../host-path.ts';
 import {filled} from '../surfaces/filled.ts';
 import type {Translate} from '../surfaces/engine-dialogs.ts';
 import type {ListedContainer} from './listed-containers.ts';
@@ -109,16 +110,6 @@ const REMOVE_STATES: readonly string[] = ['running', 'exited'];
  */
 export const LABEL_COLLATOR = new Intl.Collator('en');
 
-/**
- * The last segment of a folder label's value with its trailing separators dropped, or the value when nothing is left
- * (BR-3). A Windows UI separates at both `\` and `/`; any other UI at `/` alone, so a backslash stays in the name.
- */
-export function folderNameOf(value: string, platform: string): string {
-  const separators = platform === 'win32' ? /[\\/]/ : /\//;
-  const segments = value.split(separators).filter(segment => segment !== '');
-  return segments.at(-1) ?? value;
-}
-
 /** The icon of a container's state (§3.3). */
 function iconOf(state: string): RowIcon {
   if (state === 'running') {
@@ -198,7 +189,7 @@ function folderRowOf(
   openable: boolean,
 ): TargetRow {
   const own = input.window.connection?.containerId === container.id;
-  const label = folderNameOf(workspace, input.platform);
+  const label = hostPathOf(input.platform).nameOf(workspace);
   const active = own && input.window.folderOpen;
   return {
     id: `${container.id}/folder`,
@@ -226,7 +217,7 @@ function rowOf(container: ListedContainer, input: TargetsInput): TargetRow {
   const own = input.window.connection?.containerId === containerId;
   const folder = devContainerFolderOf(labels);
   const label =
-    folder === undefined ? image : folderNameOf(folder, input.platform);
+    folder === undefined ? image : hostPathOf(input.platform).nameOf(folder);
   const status = own ? 'Connected' : stateWordOf(state);
   const clause = own
     ? undefined

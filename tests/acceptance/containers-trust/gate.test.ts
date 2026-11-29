@@ -17,6 +17,8 @@ import {
 import {
   closeWindow,
   connectedToContainer,
+  containersLog,
+  containersLogSince,
   devContainerFolder,
   devContainersOf,
   isTrusted,
@@ -60,7 +62,7 @@ import {
   VIEW,
 } from '../windows/dev-containers-view.ts';
 import {answerNativeFolderDialog} from './native-folder-dialog.ts';
-import {folderWrapper, recordedCalls} from '../windows/folder-wrapper.ts';
+import {folderProgram, recordedCalls} from '../windows/folder-wrapper.ts';
 import {closeLeftoverWindows} from '../windows/maintenance.ts';
 
 /** The question core asks of a folder, F-0106 5.0 step 2. */
@@ -89,8 +91,27 @@ function inRun(name: string): string {
   return path.join(variable('HARNESS_RUN_FOLDER'), name);
 }
 
-/** Writes the program that records each Docker call it gets in the run's folder, and gives its path. */
-function dockerRecorder(): string {
+/** An `initializeCommand` that creates the empty file `file` on the host, in the host's own shell. */
+function touchCommand(file: string): string {
+  return process.platform === 'win32'
+    ? `type nul > "${file}"`
+    : `touch ${file}`;
+}
+
+/**
+ * Whether the run's host can start the shell script that records Docker's calls as `dev.containers.dockerPath`: Windows
+ * starts no script without a shell, so the recorded calls are proved on Linux and macOS (reading-2828-dockerpath-windows).
+ */
+const RECORDS_CALLS = process.platform !== 'win32';
+
+/** What a row compares in place of the recorded calls on Windows: they are proved on the other platforms. */
+const NOT_RECORDED = 'recorded on Linux and macOS only';
+
+/** Writes the program that records each Docker call it gets in the run's folder, and gives its path; none on Windows. */
+function dockerRecorder(): string | undefined {
+  if (!RECORDS_CALLS) {
+    return undefined;
+  }
   const recorder = inRun('docker-recorder');
   writeFileSync(
     recorder,
@@ -102,9 +123,16 @@ function dockerRecorder(): string {
 
 /**
  * The Docker calls the open commands make, from the recorder's file: the engine check's `version` and the CLI's work on
- * the folder. The Dev Containers view lists the engine's containers on its own, so its calls are not counted.
+ * the folder. The Dev Containers view lists the engine's containers on its own, so its calls are not counted. On Windows,
+ * the Dev Containers log's `Reading configuration` lines since the log held `mark` lines: a command writes it once it has
+ * passed trust and goes on to check the engine and read the configuration.
  */
-function commandDockerCalls(): string[] {
+function commandDockerCalls(mark: number): string[] {
+  if (!RECORDS_CALLS) {
+    return containersLogSince(mark).filter(
+      line => line === 'Reading configuration',
+    );
+  }
   const file = inRun('gate-trust-docker-calls');
   return existsSync(file)
     ? readFileSync(file, 'utf8')
@@ -118,13 +146,16 @@ function commandDockerCalls(): string[] {
 }
 
 /** What has run on the host for `folder`, as a row reads it: the Docker calls, the initialize hook and the containers. */
-async function ranOnHost(folder: string): Promise<{
+async function ranOnHost(
+  folder: string,
+  mark: number,
+): Promise<{
   dockerCalls: boolean;
   initialized: boolean;
   containers: string[];
 }> {
   return {
-    dockerCalls: commandDockerCalls().length > 0,
+    dockerCalls: commandDockerCalls(mark).length > 0,
     initialized: existsSync(inRun('gate-trust-initialized')),
     containers: await devContainersOf(folder),
   };
@@ -205,8 +236,9 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
     try {
       const folder = devContainerFolder('gate-trust', {
         name: 'Gate Trust',
-        initializeCommand: `touch ${inRun('gate-trust-initialized')}`,
+        initializeCommand: touchCommand(inRun('gate-trust-initialized')),
       });
+      const logMark = containersLog().length;
       const name = await openFolderWindow(folder);
       const untrustedAtOpen = (await isTrusted(name)) === false;
       const activated = activations(name);
@@ -216,7 +248,7 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
         const shown = await waitForDialog(name);
         const text = await dialogText(name);
         const whileOpen = {
-          host: await ranOnHost(folder),
+          host: await ranOnHost(folder, logMark),
           title: withoutAdministratorMark(await windowTitle(name)),
         };
         const before = await notifications(name);
@@ -235,7 +267,7 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
             trusted: await isTrusted(name),
             remoteName: (await windowState(name)).remoteName,
             activated: activations(name),
-            host: await ranOnHost(folder),
+            host: await ranOnHost(folder, logMark),
             noNewNotification: after.every(text => before.includes(text)),
           },
         });
@@ -245,13 +277,13 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
       );
       const reopened = reopenInContainer(name);
       await waitForDialog(name);
-      const whileAcceptOpen = await ranOnHost(folder);
+      const whileAcceptOpen = await ranOnHost(folder, logMark);
       await answerDialog(name, 'Trust Folder & Continue');
       await reopened;
       const accepted = {
         remoteName: (await windowState(name)).remoteName,
         initialized: existsSync(inRun('gate-trust-initialized')),
-        dockerCalls: commandDockerCalls().length > 0,
+        dockerCalls: commandDockerCalls(logMark).length > 0,
         containerCount: (await devContainersOf(folder)).length,
       };
       const expectedDeclined = {
@@ -674,27 +706,34 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
   it('F-0201 AC-55 (t55): a relative dockerPath in the folder runs nothing while the folder is untrusted, in the window, the view, the trust dialog and its Cancel; after Trust Folder & Continue the wrapper runs the checks and the window connects', async () => {
     const calls = inRun('t55-calls');
     const folder = devContainerFolder('gate-trust-wrapper', {name: 'Wrapper'});
-    folderWrapper(folder, calls);
-    await setUserSetting('dev.containers.dockerPath', 'tools/dk');
+    await setUserSetting(
+      'dev.containers.dockerPath',
+      folderProgram(folder, calls),
+    );
+    /** The calls the folder's program recorded; on Windows, where it records none, that they are proved elsewhere. */
+    function callsOf(): string[] | string {
+      return RECORDS_CALLS ? recordedCalls(calls) : NOT_RECORDED;
+    }
+    const noCalls = RECORDS_CALLS ? [] : NOT_RECORDED;
     try {
       const name = await openFolderWindow(folder);
       const untrusted = (await isTrusted(name)) === false;
       await new Promise(resolve => setTimeout(resolve, 5000));
-      const atOpen = recordedCalls(calls);
+      const atOpen = callsOf();
       await inWindow(name, 'workbench.view.remote');
       await new Promise(resolve => setTimeout(resolve, 5000));
       const view = {
         welcome: await welcomeText(name, VIEW),
-        calls: recordedCalls(calls),
+        calls: callsOf(),
       };
       // A change of the Docker configuration is what the engine watch reads the engine again for; the folder's program must not run for it either.
       mkdirSync(inRun('docker-config'), {recursive: true});
       writeFileSync(path.join(inRun('docker-config'), 'config.json'), '{}');
       await new Promise(resolve => setTimeout(resolve, 6000));
-      const afterConfigurationChange = recordedCalls(calls);
+      const afterConfigurationChange = callsOf();
       const running = inWindow(name, 'remote-containers.reopenInContainer');
       const shown = await waitForDialog(name);
-      const whileAsking = recordedCalls(calls);
+      const whileAsking = callsOf();
       await answerDialog(name, 'Cancel');
       await running;
       await new Promise(resolve => setTimeout(resolve, 2000));
@@ -702,7 +741,7 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
         remoteName: (await windowState(name)).remoteName,
         trusted: await isTrusted(name),
         containers: await devContainersOf(folder),
-        calls: recordedCalls(calls),
+        calls: callsOf(),
       };
       const reopened = reopenInContainer(name);
       await waitForDialog(name);
@@ -711,7 +750,9 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
       const connected = {
         remoteName: (await windowState(name)).remoteName,
         dialog: await dialogOf(name),
-        wrapped: recordedCalls(calls).some(call => call.startsWith('version')),
+        wrapped: RECORDS_CALLS
+          ? recordedCalls(calls).some(call => call.startsWith('version'))
+          : NOT_RECORDED,
       };
       await closeWindow(name);
       deepStrictEqual(
@@ -727,25 +768,25 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
         },
         {
           untrusted: true,
-          atOpen: [],
+          atOpen: noCalls,
           view: {
             welcome:
               'Get started with containers by installing Docker or by visiting the help view. Refresh after installation and startup.',
-            calls: [],
+            calls: noCalls,
           },
-          afterConfigurationChange: [],
+          afterConfigurationChange: noCalls,
           asked: TRUST_QUESTION,
-          whileAsking: [],
+          whileAsking: noCalls,
           declined: {
             remoteName: null,
             trusted: false,
             containers: [],
-            calls: [],
+            calls: noCalls,
           },
           connected: {
             remoteName: 'dev-container',
             dialog: undefined,
-            wrapped: true,
+            wrapped: RECORDS_CALLS ? true : NOT_RECORDED,
           },
         },
       );
@@ -1253,14 +1294,15 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
     try {
       const folder = devContainerFolder('c74-manage', {
         name: 'C74 Manage',
-        initializeCommand: `touch ${inRun('gate-trust-initialized')}`,
+        initializeCommand: touchCommand(inRun('gate-trust-initialized')),
       });
       const name = await openFolderWindow(folder);
       const activated = activations(name);
       // The Docker log and the initialize marker belong to the whole file, so the rows before this one may have
       // left their traces: the marker goes, and the log is compared with what it held.
       rmSync(inRun('gate-trust-initialized'), {force: true});
-      const callsBefore = commandDockerCalls();
+      const logMark = containersLog().length;
+      const callsBefore = commandDockerCalls(logMark);
       const running = inWindow(name, 'remote-containers.reopenInContainer');
       running.catch(() => undefined);
       const shown = await waitForDialog(name);
@@ -1273,7 +1315,7 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
         trusted: await isTrusted(name),
         activated: activations(name),
         title: withoutAdministratorMark(await windowTitle(name)),
-        newDockerCalls: commandDockerCalls().slice(callsBefore.length),
+        newDockerCalls: commandDockerCalls(logMark).slice(callsBefore.length),
         initialized: existsSync(inRun('gate-trust-initialized')),
         containers: await devContainersOf(folder),
       };

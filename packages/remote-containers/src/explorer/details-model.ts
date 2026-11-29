@@ -12,7 +12,7 @@ import {
 import {filled} from '../surfaces/filled.ts';
 import type {Translate} from '../surfaces/engine-dialogs.ts';
 import {labelsOf, recordOf} from './listed-containers.ts';
-import {folderNameOf} from './targets-model.ts';
+import {hostPathOf} from '../host-path.ts';
 
 /** The English template of each text of the tree, by its string id. */
 const DETAILS_TEMPLATES = {
@@ -125,7 +125,7 @@ function titleOf(shown: ShownContainer, platform: string): string {
   if (folder === undefined) {
     return shown.image;
   }
-  const name = folderNameOf(folder, platform);
+  const name = hostPathOf(platform).nameOf(folder);
   return localFolderOf(shown.labels) === undefined
     ? name.replace(/\.git$/, '')
     : name;
