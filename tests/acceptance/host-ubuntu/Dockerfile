@@ -5,7 +5,9 @@
 # mute-shell (it answers only a command given with -c), taken from that image's folder (the build context
 # alpine-host). harness-bash logs in by key with bash as its login shell, which sshd starts as a login shell that reads
 # ~/.bash_profile or ~/.profile on a connect with no command, unlike the Alpine host's bash: the window rows about what
-# a startup file does to the connect run on it. The Alpine host's other accounts are its own. GNU wget and curl are installed so that
+# a startup file does to the connect run on it. Its home starts empty, as the Alpine account's does, without the
+# skeleton's .profile, .bashrc and .bash_logout, so that a row reads only the startup files it writes. The Alpine host's
+# other accounts are its own. GNU wget and curl are installed so that
 # start-sshd can leave the host with the one download tool a run asks for (HOST_FETCH). iptables lets a test drop the
 # packets of port 22 and bring them back (the container runs with NET_ADMIN), xauth lets sshd forward X11, procps gives
 # the process tools, and netcat-openbsd the nc the rows talk to a port with. busybox (not as /bin/sh) gives the stand-in
@@ -60,6 +62,7 @@ RUN apt-get update \
   && useradd -m -s /bin/sh harness-notmp \
   && usermod -p '*' harness-notmp \
   && useradd -m -s /bin/bash harness-bash \
+  && find /home/harness-bash -mindepth 1 -delete \
   && usermod -p '*' harness-bash
 
 COPY --from=alpine-host mute-shell /usr/local/bin/mute-shell
