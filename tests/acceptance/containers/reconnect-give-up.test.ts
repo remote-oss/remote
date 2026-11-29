@@ -1,6 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {
   closeWindow,
+  commandEventsSince,
   connectedToContainer,
   containersLog,
   devContainersOf,
@@ -27,6 +28,7 @@ import {
   statusBarText,
   toastDetails,
   waitForDialog,
+  windowTitle,
 } from '../windows/renderer.ts';
 import {
   COUNTDOWN,
@@ -107,6 +109,38 @@ async function connectedWithPort(label: string) {
   const connected = await settledWindow(label);
   const [port = 0] = serverPortsOf(logSince(mark));
   return {...connected, port};
+}
+
+/** How often the reload of c43-five-minutes samples what its window shows, in milliseconds. */
+const SAMPLE_MILLISECONDS = 5000;
+
+/**
+ * What window `name` shows now, `since` milliseconds after the click, told to `tell` as it is read: first the indicator
+ * and the title, which the page answers, then its remote name, which the window's agent answers and which does not
+ * come back while the agent is hung. A line that is told stays, so a hung agent leaves the indicator and the title.
+ */
+async function windowSeen(
+  name: string,
+  since: number,
+  tell: (line: string) => void,
+): Promise<void> {
+  const after = `${String((Date.now() - since) / 1000)} s`;
+  let shown: string;
+  try {
+    shown = `indicator ${JSON.stringify(await statusBarText(name, 'status.host'))}, title ${JSON.stringify(await windowTitle(name))}`;
+  } catch (caught) {
+    shown = `the page is not readable (${String(caught).slice(0, 80)})`;
+  }
+  tell(`${after}: ${shown}, remote name not answered yet`);
+  try {
+    tell(
+      `${after}: ${shown}, remote ${String((await windowState(name)).remoteName)}`,
+    );
+  } catch (caught) {
+    tell(
+      `${after}: ${shown}, remote name not readable (${String(caught).slice(0, 80)})`,
+    );
+  }
 }
 
 describe('F-0502 reconnection and the give-up rules (card containers-43)', function () {
@@ -404,7 +438,22 @@ describe('F-0502 reconnection and the give-up rules (card containers-43)', funct
       const began = Date.now();
       await answerDialog(name, 'Reload Window');
       const clicked = Date.now();
-      await connectedToContainer(name);
+      // What the window shows while the wait runs, every few seconds, for the message of a red: a reload that took a
+      // minute either stalled in the window or was not read as connected (card #2523).
+      const seen: string[] = [];
+      const sampling = setInterval(() => {
+        // Each sample keeps its own place, whatever order its reads finish in.
+        const place = seen.length;
+        seen.push('');
+        void windowSeen(name, clicked, line => {
+          seen[place] = line;
+        });
+      }, SAMPLE_MILLISECONDS);
+      try {
+        await connectedToContainer(name);
+      } finally {
+        clearInterval(sampling);
+      }
       const seconds = (Date.now() - began) / 1000;
       // Where the time of the reload went, for the message of a red: the click's own call, and the wait that follows it.
       const spans = `the click's call took ${String((clicked - began) / 1000)} s and the wait for the connected window ${String((Date.now() - clicked) / 1000)} s`;
@@ -443,7 +492,7 @@ describe('F-0502 reconnection and the give-up rules (card containers-43)', funct
           newPort: true,
           started: true,
         },
-        `the reload took ${String(seconds)} s from the click to the connected window (${spans}); the log since the click: ${JSON.stringify(logSince(reloadMark).filter(line => /Resolving Remote|Starting container|Starting VS Code Server|server listening|lifecycle commands finished|Reading configuration/.test(line)))}; ${labelNote('c43-five')}`,
+        `the reload took ${String(seconds)} s from the click to the connected window (${spans}); the window every ${String(SAMPLE_MILLISECONDS / 1000)} s after the click: ${JSON.stringify(seen)}; what the agent reported of the commands sent since the click: ${JSON.stringify(commandEventsSince(name, began))}; the log since the click: ${JSON.stringify(logSince(reloadMark).filter(line => /Resolving Remote|Starting container|Starting VS Code Server|server listening|lifecycle commands finished|Reading configuration/.test(line)))}; ${labelNote('c43-five')}`,
       );
     } finally {
       await removeContainers(folder);

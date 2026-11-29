@@ -5,6 +5,7 @@
  * agent is busy with a command that waits on a pick or a dialog still finds its page.
  */
 
+import {redact} from 'lib-log';
 import {existsSync, readFileSync} from 'node:fs';
 import path from 'node:path';
 import {NoAnswerError} from './page-protocol.ts';
@@ -75,6 +76,98 @@ const DESCRIBED_NAME = 40;
 /** `text` cut to `width` characters, with an ellipsis where it was cut. */
 function cutTo(text: string, width: number): string {
   return text.length <= width ? text : `${text.slice(0, width)}…`;
+}
+
+/** Whether the window's agent gave its state when the page choice asked for it. */
+export type AgentAnswer = 'not asked' | 'gave its state' | 'gave no state';
+
+/**
+ * What a failure says of a window's agent: how many times it reported being activated and deactivated, and whether it
+ * answered the page choice, so that a window whose own page is listed but whose agent never answers is told apart from
+ * a page that cannot be chosen among several.
+ */
+export function agentDescription(
+  events: readonly string[],
+  answer: AgentAnswer,
+): string {
+  const activated = events.filter(each => each === 'activated').length;
+  const deactivated = events.filter(each => each === 'deactivated').length;
+  return `its agent: activated ${String(activated)}, deactivated ${String(deactivated)}, ${answer}`;
+}
+
+/** The part of an agent's event that tells when a window activated or deactivated. */
+export interface TimedEvent {
+  event: string;
+  time: number;
+}
+
+/**
+ * The windows whose agent activated after window `own` last deactivated: a window that restarted its extension host
+ * and came back under another name shows there as a name that has no window of its own. Their names, in order; none
+ * when `own` never deactivated.
+ */
+export function activatedSinceDeactivation(
+  own: readonly TimedEvent[],
+  others: ReadonlyMap<string, readonly TimedEvent[]>,
+): string[] {
+  const deactivations = own
+    .filter(each => each.event === 'deactivated')
+    .map(each => each.time);
+  if (deactivations.length === 0) {
+    return [];
+  }
+  const since = Math.max(...deactivations);
+  return [...others]
+    .filter(([, events]) =>
+      events.some(each => each.event === 'activated' && each.time > since),
+    )
+    .map(([name]) => name)
+    .sort();
+}
+
+/** How many lines, and how long a line, the tail of a log in a failure keeps. */
+const LOG_TAIL_LINES = 12;
+const LOG_TAIL_WIDTH = 200;
+
+/**
+ * The last lines of `text`, each cut at 200 characters, at most twelve, as one line with ` | ` between them. CI logs are
+ * public, so what is kept is redacted after the cap (R-26): a run of 32 or more word characters prints `[redacted]`.
+ */
+export function logTail(text: string): string {
+  return redact(
+    text
+      .split('\n')
+      .filter(line => line !== '')
+      .slice(-LOG_TAIL_LINES)
+      .map(line => cutTo(line, LOG_TAIL_WIDTH))
+      .join(' | '),
+    [],
+  );
+}
+
+/** Whether the agent gave its state to the page choice: `state` is what the wait for it returned. */
+export function answerOf(state: object | undefined): AgentAnswer {
+  return state === undefined ? 'gave no state' : 'gave its state';
+}
+
+/**
+ * What a failure says of the window's restart: the windows whose agent activated after its last deactivation, and the
+ * tail of the extension host's log, `exthost.log` in the folder above the one its last `activated` reported. `readLog`
+ * gives a file's text, or nothing when there is none.
+ */
+export function restartDescription(
+  own: ReadonlyArray<TimedEvent & {logFolder?: string}>,
+  others: ReadonlyMap<string, readonly TimedEvent[]>,
+  readLog: (file: string) => string | undefined,
+): string {
+  const logFolder = own.findLast(each => each.event === 'activated')?.logFolder;
+  const logText =
+    logFolder === undefined
+      ? undefined
+      : readLog(path.join(path.dirname(logFolder), 'exthost.log'));
+  return `activated since its last deactivation: ${JSON.stringify(activatedSinceDeactivation(own, others))}; its extension host log: ${
+    logText === undefined ? 'not found' : logTail(logText)
+  }`;
 }
 
 /**
