@@ -36,7 +36,7 @@ export interface EngineAddress {
 }
 
 /** What a rule does with a request it matches. */
-export type EngineAction =
+type EngineAction =
   | {readonly kind: 'relay'}
   | {readonly kind: 'delay'; readonly milliseconds: number}
   | {
@@ -195,12 +195,12 @@ function requestHead(incoming: IncomingMessage): string {
 }
 
 /** The path of `url` without its query and without the `/v<digits.digits>` prefix the client puts first. */
-export function rulePathOf(url: string): string {
+function rulePathOf(url: string): string {
   return (url.split('?')[0] ?? '').replace(/^\/v[0-9]+\.[0-9]+(?=\/)/, '');
 }
 
 /** `rawHeaders` (name, value, name, value ...) without the content length and the transfer encoding, which a changed body replaces. */
-export function headersWithoutLengths(rawHeaders: readonly string[]): string[] {
+function headersWithoutLengths(rawHeaders: readonly string[]): string[] {
   const kept: string[] = [];
   for (let index = 0; index + 1 < rawHeaders.length; index += 2) {
     const name = rawHeaders[index] ?? '';
@@ -215,7 +215,7 @@ export function headersWithoutLengths(rawHeaders: readonly string[]): string[] {
 const LISTING_PATH = /^\/containers\/json$/;
 
 /** The first rule of `rules` that applies to the request `method` `url`, or undefined. */
-export function ruleFor(
+function ruleFor(
   rules: readonly EngineRule[],
   method: string,
   url: string,
@@ -231,7 +231,7 @@ export function ruleFor(
 }
 
 /** `answer`'s body with the containers `keep` does not pass taken out, or the body itself when it is no JSON array. */
-export function filteredListing(
+function filteredListing(
   body: Buffer,
   keep: (container: Readonly<Record<string, unknown>>) => boolean,
 ): Buffer {
