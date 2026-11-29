@@ -565,8 +565,9 @@ runs once on the default host, in `pnpm test:acceptance:server`.
 
 `pnpm test:acceptance:variants` also runs the login-shell files once per shell (`HARNESS_HOST_SHELL` picks the shell; unset,
 all eight), each in its own mocha run on its own host: `server/login-shell-variant.test.ts` pins the shell the host
-reports, and `server/login-shells.test.ts`, `server/start.test.ts` and `server/shared-session.test.ts` prove that every
-session hands its commands to POSIX `sh` whatever the login shell is.
+reports, `server/login-shells.test.ts`, `server/start.test.ts` and `server/shared-session.test.ts` prove that every
+session hands its commands to POSIX `sh` whatever the login shell is, and `server/startup-runs.test.ts` counts how many
+times each of the shell's startup files runs on a connect, in the default mode and with the platform known.
 
 ### The Ubuntu 26.04 host
 
