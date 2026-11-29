@@ -32,7 +32,8 @@ if ! pinned_client_built; then
   work=$(mktemp -d)
   trap 'rm -rf "$work"' EXIT
   archive="$work/openssh-$OPENSSH_VERSION.tar.gz"
-  curl -fsSL -o "$archive" "https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-$OPENSSH_VERSION.tar.gz"
+  # seven tries, curl doubling its pause from 1 s (63 s in all), so a burst of the host's 5xx answers passes
+  curl -fsSL --retry 6 --retry-all-errors -o "$archive" "https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-$OPENSSH_VERSION.tar.gz"
   echo "$OPENSSH_SHA256  $archive" | sha256sum -c - >/dev/null || {
     echo "install-openssh: openssh-$OPENSSH_VERSION.tar.gz does not match its pinned sha256 $OPENSSH_SHA256" >&2
     exit 1

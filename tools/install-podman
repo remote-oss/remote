@@ -18,7 +18,18 @@
 # Rootless Podman then needs newuidmap and newgidmap setuid and subordinate ids for the user. On Ubuntu, the job lifts
 # the restriction on unprivileged user namespaces first (the workflow's AppArmor step). A pin change here is the only way
 # the installed Podman moves.
+# shellcheck disable=SC2034 # the apt step of tools/apt-install.sh reads the settings below
 set -euo pipefail
+
+# The apt step of the build's packages: the runner's Ubuntu sources alone, each download tried three times, and three
+# attempts within a time budget, as tools/start-display installs its own (tools/apt-install.sh). The rows of
+# tools/install-podman.test.ts point the folders elsewhere.
+APT_TOOL=install-podman
+APT_SOURCES=${INSTALL_PODMAN_APT_SOURCES:-/etc/apt}
+OS_RELEASE=${INSTALL_PODMAN_OS_RELEASE:-/etc/os-release}
+LOGS=${RUNNER_TEMP:-/tmp}
+# shellcheck source=tools/apt-install.sh
+source "${BASH_SOURCE[0]%/*}/apt-install.sh"
 
 PODMAN_VERSION=6.1.4
 PODMAN_SHA256_AMD64=9dd51073fac5a1742f88cf3caff5554615cb4d67ba554d25e8807be635547af5
@@ -53,7 +64,7 @@ if ! pinned_build_installed; then
   work=$(mktemp -d)
   trap 'rm -rf "$work"' EXIT
   archive="$work/podman-linux-$arch.tar.gz"
-  curl -fsSL -o "$archive" \
+  curl -fsSL --retry 6 --retry-all-errors -o "$archive" \
     "https://github.com/mgoltzsche/podman-static/releases/download/v$PODMAN_VERSION/podman-linux-$arch.tar.gz"
   echo "$sha256  $archive" | sha256sum -c - >/dev/null || {
     echo "install-podman: podman-static $PODMAN_VERSION ($arch) does not match its pinned sha256 $sha256" >&2
@@ -71,14 +82,14 @@ if ! pinned_build_installed; then
 
   # the podman binary itself, from source
   go_archive="$work/$GO_VERSION.linux-$arch.tar.gz"
-  curl -fsSL -o "$go_archive" "https://go.dev/dl/$GO_VERSION.linux-$arch.tar.gz"
+  curl -fsSL --retry 6 --retry-all-errors -o "$go_archive" "https://go.dev/dl/$GO_VERSION.linux-$arch.tar.gz"
   echo "$go_sha256  $go_archive" | sha256sum -c - >/dev/null || {
     echo "install-podman: $GO_VERSION ($arch) does not match its pinned sha256 $go_sha256" >&2
     exit 1
   }
   tar -xzf "$go_archive" -C "$work"
-  sudo DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y -qq \
-    libseccomp-dev libgpgme-dev pkg-config >/dev/null
+  isolated_sources
+  apt_install libseccomp-dev libgpgme-dev pkg-config
   source_folder="$work/podman-source"
   git init -q "$source_folder"
   git -C "$source_folder" fetch -q --depth 1 https://github.com/containers/podman "$PODMAN_COMMIT"
