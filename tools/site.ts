@@ -449,7 +449,15 @@ export function navigationOf(root: string): {
     }
     sidebar[`/${extension.route}/`] = pages
       .filter(page => page.page.startsWith(`${extension.route}/`))
-      .map(page => ({text: titleOf(root, page), link: routeOf(page.page)}));
+      .map(page => ({
+        // the extension's page and its guide are headed alike in the repository, so the sidebar names them by what they are
+        text: page.page.endsWith('/index.md')
+          ? page.page.includes('/guide/')
+            ? 'Guide'
+            : 'Overview'
+          : titleOf(root, page),
+        link: routeOf(page.page),
+      }));
   }
   return {
     // eslint-disable-next-line id-length -- VitePress's own name for the top bar

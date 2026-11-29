@@ -539,7 +539,7 @@ const PACKAGE_EXTENSIONS: ReadonlyMap<string, string> = new Map([
 /** The folder of the acceptance tests' own package. */
 const ACCEPTANCE = 'tests/acceptance';
 
-/** The folders pnpm-workspace.yaml must list for the graph to know every package. */
+/** The folders pnpm-workspace.yaml must list for the graph to know every package, the documentation site apart. */
 const WORKSPACE = ['packages/*', ACCEPTANCE];
 
 /** What the package reach reads: who uses each package folder, and who imports each source. */
@@ -588,11 +588,15 @@ function addTo(
  * them, and their fixtures' text is not an import.
  */
 export function sourceGraph(root: string): SourceGraph | undefined {
+  // The documentation site (`site/`) is a workspace package that no launch runs and that reaches no package, so the graph
+  // has nothing to learn from it.
   const listed = [
     ...readFileSync(path.join(root, 'pnpm-workspace.yaml'), 'utf8').matchAll(
       /^\s+-\s+(\S+)\s*$/gm,
     ),
-  ].map(match => String(match[1]));
+  ]
+    .map(match => String(match[1]))
+    .filter(folder => folder !== 'site');
   if (listed.join() !== WORKSPACE.join()) {
     return undefined;
   }

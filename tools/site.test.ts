@@ -379,16 +379,16 @@ describe('site (card #3382)', () => {
         ],
         {
           '/remote-ssh/': [
-            {text: 'Remote - SSH readme', link: '/remote-ssh/'},
-            {text: 'SSH guide', link: '/remote-ssh/guide/'},
+            {text: 'Overview', link: '/remote-ssh/'},
+            {text: 'Guide', link: '/remote-ssh/guide/'},
             {
               text: 'Getting started',
               link: '/remote-ssh/guide/getting-started',
             },
           ],
           '/dev-containers/': [
-            {text: 'Dev Containers readme', link: '/dev-containers/'},
-            {text: 'Containers guide', link: '/dev-containers/guide/'},
+            {text: 'Overview', link: '/dev-containers/'},
+            {text: 'Guide', link: '/dev-containers/guide/'},
           ],
         },
       ],

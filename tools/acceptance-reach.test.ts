@@ -576,6 +576,34 @@ describe('acceptance-reach: what a change to a package reaches (card tooling-169
     deepStrictEqual([byName, sourceGraph(root)], [[undefined], undefined]);
   });
 
+  /** A graph as text, its maps and sets written out, so that two graphs compare by what they hold. */
+  function plain(graph: ReturnType<typeof sourceGraph>): string {
+    return JSON.stringify(graph, (field, value: unknown) =>
+      value instanceof Map || value instanceof Set ? [...value] : value,
+    );
+  }
+
+  it('#3382: a workspace file that also lists the documentation site gives the same graph, and a different folder still leaves none', () => {
+    const without = sourceGraph(root);
+    write(
+      'pnpm-workspace.yaml',
+      'packages:\n  - packages/*\n  - tests/acceptance\n  - site\n',
+    );
+    const withSite = sourceGraph(root);
+    write(
+      'pnpm-workspace.yaml',
+      'packages:\n  - packages/*\n  - tests/acceptance\n  - extras\n',
+    );
+    deepStrictEqual(
+      [
+        plain(withSite) === plain(without),
+        without !== undefined,
+        sourceGraph(root),
+      ],
+      [true, true, undefined],
+    );
+  });
+
   it('tooling-169: in the repository, remote-containers reaches the launches that install Dev Containers, lib-wsl those and the ones that install WSL, and lib-host every launch', () => {
     const launches = launchesOf(REPOSITORY_ROOT);
     const graph = sourceGraph(REPOSITORY_ROOT);
