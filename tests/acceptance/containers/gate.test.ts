@@ -51,7 +51,7 @@ import type {EngineRule} from '../../../tools/engine-stand-in.ts';
 /** The engine of a row whose every call but the ping and the version check waits `milliseconds`. */
 function slowEngine(milliseconds: number): EngineRule[] {
   return [
-    {name: 'ping', method: 'GET', path: /^\/_ping$/, action: {kind: 'relay'}},
+    {name: 'ping', method: '*', path: /^\/_ping$/, action: {kind: 'relay'}},
     {
       name: 'version',
       method: 'GET',
