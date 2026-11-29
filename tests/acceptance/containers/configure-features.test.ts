@@ -42,6 +42,7 @@ import {
   toggleQuickPickRow,
   waitForDialog,
 } from '../windows/renderer.ts';
+import {editorFolderOf} from '../windows/editor-folder.ts';
 import {coreButtons} from '../windows/platform-forms.ts';
 import {
   FEATURES_PLACEHOLDER,
@@ -542,7 +543,7 @@ describe('Configure Container Features: its file (card containers-150, part B)',
     writeFileSync(stored, '{"image": "x"}\n');
     writeFileSync(
       path.join(slot, '.devcontainer-internal.json'),
-      `// Maintained by the Dev Container extension\n${JSON.stringify({rootFolder: folder})}\n`,
+      `// Maintained by the Dev Container extension\n${JSON.stringify({rootFolder: editorFolderOf(folder)})}\n`,
     );
     const before = treeOf(folder);
     const window = await openFolderWindow(folder);

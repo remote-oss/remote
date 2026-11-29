@@ -161,7 +161,7 @@ async function containersOf(folder: string): Promise<string[]> {
     '--all',
     '--quiet',
     '--filter',
-    `label=devcontainer.local_folder=${folder}`,
+    `label=devcontainer.local_folder=${editorFolderOf(folder)}`,
   ]);
   return stdout.split('\n').filter(line => line !== '');
 }
