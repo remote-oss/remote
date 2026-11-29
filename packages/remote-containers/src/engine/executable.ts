@@ -1,4 +1,4 @@
-import {type HostPath, hostPathOfFolder, WINDOWS_PATHS} from '../host-path.ts';
+import {type HostPath, hostPathOf, hostPathOfFolder} from '../host-path.ts';
 
 /** The program a check spawns, or the news that the written value names none. */
 export type Executable =
@@ -39,13 +39,13 @@ function relativeOn(paths: HostPath, written: string): boolean {
  * shell reads it. An absolute or bare name is spawned as written (a bare name is searched for on the PATH by the
  * spawn). A relative one is resolved against `base` by the rules of the host that holds it, so a Windows folder takes
  * `\` as well as `/`, and a POSIX folder, a WSL one in a Windows UI included, only `/`. With no `base`, a value that
- * holds a separator of either host and is absolute on neither has no program: Windows' rules hold POSIX's, so it is
- * relative on Windows, and on any other host it is relative or names no program found there. An empty or absent value
- * names `defaultProgram`.
+ * is relative by the rules of the host on `platform`, where the program would run, has no program. An empty or absent
+ * value names `defaultProgram`.
  */
 export function executableOf(
   value: unknown,
   base: string | undefined,
+  platform: string,
   defaultProgram: string = DEFAULT_PROGRAM,
 ): Executable {
   const written =
@@ -54,7 +54,7 @@ export function executableOf(
     return {kind: 'spawn', file: written, written};
   }
   if (base === undefined) {
-    return relativeOn(WINDOWS_PATHS, written)
+    return relativeOn(hostPathOf(platform), written)
       ? {kind: 'notFound', written}
       : {kind: 'spawn', file: written, written};
   }

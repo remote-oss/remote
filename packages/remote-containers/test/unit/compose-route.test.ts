@@ -38,6 +38,7 @@ async function resolve(options: {
   const files: string[] = [];
   const route = await composeRouteOf(
     {
+      platform: 'linux',
       docker:
         options.plugin === undefined
           ? undefined

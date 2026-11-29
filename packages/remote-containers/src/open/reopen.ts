@@ -133,6 +133,7 @@ export function reopenHandlersOf(
     const executable = executableOf(
       ports.settings.dockerPath(),
       folder,
+      ports.platform,
     ) as Extract<Executable, {kind: 'spawn'}>;
     const {choice, progress} = await chooseOrAuthor(
       ports,

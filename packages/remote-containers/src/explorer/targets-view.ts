@@ -187,7 +187,7 @@ function childrenOf(
 export function engineOfWindow(
   ports: Pick<
     TargetsViewPorts,
-    'dockerPath' | 'folders' | 'engineFor' | 'trusted'
+    'dockerPath' | 'folders' | 'engineFor' | 'trusted' | 'platform'
   >,
   held: HeldConnection | undefined,
 ): EngineHost | undefined {
@@ -197,6 +197,7 @@ export function engineOfWindow(
   const executable = executableOf(
     ports.dockerPath(),
     ports.trusted() ? ports.folders()[0] : undefined,
+    ports.platform,
   );
   return executable.kind === 'spawn'
     ? ports.engineFor(executable.file)

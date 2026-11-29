@@ -384,5 +384,6 @@ export function hostPathOfFolder(folder: string): HostPath;
   - the store slot of a folder (F-0302 BR-4);
   - a relative `dev.containers.dockerPath` (F-0201 AC-55): it's relative when it holds the separator of the host that
     holds the trusted folder and isn't absolute by that host's rule, and it's resolved by that host's rules. With no
-    trusted folder, a value that holds a separator of either host and is absolute on neither names no program; Windows'
-    rules hold POSIX's, so this is `WINDOWS_PATHS`' relative test, and no module reads the platform for it.
+    trusted folder, it's read by the rules of the platform the program runs on, `hostPathOf(platform)`. The platform
+    comes from the composition root through each caller's ports (ADR-0013): `C:/x` is absolute on Windows and relative
+    on Linux and macOS, where it names no program.
