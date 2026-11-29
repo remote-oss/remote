@@ -130,6 +130,18 @@ describe('the environment of an account whose login shell is bash (card connect-
     }
   });
 
+  it("#3368 (alpine-read): on the Alpine host, whose login bash reads no startup file on a connect with no command, a .bash_profile that reads a line doesn't run on the connect, so the window connects", async () => {
+    await freshServer(USER);
+    await removeHomeFiles(USER, '.bash_login', '.profile', '.bashrc');
+    await writeHomeFile(USER, '.bash_profile', 'read answer\n');
+    try {
+      await openAccountWindow('c3368-read');
+    } finally {
+      await closeWindow('c3368-read').catch(() => undefined);
+      await removeHomeFiles(USER, '.bash_profile');
+    }
+  });
+
   it('F-2508 AC-7 (c125-injection): the documented VSCODE_INJECTION condition of ~/.bashrc matches while a VS Code terminal starts', async () => {
     await freshServer(USER);
     await removeHomeFiles(USER, '.bash_profile', '.bash_login', '.profile');

@@ -685,7 +685,7 @@ describe('connection handler (contracts §4 S9)', () => {
           `${PROBE}exit 1\n`,
           `${PROBE}exit 1\n`,
           [
-            "the platform probe's first line got no answer: a startup file on the host read the session's input",
+            "the host's shell did not answer the first line of the platform check: its startup files may have read the connection's input",
           ],
           [],
         ],

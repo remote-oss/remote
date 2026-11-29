@@ -590,7 +590,7 @@ export class ConnectionHandler implements MessageHandler {
             void session.write(probeHandOverLine(nonce, opening.posix.program));
           } else if (found === 'swallowed') {
             this.options.logLine(
-              "the platform probe's first line got no answer: a startup file on the host read the session's input",
+              "the host's shell did not answer the first line of the platform check: its startup files may have read the connection's input",
             );
             phase = 'ending';
             void session.write('exit 1\n');
