@@ -18,6 +18,7 @@ import path from 'node:path';
 import {buffer} from 'node:stream/consumers';
 import {
   distroPathOf,
+  type EngineRule,
   longPath,
   rewriteCreate,
   type StandIn,
@@ -650,6 +651,257 @@ describe('the engine stand-in’s command line (card #2511)', () => {
       await standIn.close();
       rmSync(folder, {recursive: true});
       await closed(engine.server);
+    }
+  });
+});
+
+describe('the engine stand-in’s rules (card #3421)', () => {
+  const LISTING = [
+    {Names: ['/a'], Labels: {group: 'one'}},
+    {Names: ['/b'], Labels: {group: 'two'}},
+    {Names: ['/c'], Labels: {group: 'one'}},
+  ];
+  const lines: string[] = [];
+  let engine: Awaited<ReturnType<typeof fakeEngine>>;
+  let standIn: StandIn | undefined;
+
+  beforeEach(async () => {
+    lines.length = 0;
+    engine = await fakeEngine((asked, response) => {
+      if (asked.url.split('?')[0]?.endsWith('/containers/json') === true) {
+        response.writeHead(200, {
+          'content-type': 'application/json',
+          'x-engine': 'kept',
+        });
+        response.end(JSON.stringify(LISTING));
+      } else {
+        response.writeHead(201, {'content-type': 'application/json'});
+        response.end(`{"answered":"${asked.url}"}`);
+      }
+    });
+  });
+
+  afterEach(async () => {
+    await standIn?.close();
+    standIn = undefined;
+    await closed(engine.server);
+  });
+
+  /** A stand-in over the fake engine with `rules`. */
+  async function withRules(rules: readonly EngineRule[]): Promise<string> {
+    standIn = await startStandIn(
+      {host: '127.0.0.1', port: engine.port},
+      {report: line => lines.push(line), longPathOf, rules},
+    );
+    return standIn.address;
+  }
+
+  function keepGroupOne(container: Readonly<Record<string, unknown>>): boolean {
+    return (container.Labels as {group?: string}).group === 'one';
+  }
+
+  it('#3421: a delay rule waits its milliseconds before the request reaches the engine, and says so in one line', async () => {
+    const address = await withRules([
+      {
+        name: 'slow',
+        method: '*',
+        path: /^\/info$/,
+        action: {kind: 'delay', milliseconds: 300},
+      },
+    ]);
+    const started = Date.now();
+    const answered = await through(address, 'GET', '/info');
+    deepStrictEqual(
+      [
+        answered.status,
+        Date.now() - started >= 280,
+        engine.asked.map(each => each.url),
+        lines,
+      ],
+      [201, true, ['/info'], [`engine-stand-in: rule slow: GET /info`]],
+    );
+  });
+
+  it('#3421: a filterContainers rule keeps the containers it passes, sets the content length, and keeps the status and the other headers', async () => {
+    const address = await withRules([
+      {
+        name: 'listing',
+        method: 'GET',
+        path: /^\/containers\/json$/,
+        action: {kind: 'filterContainers', keep: keepGroupOne},
+      },
+    ]);
+    const answered = await new Promise<{
+      status: number;
+      length: string | undefined;
+      engine: string | undefined;
+      body: string;
+    }>((resolve, reject) => {
+      const sent = request(
+        new URL('/containers/json?all=1', address.replace('tcp:', 'http:')),
+        answer => {
+          void buffer(answer).then(text => {
+            resolve({
+              status: Number(answer.statusCode),
+              length: answer.headers['content-length'],
+              engine: answer.headers['x-engine'] as string | undefined,
+              body: text.toString('utf8'),
+            });
+          }, reject);
+        },
+      );
+      sent.on('error', reject);
+      sent.end();
+    });
+    const expected = JSON.stringify([LISTING[0], LISTING[2]]);
+    deepStrictEqual(answered, {
+      status: 200,
+      length: String(Buffer.byteLength(expected)),
+      engine: 'kept',
+      body: expected,
+    });
+  });
+
+  it('#3421: a filterContainers rule leaves any other request alone, and a listing that is no array as it is', async () => {
+    const address = await withRules([
+      {
+        name: 'listing',
+        method: '*',
+        path: /./,
+        action: {kind: 'filterContainers', keep: () => false},
+      },
+    ]);
+    const other = await through(address, 'GET', '/info');
+    deepStrictEqual([other.body, lines], ['{"answered":"/info"}', []]);
+  });
+
+  it('#3421: a path is matched without its version prefix and its query, with and without the prefix', async () => {
+    const address = await withRules([
+      {
+        name: 'ping',
+        method: 'GET',
+        path: /^\/_ping$/,
+        action: {kind: 'delay', milliseconds: 1},
+      },
+    ]);
+    await through(address, 'GET', '/v1.52/_ping?x=1');
+    await through(address, 'GET', '/_ping');
+    await through(address, 'GET', '/v1.52/_pingx');
+    deepStrictEqual(lines, [
+      'engine-stand-in: rule ping: GET /v1.52/_ping?x=1',
+      'engine-stand-in: rule ping: GET /_ping',
+    ]);
+  });
+
+  it('#3421: the method of a rule is matched, and a request no rule matches reaches the engine unchanged, byte for byte', async () => {
+    const address = await withRules([
+      {
+        name: 'only-get',
+        method: 'GET',
+        path: /./,
+        action: {kind: 'delay', milliseconds: 1},
+      },
+    ]);
+    const answered = await through(
+      address,
+      'POST',
+      '/containers/abc/start',
+      '{"a": 1}',
+    );
+    deepStrictEqual(
+      [
+        answered.body,
+        engine.asked.map(each => [each.method, each.url, each.body]),
+        lines,
+      ],
+      [
+        '{"answered":"/containers/abc/start"}',
+        [['POST', '/containers/abc/start', '{"a": 1}']],
+        [],
+      ],
+    );
+  });
+
+  it('#3421: the first rule that matches wins: a relay rule before a delay on the same path exempts it', async () => {
+    const address = await withRules([
+      {
+        name: 'exempt',
+        method: 'GET',
+        path: /^\/version$/,
+        action: {kind: 'relay'},
+      },
+      {
+        name: 'slow',
+        method: '*',
+        path: /./,
+        action: {kind: 'delay', milliseconds: 400},
+      },
+    ]);
+    const started = Date.now();
+    await through(address, 'GET', '/version');
+    const exempt = Date.now() - started;
+    await through(address, 'GET', '/info');
+    deepStrictEqual(
+      [exempt < 300, lines],
+      [
+        true,
+        [
+          'engine-stand-in: rule exempt: GET /version',
+          'engine-stand-in: rule slow: GET /info',
+        ],
+      ],
+    );
+  });
+
+  it('#3421: an upgraded stream meets no rule', async () => {
+    const upgrading = createServer();
+    upgrading.on('upgrade', (incoming: IncomingMessage, socket: Socket) => {
+      socket.write(
+        'HTTP/1.1 101 UPGRADED\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\n',
+      );
+      socket.end(`bye ${String(incoming.url)}`);
+    });
+    await new Promise<void>(resolve =>
+      upgrading.listen(0, '127.0.0.1', resolve),
+    );
+    const rules: EngineRule[] = [
+      {
+        name: 'slow',
+        method: '*',
+        path: /./,
+        action: {kind: 'delay', milliseconds: 5000},
+      },
+    ];
+    const upgradingStandIn = await startStandIn(
+      {host: '127.0.0.1', port: (upgrading.address() as AddressInfo).port},
+      {report: line => lines.push(line), longPathOf, rules},
+    );
+    try {
+      const started = Date.now();
+      const statuses: Array<number | undefined> = [];
+      const socket = await new Promise<Socket>((resolve, reject) => {
+        const sent = request(
+          new URL(
+            '/exec/abc/start',
+            upgradingStandIn.address.replace('tcp:', 'http:'),
+          ),
+          {method: 'POST', headers: {Connection: 'Upgrade', Upgrade: 'tcp'}},
+        );
+        sent.on('upgrade', (answer, upgraded: Socket) => {
+          statuses.push(answer.statusCode);
+          resolve(upgraded);
+        });
+        sent.on('error', reject);
+        sent.end();
+      });
+      socket.destroy();
+      deepStrictEqual(
+        [Date.now() - started < 3000, statuses, lines],
+        [true, [101], []],
+      );
+    } finally {
+      await upgradingStandIn.close();
+      await closed(upgrading);
     }
   });
 });
