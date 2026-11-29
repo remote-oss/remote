@@ -15,6 +15,12 @@ export interface HostPath {
   nameOf(value: string): string;
   /** Whether `left` and `right` name the same place on the host. */
   equal(left: string, right: string): boolean;
+  /** Whether `value` holds a separator of the host. */
+  holdsSeparator(value: string): boolean;
+  /** Whether `value` is absolute by the host's rule. */
+  isAbsolute(value: string): boolean;
+  /** `relative` resolved against the absolute `base`, as the host resolves it. */
+  resolve(base: string, relative: string): string;
 }
 
 /** The last non-empty segment of `value` between `separators`, or the value itself when it has none. */
@@ -37,6 +43,9 @@ export const WINDOWS_PATHS: HostPath = {
   join: (...parts) => path.win32.join(...parts),
   nameOf: value => lastSegment(value, /[\\/]/),
   equal: (left, right) => windowsKey(left) === windowsKey(right),
+  holdsSeparator: value => /[\\/]/.test(value),
+  isAbsolute: value => path.win32.isAbsolute(value),
+  resolve: (base, relative) => path.win32.resolve(base, relative),
 };
 
 /** The paths of a POSIX host. */
@@ -44,6 +53,9 @@ export const POSIX_PATHS: HostPath = {
   join: (...parts) => path.posix.join(...parts),
   nameOf: value => lastSegment(value, /\//),
   equal: (left, right) => left === right,
+  holdsSeparator: value => value.includes('/'),
+  isAbsolute: value => path.posix.isAbsolute(value),
+  resolve: (base, relative) => path.posix.resolve(base, relative),
 };
 
 /** The paths of the UI's own host, for the platform the editor's UI runs on. */

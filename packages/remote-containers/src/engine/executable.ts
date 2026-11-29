@@ -1,4 +1,4 @@
-import path from 'node:path';
+import {hostPathOf, hostPathOfFolder} from '../host-path.ts';
 
 /** The program a check spawns, or the news that the written value names none. */
 export type Executable =
@@ -29,19 +29,22 @@ export function engineBaseOf(window: WindowFolder): string | undefined {
 /**
  * The program that `dev.containers.dockerPath` names. The value is literal: nothing is expanded or split, and no
  * shell reads it. An absolute or bare name is spawned as written (a bare name is searched for on the PATH by the
- * spawn); a relative one, which holds a separator of the host's `paths` (on Windows `\` as well as `/`), is resolved
- * against `base`, and has no program when there is none. An empty or absent value names `defaultProgram`.
+ * spawn); a relative one, which holds a separator of the host that holds `base` (of a Windows folder `\` as well as
+ * `/`), is resolved against `base` by that host's rules, and has no program when there is none, when it's read by the
+ * rules of the host on `platform`. An empty or absent value names `defaultProgram`.
  */
 export function executableOf(
   value: unknown,
   base: string | undefined,
   defaultProgram: string = DEFAULT_PROGRAM,
-  paths: path.PlatformPath = path,
+  platform: string = process.platform,
 ): Executable {
   const written =
     typeof value === 'string' && value !== '' ? value : defaultProgram;
+  const paths =
+    base === undefined ? hostPathOf(platform) : hostPathOfFolder(base);
   const relative =
-    (written.includes('/') || written.includes(paths.sep)) &&
+    paths.holdsSeparator(written) &&
     !paths.isAbsolute(written) &&
     !isShellForm(written);
   if (!relative) {

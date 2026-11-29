@@ -1,5 +1,4 @@
 import {deepStrictEqual} from 'node:assert';
-import path from 'node:path';
 import {engineBaseOf, executableOf} from '../../src/engine/executable.ts';
 
 describe('the executable of dev.containers.dockerPath', () => {
@@ -55,51 +54,58 @@ describe('the base of a relative dockerPath (card containers-142, F-0201 AC-55)'
 });
 
 describe('the executable of dev.containers.dockerComposePath', () => {
-  it('F-0201 AC-55: on a Windows host a value with a backslash is relative to the base, as one with a slash is, and a drive or rooted path is spawned as written', () => {
+  it('F-0201 AC-55: with a Windows folder as the base, a value with a backslash is relative to it, as one with a slash is, and a drive or rooted path is spawned as written', () => {
+    const base = 'c:\\Users\\u\\proj';
+    const values = [
+      'tools\\dk.exe',
+      'tools/dk.exe',
+      'C:\\Program Files\\Docker\\docker.exe',
+      'C:/docker/docker.exe',
+      '\\tools\\dk.exe',
+      'docker',
+    ];
+    const files = [
+      'c:\\Users\\u\\proj\\tools\\dk.exe',
+      'c:\\Users\\u\\proj\\tools\\dk.exe',
+      'C:\\Program Files\\Docker\\docker.exe',
+      'C:/docker/docker.exe',
+      '\\tools\\dk.exe',
+      'docker',
+    ];
+    deepStrictEqual(
+      values.map(value => executableOf(value, base, 'docker', 'win32')),
+      values.map((value, index) => ({
+        kind: 'spawn',
+        file: files[index],
+        written: value,
+      })),
+    );
+  });
+
+  it("F-0201 AC-55: in a Windows UI a POSIX folder, such as a WSL folder, is the base by its own host's rules, and a backslash there is part of a bare name", () => {
     deepStrictEqual(
       [
-        'tools\\dk.exe',
-        'tools/dk.exe',
-        'C:\\Program Files\\Docker\\docker.exe',
-        'C:/docker/docker.exe',
-        '\\tools\\dk.exe',
-        'docker',
-      ].map(value =>
-        executableOf(value, 'c:\\Users\\u\\proj', 'docker', path.win32),
-      ),
+        executableOf('tools/dk', '/home/u/proj', 'docker', 'win32'),
+        executableOf('tools\\dk', '/home/u/proj', 'docker', 'win32'),
+      ],
       [
-        {
-          kind: 'spawn',
-          file: 'c:\\Users\\u\\proj\\tools\\dk.exe',
-          written: 'tools\\dk.exe',
-        },
-        {
-          kind: 'spawn',
-          file: 'c:\\Users\\u\\proj\\tools\\dk.exe',
-          written: 'tools/dk.exe',
-        },
-        {
-          kind: 'spawn',
-          file: 'C:\\Program Files\\Docker\\docker.exe',
-          written: 'C:\\Program Files\\Docker\\docker.exe',
-        },
-        {
-          kind: 'spawn',
-          file: 'C:/docker/docker.exe',
-          written: 'C:/docker/docker.exe',
-        },
-        {kind: 'spawn', file: '\\tools\\dk.exe', written: '\\tools\\dk.exe'},
-        {kind: 'spawn', file: 'docker', written: 'docker'},
+        {kind: 'spawn', file: '/home/u/proj/tools/dk', written: 'tools/dk'},
+        {kind: 'spawn', file: 'tools\\dk', written: 'tools\\dk'},
       ],
     );
   });
 
-  it('F-0201 AC-55: on a POSIX host a backslash is part of a bare name, not a separator', () => {
-    deepStrictEqual(executableOf('tools\\dk', '/w/p', 'docker', path.posix), {
-      kind: 'spawn',
-      file: 'tools\\dk',
-      written: 'tools\\dk',
-    });
+  it('F-0201 AC-55: with no base, a value is read by the rules of the host the program would run on: a backslash is a separator on Windows only', () => {
+    deepStrictEqual(
+      [
+        executableOf('tools\\dk.exe', undefined, 'docker', 'win32'),
+        executableOf('tools\\dk', undefined, 'docker', 'linux'),
+      ],
+      [
+        {kind: 'notFound', written: 'tools\\dk.exe'},
+        {kind: 'spawn', file: 'tools\\dk', written: 'tools\\dk'},
+      ],
+    );
   });
 
   it('F-0201 AC-44: an empty or absent value names the default program given, and a written one is itself', () => {

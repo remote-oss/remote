@@ -55,6 +55,39 @@ describe("a host's paths", () => {
     );
   });
 
+  it('each host tells a separator and an absolute path by its own rule, and resolves against a base as it does', () => {
+    deepStrictEqual(
+      [
+        ['tools\\dk.exe', 'tools/dk', 'docker'].map(value => [
+          WINDOWS_PATHS.holdsSeparator(value),
+          POSIX_PATHS.holdsSeparator(value),
+        ]),
+        ['C:\\x', 'C:/x', '\\x', '/x', 'x\\y'].map(value => [
+          WINDOWS_PATHS.isAbsolute(value),
+          POSIX_PATHS.isAbsolute(value),
+        ]),
+        WINDOWS_PATHS.resolve('c:\\w\\p', 'tools/dk.exe'),
+        POSIX_PATHS.resolve('/w/p', 'tools/../dk'),
+      ],
+      [
+        [
+          [true, false],
+          [true, true],
+          [false, false],
+        ],
+        [
+          [true, false],
+          [true, false],
+          [true, false],
+          [true, true],
+          [false, false],
+        ],
+        'c:\\w\\p\\tools\\dk.exe',
+        '/w/p/dk',
+      ],
+    );
+  });
+
   it("the UI's platform picks its paths, and a folder's form picks the paths of the host that holds it", () => {
     deepStrictEqual(
       [

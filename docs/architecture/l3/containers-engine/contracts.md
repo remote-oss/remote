@@ -361,6 +361,9 @@ export interface HostPath {
   join(...parts: string[]): string;
   nameOf(value: string): string;
   equal(left: string, right: string): boolean;
+  holdsSeparator(value: string): boolean;
+  isAbsolute(value: string): boolean;
+  resolve(base: string, relative: string): string;
 }
 export const WINDOWS_PATHS: HostPath;
 export const POSIX_PATHS: HostPath;
@@ -378,4 +381,7 @@ export function hostPathOfFolder(folder: string): HostPath;
   view's rows and the Details title.
 - `hostPathOfFolder(folder)` tells the host from the folder's form, used where the folder itself is at hand:
   - configuration discovery's files (F-0301), whose `relative` keeps `/`;
-  - the store slot of a folder (F-0302 BR-4).
+  - the store slot of a folder (F-0302 BR-4);
+  - a relative `dev.containers.dockerPath` (F-0201 AC-55): it's relative when it holds the separator of the host that
+    holds the trusted folder, and isn't absolute by that host's rule, and it's resolved by that host's rules. With no
+    trusted folder, it's read by the rules of the host the program would run on, `hostPathOf(platform)`.
