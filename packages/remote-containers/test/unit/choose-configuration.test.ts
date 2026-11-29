@@ -10,6 +10,7 @@ import {
 } from '../../src/config/choose-configuration.ts';
 import type {FirstCheckResult} from '../../src/engine/preflight.ts';
 import {type Pending, pendingOf, settled, unhandledDuring} from './pending.ts';
+import {hostPathOfFolder} from '../../src/host-path.ts';
 
 const FOLDER = '/w/p';
 const DOCKER = '/usr/bin/docker';
@@ -21,6 +22,8 @@ const NEVER = new AbortController().signal;
 
 /** What a row steers and what the fakes recorded. */
 interface Scene {
+  /** The folder the command runs on. */
+  folder: string;
   /** The content of each file, by its path relative to the folder. */
   contents: Record<string, string>;
   /** What the picker answers. */
@@ -72,6 +75,7 @@ function configurationOf(workspaceFolder: string): ConfigurationResult {
 
 function sceneOf(contents: Scene['contents']): Scene {
   return {
+    folder: FOLDER,
     contents,
     answer: {kind: 'picked', index: 0},
     errorAnswer: undefined,
@@ -101,11 +105,11 @@ function listing(scene: Scene): Record<string, Array<[string, string]>> {
   const tree: Record<string, Array<[string, string]>> = {};
   for (const relative of Object.keys(scene.contents)) {
     const parts = relative.split('/');
-    let folder = FOLDER;
+    let folder = scene.folder;
     parts.forEach((part, index) => {
       const last = index === parts.length - 1;
       (tree[folder] ??= []).push([part, last ? 'file' : 'folder']);
-      folder = `${folder}/${part}`;
+      folder = hostPathOfFolder(scene.folder).join(folder, part);
     });
   }
   for (const [folder, entries] of Object.entries(tree)) {
@@ -129,7 +133,7 @@ async function choose(
   const tree = listing(scene);
   return chooseConfiguration(
     {
-      folder: FOLDER,
+      folder: scene.folder,
       dockerPath: DOCKER,
       mountGitWorktreeCommonDir: scene.mountGitWorktreeCommonDir,
       features: {defaultFeatures: {}, lockfile: true},
@@ -1373,6 +1377,24 @@ describe('choosing the configuration while the engine is checked (card container
         ['Select Configuration'],
         [[ALPHA, `${BETA} (Current)`]],
       ],
+    );
+  });
+
+  it('F-0407 AC-2, AC-19: a Windows folder marks the connected configuration whatever the case and separators it is named with, and a POSIX one only exactly', async () => {
+    const windows = sceneOf({[ALPHA]: IMAGE, [BETA]: IMAGE});
+    windows.folder = 'c:\\Users\\u\\proj';
+    await choose(windows, undefined, {
+      current: 'C:/Users/U/Proj/.devcontainer/b/devcontainer.json',
+      reconnectCurrent: false,
+    });
+    const posix = sceneOf({[ALPHA]: IMAGE, [BETA]: IMAGE});
+    await choose(posix, undefined, {
+      current: `${FOLDER.toUpperCase()}/${BETA}`,
+      reconnectCurrent: false,
+    });
+    deepStrictEqual(
+      [descriptionsOf(windows), descriptionsOf(posix)],
+      [[[ALPHA, `${BETA} (Current)`]], [[ALPHA, BETA]]],
     );
   });
 
