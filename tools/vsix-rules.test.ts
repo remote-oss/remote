@@ -1,4 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
+import {existsSync, readFileSync, readdirSync} from 'node:fs';
+import path from 'node:path';
 import {EDITOR_ENGINE} from './editor-floor.ts';
 import {
   BASE_BUNDLE_LEFT_OUT,
@@ -7,6 +9,7 @@ import {
   SHIPPED_EXTENSION_IDS,
   vsixProblems,
 } from './vsix-rules.ts';
+import {REPOSITORY_ROOT} from './repository.ts';
 
 describe('vsix-rules', () => {
   const manifest = {
@@ -68,6 +71,37 @@ describe('vsix-rules', () => {
       [
         ['packages/remote-ssh: the license is not MIT'],
         ['packages/remote-ssh: the license is not MIT'],
+      ],
+    );
+  });
+
+  it('ruling-3397-store-pages: a MAINTAINERS.md in the VSIX, at its root or below, is a problem, and the package folders hold one each beside a README with no maintainers block', () => {
+    const packages = path.join(REPOSITORY_ROOT, 'packages');
+    // The extensions' READMEs are store pages; the libraries' are the repository's own.
+    const folders = readdirSync(packages).filter(
+      folder =>
+        folder.startsWith('remote-') &&
+        existsSync(path.join(packages, folder, 'README.md')),
+    );
+    deepStrictEqual(
+      [
+        vsixProblems('remote-ssh', manifest, [...files, 'MAINTAINERS.md']),
+        vsixProblems('remote-ssh', manifest, [...files, 'docs/MAINTAINERS.md']),
+        folders.filter(folder =>
+          readFileSync(
+            path.join(packages, folder, 'README.md'),
+            'utf8',
+          ).includes('For maintainers'),
+        ),
+        folders.filter(
+          folder => !existsSync(path.join(packages, folder, 'MAINTAINERS.md')),
+        ),
+      ],
+      [
+        ['packages/remote-ssh: the VSIX holds MAINTAINERS.md'],
+        ['packages/remote-ssh: the VSIX holds docs/MAINTAINERS.md'],
+        [],
+        [],
       ],
     );
   });
@@ -305,6 +339,28 @@ describe('vsix-rules', () => {
         [],
       ],
     );
+  });
+
+  it('ruling-3373-readmes: each README icon under assets/icons/ is the byte-for-byte copy of its package icon, and no package icon lacks its copy', () => {
+    const copies = path.join(REPOSITORY_ROOT, 'assets', 'icons');
+    const packages = path.join(REPOSITORY_ROOT, 'packages');
+    // remote-server's package icon comes with its package (#3355); until then its README copy is the only one.
+    const ofPackages = readdirSync(packages).filter(folder =>
+      existsSync(path.join(packages, folder, 'icon.png')),
+    );
+    const differing = readdirSync(copies)
+      .map(file => file.replace(/\.png$/, ''))
+      .filter(folder => existsSync(path.join(packages, folder, 'icon.png')))
+      .filter(
+        folder =>
+          !readFileSync(path.join(copies, `${folder}.png`)).equals(
+            readFileSync(path.join(packages, folder, 'icon.png')),
+          ),
+      );
+    const missing = ofPackages.filter(
+      folder => !existsSync(path.join(copies, `${folder}.png`)),
+    );
+    deepStrictEqual([differing, missing], [[], []]);
   });
 
   it('tooling-95: the banner colour table is the user icon table, all seven extensions', () => {
