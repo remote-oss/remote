@@ -20,7 +20,7 @@ describe("a host's paths", () => {
           'c:/Users/u/fwd',
           'c:\\Users\\u\\mix/sub',
           '\\',
-        ].map(WINDOWS_PATHS.nameOf),
+        ].map(value => WINDOWS_PATHS.nameOf(value)),
         [
           ['c:\\Users\\u\\proj', 'C:\\Users\\U\\Proj'],
           ['c:\\Users\\u\\proj', 'c:/Users/u/proj'],
@@ -39,8 +39,8 @@ describe("a host's paths", () => {
     deepStrictEqual(
       [
         POSIX_PATHS.join('/home/u/proj', '.devcontainer', 'devcontainer.json'),
-        ['/tmp/proj/', '/tmp/a\\b', 'c:\\Users\\u\\win', '/'].map(
-          POSIX_PATHS.nameOf,
+        ['/tmp/proj/', '/tmp/a\\b', 'c:\\Users\\u\\win', '/'].map(value =>
+          POSIX_PATHS.nameOf(value),
         ),
         [
           ['/home/u/proj', '/home/u/proj'],
