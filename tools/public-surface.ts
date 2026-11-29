@@ -26,12 +26,8 @@ const PACKAGE_FILES =
 /** The package's icon source beside its shipped PNG: text, so it is scanned like the shipped text; the PNG is binary and no scan reads it. */
 const PACKAGE_ICON_SOURCE = /^icon\.svg$/;
 
-/**
- * The texts at the repository root that a user reads: the README and the contributing guide. DEVELOPMENT.md is not on
- * the list yet: two words of the user's own text trip the scan (ruling-3373-readmes: their text is not edited), so it
- * joins when the user has answered.
- */
-const ROOT_TEXTS = ['README.md', 'CONTRIBUTING.md'];
+/** The texts at the repository root that a user reads: the README, the contributing guide and the development guide. */
+const ROOT_TEXTS = ['README.md', 'CONTRIBUTING.md', 'DEVELOPMENT.md'];
 
 /** The folders of a package whose files all ship. */
 const PACKAGE_FOLDERS = ['l10n', 'syntaxes', 'translations'];

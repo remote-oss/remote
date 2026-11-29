@@ -235,6 +235,16 @@ describe('public-surface', () => {
     );
   });
 
+  it('reports process wording in DEVELOPMENT.md', () => {
+    workspace.write('DEVELOPMENT.md', 'Line one.\nAsk the worker.\n');
+    deepStrictEqual(
+      checkPublicSurface(workspace.root).map(problem =>
+        problem.slice(0, problem.indexOf(' is wording')),
+      ),
+      ["DEVELOPMENT.md:2: 'worker'"],
+    );
+  });
+
   it('reports process wording in the metadata of an SVG under assets/, at any depth, and leaves a PNG alone', () => {
     workspace.write(
       'assets/hero.svg',
