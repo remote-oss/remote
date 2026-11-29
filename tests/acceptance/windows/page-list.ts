@@ -206,6 +206,34 @@ export async function stateOrComeBack<State>(
   }
 }
 
+/** How often a page choice that waits for the agent checks whether the window has come back, in milliseconds. */
+const WINDOW_WATCH_MILLISECONDS = 200;
+
+/**
+ * What a page choice goes on with after asking window `window`'s agent for its state: the state, or nothing, which ends
+ * this attempt so that the next one starts again, with the window's remembered page when it is open then. Nothing comes
+ * when `remaining` milliseconds pass, and at once when the window was not open as the wait began (`open(window)`: it was
+ * between two extension hosts) and has come back before the state does. The agent may be busy with the very command
+ * the row started, a pick it opened, and answer nothing until the pick closes.
+ */
+export async function askedState<State>(
+  askForState: () => Promise<State>,
+  window: string,
+  open: (window: string) => boolean,
+  remaining: number,
+): Promise<State | undefined> {
+  const state = askForState();
+  state.catch(() => undefined);
+  const answer = await stateOrComeBack(
+    state,
+    remaining,
+    open(window)
+      ? undefined
+      : watchUntil(() => open(window), WINDOW_WATCH_MILLISECONDS),
+  );
+  return answer === 'came back' ? undefined : answer;
+}
+
 /** Whether the agent gave its state to the page choice: `state` is what the wait for it returned. */
 export function answerOf(state: object | undefined): AgentAnswer {
   return state === undefined ? 'gave no state' : 'gave its state';

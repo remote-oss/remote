@@ -45,6 +45,7 @@ import {
   type AgentAnswer,
   agentDescription,
   answerOf,
+  askedState,
   type DebugTarget,
   listedTargets,
   localPageAmong,
@@ -53,8 +54,6 @@ import {
   portIn,
   REMEMBERED_PAGES,
   restartDescription,
-  stateOrComeBack,
-  watchUntil,
 } from './page-list.ts';
 
 /** How long a wait for the renderer lasts, in milliseconds. */
@@ -420,28 +419,6 @@ export function pageTitleByName(
 }
 
 /**
- * The state of window `name` for the page choice, or `undefined` when it doesn't arrive within `remaining`
- * milliseconds: a window that never reports a page of its own fails with the titles, not the agent's wait. A window
- * that was between two extension hosts when the wait began (`isOpen` false) and has come back before the state does
- * ends the wait with `'came back'`: the agent that was asked may be running the command the row started, a pick it
- * opened, and answer nothing until the pick closes, so the choice is made again with the window's remembered page.
- */
-async function stateForPage(
-  name: string,
-  remaining: number,
-): Promise<Awaited<ReturnType<typeof windowState>> | 'came back' | undefined> {
-  const state = windowState(name);
-  state.catch(() => undefined);
-  return stateOrComeBack(
-    state,
-    remaining,
-    isOpen(name)
-      ? undefined
-      : watchUntil(() => isOpen(name), POLL_MILLISECONDS),
-  );
-}
-
-/**
  * What a failure says of the window's restart: the windows whose agent activated after its last deactivation, and the
  * tail of the extension host's log from the folder its last activation reported.
  */
@@ -522,13 +499,12 @@ export async function pageOf(
         REMEMBERED_PAGES.set(name, local.id);
         return local.webSocketDebuggerUrl;
       }
-      const state = await stateForPage(
+      const state = await askedState(
+        () => windowState(name),
         name,
+        isOpen,
         milliseconds - (Date.now() - started),
       );
-      if (state === 'came back') {
-        return undefined;
-      }
       answer = answerOf(state);
       if (state === undefined) {
         return undefined;

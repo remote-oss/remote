@@ -9,6 +9,7 @@ import {
   activatedSinceDeactivation,
   agentDescription,
   answerOf,
+  askedState,
   type DebugTarget,
   type CloseAttempt,
   closeUntilGone,
@@ -298,6 +299,84 @@ describe('the page choice that asks the agent and watches the window (card #2432
     const stoppedAt = checks;
     await new Promise(resolve => setTimeout(resolve, 40));
     deepStrictEqual(checks, stoppedAt);
+  });
+});
+
+describe('the state a page choice goes on with (card #2432)', () => {
+  /** A state that never arrives. */
+  function never(): Promise<object> {
+    return new Promise<object>(() => undefined);
+  }
+
+  /** A window that is open or not as `states` say, one answer to each question, the last one kept, and the names asked about. */
+  function windowOf(states: readonly boolean[]): {
+    open: (window: string) => boolean;
+    asked: string[];
+  } {
+    const asked: string[] = [];
+    return {
+      asked,
+      open(window) {
+        asked.push(window);
+        return states[Math.min(asked.length, states.length) - 1] ?? true;
+      },
+    };
+  }
+
+  it('#2432: a window that is open when the wait begins is not watched, and the state is what the choice goes on with', async () => {
+    const window = windowOf([true]);
+    const state = await askedState(
+      () => Promise.resolve({folders: []}),
+      'c71',
+      window.open,
+      1000,
+    );
+    await new Promise(resolve => setTimeout(resolve, 450));
+    deepStrictEqual([state, window.asked], [{folders: []}, ['c71']]);
+  });
+
+  it('#2432: a window between two hosts that comes back before the state does ends the wait at once, with nothing, and the window asked about is the row’s', async () => {
+    const window = windowOf([false, false, true]);
+    const started = Date.now();
+    const state = await askedState(never, 'c71', window.open, 5000);
+    deepStrictEqual(
+      [
+        state,
+        Date.now() - started < 2000,
+        window.asked.every(each => each === 'c71'),
+        window.asked.length,
+      ],
+      [undefined, true, true, 3],
+    );
+  });
+
+  it('#2432: a window that stays away and an agent that never answers end the wait at its bound, with nothing, and no more questions after it', async () => {
+    const window = windowOf([false]);
+    const started = Date.now();
+    const state = await askedState(never, 'c71', window.open, 700);
+    const waited = Date.now() - started;
+    const askedThen = window.asked.length;
+    await new Promise(resolve => setTimeout(resolve, 450));
+    deepStrictEqual(
+      [
+        state,
+        waited >= 650 && waited < 1500,
+        askedThen >= 2,
+        window.asked.length === askedThen,
+      ],
+      [undefined, true, true, true],
+    );
+  });
+
+  it('#2432: a window that stays away and a state that arrives is the state', async () => {
+    const window = windowOf([false]);
+    const state = await askedState(
+      () => new Promise(resolve => setTimeout(resolve, 50, {folders: ['a']})),
+      'c71',
+      window.open,
+      2000,
+    );
+    deepStrictEqual(state, {folders: ['a']});
   });
 });
 
