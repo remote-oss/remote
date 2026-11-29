@@ -15,7 +15,9 @@ import {
   quickPickRows,
   statusItem,
   windowTitle,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
+import {containerLabel, engineSuffix} from '../windows/platform-forms.ts';
 
 /** The stage texts the connect progress may show, each once after the start title (F-0408 BR-2, F-0503 AC-2). */
 const TOAST_TEXTS = [
@@ -35,7 +37,7 @@ interface Sample {
 async function sampleOf(name: string): Promise<Sample> {
   return {
     texts: await notifications(name),
-    title: await windowTitle(name),
+    title: withoutAdministratorMark(await windowTitle(name)),
     indicator: (await statusItem(name, 'status.host')).text,
   };
 }
@@ -98,8 +100,8 @@ describe('F-0401 the reopen command (card containers-40)', function () {
           seen: true,
           doubled: false,
           offStage: [],
-          title: '[c40-reopen [Dev Container: Reopen One]]',
-          indicator: 'Dev Container: Reopen One',
+          title: `[c40-reopen [Dev Container: Reopen One${engineSuffix()}]]`,
+          indicator: containerLabel('Reopen One'),
           connecting: [],
           containers: 1,
         },

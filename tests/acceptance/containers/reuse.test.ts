@@ -34,6 +34,7 @@ import {
   statusItem,
   waitForDialog,
   windowTitle,
+  withoutAdministratorMark,
   notificationCentre,
   notifications,
   waitForQuickPick,
@@ -46,7 +47,11 @@ import {
   removeContainers,
   setUserSetting,
 } from '../windows/folder-windows.ts';
-import {coreButtons} from '../windows/platform-forms.ts';
+import {
+  coreButtons,
+  containerLabel,
+  engineSuffix,
+} from '../windows/platform-forms.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -690,7 +695,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
         dialog: [
           'Docker version 17.12.0 or later required.',
           `Command not found: '${missing}'. Check the license for details.`,
-          ['License', 'Cancel', 'Install'],
+          coreButtons(['License', 'Cancel', 'Install']),
         ],
         remoteName: null,
         containers: [kept],
@@ -709,7 +714,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
         dialog: [
           'Docker returned an error.',
           'Make sure the Docker daemon is running.',
-          ['Cancel', 'Show Log'],
+          coreButtons(['Cancel', 'Show Log']),
         ],
         remoteName: null,
         containers: [kept],
@@ -731,14 +736,14 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
         deepStrictEqual(
           {
             dialog: dialogText(dialog),
-            title: await windowTitle(name),
+            title: withoutAdministratorMark(await windowTitle(name)),
             indicator: (await statusItem(name, 'status.host')).text,
             containers: await devContainersOf(folder),
             status: (await inspectOf(containerId)).status,
           },
           {
             dialog: ['', S034, RECOVERY_BUTTONS],
-            title: '[c46-paused [Dev Container: Paused]]',
+            title: `[c46-paused [Dev Container: Paused${engineSuffix()}]]`,
             indicator: 'Opening Remote...',
             containers: [containerId],
             status: 'paused',
@@ -781,14 +786,14 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
       deepStrictEqual(
         {
           containers: await devContainersOf(folder),
-          title: await windowTitle(name),
+          title: withoutAdministratorMark(await windowTitle(name)),
           indicator: (await statusItem(name, 'status.host')).text,
           env,
         },
         {
           containers: [containerId],
-          title: '[c46-older [Dev Container: New Name]]',
-          indicator: 'Dev Container: New Name',
+          title: `[c46-older [Dev Container: New Name${engineSuffix()}]]`,
+          indicator: containerLabel('New Name'),
           env: 'C46=\n',
         },
       );
@@ -1092,7 +1097,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
         }),
       );
       const {name, dialog} = await failedWindowOf(folder);
-      const title = await windowTitle(name);
+      const title = withoutAdministratorMark(await windowTitle(name));
       const again = await nextDialogAfter(name, 'Retry');
       const kept = {
         containers: await devContainersOf(folder),
@@ -1115,7 +1120,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
         {
           first: dialogText(dialog),
           title: title.startsWith(
-            '[c47-rebuild-item [Dev Container: Rebuildable]]',
+            `[c47-rebuild-item [Dev Container: Rebuildable${engineSuffix()}]]`,
           ),
           again: dialogText(again),
           kept,
@@ -1457,7 +1462,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
     const folder = devContainerFolder('c54-no-name', {name: undefined});
     try {
       const name = await reopened(folder);
-      const title = await windowTitle(name);
+      const title = withoutAdministratorMark(await windowTitle(name));
       const indicator = (await statusItem(name, 'status.host')).text;
       await closeWindow(name);
       deepStrictEqual(
@@ -1519,7 +1524,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
       const name = await reopened(folder);
       const containers = await devContainersOf(folder);
       const {status} = await inspectOf(containerId);
-      const title = await windowTitle(name);
+      const title = withoutAdministratorMark(await windowTitle(name));
       await closeWindow(name);
       deepStrictEqual(
         {
@@ -1528,7 +1533,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
           ),
           status,
           title: title.startsWith(
-            '[c54-stopped-reopen [Dev Container: Stopped Reopen]]',
+            `[c54-stopped-reopen [Dev Container: Stopped Reopen${engineSuffix()}]]`,
           ),
         },
         {containers: [true], status: 'running', title: true},
@@ -1569,8 +1574,8 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
       ).stdout.split('\n');
       const state = {
         remoteName: (await windowState(name)).remoteName,
-        title: (await windowTitle(name)).startsWith(
-          '[c54-first-reopen [Dev Container: First Reopen]]',
+        title: withoutAdministratorMark(await windowTitle(name)).startsWith(
+          `[c54-first-reopen [Dev Container: First Reopen${engineSuffix()}]]`,
         ),
         indicator: (await statusItem(name, 'status.host')).text,
         dialog: await dialogOf(name),
@@ -1582,7 +1587,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
       deepStrictEqual(state, {
         remoteName: 'dev-container',
         title: true,
-        indicator: 'Dev Container: First Reopen',
+        indicator: containerLabel('First Reopen'),
         dialog: undefined,
         volume: true,
         status: 'running',
@@ -1607,8 +1612,8 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
       const state = {
         inside,
         payload,
-        title: (await windowTitle(name)).startsWith(
-          '[c54-identity [Dev Container: Identity Name]]',
+        title: withoutAdministratorMark(await windowTitle(name)).startsWith(
+          `[c54-identity [Dev Container: Identity Name${engineSuffix()}]]`,
         ),
         indicator: (await statusItem(name, 'status.host')).text,
       };
@@ -1627,7 +1632,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
           },
         },
         title: true,
-        indicator: 'Dev Container: Identity Name',
+        indicator: containerLabel('Identity Name'),
       });
     } finally {
       await removeContainers(folder);
@@ -1700,8 +1705,8 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
         hostPath: (payload as {hostPath?: string}).hostPath,
         inside,
         mount: mounts.trim(),
-        title: (await windowTitle(name)).startsWith(
-          '[c54-h #x?% [Dev Container: Hash Name]]',
+        title: withoutAdministratorMark(await windowTitle(name)).startsWith(
+          `[c54-h #x?% [Dev Container: Hash Name${engineSuffix()}]]`,
         ),
         dialog: await dialogOf(name),
       };

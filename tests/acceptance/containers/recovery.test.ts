@@ -31,6 +31,7 @@ import {
   type ShownDialog,
   statusItem,
   windowTitle,
+  withoutAdministratorMark,
   waitForDialog,
   waitForQuickPick,
 } from '../windows/renderer.ts';
@@ -158,7 +159,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     );
     const primary = await primaryButtonOf(name);
     const whileOpen = {
-      title: await windowTitle(name),
+      title: withoutAdministratorMark(await windowTitle(name)),
       indicator: (await statusItem(name, 'status.host')).text,
     };
     await pressEscape(name);
@@ -189,7 +190,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     await pressEscape(name);
     deepStrictEqual(
       {
-        title: await windowTitle(name),
+        title: withoutAdministratorMark(await windowTitle(name)),
         indicator: (await statusItem(name, 'status.host')).text,
       },
       {
@@ -475,7 +476,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
           dialog.message,
           dialog.details,
           String((await windowState(name)).remoteName),
-          await windowTitle(name),
+          withoutAdministratorMark(await windowTitle(name)),
           (await dockerObjects()) === before,
         ]);
       }
@@ -519,14 +520,14 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
           dialog.details,
           [...dialog.buttons],
           String((await windowState(name)).remoteName),
-          await windowTitle(name),
+          withoutAdministratorMark(await windowTitle(name)),
           (await dockerObjects()) === before,
         ]);
       }
       const expected: (typeof states)[number] = [
         "Current user does not have permission to run 'docker'.",
         "Try adding the user to the 'docker' group.",
-        ['Cancel', 'Documentation'],
+        coreButtons(['Cancel', 'Documentation']),
         'null',
         `[${name}]`,
         true,

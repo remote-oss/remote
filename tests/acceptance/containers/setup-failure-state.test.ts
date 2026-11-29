@@ -20,6 +20,7 @@ import {
   waitForDialog,
   waitForQuickPick,
   windowTitle,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
 import {paletteItems} from '../windows/palette.ts';
 import {mkdirSync, writeFileSync} from 'node:fs';
@@ -69,7 +70,7 @@ describe('A setup that fails leaves a disconnected dev container window (card co
           pick.placeholder,
           rows.map(entry => [entry.label, entry.focused]),
         ],
-        title: await windowTitle(name),
+        title: withoutAdministratorMark(await windowTitle(name)),
         indicator: (await statusItem(name, 'status.host')).text,
         icons: await statusItemIcons(name, 'status.host'),
         logged: containersLogSince(mark).some(line =>

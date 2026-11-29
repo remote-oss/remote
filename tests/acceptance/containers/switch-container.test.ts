@@ -29,7 +29,9 @@ import {
   statusItem,
   waitForQuickPick,
   windowTitle,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 
 const SWITCH = 'remote-containers.switchContainer';
 const MAIN = '.devcontainer/devcontainer.json';
@@ -84,7 +86,7 @@ describe('Switch Container (card containers-166, F-0407)', function () {
     window: string,
   ): Promise<{title: string; indicator: string; tabs: string[]}> {
     return {
-      title: await windowTitle(window),
+      title: withoutAdministratorMark(await windowTitle(window)),
       indicator: (await statusItem(window, 'status.host')).text,
       tabs: (await editorTabs(window)).map(each => each.label),
     };
@@ -201,7 +203,12 @@ describe('Switch Container (card containers-166, F-0407)', function () {
         JSON.stringify(await stateOf(window)),
         await dialogOf(window),
       ],
-      [NO_OTHER, ['Cancel', 'Open Folder in Container...'], before, undefined],
+      [
+        NO_OTHER,
+        coreButtons(['Cancel', 'Open Folder in Container...']),
+        before,
+        undefined,
+      ],
     );
   });
 
@@ -281,7 +288,7 @@ describe('Switch Container (card containers-166, F-0407)', function () {
         facts?.placeholder,
         facts?.title.replaceAll('\u00a0', ' ').trim(),
         await devContainersOf(several),
-        await windowTitle(pair),
+        withoutAdministratorMark(await windowTitle(pair)),
       ],
       [
         NO_OTHER,

@@ -37,7 +37,9 @@ import {
   waitForDialog,
   waitForQuickPick,
   windowTitle,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
+import {coreButtons, engineSuffix} from '../windows/platform-forms.ts';
 import {
   chosen,
   docker,
@@ -283,7 +285,7 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
           newer: await stateOf(newer),
           older: await stateOf(older),
           olderUntouched: (await startedAtOf(older)) === olderStarted,
-          title: await windowTitle(name),
+          title: withoutAdministratorMark(await windowTitle(name)),
         });
         await closeWindow(name);
       } finally {
@@ -295,13 +297,13 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
         newer: 'running',
         older: 'exited',
         olderUntouched: true,
-        title: '[c70-dup-exited [Dev Container: Duplicates]]',
+        title: `[c70-dup-exited [Dev Container: Duplicates${engineSuffix()}]]`,
       },
       {
         newer: 'running',
         older: 'running',
         olderUntouched: true,
-        title: '[c70-dup-running [Dev Container: Duplicates]]',
+        title: `[c70-dup-running [Dev Container: Duplicates${engineSuffix()}]]`,
       },
     ]);
   });
@@ -331,7 +333,7 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
           {
             message: 'Docker returned an error.',
             details: 'Make sure the Docker daemon is running.',
-            buttons: ['Cancel', 'Show Log'],
+            buttons: coreButtons(['Cancel', 'Show Log']),
             primary: 'Show Log',
             containers: [(await idOf(container)).slice(0, 12)],
             state: 'exited',
@@ -359,7 +361,7 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
       const dialog = await waitForDialog(name, DIALOG_MILLISECONDS);
       const shown = {
         dialog: [dialog.message, dialog.details, [...dialog.buttons].sort()],
-        title: await windowTitle(name),
+        title: withoutAdministratorMark(await windowTitle(name)),
         indicator: (await statusItem(name, 'status.host')).text,
       };
       const settled = await settledByEscape(name);
@@ -367,17 +369,17 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
         {
           shown,
           settled,
-          title: await windowTitle(name),
+          title: withoutAdministratorMark(await windowTitle(name)),
           state: await stateOf(container ?? ''),
         },
         {
           shown: {
             dialog: ['', S034, RECOVERY_BUTTONS],
-            title: '[c70-paused [Dev Container: Paused]]',
+            title: `[c70-paused [Dev Container: Paused${engineSuffix()}]]`,
             indicator: 'Opening Remote...',
           },
           settled: 'Disconnected from Dev Container: Paused',
-          title: '[c70-paused [Dev Container: Paused]]',
+          title: `[c70-paused [Dev Container: Paused${engineSuffix()}]]`,
           state: 'paused',
         },
       );
@@ -407,7 +409,7 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
       const shown = {
         countdown: COUNTDOWN.test(countdown.details),
         dialog: [dialog.message, dialog.details, [...dialog.buttons].sort()],
-        title: await windowTitle(name),
+        title: withoutAdministratorMark(await windowTitle(name)),
       };
       const settled = await settledByEscape(name);
       deepStrictEqual(
@@ -416,7 +418,7 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
           shown: {
             countdown: true,
             dialog: ['', S034, RECOVERY_BUTTONS],
-            title: '[c70-countdown [Dev Container: c70-countdown]]',
+            title: `[c70-countdown [Dev Container: c70-countdown${engineSuffix()}]]`,
           },
           settled: 'Disconnected from Dev Container: c70-countdown',
           state: 'paused',
@@ -442,7 +444,7 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
         {
           dialog: [dialog.message, dialog.details, [...dialog.buttons].sort()],
           settled,
-          title: await windowTitle(name),
+          title: withoutAdministratorMark(await windowTitle(name)),
           terminals: await terminalNames(name),
           notifications: await notifications(name),
         },
