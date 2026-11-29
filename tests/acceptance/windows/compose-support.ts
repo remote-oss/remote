@@ -247,7 +247,7 @@ export function scriptAt(file: string, lines: readonly string[]): string {
  * runs it, with `compose version`, and it must exit with status 1 as the stand-in does. Where it cannot be started at
  * all (the Windows job starts no script) or answers anything else, the plugin is not hidden.
  */
-export async function hidesComposePlugin(): Promise<boolean> {
+async function hidesComposePlugin(): Promise<boolean> {
   try {
     await execFileAsync(dockerWithoutPlugin(), ['compose', 'version']);
     return false;
