@@ -823,6 +823,20 @@ describe('a Docker Compose dev container in the view (card containers-146)', () 
     );
   });
 
+  it("F-0901 AC-37, BR-3: the folder row is named by the container's own path, a POSIX one, whatever the UI's platform", () => {
+    const compose = container({
+      id: 'cmp',
+      labels: COMPOSE_LABELS,
+      binds: [{source: '/home/u/proj', destination: '/workspaces/a\\b'}],
+    });
+    deepStrictEqual(
+      ['win32', 'linux'].map(
+        platform => rowOf(compose, {platform}).children[0]?.label,
+      ),
+      ['a\\b', 'a\\b'],
+    );
+  });
+
   it('F-0901 AC-37: from the window that holds it the parent has no folder token, and the child is the active folder with the close action and no open', () => {
     const compose = container({
       id: 'cmp',

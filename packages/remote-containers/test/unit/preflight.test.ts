@@ -404,6 +404,22 @@ describe('the first check', () => {
     );
   });
 
+  it('F-0201 BR-1, AC-55: with no base a value is read by the platform the program runs on: a backslash value names no program on Windows and is a bare name elsewhere', async () => {
+    const windows = sceneOf({}, {values: ['tools\\dk.exe']});
+    windows.dependencies.platform = 'win32';
+    await firstCheck(windows.dependencies, undefined, NEVER_ABORTED);
+    const linux = sceneOf({}, {values: ['tools\\dk']});
+    await firstCheck(linux.dependencies, undefined, NEVER_ABORTED);
+    deepStrictEqual(
+      [windows.dialogs[0]?.[1], windows.argvs, linux.files],
+      [
+        "Command not found: 'tools\\dk.exe'. Check the license for details.",
+        [],
+        ['tools\\dk'],
+      ],
+    );
+  });
+
   it('contracts 6: a value with spaces and quotes reaches the engine unchanged', async () => {
     const scene = sceneOf(PASSING, {values: ["/opt/my docker/dk 'q'"]});
     await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);

@@ -88,6 +88,13 @@ describe("a host's paths", () => {
     );
   });
 
+  it("a drive letter with no separator after it, bare or with a relative path, is not a Windows folder's form", () => {
+    deepStrictEqual(
+      ['C:', 'c:relative'].map(folder => hostPathOfFolder(folder)),
+      [POSIX_PATHS, POSIX_PATHS],
+    );
+  });
+
   it("the UI's platform picks its paths, and a folder's form picks the paths of the host that holds it", () => {
     deepStrictEqual(
       [

@@ -111,6 +111,24 @@ describe('the discovery of configurations (card containers-13)', () => {
     );
   });
 
+  it('F-0301 BR-2: a POSIX folder with a trailing slash or a doubled one gives its files in the normal form', async () => {
+    const files = filesOf({
+      '/w/p/': [['.devcontainer.json', 'file']],
+      '/w//q': [['.devcontainer.json', 'file']],
+    });
+    deepStrictEqual(
+      [
+        (await discoverConfigurations('/w/p/', files, english)).map(
+          candidate => candidate.file,
+        ),
+        (await discoverConfigurations('/w//q', files, english)).map(
+          candidate => candidate.file,
+        ),
+      ],
+      [['/w/p/.devcontainer.json'], ['/w/q/.devcontainer.json']],
+    );
+  });
+
   it('F-0301 AC-32: subfolders are ordered by the collator, not by code units or by numbers (BR-2)', async () => {
     const found = await discoverConfigurations(
       FOLDER,
