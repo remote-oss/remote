@@ -242,6 +242,44 @@ export function scriptAt(file: string, lines: readonly string[]): string {
   return file;
 }
 
+/**
+ * Whether the Docker the no-plugin rows use really lacks the Compose plugin: the stand-in program is run as the editor
+ * runs it, with `compose version`, and it must exit with status 1 as the stand-in does. Where it cannot be started at
+ * all (the Windows job starts no script) or answers anything else, the plugin is not hidden.
+ */
+async function hidesComposePlugin(): Promise<boolean> {
+  try {
+    await execFileAsync(dockerWithoutPlugin(), ['compose', 'version']);
+    return false;
+  } catch (failure) {
+    return (failure as {code?: unknown}).code === 1;
+  }
+}
+
+/** Why the no-plugin rows are not run where the Compose plugin cannot be hidden: what the Windows job's probe measured. */
+const NO_PLUGIN_SKIP_REASON =
+  "the Windows job's docker.exe reads C:\\Program Files\\Docker\\cli-plugins whatever DOCKER_CONFIG holds and starts no script, so no row can make it lack the Compose plugin (probe: platform run 46305969479, `docker compose version` gave v2.40.3 with the run's own configuration, an empty DOCKER_CONFIG and cliPluginsExtraDirs [])";
+
+/**
+ * Leaves the row to run when the run's Docker can be made to lack the Compose plugin, skips it with its reason where it
+ * cannot (the Windows job), and fails it on Linux and macOS when the stand-in does not hide the plugin there, so the
+ * proof there never becomes a skip by itself (reading-2828-engine-fakes).
+ */
+export async function requireNoComposePlugin(context: {
+  skip(): void;
+}): Promise<void> {
+  if (await hidesComposePlugin()) {
+    return;
+  }
+  if (process.platform !== 'win32') {
+    throw new Error(
+      'the Docker stand-in of the no-plugin rows did not hide the Compose plugin on this platform, where it must',
+    );
+  }
+  process.stdout.write(`skipped: ${NO_PLUGIN_SKIP_REASON}\n`);
+  context.skip();
+}
+
 /** A Docker that works as the real one except that it has no Compose plugin. */
 export function dockerWithoutPlugin(): string {
   return programFile('docker-no-plugin', [

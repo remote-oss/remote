@@ -45,6 +45,27 @@ import {
   removeContainers,
   setUserSetting,
 } from '../windows/folder-windows.ts';
+import {withEngineFake} from '../windows/engine-fake.ts';
+import type {EngineRule} from '../../../tools/engine-stand-in.ts';
+
+/** The engine of a row whose every call but the ping and the version check waits `milliseconds`. */
+function slowEngine(milliseconds: number): EngineRule[] {
+  return [
+    {name: 'ping', method: 'GET', path: /^\/_ping$/, action: {kind: 'relay'}},
+    {
+      name: 'version',
+      method: 'GET',
+      path: /^\/version$/,
+      action: {kind: 'relay'},
+    },
+    {
+      name: 'slow',
+      method: '*',
+      path: /./,
+      action: {kind: 'delay', milliseconds},
+    },
+  ];
+}
 
 const execFileAsync = promisify(execFile);
 
@@ -255,17 +276,9 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
   });
 
   it('ruling (c) (P1), containers-24: with a Docker whose engine check is quick and whose other calls answer after a second, the Reading Dev Container Configuration toast is on screen before the window reloads, and then it connects', async () => {
-    const wrapper = path.join(variable('HARNESS_RUN_FOLDER'), 'slow-docker');
-    writeFileSync(
-      wrapper,
-      '#!/bin/sh\ncase "$1" in --version|version) exec docker "$@";; esac\nsleep 1\nexec docker "$@"\n',
-      {
-        mode: 0o755,
-      },
-    );
     const folder = devContainerFolder('gate-slow', {name: 'Gate Slow'});
-    await setUserSetting('dev.containers.dockerPath', wrapper);
-    try {
+    // Every engine call but the ping and the version check waits a second, as the program that stood in for Docker did.
+    await withEngineFake(slowEngine(1000), folder, async () => {
       const name = await openFolderWindow(folder);
       await Promise.all([
         reopenInContainer(name),
@@ -289,23 +302,13 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
         {remoteName: 'dev-container', containers: 1},
       );
       await closeWindow(name);
-    } finally {
-      await setUserSetting('dev.containers.dockerPath', undefined);
-    }
+    });
   });
 
   it('F-0408 AC-7 (c114-cancel): Cancel on the Reading Dev Container Configuration toast, shown with a primary Cancel, removes it, and the window does not reload, no container is made and no other notification or dialog shows', async () => {
-    const wrapper = path.join(variable('HARNESS_RUN_FOLDER'), 'slow-docker-8');
-    writeFileSync(
-      wrapper,
-      '#!/bin/sh\ncase "$1" in --version|version) exec docker "$@";; esac\nsleep 8\nexec docker "$@"\n',
-      {
-        mode: 0o755,
-      },
-    );
     const folder = devContainerFolder('c114-cancel', {name: 'Cancel Reading'});
-    await setUserSetting('dev.containers.dockerPath', wrapper);
-    try {
+    // Every engine call but the ping and the version check waits eight seconds, as the program that stood in for Docker did.
+    await withEngineFake(slowEngine(8000), folder, async () => {
       const name = await openFolderWindow(folder);
       await new Promise(resolve => setTimeout(resolve, 3000));
       await inWindow(name, 'notifications.clearAll');
@@ -339,9 +342,7 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
         },
       );
       await closeWindow(name);
-    } finally {
-      await setUserSetting('dev.containers.dockerPath', undefined);
-    }
+    });
   });
 
   it('ruling (c) (P2), containers-24: with the plain docker, Reopen in Container connects, and what shows before the reload is not asserted', async () => {

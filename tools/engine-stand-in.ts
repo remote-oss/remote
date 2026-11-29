@@ -35,10 +35,35 @@ export interface EngineAddress {
   readonly port: number;
 }
 
+/** What a rule does with a request it matches. */
+type EngineAction =
+  | {readonly kind: 'relay'}
+  | {readonly kind: 'delay'; readonly milliseconds: number}
+  | {
+      readonly kind: 'filterContainers';
+      readonly keep: (container: Readonly<Record<string, unknown>>) => boolean;
+    };
+
+/**
+ * A narrow rule of the stand-in, for a row that fakes what the engine does: the first rule whose method and path match
+ * a request is applied. Attach, exec and BuildKit upgrades never meet a rule.
+ */
+export interface EngineRule {
+  /** A name for the report line. */
+  readonly name: string;
+  /** The method, or `*` for any. */
+  readonly method: string;
+  /** Matched against the request path without its `/v<digits.digits>` prefix and without the query. */
+  readonly path: RegExp;
+  readonly action: EngineAction;
+}
+
 /** What the stand-in is given: where its lines go, and how a drive path's long form is read. */
 export interface StandInOptions {
   readonly report: (line: string) => void;
   readonly longPathOf: (source: string) => string;
+  /** The rules of a row's stand-in, checked before the relay; none for the command line's and the job's own. */
+  readonly rules?: readonly EngineRule[];
 }
 
 /** What a container create's body became. */
@@ -169,6 +194,66 @@ function requestHead(incoming: IncomingMessage): string {
   return `${String(incoming.method)} ${String(incoming.url)} HTTP/${incoming.httpVersion}\r\n${headers}\r\n`;
 }
 
+/** The path of `url` without its query and without the `/v<digits.digits>` prefix the client puts first. */
+function rulePathOf(url: string): string {
+  return (url.split('?')[0] ?? '').replace(/^\/v[0-9]+\.[0-9]+(?=\/)/, '');
+}
+
+/** `rawHeaders` (name, value, name, value ...) without the content length and the transfer encoding, which a changed body replaces. */
+function headersWithoutLengths(rawHeaders: readonly string[]): string[] {
+  const kept: string[] = [];
+  for (let index = 0; index + 1 < rawHeaders.length; index += 2) {
+    const name = rawHeaders[index] ?? '';
+    if (!['content-length', 'transfer-encoding'].includes(name.toLowerCase())) {
+      kept.push(name, rawHeaders[index + 1] ?? '');
+    }
+  }
+  return kept;
+}
+
+/** The path a `filterContainers` rule applies to. */
+const LISTING_PATH = /^\/containers\/json$/;
+
+/** The first rule of `rules` that applies to the request `method` `url`, or undefined. */
+function ruleFor(
+  rules: readonly EngineRule[],
+  method: string,
+  url: string,
+): EngineRule | undefined {
+  const path = rulePathOf(url);
+  return rules.find(
+    rule =>
+      (rule.method === '*' || rule.method === method) &&
+      rule.path.test(path) &&
+      (rule.action.kind !== 'filterContainers' ||
+        (method === 'GET' && LISTING_PATH.test(path))),
+  );
+}
+
+/** `answer`'s body with the containers `keep` does not pass taken out, or the body itself when it is no JSON array. */
+function filteredListing(
+  body: Buffer,
+  keep: (container: Readonly<Record<string, unknown>>) => boolean,
+): Buffer {
+  try {
+    const listing: unknown = JSON.parse(body.toString('utf8'));
+    return Array.isArray(listing)
+      ? Buffer.from(
+          JSON.stringify(
+            listing.filter(
+              (container: unknown) =>
+                typeof container === 'object' &&
+                container !== null &&
+                keep(container as Record<string, unknown>),
+            ),
+          ),
+        )
+      : body;
+  } catch {
+    return body;
+  }
+}
+
 /** Starts the stand-in for `engine` on 127.0.0.1 at a free port. */
 export async function startStandIn(
   engine: EngineAddress,
@@ -178,6 +263,7 @@ export async function startStandIn(
     incoming: IncomingMessage,
     outgoing: ServerResponse,
     body: Buffer | undefined,
+    keep?: (container: Readonly<Record<string, unknown>>) => boolean,
   ): void {
     const headers = {...incoming.headers};
     if (body !== undefined) {
@@ -189,6 +275,24 @@ export async function startStandIn(
       answer => {
         if (outgoing.destroyed) {
           answer.destroy();
+          return;
+        }
+        if (keep !== undefined) {
+          void buffer(answer).then(
+            text => {
+              const kept = filteredListing(text, keep);
+              const answered = headersWithoutLengths(answer.rawHeaders);
+              outgoing.writeHead(Number(answer.statusCode), [
+                ...answered,
+                'content-length',
+                String(kept.length),
+              ]);
+              outgoing.end(kept);
+            },
+            () => {
+              outgoing.destroy();
+            },
+          );
           return;
         }
         outgoing.writeHead(Number(answer.statusCode), answer.rawHeaders);
@@ -238,11 +342,42 @@ export async function startStandIn(
     relay(incoming, outgoing, reading.body);
   }
 
-  const server = createServer({requestTimeout: 0}, (incoming, outgoing) => {
+  function dispatch(
+    incoming: IncomingMessage,
+    outgoing: ServerResponse,
+    keep?: (container: Readonly<Record<string, unknown>>) => boolean,
+  ): void {
     if (incoming.method === 'POST' && CREATE_PATH.test(String(incoming.url))) {
       void relayCreate(incoming, outgoing);
     } else {
-      relay(incoming, outgoing, undefined);
+      relay(incoming, outgoing, undefined, keep);
+    }
+  }
+
+  const server = createServer({requestTimeout: 0}, (incoming, outgoing) => {
+    const rule = ruleFor(
+      options.rules ?? [],
+      String(incoming.method),
+      String(incoming.url),
+    );
+    if (rule === undefined) {
+      dispatch(incoming, outgoing);
+      return;
+    }
+    options.report(
+      `engine-stand-in: rule ${rule.name}: ${String(incoming.method)} ${String(incoming.url)}`,
+    );
+    if (rule.action.kind === 'delay') {
+      // The request body waits in the socket until the relay reads it.
+      setTimeout(() => {
+        dispatch(incoming, outgoing);
+      }, rule.action.milliseconds);
+    } else {
+      dispatch(
+        incoming,
+        outgoing,
+        rule.action.kind === 'filterContainers' ? rule.action.keep : undefined,
+      );
     }
   });
   const streams = new Set<Socket>();
