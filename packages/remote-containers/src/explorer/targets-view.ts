@@ -105,6 +105,8 @@ interface TargetsEditor {
 /** Everything the view needs. */
 export interface TargetsViewPorts {
   editor: TargetsEditor;
+  /** The platform of the editor's UI, which decides how a row's name is split from its folder label. */
+  platform: string;
   /** Called once, after the first time the view's data has loaded. */
   loaded(): void;
   /** Whether the Docker host in effect is an `ssh://` one whose host name starts with a dash, which no process may be started for. */
@@ -317,6 +319,7 @@ export async function showTargets(
           : await withConfigurationOf(containers),
       now: ports.now(),
       translate: ports.translate,
+      platform: ports.platform,
     });
     if (stopping.signal.aborted) {
       return next;

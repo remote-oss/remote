@@ -78,6 +78,8 @@ export interface TargetsInput {
   /** The time the tree is built, in epoch milliseconds. */
   now: number;
   translate: Translate;
+  /** The platform of the editor's UI, which decides how a folder label's value is split into its name (BR-3). */
+  platform: string;
 }
 
 /**
@@ -107,10 +109,14 @@ const REMOVE_STATES: readonly string[] = ['running', 'exited'];
  */
 export const LABEL_COLLATOR = new Intl.Collator('en');
 
-/** The last segment of a folder label's value with its trailing slashes dropped (BR-3 on a Linux UI); the value when nothing is left. */
-export function folderNameOf(value: string): string {
-  const trimmed = value.replace(/\/+$/, '');
-  return trimmed.slice(trimmed.lastIndexOf('/') + 1) || value;
+/**
+ * The last segment of a folder label's value with its trailing separators dropped, or the value when nothing is left
+ * (BR-3). A Windows UI separates at both `\` and `/`; any other UI at `/` alone, so a backslash stays in the name.
+ */
+export function folderNameOf(value: string, platform: string): string {
+  const separators = platform === 'win32' ? /[\\/]/ : /\//;
+  const segments = value.split(separators).filter(segment => segment !== '');
+  return segments.at(-1) ?? value;
 }
 
 /** The icon of a container's state (§3.3). */
@@ -192,7 +198,7 @@ function folderRowOf(
   openable: boolean,
 ): TargetRow {
   const own = input.window.connection?.containerId === container.id;
-  const label = folderNameOf(workspace);
+  const label = folderNameOf(workspace, input.platform);
   const active = own && input.window.folderOpen;
   return {
     id: `${container.id}/folder`,
@@ -219,7 +225,8 @@ function rowOf(container: ListedContainer, input: TargetsInput): TargetRow {
   const devContainer = isDevContainer(labels);
   const own = input.window.connection?.containerId === containerId;
   const folder = devContainerFolderOf(labels);
-  const label = folder === undefined ? image : folderNameOf(folder);
+  const label =
+    folder === undefined ? image : folderNameOf(folder, input.platform);
   const status = own ? 'Connected' : stateWordOf(state);
   const clause = own
     ? undefined

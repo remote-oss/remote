@@ -120,12 +120,12 @@ export function shownContainerOf(stdout: string): ShownContainer | undefined {
 }
 
 /** The section's title: the folder's name, else the cloned repository's name without `.git`, else the image reference. */
-function titleOf(shown: ShownContainer): string {
+function titleOf(shown: ShownContainer, platform: string): string {
   const folder = devContainerFolderOf(shown.labels);
   if (folder === undefined) {
     return shown.image;
   }
-  const name = folderNameOf(folder);
+  const name = folderNameOf(folder, platform);
   return localFolderOf(shown.labels) === undefined
     ? name.replace(/\.git$/, '')
     : name;
@@ -215,6 +215,7 @@ export function detailsTreeOf(
   shown: ShownContainer,
   translate: Translate,
   mountPerformanceHint: boolean,
+  platform: string,
 ): DetailsTree {
   const configuration = configFileOf(shown.labels);
   const workspace = localFolderOf(shown.labels);
@@ -254,7 +255,7 @@ export function detailsTreeOf(
       ),
   );
   return {
-    title: titleOf(shown),
+    title: titleOf(shown, platform),
     sections: [
       attributes,
       ...(mountRows.length === 0

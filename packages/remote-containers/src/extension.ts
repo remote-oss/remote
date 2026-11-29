@@ -3012,6 +3012,7 @@ export async function activate(
     });
     targetsView = showTargetsWhenRegistered({
       editor: explorerEditor,
+      platform: process.platform,
       dashHost: async () =>
         dashHostOf(
           await served.preflight.endpoint?.(
@@ -3124,6 +3125,7 @@ export async function activate(
       cancellation: rowActionsStop.signal,
     });
     detailsView = showDetailsWhenRegistered({
+      platform: process.platform,
       mountPerformanceHint: () =>
         mountPerformanceHintApplies({
           platform: process.platform,
