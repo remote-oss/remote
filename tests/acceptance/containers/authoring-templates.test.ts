@@ -24,6 +24,7 @@ import {
   waitForDialog,
   waitForQuickPick,
 } from '../windows/renderer.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 import {
   ALPINE_OPTION,
   chooseWorkspace,
@@ -289,7 +290,11 @@ describe('the template screen of the wizard (card coverage-72)', function () {
     deepStrictEqual(seen, ['Show All Templates...', false]);
   });
 
-  it('F-0802 AC-18 (c72-learn-more): R-31, Learn More closes the whole wizard at once and opens our documentation, not the reference’s aka.ms page', async () => {
+  it('F-0802 AC-18 (c72-learn-more): R-31, Learn More closes the whole wizard at once and opens our documentation, not the reference’s aka.ms page', async function () {
+    // The page the editor opens is recorded by an xdg-open stand-in on the editor's PATH, which a Windows or macOS editor does not use.
+    if (process.platform !== 'linux') {
+      this.skip();
+    }
     installBrowser();
     await withWindow('c72-learn-more', {}, async (window, folder) => {
       await screenOf(window);
@@ -450,7 +455,7 @@ describe('the template screen of the wizard (card coverage-72)', function () {
           during: {
             kind: 'error',
             details: 'Application of the template failed.',
-            buttons: ['Cancel', 'Show Log'],
+            buttons: coreButtons(['Cancel', 'Show Log']),
             primary: 'Show Log',
             toast: true,
           },

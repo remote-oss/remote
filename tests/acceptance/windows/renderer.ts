@@ -4678,6 +4678,33 @@ export async function pressControlAlt(
   });
 }
 
+/** The protocol virtual key code of the left arrow. */
+const LEFT_ARROW_KEY_CODE = 37;
+
+/** The modifier bit of Alt in the protocol's key events. */
+const ALT_MODIFIER = 1;
+
+/**
+ * Presses the keybinding that takes the quick input in window `name` back, as the keyboard does: Alt+LeftArrow on
+ * Windows and Ctrl+Alt+- elsewhere, the keybindings core gives the command on the platform.
+ */
+export async function pressBackKey(
+  name: string,
+  platform: string = process.platform,
+): Promise<void> {
+  if (platform !== 'win32') {
+    await pressControlAlt(name, '-');
+    return;
+  }
+  await pressStroke(await pageOf(name), name, {
+    key: 'ArrowLeft',
+    code: 'ArrowLeft',
+    windowsVirtualKeyCode: LEFT_ARROW_KEY_CODE,
+    nativeVirtualKeyCode: LEFT_ARROW_KEY_CODE,
+    modifiers: ALT_MODIFIER,
+  });
+}
+
 /** The modifier bit of Shift in the protocol's key events. */
 const SHIFT = 8;
 

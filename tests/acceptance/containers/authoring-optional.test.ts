@@ -14,7 +14,7 @@ import {
   dialogOf,
   editorTabs,
   notificationCentre,
-  pressControlAlt,
+  pressBackKey,
   pageText,
   pressEscape,
   pressQuickPickBack,
@@ -30,6 +30,7 @@ import {
   typeInFocus,
   typeInQuickPick,
 } from '../windows/renderer.ts';
+import {backLabel} from '../windows/platform-forms.ts';
 import {
   BOOLEAN_SCREEN,
   chooseWorkspace,
@@ -111,7 +112,7 @@ describe('Optional Files/Directories in the wizard (card containers-90)', functi
           {
             title: 'Optional Files/Directories',
             placeholder: OPTIONAL_PLACEHOLDER,
-            titleButtons: ['Back (Ctrl+Alt+-)'],
+            titleButtons: [backLabel()],
             multiSelect: true,
           },
           {counter: '0 Selected', okShown: true},
@@ -215,7 +216,7 @@ describe('Optional Files/Directories in the wizard (card containers-90)', functi
         if (method === 'button') {
           await pressQuickPickBack(window);
         } else {
-          await pressControlAlt(window, '-');
+          await pressBackKey(window);
         }
         await screenWith(window, FEATURES_PLACEHOLDER);
         seen.push((await quickPickChecks(window)).filter(each => each.checked));

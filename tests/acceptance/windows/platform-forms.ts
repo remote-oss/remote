@@ -6,7 +6,29 @@
  * a row still fails on the wrong form.
  */
 
+import path from 'node:path';
+
 import {editorFolderOf} from './editor-folder.ts';
+
+/**
+ * `relative`, a path under a folder as the platform writes it, in the one form the rows write: segments joined by `/`,
+ * whatever the platform's separator is (`separator`).
+ */
+export function posixPath(
+  relative: string,
+  separator: string = path.sep,
+): string {
+  return relative.split(separator).join('/');
+}
+
+/**
+ * The label of the title button that takes a quick input back, with the keybinding core gives the command on the
+ * platform: Ctrl+Alt+- on Linux, Alt+LeftArrow on Windows (observed on the Windows job). macOS is not observed, so it
+ * is taken as Linux, as `coreButtons` takes it.
+ */
+export function backLabel(platform: string = process.platform): string {
+  return platform === 'win32' ? 'Back (Alt+LeftArrow)' : 'Back (Ctrl+Alt+-)';
+}
 
 /**
  * The buttons of a core dialog in the order the platform lays them out. `linuxOrder` is the order observed on Linux, which
