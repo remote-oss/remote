@@ -51,22 +51,37 @@ describe('codec rulings (card authority-01b table)', () => {
 
   it('ruling-2325: a non-break or an ideographic space in a host name decodes as written', () => {
     deepStrictEqual(
-      ['a\u00A0b', 'a\u3000b'].map(text => targetOf(`ssh-remote+${text}`).target),
-      [{kind: 'plain', text: 'a\u00A0b'}, {kind: 'plain', text: 'a\u3000b'}],
+      ['a\u00A0b', 'a\u3000b'].map(
+        text => targetOf(`ssh-remote+${text}`).target,
+      ),
+      [
+        {kind: 'plain', text: 'a\u00A0b'},
+        {kind: 'plain', text: 'a\u3000b'},
+      ],
     );
   });
 
   it('ruling-2325: the line and paragraph separators in a host name decode as written', () => {
     deepStrictEqual(
-      ['a\u2028b', 'a\u2029b'].map(text => targetOf(`ssh-remote+${text}`).target),
-      [{kind: 'plain', text: 'a\u2028b'}, {kind: 'plain', text: 'a\u2029b'}],
+      ['a\u2028b', 'a\u2029b'].map(
+        text => targetOf(`ssh-remote+${text}`).target,
+      ),
+      [
+        {kind: 'plain', text: 'a\u2028b'},
+        {kind: 'plain', text: 'a\u2029b'},
+      ],
     );
   });
 
   it('ruling-2325: the C1 control range in a host name decodes as written', () => {
     deepStrictEqual(
-      ['a\u0085b', 'a\u009Fb'].map(text => targetOf(`ssh-remote+${text}`).target),
-      [{kind: 'plain', text: 'a\u0085b'}, {kind: 'plain', text: 'a\u009Fb'}],
+      ['a\u0085b', 'a\u009Fb'].map(
+        text => targetOf(`ssh-remote+${text}`).target,
+      ),
+      [
+        {kind: 'plain', text: 'a\u0085b'},
+        {kind: 'plain', text: 'a\u009Fb'},
+      ],
     );
   });
 
