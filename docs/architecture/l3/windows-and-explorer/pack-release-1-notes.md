@@ -3,6 +3,11 @@
 Each entry is worded for users, then cites where it comes from. A deviation from the spec lives here and nowhere else:
 the catalogue allows a reason only on `core` and `deferred` rows (dike on #931).
 
+Ships as 0.1.0 (#3368). The user-facing text is `docs/remote-extensionpack/CHANGELOG.md` (ruling-3366-release-notes),
+outside the package, which ships no changelog (F-9002 BR-11, AC-1); it is the GitHub release body of the pack's tag:
+each entry's headline, worded as a product fact under "Known limits", with no id, ruling or comparison. The mapping to
+the rulings stays here.
+
 ## Deviations
 
 - **The pack's description is the same English sentence in every display language.** Only its name is translated into

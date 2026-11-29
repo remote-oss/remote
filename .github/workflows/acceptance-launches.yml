@@ -33,7 +33,7 @@ jobs:
       containers-parts: ${{ steps.select.outputs.containers-parts }}
       cli-parts: ${{ steps.select.outputs.cli-parts }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - uses: ./.github/actions/setup-pnpm
@@ -68,7 +68,7 @@ jobs:
       fromJSON(format('["{0}","X64","ephemeral"]', vars.CI_POOL_RUNS_ON)) || 'ubuntu-24.04' }}
     timeout-minutes: ${{ matrix.part.minutes }}
     steps: &launch-steps
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
       # the pinned VSCodium archives, the editor's and the servers', in the run's download cache, cached under a digest of
@@ -77,7 +77,7 @@ jobs:
       # repository's, and a fork's pull request can restore a cache (tools/check-workflow-tokens.ts)
       - id: vscodium-pins
         run: node tools/vscodium-pins-key.ts >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             .vscode-test/downloads/VSCodium-*
@@ -101,7 +101,7 @@ jobs:
       # the pinned OpenSSH client of the ssh-newclient launch (tools/install-openssh), cached under its version and digest;
       # the harness finds it built, and builds it itself when this step did not run
       - if: contains(matrix.part.launches, 'ssh-newclient') || contains(matrix.part.launches, '@ssh')
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/remote-oss
           key: openssh-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/install-openssh') }}
@@ -145,7 +145,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ matrix.part.minutes }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
       # the pinned VSCodium archives, the editor's and the servers', in the run's download cache, cached under a digest of
@@ -154,7 +154,7 @@ jobs:
       # repository's, and a fork's pull request can restore a cache (tools/check-workflow-tokens.ts)
       - id: vscodium-pins
         run: node tools/vscodium-pins-key.ts >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             .vscode-test/downloads/VSCodium-*
@@ -178,7 +178,7 @@ jobs:
       # the pinned OpenSSH client of the ssh-newclient launch (tools/install-openssh), cached under its version and digest;
       # the harness finds it built, and builds it itself when this step did not run
       - if: contains(matrix.part.launches, 'ssh-newclient') || contains(matrix.part.launches, '@ssh')
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/remote-oss
           key: openssh-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/install-openssh') }}
