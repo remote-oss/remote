@@ -37,7 +37,7 @@ Each extension has its own page with what it needs and how to start.
   </tr>
   <tr>
     <td width="68" align="center"><img src="assets/icons/remote-explorer.png" width="44" alt=""></td>
-    <td><a href="packages/remote-explorer#readme"><b>Remote Explorer</b></a><br>Every remote target in one view: SSH hosts, containers and WSL distros, one click away.</td>
+    <td><a href="packages/remote-explorer#readme"><b>Remote Explorer</b></a><br>Every remote target in one view: SSH hosts and containers, one click away.</td>
     <td>First release</td>
   </tr>
   <tr>
