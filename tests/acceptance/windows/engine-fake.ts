@@ -18,7 +18,11 @@ import {
   startStandIn,
 } from '../../../tools/engine-stand-in.ts';
 import {socketProxy} from './engine-fixture.ts';
-import {setUserSetting} from './folder-windows.ts';
+import {
+  readUserSettings,
+  restoreUserSettings,
+  userSettings,
+} from './harness.ts';
 
 /** The setting that names the engine a window's Docker commands use. */
 const DOCKER_HOST_SETTING = 'docker.host';
@@ -31,7 +35,7 @@ function tcpAddressOf(address: string): {host: string; port: number} {
 
 /**
  * Runs `work` with the folder's `.vscode/settings.json` naming a stand-in with `rules` as `docker.host` (for a row with
- * no folder, `undefined`, the user setting of that name), in front of the
+ * no folder, `undefined`, the launch's user settings file), in front of the
  * run's own engine: `HARNESS_ENGINE_HOST` where the run has one (the Windows job's stand-in), else the local Docker
  * socket. The settings file is put back to its exact bytes, or removed when it was not there, and the listener closed,
  * whether `work` ends or throws.
@@ -53,11 +57,18 @@ export async function withEngineFake<Result>(
     rules,
   });
   if (folder === undefined) {
-    await setUserSetting(DOCKER_HOST_SETTING, standIn.address);
+    // `docker.host` is registered by no extension of the launch, so the settings API refuses it: the launch's own
+    // settings file is written, as the folder's is, and put back to its exact bytes.
+    const saved = readUserSettings();
     try {
+      await userSettings(
+        {[DOCKER_HOST_SETTING]: standIn.address},
+        {readBack: 'file'},
+      );
       return await work();
     } finally {
-      await setUserSetting(DOCKER_HOST_SETTING, undefined);
+      restoreUserSettings(saved);
+      await userSettings({});
       await standIn.close();
       await proxy?.close();
     }
