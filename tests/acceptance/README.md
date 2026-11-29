@@ -578,6 +578,11 @@ not BusyBox's, as on a user's Ubuntu 26.04 machine.
   which the build takes from `host/` (the build context `alpine-host`). It also has GNU `wget` and `curl`
   (`HOST_FETCH`: `gnu-wget`, the default, `curl` or `none`), `iptables`, `xauth`, `procps`, the OpenBSD `nc`, `busybox`
   (not as `/bin/sh`) and `libstdc++6`.
+- **`harness-bash`** has login shell `/bin/bash`. sshd starts it as a login shell that reads `~/.bash_profile` or
+  `~/.profile` on a connect with no command, which the Alpine host's bash doesn't. So the `login-shells` suite runs in
+  two parts: `login-shells-ubuntu` runs `timeouts.test.ts` and `profile-handoff.test.ts`, the rows about what a startup
+  file does to the connect, on this host. `login-shells` runs the rest on Alpine's, with a row that pins its bash
+  reading no startup file on the connect.
 - **What it doesn't have:** the twelve other accounts of the Alpine host (`password`, `readonly`, `i686` and the rest),
   so rows that use them stay Alpine's. Nor does it have BusyBox's `wget`.
 - **Its `start-sshd`** is its own: the Alpine one sets up the thirteen accounts and links BusyBox's `wget`.
@@ -801,7 +806,7 @@ Besides `harness`, the host image has fifteen users, and the run's `ssh_config` 
 | `readonly` | `harness-ro` | the run's key; its `.vscodium-server-insiders` and `bin` folders exist, are owned by root and cannot be written by the user |
 | `mute` | `harness-mute` | the run's key; the login shell `/usr/local/bin/mute-shell` runs a command given with `-c` and otherwise never answers |
 | `harness-fish` | `harness-fish` | the run's key; its login shell is `/usr/bin/fish` |
-| `harness-bash` | `harness-bash` | the run's key; its login shell is `/bin/bash` |
+| `harness-bash` | `harness-bash` | the run's key; its login shell is `/bin/bash`, on the Alpine host and the Ubuntu 26.04 host |
 | `harness-zsh` | `harness-zsh` | the run's key; its login shell is `/bin/zsh` |
 | `harness-dash` | `harness-dash` | the run's key; its login shell is `/usr/local/bin/sh`, a link to dash |
 | `harness-ksh` | `harness-ksh` | the run's key; its login shell is `/bin/ksh` |

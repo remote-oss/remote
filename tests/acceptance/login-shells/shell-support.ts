@@ -149,6 +149,19 @@ export function surfaceLines(window: string, surface: string): string[] {
   return recordLines(surface, window).map(line => line.question);
 }
 
+/** The names of the variables of `environment` that start with `prefix`, sorted. */
+export function marked(
+  environment: Record<string, string>,
+  prefix: string,
+): string[] {
+  return Object.keys(environment)
+    .filter(key => key.startsWith(prefix))
+    .sort();
+}
+
+/** The buttons of the failure dialog, in the order the editor lists them. */
+export const FAILURE_BUTTONS = ['Close Remote', 'Retry', 'More Actions...'];
+
 /** The failure dialog and the pick lines of a window whose connect failed. */
 export interface FailedConnect {
   /**
