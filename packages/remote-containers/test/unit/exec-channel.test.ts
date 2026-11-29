@@ -194,6 +194,42 @@ describe('the exec channel (card containers-02)', () => {
     );
   });
 
+  it('ruling-3269 rule 1: a cancel is reported only after the tree-kill exec has ended, though the first client has exited by then', async () => {
+    const engine = fakeEngine(readyAndWaiting);
+    const treeKill = {
+      release: (): undefined => undefined,
+    };
+    // eslint-disable-next-line id-length -- the port's method is named run
+    engine.run = () =>
+      new Promise(resolve => {
+        treeKill.release = () => {
+          resolve({kind: 'ran', status: 0, stdout: '', stderr: ''});
+        };
+      });
+    const controller = new AbortController();
+    const reported = {done: false};
+    const running = execChannelOf(engine, 'c1', 'node').runScript(
+      request({cancellation: controller.signal}),
+      () => {
+        controller.abort();
+      },
+    );
+    void running.then(() => {
+      reported.done = true;
+    });
+    await new Promise(resolve => setTimeout(resolve, 50));
+    // The tree-kill takes the shell down, and the first client ends while the tree-kill is still running.
+    engine.processes[0]?.exit(undefined);
+    await new Promise(resolve => setTimeout(resolve, 50));
+    const reportedWhileRunning = reported.done;
+    treeKill.release();
+    const outcome = await running;
+    deepStrictEqual(
+      [reportedWhileRunning, outcome.kind === 'failed' && outcome.failure.kind],
+      [false, 'cancelled'],
+    );
+  });
+
   it('ruling-3269 rule 1: a signal shared by several runs, aborted after they have finished, runs no second exec for any of them', async () => {
     const shared = new AbortController();
     const engine = fakeEngine(endsWith(0), endsWith(0), endsWith(0));
