@@ -41,6 +41,7 @@ import {
   removeContainers,
   setUserSetting,
 } from '../windows/folder-windows.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -165,7 +166,11 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     deepStrictEqual(
       {buttons: dialog.buttons, primary, whileOpen, pick: pick.placeholder},
       {
-        buttons: ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
+        buttons: coreButtons([
+          'Edit devcontainer.json Locally',
+          'More Actions...',
+          'Retry',
+        ]),
         primary: 'Retry',
         whileOpen: {title: '[recover-buttons]', indicator: 'Opening Remote...'},
         pick: S272,

@@ -36,6 +36,7 @@ import {
 } from '../windows/folder-windows.ts';
 import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 import {noDaemonDocker} from './resolve-support.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 
 /** The dialog of a setup that fails, as F-0410 words it. */
 const FAILED_SETUP = 'An error occurred setting up the container.';
@@ -96,7 +97,11 @@ describe('F-0502 the failures of the resolution (card containers-43)', function 
         [
           true,
           true,
-          ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
+          coreButtons([
+            'Edit devcontainer.json Locally',
+            'More Actions...',
+            'Retry',
+          ]),
         ],
       );
     } finally {
@@ -217,11 +222,11 @@ describe('F-0502 the failures of the resolution (card containers-43)', function 
         {
           message: '',
           details: FAILED_SETUP,
-          buttons: [
+          buttons: coreButtons([
             'Edit devcontainer.json Locally',
             'More Actions...',
             'Retry',
-          ],
+          ]),
           containers: [],
         },
       );
@@ -415,7 +420,11 @@ describe('F-0502 the failures of the resolution (card containers-43)', function 
         {
           dialog: [
             FAILED_SETUP,
-            ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
+            coreButtons([
+              'Edit devcontainer.json Locally',
+              'More Actions...',
+              'Retry',
+            ]),
           ],
           remoteName: null,
           activeTab: 'devcontainer',

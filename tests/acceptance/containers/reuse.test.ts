@@ -46,6 +46,7 @@ import {
   removeContainers,
   setUserSetting,
 } from '../windows/folder-windows.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -191,11 +192,11 @@ const S339 =
   "The 'docker' command was not found. Make sure Docker is installed.";
 
 /** F-0410's three buttons, sorted. */
-const RECOVERY_BUTTONS = [
+const RECOVERY_BUTTONS = coreButtons([
   'Edit devcontainer.json Locally',
   'More Actions...',
   'Retry',
-];
+]);
 
 /** The dialog of a failed connect takes the build or the second check, after the reload. */
 const DIALOG_MILLISECONDS = 180_000;
