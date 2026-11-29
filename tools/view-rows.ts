@@ -30,7 +30,13 @@ export function mergeReads(
   for (const read of reads) {
     for (const each of read) {
       // The key is the list's own index of the row, not its level and label: two rows of one level and label are
-      // two rows of the list, and the level and label alone would merge them.
+      // two rows of the list, and the level and label alone would merge them. A row without a whole-number index
+      // would merge away, so a read that stands one fails naming it.
+      if (!Number.isInteger(each.index)) {
+        throw new Error(
+          `a read row without its list index: ${JSON.stringify(each.label)}`,
+        );
+      }
       const key = String(each.index);
       if (!seen.has(key)) {
         seen.set(key, each);

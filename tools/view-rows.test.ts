@@ -5,7 +5,7 @@
  * top stands on the direction its probe told, re-read while the list's rows are still filling (card #3000).
  */
 
-import {deepStrictEqual, notDeepStrictEqual} from 'node:assert';
+import {deepStrictEqual, notDeepStrictEqual, throws} from 'node:assert';
 import {
   mergeReads,
   shownLabels,
@@ -87,6 +87,24 @@ describe('the merge of the viewport reads of a virtualized list (card #2960)', (
       sampleRow('ssh', 1, 2),
       sampleRow('tty', 2, 2),
     ]);
+  });
+
+  it('a row without a whole-number index fails the merge, naming it', () => {
+    const broken: ReadonlyArray<readonly ViewRowRead[]> = [
+      [
+        {
+          label: 'ssh',
+          description: '',
+          level: 2,
+          expanded: null,
+          index: Number.NaN,
+        },
+      ],
+    ];
+    throws(
+      () => mergeReads(broken),
+      /a read row without its list index: "ssh"/,
+    );
   });
 
   it('rows that share a level and a label are rows apart, not one row', () => {

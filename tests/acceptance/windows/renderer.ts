@@ -824,15 +824,23 @@ export async function viewRows(
       const read = () =>
         [...pane.querySelectorAll('[role="treeitem"]')]
           .filter(row => row.getAttribute('aria-level') !== null)
-          .map(row => ({
-            label: row.querySelector('.label-name')?.textContent ?? '',
-            description: row.querySelector('.label-description')?.textContent ?? '',
-            level: Number(row.getAttribute('aria-level')),
-            // null across the protocol: a row without the attribute is not expanded.
-            expanded: row.hasAttribute('aria-expanded') ? row.getAttribute('aria-expanded') === 'true' : null,
-            // The list's own index of the row: the virtualised list puts it on every row it renders.
-            index: Number(row.getAttribute('data-index')),
-          }));
+          .map(row => {
+            const indexAttr = row.getAttribute('data-index');
+            const index = Number(indexAttr);
+            // The merge keys rows by the list's own index of each: a row without a whole-number one would merge
+            // away, so the read fails naming it.
+            if (indexAttr === null || indexAttr === '' || !Number.isInteger(index)) {
+              throw new Error('a list row without its data-index: ' + JSON.stringify(row.querySelector('.label-name')?.textContent ?? ''));
+            }
+            return {
+              label: row.querySelector('.label-name')?.textContent ?? '',
+              description: row.querySelector('.label-description')?.textContent ?? '',
+              level: Number(row.getAttribute('aria-level')),
+              // null across the protocol: a row without the attribute is not expanded.
+              expanded: row.hasAttribute('aria-expanded') ? row.getAttribute('aria-expanded') === 'true' : null,
+              index,
+            };
+          });
       ${LIST_CONTAINER}
       if (list === undefined) {
         return {settled: true, reads: [read()]};
