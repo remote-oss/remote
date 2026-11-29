@@ -10,10 +10,13 @@ the rulings stays here.
 
 ## Deviations
 
-- **The pack's description is the same English sentence in every display language.** Only its name is translated into
-  the 14 languages. The extensions of the family do the same.
+- **The pack's name and description are in English in every display language.**
   - F-9001 AC-4 and BR-4 ask for a translated description in each of the 13 other bundles (D-56; spec question on
     remote-oss/remote-extensionpack #5). Rows: `ruling-d56-english`.
+  - F-9001 AC-4 and AC-17 ask for translated display names. They come with the translation release (our own reviewed
+    machine translation, #2880; D-56 as amended 2026-11-29), and 0.1.0 ships the English name and the pseudo-locale's
+    only (`ruling-3399-pack-names`). Both criteria are `todo` until the translation release (#2880); AC-4's unit row
+    and AC-17's narrowed acceptance row stay cited for the English half.
 
 - **The readme makes no statement about any other publisher's packs beyond the install advice.** The advice is the
   Installation bullet that says an extension pack or an extension that lists another publisher's Remote Development
