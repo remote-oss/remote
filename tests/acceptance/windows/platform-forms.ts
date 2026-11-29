@@ -164,8 +164,8 @@ export function configFileUriOf(
   return {
     $mid: 1,
     fsPath,
-    external: `file:///${slashes.charAt(0)}%3A${slashes.slice(1)}`,
-    path: `/${slashes.charAt(0)}:${slashes.slice(1)}`,
+    external: `file:///${slashes.charAt(0)}%3A${slashes.slice(2)}`,
+    path: `/${slashes}`,
     scheme: 'file',
   };
 }
