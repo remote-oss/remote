@@ -10,7 +10,7 @@ import {
   isDevContainer,
   localFolderOf,
 } from '../lifecycle/labels.ts';
-import {hostPathOf} from '../host-path.ts';
+import {hostPathOf, hostPathOfFolder} from '../host-path.ts';
 import {filled} from '../surfaces/filled.ts';
 import type {Translate} from '../surfaces/engine-dialogs.ts';
 import type {ListedContainer} from './listed-containers.ts';
@@ -189,7 +189,7 @@ function folderRowOf(
   openable: boolean,
 ): TargetRow {
   const own = input.window.connection?.containerId === container.id;
-  const label = hostPathOf(input.platform).nameOf(workspace);
+  const label = hostPathOfFolder(workspace).nameOf(workspace);
   const active = own && input.window.folderOpen;
   return {
     id: `${container.id}/folder`,

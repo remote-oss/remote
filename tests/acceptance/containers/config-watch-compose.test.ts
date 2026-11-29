@@ -186,8 +186,12 @@ describe('the rebuild prompt for a Compose configuration (card containers-146)',
       await connectedToContainer(name, 300_000);
       seen.push(await noticesWhen(name, 1));
       deepStrictEqual(seen, [
-        [changed('../Df.root, Df.app, docker-compose.yml')],
-        [changed('../Df.root, ../Dockerfile, docker-compose.yml')],
+        [changed(`${path.join('..', 'Df.root')}, Df.app, docker-compose.yml`)],
+        [
+          changed(
+            `${path.join('..', 'Df.root')}, ${path.join('..', 'Dockerfile')}, docker-compose.yml`,
+          ),
+        ],
       ]);
     } finally {
       await closeWindow(name).catch(() => undefined);

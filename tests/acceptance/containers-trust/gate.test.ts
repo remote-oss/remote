@@ -62,7 +62,12 @@ import {
   VIEW,
 } from '../windows/dev-containers-view.ts';
 import {answerNativeFolderDialog} from './native-folder-dialog.ts';
-import {folderProgram, recordedCalls} from '../windows/folder-wrapper.ts';
+import {
+  folderProgram,
+  NOT_RECORDED,
+  RECORDS_CALLS,
+  recordedCalls,
+} from '../windows/folder-wrapper.ts';
 import {closeLeftoverWindows} from '../windows/maintenance.ts';
 
 /** The question core asks of a folder, F-0106 5.0 step 2. */
@@ -99,15 +104,6 @@ function inRun(name: string): string {
 function touchCommand(file: string): string {
   return process.platform === 'win32' ? `type nul > ${file}` : `touch ${file}`;
 }
-
-/**
- * Whether the run's host can start the shell script that records Docker's calls as `dev.containers.dockerPath`: Windows
- * starts no script without a shell, so the recorded calls are proved on Linux and macOS (reading-2828-dockerpath-windows).
- */
-const RECORDS_CALLS = process.platform !== 'win32';
-
-/** What a row compares in place of the recorded calls on Windows: they are proved on the other platforms. */
-const NOT_RECORDED = 'recorded on Linux and macOS only';
 
 /** Writes the program that records each Docker call it gets in the run's folder, and gives its path; none on Windows. */
 function dockerRecorder(): string | undefined {
