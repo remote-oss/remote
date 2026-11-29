@@ -24,9 +24,11 @@ import {
   statusItem,
   waitForQuickPick,
   windowTitle,
+  withoutAdministratorMark,
   chooseQuickPickItem,
 } from '../windows/renderer.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
+import {containerLabel, engineSuffix} from '../windows/platform-forms.ts';
 
 const NOTICE_START = 'Folder contains a Dev Container configuration file.';
 
@@ -102,7 +104,7 @@ describe('F-0301 configuration discovery and picker (card containers-50)', funct
       120_000,
     );
     return {
-      title: await windowTitle(window),
+      title: withoutAdministratorMark(await windowTitle(window)),
       indicator: (await statusItem(window, 'status.host')).text,
     };
   }
@@ -135,8 +137,8 @@ describe('F-0301 configuration discovery and picker (card containers-50)', funct
       [
         undefined,
         {
-          title: '[c50-single [Dev Container: Single]]',
-          indicator: 'Dev Container: Single',
+          title: `[c50-single [Dev Container: Single${engineSuffix()}]]`,
+          indicator: containerLabel('Single'),
         },
       ],
     );
@@ -250,7 +252,7 @@ describe('F-0301 configuration discovery and picker (card containers-50)', funct
       [shown.rows.map(entry => entry.label), connected.title],
       [
         ['Plain', 'Run ${localEnv:HARNESS_RUN_ID}'],
-        `[c50-variable [Dev Container: Run ${variable('HARNESS_RUN_ID')}]]`,
+        `[c50-variable [Dev Container: Run ${variable('HARNESS_RUN_ID')}${engineSuffix()}]]`,
       ],
     );
   });
@@ -305,7 +307,7 @@ describe('F-0301 configuration discovery and picker (card containers-50)', funct
       [
         afterOpen,
         (await windowState(window)).remoteName,
-        await windowTitle(window),
+        withoutAdministratorMark(await windowTitle(window)),
         (await notificationCentre(window)).filter(
           text => !text.startsWith(NOTICE_START),
         ),

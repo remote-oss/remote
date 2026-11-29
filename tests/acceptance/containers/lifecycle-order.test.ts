@@ -11,6 +11,7 @@ import {
 } from '../windows/harness.ts';
 import {dialogOf, notifications} from '../windows/renderer.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
+import {containerLabel} from '../windows/platform-forms.ts';
 import {
   OPENING,
   containerOf,
@@ -158,7 +159,7 @@ describe('F-0415 the order of the commands and waitFor (card containers-44)', fu
           configuringOnlyAtTheEnd: true,
           sawOpening: true,
           connected: {
-            indicator: 'Dev Container: Default Wait',
+            indicator: containerLabel('Default Wait'),
             configuring: true,
           },
           labelsBefore: ['onCreate', 'updateContent'],
@@ -192,7 +193,7 @@ describe('F-0415 the order of the commands and waitFor (card containers-44)', fu
         {connected, labelsBefore, labelsAfter},
         {
           connected: {
-            indicator: 'Dev Container: Wait Create',
+            indicator: containerLabel('Wait Create'),
             configuring: true,
           },
           labelsBefore: ['onCreate'],
@@ -215,7 +216,7 @@ describe('F-0415 the order of the commands and waitFor (card containers-44)', fu
       const name = await openFolderWindow(folder);
       await reopenInContainer(name);
       const containerId = await containerOf(folder);
-      const connected = await connectedState(name, 'Dev Container: Wait Init');
+      const connected = await connectedState(name, containerLabel('Wait Init'));
       const labelsBefore = await labelsOf(containerId, folder);
       await signal(containerId, folder, 'go');
       await untilLabels(containerId, folder, ['updateContent']);
@@ -228,7 +229,10 @@ describe('F-0415 the order of the commands and waitFor (card containers-44)', fu
       deepStrictEqual(
         {connected, labelsBefore},
         {
-          connected: {indicator: 'Dev Container: Wait Init', configuring: true},
+          connected: {
+            indicator: containerLabel('Wait Init'),
+            configuring: true,
+          },
           labelsBefore: ['onCreate'],
         },
       );
@@ -251,13 +255,13 @@ describe('F-0415 the order of the commands and waitFor (card containers-44)', fu
       const waiting = await stateOf(name);
       await signal(containerId, folder, 'go');
       await connectedToContainer(name);
-      const done = await stateOf(name, 'Dev Container: Wait Bad');
+      const done = await stateOf(name, containerLabel('Wait Bad'));
       await closeWindow(name);
       deepStrictEqual(
         {waiting, done},
         {
           waiting: {indicator: OPENING, configuring: false},
-          done: {indicator: 'Dev Container: Wait Bad', configuring: false},
+          done: {indicator: containerLabel('Wait Bad'), configuring: false},
         },
       );
     } finally {

@@ -21,6 +21,7 @@ import {
   statusBarText,
   waitForDialog,
   windowTitle,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
 import {
   composeContainersOfRun,
@@ -75,7 +76,7 @@ describe('the checks of a Compose configuration before and while it connects (ca
         configuration,
       });
       const name = await openFolderWindow(folder);
-      const titleBefore = await windowTitle(name);
+      const titleBefore = withoutAdministratorMark(await windowTitle(name));
       const running = inWindow(name, 'remote-containers.reopenInContainer');
       running.catch(() => undefined);
       const dialog = await waitForDialog(name, 60_000);
@@ -86,7 +87,7 @@ describe('the checks of a Compose configuration before and while it connects (ca
       const connecting = (await notifications(name)).filter(text =>
         text.includes('Connecting'),
       );
-      const titleOpen = await windowTitle(name);
+      const titleOpen = withoutAdministratorMark(await windowTitle(name));
       await answerDialog(name, 'Open devcontainer.json');
       await running.catch(() => undefined);
       const afterOpen = await placeOf(name);
@@ -98,7 +99,9 @@ describe('the checks of a Compose configuration before and while it connects (ca
       await again.catch(() => undefined);
       const afterCancel = await placeOf(name);
       const tabsCancel = await editorTabs(name);
-      const titleAfterCancel = await windowTitle(name);
+      const titleAfterCancel = withoutAdministratorMark(
+        await windowTitle(name),
+      );
       results.push({
         label,
         shown,
@@ -235,12 +238,12 @@ describe('the checks of a Compose configuration before and while it connects (ca
       },
     });
     const name = await openFolderWindow(folder);
-    const titleBefore = await windowTitle(name);
+    const titleBefore = withoutAdministratorMark(await windowTitle(name));
     const running = inWindow(name, 'remote-containers.reopenInContainer');
     running.catch(() => undefined);
     const dialog = await waitForDialog(name, 60_000);
     const shown = [dialog.message, dialog.details].filter(line => line !== '');
-    const titleOpen = await windowTitle(name);
+    const titleOpen = withoutAdministratorMark(await windowTitle(name));
     await answerDialog(name, 'Cancel');
     await running.catch(() => undefined);
     await closeWindow(name);

@@ -30,8 +30,10 @@ import {
   statusItem,
   waitForDialog,
   windowTitle,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
+import {engineSuffix} from '../windows/platform-forms.ts';
 
 describe('F-0301 workspace folders and Open Folder in Container (card containers-50)', function () {
   this.timeout(900_000);
@@ -85,7 +87,9 @@ describe('F-0301 workspace folders and Open Folder in Container (card containers
       const onScreen = {
         quickPick: await quickPickOf(window).catch(() => 'unreadable'),
         dialog: await dialogOf(window).catch(() => 'unreadable'),
-        title: await windowTitle(window).catch(() => 'unreadable'),
+        title: withoutAdministratorMark(
+          await windowTitle(window).catch(() => 'unreadable'),
+        ),
       };
       throw new Error(
         `${error instanceof Error ? error.message : String(error)}; on screen: ${JSON.stringify(onScreen)}`,
@@ -129,7 +133,7 @@ describe('F-0301 workspace folders and Open Folder in Container (card containers
       '{{range .Mounts}}{{if eq .Type "bind"}}{{.Source}}={{.Destination}}{{end}}{{end}}',
       containerId,
     ]);
-    const title = await windowTitle(window);
+    const title = withoutAdministratorMark(await windowTitle(window));
     await answerDialog(window, 'Cancel');
     await running.catch(() => undefined);
     deepStrictEqual(
@@ -149,7 +153,7 @@ describe('F-0301 workspace folders and Open Folder in Container (card containers
           buttons: ['Cancel', 'Open Workspace...'],
         },
         mounts: `${folder}=/srv/f0301-ws`,
-        title: '[c50-mount [Dev Container: WS]]',
+        title: `[c50-mount [Dev Container: WS${engineSuffix()}]]`,
       },
     );
   });
@@ -230,7 +234,7 @@ describe('F-0301 workspace folders and Open Folder in Container (card containers
     const firstRun = startOpenFolder(start);
     await answerFolderDialog(start, target);
     await pickerShown(start);
-    const titleAtPick = await windowTitle(start);
+    const titleAtPick = withoutAdministratorMark(await windowTitle(start));
     await pressQuickPickRowButton(start, 'OF-A', 'Open File');
     await waitFor(
       `window ${start} to show the configuration`,
@@ -239,7 +243,7 @@ describe('F-0301 workspace folders and Open Folder in Container (card containers
     );
     const openedFile = {
       remoteName: (await windowState(start)).remoteName,
-      title: await windowTitle(start),
+      title: withoutAdministratorMark(await windowTitle(start)),
       preview: (await editorTabs(start)).map(entry => entry.preview),
       pages: (await pageCount()) - pagesBeforeFile,
     };
@@ -269,9 +273,9 @@ describe('F-0301 workspace folders and Open Folder in Container (card containers
       {
         titleAtPick,
         openedFile,
-        choice: await windowTitle('c50-of-two'),
+        choice: withoutAdministratorMark(await windowTitle('c50-of-two')),
         pickerAfter: await quickPickOf('c50-of-one'),
-        only: await windowTitle('c50-of-one'),
+        only: withoutAdministratorMark(await windowTitle('c50-of-one')),
         containers: [
           (await devContainersOf(target)).length,
           (await devContainersOf(single)).length,
@@ -292,9 +296,9 @@ describe('F-0301 workspace folders and Open Folder in Container (card containers
           preview: [true],
           pages: 0,
         },
-        choice: '[c50-of-two [Dev Container: OF-B]]',
+        choice: `[c50-of-two [Dev Container: OF-B${engineSuffix()}]]`,
         pickerAfter: undefined,
-        only: '[c50-of-one [Dev Container: OF-ONE]]',
+        only: `[c50-of-one [Dev Container: OF-ONE${engineSuffix()}]]`,
         containers: [1, 1],
         noSecondWindow: [true, true],
       },
@@ -318,7 +322,7 @@ describe('F-0301 workspace folders and Open Folder in Container (card containers
     );
     deepStrictEqual(
       {
-        title: await windowTitle(start),
+        title: withoutAdministratorMark(await windowTitle(start)),
         remoteName: (await windowState(start)).remoteName,
         dialog: await dialogOf(start),
         centre: (await notificationCentre(start)).filter(
