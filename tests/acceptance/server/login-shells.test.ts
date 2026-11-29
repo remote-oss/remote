@@ -1,8 +1,8 @@
 import {deepStrictEqual} from 'node:assert';
-import type {PlatformHint} from 'lib-host';
 import {createHash, randomBytes} from 'node:crypto';
 import {
   SHELL_VARIANTS,
+  shellVariantOf,
   shellVariantsToRun,
 } from '../../../tools/host-variants.ts';
 import {NOISE_LINES} from 'lib-host/testing/noise';
@@ -13,6 +13,7 @@ import {startHost, type RunningHost} from './host-fixture.ts';
 import {
   attemptSharedSession,
   openSharedSession,
+  platformOfShell,
   type SharedSession,
 } from './shared-session.ts';
 import {
@@ -196,16 +197,6 @@ function boundedHost(
   };
 }
 
-/**
- * The platform a session on a host whose login shell is `shellPath` opens with. fish runs none of a piped input before
- * the input ends, so in the default mode it never answers the platform probe (F-2206 7.E5, AC-28); it reaches the
- * POSIX bootstrap only with its platform known, as 7.E5's workaround gives it. Every other shell opens as the default
- * mode opens it, with the platform unknown.
- */
-function platformOf(shellPath: string): PlatformHint {
-  return shellPath === '/usr/bin/fish' ? 'linux' : 'unknown';
-}
-
 describe('#443, F-2704 BR-4: every login shell hands the session to POSIX sh', function () {
   this.timeout(240000);
 
@@ -275,7 +266,7 @@ describe('#443, F-2704 BR-4: every login shell hands the session to POSIX sh', f
         try {
           session = await openSharedSession(
             boundedHost(host),
-            platformOf(shell.path),
+            platformOfShell(shell.path),
           );
           return await action(session);
         } finally {
@@ -470,7 +461,17 @@ describe('#443, F-2704 BR-4: every login shell hands the session to POSIX sh', f
       it("#443: right after that session ends no sleep is left on the host, the profile's or the watchdog's", async () => {
         write(bash, '.bash_profile', 'sleep 30\n');
         await failedAttempt(bash);
-        deepStrictEqual(await sleepsLeft(bash), []);
+        const left = await sleepsLeft(bash);
+        // A sleep that is left says where it came from: the host's processes, with their parents, groups and ages.
+        deepStrictEqual(
+          left.length === 0
+            ? []
+            : [
+                left,
+                bash.onHost('ps', '-eo', 'pid,ppid,pgid,sid,stat,etime,args'),
+              ],
+          [],
+        );
       });
 
       it('F-2704 AC-13: a .bash_profile that ends with exit 1 fails the connect at once, with no reason of ssh', async () => {
@@ -512,7 +513,13 @@ describe('#443, F-2704 BR-4: every login shell hands the session to POSIX sh', f
         this.timeout(120000);
         write(bash, '.bash_profile', 'sleep 25\nexport PAUSED=yes\n');
         const attempt = await failedAttempt(bash, 40);
-        deepStrictEqual(attempt.kind, 'connected');
+        // A connect that failed says how: its failure, how long it took and what the helper logged.
+        deepStrictEqual(
+          attempt.kind === 'connected'
+            ? 'connected'
+            : [attempt.failure, attempt.milliseconds, attempt.logged],
+          'connected',
+        );
       });
 
       it('#443: while the first script runs on zsh the watchdog is gone once the login shell ended', async () => {
@@ -628,7 +635,10 @@ describe('ADR-0010, connect-59: a .profile and a ~/.ssh/rc that print noise', fu
 
   /** What the probe, the install, the start and an install whose download is refused give over a new session. */
   async function serverSteps(): Promise<unknown[]> {
-    const session = await openSharedSession(boundedHost(host));
+    const session = await openSharedSession(
+      boundedHost(host),
+      platformOfShell(shellVariantOf(process.env)),
+    );
     try {
       const parameters = parametersFor();
       const probed = await probe(session.channel, parameters, CANCELLATION);
