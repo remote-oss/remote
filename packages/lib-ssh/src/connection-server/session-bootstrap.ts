@@ -216,7 +216,12 @@ export function sessionOpeningFor(
       },
     };
   }
-  const posix = loginShellStart();
+  // With the host's RemoteCommand in effect the shell that reads the probe is that command's program, not sshd's login
+  // shell, so nothing says the startup files were applied: the second run stays. Without it the shell is sshd's own login
+  // shell, which applied them.
+  const posix = remoteCommandInEffect
+    ? sessionStartFor(settings, false, 'unknown')
+    : loginShellStart();
   return {
     remoteProgram: undefined,
     opening: {

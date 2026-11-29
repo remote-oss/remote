@@ -90,9 +90,9 @@ describe('the session opening by platform (card server-27, #1835)', () => {
     );
   });
 
-  it('#1835: an unknown platform has no remote program, with or without a RemoteCommand, and its program and the Windows line go on from the probe', () => {
-    const posix = loginShellStart();
-    const detect = {
+  /** The opening of an unknown platform whose POSIX program is `posix`. */
+  function detectOf(posix: {remoteProgram: string; prelude: string}) {
+    return {
       remoteProgram: undefined,
       opening: {
         kind: 'detect',
@@ -100,12 +100,26 @@ describe('the session opening by platform (card server-27, #1835)', () => {
         windows: {line: `${powershellSessionStart().remoteProgram}\n`},
       },
     };
+  }
+
+  it('#1835, ruling-3368-reference-opening: an unknown platform has no remote program, and with no RemoteCommand its POSIX program is the login shell’s hand-over alone, with no second run of the startup files', () => {
     deepStrictEqual(
-      [
-        sessionOpeningFor(WAIT, false, 'unknown'),
-        sessionOpeningFor(WAIT, true, 'unknown'),
-      ],
-      [detect, detect],
+      sessionOpeningFor(WAIT, false, 'unknown'),
+      detectOf(loginShellStart()),
+    );
+  });
+
+  it('#1835, ruling-3368-reference-opening: an unknown platform with the host’s RemoteCommand in effect has no remote program, and its POSIX program is the full bootstrap, whose layer 1 runs the startup files', () => {
+    deepStrictEqual(
+      sessionOpeningFor(WAIT, true, 'unknown'),
+      detectOf(sessionStartFor(WAIT, false, 'unknown')),
+    );
+  });
+
+  it('#1835, ruling-3368-reference-opening: the two POSIX programs differ, so the split is a choice and not a rename', () => {
+    deepStrictEqual(
+      loginShellStart().prelude === sessionStartFor(WAIT).prelude,
+      false,
     );
   });
 });
