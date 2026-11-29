@@ -3,9 +3,6 @@
 This extension pack lets you open a folder inside a container, or on a remote machine over SSH, and keep working with
 the full feature set of your editor. It installs the extensions below in one step.
 
-A pack installs the extensions it lists by id, so a pack that lists another publisher's extension ids installs those, not
-this family's.
-
 ## The members
 
 - [Dev Containers](https://github.com/remote-oss/remote/tree/main/packages/remote-containers#readme): work on a

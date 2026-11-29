@@ -390,7 +390,7 @@ describe('the pack’s package (card pack-01)', () => {
     );
   });
 
-  it('F-9002 AC-6, AC-7 (ruling-d56-affiliation): the title names Remote Development and remote-oss, not Visual Studio Code or Microsoft, the introduction names only a container and a remote machine over SSH, and the readme says that a pack that lists another publisher’s extension ids installs those, not the family’s', () => {
+  it('F-9002 AC-6, AC-7 (ruling-d56-affiliation): the title names Remote Development and remote-oss, not Visual Studio Code or Microsoft, the introduction names only a container and a remote machine over SSH, and the Installation says that an extension pack or an extension that lists another publisher’s Remote Development extensions installs those, not the family’s', () => {
     const [title = ''] = readme().split('\n');
     const introduction = readme().split('\n## ')[0] ?? '';
     deepStrictEqual(
@@ -399,8 +399,8 @@ describe('the pack’s package (card pack-01)', () => {
         /Visual Studio Code|Microsoft/.test(title),
         introduction.includes('container') && introduction.includes('SSH'),
         /WSL|tunnel/i.test(introduction),
-        flat(introduction).includes(
-          "A pack installs the extensions it lists by id, so a pack that lists another publisher's extension ids installs those, not this family's.",
+        flat(sectionOf('Installation')).includes(
+          "An extension pack or an extension that lists another publisher's Remote Development extensions installs those, not this family's.",
         ),
       ],
       [true, false, true, false, true],
@@ -509,12 +509,9 @@ describe('the pack’s package (card pack-01)', () => {
         sectionOf('Telemetry').includes(
           'Neither this pack nor its members collect or send telemetry.',
         ),
-        flat(readme()).includes(
-          "so a pack that lists another publisher's extension ids installs those",
-        ),
         /ms-vscode-remote|Microsoft|Visual Studio Code/.test(readme()),
       ],
-      [true, true, true, true, true, true, true, false],
+      [true, true, true, true, true, true, false],
     );
   });
 
