@@ -1017,9 +1017,19 @@ describe('acceptance-reach: the image folders (card tooling-188)', () => {
     const launches = launchesOf(REPOSITORY_ROOT);
     const builder = String(IMAGE_FOLDERS.get('ssh-engine'));
     const graph = sourceGraph(REPOSITORY_ROOT);
-    const importers = [
-      ...(graph?.importers.get(builder.replace(/\.ts$/, '')) ?? []),
-    ];
+    // A helper that imports the fixture carries it to the test files that import the helper, so the importers are followed
+    // through the helpers up to the test files, which are what a launch runs.
+    const importers = new Set<string>();
+    const pending = [builder.replace(/\.ts$/, '')];
+    for (const stem of pending) {
+      for (const importer of graph?.importers.get(stem) ?? []) {
+        if (!importers.has(importer)) {
+          importers.add(importer);
+          pending.push(importer.replace(/\.ts$/, ''));
+        }
+      }
+    }
+    const testFiles = [...importers].filter(file => file.endsWith('.test.ts'));
     const reach =
       measuredPaths(
         ['tests/acceptance/ssh-engine/Dockerfile'],
@@ -1037,8 +1047,8 @@ describe('acceptance-reach: the image folders (card tooling-188)', () => {
         [builder],
         launches
           .filter(launch =>
-            importers.some(importer =>
-              importer.startsWith(`tests/acceptance/${launch.suite}/`),
+            testFiles.some(file =>
+              file.startsWith(`tests/acceptance/${launch.suite}/`),
             ),
           )
           .map(launch => launch.label)
