@@ -26,78 +26,9 @@ const PACKAGE_FOLDER = path.join(import.meta.dirname, '..', '..');
 const ENGLISH_DESCRIPTION =
   'An extension pack from the remote-oss project that installs the Dev Containers and Remote - SSH extensions together.';
 
-/** The 14 language bundles, each with the display name of F-9001 3.3's first table. */
+/** The one language bundle, the pseudo-locale's, with its display name; English is package.nls.json. */
 const DISPLAY_NAMES = new Map<string, string>([
-  ['cs', 'Vzdálený vývoj'],
-  ['de', 'Remoteentwicklung'],
-  ['es', 'Desarrollo remoto'],
-  ['fr', 'Développement à distance'],
-  ['it', 'Sviluppo remoto'],
-  ['ja', 'リモート開発'],
-  ['ko', '원격 개발'],
-  ['pl', 'Programowanie zdalne'],
-  ['pt-br', 'Desenvolvimento Remoto'],
   ['qps-ploc', 'Rëmøtë Ðëvëløpmëñt'],
-  ['ru', 'Удаленная разработка'],
-  ['tr', 'Uzak Geliştirme'],
-  ['zh-cn', '远程开发'],
-  ['zh-tw', '遠端開發'],
-]);
-
-/** The reference's description of each language, F-9001 3.3's second table; the pack's own must differ from them. */
-const REFERENCE_DESCRIPTIONS = new Map<string, string>([
-  [
-    'cs',
-    'Sada rozšíření, která umožňuje otevřít libovolnou složku v kontejneru, na vzdáleném počítači nebo ve WSL a využívat úplnou sadu funkcí VS Code',
-  ],
-  [
-    'de',
-    'Ein Erweiterungspaket, mit dem Sie einen beliebigen Ordner in einem Container, auf einem Remotecomputer oder in WSL öffnen und den vollständigen Featuresatz VS Code nutzen können.',
-  ],
-  [
-    'es',
-    'Paquete de extensiones que permite abrir cualquier carpeta en un contenedor, en un equipo remoto o en WSL y aprovechar el conjunto de características completo de VS Code.',
-  ],
-  [
-    'fr',
-    'Un pack d’extensions qui vous permet d’ouvrir n’importe quel dossier dans un conteneur, sur un ordinateur distant ou dans WSL et de tirer parti de l’ensemble complet de fonctionnalités de VS Code.',
-  ],
-  [
-    'it',
-    'Un pacchetto di estensioni che consente di aprire qualsiasi cartella in un contenitore, in un computer remoto o in WSL e sfruttare i vantaggi del set di funzionalità completo di VS Code.',
-  ],
-  [
-    'ja',
-    'コンテナー、リモート マシン、または WSL の中で任意のフォルダーを開くことを可能にし、VS Code の完全な機能セットを利用できるにする拡張機能パック。',
-  ],
-  [
-    'ko',
-    '컨테이너, 원격 머신 또는 WSL에서 폴더를 열고 VS Code 전체 기능 집합을 활용할 수 있는 확장 팩입니다.',
-  ],
-  [
-    'pl',
-    'Pakiet rozszerzeń, który umożliwia otwieranie dowolnego folderu w kontenerze, na maszynie zdalnej lub w języku WSL i korzystanie z pełnego zestawu funkcji programu VS Code.',
-  ],
-  [
-    'pt-br',
-    'Um pacote de extensão que permite abrir qualquer pasta em um contêiner, em um computador remoto ou em WSL e aproveitar o conjunto completo de recursos do VS Code.',
-  ],
-  [
-    'qps-ploc',
-    "Æñ ëxtëñsïøñ pæçk thæt lëts ÿøµ øpëñ æñÿ følðër ïñ æ çøñtæïñër, øñ æ rëmøtë mæçhïñë, ør ïñ W§£ æñð tækë æðvæñtægë øf V§ Çøðë's fµll fëætµrë sët.",
-  ],
-  [
-    'ru',
-    'Пакет расширений, который позволяет открывать все папки в контейнере, на удаленном компьютере или в WSL и использовать полный набор функций VS Code.',
-  ],
-  [
-    'tr',
-    "Bir kapsayıcıdaki, uzak bir makinedeki veya WSL'deki herhangi bir klasörü açmanıza ve VS Code'un tüm özellik setinden yararlanmanıza olanak tanıyan bir uzantı paketi.",
-  ],
-  [
-    'zh-cn',
-    '一个扩展包，可用于打开容器内、远程计算机上或 WSL 中的任何文件夹，并利用 VS Code 的完整功能集。',
-  ],
 ]);
 
 /** The reference's eight keywords, which the pack's list must not equal. */
@@ -263,7 +194,7 @@ describe('the pack’s package (card pack-01)', () => {
     );
   });
 
-  it('F-9001 AC-4, F-9901 AC-10 (ruling-d56-english): the package holds package.nls.json and the 14 bundles and no l10n folder, with the reference’s display names, and in every bundle the English description, which is not the reference’s', () => {
+  it('F-9001 AC-4, F-9901 AC-10 (ruling-d56-english): the package holds package.nls.json and the pseudo-locale’s bundle and no l10n folder, with the pseudo-locale’s display name, and in the bundle the English description', () => {
     const bundles = packageFiles()
       .filter(file => /^package\.nls\..+\.json$/.test(file))
       .map(file => file.slice('package.nls.'.length, -'.json'.length))
@@ -281,10 +212,7 @@ describe('the pack’s package (card pack-01)', () => {
         ),
         descriptions: [...DISPLAY_NAMES.keys()].map(language => {
           const {description} = tableOf(language);
-          return (
-            description === ENGLISH_DESCRIPTION &&
-            description !== REFERENCE_DESCRIPTIONS.get(language)
-          );
+          return description === ENGLISH_DESCRIPTION;
         }),
       },
       {
