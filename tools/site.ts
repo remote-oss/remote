@@ -517,6 +517,13 @@ export function checkGenerated(
       .filter(page => !found.includes(page))
       .map(page => `${page} of the published set is not generated`),
   ];
+  const domain = path.join(folder, 'public', 'CNAME');
+  if (
+    !existsSync(domain) ||
+    readFileSync(domain, 'utf8').trim() !== SITE_DOMAIN
+  ) {
+    problems.push(`public/CNAME does not name ${SITE_DOMAIN}`);
+  }
   for (const page of found) {
     const text = readFileSync(path.join(folder, page), 'utf8');
     for (const design of DESIGN_FOLDERS) {

@@ -1,5 +1,11 @@
 import {deepStrictEqual} from 'node:assert';
-import {existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import {
   checkGenerated,
@@ -325,6 +331,21 @@ describe('site (card #3382)', () => {
         'index.md links into docs/adr',
         'index.md links into docs/architecture',
       ]);
+    });
+
+    it('the check names a custom-domain file that is missing or names another domain', () => {
+      generate(workspace.root);
+      const domain = path.join(workspace.root, 'site/.generated/public/CNAME');
+      writeFileSync(domain, 'example.org\n');
+      const other = checkGenerated(workspace.root);
+      rmSync(domain);
+      deepStrictEqual(
+        [other, checkGenerated(workspace.root)],
+        [
+          ['public/CNAME does not name remote-oss.org'],
+          ['public/CNAME does not name remote-oss.org'],
+        ],
+      );
     });
 
     it('pages below a folder leave out public/ and the folders that start with a dot', () => {
