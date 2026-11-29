@@ -702,6 +702,34 @@ export async function terminalPageFacts(
   );
 }
 
+/** What window `name`'s page holds of a terminal's drawing: the elements each of xterm's renderers leaves. */
+export interface TerminalRendererFacts {
+  xterm: number;
+  rows: number;
+  canvases: number;
+  accessibility: number;
+  tabs: string[];
+}
+
+/** What window `name`'s page draws of its terminals, or `unavailable` when it does not answer within 10 s. */
+export async function terminalRendererFacts(
+  name: string,
+): Promise<TerminalRendererFacts | 'unavailable'> {
+  return unavailableWhenNoAnswer(
+    evaluate<TerminalRendererFacts>(
+      name,
+      `({
+        xterm: document.querySelectorAll('.xterm').length,
+        rows: document.querySelectorAll('.xterm-rows').length,
+        canvases: document.querySelectorAll('.xterm-screen canvas').length,
+        accessibility: document.querySelectorAll('.xterm-accessibility-tree').length,
+        tabs: [...document.querySelectorAll('.terminal-tabs-entry')].map(each => (each.textContent ?? '').trim()),
+      })`,
+      PAGE_FACTS_MILLISECONDS,
+    ),
+  );
+}
+
 /** The page-side lookup of a view's pane by its header title; `undefined` when no pane has it. */
 function paneExpression(viewName: string): string {
   return `[...document.querySelectorAll('.pane')].find(pane => pane.querySelector('.pane-header .title')?.textContent === ${JSON.stringify(viewName)})`;
