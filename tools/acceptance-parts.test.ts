@@ -10,7 +10,9 @@ import {
   limitOf,
   PARTS_TABLE,
   type PartsTable,
+  PLATFORM_TARGET_MINUTES,
   partsOfTable,
+  platformGroupsOf,
   refreshedTable,
   suiteFilesIn,
   UNMEASURED_FILE_MINUTES,
@@ -334,6 +336,106 @@ describe('acceptance-parts (card tooling-159)', () => {
         partsOfTable(launches, table, suiteFilesIn(REPOSITORY_ROOT)),
       ],
       [[...wanted].sort(), true, parts],
+    );
+  });
+});
+
+describe("acceptance-parts: the platform workflow's groups (#2763)", () => {
+  it('#2763: a group that is one long launch measured by file is a job per run of its files at the platform target, an unmeasured file counted at its default; every other group is one job as written, blanks and empty groups dropped', () => {
+    const table: PartsTable = {
+      targetMinutes: 15,
+      minutes: {
+        local: 9,
+        long: {
+          'l1.test.ts': 30,
+          'l2.test.ts': 15,
+          'l3.test.ts': 20,
+          'l4.test.ts': 4,
+        },
+        boxes: {'b1.test.ts': 5, 'b2.test.ts': 5},
+      },
+    };
+    deepStrictEqual(
+      [
+        PLATFORM_TARGET_MINUTES,
+        platformGroupsOf(
+          ' local , second ;; long ; boxes;second;long:l2.test.ts;nothing; ',
+          LAUNCHES,
+          table,
+          suiteFiles,
+        ),
+      ],
+      [
+        40,
+        [
+          {name: 'local,second', launches: 'local,second'},
+          {name: 'long 1/3', launches: 'long:l1.test.ts'},
+          {
+            name: 'long 2/3',
+            launches: 'long:l2.test.ts+l3.test.ts+l4.test.ts',
+          },
+          {name: 'long 3/3', launches: 'long:new.test.ts'},
+          {name: 'boxes', launches: 'boxes'},
+          {name: 'second', launches: 'second'},
+          {name: 'long:l2.test.ts', launches: 'long:l2.test.ts'},
+          {name: 'nothing', launches: 'nothing'},
+        ],
+      ],
+    );
+  });
+
+  it("#2763: the repository's split launches run each test file once, in order, each job at most the platform target unless one file is over it, and every group names launches a run makes", () => {
+    const launches = launchesOf(REPOSITORY_ROOT);
+    const table = JSON.parse(readFileSync(PARTS_TABLE, 'utf8')) as PartsTable;
+    const filesOf = suiteFilesIn(REPOSITORY_ROOT);
+    const groups = platformGroupsOf(
+      'local,remote;containers-a;containers-b;containers-trust',
+      launches,
+      table,
+      filesOf,
+    );
+    const split = ['containers-a', 'containers-b'].map(label => {
+      const launch = launches.find(candidate => candidate.label === label);
+      const measured = table.minutes[label];
+      const files = groups
+        .filter(group => group.launches.startsWith(`${label}:`))
+        .map(group => group.launches.slice(label.length + 1).split('+'));
+      return {
+        label,
+        jobs: files.length > 1,
+        once:
+          launch?.kind === 'plain' &&
+          files.flat().join() ===
+            (launch.files ?? filesOf(launch.suite)).join(),
+        within: files.every(
+          stretch =>
+            stretch.length === 1 ||
+            stretch.reduce(
+              (total, file) =>
+                total +
+                ((typeof measured === 'object' ? measured[file] : undefined) ??
+                  UNMEASURED_FILE_MINUTES),
+              0,
+            ) <= PLATFORM_TARGET_MINUTES,
+        ),
+      };
+    });
+    deepStrictEqual(
+      [
+        split,
+        groups.filter(
+          group =>
+            typeof chosenLaunches(launches, group.launches.split(',')) ===
+            'string',
+        ),
+      ],
+      [
+        [
+          {label: 'containers-a', jobs: true, once: true, within: true},
+          {label: 'containers-b', jobs: true, once: true, within: true},
+        ],
+        [],
+      ],
     );
   });
 });

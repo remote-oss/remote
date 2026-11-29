@@ -93,17 +93,37 @@ function runsOf<Item>(
 }
 
 /**
- * The entries of one launch: the whole launch, or its test files in their order cut into runs of the target, a file
- * the table has not measured counted as `UNMEASURED_FILE_MINUTES`.
+ * The test files of a plain launch the table measures by file, in their order cut into runs of at most `limit`
+ * minutes, a file the table has not measured counted as `UNMEASURED_FILE_MINUTES`; none for any other launch.
  */
+function fileRunsOf(
+  launch: Launch,
+  table: PartsTable,
+  suiteFiles: (suite: string) => string[],
+  limit: number,
+): Array<{total: number; members: string[]}> | undefined {
+  const measured = table.minutes[launch.label];
+  if (typeof measured !== 'object' || launch.kind !== 'plain') {
+    return undefined;
+  }
+  const fileMinutes: Readonly<Record<string, number>> = measured;
+  return runsOf(
+    launch.files ?? suiteFiles(launch.suite),
+    file => fileMinutes[file] ?? UNMEASURED_FILE_MINUTES,
+    limit,
+  );
+}
+
+/** The entries of one launch: the whole launch, or its test files in their order cut into runs of the target. */
 function entriesOf(
   launch: Launch,
   table: PartsTable,
   suiteFiles: (suite: string) => string[],
 ): Entry[] {
   const group = launchGroupOf(launch);
-  const measured = table.minutes[launch.label];
-  if (typeof measured !== 'object' || launch.kind !== 'plain') {
+  const runs = fileRunsOf(launch, table, suiteFiles, table.targetMinutes);
+  if (runs === undefined) {
+    const measured = table.minutes[launch.label];
     return [
       {
         entry: launch.label,
@@ -116,15 +136,6 @@ function entriesOf(
       },
     ];
   }
-  const fileMinutes: Readonly<Record<string, number>> = measured;
-  function minutesOfFile(file: string): number {
-    return fileMinutes[file] ?? UNMEASURED_FILE_MINUTES;
-  }
-  const runs = runsOf(
-    launch.files ?? suiteFiles(launch.suite),
-    minutesOfFile,
-    table.targetMinutes,
-  );
   return runs.length === 1
     ? [
         {
@@ -199,6 +210,49 @@ export function partsOfTable(
   });
 }
 
+/**
+ * The measured minutes of rows a platform job's part of a launch aims at. The Windows and macOS clients run the rows
+ * two to four times slower than the table's Linux runs, and a platform job ends at 240 minutes (#2763).
+ */
+export const PLATFORM_TARGET_MINUTES = 40;
+
+/** One job of the platform workflow: what it is called, and the launches it makes, as the run's `--launches` takes them. */
+export interface PlatformGroup {
+  name: string;
+  launches: string;
+}
+
+/**
+ * The platform workflow's jobs for `text`, its groups separated by `;`, blanks dropped: a group that is one plain
+ * launch the table measures by file, over `PLATFORM_TARGET_MINUTES`, is a job per run of its files, each named by the
+ * launch and its place; every other group is one job, named as written.
+ */
+export function platformGroupsOf(
+  text: string,
+  launches: readonly Launch[],
+  table: PartsTable,
+  suiteFiles: (suite: string) => string[],
+): PlatformGroup[] {
+  return text
+    .split(';')
+    .map(group => group.replace(/\s/gu, ''))
+    .filter(group => group !== '')
+    .flatMap(group => {
+      const launch = launches.find(candidate => candidate.label === group);
+      const runs =
+        launch === undefined
+          ? undefined
+          : fileRunsOf(launch, table, suiteFiles, PLATFORM_TARGET_MINUTES);
+      if (runs === undefined || runs.length === 1) {
+        return [{name: group, launches: group}];
+      }
+      return runs.map((stretch, index) => ({
+        name: `${group} ${String(index + 1)}/${String(runs.length)}`,
+        launches: `${group}:${stretch.members.join('+')}`,
+      }));
+    });
+}
+
 /** The test files directly in a suite's folder, by name. */
 export function suiteFilesIn(root: string): (suite: string) => string[] {
   return suite =>
@@ -264,7 +318,7 @@ export function refreshedTable(
 }
 
 const USAGE =
-  'usage: node tools/acceptance-parts.ts --matrix | --refresh <job log>...';
+  'usage: node tools/acceptance-parts.ts --matrix | --platform-groups <groups> | --refresh <job log>...';
 
 if (isMainModule(import.meta.url)) {
   const commandArguments = process.argv.slice(2);
@@ -273,6 +327,20 @@ if (isMainModule(import.meta.url)) {
     console.log(
       JSON.stringify(
         partsOfTable(
+          launchesOf(REPOSITORY_ROOT),
+          table,
+          suiteFilesIn(REPOSITORY_ROOT),
+        ),
+      ),
+    );
+  } else if (
+    commandArguments.length === 2 &&
+    commandArguments[0] === '--platform-groups'
+  ) {
+    console.log(
+      JSON.stringify(
+        platformGroupsOf(
+          String(commandArguments[1]),
           launchesOf(REPOSITORY_ROOT),
           table,
           suiteFilesIn(REPOSITORY_ROOT),
