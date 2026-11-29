@@ -33,7 +33,9 @@ import {
   toastDetails,
   waitForDialog,
   windowTitle,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
+import {containerLabel, engineSuffix} from '../windows/platform-forms.ts';
 import {
   connectingOf,
   sampled,
@@ -62,7 +64,7 @@ async function flowOf(name: string, connect: () => Promise<void>) {
   const logMark = containersLog().length;
   const sampler = sampled(async () => [
     await statusBarText(name, 'status.host'),
-    await windowTitle(name),
+    withoutAdministratorMark(await windowTitle(name)),
     ...(await toastDetails(name)).map(toast => toast.message),
     ...(await editorTabs(name)).map(editor => editor.label),
   ]);
@@ -208,7 +210,7 @@ describe('F-0408 the connect progress (card containers-53)', function () {
           ),
           quietGap: quiet.length >= 1,
           indicator: await statusBarText(name, 'status.host'),
-          title: await windowTitle(name),
+          title: withoutAdministratorMark(await windowTitle(name)),
           containers: (await devContainersOf(folder)).length,
           centreOfThisFeature: centre.filter(text =>
             /^(Connecting|Reading|Configuring) /.test(text),
@@ -229,8 +231,8 @@ describe('F-0408 the connect progress (card containers-53)', function () {
           neverShown: [],
           configuringToast: false,
           quietGap: true,
-          indicator: 'Dev Container: Progress One',
-          title: '[c53-first [Dev Container: Progress One]]',
+          indicator: containerLabel('Progress One'),
+          title: `[c53-first [Dev Container: Progress One${engineSuffix()}]]`,
           containers: 1,
           centreOfThisFeature: [],
         },
@@ -409,7 +411,7 @@ describe('F-0408 the connect progress (card containers-53)', function () {
           restarted: true,
           again: true,
           containers: 1,
-          indicator: 'Dev Container: Progress Reload',
+          indicator: containerLabel('Progress Reload'),
         },
       );
       await closeWindow(name);
