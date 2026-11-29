@@ -34,6 +34,7 @@ import {
   toggleQuickPickRow,
   waitForDialog,
 } from '../windows/renderer.ts';
+import {posixPath} from '../windows/platform-forms.ts';
 import {
   FEATURES_PLACEHOLDER,
   rowsOf,
@@ -104,6 +105,15 @@ async function finishedWithPlain(window: string): Promise<void> {
   await screenWith(window, FEATURES_PLACEHOLDER);
   await toggleQuickPickRow(window, PLAIN);
   await pressQuickPickTitleButton(window, 'Finish');
+}
+
+/** What a spelling compares as where its folder cannot exist: a Windows folder name holds no colon, so the port's own spelling has no folder to map to there, and both sides carry this constant. */
+const COLON_NOT_NAMEABLE =
+  'a folder named with a colon cannot exist on Windows';
+
+/** Whether the folder `relative` can be made on this platform. */
+function nameable(relative: string): boolean {
+  return process.platform !== 'win32' || !relative.includes(':');
 }
 
 describe('Configure Container Features on a configuration outside the repository (card containers-161, part B)', function () {
@@ -250,18 +260,24 @@ describe('Configure Container Features on a configuration outside the repository
     const root = path.join(variable('HARNESS_RUN_FOLDER'), `${name}-root`);
     await setUserSetting(SETTING, [root]);
     const window = await openFolderWindow(folder);
-    const written: Array<[string, string[]]> = [];
+    const written: Array<[string, string[] | string]> = [];
     try {
       for (const spelling of spellings) {
+        if (!nameable(spelling.exact)) {
+          written.push([spelling.url, COLON_NOT_NAMEABLE]);
+          continue;
+        }
         rmSync(root, {recursive: true, force: true});
         const exact = writeAt(
           root,
           path.join(spelling.exact, MAIN),
           '{"image": "x"}\n',
         );
-        const decoys = spelling.decoys.map(decoy =>
-          writeAt(root, path.join(decoy, MAIN), '{"image": "x"}\n'),
-        );
+        const decoys = spelling.decoys
+          .filter(nameable)
+          .map(decoy =>
+            writeAt(root, path.join(decoy, MAIN), '{"image": "x"}\n'),
+          );
         execFileSync('git', [
           '-C',
           folder,
@@ -280,13 +296,18 @@ describe('Configure Container Features on a configuration outside the repository
           spelling.url,
           [exact, ...decoys]
             .filter(file => hasFeatures(file))
-            .map(file => path.relative(root, path.dirname(path.dirname(file)))),
+            .map(file =>
+              posixPath(path.relative(root, path.dirname(path.dirname(file)))),
+            ),
         ]);
         await inWindow(window, 'workbench.action.closeAllEditors');
       }
       deepStrictEqual(
         written,
-        spellings.map(spelling => [spelling.url, [spelling.exact]]),
+        spellings.map(spelling => [
+          spelling.url,
+          nameable(spelling.exact) ? [spelling.exact] : COLON_NOT_NAMEABLE,
+        ]),
       );
     } finally {
       await closeWindow(window).catch(() => undefined);
