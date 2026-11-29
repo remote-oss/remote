@@ -22,3 +22,8 @@ tests/acceptance/slow-remote/extension.cjs
 # Python bytecode (the conformance runner)
 __pycache__/
 *.pyc
+
+# The documentation site: the pages tools/site.ts writes from the repository, and what VitePress builds from them
+site/.generated/
+site/.vitepress/dist/
+site/.vitepress/cache/

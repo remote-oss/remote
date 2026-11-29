@@ -65,7 +65,7 @@ function displayNameOf(directory: string, manifest: Manifest): string {
 }
 
 /** The text under `## <version>` in `changelog`, up to the next `## ` heading, trimmed; empty when there is none. */
-function sectionOf(changelog: string, version: string): string {
+export function sectionOf(changelog: string, version: string): string {
   const lines = changelog.split('\n');
   const start = lines.indexOf(`## ${version}`);
   if (start < 0) {

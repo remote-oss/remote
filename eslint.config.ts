@@ -137,6 +137,7 @@ const DEFAULT_EXPORT_BAN = {
 const DEFAULT_EXPORT_FILES = [
   'eslint.config.ts',
   'prettier.config.ts',
+  'site/.vitepress/config.mts',
   '.vscode-test.mjs',
   'tests/acceptance/vscode-test.mjs',
 ];
@@ -324,6 +325,11 @@ export default defineConfig(
   {
     files: DEFAULT_EXPORT_FILES,
     rules: {'no-restricted-syntax': ['error', ...SYNTAX_BANS]},
+  },
+  {
+    // VitePress names its own options (`nav`, `toc`, `rel`), and reads the config's default export.
+    files: ['site/.vitepress/config.mts'],
+    rules: {'id-length': 'off', 'id-denylist': 'off'},
   },
   {
     // typescript-eslint names an option of no-unused-vars `args`.

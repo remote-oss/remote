@@ -343,6 +343,61 @@ describe('check-workspace', () => {
     });
   });
 
+  describe('the site package', () => {
+    function withSite(fields: object = {}, list = true): void {
+      write('site/package.json', {
+        name: 'site',
+        version: '0.0.0',
+        private: true,
+        ...fields,
+      });
+      write(
+        'pnpm-workspace.yaml',
+        `packages:\n  - packages/*\n  - tests/acceptance\n${list ? '  - site\n' : ''}`,
+      );
+    }
+
+    it('a site with npm dependencies only, listed in the workspace, passes', () => {
+      withSite({devDependencies: {mocha: '^11.8.0'}});
+      deepStrictEqual(problems(), []);
+    });
+
+    it('a site that the workspace file does not list fails', () => {
+      withSite({}, false);
+      deepStrictEqual(problems(), [
+        'pnpm-workspace.yaml: packages is ["packages/*","tests/acceptance"], expected ["packages/*","tests/acceptance","site"]',
+      ]);
+    });
+
+    it('a site depending on a library, an extension or the acceptance package fails', () => {
+      withSite({
+        devDependencies: {
+          'lib-x': 'workspace:*',
+          'remote-a': 'workspace:*',
+          acceptance: 'workspace:*',
+        },
+      });
+      deepStrictEqual(problems(), [
+        'site/package.json: devDependencies.lib-x: the site depends on no workspace package',
+        'site/package.json: devDependencies.remote-a: the site depends on no workspace package',
+        'site/package.json: devDependencies.acceptance: the site depends on no workspace package',
+      ]);
+    });
+
+    it('a package depending on the site fails: nothing may depend on the site package', () => {
+      withSite();
+      manifest('remote-b', {devDependencies: {site: 'workspace:*'}});
+      deepStrictEqual(problems(), [
+        'packages/remote-b/package.json: devDependencies.site: nothing may depend on the site package',
+      ]);
+    });
+
+    it('a site missing private: true fails', () => {
+      withSite({private: undefined});
+      deepStrictEqual(problems(), ['site/package.json: "private" is not true']);
+    });
+  });
+
   describe('tsconfigs', () => {
     function tsconfig(file: string): string {
       return path.join('packages', 'remote-a', file);

@@ -16,3 +16,7 @@ packages/*/icon.svg
 tools/fixtures/
 # The run's template index, written by tools/trim-template-index.ts from the public one.
 tests/acceptance/fixtures/templates/devcontainer-index.json
+# The documentation site's build output and its cache.
+site/.generated/
+site/.vitepress/dist/
+site/.vitepress/cache/

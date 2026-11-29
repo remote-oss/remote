@@ -24,6 +24,7 @@ remote/
 ├── tests/
 │   └── conformance/
 │       └── runner/          one copy of the runner (see tests/conformance/README.md)
+├── site/                    the documentation site (VitePress), built from the repository's own texts
 ├── tools/                   repository tools
 └── .github/workflows/       CI
 ```
@@ -62,6 +63,16 @@ imports, coverage exclusions) moves out of shipped READMEs before any publicatio
 
 `tests/acceptance` is a private workspace package that may import any extension or library; nothing imports it;
 it never ships (ruled 2026-10-08, card tooling-04).
+
+## The site package
+
+`site/` is a private workspace package, the documentation site at `remote-oss.org` (ruling-site-01, #3382). It is
+outside `packages/` like the acceptance package. It takes npm packages through the lockfile (VitePress) and nothing
+else: it depends on no workspace package, nothing depends on it, and it never ships. It keeps no copy of the texts it
+shows: `tools/site.ts` writes the pages into the git-ignored `site/.generated/` at build time from the root README, the
+package READMEs and CHANGELOGs, `docs/<extension>/` and `DEVELOPMENT.md`, and VitePress builds that folder. The
+design documents (`docs/adr`, `docs/architecture`) are not in the published set, and a link to one fails the build.
+`tools/check-workspace.ts` lists `site` in the workspace's expected packages and holds the two dependency rules.
 
 ## Libraries
 

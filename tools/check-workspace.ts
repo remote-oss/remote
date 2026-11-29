@@ -92,6 +92,8 @@ interface WorkspacePackage {
   name: string;
   isLibrary: boolean;
   acceptance: boolean;
+  /** The documentation site's package, `site/`: it reaches no other package and none reaches it. */
+  site: boolean;
   manifest: Manifest;
 }
 
@@ -233,6 +235,7 @@ class WorkspaceChecker {
             name: manifest.name ?? folder,
             isLibrary: isLibraryFolder(folder),
             acceptance: false,
+            site: false,
             manifest,
           });
         }
@@ -252,6 +255,26 @@ class WorkspaceChecker {
           name: manifest.name ?? 'acceptance',
           isLibrary: false,
           acceptance: true,
+          site: false,
+          manifest,
+        });
+      }
+    }
+    // The documentation site sits outside packages/ as well: it builds from the repository's files and takes
+    // npm packages only through the lockfile (layout.md, the site package).
+    const siteFile = path.join('site', 'package.json');
+    if (existsSync(path.join(this.root, siteFile))) {
+      const manifest = this.readFile(siteFile, JSON.parse) as
+        Manifest | undefined;
+      if (manifest !== undefined) {
+        found.push({
+          folder: 'site',
+          directory: path.join(this.root, 'site'),
+          manifestDir: 'site',
+          name: manifest.name ?? 'site',
+          isLibrary: false,
+          acceptance: false,
+          site: true,
           manifest,
         });
       }
@@ -266,6 +289,9 @@ class WorkspaceChecker {
   private checkWorkspaceFile(): void {
     const {packages: globs, linkWorkspacePackages} = this.workspaceFile;
     const expected = ['packages/*', 'tests/acceptance'];
+    if (existsSync(path.join(this.root, 'site', 'package.json'))) {
+      expected.push('site');
+    }
     if (JSON.stringify(globs) !== JSON.stringify(expected)) {
       this.problems.push(
         `pnpm-workspace.yaml: packages is ${JSON.stringify(globs)}, expected ${JSON.stringify(expected)}`,
@@ -399,10 +425,18 @@ class WorkspaceChecker {
     if (owner.acceptance) {
       return;
     }
+    if (owner.site) {
+      this.problems.push(`${where}: the site depends on no workspace package`);
+      return;
+    }
     if (target.acceptance) {
       this.problems.push(
         `${where}: nothing may depend on the acceptance package`,
       );
+      return;
+    }
+    if (target.site) {
+      this.problems.push(`${where}: nothing may depend on the site package`);
       return;
     }
     if (target.isLibrary) {
