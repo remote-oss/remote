@@ -15,8 +15,8 @@ the rulings stays here.
     remote-oss/remote-extensionpack #5). Rows: `ruling-d56-english`.
   - F-9001 AC-4 and AC-17 ask for translated display names. They come with the translation release (our own reviewed
     machine translation, #2880; D-56 as amended 2026-11-29), and 0.1.0 ships the English name and the pseudo-locale's
-    only (`ruling-3399-pack-names`). The coverage file's tags stay as they are: AC-4's unit row proves its English half
-    and AC-17's narrowed acceptance row shows the English values, and the catalogue allows no reason on those tags.
+    only (`ruling-3399-pack-names`). Both criteria are `todo` until the translation release (#2880); AC-4's unit row
+    and AC-17's narrowed acceptance row stay cited for the English half.
 
 - **The readme makes no statement about any other publisher's packs beyond the install advice.**
   - F-9002 AC-7 and BR-3 ask for a statement that the pack and its members are not another publisher's (D-56: no notice
