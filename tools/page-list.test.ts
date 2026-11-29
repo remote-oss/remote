@@ -6,6 +6,9 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {NoAnswerError} from '../tests/acceptance/windows/page-protocol.ts';
 import {
+  activatedSinceDeactivation,
+  agentDescription,
+  answerOf,
   type DebugTarget,
   type CloseAttempt,
   closeUntilGone,
@@ -14,9 +17,11 @@ import {
   listedPages,
   listedTargets,
   localPageAmong,
+  logTail,
   pagesDescription,
   pagesOfNoOpenWindow,
   portIn,
+  restartDescription,
   waitUntilPageLeft,
 } from '../tests/acceptance/windows/page-list.ts';
 
@@ -112,6 +117,115 @@ describe('the pages a failure names (card #2890)', () => {
         window => window !== 'empty-6',
       ),
       '[] #local-pa remembered by local; [c2623-labels [SSH: harness]] #labels-p remembered by none; [] #fresh-pa remembered by empty-6 (closed)',
+    );
+  });
+});
+
+describe('what a failure says of the window’s agent (card #2432)', () => {
+  it('#2432: the activations and deactivations the agent reported, and whether it gave its state to the page choice', () => {
+    deepStrictEqual(
+      [
+        agentDescription(
+          ['activated', 'deactivated', 'progress', 'activated'],
+          'gave no state',
+        ),
+        agentDescription([], 'not asked'),
+      ],
+      [
+        'its agent: activated 2, deactivated 1, gave no state',
+        'its agent: activated 0, deactivated 0, not asked',
+      ],
+    );
+  });
+});
+
+describe('what a failure says of the window’s restart (card #2432)', () => {
+  it('#2432: the windows whose agent activated after this one’s last deactivation, by name, and none when it never deactivated', () => {
+    const own = [
+      {event: 'activated', time: 1},
+      {event: 'deactivated', time: 10},
+      {event: 'activated', time: 12},
+    ];
+    const others = new Map([
+      ['empty', [{event: 'activated', time: 11}]],
+      ['old', [{event: 'activated', time: 5}]],
+      ['quiet', [{event: 'deactivated', time: 20}]],
+    ]);
+    deepStrictEqual(
+      [
+        activatedSinceDeactivation(own, others),
+        activatedSinceDeactivation([{event: 'activated', time: 1}], others),
+      ],
+      [['empty'], []],
+    );
+  });
+
+  it('#2432: only an activation after the last of several deactivations counts, and one at the very moment of it does not', () => {
+    const own = [
+      {event: 'deactivated', time: 10},
+      {event: 'activated', time: 15},
+      {event: 'deactivated', time: 30},
+    ];
+    const others = new Map([
+      ['between', [{event: 'activated', time: 20}]],
+      ['tied', [{event: 'activated', time: 30}]],
+      ['after', [{event: 'activated', time: 31}]],
+    ]);
+    deepStrictEqual(activatedSinceDeactivation(own, others), ['after']);
+  });
+
+  it('#2432: a token of 32 characters in the log prints [redacted] in the tail, and a short word and a commit id stay', () => {
+    const token = 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6';
+    const commit = '0123456789abcdef0123456789abcdef01234567';
+    deepStrictEqual(
+      logTail(`started with token ${token}\nat ${commit} pid 4242\n`),
+      `started with token [redacted] | at ${commit} pid 4242`,
+    );
+  });
+
+  it('#2432: the restart reads exthost.log in the folder above the one the last activation reported, and says so when there is none', () => {
+    const asked: string[] = [];
+    const own = [
+      {event: 'activated', time: 1, logFolder: '/old/window1/exthost/agent'},
+      {event: 'deactivated', time: 10},
+      {event: 'activated', time: 12, logFolder: '/run/window3/exthost/agent'},
+    ];
+    const others = new Map([['empty', [{event: 'activated', time: 11}]]]);
+    deepStrictEqual(
+      [
+        restartDescription(own, others, file => {
+          asked.push(file);
+          return 'host started\n';
+        }),
+        restartDescription(own, others, () => undefined),
+        restartDescription([{event: 'deactivated', time: 10}], others, () => {
+          throw new Error('no folder, no read');
+        }),
+        asked,
+      ],
+      [
+        'activated since its last deactivation: ["empty"]; its extension host log: host started',
+        'activated since its last deactivation: ["empty"]; its extension host log: not found',
+        'activated since its last deactivation: ["empty"]; its extension host log: not found',
+        ['/run/window3/exthost/exthost.log'],
+      ],
+    );
+  });
+
+  it('#2432: a state that came is the agent giving its state, and none is the agent giving no state', () => {
+    deepStrictEqual(
+      [answerOf({folders: []}), answerOf(undefined)],
+      ['gave its state', 'gave no state'],
+    );
+  });
+
+  it('#2432: the tail of a log is its last twelve lines, each cut at 200 characters, joined by a bar', () => {
+    const lines = Array.from({length: 15}, (unused, index) =>
+      index === 14 ? 'word '.repeat(50) : `line ${String(index)}`,
+    );
+    deepStrictEqual(
+      logTail(`${lines.join('\n')}\n`),
+      [...lines.slice(3, 14), `${'word '.repeat(40)}…`].join(' | '),
     );
   });
 });
