@@ -164,6 +164,13 @@ describe('the entries of a configuration text (card #3416)', () => {
     });
   });
 
+  it('the empty text — the read that met the writer before it wrote, the macOS job\'s "Unexpected end of JSON input" — is the wait\'s "not yet" naming it', () => {
+    throws(() => entriesOfText(''), {
+      notYet: true,
+      message: 'the configuration does not parse: ',
+    });
+  });
+
   it('a complete text gives the entries of its features, each key as its last segment', () => {
     deepStrictEqual(
       [
