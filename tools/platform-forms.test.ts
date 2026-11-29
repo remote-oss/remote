@@ -1,6 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {
   backLabel,
+  caseSensitive,
   containerLabel,
   coreButtons,
   engineSuffix,
@@ -10,6 +11,42 @@ import {
 } from '../tests/acceptance/windows/platform-forms.ts';
 
 describe('the forms of a value on the platform of the run (card #2828)', () => {
+  it('#3414: a file system is case-sensitive when the upper-case name of a file just made is not there, and the probe file is removed either way', () => {
+    function probing(foldsCase: boolean): [boolean, string[]] {
+      const calls: string[] = [];
+      const result = caseSensitive('/run', {
+        make: file => calls.push(`make ${file}`),
+        exists: file => {
+          calls.push(`exists ${file}`);
+          return foldsCase;
+        },
+        remove: file => calls.push(`remove ${file}`),
+      });
+      return [result, calls];
+    }
+    deepStrictEqual(
+      [probing(false), probing(true)],
+      [
+        [
+          true,
+          [
+            'make /run/probe-case-a',
+            'exists /run/PROBE-CASE-A',
+            'remove /run/probe-case-a',
+          ],
+        ],
+        [
+          false,
+          [
+            'make /run/probe-case-a',
+            'exists /run/PROBE-CASE-A',
+            'remove /run/probe-case-a',
+          ],
+        ],
+      ],
+    );
+  });
+
   it('#3414: a path under a folder is written with / between its segments whatever the separator, and a path with none is unchanged', () => {
     deepStrictEqual(
       [

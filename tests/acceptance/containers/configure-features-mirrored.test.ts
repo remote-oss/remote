@@ -34,7 +34,7 @@ import {
   toggleQuickPickRow,
   waitForDialog,
 } from '../windows/renderer.ts';
-import {posixPath} from '../windows/platform-forms.ts';
+import {caseSensitive, posixPath} from '../windows/platform-forms.ts';
 import {
   FEATURES_PLACEHOLDER,
   rowsOf,
@@ -110,6 +110,10 @@ async function finishedWithPlain(window: string): Promise<void> {
 /** What a spelling compares as where its folder cannot exist: a Windows folder name holds no colon, so the port's own spelling has no folder to map to there, and both sides carry this constant. */
 const COLON_NOT_NAMEABLE =
   'a folder named with a colon cannot exist on Windows';
+
+/** What the decoy part of a spelling compares as where a decoy cannot be made beside the exact folder, on both sides. */
+const DECOYS_NOT_MADE =
+  'a decoy that differs only in case, or holds a colon, cannot be made here';
 
 /** Whether the folder `relative` can be made on this platform. */
 function nameable(relative: string): boolean {
@@ -257,14 +261,34 @@ describe('Configure Container Features on a configuration outside the repository
       },
     ];
     const folder = repositoryWith(name, spellings[0]?.url ?? '');
-    const root = path.join(variable('HARNESS_RUN_FOLDER'), `${name}-root`);
+    const runFolder = variable('HARNESS_RUN_FOLDER');
+    const foldsCase = !caseSensitive(runFolder);
+    if (foldsCase && process.platform === 'linux') {
+      throw new Error(
+        `the run folder ${runFolder} is on a file system that does not tell names apart by case, and on Linux the decoys that differ only in case must be proved`,
+      );
+    }
+    /** Whether `decoy` can be made beside the folder `exact`: its name is allowed here and, where case folds, differs in more than case. */
+    function decoyMade(decoy: string, exact: string): boolean {
+      return (
+        nameable(decoy) &&
+        !(foldsCase && decoy.toLowerCase() === exact.toLowerCase())
+      );
+    }
+    /** The decoy part of a spelling: all its decoys, or the constant where one cannot be made. */
+    function decoyPart(spelling: {exact: string; decoys: string[]}): string {
+      return spelling.decoys.every(decoy => decoyMade(decoy, spelling.exact))
+        ? 'every decoy was made'
+        : DECOYS_NOT_MADE;
+    }
+    const root = path.join(runFolder, `${name}-root`);
     await setUserSetting(SETTING, [root]);
     const window = await openFolderWindow(folder);
-    const written: Array<[string, string[] | string]> = [];
+    const written: Array<[string, string[] | string, string]> = [];
     try {
       for (const spelling of spellings) {
         if (!nameable(spelling.exact)) {
-          written.push([spelling.url, COLON_NOT_NAMEABLE]);
+          written.push([spelling.url, COLON_NOT_NAMEABLE, decoyPart(spelling)]);
           continue;
         }
         rmSync(root, {recursive: true, force: true});
@@ -299,6 +323,7 @@ describe('Configure Container Features on a configuration outside the repository
             .map(file =>
               posixPath(path.relative(root, path.dirname(path.dirname(file)))),
             ),
+          decoyPart(spelling),
         ]);
         await inWindow(window, 'workbench.action.closeAllEditors');
       }
@@ -307,6 +332,7 @@ describe('Configure Container Features on a configuration outside the repository
         spellings.map(spelling => [
           spelling.url,
           nameable(spelling.exact) ? [spelling.exact] : COLON_NOT_NAMEABLE,
+          decoyPart(spelling),
         ]),
       );
     } finally {

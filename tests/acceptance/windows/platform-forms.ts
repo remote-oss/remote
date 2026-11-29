@@ -6,6 +6,7 @@
  * a row still fails on the wrong form.
  */
 
+import {existsSync, rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 
 import {editorFolderOf} from './editor-folder.ts';
@@ -19,6 +20,40 @@ export function posixPath(
   separator: string = path.sep,
 ): string {
   return relative.split(separator).join('/');
+}
+
+/** What the case probe does on a file system: make a file, ask whether a name exists, remove a file. */
+export interface ProbeFiles {
+  make(file: string): void;
+  exists(file: string): boolean;
+  remove(file: string): void;
+}
+
+const REAL_FILES: ProbeFiles = {
+  make: file => {
+    writeFileSync(file, '');
+  },
+  exists: existsSync,
+  remove: file => {
+    rmSync(file, {force: true});
+  },
+};
+
+/**
+ * Whether the file system of `folder` tells two names that differ only in case apart: it makes `probe-a` there and asks
+ * for `PROBE-A`, and removes what it made. A fact of the file system, read from the folder, not from the platform's name.
+ */
+export function caseSensitive(
+  folder: string,
+  files: ProbeFiles = REAL_FILES,
+): boolean {
+  const probe = path.join(folder, 'probe-case-a');
+  files.make(probe);
+  try {
+    return !files.exists(path.join(folder, 'PROBE-CASE-A'));
+  } finally {
+    files.remove(probe);
+  }
 }
 
 /**
