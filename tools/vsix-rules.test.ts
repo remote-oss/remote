@@ -75,6 +75,37 @@ describe('vsix-rules', () => {
     );
   });
 
+  it('ruling-3397-store-pages: a MAINTAINERS.md in the VSIX, at its root or below, is a problem, and the package folders hold one each beside a README with no maintainers block', () => {
+    const packages = path.join(REPOSITORY_ROOT, 'packages');
+    // The extensions' READMEs are store pages; the libraries' are the repository's own.
+    const folders = readdirSync(packages).filter(
+      folder =>
+        folder.startsWith('remote-') &&
+        existsSync(path.join(packages, folder, 'README.md')),
+    );
+    deepStrictEqual(
+      [
+        vsixProblems('remote-ssh', manifest, [...files, 'MAINTAINERS.md']),
+        vsixProblems('remote-ssh', manifest, [...files, 'docs/MAINTAINERS.md']),
+        folders.filter(folder =>
+          readFileSync(
+            path.join(packages, folder, 'README.md'),
+            'utf8',
+          ).includes('For maintainers'),
+        ),
+        folders.filter(
+          folder => !existsSync(path.join(packages, folder, 'MAINTAINERS.md')),
+        ),
+      ],
+      [
+        ['packages/remote-ssh: the VSIX holds MAINTAINERS.md'],
+        ['packages/remote-ssh: the VSIX holds docs/MAINTAINERS.md'],
+        [],
+        [],
+      ],
+    );
+  });
+
   it('tooling-95: a Microsoft notices file is a problem by name, and .rtf anywhere', () => {
     deepStrictEqual(
       [

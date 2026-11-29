@@ -70,15 +70,3 @@ Neither this pack nor its members collect or send telemetry.
 ## License
 
 The pack is licensed under the MIT License; see the `LICENSE` file in the package.
-
-<details>
-<summary>For maintainers</summary>
-
-| | |
-|---|---|
-| Maintainers | remote-oss |
-| Components | none |
-| Allowed imports | none |
-| Coverage exclusions | none |
-
-</details>
