@@ -122,7 +122,11 @@ export function vsixProblems(
       continue;
     }
     const base = baseName(file);
-    if (TERMS_OR_NOTICES.test(base) || base.endsWith('.rtf')) {
+    if (
+      TERMS_OR_NOTICES.test(base) ||
+      base.endsWith('.rtf') ||
+      base === 'MAINTAINERS.md'
+    ) {
       problems.push(`packages/${folder}: the VSIX holds ${file}`);
     }
   }

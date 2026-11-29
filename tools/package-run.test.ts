@@ -3,12 +3,14 @@ import type {Stats} from 'node:fs';
 import {Writable} from 'node:stream';
 import {FIXTURE} from './package-view.fixture.ts';
 import {
+  realPhases,
   runPackage,
   tablesPhase,
   type PackageOut,
   type PackagePhases,
 } from './package-run.ts';
 import {renderPackageRun} from './package-view.ts';
+import {TemporaryWorkspace} from './temporary-workspace.ts';
 
 /** A Stats the fakes report: the rows read the size and nothing else. */
 function statsOf(size: number): Stats {
@@ -369,5 +371,58 @@ describe('the identifiers phase (tooling-41)', () => {
         outcomes: ['remote-ssh: table'],
       },
     );
+  });
+});
+
+describe('the package phase of the real run (#3397)', () => {
+  it('names the release reference of the run in the README base URLs, which `pnpm package` takes, and HEAD when the run names none', () => {
+    const workspace = new TemporaryWorkspace('package-phase');
+    try {
+      workspace.writeManifest('remote-a', {
+        version: '1.2.3',
+        main: './dist/extension.js',
+        publisher: 'remote-oss',
+        name: 'remote-ssh',
+        license: 'MIT',
+        engines: {vscode: '^1.125.0'},
+        repository: {
+          type: 'git',
+          url: 'https://github.com/remote-oss/remote.git',
+          directory: 'packages/remote-a',
+        },
+      });
+      workspace.write('packages/remote-a/dist/extension.js', '');
+      function bases(
+        environment: Record<string, string | undefined>,
+      ): string[] {
+        const calls: string[][] = [];
+        realPhases(environment, vsceArguments => {
+          calls.push(vsceArguments);
+          return vsceArguments[0] === 'ls'
+            ? 'package.json\nLICENSE\ndist/extension.js\n'
+            : '';
+        }).package(workspace.root, []);
+        return (
+          calls
+            .find(each => each[0] === 'package')
+            ?.filter(each => each.startsWith('https://')) ?? []
+        );
+      }
+      deepStrictEqual(
+        [bases({REMOTE_OSS_RELEASE_REF: 'remote-ssh-v0.1.0'}), bases({})],
+        [
+          [
+            'https://github.com/remote-oss/remote/blob/remote-ssh-v0.1.0/packages/remote-a',
+            'https://github.com/remote-oss/remote/raw/remote-ssh-v0.1.0/packages/remote-a',
+          ],
+          [
+            'https://github.com/remote-oss/remote/blob/HEAD/packages/remote-a',
+            'https://github.com/remote-oss/remote/raw/HEAD/packages/remote-a',
+          ],
+        ],
+      );
+    } finally {
+      workspace.remove();
+    }
   });
 });

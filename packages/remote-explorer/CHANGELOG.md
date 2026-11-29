@@ -14,3 +14,4 @@ each with the folders you opened on it, most recent first, and a click opens one
 - Running Remote Explorer beside another Remote Explorer extension isn't supported. When one is installed and enabled,
   this one stands down and shows a warning.
 - Extension packs that list another Remote Explorer extension don't install this one. Install it directly.
+- The interface is in English in every display language.

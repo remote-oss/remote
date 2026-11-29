@@ -42,16 +42,3 @@ keyword. The guides for the rest of the family are in the
 
 MIT. The keyword documentation includes text from the OpenSSH manual page ssh_config(5), under the OpenSSH licence
 in [NOTICE.md](NOTICE.md).
-
-<details>
-<summary>For maintainers</summary>
-
-| | |
-|---|---|
-| Maintainers | remote-oss |
-| Features | the `ssh_config` language and its file associations; activation and extension kind; package identity and localization; syntax highlighting; language configuration; keyword completion with documentation; the tunnel template; completion at other positions |
-| Components | `sshedit.package` (manifest, string tables, README, licences), `sshedit.language` (`language-configuration.json`, `syntaxes/`), `sshedit.completion` (`src/`) |
-| Allowed imports | `vscode` in `src/extension.ts` only (the adapter takes the API as a parameter); no extension, no library at run time |
-| Coverage exclusions | `src/extension.ts`: it loads the `vscode` module, which exists only in the extension host |
-
-</details>

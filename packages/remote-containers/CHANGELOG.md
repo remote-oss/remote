@@ -33,6 +33,7 @@ stays on your machine; the files, terminals and extensions that need to run next
 - "Attach to Running Kubernetes Container..." stops waiting for the pod list after 180 seconds. You can cancel it
   sooner with Escape.
 - The container log opens in the Output panel.
+- The interface is in English in every display language.
 
 ### Good to know
 
