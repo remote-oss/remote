@@ -9,6 +9,7 @@ import {
   activatedSinceDeactivation,
   agentDescription,
   answerOf,
+  askedState,
   type DebugTarget,
   type CloseAttempt,
   closeUntilGone,
@@ -22,6 +23,8 @@ import {
   pagesOfNoOpenWindow,
   portIn,
   restartDescription,
+  stateOrComeBack,
+  watchUntil,
   waitUntilPageLeft,
 } from '../tests/acceptance/windows/page-list.ts';
 
@@ -227,6 +230,153 @@ describe('what a failure says of the window’s restart (card #2432)', () => {
       logTail(`${lines.join('\n')}\n`),
       [...lines.slice(3, 14), `${'word '.repeat(40)}…`].join(' | '),
     );
+  });
+});
+
+describe('the watch for a window that comes back while its agent is asked (card #2432)', () => {
+  it('#2432: the watch turns the first time the condition holds when checked, and checks no more after it', async () => {
+    let checks = 0;
+    const watch = watchUntil(() => {
+      checks += 1;
+      return checks >= 3;
+    }, 5);
+    const turned = await watch.turned;
+    await new Promise(resolve => setTimeout(resolve, 40));
+    deepStrictEqual([turned, checks], [true, 3]);
+  });
+
+  it('#2432: a condition that never holds never turns the watch, and a stopped watch checks no more', async () => {
+    let checks = 0;
+    const watch = watchUntil(() => {
+      checks += 1;
+      return false;
+    }, 5);
+    const outcome = await Promise.race([
+      watch.turned.then(() => 'turned'),
+      new Promise<string>(resolve => setTimeout(resolve, 40, 'waited')),
+    ]);
+    watch.stop();
+    const stoppedAt = checks;
+    await new Promise(resolve => setTimeout(resolve, 40));
+    deepStrictEqual(
+      [outcome, stoppedAt > 0, checks === stoppedAt],
+      ['waited', true, true],
+    );
+  });
+});
+
+describe('the page choice that asks the agent and watches the window (card #2432)', () => {
+  it('#2432: the state wins when it arrives first, the window coming back wins when it turns first, and the time wins when neither does', async () => {
+    function never<Value>(): Promise<Value> {
+      return new Promise<Value>(() => undefined);
+    }
+    const arrived = await stateOrComeBack(
+      Promise.resolve({folders: []}),
+      200,
+      watchUntil(() => false, 5),
+    );
+    const back = await stateOrComeBack(
+      never<object>(),
+      200,
+      watchUntil(() => true, 5),
+    );
+    const started = Date.now();
+    const late = await stateOrComeBack(never<object>(), 30, undefined);
+    const waited = Date.now() - started;
+    deepStrictEqual(
+      [arrived, back, late, waited >= 25 && waited < 500],
+      [{folders: []}, 'came back', undefined, true],
+    );
+  });
+
+  it('#2432: the watch is stopped when the wait ends, whichever ended it', async () => {
+    let checks = 0;
+    const watch = watchUntil(() => {
+      checks += 1;
+      return false;
+    }, 5);
+    await stateOrComeBack(Promise.resolve({}), 200, watch);
+    const stoppedAt = checks;
+    await new Promise(resolve => setTimeout(resolve, 40));
+    deepStrictEqual(checks, stoppedAt);
+  });
+});
+
+describe('the state a page choice goes on with (card #2432)', () => {
+  /** A state that never arrives. */
+  function never(): Promise<object> {
+    return new Promise<object>(() => undefined);
+  }
+
+  /** A window that is open or not as `states` say, one answer to each question, the last one kept, and the names asked about. */
+  function windowOf(states: readonly boolean[]): {
+    open: (window: string) => boolean;
+    asked: string[];
+  } {
+    const asked: string[] = [];
+    return {
+      asked,
+      open(window) {
+        asked.push(window);
+        return states[Math.min(asked.length, states.length) - 1] ?? true;
+      },
+    };
+  }
+
+  it('#2432: a window that is open when the wait begins is not watched, and the state is what the choice goes on with', async () => {
+    const window = windowOf([true]);
+    const state = await askedState(
+      () => Promise.resolve({folders: []}),
+      'c71',
+      window.open,
+      1000,
+    );
+    await new Promise(resolve => setTimeout(resolve, 450));
+    deepStrictEqual([state, window.asked], [{folders: []}, ['c71']]);
+  });
+
+  it('#2432: a window between two hosts that comes back before the state does ends the wait at once, with nothing, and the window asked about is the row’s', async () => {
+    const window = windowOf([false, false, true]);
+    const started = Date.now();
+    const state = await askedState(never, 'c71', window.open, 5000);
+    deepStrictEqual(
+      [
+        state,
+        Date.now() - started < 2000,
+        window.asked.every(each => each === 'c71'),
+        window.asked.length,
+      ],
+      [undefined, true, true, 3],
+    );
+  });
+
+  it('#2432: a window that stays away and an agent that never answers end the wait at its bound, with nothing, and no more questions after it', async () => {
+    const window = windowOf([false]);
+    const started = Date.now();
+    const state = await askedState(never, 'c71', window.open, 700);
+    const waited = Date.now() - started;
+    const askedThen = window.asked.length;
+    await new Promise(resolve => setTimeout(resolve, 450));
+    deepStrictEqual(
+      [
+        state,
+        waited >= 650 && waited < 1500,
+        askedThen >= 2,
+        window.asked.length === askedThen,
+      ],
+      [undefined, true, true, true],
+    );
+  });
+
+  it('#2432: a window that stays away and a state that arrives is the state', async () => {
+    const window = windowOf([false]);
+    const state = await askedState(
+      () => new Promise(resolve => setTimeout(resolve, 50, {folders: ['a']})),
+      'c71',
+      window.open,
+      2000,
+    );
+    deepStrictEqual(state, {folders: ['a']});
   });
 });
 

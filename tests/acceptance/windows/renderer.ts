@@ -45,6 +45,7 @@ import {
   type AgentAnswer,
   agentDescription,
   answerOf,
+  askedState,
   type DebugTarget,
   listedTargets,
   localPageAmong,
@@ -418,29 +419,6 @@ export function pageTitleByName(
 }
 
 /**
- * The state of window `name` for the page choice, or `undefined` when it doesn't arrive within `remaining`
- * milliseconds: a window that never reports a page of its own fails with the titles, not the agent's wait.
- */
-async function stateForPage(
-  name: string,
-  remaining: number,
-): Promise<Awaited<ReturnType<typeof windowState>> | undefined> {
-  const state = windowState(name);
-  state.catch(() => undefined);
-  let timer: NodeJS.Timeout | undefined;
-  try {
-    return await Promise.race([
-      state,
-      new Promise<undefined>(resolve => {
-        timer = setTimeout(resolve, remaining, undefined);
-      }),
-    ]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-/**
  * What a failure says of the window's restart: the windows whose agent activated after its last deactivation, and the
  * tail of the extension host's log from the folder its last activation reported.
  */
@@ -521,8 +499,10 @@ export async function pageOf(
         REMEMBERED_PAGES.set(name, local.id);
         return local.webSocketDebuggerUrl;
       }
-      const state = await stateForPage(
+      const state = await askedState(
+        () => windowState(name),
         name,
+        isOpen,
         milliseconds - (Date.now() - started),
       );
       answer = answerOf(state);
