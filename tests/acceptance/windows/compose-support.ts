@@ -242,6 +242,15 @@ export function scriptAt(file: string, lines: readonly string[]): string {
   return file;
 }
 
+/**
+ * Whether a row can make the run's Docker lack the Compose plugin: it can where a script stands in for `docker` (Linux
+ * and macOS). On the Windows job the real `docker.exe` reads `C:\\Program Files\\Docker\\cli-plugins` whatever its
+ * `DOCKER_CONFIG` holds (measured: `docker compose version` gave the same answer with the run's own configuration, an empty
+ * one and one with `cliPluginsExtraDirs` set to `[]`), and starts no script, so the rows of the no-plugin case are proved
+ * on the other platforms (reading-2828-engine-fakes).
+ */
+export const HIDES_COMPOSE_PLUGIN = process.platform !== 'win32';
+
 /** A Docker that works as the real one except that it has no Compose plugin. */
 export function dockerWithoutPlugin(): string {
   return programFile('docker-no-plugin', [
