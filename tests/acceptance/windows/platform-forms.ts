@@ -109,6 +109,19 @@ export function engineMountSourceOf(
 }
 
 /**
+ * The `settings` of a container window's payload that the product writes for the run's engine: `{host: <address>}`
+ * when the engine's suffix would be non-empty, a named endpoint on Windows, and `{}` on every run without one.
+ */
+export function engineSettingsOf(
+  platform: string = process.platform,
+  address: string = process.env.DOCKER_HOST ?? '',
+): {settings?: {host: string}} {
+  return platform === 'win32' && address.startsWith('tcp://')
+    ? {settings: {host: address}}
+    : {};
+}
+
+/**
  * How many characters of a remote label the status bar shows before it cuts the label with an ellipsis. Observed, not
  * documented: 40 characters, read off the indicators of the Windows job (`Dev Container: c43-stop @ tcp://127.0.0.…` and
  * `Dev Container: c43-restart @ tcp://127.0…`), so a row that compares a label says the label before the cut on a mismatch

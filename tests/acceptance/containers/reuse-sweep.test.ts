@@ -39,7 +39,11 @@ import {
   windowTitle,
   withoutAdministratorMark,
 } from '../windows/renderer.ts';
-import {coreButtons, engineSuffix} from '../windows/platform-forms.ts';
+import {
+  containerLabel,
+  coreButtons,
+  engineSuffix,
+} from '../windows/platform-forms.ts';
 import {
   chosen,
   docker,
@@ -378,7 +382,7 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
             title: `[c70-paused [Dev Container: Paused${engineSuffix()}]]`,
             indicator: 'Opening Remote...',
           },
-          settled: 'Disconnected from Dev Container: Paused',
+          settled: `Disconnected from ${containerLabel('Paused')}`,
           title: `[c70-paused [Dev Container: Paused${engineSuffix()}]]`,
           state: 'paused',
         },
@@ -420,7 +424,7 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
             dialog: ['', S034, RECOVERY_BUTTONS],
             title: `[c70-countdown [Dev Container: c70-countdown${engineSuffix()}]]`,
           },
-          settled: 'Disconnected from Dev Container: c70-countdown',
+          settled: `Disconnected from ${containerLabel('c70-countdown')}`,
           state: 'paused',
         },
       );
@@ -451,7 +455,7 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
         {
           dialog: ['', S034, RECOVERY_BUTTONS],
           settled: 'Disconnected from Dev Container',
-          title: '[c70-unknown [Dev Container]]',
+          title: `[c70-unknown [Dev Container${engineSuffix()}]]`,
           terminals: [],
           notifications: [],
         },

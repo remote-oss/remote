@@ -32,7 +32,11 @@ import {
   withoutAdministratorMark,
 } from '../windows/renderer.ts';
 import {editorFolderOf} from '../windows/editor-folder.ts';
-import {coreButtons, engineSuffix} from '../windows/platform-forms.ts';
+import {
+  containerLabel,
+  coreButtons,
+  engineSuffix,
+} from '../windows/platform-forms.ts';
 import {
   activations,
   openFolderWindow,
@@ -115,10 +119,10 @@ async function disconnected(
   containerName: string,
 ): Promise<void> {
   await waitFor(
-    `window ${name} to read Disconnected from Dev Container: ${containerName}`,
+    `window ${name} to read Disconnected from ${containerLabel(containerName)}`,
     async () =>
       (await statusItem(name, 'status.host')).text ===
-      `Disconnected from Dev Container: ${containerName}`,
+      `Disconnected from ${containerLabel(containerName)}`,
     60_000,
   );
 }

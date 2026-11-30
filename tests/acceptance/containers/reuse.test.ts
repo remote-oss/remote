@@ -53,6 +53,7 @@ import {
   coreButtons,
   containerLabel,
   engineMountSourceOf,
+  engineSettingsOf,
   engineSuffix,
 } from '../windows/platform-forms.ts';
 
@@ -186,8 +187,8 @@ function storedLabelOf(folder: string): string {
   const home = os.homedir();
   const shown = folder.startsWith(`${home}/`)
     ? `~${folder.slice(home.length)}`
-    : folder;
-  return `${shown} [Dev Container]`;
+    : editorFolderOf(folder);
+  return `${shown}${engineSuffix()} [Dev Container]`;
 }
 
 /** F-0410's dialog details for a generic failure and for a missing docker, as `failure-strings.ts` has them. */
@@ -1478,10 +1479,12 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
       await closeWindow(name);
       deepStrictEqual(
         {
-          title: title.startsWith('[c54-no-name [Dev Container]]'),
+          title: title.startsWith(
+            `[c54-no-name [Dev Container${engineSuffix()}]]`,
+          ),
           indicator,
         },
-        {title: true, indicator: 'Dev Container'},
+        {title: true, indicator: `Dev Container${engineSuffix()}`},
       );
     } finally {
       await removeContainers(folder);
@@ -1634,6 +1637,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
         payload: {
           hostPath: editorFolderOf(folder),
           localDocker: false,
+          ...engineSettingsOf(),
           configFile: configFileUriOf(configuration),
         },
         title: true,
@@ -1684,7 +1688,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
           after.map(entry => entry.label),
         ],
         [
-          'Dev Container: New Name',
+          containerLabel('New Name'),
           [storedLabelOf(folder)],
           [storedLabelOf(folder)],
         ],

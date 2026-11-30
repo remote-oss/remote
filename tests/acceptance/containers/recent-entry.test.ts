@@ -53,8 +53,13 @@ import {
   waitForDialog,
   waitForQuickPick,
   windowTitle,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
-import {coreButtons} from '../windows/platform-forms.ts';
+import {
+  containerLabel,
+  coreButtons,
+  engineSuffix,
+} from '../windows/platform-forms.ts';
 
 /** The texts a setup that fails may show in its dialog: the general one of F-0410 (STR:S034) or, as in the reference, the missing-Docker one (STR:S339). */
 const SETUP_DETAILS = [
@@ -126,7 +131,7 @@ describe('The Open Recent entry and the label of a connected window (cards conta
       void inWindow(starter, 'acceptance.agent.openWindow', entry?.uri ?? '');
       const dialog = await waitForDialog(window, 180_000);
       const shown = {
-        title: await windowTitle(window),
+        title: withoutAdministratorMark(await windowTitle(window)),
         indicator: (await statusItem(window, 'status.host')).text,
         dialog: {
           message: dialog.message,
@@ -145,7 +150,7 @@ describe('The Open Recent entry and the label of a connected window (cards conta
       const dismissed = await statusItemText(
         window,
         'status.host',
-        'Disconnected from Dev Container: C43 Recent',
+        `Disconnected from ${containerLabel('C43 Recent')}`,
         120_000,
       );
       const after = await statesRead(folder);
@@ -167,7 +172,7 @@ describe('The Open Recent entry and the label of a connected window (cards conta
         },
         {
           shown: {
-            title: '[c43-recent [Dev Container: C43 Recent]]',
+            title: `[c43-recent [Dev Container: C43 Recent${engineSuffix()}]]`,
             indicator: 'Opening Remote...',
             dialog: SETUP_FAILED,
             primary: 'Retry',
@@ -179,7 +184,7 @@ describe('The Open Recent entry and the label of a connected window (cards conta
             'Open Documentation',
           ],
           details: true,
-          dismissed: 'Disconnected from Dev Container: C43 Recent',
+          dismissed: `Disconnected from ${containerLabel('C43 Recent')}`,
           containersKept: true,
           logged: true,
         },
@@ -226,21 +231,23 @@ describe('The Open Recent entry and the label of a connected window (cards conta
       const text = await statusItemText(
         window,
         'status.host',
-        'Dev Container: After',
+        containerLabel('After'),
         60_000,
       );
       const indicator = await statusItem(window, 'status.host');
       const state = {
         text,
-        label: indicator.ariaLabel.endsWith('Dev Container: After'),
+        label: indicator.ariaLabel.endsWith(
+          `Dev Container: After${engineSuffix()}`,
+        ),
         title: await windowTitle(window),
         containers: await devContainersOf(folder),
       };
       await closeWindow(window);
       deepStrictEqual(state, {
-        text: 'Dev Container: After',
+        text: containerLabel('After'),
         label: true,
-        title: '[c74-name-change [Dev Container: After]]',
+        title: `[c74-name-change [Dev Container: After${engineSuffix()}]]`,
         containers: [before],
       });
     } finally {

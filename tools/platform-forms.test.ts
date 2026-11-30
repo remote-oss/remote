@@ -5,6 +5,7 @@ import {
   containerLabel,
   coreButtons,
   engineMountSourceOf,
+  engineSettingsOf,
   engineSuffix,
   configFileUriOf,
   folderUriOf,
@@ -207,6 +208,18 @@ describe('the forms of a value on the platform of the run (card #2828)', () => {
         engineMountSourceOf('/Users/selene/work', 'darwin'),
       ],
       ['/run/c122/work', '/Users/selene/work'],
+    );
+  });
+  it('#3425: the payload settings of a container window name the run TCP engine on Windows, and stand empty otherwise', () => {
+    deepStrictEqual(
+      [
+        engineSettingsOf('win32', 'tcp://127.0.0.1:59801'),
+        engineSettingsOf('win32', 'npipe:////./pipe/docker_engine'),
+        engineSettingsOf('win32', ''),
+        engineSettingsOf('linux', 'tcp://127.0.0.1:59801'),
+        engineSettingsOf('darwin', 'tcp://127.0.0.1:59801'),
+      ],
+      [{settings: {host: 'tcp://127.0.0.1:59801'}}, {}, {}, {}, {}],
     );
   });
 });

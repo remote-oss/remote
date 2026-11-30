@@ -31,7 +31,7 @@ import {
   windowTitle,
   withoutAdministratorMark,
 } from '../windows/renderer.ts';
-import {coreButtons} from '../windows/platform-forms.ts';
+import {containerLabel, coreButtons} from '../windows/platform-forms.ts';
 
 const SWITCH = 'remote-containers.switchContainer';
 const MAIN = '.devcontainer/devcontainer.json';
@@ -179,7 +179,7 @@ describe('Switch Container (card containers-166, F-0407)', function () {
         (await statusItem(window, 'status.host')).text,
         await devContainersOf(folder),
       ],
-      [[before, [container], []], true, 'Dev Container: Main', [container]],
+      [[before, [container], []], true, containerLabel('Main'), [container]],
     );
   });
 

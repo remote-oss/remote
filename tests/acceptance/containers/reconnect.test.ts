@@ -14,7 +14,7 @@ import {
   toastDetails,
   waitForDialog,
 } from '../windows/renderer.ts';
-import {coreButtons} from '../windows/platform-forms.ts';
+import {containerLabel, coreButtons} from '../windows/platform-forms.ts';
 
 describe('F-0409 a connected window whose container changes outside the editor (card containers-61)', function () {
   this.timeout(600_000);
@@ -41,7 +41,7 @@ describe('F-0409 a connected window whose container changes outside the editor (
           details: 'Cannot reconnect. Please reload the window.',
           buttons: coreButtons(['Cancel', 'Reload Window']),
           withinFiveSeconds: true,
-          indicator: 'Disconnected from Dev Container: c61-stop',
+          indicator: `Disconnected from ${containerLabel('c61-stop')}`,
         },
       );
       await closeWindow(name);
@@ -119,7 +119,7 @@ describe('F-0409 a connected window whose container changes outside the editor (
           returned: [COUNTDOWN.test(returned.details), [...returned.buttons]],
         },
         {
-          reconnecting: 'Reconnecting to Dev Container: c61-pause...',
+          reconnecting: `Reconnecting to ${containerLabel('c61-pause')}...`,
           reconnectingBetween: true,
           first: [true, ['Reload Window', 'Dismiss', 'Reconnect Now']],
           restarted: [true, ['Reload Window', 'Dismiss', 'Reconnect Now']],
