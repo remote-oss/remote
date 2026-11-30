@@ -18,6 +18,7 @@ export type TreeEditor = Pick<
   | 'workspace'
   | 'TreeItem'
   | 'ThemeIcon'
+  | 'ThemeColor'
   | 'EventEmitter'
   | 'TreeItemCollapsibleState'
 >;
@@ -107,7 +108,12 @@ function treeItemOf(
     item.description = shown.description;
   }
   if (shown.iconId !== undefined) {
-    item.iconPath = new editor.ThemeIcon(shown.iconId);
+    item.iconPath = new editor.ThemeIcon(
+      shown.iconId,
+      shown.iconColourId === undefined
+        ? undefined
+        : new editor.ThemeColor(shown.iconColourId),
+    );
   }
   return item;
 }
