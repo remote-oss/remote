@@ -352,7 +352,10 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
     }
   });
   it('F-0409 AC-36 (c70-paused-settles): a paused container after a Reopen in a profile that connected the folder shows F-0410’s dialog under the named title and Opening Remote..., and More Actions... then Escape leaves Disconnected from Dev Container: <name>, the title unchanged and the container paused', async () => {
-    const folder = devContainerFolder('c70-paused', {name: 'Paused'});
+    const folder = devContainerFolder('c70-paused', {
+      name: 'Paused',
+      shutdownAction: 'none',
+    });
     let container: string | undefined;
     try {
       const first = await openFolderWindow(folder);

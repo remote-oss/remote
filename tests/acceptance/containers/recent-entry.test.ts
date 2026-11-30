@@ -256,7 +256,10 @@ describe('The Open Recent entry and the label of a connected window (cards conta
   });
 
   it('F-0501 AC-7 (c74-legacy-payload): a dev-container URI whose authority is the hex of the plain host path opens the folder in its dev container', async () => {
-    const folder = devContainerFolder('c74-legacy', {name: 'Legacy Payload'});
+    const folder = devContainerFolder('c74-legacy', {
+      name: 'Legacy Payload',
+      shutdownAction: 'none',
+    });
     const starter = await openFolderWindow(
       devContainerFolder('c74-legacy-starter'),
     );
