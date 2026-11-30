@@ -4006,19 +4006,63 @@ describe('acceptance', () => {
       );
     });
 
-    it('#3444: no install of the harness reaches the network for an extension: every one runs with the gallery unreachable, so a pack in a VSIX finds its members only among the files given, and the variable is back as it was after', async () => {
+    it('#3444: no install of the harness reaches the network for an extension: every one runs with the gallery unreachable, and the variable is back to the value it had before', async () => {
       workspace.write('dist/remote-ssh-0.0.0.vsix', '');
-      const before = process.env.VSCODE_GALLERY_SERVICE_URL;
-      await runAcceptance(workspace.root, harness, 'vscodium');
+      const saved = process.env.VSCODE_GALLERY_SERVICE_URL;
+      process.env.VSCODE_GALLERY_SERVICE_URL = 'http://gallery.example';
+      try {
+        await runAcceptance(workspace.root, harness, 'vscodium');
+        deepStrictEqual(
+          [
+            harness.installGallery.length ===
+              harness.calls.filter(call => call.includes('--install-extension'))
+                .length,
+            [...new Set(harness.installGallery)],
+            process.env.VSCODE_GALLERY_SERVICE_URL,
+          ],
+          [
+            true,
+            [UNREACHABLE_GALLERY.VSCODE_GALLERY_SERVICE_URL],
+            'http://gallery.example',
+          ],
+        );
+      } finally {
+        if (saved === undefined) {
+          Reflect.deleteProperty(process.env, 'VSCODE_GALLERY_SERVICE_URL');
+        } else {
+          process.env.VSCODE_GALLERY_SERVICE_URL = saved;
+        }
+      }
+    });
+
+    it("#3444: every VSCodium window launch's settings turn the extension update checks off, unless the launch's own settings say otherwise, and a genuine launch's own settings are not changed", () => {
+      const windows = launchesOf(REPOSITORY_ROOT).filter(
+        launch => launch.kind === 'plain' && launch.client !== 'vscode',
+      );
       deepStrictEqual(
         [
-          harness.installGallery.length ===
-            harness.calls.filter(call => call.includes('--install-extension'))
-              .length,
-          [...new Set(harness.installGallery)],
-          process.env.VSCODE_GALLERY_SERVICE_URL === before,
+          windows.length > 0,
+          windows.filter(launch => {
+            const settings = settingsOfLaunch(launch);
+            return !(
+              settings?.['extensions.autoUpdate'] === false &&
+              settings['extensions.autoCheckUpdates'] === false
+            );
+          }),
+          settingsOfLaunch({
+            kind: 'plain',
+            label: 'own',
+            suite: 'own',
+            settings: {'extensions.autoUpdate': true},
+          })?.['extensions.autoUpdate'],
+          settingsOfLaunch({
+            kind: 'plain',
+            label: 'genuine-own',
+            suite: 'own',
+            client: 'vscode',
+          }),
         ],
-        [true, [UNREACHABLE_GALLERY.VSCODE_GALLERY_SERVICE_URL], true],
+        [true, [], true, undefined],
       );
     });
 

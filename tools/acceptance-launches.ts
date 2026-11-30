@@ -2036,11 +2036,24 @@ export function launchGroupOf(launch: Launch): LaunchGroup {
     : 'ssh';
 }
 
+/**
+ * What every VSCodium window launch has by default (#3444): the editor makes no check for updates of the extensions it
+ * has installed, so a newer version published to the gallery is never installed during a run, and no request is made
+ * at all (an unreachable gallery would instead raise error notifications in windows whose rows expect none).
+ */
+export const NO_UPDATE_CHECKS = {
+  'extensions.autoCheckUpdates': false,
+  'extensions.autoUpdate': false,
+} as const;
+
 /** The user settings a launch gets: its own, the window port range of a launch of the `ssh` group that is not an exception, and the engine's `dev.containers.dockerPath` when it names one. */
 export function settingsOfLaunch(
   launch: Launch,
 ): Readonly<Record<string, unknown>> | undefined {
-  const own = launch.settings;
+  const own =
+    launch.kind === 'plain' && launch.client !== 'vscode'
+      ? {...NO_UPDATE_CHECKS, ...launch.settings}
+      : launch.settings;
   const ranged =
     launchGroupOf(launch) === 'ssh' &&
     !(launch.label in WINDOW_PORT_DEFAULT_LAUNCHES) &&
