@@ -4006,16 +4006,19 @@ describe('acceptance', () => {
       );
     });
 
-    it('#3444: every install runs with the gallery unreachable, so a pack in a VSIX finds its members only among the files given, and the variable is back as it was after', async () => {
+    it('#3444: no install of the harness reaches the network for an extension: every one runs with the gallery unreachable, so a pack in a VSIX finds its members only among the files given, and the variable is back as it was after', async () => {
       workspace.write('dist/remote-ssh-0.0.0.vsix', '');
       const before = process.env.VSCODE_GALLERY_SERVICE_URL;
       await runAcceptance(workspace.root, harness, 'vscodium');
       deepStrictEqual(
         [
+          harness.installGallery.length ===
+            harness.calls.filter(call => call.includes('--install-extension'))
+              .length,
           [...new Set(harness.installGallery)],
           process.env.VSCODE_GALLERY_SERVICE_URL === before,
         ],
-        [[UNREACHABLE_GALLERY.VSCODE_GALLERY_SERVICE_URL], true],
+        [true, [UNREACHABLE_GALLERY.VSCODE_GALLERY_SERVICE_URL], true],
       );
     });
 
