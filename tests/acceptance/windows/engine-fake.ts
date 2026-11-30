@@ -38,12 +38,13 @@ function tcpAddressOf(address: string): {host: string; port: number} {
  * no folder, `undefined`, the launch's user settings file), in front of the
  * run's own engine: `HARNESS_ENGINE_HOST` where the run has one (the Windows job's stand-in), else the local Docker
  * socket. The settings file is put back to its exact bytes, or removed when it was not there, and the listener closed,
- * whether `work` ends or throws.
+ * whether `work` ends or throws. `work` is given the stand-in's address, which names the engine of a window that
+ * connects through it.
  */
 export async function withEngineFake<Result>(
   rules: readonly EngineRule[],
   folder: string | undefined,
-  work: () => Promise<Result>,
+  work: (address: string) => Promise<Result>,
 ): Promise<Result> {
   const own = process.env.HARNESS_ENGINE_HOST;
   const proxy =
@@ -65,7 +66,7 @@ export async function withEngineFake<Result>(
         {[DOCKER_HOST_SETTING]: standIn.address},
         {readBack: 'file'},
       );
-      return await work();
+      return await work(standIn.address);
     } finally {
       restoreUserSettings(saved);
       await userSettings({});
@@ -85,7 +86,7 @@ export async function withEngineFake<Result>(
       file,
       JSON.stringify({...settings, [DOCKER_HOST_SETTING]: standIn.address}),
     );
-    return await work();
+    return await work(standIn.address);
   } finally {
     if (before === undefined) {
       rmSync(file, {force: true});

@@ -26,6 +26,7 @@ import {
   waitForQuickPick,
 } from '../windows/renderer.ts';
 import {withEngineFake} from '../windows/engine-fake.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 
 /** The command, and the setting that names the Docker program. */
 const COMMAND = 'remote-containers.attachToRunningContainer';
@@ -103,7 +104,7 @@ describe('Attach to Running Container (card containers-162)', function () {
               'Attaching to a container may execute arbitrary code.',
               'Only attach to a container if you trust its origin.',
             ],
-            buttons: ['Learn More', 'Cancel', 'Got It'],
+            buttons: coreButtons(['Learn More', 'Cancel', 'Got It']),
             second: 'Attaching to a container may execute arbitrary code.',
             afterCancel: [undefined, undefined],
             protection:
