@@ -154,6 +154,7 @@ export {
   bootstrapEventOf,
   bootstrapLogLine,
   connectionStart,
+  loginShellStart,
   tunnelStart,
   sessionStart,
   sessionStartFor,

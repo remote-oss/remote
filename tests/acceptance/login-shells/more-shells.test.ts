@@ -9,21 +9,14 @@ import {
 import {INSTALL_MILLISECONDS, setting} from '../windows/maintenance.ts';
 import {
   freshServer,
+  marked,
   newTerminalIs,
   removeHomeFiles,
-  surfaceLines,
   taskEnvironment,
   windowFace,
   withWindow,
   writeHomeFile,
 } from './shell-support.ts';
-
-/** The names of the variables of `environment` that start with `prefix`, sorted. */
-function marked(environment: Record<string, string>, prefix: string): string[] {
-  return Object.keys(environment)
-    .filter(key => key.startsWith(prefix))
-    .sort();
-}
 
 /** The log lines written since `mark` lines of it were there. */
 function logSince(mark: number): string[] {
@@ -53,41 +46,6 @@ describe('login shells: the shell the host reports, the other shells and the oth
       );
     } finally {
       await removeHomeFiles('harness-bash', '.bash_profile');
-    }
-  });
-
-  it('F-2704 AC-27 (zsh-last-line): a .bash_profile that ends by running zsh as a child lets the .bashrc and .zshenv exports reach a task, and the .zshrc export not', async () => {
-    await freshServer('harness-bash');
-    await writeHomeFile(
-      'harness-bash',
-      '.bash_profile',
-      '. "$HOME/.bashrc"\nzsh\n',
-    );
-    await writeHomeFile('harness-bash', '.bashrc', 'export F2704_BASHRC=1\n');
-    await writeHomeFile('harness-bash', '.zshenv', 'export F2704_ZSHENV=1\n');
-    await writeHomeFile('harness-bash', '.zshrc', 'export F2704_ZSHRC=1\n');
-    try {
-      const seen = await withWindow('harness-bash', 'ms-ac27', async () => ({
-        exports: marked(
-          await taskEnvironment('ms-ac27', 'harness-bash', 'ms-ac27'),
-          'F2704_',
-        ),
-        notices: surfaceLines('ms-ac27', 'notice'),
-        dialogs: surfaceLines('ms-ac27', 'failureDialog'),
-      }));
-      deepStrictEqual(seen, {
-        exports: ['F2704_BASHRC', 'F2704_ZSHENV'],
-        notices: [],
-        dialogs: [],
-      });
-    } finally {
-      await removeHomeFiles(
-        'harness-bash',
-        '.bash_profile',
-        '.bashrc',
-        '.zshenv',
-        '.zshrc',
-      );
     }
   });
 

@@ -436,6 +436,23 @@ const NO_RUNNING_SERVER: readonly HostSetupEntry[] = [
 /** The host setup of the agent-notmp launch: the ACL entry that keeps harness-notmp from creating links in /tmp, put back. */
 const AGENT_NOTMP_ACL = 'setfacl -m u:harness-notmp:r-x /tmp';
 
+/** The login-shells suite's test files that run on the Alpine host. */
+const LOGIN_SHELLS_ALPINE_FILES: readonly string[] = [
+  'accounts.test.ts',
+  'fish.test.ts',
+  'more-shells.test.ts',
+  'profile-environment.test.ts',
+  'startup-files.test.ts',
+  'window-modes.test.ts',
+  'zz-state.test.ts',
+];
+
+/** The login-shells suite's test files about what a startup file does to the connect, which run on the Ubuntu 26.04 host. */
+const LOGIN_SHELLS_UBUNTU_FILES: readonly string[] = [
+  'profile-handoff.test.ts',
+  'timeouts.test.ts',
+];
+
 /** The first part of the containers suite's test files: about half its time, from the start of the alphabet. */
 const CONTAINERS_A_FILES: readonly string[] = [
   'attach-command.test.ts',
@@ -1183,11 +1200,26 @@ export function launchesOf(root: string): Launch[] {
         SSH_AUTH_SOCK: '<run>/late-agent.sock',
       },
     },
-    // Its rows read the window's title and remote indicator, as the renderer helpers do.
+    // Its rows read the window's title and remote indicator, as the renderer helpers do. The rows about what a startup
+    // file does to the connect run on the Ubuntu 26.04 host, whose login bash reads its startup files on a connect with
+    // no command; the rest run on Alpine's, whose bash reads none there.
     {
       ...RENDERER_LAUNCH,
       label: 'login-shells',
       suite: 'login-shells',
+      files: LOGIN_SHELLS_ALPINE_FILES,
+      partOf: 'login-shells',
+      settings: {
+        ...RENDERER_LAUNCH.settings,
+      },
+    },
+    {
+      ...RENDERER_LAUNCH,
+      label: 'login-shells-ubuntu',
+      suite: 'login-shells',
+      files: LOGIN_SHELLS_UBUNTU_FILES,
+      partOf: 'login-shells',
+      hostBase: 'ubuntu-26.04',
       settings: {
         ...RENDERER_LAUNCH.settings,
       },
