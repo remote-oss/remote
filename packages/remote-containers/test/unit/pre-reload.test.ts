@@ -684,6 +684,32 @@ describe('the checks an open command runs before its reload (card coverage-117)'
     return {scene, start};
   }
 
+  /** What a cancelled command ends with: a cancelled choice with its signal aborted, and the one log line of it. */
+  const CANCELLED = [
+    [{kind: 'cancelled'}, true],
+    ['info: the command was cancelled while reading the configuration'],
+  ];
+
+  /**
+   * Shows the checks' progress of the command `running` once it waits, cancels it, runs `after`, and gives the choice it
+   * ends with, whether its signal was aborted, and the log lines that say it was cancelled.
+   */
+  async function cancelledDuring(
+    scene: CommandScene,
+    running: Promise<BeforeReload>,
+    after: () => void = () => undefined,
+  ): Promise<unknown[]> {
+    await settled();
+    scene.timers[1]?.();
+    scene.cancels[0]?.();
+    after();
+    const outcome = await running;
+    return [
+      [outcome.choice, outcome.cancellation.aborted],
+      scene.lines().filter(line => line.includes('cancelled')),
+    ];
+  }
+
   it('coverage-117: a refusal warning that fails while the checks are not cancelled rethrows', async () => {
     const {scene, start} = commandOf();
     scene.warn.reject(new Error('the dialog died'));
@@ -700,22 +726,12 @@ describe('the checks an open command runs before its reload (card coverage-117)'
 
   it('coverage-117: a cancel while the refusal is asked gives a cancelled choice', async () => {
     const {scene, start} = commandOf();
-    const running = start();
-    await settled();
-    scene.timers[1]?.();
-    scene.cancels[0]?.();
-    scene.warn.reject(new Error('the dialog died'));
-    scene.warn.promise.catch(() => undefined);
-    const outcome = await running;
     deepStrictEqual(
-      [
-        [outcome.choice, outcome.cancellation.aborted],
-        scene.lines().filter(line => line.includes('cancelled')),
-      ],
-      [
-        [{kind: 'cancelled'}, true],
-        ['info: the command was cancelled while reading the configuration'],
-      ],
+      await cancelledDuring(scene, start(), () => {
+        scene.warn.reject(new Error('the dialog died'));
+        scene.warn.promise.catch(() => undefined);
+      }),
+      CANCELLED,
     );
   });
 
@@ -739,20 +755,6 @@ describe('the checks an open command runs before its reload (card coverage-117)'
         logger: createLogger(sink, {minimumLevel: () => 'info'}),
       },
     });
-    const running = start();
-    await settled();
-    scene.timers[1]?.();
-    scene.cancels[0]?.();
-    const outcome = await running;
-    deepStrictEqual(
-      [
-        [outcome.choice, outcome.cancellation.aborted],
-        scene.lines().filter(line => line.includes('cancelled')),
-      ],
-      [
-        [{kind: 'cancelled'}, true],
-        ['info: the command was cancelled while reading the configuration'],
-      ],
-    );
+    deepStrictEqual(await cancelledDuring(scene, start()), CANCELLED);
   });
 });
