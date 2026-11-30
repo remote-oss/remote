@@ -38,7 +38,10 @@ export interface RegistryPorts {
   ): Promise<DockerResult>;
   /** Runs `callback` once after `milliseconds`; the result cancels it. */
   setTimer(milliseconds: number, callback: () => void): () => void;
+  /** A problem: a run that failed, a request that was refused. */
   logLine(line: string): void;
+  /** A decision: a connection registered, held a container, ended, and what its check did. */
+  logDecision(line: string): void;
 }
 
 /** The registry's decisions; each request method answers as the helper replies. */
@@ -69,6 +72,7 @@ export interface ShutdownRegistry {
 
 /** What the registry knows of one connection. */
 interface Connection {
+  connectionId: string;
   leaseId: number;
   identity: ContainerIdentity;
   engine: EngineCoordinates;
@@ -135,9 +139,12 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
     return other.live || other.ending;
   }
 
-  /** Whether another live connection holds the container: by its id, or by the identity it is for. */
-  function inUse(connection: Connection, containerId: string): boolean {
-    return [...connections.values()].some(
+  /** Another live connection that holds the container, by its id or by the identity it is for; none when none does. */
+  function holderOf(
+    connection: Connection,
+    containerId: string,
+  ): Connection | undefined {
+    return [...connections.values()].find(
       other =>
         other !== connection &&
         holds(other) &&
@@ -151,10 +158,17 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
     connection: Connection,
     containerId: string,
   ): Promise<void> {
-    if (inUse(connection, containerId)) {
+    const holder = holderOf(connection, containerId);
+    if (holder !== undefined) {
       ports.logLine(`container ${containerId} is in use and stays running`);
+      ports.logDecision(
+        `the check of connection ${connection.connectionId}: container ${containerId} is held by connection ${holder.connectionId}`,
+      );
       return;
     }
+    ports.logDecision(
+      `the check of connection ${connection.connectionId} stops container ${containerId}`,
+    );
     const done = ports
       .runDocker(connection.engine, ['stop', containerId])
       .then(result => {
@@ -170,6 +184,7 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
       await done;
     } finally {
       stopping.delete(stop);
+      ports.logDecision(`the stop of container ${containerId} ended`);
     }
   }
 
@@ -344,8 +359,14 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
     }
     connection.live = false;
     if (!connection.owning || connection.action === 'none') {
+      ports.logDecision(
+        `connection ${connection.connectionId} ended, and its end stops nothing`,
+      );
       return;
     }
+    ports.logDecision(
+      `connection ${connection.connectionId} ended (${closed ? 'its window closed' : 'it left its container'}); its check runs in ${String(CHECK_MILLISECONDS / 1000)} s`,
+    );
     connection.ending = closed;
     /** Runs `work` at the connection's check, once it no longer holds anything. */
     function atCheck(work: () => Promise<void>): void {
@@ -372,6 +393,7 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
         return {accepted: false, problem: 'connection already registered'};
       }
       connections.set(request.connectionId, {
+        connectionId: request.connectionId,
         leaseId,
         identity: request.identity,
         engine: request.engine,
@@ -382,6 +404,9 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
         live: true,
         ending: false,
       });
+      ports.logDecision(
+        `connection ${request.connectionId} registered for ${identityLabel(request.identity)} on lease ${String(leaseId)}`,
+      );
       const running = [...stopping].filter(stop =>
         sameIdentity(stop.identity, request.identity),
       );
@@ -410,6 +435,9 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
       }
       connection.containerId = request.containerId;
       connection.action = request.action;
+      ports.logDecision(
+        `connection ${request.connectionId} holds container ${request.containerId}`,
+      );
       return {accepted: true};
     },
     leave: request => {
