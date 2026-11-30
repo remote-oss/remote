@@ -5269,7 +5269,7 @@ export async function enumOptionsOf(
       const items = [...document.querySelectorAll('.settings-editor .setting-item')];
       const keys = items.map(item => item.getAttribute('data-key') + ' ' + item.getAttribute('data-id'));
       const item = items.find(each => each.getAttribute('data-key') === ${JSON.stringify(settingId)});
-      if (item === null) {
+      if (item === undefined) {
         return {options: null, keys, control: ''};
       }
       const control = (item.querySelector('.setting-item-control')?.innerHTML ?? '').slice(0, 300);
