@@ -70,9 +70,17 @@ export interface ShutdownRegistry {
   drain(): Promise<void>;
 }
 
+/**
+ * How long a hand-over holds its container after its window's lease ended: as long as the reloaded window's connect
+ * waits for its own register's answer.
+ */
+export const HANDOVER_MILLISECONDS = 38_000;
+
 /** What the registry knows of one connection. */
 interface Connection {
   connectionId: string;
+  /** A window about to reload into the container announced it: it holds the container until the reload registers. */
+  handover: boolean;
   leaseId: number;
   identity: ContainerIdentity;
   engine: EngineCoordinates;
@@ -358,6 +366,22 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
       return;
     }
     connection.live = false;
+    if (connection.handover) {
+      connection.ending = true;
+      ports.logDecision(
+        `the hand-over of connection ${connection.connectionId} holds its container for ${String(HANDOVER_MILLISECONDS / 1000)} s, until the reloaded window registers`,
+      );
+      void later(HANDOVER_MILLISECONDS, () => {
+        if (connections.get(connection.connectionId) === connection) {
+          connections.delete(connection.connectionId);
+          ports.logDecision(
+            `the hand-over of connection ${connection.connectionId} expired`,
+          );
+        }
+        return Promise.resolve();
+      });
+      return;
+    }
     if (!connection.owning || connection.action === 'none') {
       ports.logDecision(
         `connection ${connection.connectionId} ended, and its end stops nothing`,
@@ -392,20 +416,34 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
       if (connections.has(request.connectionId)) {
         return {accepted: false, problem: 'connection already registered'};
       }
+      if (request.handover !== true) {
+        for (const [handedOverId, other] of connections) {
+          if (
+            other.handover &&
+            sameIdentity(other.identity, request.identity)
+          ) {
+            connections.delete(handedOverId);
+            ports.logDecision(
+              `connection ${request.connectionId} takes over the hand-over of connection ${handedOverId}`,
+            );
+          }
+        }
+      }
       connections.set(request.connectionId, {
         connectionId: request.connectionId,
+        handover: request.handover === true,
         leaseId,
         identity: request.identity,
         engine: request.engine,
         compose: undefined,
         containerId: undefined,
         action: undefined,
-        owning: request.owning !== false,
+        owning: request.owning !== false && request.handover !== true,
         live: true,
         ending: false,
       });
       ports.logDecision(
-        `connection ${request.connectionId} registered for ${identityLabel(request.identity)} on lease ${String(leaseId)}`,
+        `connection ${request.connectionId} registered for ${identityLabel(request.identity)} on lease ${String(leaseId)}${request.handover === true ? ', as a hand-over' : ''}`,
       );
       const running = [...stopping].filter(stop =>
         sameIdentity(stop.identity, request.identity),

@@ -12,6 +12,7 @@ import type {ConfigurationPorts} from '../config/choose-configuration.ts';
 import type {Translate} from '../surfaces/engine-dialogs.ts';
 import type {EngineDialogPort, FirstCheckResult} from '../engine/preflight.ts';
 import type {RebuildHandoffs} from './rebuild-intent.ts';
+import type {ReloadPorts} from './reload.ts';
 import type {TrustOutcome} from '../trust/trust-gate.ts';
 import type {PinnedEngine} from '../engine/effective-engine.ts';
 import type {AuthoringPort} from './author-first.ts';
@@ -82,6 +83,6 @@ export interface ReopenPorts extends AuthoringPort, WorkspaceFolderPorts {
   problematic: ProblematicPorts;
   opener: OpenerHost;
   /** Tells the shutdown helper that this window leaves the container it holds, before the window reloads elsewhere. */
-  shutdown: {leave(): Promise<void>};
+  shutdown: ReloadPorts['shutdown'];
   logger: Logger;
 }

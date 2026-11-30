@@ -33,6 +33,8 @@ export interface ReloadPorts {
   shutdown: {
     /** Tells the shutdown helper that this window leaves the container it holds, before the reload. */
     leave(): Promise<void>;
+    /** Tells the shutdown helper that the reload will hold the container of `payload`, before the reload. */
+    handOver(payload: string): Promise<void>;
   };
   logger: Logger;
 }
@@ -84,6 +86,7 @@ export async function reloadIntoContainer(
   request.progress.close();
   if (request.target === 'current') {
     await ports.shutdown.leave();
+    await ports.shutdown.handOver(payload);
   }
   const opened = await openRemote(
     ports.opener,

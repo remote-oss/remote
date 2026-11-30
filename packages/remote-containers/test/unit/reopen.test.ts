@@ -139,7 +139,7 @@ describe('Reopen in Container', () => {
     );
   });
 
-  it('F-0417 BR-9: the window tells the shutdown helper that it leaves, once and just before the reload; a flow that stops before the reload tells nothing', async () => {
+  it('F-0417 BR-9, BR-5 (#3440): the window tells the shutdown helper that it leaves, then hands the reopened container over, once each and just before the reload; a flow that stops before the reload tells nothing', async () => {
     const reloaded = setup();
     await reopened(reloaded);
     await settled();
@@ -148,12 +148,16 @@ describe('Reopen in Container', () => {
     await reopened(stopped);
     deepStrictEqual(
       [
-        [reloaded.left, reloaded.order.filter(step => step !== 'store')],
-        [stopped.left, stopped.commands.length],
+        [
+          reloaded.left,
+          reloaded.handedOver.length,
+          reloaded.order.filter(step => step !== 'store'),
+        ],
+        [stopped.left, stopped.handedOver.length, stopped.commands.length],
       ],
       [
-        [1, ['leave', 'open']],
-        [0, 0],
+        [1, 1, ['leave', 'handOver', 'open']],
+        [0, 0, 0],
       ],
     );
   });
@@ -601,7 +605,13 @@ describe('Reopen in Container', () => {
         state.timers.map(timer => timer.milliseconds),
       ],
       [
-        [`progress shown ${START}`, 'leave', 'progress closed', 'open'],
+        [
+          `progress shown ${START}`,
+          'leave',
+          'progress closed',
+          'handOver',
+          'open',
+        ],
         [2000, 500],
       ],
     );

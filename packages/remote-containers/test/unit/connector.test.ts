@@ -30,6 +30,8 @@ import type {CliEvent} from '../../src/cli/cli-lines.ts';
 import type {RelayKind} from '../../src/relays/relay-host.ts';
 import {storePausedRetry} from '../../src/state/paused-retry.ts';
 import {handoffFolderOf} from './handoff-kinds.fixture.ts';
+import {settled} from './pending.ts';
+import {REQUEST_MILLISECONDS} from '../../src/shutdown/window-lease.ts';
 
 function tick(): Promise<unknown> {
   return new Promise(resolve => setImmediate(resolve));
@@ -1037,6 +1039,52 @@ describe('the container connector: the connect (card containers-08)', () => {
     untrusted.trusted = false;
     untrusted.connector.announceShutdown(`dev-container+${PAYLOAD}`);
     deepStrictEqual([trusted.shutdownSent, untrusted.shutdownSent], [[], []]);
+  });
+
+  it('F-0417 BR-5, AC-61 (#3440): a hand-over before the reload names the identity and the engine the reloaded window will register, as a hand-over', async () => {
+    const handing = sceneOf();
+    await handing.connector.handOverShutdown(PAYLOAD);
+    const reloaded = sceneOf();
+    reloaded.connector.announceShutdown(`dev-container+${PAYLOAD}`);
+    const [handOver] = handing.shutdownSent;
+    const [register] = reloaded.shutdownSent;
+    deepStrictEqual(
+      [handing.shutdownSent.length, handOver],
+      [1, register === undefined ? undefined : {...register, handover: true}],
+    );
+  });
+
+  it('F-0417 BR-5 (#3440): a payload that is malformed or legacy, or a folder that is not trusted, hands nothing over', async () => {
+    const trusted = sceneOf();
+    for (const payload of [
+      'not hex',
+      Buffer.from('/work/proj').toString('hex'),
+    ]) {
+      await trusted.connector.handOverShutdown(payload);
+    }
+    const untrusted = sceneOf();
+    untrusted.trusted = false;
+    await untrusted.connector.handOverShutdown(PAYLOAD);
+    deepStrictEqual([trusted.shutdownSent, untrusted.shutdownSent], [[], []]);
+  });
+
+  it('F-0417 BR-5 (#3440): a helper that does not answer the hand-over holds the reload back no longer than a request', async () => {
+    const scene = sceneOf();
+    scene.registerAnswer = () => new Promise<void>(() => undefined);
+    let handed = false;
+    const handing = scene.connector.handOverShutdown(PAYLOAD).then(() => {
+      handed = true;
+    });
+    await settled();
+    const before = handed;
+    for (const timer of scene.timers.splice(0)) {
+      timer();
+    }
+    await handing;
+    deepStrictEqual(
+      [before, handed, scene.timerDelays],
+      [false, true, [REQUEST_MILLISECONDS]],
+    );
   });
 
   it('F-0417 BR-5: a folder the user did not trust registers nothing, since the helper would run its Docker program', async () => {

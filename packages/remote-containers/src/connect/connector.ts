@@ -113,6 +113,7 @@ import {
   takeRebuildIntent,
 } from '../open/rebuild-intent.ts';
 import {takePausedRetry} from '../state/paused-retry.ts';
+import {REQUEST_MILLISECONDS} from '../shutdown/window-lease.ts';
 import type {IntentMemento} from '../state/timed-store.ts';
 import {
   ensureTrusted,
@@ -266,6 +267,12 @@ export interface ContainerConnector extends Connector {
   announceShutdown(authority: string | undefined): void;
   /** Tells the shutdown helper that the window leaves the container it holds, before the window reloads elsewhere. */
   leaveShutdown(): Promise<void>;
+  /**
+   * Tells the shutdown helper, right before this window reloads into the container of `payload`, that the reload will
+   * hold that container, so that a check that runs before the reloaded window registers does not stop it: nothing for a
+   * payload of another kind or a folder that is not trusted. It waits for the helper's answer no longer than a request.
+   */
+  handOverShutdown(payload: string): Promise<void>;
   /** The local path a URI of this window's container folder stands for; nothing otherwise. */
   canonicalPathOf(authority: string, path: string): Promise<string | undefined>;
 }
@@ -2773,6 +2780,35 @@ export function containerConnectorOf(
       }
     },
     leaveShutdown,
+    handOverShutdown: async payload => {
+      const decoded = devContainerTargetOf(payload);
+      if (
+        'malformed' in decoded ||
+        decoded.kind === 'legacy' ||
+        !dependencies.trust.isTrusted()
+      ) {
+        return;
+      }
+      const tools = toolsOf(decoded);
+      const sent = dependencies.shutdown.send({
+        type: 'register',
+        connectionId: dependencies.newConnectionId(),
+        identity: {hostPath: decoded.hostPath, configFile: tools.configFile},
+        engine: engineCoordinatesOf(decoded, tools),
+        handover: true,
+      });
+      const waiting = {stop: (): void => undefined};
+      await Promise.race([
+        sent,
+        new Promise<void>(resolve => {
+          waiting.stop = dependencies.preflight.setTimer(
+            REQUEST_MILLISECONDS,
+            resolve,
+          );
+        }),
+      ]);
+      waiting.stop();
+    },
     canonicalPathOf,
     onHeldChanged: listener => heldChanges.subscribe(listener),
     onPhase: listener => phases.subscribe(listener),

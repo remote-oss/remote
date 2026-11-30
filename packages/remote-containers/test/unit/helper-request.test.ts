@@ -5,6 +5,7 @@ import {
   SHUTDOWN_CLIENT_WAITS,
   shutdownHelperRequest,
 } from '../../src/shutdown/helper-request.ts';
+import {HANDOVER_MILLISECONDS} from '../../src/shutdown/registry.ts';
 import {SHUTDOWN_END_POLICY} from '../../src/shutdown/shutdown-handler.ts';
 
 describe('the window’s request for the shutdown helper (card containers-69)', () => {
@@ -50,6 +51,10 @@ describe('the window’s request for the shutdown helper (card containers-69)', 
         true,
       ],
     );
+  });
+
+  it('F-0417 BR-5 (#3440): a hand-over holds its container as long as the reloaded window waits for its register to be answered', () => {
+    deepStrictEqual(HANDOVER_MILLISECONDS, REGISTER_WAIT_MILLISECONDS);
   });
 
   it('F-0417 BR-9: a window waits two seconds for a running helper’s answer and ten for a started one to listen', () => {

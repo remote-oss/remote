@@ -104,6 +104,8 @@ export interface Setup {
   timers: Array<{milliseconds: number; callback: () => void}>;
   /** How many times the window told the shutdown helper that it leaves its container. */
   left: number;
+  /** The payloads the window handed over to the shutdown helper before reloading into them. */
+  handedOver: string[];
   /** The control manifest the download gives, and what the user answers to the warning about a Feature in it. */
   manifest: string;
   warnAnswer: 'learnMore' | 'cancel';
@@ -156,6 +158,7 @@ export function setup(): Setup {
     order: [],
     timers: [],
     left: 0,
+    handedOver: [],
     manifest: '{"disallowedFeatures":[]}',
     warnAnswer: 'cancel',
   };
@@ -385,6 +388,11 @@ export function portsOf(state: Setup): {ports: ReopenPorts; sink: MemorySink} {
       leave: () => {
         state.left += 1;
         state.order.push('leave');
+        return Promise.resolve();
+      },
+      handOver: payload => {
+        state.handedOver.push(payload);
+        state.order.push('handOver');
         return Promise.resolve();
       },
     },

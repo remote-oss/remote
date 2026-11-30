@@ -839,7 +839,13 @@ export async function activate(
     lastResolve: () => 'none',
   };
   /** Tells the shutdown helper that this window leaves its container; the connector gives it once it exists. */
-  const windowShutdown = {leave: (): Promise<void> => Promise.resolve()};
+  const windowShutdown: {
+    leave(): Promise<void>;
+    handOver(payload: string): Promise<void>;
+  } = {
+    leave: () => Promise.resolve(),
+    handOver: () => Promise.resolve(),
+  };
   const channelPort = containersChannelPortFor(
     process.env,
     vscode.window,
@@ -1830,7 +1836,10 @@ export async function activate(
             vscode.commands.executeCommand(command, ...parameters),
           addressOf: parts => vscode.Uri.from(parts),
         },
-        shutdown: {leave: () => windowShutdown.leave()},
+        shutdown: {
+          leave: () => windowShutdown.leave(),
+          handOver: payload => windowShutdown.handOver(payload),
+        },
         logger: served.logger,
       };
       const reopenHandler = reopenHandlersOf(reopenPorts);
@@ -2745,6 +2754,7 @@ export async function activate(
       },
     });
     windowShutdown.leave = () => connector.leaveShutdown();
+    windowShutdown.handOver = payload => connector.handOverShutdown(payload);
     // `env.remoteAuthority` belongs to the resolvers proposal: reading it without the grant throws.
     const windowOrigin = served.missing.includes('resolvers')
       ? undefined
