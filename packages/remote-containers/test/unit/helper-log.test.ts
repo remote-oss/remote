@@ -59,17 +59,17 @@ describe('the shutdown helper log (#3440)', () => {
   });
 
   it('#3440: a write that fails is dropped without a throw', () => {
+    let tried = 0;
     const failing: LogFiles = {
       size: () => undefined,
       append: () => {
+        tried += 1;
         throw new Error('disk full');
       },
       rename: () => undefined,
     };
-    deepStrictEqual(
-      helperLogLine('/s/h.log', failing, () => 0)('x'),
-      undefined,
-    );
+    helperLogLine('/s/h.log', failing, () => 0)('x');
+    deepStrictEqual(tried, 1);
   });
 
   it('#3440: on the host, a missing file has no size, an append creates it, and a rename moves it', () => {
