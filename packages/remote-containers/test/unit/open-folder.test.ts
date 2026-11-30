@@ -234,6 +234,22 @@ describe('Open Folder in Container', () => {
     );
   });
 
+  it('F-0417 BR-5 (#3440): a refused reload takes the hand-over back, and a reload that goes through takes nothing back', async () => {
+    const released = [];
+    for (const rejects of ['refused', undefined]) {
+      const state = setup();
+      state.folders = [];
+      state.rejects = rejects;
+      await commandOf(state).handler();
+      await settled();
+      released.push([state.handedOver.length > 0, state.released]);
+    }
+    deepStrictEqual(released, [
+      [true, 1],
+      [true, 0],
+    ]);
+  });
+
   it('F-0403 5.1, AC-12: a configured folder reloads the window on its authority through the shared reload, with one engine query', async () => {
     const state = setup();
     state.folders = [];

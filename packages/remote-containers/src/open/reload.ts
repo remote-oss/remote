@@ -93,7 +93,7 @@ export function handOverChosen(
 
 /**
  * Opens the window of this command on the folder's container, and says whether this window reloaded into it; a refusal
- * or a store that fails is logged, not thrown, and takes back the hand-over.
+ * or a store that fails is logged, not thrown. A command takes its hand-over back whenever this window did not reload.
  */
 export async function reloadIntoContainer(
   ports: ReloadPorts,
@@ -114,7 +114,6 @@ export async function reloadIntoContainer(
       logger.warn(
         `the rebuild intent could not be stored: ${error instanceof Error ? error.message : String(error)}`,
       );
-      await ports.shutdown.releaseHandOver();
       return false;
     }
   }
@@ -144,11 +143,8 @@ export async function reloadIntoContainer(
   );
   if (opened.kind === 'rejected') {
     logger.warn(`${title} was refused: ${opened.reason}`);
-  }
-  if (opened.kind === 'rejected' || request.target === 'new') {
-    // A new window registers on its own, and a refused reload holds nothing.
-    await ports.shutdown.releaseHandOver();
     return false;
   }
-  return true;
+  // A new window registers on its own, so this one did not reload into the container.
+  return request.target === 'current';
 }

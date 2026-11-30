@@ -327,6 +327,64 @@ describe('the shutdown registry (card containers-68)', () => {
     deepStrictEqual(drained, true);
   });
 
+  it('F-0417 BR-3, BR-5 (#3440): a check a hand-over held runs again when the hand-over is taken back, and stops the container then', async () => {
+    const {registry, advance, runs, decisions} = scene();
+    connect(registry, 1, 'a', IDENTITY, STOP);
+    handOver(registry, 2, 'h');
+    registry.leasesChanged([2]);
+    await advance(CHECK_MILLISECONDS);
+    const held = [...runs];
+    await advance(2000);
+    registry.leave({type: 'leave', connectionId: 'h'});
+    await advance(0);
+    deepStrictEqual(
+      [held, runs, decisions.filter(line => line.includes('runs again'))],
+      [
+        [],
+        ['12s stop c0ffee'],
+        [
+          '12s the check of connection a runs again: the hand-over of connection h that held it went',
+        ],
+      ],
+    );
+  });
+
+  it('F-0417 BR-3, BR-5 (#3440): a check a hand-over held runs again when the hand-over expires with no reloaded window registering, and stops the container then', async () => {
+    const {registry, advance, runs} = scene();
+    connect(registry, 1, 'a', IDENTITY, STOP);
+    handOver(registry, 2, 'h');
+    registry.leasesChanged([2]);
+    await advance(CHECK_MILLISECONDS);
+    registry.leasesChanged([]);
+    await advance(HANDOVER_MILLISECONDS);
+    deepStrictEqual(runs, ['48s stop c0ffee']);
+  });
+
+  it('F-0417 BR-5, AC-10 (#3440): the Compose check a hand-over held runs again when the hand-over is taken back, and kills the containers of its scope then', async () => {
+    const world = project(APP_AND_DB);
+    const {registry, advance, runs} = scene(world.answer);
+    composeConnect(registry, 1, 'a', ['app', 'db']);
+    void registry.register(2, {
+      type: 'register',
+      connectionId: 'h',
+      identity: {
+        hostPath: '/home/user/a',
+        configFile: '/home/user/a/devcontainer.json',
+      },
+      engine: ENGINE,
+      handover: true,
+    });
+    registry.leasesChanged([2]);
+    await advance(CHECK_MILLISECONDS);
+    const held = world.running();
+    registry.leave({type: 'leave', connectionId: 'h'});
+    await advance(0);
+    deepStrictEqual(
+      [held, world.running(), runs.filter(run => run.includes('kill'))],
+      [['app', 'db'], [], ['10s kill a1', '10s kill d1']],
+    );
+  });
+
   it('F-0417 BR-5 (#3440): a hand-over owns no stop: its own end checks nothing, and a register of another identity does not take it over', async () => {
     const {registry, advance, runs, decisions} = scene();
     handOver(registry, 1, 'h');

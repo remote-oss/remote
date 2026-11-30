@@ -134,6 +134,21 @@ describe('Switch Container (card containers-166, F-0407)', () => {
     );
   });
 
+  it('F-0417 BR-5 (#3440): a refused reload into another configuration takes the hand-over back, and a reload that goes through takes nothing back', async () => {
+    const released = [];
+    for (const rejects of ['refused', undefined]) {
+      const state = containerSetup();
+      state.pick = {kind: 'picked', index: 1};
+      state.rejects = rejects;
+      await commandOf(state).handler();
+      released.push([state.handedOver.length > 0, state.released]);
+    }
+    deepStrictEqual(released, [
+      [true, 1],
+      [true, 0],
+    ]);
+  });
+
   it('F-0407 AC-4, AC-5, AC-26: the connected configuration, Escape and Open File change nothing: no reload, no leave', async () => {
     const results = [];
     for (const pick of [

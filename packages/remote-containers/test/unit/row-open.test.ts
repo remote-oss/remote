@@ -100,6 +100,22 @@ describe('the open commands of the Dev Containers rows (card containers-103)', (
     deepStrictEqual([state.calls, state.commands, asked], [[], [], []]);
   });
 
+  it('F-0417 BR-5 (#3440): Current Window takes the hand-over back when the reload is refused, and nothing back when it goes through', async () => {
+    const released = [];
+    for (const rejects of ['refused', undefined]) {
+      const state = setup();
+      state.rejects = rejects;
+      const {commands} = commandsOf(state, inspected(LABELS));
+      await commands.current(OPEN_ROW);
+      await settled();
+      released.push([state.handedOver.length > 0, state.released]);
+    }
+    deepStrictEqual(released, [
+      [true, 1],
+      [true, 0],
+    ]);
+  });
+
   it('F-0902 AC-17: Current Window reloads this window on the row’s configuration, tells the shutdown helper, and shows no picker', async () => {
     const state = setup();
     state.existing = [CONFIG, '/w/p/.devcontainer/other/devcontainer.json'];

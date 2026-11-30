@@ -81,6 +81,11 @@ interface Connection {
   connectionId: string;
   /** A window about to reload into the container announced it: it holds the container until the reload registers. */
   handover: boolean;
+  /**
+   * For a hand-over: the checks it held, by the connection whose check each is. A hand-over that goes with no reloaded
+   * window taking it over runs them again, so that what it held is stopped as it would have been.
+   */
+  heldChecks: Map<string, () => Promise<void>>;
   leaseId: number;
   identity: ContainerIdentity;
   engine: EngineCoordinates;
@@ -168,6 +173,11 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
   ): Promise<void> {
     const holder = holderOf(connection, containerId);
     if (holder !== undefined) {
+      if (holder.handover) {
+        holder.heldChecks.set(connection.connectionId, () =>
+          stopUnused(connection, containerId),
+        );
+      }
       ports.logLine(`container ${containerId} is in use and stays running`);
       ports.logDecision(
         `the check of connection ${connection.connectionId}: container ${containerId} is held by connection ${holder.connectionId}`,
@@ -197,13 +207,13 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
   }
 
   /** Whether another live connection of the project holds the service's container, by its id or by naming the service. */
-  function composeInUse(
+  function composeHolderOf(
     connection: Connection,
     compose: ComposeMembership,
     container: {id: string; service: string},
-  ): boolean {
+  ): Connection | undefined {
     const key = engineKeyOf(connection.engine);
-    return [...connections.values()].some(
+    return [...connections.values()].find(
       other =>
         other !== connection &&
         holds(other) &&
@@ -302,7 +312,13 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
       if (!inScope && !(last && remembered.has(container.service))) {
         continue;
       }
-      if (composeInUse(connection, compose, container)) {
+      const holder = composeHolderOf(connection, compose, container);
+      if (holder !== undefined) {
+        if (holder.handover) {
+          holder.heldChecks.set(connection.connectionId, () =>
+            stopComposeScope(connection, compose),
+          );
+        }
         ports.logLine(
           `container ${container.id} of ${container.service} is in use and stays running`,
         );
@@ -357,6 +373,17 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
     await later(CHECK_MILLISECONDS, () => lookUp(connection, attempt + 1));
   }
 
+  /** Runs again, as pending work, each check the hand-over `handover` held, now that it went with no reload taking it over. */
+  function checkAgain(handover: Connection): void {
+    for (const [checkedId, check] of handover.heldChecks) {
+      ports.logDecision(
+        `the check of connection ${checkedId} runs again: the hand-over of connection ${handover.connectionId} that held it went`,
+      );
+      void later(0, check);
+    }
+    handover.heldChecks.clear();
+  }
+
   /**
    * Ends a live connection, once, and schedules what its end owes. `closed` is true when its window closed or reloaded;
    * a connection whose end may stop the container then holds it until its own check runs.
@@ -371,6 +398,7 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
       ports.logDecision(
         `the hand-over of connection ${connection.connectionId} was taken back`,
       );
+      checkAgain(connection);
       return;
     }
     if (connection.handover) {
@@ -385,6 +413,7 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
           ports.logDecision(
             `the hand-over of connection ${connection.connectionId} expired`,
           );
+          checkAgain(connection);
         }
       });
       return;
@@ -439,13 +468,14 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
       connections.set(request.connectionId, {
         connectionId: request.connectionId,
         handover: request.handover === true,
+        heldChecks: new Map(),
         leaseId,
         identity: request.identity,
         engine: request.engine,
         compose: undefined,
         containerId: undefined,
         action: undefined,
-        owning: request.owning !== false && request.handover !== true,
+        owning: request.owning !== false,
         live: true,
         ending: false,
       });
