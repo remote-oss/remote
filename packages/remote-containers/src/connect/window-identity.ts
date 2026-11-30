@@ -19,6 +19,8 @@ export interface WindowIdentity {
   name: string | undefined;
   /** The engine's label: its host if the connection is pinned to one, else its Docker context. */
   context: string | undefined;
+  /** The Docker context the Open Recent label names: only one the connection reached with no host pinned. */
+  recentContext?: string;
   /** Whether the window explores a volume, which its label names in place of a configuration. */
   explored?: boolean;
 }
