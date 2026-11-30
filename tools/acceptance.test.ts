@@ -88,6 +88,7 @@ import {
   settingsOfLaunch,
   type Launch,
   type RunnerLaunch,
+  UNREACHABLE_GALLERY,
   WINDOW_PORT_RANGE,
 } from './acceptance-launches.ts';
 import {
@@ -161,6 +162,7 @@ class FakeHarness implements HarnessDependencies {
 
   /** The `XDG_STATE_HOME` in effect at each install of an extension. */
   readonly installState: Array<string | undefined> = [];
+  readonly installGallery: Array<string | undefined> = [];
 
   readonly command = (
     program: string,
@@ -169,6 +171,7 @@ class FakeHarness implements HarnessDependencies {
     this.calls.push([program, ...programArguments].join(' '));
     if (programArguments.includes('--install-extension')) {
       this.installState.push(process.env.XDG_STATE_HOME);
+      this.installGallery.push(process.env.VSCODE_GALLERY_SERVICE_URL);
     }
     const answer = this.answers.get(`${program} ${programArguments[0] ?? ''}`);
     if (answer !== undefined) {
@@ -4000,6 +4003,19 @@ describe('acceptance', () => {
           process.env.XDG_STATE_HOME === before,
         ],
         [[path.join(harness.runFolder, 'install', 'state')], true],
+      );
+    });
+
+    it('#3444: every install runs with the gallery unreachable, so a pack in a VSIX finds its members only among the files given, and the variable is back as it was after', async () => {
+      workspace.write('dist/remote-ssh-0.0.0.vsix', '');
+      const before = process.env.VSCODE_GALLERY_SERVICE_URL;
+      await runAcceptance(workspace.root, harness, 'vscodium');
+      deepStrictEqual(
+        [
+          [...new Set(harness.installGallery)],
+          process.env.VSCODE_GALLERY_SERVICE_URL === before,
+        ],
+        [[UNREACHABLE_GALLERY.VSCODE_GALLERY_SERVICE_URL], true],
       );
     });
 

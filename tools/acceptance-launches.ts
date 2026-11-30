@@ -268,8 +268,12 @@ const EXPLORER_LAUNCH = {
   },
 } as const;
 
-/** The editor's gallery variables pointed at a closed port, so that the Extensions view has no gallery data. */
-const UNREACHABLE_GALLERY = {
+/**
+ * The editor's gallery variables pointed at a closed port, so that the Extensions view has no gallery data, and so that
+ * the install of a VSIX, which also installs the members its `extensionPack` names, finds them only among the files
+ * the run gives it and never in the public gallery (#3444).
+ */
+export const UNREACHABLE_GALLERY = {
   VSCODE_GALLERY_SERVICE_URL: 'http://127.0.0.1:1',
   VSCODE_GALLERY_ITEM_URL: 'http://127.0.0.1:1',
   VSCODE_GALLERY_CONTROL_URL: 'http://127.0.0.1:1',
