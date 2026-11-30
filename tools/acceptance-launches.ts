@@ -268,8 +268,12 @@ const EXPLORER_LAUNCH = {
   },
 } as const;
 
-/** The editor's gallery variables pointed at a closed port, so that the Extensions view has no gallery data. */
-const UNREACHABLE_GALLERY = {
+/**
+ * The editor's gallery variables pointed at a closed port, so that the Extensions view has no gallery data, and so that
+ * the install of a VSIX, which also installs the members its `extensionPack` names, finds them only among the files
+ * the run gives it and never in the public gallery (#3444).
+ */
+export const UNREACHABLE_GALLERY = {
   VSCODE_GALLERY_SERVICE_URL: 'http://127.0.0.1:1',
   VSCODE_GALLERY_ITEM_URL: 'http://127.0.0.1:1',
   VSCODE_GALLERY_CONTROL_URL: 'http://127.0.0.1:1',
@@ -2032,11 +2036,25 @@ export function launchGroupOf(launch: Launch): LaunchGroup {
     : 'ssh';
 }
 
+/**
+ * What every VSCodium window launch has by default (#3444): the editor makes no check for updates of the extensions it
+ * has installed, so a newer version published to the gallery is never installed during a run, and no request is made
+ * at all (an unreachable gallery would instead raise error notifications in windows whose rows expect none). Only this
+ * key: the editor keeps it as written, where it rewrites `extensions.autoUpdate: false` to `off` in the file the first
+ * time it reads it, which every row that compares the settings file before and after would see as a change.
+ */
+export const NO_UPDATE_CHECKS = {
+  'extensions.autoCheckUpdates': false,
+} as const;
+
 /** The user settings a launch gets: its own, the window port range of a launch of the `ssh` group that is not an exception, and the engine's `dev.containers.dockerPath` when it names one. */
 export function settingsOfLaunch(
   launch: Launch,
 ): Readonly<Record<string, unknown>> | undefined {
-  const own = launch.settings;
+  const own =
+    launch.kind === 'plain' && launch.client !== 'vscode'
+      ? {...NO_UPDATE_CHECKS, ...launch.settings}
+      : launch.settings;
   const ranged =
     launchGroupOf(launch) === 'ssh' &&
     !(launch.label in WINDOW_PORT_DEFAULT_LAUNCHES) &&
