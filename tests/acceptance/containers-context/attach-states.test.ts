@@ -49,7 +49,7 @@ describe('Attached containers that changed after the pick (card containers-163, 
 
   it('F-0601 AC-11, AC-12 (c163-stopped): a container stopped after the pick gives the not-running dialog in the new window, and Start Container starts it and attaches in that window', async () => {
     await started('c163-stopped', 'stopped');
-    await withEngineFake(listingOnly('stopped'), undefined, async () => {
+    await withEngineFake(listingOnly('stopped'), undefined, async engine => {
       const before = windowNames();
       try {
         await pickedAfter('/c163-stopped', () =>
@@ -97,7 +97,7 @@ describe('Attached containers that changed after the pick (card containers-163, 
             ),
           ],
           [
-            `Cannot attach to the container ${image} (c163-stopped), it is not running.`,
+            `Cannot attach to the container ${image} (c163-stopped) @ ${engine}, it is not running.`,
             ['Close Remote', 'More Actions...', 'Start Container'],
             1,
             'true',
