@@ -25,6 +25,7 @@ import {
   restartDescription,
   stateOrComeBack,
   watchUntil,
+  newPageAmong,
   waitUntilPageLeft,
 } from '../tests/acceptance/windows/page-list.ts';
 
@@ -745,6 +746,45 @@ describe('the close that is sent again while the page stays and the window is op
         {note: undefined, told: ''},
         true,
       ],
+    );
+  });
+});
+
+describe('newPageAmong (card #2471)', () => {
+  it('#2471: the one page that the list gained is the window’s', () => {
+    deepStrictEqual(
+      newPageAmong(
+        [page('local', '[]')],
+        [page('local', '[]'), page('opened', 'memfs')],
+      )?.id,
+      'opened',
+    );
+  });
+
+  it('#2471: no new page yet gives nothing', () => {
+    deepStrictEqual(
+      newPageAmong([page('local', '[]')], [page('local', '[]')]),
+      undefined,
+    );
+  });
+
+  it('#2471: two new pages give nothing, since neither can be told to be the window’s', () => {
+    deepStrictEqual(
+      newPageAmong(
+        [page('local', '[]')],
+        [page('local', '[]'), page('one', 'a'), page('two', 'b')],
+      ),
+      undefined,
+    );
+  });
+
+  it('#2471: a new target that is not a page is not a window', () => {
+    deepStrictEqual(
+      newPageAmong(
+        [page('local', '[]')],
+        [page('local', '[]'), {...page('worker', 'w'), type: 'service_worker'}],
+      ),
+      undefined,
     );
   });
 });
