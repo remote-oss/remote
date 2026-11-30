@@ -156,11 +156,12 @@ export function reopenHandlersOf(
         },
       },
     );
+    let reloaded = false;
     try {
       if (choice.kind !== 'chosen') {
         return;
       }
-      await reloadIntoContainer(ports, {
+      reloaded = await reloadIntoContainer(ports, {
         title,
         target: 'current',
         folder,
@@ -178,6 +179,9 @@ export function reopenHandlersOf(
       });
     } finally {
       progress.close();
+      if (!reloaded) {
+        await ports.shutdown.releaseHandOver();
+      }
     }
   }
 

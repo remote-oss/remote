@@ -143,14 +143,26 @@ describe('the open commands of the Dev Containers rows (card containers-103)', (
     );
   });
 
-  it('F-0902 AC-6, #3440: New Window opens another window and leaves the issuing window as it is: the shutdown helper is told neither a leave nor a hand-over', async () => {
+  it('F-0902 AC-6, #3440: New Window opens another window and leaves the issuing window as it is: no leave, and the hand-over it made at the choice is taken back once the new window opens, since that window registers on its own', async () => {
     const state = setup();
     const {commands} = commandsOf(state, inspected(LABELS));
     await commands.inNewWindow(OPEN_ROW);
     await settled();
     deepStrictEqual(
-      [state.left, state.handedOver, openedOf(state), state.order],
-      [0, [], [{forceNewWindow: true, forceReuseWindow: false}], ['open']],
+      [
+        state.left,
+        state.handedOver.length,
+        state.released > 0,
+        openedOf(state),
+        state.order,
+      ],
+      [
+        0,
+        1,
+        true,
+        [{forceNewWindow: true, forceReuseWindow: false}],
+        ['handOver', 'open'],
+      ],
     );
   });
 

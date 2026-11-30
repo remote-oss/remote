@@ -299,6 +299,34 @@ describe('the shutdown registry (card containers-68)', () => {
     );
   });
 
+  it('F-0417 BR-5 (#3440): a hand-over taken back is gone at once, so the check that follows stops the container', async () => {
+    const {registry, advance, runs, decisions} = scene();
+    connect(registry, 1, 'a', IDENTITY, STOP);
+    registry.leasesChanged([]);
+    handOver(registry, 2, 'h');
+    registry.leave({type: 'leave', connectionId: 'h'});
+    await advance(CHECK_MILLISECONDS);
+    deepStrictEqual(
+      [runs, decisions.filter(line => line.includes('taken back'))],
+      [
+        ['10s stop c0ffee'],
+        ['0s the hand-over of connection h was taken back'],
+      ],
+    );
+  });
+
+  it('F-0417 AC-27 (#3440): a hand-over whose window has gone keeps no work pending, so the helper ends at its drain and does not wait for the hand-over to expire', async () => {
+    const {registry} = scene();
+    handOver(registry, 1, 'h');
+    registry.leasesChanged([]);
+    let drained = false;
+    void registry.drain().then(() => {
+      drained = true;
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    deepStrictEqual(drained, true);
+  });
+
   it('F-0417 BR-5 (#3440): a hand-over owns no stop: its own end checks nothing, and a register of another identity does not take it over', async () => {
     const {registry, advance, runs, decisions} = scene();
     handOver(registry, 1, 'h');

@@ -115,11 +115,12 @@ export function openFolderInContainer(
         },
       },
     );
+    let reloaded = false;
     try {
       if (choice.kind !== 'chosen') {
         return;
       }
-      await reloadIntoContainer(ports, {
+      reloaded = await reloadIntoContainer(ports, {
         target: 'current',
         title: TITLE,
         folder,
@@ -129,6 +130,9 @@ export function openFolderInContainer(
       });
     } finally {
       progress.close();
+      if (!reloaded) {
+        await ports.shutdown.releaseHandOver();
+      }
     }
   }
 

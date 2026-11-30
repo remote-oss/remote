@@ -13,6 +13,7 @@ import type {
   HostRequirements,
 } from '../../src/engine/host-requirements.ts';
 import {admitsWindow} from '../../src/open/command-window.ts';
+import {handOverChosen} from '../../src/open/reload.ts';
 import type {ReopenPorts} from '../../src/open/reopen-ports.ts';
 import type {WorkspaceRead} from '../../src/open/workspace-folders.ts';
 import type {TrustOutcome} from '../../src/trust/trust-gate.ts';
@@ -106,6 +107,10 @@ export interface Setup {
   left: number;
   /** The payloads the window handed over to the shutdown helper before reloading into them. */
   handedOver: string[];
+  /** How many times the window took a hand-over back. */
+  released: number;
+  /** What the engine's pin fails with, when it fails. */
+  engineFailure: Error | undefined;
   /** The control manifest the download gives, and what the user answers to the warning about a Feature in it. */
   manifest: string;
   warnAnswer: 'learnMore' | 'cancel';
@@ -159,6 +164,8 @@ export function setup(): Setup {
     timers: [],
     left: 0,
     handedOver: [],
+    released: 0,
+    engineFailure: undefined,
     manifest: '{"disallowedFeatures":[]}',
     warnAnswer: 'cancel',
   };
@@ -317,9 +324,11 @@ export function portsOf(state: Setup): {ports: ReopenPorts; sink: MemorySink} {
       },
       pinnedEngine: () => {
         state.calls.push('pinnedEngine');
-        return Promise.resolve(
-          state.context === undefined ? {} : {context: state.context},
-        );
+        return state.engineFailure === undefined
+          ? Promise.resolve(
+              state.context === undefined ? {} : {context: state.context},
+            )
+          : Promise.reject(state.engineFailure);
       },
     },
     dialogs: {
@@ -395,6 +404,10 @@ export function portsOf(state: Setup): {ports: ReopenPorts; sink: MemorySink} {
         state.order.push('handOver');
         return Promise.resolve();
       },
+      releaseHandOver: () => {
+        state.released += 1;
+        return Promise.resolve();
+      },
     },
     opener: {
       executeCommand: (command, ...parameters) => {
@@ -408,6 +421,8 @@ export function portsOf(state: Setup): {ports: ReopenPorts; sink: MemorySink} {
       },
       addressOf: parts => parts,
     },
+    handOverChosen: (folder, configFile) =>
+      handOverChosen(ports, folder, configFile),
     logger: createLogger(sink, {minimumLevel: () => 'info'}),
   };
   return {ports, sink};

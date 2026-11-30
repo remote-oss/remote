@@ -143,11 +143,12 @@ export function switchContainer(
         ? undefined
         : {current, reconnectCurrent: window.folders().length === 0},
     );
+    let reloaded = false;
     try {
       if (choice.kind !== 'chosen') {
         return;
       }
-      await reloadIntoContainer(ports, {
+      reloaded = await reloadIntoContainer(ports, {
         title: TITLE,
         target: 'current',
         folder,
@@ -157,6 +158,9 @@ export function switchContainer(
       });
     } finally {
       progress.close();
+      if (!reloaded) {
+        await ports.shutdown.releaseHandOver();
+      }
     }
   }
 

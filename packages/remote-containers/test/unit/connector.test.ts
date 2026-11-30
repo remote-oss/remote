@@ -1054,6 +1054,25 @@ describe('the container connector: the connect (card containers-08)', () => {
     );
   });
 
+  it('F-0417 BR-5 (#3440): a second hand-over of the same container sends nothing, one of another container takes the first back first, and a release sends the leave of the one held once', async () => {
+    const scene = sceneOf();
+    const other = devContainerPayloadOf({...FOLDER, hostPath: '/w/other'});
+    await scene.connector.handOverShutdown(PAYLOAD);
+    await scene.connector.handOverShutdown(PAYLOAD);
+    await scene.connector.handOverShutdown(other);
+    await scene.connector.releaseHandOverShutdown();
+    await scene.connector.releaseHandOverShutdown();
+    deepStrictEqual(
+      scene.shutdownSent.map(request => [request.type, request.connectionId]),
+      [
+        ['register', 'connection-1'],
+        ['leave', 'connection-1'],
+        ['register', 'connection-2'],
+        ['leave', 'connection-2'],
+      ],
+    );
+  });
+
   it('F-0417 BR-5 (#3440): a payload that is malformed or legacy, or a folder that is not trusted, hands nothing over', async () => {
     const trusted = sceneOf();
     for (const payload of [

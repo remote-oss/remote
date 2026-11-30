@@ -107,6 +107,7 @@ async function registered(
     announceShutdown: () => undefined,
     leaveShutdown: () => Promise.resolve(),
     handOverShutdown: () => Promise.resolve(),
+    releaseHandOverShutdown: () => Promise.resolve(),
     attachedContainer: () => undefined,
     startAttachedContainer: () => Promise.resolve(false),
     failedContainer: () => options.failedContainer,

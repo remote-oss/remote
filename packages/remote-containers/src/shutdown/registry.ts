@@ -366,19 +366,26 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
       return;
     }
     connection.live = false;
+    if (connection.handover && !closed) {
+      connections.delete(connection.connectionId);
+      ports.logDecision(
+        `the hand-over of connection ${connection.connectionId} was taken back`,
+      );
+      return;
+    }
     if (connection.handover) {
       connection.ending = true;
       ports.logDecision(
         `the hand-over of connection ${connection.connectionId} holds its container for ${String(HANDOVER_MILLISECONDS / 1000)} s, until the reloaded window registers`,
       );
-      void later(HANDOVER_MILLISECONDS, () => {
+      // Not a pending obligation: a helper that ends drops the hand-over with everything else it holds.
+      ports.setTimer(HANDOVER_MILLISECONDS, () => {
         if (connections.get(connection.connectionId) === connection) {
           connections.delete(connection.connectionId);
           ports.logDecision(
             `the hand-over of connection ${connection.connectionId} expired`,
           );
         }
-        return Promise.resolve();
       });
       return;
     }

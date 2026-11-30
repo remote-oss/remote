@@ -270,9 +270,12 @@ export interface ContainerConnector extends Connector {
   /**
    * Tells the shutdown helper, right before this window reloads into the container of `payload`, that the reload will
    * hold that container, so that a check that runs before the reloaded window registers does not stop it: nothing for a
-   * payload of another kind or a folder that is not trusted. It waits for the helper's answer no longer than a request.
+   * payload of another kind or a folder that is not trusted, and nothing more for a container it already handed over. It
+   * waits for the helper's answer no longer than a request.
    */
   handOverShutdown(payload: string): Promise<void>;
+  /** Takes back the hand-over this window made, for a command that ends without the reload; nothing when there is none. */
+  releaseHandOverShutdown(): Promise<void>;
   /** The local path a URI of this window's container folder stands for; nothing otherwise. */
   canonicalPathOf(authority: string, path: string): Promise<string | undefined>;
 }
@@ -787,6 +790,8 @@ export function containerConnectorOf(
   let attemptIdentity: WindowIdentity | undefined;
   /** The id the shutdown helper knows this window's connection by; nothing before the connect passed the trust gate. */
   let shutdownConnection: string | undefined;
+  /** The hand-over this window made before reloading into a container, by its identity, until it reloads or takes it back. */
+  let handedOver: {identity: string; connectionId: string} | undefined;
   /** The helper's answer to this window's register, which comes once any stop of its container already running ended. */
   let shutdownRegistered: Promise<void> = Promise.resolve();
   let checking = false;
@@ -1064,6 +1069,35 @@ export function containerConnectorOf(
         `the paused retry could not be read: ${error instanceof Error ? error.message : String(error)}`,
       );
       return false;
+    }
+  }
+
+  /** Waits for `sent`, the helper's answer to a request, no longer than a request may take. */
+  async function withinRequest(sent: Promise<void>): Promise<void> {
+    const waiting = {stop: (): void => undefined};
+    await Promise.race([
+      sent,
+      new Promise<void>(resolve => {
+        waiting.stop = dependencies.preflight.setTimer(
+          REQUEST_MILLISECONDS,
+          resolve,
+        );
+      }),
+    ]);
+    waiting.stop();
+  }
+
+  /** Takes back the hand-over this window made, if it made one. */
+  async function releaseHandOver(): Promise<void> {
+    const held = handedOver;
+    handedOver = undefined;
+    if (held !== undefined) {
+      await withinRequest(
+        dependencies.shutdown.send({
+          type: 'leave',
+          connectionId: held.connectionId,
+        }),
+      );
     }
   }
 
@@ -2790,25 +2824,28 @@ export function containerConnectorOf(
         return;
       }
       const tools = toolsOf(decoded);
-      const sent = dependencies.shutdown.send({
-        type: 'register',
-        connectionId: dependencies.newConnectionId(),
-        identity: {hostPath: decoded.hostPath, configFile: tools.configFile},
-        engine: engineCoordinatesOf(decoded, tools),
-        handover: true,
-      });
-      const waiting = {stop: (): void => undefined};
-      await Promise.race([
-        sent,
-        new Promise<void>(resolve => {
-          waiting.stop = dependencies.preflight.setTimer(
-            REQUEST_MILLISECONDS,
-            resolve,
-          );
+      const identity = {
+        hostPath: decoded.hostPath,
+        configFile: tools.configFile,
+      };
+      const key = JSON.stringify(identity);
+      if (handedOver?.identity === key) {
+        return;
+      }
+      await releaseHandOver();
+      const connectionId = dependencies.newConnectionId();
+      handedOver = {identity: key, connectionId};
+      await withinRequest(
+        dependencies.shutdown.send({
+          type: 'register',
+          connectionId,
+          identity,
+          engine: engineCoordinatesOf(decoded, tools),
+          handover: true,
         }),
-      ]);
-      waiting.stop();
+      );
     },
+    releaseHandOverShutdown: releaseHandOver,
     canonicalPathOf,
     onHeldChanged: listener => heldChanges.subscribe(listener),
     onPhase: listener => phases.subscribe(listener),
