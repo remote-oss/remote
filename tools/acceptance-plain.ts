@@ -633,7 +633,7 @@ export interface RelaunchRequest {
  * while no editor runs: it reads the entry's JSON (or starts from none), sets the entries, and writes it back in one
  * transaction. It fails when the launch names no user data folder or the state database is not there.
  */
-export function seedGlobalState(
+function seedGlobalState(
   userData: string | undefined,
   globalState: {extension: string; entries: Record<string, unknown>},
 ): void {

@@ -5254,24 +5254,28 @@ export async function chooseSettingOption(
   }
 }
 
-/** Each option of the enum setting `settingId`'s dropdown in window `name`, as its label and the description its details pane shows when highlighted; the dropdown is closed again with Escape and the setting is left as it was. */
+/** Each option of the enum setting `settingId`'s dropdown in window `name`, as its label and the description its details pane shows when highlighted; the dropdown is closed again with Escape and the setting is left as it was. When the editor lists no dropdown, the failure names the items it does list, with the item's control when it has one. */
 export async function enumOptionsOf(
   name: string,
   settingId: string,
 ): Promise<Array<{label: string; description: string}>> {
-  const options = await evaluate<Array<{
-    label: string;
-    description: string;
-  }> | null>(
+  const result = await evaluate<{
+    options: Array<{label: string; description: string}> | null;
+    keys: string[];
+    control: string;
+  }>(
     name,
     `(async () => {
-      const item = document.querySelector('.settings-editor .setting-item[data-key=${JSON.stringify(settingId)}]');
+      const items = [...document.querySelectorAll('.settings-editor .setting-item')];
+      const keys = items.map(item => item.getAttribute('data-key') + ' ' + item.getAttribute('data-id'));
+      const item = items.find(each => each.getAttribute('data-key') === ${JSON.stringify(settingId)});
       if (item === null) {
-        return null;
+        return {options: null, keys, control: ''};
       }
+      const control = (item.querySelector('.setting-item-control')?.innerHTML ?? '').slice(0, 300);
       const select = item.querySelector('select.monaco-select-box');
       if (select === null) {
-        return null;
+        return {options: null, keys, control};
       }
       const tick = () => new Promise(resolve => setTimeout(resolve, 50));
       const until = async (ask, failure) => {
@@ -5318,13 +5322,13 @@ export async function enumOptionsOf(
         () => select.getAttribute('aria-expanded') === 'false',
         () => 'the dropdown to close on Escape',
       );
-      return options;
+      return {options, keys: [], control: ''};
     })()`,
   );
-  if (options === null) {
+  if (result.options === null) {
     throw new Error(
-      `window ${name}: the settings editor lists no dropdown for ${JSON.stringify(settingId)}`,
+      `window ${name}: the settings editor lists no dropdown for ${JSON.stringify(settingId)}; the items stand ${JSON.stringify(result.keys)}${result.control === '' ? '' : `, and the item's control is ${result.control}`}`,
     );
   }
-  return options;
+  return result.options;
 }

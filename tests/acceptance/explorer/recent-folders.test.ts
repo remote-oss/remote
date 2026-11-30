@@ -1035,20 +1035,16 @@ describe('the recent folders under a target (card coverage-122)', function () {
       const beforeClear = (await folderRowsOf(window, 'harness')).map(
         each => each.description,
       );
-      // The clear stands core's confirmation dialog, and the command finishes only once it is answered: start it
-      // without waiting, wait for the dialog to stand and answer it, then wait for the command's done before refresh.
+      // The clear stands core's confirmation dialog, and the command finishes only once it is answered [oss]
+      // ClearRecentFilesAction: start it without waiting, wait for the dialog to stand and answer it, then wait
+      // for the dialog to stand away — the answer's close is the command's finish — before refresh.
       await startInWindow(window, 'workbench.action.clearRecentFiles');
       await waitForDialog(window, 60_000);
       await clickDialogButton(window, 'Clear');
       await waitFor(
         `the clear of window ${window} to finish`,
-        () =>
-          windowEvents(window).some(
-            each =>
-              each.event === 'done' &&
-              each.message === 'workbench.action.clearRecentFiles',
-          ),
-        120_000,
+        async () => (await dialogOf(window)) === undefined,
+        60_000,
       );
       await titleAction(window, VIEW, REFRESH);
       const afterClear = (await folderRowsOf(window, 'harness')).map(
@@ -1309,19 +1305,34 @@ describe('the recent folders under a target (card coverage-122)', function () {
         await pressControlAltF(window, keyNumber);
         await new Promise(resolve => setTimeout(resolve, 2_000));
       }
-      for (const keyNumber of [1, 2, 3]) {
-        await press(keyNumber, async name => {
-          await moveFocusAway(name);
-        });
-        await press(keyNumber, async name => {
-          // The label click that focuses the host row also toggles it (VS Code core tree [oss]): the twistie opens
-          // it again, so the key press and the folder-row click after stand on the host as it stood before.
-          await clickRowLabel(name, VIEW, 'harness');
-          await toggleRow(name, VIEW, 'harness');
-        });
-        await press(keyNumber, async name => {
-          await clickRowLabel(name, VIEW, 'c122-kbd-a');
-        });
+      try {
+        for (const keyNumber of [1, 2, 3]) {
+          await press(keyNumber, async name => {
+            await moveFocusAway(name);
+          });
+          await press(keyNumber, async name => {
+            // The label click that focuses the host row also toggles it (VS Code core tree [oss]): the twistie opens
+            // it again, so the key press and the folder-row click after stand on the host as it stood before.
+            await clickRowLabel(name, VIEW, 'harness');
+            await toggleRow(name, VIEW, 'harness');
+          });
+          await press(keyNumber, async name => {
+            await clickRowLabel(name, VIEW, 'c122-kbd-a');
+          });
+        }
+      } catch (caught) {
+        // A row that stood before the keys and is gone at a step says whether a key ran or the view lost it: the
+        // window's authority and the rows it still shows stand with the failure.
+        const failed = await windowState(window);
+        console.log(
+          `window ${window} stood ${JSON.stringify([
+            failed.remoteAuthority,
+            failed.folders,
+            windowNames(),
+            (await viewRows(window, VIEW)) ?? [],
+          ])} when the keys row failed: ${String(caught)}`,
+        );
+        throw caught;
       }
       const stateAfter = await windowState(window);
       deepStrictEqual(
