@@ -545,6 +545,7 @@ const LAUNCH_ORDER = [
   'terminal-odd',
   'passphrase-late',
   'login-shells',
+  'login-shells-ubuntu',
   'preconnect',
   'config-files',
   'secrets',
