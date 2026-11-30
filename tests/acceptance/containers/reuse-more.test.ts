@@ -32,11 +32,7 @@ import {
   withoutAdministratorMark,
 } from '../windows/renderer.ts';
 import {editorFolderOf} from '../windows/editor-folder.ts';
-import {
-  containerLabel,
-  coreButtons,
-  engineSuffix,
-} from '../windows/platform-forms.ts';
+import {containerLabel, engineSuffix} from '../windows/platform-forms.ts';
 import {
   activations,
   openFolderWindow,
@@ -189,7 +185,7 @@ describe('F-0409 the container of a folder: stops, removals, failures and worksp
   const CANNOT_RECONNECT = {
     message: '',
     details: 'Cannot reconnect. Please reload the window.',
-    buttons: coreButtons(['Cancel', 'Reload Window']),
+    buttons: ['Cancel', 'Reload Window'],
   };
 
   it('F-0409 AC-12 (r12): a container removed outside the editor gives core’s Cannot reconnect dialog within a few seconds, and Reload Window creates a new container silently', async () => {

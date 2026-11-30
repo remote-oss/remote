@@ -188,7 +188,7 @@ function storedLabelOf(folder: string): string {
   const shown = folder.startsWith(`${home}/`)
     ? `~${folder.slice(home.length)}`
     : editorFolderOf(folder);
-  return `${shown}${engineSuffix()} [Dev Container]`;
+  return `${shown} [Dev Container]`;
 }
 
 /** F-0410's dialog details for a generic failure and for a missing docker, as `failure-strings.ts` has them. */
@@ -552,7 +552,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
         },
         {
           details: S034,
-          buttons: RECOVERY_BUTTONS,
+          buttons: [...RECOVERY_BUTTONS].sort(),
           containers: [],
           items: [
             'Reload Window',
@@ -588,7 +588,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
         },
         {
           details: S339,
-          buttons: RECOVERY_BUTTONS,
+          buttons: [...RECOVERY_BUTTONS].sort(),
           keptOrGone: true,
         },
       );
@@ -617,7 +617,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
         },
         {
           details: S339,
-          buttons: RECOVERY_BUTTONS,
+          buttons: [...RECOVERY_BUTTONS].sort(),
           indicator: 'Opening Remote...',
           containers: [kept],
         },

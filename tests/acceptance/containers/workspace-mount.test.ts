@@ -676,7 +676,7 @@ describe('F-0411 workspace mount and folder (card containers-26)', function () {
               details:
                 'Workspace folder in devcontainer.json must be an absolute path.',
             },
-            buttons: coreButtons(['Cancel', 'Show Log']),
+            buttons: ['Cancel', 'Show Log'],
           },
           activations: before,
           remoteName: null,

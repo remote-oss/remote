@@ -244,9 +244,7 @@ describe('The Open Recent entry and the label of a connected window (cards conta
       const indicator = await statusItem(window, 'status.host');
       const state = {
         text,
-        label: indicator.ariaLabel.endsWith(
-          `Dev Container: After${engineSuffix()}`,
-        ),
+        label: indicator.ariaLabel.endsWith(containerLabel('After')),
         title: await windowTitle(window),
         containers: await devContainersOf(folder),
       };

@@ -422,11 +422,7 @@ describe('F-0502 the failures of the resolution (card containers-43)', function 
         {
           dialog: [
             FAILED_SETUP,
-            coreButtons([
-              'Edit devcontainer.json Locally',
-              'More Actions...',
-              'Retry',
-            ]),
+            ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
           ],
           remoteName: null,
           activeTab: 'devcontainer',

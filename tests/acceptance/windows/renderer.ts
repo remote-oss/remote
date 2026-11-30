@@ -303,7 +303,7 @@ async function pages(): Promise<DebugTarget[]> {
  * The title of a window as the lookup of its page reads it: without the ` [Administrator]` the editor adds to every title
  * when it runs elevated, as it does on Windows runners, so that the empty window is `[]` there too and a title with the
  * mark does not read as a remote one. Only the lookup of a page by its title uses it: the pages are listed with the
- * titles the editor gave them, and a row that asserts a window's title reads `document.title`, with the mark.
+ * titles the editor gave them. `windowTitle` takes the mark off too, so a row's expected title is the same on every runner.
  */
 export function withoutAdministratorMark(title: string): string {
   return title.replace(/ \[Administrator\]$/u, '');
@@ -3037,7 +3037,9 @@ export async function keybindingRows(
 
 /** Window `name`'s title, as its page has it. */
 export async function windowTitle(name: string): Promise<string> {
-  return evaluate<string>(name, 'document.title');
+  return withoutAdministratorMark(
+    await evaluate<string>(name, 'document.title'),
+  );
 }
 
 /** What a status bar item shows: its visible label, its accessible label, and the text of its hover. */
