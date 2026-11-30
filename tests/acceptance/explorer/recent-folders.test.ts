@@ -148,8 +148,8 @@ describe('the recent folders under a target (card coverage-122)', function () {
 
   /**
    * Seeds the SSH companion's folder history with `hosts`, the whole history: the relaunch restarts the launch's
-   * editor and writes it between the stop and the start, so the earlier rows' entries are wiped, and reopens the
-   * window on its folder. The view is shown in the window again. The relaunch stops the launch's whole editor, so the
+   * editor and seeds it through the product's own store between the stop and the start, so the earlier rows' entries
+   * are wiped, and reopens the window on its folder. The view is shown in the window again. The relaunch stops the launch's whole editor, so the
    * driver is the new start's own window, which the relaunch names in its answer, or the rows after this one send
    * their commands to a dead window.
    */
@@ -162,10 +162,7 @@ describe('the recent folders under a target (card coverage-122)', function () {
   ): Promise<void> {
     const own = await relaunch(window, {
       environment: {},
-      globalState: {
-        extension: 'remote-oss.remote-ssh',
-        entries: {'folder.history.v1': {hosts}},
-      },
+      history: hosts,
     });
     const before = driver;
     driver = own;

@@ -43,7 +43,8 @@
     "../tests/acceptance/windows/state-database.ts",
     "../tests/acceptance/windows/stored-history.ts",
     "../tests/acceptance/windows/stored-hints.ts",
-    "../tests/acceptance/extensionpack/obsolete-folders.ts"
+    "../tests/acceptance/extensionpack/obsolete-folders.ts",
+    "../packages/lib-companion/src/payloads.ts"
   ],
   "exclude": ["**/fixtures", "**/node_modules"]
 }

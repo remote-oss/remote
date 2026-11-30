@@ -46,6 +46,8 @@
         "suite-slow/*.test.ts",
         "slow-remote/src/extension.ts",
         "windows/*.test.ts",
+        // The relaunch seed runs as a spawned script, so it is its own entry.
+        "windows/history-seed.ts",
         "login-shells/*.test.ts",
         "config-files/*.test.ts",
         "secrets/*.test.ts",

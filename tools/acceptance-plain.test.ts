@@ -45,6 +45,8 @@ import {
 import {acceptanceRunId} from './acceptance-run.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
 import {TemporaryWorkspace} from './temporary-workspace.ts';
+import {HISTORY_FOLDER} from '../tests/acceptance/windows/stored-history.ts';
+import type {HostHistory} from '../packages/lib-companion/src/payloads.ts';
 
 const LAUNCH: PlainLaunch = {label: 'windows', kind: 'plain', suite: 'windows'};
 
@@ -1596,6 +1598,130 @@ describe('answerRelaunch (card tooling-88)', () => {
   });
 });
 
+/** The user data folder of the workspace: where the relaunch's profile stands. */
+function userDataOf(workspace: TemporaryWorkspace): string {
+  return path.join(workspace.root, 'user-data');
+}
+
+/** Makes the profile's state database under `userData`, with `rows` stored, and gives back its path. */
+function makeStateDatabase(
+  userData: string,
+  rows: Record<string, string>,
+): string {
+  const file = path.join(userData, 'User', 'globalStorage', 'state.vscdb');
+  mkdirSync(path.dirname(file), {recursive: true});
+  const database = new DatabaseSync(file);
+  database.exec(
+    'CREATE TABLE IF NOT EXISTS ItemTable (key TEXT NOT NULL PRIMARY KEY, value BLOB)',
+  );
+  for (const [key, value] of Object.entries(rows)) {
+    database
+      .prepare('INSERT OR REPLACE INTO ItemTable (key, value) VALUES (?, ?)')
+      .run(key, value);
+  }
+  database.close();
+  return file;
+}
+
+/** The entry stored under `key` in the profile's state database under `userData`, or undefined when it has no row or the database does not open. */
+function stateEntryOf(userData: string, key: string): unknown {
+  const file = path.join(userData, 'User', 'globalStorage', 'state.vscdb');
+  let database: DatabaseSync;
+  try {
+    database = new DatabaseSync(file);
+  } catch {
+    return undefined;
+  }
+  try {
+    const record = database
+      .prepare('SELECT value FROM ItemTable WHERE key = ?')
+      .get(key) as {value: string} | undefined;
+    return record === undefined ? undefined : JSON.parse(record.value);
+  } finally {
+    database.close();
+  }
+}
+
+/**
+ * Runs one answer of a relaunch with scripted stop and start, `observe` reading the profile at each phase:
+ * what happened, what `observe` saw at each, and the answer's text.
+ */
+async function observedAnswer(
+  workspace: TemporaryWorkspace,
+  request: {
+    globalState?: {extension: string; entries: Record<string, unknown>};
+    history?: HostHistory[];
+  },
+  observe: (userData: string, phase: 'stop' | 'start') => unknown,
+  programEnvironment: Record<string, string> | undefined,
+): Promise<{
+  happened: string[];
+  atStop: unknown;
+  atStart: unknown;
+  answer: string | undefined;
+}> {
+  const userData = userDataOf(workspace);
+  const happened: string[] = [];
+  let atStop: unknown;
+  let atStart: unknown;
+  let activations = 0;
+  let newEditor: {stop: () => Promise<void>} | undefined;
+  const program: Program = {
+    file: '/editor',
+    programArguments: [],
+    environment: programEnvironment ?? {HARNESS_USER_DATA: userData},
+  };
+  writeFileSync(
+    path.join(workspace.root, 'request.json'),
+    JSON.stringify({id: 'seed', environment: {}, ...request}),
+  );
+  const current = {
+    editor: {
+      stop: () => {
+        happened.push('stop');
+        atStop = observe(userData, 'stop');
+        return Promise.resolve();
+      },
+    },
+  };
+  await answerRelaunch(
+    workspace.root,
+    current,
+    () => program,
+    {
+      start: () => {
+        atStart = observe(userData, 'start');
+        happened.push('start');
+        activations += 1;
+        newEditor = {
+          stop: () => {
+            happened.push('stop new');
+            return Promise.resolve();
+          },
+        };
+        return newEditor;
+      },
+      ownWindow: 'local',
+      activations: () => activations,
+      activationMilliseconds: 50,
+      pollMilliseconds: 5,
+    },
+    new Set(),
+  );
+  if (newEditor !== undefined) {
+    await newEditor.stop();
+  }
+  const answerFile = path.join(workspace.root, 'response.json');
+  return {
+    happened,
+    atStop,
+    atStart,
+    answer: existsSync(answerFile)
+      ? readFileSync(answerFile, 'utf8')
+      : undefined,
+  };
+}
+
 describe('the global-state seed of a relaunch (card coverage-122)', () => {
   const SEED = {
     extension: 'remote-oss.remote-ssh',
@@ -1614,42 +1740,12 @@ describe('the global-state seed of a relaunch (card coverage-122)', () => {
 
   /** Makes the profile's state database under the user data folder, with `rows` stored, and holds the file's path. */
   function stateDatabase(rows: Record<string, string>): void {
-    const folder = path.join(
-      workspace.root,
-      'user-data',
-      'User',
-      'globalStorage',
-    );
-    mkdirSync(folder, {recursive: true});
-    stateFile = path.join(folder, 'state.vscdb');
-    const database = new DatabaseSync(stateFile);
-    database.exec(
-      'CREATE TABLE IF NOT EXISTS ItemTable (key TEXT NOT NULL PRIMARY KEY, value BLOB)',
-    );
-    for (const [key, value] of Object.entries(rows)) {
-      database
-        .prepare('INSERT OR REPLACE INTO ItemTable (key, value) VALUES (?, ?)')
-        .run(key, value);
-    }
-    database.close();
+    stateFile = makeStateDatabase(userDataOf(workspace), rows);
   }
 
   /** The entry stored under `key`, or undefined when it has no row or the database does not open. */
   function stored(key: string): unknown {
-    let database: DatabaseSync;
-    try {
-      database = new DatabaseSync(stateFile);
-    } catch {
-      return undefined;
-    }
-    try {
-      const record = database
-        .prepare('SELECT value FROM ItemTable WHERE key = ?')
-        .get(key) as {value: string} | undefined;
-      return record === undefined ? undefined : JSON.parse(record.value);
-    } finally {
-      database.close();
-    }
+    return stateEntryOf(userDataOf(workspace), key);
   }
 
   /** Runs one answer that seeds, with scripted stop and start that read the database: the steps, the stored entry at each and the answer's text. */
@@ -1661,67 +1757,12 @@ describe('the global-state seed of a relaunch (card coverage-122)', () => {
     atStart: unknown;
     answer: string | undefined;
   }> {
-    const happened: string[] = [];
-    let atStop: unknown;
-    let atStart: unknown;
-    let activations = 0;
-    let newEditor: {stop: () => Promise<void>} | undefined;
-    const program: Program = {
-      file: '/editor',
-      programArguments: [],
-      environment: {
-        HARNESS_USER_DATA: path.join(workspace.root, 'user-data'),
-      },
-    };
-    writeFileSync(
-      path.join(workspace.root, 'request.json'),
-      JSON.stringify({id: 'seed', environment: {}, ...request}),
+    return observedAnswer(
+      workspace,
+      request,
+      data => stateEntryOf(data, SEED.extension),
+      undefined,
     );
-    const current = {
-      editor: {
-        stop: () => {
-          happened.push('stop');
-          atStop = stored(SEED.extension);
-          return Promise.resolve();
-        },
-      },
-    };
-    await answerRelaunch(
-      workspace.root,
-      current,
-      () => program,
-      {
-        start: () => {
-          atStart = stored(SEED.extension);
-          happened.push('start');
-          activations += 1;
-          newEditor = {
-            stop: () => {
-              happened.push('stop new');
-              return Promise.resolve();
-            },
-          };
-          return newEditor;
-        },
-        ownWindow: 'local',
-        activations: () => activations,
-        activationMilliseconds: 50,
-        pollMilliseconds: 5,
-      },
-      new Set(),
-    );
-    if (newEditor !== undefined) {
-      await newEditor.stop();
-    }
-    const answerFile = path.join(workspace.root, 'response.json');
-    return {
-      happened,
-      atStop,
-      atStart,
-      answer: existsSync(answerFile)
-        ? readFileSync(answerFile, 'utf8')
-        : undefined,
-    };
   }
 
   it('coverage-122: the seed is applied between stop and start, and the answer succeeds', async () => {
@@ -1800,6 +1841,212 @@ describe('the global-state seed of a relaunch (card coverage-122)', () => {
         succeeded: false,
         own: 'local',
         message: 'Error: unable to open database file',
+      }),
+    });
+  });
+});
+
+describe('the folder-history seed of a relaunch (card coverage-122)', () => {
+  const COMPANION = 'remote-oss.remote-ssh';
+  const SEED_HOSTS: HostHistory[] = [
+    {
+      hostKey: 'a-alias',
+      entries: [
+        {path: '/a2', kind: 'folder'},
+        {path: '/a1', kind: 'workspace'},
+      ],
+    },
+  ];
+  let workspace: TemporaryWorkspace;
+  let userData: string;
+  let historyFolder: string;
+
+  beforeEach(() => {
+    workspace = new TemporaryWorkspace('history-seed');
+    userData = path.join(workspace.root, 'user-data');
+    historyFolder = path.join(userData, ...HISTORY_FOLDER);
+  });
+
+  afterEach(() => {
+    workspace.remove();
+  });
+
+  /** Makes the profile's state database under the user data folder, with `rows` stored. */
+  function stateDatabase(rows: Record<string, string>): void {
+    makeStateDatabase(userData, rows);
+  }
+
+  /** The entry stored under `key`, or undefined when it has no row or the database does not open. */
+  function stateEntry(key: string): unknown {
+    return stateEntryOf(userData, key);
+  }
+
+  /** Runs one answer that seeds, with scripted stop and start that read the history folder: what happened, the folder's names at the start and the answer's text. */
+  async function seededAnswer(
+    request: {
+      globalState?: {extension: string; entries: Record<string, unknown>};
+      history?: HostHistory[];
+    },
+    programEnvironment: Record<string, string> | undefined = {
+      HARNESS_USER_DATA: userData,
+    },
+  ): Promise<{
+    happened: string[];
+    namesAtStart: string[];
+    answer: string | undefined;
+  }> {
+    const observed = await observedAnswer(
+      workspace,
+      request,
+      (data, phase) =>
+        phase === 'start' && data === userData
+          ? existsSync(historyFolder)
+            ? readdirSync(historyFolder)
+            : []
+          : undefined,
+      programEnvironment,
+    );
+    const names = observed.atStart;
+    return {
+      happened: observed.happened,
+      namesAtStart: Array.isArray(names) ? (names as string[]) : [],
+      answer: observed.answer,
+    };
+  }
+
+  /** The only name in `names`: a seed that stands no file, or two, is a test failure on its own. */
+  function onlyOf(names: string[]): string {
+    deepStrictEqual(names.length, 1);
+    const [only] = names;
+    if (only === undefined) {
+      throw new Error('the seed stood no file of its own');
+    }
+    return only;
+  }
+
+  it('coverage-122: the seed removes the earlier files and stands its own before the start', async () => {
+    const fixture = await seededAnswer({
+      history: [
+        {hostKey: 'earlier', entries: [{path: '/earlier', kind: 'folder'}]},
+      ],
+    });
+    const earlierFile = onlyOf(fixture.namesAtStart);
+    const outcome = await seededAnswer({history: SEED_HOSTS});
+    deepStrictEqual(
+      [
+        fixture.happened,
+        outcome.happened,
+        outcome.namesAtStart.length,
+        outcome.namesAtStart.includes(earlierFile),
+        outcome.answer,
+      ],
+      [
+        ['stop', 'start', 'stop new'],
+        ['stop', 'start', 'stop new'],
+        1,
+        false,
+        JSON.stringify({id: 'seed', succeeded: true, own: 'local'}),
+      ],
+    );
+  });
+
+  it('coverage-122: the order comes back as requested through the store, hosts in order and each most recent first', async () => {
+    const seed: HostHistory[] = [
+      {hostKey: 'b-alias', entries: [{path: '/b', kind: 'folder'}]},
+      {
+        hostKey: 'a-alias',
+        entries: [
+          {path: '/a2', kind: 'folder'},
+          {path: '/a1', kind: 'workspace'},
+        ],
+      },
+    ];
+    const outcome = await seededAnswer({history: seed});
+    deepStrictEqual(
+      [outcome.happened, outcome.namesAtStart.length, outcome.answer],
+      [
+        ['stop', 'start', 'stop new'],
+        1,
+        JSON.stringify({id: 'seed', succeeded: true, own: 'local'}),
+      ],
+    );
+  });
+
+  it('coverage-122: the legacy key is cleared, and the entry keeps its other keys', async () => {
+    stateDatabase({
+      [COMPANION]: JSON.stringify({
+        'folder.history.v1': {hosts: [{hostKey: 'old'}]},
+        'sibling.key': {held: 'yes'},
+      }),
+    });
+    const outcome = await seededAnswer({history: SEED_HOSTS});
+    deepStrictEqual(
+      [outcome.happened, stateEntry(COMPANION)],
+      [['stop', 'start', 'stop new'], {'sibling.key': {held: 'yes'}}],
+    );
+  });
+
+  it('coverage-122: the legacy key stands when the row asks for it, and the seed writes its own files', async () => {
+    stateDatabase({});
+    const legacy = {
+      hosts: [
+        {hostKey: 'legacy-alias', entries: [{path: '/legacy', kind: 'folder'}]},
+      ],
+    };
+    const outcome = await seededAnswer({
+      history: SEED_HOSTS,
+      globalState: {
+        extension: COMPANION,
+        entries: {'folder.history.v1': legacy},
+      },
+    });
+    deepStrictEqual(
+      [
+        outcome.happened,
+        outcome.namesAtStart.length,
+        stateEntry(COMPANION),
+        outcome.answer,
+      ],
+      [
+        ['stop', 'start', 'stop new'],
+        1,
+        {'folder.history.v1': legacy},
+        JSON.stringify({id: 'seed', succeeded: true, own: 'local'}),
+      ],
+    );
+  });
+
+  it('coverage-122: a request without history leaves the history files and the legacy key alone', async () => {
+    const fixture = await seededAnswer({
+      history: [
+        {hostKey: 'earlier', entries: [{path: '/earlier', kind: 'folder'}]},
+      ],
+    });
+    stateDatabase({
+      [COMPANION]: JSON.stringify({'folder.history.v1': {hosts: []}}),
+    });
+    const outcome = await seededAnswer({});
+    deepStrictEqual(
+      [outcome.happened, readdirSync(historyFolder), stateEntry(COMPANION)],
+      [
+        ['stop', 'start', 'stop new'],
+        [onlyOf(fixture.namesAtStart)],
+        {'folder.history.v1': {hosts: []}},
+      ],
+    );
+  });
+
+  it('coverage-122: a seed without a user data folder fails the answer', async () => {
+    const outcome = await seededAnswer({history: SEED_HOSTS}, {});
+    deepStrictEqual(outcome, {
+      happened: ['stop'],
+      namesAtStart: [],
+      answer: JSON.stringify({
+        id: 'seed',
+        succeeded: false,
+        own: 'local',
+        message:
+          'Error: the relaunch names no user data folder to seed the history in',
       }),
     });
   });
