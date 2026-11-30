@@ -322,6 +322,20 @@ describe('F-2409 the start of the server', function () {
     deepStrictEqual([echo(), echo()], ['ping', 'ping']);
   });
 
+  /** The host's processes and the listeners of `port`, for a failure that finds the port still answering. */
+  function hostStateOf(port: number): string {
+    return [
+      `the port ${String(port)} still answers; the host's processes:`,
+      host.onHost('sh', '-c', 'ps -o pid,ppid,user,args 2>/dev/null || ps'),
+      'its listeners:',
+      host.onHost(
+        'sh',
+        '-c',
+        `netstat -ltnp 2>/dev/null | grep ':${String(port)} ' || echo none`,
+      ),
+    ].join('\n');
+  }
+
   it('contracts §S9: a kill leaves nothing listening on the stand-in port', async () => {
     const {parameters, port} = await listening();
     await runStep(
@@ -345,6 +359,11 @@ describe('F-2409 the start of the server', function () {
     for (let attempt = 0; attempt < 20 && answers(); attempt++) {
       await new Promise(resolve => setTimeout(resolve, 250));
     }
-    deepStrictEqual(answers(), false);
+    const answering = answers();
+    deepStrictEqual(
+      answering,
+      false,
+      answering ? hostStateOf(port) : undefined,
+    );
   });
 });
