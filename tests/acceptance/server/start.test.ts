@@ -64,10 +64,25 @@ describe('F-2409 the start of the server', function () {
     host.stop();
   });
 
+  /** The stand-ins the running row installed, each in its own data folder, which the row's end stops. */
+  const installedThisRow: ScriptParameters[] = [];
+
+  afterEach(async () => {
+    for (const parameters of installedThisRow.splice(0)) {
+      await runStep(
+        host.channel,
+        {installMode: 'singleScript', step: 'kill'},
+        parameters,
+        {cancellation: new AbortController().signal},
+      );
+    }
+  });
+
   async function installed(
     behaviour: StandInBehaviour = 'serving',
   ): Promise<ScriptParameters> {
     const parameters = parametersFor({archivePath: hostArchiveOf(behaviour)});
+    installedThisRow.push(parameters);
     await installStatus(host, parameters);
     return parameters;
   }
@@ -364,6 +379,19 @@ describe('F-2409 the start of the server', function () {
       answering,
       false,
       answering ? hostStateOf(port) : undefined,
+    );
+  });
+
+  it('every row stops the stand-ins it started: no launcher and no listener is left on the host', () => {
+    deepStrictEqual(
+      host
+        .onHost(
+          'sh',
+          '-c',
+          "ps -o args 2>/dev/null | grep -e '[s]tand-in-server' -e '[n]c -l' || true",
+        )
+        .trim(),
+      '',
     );
   });
 });
