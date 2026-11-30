@@ -1,5 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
-import {chmodSync, existsSync, rmSync, writeFileSync} from 'node:fs';
+import {existsSync, rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {
   activeEditorOf,
@@ -35,6 +35,7 @@ import {
   setUserSetting,
 } from '../windows/folder-windows.ts';
 import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
+import {makeUnreadable} from '../windows/unreadable.ts';
 import {noDaemonDocker} from './resolve-support.ts';
 import {coreButtons} from '../windows/platform-forms.ts';
 
@@ -82,10 +83,11 @@ describe('F-0502 the failures of the resolution (card containers-43)', function 
       'devcontainer.json',
     );
     const name = await openFolderWindow(folder);
+    let restoreUnreadable: (() => void) | undefined;
     try {
       await reopenInContainer(name);
       // The connected window reloads; its connect's read of the configuration now fails while the file is there.
-      chmodSync(configuration, 0o000);
+      restoreUnreadable = makeUnreadable(configuration);
       await reloadWindow(name);
       const dialog = await waitForDialog(name, 180_000);
       deepStrictEqual(
@@ -105,7 +107,7 @@ describe('F-0502 the failures of the resolution (card containers-43)', function 
         ],
       );
     } finally {
-      chmodSync(configuration, 0o644);
+      restoreUnreadable?.();
       await closeWindow(name).catch(() => undefined);
       await removeContainers(folder);
     }
