@@ -47,7 +47,11 @@ async function registered(
     answers?: Array<Connected | Failed>;
     /** What the user does with a failure dialog: a button, Escape, or leaves it open until `closeDialog`. */
     dialog?: {button: string} | 'escape' | 'open';
-    identity?: {name: string | undefined; context: string | undefined};
+    identity?: {
+      name: string | undefined;
+      context: string | undefined;
+      recentContext?: string;
+    };
     /** What the connector says its latest attempt read from the configuration. */
     attemptIdentity?: {name: string | undefined; context: string | undefined};
     /** The container the connector says its last connect found. */
@@ -822,6 +826,22 @@ describe('the registration of the container connector (card containers-08)', () 
     await settledResolve(seen, 1, FOLDER_AUTHORITY);
     await settledResolve(seen, 2, FOLDER_AUTHORITY);
     deepStrictEqual(seen.recentAdded, ['/w [Dev Container]']);
+  });
+
+  it('F-0504 S428, 6.15: a connect under a Docker context stores the entry with the context after the path, and one with a pinned host stores it with none', async () => {
+    const labels: string[] = [];
+    for (const identity of [
+      {name: 'Proj', context: 'ctx1', recentContext: 'ctx1'},
+      {name: 'Proj', context: 'tcp://10.0.0.5:2375'},
+    ]) {
+      const seen = await registered({identity});
+      await settledResolve(seen, 1, FOLDER_AUTHORITY);
+      labels.push(...seen.recentAdded);
+    }
+    deepStrictEqual(labels, [
+      '/w @ ctx1 [Dev Container]',
+      '/w [Dev Container]',
+    ]);
   });
 
   it('F-0501 AC-1: an authority that names no folder stores no Open Recent entry', async () => {

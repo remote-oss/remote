@@ -1,7 +1,7 @@
 /**
  * @fileoverview The label a dev container window stores with its Open Recent entry when the entry is created: the host
- * folder's path with the home folder as `~`, then ` @ <context>` when the connection was made under a Docker context,
- * then the static suffix (STR:S428). An entry that has a label already is left alone, so a label never changes after it
+ * folder's path with the home folder as `~`, then ` @ <context>` when the connection was made under a Docker context
+ * with no host pinned, then the static suffix (STR:S428): a pinned host's address is the window label's alone. An entry that has a label already is left alone, so a label never changes after it
  * is stored. The entries of one folder under two contexts differ in their authority, so each is labelled on its own.
  */
 

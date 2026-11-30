@@ -1920,6 +1920,9 @@ export function containerConnectorOf(
       identity: {
         name: tail.name,
         context: engineLabelOf(tail.pinned),
+        ...(tail.pinned.host === undefined && tail.pinned.context !== undefined
+          ? {recentContext: tail.pinned.context}
+          : {}),
         ...(tail.explored ? {explored: true} : {}),
       },
       connected,

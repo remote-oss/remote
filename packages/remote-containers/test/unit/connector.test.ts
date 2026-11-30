@@ -1489,6 +1489,24 @@ describe('the container connector: the connect (card containers-08)', () => {
     deepStrictEqual(scene.connector.heldIdentity(), {
       name: 'Proj',
       context: 'ctx1',
+      recentContext: 'ctx1',
+    });
+  });
+
+  it('F-0504 S428, F-0205 BR-16: a pinned host is the tail of the window label and no context of the Open Recent label', async () => {
+    const scene = sceneOf();
+    await scene.connector.connect(
+      inputOf(
+        devContainerPayloadOf({
+          ...FOLDER,
+          context: 'ctx1',
+          host: 'tcp://10.0.0.5:2375',
+        }),
+      ),
+    );
+    deepStrictEqual(scene.connector.heldIdentity(), {
+      name: 'Proj',
+      context: 'tcp://10.0.0.5:2375',
     });
   });
 
