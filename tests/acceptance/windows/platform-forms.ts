@@ -6,6 +6,7 @@
  * a row still fails on the wrong form.
  */
 
+import {distroPathOf, longPath} from '../../../tools/engine-stand-in.ts';
 import {editorFolderOf} from './editor-folder.ts';
 
 /**
@@ -53,6 +54,20 @@ export function engineSuffix(
   return platform === 'win32' && address?.startsWith('tcp://') === true
     ? ` @ ${address}`
     : '';
+}
+
+/**
+ * The `Source` of a bind mount of `folder` as the run's engine reports it: on Windows the distro's `/mnt/<drive>/…`
+ * path of the folder's long form (what the engine stand-in rewrites it to), elsewhere the folder as written.
+ */
+export function engineMountSourceOf(
+  folder: string,
+  platform: string = process.platform,
+  longPathOf: (source: string) => string = longPath,
+): string {
+  return platform === 'win32'
+    ? (distroPathOf(folder, longPathOf) ?? folder)
+    : folder;
 }
 
 /**
