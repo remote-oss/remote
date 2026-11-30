@@ -5,6 +5,8 @@
 Please report a vulnerability privately, through GitHub's private vulnerability reporting: open the **Security** tab of this repository and choose **Report a vulnerability**, or use
 [this link](https://github.com/remote-oss/remote/security/advisories/new). Please do not report a vulnerability in a public issue, a discussion or a pull request.
 
+Reports are accepted through GitHub's private vulnerability reporting only, so reporting needs a GitHub account; we do not take reports by email.
+
 A useful report says which extension or program is affected and in which version, what an attacker can do, and the steps that show it.
 
 ## What this covers
