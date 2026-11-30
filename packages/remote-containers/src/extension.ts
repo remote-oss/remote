@@ -247,6 +247,7 @@ import {
   SHUTDOWN_CLIENT_WAITS,
   shutdownHelperRequest,
 } from './shutdown/helper-request.ts';
+import {helperLogFileOf} from './shutdown/helper-log.ts';
 import {createWindowLease} from './shutdown/window-lease.ts';
 import {forwarderOf, type TunnelHost} from './ports/forwarder.ts';
 import {admitsWindow, type WindowManifest} from './open/command-window.ts';
@@ -2389,6 +2390,7 @@ export async function activate(
               new AbortController().signal,
             ),
           ),
+        helperLog: helperLogFileOf(context.globalStorageUri.fsPath),
         logger,
       }),
       newConnectionId: randomUUID,
