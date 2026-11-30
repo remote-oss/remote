@@ -549,8 +549,9 @@ jobs:
       - if: always()
         run: pnpm acceptance:clean
 
-  # The parts with a containers launch, on GitHub's runners, at most eight at once: a merge's 33 such parts would
-  # otherwise take all of the organisation's 20 and hold the pull requests' own legs, genuine and ci-gate behind them.
+  # The parts with a containers launch, on GitHub's runners, at most 16 at once: a merge's 33 such parts would otherwise
+  # take more of the Team plan's 60 hosted jobs than a gate leaves them (the gate's containers parts take up to 24,
+  # acceptance-launches.yml), and hold the pull requests' own legs, genuine and ci-gate behind them.
   # They run on the pool, as ruling-2257-main-on-pool allows, once the pool's image matches GitHub's runners and both
   # run Docker on the containerd store (tooling-144); the same steps, groups and limits as acceptance-vscodium.
   acceptance-vscodium-containers:
@@ -561,7 +562,7 @@ jobs:
       (inputs.vscodium || github.event_name == 'schedule' || github.event_name == 'push')
     strategy:
       fail-fast: false
-      max-parallel: 8
+      max-parallel: 16
       matrix:
         part: ${{ fromJSON(needs.vscodium-plan.outputs.containers-parts) }}
     concurrency:
