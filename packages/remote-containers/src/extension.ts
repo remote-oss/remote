@@ -3140,6 +3140,7 @@ export async function activate(
           : executable.written;
       },
       createTerminal: options => vscode.window.createTerminal(options),
+      platform: process.platform,
       cancellation: rowActionsStop.signal,
     });
     detailsView = showDetailsWhenRegistered({

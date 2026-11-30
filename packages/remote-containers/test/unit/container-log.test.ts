@@ -24,7 +24,12 @@ function finished(status: number, stdout = ''): EngineRunOutcome {
 }
 
 /** Show Container Log over a Docker that answers `answer`, and what it did, in order. */
-function sceneOf(answer: EngineRunOutcome, engine = true) {
+function sceneOf(
+  answer: EngineRunOutcome,
+  engine = true,
+  platform = 'linux',
+  engineFile = '/usr/bin/docker',
+) {
   const events: string[] = [];
   const terminals: LogTerminalOptions[] = [];
   const host: EngineHost = {
@@ -37,7 +42,7 @@ function sceneOf(answer: EngineRunOutcome, engine = true) {
   };
   const showLog = containerLogOf({
     engine: () => (engine ? host : undefined),
-    engineFile: () => '/usr/bin/docker',
+    engineFile: () => engineFile,
     createTerminal: options => {
       terminals.push(options);
       events.push('created');
@@ -47,6 +52,7 @@ function sceneOf(answer: EngineRunOutcome, engine = true) {
         },
       };
     },
+    platform,
     cancellation: new AbortController().signal,
   });
   return {events, terminals, showLog};
@@ -72,6 +78,31 @@ describe('Show Container Log of the Dev Containers view (card containers-104)', 
             ],
           },
         ],
+      ],
+    );
+  });
+
+  it('F-0902 AC-12, AC-38: on Windows, which has no sh, the terminal runs Windows PowerShell with an encoded script that follows the log as strings that expand nothing, then keeps the tab open', async () => {
+    const {terminals, showLog} = sceneOf(
+      finished(0, 'alpine:3.20\n'),
+      true,
+      'win32',
+      "C:\\Program Files\\it's\\docker.exe",
+    );
+    await showLog(CONTAINER);
+    const [terminal] = terminals;
+    deepStrictEqual(
+      [
+        terminal?.name,
+        terminal?.shellPath,
+        terminal?.shellArgs.slice(0, 3),
+        Buffer.from(terminal?.shellArgs[3] ?? '', 'base64').toString('utf16le'),
+      ],
+      [
+        'alpine:3.20',
+        'powershell.exe',
+        ['-NoLogo', '-NoProfile', '-EncodedCommand'],
+        "& 'C:\\Program Files\\it''s\\docker.exe' logs --follow 'target'; while ($true) { Start-Sleep -Seconds 3600 }",
       ],
     );
   });

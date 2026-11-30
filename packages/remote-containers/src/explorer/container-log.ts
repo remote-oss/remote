@@ -8,11 +8,37 @@ import type {EngineHost} from '../engine/engine-host.ts';
 import {containerRowOf} from './row-actions.ts';
 
 /**
- * What the terminal's shell runs: the engine program and the container's id are the script's positional words, so
- * nothing of either is ever read as part of the script. `tail` keeps the tab open, with no exit message, once the log
- * has ended.
+ * What the terminal's shell runs on a POSIX host: the engine program and the container's id are the script's
+ * positional words, so nothing of either is ever read as part of the script. `tail` keeps the tab open, with no exit
+ * message, once the log has ended.
  */
 const LOG_SCRIPT = '"$0" logs --follow "$1"; exec tail -f /dev/null';
+
+/** `value` as a PowerShell string that expands nothing: in single quotes, each of its own doubled. */
+function powershellLiteral(value: string): string {
+  return `'${value.replaceAll("'", "''")}'`;
+}
+
+/**
+ * What the terminal runs on a Windows host, which has no `sh`: Windows PowerShell with the script as its encoded
+ * command, so no word of it passes through the command line's quoting, and the engine program and the container's id as strings
+ * that expand nothing. The sleep keeps the tab open, with no exit message, once the log has ended.
+ */
+function windowsLogTerminal(
+  engineFile: string,
+  containerId: string,
+): Pick<LogTerminalOptions, 'shellPath' | 'shellArgs'> {
+  const script = `& ${powershellLiteral(engineFile)} logs --follow ${powershellLiteral(containerId)}; while ($true) { Start-Sleep -Seconds 3600 }`;
+  return {
+    shellPath: 'powershell.exe',
+    shellArgs: [
+      '-NoLogo',
+      '-NoProfile',
+      '-EncodedCommand',
+      Buffer.from(script, 'utf16le').toString('base64'),
+    ],
+  };
+}
 
 /** What the editor's terminal is asked for. */
 export interface LogTerminalOptions {
@@ -29,6 +55,8 @@ export interface ContainerLogPorts {
   engineFile(): string;
   /** Makes a terminal; it is not shown until asked. */
   createTerminal(options: LogTerminalOptions): {show(): void};
+  /** The platform the terminal's process runs on, as `process.platform` names it. */
+  platform: string;
   cancellation: AbortSignal;
 }
 
@@ -55,8 +83,12 @@ export function containerLogOf(
     ports
       .createTerminal({
         name: image === '' ? target.label : image,
-        shellPath: '/bin/sh',
-        shellArgs: ['-c', LOG_SCRIPT, ports.engineFile(), target.id],
+        ...(ports.platform === 'win32'
+          ? windowsLogTerminal(ports.engineFile(), target.id)
+          : {
+              shellPath: '/bin/sh',
+              shellArgs: ['-c', LOG_SCRIPT, ports.engineFile(), target.id],
+            }),
       })
       .show();
   };
