@@ -32,11 +32,10 @@ import {
   activations,
   openFolderWindow,
   removeContainers,
-  setUserSetting,
 } from '../windows/folder-windows.ts';
 import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 import {makeUnreadable} from '../windows/unreadable.ts';
-import {noDaemonDocker} from './resolve-support.ts';
+import {makeNoDaemon} from './resolve-support.ts';
 import {coreButtons} from '../windows/platform-forms.ts';
 
 /** The dialog of a setup that fails, as F-0410 words it. */
@@ -114,7 +113,7 @@ describe('F-0502 the failures of the resolution (card containers-43)', function 
   });
 
   it('F-0502 AC-18 (c43-no-daemon): Reopen in Container with a Docker endpoint that does not answer shows the engine error with Cancel and Show Log, and either leaves the local folder window and creates no container', async () => {
-    await setUserSetting('dev.containers.dockerPath', noDaemonDocker());
+    const restoreEngine = await makeNoDaemon();
     try {
       const results: unknown[] = [];
       for (const button of ['Cancel', 'Show Log']) {
@@ -148,7 +147,7 @@ describe('F-0502 the failures of the resolution (card containers-43)', function 
       };
       deepStrictEqual(results, [expected, expected]);
     } finally {
-      await setUserSetting('dev.containers.dockerPath', undefined);
+      await restoreEngine();
     }
   });
 

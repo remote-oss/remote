@@ -40,7 +40,7 @@ import {
   waitForQuickPick,
 } from '../windows/renderer.ts';
 import {paletteItems} from '../windows/palette.ts';
-import {noDaemonDocker} from './resolve-support.ts';
+import {makeNoDaemon} from './resolve-support.ts';
 import {
   activations,
   openFolderWindow,
@@ -289,13 +289,15 @@ function dialogText(dialog: ShownDialog): [string, string, string[]] {
  */
 async function rebuildCancelled(
   folder: string,
-  dockerPath: string,
+  dockerPath: string | undefined,
 ): Promise<{
   dialog: [string, string, string[]];
   remoteName: string | null;
   containers: string[];
 }> {
-  await setUserSetting('dev.containers.dockerPath', dockerPath);
+  if (dockerPath !== undefined) {
+    await setUserSetting('dev.containers.dockerPath', dockerPath);
+  }
   try {
     const name = await openFolderWindow(folder);
     // The command waits on its dialog, so it's answered before the command is awaited.
@@ -314,7 +316,9 @@ async function rebuildCancelled(
     await closeWindow(name);
     return outcome;
   } finally {
-    await setUserSetting('dev.containers.dockerPath', undefined);
+    if (dockerPath !== undefined) {
+      await setUserSetting('dev.containers.dockerPath', undefined);
+    }
   }
 }
 
@@ -717,16 +721,20 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
     const folder = devContainerFolder('rebuild-daemon');
     try {
       const kept = await containerLeftBy(folder);
-      const wrapper = noDaemonDocker();
-      deepStrictEqual(await rebuildCancelled(folder, wrapper), {
-        dialog: [
-          'Docker returned an error.',
-          'Make sure the Docker daemon is running.',
-          coreButtons(['Cancel', 'Show Log']),
-        ],
-        remoteName: null,
-        containers: [kept],
-      });
+      const restoreEngine = await makeNoDaemon();
+      try {
+        deepStrictEqual(await rebuildCancelled(folder, undefined), {
+          dialog: [
+            'Docker returned an error.',
+            'Make sure the Docker daemon is running.',
+            coreButtons(['Cancel', 'Show Log']),
+          ],
+          remoteName: null,
+          containers: [kept],
+        });
+      } finally {
+        await restoreEngine();
+      }
     } finally {
       await removeContainers(folder);
     }

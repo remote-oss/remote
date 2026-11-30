@@ -22,7 +22,6 @@ import {
   activations,
   openFolderWindow,
   removeContainers,
-  setUserSetting,
 } from '../windows/folder-windows.ts';
 import {
   answerDialog,
@@ -55,7 +54,7 @@ import {
   connectedWindow,
   COUNTDOWN,
   eventually,
-  noDaemonDocker,
+  makeNoDaemon,
 } from './resolve-support.ts';
 
 /** The string of the editor's table that the failed-setup dialog shows, and F-0410's three buttons, sorted. */
@@ -319,7 +318,7 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
     const folder = devContainerFolder('c70-no-docker', {name: 'No Docker'});
     try {
       const container = await labelled(folder, 'c70-no-docker', false);
-      await setUserSetting('dev.containers.dockerPath', noDaemonDocker());
+      const restoreEngine = await makeNoDaemon();
       try {
         const name = await openFolderWindow(folder);
         // The command waits on its dialog, so the dialog is answered before the command is awaited.
@@ -348,7 +347,7 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
         );
         await closeWindow(name);
       } finally {
-        await setUserSetting('dev.containers.dockerPath', undefined);
+        await restoreEngine();
       }
     } finally {
       await removeContainers(folder);

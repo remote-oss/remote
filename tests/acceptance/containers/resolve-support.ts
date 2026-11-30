@@ -2,13 +2,44 @@ import {execFile, execFileSync} from 'node:child_process';
 import {chmodSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
-import {containersLog, variable, waitFor} from '../windows/harness.ts';
-import {connectedWindow} from '../windows/folder-windows.ts';
+import {
+  containersLog,
+  readUserSettings,
+  restoreUserSettings,
+  userSettings,
+  variable,
+  waitFor,
+} from '../windows/harness.ts';
+import {connectedWindow, setUserSetting} from '../windows/folder-windows.ts';
 import {dialogOf, notificationCentre} from '../windows/renderer.ts';
 
 export {connectedWindow};
 
 const execFileAsync = promisify(execFile);
+
+/** The engine address that nothing answers on Windows: the port 1 of the loopback, where a connect is refused. */
+const NO_DAEMON_HOST = 'tcp://127.0.0.1:1';
+
+/**
+ * Points the run's engine at an endpoint that answers nothing, in the form the platform can run, and gives what puts it
+ * back. On Linux and macOS `dev.containers.dockerPath` is the wrapper of {@link noDaemonDocker}. Windows starts no
+ * script as a program, so there `docker.host` names an address that refuses the connection, in the launch's settings
+ * file (no extension registers it, so the settings API refuses it), and the file's exact bytes are put back.
+ */
+export async function makeNoDaemon(
+  platform: NodeJS.Platform = process.platform,
+): Promise<() => Promise<void>> {
+  if (platform === 'win32') {
+    const saved = readUserSettings();
+    await userSettings({'docker.host': NO_DAEMON_HOST}, {readBack: 'file'});
+    return async () => {
+      restoreUserSettings(saved);
+      await userSettings({});
+    };
+  }
+  await setUserSetting('dev.containers.dockerPath', noDaemonDocker());
+  return () => setUserSetting('dev.containers.dockerPath', undefined);
+}
 
 /** The pattern of our log's line for the port of the server a window connects to. */
 const LISTENING = /^server listening on 127\.0\.0\.1:(\d+)$/;
