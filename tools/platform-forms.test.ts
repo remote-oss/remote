@@ -4,6 +4,7 @@ import {
   caseSensitive,
   containerLabel,
   coreButtons,
+  engineMountSourceOf,
   engineSuffix,
   configFileUriOf,
   folderUriOf,
@@ -179,6 +180,33 @@ describe('the forms of a value on the platform of the run (card #2828)', () => {
         'Dev Container: c43-restart @ tcp://127.0…',
         'Dev Container: c43-stop',
       ],
+    );
+  });
+  it('#3424: the mount source of a folder on a drive is the distro path of its long form on Windows, read through the given long-path function', () => {
+    deepStrictEqual(
+      engineMountSourceOf(
+        'C:\\Users\\RUNNER~1\\work',
+        'win32',
+        () => 'C:\\Users\\runneradmin\\work',
+      ),
+      '/mnt/c/Users/runneradmin/work',
+    );
+  });
+
+  it('#3424: a folder that is not on a drive stands as written as its mount source on Windows', () => {
+    deepStrictEqual(
+      engineMountSourceOf('/mnt/c/Users/runneradmin/work', 'win32'),
+      '/mnt/c/Users/runneradmin/work',
+    );
+  });
+
+  it('#3424: a folder stands as written as its mount source on Linux and macOS', () => {
+    deepStrictEqual(
+      [
+        engineMountSourceOf('/run/c122/work', 'linux'),
+        engineMountSourceOf('/Users/selene/work', 'darwin'),
+      ],
+      ['/run/c122/work', '/Users/selene/work'],
     );
   });
 });

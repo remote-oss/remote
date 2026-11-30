@@ -24,7 +24,7 @@ import {
   withoutAdministratorMark,
 } from '../windows/renderer.ts';
 import {editorFolderOf} from '../windows/editor-folder.ts';
-import {coreButtons} from '../windows/platform-forms.ts';
+import {coreButtons, engineMountSourceOf} from '../windows/platform-forms.ts';
 import {
   activations,
   openFolderWindow,
@@ -233,7 +233,7 @@ describe('F-0411 workspace mount and folder (card containers-26)', function () {
           mounts: [
             {
               Type: 'bind',
-              Source: folder,
+              Source: engineMountSourceOf(folder),
               Destination: `/workspaces/${path.basename(folder)}`,
             },
           ],
@@ -274,7 +274,7 @@ describe('F-0411 workspace mount and folder (card containers-26)', function () {
           mounts: [
             {
               Type: 'bind',
-              Source: repository,
+              Source: engineMountSourceOf(repository),
               Destination: '/workspaces/c26-repo',
             },
           ],
@@ -298,7 +298,7 @@ describe('F-0411 workspace mount and folder (card containers-26)', function () {
       deepStrictEqual(await workspaceMountsOf(containerId), [
         {
           Type: 'bind',
-          Source: folder,
+          Source: engineMountSourceOf(folder),
           Destination: `/workspaces/${path.basename(folder)}`,
         },
       ]);
@@ -340,7 +340,7 @@ describe('F-0411 workspace mount and folder (card containers-26)', function () {
           mounts: [
             {
               Type: 'bind',
-              Source: path.join(folder, 'app'),
+              Source: engineMountSourceOf(path.join(folder, 'app')),
               Destination: '/workspaces/app',
             },
           ],
@@ -583,7 +583,7 @@ describe('F-0411 workspace mount and folder (card containers-26)', function () {
           workspaces: [
             {
               Type: 'bind',
-              Source: folder,
+              Source: engineMountSourceOf(folder),
               Destination: `/workspaces/${path.basename(folder)}`,
             },
           ],
@@ -633,7 +633,7 @@ describe('F-0411 workspace mount and folder (card containers-26)', function () {
           workspaces: [
             {
               Type: 'bind',
-              Source: path.join(folder, 'app'),
+              Source: engineMountSourceOf(path.join(folder, 'app')),
               Destination: '/workspaces/app',
             },
           ],
@@ -709,7 +709,11 @@ describe('F-0411 workspace mount and folder (card containers-26)', function () {
         },
         {
           workspaces: [
-            {Type: 'bind', Source: folder, Destination: '/workspaces/a,b=c'},
+            {
+              Type: 'bind',
+              Source: engineMountSourceOf(folder),
+              Destination: '/workspaces/a,b=c',
+            },
           ],
           label: editorFolderOf(folder),
         },

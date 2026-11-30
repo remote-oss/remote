@@ -20,7 +20,11 @@ import {
   withoutAdministratorMark,
 } from '../windows/renderer.ts';
 import {editorFolderOf} from '../windows/editor-folder.ts';
-import {containerLabel, engineSuffix} from '../windows/platform-forms.ts';
+import {
+  containerLabel,
+  engineMountSourceOf,
+  engineSuffix,
+} from '../windows/platform-forms.ts';
 import {
   connectedWindow,
   docker,
@@ -376,7 +380,7 @@ describe('F-0502 the resolution of a dev container window (card containers-43)',
             'devcontainer.json',
           ),
           metadata: true,
-          workspace: folder,
+          workspace: engineMountSourceOf(folder),
           ports: {},
           bindings: {},
         },
