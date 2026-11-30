@@ -8,6 +8,7 @@ import {
   terminalNames,
   waitFor,
 } from '../windows/harness.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 import {
   answerDialog,
   dialogText,
@@ -79,7 +80,11 @@ describe('Show Container Log in an untrusted window (card containers-104)', func
           [...dialog.buttons],
           await isTrusted(window),
         ],
-        [true, ['Manage', 'Cancel', 'Trust Folder & Continue'], true],
+        [
+          true,
+          coreButtons(['Manage', 'Cancel', 'Trust Folder & Continue']),
+          true,
+        ],
       );
     });
   });
