@@ -380,7 +380,7 @@ describe('the shutdown registry (card containers-68)', () => {
     registry.leave({type: 'leave', connectionId: 'h'});
     await advance(0);
     deepStrictEqual(
-      [held, world.running(), runs.filter(run => run.includes('kill'))],
+      [held, world.running(), runs.filter(each => each.includes('kill'))],
       [['app', 'db'], [], ['10s kill a1', '10s kill d1']],
     );
   });
