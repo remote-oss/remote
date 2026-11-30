@@ -3,7 +3,8 @@
  * place of the harness that imports the product's store, so the seed writes through it and never holds a copy of
  * the files' shape. It reads the relaunch's request, removes every file of the companion's history folder and the
  * earlier version's key of the companion's state entry (unless the row holds the key on purpose, as a migration
- * row does), writes the seed through the store, and checks the read-back through the same store before it exits.
+ * row does), writes the seed through the store, and checks the read-back through the same store, which holds one
+ * entry per path under a host, before it exits.
  */
 
 import {existsSync, readFileSync} from 'node:fs';
@@ -100,7 +101,7 @@ async function seed(
   }
 }
 
-/** The seed's read-back through the product's store, with no earlier layer: it must stand as the seed gave it. */
+/** The seed's read-back through the product's store, with no earlier layer: it stands the seed's store shape. */
 function readbackOf(userData: string): HostHistory[] {
   return historyStoreOf({
     folder: path.join(userData, ...HISTORY_FOLDER),
@@ -109,6 +110,27 @@ function readbackOf(userData: string): HostHistory[] {
     legacy: {get: () => undefined},
     now: () => 0,
   }).stored();
+}
+
+/**
+ * What the store holds of the seed `hosts`: per host, one entry per path, the first standing, in the seed's host and
+ * entry order. The store's key is the path under its host, so a path the seed lists twice under a host stands once,
+ * and the read-back is compared against this shape rather than the seed's repeats.
+ */
+function storedShapeOf(hosts: readonly HostHistory[]): HostHistory[] {
+  return hosts.map(host => {
+    const seen = new Set<string>();
+    return {
+      hostKey: host.hostKey,
+      entries: host.entries.filter(entry => {
+        if (seen.has(entry.path)) {
+          return false;
+        }
+        seen.add(entry.path);
+        return true;
+      }),
+    };
+  });
 }
 
 const [relaunchFolder, userData] = process.argv.slice(2);
@@ -131,10 +153,11 @@ const keepLegacy =
   request.globalState.entries[FOLDER_HISTORY_KEY] !== undefined;
 try {
   await seed(userData, request.history, keepLegacy);
+  const expected = storedShapeOf(request.history);
   const readback = readbackOf(userData);
-  if (JSON.stringify(readback) !== JSON.stringify(request.history)) {
+  if (JSON.stringify(readback) !== JSON.stringify(expected)) {
     console.error(
-      `the seed's read-back stands ${JSON.stringify(readback)}, the seed gives ${JSON.stringify(request.history)}`,
+      `the seed's read-back stands ${JSON.stringify(readback)}, the seed's store shape gives ${JSON.stringify(expected)}`,
     );
     process.exit(1);
   }

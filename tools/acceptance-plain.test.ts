@@ -1972,6 +1972,50 @@ describe('the folder-history seed of a relaunch (card coverage-122)', () => {
     );
   });
 
+  it('coverage-122: a path listed twice under a host stands once, the most recent of the two, and the seed stands', async () => {
+    const outcome = await seededAnswer({
+      history: [
+        {
+          hostKey: 'a-alias',
+          entries: [
+            {path: '/a2', kind: 'folder'},
+            {path: '/a2', kind: 'workspace'},
+          ],
+        },
+      ],
+    });
+    const file = path.join(historyFolder, onlyOf(outcome.namesAtStart));
+    const stored = JSON.parse(readFileSync(file, 'utf8')) as {
+      events: Array<{
+        host: string;
+        entry: {path: string; kind: string};
+        kind: string;
+        time: number;
+      }>;
+    };
+    // The store's internal clock interleaves its fold's own now() with each event's, so the stored times are the
+    // store's, not the seed's; the invariant is the one surviving entry, the most recent of the two, under its host.
+    const withoutTimes = stored.events.map(event => ({
+      host: event.host,
+      entry: event.entry,
+      kind: event.kind,
+    }));
+    deepStrictEqual(
+      [outcome.happened, outcome.answer, withoutTimes],
+      [
+        ['stop', 'start', 'stop new'],
+        JSON.stringify({id: 'seed', succeeded: true, own: 'local'}),
+        [
+          {
+            host: 'a-alias',
+            entry: {path: '/a2', kind: 'folder'},
+            kind: 'opened',
+          },
+        ],
+      ],
+    );
+  });
+
   it('coverage-122: the legacy key is cleared, and the entry keeps its other keys', async () => {
     stateDatabase({
       [COMPANION]: JSON.stringify({
