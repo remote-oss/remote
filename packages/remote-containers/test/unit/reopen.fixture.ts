@@ -432,3 +432,21 @@ export function portsOf(state: Setup): {ports: ReopenPorts; sink: MemorySink} {
 export function linesOf(sink: MemorySink): string[] {
   return sink.lines.map(line => `${line.level}: ${line.message}`);
 }
+
+/**
+ * Whether a hand-over was made and how many times it was taken back, for `command` over a state from `fresh` whose reload is
+ * refused, and then over one whose reload goes through.
+ */
+export async function releasedByReload(
+  command: (state: Setup) => Promise<void>,
+  fresh: () => Setup = setup,
+): Promise<Array<[boolean, number]>> {
+  const seen: Array<[boolean, number]> = [];
+  for (const rejects of ['refused', undefined]) {
+    const state = fresh();
+    state.rejects = rejects;
+    await command(state);
+    seen.push([state.handedOver.length > 0, state.released]);
+  }
+  return seen;
+}
