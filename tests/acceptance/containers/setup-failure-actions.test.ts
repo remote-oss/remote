@@ -141,7 +141,7 @@ describe('F-0502 the failures of the resolution (card containers-43)', function 
       const expected = {
         message: 'Docker returned an error.',
         details: 'Make sure the Docker daemon is running.',
-        buttons: ['Cancel', 'Show Log'],
+        buttons: coreButtons(['Cancel', 'Show Log']),
         remoteName: null,
         containers: [],
       };

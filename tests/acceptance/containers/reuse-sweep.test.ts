@@ -1,3 +1,4 @@
+import {editorFolderOf} from '../windows/editor-folder.ts';
 import {deepStrictEqual} from 'node:assert';
 import {mkdirSync} from 'node:fs';
 import path from 'node:path';
@@ -38,11 +39,7 @@ import {
   windowTitle,
   withoutAdministratorMark,
 } from '../windows/renderer.ts';
-import {
-  containerLabel,
-  coreButtons,
-  engineSuffix,
-} from '../windows/platform-forms.ts';
+import {containerLabel, engineSuffix} from '../windows/platform-forms.ts';
 import {
   chosen,
   docker,
@@ -90,9 +87,9 @@ async function labelled(
     container,
     ...runLabelArguments(),
     '--label',
-    `devcontainer.local_folder=${folder}`,
+    `devcontainer.local_folder=${editorFolderOf(folder)}`,
     '--label',
-    `devcontainer.config_file=${path.join(folder, '.devcontainer', 'devcontainer.json')}`,
+    `devcontainer.config_file=${path.join(editorFolderOf(folder), '.devcontainer', 'devcontainer.json')}`,
     '--volume',
     `${folder}:/workspaces/${path.basename(folder)}`,
     variable('HARNESS_DEVCONTAINER_IMAGE'),
@@ -339,7 +336,7 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
           {
             message: 'Docker returned an error.',
             details: 'Make sure the Docker daemon is running.',
-            buttons: coreButtons(['Cancel', 'Show Log']),
+            buttons: ['Cancel', 'Show Log'],
             primary: 'Show Log',
             containers: [(await idOf(container)).slice(0, 12)],
             state: 'exited',

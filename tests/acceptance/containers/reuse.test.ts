@@ -592,7 +592,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
         },
         {
           details: S339,
-          buttons: [...RECOVERY_BUTTONS].sort(),
+          buttons: RECOVERY_BUTTONS,
           keptOrGone: true,
         },
       );
