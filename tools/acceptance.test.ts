@@ -4035,7 +4035,7 @@ describe('acceptance', () => {
       }
     });
 
-    it("#3444: every VSCodium window launch's settings turn the extension update checks off, unless the launch's own settings say otherwise, and a genuine launch's own settings are not changed", () => {
+    it("#3444: every VSCodium window launch's settings turn the extension update check off, unless the launch's own settings say otherwise, and a genuine launch's own settings are not changed", () => {
       const windows = launchesOf(REPOSITORY_ROOT).filter(
         launch => launch.kind === 'plain' && launch.client !== 'vscode',
       );
@@ -4044,17 +4044,14 @@ describe('acceptance', () => {
           windows.length > 0,
           windows.filter(launch => {
             const settings = settingsOfLaunch(launch);
-            return !(
-              settings?.['extensions.autoUpdate'] === false &&
-              settings['extensions.autoCheckUpdates'] === false
-            );
+            return settings?.['extensions.autoCheckUpdates'] !== false;
           }),
           settingsOfLaunch({
             kind: 'plain',
             label: 'own',
             suite: 'own',
-            settings: {'extensions.autoUpdate': true},
-          })?.['extensions.autoUpdate'],
+            settings: {'extensions.autoCheckUpdates': true},
+          })?.['extensions.autoCheckUpdates'],
           settingsOfLaunch({
             kind: 'plain',
             label: 'genuine-own',
