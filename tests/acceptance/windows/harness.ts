@@ -1280,13 +1280,26 @@ export async function listenIn(
 }
 
 /** The ids of the run's containers made for `folder`, by the label the dev container CLI gives them. */
-export async function devContainersOf(folder: string): Promise<string[]> {
+export function devContainersOf(folder: string): Promise<string[]> {
+  return containersLabelled(editorFolderOf(folder));
+}
+
+/**
+ * The ids of the run's containers whose `devcontainer.local_folder` label is `folder` as written, with no lower-case
+ * drive letter: what the label holds when the connect came from a payload that names the plain host path.
+ */
+export function devContainersOfPlainFolder(folder: string): Promise<string[]> {
+  return containersLabelled(folder);
+}
+
+/** The ids of the run's containers, running or not, whose `devcontainer.local_folder` label is `label`. */
+async function containersLabelled(label: string): Promise<string[]> {
   const {stdout} = await execFileAsync('docker', [
     'ps',
     '--all',
     '--quiet',
     '--filter',
-    `label=devcontainer.local_folder=${editorFolderOf(folder)}`,
+    `label=devcontainer.local_folder=${label}`,
     '--filter',
     `label=remote-oss.acceptance.run=${variable('HARNESS_RUN_ID')}`,
   ]);

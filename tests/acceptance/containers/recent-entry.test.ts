@@ -8,6 +8,7 @@ import {
   containersLog,
   devContainerFolder,
   devContainersOf,
+  devContainersOfPlainFolder,
   inWindow,
   recentlyOpenedIn,
   reloadWindow,
@@ -125,7 +126,13 @@ describe('The Open Recent entry and the label of a connected window (cards conta
           each.remoteAuthority?.startsWith('dev-container+') === true &&
           each.uri.endsWith('/workspaces/c43-recent'),
       );
-      rmSync(folder, {recursive: true, force: true});
+      // On Windows the closed window's last handles on the folder are let go a moment after the close.
+      rmSync(folder, {
+        recursive: true,
+        force: true,
+        maxRetries: 20,
+        retryDelay: 500,
+      });
       const mark = containersLog().length;
       const kept = await statesRead(folder);
       void inWindow(starter, 'acceptance.agent.openWindow', entry?.uri ?? '');
@@ -281,7 +288,7 @@ describe('The Open Recent entry and the label of a connected window (cards conta
       const state = {
         title: await windowTitle('c74-legacy'),
         indicator,
-        containers: (await devContainersOf(folder)).length,
+        containers: (await devContainersOfPlainFolder(folder)).length,
       };
       await closeWindow('c74-legacy');
       deepStrictEqual(state, {

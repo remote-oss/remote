@@ -277,7 +277,10 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
     const outcomes: unknown[] = [];
     for (const olderRunning of [false, true]) {
       const base = `c70-dup-${olderRunning ? 'running' : 'exited'}`;
-      const folder = devContainerFolder(base, {name: 'Duplicates'});
+      const folder = devContainerFolder(base, {
+        name: 'Duplicates',
+        shutdownAction: 'none',
+      });
       try {
         const older = await labelled(folder, `${base}-older`, olderRunning);
         await new Promise(resolve => setTimeout(resolve, 1500));
@@ -439,7 +442,10 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
   });
 
   it('F-0409 AC-13 (c70-paused-unknown): a paused container of a folder this profile never connected gives the same dialog, and More Actions... then Escape leaves the window with the unnamed title and indicator, no Dev Containers terminal and no notification', async () => {
-    const folder = devContainerFolder('c70-unknown', {name: 'Unknown'});
+    const folder = devContainerFolder('c70-unknown', {
+      name: 'Unknown',
+      shutdownAction: 'none',
+    });
     try {
       const container = await labelled(folder, 'c70-unknown', true);
       await docker('pause', container);
