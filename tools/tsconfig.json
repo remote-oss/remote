@@ -37,6 +37,7 @@
     "../tests/acceptance/windows/close-dismissal.ts",
     "../tests/acceptance/windows/command-text.ts",
     "../tests/acceptance/windows/editor-folder.ts",
+    "../tests/acceptance/windows/process-control.ts",
     "../tests/acceptance/windows/own-extensions.ts",
     "../tests/acceptance/windows/empty-probe.ts",
     "../tests/acceptance/windows/foreign-archive.ts",

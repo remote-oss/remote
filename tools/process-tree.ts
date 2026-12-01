@@ -62,6 +62,22 @@ export function processTreeOf(folder: string): Map<number, ProcessStat> {
 }
 
 /**
+ * The tree over a table of `<id> <parent id>` lines, as Windows lists its processes: no process has a group there, so
+ * every group is 0. A line that is not two whole-number ids is left out.
+ */
+export function processTreeOfTable(table: string): Map<number, ProcessStat> {
+  const tree = new Map<number, ProcessStat>();
+  for (const line of table.split('\n')) {
+    const match = /^\s*(\d+)\s+(\d+)\s*$/.exec(line);
+    if (match !== null) {
+      const processId = Number(match[1]);
+      tree.set(processId, {processId, parent: Number(match[2]), group: 0});
+    }
+  }
+  return tree;
+}
+
+/**
  * The child of `root` that a process descends from: the walk of the parent field up from `start` stops at
  * the process whose parent is `root`. Fails when the start is not in the tree, or when the walk leaves it
  * before coming under `root`.
