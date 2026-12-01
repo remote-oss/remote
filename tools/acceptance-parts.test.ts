@@ -505,4 +505,39 @@ describe("acceptance-parts: the platform workflow's groups (#2763)", () => {
       ],
     );
   });
+
+  it("#3557: the platform workflow's dispatch defaults are its schedule's, and every launch they name is one the harness makes", () => {
+    const workflow = readFileSync(
+      `${REPOSITORY_ROOT}/.github/workflows/platform.yml`,
+      'utf8',
+    );
+    const labels = new Set(
+      launchesOf(REPOSITORY_ROOT).map(launch => launch.label),
+    );
+    const textsOf = (platform: string): string[] => [
+      new RegExp(
+        `${platform}-launches:\\n(?:.*\\n)*?\\s+default: (\\S+)\\n`,
+        'u',
+      ).exec(workflow)?.[1] ?? '',
+      new RegExp(`inputs\\.${platform}-launches \\|\\| '([^']+)'`, 'u').exec(
+        workflow,
+      )?.[1] ?? '',
+    ];
+    const unknownIn = (text: string): string[] =>
+      text
+        .split(/[;,]/u)
+        .map(launch => launch.split(':')[0] ?? '')
+        .filter(label => !labels.has(label));
+    const [windowsDispatch = '', windowsSchedule = ''] = textsOf('windows');
+    const [macosDispatch = '', macosSchedule = ''] = textsOf('macos');
+    deepStrictEqual(
+      [
+        windowsDispatch === windowsSchedule && windowsDispatch !== '',
+        macosDispatch === macosSchedule && macosDispatch !== '',
+        unknownIn(windowsDispatch),
+        unknownIn(macosDispatch),
+      ],
+      [true, true, [], []],
+    );
+  });
 });
