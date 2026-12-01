@@ -29,6 +29,7 @@ import {
   slowBuildFolder,
   windowLogFiles,
 } from '../windows/sampling.ts';
+import {toastBrief} from '../windows/sample-bounds.ts';
 
 /**
  * The image the pull row opens: a small public image, pinned by the digest of its index (Node 22 on Alpine 3.22, which
@@ -93,9 +94,6 @@ async function stateOf(
 const CONNECTING = 'Connecting to Dev Container (show log)';
 const LOG_LINK = 'command:remote-containers.revealLogTerminal';
 const DISCOVERY = 'Folder contains a Dev Container configuration file.';
-
-/** What athena ruled (#1204) for the spec's 1 s of a connect to a running container and of its S087. */
-const TOLERANCE_MILLISECONDS = 1500;
 
 /** The pause between two readings of the rows that time the progress. */
 const FAST_SAMPLE_MILLISECONDS = 25;
@@ -193,7 +191,7 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
           ),
           startedFromStopped: stoppedLines.includes('Starting container'),
           state: secondState,
-          brief: onScreen < TOLERANCE_MILLISECONDS,
+          brief: toastBrief(onScreen, connectMilliseconds),
           fastest: connectMilliseconds < stoppedMilliseconds,
         },
         {

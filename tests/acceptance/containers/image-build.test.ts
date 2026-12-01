@@ -30,6 +30,7 @@ import {
   windowTitle,
 } from '../windows/renderer.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
+import {dialogComesAtOnce} from '../windows/sample-bounds.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -888,6 +889,7 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
     ];
     const seen: Array<[string, string, string[], string[], string[], Facts]> =
       [];
+    const dialogMilliseconds = new Map<string, number>();
     for (const [folderName, configuration, dockerfile] of cases) {
       const folder = devContainerFolder(folderName, {
         name: 'Fails',
@@ -928,16 +930,26 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
                   'Error: Command failed: docker pull does-not-exist.invalid/x:1',
               ).length,
             buildStarted: lines.some(line => /^#\d+ /.test(line)),
-            dialogWithinBound:
-              folderName === 'c52-missing-context'
-                ? elapsed <= 1500
-                : undefined,
+            dialogWithinBound: undefined,
           },
         ]);
+        dialogMilliseconds.set(folderName, elapsed);
         await closeWindow(name);
       } finally {
         await cleanUp(folder);
       }
+    }
+    const missingContext = seen.find(
+      entry => entry[0] === 'c52-missing-context',
+    );
+    if (missingContext !== undefined) {
+      missingContext[5].dialogWithinBound = dialogComesAtOnce(
+        dialogMilliseconds.get('c52-missing-context') ??
+          Number.POSITIVE_INFINITY,
+        [...dialogMilliseconds]
+          .filter(([folderName]) => folderName !== 'c52-missing-context')
+          .map(([, milliseconds]) => milliseconds),
+      );
     }
     deepStrictEqual(
       seen,

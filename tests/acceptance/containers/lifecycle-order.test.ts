@@ -24,6 +24,7 @@ import {
   waitForContainer,
   waitSignal,
 } from './lifecycle-support.ts';
+import {configuringOnlyAtTheEnd} from '../windows/sample-bounds.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -34,21 +35,6 @@ function openingFlagsOf(
   return samples
     .filter(sample => sample.indicator === OPENING)
     .map(sample => sample.configuring);
-}
-
-/**
- * Whether, among the samples that read Opening Remote..., the first ones show no Configuring text and the text shows
- * only in the last ones: it may appear a moment before the indicator flips (F-0415 AC-4).
- */
-function configuringOnlyAtTheEnd(
-  samples: ReadonlyArray<{indicator: string; configuring: boolean}>,
-): boolean {
-  const flags = openingFlagsOf(samples);
-  const firstShown = flags.indexOf(true);
-  return (
-    flags[0] === false &&
-    (firstShown === -1 || flags.slice(firstShown).every(Boolean))
-  );
 }
 
 describe('F-0415 the order of the commands and waitFor (card containers-44)', function () {
@@ -162,7 +148,9 @@ describe('F-0415 the order of the commands and waitFor (card containers-44)', fu
       );
       deepStrictEqual(
         {
-          configuringOnlyAtTheEnd: configuringOnlyAtTheEnd(samples),
+          configuringOnlyAtTheEnd: configuringOnlyAtTheEnd(
+            openingFlagsOf(samples),
+          ),
           sawOpening: samples.some(sample => sample.indicator === OPENING),
           connected,
           labelsBefore,
