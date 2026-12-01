@@ -80,7 +80,8 @@ describe('the system ports of the CLI host (card containers-04)', () => {
       },
     });
     killGroup(4321, 'SIGTERM');
+    const afterTerm = [...ended];
     killGroup(4321, 'SIGKILL');
-    deepStrictEqual(ended, [4321]);
+    deepStrictEqual([afterTerm, ended], [[4321], [4321]]);
   });
 });
