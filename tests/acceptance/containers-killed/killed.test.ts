@@ -7,7 +7,6 @@
 
 import {deepStrictEqual, strictEqual} from 'node:assert';
 import {killWindow} from '../windows/harness.ts';
-import {killedWatchSeconds} from '../windows/process-control.ts';
 import {
   connectedWindow,
   removeContainersOf,
@@ -21,7 +20,7 @@ const KILLED_CASE = process.env.HARNESS_KILLED_CASE ?? '';
 
 /**
  * Opens `name`'s window on a new folder, reopens it in its container, kills the window with `reach` and
- * watches the container for the seconds `killedWatchSeconds` gives from the kill; the container is removed either way.
+ * watches the container for 15 s from the kill; the container is removed either way.
  */
 async function killedWindow(
   name: string,
@@ -31,7 +30,7 @@ async function killedWindow(
   try {
     const atKill = Date.now();
     await killWindow(connected.window, reach);
-    return await watched(connected.containerId, killedWatchSeconds(), atKill);
+    return await watched(connected.containerId, 15, atKill);
   } finally {
     await removeContainersOf(connected.folder);
   }
@@ -55,7 +54,7 @@ const ROWS: Record<string, () => void> = {
         `acceptance: k35 stopped ${String(outcome.stoppedAfter)} s after the kill`,
       );
       deepStrictEqual(
-        stoppedWithin(outcome, 0, {from: 9, until: killedWatchSeconds()}),
+        stoppedWithin(outcome, 0, {from: 9, until: 15}),
         true,
         JSON.stringify(outcome),
       );

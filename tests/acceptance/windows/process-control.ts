@@ -73,10 +73,3 @@ export function killCommandOf(processId: number): Command {
     programArguments: ['/PID', String(processId), '/F'],
   };
 }
-
-/** The seconds after the kill that a killed window's container is watched for to have stopped: 15, and on Windows 200. */
-export function killedWatchSeconds(
-  platform: string = process.platform,
-): number {
-  return platform === 'win32' ? 200 : 15;
-}

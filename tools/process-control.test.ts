@@ -1,7 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
 import {
   killCommandOf,
-  killedWatchSeconds,
   processIsGone,
   processTableCommand,
 } from '../tests/acceptance/windows/process-control.ts';
@@ -38,17 +37,10 @@ describe('the processes the killed-window rows look at (#3561)', () => {
 
   it('#3561: the commands list the table and kill one process without its tree', () => {
     deepStrictEqual(
-      [
-        processTableCommand().program,
-        killCommandOf(4321),
-        killedWatchSeconds('linux'),
-        killedWatchSeconds('win32'),
-      ],
+      [processTableCommand().program, killCommandOf(4321)],
       [
         'powershell.exe',
         {program: 'taskkill', programArguments: ['/PID', '4321', '/F']},
-        15,
-        200,
       ],
     );
   });
