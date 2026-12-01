@@ -60,7 +60,7 @@ const ROWS: Record<string, () => void> = {
       );
     }),
   '43': () =>
-    it('F-0417 AC-43 (k43): a window whose whole tree is killed on linux has its container stopped, Exited (0), within 15 s of the last process ending', async () => {
+    it('F-0417 AC-43 (k43): a window whose whole tree is killed has its container stopped, Exited (0), within 15 s of the last process ending', async () => {
       const outcome = await killedWindow('c70-k43', 'tree');
       deepStrictEqual(
         stoppedWithin(outcome, 0, {from: 0, until: 15}),

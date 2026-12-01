@@ -35,12 +35,17 @@ describe('the processes the killed-window rows look at (#3561)', () => {
     deepStrictEqual(processIsGone(7, 'win32', probes([], 'EPERM')), false);
   });
 
-  it('#3561: the commands list the table and kill one process without its tree', () => {
+  it('#3561: the commands list the table and kill one process, with or without its tree', () => {
     deepStrictEqual(
-      [processTableCommand().program, killCommandOf(4321)],
+      [
+        processTableCommand().program,
+        killCommandOf(4321),
+        killCommandOf(4321, true),
+      ],
       [
         'powershell.exe',
         {program: 'taskkill', programArguments: ['/PID', '4321', '/F']},
+        {program: 'taskkill', programArguments: ['/PID', '4321', '/T', '/F']},
       ],
     );
   });

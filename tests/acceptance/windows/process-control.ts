@@ -64,12 +64,17 @@ export function processTableCommand(): Command {
 }
 
 /**
- * The command that kills the one process `processId` on Windows: `taskkill /PID <id> /F`, without `/T`, so that the
- * processes it started are left to the rest of the system.
+ * The command that kills the process `processId` on Windows: `taskkill /PID <id> /F`, so that the processes it started
+ * are left to the rest of the system, and with `tree` also `/T`, which ends the whole tree under it.
  */
-export function killCommandOf(processId: number): Command {
+export function killCommandOf(processId: number, tree = false): Command {
   return {
     program: 'taskkill',
-    programArguments: ['/PID', String(processId), '/F'],
+    programArguments: [
+      '/PID',
+      String(processId),
+      ...(tree ? ['/T'] : []),
+      '/F',
+    ],
   };
 }

@@ -1474,18 +1474,22 @@ export async function killWindow(
     const main = descendantRootOf(tree, processId, process.ppid);
     const victims = reach === 'mainProcess' ? [main] : treeOf(tree, main);
     refuse({kind: 'processes', processIds: victims});
-    for (const victim of victims) {
+    if (process.platform === 'win32') {
       try {
-        if (process.platform === 'win32') {
-          const command = killCommandOf(victim);
-          execFileSync(command.program, command.programArguments, {
-            stdio: 'ignore',
-          });
-        } else {
-          process.kill(victim, 'SIGKILL');
-        }
+        const command = killCommandOf(main, reach === 'tree');
+        execFileSync(command.program, command.programArguments, {
+          stdio: 'ignore',
+        });
       } catch {
-        // The process ended between the read and the kill; nothing is left of it to kill.
+        // The processes ended between the read and the kill; nothing is left of them to kill.
+      }
+    } else {
+      for (const victim of victims) {
+        try {
+          process.kill(victim, 'SIGKILL');
+        } catch {
+          // The process ended between the read and the kill; nothing is left of it to kill.
+        }
       }
     }
     killed = victims;
