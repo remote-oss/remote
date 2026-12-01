@@ -30,6 +30,7 @@ import {
   type ComposeFolderOptions,
   removeComposeContainers,
 } from '../windows/compose-support.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 
 /** The generic dialog of a setup that fails (F-0410's). */
 const GENERIC_DIALOG = 'An error occurred setting up the container.';
@@ -122,7 +123,7 @@ describe('the checks of a Compose configuration before and while it connects (ca
       ['absent', 'empty'].map(label => ({
         label,
         shown: [S412],
-        buttons: ['Cancel', 'Open devcontainer.json'],
+        buttons: coreButtons(['Cancel', 'Open devcontainer.json']),
         primary: 'Open devcontainer.json',
         quiet: [],
         titled: true,

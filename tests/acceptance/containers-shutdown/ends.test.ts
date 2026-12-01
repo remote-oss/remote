@@ -6,7 +6,6 @@ import {promisify} from 'node:util';
 import {
   closeWindow,
   connectedToContainer,
-  containersLog,
   devContainerFolder,
   devContainersOf,
   reloadWindow,
@@ -20,12 +19,15 @@ import {openFolderWindow} from '../windows/folder-windows.ts';
 import {
   closedAndWatched,
   connectedWindow,
+  engineNow,
   removeContainersOf,
   stateOf,
   stayedRunning,
   stoppedWithin,
+  timedEventsSince,
   watched,
 } from './support.ts';
+import {stoppedThenStartedOnce} from './stop-order.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -104,30 +106,32 @@ describe('what ends a window decides when its container stops (card containers-6
     const window = await openFolderWindow(folder);
     await reopenInContainer(window, 300_000);
     const [containerId = ''] = await devContainersOf(folder);
+    let again: string | undefined;
     try {
-      const mark = containersLog().length;
+      const closedAt = await engineNow();
       await closeWindow(window);
       // The check runs 10 s after the close, and docker stop then waits its full 10 s for a command that ignores the signal.
       await new Promise(resolve => setTimeout(resolve, 12_000));
       const stoppingAtReopen = await statusOf(containerId);
-      const again = await openFolderWindow(folder);
+      again = await openFolderWindow(folder);
       await reopenInContainer(again, 300_000);
-      const waited = containersLog()
-        .slice(mark)
-        .map(line => /answered the register after ([0-9.]+) s/.exec(line)?.[1])
-        .find(seconds => seconds !== undefined);
+      // The wait for the stop is the reopen's wherever it is spent, so the row reads the container's own order in the
+      // engine's clock: the stop's die, then one start, and the window connected to that same running container.
+      const timeline = await timedEventsSince(containerId, closedAt);
       deepStrictEqual(
         [
           stoppingAtReopen,
-          Number(waited ?? 0) >= 3,
+          stoppedThenStartedOnce(timeline, closedAt),
           await devContainersOf(folder),
           await statusOf(containerId),
         ],
         ['running', true, [containerId], 'running'],
-        `the register's wait: ${String(waited)} s`,
+        `the container's events since the close at ${String(closedAt)} of the engine's clock: ${JSON.stringify(timeline)}`,
       );
-      await closeWindow(again);
     } finally {
+      if (again !== undefined) {
+        await closeWindow(again).catch(() => undefined);
+      }
       await removeContainersOf(folder);
     }
   });
