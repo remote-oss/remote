@@ -100,6 +100,11 @@ export type ShutdownRequest =
       engine: EngineCoordinates;
       /** False for a connection whose end stops nothing, such as an attached window's; absent means it owns. */
       owning?: false;
+      /**
+       * Set by a window that is about to reload into the container: the connection stops nothing and holds the container
+       * from now until the reloaded window registers, or for the hand-over's bound after the window's lease ends.
+       */
+      handover?: true;
     }
   | {
       type: 'compose';
@@ -210,6 +215,12 @@ function readRegister(
       problem: 'register needs owning to be a boolean',
     };
   }
+  if (record.handover !== undefined && typeof record.handover !== 'boolean') {
+    return {
+      kind: 'malformed',
+      problem: 'register needs handover to be a boolean',
+    };
+  }
   return {
     kind: 'request',
     request: {
@@ -218,6 +229,7 @@ function readRegister(
       identity,
       engine: {dockerPath, environment},
       ...(record.owning === false ? {owning: false as const} : {}),
+      ...(record.handover === true ? {handover: true as const} : {}),
     },
   };
 }

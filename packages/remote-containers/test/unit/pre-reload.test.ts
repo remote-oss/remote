@@ -573,7 +573,7 @@ describe('the checks an open command runs before its reload (card coverage-117)'
   }
 
   /** The command over its scene, whose chosen configuration asks for `FEATURE`. */
-  function commandOf(): {
+  function commandOf(handedOver?: string[]): {
     scene: CommandScene;
     start: () => Promise<BeforeReload>;
   } {
@@ -652,6 +652,14 @@ describe('the checks an open command runs before its reload (card coverage-117)'
             translate: identity,
           },
           clock: () => 0,
+          ...(handedOver === undefined
+            ? {}
+            : {
+                handOverChosen: (folder: string, configFile: string) => {
+                  handedOver.push(`${folder} ${configFile}`);
+                  return Promise.resolve();
+                },
+              }),
           problematic: {
             manifest: {
               environment: {},
@@ -675,6 +683,22 @@ describe('the checks an open command runs before its reload (card coverage-117)'
     }
     return {scene, start};
   }
+
+  it('F-0417 BR-5 (#3440): the chosen configuration is handed over as soon as it is chosen, while the Feature check after the choice still waits on its warning', async () => {
+    const handedOver: string[] = [];
+    const {scene, start} = commandOf(handedOver);
+    const running = start();
+    await settled();
+    scene.timers[1]?.();
+    await settled();
+    const whileWarning = [...handedOver];
+    scene.warn.resolve('cancel');
+    const outcome = await running;
+    deepStrictEqual(
+      [whileWarning, outcome.choice.kind],
+      [[`${FOLDER} ${FOLDER}/.devcontainer/devcontainer.json`], 'rejected'],
+    );
+  });
 
   it('coverage-117: a refusal warning that fails while the checks are not cancelled rethrows', async () => {
     const {scene, start} = commandOf();

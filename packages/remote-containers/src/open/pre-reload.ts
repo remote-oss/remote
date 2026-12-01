@@ -212,6 +212,11 @@ export interface CommandChecksPorts {
   clock(): number;
   /** The control manifest check of the Features, made once a configuration is chosen. */
   problematic: ProblematicPorts;
+  /**
+   * Hands the container of `configFile` over to the shutdown helper the moment it is chosen, before the checks after the
+   * choice; the command takes it back if it ends without the reload.
+   */
+  handOverChosen?(folder: string, configFile: string): Promise<void>;
   logger: Logger;
 }
 
@@ -258,6 +263,7 @@ export async function commandBeforeReload(
   if (result.choice.kind !== 'chosen') {
     return result;
   }
+  await ports.handOverChosen?.(folder, result.choice.configFile);
   const requested = [
     ...new Set([
       ...result.choice.features,

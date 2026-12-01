@@ -235,6 +235,36 @@ describe('the shutdown helper’s messages (card containers-68)', () => {
     );
   });
 
+  it('F-0417 BR-5 (#3440): a register says it is a hand-over with handover true; false or none is a plain register, and another value is malformed', () => {
+    function register(handover?: unknown): unknown {
+      return readShutdownRequest({
+        type: 'register',
+        connectionId: 'c1',
+        identity: {hostPath: '/w', configFile: '/w/.devcontainer.json'},
+        engine: {dockerPath: 'docker', environment: {}},
+        ...(handover === undefined ? {} : {handover}),
+      });
+    }
+    const plain = {
+      kind: 'request',
+      request: {
+        type: 'register',
+        connectionId: 'c1',
+        identity: {hostPath: '/w', configFile: '/w/.devcontainer.json'},
+        engine: {dockerPath: 'docker', environment: {}},
+      },
+    };
+    deepStrictEqual(
+      [register(), register(false), register(true), register('yes')],
+      [
+        plain,
+        plain,
+        {...plain, request: {...plain.request, handover: true}},
+        {kind: 'malformed', problem: 'register needs handover to be a boolean'},
+      ],
+    );
+  });
+
   it('F-0417 AC-14 (c163-attached-identity): a register for an attached container names the container, and says it does not own with owning false', () => {
     const engine = {dockerPath: 'docker', environment: {}};
     function register(owning?: unknown): unknown {
