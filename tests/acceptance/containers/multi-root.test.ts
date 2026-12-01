@@ -176,6 +176,24 @@ async function dontSave(name: string): Promise<void> {
 }
 
 /**
+ * Whether the notification `text` is in the notification centre of `window`, given a few seconds to appear: the answer
+ * to a notification's button raises its follow-up a moment later, and a read at once can miss it.
+ */
+async function shownAfterAnswer(
+  window: string,
+  text: string,
+): Promise<boolean> {
+  return waitFor(
+    `the notification ${text} in window ${window}`,
+    async () => (await notificationCentre(window)).includes(text),
+    20_000,
+  ).then(
+    () => true,
+    () => false,
+  );
+}
+
+/**
  * Opens `first`, adds `second` to it as the user's Add Folder to Workspace does, and gives the window and the lines
  * its notification centre gained: the window becomes an untitled workspace, and the notification of the roots that
  * carry a configuration follows. A first folder with a configuration shows its own notification, which stays when the
@@ -330,7 +348,7 @@ describe('multi-root workspaces (card coverage-104)', function () {
         "Don't Show Again...",
       );
       const followUp = [
-        (await notificationCentre(window)).includes(WORKSPACE_FOLLOW_UP),
+        await shownAfterAnswer(window, WORKSPACE_FOLLOW_UP),
         await notificationButtons(window, WORKSPACE_FOLLOW_UP),
       ];
       const primaries = (await toastFacts(window))
@@ -543,7 +561,7 @@ describe('multi-root workspaces (card coverage-104)', function () {
         "Don't Show Again...",
       );
       const followUp: [boolean, string[]] = [
-        (await notificationCentre(both.window)).includes(FOLDER_FOLLOW_UP),
+        await shownAfterAnswer(both.window, FOLDER_FOLLOW_UP),
         await notificationButtons(both.window, FOLDER_FOLLOW_UP),
       ];
       await answerNotification(both.window, FOLDER_FOLLOW_UP, 'Current Folder');
