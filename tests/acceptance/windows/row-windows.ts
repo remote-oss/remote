@@ -10,3 +10,22 @@ export function windowsLeftBy(
 ): string[] {
   return openNow.filter(name => name !== 'local' && !openBefore.includes(name));
 }
+
+/** How long closing one window may take, in milliseconds: the close is bounded at 60 s, a second close at 30 s, and a margin. */
+const CLOSE_MILLISECONDS_EACH = 120_000;
+
+/** What the hook needs beyond the closes: reading which windows are open, and printing. */
+const CLOSE_MILLISECONDS_BASE = 30_000;
+
+/** How long the hook may take to close `count` windows: a failed hook makes mocha skip the rest of the launch. */
+export function closeMillisecondsFor(count: number): number {
+  return CLOSE_MILLISECONDS_BASE + CLOSE_MILLISECONDS_EACH * count;
+}
+
+/** The windows of `left` that are still open in `openNow`: the ones a close did not take. */
+export function stillOpenAfter(
+  left: readonly string[],
+  openNow: readonly string[],
+): string[] {
+  return left.filter(name => openNow.includes(name));
+}

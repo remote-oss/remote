@@ -7,10 +7,11 @@
  */
 
 import {closeWindow, openWindowNames} from './harness.ts';
-import {windowsLeftBy} from './row-windows.ts';
-
-/** How long closing the windows of a failed row may take, in milliseconds. */
-const CLOSE_MILLISECONDS = 300_000;
+import {
+  closeMillisecondsFor,
+  stillOpenAfter,
+  windowsLeftBy,
+} from './row-windows.ts';
 
 /** The windows that were open when the row now running began. */
 const before: {open: string[]} = {open: []};
@@ -24,14 +25,21 @@ export const mochaHooks = {
     if (this.currentTest?.state !== 'failed') {
       return;
     }
-    this.timeout(CLOSE_MILLISECONDS);
     const left = windowsLeftBy(before.open, openWindowNames());
+    this.timeout(closeMillisecondsFor(left.length));
     for (const name of left) {
       await closeWindow(name).catch(() => undefined);
     }
-    if (left.length > 0) {
+    const stillOpen = stillOpenAfter(left, openWindowNames());
+    const closed = left.filter(name => !stillOpen.includes(name));
+    if (closed.length > 0) {
       console.log(
-        `acceptance: closed the windows a failed row left: ${left.join(', ')}`,
+        `acceptance: closed the windows a failed row left: ${closed.join(', ')}`,
+      );
+    }
+    if (stillOpen.length > 0) {
+      console.log(
+        `acceptance: windows a failed row left that stay open: ${stillOpen.join(', ')}`,
       );
     }
   },
