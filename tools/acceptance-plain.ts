@@ -478,6 +478,19 @@ export function plainTestsOf(
       measuresDisplay
         ? path.join(root, 'tools', 'acceptance-display-reporter.ts')
         : path.join(root, 'tools', 'acceptance-file-times.ts'),
+      // A failed row of a Dev Containers launch closes the windows it opened, so that its failure cannot cascade.
+      ...(launch.suite.startsWith('containers')
+        ? [
+            '--require',
+            path.join(
+              root,
+              'tests',
+              'acceptance',
+              'windows',
+              'failed-row-hooks.ts',
+            ),
+          ]
+        : []),
       ...(launch.kind === 'plain' && launch.files !== undefined
         ? launch.files
         : ['*.test.ts']
