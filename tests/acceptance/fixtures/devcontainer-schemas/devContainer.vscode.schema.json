@@ -54,7 +54,7 @@
 			"type": "integer",
 			"description": "The port VS Code can use to connect to its backend.",
 			"deprecated": true,
-			"deprecationMessage": "Use 'customizations/vscode/devPort' instead"
+			"deprecationMessage": "Use 'customizations/vscode/devPort' instead (inline copy 3539)"
 		}
 	}
 }
