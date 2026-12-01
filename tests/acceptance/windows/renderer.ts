@@ -4900,18 +4900,32 @@ export async function pressQuickPickBack(name: string): Promise<void> {
   );
 }
 
+/** The modifier bit of Alt in the protocol's key events. */
+const ALT_BIT = 1;
+
 /**
  * Presses the platform's keybinding of the quick input's Back in window `name`: Ctrl+- on macOS, Ctrl+Alt+- on
- * Linux (the win32 chord is a separate card, #3484).
+ * Linux, Alt+LeftArrow on win32, as core's bundle registers it (card #3484's derivation).
  */
 export async function pressQuickPickBackKey(name: string): Promise<void> {
-  await pressStroke(await pageOf(name), name, {
-    key: '-',
-    code: 'Minus',
-    windowsVirtualKeyCode: 189,
-    nativeVirtualKeyCode: 189,
-    modifiers: process.platform === 'darwin' ? CONTROL : ALT_AND_CONTROL,
-  });
+  const platform = process.platform;
+  const stroke: KeyStroke =
+    platform === 'win32'
+      ? {
+          key: 'ArrowLeft',
+          code: 'ArrowLeft',
+          windowsVirtualKeyCode: 37,
+          nativeVirtualKeyCode: 37,
+          modifiers: ALT_BIT,
+        }
+      : {
+          key: '-',
+          code: 'Minus',
+          windowsVirtualKeyCode: 189,
+          nativeVirtualKeyCode: 189,
+          modifiers: platform === 'darwin' ? CONTROL : ALT_AND_CONTROL,
+        };
+  await pressStroke(await pageOf(name), name, stroke);
 }
 
 /** The rows of the multi-select quick pick open in window `name` with the state of each one's checkbox. */
