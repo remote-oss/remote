@@ -197,3 +197,26 @@ export function configFileUriOf(
     scheme: 'file',
   };
 }
+
+/**
+ * What a Windows or macOS host adds to the Reopen in Container notification of a Git repository with a cloneable remote
+ * (F-0708 AC-19, remote-containers#117): the sentence at the end of the message and the link of its last words, to the
+ * page that explains the volumes; on Linux nothing.
+ */
+export function cloneInVolumeNotice(platform: string = process.platform): {
+  sentence: string;
+  links: Array<{text: string; href: string}>;
+} {
+  return platform === 'linux'
+    ? {sentence: '', links: []}
+    : {
+        sentence:
+          ' Or: Clone repository in Docker volume for better I/O performance.',
+        links: [
+          {
+            text: 'better I/O performance',
+            href: 'https://github.com/remote-oss/remote/blob/main/packages/remote-containers/README.md#mount-performance-and-container-volumes',
+          },
+        ],
+      };
+}

@@ -3,6 +3,7 @@ import {
   backLabel,
   caseSensitive,
   containerLabel,
+  cloneInVolumeNotice,
   coreButtons,
   engineMountSourceOf,
   engineSettingsOf,
@@ -221,5 +222,39 @@ describe('the forms of a value on the platform of the run (card #2828)', () => {
       ],
       [{settings: {host: 'tcp://127.0.0.1:59801'}}, {}, {}, {}, {}],
     );
+  });
+});
+
+describe('cloneInVolumeNotice (F-0708 AC-19)', () => {
+  it('#2828: a Windows or macOS host ends the notification with the volume sentence and links its last words', () => {
+    deepStrictEqual(
+      ['win32', 'darwin'].map(platform => cloneInVolumeNotice(platform)),
+      [
+        {
+          sentence:
+            ' Or: Clone repository in Docker volume for better I/O performance.',
+          links: [
+            {
+              text: 'better I/O performance',
+              href: 'https://github.com/remote-oss/remote/blob/main/packages/remote-containers/README.md#mount-performance-and-container-volumes',
+            },
+          ],
+        },
+        {
+          sentence:
+            ' Or: Clone repository in Docker volume for better I/O performance.',
+          links: [
+            {
+              text: 'better I/O performance',
+              href: 'https://github.com/remote-oss/remote/blob/main/packages/remote-containers/README.md#mount-performance-and-container-volumes',
+            },
+          ],
+        },
+      ],
+    );
+  });
+
+  it('#2828: a Linux host adds nothing', () => {
+    deepStrictEqual(cloneInVolumeNotice('linux'), {sentence: '', links: []});
   });
 });

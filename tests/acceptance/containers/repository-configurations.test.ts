@@ -4,6 +4,7 @@
  * pick beside the folder's own files, a multi-root workspace, and the reopen notification.
  */
 
+import {cloneInVolumeNotice} from '../windows/platform-forms.ts';
 import {deepStrictEqual} from 'node:assert';
 import {execFile, execFileSync} from 'node:child_process';
 import {mkdirSync, rmSync, writeFileSync} from 'node:fs';
@@ -408,12 +409,14 @@ describe('configurations outside the repository (card containers-161, F-0302)', 
         path.join('~', underHome ? relative : 'none'),
       ]),
     };
+    const clone = cloneInVolumeNotice();
     const links = [
       {
         text: 'Dev Container configuration',
         href: 'command:remote-containers.openDevContainerFile',
       },
       {text: 'learn more', href: INTRODUCTION},
+      ...clone.links,
     ];
     deepStrictEqual(
       [
@@ -433,8 +436,8 @@ describe('configurations outside the repository (card containers-161, F-0302)', 
           ['env', false],
           ['tilde', false],
         ],
-        [EXTERNAL_NOTICE],
-        [EXTERNAL_NOTICE],
+        [`${EXTERNAL_NOTICE}${clone.sentence}`],
+        [`${EXTERNAL_NOTICE}${clone.sentence}`],
         links,
         links,
       ],
