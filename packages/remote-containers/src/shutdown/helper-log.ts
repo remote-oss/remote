@@ -46,7 +46,8 @@ export const NODE_LOG_FILES: LogFiles = {
 
 /**
  * The helper's `logLine` over `file`: each line with the time `clock` gives, its controls and line ends escaped, so one
- * entry is one line. A write that fails is dropped, since the helper has nowhere else to say so.
+ * entry is one line. A write that fails is dropped, since the helper has nowhere else to say so; a failed append is
+ * tried once more at once, since another reader may hold the file for a moment.
  */
 export function helperLogLine(
   file: string,
@@ -54,14 +55,17 @@ export function helperLogLine(
   clock: () => number,
 ): (line: string) => void {
   return line => {
+    const text = `${new Date(clock()).toISOString()} ${escapeControls(line).replaceAll('\n', '\\n')}\n`;
     try {
       if ((files.size(file) ?? 0) >= HELPER_LOG_BYTES) {
         files.rename(file, `${file}.1`);
       }
-      files.append(
-        file,
-        `${new Date(clock()).toISOString()} ${escapeControls(line).replaceAll('\n', '\\n')}\n`,
-      );
+      try {
+        files.append(file, text);
+      } catch {
+        // The first failure can be a momentary sharing violation; one more try at once.
+        files.append(file, text);
+      }
     } catch {
       // Nothing to tell: the log is the helper's only way to speak.
     }

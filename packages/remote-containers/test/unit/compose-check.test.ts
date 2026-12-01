@@ -43,6 +43,7 @@ function sceneOf(options: {
     commands: [],
   };
   scene.dependencies = {
+    platform: 'linux',
     engineFor: (file): EngineHost => ({
       // eslint-disable-next-line id-length -- the port's method is named run
       run: argv => {
