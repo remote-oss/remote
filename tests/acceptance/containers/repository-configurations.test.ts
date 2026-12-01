@@ -228,8 +228,8 @@ describe('configurations outside the repository (card containers-161, F-0302)', 
         [
           {
             title: true,
-            configFile: file,
-            localFolder: folder,
+            configFile: editorFolderOf(file),
+            localFolder: editorFolderOf(folder),
             seed: 'from the mirrored folder\n',
             mounts: [`${folder} -> /workspaces/${name}`],
             pick: undefined,
