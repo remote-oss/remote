@@ -12,6 +12,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
+import {openStandIn, withBrowser} from './external-browser.ts';
 import {userSettingsFile, variable} from './harness.ts';
 
 /** The folder of the run's recording browser, which the launch puts first on the editor's PATH. */
@@ -24,7 +25,10 @@ function urlsFile(): string {
   return path.join(variable('HARNESS_RUN_FOLDER'), 'browser-urls');
 }
 
-/** Writes the recording `xdg-open` and forgets the addresses it recorded. */
+/**
+ * Writes the recording `xdg-open` and forgets the addresses it recorded. On macOS, where core does not open a link with
+ * `xdg-open`, it also writes the recording `open` and names its application in the user settings.
+ */
 export function installBrowser(): void {
   mkdirSync(browserFolder(), {recursive: true});
   const program = path.join(browserFolder(), 'xdg-open');
@@ -33,6 +37,16 @@ export function installBrowser(): void {
     '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$(dirname "$0")/../browser-urls"\n',
   );
   chmodSync(program, 0o755);
+  if (process.platform === 'darwin') {
+    const open = path.join(browserFolder(), 'open');
+    writeFileSync(open, openStandIn());
+    chmodSync(open, 0o755);
+    const file = userSettingsFile();
+    const current = existsSync(file)
+      ? (JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>)
+      : {};
+    writeFileSync(file, JSON.stringify(withBrowser(current), null, 2));
+  }
   rmSync(urlsFile(), {force: true});
 }
 
