@@ -2610,7 +2610,7 @@ export async function writeSetting(
  * Whether window `name` reads the user setting `settingId` as the write of `value` left it, by the `readsSetting` form
  * of what `settingIn` reports and what the user scope holds.
  */
-export async function windowReadsSetting(
+async function windowReadsSetting(
   name: string,
   settingId: string,
   value: unknown,

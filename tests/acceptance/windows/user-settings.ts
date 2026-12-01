@@ -22,3 +22,27 @@ export function readsSetting(
     (value === null || inUserScope)
   );
 }
+
+/**
+ * What a poll of a window in a wait for a setting waits on: `openBefore` whether the window was open when the poll
+ * began, `read` whether the window's read of the setting completed and what it said (`null` when it did not: its read
+ * failed or its deadline came first), and `openAfter` whether the window is open once the read ends. A window that was
+ * not open when the poll began no longer matters, and neither does a window whose read failed and which is closed
+ * after — it ended; a window that reloaded is still waited for.
+ */
+export function settingPollOutcome(
+  openBefore: boolean,
+  read: boolean | null,
+  openAfter: boolean,
+): 'read' | 'wait' | 'drop' {
+  if (!openBefore) {
+    return 'drop';
+  }
+  if (read === true) {
+    return 'read';
+  }
+  if (read === null && !openAfter) {
+    return 'drop';
+  }
+  return 'wait';
+}
