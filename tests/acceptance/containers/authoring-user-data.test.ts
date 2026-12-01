@@ -12,6 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {activations, openFolderWindow} from '../windows/folder-windows.ts';
+import {posixPath} from '../windows/platform-forms.ts';
 import {
   closeWindow,
   connectedToContainer,
@@ -346,7 +347,9 @@ describe('the location pick and the store of user data (card containers-91)', fu
       );
       deepStrictEqual(
         {
-          slot: readdirSync(slot, {recursive: true}).map(String).sort(),
+          slot: readdirSync(slot, {recursive: true})
+            .map(each => posixPath(String(each)))
+            .sort(),
           marker: readFileSync(path.join(slot, MARKER), 'utf8'),
           workspace: existing(folder, '.devcontainer', '.devcontainer.json'),
           notice: (await notificationCentre(window)).filter(text =>
