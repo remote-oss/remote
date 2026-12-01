@@ -4675,7 +4675,7 @@ export async function typeInFocus(name: string, text: string): Promise<void> {
 }
 
 /** The modifier bits of the protocol's key events. */
-const ALT = 1;
+const ALT_BIT = 1;
 const ALT_AND_CONTROL = 3;
 
 /** The key events' fields of the characters that are not letters, which the keys press by their name. */
@@ -4923,7 +4923,7 @@ export async function pressQuickPickBack(name: string): Promise<void> {
 
 /** The protocol modifier bits the keybinding's modifier names name, so a chord's data reads as its bits. */
 const BACK_MODIFIER_BITS = {
-  ALT,
+  ALT_BIT,
   ALT_AND_CONTROL,
   CONTROL,
 };
