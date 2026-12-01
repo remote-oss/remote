@@ -36,9 +36,9 @@ describe('the remote indicator of a window the moment it connects (card #3473)',
 
   it('#3473: Opening Remote... and an empty or failed read are waited out, and the first other text is given', async () => {
     const window = reading([
+      new Error('no page yet'),
       OPENING_INDICATOR,
       '',
-      new Error('no page yet'),
       OPENING_INDICATOR,
       'SSH: harness',
     ]);
@@ -57,9 +57,27 @@ describe('the remote indicator of a window the moment it connects (card #3473)',
     deepStrictEqual(
       [failure instanceof Error ? failure.message : failure, window.count()],
       [
-        'the remote indicator still reads "Opening Remote..." 1 s after the window connected',
+        'the remote indicator still reads "Opening Remote..." 1 s after the window connected; its readings: "Opening Remote..." from 0 ms (21 reads)',
         21,
       ],
+    );
+  });
+
+  it('#3473: the failure lists each distinct reading with when it first came and how many reads gave it', async () => {
+    const window = reading([
+      OPENING_INDICATOR,
+      OPENING_INDICATOR,
+      '',
+      new Error('no page'),
+      OPENING_INDICATOR,
+    ]);
+    const failure = await indicatorAfterOpening(window.reads, 400).then(
+      () => undefined,
+      (caught: unknown) => caught,
+    );
+    deepStrictEqual(
+      failure instanceof Error ? failure.message : failure,
+      'the remote indicator still reads "Opening Remote..." 0.4 s after the window connected; its readings: "Opening Remote..." from 0 ms (2 reads), "" from 100 ms (2 reads), "Opening Remote..." from 200 ms (5 reads)',
     );
   });
 
