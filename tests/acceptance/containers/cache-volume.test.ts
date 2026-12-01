@@ -412,10 +412,13 @@ function baseOf(look: Look | undefined): {
   };
 }
 
-/** The lines of the server's log files in container `containerId` that tell of extensions, installs and the network, with their file. */
+/**
+ * The lines of the server's log files in container `containerId` that tell of extensions, installs and the network: the
+ * server runs as the container's remote user, so its logs are looked for in every home folder and on the volume.
+ */
 async function serverLogLinesAbout(containerId: string): Promise<string> {
   const dataFolder = editorProduct().serverDataFolderName;
-  const script = `for file in $(find "$HOME/${dataFolder}/data/logs" -type f -name '*.log' 2>/dev/null); do echo "== $file"; grep -i -E 'extension|gallery|install|marketplace|timed out|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|offline|vsix' "$file" | cut -c1-240 | head -80; done`;
+  const script = `files=$(find /home /root /vscode /tmp -path '*${dataFolder}*' -name '*.log' 2>/dev/null | head -30); if [ -z "$files" ]; then echo "no log file below ${dataFolder} in /home, /root, /vscode or /tmp: $(find /home /root /vscode -maxdepth 2 2>/dev/null | head -20 | tr '\\n' ' ')"; fi; for file in $files; do echo "== $file"; grep -i -E 'extension|gallery|install|marketplace|timed out|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|offline|vsix' "$file" | cut -c1-240 | head -80; done`;
   try {
     const {stdout} = await execFileAsync('docker', [
       'exec',
