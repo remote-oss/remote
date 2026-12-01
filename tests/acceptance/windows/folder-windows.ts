@@ -16,13 +16,17 @@ import {
   inWindow,
   isOpen,
   listedPagesNow,
+  readUserSettings,
   rememberNewPage,
   reopenInContainer,
+  settingIn,
+  userScopeHolds,
   variable,
   waitFor,
   windowEvents,
   windowNames,
-  writeUserSetting,
+  windowReadsSetting,
+  writeSetting,
 } from './harness.ts';
 
 const execFileAsync = promisify(execFile);
@@ -152,12 +156,58 @@ export function writeMemoryFile(
   return inWindow(name, 'acceptance.agent.memoryWrite', file, text);
 }
 
-/** Sets a user setting from the local window, or removes it for `undefined`, and waits until the local window reads the result. */
+/**
+ * Sets a user setting from the local window, or removes it for `undefined`, and waits until every open window reads
+ * the result, so that a command in any open window cannot run on the old value (the c74 race of card #3546).
+ */
 export async function setUserSetting(
   settingId: string,
   value: unknown,
 ): Promise<void> {
-  await writeUserSetting(settingId, value, 'local', 30_000);
+  await writeSetting(settingId, value);
+  const names = windowNames().filter(isOpen);
+  try {
+    await waitFor(
+      `every open window to read ${settingId} ${
+        value === undefined ? 'removed' : `as ${JSON.stringify(value)}`
+      }`,
+      async () =>
+        (
+          await Promise.all(
+            names.map(name => windowReadsSetting(name, settingId, value)),
+          )
+        ).every(reads => reads),
+      30_000,
+    );
+  } catch (caught) {
+    // What the windows that did not read hold, and the file's holding, tell a late read from a write that did not land.
+    const behind = (
+      await Promise.all(
+        names.map(async name => {
+          const reads = await windowReadsSetting(name, settingId, value).catch(
+            () => false,
+          );
+          if (reads) {
+            return undefined;
+          }
+          const read = JSON.stringify(
+            await settingIn(name, settingId).catch(() => 'unreadable'),
+          );
+          const inUserScope = await userScopeHolds(name, settingId).catch(
+            () => 'unreadable',
+          );
+          return `${name} reads ${read}, in the user scope: ${String(inUserScope)}`;
+        }),
+      )
+    ).filter((part): part is string => part !== undefined);
+    throw new Error(
+      `${caught instanceof Error ? caught.message : String(caught)}; ${[
+        ...behind,
+        `the user settings file holds ${JSON.stringify(readUserSettings())}`,
+      ].join('; ')}`,
+      {cause: caught},
+    );
+  }
 }
 
 /** Connects a window on a new folder named `label` with `configuration`, and gives the window, its container and the folder; a window that fails to connect is closed. */
