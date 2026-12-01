@@ -1,0 +1,25 @@
+# A probe, on its proof branch only: whether the Ubuntu mirrors the SSH host image builds from answer a hosted runner
+# (#3406, train 140's gate). Never merged.
+name: probe-mirrors
+on:
+  push:
+    branches: ['proof/mirror-probe-*']
+permissions: {}
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Each mirror address over HTTP
+        run: |
+          set -u
+          for host in archive.ubuntu.com security.ubuntu.com; do
+            for ip in $(getent ahostsv4 "$host" | awk '{print $1}' | sort -u); do
+              result=$(curl -s -o /dev/null -w '%{http_code} in %{time_total}s' --max-time 20 -H "Host: $host" "http://$ip/ubuntu/dists/resolute/InRelease" || echo "no answer in 20 s")
+              echo "$host $ip: $result"
+            done
+          done
+      - name: apt-get update in the host image's base
+        run: |
+          docker run --rm ubuntu:26.04@sha256:6a06111c3b0a8600feadb270aec771dc239bf407b25625f93f44ab00e11f4d3c \
+            sh -c 'timeout 240 apt-get update; echo "apt-get update exit $?"' 2>&1 | tail -12
