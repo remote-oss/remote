@@ -924,7 +924,11 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
     });
   });
 
-  it('F-0106 AC-50 (c123-native-dialog): with the editor’s own folder dialog off, Open Folder in Container on an untrusted folder switches the window and shows Opening Remote... before core asks, as with the in-window dialog', async () => {
+  it('F-0106 AC-50 (c123-native-dialog): with the editor’s own folder dialog off, Open Folder in Container on an untrusted folder switches the window and shows Opening Remote... before core asks, as with the in-window dialog', async function () {
+    // The chooser is answered through xdotool on the harness's X11 display, which only the Linux launches have.
+    if (process.platform !== 'linux') {
+      this.skip();
+    }
     await setUserSetting('files.simpleDialog.enable', false);
     try {
       const {shown, folder} = await switchedBeforeCore(
