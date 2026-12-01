@@ -1,3 +1,5 @@
+import path from 'node:path';
+import {existsSync, readFileSync} from 'node:fs';
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
 import {connect, createServer, type AddressInfo, type Server} from 'node:net';
@@ -11,6 +13,7 @@ import {
   reopenStarted,
   waitFor,
   inspectedIn,
+  variable,
 } from '../windows/harness.ts';
 import {
   dialogOf,
@@ -142,6 +145,27 @@ describe('the server listens on the configuration’s devPort (card containers-1
           {cause: caught},
         );
       });
+      const editingPackage = path.join(
+        path.dirname(variable('HARNESS_EDITOR_EXECUTABLE')),
+        'resources',
+        'app',
+        'extensions',
+        'configuration-editing',
+        'package.json',
+      );
+      console.log(
+        `acceptance: c3539 the editor's devcontainer associations: ${JSON.stringify(
+          existsSync(editingPackage)
+            ? (
+                JSON.parse(readFileSync(editingPackage, 'utf8')) as {
+                  contributes?: {jsonValidation?: Array<{fileMatch: unknown; url: string}>};
+                }
+              ).contributes?.jsonValidation?.filter(entry =>
+                JSON.stringify(entry.fileMatch).includes('devcontainer'),
+              )
+            : `no ${editingPackage}`,
+        )}`,
+      );
       const inspected = (await inspectedIn(name, 'json.schemas')) as Record<string, unknown> | null;
       console.log(
         `acceptance: c3539 json.schemas in the window: ${JSON.stringify(
