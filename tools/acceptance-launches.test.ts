@@ -241,6 +241,37 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
+  it('#3545: on macOS every launch has the recording browser named as the editor’s external browser, unless its own settings name another; on the other systems none has the key', () => {
+    const launches = launchesOf(REPOSITORY_ROOT);
+    const first = launches[0];
+    if (first === undefined) {
+      throw new Error('the table has no launch');
+    }
+    const own: Launch = {
+      ...first,
+      settings: {'workbench.externalBrowser': 'chrome'},
+    };
+    deepStrictEqual(
+      [
+        launches.filter(
+          launch =>
+            settingsOfLaunch(launch, 'darwin')['workbench.externalBrowser'] !==
+              'acceptance-browser' &&
+            launch.settings?.['workbench.externalBrowser'] === undefined,
+        ).length,
+        settingsOfLaunch(own, 'darwin')['workbench.externalBrowser'],
+        launches.filter(
+          launch =>
+            settingsOfLaunch(launch, 'linux')['workbench.externalBrowser'] !==
+              undefined ||
+            settingsOfLaunch(launch, 'win32')['workbench.externalBrowser'] !==
+              undefined,
+        ).length,
+      ],
+      [0, 'chrome', 0],
+    );
+  });
+
   it('tooling-53: every launch has one group from the table, and every group has a launch', () => {
     const launches = launchesOf(REPOSITORY_ROOT);
     function groupOf(label: string): string {

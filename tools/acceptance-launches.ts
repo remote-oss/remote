@@ -7,6 +7,10 @@ import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {PASSKEY_VARIANTS, passkeyCopies} from './acceptance-keys.ts';
 import type {HostBase} from './host-variants.ts';
+import {
+  BROWSER_NAME,
+  BROWSER_SETTING,
+} from '../tests/acceptance/windows/external-browser.ts';
 
 /** The window the remote launches open: the harness host's home folder over `ssh-remote`. */
 const REMOTE_FOLDER_URI = 'vscode-remote://ssh-remote+harness/home/harness';
@@ -2058,9 +2062,12 @@ const TERMINAL_RENDERER_SETTING = 'terminal.integrated.gpuAcceleration';
 /** The user settings a launch gets: the terminal's renderer, the editor's no update checks of a plain launch, its own, the window port range of a launch of the `ssh` group that is not an exception, and the engine's `dev.containers.dockerPath` of a launch that has one. */
 export function settingsOfLaunch(
   launch: Launch,
+  platform: NodeJS.Platform = process.platform,
 ): Readonly<Record<string, unknown>> {
   const own: Record<string, unknown> = {
     [TERMINAL_RENDERER_SETTING]: 'off',
+    // On macOS core opens a link through LaunchServices unless this names the recording browser (#3545).
+    ...(platform === 'darwin' ? {[BROWSER_SETTING]: BROWSER_NAME} : {}),
     ...(launch.kind === 'plain' && launch.client !== 'vscode'
       ? NO_UPDATE_CHECKS
       : {}),
