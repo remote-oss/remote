@@ -31,12 +31,21 @@ if [ -n "$mirror" ]; then
     *) echo "apt-fetch: $mirror is not an official Ubuntu mirror" >&2; exit 1 ;;
   esac
   mirror=${mirror%/}
+  # A mirror of the archive (/ubuntu) stands in for archive and security.ubuntu.com, one of the ports
+  # (/ubuntu-ports, the other architectures') for ports.ubuntu.com: the two hold different architectures.
+  rest=${mirror#*://}
+  case "$rest" in
+    */*) archive=/${rest#*/} ;;
+    *) archive= ;;
+  esac
+  case "$archive:$host" in
+    /ubuntu:*) pattern='https?://(archive|security)\.ubuntu\.com/ubuntu/?' ;;
+    /ubuntu-ports:ports.ubuntu.com) pattern='https?://ports\.ubuntu\.com/ubuntu-ports/?' ;;
+    *) echo "apt-fetch: $mirror is not an official Ubuntu mirror's archive" >&2; exit 1 ;;
+  esac
   for file in "$sources/sources.list" "$sources"/sources.list.d/*.list "$sources"/sources.list.d/*.sources; do
     [ -f "$file" ] || continue
-    sed -i -E \
-      -e "s#https?://(archive|security)\.ubuntu\.com/ubuntu/?#$mirror/#g" \
-      -e "s#https?://ports\.ubuntu\.com/ubuntu-ports/?#$mirror/#g" \
-      "$file"
+    sed -i -E -e "s#$pattern#$mirror/#g" "$file"
   done
   echo "apt-fetch: the Ubuntu sources point at $mirror"
 fi

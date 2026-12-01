@@ -63,7 +63,17 @@ const UBUNTU_SOURCES = [
 const BIONIC_LIST =
   'deb http://archive.ubuntu.com/ubuntu/ bionic main\ndeb http://security.ubuntu.com/ubuntu/ bionic-security main\n';
 
-/** A machine whose apt folder holds both images' sources. */
+/** The deb822 sources of an arm64 image, on ports.ubuntu.com. */
+const PORTS_SOURCES = [
+  'Types: deb',
+  'URIs: https://ports.ubuntu.com/ubuntu-ports/',
+  'Suites: resolute resolute-updates resolute-security',
+  'Architectures: arm64',
+  'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg',
+  '',
+].join('\n');
+
+/** A machine whose apt folder holds both images' sources and an arm64 image's ports sources. */
 function aptMachine(): Machine {
   return buildMachine(
     'apt-fetch-',
@@ -72,6 +82,7 @@ function aptMachine(): Machine {
     {
       'sources.list.d/ubuntu.sources': UBUNTU_SOURCES,
       'sources.list': BIONIC_LIST,
+      'sources.list.d/ports.sources': PORTS_SOURCES,
     },
     'ID=ubuntu\n',
   );
@@ -84,6 +95,7 @@ function fetchRun(environment: Readonly<Record<string, string>>): {
   calls: string[];
   sources: string;
   list: string;
+  ports: string;
 } {
   const machine = aptMachine();
   try {
@@ -101,6 +113,10 @@ function fetchRun(environment: Readonly<Record<string, string>>): {
         'utf8',
       ),
       list: readFileSync(path.join(machine.aptFolder, 'sources.list'), 'utf8'),
+      ports: readFileSync(
+        path.join(machine.aptFolder, 'sources.list.d', 'ports.sources'),
+        'utf8',
+      ),
     };
   } finally {
     removeMachine(machine);
@@ -206,11 +222,38 @@ describe('apt-fetch.sh: the mirror (#3406)', () => {
     );
   });
 
+  it("#3406: an archive mirror (/ubuntu) leaves an arm64 image's ports.ubuntu.com line as it is", () => {
+    const outcome = fetchRun({
+      UBUNTU_MIRROR: 'http://azure.archive.ubuntu.com/ubuntu',
+    });
+    deepStrictEqual([outcome.status, outcome.ports], [0, PORTS_SOURCES]);
+  });
+
+  it('#3406: a ports mirror (/ubuntu-ports) replaces only the ports.ubuntu.com line, and leaves archive and security as they are', () => {
+    const outcome = fetchRun({
+      UBUNTU_MIRROR: 'http://ports.ubuntu.com/ubuntu-ports/',
+    });
+    deepStrictEqual(
+      [outcome.status, outcome.sources, outcome.list, outcome.ports],
+      [
+        0,
+        UBUNTU_SOURCES,
+        BIONIC_LIST,
+        PORTS_SOURCES.replace(
+          'https://ports.ubuntu.com/ubuntu-ports/',
+          'http://ports.ubuntu.com/ubuntu-ports/',
+        ),
+      ],
+    );
+  });
+
   it('#3406: a mirror that is not an official Ubuntu one ends the step before any apt call, with the sources as they were', () => {
     const outcomes = [
       'http://mirror.example.com/ubuntu/',
       'http://example.com/x.archive.ubuntu.com/ubuntu/',
       'ftp://archive.ubuntu.com/ubuntu/',
+      'http://azure.archive.ubuntu.com/debian/',
+      'http://us.archive.ubuntu.com/ubuntu-ports/',
     ].map(mirror => {
       const outcome = fetchRun({UBUNTU_MIRROR: mirror});
       return [
@@ -219,10 +262,9 @@ describe('apt-fetch.sh: the mirror (#3406)', () => {
         outcome.sources === UBUNTU_SOURCES,
       ];
     });
-    deepStrictEqual(outcomes, [
-      [1, [], true],
-      [1, [], true],
-      [1, [], true],
-    ]);
+    deepStrictEqual(
+      outcomes,
+      Array.from({length: 5}, () => [1, [], true]),
+    );
   });
 });
