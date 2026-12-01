@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import {userIdSyncs} from '../windows/platform-forms.ts';
 import {execFile} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
@@ -45,12 +46,7 @@ const execFileAsync = promisify(execFile);
 const HOST_UID = process.getuid?.() ?? 1000;
 const HOST_GID = process.getgid?.() ?? 1000;
 
-/**
- * Whether the CLI syncs an account to the host's ids on this platform: it does on Linux only (CLI 0.89.0 returns no
- * sync on any other platform but macOS with its option, which this suite does not set). On any other platform the
- * account keeps the ids the image gave it and no `-uid` image is made.
- */
-const SYNCS = process.platform === 'linux';
+const SYNCS = userIdSyncs();
 
 /** An account id that is neither the host's nor one the run's image uses. */
 const OTHER_ID = 4711;

@@ -229,3 +229,12 @@ export function cloneInVolumeNotice(platform: string = process.platform): {
 export function reuseMilliseconds(platform: string = process.platform): number {
   return platform === 'win32' ? 8000 : 2000;
 }
+
+/**
+ * Whether the dev container CLI syncs the container account to the host's user and group ids on `platform`: it does on
+ * Linux only (CLI 0.89.0 returns no sync on any other platform but macOS with its option, which the suites do not set),
+ * so elsewhere the account keeps the ids the image gave it and no `-uid` image is made.
+ */
+export function userIdSyncs(platform: string = process.platform): boolean {
+  return platform === 'linux';
+}

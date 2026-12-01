@@ -9,6 +9,7 @@ import {
   engineSettingsOf,
   engineSuffix,
   reuseMilliseconds,
+  userIdSyncs,
   configFileUriOf,
   folderUriOf,
   posixPath,
@@ -265,6 +266,15 @@ describe('reuseMilliseconds (#2828)', () => {
     deepStrictEqual(
       ['linux', 'darwin', 'win32'].map(platform => reuseMilliseconds(platform)),
       [2000, 2000, 8000],
+    );
+  });
+});
+
+describe('userIdSyncs (#2828)', () => {
+  it('#2828: the CLI syncs the account to the host ids on Linux only', () => {
+    deepStrictEqual(
+      ['linux', 'darwin', 'win32'].map(platform => userIdSyncs(platform)),
+      [true, false, false],
     );
   });
 });

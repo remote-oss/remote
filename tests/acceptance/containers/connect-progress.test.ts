@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import {hostProcessIdsHolding} from '../windows/host-processes.ts';
 import {execFile} from 'node:child_process';
 import path from 'node:path';
 import {promisify} from 'node:util';
@@ -88,20 +89,6 @@ async function flowOf(name: string, connect: () => Promise<void>) {
     ),
     stepInLog: lines.includes('Starting container'),
   };
-}
-
-/** The ids of the host's processes whose command line holds `needle`: the image build of a folder holds the folder's image tag. */
-async function buildersOf(needle: string): Promise<number[]> {
-  try {
-    const {stdout} = await promisify(execFile)('pgrep', ['-f', needle]);
-    return stdout
-      .split('\n')
-      .filter(line => line !== '')
-      .map(Number)
-      .filter(processId => processId !== process.pid);
-  } catch {
-    return [];
-  }
 }
 
 /** Whether the process `processId` still runs. */
@@ -367,7 +354,7 @@ describe('F-0408 the connect progress (card containers-53)', function () {
           : true,
       );
       const building = await eventually('the build to start', async () => {
-        const found = await buildersOf('vsc-c53-reload');
+        const found = await hostProcessIdsHolding('vsc-c53-reload');
         return found.length > 0 ? found : undefined;
       });
       await reloadWindow(name);
@@ -379,7 +366,7 @@ describe('F-0408 the connect progress (card containers-53)', function () {
       const rebuilding = await eventually(
         'the build to start again',
         async () => {
-          const found = (await buildersOf('vsc-c53-reload')).filter(
+          const found = (await hostProcessIdsHolding('vsc-c53-reload')).filter(
             processId => !building.includes(processId),
           );
           return found.length > 0 ? found : undefined;
