@@ -54,14 +54,13 @@ export function preReloadNoticeFor(readMilliseconds: number): PreReloadNotice {
 }
 
 /**
- * Whether a row that samples the notice must have seen it: the read was long enough for the notice to be expected and
- * to have been up for long enough to be sampled.
+ * Whether a row that samples the notice must have seen it: the notice, shown after half a second of the read, has been
+ * up for long enough to be sampled.
  */
 export function preReloadNoticeSampled(readMilliseconds: number): boolean {
   return (
-    preReloadNoticeFor(readMilliseconds) === 'expected' &&
     readMilliseconds - PRE_RELOAD_NOTICE_MILLISECONDS >=
-      PRE_RELOAD_NOTICE_SAMPLED_MILLISECONDS
+    PRE_RELOAD_NOTICE_SAMPLED_MILLISECONDS
   );
 }
 

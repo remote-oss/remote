@@ -118,8 +118,9 @@ describe('the forms of a value on the platform of the run (card #2828)', () => {
         ]),
         readMillisecondsOf(['Reading configuration: 12 s']),
         readMillisecondsOf(['x Reading configuration: 12 ms']),
+        readMillisecondsOf(['Reading configuration: 12 ms later']),
       ],
-      [undefined, undefined, 607, undefined, undefined],
+      [undefined, undefined, 607, undefined, undefined, undefined],
     );
   });
 
