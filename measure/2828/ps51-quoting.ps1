@@ -10,7 +10,7 @@ $folders = @("it's", "O$([char]0x2019)Brien", "back``tick", "plain")
 "Windows PowerShell $($PSVersionTable.PSVersion) on build $([Environment]::OSVersion.Version)"
 foreach ($folder in $folders) {
   $dir = Join-Path $root $folder
-  New-Item -ItemType Directory -Force -LiteralPath $dir | Out-Null
+  [void][IO.Directory]::CreateDirectory($dir)
   $engine = Join-Path $dir 'engine.bat'
   Set-Content -LiteralPath $engine -Value '@echo engine got: %*' -Encoding Ascii
   $json = node measure/2828/ps51-command.ts $engine
