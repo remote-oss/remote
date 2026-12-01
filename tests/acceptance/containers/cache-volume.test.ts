@@ -7,6 +7,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -17,6 +18,7 @@ import {
   closeWindow,
   connectedToContainer,
   containersLog,
+  containersLogSince,
   devContainerFolder,
   devContainersOf,
   editorProduct,
@@ -423,56 +425,105 @@ function baseOf(look: Look | undefined): {
   };
 }
 
-/** The connect of a folder whose cache holds an archive of the right platform that `kind` of damage has spoilt: F-0503 AC-55's dialog, the cache dropped, and a Retry that downloads the right one and connects. */
-async function damagedCacheConnect(kind: keyof typeof DAMAGES): Promise<void> {
+/** The address the run's download host serves the server archives from. */
+function workingDownloadSource(): string {
+  return `${variable('HARNESS_DOWNLOADS_LOCAL')}/ok`;
+}
+
+/** The address nothing listens on, which makes every download fail at once. */
+const BLOCKED_DOWNLOAD_SOURCE = 'http://127.0.0.1:1/ok';
+
+/**
+ * Plants an archive of the right platform that `kind` of damage has spoilt in the cache and opens a folder's container
+ * (F-0503 AC-55): a download that works replaces the entry and the window connects with a working server, one
+ * download, no dialog; with the download source blocked the attempt ends in the dialog S034 and its three buttons, no
+ * connection, the container running.
+ */
+async function damagedCacheConnect(
+  kind: keyof typeof DAMAGES,
+  blocked: boolean,
+): Promise<void> {
   const damage = DAMAGES[kind];
   await docker('volume', 'rm', '--force', 'vscode');
   const planted = cachedArchiveOf('linux-x64');
   mkdirSync(path.dirname(planted), {recursive: true});
   writeFileSync(planted, damage(readFileSync(pinnedArchive('linux-x64'))));
-  const folder = devContainerFolder(`c130-${kind}-cache`, {
-    name: `Cache ${kind}`,
-    image: GLIBC_IMAGE,
-  });
+  const folder = devContainerFolder(
+    `c130-${kind}-${blocked ? 'blocked' : 'cache'}`,
+    {
+      name: `Cache ${kind}`,
+      image: GLIBC_IMAGE,
+    },
+  );
+  if (blocked) {
+    await setUserSetting(
+      'remote.serverDownloadBaseUrl',
+      BLOCKED_DOWNLOAD_SOURCE,
+    );
+  }
   try {
     const name = await openFolderWindow(folder);
-    await reopenStarted(name);
-    const dialog = await waitForDialog(name, 60_000);
-    const goneAtDialog = !existsSync(planted);
+    const mark = containersLog().length;
     const before = downloadRequests().length;
-    await answerDialog(name, 'Retry');
-    await connectedToContainer(name);
-    const [containerId = ''] = await devContainersOf(folder);
-    const requests = downloadRequests().slice(before);
-    deepStrictEqual(
-      {
-        dialog: [dialog.details, [...dialog.buttons].sort()],
-        goneAtDialog,
-        nodeRuns: (
-          await docker(
-            'exec',
-            containerId,
-            'sh',
-            '-c',
-            '"$(dirname "$(readlink -f "$HOME"/.*-server*/bin/*/node)")"/node --version',
-          )
-        ).startsWith('v'),
-        downloaded: requests.filter(line => line.includes('linux-x64')).length,
-        cacheRefilled: existsSync(planted),
-      },
-      {
-        dialog: [
-          S034,
-          ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
-        ],
-        goneAtDialog: true,
-        nodeRuns: true,
-        downloaded: 1,
-        cacheRefilled: true,
-      },
-    );
+    if (blocked) {
+      await reopenStarted(name);
+      const dialog = await waitForDialog(name, 60_000);
+      const [containerId = ''] = await devContainersOf(folder);
+      deepStrictEqual(
+        {
+          dialog: [dialog.details, [...dialog.buttons].sort()],
+          serverStarted: containersLogSince(mark).some(
+            line => line === 'Starting VS Code Server',
+          ),
+          status: (
+            await docker('inspect', '-f', '{{.State.Status}}', containerId)
+          ).trim(),
+        },
+        {
+          dialog: [
+            S034,
+            ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
+          ],
+          serverStarted: false,
+          status: 'running',
+        },
+      );
+    } else {
+      await reopenInContainer(name);
+      const [containerId = ''] = await devContainersOf(folder);
+      deepStrictEqual(
+        {
+          dialog: await dialogOf(name),
+          nodeRuns: (
+            await docker(
+              'exec',
+              containerId,
+              'sh',
+              '-c',
+              '"$(dirname "$(readlink -f "$HOME"/.*-server*/bin/*/node)")"/node --version',
+            )
+          ).startsWith('v'),
+          downloaded: downloadRequests()
+            .slice(before)
+            .filter(line => line.includes('linux-x64')).length,
+          cacheSize: statSync(planted).size,
+        },
+        {
+          dialog: undefined,
+          nodeRuns: true,
+          downloaded: 1,
+          cacheSize: statSync(pinnedArchive('linux-x64')).size,
+        },
+      );
+    }
     await closeWindow(name);
   } finally {
+    if (blocked) {
+      await setUserSetting(
+        'remote.serverDownloadBaseUrl',
+        workingDownloadSource(),
+      );
+    }
     await removeContainers(folder);
   }
 }
@@ -1287,12 +1338,16 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
     }
   });
 
-  it('F-0503 AC-55 (c130-truncated-cache): a cached archive of the right platform that is truncated fails the connect with F-0410’s dialog and its three buttons, is removed, and Retry downloads the right one and connects', async () => {
-    await damagedCacheConnect('truncated');
+  it('F-0503 AC-55 (c130-truncated-cache): a cached archive of the right platform that is truncated is replaced by a download that works, and the window connects with a working server', async () => {
+    await damagedCacheConnect('truncated', false);
   });
 
-  it('F-0503 AC-55 (c130-corrupt-cache): a cached archive of the right platform that is corrupt fails the connect with F-0410’s dialog and its three buttons, is removed, and Retry downloads the right one and connects', async () => {
-    await damagedCacheConnect('corrupt');
+  it('F-0503 AC-55 (c130-corrupt-cache): a cached archive of the right platform that is corrupt is replaced by a download that works, and the window connects with a working server', async () => {
+    await damagedCacheConnect('corrupt', false);
+  });
+
+  it('F-0503 AC-55 (c130-truncated-blocked): a truncated cached archive and a download source nothing listens on end in F-0410’s dialog and its three buttons, with no connection and the container running', async () => {
+    await damagedCacheConnect('truncated', true);
   });
 
   it('tooling-77 (reset-removes): a reset leaves no dev.containers.cacheVolume key in the user settings', async () => {
