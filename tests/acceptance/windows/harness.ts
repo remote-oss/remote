@@ -25,6 +25,7 @@ import {
   restoreRoute as restoreRouteOf,
   type RouteCut,
 } from '../../../tools/acceptance-network.ts';
+import {productFileOf} from '../../../tools/acceptance-cli-editor.ts';
 import {runCommand} from '../../../tools/command-runner.ts';
 import {oneTimeCode} from '../../../tools/one-time-code.ts';
 import {filesHolding} from '../../../tools/secret-search.ts';
@@ -45,6 +46,7 @@ import {
 import {commandEventLines} from './agent-events.ts';
 import {
   holdingText,
+  stoppedBeforeAnswer,
   unfinishedCommands,
   windowFolderOf,
 } from './agent-standing.ts';
@@ -738,6 +740,9 @@ export async function startInWindow(
   );
 }
 
+/** A command the window's agent took and then could not answer, because its extension host ended first. */
+class AgentStoppedError extends Error {}
+
 /** Has window `name` run a command; resolves on `done` and fails, naming the window and the command, on `failed`. */
 export async function inWindow(
   name: string,
@@ -765,8 +770,15 @@ export async function inWindow(
           ),
         () => windowEvents(name).slice(-5),
       )})`,
-    () => concerning().some(each => each.event !== 'accepted'),
+    () =>
+      concerning().some(each => each.event !== 'accepted') ||
+      stoppedBeforeAnswer(windowEvents(name), commandId),
   );
+  if (stoppedBeforeAnswer(windowEvents(name), commandId)) {
+    throw new AgentStoppedError(
+      `window ${name}'s agent stopped before it finished ${command}`,
+    );
+  }
   const failed = concerning().find(each => each.event === 'failed');
   if (failed !== undefined) {
     throw new Error(
@@ -814,8 +826,13 @@ export async function runShellTask(
 /** The names of window `name`'s terminals, in order, as a `terminalNames` event listed them. */
 export async function terminalNames(name: string): Promise<string[]> {
   return (
-    (await reported(name, 'terminalNames', 'acceptance.agent.terminalNames'))
-      ?.names ?? []
+    (
+      await readOnlyReport(
+        name,
+        'terminalNames',
+        'acceptance.agent.terminalNames',
+      )
+    )?.names ?? []
   );
 }
 
@@ -825,7 +842,7 @@ export async function untitledDocuments(
 ): Promise<UntitledDocument[]> {
   return (
     (
-      await reported(
+      await readOnlyReport(
         name,
         'untitledDocuments',
         'acceptance.agent.untitledDocuments',
@@ -1323,15 +1340,7 @@ export interface EditorProduct {
 /** The facts of the launch's editor, read from its product.json. */
 export function editorProduct(): EditorProduct {
   return JSON.parse(
-    readFileSync(
-      path.join(
-        path.dirname(variable('HARNESS_EDITOR_EXECUTABLE')),
-        'resources',
-        'app',
-        'product.json',
-      ),
-      'utf8',
-    ),
+    readFileSync(productFileOf(variable('HARNESS_EDITOR_EXECUTABLE')), 'utf8'),
   ) as EditorProduct;
 }
 
@@ -1803,6 +1812,25 @@ async function reported(
     .at(-1);
 }
 
+/** As `reported`, for a command that only reports: asked again when the window's extension host ended under the ask. */
+async function readOnlyReport(
+  name: string,
+  event: AgentEvent['event'],
+  command: string,
+  ...parameters: unknown[]
+): Promise<AgentEvent | undefined> {
+  const deadline = Date.now() + WAIT_MILLISECONDS;
+  for (;;) {
+    try {
+      return await reported(name, event, command, ...parameters);
+    } catch (caught) {
+      if (!(caught instanceof AgentStoppedError) || Date.now() > deadline) {
+        throw caught;
+      }
+    }
+  }
+}
+
 /**
  * Has window `name` open the link `text`, as a link a user clicks does, `{scheme}` standing for the editor's own scheme,
  * and gives the link's whole text once it is handed to the editor, without waiting for the editor's own confirmation.
@@ -1875,7 +1903,7 @@ export async function environmentOf(
   variableName: string,
 ): Promise<string | null> {
   const value = (
-    await reported(
+    await readOnlyReport(
       name,
       'environment',
       'acceptance.agent.environment',
@@ -1909,7 +1937,7 @@ export async function callCommand(
 
 /** Has window `name` report its state once, and gives that report. */
 function reportedState(name: string): Promise<AgentEvent | undefined> {
-  return reported(name, 'state', 'acceptance.agent.state');
+  return readOnlyReport(name, 'state', 'acceptance.agent.state');
 }
 
 /** The commands window `name` has registered whose ids start with `prefix`, sorted. */
@@ -1918,8 +1946,14 @@ export async function commandsOf(
   prefix: string,
 ): Promise<string[]> {
   return (
-    (await reported(name, 'commands', 'acceptance.agent.commands', prefix))
-      ?.commandIds ?? []
+    (
+      await readOnlyReport(
+        name,
+        'commands',
+        'acceptance.agent.commands',
+        prefix,
+      )
+    )?.commandIds ?? []
   );
 }
 
@@ -1951,7 +1985,7 @@ function extensionReport(
   name: string,
   extensionId: string,
 ): Promise<AgentEvent | undefined> {
-  return reported(
+  return readOnlyReport(
     name,
     'extension',
     'acceptance.agent.extensionPresent',
@@ -2466,7 +2500,7 @@ export interface TerminalFacts {
  * active terminal answers at once with no text, and a step that does not finish in 10 s is named.
  */
 export async function terminalFacts(name: string): Promise<TerminalFacts> {
-  const event = await reported(
+  const event = await readOnlyReport(
     name,
     'terminalBuffer',
     'acceptance.agent.terminalBuffer',
@@ -2487,8 +2521,13 @@ export async function terminalBuffer(name: string): Promise<string> {
 /** The folders and workspaces of the editor's Open Recent list, as window `name` reads them from the main process. */
 export async function recentlyOpenedIn(name: string): Promise<RecentEntry[]> {
   return (
-    (await reported(name, 'recentlyOpened', 'acceptance.agent.recentlyOpened'))
-      ?.recent ?? []
+    (
+      await readOnlyReport(
+        name,
+        'recentlyOpened',
+        'acceptance.agent.recentlyOpened',
+      )
+    )?.recent ?? []
   );
 }
 
@@ -2498,7 +2537,7 @@ export async function settingIn(
   settingId: string,
 ): Promise<unknown> {
   return (
-    await reported(name, 'setting', 'acceptance.agent.setting', settingId)
+    await readOnlyReport(name, 'setting', 'acceptance.agent.setting', settingId)
   )?.value;
 }
 
@@ -2508,8 +2547,14 @@ export async function inspectedIn(
   settingId: string,
 ): Promise<unknown> {
   return (
-    (await reported(name, 'setting', 'acceptance.agent.setting', settingId))
-      ?.inspected ?? null
+    (
+      await readOnlyReport(
+        name,
+        'setting',
+        'acceptance.agent.setting',
+        settingId,
+      )
+    )?.inspected ?? null
   );
 }
 
@@ -2519,16 +2564,28 @@ export async function userScopeHolds(
   settingId: string,
 ): Promise<boolean> {
   return (
-    (await reported(name, 'setting', 'acceptance.agent.setting', settingId))
-      ?.inUserScope === true
+    (
+      await readOnlyReport(
+        name,
+        'setting',
+        'acceptance.agent.setting',
+        settingId,
+      )
+    )?.inUserScope === true
   );
 }
 
 /** The value the user's settings hold for the setting `settingId`, as window `name` reads it: the user's own, not merged with the setting's default; null for none. */
 async function userValueIn(name: string, settingId: string): Promise<unknown> {
   return (
-    (await reported(name, 'setting', 'acceptance.agent.setting', settingId))
-      ?.userValue ?? null
+    (
+      await readOnlyReport(
+        name,
+        'setting',
+        'acceptance.agent.setting',
+        settingId,
+      )
+    )?.userValue ?? null
   );
 }
 
@@ -2582,14 +2639,15 @@ export async function settingDefaultIn(
   settingId: string,
 ): Promise<unknown> {
   return (
-    await reported(name, 'setting', 'acceptance.agent.setting', settingId)
+    await readOnlyReport(name, 'setting', 'acceptance.agent.setting', settingId)
   )?.defaultValue;
 }
 
 /** The ports window `name` forwards, as the editor lists them; a forward of the SSH configuration is not among them. */
 export async function tunnelsOf(name: string): Promise<ForwardedTunnel[]> {
   return (
-    (await reported(name, 'tunnels', 'acceptance.agent.tunnels'))?.tunnels ?? []
+    (await readOnlyReport(name, 'tunnels', 'acceptance.agent.tunnels'))
+      ?.tunnels ?? []
   );
 }
 
@@ -2888,7 +2946,12 @@ export async function batchLogin(alias: string): Promise<boolean> {
 /** The text of the active text editor of window `name`, or null when it has none. */
 export async function activeEditorTextOf(name: string): Promise<string | null> {
   return (
-    (await reported(name, 'editorText', 'acceptance.agent.activeEditorText'))
-      ?.message ?? null
+    (
+      await readOnlyReport(
+        name,
+        'editorText',
+        'acceptance.agent.activeEditorText',
+      )
+    )?.message ?? null
   );
 }

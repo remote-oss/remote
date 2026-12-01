@@ -4933,6 +4933,20 @@ export async function pressQuickPickBack(name: string): Promise<void> {
   );
 }
 
+/**
+ * Presses the platform's keybinding of the quick input's Back in window `name`: Ctrl+- on macOS, Ctrl+Alt+- on
+ * Linux (the win32 chord is a separate card, #3484).
+ */
+export async function pressQuickPickBackKey(name: string): Promise<void> {
+  await pressStroke(await pageOf(name), name, {
+    key: '-',
+    code: 'Minus',
+    windowsVirtualKeyCode: 189,
+    nativeVirtualKeyCode: 189,
+    modifiers: process.platform === 'darwin' ? CONTROL : ALT_AND_CONTROL,
+  });
+}
+
 /** The rows of the multi-select quick pick open in window `name` with the state of each one's checkbox. */
 export async function quickPickChecks(
   name: string,
