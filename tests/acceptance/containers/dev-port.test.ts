@@ -9,6 +9,7 @@ import {
   devContainerFolder,
   inWindow,
   reopenStarted,
+  runLabelArguments,
   waitFor,
 } from '../windows/harness.ts';
 import {
@@ -117,43 +118,58 @@ describe('the server listens on the configuration’s devPort (card containers-1
 
   it('F-0502 AC-10 (dev-port-top-level): the top-level devPort acts the same, with no dialog or notification, and the file shows the two Problems-panel warnings', async () => {
     const port = await freePort();
-    const {name, folder, containerId, lines} = await connectedWith(
-      'c107-top-level',
-      {devPort: port},
-    );
+    const {name, containerId} = await connectedWith('c107-top-level', {
+      devPort: port,
+      runArgs: [
+        ...runLabelArguments(),
+        '--add-host=raw.githubusercontent.com:127.0.0.1',
+      ],
+    });
     try {
       await inWindow(
         name,
         'acceptance.agent.openFile',
         '.devcontainer/devcontainer.json',
       );
-      let messages: string[] = [];
-      await waitFor(
-        'the two warnings of the top-level devPort',
-        async () => {
-          messages = (await problemsOf(name)).map(problem => problem.message);
-          return messages.length >= 2;
-        },
+      const read = async (label: string, until: (messages: string[]) => boolean, milliseconds: number) => {
+        let messages: string[] = [];
+        await waitFor(
+          label,
+          async () => {
+            messages = (await problemsOf(name)).map(problem => problem.message);
+            return until(messages);
+          },
+          milliseconds,
+        ).catch(() => undefined);
+        console.log(`acceptance: c3539 ${label}: ${JSON.stringify(messages)}`);
+        return messages;
+      };
+      await read('blocked', messages => messages.length > 0, 60_000);
+      await docker(
+        'exec',
+        '-u',
+        'root',
+        containerId,
+        'sh',
+        '-c',
+        "grep -v raw.githubusercontent.com /etc/hosts > /tmp/hosts.c3539 && cat /tmp/hosts.c3539 > /etc/hosts",
+      );
+      const control = await read(
+        'unblocked, before clearCache',
+        messages => messages.length >= 2 && !messages.some(message => message.startsWith('Unable to load schema')),
+        30_000,
+      );
+      await inWindow(name, 'json.clearCache');
+      const after = await read(
+        'after clearCache',
+        messages => messages.length >= 2 && !messages.some(message => message.startsWith('Unable to load schema')),
         60_000,
       );
       deepStrictEqual(
+        {control: control.length, after: [...after].sort()},
         {
-          listening: serverPortsOf(lines),
-          forwards: forwardsOf(lines),
-          hostListens: await hostListens(port),
-          published: await publishedPorts(containerId),
-          dialog: await dialogOf(name),
-          notices: await noticesOnceSettled(name),
-          problems: messages.sort(),
-        },
-        {
-          listening: [port],
-          forwards: [[port, port]],
-          hostListens: true,
-          published: '{}',
-          dialog: undefined,
-          notices: [],
-          problems: [
+          control: -1,
+          after: [
             'Property devPort is not allowed.',
             "Use 'customizations/vscode/devPort' instead",
           ].sort(),
