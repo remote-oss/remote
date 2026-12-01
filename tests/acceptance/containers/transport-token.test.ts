@@ -1,8 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
-import {execFile} from 'node:child_process';
 import {mkdirSync, readdirSync, rmSync, statSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
-import {promisify} from 'node:util';
 import {
   closeWindow,
   connectedToContainer,
@@ -16,12 +14,11 @@ import {notificationCentre} from '../windows/renderer.ts';
 import {
   connectedWindow,
   docker,
+  listeningAddresses,
   logSince,
   serverProcessesOf,
   SETTLE_MILLISECONDS,
 } from './resolve-support.ts';
-
-const execFileAsync = promisify(execFile);
 
 /** The path of every non-empty file named `fileName` below `folder` on this machine, walked by the harness's own file tools, which every platform has. */
 function nonEmptyFiles(folder: string, fileName: string): string[] {
@@ -150,11 +147,9 @@ describe('F-0502 the transport, the token and the log (card containers-43)', fun
         return match === null ? [] : [[Number(match[1]), Number(match[2])]];
       });
       const [hostPort = 0, containerPort = 0] = forwards[0] ?? [];
-      const {stdout} = await execFileAsync('ss', ['-ltn']);
-      const listeners = stdout
-        .split('\n')
-        .map(line => line.trim().split(/\s+/)[3] ?? '')
-        .filter(address => address.endsWith(`:${String(hostPort)}`));
+      const listeners = (await listeningAddresses()).filter(address =>
+        address.endsWith(`:${String(hostPort)}`),
+      );
       const published = await docker('port', containerId);
       await connectedToContainer(name);
       await closeWindow(name);

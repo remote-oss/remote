@@ -102,3 +102,14 @@ export function folderUriOf(
     ? `file:///${editorFolderOf(folder).replaceAll('\\', '/')}`
     : `file://${folder}`;
 }
+
+/**
+ * The placeholder of core's Open Recent picker, as the platform's core writes it [oss]
+ * (src/vs/workbench/browser/actions/windowActions.ts, the openRecent pick): macOS names the Cmd-key and the
+ * Option-key, the other platforms the Ctrl-key and the Alt-key (card #3487).
+ */
+export function recentPlaceholder(platform: string = process.platform): string {
+  return platform === 'darwin'
+    ? 'Select to open (hold Cmd-key to force new window or Option-key for same window)'
+    : 'Select to open (hold Ctrl-key to force new window or Alt-key for same window)';
+}

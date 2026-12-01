@@ -30,6 +30,29 @@ export function serverPortsOf(lines: readonly string[]): number[] {
   });
 }
 
+/**
+ * The local `host:port` addresses of this machine's listening TCP sockets, one per line of the platform's own
+ * listing: `ss -ltn` on Linux, whose local address is the line's fourth field, and `lsof -iTCP -sTCP:LISTEN -n -P` on
+ * macOS, where `ss` does not exist, the numeric flags keep the addresses as `host:port`, and the address is the field
+ * before the line's ` (LISTEN)` (card #3487).
+ */
+export async function listeningAddresses(
+  platform: string = process.platform,
+): Promise<string[]> {
+  const {stdout} =
+    platform === 'darwin'
+      ? await execFileAsync('lsof', ['-iTCP', '-sTCP:LISTEN', '-n', '-P'])
+      : await execFileAsync('ss', ['-ltn']);
+  return stdout
+    .split('\n')
+    .map(line => line.trim())
+    .filter(line => line !== '')
+    .map(line => {
+      const fields = line.split(/\s+/);
+      return platform === 'darwin' ? (fields.at(-2) ?? '') : (fields[3] ?? '');
+    });
+}
+
 /** What the Dev Containers log holds after its first `mark` lines. */
 export function logSince(mark: number): string[] {
   return containersLog().slice(mark);
