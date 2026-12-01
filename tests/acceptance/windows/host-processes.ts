@@ -41,14 +41,10 @@ async function listing(platform: string): Promise<string> {
   return stdout.replace(/^\s*(\d+) /gm, '$1\t');
 }
 
-/** The ids of the host's processes whose command line holds `needle`, not counting this one: the image build of a folder holds its image tag. */
+/** The ids of the host's processes whose command line holds `needle`, not counting this one: the image build of a folder holds its image tag. A listing that fails is the row's error, not an empty answer (card #3499: the swallowed pgrep error was the bug). */
 export async function hostProcessIdsHolding(
   needle: string,
   platform: string = process.platform,
 ): Promise<number[]> {
-  try {
-    return processIdsHolding(await listing(platform), needle, process.pid);
-  } catch {
-    return [];
-  }
+  return processIdsHolding(await listing(platform), needle, process.pid);
 }
