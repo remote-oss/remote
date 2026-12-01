@@ -143,7 +143,7 @@ import {
 import {
   browsersStartedIn,
   processListingCommand,
-  withBrowserFirst,
+  withBrowserStandIn,
   writeBrowserStandIn,
 } from './browser-stand-in.ts';
 import {
@@ -2224,7 +2224,7 @@ export function vscodiumConfiguration(
   const files = launchFiles(runFolder, launch.label);
   const acceptance = path.join(root, 'tests', 'acceptance');
   const runner = path.join(acceptance, launch.runner);
-  const launchEnvironment = withBrowserFirst(
+  const launchEnvironment = withBrowserStandIn(
     withRunTokens(launch.environment, runFolder, environment.PATH ?? ''),
     runFolder,
     environment.PATH ?? '',

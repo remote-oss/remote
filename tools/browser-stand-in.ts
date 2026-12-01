@@ -33,21 +33,43 @@ export function writeBrowserStandIn(runFolder: string): void {
   }
 }
 
-/** `current` with `folder` first: `folder` alone for an empty PATH, `current` itself when it starts with `folder` already. */
-function pathWithBrowser(current: string, folder: string): string {
+/**
+ * `current` with `folder` after the folders a launch put first of its own, and before the run's search path: a launch
+ * with a recording browser of its own (the ports launch's `xdg-bin`) keeps it ahead of this one, and a system `xdg-open`
+ * or `open` is never reached. `current` is kept when it holds `folder` already, `folder` alone stands for an empty one,
+ * and a PATH that does not end in the search path (a launch that limits it) gets `folder` last.
+ */
+function pathWithBrowser(
+  current: string,
+  folder: string,
+  searchPath: string,
+): string {
   if (current === '') {
     return folder;
   }
-  return current === folder || current.startsWith(`${folder}${path.delimiter}`)
-    ? current
-    : `${folder}${path.delimiter}${current}`;
+  if (current.split(path.delimiter).includes(folder)) {
+    return current;
+  }
+  const endsInSearchPath =
+    current === searchPath ||
+    current.endsWith(`${path.delimiter}${searchPath}`);
+  const own = endsInSearchPath
+    ? current.slice(0, current.length - searchPath.length)
+    : current;
+  return [
+    own.endsWith(path.delimiter) ? own.slice(0, -1) : own,
+    folder,
+    endsInSearchPath ? searchPath : '',
+  ]
+    .filter(part => part !== '')
+    .join(path.delimiter);
 }
 
 /**
- * `environment` with the run's browser folder first on its PATH: the launch's own PATH when it names one, else
- * `searchPath`. A PATH that already starts with the folder is kept as it is.
+ * `environment` with the run's browser folder on its PATH after the folders the launch put first itself and before
+ * the run's search path: the launch's own PATH when it names one, else `searchPath`.
  */
-export function withBrowserFirst(
+export function withBrowserStandIn(
   environment: Readonly<Record<string, string | undefined>> | undefined,
   runFolder: string,
   searchPath: string,
@@ -56,7 +78,7 @@ export function withBrowserFirst(
   const current = environment?.PATH ?? searchPath;
   return {
     ...environment,
-    PATH: pathWithBrowser(current, folder),
+    PATH: pathWithBrowser(current, folder, searchPath),
   };
 }
 

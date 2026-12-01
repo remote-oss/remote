@@ -7,29 +7,48 @@ import {
   browserFolderOf,
   browsersStartedIn,
   processListingCommand,
-  withBrowserFirst,
+  withBrowserStandIn,
   writeBrowserStandIn,
 } from './browser-stand-in.ts';
 
-describe('the recording browser every launch has first on its PATH (card #3545)', () => {
-  it('#3545: the stand-in is first on the PATH of a launch: its own PATH when it names one, else the run’s, and not twice', () => {
+describe('the recording browser every launch has on its PATH (card #3545)', () => {
+  it('#3545: the stand-in goes after the folders a launch put first itself and before the run’s search path, not twice, and last on a PATH that does not end in the search path', () => {
     const runFolder = '/run';
     const folder = browserFolderOf(runFolder);
+    function join(...parts: string[]): string {
+      return parts.join(path.delimiter);
+    }
+    const search = '/usr/bin';
+    function pathOf(own: string | undefined): string | undefined {
+      return withBrowserStandIn(
+        own === undefined ? {} : {PATH: own},
+        runFolder,
+        search,
+      ).PATH;
+    }
     deepStrictEqual(
       [
-        withBrowserFirst(undefined, runFolder, '/usr/bin').PATH,
-        withBrowserFirst({PATH: '/run/nodocker-bin'}, runFolder, '/usr/bin')
-          .PATH,
-        withBrowserFirst({PATH: `${folder}:/usr/bin`}, runFolder, '/other')
-          .PATH,
-        withBrowserFirst({HOME: '/h'}, runFolder, '/usr/bin'),
-        withBrowserFirst({}, runFolder, '').PATH,
+        pathOf(undefined),
+        pathOf(join('/run/xdg-bin', search)),
+        pathOf(join('/a', '/b', search)),
+        pathOf('/run/nodocker-bin'),
+        pathOf('/x/usr/bin'),
+        pathOf(join(folder, search)),
+        pathOf(search),
+        pathOf(join('/a', folder, search)),
+        withBrowserStandIn({HOME: '/h'}, runFolder, search),
+        withBrowserStandIn({}, runFolder, '').PATH,
       ],
       [
-        `${folder}:/usr/bin`,
-        `${folder}:/run/nodocker-bin`,
-        `${folder}:/usr/bin`,
-        {HOME: '/h', PATH: `${folder}:/usr/bin`},
+        join(folder, search),
+        join('/run/xdg-bin', folder, search),
+        join('/a', '/b', folder, search),
+        join('/run/nodocker-bin', folder),
+        join('/x/usr/bin', folder),
+        join(folder, search),
+        join(folder, search),
+        join('/a', folder, search),
+        {HOME: '/h', PATH: join(folder, search)},
         folder,
       ],
     );
