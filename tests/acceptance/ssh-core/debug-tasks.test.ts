@@ -104,16 +104,29 @@ describe('debugging in an SSH window (card coverage-80)', function () {
       }),
     );
     await openWindow('harness', 'c80-debug');
+    const configurationSeen = {snippet: '', afterMilliseconds: -1};
     try {
       try {
         // Until the window has read the folder's launch.json, debug.start finds no configuration and asks which debugger to
         // use; the Run and Debug view names the configuration once it is read.
+        const opened = Date.now();
         await inWindow('c80-debug', 'workbench.view.debug');
         await waitFor(
           'the launch configuration to be loaded',
-          async () => (await pageText('c80-debug')).includes('Run app'),
+          async () => {
+            const page = await pageText('c80-debug');
+            const position = page.indexOf('Run app');
+            if (position >= 0 && configurationSeen.snippet === '') {
+              configurationSeen.snippet = page.slice(
+                Math.max(0, position - 60),
+                position + 80,
+              );
+            }
+            return position >= 0;
+          },
           60_000,
         );
+        configurationSeen.afterMilliseconds = Date.now() - opened;
         const clicked = Date.now();
         await inWindow('c80-debug', 'workbench.action.debug.start');
         const started = Date.now();
@@ -132,8 +145,10 @@ describe('debugging in an SSH window (card coverage-80)', function () {
           `F-2508 AC-12: debug.start finished ${String(started - clicked)} ms after the click, and the program stopped and printed ${String(Date.now() - clicked)} ms after it`,
         );
       } catch (caught) {
-        throw await explainedFailure(caught, () =>
-          debugStartNotes('c80-debug'),
+        throw await explainedFailure(
+          caught,
+          async () =>
+            `the page showed "Run app" ${String(configurationSeen.afterMilliseconds)} ms after the Run and Debug view was opened, around: ${JSON.stringify(configurationSeen.snippet)}\n${await debugStartNotes('c80-debug')}`,
         );
       }
       const text = await pageText('c80-debug');
