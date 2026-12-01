@@ -33,6 +33,7 @@ import {
   typeInQuickPick,
   waitForDialog,
 } from '../windows/renderer.ts';
+import {editorFolderOf} from '../windows/editor-folder.ts';
 import {writeAccessOf} from '../windows/write-access.ts';
 import {
   ALPINE_OPTION,
@@ -531,7 +532,9 @@ describe('the authoring wizard (card containers-80)', function () {
         deepStrictEqual(
           [
             said?.includes("The configuration couldn't be written to "),
-            said?.includes(folder),
+            // The modal names the folder in the editor's form: the drive letter in lower case on
+            // Windows (hestia's Windows proof on PR #3524).
+            said?.includes(editorFolderOf(folder)),
             /EACCES|EPERM|permission denied|operation not permitted|EROFS/i.test(
               said ?? '',
             ),
