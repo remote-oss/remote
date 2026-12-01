@@ -1,8 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
-import {execFile} from 'node:child_process';
+import {hostProcessIdsHolding} from '../windows/host-processes.ts';
 import {mkdirSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
-import {promisify} from 'node:util';
 import {
   closeWindow,
   connectedToContainer,
@@ -21,20 +20,6 @@ import {docker, eventually} from './resolve-support.ts';
 
 /** How long the last RUN step of the rebuilt Dockerfile takes, in seconds. */
 const STEP_SECONDS = 45;
-
-/** The ids of the host's processes whose command line holds `needle`: the image build of a folder holds its image tag. */
-async function buildersOf(needle: string): Promise<number[]> {
-  try {
-    const {stdout} = await promisify(execFile)('pgrep', ['-f', needle]);
-    return stdout
-      .split('\n')
-      .filter(line => line !== '')
-      .map(Number)
-      .filter(processId => processId !== process.pid);
-  } catch {
-    return [];
-  }
-}
 
 /** The names of the windows that are open now: an agent that has not deactivated last. */
 function liveWindows(): string[] {
@@ -107,7 +92,8 @@ describe('F-0405 Close Remote Connection during a rebuild (card coverage-67)', f
       );
       await eventually(
         'the build',
-        async () => ((await buildersOf(prefix)).length > 0 ? true : undefined),
+        async () =>
+          (await hostProcessIdsHolding(prefix)).length > 0 ? true : undefined,
         120_000,
       );
       await new Promise(resolve => setTimeout(resolve, 5000));
@@ -117,8 +103,8 @@ describe('F-0405 Close Remote Connection during a rebuild (card coverage-67)', f
       await chooseQuickPickRow(name, 'Close Remote Connection');
       await new Promise(resolve => setTimeout(resolve, 2000));
       const processes = [
-        ...(await buildersOf(prefix)),
-        ...(await buildersOf(folder)),
+        ...(await hostProcessIdsHolding(prefix)),
+        ...(await hostProcessIdsHolding(folder)),
       ];
       await new Promise(resolve => setTimeout(resolve, 4000));
       const [emptied = ''] = liveWindows().filter(each =>

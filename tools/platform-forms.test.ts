@@ -7,6 +7,7 @@ import {
   isPreReloadNotice,
   recentPlaceholder,
   shownLabel,
+  userIdSyncs,
 } from '../tests/acceptance/windows/platform-forms.ts';
 
 describe('the forms of a value on the platform of the run (card #2828)', () => {
@@ -114,6 +115,15 @@ describe('the forms of a value on the platform of the run (card #2828)', () => {
         'Select to open (hold Ctrl-key to force new window or Alt-key for same window)',
         'Select to open (hold Ctrl-key to force new window or Alt-key for same window)',
       ],
+    );
+  });
+});
+
+describe('userIdSyncs (#2828)', () => {
+  it('#2828: the CLI syncs the account to the host ids on Linux only', () => {
+    deepStrictEqual(
+      ['linux', 'darwin', 'win32'].map(platform => userIdSyncs(platform)),
+      [true, false, false],
     );
   });
 });

@@ -11,6 +11,7 @@ export interface AgentCommandEvent {
   event: string;
   time: number;
   id?: string;
+  message?: string;
 }
 
 /** A command a row sent to a window: its id and its name. */
@@ -39,6 +40,44 @@ export function unfinishedCommands(
       each =>
         `${commands.find(sent => sent.id === each.id)?.command ?? 'a command'} accepted ${String(Math.round((now - each.time) / 1000))} s ago`,
     );
+}
+
+/**
+ * Whether the start of the agent that took command `commandId` ended before it answered: the command was accepted and
+ * then either never answered or failed as `Canceled`, and the agent reported itself deactivated at or after that start
+ * began. A later start never runs a command an earlier one accepted, so such a command will never be answered.
+ */
+export function stoppedBeforeAnswer(
+  events: readonly AgentCommandEvent[],
+  commandId: string,
+): boolean {
+  const accepted = events.find(
+    each => each.event === 'accepted' && each.id === commandId,
+  );
+  if (accepted === undefined) {
+    return false;
+  }
+  const ended = events.find(
+    each =>
+      (each.event === 'done' || each.event === 'failed') &&
+      each.id === commandId,
+  );
+  const unanswered =
+    ended === undefined ||
+    (ended.event === 'failed' && ended.message === 'Canceled');
+  if (!unanswered) {
+    return false;
+  }
+  // The start that took the command is the latest one activated at or before the acceptance; its stop is a deactivation at or after it began.
+  const startedAt = events
+    .filter(each => each.event === 'activated' && each.time <= accepted.time)
+    .reduce(
+      (latest, each) => Math.max(latest, each.time),
+      Number.NEGATIVE_INFINITY,
+    );
+  return events.some(
+    each => each.event === 'deactivated' && each.time >= startedAt,
+  );
 }
 
 /**
