@@ -24,17 +24,26 @@ export function coreButtons(
 }
 
 /**
+ * Whether the engine of the run is behind a virtual machine, as it is on the Windows job (Docker over WSL2) and on the
+ * macOS job (colima): a call to it takes seconds that the Linux job's native engine does not, and the checks before a
+ * reload outlast the half second after which the product shows its notice (F-0408).
+ */
+export function engineInVm(platform: string = process.platform): boolean {
+  return platform !== 'linux';
+}
+
+/**
  * Whether `toast` is the notice of the checks before a reload (S283) as the product shows it: a Cancel and an endless
- * bar. The product shows it after half a second of those checks, which the engine of the Windows job takes and the
- * Linux one does not (gate.test.ts has the row that makes them slow on any platform); on every other platform, and for
- * any other toast, a row that expects no notice still sees it as extra.
+ * bar. The product shows it after half a second of those checks, which an engine behind a virtual machine takes and the
+ * Linux one does not (gate.test.ts has the row that makes them slow on any platform); on the Linux platform, and for any
+ * other toast, a row that expects no notice still sees it as extra.
  */
 export function isPreReloadNotice(
   toast: {message: string; buttons: readonly string[]; progress?: string},
   platform: string = process.platform,
 ): boolean {
   return (
-    platform === 'win32' &&
+    engineInVm(platform) &&
     toast.message === 'Reading Dev Container Configuration (show log)' &&
     toast.buttons.length === 1 &&
     toast.buttons[0] === 'Cancel' &&

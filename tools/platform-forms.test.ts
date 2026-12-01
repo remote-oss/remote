@@ -3,6 +3,7 @@ import {
   containerLabel,
   coreButtons,
   engineSuffix,
+  engineInVm,
   folderUriOf,
   isPreReloadNotice,
   shownLabel,
@@ -75,7 +76,14 @@ describe('the forms of a value on the platform of the run (card #2828)', () => {
       ],
     );
   });
-  it('#3464: the notice of the checks before a reload is allowed only on Windows, and only as the product shows it', () => {
+  it('#3515: the engine is behind a virtual machine on every platform but Linux', () => {
+    deepStrictEqual(
+      ['linux', 'darwin', 'win32'].map(platform => engineInVm(platform)),
+      [false, true, true],
+    );
+  });
+
+  it('#3464, #3515: the notice of the checks before a reload is allowed on every platform but Linux, and only as the product shows it', () => {
     const notice = {
       message: 'Reading Dev Container Configuration (show log)',
       buttons: ['Cancel'],
@@ -98,7 +106,7 @@ describe('the forms of a value on the platform of the run (card #2828)', () => {
           'win32',
         ),
       ],
-      [true, false, false, false, false, false, false, false],
+      [true, false, true, false, false, false, false, false],
     );
   });
 });
