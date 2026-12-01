@@ -70,6 +70,19 @@ async function debugStartNotes(name: string): Promise<string> {
   ).join('\n');
 }
 
+/** The shell reading how many remote extension host logs the host has, and whether the newest has started its extensions. */
+const HOST_LOGS_COMMAND =
+  'logs=$(find /home /root -name remoteexthost.log 2>/dev/null); echo "$logs" | grep -c .; newest=$(echo "$logs" | xargs -d \'\\n\' ls -t 2>/dev/null | head -1); grep -c \'Eager extensions activated\' "$newest" 2>/dev/null';
+
+/** How many remote extension host logs the host has, and whether the newest has started its extensions. */
+async function remoteHostLogs(): Promise<{count: number; started: boolean}> {
+  const [count, started] = (await onHost('sh', '-c', HOST_LOGS_COMMAND))
+    .trim()
+    .split('\n')
+    .map(Number);
+  return {count: count ?? 0, started: (started ?? 0) > 0};
+}
+
 /** Writes `text` to `path` on the host, making the folder first. */
 async function writeOnHost(path: string, text: string): Promise<void> {
   await onHost(
@@ -103,12 +116,23 @@ describe('debugging in an SSH window (card coverage-80)', function () {
         ],
       }),
     );
+    const hostsBefore = (await remoteHostLogs()).count;
     await openWindow('harness', 'c80-debug');
     const configurationSeen = {snippet: '', afterMilliseconds: -1};
     try {
       try {
         // Until the window has read the folder's launch.json, debug.start finds no configuration and asks which debugger to
         // use; the Run and Debug view names the configuration once it is read.
+        // The debugger is the remote extension host's: a launch configuration read before that host has started its extensions
+        // is dropped when they register, and debug.start then asks which debugger to use.
+        await waitFor(
+          "the window's remote extension host to have started its extensions",
+          async () => {
+            const logs = await remoteHostLogs();
+            return logs.count > hostsBefore && logs.started;
+          },
+          60_000,
+        );
         const opened = Date.now();
         await inWindow('c80-debug', 'workbench.view.debug');
         await waitFor(
