@@ -475,6 +475,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'authoring-where.test.ts',
   'authoring.test.ts',
   'cache-volume.test.ts',
+  'zz-measure.test.ts',
   'compose-checks.test.ts',
   'compose-engine.test.ts',
   'compose-lifecycle.test.ts',
