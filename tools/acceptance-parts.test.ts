@@ -10,7 +10,11 @@ import {
   limitOf,
   PARTS_TABLE,
   type PartsTable,
+  PLATFORM_TARGET_MINUTES,
+  PLATFORM_TARGET_RANGE,
   partsOfTable,
+  platformGroupsOf,
+  platformTargetOf,
   refreshedTable,
   suiteFilesIn,
   UNMEASURED_FILE_MINUTES,
@@ -334,6 +338,171 @@ describe('acceptance-parts (card tooling-159)', () => {
         partsOfTable(launches, table, suiteFilesIn(REPOSITORY_ROOT)),
       ],
       [[...wanted].sort(), true, parts],
+    );
+  });
+});
+
+describe("acceptance-parts: the platform workflow's groups (#2763)", () => {
+  it('#2763: a group that is one long launch measured by file is a job per run of its files at the platform target, an unmeasured file counted at its default; every other group is one job as written, blanks and empty groups dropped', () => {
+    const table: PartsTable = {
+      targetMinutes: 15,
+      minutes: {
+        local: 9,
+        long: {
+          'l1.test.ts': 30,
+          'l2.test.ts': 15,
+          'l3.test.ts': 20,
+          'l4.test.ts': 4,
+        },
+        boxes: {'b1.test.ts': 5, 'b2.test.ts': 5},
+      },
+    };
+    deepStrictEqual(
+      [
+        PLATFORM_TARGET_MINUTES,
+        platformGroupsOf(
+          ' local , second ;; long ; boxes;second;long:l2.test.ts;nothing; ',
+          LAUNCHES,
+          table,
+          suiteFiles,
+        ),
+      ],
+      [
+        40,
+        [
+          {name: 'local,second', launches: 'local,second'},
+          {name: 'long 1/3', launches: 'long:l1.test.ts'},
+          {
+            name: 'long 2/3',
+            launches: 'long:l2.test.ts+l3.test.ts+l4.test.ts',
+          },
+          {name: 'long 3/3', launches: 'long:new.test.ts'},
+          {name: 'boxes', launches: 'boxes'},
+          {name: 'second', launches: 'second'},
+          {name: 'long:l2.test.ts', launches: 'long:l2.test.ts'},
+          {name: 'nothing', launches: 'nothing'},
+        ],
+      ],
+    );
+  });
+
+  it('#2763: a run may ask for a finer target, and the same launch is then cut into more runs of its files, in their order', () => {
+    const table: PartsTable = {
+      targetMinutes: 15,
+      minutes: {
+        long: {
+          'l1.test.ts': 30,
+          'l2.test.ts': 15,
+          'l3.test.ts': 20,
+          'l4.test.ts': 4,
+        },
+      },
+    };
+    deepStrictEqual(platformGroupsOf('long', LAUNCHES, table, suiteFiles, 20), [
+      {name: 'long 1/4', launches: 'long:l1.test.ts'},
+      {name: 'long 2/4', launches: 'long:l2.test.ts'},
+      {name: 'long 3/4', launches: 'long:l3.test.ts'},
+      {name: 'long 4/4', launches: 'long:l4.test.ts+new.test.ts'},
+    ]);
+  });
+
+  it('#2763: the platform target a run asks for is the default when empty, else a whole number of minutes from 10 to 120', () => {
+    const accepted = ['', '10', '20', '120'].map(platformTargetOf);
+    const refused = ['9', '121', '20.5', 'twenty', ' 20', '-20'].map(
+      text => typeof platformTargetOf(text),
+    );
+    deepStrictEqual(
+      [accepted, refused, platformTargetOf('121'), PLATFORM_TARGET_RANGE],
+      [
+        [PLATFORM_TARGET_MINUTES, 10, 20, 120],
+        ['string', 'string', 'string', 'string', 'string', 'string'],
+        "the platform target is a whole number of minutes from 10 to 120, not '121'",
+        {least: 10, most: 120},
+      ],
+    );
+  });
+
+  it("#2763: the repository's split launches run each test file once, in order, each job at most the platform target unless one file is over it, at the default target and a finer one, and every group names launches a run makes", () => {
+    const launches = launchesOf(REPOSITORY_ROOT);
+    const table = JSON.parse(readFileSync(PARTS_TABLE, 'utf8')) as PartsTable;
+    const filesOf = suiteFilesIn(REPOSITORY_ROOT);
+    /** For each long launch, at `target`: how many jobs, each file run once in order, and each job within the target. */
+    function splitAt(target: number): {
+      groups: ReturnType<typeof platformGroupsOf>;
+      split: Array<{
+        label: string;
+        jobs: number;
+        once: boolean;
+        within: boolean;
+      }>;
+    } {
+      const groups = platformGroupsOf(
+        'local,remote;containers-a;containers-b;containers-trust',
+        launches,
+        table,
+        filesOf,
+        target,
+      );
+      const split = ['containers-a', 'containers-b'].map(label => {
+        const launch = launches.find(candidate => candidate.label === label);
+        const measured = table.minutes[label];
+        const files = groups
+          .filter(group => group.launches.startsWith(`${label}:`))
+          .map(group => group.launches.slice(label.length + 1).split('+'));
+        return {
+          label,
+          jobs: files.length,
+          once:
+            launch?.kind === 'plain' &&
+            files.flat().join() ===
+              (launch.files ?? filesOf(launch.suite)).join(),
+          within: files.every(
+            stretch =>
+              stretch.length === 1 ||
+              stretch.reduce(
+                (total, file) =>
+                  total +
+                  ((typeof measured === 'object'
+                    ? measured[file]
+                    : undefined) ?? UNMEASURED_FILE_MINUTES),
+                0,
+              ) <= target,
+          ),
+        };
+      });
+      return {groups, split};
+    }
+    const standard = splitAt(PLATFORM_TARGET_MINUTES);
+    const finer = splitAt(20);
+    deepStrictEqual(
+      [
+        standard.split.map(({once, within}) => ({once, within})),
+        finer.split.map(({once, within}) => ({once, within})),
+        standard.split.map(({jobs}) => jobs > 1),
+        finer.split.map(
+          ({label, jobs}) =>
+            jobs >
+            (standard.split.find(entry => entry.label === label)?.jobs ?? 0),
+        ),
+        [...standard.groups, ...finer.groups].filter(
+          group =>
+            typeof chosenLaunches(launches, group.launches.split(',')) ===
+            'string',
+        ),
+      ],
+      [
+        [
+          {once: true, within: true},
+          {once: true, within: true},
+        ],
+        [
+          {once: true, within: true},
+          {once: true, within: true},
+        ],
+        [true, true],
+        [true, true],
+        [],
+      ],
     );
   });
 });
