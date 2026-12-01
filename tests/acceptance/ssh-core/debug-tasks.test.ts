@@ -106,6 +106,14 @@ describe('debugging in an SSH window (card coverage-80)', function () {
     await openWindow('harness', 'c80-debug');
     try {
       try {
+        // Until the window has read the folder's launch.json, debug.start finds no configuration and asks which debugger to
+        // use; the Run and Debug view names the configuration once it is read.
+        await inWindow('c80-debug', 'workbench.view.debug');
+        await waitFor(
+          'the launch configuration to be loaded',
+          async () => (await pageText('c80-debug')).includes('Run app'),
+          60_000,
+        );
         const clicked = Date.now();
         await inWindow('c80-debug', 'workbench.action.debug.start');
         const started = Date.now();
