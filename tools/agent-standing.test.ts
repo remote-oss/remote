@@ -267,4 +267,62 @@ describe('#3469: a command whose agent stopped before it answered', () => {
       true,
     );
   });
+
+  it('#3469: a command never accepted is not stopped by another command\u2019s accepted-and-unanswered ask, with the host stopped', () => {
+    deepStrictEqual(
+      stoppedBeforeAnswer(
+        [
+          {event: 'activated', time: 0},
+          {event: 'accepted', id: 'other', time: 100},
+          {event: 'deactivated', time: 200},
+        ],
+        'x',
+      ),
+      false,
+    );
+  });
+
+  it('#3469: a start activated at the same instant as the acceptance takes the command, so an earlier start\u2019s stop does not stop it', () => {
+    deepStrictEqual(
+      stoppedBeforeAnswer(
+        [
+          {event: 'activated', time: 100},
+          {event: 'deactivated', time: 150},
+          {event: 'activated', time: 200},
+          {event: 'accepted', id: 'x', time: 200},
+        ],
+        'x',
+      ),
+      false,
+    );
+  });
+
+  it('#3469: the start that took the command deactivating in the same instant it began reads as stopped before it answered', () => {
+    deepStrictEqual(
+      stoppedBeforeAnswer(
+        [
+          {event: 'activated', time: 100},
+          {event: 'accepted', id: 'x', time: 150},
+          {event: 'deactivated', time: 100},
+        ],
+        'x',
+      ),
+      true,
+    );
+  });
+
+  it('#3469: an old host\u2019s deactivation stamped after the new start\u2019s activation reads the new start\u2019s accepted-and-unanswered command as stopped', () => {
+    deepStrictEqual(
+      stoppedBeforeAnswer(
+        [
+          {event: 'activated', time: 100},
+          {event: 'activated', time: 200},
+          {event: 'accepted', id: 'x', time: 250},
+          {event: 'deactivated', time: 260},
+        ],
+        'x',
+      ),
+      true,
+    );
+  });
 });
