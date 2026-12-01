@@ -423,6 +423,60 @@ function baseOf(look: Look | undefined): {
   };
 }
 
+/** The connect of a folder whose cache holds an archive of the right platform that `kind` of damage has spoilt: F-0503 AC-55's dialog, the cache dropped, and a Retry that downloads the right one and connects. */
+async function damagedCacheConnect(kind: keyof typeof DAMAGES): Promise<void> {
+  const damage = DAMAGES[kind];
+  await docker('volume', 'rm', '--force', 'vscode');
+  const planted = cachedArchiveOf('linux-x64');
+  mkdirSync(path.dirname(planted), {recursive: true});
+  writeFileSync(planted, damage(readFileSync(pinnedArchive('linux-x64'))));
+  const folder = devContainerFolder(`c130-${kind}-cache`, {
+    name: `Cache ${kind}`,
+    image: GLIBC_IMAGE,
+  });
+  try {
+    const name = await openFolderWindow(folder);
+    await reopenStarted(name);
+    const dialog = await waitForDialog(name, 60_000);
+    const goneAtDialog = !existsSync(planted);
+    const before = downloadRequests().length;
+    await answerDialog(name, 'Retry');
+    await connectedToContainer(name);
+    const [containerId = ''] = await devContainersOf(folder);
+    const requests = downloadRequests().slice(before);
+    deepStrictEqual(
+      {
+        dialog: [dialog.details, [...dialog.buttons].sort()],
+        goneAtDialog,
+        nodeRuns: (
+          await docker(
+            'exec',
+            containerId,
+            'sh',
+            '-c',
+            '"$(dirname "$(readlink -f "$HOME"/.*-server*/bin/*/node)")"/node --version',
+          )
+        ).startsWith('v'),
+        downloaded: requests.filter(line => line.includes('linux-x64')).length,
+        cacheRefilled: existsSync(planted),
+      },
+      {
+        dialog: [
+          S034,
+          ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
+        ],
+        goneAtDialog: true,
+        nodeRuns: true,
+        downloaded: 1,
+        cacheRefilled: true,
+      },
+    );
+    await closeWindow(name);
+  } finally {
+    await removeContainers(folder);
+  }
+}
+
 describe('F-0419 the vscode cache volume (card containers-53)', function () {
   this.timeout(900_000);
 
@@ -1233,60 +1287,13 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
     }
   });
 
-  for (const [kind, damage] of Object.entries(DAMAGES)) {
-    it(`F-0503 AC-55 (c130-${kind}-cache): a cached archive of the right platform that is ${kind} fails the connect with F-0410’s dialog and its three buttons, is removed, and Retry downloads the right one and connects`, async () => {
-      await docker('volume', 'rm', '--force', 'vscode');
-      const planted = cachedArchiveOf('linux-x64');
-      mkdirSync(path.dirname(planted), {recursive: true});
-      writeFileSync(planted, damage(readFileSync(pinnedArchive('linux-x64'))));
-      const folder = devContainerFolder(`c130-${kind}-cache`, {
-        name: `Cache ${kind}`,
-        image: GLIBC_IMAGE,
-      });
-      try {
-        const name = await openFolderWindow(folder);
-        await reopenStarted(name);
-        const dialog = await waitForDialog(name, 60_000);
-        const goneAtDialog = !existsSync(planted);
-        const before = downloadRequests().length;
-        await answerDialog(name, 'Retry');
-        await connectedToContainer(name);
-        const [containerId = ''] = await devContainersOf(folder);
-        const requests = downloadRequests().slice(before);
-        deepStrictEqual(
-          {
-            dialog: [dialog.details, [...dialog.buttons].sort()],
-            goneAtDialog,
-            nodeRuns: (
-              await docker(
-                'exec',
-                containerId,
-                'sh',
-                '-c',
-                '"$(dirname "$(readlink -f "$HOME"/.*-server*/bin/*/node)")"/node --version',
-              )
-            ).startsWith('v'),
-            downloaded: requests.filter(line => line.includes('linux-x64'))
-              .length,
-            cacheRefilled: existsSync(planted),
-          },
-          {
-            dialog: [
-              S034,
-              ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
-            ],
-            goneAtDialog: true,
-            nodeRuns: true,
-            downloaded: 1,
-            cacheRefilled: true,
-          },
-        );
-        await closeWindow(name);
-      } finally {
-        await removeContainers(folder);
-      }
-    });
-  }
+  it('F-0503 AC-55 (c130-truncated-cache): a cached archive of the right platform that is truncated fails the connect with F-0410’s dialog and its three buttons, is removed, and Retry downloads the right one and connects', async () => {
+    await damagedCacheConnect('truncated');
+  });
+
+  it('F-0503 AC-55 (c130-corrupt-cache): a cached archive of the right platform that is corrupt fails the connect with F-0410’s dialog and its three buttons, is removed, and Retry downloads the right one and connects', async () => {
+    await damagedCacheConnect('corrupt');
+  });
 
   it('tooling-77 (reset-removes): a reset leaves no dev.containers.cacheVolume key in the user settings', async () => {
     const seen: Array<[boolean, boolean]> = [];
