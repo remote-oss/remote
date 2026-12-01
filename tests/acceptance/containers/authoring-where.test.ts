@@ -1,3 +1,4 @@
+import {editorFolderOf} from '../windows/editor-folder.ts';
 import {deepStrictEqual} from 'node:assert';
 import {
   mkdirSync,
@@ -76,7 +77,7 @@ async function removeContainersLabelled(folder: string): Promise<void> {
       '-a',
       '-q',
       '--filter',
-      `label=devcontainer.local_folder=${folder}`,
+      `label=devcontainer.local_folder=${editorFolderOf(folder)}`,
     )
   )
     .split('\n')

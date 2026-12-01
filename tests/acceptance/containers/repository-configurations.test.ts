@@ -4,6 +4,7 @@
  * pick beside the folder's own files, a multi-root workspace, and the reopen notification.
  */
 
+import {editorFolderOf} from '../windows/editor-folder.ts';
 import {cloneInVolumeNotice} from '../windows/platform-forms.ts';
 import {deepStrictEqual} from 'node:assert';
 import {execFile, execFileSync} from 'node:child_process';
@@ -122,7 +123,7 @@ async function labelOf(folder: string, label: string): Promise<string> {
     '--all',
     '--quiet',
     '--filter',
-    `label=devcontainer.local_folder=${folder}`,
+    `label=devcontainer.local_folder=${editorFolderOf(folder)}`,
   ]);
   const [container = ''] = containerIds.split('\n');
   const {stdout} = await execFileAsync('docker', [
@@ -143,7 +144,7 @@ async function textInContainer(
     'ps',
     '--quiet',
     '--filter',
-    `label=devcontainer.local_folder=${folder}`,
+    `label=devcontainer.local_folder=${editorFolderOf(folder)}`,
   ]);
   const [container = ''] = containerIds.split('\n');
   const {stdout} = await execFileAsync('docker', [
@@ -161,7 +162,7 @@ async function bindMountsOf(folder: string): Promise<string[]> {
     'ps',
     '--quiet',
     '--filter',
-    `label=devcontainer.local_folder=${folder}`,
+    `label=devcontainer.local_folder=${editorFolderOf(folder)}`,
   ]);
   const [container = ''] = containerIds.split('\n');
   const {stdout} = await execFileAsync('docker', [

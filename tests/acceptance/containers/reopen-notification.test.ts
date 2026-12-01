@@ -1,3 +1,4 @@
+import {editorFolderOf} from '../windows/editor-folder.ts';
 import {deepStrictEqual} from 'node:assert';
 import {chmodSync, mkdirSync, rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
@@ -59,7 +60,7 @@ async function containersOf(folder: string): Promise<string> {
     '-a',
     '-q',
     '--filter',
-    `label=devcontainer.local_folder=${folder}`,
+    `label=devcontainer.local_folder=${editorFolderOf(folder)}`,
   );
 }
 

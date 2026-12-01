@@ -133,9 +133,9 @@ async function containerMadeByCli(folder: string): Promise<string> {
     '--config',
     configFile,
     '--id-label',
-    `devcontainer.local_folder=${folder}`,
+    `devcontainer.local_folder=${editorFolderOf(folder)}`,
     '--id-label',
-    `devcontainer.config_file=${configFile}`,
+    `devcontainer.config_file=${path.join(editorFolderOf(folder), '.devcontainer', 'devcontainer.json')}`,
     '--skip-non-blocking-commands',
   ]);
   const [containerId = ''] = await devContainersOf(folder);
