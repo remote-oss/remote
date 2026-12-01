@@ -62,6 +62,34 @@ export function processTreeOf(folder: string): Map<number, ProcessStat> {
 }
 
 /**
+ * The tree's fields of a machine's process table, listed by `ps -A -o pid=,ppid=,pgid=` on a platform without a
+ * `/proc` folder: one line per process, its id, the id of the process that started it, and the id of the group
+ * it runs in. A line that is not exactly three whole numbers, and a pid that is not positive, are left out.
+ */
+export function psTableOf(output: string): Map<number, ProcessStat> {
+  const table = new Map<number, ProcessStat>();
+  for (const line of output.split('\n')) {
+    const fields = line.trim().split(/\s+/);
+    if (fields.length !== 3) {
+      continue;
+    }
+    const processId = Number(fields[0]);
+    const parent = Number(fields[1]);
+    const group = Number(fields[2]);
+    if (
+      !Number.isInteger(processId) ||
+      processId <= 0 ||
+      !Number.isInteger(parent) ||
+      !Number.isInteger(group)
+    ) {
+      continue;
+    }
+    table.set(processId, {processId, parent, group});
+  }
+  return table;
+}
+
+/**
  * The child of `root` that a process descends from: the walk of the parent field up from `start` stops at
  * the process whose parent is `root`. Fails when the start is not in the tree, or when the walk leaves it
  * before coming under `root`.

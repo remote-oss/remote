@@ -35,8 +35,10 @@ import {
   descendantRootOf,
   processStatOf,
   processTreeOf,
+  psTableOf,
   refusedTargets,
   treeOf,
+  type ProcessStat,
 } from '../../../tools/process-tree.ts';
 import {
   appendScriptTo,
@@ -1401,8 +1403,19 @@ function windowProcessId(name: string): number {
   throw new Error(`window ${name} has no live pid file`);
 }
 
-/** Has the process `processId` ended: its /proc folder is gone. */
+/**
+ * Has the process `processId` ended: on Linux its /proc folder is gone, on macOS a probe with signal zero is
+ * ESRCH (EPERM still means it runs).
+ */
 function processIsGone(processId: number): boolean {
+  if (process.platform === 'darwin') {
+    try {
+      process.kill(processId, 0);
+      return false;
+    } catch (caught) {
+      return (caught as NodeJS.ErrnoException).code === 'ESRCH';
+    }
+  }
   try {
     statSync(`/proc/${String(processId)}`);
     return false;
@@ -1411,11 +1424,36 @@ function processIsGone(processId: number): boolean {
   }
 }
 
+/**
+ * The process table the kills read before they kill: on Linux the /proc tree, on macOS the `ps` table of the
+ * same shape.
+ */
+function processTable(): Map<number, ProcessStat> {
+  if (process.platform !== 'darwin') {
+    return processTreeOf('/proc');
+  }
+  const result = runCommand('ps', ['-A', '-o', 'pid=,ppid=,pgid=']);
+  if (result.status !== 0) {
+    throw new Error(
+      `ps failed (${String(result.status)}): ${result.stderr.trim()}`,
+    );
+  }
+  return psTableOf(result.stdout);
+}
+
 /** The process and process group of the harness itself, which no kill may reach (tooling-67). */
 function harnessProcess(): {processId: number; group: number} {
+  const processId = process.pid;
+  if (process.platform === 'darwin') {
+    const stat = processTable().get(processId);
+    if (stat === undefined) {
+      throw new Error('the harness is missing from its own process table');
+    }
+    return {processId, group: stat.group};
+  }
   return {
-    processId: process.pid,
-    group: processStatOf(process.pid, readFileSync('/proc/self/stat', 'utf8'))
+    processId,
+    group: processStatOf(processId, readFileSync('/proc/self/stat', 'utf8'))
       .group,
   };
 }
@@ -1424,8 +1462,9 @@ function harnessProcess(): {processId: number; group: number} {
  * Kills window `name`'s processes at once (SIGKILL): its process group, its main process, or its whole
  * tree. The main process is the editor process the run started: the run is this test's own parent, so the
  * parent-field walk up from the window stops at the process it started. The tree is that process's whole
- * tree, read from /proc before any of it is killed. A target that is the harness's own group, process or an
- * ancestor of it is refused without killing anything (tooling-67). Afterwards it waits, at most 5 s, until
+ * tree, read from the process table before any of it is killed. A target that is the harness's own group,
+ * process or an ancestor of it is refused without killing anything (tooling-67). Afterwards it waits, at
+ * most 5 s, until
  * none of the killed processes is left.
  */
 export async function killWindow(
@@ -1433,28 +1472,32 @@ export async function killWindow(
   reach: 'processGroup' | 'mainProcess' | 'tree',
 ): Promise<void> {
   const processId = windowProcessId(name);
-  const tree = processTreeOf('/proc');
+  const table = processTable();
   const own = harnessProcess();
   function refuse(
     target:
       | {kind: 'group'; group: number}
       | {kind: 'processes'; processIds: readonly number[]},
   ): void {
-    const refused = refusedTargets(tree, own, target);
+    const refused = refusedTargets(table, own, target);
     if (refused.length > 0) {
       throw new Error(`killWindow(${name}) refused: ${refused.join('; ')}`);
     }
   }
   let killed: number[];
   if (reach === 'processGroup') {
-    const line = readFileSync(`/proc/${String(processId)}/stat`, 'utf8');
-    const group = processStatOf(processId, line).group;
-    refuse({kind: 'group', group});
-    process.kill(-group, 'SIGKILL');
+    const stat = table.get(processId);
+    if (stat === undefined) {
+      throw new Error(
+        `window ${name}'s process ${String(processId)} ended before its table was read`,
+      );
+    }
+    refuse({kind: 'group', group: stat.group});
+    process.kill(-stat.group, 'SIGKILL');
     killed = [processId];
   } else {
-    const main = descendantRootOf(tree, processId, process.ppid);
-    const victims = reach === 'mainProcess' ? [main] : treeOf(tree, main);
+    const main = descendantRootOf(table, processId, process.ppid);
+    const victims = reach === 'mainProcess' ? [main] : treeOf(table, main);
     refuse({kind: 'processes', processIds: victims});
     for (const victim of victims) {
       try {
