@@ -39,7 +39,7 @@ describe('F-0409 a connected window whose container changes outside the editor (
         {
           message: '',
           details: 'Cannot reconnect. Please reload the window.',
-          buttons: ['Cancel', 'Reload Window'],
+          buttons: coreButtons(['Cancel', 'Reload Window']),
           withinFiveSeconds: true,
           indicator: 'Disconnected from Dev Container: c61-stop',
         },
