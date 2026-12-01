@@ -6,6 +6,7 @@ import {
   folderUriOf,
   isPreReloadNotice,
   shownLabel,
+  userIdSyncs,
 } from '../tests/acceptance/windows/platform-forms.ts';
 
 describe('the forms of a value on the platform of the run (card #2828)', () => {
@@ -99,6 +100,15 @@ describe('the forms of a value on the platform of the run (card #2828)', () => {
         ),
       ],
       [true, false, false, false, false, false, false, false],
+    );
+  });
+});
+
+describe('userIdSyncs (#2828)', () => {
+  it('#2828: the CLI syncs the account to the host ids on Linux only', () => {
+    deepStrictEqual(
+      ['linux', 'darwin', 'win32'].map(platform => userIdSyncs(platform)),
+      [true, false, false],
     );
   });
 });
