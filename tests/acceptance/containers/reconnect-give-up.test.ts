@@ -5,13 +5,16 @@ import {
   connectedToContainer,
   containersLog,
   devContainersOf,
+  inWindow,
   reloadingAction,
   reloadingCommand,
   reloadWindow,
+  rendererLines,
   waitFor,
   windowState,
 } from '../windows/harness.ts';
 import {removeContainers} from '../windows/folder-windows.ts';
+import {logLinesBetween} from '../windows/reconnection-state.ts';
 import {
   containerLabel,
   coreButtons,
@@ -113,6 +116,32 @@ async function connectedWithPort(label: string) {
 
 /** How often the reload of c43-five-minutes samples what its window shows, in milliseconds. */
 const SAMPLE_MILLISECONDS = 5000;
+
+/** The lines of a window's renderer log that tell what its remote connection did. */
+const REMOTE_CONNECTION_LINE =
+  /remote|Management|ExtensionHost|reconnect|connection|timed out/iu;
+
+/** How long a call to the window's remote file system takes to be answered, in milliseconds. */
+async function remoteCallMilliseconds(name: string): Promise<number> {
+  const began = Date.now();
+  await inWindow(name, 'acceptance.agent.statFolder');
+  return Date.now() - began;
+}
+
+/** The lines of window `name`'s renderer log about its remote connection from `sinceMs` on, or what stopped them being read. */
+function remoteConnectionLines(name: string, sinceMs: number): string[] {
+  try {
+    return logLinesBetween(
+      rendererLines(name).filter(line => REMOTE_CONNECTION_LINE.test(line)),
+      sinceMs,
+      Date.now() + 60_000,
+      80,
+      220,
+    );
+  } catch (caught) {
+    return [`the renderer log could not be read: ${String(caught)}`];
+  }
+}
 
 /**
  * What window `name` shows now, `since` milliseconds after the click, told to `tell` as it is read: first the indicator
@@ -421,6 +450,9 @@ describe('F-0502 reconnection and the give-up rules (card containers-43)', funct
     const {name, containerId, folder, port} =
       await connectedWithPort('c43-five');
     try {
+      console.log(
+        `c43-five-minutes: in the first connect a call to the remote file system is answered in ${String(await remoteCallMilliseconds(name))} ms`,
+      );
       const mark = containersLog().length;
       const killed = Date.now();
       await killServer(containerId);
@@ -455,6 +487,9 @@ describe('F-0502 reconnection and the give-up rules (card containers-43)', funct
         clearInterval(sampling);
       }
       const seconds = (Date.now() - began) / 1000;
+      console.log(
+        `c43-five-minutes: in the reloaded window a call to the remote file system is answered in ${String(await remoteCallMilliseconds(name))} ms, and its renderer log says about the remote connection from the click:\n${remoteConnectionLines(name, clicked).join('\n')}`,
+      );
       // Where the time of the reload went, for the message of a red: the click's own call, and the wait that follows it.
       const spans = `the click's call took ${String((clicked - began) / 1000)} s and the wait for the connected window ${String((Date.now() - clicked) / 1000)} s`;
       console.log(
