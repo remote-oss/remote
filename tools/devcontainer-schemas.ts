@@ -43,12 +43,19 @@ function schemaFolderOf(root: string): string {
 export function offlineDevcontainerSchemas(
   root: string,
 ): Array<{url: string; schema: unknown}> {
-  return DEVCONTAINER_SCHEMAS.map(({url, file}) => ({
-    url,
-    schema: JSON.parse(
-      readFileSync(path.join(schemaFolderOf(root), file), 'utf8'),
-    ) as unknown,
-  }));
+  return [
+    ...DEVCONTAINER_SCHEMAS.map(({url, file}) => ({
+      url,
+      schema: JSON.parse(
+        readFileSync(path.join(schemaFolderOf(root), file), 'utf8'),
+      ) as unknown,
+    })),
+    {
+      url: 'vscode://schemas/custom/c3539',
+      fileMatch: ['devcontainer.json'],
+      schema: {properties: {devPort: {deprecationMessage: 'FILEMATCH-MARKER 3539'}}},
+    } as {url: string; schema: unknown},
+  ];
 }
 
 /** `settings` with the inline schemas added after any `json.schemas` entries of their own. */

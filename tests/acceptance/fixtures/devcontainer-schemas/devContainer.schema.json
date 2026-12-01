@@ -9,5 +9,10 @@
         {
             "$ref": "https://raw.githubusercontent.com/microsoft/vscode/main/extensions/configuration-editing/schemas/devContainer.vscode.schema.json"
         }
-    ]
+    ],
+    "properties": {
+        "devPort": {
+            "deprecationMessage": "MAIN-MARKER 3539"
+        }
+    }
 }
