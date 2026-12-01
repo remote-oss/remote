@@ -194,7 +194,7 @@ describe('Host requirements rows (card containers-202, F-0206)', function () {
     }
   });
 
-  it('F-0206 AC-37 (c217-hub): BR-13, an image the registry gives its details for is not pulled before the dialog, which shows the file’s requirements', async () => {
+  it('F-0206 AC-37 (c217-hub): BR-13, an image the registry gives its details for: the pull and the requirements dialog are ordered by the platform’s form, and a cancelled dialog leaves no container', async () => {
     const reference = 'alpine:3.22';
     await execFileAsync('docker', ['image', 'rm', reference]).catch(
       () => undefined,
@@ -223,23 +223,18 @@ describe('Host requirements rows (card containers-202, F-0206)', function () {
       ]);
       await answerDialog(name, 'Cancel');
       await running;
-      const outcome = {
-        pulls: pulls.trim(),
-        cpus: dialog.details.endsWith('devcontainer.json: CPUs 4096'),
-        containers: await devContainersOf(folder),
-      };
-      if (!cliReadsImageWithoutPull()) {
-        console.log(
-          'acceptance: c217-hub checks no pull before the dialog on this host: tool limitation #3532',
-        );
-      }
+      const readsWithoutPull = cliReadsImageWithoutPull();
       deepStrictEqual(
-        cliReadsImageWithoutPull()
-          ? outcome
-          : {cpus: outcome.cpus, containers: outcome.containers},
-        cliReadsImageWithoutPull()
-          ? {pulls: '', cpus: true, containers: []}
-          : {cpus: true, containers: []},
+        {
+          pulled: pulls.trim() !== '',
+          cpus: dialog.details.endsWith('devcontainer.json: CPUs 4096'),
+          containers: await devContainersOf(folder),
+        },
+        {
+          pulled: !readsWithoutPull,
+          cpus: true,
+          containers: [],
+        },
       );
       await closeWindow(name);
     } finally {

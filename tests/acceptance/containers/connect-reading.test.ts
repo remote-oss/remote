@@ -279,7 +279,7 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
     }
   });
 
-  it('F-0408 AC-15 (c68-pull): an image that is not local is pulled inside the Starting container step, and no notification, suffix, title or editor names the pull', async () => {
+  it('F-0408 AC-15 (c68-pull): an image that is not local is pulled before the container starts — inside the Starting container step on Linux, during the configuration read off it — and no notification, suffix, title or editor names the pull', async () => {
     await execFileAsync('docker', [
       'image',
       'rm',
@@ -314,13 +314,9 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
       const downloaded = lines.findIndex(line =>
         line.startsWith('Status: Downloaded newer image'),
       );
-      if (!cliReadsImageWithoutPull()) {
-        console.log(
-          "acceptance: c68-pull checks the pull's position on this host: tool limitation #3532",
-        );
-      }
+      const readsWithoutPull = cliReadsImageWithoutPull();
       deepStrictEqual(
-        cliReadsImageWithoutPull()
+        readsWithoutPull
           ? {
               inside: [step, pull, downloaded, started].every(
                 (position, index, all) =>
@@ -333,14 +329,15 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
             }
           : {
               pulled: (await pullsSince(since)).trim() !== '',
+              outside: pull < 0 && downloaded < 0,
               stepped: step >= 0 && started > step,
               named: surfaces.filter(
                 text => /pull/i.test(text) || text.includes('c68-pull'),
               ),
             },
-        cliReadsImageWithoutPull()
+        readsWithoutPull
           ? {inside: true, named: []}
-          : {pulled: true, stepped: true, named: []},
+          : {pulled: true, outside: true, stepped: true, named: []},
         `the positions of Starting container, the pull, the download and Container started are ${[step, pull, downloaded, started].join(', ')} in:\n${lines.join('\n')}`,
       );
       await closeWindow(name);
