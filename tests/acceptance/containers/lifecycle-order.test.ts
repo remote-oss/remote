@@ -27,6 +27,15 @@ import {
 
 const execFileAsync = promisify(execFile);
 
+/** The Configuring flag of each sample that read Opening Remote..., in order. */
+function openingFlagsOf(
+  samples: ReadonlyArray<{indicator: string; configuring: boolean}>,
+): boolean[] {
+  return samples
+    .filter(sample => sample.indicator === OPENING)
+    .map(sample => sample.configuring);
+}
+
 /**
  * Whether, among the samples that read Opening Remote..., the first ones show no Configuring text and the text shows
  * only in the last ones: it may appear a moment before the indicator flips (F-0415 AC-4).
@@ -34,9 +43,7 @@ const execFileAsync = promisify(execFile);
 function configuringOnlyAtTheEnd(
   samples: ReadonlyArray<{indicator: string; configuring: boolean}>,
 ): boolean {
-  const flags = samples
-    .filter(sample => sample.indicator === OPENING)
-    .map(sample => sample.configuring);
+  const flags = openingFlagsOf(samples);
   const firstShown = flags.indexOf(true);
   return (
     flags[0] === false &&
@@ -146,6 +153,13 @@ describe('F-0415 the order of the commands and waitFor (card containers-44)', fu
         60_000,
       );
       await closeWindow(name);
+      console.log(
+        `F-0415 AC-4: ${String(samples.length)} samples every 300 ms, Configuring on Opening Remote... as ${openingFlagsOf(
+          samples,
+        )
+          .map(flag => (flag ? '1' : '0'))
+          .join('')}`,
+      );
       deepStrictEqual(
         {
           configuringOnlyAtTheEnd: configuringOnlyAtTheEnd(samples),

@@ -412,6 +412,39 @@ function baseOf(look: Look | undefined): {
   };
 }
 
+/**
+ * The lines of the server's log files in container `containerId` that tell of extensions, installs and the network: the
+ * server runs as the container's remote user, so its logs are looked for in every home folder and on the volume.
+ */
+async function serverLogLinesAbout(containerId: string): Promise<string> {
+  const dataFolder = editorProduct().serverDataFolderName;
+  const script = `files=$(find /home /root /vscode /tmp -path '*${dataFolder}*' -name '*.log' 2>/dev/null | head -30); if [ -z "$files" ]; then echo "no log file below ${dataFolder} in /home, /root, /vscode or /tmp: $(find /home /root /vscode -maxdepth 2 2>/dev/null | head -20 | tr '\\n' ' ')"; fi; for file in $files; do echo "== $file"; grep -i -E 'extension|gallery|install|marketplace|timed out|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|offline|vsix' "$file" | cut -c1-240 | head -80; done`;
+  try {
+    const {stdout} = await execFileAsync('docker', [
+      'exec',
+      containerId,
+      'sh',
+      '-c',
+      script,
+    ]);
+    return stdout.trim() === '' ? '(none)' : stdout.trim();
+  } catch (caught) {
+    return `the server's log could not be read: ${String(caught).slice(0, 200)}`;
+  }
+}
+
+/** The lines of the Dev Containers log, with their time stamps, written from `fromMs` to `toMs` (milliseconds since the epoch). */
+function stampedContainersLogBetween(fromMs: number, toMs: number): string[] {
+  return readFileSync(variable('REMOTE_OSS_ACCEPTANCE_CONTAINERS_LOG'), 'utf8')
+    .split('\n')
+    .filter(line => {
+      const stamp = /^(\d{4}-\d\d-\d\dT[\d:.]+Z)/u.exec(line)?.[1];
+      const time = stamp === undefined ? Number.NaN : Date.parse(stamp);
+      return time >= fromMs && time <= toMs;
+    })
+    .map(line => line.slice(0, 220));
+}
+
 describe('F-0419 the vscode cache volume (card containers-53)', function () {
   this.timeout(900_000);
 
@@ -1130,6 +1163,7 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
       customizations: {vscode: {extensions: [OFFLINE_EXTENSION]}},
     });
     try {
+      const rowStart = Date.now();
       const name = await openFolderWindow(folder);
       await reopenInContainer(name);
       const [containerId = ''] = await devContainersOf(folder);
@@ -1140,6 +1174,16 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
         60_000,
       ).catch(() => undefined);
       const seconds = (Date.now() - connected) / 1000;
+      const installedAt = Date.now();
+      console.log(
+        `F-0505 AC-21: the server's own log lines about extensions and installs, with their times:\n${await serverLogLinesAbout(containerId)}`,
+      );
+      console.log(
+        `F-0505 AC-21: from the row's start (${new Date(rowStart).toISOString()}) the window was connected after ${String((connected - rowStart) / 1000)} s and the extension appeared at ${new Date(installedAt).toISOString()}; the Dev Containers log between, with its times:\n${stampedContainersLogBetween(rowStart, installedAt).join('\n')}`,
+      );
+      console.log(
+        `F-0505 AC-21: the offline extension was installed ${String(seconds)} s after the window connected`,
+      );
       deepStrictEqual(
         {
           installed: await installedExtension(containerId, OFFLINE_EXTENSION),
