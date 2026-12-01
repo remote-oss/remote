@@ -16,6 +16,7 @@ import {
   notificationCentre,
   notifications,
   pageText,
+  pressEscape,
   quickPickOf,
 } from '../windows/renderer.ts';
 
@@ -63,7 +64,7 @@ const SECOND_START_PAUSE_MILLISECONDS = 5000;
  * second start does: the pick it leaves and whether the program printed.
  */
 async function secondStart(name: string): Promise<string> {
-  await inWindow(name, 'workbench.action.closeQuickOpen');
+  await pressEscape(name);
   await pause(SECOND_START_PAUSE_MILLISECONDS);
   const configurationShown = (await pageText(name)).includes('Run app');
   await inWindow(name, 'workbench.action.debug.start');
