@@ -438,6 +438,20 @@ describe('F-0415 the command forms, the failures and the metadata (card containe
       await untilLabels(containerId, folder, ['updateContent']);
       await docker('exec', '-d', containerId, 'sleep', '303');
       const processes = await docker('exec', containerId, 'ps', '-o', 'args');
+      console.log(
+        `acceptance: c23 processes: ${JSON.stringify(await docker('exec', containerId, 'ps', '-o', 'pid,ppid,pgid,sid,stat,args').catch((caught: unknown) => String(caught)))}`,
+      );
+      console.log(
+        `acceptance: c23 exec lines: ${JSON.stringify(
+          containersLog()
+            .filter(line =>
+              /docker(\.exe)? exec|onCreateCommand|node-pty|remote-oss-cli-preload/u.test(
+                line,
+              ),
+            )
+            .slice(-30),
+        )}`,
+      );
       await closeWindow(name);
       function running(fragment: string): boolean {
         return processes.split('\n').some(line => line.trim() === fragment);
