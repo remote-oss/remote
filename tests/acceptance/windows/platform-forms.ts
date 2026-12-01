@@ -24,6 +24,25 @@ export function coreButtons(
 }
 
 /**
+ * Whether `toast` is the notice of the checks before a reload (S283) as the product shows it: a Cancel and an endless
+ * bar. The product shows it after half a second of those checks, which the engine of the Windows job takes and the
+ * Linux one does not (gate.test.ts has the row that makes them slow on any platform); on every other platform, and for
+ * any other toast, a row that expects no notice still sees it as extra.
+ */
+export function isPreReloadNotice(
+  toast: {message: string; buttons: readonly string[]; progress?: string},
+  platform: string = process.platform,
+): boolean {
+  return (
+    platform === 'win32' &&
+    toast.message === 'Reading Dev Container Configuration (show log)' &&
+    toast.buttons.length === 1 &&
+    toast.buttons[0] === 'Cancel' &&
+    toast.progress === 'infinite'
+  );
+}
+
+/**
  * The part the product adds to a window's name for the run's engine: ` @ <address>` when the run's engine is a named
  * endpoint, which `address` (the run's `DOCKER_HOST`) is on the Windows job, and none on a run that uses the default.
  */
