@@ -155,3 +155,13 @@ export function folderUriOf(
 export function userIdSyncs(platform: string = process.platform): boolean {
   return platform === 'linux';
 }
+
+/**
+ * Whether the dev container CLI reads an image's details from the registry without pulling it: it looks for the
+ * manifest of the host's own platform, which a Linux image's index holds only on a Linux host.
+ */
+export function cliReadsImageWithoutPull(
+  platform: string = process.platform,
+): boolean {
+  return platform === 'linux';
+}

@@ -1,6 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {
   backKeybinding,
+  cliReadsImageWithoutPull,
   containerLabel,
   coreButtons,
   engineSuffix,
@@ -140,6 +141,17 @@ describe('userIdSyncs (#2828)', () => {
   it('#2828: the CLI syncs the account to the host ids on Linux only', () => {
     deepStrictEqual(
       ['linux', 'darwin', 'win32'].map(platform => userIdSyncs(platform)),
+      [true, false, false],
+    );
+  });
+
+  it("#3532: the CLI reads an image's details without a pull on Linux only", () => {
+    deepStrictEqual(
+      [
+        cliReadsImageWithoutPull('linux'),
+        cliReadsImageWithoutPull('darwin'),
+        cliReadsImageWithoutPull('win32'),
+      ],
       [true, false, false],
     );
   });
