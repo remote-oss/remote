@@ -1,7 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
-import {execFile} from 'node:child_process';
 import {connect, createServer, type AddressInfo, type Server} from 'node:net';
-import {promisify} from 'node:util';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
 import {
   closeWindow,
@@ -11,6 +9,7 @@ import {
   reopenStarted,
   waitFor,
 } from '../windows/harness.ts';
+import {hostListeningAddresses} from '../windows/host-listeners.ts';
 import {
   dialogOf,
   noticesOnceSettled,
@@ -24,8 +23,6 @@ import {
   logSince,
   serverPortsOf,
 } from './resolve-support.ts';
-
-const execFileAsync = promisify(execFile);
 
 /** The log line of the host relay: the host port it listens on and the container port it forwards to. */
 const FORWARDING = /^forwarding local port (\d+) to container port (\d+)$/;
@@ -69,10 +66,10 @@ async function connectedWith(
   return {...connected, lines: logSince(mark)};
 }
 
-/** Whether the host listens on 127.0.0.1:`port`, by `ss -ltn`. */
+/** Whether the host listens on 127.0.0.1:`port`, by the platform's own listing. */
 async function hostListens(port: number): Promise<boolean> {
-  const {stdout} = await execFileAsync('ss', ['-ltn']);
-  return stdout.includes(`127.0.0.1:${String(port)} `);
+  const addresses = await hostListeningAddresses();
+  return addresses.includes(`127.0.0.1:${String(port)}`);
 }
 
 /** The ports the container publishes on the host, as Docker holds them. */
