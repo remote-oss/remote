@@ -3,9 +3,11 @@ import {
   containerLabel,
   coreButtons,
   engineSuffix,
-  engineInVm,
   folderUriOf,
   isPreReloadNotice,
+  preReloadNoticeFor,
+  preReloadNoticeSampled,
+  readMillisecondsOf,
   shownLabel,
 } from '../tests/acceptance/windows/platform-forms.ts';
 
@@ -76,14 +78,52 @@ describe('the forms of a value on the platform of the run (card #2828)', () => {
       ],
     );
   });
-  it('#3515: the engine is behind a virtual machine on every platform but Linux', () => {
+  it('#3535: a read of the configuration under 400 ms forbids the pre-reload notice, from 400 to 499 ms either is fine, and from 500 ms on it is expected', () => {
     deepStrictEqual(
-      ['linux', 'darwin', 'win32'].map(platform => engineInVm(platform)),
-      [false, true, true],
+      [0, 399, 400, 499, 500, 501, 1500, 40_943].map(milliseconds =>
+        preReloadNoticeFor(milliseconds),
+      ),
+      [
+        'forbidden',
+        'forbidden',
+        'allowed',
+        'allowed',
+        'expected',
+        'expected',
+        'expected',
+        'expected',
+      ],
     );
   });
 
-  it('#3464, #3515: the notice of the checks before a reload is allowed on every platform but Linux, and only as the product shows it', () => {
+  it('#3535: a row that samples must have seen the notice only when it was expected and has been up for a second', () => {
+    deepStrictEqual(
+      [0, 400, 499, 500, 1499, 1500, 40_943].map(milliseconds =>
+        preReloadNoticeSampled(milliseconds),
+      ),
+      [false, false, false, false, false, true, true],
+    );
+  });
+
+  it('#3535: the length of the read is the last Reading configuration line, and none when there is no such line', () => {
+    deepStrictEqual(
+      [
+        readMillisecondsOf([]),
+        readMillisecondsOf(['Reading configuration']),
+        readMillisecondsOf([
+          'Reading configuration',
+          'Reading configuration: 2977 ms',
+          'the engine check failed: x',
+          'Reading configuration: 607 ms',
+        ]),
+        readMillisecondsOf(['Reading configuration: 12 s']),
+        readMillisecondsOf(['x Reading configuration: 12 ms']),
+      ],
+      [undefined, undefined, 607, undefined, undefined],
+    );
+  });
+
+  it('#3464, #3535: the notice of the checks before a reload is a Cancel and an endless bar with the product’s title, and nothing else is', () => {
     const notice = {
       message: 'Reading Dev Container Configuration (show log)',
       buttons: ['Cancel'],
@@ -91,22 +131,14 @@ describe('the forms of a value on the platform of the run (card #2828)', () => {
     };
     deepStrictEqual(
       [
-        isPreReloadNotice(notice, 'win32'),
-        isPreReloadNotice(notice, 'linux'),
-        isPreReloadNotice(notice, 'darwin'),
-        isPreReloadNotice(
-          {...notice, message: 'Connecting to Dev Container'},
-          'win32',
-        ),
-        isPreReloadNotice({...notice, buttons: []}, 'win32'),
-        isPreReloadNotice({...notice, buttons: ['Cancel', 'Retry']}, 'win32'),
-        isPreReloadNotice({...notice, buttons: ['Retry']}, 'win32'),
-        isPreReloadNotice(
-          {message: notice.message, buttons: notice.buttons},
-          'win32',
-        ),
+        isPreReloadNotice(notice),
+        isPreReloadNotice({...notice, message: 'Connecting to Dev Container'}),
+        isPreReloadNotice({...notice, buttons: []}),
+        isPreReloadNotice({...notice, buttons: ['Cancel', 'Retry']}),
+        isPreReloadNotice({...notice, buttons: ['Retry']}),
+        isPreReloadNotice({message: notice.message, buttons: notice.buttons}),
       ],
-      [true, false, true, false, false, false, false, false],
+      [true, false, false, false, false, false],
     );
   });
 });

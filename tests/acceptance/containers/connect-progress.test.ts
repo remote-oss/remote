@@ -41,7 +41,12 @@ import {
   sampling,
   slowBuildFolder,
 } from '../windows/sampling.ts';
-import {isPreReloadNotice} from '../windows/platform-forms.ts';
+import {
+  isPreReloadNotice,
+  preReloadNoticeFor,
+  preReloadNoticeSampled,
+  readMillisecondsOf,
+} from '../windows/platform-forms.ts';
 
 const CONNECTING = 'Connecting to Dev Container (show log)';
 
@@ -130,9 +135,11 @@ describe('F-0408 the connect progress (card containers-53)', function () {
     const folder = slowBuildFolder('c53-first', 'Progress One');
     const name = await openFolderWindow(folder);
     try {
+      const logMark = containersLog().length;
       const sampler = sampling(name);
       await reopenInContainer(name);
       const samples = await sampler.stop();
+      const readMilliseconds = readMillisecondsOf(containersLogSince(logMark));
       const connecting = connectingOf(samples);
       const first = connecting[0];
       const lastToastAt = Math.max(
@@ -185,10 +192,19 @@ describe('F-0408 the connect progress (card containers-53)', function () {
           plainDuringBuild:
             connecting.filter(toast => toast.message === CONNECTING).length >=
             10,
+          readLogged: readMilliseconds !== undefined,
+          noticeSeenWhenSampled:
+            readMilliseconds === undefined ||
+            !preReloadNoticeSampled(readMilliseconds) ||
+            thisFeature.some(isPreReloadNotice),
           otherToasts: thisFeature.filter(
             toast =>
               !toast.message.startsWith('Connecting') &&
-              !isPreReloadNotice(toast),
+              !(
+                readMilliseconds !== undefined &&
+                preReloadNoticeFor(readMilliseconds) !== 'forbidden' &&
+                isPreReloadNotice(toast)
+              ),
           ),
           neverShown: everything.filter(text =>
             NEVER_SHOWN.some(shown => text.includes(shown)),
@@ -215,6 +231,8 @@ describe('F-0408 the connect progress (card containers-53)', function () {
           doubled: false,
           stagedBars: ['discrete'],
           plainDuringBuild: true,
+          readLogged: true,
+          noticeSeenWhenSampled: true,
           otherToasts: [],
           neverShown: [],
           configuringToast: false,

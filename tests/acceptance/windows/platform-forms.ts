@@ -23,27 +23,69 @@ export function coreButtons(
     : [...linuxOrder];
 }
 
+/** After how long a read of the configuration the product shows its notice (S283, F-0408): half a second. */
+const PRE_RELOAD_NOTICE_MILLISECONDS = 500;
+
+/** How much earlier than the product's half second a read ends and still has no notice for a row to expect. */
+const PRE_RELOAD_NOTICE_SLACK_MILLISECONDS = 100;
+
+/** How long the notice must have been up for a row that samples every 100 ms plus a read to be sure to have seen it. */
+const PRE_RELOAD_NOTICE_SAMPLED_MILLISECONDS = 1000;
+
+/** What a read of the configuration of a given length says of the pre-reload notice (S283). */
+export type PreReloadNotice = 'forbidden' | 'allowed' | 'expected';
+
 /**
- * Whether the engine of the run is behind a virtual machine, as it is on the Windows job (Docker over WSL2) and on the
- * macOS job (colima): a call to it takes seconds that the Linux job's native engine does not, and the checks before a
- * reload outlast the half second after which the product shows its notice (F-0408).
+ * What a read of the configuration that took `readMilliseconds` (the product's own `Reading configuration: <n> ms`)
+ * says of the notice of the checks before a reload: shown after half a second of them on any platform, so a read of
+ * half a second or more expects it, one that ended well before has no notice to show and a notice then is early, and
+ * in between either is no fault.
  */
-export function engineInVm(platform: string = process.platform): boolean {
-  return platform !== 'linux';
+export function preReloadNoticeFor(readMilliseconds: number): PreReloadNotice {
+  if (
+    readMilliseconds <
+    PRE_RELOAD_NOTICE_MILLISECONDS - PRE_RELOAD_NOTICE_SLACK_MILLISECONDS
+  ) {
+    return 'forbidden';
+  }
+  return readMilliseconds >= PRE_RELOAD_NOTICE_MILLISECONDS
+    ? 'expected'
+    : 'allowed';
+}
+
+/**
+ * Whether a row that samples the notice must have seen it: the read was long enough for the notice to be expected and
+ * to have been up for long enough to be sampled.
+ */
+export function preReloadNoticeSampled(readMilliseconds: number): boolean {
+  return (
+    preReloadNoticeFor(readMilliseconds) === 'expected' &&
+    readMilliseconds - PRE_RELOAD_NOTICE_MILLISECONDS >=
+      PRE_RELOAD_NOTICE_SAMPLED_MILLISECONDS
+  );
+}
+
+/** The length of the last read of the configuration the log lines say (`Reading configuration: <n> ms`), or none. */
+export function readMillisecondsOf(
+  lines: readonly string[],
+): number | undefined {
+  const reads = lines.flatMap(line => {
+    const matched = /^Reading configuration: (\d+) ms$/u.exec(line);
+    return matched?.[1] === undefined ? [] : [Number(matched[1])];
+  });
+  return reads.at(-1);
 }
 
 /**
  * Whether `toast` is the notice of the checks before a reload (S283) as the product shows it: a Cancel and an endless
- * bar. The product shows it after half a second of those checks, which an engine behind a virtual machine takes and the
- * Linux one does not (gate.test.ts has the row that makes them slow on any platform); on the Linux platform, and for any
- * other toast, a row that expects no notice still sees it as extra.
+ * bar. Whether the notice is a fault is what {@link preReloadNoticeFor} says of the read.
  */
-export function isPreReloadNotice(
-  toast: {message: string; buttons: readonly string[]; progress?: string},
-  platform: string = process.platform,
-): boolean {
+export function isPreReloadNotice(toast: {
+  message: string;
+  buttons: readonly string[];
+  progress?: string;
+}): boolean {
   return (
-    engineInVm(platform) &&
     toast.message === 'Reading Dev Container Configuration (show log)' &&
     toast.buttons.length === 1 &&
     toast.buttons[0] === 'Cancel' &&
