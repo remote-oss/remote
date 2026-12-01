@@ -155,11 +155,14 @@ export function stoppedWithin(
   );
 }
 
-/** The actions Docker's events name for container `containerId` from `sinceMilliseconds` (epoch) until now. */
-export async function eventsSince(
+/**
+ * The events Docker gives container `containerId` from about `sinceMilliseconds` (epoch) until now, each with its time
+ * in milliseconds. Docker takes the start in whole seconds, so up to a second before it is included.
+ */
+export async function timedEventsSince(
   containerId: string,
   sinceMilliseconds: number,
-): Promise<string[]> {
+): Promise<Array<{action: string; time: number}>> {
   const {stdout} = await execFileAsync('docker', [
     'events',
     '--since',
@@ -169,9 +172,28 @@ export async function eventsSince(
     '--filter',
     `container=${containerId}`,
     '--format',
-    '{{.Action}}',
+    '{{.TimeNano}} {{.Action}}',
   ]);
-  return stdout.split('\n').filter(line => line !== '');
+  return stdout
+    .split('\n')
+    .filter(line => line !== '')
+    .map(line => {
+      const [nanoseconds = '0', ...action] = line.split(' ');
+      return {
+        action: action.join(' '),
+        time: Number(BigInt(nanoseconds) / 1_000_000n),
+      };
+    });
+}
+
+/** The actions Docker's events name for container `containerId` from `sinceMilliseconds` (epoch) until now. */
+export async function eventsSince(
+  containerId: string,
+  sinceMilliseconds: number,
+): Promise<string[]> {
+  return (await timedEventsSince(containerId, sinceMilliseconds)).map(
+    each => each.action,
+  );
 }
 
 /** The events that end or start a container: the kill, the stop, the die and the start. */

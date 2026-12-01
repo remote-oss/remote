@@ -6,7 +6,6 @@ import {promisify} from 'node:util';
 import {
   closeWindow,
   connectedToContainer,
-  containersLog,
   devContainerFolder,
   devContainersOf,
   reloadWindow,
@@ -20,10 +19,12 @@ import {openFolderWindow} from '../windows/folder-windows.ts';
 import {
   closedAndWatched,
   connectedWindow,
+  lifecycleEvents,
   removeContainersOf,
   stateOf,
   stayedRunning,
   stoppedWithin,
+  timedEventsSince,
   watched,
 } from './support.ts';
 
@@ -104,30 +105,42 @@ describe('what ends a window decides when its container stops (card containers-6
     const window = await openFolderWindow(folder);
     await reopenInContainer(window, 300_000);
     const [containerId = ''] = await devContainersOf(folder);
+    let again: string | undefined;
     try {
-      const mark = containersLog().length;
+      const closedAt = Date.now();
       await closeWindow(window);
       // The check runs 10 s after the close, and docker stop then waits its full 10 s for a command that ignores the signal.
       await new Promise(resolve => setTimeout(resolve, 12_000));
       const stoppingAtReopen = await statusOf(containerId);
-      const again = await openFolderWindow(folder);
+      again = await openFolderWindow(folder);
       await reopenInContainer(again, 300_000);
-      const waited = containersLog()
-        .slice(mark)
-        .map(line => /answered the register after ([0-9.]+) s/.exec(line)?.[1])
-        .find(seconds => seconds !== undefined);
+      const connectedAt = Date.now();
+      // The wait for the stop is the reopen's wherever it is spent, so the row reads the container's own order: the
+      // stop's die, then one start, before the window connected.
+      const timeline = (await timedEventsSince(containerId, closedAt)).filter(
+        each =>
+          each.time >= closedAt && lifecycleEvents([each.action]).length > 0,
+      );
+      const actions = timeline.map(each => each.action);
+      const startedAt = timeline.at(-1)?.time ?? Number.POSITIVE_INFINITY;
       deepStrictEqual(
         [
           stoppingAtReopen,
-          Number(waited ?? 0) >= 3,
+          actions.filter(action => action === 'start').length === 1 &&
+            actions.includes('die') &&
+            actions.indexOf('die') < actions.indexOf('start') &&
+            actions.at(-1) === 'start' &&
+            startedAt <= connectedAt,
           await devContainersOf(folder),
           await statusOf(containerId),
         ],
         ['running', true, [containerId], 'running'],
-        `the register's wait: ${String(waited)} s`,
+        `the container's kill, stop, die and start since the close ${String(closedAt)}: ${JSON.stringify(timeline)}; connected at ${String(connectedAt)}`,
       );
-      await closeWindow(again);
     } finally {
+      if (again !== undefined) {
+        await closeWindow(again).catch(() => undefined);
+      }
       await removeContainersOf(folder);
     }
   });
