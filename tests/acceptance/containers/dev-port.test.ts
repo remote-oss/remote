@@ -10,6 +10,7 @@ import {
   inWindow,
   reopenStarted,
   waitFor,
+  inspectedIn,
 } from '../windows/harness.ts';
 import {
   dialogOf,
@@ -141,6 +142,19 @@ describe('the server listens on the configuration’s devPort (card containers-1
           {cause: caught},
         );
       });
+      const inspected = (await inspectedIn(name, 'json.schemas')) as Record<string, unknown> | null;
+      console.log(
+        `acceptance: c3539 json.schemas in the window: ${JSON.stringify(
+          Object.fromEntries(
+            Object.entries(inspected ?? {}).map(([scope, value]) => [
+              scope,
+              Array.isArray(value)
+                ? (value as Array<{url?: string}>).map(entry => entry.url)
+                : value,
+            ]),
+          ),
+        )}; problems: ${JSON.stringify(messages)}`,
+      );
       deepStrictEqual(
         {
           listening: serverPortsOf(lines),
