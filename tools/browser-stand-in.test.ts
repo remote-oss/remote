@@ -86,6 +86,46 @@ describe('the recording browser every launch has first on its PATH (card #3545)'
     );
   });
 
+  it('#3545: every name of the set of browsers is found: the Linux, macOS and Windows names of Chrome, Chromium, Firefox, Edge, Brave, Opera, Vivaldi, Epiphany and Safari', () => {
+    const names = [
+      'chrome',
+      'google-chrome',
+      'google-chrome-stable',
+      'chromium',
+      'chromium-browser',
+      'firefox',
+      'epiphany',
+      'brave',
+      'brave-browser',
+      'msedge',
+      'microsoft-edge',
+      'opera',
+      'vivaldi',
+      'Google Chrome',
+      'Safari',
+      'Firefox',
+      'Microsoft Edge',
+      'Brave Browser',
+    ];
+    deepStrictEqual(
+      names.map(name => browsersStartedIn(`700 00:10 ${name}`, 60)),
+      names.map(name => [`700 ${name}`]),
+    );
+  });
+
+  it('#3545: an elapsed time of days counts as days: a browser two days old is not the run’s, whatever its clock reads', () => {
+    const listing = '800 2-03:04:05 chrome';
+    deepStrictEqual(
+      [
+        browsersStartedIn(listing, 100_000),
+        browsersStartedIn(listing, 200_000),
+        browsersStartedIn('801 1-00:00:00 chrome', 86_000),
+        browsersStartedIn('801 1-00:00:00 chrome', 86_400),
+      ],
+      [[], ['800 chrome'], [], ['801 chrome']],
+    );
+  });
+
   it('#3545: the process table is listed by ps on Linux and macOS and through PowerShell on Windows', () => {
     deepStrictEqual(
       (['linux', 'darwin', 'win32'] as const).map(platform => {
