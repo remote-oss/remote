@@ -25,6 +25,7 @@ import {
   removeContainers,
   setUserSetting,
 } from '../windows/folder-windows.ts';
+import {editorFolderOf} from '../windows/editor-folder.ts';
 import {
   dialogOf,
   type NotificationLink,
@@ -226,8 +227,8 @@ describe('configurations outside the repository (card containers-161, F-0302)', 
         [
           {
             title: true,
-            configFile: file,
-            localFolder: folder,
+            configFile: editorFolderOf(file),
+            localFolder: editorFolderOf(folder),
             seed: 'from the mirrored folder\n',
             mounts: [`${folder} -> /workspaces/${name}`],
             pick: undefined,
