@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import {userIdSyncs} from '../windows/platform-forms.ts';
 import {mkdirSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {closeWindow, runLabelArguments, variable} from '../windows/harness.ts';
@@ -82,6 +83,11 @@ describe('F-0403 the container Open Folder in Container creates (card coverage-7
       ) as Array<{
         Config: {Labels: Record<string, string>; User: string};
       }>;
+      const baseUser = (
+        JSON.parse(await docker('inspect', image)) as Array<{
+          Config: {User: string};
+        }>
+      )[0]?.Config.User;
       const baseLayers = await layersOf(image);
       const derivedLayers = await layersOf(derived);
       const added = derivedLayers.slice(baseLayers.length);
@@ -134,13 +140,15 @@ describe('F-0403 the container Open Folder in Container creates (card coverage-7
           inherited: 'present',
           bind: [['bind', folder, true]],
           volume: [['volume', 'vscode']],
-          derivedName: true,
+          derivedName: userIdSyncs(),
           addsOnlyEmptyLayers: true,
           derivedLabelsKept: true,
-          derivedUser: 'root',
+          derivedUser: userIdSyncs() ? 'root' : baseUser,
           userId: String(process.getuid?.()),
-          groupId: String(process.getgid?.()),
-          containerUser: 'root',
+          groupId: String(
+            userIdSyncs() ? process.getgid?.() : process.getuid?.(),
+          ),
+          containerUser: userIdSyncs() ? 'root' : '',
           serverUser: 'vscode',
         },
         `the layers of the derived image ${JSON.stringify(derivedLayers)} and of the base ${JSON.stringify(baseLayers)}`,
