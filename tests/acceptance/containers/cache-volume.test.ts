@@ -125,8 +125,8 @@ function cachedArchiveOf(platform: string): string {
   );
 }
 
-/** The run's pinned Alpine server archive, which the harness keeps beside its other downloads. */
-function pinnedAlpineArchive(): string {
+/** The run's pinned server archive of `platform` (`alpine-x64`, `linux-x64`), which the harness keeps beside its other downloads. */
+function pinnedArchive(platform: string): string {
   const downloads = path.join(
     import.meta.dirname,
     '..',
@@ -137,10 +137,21 @@ function pinnedAlpineArchive(): string {
   );
   return path.join(
     downloads,
-    readdirSync(downloads).find(file => file.includes('reh-alpine-x64')) ??
+    readdirSync(downloads).find(file => file.includes(`reh-${platform}`)) ??
       'missing',
   );
 }
+
+/** The ways a cached archive of the right platform can be damaged: cut short, or with its bytes after the header gone. */
+const DAMAGES = {
+  truncated: (archive: Buffer): Buffer =>
+    archive.subarray(0, Math.floor(archive.length / 2)),
+  corrupt: (archive: Buffer): Buffer =>
+    Buffer.concat([
+      archive.subarray(0, 1024),
+      Buffer.alloc(archive.length - 1024, 7),
+    ]),
+} as const;
 
 /** How many lines the download host's request log has. */
 function downloadRequests(): string[] {
@@ -1169,7 +1180,7 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
     await docker('volume', 'rm', '--force', 'vscode');
     const planted = cachedArchiveOf('linux-x64');
     mkdirSync(path.dirname(planted), {recursive: true});
-    copyFileSync(pinnedAlpineArchive(), planted);
+    copyFileSync(pinnedArchive('alpine-x64'), planted);
     const folder = devContainerFolder('c130-bad-cache', {
       name: 'Bad Cache',
       image: GLIBC_IMAGE,
@@ -1221,6 +1232,61 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
       await removeContainers(folder);
     }
   });
+
+  for (const [kind, damage] of Object.entries(DAMAGES)) {
+    it(`F-0503 AC-55 (c130-${kind}-cache): a cached archive of the right platform that is ${kind} fails the connect with F-0410’s dialog and its three buttons, is removed, and Retry downloads the right one and connects`, async () => {
+      await docker('volume', 'rm', '--force', 'vscode');
+      const planted = cachedArchiveOf('linux-x64');
+      mkdirSync(path.dirname(planted), {recursive: true});
+      writeFileSync(planted, damage(readFileSync(pinnedArchive('linux-x64'))));
+      const folder = devContainerFolder(`c130-${kind}-cache`, {
+        name: `Cache ${kind}`,
+        image: GLIBC_IMAGE,
+      });
+      try {
+        const name = await openFolderWindow(folder);
+        await reopenStarted(name);
+        const dialog = await waitForDialog(name, 60_000);
+        const goneAtDialog = !existsSync(planted);
+        const before = downloadRequests().length;
+        await answerDialog(name, 'Retry');
+        await connectedToContainer(name);
+        const [containerId = ''] = await devContainersOf(folder);
+        const requests = downloadRequests().slice(before);
+        deepStrictEqual(
+          {
+            dialog: [dialog.details, [...dialog.buttons].sort()],
+            goneAtDialog,
+            nodeRuns: (
+              await docker(
+                'exec',
+                containerId,
+                'sh',
+                '-c',
+                '"$(dirname "$(readlink -f "$HOME"/.*-server*/bin/*/node)")"/node --version',
+              )
+            ).startsWith('v'),
+            downloaded: requests.filter(line => line.includes('linux-x64'))
+              .length,
+            cacheRefilled: existsSync(planted),
+          },
+          {
+            dialog: [
+              S034,
+              ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
+            ],
+            goneAtDialog: true,
+            nodeRuns: true,
+            downloaded: 1,
+            cacheRefilled: true,
+          },
+        );
+        await closeWindow(name);
+      } finally {
+        await removeContainers(folder);
+      }
+    });
+  }
 
   it('tooling-77 (reset-removes): a reset leaves no dev.containers.cacheVolume key in the user settings', async () => {
     const seen: Array<[boolean, boolean]> = [];
