@@ -28,6 +28,7 @@ import {
   waitForDialog,
   waitForQuickPick,
 } from '../windows/renderer.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 import {
   activations,
   openFolderWindow,
@@ -98,7 +99,13 @@ describe('F-0502 the failures of the resolution (card containers-43)', function 
         [
           true,
           true,
-          ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
+          // On Windows the primary is first (hestia's Windows proof on PR #3523): the platform form, not the
+          // Linux order.
+          coreButtons([
+            'Edit devcontainer.json Locally',
+            'More Actions...',
+            'Retry',
+          ]),
         ],
       );
     } finally {
