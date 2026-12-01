@@ -8,6 +8,7 @@ import {
   engineMountSourceOf,
   engineSettingsOf,
   engineSuffix,
+  ioPerformanceRows,
   reuseMilliseconds,
   userIdSyncs,
   configFileUriOf,
@@ -275,6 +276,15 @@ describe('userIdSyncs (#2828)', () => {
     deepStrictEqual(
       ['linux', 'darwin', 'win32'].map(platform => userIdSyncs(platform)),
       [true, false, false],
+    );
+  });
+});
+
+describe('ioPerformanceRows (#2828)', () => {
+  it('#2828: the Details view adds the I/O performance hint under a bind mount on Windows only', () => {
+    deepStrictEqual(
+      ['linux', 'darwin', 'win32'].map(platform => ioPerformanceRows(platform)),
+      [[], [], ['3 I/O performance: reduced by bridging OSes']],
     );
   });
 });

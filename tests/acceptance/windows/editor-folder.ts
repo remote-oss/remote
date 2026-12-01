@@ -12,3 +12,10 @@ export function editorFolderOf(folder: string): string {
     ? `${folder.charAt(0).toLowerCase()}${folder.slice(1)}`
     : folder;
 }
+
+/** `path` as the harness writes a drive path: the editor reports a file with the lower-case letter, the folders the rows make have the upper-case one. Any other path is unchanged. */
+export function harnessFolderOf(path: string): string {
+  return /^[A-Za-z]:[\\/]/.test(path)
+    ? `${path.charAt(0).toUpperCase()}${path.slice(1)}`
+    : path;
+}

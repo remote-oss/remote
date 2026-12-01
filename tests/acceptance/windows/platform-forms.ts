@@ -238,3 +238,12 @@ export function reuseMilliseconds(platform: string = process.platform): number {
 export function userIdSyncs(platform: string = process.platform): boolean {
   return platform === 'linux';
 }
+
+/** The rows the Details view adds under a bind mount on `platform`: the I/O performance hint where the Windows-side CLI runs the engine (F-0708), none elsewhere. */
+export function ioPerformanceRows(
+  platform: string = process.platform,
+): string[] {
+  return platform === 'win32'
+    ? ['3 I/O performance: reduced by bridging OSes']
+    : [];
+}
