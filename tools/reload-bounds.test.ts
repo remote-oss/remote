@@ -85,7 +85,7 @@ describe('the reload after the give-up (card #3517, F-0502 AC-5)', () => {
         ),
       ],
       [
-        [undefined, 27_000, undefined],
+        [undefined, 28_000, undefined],
         [8000, 120_000, 8000],
       ],
     );

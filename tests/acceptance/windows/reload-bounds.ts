@@ -12,13 +12,13 @@ export const RELOAD_RESOLVE_STARTS_WITHIN_MILLISECONDS = 10_000;
 
 /**
  * The longest our own resolve of the reload may take (`Resolving Remote: <n> ms`) where it has a measured bound: on
- * macOS, the largest of the five fixed-clock reads of the hosted runner times 1.5, rounded up to the second. Elsewhere
- * the row has the one bound on the whole reload that it has always had.
+ * macOS, the largest of the twelve reads of the hosted runner (5.9 to 18.2 s, the next largest 12.5 s) times 1.5,
+ * rounded up to the second. Elsewhere the row has the one bound on the whole reload that it has always had.
  */
 export function reloadResolveMilliseconds(
   platform: string = process.platform,
 ): number | undefined {
-  return platform === 'darwin' ? 27_000 : undefined;
+  return platform === 'darwin' ? 28_000 : undefined;
 }
 
 /**
