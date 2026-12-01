@@ -48,7 +48,7 @@ import {
   windowTitle,
   withoutAdministratorMark,
 } from '../windows/renderer.ts';
-import {containerLabel, coreButtons} from '../windows/platform-forms.ts';
+import {containerLabel} from '../windows/platform-forms.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -561,16 +561,8 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
             reserved('mounts', '/vscode/data'),
           ],
           offered: [
-            coreButtons([
-              'Edit devcontainer.json Locally',
-              'More Actions...',
-              'Retry',
-            ]),
-            coreButtons([
-              'Edit devcontainer.json Locally',
-              'More Actions...',
-              'Retry',
-            ]),
+            ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
+            ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
           ],
           containers: [[], []],
           volumes: [false, false],
@@ -1217,11 +1209,7 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
         {
           dialog: [
             S034,
-            coreButtons([
-              'Edit devcontainer.json Locally',
-              'More Actions...',
-              'Retry',
-            ]),
+            ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
           ],
           withinThirtySeconds: true,
           goneAtDialog: true,
