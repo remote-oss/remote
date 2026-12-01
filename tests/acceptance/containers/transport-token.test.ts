@@ -1,5 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
+import {readdirSync, statSync} from 'node:fs';
+import path from 'node:path';
 import {promisify} from 'node:util';
 import {
   closeWindow,
@@ -21,19 +23,15 @@ import {
 
 const execFileAsync = promisify(execFile);
 
-/** The path of every non-empty file named `fileName` below `folder` on this machine. */
-async function nonEmptyFiles(
-  folder: string,
-  fileName: string,
-): Promise<string[]> {
-  const {stdout} = await execFileAsync('find', [
-    folder,
-    '-name',
-    fileName,
-    '-size',
-    '+0',
-  ]);
-  return stdout.split('\n').filter(line => line !== '');
+/** The path of every non-empty file named `fileName` below `folder` on this machine, walked by the harness's own file tools, which every platform has. */
+function nonEmptyFiles(folder: string, fileName: string): string[] {
+  return readdirSync(folder, {recursive: true, encoding: 'utf8'})
+    .filter(file => path.basename(file) === fileName)
+    .map(file => path.join(folder, file))
+    .filter(file => {
+      const state = statSync(file);
+      return state.isFile() && state.size > 0;
+    });
 }
 
 /** The path of every non-empty file named `fileName` in container `containerId`. */
@@ -54,7 +52,7 @@ async function nonEmptyFilesIn(
 /** The non-empty telemetry logs of the editor on this machine and of the server in container `containerId`. */
 async function telemetryLogs(containerId: string): Promise<string[]> {
   return [
-    ...(await nonEmptyFiles(variable('HARNESS_USER_DATA'), 'telemetry.log')),
+    ...nonEmptyFiles(variable('HARNESS_USER_DATA'), 'telemetry.log'),
     ...(await nonEmptyFilesIn(containerId, 'remoteTelemetry.log')),
   ];
 }
