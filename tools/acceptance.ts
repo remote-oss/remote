@@ -175,7 +175,10 @@ function offlineSchemasFor(
   settings: Readonly<Record<string, unknown>> | undefined,
 ): Readonly<Record<string, unknown>> | undefined {
   return launchGroupOf(launch) === 'containers'
-    ? withOfflineSchemas(settings, REPOSITORY_ROOT)
+    ? {
+        ...withOfflineSchemas(settings, REPOSITORY_ROOT),
+        'json.schemaDownload.enable': false,
+      }
     : settings;
 }
 
