@@ -19,7 +19,7 @@ import {openFolderWindow} from '../windows/folder-windows.ts';
 import {
   closedAndWatched,
   connectedWindow,
-  lifecycleEvents,
+  engineNow,
   removeContainersOf,
   stateOf,
   stayedRunning,
@@ -27,6 +27,7 @@ import {
   timedEventsSince,
   watched,
 } from './support.ts';
+import {stoppedThenStartedOnce} from './stop-order.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -107,35 +108,25 @@ describe('what ends a window decides when its container stops (card containers-6
     const [containerId = ''] = await devContainersOf(folder);
     let again: string | undefined;
     try {
-      const closedAt = Date.now();
+      const closedAt = await engineNow();
       await closeWindow(window);
       // The check runs 10 s after the close, and docker stop then waits its full 10 s for a command that ignores the signal.
       await new Promise(resolve => setTimeout(resolve, 12_000));
       const stoppingAtReopen = await statusOf(containerId);
       again = await openFolderWindow(folder);
       await reopenInContainer(again, 300_000);
-      const connectedAt = Date.now();
-      // The wait for the stop is the reopen's wherever it is spent, so the row reads the container's own order: the
-      // stop's die, then one start, before the window connected.
-      const timeline = (await timedEventsSince(containerId, closedAt)).filter(
-        each =>
-          each.time >= closedAt && lifecycleEvents([each.action]).length > 0,
-      );
-      const actions = timeline.map(each => each.action);
-      const startedAt = timeline.at(-1)?.time ?? Number.POSITIVE_INFINITY;
+      // The wait for the stop is the reopen's wherever it is spent, so the row reads the container's own order in the
+      // engine's clock: the stop's die, then one start, and the window connected to that same running container.
+      const timeline = await timedEventsSince(containerId, closedAt);
       deepStrictEqual(
         [
           stoppingAtReopen,
-          actions.filter(action => action === 'start').length === 1 &&
-            actions.includes('die') &&
-            actions.indexOf('die') < actions.indexOf('start') &&
-            actions.at(-1) === 'start' &&
-            startedAt <= connectedAt,
+          stoppedThenStartedOnce(timeline, closedAt),
           await devContainersOf(folder),
           await statusOf(containerId),
         ],
         ['running', true, [containerId], 'running'],
-        `the container's kill, stop, die and start since the close ${String(closedAt)}: ${JSON.stringify(timeline)}; connected at ${String(connectedAt)}`,
+        `the container's events since the close at ${String(closedAt)} of the engine's clock: ${JSON.stringify(timeline)}`,
       );
     } finally {
       if (again !== undefined) {
