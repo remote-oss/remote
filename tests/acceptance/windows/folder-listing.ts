@@ -6,12 +6,9 @@
 
 /** Whether `caught` is the failure of a listing whose folder is missing: its program said so on its error output. */
 function isMissingFolder(caught: unknown): boolean {
+  const stderr = (caught as {stderr?: unknown} | null | undefined)?.stderr;
   return (
-    typeof caught === 'object' &&
-    caught !== null &&
-    'stderr' in caught &&
-    typeof caught.stderr === 'string' &&
-    caught.stderr.includes('No such file or directory')
+    typeof stderr === 'string' && stderr.includes('No such file or directory')
   );
 }
 
@@ -27,5 +24,27 @@ export async function entriesOrNone(
       return [];
     }
     throw caught;
+  }
+}
+
+/**
+ * The entries as {@link entriesOrNone} gives them, for a check inside a wait: a failure of the listing itself (an engine
+ * that answers late, a container that is not running yet) carries `notYet`, so the wait keeps polling through it and
+ * names the last such failure when its bound ends.
+ */
+export async function entriesForWait(
+  list: () => Promise<{stdout: string}>,
+): Promise<string[]> {
+  try {
+    return await entriesOrNone(list);
+  } catch (caught) {
+    const stderr = (caught as {stderr?: unknown} | null | undefined)?.stderr;
+    const said =
+      typeof stderr === 'string' && stderr.trim() !== ''
+        ? stderr.trim()
+        : String(caught);
+    throw Object.assign(new Error(`the listing failed: ${said}`), {
+      notYet: true,
+    });
   }
 }
