@@ -302,6 +302,7 @@ describe('F-0409 the container of a folder: stops, removals, failures and worksp
   it('F-0409 AC-43 (r43): Edit devcontainer.json Locally on that dialog reopens the folder locally with an editor for the missing file, creates no file and leaves the container running', async () => {
     const folder = devContainerFolder('c52-config-gone-edit', {
       name: 'Config Gone Edit',
+      shutdownAction: 'none',
     });
     const configuration = path.join(
       folder,
