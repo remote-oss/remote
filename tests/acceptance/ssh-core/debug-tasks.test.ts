@@ -6,7 +6,69 @@ import {
   openWindow,
   waitFor,
 } from '../windows/harness.ts';
-import {pageText} from '../windows/renderer.ts';
+import {explainedFailure, settledSection} from '../windows/connect-failure.ts';
+import {
+  dialogOf,
+  notificationCentre,
+  notifications,
+  pageText,
+  quickPickOf,
+} from '../windows/renderer.ts';
+
+/** How long each read of the explanation of a failed start may take, in milliseconds: a hung window must not hold it. */
+const NOTE_MILLISECONDS = 20_000;
+
+/** The longest page text the explanation keeps. */
+const PAGE_TEXT_LIMIT = 4000;
+
+/** Reads `read`, or fails after {@link NOTE_MILLISECONDS}. */
+async function within(read: () => Promise<string>): Promise<string> {
+  return Promise.race([
+    read(),
+    new Promise<string>((never, reject) => {
+      setTimeout(() => {
+        reject(new Error(`no answer in ${String(NOTE_MILLISECONDS / 1000)} s`));
+      }, NOTE_MILLISECONDS);
+    }),
+  ]);
+}
+
+/**
+ * What the window and the remote extension host say of a debug session that did not start, for the message of a red:
+ * the page's text, a dialog, a pick and the notifications the window shows, and the lines of the host's debugger logs.
+ */
+async function debugStartNotes(name: string): Promise<string> {
+  return (
+    await Promise.all([
+      settledSection("the window's page text", () =>
+        within(async () => (await pageText(name)).slice(0, PAGE_TEXT_LIMIT)),
+      ),
+      settledSection('the dialog', () =>
+        within(async () => JSON.stringify(await dialogOf(name))),
+      ),
+      settledSection('the quick pick', () =>
+        within(async () => JSON.stringify(await quickPickOf(name))),
+      ),
+      settledSection('the notifications', () =>
+        within(async () => JSON.stringify(await notifications(name))),
+      ),
+      settledSection('the notification centre', () =>
+        within(async () => JSON.stringify(await notificationCentre(name))),
+      ),
+      settledSection(
+        "the lines of the host's remote agent, extension host and debugger logs",
+        () =>
+          within(() =>
+            onHost(
+              'sh',
+              '-c',
+              'find /home /root \\( -name remoteagent.log -o -name remoteexthost.log -o -ipath \'*js-debug*\' -name \'*.log\' \\) 2>/dev/null | head -8 | while IFS= read -r file; do echo "== $file"; tail -n 60 "$file" | cut -c1-240; done',
+            ),
+          ),
+      ),
+    ])
+  ).join('\n');
+}
 
 /** Writes `text` to `path` on the host, making the folder first. */
 async function writeOnHost(path: string, text: string): Promise<void> {
@@ -43,18 +105,24 @@ describe('debugging in an SSH window (card coverage-80)', function () {
     );
     await openWindow('harness', 'c80-debug');
     try {
-      await inWindow('c80-debug', 'workbench.action.debug.start');
-      await waitFor(
-        'the program to stop and print',
-        async () => {
-          const text = await pageText('c80-debug');
-          return (
-            text.includes(`c80-printed-on-${host}`) &&
-            text.includes('debugging paused')
-          );
-        },
-        90_000,
-      );
+      try {
+        await inWindow('c80-debug', 'workbench.action.debug.start');
+        await waitFor(
+          'the program to stop and print',
+          async () => {
+            const text = await pageText('c80-debug');
+            return (
+              text.includes(`c80-printed-on-${host}`) &&
+              text.includes('debugging paused')
+            );
+          },
+          90_000,
+        );
+      } catch (caught) {
+        throw await explainedFailure(caught, () =>
+          debugStartNotes('c80-debug'),
+        );
+      }
       const text = await pageText('c80-debug');
       deepStrictEqual(
         [
