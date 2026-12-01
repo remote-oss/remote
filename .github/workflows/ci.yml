@@ -64,9 +64,10 @@ on:
     - cron: '43 4 * * *'
   # Each merge to main runs checks, unit and coverage, on GitHub's runners and not the self-hosted ones. Two pull
   # requests that pass alone can break each other once both are in: main shows it within minutes, not at the next pull
-  # request's run.
+  # request's run. A push to a release branch, `release/<package folder>-<version>` (#3459), runs too and skips
+  # nothing: main-push-skip is main's alone, so the run is the release proof of the branch's head.
   push:
-    branches: [main]
+    branches: [main, 'release/**']
     # a release tag, `<package folder>-v<semver>` (tools/release-tag.ts), and no other tag; publish.yml's is the same
     tags: ['remote-*-v[0-9]*.[0-9]*.[0-9]*']
 
@@ -202,12 +203,16 @@ jobs:
       - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
       # a release tag names a package tools/release-packages.json lists, at its manifest's version, with a CHANGELOG
-      # section for that version, on a commit of main (fetched here with its history), or the run stops before anything
-      # is packed (#3365)
+      # section for that version, on a commit of main or of the tag's own release branch (both fetched here with their
+      # history; the branch only when it exists), or the run stops before anything is packed (#3365, #3459)
       - id: release
         if: github.ref_type == 'tag'
         run: |
           git fetch -q --no-tags --unshallow origin +refs/heads/main:refs/remotes/origin/main
+          branch=$(node tools/release-tag.ts --release-branch "$GITHUB_REF_NAME")
+          if git ls-remote --exit-code --heads origin "$branch" > /dev/null; then
+            git fetch -q --no-tags origin "+refs/heads/$branch:refs/remotes/origin/$branch"
+          fi
           node tools/release-tag.ts "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
       - run: pnpm identifiers # the git-ignored tables every later step reads
       - run: pnpm check-layout
