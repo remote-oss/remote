@@ -247,6 +247,8 @@ import {
   SHUTDOWN_CLIENT_WAITS,
   shutdownHelperRequest,
 } from './shutdown/helper-request.ts';
+import {helperLogFileOf} from './shutdown/helper-log.ts';
+import {handOverChosen} from './open/reload.ts';
 import {createWindowLease} from './shutdown/window-lease.ts';
 import {forwarderOf, type TunnelHost} from './ports/forwarder.ts';
 import {admitsWindow, type WindowManifest} from './open/command-window.ts';
@@ -838,7 +840,15 @@ export async function activate(
     lastResolve: () => 'none',
   };
   /** Tells the shutdown helper that this window leaves its container; the connector gives it once it exists. */
-  const windowShutdown = {leave: (): Promise<void> => Promise.resolve()};
+  const windowShutdown: {
+    leave(): Promise<void>;
+    handOver(payload: string): Promise<void>;
+    releaseHandOver(): Promise<void>;
+  } = {
+    leave: () => Promise.resolve(),
+    handOver: () => Promise.resolve(),
+    releaseHandOver: () => Promise.resolve(),
+  };
   const channelPort = containersChannelPortFor(
     process.env,
     vscode.window,
@@ -1829,7 +1839,13 @@ export async function activate(
             vscode.commands.executeCommand(command, ...parameters),
           addressOf: parts => vscode.Uri.from(parts),
         },
-        shutdown: {leave: () => windowShutdown.leave()},
+        shutdown: {
+          leave: () => windowShutdown.leave(),
+          handOver: payload => windowShutdown.handOver(payload),
+          releaseHandOver: () => windowShutdown.releaseHandOver(),
+        },
+        handOverChosen: (folder, configFile) =>
+          handOverChosen(reopenPorts, folder, configFile),
         logger: served.logger,
       };
       const reopenHandler = reopenHandlersOf(reopenPorts);
@@ -2389,6 +2405,7 @@ export async function activate(
               new AbortController().signal,
             ),
           ),
+        helperLog: helperLogFileOf(context.globalStorageUri.fsPath),
         logger,
       }),
       newConnectionId: randomUUID,
@@ -2743,6 +2760,8 @@ export async function activate(
       },
     });
     windowShutdown.leave = () => connector.leaveShutdown();
+    windowShutdown.handOver = payload => connector.handOverShutdown(payload);
+    windowShutdown.releaseHandOver = () => connector.releaseHandOverShutdown();
     // `env.remoteAuthority` belongs to the resolvers proposal: reading it without the grant throws.
     const windowOrigin = served.missing.includes('resolvers')
       ? undefined
