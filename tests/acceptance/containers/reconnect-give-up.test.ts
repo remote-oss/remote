@@ -532,12 +532,30 @@ describe('F-0502 reconnection and the give-up rules (card containers-43)', funct
           seen[place] = line;
         });
       }, SAMPLE_MILLISECONDS);
+      // When the indicator first reads the connected label, read every 250 ms: the sample above is every few seconds.
+      const indicatorRead: {readAt?: number} = {};
+      const indicatorPoll = setInterval(() => {
+        void statusBarText(name, 'status.host').then(
+          text => {
+            if (
+              indicatorRead.readAt === undefined &&
+              text.startsWith('Dev Container')
+            ) {
+              indicatorRead.readAt = Date.now();
+            }
+          },
+          // The window is reloading: there is nothing to read yet.
+          () => undefined,
+        );
+      }, 250);
       try {
         await connectedToContainer(name);
       } finally {
         clearInterval(sampling);
+        clearInterval(indicatorPoll);
       }
-      const seconds = (Date.now() - began) / 1000;
+      const connectedAt = Date.now();
+      const seconds = (connectedAt - began) / 1000;
       console.log(
         `c43-five-minutes: in the reloaded window a call to the remote file system is answered in ${String(await remoteCallMilliseconds(name))} ms, and its renderer log says about the remote connection from the click:\n${remoteConnectionLines(name, clicked).join('\n')}`,
       );
@@ -545,7 +563,7 @@ describe('F-0502 reconnection and the give-up rules (card containers-43)', funct
         `c43-five-minutes: the engine's speed in the row's container: ${await engineSpeedOf(containerId)}`,
       );
       // Where the time of the reload went, for the message of a red: the click's own call, and the wait that follows it.
-      const spans = `the click's call took ${String((clicked - began) / 1000)} s and the wait for the connected window ${String((Date.now() - clicked) / 1000)} s`;
+      const spans = `the click's call took ${String((clicked - began) / 1000)} s and the wait for the connected window ${String((connectedAt - clicked) / 1000)} s, the indicator first read connected ${indicatorRead.readAt === undefined ? 'never' : `${String((indicatorRead.readAt - clicked) / 1000)} s after the click`}`;
       console.log(
         `c43-five-minutes: the reload took ${String(seconds)} s: ${spans}`,
       );
