@@ -13,7 +13,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
-import {pressEscape} from './renderer.ts';
+import {dismissClosing} from './renderer.ts';
 import type {AppendedEntry} from '../../../tools/script-file.ts';
 import {
   closeWindowOnDisplay,
@@ -367,7 +367,7 @@ export async function closeLeftoverWindows(
 ): Promise<void> {
   for (const name of windowNames()) {
     if (name !== 'local' && isOpen(name)) {
-      await closeContained(name, pressEscape);
+      await closeContained(name, dismissClosing);
     }
   }
   await closeUnownedDisplayWindows(step);
