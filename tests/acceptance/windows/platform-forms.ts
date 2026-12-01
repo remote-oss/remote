@@ -24,6 +24,15 @@ export function coreButtons(
 }
 
 /**
+ * The label core writes on the quick input's Back button in the title bar: the keybinding of the Back, as the
+ * platform's core writes it. macOS binds it to Ctrl+-, which macOS writes as ⌃-; Linux binds it to Ctrl+Alt+-.
+ * The win32 form is a separate card (#3484): core's bundle registers the Back there as Alt+LeftArrow.
+ */
+export function backLabel(platform: string = process.platform): string {
+  return platform === 'darwin' ? 'Back (⌃-)' : 'Back (Ctrl+Alt+-)';
+}
+
+/**
  * Whether `toast` is the notice of the checks before a reload (S283) as the product shows it: a Cancel and an endless
  * bar. The product shows it after half a second of those checks, which the engine of the Windows job takes and the
  * Linux one does not (gate.test.ts has the row that makes them slow on any platform); on every other platform, and for
