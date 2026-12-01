@@ -36,6 +36,7 @@ import {
   removeContainers,
   setUserSetting,
 } from '../windows/folder-windows.ts';
+import {stampedContainersLogBetween} from '../windows/containers-log-times.ts';
 import {settingsText} from '../windows/maintenance.ts';
 import {
   answerDialog,
@@ -446,18 +447,6 @@ async function serverLogLinesAbout(containerId: string): Promise<string> {
   } catch (caught) {
     return `the server's log could not be read: ${String(caught).slice(0, 200)}`;
   }
-}
-
-/** The lines of the Dev Containers log, with their time stamps, written from `fromMs` to `toMs` (milliseconds since the epoch). */
-function stampedContainersLogBetween(fromMs: number, toMs: number): string[] {
-  return readFileSync(variable('REMOTE_OSS_ACCEPTANCE_CONTAINERS_LOG'), 'utf8')
-    .split('\n')
-    .filter(line => {
-      const stamp = /^(\d{4}-\d\d-\d\dT[\d:.]+Z)/u.exec(line)?.[1];
-      const time = stamp === undefined ? Number.NaN : Date.parse(stamp);
-      return time >= fromMs && time <= toMs;
-    })
-    .map(line => line.slice(0, 220));
 }
 
 describe('F-0419 the vscode cache volume (card containers-53)', function () {

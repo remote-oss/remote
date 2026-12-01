@@ -16,7 +16,17 @@ import {
   windowState,
 } from '../windows/harness.ts';
 import {removeContainers} from '../windows/folder-windows.ts';
+import {
+  resolveMillisecondsOf,
+  resolveStartDelayOf,
+  stampedContainersLogBetween,
+} from '../windows/containers-log-times.ts';
 import {logLinesBetween} from '../windows/reconnection-state.ts';
+import {
+  RELOAD_RESOLVE_STARTS_WITHIN_MILLISECONDS,
+  reloadConnectedMilliseconds,
+  reloadResolveMilliseconds,
+} from '../windows/reload-bounds.ts';
 import {
   containerLabel,
   coreButtons,
@@ -567,6 +577,13 @@ describe('F-0502 reconnection and the give-up rules (card containers-43)', funct
       console.log(
         `c43-five-minutes: the reload took ${String(seconds)} s: ${spans}`,
       );
+      const stamped = stampedContainersLogBetween(clicked, Date.now());
+      const startDelay = resolveStartDelayOf(stamped, clicked);
+      const resolveMilliseconds = resolveMillisecondsOf(stamped);
+      const resolveBound = reloadResolveMilliseconds();
+      console.log(
+        `c43-five-minutes: the resolve began ${String(startDelay)} ms after the click and took ${String(resolveMilliseconds)} ms`,
+      );
       const gaps = gapsOf(arrivals);
       const state = {
         numbered: numbersOf(logSince(mark))
@@ -581,7 +598,14 @@ describe('F-0502 reconnection and the give-up rules (card containers-43)', funct
         tail: gaps.length > 7,
         countdown: COUNTDOWN.test(dialog.details),
         indicator,
-        withinEightSeconds: seconds < 8,
+        startsPromptly:
+          startDelay !== undefined &&
+          startDelay < RELOAD_RESOLVE_STARTS_WITHIN_MILLISECONDS,
+        resolveWithinBound:
+          resolveBound === undefined ||
+          (resolveMilliseconds !== undefined &&
+            resolveMilliseconds <= resolveBound),
+        connectedWithinBound: seconds * 1000 < reloadConnectedMilliseconds(),
         newPort: serverPortsOf(logSince(mark)).every(each => each !== port),
         started: logSince(mark).includes('Starting VS Code Server'),
       };
@@ -595,7 +619,9 @@ describe('F-0502 reconnection and the give-up rules (card containers-43)', funct
           tail: true,
           countdown: true,
           indicator: `Reconnecting to ${containerLabel('c43-five')}...`,
-          withinEightSeconds: true,
+          startsPromptly: true,
+          resolveWithinBound: true,
+          connectedWithinBound: true,
           newPort: true,
           started: true,
         },
