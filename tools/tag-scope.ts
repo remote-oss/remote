@@ -44,9 +44,10 @@ export const UNSCOPED: TagScope = {
 };
 
 /**
- * The scope of each releasable package, by folder. Remote - SSH exercises the host-variants and real-server jobs
- * through lib-ssh and lib-server; Remote - SSH: Editing Configuration Files declares no dependency, so neither job can
- * exercise it (#3442).
+ * The scope of each releasable package, by folder. The host-variants and real-server jobs test Remote - SSH's own
+ * connection and its server's install on a host, so of the scoped packages only Remote - SSH runs them; the others'
+ * launches don't connect over SSH that way, whatever libraries they share. The pack, and a package the map doesn't
+ * name, run both with every part (#3442).
  */
 export const TAG_SCOPES: ReadonlyMap<string, TagScope> = new Map([
   [
