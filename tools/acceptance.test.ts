@@ -2232,6 +2232,7 @@ describe('acceptance', () => {
           'docker inspect',
           'ssh -F',
           'bundle suite',
+          'ps -A',
           `docker rm`,
           // the clean-up of what the run's label holds: containers, networks, volumes, editors, images, then the check
           'docker ps',
@@ -4431,6 +4432,7 @@ describe('acceptance', () => {
           HARNESS_USER_DATA: path.join('/run', 'user-data'),
           XDG_STATE_HOME: path.join('/run', 'extra', 'state'),
           HARNESS_EDITOR_LOGS: path.join('/run', 'extra', 'state'),
+          PATH: path.join('/run', 'browser-bin'),
         },
       );
     });

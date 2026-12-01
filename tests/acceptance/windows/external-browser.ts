@@ -31,6 +31,11 @@ export function openStandIn(systemOpen: string = SYSTEM_OPEN): string {
   ].join('\n');
 }
 
+/** The text of the recording `xdg-open`, which appends the addresses it is asked to open to the run's `browser-urls`. */
+export function xdgOpenStandIn(): string {
+  return '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$(dirname "$0")/../browser-urls"\n';
+}
+
 /** The user settings with the recording browser named as the one that opens links. */
 export function withBrowser(
   settings: Readonly<Record<string, unknown>>,

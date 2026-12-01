@@ -141,6 +141,11 @@ import {
   withRunTokens,
 } from './acceptance-launches.ts';
 import {
+  browsersStartedIn,
+  withBrowserFirst,
+  writeBrowserStandIn,
+} from './browser-stand-in.ts';
+import {
   editorArguments,
   editorLogsEnvironment,
   extensionsFolderOf,
@@ -1976,6 +1981,8 @@ export async function runAcceptance(
   const runFolder = mkdtempSync(
     path.join(runFolderBase(), `acceptance-${runId}-`),
   );
+  // No launch may reach the runner's real browser: its PATH starts with the recording one (#3545).
+  writeBrowserStandIn(runFolder);
   const started: string[] = [];
   const stops: Array<() => Promise<void>> = [];
   const startedSeconds = Date.now() / 1000;
@@ -2081,7 +2088,17 @@ export async function runAcceptance(
         knownRedsJudge(root, runFolder, process.env),
       )),
     );
-    exitCode = exitCodes.find(code => code !== 0) ?? 0;
+    const browsers = browsersStartedIn(
+      dependencies.command('ps', ['-A', '-o', 'pid=,etime=,comm=']).stdout,
+      Date.now() / 1000 - startedSeconds,
+    );
+    if (browsers.length > 0) {
+      console.error(
+        `acceptance: a real browser started during the run, so a link reached it past the recording one: ${browsers.join(', ')}`,
+      );
+    }
+    exitCode =
+      exitCodes.find(code => code !== 0) ?? (browsers.length > 0 ? 1 : 0);
   } catch (error) {
     console.error(`acceptance: ${failureText(error)}`);
     exitCode = 1;
@@ -2205,8 +2222,8 @@ export function vscodiumConfiguration(
   const files = launchFiles(runFolder, launch.label);
   const acceptance = path.join(root, 'tests', 'acceptance');
   const runner = path.join(acceptance, launch.runner);
-  const launchEnvironment = withRunTokens(
-    launch.environment,
+  const launchEnvironment = withBrowserFirst(
+    withRunTokens(launch.environment, runFolder, environment.PATH ?? ''),
     runFolder,
     environment.PATH ?? '',
   );

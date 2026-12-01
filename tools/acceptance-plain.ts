@@ -25,6 +25,7 @@ import {
   withRunTokens,
   type Launch,
 } from './acceptance-launches.ts';
+import {withBrowserFirst} from './browser-stand-in.ts';
 import {productFileOf} from './acceptance-cli-editor.ts';
 import {resolveBinary} from './repository.ts';
 import {windowNameOf} from '../tests/acceptance/window-agent/src/window-name.ts';
@@ -754,8 +755,12 @@ export async function runPlainLaunch(
   steps: PlainSteps,
 ): Promise<{exitCode: number; output: string}> {
   const files = launchFiles(session.runFolder, launch.label);
-  const launchEnvironment = withRunTokens(
-    withHarnessBases(launch.environment, session.environment),
+  const launchEnvironment = withBrowserFirst(
+    withRunTokens(
+      withHarnessBases(launch.environment, session.environment),
+      session.runFolder,
+      session.environment.PATH ?? '',
+    ),
     session.runFolder,
     session.environment.PATH ?? '',
   );

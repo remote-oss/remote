@@ -1,0 +1,87 @@
+import {deepStrictEqual} from 'node:assert';
+import {execFileSync} from 'node:child_process';
+import {existsSync, mkdtempSync, readFileSync} from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  browserFolderOf,
+  browsersStartedIn,
+  withBrowserFirst,
+  writeBrowserStandIn,
+} from './browser-stand-in.ts';
+
+describe('the recording browser every launch has first on its PATH (card #3545)', () => {
+  it('#3545: the stand-in is first on the PATH of a launch: its own PATH when it names one, else the run’s, and not twice', () => {
+    const runFolder = '/run';
+    const folder = browserFolderOf(runFolder);
+    deepStrictEqual(
+      [
+        withBrowserFirst(undefined, runFolder, '/usr/bin').PATH,
+        withBrowserFirst({PATH: '/run/nodocker-bin'}, runFolder, '/usr/bin')
+          .PATH,
+        withBrowserFirst({PATH: `${folder}:/usr/bin`}, runFolder, '/other')
+          .PATH,
+        withBrowserFirst({HOME: '/h'}, runFolder, '/usr/bin'),
+        withBrowserFirst({}, runFolder, '').PATH,
+      ],
+      [
+        `${folder}:/usr/bin`,
+        `${folder}:/run/nodocker-bin`,
+        `${folder}:/usr/bin`,
+        {HOME: '/h', PATH: `${folder}:/usr/bin`},
+        folder,
+      ],
+    );
+  });
+
+  it('#3545: the written xdg-open records the address it is asked to open, whole, beside the run folder', () => {
+    const runFolder = mkdtempSync(path.join(os.tmpdir(), 'browser-stand-in-'));
+    writeBrowserStandIn(runFolder);
+    execFileSync(path.join(browserFolderOf(runFolder), 'xdg-open'), [
+      'https://example.test/a b?x=1&y=2',
+    ]);
+    deepStrictEqual(
+      [
+        readFileSync(path.join(runFolder, 'browser-urls'), 'utf8'),
+        existsSync(path.join(browserFolderOf(runFolder), 'open')),
+      ],
+      ['https://example.test/a b?x=1&y=2\n', true],
+    );
+  });
+
+  const listing = [
+    '    1     2-03:04:05 systemd',
+    ' 4100        12:30 codium-insiders',
+    ' 4101        12:29 chrome_crashpad_handler',
+    ' 5200           00:40 chrome',
+    ' 5300           05:10 firefox',
+    ' 5400        03:00:10 google-chrome',
+    ' 5500           01:00 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    ' 5600           00:20 Safari',
+    'garbage line',
+  ].join('\n');
+
+  it('#3545: a browser started within the run is named, one running before it, an editor’s helper and a line that is not a process are not', () => {
+    deepStrictEqual(browsersStartedIn(listing, 600), [
+      '5200 chrome',
+      '5300 firefox',
+      '5500 Google Chrome',
+      '5600 Safari',
+    ]);
+  });
+
+  it('#3545: the run’s length bounds how old a browser may be, with a margin of a few seconds', () => {
+    deepStrictEqual(
+      [
+        browsersStartedIn(listing, 30),
+        browsersStartedIn(listing, 36),
+        browsersStartedIn(listing, 100_000).map(line => line.split(' ')[0]),
+      ],
+      [
+        ['5600 Safari'],
+        ['5200 chrome', '5600 Safari'],
+        ['5200', '5300', '5400', '5500', '5600'],
+      ],
+    );
+  });
+});

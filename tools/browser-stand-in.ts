@@ -1,0 +1,120 @@
+/**
+ * @fileoverview The browser no launch may leave to the runner. A link the editor opens goes to the
+ * `xdg-open` (or, on macOS, `open`) found first on its PATH; the run puts a recording one first on every launch's PATH,
+ * so a row's link never reaches the runner's real browser, and the run fails if a real browser starts anyway.
+ */
+
+import {chmodSync, mkdirSync, writeFileSync} from 'node:fs';
+import path from 'node:path';
+import {
+  openStandIn,
+  xdgOpenStandIn,
+} from '../tests/acceptance/windows/external-browser.ts';
+
+/** The folder of the run's recording browser, first on the PATH of every launch. */
+export function browserFolderOf(runFolder: string): string {
+  return path.join(runFolder, 'browser-bin');
+}
+
+/** Writes the recording `xdg-open` and `open` into the run's browser folder. */
+export function writeBrowserStandIn(runFolder: string): void {
+  const folder = browserFolderOf(runFolder);
+  mkdirSync(folder, {recursive: true});
+  for (const [name, text] of [
+    ['xdg-open', xdgOpenStandIn()],
+    ['open', openStandIn()],
+  ] as const) {
+    const program = path.join(folder, name);
+    writeFileSync(program, text);
+    chmodSync(program, 0o755);
+  }
+}
+
+/** `current` with `folder` first: `folder` alone for an empty PATH, `current` itself when it starts with `folder` already. */
+function pathWithBrowser(current: string, folder: string): string {
+  if (current === '') {
+    return folder;
+  }
+  return current === folder || current.startsWith(`${folder}${path.delimiter}`)
+    ? current
+    : `${folder}${path.delimiter}${current}`;
+}
+
+/**
+ * `environment` with the run's browser folder first on its PATH: the launch's own PATH when it names one, else
+ * `searchPath`. A PATH that already starts with the folder is kept as it is.
+ */
+export function withBrowserFirst(
+  environment: Readonly<Record<string, string | undefined>> | undefined,
+  runFolder: string,
+  searchPath: string,
+): Record<string, string | undefined> {
+  const folder = browserFolderOf(runFolder);
+  const current = environment?.PATH ?? searchPath;
+  return {
+    ...environment,
+    PATH: pathWithBrowser(current, folder),
+  };
+}
+
+/** The programs that are a web browser, by the name of the process: the runner's own, not the editor's helpers. */
+const BROWSER_PROGRAMS: ReadonlySet<string> = new Set([
+  'chrome',
+  'google-chrome',
+  'google-chrome-stable',
+  'chromium',
+  'chromium-browser',
+  'firefox',
+  'epiphany',
+  'brave',
+  'brave-browser',
+  'msedge',
+  'microsoft-edge',
+  'opera',
+  'vivaldi',
+  'Google Chrome',
+  'Safari',
+  'Firefox',
+  'Microsoft Edge',
+  'Brave Browser',
+]);
+
+/** The seconds an `etime` of `ps` says (`[[dd-]hh:]mm:ss`), or undefined for text that is not one. */
+function secondsOfElapsed(text: string): number | undefined {
+  const match = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/.exec(text);
+  if (match === null) {
+    return undefined;
+  }
+  const [, days, hours, minutes, seconds] = match;
+  return (
+    Number(days ?? 0) * 86_400 +
+    Number(hours ?? 0) * 3600 +
+    Number(minutes) * 60 +
+    Number(seconds)
+  );
+}
+
+/**
+ * The web browsers a listing of `ps -A -o pid=,etime=,comm=` shows as started within the last `ranSeconds` (and a
+ * few seconds' margin): `<pid> <name>` each. A browser that was running before the run is not the run's.
+ */
+export function browsersStartedIn(
+  listing: string,
+  ranSeconds: number,
+): string[] {
+  const margin = 5;
+  return listing.split('\n').flatMap(line => {
+    const match = /^\s*(\d+)\s+(\S+)\s+(.+?)\s*$/.exec(line);
+    if (match === null) {
+      return [];
+    }
+    const [, processId, elapsed, command] = match;
+    const running = secondsOfElapsed(elapsed ?? '');
+    const name = path.basename(command ?? '');
+    return running !== undefined &&
+      running <= ranSeconds + margin &&
+      BROWSER_PROGRAMS.has(name)
+      ? [`${processId ?? ''} ${name}`]
+      : [];
+  });
+}
