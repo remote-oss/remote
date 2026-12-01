@@ -1,4 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
 import {
   closeWindow,
   commandEventsSince,
@@ -116,6 +118,55 @@ async function connectedWithPort(label: string) {
 
 /** How often the reload of c43-five-minutes samples what its window shows, in milliseconds. */
 const SAMPLE_MILLISECONDS = 5000;
+
+const execFileAsync = promisify(execFile);
+
+/** How long `program` takes to run with `programArguments`, in milliseconds, or how it failed. */
+async function runMilliseconds(
+  program: string,
+  programArguments: string[],
+): Promise<string> {
+  const began = Date.now();
+  try {
+    await execFileAsync(program, programArguments, {timeout: 120_000});
+    return String(Date.now() - began);
+  } catch (caught) {
+    return `failed after ${String(Date.now() - began)} (${String(caught).slice(0, 80)})`;
+  }
+}
+
+/**
+ * How fast the engine runs a program in container `containerId`: the server's node, and `true`, three times each
+ * through `docker exec -i` as the relay of every socket of the window starts one, and the VM the engine runs in.
+ */
+async function engineSpeedOf(containerId: string): Promise<string> {
+  const node =
+    '"$(dirname "$(readlink -f "$HOME"/.*-server*/bin/*/node)")"/node';
+  const nodeRuns: string[] = [];
+  const trueRuns: string[] = [];
+  for (let round = 0; round < 3; round += 1) {
+    nodeRuns.push(
+      await runMilliseconds('docker', [
+        'exec',
+        '-i',
+        containerId,
+        'sh',
+        '-c',
+        `${node} -e 0`,
+      ]),
+    );
+  }
+  for (let round = 0; round < 3; round += 1) {
+    trueRuns.push(
+      await runMilliseconds('docker', ['exec', '-i', containerId, 'true']),
+    );
+  }
+  const machine = await execFileAsync('colima', ['status']).then(
+    done => `${done.stdout}${done.stderr}`.trim().slice(0, 300),
+    (caught: unknown) => `unavailable: ${String(caught).slice(0, 100)}`,
+  );
+  return `docker exec of the server's node -e 0: ${nodeRuns.join(', ')} ms; of true: ${trueRuns.join(', ')} ms; colima status: ${machine}`;
+}
 
 /** The lines of a window's renderer log that tell what its remote connection did. */
 const REMOTE_CONNECTION_LINE =
@@ -489,6 +540,9 @@ describe('F-0502 reconnection and the give-up rules (card containers-43)', funct
       const seconds = (Date.now() - began) / 1000;
       console.log(
         `c43-five-minutes: in the reloaded window a call to the remote file system is answered in ${String(await remoteCallMilliseconds(name))} ms, and its renderer log says about the remote connection from the click:\n${remoteConnectionLines(name, clicked).join('\n')}`,
+      );
+      console.log(
+        `c43-five-minutes: the engine's speed in the row's container: ${await engineSpeedOf(containerId)}`,
       );
       // Where the time of the reload went, for the message of a red: the click's own call, and the wait that follows it.
       const spans = `the click's call took ${String((clicked - began) / 1000)} s and the wait for the connected window ${String((Date.now() - clicked) / 1000)} s`;
