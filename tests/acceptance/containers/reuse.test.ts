@@ -339,7 +339,10 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
   this.timeout(900_000);
 
   it('F-0409 AC-1, AC-3 (gate-row-3): a folder gets one new container with a generated name and the folder labels, and the next Reopen reuses it while it runs', async () => {
-    const folder = devContainerFolder('reuse-same', {name: 'Reuse'});
+    const folder = devContainerFolder('reuse-same', {
+      name: 'Reuse',
+      shutdownAction: 'none',
+    });
     try {
       const created = await inspectOf(await containerLeftBy(folder));
       const second = await reopened(folder);
