@@ -6,10 +6,28 @@ import {
   engineSuffix,
   folderUriOf,
   isPreReloadNotice,
+  posixPath,
   shownLabel,
 } from '../tests/acceptance/windows/platform-forms.ts';
 
 describe('the forms of a value on the platform of the run (card #2828)', () => {
+  it('#3414: a path under a folder is written with / between its segments whatever the separator, and a path with none is unchanged', () => {
+    deepStrictEqual(
+      [
+        posixPath('.devcontainer\\devcontainer.json', '\\'),
+        posixPath('docs\\sub\\b.md', '\\'),
+        posixPath('docs/sub/b.md', '/'),
+        posixPath('zeta.txt', '\\'),
+      ],
+      [
+        '.devcontainer/devcontainer.json',
+        'docs/sub/b.md',
+        'docs/sub/b.md',
+        'zeta.txt',
+      ],
+    );
+  });
+
   it('#2828: core puts the primary button last on Linux and first on Windows, the others in their order', () => {
     deepStrictEqual(
       [

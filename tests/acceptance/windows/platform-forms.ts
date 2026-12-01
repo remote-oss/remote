@@ -6,8 +6,21 @@
  * a row still fails on the wrong form.
  */
 
+import path from 'node:path';
+
 import {distroPathOf, longPath} from '../../../tools/engine-stand-in.ts';
 import {editorFolderOf} from './editor-folder.ts';
+
+/**
+ * `relative`, a path under a folder as the platform writes it, in the one form the rows write: segments joined by `/`,
+ * whatever the platform's separator is (`separator`).
+ */
+export function posixPath(
+  relative: string,
+  separator: string = path.sep,
+): string {
+  return relative.split(separator).join('/');
+}
 
 /**
  * The buttons of a core dialog in the order the platform lays them out. `linuxOrder` is the order observed on Linux, which
