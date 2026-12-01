@@ -24,7 +24,9 @@ import {
   waitForDialog,
   waitForQuickPick,
   windowTitle,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
+import {engineSuffix} from '../windows/platform-forms.ts';
 
 /** The body the extension gives core's trust dialog, STR:S265. */
 const S265 =
@@ -143,7 +145,7 @@ describe('F-0301 configurations in an untrusted folder (card containers-50)', fu
     await chooseQuickPickItem(window, 'RB-B');
     await again.catch(() => undefined);
     await connectedToContainer(window);
-    const connected = await windowTitle(window);
+    const connected = withoutAdministratorMark(await windowTitle(window));
     await closeWindow(window);
     opened.length = 0;
     const second = await openFolderWindow(folder);
@@ -158,16 +160,22 @@ describe('F-0301 configurations in an untrusted folder (card containers-50)', fu
     await noCache.catch(() => undefined);
     await connectedToContainer(second);
     deepStrictEqual(
-      [afterCancel, rows, connected, noCacheRows, await windowTitle(second)],
+      [
+        afterCancel,
+        rows,
+        connected,
+        noCacheRows,
+        withoutAdministratorMark(await windowTitle(second)),
+      ],
       [
         UNTOUCHED,
         [
           ['RB-A', true],
           ['RB-B', false],
         ],
-        '[c50-trust-rebuild [Dev Container: RB-B]]',
+        `[c50-trust-rebuild [Dev Container: RB-B${engineSuffix()}]]`,
         ['RB-A', 'RB-B'],
-        '[c50-trust-rebuild [Dev Container: RB-A]]',
+        `[c50-trust-rebuild [Dev Container: RB-A${engineSuffix()}]]`,
       ],
     );
   });

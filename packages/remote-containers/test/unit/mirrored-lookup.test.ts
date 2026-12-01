@@ -127,6 +127,26 @@ describe('the lookup of a repository’s configuration (card containers-161, F-0
     );
   });
 
+  it('F-0302 BR-1: a remote whose mapped folder the host cannot hold, as a Windows folder cannot hold the colon of a port, finds nothing with no error, and the lookup goes on to the next remote', async () => {
+    const scene = sceneOf({
+      printed: [
+        'remote.origin.url https://example.com:8443/o/r.git',
+        'remote.upstream.url https://github.com/o/n.git',
+      ].join('\n'),
+      roots: [ROOT],
+      files: {[MIRRORED]: ['.devcontainer.json']},
+    });
+    deepStrictEqual(
+      [
+        (await mirroredCandidatesOf(scene.ports, '/w/p')).map(
+          each => each.file,
+        ),
+        scene.sink.lines.filter(line => line.level === 'error'),
+      ],
+      [[`${MIRRORED}/.devcontainer.json`], []],
+    );
+  });
+
   it('F-0302 AC-12: two roots with a file each give both, the roots in the order of the setting', async () => {
     const second = path.resolve('/roots/two');
     const scene = sceneOf({

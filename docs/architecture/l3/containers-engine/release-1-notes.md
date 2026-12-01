@@ -140,6 +140,14 @@ the rulings stays here.
     that reads those paths doesn't find ours. The token file is readable by its owner only, and every connection line of
     the log comes from 127.0.0.1 (daedalus on #1372, 2026-10-31; athena on #1609). Rows: `ruling-server-layout`.
 
+- **The operating system's own folder chooser on Windows and macOS is proved by the Linux row, through core, and no row drives it there.**
+  - With the editor's own folder dialog off, Open Folder in Container... asks core for the folder, and core opens the
+    operating system's chooser. The row that answers that chooser (F-0106 AC-50, `c123-native-dialog`) types into it
+    with `xdotool` on an X11 display, which only the Linux launches have, so the Windows and macOS runs skip it. What
+    the row proves is our code's part, which is the same on every system: the window switches and shows Opening
+    Remote... before core asks, and the product acts on the answer. The chooser itself is core's and the operating
+    system's. `reading-2831-native-dialog-linux` (athena on #2831), card #2831.
+
 ## Interim behaviour
 
 - **"show log" in the progress notification, and the log commands, open the Dev Containers log in the Output panel.**
