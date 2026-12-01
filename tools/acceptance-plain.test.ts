@@ -308,9 +308,31 @@ describe('the state folder of a launch (card tooling-79)', () => {
     deepStrictEqual(
       [
         stateFolderOf('/run', 'windows'),
-        editorLogsEnvironment('/run/windows/state', undefined),
-        editorLogsEnvironment('/run/windows/state', {}),
-        editorLogsEnvironment('/run/windows/state', {XDG_STATE_HOME: '/mine'}),
+        editorLogsEnvironment(
+          '/run/windows/state',
+          undefined,
+          '/run/ud',
+          'linux',
+        ),
+        editorLogsEnvironment('/run/windows/state', {}, '/run/ud', 'linux'),
+        editorLogsEnvironment(
+          '/run/windows/state',
+          {XDG_STATE_HOME: '/mine'},
+          '/run/ud',
+          'linux',
+        ),
+        editorLogsEnvironment(
+          '/run/windows/state',
+          undefined,
+          '/run/ud',
+          'win32',
+        ),
+        editorLogsEnvironment(
+          '/run/windows/state',
+          undefined,
+          '/run/ud',
+          'darwin',
+        ),
       ],
       [
         '/run/windows/state',
@@ -323,6 +345,14 @@ describe('the state folder of a launch (card tooling-79)', () => {
           HARNESS_EDITOR_LOGS: '/run/windows/state',
         },
         {XDG_STATE_HOME: '/mine', HARNESS_EDITOR_LOGS: '/mine'},
+        {
+          XDG_STATE_HOME: '/run/windows/state',
+          HARNESS_EDITOR_LOGS: path.join('/run/ud', 'logs'),
+        },
+        {
+          XDG_STATE_HOME: '/run/windows/state',
+          HARNESS_EDITOR_LOGS: path.join('/run/ud', 'logs'),
+        },
       ],
     );
   });

@@ -2187,7 +2187,11 @@ export function acceptanceConfiguration(
     launchArgs: editorArguments(runFolder),
     env: {
       ...environment,
-      ...editorLogsEnvironment(stateFolderOf(runFolder, 'runner'), undefined),
+      ...editorLogsEnvironment(
+        stateFolderOf(runFolder, 'runner'),
+        undefined,
+        userDataFolderOf(runFolder),
+      ),
       HARNESS_USER_DATA: userDataFolderOf(runFolder),
     },
     mocha: {ui: 'bdd', timeout: 60_000},
@@ -2215,6 +2219,7 @@ export function vscodiumConfiguration(
     ...editorLogsEnvironment(
       stateFolderOf(runFolder, launch.label),
       launchEnvironment,
+      userDataFolderOf(runFolder, launch),
     ),
     REMOTE_OSS_ACCEPTANCE_LOG: files.logFile,
     REMOTE_OSS_ACCEPTANCE_WINDOWS: path.join(
