@@ -4,6 +4,7 @@
  * without a container row does nothing at all.
  */
 
+import {powershellQuote} from 'lib-host';
 import type {EngineHost} from '../engine/engine-host.ts';
 import {containerRowOf} from './row-actions.ts';
 
@@ -14,11 +15,6 @@ import {containerRowOf} from './row-actions.ts';
  */
 const LOG_SCRIPT = '"$0" logs --follow "$1"; exec tail -f /dev/null';
 
-/** `value` as a PowerShell string that expands nothing: in single quotes, each of its own doubled. */
-function powershellLiteral(value: string): string {
-  return `'${value.replaceAll("'", "''")}'`;
-}
-
 /**
  * What the terminal runs on a Windows host, which has no `sh`: Windows PowerShell with the script as its encoded
  * command, so no word of it passes through the command line's quoting, and the engine program and the container's id as strings
@@ -28,7 +24,7 @@ function windowsLogTerminal(
   engineFile: string,
   containerId: string,
 ): Pick<LogTerminalOptions, 'shellPath' | 'shellArgs'> {
-  const script = `& ${powershellLiteral(engineFile)} logs --follow ${powershellLiteral(containerId)}; while ($true) { Start-Sleep -Seconds 3600 }`;
+  const script = `& ${powershellQuote(engineFile)} logs --follow ${powershellQuote(containerId)}; while ($true) { Start-Sleep -Seconds 3600 }`;
   return {
     shellPath: 'powershell.exe',
     shellArgs: [

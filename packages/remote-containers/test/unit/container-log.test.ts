@@ -107,6 +107,22 @@ describe('Show Container Log of the Dev Containers view (card containers-104)', 
     );
   });
 
+  it('F-0902 AC-12 (#2828): on Windows a typographic single quote in the engine path is doubled too, since PowerShell ends a single-quoted string at it', async () => {
+    const {terminals, showLog} = sceneOf(
+      finished(0, 'alpine\n'),
+      true,
+      'win32',
+      'C:\\Users\\O\u2019Brien\\docker.exe',
+    );
+    await showLog(CONTAINER);
+    deepStrictEqual(
+      Buffer.from(terminals[0]?.shellArgs[3] ?? '', 'base64')
+        .toString('utf16le')
+        .split(' logs ')[0],
+      "& 'C:\\Users\\O\u2019\u2019Brien\\docker.exe'",
+    );
+  });
+
   it('F-0902 AC-12: every call opens a terminal again', async () => {
     const {terminals, showLog} = sceneOf(finished(0, 'alpine\n'));
     await showLog(CONTAINER);
