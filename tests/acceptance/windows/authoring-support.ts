@@ -194,13 +194,11 @@ async function removeContainersAt(folder: string): Promise<void> {
   }
 }
 
-/** How long a close of a row's window may take before it is dismissed: a window with unsaved changes waits on core's prompt. */
-const CLOSE_MILLISECONDS = 20_000;
-
 /**
  * Runs `body` over a window with the files, closes the window after, and removes the containers made for its folder. A
  * window that a row left with unsaved changes is closed through core's save prompt with Don't Save, so it does not stay
- * open for the rows after it.
+ * open for the rows after it. `closeContained` waits as long as `closeWindow` did for each close, and ends the window's
+ * extension host when two closes fail; it throws only for a host it refuses to end, which this catch swallows.
  */
 export async function withWindow(
   name: string,
@@ -211,9 +209,7 @@ export async function withWindow(
   try {
     await body(window, folder);
   } finally {
-    await closeContained(window, dismissClosing, CLOSE_MILLISECONDS).catch(
-      () => undefined,
-    );
+    await closeContained(window, dismissClosing).catch(() => undefined);
     await removeContainersAt(folder).catch(() => undefined);
   }
 }
