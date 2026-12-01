@@ -51,7 +51,7 @@ import {
   windowFolderOf,
 } from './agent-standing.ts';
 import {explainedFailure, section} from './connect-failure.ts';
-import {editorFolderOf} from './editor-folder.ts';
+import {editorFolderOf, harnessFolderOf} from './editor-folder.ts';
 import {emptyProbe} from './empty-probe.ts';
 import {
   type CloseAttempt,
@@ -2054,9 +2054,10 @@ export function withoutActivity(state: {
   };
 }
 
-/** The file of window `name`'s active text editor as it reports now, or `null` when it has none. */
+/** The file of window `name`'s active text editor as it reports now, in the form the harness writes a path, or `null` when it has none. */
 export async function activeEditorOf(name: string): Promise<string | null> {
-  return (await reportedState(name))?.activeEditor ?? null;
+  const file = (await reportedState(name))?.activeEditor;
+  return file === undefined || file === null ? null : harnessFolderOf(file);
 }
 
 /** Whether window `name`'s workspace is trusted, as it reports now; it does not wait for the window's connect. */
