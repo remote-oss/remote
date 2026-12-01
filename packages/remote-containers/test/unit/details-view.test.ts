@@ -149,6 +149,7 @@ function contextSetOn(
 
 function portsOf(scene: Scene): DetailsViewPorts {
   return {
+    platform: 'linux',
     editor: {
       commandIds: () => Promise.resolve(scene.commands),
       setContext: (key, value) => contextSetOn(scene, key, value),

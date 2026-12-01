@@ -766,6 +766,7 @@ export function sceneOf(
       deprecatedDefaultExtensions: scene.deprecatedDefaultExtensions,
     }),
     preflight: {
+      platform: 'linux',
       logger: createLogger(sink, {minimumLevel: () => 'debug'}),
       searchPath: () => '/usr/bin',
       clock: () => scene.clockNow,

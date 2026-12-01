@@ -381,7 +381,6 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
       );
       void later(0, check);
     }
-    handover.heldChecks.clear();
   }
 
   /**
