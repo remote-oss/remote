@@ -81,6 +81,27 @@ describe('the CLI-source editor', () => {
     );
   });
 
+  it('#3120: with no platform given, the product file is found by the layout of the platform the process runs on', () => {
+    const executable = '/App.app/Contents/MacOS/Codium';
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+    const found: string[] = [];
+    try {
+      for (const named of ['darwin', 'linux', 'win32']) {
+        Object.defineProperty(process, 'platform', {value: named});
+        found.push(productFileOf(executable));
+      }
+    } finally {
+      if (platform !== undefined) {
+        Object.defineProperty(process, 'platform', platform);
+      }
+    }
+    deepStrictEqual(found, [
+      '/App.app/Contents/Resources/app/product.json',
+      '/App.app/Contents/MacOS/resources/app/product.json',
+      '/App.app/Contents/MacOS/resources/app/product.json',
+    ]);
+  });
+
   it('#2735: the commit of an editor is its product’s, and none when the product has none, names an empty one or is not there', () => {
     const commit = '0123456789abcdef0123456789abcdef01234567';
     const outcomes: unknown[] = [];
