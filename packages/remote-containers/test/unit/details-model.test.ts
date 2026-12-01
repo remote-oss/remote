@@ -57,7 +57,7 @@ function flat(rows: readonly DetailsRow[]): DetailsRow[] {
 
 describe('the Details tree (card containers-33)', () => {
   it('F-0903 AC-1: a bind-mounted dev container is titled with its folder and shows Attributes and Mounts', () => {
-    const tree = detailsTreeOf(BOUND, identity, false);
+    const tree = detailsTreeOf(BOUND, identity, false, 'linux');
     deepStrictEqual(
       [tree.title, shapeOf(tree.sections)],
       [
@@ -96,8 +96,12 @@ describe('the Details tree (card containers-33)', () => {
       {},
     ].map(
       labels =>
-        detailsTreeOf({...BOUND, labels, image: 'img:1'}, identity, false)
-          .title,
+        detailsTreeOf(
+          {...BOUND, labels, image: 'img:1'},
+          identity,
+          false,
+          'linux',
+        ).title,
     );
     deepStrictEqual(titles, ['x', 'legacy', 'name', 'img:1', 'img:1']);
   });
@@ -107,7 +111,7 @@ describe('the Details tree (card containers-33)', () => {
       {'devcontainer.local_folder': '/tmp/x'},
       {'devcontainer.config_file': '/tmp/y/devcontainer.json'},
     ].map(labels =>
-      flat(detailsTreeOf({...BOUND, labels}, identity, false).sections)
+      flat(detailsTreeOf({...BOUND, labels}, identity, false, 'linux').sections)
         .filter(entry => entry.label === 'Configuration')
         .map(entry => entry.description),
     );
@@ -116,7 +120,9 @@ describe('the Details tree (card containers-33)', () => {
 
   it('F-0903 AC-33, §11: the Workspace origin row is first in Attributes, from the folder label, and a container without a folder label has no origin row; the Workspace text is an [adaptation] key of its own', () => {
     function attributes(labels: Record<string, string>): string[] {
-      return flat(detailsTreeOf({...BOUND, labels}, identity, false).sections)
+      return flat(
+        detailsTreeOf({...BOUND, labels}, identity, false, 'linux').sections,
+      )
         .filter(entry => entry.id.startsWith('attributes/'))
         .map(entry => `${entry.label}: ${entry.description}`);
     }
@@ -152,9 +158,12 @@ describe('the Details tree (card containers-33)', () => {
 
   it('F-0903 AC-10: F-0903 BR-9: a container with no mount has no Mounts section', () => {
     deepStrictEqual(
-      detailsTreeOf({...BOUND, mounts: []}, identity, false).sections.map(
-        section => section.label,
-      ),
+      detailsTreeOf(
+        {...BOUND, mounts: []},
+        identity,
+        false,
+        'linux',
+      ).sections.map(section => section.label),
       ['Attributes'],
     );
   });
@@ -162,10 +171,21 @@ describe('the Details tree (card containers-33)', () => {
   it('F-0903 AC-36: the image is the reference the container was created with', () => {
     const image = `sha256:${'b'.repeat(64)}`;
     deepStrictEqual(
-      flat(detailsTreeOf({...BOUND, image}, identity, false).sections)
+      flat(detailsTreeOf({...BOUND, image}, identity, false, 'linux').sections)
         .filter(entry => entry.label === 'Image')
         .map(entry => entry.description),
       [image],
+    );
+  });
+
+  it('F-0901 BR-3: Details titles a container by its folder name as the UI splits it, at backslash only in a Windows UI', () => {
+    const labels = {'devcontainer.local_folder': 'c:\\Users\\u\\proj'};
+    deepStrictEqual(
+      ['win32', 'linux'].map(
+        platform =>
+          detailsTreeOf({...BOUND, labels}, identity, false, platform).title,
+      ),
+      ['proj', 'c:\\Users\\u\\proj'],
     );
   });
 
@@ -174,6 +194,7 @@ describe('the Details tree (card containers-33)', () => {
       {...BOUND, labels: {}, image: 'x:1'},
       identity,
       false,
+      'linux',
     );
     deepStrictEqual(
       [
@@ -188,15 +209,15 @@ describe('the Details tree (card containers-33)', () => {
 
   it('F-0903 AC-14: no entry speaks of mount performance', () => {
     deepStrictEqual(
-      flat(detailsTreeOf(BOUND, identity, false).sections).filter(entry =>
-        /performance/i.test(entry.label),
+      flat(detailsTreeOf(BOUND, identity, false, 'linux').sections).filter(
+        entry => /performance/i.test(entry.label),
       ),
       [],
     );
   });
 
   it('F-0903 3.3: viewItem is image on the Image entry, volume on each Volume entry and devContainer on the Configuration entry, and nothing elsewhere', () => {
-    const items = flat(detailsTreeOf(BOUND, identity, false).sections)
+    const items = flat(detailsTreeOf(BOUND, identity, false, 'linux').sections)
       .filter(entry => entry.viewItem !== undefined)
       .map(entry => [entry.label, entry.viewItem]);
     deepStrictEqual(items, [
@@ -219,6 +240,7 @@ describe('the Details tree (card containers-33)', () => {
       },
       identity,
       false,
+      'linux',
     ).sections[1];
     deepStrictEqual(
       mounts?.children.map(entry => [
@@ -235,12 +257,12 @@ describe('the Details tree (card containers-33)', () => {
   });
 
   it('F-0903 BR-13: the ids are the same for the same data and differ for different rows', () => {
-    const first = flat(detailsTreeOf(BOUND, identity, false).sections).map(
-      entry => entry.id,
-    );
-    const second = flat(detailsTreeOf(BOUND, identity, false).sections).map(
-      entry => entry.id,
-    );
+    const first = flat(
+      detailsTreeOf(BOUND, identity, false, 'linux').sections,
+    ).map(entry => entry.id);
+    const second = flat(
+      detailsTreeOf(BOUND, identity, false, 'linux').sections,
+    ).map(entry => entry.id);
     deepStrictEqual(
       [first, new Set(first).size === first.length],
       [second, true],
@@ -249,7 +271,8 @@ describe('the Details tree (card containers-33)', () => {
 
   it('F-0903: every text goes through the translation', () => {
     const labels = flat(
-      detailsTreeOf(BOUND, template => `<${template}>`, false).sections,
+      detailsTreeOf(BOUND, template => `<${template}>`, false, 'linux')
+        .sections,
     ).map(entry => entry.label);
     deepStrictEqual(
       labels.every(label => label.startsWith('<') && label.endsWith('>')),
@@ -353,13 +376,13 @@ describe('the container of docker inspect (card containers-33)', () => {
         {type: 'bind', source: '/b', destination: '/y'},
       ],
     };
-    const hinted = flat(detailsTreeOf(binds, identity, true).sections).filter(
-      entry => entry.viewItem === 'mountPerformance',
-    );
-    const plain = flat(detailsTreeOf(binds, identity, false).sections).filter(
-      entry => entry.viewItem === 'mountPerformance',
-    );
-    const lastOfBind = detailsTreeOf(binds, identity, true)
+    const hinted = flat(
+      detailsTreeOf(binds, identity, true, 'linux').sections,
+    ).filter(entry => entry.viewItem === 'mountPerformance');
+    const plain = flat(
+      detailsTreeOf(binds, identity, false, 'linux').sections,
+    ).filter(entry => entry.viewItem === 'mountPerformance');
+    const lastOfBind = detailsTreeOf(binds, identity, true, 'linux')
       .sections[1]?.children.filter(entry => entry.label === 'Bind mount')
       .map(entry => entry.children.at(-1)?.label);
     deepStrictEqual(

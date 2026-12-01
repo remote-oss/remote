@@ -88,6 +88,25 @@ describe('the store of configurations outside the workspace (card containers-91)
     );
   });
 
+  it('F-0302 BR-4: a Windows folder finds its slot whatever the case and the separators its marker was written with, and a POSIX folder only exactly', async () => {
+    const store = storeOf({
+      '/store/configs/proj/.devcontainer/.devcontainer-internal.json':
+        markerOf('C:\\Users\\U\\Proj'),
+      '/store/configs/app/.devcontainer/.devcontainer-internal.json':
+        markerOf('/home/a/App'),
+    });
+    deepStrictEqual(
+      [
+        (await slotOf(ROOT, 'c:\\Users\\u\\proj', store.files))?.name,
+        (await slotOf(ROOT, 'c:/Users/u/proj', store.files))?.name,
+        await slotOf(ROOT, 'c:\\Users\\u\\other', store.files),
+        await slotOf(ROOT, '/home/a/app', store.files),
+        (await slotOf(ROOT, '/home/a/App', store.files))?.name,
+      ],
+      ['proj', 'proj', undefined, undefined, 'app'],
+    );
+  });
+
   it('F-0302 BR-4: a slot whose marker is missing, is not JSON or names no folder belongs to no folder', async () => {
     const store = storeOf({
       '/store/configs/none/x': '',

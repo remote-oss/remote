@@ -748,8 +748,12 @@ function engineSources(): EngineSources {
 /** What the window's engine is made from: the Docker program the settings name, the folders and their trust. */
 function windowEnginePortsOf(preflight: {
   engineFor(file: string): EngineHost;
-}): Pick<TargetsViewPorts, 'dockerPath' | 'folders' | 'engineFor' | 'trusted'> {
+}): Pick<
+  TargetsViewPorts,
+  'dockerPath' | 'folders' | 'engineFor' | 'trusted' | 'platform'
+> {
   return {
+    platform: process.platform,
     dockerPath: () =>
       vscode.workspace.getConfiguration().get(settings.dockerPath.id),
     trusted: () => vscode.workspace.isTrusted,
@@ -1216,6 +1220,7 @@ export async function activate(
       }),
     preflight: logger => {
       const dependencies: PreflightDependencies = {
+        platform: process.platform,
         engineFor: file =>
           withEnvironment(nodeEngineHost(file), () =>
             engineEnvironment(engineSources()),
@@ -1639,6 +1644,7 @@ export async function activate(
         served.logger,
       );
       const reopenPorts: ReopenPorts = {
+        platform: process.platform,
         requirements: {
           daemonFigures: (base, cancellation) =>
             daemonFigures(served.preflight, base, cancellation),
@@ -2553,6 +2559,7 @@ export async function activate(
                       {
                         docker: engine,
                         engineFor: nodeEngineHost,
+                        platform: process.platform,
                         composePath: () =>
                           vscode.workspace
                             .getConfiguration()
@@ -3053,7 +3060,9 @@ export async function activate(
     const rowActionsStop = new AbortController();
     rowActions = rowActionsOf({
       engine: () => engineOfWindow(windowEngine, connector.heldConnection()),
-      program: () => executableOf(windowEngine.dockerPath(), undefined).written,
+      program: () =>
+        executableOf(windowEngine.dockerPath(), undefined, process.platform)
+          .written,
       confirm: async ({message, detail, accept}) =>
         (await vscode.window.showWarningMessage(
           message,
@@ -3071,12 +3080,16 @@ export async function activate(
     });
     volumeListing = engineListingOf({
       engine: () => engineOfWindow(windowEngine, connector.heldConnection()),
-      program: () => executableOf(windowEngine.dockerPath(), undefined).written,
+      program: () =>
+        executableOf(windowEngine.dockerPath(), undefined, process.platform)
+          .written,
       cancellation: rowActionsStop.signal,
     });
     cleanUp = cleanUpCommandsOf({
       engine: () => engineOfWindow(windowEngine, connector.heldConnection()),
-      program: () => executableOf(windowEngine.dockerPath(), undefined).written,
+      program: () =>
+        executableOf(windowEngine.dockerPath(), undefined, process.platform)
+          .written,
       pickMany: async (placeholder, items) => {
         const picked = await vscode.window.showQuickPick([...items], {
           canPickMany: true,
@@ -3098,7 +3111,9 @@ export async function activate(
     });
     inspectRow = inspectOf({
       engine: () => engineOfWindow(windowEngine, connector.heldConnection()),
-      program: () => executableOf(windowEngine.dockerPath(), undefined).written,
+      program: () =>
+        executableOf(windowEngine.dockerPath(), undefined, process.platform)
+          .written,
       open: async content => {
         const document = await vscode.workspace.openTextDocument({
           language: 'json',
@@ -3115,7 +3130,11 @@ export async function activate(
     showContainerLog = containerLogOf({
       engine: () => engineOfWindow(windowEngine, connector.heldConnection()),
       engineFile: () => {
-        const executable = executableOf(windowEngine.dockerPath(), undefined);
+        const executable = executableOf(
+          windowEngine.dockerPath(),
+          undefined,
+          process.platform,
+        );
         return executable.kind === 'spawn'
           ? executable.file
           : executable.written;
@@ -3125,6 +3144,7 @@ export async function activate(
       cancellation: rowActionsStop.signal,
     });
     detailsView = showDetailsWhenRegistered({
+      platform: process.platform,
       mountPerformanceHint: () =>
         mountPerformanceHintApplies({
           platform: process.platform,

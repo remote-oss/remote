@@ -6,6 +6,8 @@
  * a row still fails on the wrong form.
  */
 
+import {editorFolderOf} from './editor-folder.ts';
+
 /**
  * The buttons of a core dialog in the order the platform lays them out. `linuxOrder` is the order observed on Linux, which
  * puts the primary button last; Windows puts it first and leaves the others as they are (observed on the Windows job).
@@ -67,4 +69,17 @@ export function labelNote(
   platform: string = process.platform,
 ): string {
   return `the label of ${name} before the status bar's cut is "Dev Container: ${name}${engineSuffix(address ?? process.env.DOCKER_HOST, platform)}", which is shown cut to its first ${String(SHOWN_LABEL_LENGTH)} characters and an ellipsis`;
+}
+
+/**
+ * A local folder's `file:` URI as the editor gives it: on Windows a third slash, the drive letter in lower case and
+ * forward slashes (observed on the Windows job, `file:///c:/Users/…`), and on Linux and macOS the path after `file://`.
+ */
+export function folderUriOf(
+  folder: string,
+  platform: string = process.platform,
+): string {
+  return platform === 'win32'
+    ? `file:///${editorFolderOf(folder).replaceAll('\\', '/')}`
+    : `file://${folder}`;
 }

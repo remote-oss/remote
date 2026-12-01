@@ -1186,6 +1186,7 @@ export function containerConnectorOf(
     const executable = executableOf(
       settings.dockerPath,
       folder.hostPath,
+      dependencies.clientPlatform,
     ) as Extract<Executable, {kind: 'spawn'}>;
     const unwrapped = dependencies.engineFor(executable.file);
     return {
@@ -1209,7 +1210,11 @@ export function containerConnectorOf(
    */
   function readToolsOf(tools: Tools, folder: DevContainerFolder): Tools {
     const relative =
-      executableOf(tools.settings.dockerPath, undefined).kind === 'notFound';
+      executableOf(
+        tools.settings.dockerPath,
+        undefined,
+        dependencies.clientPlatform,
+      ).kind === 'notFound';
     return relative &&
       executableOf(
         tools.settings.dockerPath,
@@ -1217,6 +1222,7 @@ export function containerConnectorOf(
           folder: folder.hostPath,
           trusted: dependencies.trust.isTrusted(),
         }),
+        dependencies.clientPlatform,
       ).kind === 'notFound'
       ? {
           ...tools,
@@ -2116,7 +2122,11 @@ export function containerConnectorOf(
       }
   > {
     const settings = dependencies.settings();
-    const executable = executableOf(settings.dockerPath, undefined);
+    const executable = executableOf(
+      settings.dockerPath,
+      undefined,
+      dependencies.clientPlatform,
+    );
     if (executable.kind !== 'spawn') {
       logger.info('dev.containers.dockerPath names no program');
       return engineCheckFailed('S339');
