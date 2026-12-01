@@ -89,13 +89,13 @@ function fetchRun(environment: Readonly<Record<string, string>>): {
   try {
     const wrapper = path.join(machine.base, 'fetch-openssh');
     writeFileSync(wrapper, `exec bash '${SCRIPT}' openssh-server\n`);
-    const run = runOnMachine(wrapper, machine, {
+    const outcome = runOnMachine(wrapper, machine, {
       APT_FETCH_SOURCES: machine.aptFolder,
       TMPDIR: machine.logs,
       ...environment,
     });
     return {
-      ...run,
+      ...outcome,
       sources: readFileSync(
         path.join(machine.aptFolder, 'sources.list.d', 'ubuntu.sources'),
         'utf8',
@@ -118,9 +118,9 @@ function steps(calls: readonly string[]): string[] {
 
 describe('apt-fetch.sh: the attempts (#3406)', () => {
   it('#3406: two failed updates, then an update that works and the install, with the pauses between', () => {
-    const run = fetchRun({STAND_IN_FAILED_UPDATES: '2'});
+    const outcome = fetchRun({STAND_IN_FAILED_UPDATES: '2'});
     deepStrictEqual(
-      [run.status, steps(run.calls)],
+      [outcome.status, steps(outcome.calls)],
       [
         0,
         [
@@ -136,9 +136,9 @@ describe('apt-fetch.sh: the attempts (#3406)', () => {
   });
 
   it('#3406: an update that ends 0 but names an index error is a failed attempt, so the install waits for a whole one', () => {
-    const run = fetchRun({STAND_IN_ERR_UPDATES: '1'});
+    const outcome = fetchRun({STAND_IN_ERR_UPDATES: '1'});
     deepStrictEqual(
-      [run.status, steps(run.calls)],
+      [outcome.status, steps(outcome.calls)],
       [
         0,
         [
@@ -152,12 +152,12 @@ describe('apt-fetch.sh: the attempts (#3406)', () => {
   });
 
   it('#3406: three failed attempts end the step with an error naming the sources, and no install', () => {
-    const run = fetchRun({STAND_IN_FAILED_UPDATES: '9'});
+    const outcome = fetchRun({STAND_IN_FAILED_UPDATES: '9'});
     deepStrictEqual(
       [
-        run.status,
-        steps(run.calls),
-        run.output.includes(
+        outcome.status,
+        steps(outcome.calls),
+        outcome.output.includes(
           'apt-fetch: apt failed in each of 3 attempts, from the default sources',
         ),
       ],
@@ -178,26 +178,30 @@ describe('apt-fetch.sh: the attempts (#3406)', () => {
 
 describe('apt-fetch.sh: the mirror (#3406)', () => {
   it("#3406: no UBUNTU_MIRROR leaves the image's sources as they are", () => {
-    const run = fetchRun({});
+    const outcome = fetchRun({});
     deepStrictEqual(
-      [run.status, run.sources, run.list],
+      [outcome.status, outcome.sources, outcome.list],
       [0, UBUNTU_SOURCES, BIONIC_LIST],
     );
   });
 
   it('#3406: an official mirror replaces archive and security.ubuntu.com in both formats, and keeps every Signed-By', () => {
-    const run = fetchRun({
+    const outcome = fetchRun({
       UBUNTU_MIRROR: 'http://azure.archive.ubuntu.com/ubuntu/',
     });
     const azure = 'http://azure.archive.ubuntu.com/ubuntu/';
     deepStrictEqual(
-      [run.status, run.sources, run.list],
+      [outcome.status, outcome.sources, outcome.list],
       [
         0,
-        UBUNTU_SOURCES.replaceAll('http://archive.ubuntu.com/ubuntu/', azure)
-          .replaceAll('http://security.ubuntu.com/ubuntu/', azure),
-        BIONIC_LIST.replaceAll('http://archive.ubuntu.com/ubuntu/', azure)
-          .replaceAll('http://security.ubuntu.com/ubuntu/', azure),
+        UBUNTU_SOURCES.replaceAll(
+          'http://archive.ubuntu.com/ubuntu/',
+          azure,
+        ).replaceAll('http://security.ubuntu.com/ubuntu/', azure),
+        BIONIC_LIST.replaceAll(
+          'http://archive.ubuntu.com/ubuntu/',
+          azure,
+        ).replaceAll('http://security.ubuntu.com/ubuntu/', azure),
       ],
     );
   });
@@ -208,8 +212,12 @@ describe('apt-fetch.sh: the mirror (#3406)', () => {
       'http://example.com/x.archive.ubuntu.com/ubuntu/',
       'ftp://archive.ubuntu.com/ubuntu/',
     ].map(mirror => {
-      const run = fetchRun({UBUNTU_MIRROR: mirror});
-      return [run.status, run.calls, run.sources === UBUNTU_SOURCES];
+      const outcome = fetchRun({UBUNTU_MIRROR: mirror});
+      return [
+        outcome.status,
+        outcome.calls,
+        outcome.sources === UBUNTU_SOURCES,
+      ];
     });
     deepStrictEqual(outcomes, [
       [1, [], true],
