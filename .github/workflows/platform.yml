@@ -355,6 +355,12 @@ jobs:
           docker buildx version
           docker compose version
           docker-compose version
+          # measure (#3503): the versions brew installs from the runner image's snapshot, before pinning them
+          brew list --versions colima lima docker docker-buildx docker-compose
+          colima version
+          limactl --version
+          docker --version
+          sw_vers
       - name: The launches
         run: pnpm test:acceptance:vscodium --launches "$LAUNCHES"
       - if: always()
