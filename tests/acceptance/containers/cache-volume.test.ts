@@ -412,6 +412,21 @@ function baseOf(look: Look | undefined): {
   };
 }
 
+/** The container's `/etc/resolv.conf`, as the engine wrote it for a container with no network, or why it could not be read. */
+async function resolverOf(containerId: string): Promise<string> {
+  try {
+    const {stdout} = await execFileAsync('docker', [
+      'exec',
+      containerId,
+      'cat',
+      '/etc/resolv.conf',
+    ]);
+    return stdout.trim() === '' ? '(empty)' : stdout.trim();
+  } catch (caught) {
+    return `the resolver file could not be read: ${String(caught).slice(0, 200)}`;
+  }
+}
+
 /**
  * The lines of the server's log files in container `containerId` that tell of extensions, installs and the network: the
  * server runs as the container's remote user, so its logs are looked for in every home folder and on the volume.
@@ -1177,6 +1192,9 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
       const installedAt = Date.now();
       console.log(
         `F-0505 AC-21: the server's own log lines about extensions and installs, with their times:\n${await serverLogLinesAbout(containerId)}`,
+      );
+      console.log(
+        `F-0505 AC-21: the container's resolver, /etc/resolv.conf:\n${await resolverOf(containerId)}`,
       );
       console.log(
         `F-0505 AC-21: from the row's start (${new Date(rowStart).toISOString()}) the window was connected after ${String((connected - rowStart) / 1000)} s and the extension appeared at ${new Date(installedAt).toISOString()}; the Dev Containers log between, with its times:\n${stampedContainersLogBetween(rowStart, installedAt).join('\n')}`,
