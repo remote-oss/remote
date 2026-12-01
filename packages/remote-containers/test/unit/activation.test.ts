@@ -23,6 +23,7 @@ function command(name: string): CommandEntry {
 /** A stand-in for the surroundings of the Docker checks, made once per serving window. */
 function preflightOf(label: string): PreflightDependencies {
   return {
+    platform: 'linux',
     engineFor: () => {
       throw new Error(label);
     },

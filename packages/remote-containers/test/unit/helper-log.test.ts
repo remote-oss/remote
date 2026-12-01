@@ -58,7 +58,28 @@ describe('the shutdown helper log (#3440)', () => {
     );
   });
 
-  it('#3440: a write that fails is dropped without a throw', () => {
+  it('#3452: an append that fails once and then succeeds writes the line once, after exactly two tries', () => {
+    const written: string[] = [];
+    let tries = 0;
+    const flaky: LogFiles = {
+      size: () => undefined,
+      append: (file, text) => {
+        tries += 1;
+        if (tries === 1) {
+          throw new Error('sharing violation');
+        }
+        written.push(`${file} ${text}`);
+      },
+      rename: () => undefined,
+    };
+    helperLogLine('/s/h.log', flaky, () => 0)('x');
+    deepStrictEqual(
+      [tries, written],
+      [2, ['/s/h.log 1970-01-01T00:00:00.000Z x\n']],
+    );
+  });
+
+  it('#3452: an append that keeps failing is dropped after exactly two tries, without a throw', () => {
     let tried = 0;
     const failing: LogFiles = {
       size: () => undefined,
@@ -69,7 +90,7 @@ describe('the shutdown helper log (#3440)', () => {
       rename: () => undefined,
     };
     helperLogLine('/s/h.log', failing, () => 0)('x');
-    deepStrictEqual(tried, 1);
+    deepStrictEqual(tried, 2);
   });
 
   it('#3440: on the host, a missing file has no size, an append creates it, and a rename moves it', () => {

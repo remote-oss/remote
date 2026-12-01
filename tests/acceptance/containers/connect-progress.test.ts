@@ -40,6 +40,7 @@ import {
   sampling,
   slowBuildFolder,
 } from '../windows/sampling.ts';
+import {isPreReloadNotice} from '../windows/platform-forms.ts';
 
 const CONNECTING = 'Connecting to Dev Container (show log)';
 
@@ -198,7 +199,9 @@ describe('F-0408 the connect progress (card containers-53)', function () {
             connecting.filter(toast => toast.message === CONNECTING).length >=
             10,
           otherToasts: thisFeature.filter(
-            toast => !toast.message.startsWith('Connecting'),
+            toast =>
+              !toast.message.startsWith('Connecting') &&
+              !isPreReloadNotice(toast),
           ),
           neverShown: everything.filter(text =>
             NEVER_SHOWN.some(shown => text.includes(shown)),

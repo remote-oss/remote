@@ -184,6 +184,7 @@ export function portsOf(state: Setup): {ports: ReopenPorts; sink: MemorySink} {
   const held = rebuildHandoffsOn(new MemoryFiles());
   const sink = new MemorySink();
   const ports: ReopenPorts = {
+    platform: 'linux',
     requirements: {
       daemonFigures: () => {
         state.requirementQueries.push('daemonFigures');
