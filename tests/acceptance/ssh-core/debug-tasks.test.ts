@@ -72,7 +72,7 @@ async function debugStartNotes(name: string): Promise<string> {
 
 /** The shell reading how many remote extension host logs the host has, and whether the newest has started its extensions. */
 const HOST_LOGS_COMMAND =
-  'logs=$(find /home /root -name remoteexthost.log 2>/dev/null); echo "$logs" | grep -c .; newest=$(echo "$logs" | xargs -d \'\\n\' ls -t 2>/dev/null | head -1); grep -c \'Eager extensions activated\' "$newest" 2>/dev/null; true';
+  'find /home /root -name remoteexthost.log 2>/dev/null | grep -c .; newest=$(find /home /root -name remoteexthost.log -exec ls -t {} + 2>/dev/null | head -1); grep -c \'Eager extensions activated\' "$newest" 2>/dev/null; true';
 
 /** How many remote extension host logs the host has, and whether the newest has started its extensions. */
 async function remoteHostLogs(): Promise<{count: number; started: boolean}> {
