@@ -108,13 +108,18 @@ export function browsersStartedIn(
     if (match === null) {
       return [];
     }
-    const [, processId, elapsed, command] = match;
-    const running = secondsOfElapsed(elapsed ?? '');
-    const name = path.basename(command ?? '');
+    const [, processId, elapsed, command] = match as unknown as [
+      string,
+      string,
+      string,
+      string,
+    ];
+    const running = secondsOfElapsed(elapsed);
+    const name = path.basename(command);
     return running !== undefined &&
       running <= ranSeconds + margin &&
       BROWSER_PROGRAMS.has(name)
-      ? [`${processId ?? ''} ${name}`]
+      ? [`${processId} ${name}`]
       : [];
   });
 }

@@ -2216,6 +2216,26 @@ describe('acceptance', () => {
       );
     });
 
+    it('#3545: a run in which a web browser started fails and names it, and a run with none does not', async () => {
+      harness.answers.set('ps -A', {
+        status: 0,
+        stdout: ' 4242       00:03 chrome\n 4300       00:03 codium-insiders\n',
+        stderr: '',
+      });
+      const {result, lines} = await withErrorLines(() =>
+        runAcceptance(workspace.root, harness),
+      );
+      deepStrictEqual(
+        [result, lines.filter(line => line.includes('real browser'))],
+        [
+          1,
+          [
+            'acceptance: a real browser started during the run, so a link reached it past the recording one: 4242 chrome',
+          ],
+        ],
+      );
+    });
+
     it('builds the host, starts it with the run key, waits for SSH, bundles and runs the tests', async () => {
       await runAcceptance(workspace.root, harness);
       deepStrictEqual(
