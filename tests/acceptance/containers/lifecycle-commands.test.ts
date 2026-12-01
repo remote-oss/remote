@@ -438,6 +438,25 @@ describe('F-0415 the command forms, the failures and the metadata (card containe
       await untilLabels(containerId, folder, ['updateContent']);
       await docker('exec', '-d', containerId, 'sleep', '303');
       const processes = await docker('exec', containerId, 'ps', '-o', 'args');
+      const polls: string[] = [];
+      for (let second = 0; second <= 15; second += 1) {
+        const listing = await docker(
+          'exec',
+          containerId,
+          'ps',
+          '-o',
+          'pid,ppid,pgid,sid,stat,tty,args',
+        ).catch((caught: unknown) => String(caught));
+        polls.push(
+          `${String(second)} s: ${JSON.stringify(
+            listing
+              .split('\n')
+              .filter(line => / sleep 30[123]$/u.test(line)),
+          )}`,
+        );
+        await new Promise(resolve => setTimeout(resolve, 1000));
+      }
+      console.log(`acceptance: c23 polls: ${polls.join(' | ')}`);
       await closeWindow(name);
       function running(fragment: string): boolean {
         return processes.split('\n').some(line => line.trim() === fragment);
