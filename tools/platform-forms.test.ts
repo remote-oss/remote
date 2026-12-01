@@ -2,17 +2,38 @@ import {deepStrictEqual} from 'node:assert';
 import {
   containerLabel,
   coreButtons,
+  engineMountSourceOf,
   engineSuffix,
   folderUriOf,
+  ioPerformanceRows,
   isPreReloadNotice,
+  posixPath,
   preReloadNoticeFor,
   preReloadNoticeSampled,
   readMillisecondsOf,
+  recentPlaceholder,
   shownLabel,
   userIdSyncs,
 } from '../tests/acceptance/windows/platform-forms.ts';
 
 describe('the forms of a value on the platform of the run (card #2828)', () => {
+  it('#3414: a path under a folder is written with / between its segments whatever the separator, and a path with none is unchanged', () => {
+    deepStrictEqual(
+      [
+        posixPath('.devcontainer\\devcontainer.json', '\\'),
+        posixPath('docs\\sub\\b.md', '\\'),
+        posixPath('docs/sub/b.md', '/'),
+        posixPath('zeta.txt', '\\'),
+      ],
+      [
+        '.devcontainer/devcontainer.json',
+        'docs/sub/b.md',
+        'docs/sub/b.md',
+        'zeta.txt',
+      ],
+    );
+  });
+
   it('#2828: core puts the primary button last on Linux and first on Windows, the others in their order', () => {
     deepStrictEqual(
       [
@@ -141,6 +162,58 @@ describe('the forms of a value on the platform of the run (card #2828)', () => {
         isPreReloadNotice({message: notice.message, buttons: notice.buttons}),
       ],
       [true, false, false, false, false, false],
+    );
+  });
+
+  it('#3424: the mount source of a folder on a drive is the distro path of its long form on Windows, read through the given long-path function', () => {
+    deepStrictEqual(
+      engineMountSourceOf(
+        'C:\\Users\\RUNNER~1\\work',
+        'win32',
+        () => 'C:\\Users\\runneradmin\\work',
+      ),
+      '/mnt/c/Users/runneradmin/work',
+    );
+  });
+
+  it('#3424: a folder that is not on a drive stands as written as its mount source on Windows', () => {
+    deepStrictEqual(
+      engineMountSourceOf('/mnt/c/Users/runneradmin/work', 'win32'),
+      '/mnt/c/Users/runneradmin/work',
+    );
+  });
+
+  it('#3424: a folder stands as written as its mount source on Linux and macOS', () => {
+    deepStrictEqual(
+      [
+        engineMountSourceOf('/run/c122/work', 'linux'),
+        engineMountSourceOf('/Users/selene/work', 'darwin'),
+      ],
+      ['/run/c122/work', '/Users/selene/work'],
+    );
+  });
+
+  it('#3487: the Open Recent picker names the platform’s keys: Cmd-key and Option-key on macOS, Ctrl-key and Alt-key on the others [oss]', () => {
+    deepStrictEqual(
+      [
+        recentPlaceholder('darwin'),
+        recentPlaceholder('win32'),
+        recentPlaceholder('linux'),
+      ],
+      [
+        'Select to open (hold Cmd-key to force new window or Option-key for same window)',
+        'Select to open (hold Ctrl-key to force new window or Alt-key for same window)',
+        'Select to open (hold Ctrl-key to force new window or Alt-key for same window)',
+      ],
+    );
+  });
+});
+
+describe('ioPerformanceRows (#2828)', () => {
+  it('#2828: the Details view adds the I/O performance hint under a bind mount on Windows only', () => {
+    deepStrictEqual(
+      ['linux', 'darwin', 'win32'].map(platform => ioPerformanceRows(platform)),
+      [[], [], ['3 I/O performance: reduced by bridging OSes']],
     );
   });
 });

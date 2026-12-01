@@ -6,7 +6,21 @@
  * a row still fails on the wrong form.
  */
 
+import path from 'node:path';
+
+import {distroPathOf, longPath} from '../../../tools/engine-stand-in.ts';
 import {editorFolderOf} from './editor-folder.ts';
+
+/**
+ * `relative`, a path under a folder as the platform writes it, in the one form the rows write: segments joined by `/`,
+ * whatever the platform's separator is (`separator`).
+ */
+export function posixPath(
+  relative: string,
+  separator: string = path.sep,
+): string {
+  return relative.split(separator).join('/');
+}
 
 /**
  * The buttons of a core dialog in the order the platform lays them out. `linuxOrder` is the order observed on Linux, which
@@ -115,6 +129,20 @@ export function engineSuffix(
 }
 
 /**
+ * The `Source` of a bind mount of `folder` as the run's engine reports it: on Windows the distro's `/mnt/<drive>/…`
+ * path of the folder's long form (what the engine stand-in rewrites it to), elsewhere the folder as written.
+ */
+export function engineMountSourceOf(
+  folder: string,
+  platform: string = process.platform,
+  longPathOf: (source: string) => string = longPath,
+): string {
+  return platform === 'win32'
+    ? (distroPathOf(folder, longPathOf) ?? folder)
+    : folder;
+}
+
+/**
  * How many characters of a remote label the status bar shows before it cuts the label with an ellipsis. Observed, not
  * documented: 40 characters, read off the indicators of the Windows job (`Dev Container: c43-stop @ tcp://127.0.0.…` and
  * `Dev Container: c43-restart @ tcp://127.0…`), so a row that compares a label says the label before the cut on a mismatch
@@ -160,6 +188,26 @@ export function folderUriOf(
   return platform === 'win32'
     ? `file:///${editorFolderOf(folder).replaceAll('\\', '/')}`
     : `file://${folder}`;
+}
+
+/** The rows the Details view adds under a bind mount on `platform`: the I/O performance hint where the Windows-side CLI runs the engine (F-0708), none elsewhere. */
+export function ioPerformanceRows(
+  platform: string = process.platform,
+): string[] {
+  return platform === 'win32'
+    ? ['3 I/O performance: reduced by bridging OSes']
+    : [];
+}
+
+/**
+ * The placeholder of core's Open Recent picker, as the platform's core writes it [oss]
+ * (src/vs/workbench/browser/actions/windowActions.ts, the openRecent pick): macOS names the Cmd-key and the
+ * Option-key, the other platforms the Ctrl-key and the Alt-key (card #3487).
+ */
+export function recentPlaceholder(platform: string = process.platform): string {
+  return platform === 'darwin'
+    ? 'Select to open (hold Cmd-key to force new window or Option-key for same window)'
+    : 'Select to open (hold Ctrl-key to force new window or Alt-key for same window)';
 }
 
 /**
