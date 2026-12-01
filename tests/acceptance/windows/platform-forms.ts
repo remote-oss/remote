@@ -150,6 +150,17 @@ export function ioPerformanceRows(
 }
 
 /**
+ * The placeholder of core's Open Recent picker, as the platform's core writes it [oss]
+ * (src/vs/workbench/browser/actions/windowActions.ts, the openRecent pick): macOS names the Cmd-key and the
+ * Option-key, the other platforms the Ctrl-key and the Alt-key (card #3487).
+ */
+export function recentPlaceholder(platform: string = process.platform): string {
+  return platform === 'darwin'
+    ? 'Select to open (hold Cmd-key to force new window or Option-key for same window)'
+    : 'Select to open (hold Ctrl-key to force new window or Alt-key for same window)';
+}
+
+/**
  * Whether the dev container CLI syncs the container account to the host's user and group ids on `platform`: it does on
  * Linux only (CLI 0.89.0 returns no sync on any other platform but macOS with its option, which the suites do not set),
  * so elsewhere the account keeps the ids the image gave it and no `-uid` image is made.
