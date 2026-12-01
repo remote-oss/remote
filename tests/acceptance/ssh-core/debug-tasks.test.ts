@@ -4,6 +4,7 @@ import {
   inWindow,
   onHost,
   openWindow,
+  rendererLines,
   waitFor,
 } from '../windows/harness.ts';
 import {explainedFailure, settledSection} from '../windows/connect-failure.ts';
@@ -17,6 +18,9 @@ import {
 
 /** How long each read of the explanation of a failed start may take, in milliseconds: a hung window must not hold it. */
 const NOTE_MILLISECONDS = 20_000;
+
+/** How many of the last lines of the window's renderer log the explanation keeps. */
+const RENDERER_LINES = 60;
 
 /** The longest page text the explanation keeps. */
 const PAGE_TEXT_LIMIT = 4000;
@@ -54,6 +58,16 @@ async function debugStartNotes(name: string): Promise<string> {
       ),
       settledSection('the notification centre', () =>
         within(async () => JSON.stringify(await notificationCentre(name))),
+      ),
+      settledSection("the last lines of the window's renderer log", () =>
+        within(() =>
+          Promise.resolve(
+            rendererLines(name)
+              .slice(-RENDERER_LINES)
+              .map(line => line.slice(0, 240))
+              .join('\n'),
+          ),
+        ),
       ),
       settledSection(
         "the lines of the host's remote agent, extension host and debugger logs",
