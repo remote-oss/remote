@@ -10,9 +10,14 @@ import {
   helperProcesses,
   removeContainersOf,
   stoppedWithin,
+  printHelperLog,
 } from './support.ts';
 
 describe('the shutdown helper program (card containers-69)', function () {
+  afterEach(async function () {
+    await printHelperLog(`helper-program.test.ts ${this.currentTest?.title.slice(0, 40) ?? ''} ${this.currentTest?.state ?? ''}`);
+  });
+
   this.timeout(600_000);
 
   it('#1226: the shutdown helper program starts with the first dev container window, outside the editor’s process tree, and ends after the last window closed and its check ran', async () => {

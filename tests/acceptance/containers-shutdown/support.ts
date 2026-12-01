@@ -1,4 +1,5 @@
-import {readFileSync} from 'node:fs';
+import {existsSync, readFileSync} from 'node:fs';
+import path from 'node:path';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {
@@ -7,6 +8,7 @@ import {
   devContainersOf,
   isOpen,
   reopenInContainer,
+  variable,
   windowNames,
 } from '../windows/harness.ts';
 import {openFolderWindow} from '../windows/folder-windows.ts';
@@ -269,4 +271,23 @@ export async function closeOtherWindows(): Promise<void> {
       await closeWindow(name).catch(() => undefined);
     }
   }
+}
+
+/** Prints the shutdown helper's log of the launch, the one it replaced, and the helpers running now, between marker lines. */
+export async function printHelperLog(label: string): Promise<void> {
+  const file = path.join(
+    variable('HARNESS_USER_DATA'),
+    'User',
+    'globalStorage',
+    'remote-oss.remote-containers',
+    'shutdown-helper.log',
+  );
+  for (const each of [`${file}.1`, file]) {
+    console.log(`acceptance: ${label} ${path.basename(each)} begin`);
+    console.log(existsSync(each) ? readFileSync(each, 'utf8') : '(none)');
+    console.log(`acceptance: ${label} ${path.basename(each)} end`);
+  }
+  console.log(
+    `acceptance: ${label} helpers now: ${JSON.stringify(await helperProcesses())} at ${new Date().toISOString()}`,
+  );
 }

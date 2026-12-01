@@ -25,6 +25,7 @@ import {
   stayedRunning,
   stoppedWithin,
   watched,
+  printHelperLog,
 } from './support.ts';
 
 const execFileAsync = promisify(execFile);
@@ -56,6 +57,10 @@ async function statusOf(containerId: string): Promise<string> {
 }
 
 describe('what ends a window decides when its container stops (card containers-69)', function () {
+  afterEach(async function () {
+    await printHelperLog(`ends.test.ts ${this.currentTest?.title.slice(0, 40) ?? ''} ${this.currentTest?.state ?? ''}`);
+  });
+
   this.timeout(900_000);
 
   it('F-0417 AC-12 (e12): a command that exits 3 four seconds after the signal shows Exited (3) about 15 s after the close, and one that ignores it Exited (137) about 21 s after', async () => {
