@@ -57,6 +57,27 @@ export function withBrowserFirst(
   };
 }
 
+/** The PowerShell that lists the host's processes on Windows as `ps -A -o pid=,etime=,comm=` does: id, `d-hh:mm:ss`, name. */
+const WINDOWS_LISTING = [
+  'Get-Process | ForEach-Object {',
+  '$started = $null; try { $started = $_.StartTime } catch {};',
+  'if ($started) { $elapsed = New-TimeSpan -Start $started;',
+  '"{0} {1}-{2:d2}:{3:d2}:{4:d2} {5}" -f $_.Id, $elapsed.Days, $elapsed.Hours, $elapsed.Minutes, $elapsed.Seconds, $_.ProcessName } }',
+].join(' ');
+
+/** The command that lists the host's processes in the form `browsersStartedIn` reads: `ps` where there is one, the process table through PowerShell on Windows. */
+export function processListingCommand(platform: NodeJS.Platform): {
+  program: string;
+  programArguments: string[];
+} {
+  return platform === 'win32'
+    ? {
+        program: 'powershell.exe',
+        programArguments: ['-NoProfile', '-Command', WINDOWS_LISTING],
+      }
+    : {program: 'ps', programArguments: ['-A', '-o', 'pid=,etime=,comm=']};
+}
+
 /** The programs that are a web browser, by the name of the process: the runner's own, not the editor's helpers. */
 const BROWSER_PROGRAMS: ReadonlySet<string> = new Set([
   'chrome',

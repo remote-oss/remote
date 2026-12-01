@@ -6,6 +6,7 @@ import path from 'node:path';
 import {
   browserFolderOf,
   browsersStartedIn,
+  processListingCommand,
   withBrowserFirst,
   writeBrowserStandIn,
 } from './browser-stand-in.ts';
@@ -82,6 +83,41 @@ describe('the recording browser every launch has first on its PATH (card #3545)'
         ['5200 chrome', '5600 Safari'],
         ['5200', '5300', '5400', '5500', '5600'],
       ],
+    );
+  });
+
+  it('#3545: the process table is listed by ps on Linux and macOS and through PowerShell on Windows', () => {
+    deepStrictEqual(
+      (['linux', 'darwin', 'win32'] as const).map(platform => {
+        const {program, programArguments} = processListingCommand(platform);
+        return [program, programArguments[0]];
+      }),
+      [
+        ['ps', '-A'],
+        ['ps', '-A'],
+        ['powershell.exe', '-NoProfile'],
+      ],
+    );
+  });
+
+  it('#3545: the Windows listing, run under PowerShell, gives lines the parse reads, this process among them', function () {
+    const {programArguments} = processListingCommand('win32');
+    let listing: string;
+    try {
+      listing = execFileSync('pwsh', programArguments, {encoding: 'utf8'});
+    } catch {
+      this.skip();
+    }
+    const mine = listing
+      .split('\n')
+      .filter(line => line.startsWith(`${String(process.pid)} `));
+    deepStrictEqual(
+      [
+        mine.length,
+        /^\d+ \d+-\d\d:\d\d:\d\d \S+$/.test(mine[0]?.trim() ?? ''),
+        browsersStartedIn(`${String(process.pid)} 0-00:00:03 chrome`, 60),
+      ],
+      [1, true, [`${String(process.pid)} chrome`]],
     );
   });
 });

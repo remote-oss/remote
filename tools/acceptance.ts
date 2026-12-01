@@ -142,6 +142,7 @@ import {
 } from './acceptance-launches.ts';
 import {
   browsersStartedIn,
+  processListingCommand,
   withBrowserFirst,
   writeBrowserStandIn,
 } from './browser-stand-in.ts';
@@ -2088,8 +2089,9 @@ export async function runAcceptance(
         knownRedsJudge(root, runFolder, process.env),
       )),
     );
+    const listing = processListingCommand(process.platform);
     const browsers = browsersStartedIn(
-      dependencies.command('ps', ['-A', '-o', 'pid=,etime=,comm=']).stdout,
+      dependencies.command(listing.program, listing.programArguments).stdout,
       Date.now() / 1000 - startedSeconds,
     );
     if (browsers.length > 0) {
