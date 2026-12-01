@@ -68,3 +68,12 @@ export function labelNote(
 ): string {
   return `the label of ${name} before the status bar's cut is "Dev Container: ${name}${engineSuffix(address ?? process.env.DOCKER_HOST, platform)}", which is shown cut to its first ${String(SHOWN_LABEL_LENGTH)} characters and an ellipsis`;
 }
+
+/**
+ * Whether the dev container CLI syncs the container account to the host's user and group ids on `platform`: it does on
+ * Linux only (CLI 0.89.0 returns no sync on any other platform but macOS with its option, which the suites do not set),
+ * so elsewhere the account keeps the ids the image gave it and no `-uid` image is made.
+ */
+export function userIdSyncs(platform: string = process.platform): boolean {
+  return platform === 'linux';
+}
