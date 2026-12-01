@@ -23,8 +23,8 @@ export function coreButtons(
 
 /**
  * The label core writes on the quick input's Back button in the title bar: the keybinding of the Back, as the
- * platform's core writes it. macOS binds it to Ctrl+-, which macOS writes as ⌃-; Linux and Windows bind it to
- * Ctrl+Alt+-.
+ * platform's core writes it. macOS binds it to Ctrl+-, which macOS writes as ⌃-; Linux binds it to Ctrl+Alt+-.
+ * The win32 form is a separate card (#3484): core's bundle registers the Back there as Alt+LeftArrow.
  */
 export function backLabel(platform: string = process.platform): string {
   return platform === 'darwin' ? 'Back (⌃-)' : 'Back (Ctrl+Alt+-)';

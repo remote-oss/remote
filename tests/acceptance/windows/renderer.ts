@@ -4901,8 +4901,8 @@ export async function pressQuickPickBack(name: string): Promise<void> {
 }
 
 /**
- * Presses the platform's keybinding of the quick input's Back in window `name`: Ctrl+Alt+- on Linux and Windows,
- * Ctrl+- on macOS.
+ * Presses the platform's keybinding of the quick input's Back in window `name`: Ctrl+- on macOS, Ctrl+Alt+- on
+ * Linux (the win32 chord is a separate card, #3484).
  */
 export async function pressQuickPickBackKey(name: string): Promise<void> {
   await pressStroke(await pageOf(name), name, {
