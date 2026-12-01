@@ -9,6 +9,7 @@ import {
   isPreReloadNotice,
   posixPath,
   shownLabel,
+  userIdSyncs,
 } from '../tests/acceptance/windows/platform-forms.ts';
 
 describe('the forms of a value on the platform of the run (card #2828)', () => {
@@ -156,6 +157,15 @@ describe('ioPerformanceRows (#2828)', () => {
     deepStrictEqual(
       ['linux', 'darwin', 'win32'].map(platform => ioPerformanceRows(platform)),
       [[], [], ['3 I/O performance: reduced by bridging OSes']],
+    );
+  });
+});
+
+describe('userIdSyncs (#2828)', () => {
+  it('#2828: the CLI syncs the account to the host ids on Linux only', () => {
+    deepStrictEqual(
+      ['linux', 'darwin', 'win32'].map(platform => userIdSyncs(platform)),
+      [true, false, false],
     );
   });
 });
