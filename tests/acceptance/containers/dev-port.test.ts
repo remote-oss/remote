@@ -135,7 +135,12 @@ describe('the server listens on the configuration’s devPort (card containers-1
           return messages.length >= 2;
         },
         60_000,
-      );
+      ).catch((caught: unknown) => {
+        throw new Error(
+          `${String(caught)}; the Problems panel showed ${JSON.stringify(messages)}`,
+          {cause: caught},
+        );
+      });
       deepStrictEqual(
         {
           listening: serverPortsOf(lines),
