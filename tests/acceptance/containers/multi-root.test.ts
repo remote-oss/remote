@@ -61,6 +61,10 @@ const ADDED_NOTICE =
 const ADDED_NOTICE_START =
   'There is a Dev Container configuration available for this repository.';
 
+/** The start of the notification a folder window with a configuration carries (S186), which stays on screen when a folder is added. */
+const FOLDER_NOTICE_START =
+  'Folder contains a Dev Container configuration file.';
+
 /** The follow-up of Don't Show Again... in a folder window. */
 const FOLDER_FOLLOW_UP =
   "Don't show again for the current folder or for any folder?";
@@ -172,18 +176,49 @@ async function dontSave(name: string): Promise<void> {
 }
 
 /**
+ * Whether the notification `text` is in the notification centre of `window`, given a few seconds to appear: the answer
+ * to a notification's button raises its follow-up a moment later, and a read at once can miss it.
+ */
+async function shownAfterAnswer(
+  window: string,
+  text: string,
+): Promise<boolean> {
+  return waitFor(
+    `the notification ${text} in window ${window}`,
+    async () => (await notificationCentre(window)).includes(text),
+    20_000,
+  ).then(
+    () => true,
+    () => false,
+  );
+}
+
+/**
  * Opens `first`, adds `second` to it as the user's Add Folder to Workspace does, and gives the window and the lines
  * its notification centre gained: the window becomes an untitled workspace, and the notification of the roots that
- * carry a configuration follows. A step that fails leaves no window behind: the contained close ends it, and the
+ * carry a configuration follows. A first folder with a configuration shows its own notification, which stays when the
+ * folder is added; `firstNotice` is its start, waited for before the lines are counted, so that a slow window does not
+ * show it as a line the add gained. A step that fails leaves no window behind: the contained close ends it, and the
  * failure goes on to the row.
  */
 async function addedTo(
   label: string,
   first: string,
   second: string,
+  firstNotice?: string,
 ): Promise<{window: string; added: string[]}> {
   const window = await openFolderWindow(first);
   try {
+    if (firstNotice !== undefined) {
+      await waitFor(
+        `the notification of the folder window of ${label} (${firstNotice})`,
+        async () =>
+          (await notificationCentre(window)).some(text =>
+            text.startsWith(firstNotice),
+          ),
+        60_000,
+      );
+    }
     const before = await notificationCentre(window);
     await inWindow(window, 'acceptance.agent.addFolder', second);
     await waitFor(
@@ -313,7 +348,7 @@ describe('multi-root workspaces (card coverage-104)', function () {
         "Don't Show Again...",
       );
       const followUp = [
-        (await notificationCentre(window)).includes(WORKSPACE_FOLLOW_UP),
+        await shownAfterAnswer(window, WORKSPACE_FOLLOW_UP),
         await notificationButtons(window, WORKSPACE_FOLLOW_UP),
       ];
       const primaries = (await toastFacts(window))
@@ -517,6 +552,7 @@ describe('multi-root workspaces (card coverage-104)', function () {
         'c3013-both',
         devContainerFolder('c3013-added-both-a'),
         devContainerFolder('c3013-added-both-b'),
+        FOLDER_NOTICE_START,
       );
       windows.push(both.window);
       await answerNotification(
@@ -525,7 +561,7 @@ describe('multi-root workspaces (card coverage-104)', function () {
         "Don't Show Again...",
       );
       const followUp: [boolean, string[]] = [
-        (await notificationCentre(both.window)).includes(FOLDER_FOLLOW_UP),
+        await shownAfterAnswer(both.window, FOLDER_FOLLOW_UP),
         await notificationButtons(both.window, FOLDER_FOLLOW_UP),
       ];
       await answerNotification(both.window, FOLDER_FOLLOW_UP, 'Current Folder');
