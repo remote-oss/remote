@@ -1,6 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
-import {readdirSync, statSync} from 'node:fs';
+import {mkdirSync, readdirSync, rmSync, statSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {
@@ -59,6 +59,22 @@ async function telemetryLogs(containerId: string): Promise<string[]> {
 
 describe('F-0502 the transport, the token and the log (card containers-43)', function () {
   this.timeout(900_000);
+
+  it('positive control: an empty telemetry.log the row plants in the walk’s folder is not a log, and a non-empty one it plants there is the one the host-side walk returns', () => {
+    const walk = variable('HARNESS_USER_DATA');
+    const control = path.join(walk, 'ruling-11-control');
+    mkdirSync(path.join(control, 'filled'), {recursive: true});
+    try {
+      // The walk's `size > 0` (dike's note on #3467): the empty file pins the strictness, where a walk that counts it (`>= 0`) fails here.
+      writeFileSync(path.join(control, 'telemetry.log'), '');
+      writeFileSync(path.join(control, 'filled', 'telemetry.log'), 'a byte');
+      deepStrictEqual(nonEmptyFiles(walk, 'telemetry.log'), [
+        path.join(control, 'filled', 'telemetry.log'),
+      ]);
+    } finally {
+      rmSync(control, {recursive: true, force: true});
+    }
+  });
 
   it('F-0502 AC-15 (ruling-11): with telemetry.telemetryLevel all, the server starts with --telemetry-level off (R-28), and neither telemetry log gets a byte through connect, disconnect and recovery', async () => {
     await setUserSetting('telemetry.telemetryLevel', 'all');
