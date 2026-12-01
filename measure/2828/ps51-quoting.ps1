@@ -3,6 +3,7 @@
 # seconds. The engine is a .bat that echoes its arguments, so "engine got: logs --follow c3463abc" means the path and
 # the id reached it whole. Run from the repository root at the commit under test: powershell -File measure\2828\ps51-quoting.ps1
 $ErrorActionPreference = 'Stop'
+$env:NODE_NO_WARNINGS = '1'
 $root = Join-Path $env:TEMP 'ps51-quoting'
 Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
 $folders = @("it's", "O$([char]0x2019)Brien", "back``tick", "plain")
