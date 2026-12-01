@@ -1,5 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
-import {chmodSync, mkdirSync, readFileSync, rmSync} from 'node:fs';
+import {mkdirSync, readFileSync, rmSync} from 'node:fs';
 import path from 'node:path';
 import {
   closeWindow,
@@ -33,6 +33,7 @@ import {
   typeInQuickPick,
   waitForDialog,
 } from '../windows/renderer.ts';
+import {writeAccessOf} from '../windows/write-access.ts';
 import {
   ALPINE_OPTION,
   chooseWorkspace,
@@ -515,7 +516,8 @@ describe('the authoring wizard (card containers-80)', function () {
 
   it('F-0801 AC-30 (a30-readonly): a folder that cannot be written fails the write with a modal of ours naming the folder, writes nothing, and the command writes normally once the cause is fixed', async () => {
     await withWindow('a30-readonly', {}, async (window, folder) => {
-      chmodSync(folder, 0o555);
+      const access = writeAccessOf(folder);
+      access.deny();
       try {
         await pickTemplate(window, 'Alpine');
         await waitForDialog(window);
@@ -523,21 +525,23 @@ describe('the authoring wizard (card containers-80)', function () {
         await pressEscape(window);
         const leftOpen = await quickPickOf(window);
         const created = existing(folder, '.devcontainer');
-        chmodSync(folder, 0o755);
+        access.allow();
         await pickTemplate(window, 'Alpine');
         await written(path.join(folder, CONFIGURATION));
         deepStrictEqual(
           [
             said?.includes("The configuration couldn't be written to "),
             said?.includes(folder),
-            /EACCES|permission denied|EROFS/i.test(said ?? ''),
+            /EACCES|EPERM|permission denied|operation not permitted|EROFS/i.test(
+              said ?? '',
+            ),
             leftOpen,
             created,
           ],
           [true, true, true, undefined, []],
         );
       } finally {
-        chmodSync(folder, 0o755);
+        access.allow();
       }
     });
   });
