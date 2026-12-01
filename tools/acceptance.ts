@@ -1787,11 +1787,20 @@ export async function runLaunches(
           launch.hostBase === undefined
             ? configFile
             : sshConfigOf(runFolder, launch.hostBase),
-          withRunTokens(
-            withHarnessBases(settingsOfLaunch(launch), bases),
-            runFolder,
-            runEnvironmentOf(process.env, {}).PATH ?? '',
-          ),
+          launchGroupOf(launch) === 'containers'
+            ? {
+                ...withRunTokens(
+                  withHarnessBases(settingsOfLaunch(launch), bases),
+                  runFolder,
+                  runEnvironmentOf(process.env, {}).PATH ?? '',
+                ),
+                'json.schemaDownload.enable': false,
+              }
+            : withRunTokens(
+                withHarnessBases(settingsOfLaunch(launch), bases),
+                runFolder,
+                runEnvironmentOf(process.env, {}).PATH ?? '',
+              ),
           launch,
         );
         await beforeAttempt(launch);
