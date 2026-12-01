@@ -156,6 +156,7 @@ import {
   userDataFolderOf,
   writeStandIns,
 } from './acceptance-plain.ts';
+import {withOfflineSchemas} from './devcontainer-schemas.ts';
 import {knownRedsJudge} from './known-reds.ts';
 import {windowsHostBlock} from './acceptance-windows-host.ts';
 import {
@@ -164,6 +165,19 @@ import {
   resolveBinary,
   sortedEntries,
 } from './repository.ts';
+
+/**
+ * The settings of `launch` with, for a Dev Containers launch, the editor's devcontainer.json schemas inline: added after
+ * the run's tokens are put in, since the schemas' own texts hold `${...}` forms of the specification.
+ */
+function offlineSchemasFor(
+  launch: Launch,
+  settings: Readonly<Record<string, unknown>> | undefined,
+): Readonly<Record<string, unknown>> | undefined {
+  return launchGroupOf(launch) === 'containers'
+    ? withOfflineSchemas(settings, REPOSITORY_ROOT)
+    : settings;
+}
 
 /** How many times the run folder's removal tries again on a Windows lock, and the wait between two tries. */
 const RUN_FOLDER_REMOVE_RETRIES = 10;
@@ -1787,10 +1801,13 @@ export async function runLaunches(
           launch.hostBase === undefined
             ? configFile
             : sshConfigOf(runFolder, launch.hostBase),
-          withRunTokens(
-            withHarnessBases(settingsOfLaunch(launch), bases),
-            runFolder,
-            runEnvironmentOf(process.env, {}).PATH ?? '',
+          offlineSchemasFor(
+            launch,
+            withRunTokens(
+              withHarnessBases(settingsOfLaunch(launch), bases),
+              runFolder,
+              runEnvironmentOf(process.env, {}).PATH ?? '',
+            ),
           ),
           launch,
         );
