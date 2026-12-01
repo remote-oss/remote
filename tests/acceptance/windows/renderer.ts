@@ -44,6 +44,7 @@ import {
   LONG_READ_MILLISECONDS,
   unavailableWhenNoAnswer,
 } from './page-protocol.ts';
+import {backKeybinding} from './platform-forms.ts';
 import {
   type AgentAnswer,
   agentDescription,
@@ -4674,6 +4675,7 @@ export async function typeInFocus(name: string, text: string): Promise<void> {
 }
 
 /** The modifier bits of the protocol's key events. */
+const ALT = 1;
 const ALT_AND_CONTROL = 3;
 
 /** The key events' fields of the characters that are not letters, which the keys press by their name. */
@@ -4919,32 +4921,26 @@ export async function pressQuickPickBack(name: string): Promise<void> {
   );
 }
 
-/** The modifier bit of Alt in the protocol's key events. */
-const ALT_BIT = 1;
+/** The protocol modifier bits the keybinding's modifier names name, so a chord's data reads as its bits. */
+const BACK_MODIFIER_BITS = {
+  ALT,
+  ALT_AND_CONTROL,
+  CONTROL,
+};
 
 /**
- * Presses the platform's keybinding of the quick input's Back in window `name`: Ctrl+- on macOS, Ctrl+Alt+- on
- * Linux, Alt+LeftArrow on win32, as core's bundle registers it (card #3484's derivation).
+ * Presses the platform's keybinding of the quick input's Back in window `name`, as the platform forms'
+ * `backKeybinding` gives it (card #3484's derivation).
  */
 export async function pressQuickPickBackKey(name: string): Promise<void> {
-  const platform = process.platform;
-  const stroke: KeyStroke =
-    platform === 'win32'
-      ? {
-          key: 'ArrowLeft',
-          code: 'ArrowLeft',
-          windowsVirtualKeyCode: 37,
-          nativeVirtualKeyCode: 37,
-          modifiers: ALT_BIT,
-        }
-      : {
-          key: '-',
-          code: 'Minus',
-          windowsVirtualKeyCode: 189,
-          nativeVirtualKeyCode: 189,
-          modifiers: platform === 'darwin' ? CONTROL : ALT_AND_CONTROL,
-        };
-  await pressStroke(await pageOf(name), name, stroke);
+  const binding = backKeybinding();
+  await pressStroke(await pageOf(name), name, {
+    key: binding.key,
+    code: binding.code,
+    windowsVirtualKeyCode: binding.windowsVirtualKeyCode,
+    nativeVirtualKeyCode: binding.windowsVirtualKeyCode,
+    modifiers: BACK_MODIFIER_BITS[binding.modifiers],
+  });
 }
 
 /** The rows of the multi-select quick pick open in window `name` with the state of each one's checkbox. */
