@@ -2066,8 +2066,11 @@ export function settingsOfLaunch(
 ): Readonly<Record<string, unknown>> {
   const own: Record<string, unknown> = {
     [TERMINAL_RENDERER_SETTING]: 'off',
-    // On macOS core opens a link through LaunchServices unless this names the recording browser (#3545).
-    ...(platform === 'darwin' ? {[BROWSER_SETTING]: BROWSER_NAME} : {}),
+    // On macOS core opens a link through LaunchServices, and on Windows through the system's default browser, unless
+    // this names the recording browser (#3545).
+    ...(platform === 'darwin' || platform === 'win32'
+      ? {[BROWSER_SETTING]: BROWSER_NAME}
+      : {}),
     ...(launch.kind === 'plain' && launch.client !== 'vscode'
       ? NO_UPDATE_CHECKS
       : {}),

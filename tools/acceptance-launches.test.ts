@@ -241,7 +241,7 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
-  it('#3545: on macOS every launch has the recording browser named as the editor’s external browser, unless its own settings name another; on the other systems none has the key', () => {
+  it('#3545: on macOS and Windows every launch has the recording browser named as the editor’s external browser, unless its own settings name another; on Linux none has the key', () => {
     const launches = launchesOf(REPOSITORY_ROOT);
     const first = launches[0];
     if (first === undefined) {
@@ -262,13 +262,17 @@ describe('the launches of the VSCodium run', () => {
         settingsOfLaunch(own, 'darwin')['workbench.externalBrowser'],
         launches.filter(
           launch =>
-            settingsOfLaunch(launch, 'linux')['workbench.externalBrowser'] !==
-              undefined ||
             settingsOfLaunch(launch, 'win32')['workbench.externalBrowser'] !==
-              undefined,
+              'acceptance-browser' &&
+            launch.settings?.['workbench.externalBrowser'] === undefined,
+        ).length,
+        launches.filter(
+          launch =>
+            settingsOfLaunch(launch, 'linux')['workbench.externalBrowser'] !==
+            undefined,
         ).length,
       ],
-      [0, 'chrome', 0],
+      [0, 'chrome', 0, 0],
     );
   });
 

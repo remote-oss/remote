@@ -12,7 +12,12 @@ import {
   writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
-import {openStandIn, withBrowser, xdgOpenStandIn} from './external-browser.ts';
+import {
+  openStandIn,
+  recordedUrls,
+  withBrowser,
+  xdgOpenStandIn,
+} from './external-browser.ts';
 import {userSettingsFile, variable} from './harness.ts';
 
 /** The folder of the run's recording browser, which the launch puts first on the editor's PATH. */
@@ -50,9 +55,7 @@ export function installBrowser(): void {
 /** The addresses the browser was asked to open, in order. */
 export function openedUrls(): string[] {
   return existsSync(urlsFile())
-    ? readFileSync(urlsFile(), 'utf8')
-        .split('\n')
-        .filter(line => line !== '')
+    ? recordedUrls(readFileSync(urlsFile(), 'utf8'))
     : [];
 }
 

@@ -45,8 +45,11 @@ describe('the recording browser every launch has first on its PATH (card #3545)'
       [
         readFileSync(path.join(runFolder, 'browser-urls'), 'utf8'),
         existsSync(path.join(browserFolderOf(runFolder), 'open')),
+        existsSync(
+          path.join(browserFolderOf(runFolder), 'acceptance-browser.cmd'),
+        ),
       ],
-      ['https://example.test/a b?x=1&y=2\n', true],
+      ['https://example.test/a b?x=1&y=2\n', true, true],
     );
   });
 

@@ -36,6 +36,29 @@ export function xdgOpenStandIn(): string {
   return '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$(dirname "$0")/../browser-urls"\n';
 }
 
+/** The file name of the recording browser on Windows, where `open` starts the application the setting names through PowerShell and finds it by its extension on the PATH. */
+export const WINDOWS_BROWSER_FILE = `${BROWSER_NAME}.cmd`;
+
+/**
+ * The text of the recording browser on Windows: it appends its first argument, the link, without the quotes it arrives
+ * in, to the file the rows read. The link is taken through a quoted `set` and echoed by delayed expansion, so that an
+ * `&` or a `^` in it is text and not a command.
+ */
+export function windowsBrowserStandIn(): string {
+  return [
+    '@echo off',
+    'setlocal EnableDelayedExpansion',
+    'set "link=%~1"',
+    '>> "%~dp0..\\browser-urls" echo(!link!',
+    '',
+  ].join('\r\n');
+}
+
+/** The addresses the recording browser recorded, from the text of its file, whichever line ending its writer used. */
+export function recordedUrls(text: string): string[] {
+  return text.split(/\r?\n/).filter(line => line !== '');
+}
+
 /** The user settings with the recording browser named as the one that opens links. */
 export function withBrowser(
   settings: Readonly<Record<string, unknown>>,

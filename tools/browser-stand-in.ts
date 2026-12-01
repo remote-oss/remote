@@ -8,6 +8,8 @@ import {chmodSync, mkdirSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {
   openStandIn,
+  WINDOWS_BROWSER_FILE,
+  windowsBrowserStandIn,
   xdgOpenStandIn,
 } from '../tests/acceptance/windows/external-browser.ts';
 
@@ -16,13 +18,14 @@ export function browserFolderOf(runFolder: string): string {
   return path.join(runFolder, 'browser-bin');
 }
 
-/** Writes the recording `xdg-open` and `open` into the run's browser folder. */
+/** Writes the recording `xdg-open`, `open` and the Windows recording browser into the run's browser folder. */
 export function writeBrowserStandIn(runFolder: string): void {
   const folder = browserFolderOf(runFolder);
   mkdirSync(folder, {recursive: true});
   for (const [name, text] of [
     ['xdg-open', xdgOpenStandIn()],
     ['open', openStandIn()],
+    [WINDOWS_BROWSER_FILE, windowsBrowserStandIn()],
   ] as const) {
     const program = path.join(folder, name);
     writeFileSync(program, text);
