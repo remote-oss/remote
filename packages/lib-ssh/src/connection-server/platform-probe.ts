@@ -1,11 +1,12 @@
 /**
  * @fileoverview The opening of a session whose host's platform is unknown: four lines written to the host's own shell,
  * of which only cmd and PowerShell on Windows expand the second and third to one of the Windows answers, and the
- * reader of the answers. The first answers nothing: when a LocalCommand's last words with no line end reach the output
- * after it, they join that line, never an answer. Every
- * line carries the connection's nonce, and only a whole output line that is exactly one of the marked forms with that
- * nonce counts, so the echo of the input after a prompt, a banner, a message of the day, a prompt, an error or a line a
- * startup file prints never does.
+ * reader of the answers. The first names no platform: when a LocalCommand's last words with no line end reach the
+ * output after it, they join that line, so its answer counts at the end of a line. A POSIX shell that never answers it
+ * had the line read by a startup file, which swallows what the session sends. Every other line carries the
+ * connection's nonce, and only a whole output line that is exactly one of the marked forms with that nonce counts, so
+ * the echo of the input after a prompt, a banner, a message of the day, a prompt, an error or a line a startup file
+ * prints never does.
  */
 
 import {PlainTextFilter} from '../terminal/plain-text.ts';
@@ -13,9 +14,17 @@ import {PlainTextFilter} from '../terminal/plain-text.ts';
 /** What the opening found: the session goes on as a Windows one or as a POSIX one. */
 export type DetectedPlatform = 'windows' | 'posix';
 
+/** What the probe's answers show: the platform, or that a POSIX shell's startup file read the probe's first line. */
+export type ProbeOutcome = DetectedPlatform | 'swallowed';
+
 /** The start of every probe line of the connection whose nonce is `nonce`. */
 function probeMark(nonce: string): string {
   return `REMOTE-OSS-PROBE-${nonce}-`;
+}
+
+/** The answer to the probe's first line, of the connection whose nonce is `nonce`. */
+function startAnswer(nonce: string): string {
+  return `${probeMark(nonce)}START`;
 }
 
 /** The start of the home line of the connection whose nonce is `nonce`, whose rest is the expanded `$HOME`. */
@@ -29,7 +38,7 @@ const WINDOWS_HOME = /^[A-Za-z]:\\/;
 /** The lines the session's shell reads first when the platform is unknown, with the connection's `nonce`. */
 export function platformProbeInput(nonce: string): string {
   return [
-    `echo ${probeMark(nonce)}START`,
+    `echo ${startAnswer(nonce)}`,
     `echo ${probeMark(nonce)}%OS%`,
     `echo ${homeMark(nonce)}$HOME`,
     `echo ${probeMark(nonce)}DONE`,
@@ -53,21 +62,24 @@ function bareLine(line: string): string {
   return new PlainTextFilter().push(line.replace(/\r$/, ''));
 }
 
-/** Reads the session's output lines until the answers of the connection's nonce end, and gives the platform they show then. */
+/** Reads the session's output lines until the answers of the connection's nonce end, and gives what they show then. */
 export class PlatformProbeReader {
   private readonly nonce: string;
   private windows = false;
+  private started = false;
 
   /** A reader of the answers to the probe of the connection whose nonce is `nonce`. */
   constructor(nonce: string) {
     this.nonce = nonce;
   }
 
-  /** One output line; the platform once the answers ended, nothing before. */
-  hear(line: string): DetectedPlatform | undefined {
+  /** One output line; the outcome once the answers ended, nothing before. */
+  hear(line: string): ProbeOutcome | undefined {
     const bare = bareLine(line);
     const home = homeMark(this.nonce);
-    if (bare === `${probeMark(this.nonce)}Windows_NT`) {
+    if (bare.endsWith(startAnswer(this.nonce))) {
+      this.started = true;
+    } else if (bare === `${probeMark(this.nonce)}Windows_NT`) {
       this.windows = true;
     } else if (
       bare.startsWith(home) &&
@@ -75,7 +87,10 @@ export class PlatformProbeReader {
     ) {
       this.windows = true;
     } else if (bare === `${probeMark(this.nonce)}DONE`) {
-      return this.windows ? 'windows' : 'posix';
+      if (this.windows) {
+        return 'windows';
+      }
+      return this.started ? 'posix' : 'swallowed';
     }
     return undefined;
   }

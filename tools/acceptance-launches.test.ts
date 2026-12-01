@@ -332,7 +332,7 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
-  it('D-85: the labels are local, remote, reconnect, agent, agent-off, x11, x11-noxauth, the failing connects in the order of the cases file, then terminal, socket, slow, the client searches, terminal-pick, windows, terminal-login, passphrase-input, terminal-odd, passphrase-late, login-shells, preconnect, default-ports, no-proposals, cli-path, the two wsl-linux launches, wsl, wsl-linux-standdown, the nine explorer launches, the two trust launches, the five containers launches, containers-podman, the ports cases in the order of theirs and the six genuine launches last, and containers-view last, because its rows empty the run’s daemon', () => {
+  it('D-85: the labels are local, remote, reconnect, agent, agent-off, x11, x11-noxauth, the failing connects in the order of the cases file, then terminal, socket, slow, the client searches, terminal-pick, windows, terminal-login, passphrase-input, terminal-odd, passphrase-late, login-shells and its Ubuntu part, preconnect, default-ports, no-proposals, cli-path, the two wsl-linux launches, wsl, wsl-linux-standdown, the nine explorer launches, the two trust launches, the five containers launches, containers-podman, the ports cases in the order of theirs and the six genuine launches last, and containers-view last, because its rows empty the run’s daemon', () => {
     deepStrictEqual(
       launches.map(launch => launch.label),
       [
@@ -359,6 +359,7 @@ describe('the launches of the VSCodium run', () => {
         'terminal-odd',
         'passphrase-late',
         'login-shells',
+        'login-shells-ubuntu',
         'preconnect',
         'config-files',
         'secrets',
@@ -445,7 +446,7 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
-  it('tooling-30, tooling-33, containers-09, connect-81: only the explorer launches install the explorer, the wsl-linux launches and wsl WSL and the containers launches Dev Containers, they, the trust launches, terminal-login, login-shells, preconnect, agent-notmp and default-ports open a debugging port, and explorer-alone disables remote-ssh and containers the stand-in of the other Dev Containers', () => {
+  it('tooling-30, tooling-33, containers-09, connect-81: only the explorer launches install the explorer, the wsl-linux launches and wsl WSL and the containers launches Dev Containers, they, the trust launches, terminal-login, both login-shells parts, preconnect, agent-notmp and default-ports open a debugging port, and explorer-alone disables remote-ssh and containers the stand-in of the other Dev Containers', () => {
     deepStrictEqual(
       launches.flatMap(launch =>
         launch.kind === 'plain' &&
@@ -468,6 +469,7 @@ describe('the launches of the VSCodium run', () => {
         ['terminal-odd', undefined, true, undefined],
         ['passphrase-late', undefined, true, undefined],
         ['login-shells', undefined, true, undefined],
+        ['login-shells-ubuntu', undefined, true, undefined],
         ['preconnect', undefined, true, undefined],
         ['agent-notmp', undefined, true, undefined],
         ['default-ports', undefined, true, undefined],
@@ -1458,7 +1460,7 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
-  it('D-85: the settings of their own are agent-off, the terminal and socket launches, the failing connects that name them, the client searches, login-shells, preconnect, agent-notmp, default-ports, cli-path, the explorer, trust and containers launches and every ports case', () => {
+  it('D-85: the settings of their own are agent-off, the terminal and socket launches, the failing connects that name them, the client searches, both login-shells parts, preconnect, agent-notmp, default-ports, cli-path, the explorer, trust and containers launches and every ports case', () => {
     deepStrictEqual(
       launches
         .filter(launch => launch.settings !== undefined)
@@ -1488,6 +1490,7 @@ describe('the launches of the VSCodium run', () => {
         'terminal-odd',
         'passphrase-late',
         'login-shells',
+        'login-shells-ubuntu',
         'preconnect',
         'agent-notmp',
         'default-ports',
@@ -2307,14 +2310,36 @@ describe('the launch with no runner', () => {
     );
   });
 
-  it('tooling-55: the login-shells launch is plain and has a suite folder of Node tests', () => {
+  it('tooling-55, #3368: the login-shells launch is plain, has a suite folder of Node tests, and runs in two parts: the rows about what a startup file does to the connect on the Ubuntu 26.04 host, the rest on Alpine’s', () => {
     deepStrictEqual(
-      launches.filter(launch => launch.label === 'login-shells'),
+      launches.filter(launch => launch.partOf === 'login-shells'),
       [
         {
           label: 'login-shells',
           kind: 'plain',
           suite: 'login-shells',
+          files: [
+            'accounts.test.ts',
+            'fish.test.ts',
+            'more-shells.test.ts',
+            'profile-environment.test.ts',
+            'startup-files.test.ts',
+            'window-modes.test.ts',
+            'zz-state.test.ts',
+          ],
+          partOf: 'login-shells',
+          debuggingPort: true,
+          settings: {
+            'window.title': '[${rootName}]',
+          },
+        },
+        {
+          label: 'login-shells-ubuntu',
+          kind: 'plain',
+          suite: 'login-shells',
+          files: ['profile-handoff.test.ts', 'timeouts.test.ts'],
+          partOf: 'login-shells',
+          hostBase: 'ubuntu-26.04',
           debuggingPort: true,
           settings: {
             'window.title': '[${rootName}]',

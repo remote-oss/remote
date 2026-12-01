@@ -57,6 +57,7 @@ import {
   type DebugTarget,
   listedPages,
   leftoverNote,
+  newPageAmong,
   pagesDescription,
   REMEMBERED_PAGES,
   waitUntilPageLeft,
@@ -1488,6 +1489,41 @@ async function pagesListedNow(): Promise<DebugTarget[] | undefined> {
   } catch {
     return undefined;
   }
+}
+
+/** The pages the editor lists now, for a caller that opens a window and remembers what it added; none when the list cannot be read. */
+export function listedPagesNow(): Promise<DebugTarget[] | undefined> {
+  return pagesListedNow();
+}
+
+/** How long a window's page is waited for in the editor's list after its agent activated. */
+const NEW_PAGE_MILLISECONDS = 5000;
+
+/**
+ * Remembers as window `name`'s page the one page that the editor lists now and `before` did not, so that a close of the
+ * window waits for that page to leave the list, as for a window whose page a row asked for: a window whose page nothing
+ * remembered was closed when its agent deactivated, and the next open of the same folder met the window that was still
+ * closing and focused it (#2471). Nothing is remembered when the list cannot be read or no single page is new within
+ * the wait.
+ */
+export async function rememberNewPage(
+  name: string,
+  before: readonly DebugTarget[] | undefined,
+): Promise<void> {
+  if (before === undefined) {
+    return;
+  }
+  const deadline = Date.now() + NEW_PAGE_MILLISECONDS;
+  do {
+    const listed = await pagesListedNow();
+    const added =
+      listed === undefined ? undefined : newPageAmong(before, listed);
+    if (added !== undefined) {
+      REMEMBERED_PAGES.set(name, added.id);
+      return;
+    }
+    await new Promise(resolve => setTimeout(resolve, 100));
+  } while (Date.now() < deadline);
 }
 
 /** The ids of the pages that the last `leftoverPagesNote` told, so that a page that stays is told once and not at every teardown. */

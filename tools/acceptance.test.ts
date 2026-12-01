@@ -88,6 +88,7 @@ import {
   settingsOfLaunch,
   type Launch,
   type RunnerLaunch,
+  UNREACHABLE_GALLERY,
   WINDOW_PORT_RANGE,
 } from './acceptance-launches.ts';
 import {
@@ -161,6 +162,7 @@ class FakeHarness implements HarnessDependencies {
 
   /** The `XDG_STATE_HOME` in effect at each install of an extension. */
   readonly installState: Array<string | undefined> = [];
+  readonly installGallery: Array<string | undefined> = [];
 
   readonly command = (
     program: string,
@@ -169,6 +171,7 @@ class FakeHarness implements HarnessDependencies {
     this.calls.push([program, ...programArguments].join(' '));
     if (programArguments.includes('--install-extension')) {
       this.installState.push(process.env.XDG_STATE_HOME);
+      this.installGallery.push(process.env.VSCODE_GALLERY_SERVICE_URL);
     }
     const answer = this.answers.get(`${program} ${programArguments[0] ?? ''}`);
     if (answer !== undefined) {
@@ -545,6 +548,7 @@ const LAUNCH_ORDER = [
   'terminal-odd',
   'passphrase-late',
   'login-shells',
+  'login-shells-ubuntu',
   'preconnect',
   'config-files',
   'secrets',
@@ -4000,6 +4004,63 @@ describe('acceptance', () => {
           process.env.XDG_STATE_HOME === before,
         ],
         [[path.join(harness.runFolder, 'install', 'state')], true],
+      );
+    });
+
+    it('#3444: no install of the harness reaches the network for an extension: every one runs with the gallery unreachable, and the variable is back to the value it had before', async () => {
+      workspace.write('dist/remote-ssh-0.0.0.vsix', '');
+      const saved = process.env.VSCODE_GALLERY_SERVICE_URL;
+      process.env.VSCODE_GALLERY_SERVICE_URL = 'http://gallery.example';
+      try {
+        await runAcceptance(workspace.root, harness, 'vscodium');
+        deepStrictEqual(
+          [
+            harness.installGallery.length ===
+              harness.calls.filter(call => call.includes('--install-extension'))
+                .length,
+            [...new Set(harness.installGallery)],
+            process.env.VSCODE_GALLERY_SERVICE_URL,
+          ],
+          [
+            true,
+            [UNREACHABLE_GALLERY.VSCODE_GALLERY_SERVICE_URL],
+            'http://gallery.example',
+          ],
+        );
+      } finally {
+        if (saved === undefined) {
+          Reflect.deleteProperty(process.env, 'VSCODE_GALLERY_SERVICE_URL');
+        } else {
+          process.env.VSCODE_GALLERY_SERVICE_URL = saved;
+        }
+      }
+    });
+
+    it("#3444: every VSCodium window launch's settings turn the extension update check off, unless the launch's own settings say otherwise, and a genuine launch's own settings are not changed", () => {
+      const windows = launchesOf(REPOSITORY_ROOT).filter(
+        launch => launch.kind === 'plain' && launch.client !== 'vscode',
+      );
+      deepStrictEqual(
+        [
+          windows.length > 0,
+          windows.filter(launch => {
+            const settings = settingsOfLaunch(launch);
+            return settings['extensions.autoCheckUpdates'] !== false;
+          }),
+          settingsOfLaunch({
+            kind: 'plain',
+            label: 'own',
+            suite: 'own',
+            settings: {'extensions.autoCheckUpdates': true},
+          })['extensions.autoCheckUpdates'],
+          settingsOfLaunch({
+            kind: 'plain',
+            label: 'genuine-own',
+            suite: 'own',
+            client: 'vscode',
+          }),
+        ],
+        [true, [], true, {'terminal.integrated.gpuAcceleration': 'off'}],
       );
     });
 
