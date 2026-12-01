@@ -154,6 +154,17 @@ describe('the server listens on the configuration’s devPort (card containers-1
         '-c',
         "grep -v raw.githubusercontent.com /etc/hosts > /tmp/hosts.c3539 && cat /tmp/hosts.c3539 > /etc/hosts",
       );
+      console.log(
+        `acceptance: c3539 hosts after the removal: ${JSON.stringify(
+          await docker(
+            'exec',
+            containerId,
+            'sh',
+            '-c',
+            'getent hosts raw.githubusercontent.com; grep -c raw.githubusercontent.com /etc/hosts; true',
+          ).catch((caught: unknown) => String(caught)),
+        )}`,
+      );
       const control = await read(
         'unblocked, before clearCache',
         messages => messages.length >= 2 && !messages.some(message => message.startsWith('Unable to load schema')),
