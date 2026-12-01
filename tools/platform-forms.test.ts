@@ -5,6 +5,7 @@ import {
   engineSuffix,
   folderUriOf,
   isPreReloadNotice,
+  recentPlaceholder,
   shownLabel,
 } from '../tests/acceptance/windows/platform-forms.ts';
 
@@ -99,6 +100,20 @@ describe('the forms of a value on the platform of the run (card #2828)', () => {
         ),
       ],
       [true, false, false, false, false, false, false, false],
+    );
+  });
+  it('#3487: the Open Recent picker names the platform’s keys: Cmd-key and Option-key on macOS, Ctrl-key and Alt-key on the others [oss]', () => {
+    deepStrictEqual(
+      [
+        recentPlaceholder('darwin'),
+        recentPlaceholder('win32'),
+        recentPlaceholder('linux'),
+      ],
+      [
+        'Select to open (hold Cmd-key to force new window or Option-key for same window)',
+        'Select to open (hold Ctrl-key to force new window or Alt-key for same window)',
+        'Select to open (hold Ctrl-key to force new window or Alt-key for same window)',
+      ],
     );
   });
 });
