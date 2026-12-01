@@ -10,6 +10,7 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
+import {runInNewContext} from 'node:vm';
 import {
   activationsIn,
   answerRelaunch,
@@ -46,6 +47,7 @@ import {acceptanceRunId} from './acceptance-run.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
 import {TemporaryWorkspace} from './temporary-workspace.ts';
 import {HISTORY_FOLDER} from '../tests/acceptance/windows/stored-history.ts';
+import {enumOptionsPageOf} from '../tests/acceptance/windows/settings-reader.ts';
 import type {HostHistory} from '../packages/lib-companion/src/payloads.ts';
 
 const LAUNCH: PlainLaunch = {label: 'windows', kind: 'plain', suite: 'windows'};
@@ -1842,6 +1844,179 @@ describe('the global-state seed of a relaunch (card coverage-122)', () => {
         own: 'local',
         message: 'Error: unable to open database file',
       }),
+    });
+  });
+});
+
+describe('the page script of the settings reader (card coverage-122)', () => {
+  /** What the page script answers: the options it read, or the rows it left for the caller to name. */
+  interface PageAnswer {
+    options: Array<{label: string; description: string}> | null;
+    readout: string;
+    control: string;
+  }
+
+  /** A row of the settings editor the page script stands on: its key, the keyed elements it holds, its title and its control. */
+  class StubSettingRow {
+    readonly className = 'setting-item';
+    readonly innerHTML = 'the control';
+    private readonly title: {textContent: string};
+    private readonly rowKey: string | null;
+    private readonly keyed: readonly StubSettingRow[];
+
+    constructor(
+      rowKey: string | null,
+      keyed: readonly StubSettingRow[],
+      label: string,
+    ) {
+      this.rowKey = rowKey;
+      this.keyed = keyed;
+      this.title = {textContent: label};
+    }
+
+    getAttribute(name: string): string | null {
+      return name === 'data-key' ? this.rowKey : null;
+    }
+
+    querySelectorAll(selector: string): readonly StubSettingRow[] {
+      return selector === '[data-key]' ? this.keyed : [];
+    }
+
+    querySelector(selector: string): unknown {
+      // As on the editor's page, an unquoted attribute value may hold no characters it cannot name.
+      if (selector.startsWith('[data-key=')) {
+        const value = selector.slice('[data-key='.length, -1);
+        const unquoted = !value.startsWith('"') && !value.startsWith("'");
+        if (unquoted && !/^[A-Za-z0-9_-]+$/.test(value)) {
+          throw new SyntaxError(
+            `Failed to execute 'querySelector' on 'Element': '${selector}' is not a valid selector`,
+          );
+        }
+      }
+      if (selector === '.setting-item-title') {
+        return this.title;
+      }
+      if (selector === '.setting-item-control') {
+        return this;
+      }
+      return null;
+    }
+  }
+
+  /** The document the page script runs on, listing the settings editor's rows. */
+  function settingsPage(rows: readonly StubSettingRow[]): {
+    querySelectorAll(selector: string): readonly StubSettingRow[];
+    querySelector(selector: string): unknown;
+  } {
+    return {
+      querySelectorAll: selector =>
+        selector === '.settings-editor .setting-item' ? rows : [],
+      querySelector: () => null,
+    };
+  }
+
+  /** What the page script of `settingId` answers on the stub editor listing `rows`. */
+  function pageAnswerOf(
+    settingId: string,
+    rows: readonly StubSettingRow[],
+  ): Promise<PageAnswer> {
+    // The page script is the expression the editor evaluates, so it stands as the whole script.
+    const source = enumOptionsPageOf(settingId);
+    const answered = runInNewContext(source, {
+      document: settingsPage(rows),
+    }) as Promise<PageAnswer>;
+    // The answer crosses out of the context, so the rows compare a stand in their own realm.
+    return answered.then(pageAnswer => structuredClone(pageAnswer));
+  }
+
+  it('coverage-122: a setting keyed on the contents element the row holds is found by the row, with the control of the row', async () => {
+    const sort = new StubSettingRow(
+      null,
+      [new StubSettingRow('remote-explorer.foldersSortOrder', [], '')],
+      'Remote-explorer: Folders Sort Order',
+    );
+    const collapse = new StubSettingRow(
+      null,
+      [],
+      'Remote-explorer: Collapse Recent Folders',
+    );
+    const answer = await pageAnswerOf('remote-explorer.foldersSortOrder', [
+      sort,
+      collapse,
+    ]);
+    deepStrictEqual(answer, {
+      options: null,
+      readout: JSON.stringify([
+        {
+          class: 'setting-item',
+          key: '',
+          keyed: ['remote-explorer.foldersSortOrder'],
+          title: 'Remote-explorer: Folders Sort Order',
+          hasSelect: false,
+        },
+      ]),
+      control: 'the control',
+    });
+  });
+
+  it('coverage-122: a setting keyed on the row itself is found without a contents element', async () => {
+    const sort = new StubSettingRow(
+      'remote-explorer.foldersSortOrder',
+      [],
+      'Remote-explorer: Folders Sort Order',
+    );
+    const answer = await pageAnswerOf('remote-explorer.foldersSortOrder', [
+      sort,
+    ]);
+    deepStrictEqual(answer, {
+      options: null,
+      readout: JSON.stringify([
+        {
+          class: 'setting-item',
+          key: 'remote-explorer.foldersSortOrder',
+          keyed: [],
+          title: 'Remote-explorer: Folders Sort Order',
+          hasSelect: false,
+        },
+      ]),
+      control: 'the control',
+    });
+  });
+
+  it('coverage-122: no row holding the key leaves the readout of every row it saw', async () => {
+    const sort = new StubSettingRow(
+      null,
+      [],
+      'Remote-explorer: Folders Sort Order',
+    );
+    const other = new StubSettingRow(
+      'other.extension.setting',
+      [],
+      'Other Extension Setting',
+    );
+    const answer = await pageAnswerOf('remote-explorer.foldersSortOrder', [
+      sort,
+      other,
+    ]);
+    deepStrictEqual(answer, {
+      options: null,
+      readout: JSON.stringify([
+        {
+          class: 'setting-item',
+          key: '',
+          keyed: [],
+          title: 'Remote-explorer: Folders Sort Order',
+          hasSelect: false,
+        },
+        {
+          class: 'setting-item',
+          key: 'other.extension.setting',
+          keyed: [],
+          title: 'Other Extension Setting',
+          hasSelect: false,
+        },
+      ]),
+      control: '',
     });
   });
 });

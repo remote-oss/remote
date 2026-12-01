@@ -29,6 +29,7 @@
     "../tests/acceptance/windows/harness.ts",
     "../tests/acceptance/windows/host-logins.ts",
     "../tests/acceptance/windows/page-protocol.ts",
+    "../tests/acceptance/windows/settings-reader.ts",
     "../tests/acceptance/windows/renderer.ts",
     "../tests/acceptance/windows/command-text.ts",
     "../tests/acceptance/windows/editor-folder.ts",
