@@ -460,7 +460,7 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
         {
           dialog: ['', S034, RECOVERY_BUTTONS],
           settled: 'Disconnected from Dev Container',
-          title: `[c70-unknown [Dev Container${engineSuffix()}]]`,
+          title: '[c70-unknown [Dev Container]]',
           terminals: [],
           notifications: [],
         },
