@@ -412,6 +412,18 @@ function baseOf(look: Look | undefined): {
   };
 }
 
+/** The lines of the Dev Containers log, with their time stamps, written from `fromMs` to `toMs` (milliseconds since the epoch). */
+function stampedContainersLogBetween(fromMs: number, toMs: number): string[] {
+  return readFileSync(variable('REMOTE_OSS_ACCEPTANCE_CONTAINERS_LOG'), 'utf8')
+    .split('\n')
+    .filter(line => {
+      const stamp = /^(\d{4}-\d\d-\d\dT[\d:.]+Z)/u.exec(line)?.[1];
+      const time = stamp === undefined ? Number.NaN : Date.parse(stamp);
+      return time >= fromMs && time <= toMs;
+    })
+    .map(line => line.slice(0, 220));
+}
+
 describe('F-0419 the vscode cache volume (card containers-53)', function () {
   this.timeout(900_000);
 
@@ -1130,6 +1142,7 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
       customizations: {vscode: {extensions: [OFFLINE_EXTENSION]}},
     });
     try {
+      const rowStart = Date.now();
       const name = await openFolderWindow(folder);
       await reopenInContainer(name);
       const [containerId = ''] = await devContainersOf(folder);
@@ -1140,6 +1153,10 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
         60_000,
       ).catch(() => undefined);
       const seconds = (Date.now() - connected) / 1000;
+      const installedAt = Date.now();
+      console.log(
+        `F-0505 AC-21: from the row's start (${new Date(rowStart).toISOString()}) the window was connected after ${String((connected - rowStart) / 1000)} s and the extension appeared at ${new Date(installedAt).toISOString()}; the Dev Containers log between, with its times:\n${stampedContainersLogBetween(rowStart, installedAt).join('\n')}`,
+      );
       console.log(
         `F-0505 AC-21: the offline extension was installed ${String(seconds)} s after the window connected`,
       );
