@@ -142,7 +142,7 @@ function newestOf(
 ): ContainerFacts | undefined {
   return containers.reduce<ContainerFacts | undefined>(
     (newest, container) =>
-      newest === undefined || isNewer(container, newest) ? container : newest,
+      newest === undefined || isNewer(newest, container) ? container : newest,
     undefined,
   );
 }
