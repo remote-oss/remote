@@ -2,6 +2,7 @@ import {deepStrictEqual} from 'node:assert';
 import {
   containerLabel,
   coreButtons,
+  engineEndsTtySession,
   engineSuffix,
   folderUriOf,
   isPreReloadNotice,
@@ -99,6 +100,17 @@ describe('the forms of a value on the platform of the run (card #2828)', () => {
         ),
       ],
       [true, false, false, false, false, false, false, false],
+    );
+  });
+
+  it("#3526: the engine ends a tty exec's whole session on Linux and Windows, and not on the macOS runner's colima engine", () => {
+    deepStrictEqual(
+      [
+        engineEndsTtySession('linux'),
+        engineEndsTtySession('win32'),
+        engineEndsTtySession('darwin'),
+      ],
+      [true, true, false],
     );
   });
 });

@@ -102,3 +102,13 @@ export function folderUriOf(
     ? `file:///${editorFolderOf(folder).replaceAll('\\', '/')}`
     : `file://${folder}`;
 }
+
+/**
+ * Whether the engine ends a tty exec's whole session when its process exits, which is what ends a lifecycle
+ * command's nohup child: the Linux engines do, the macOS runner's colima engine does not.
+ */
+export function engineEndsTtySession(
+  platform: string = process.platform,
+): boolean {
+  return platform !== 'darwin';
+}

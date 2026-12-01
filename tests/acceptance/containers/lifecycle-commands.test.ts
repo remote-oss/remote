@@ -21,6 +21,7 @@ import {
   statusItem,
   waitForDialog,
 } from '../windows/renderer.ts';
+import {engineEndsTtySession} from '../windows/platform-forms.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
 import {
   containerOf,
@@ -442,13 +443,23 @@ describe('F-0415 the command forms, the failures and the metadata (card containe
       function running(fragment: string): boolean {
         return processes.split('\n').some(line => line.trim() === fragment);
       }
+      const outcome = {
+        ampersand: running('sleep 301'),
+        nohup: running('sleep 302'),
+        plainExec: running('sleep 303'),
+      };
+      if (!engineEndsTtySession()) {
+        console.log(
+          'acceptance: c23 checks no nohup child on this engine: tool limitation #3526',
+        );
+      }
       deepStrictEqual(
-        {
-          ampersand: running('sleep 301'),
-          nohup: running('sleep 302'),
-          plainExec: running('sleep 303'),
-        },
-        {ampersand: false, nohup: false, plainExec: true},
+        engineEndsTtySession()
+          ? outcome
+          : {ampersand: outcome.ampersand, plainExec: outcome.plainExec},
+        engineEndsTtySession()
+          ? {ampersand: false, nohup: false, plainExec: true}
+          : {ampersand: false, plainExec: true},
       );
     } finally {
       await removeContainers(folder);
