@@ -335,6 +335,8 @@ jobs:
       # colima's VM shares the folders it mounts, and /tmp is not one of them: a bind mount from a run folder there is
       # empty in the container (#2763). /tmp/colima is mounted and stays short enough for the editor's socket path.
       HARNESS_RUN_BASE: /tmp/colima
+      # measure (#3503): a failed launch prints its whole Dev Containers log
+      HARNESS_FAILURE_LOG_LINES: all
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-pnpm

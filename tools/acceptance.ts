@@ -1821,10 +1821,10 @@ export const HOST_STATE_COMMAND =
 export const FAILURE_LOG_LINES = 150;
 
 /** The lines of `text` without an empty one at the end, of which the last FAILURE_LOG_LINES, each indented. */
-function tailOf(text: string): {lines: string[]; count: number} {
+function tailOf(text: string, last = FAILURE_LOG_LINES): {lines: string[]; count: number} {
   const all = text.split('\n').filter(line => line !== '');
   return {
-    lines: all.slice(-FAILURE_LOG_LINES).map(line => `  ${line}`),
+    lines: all.slice(-last).map(line => `  ${line}`),
     count: all.length,
   };
 }
@@ -1859,7 +1859,11 @@ export function failureReport(
     if (!existsSync(file)) {
       return [];
     }
-    const {lines, count} = tailOf(readFileSync(file, 'utf8'));
+    // measure: HARNESS_FAILURE_LOG_LINES=all prints a failed launch's whole log, for the macOS reads (#3503)
+    const {lines, count} = tailOf(
+      readFileSync(file, 'utf8'),
+      process.env.HARNESS_FAILURE_LOG_LINES === 'all' ? Number.MAX_SAFE_INTEGER : FAILURE_LOG_LINES,
+    );
     return [
       `acceptance: ${label} failed: the last ${String(lines.length)} of the ${String(count)} lines of ${path.basename(file)}`,
       ...lines,
