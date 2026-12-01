@@ -24,6 +24,7 @@ import {scanStored} from './stored-scan.ts';
 import {
   answerDialog,
   chooseQuickPickRow,
+  connectedIndicator,
   quickPickOf,
   statusBarText,
   waitForDialog,
@@ -230,7 +231,7 @@ describe('the authorities of core’s "Open in Editor" (card #2500, F-2008)', fu
     try {
       await connectedWithin('f2008-bare-address', 90_000);
       deepStrictEqual(
-        (await statusBarText('f2008-bare-address', 'status.host')).includes(
+        (await connectedIndicator('f2008-bare-address')).includes(
           `SSH: ${block.hostName}`,
         ),
         true,

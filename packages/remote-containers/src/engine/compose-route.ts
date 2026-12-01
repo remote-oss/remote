@@ -35,6 +35,8 @@ export interface ComposeRoutePorts {
   composePath(): unknown;
   /** The folder a relative path is resolved against. */
   base: string | undefined;
+  /** The platform the Compose program runs on, which reads a relative path that has no folder to resolve against. */
+  platform: string;
   logger: Logger;
 }
 
@@ -69,6 +71,7 @@ export async function composeRouteOf(
   const executable = executableOf(
     ports.composePath(),
     ports.base,
+    ports.platform,
     DEFAULT_COMPOSE_PROGRAM,
   );
   const byDefault = executable.written === DEFAULT_COMPOSE_PROGRAM;
