@@ -41,6 +41,7 @@
     "../tests/acceptance/windows/indicator.ts",
     "../tests/acceptance/windows/containers-log-times.ts",
     "../tests/acceptance/windows/reload-bounds.ts",
+    "../tests/acceptance/windows/offline-install-bound.ts",
     "../tests/acceptance/windows/folder-listing.ts",
     "../tests/acceptance/windows/image-pull.ts",
     "../tests/acceptance/windows/late-pickup.ts",

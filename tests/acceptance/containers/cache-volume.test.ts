@@ -37,6 +37,11 @@ import {
   setUserSetting,
 } from '../windows/folder-windows.ts';
 import {stampedContainersLogBetween} from '../windows/containers-log-times.ts';
+import {
+  OFFLINE_INSTALL_WAIT_MILLISECONDS,
+  offlineInstallLine,
+  offlineInstallMilliseconds,
+} from '../windows/offline-install-bound.ts';
 import {settingsText} from '../windows/maintenance.ts';
 import {
   answerDialog,
@@ -1175,7 +1180,7 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
       await waitFor(
         'the extension to be installed',
         () => installedExtension(containerId, OFFLINE_EXTENSION),
-        60_000,
+        OFFLINE_INSTALL_WAIT_MILLISECONDS,
       ).catch(() => undefined);
       const seconds = (Date.now() - connected) / 1000;
       const installedAt = Date.now();
@@ -1188,13 +1193,11 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
       console.log(
         `F-0505 AC-21: from the row's start (${new Date(rowStart).toISOString()}) the window was connected after ${String((connected - rowStart) / 1000)} s and the extension appeared at ${new Date(installedAt).toISOString()}; the Dev Containers log between, with its times:\n${stampedContainersLogBetween(rowStart, installedAt).join('\n')}`,
       );
-      console.log(
-        `F-0505 AC-21: the offline extension was installed ${String(seconds)} s after the window connected`,
-      );
+      console.log(offlineInstallLine(seconds));
       deepStrictEqual(
         {
           installed: await installedExtension(containerId, OFFLINE_EXTENSION),
-          fewSeconds: seconds <= 10,
+          installedInTime: seconds * 1000 <= offlineInstallMilliseconds(),
           notices: (await toastsOnceSettled(name)).filter(text =>
             text.toLowerCase().includes('extension'),
           ),
@@ -1203,7 +1206,7 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
         },
         {
           installed: true,
-          fewSeconds: true,
+          installedInTime: true,
           notices: [],
           dialog: undefined,
           problems: [],
