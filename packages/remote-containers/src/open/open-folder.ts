@@ -25,6 +25,7 @@ export interface OpenFolderPorts extends Pick<
   | 'config'
   | 'settings'
   | 'engine'
+  | 'platform'
   | 'dialogs'
   | 'progress'
   | 'clock'

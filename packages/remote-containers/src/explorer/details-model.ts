@@ -12,7 +12,7 @@ import {
 import {filled} from '../surfaces/filled.ts';
 import type {Translate} from '../surfaces/engine-dialogs.ts';
 import {labelsOf, recordOf} from './listed-containers.ts';
-import {folderNameOf} from './targets-model.ts';
+import {hostPathOf} from '../host-path.ts';
 
 /** The English template of each text of the tree, by its string id. */
 const DETAILS_TEMPLATES = {
@@ -120,12 +120,12 @@ export function shownContainerOf(stdout: string): ShownContainer | undefined {
 }
 
 /** The section's title: the folder's name, else the cloned repository's name without `.git`, else the image reference. */
-function titleOf(shown: ShownContainer): string {
+function titleOf(shown: ShownContainer, platform: string): string {
   const folder = devContainerFolderOf(shown.labels);
   if (folder === undefined) {
     return shown.image;
   }
-  const name = folderNameOf(folder);
+  const name = hostPathOf(platform).nameOf(folder);
   return localFolderOf(shown.labels) === undefined
     ? name.replace(/\.git$/, '')
     : name;
@@ -215,6 +215,7 @@ export function detailsTreeOf(
   shown: ShownContainer,
   translate: Translate,
   mountPerformanceHint: boolean,
+  platform: string,
 ): DetailsTree {
   const configuration = configFileOf(shown.labels);
   const workspace = localFolderOf(shown.labels);
@@ -254,7 +255,7 @@ export function detailsTreeOf(
       ),
   );
   return {
-    title: titleOf(shown),
+    title: titleOf(shown, platform),
     sections: [
       attributes,
       ...(mountRows.length === 0

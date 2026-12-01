@@ -3,6 +3,7 @@ import {
   containerLabel,
   coreButtons,
   engineSuffix,
+  folderUriOf,
   shownLabel,
 } from '../tests/acceptance/windows/platform-forms.ts';
 
@@ -23,6 +24,24 @@ describe('the forms of a value on the platform of the run (card #2828)', () => {
         ['Reload Window', 'Cancel'],
         ['Retry', 'Edit devcontainer.json Locally', 'More Actions...'],
         [],
+      ],
+    );
+  });
+
+  it('#2828: a folder URI has a lower-case drive letter and forward slashes on Windows, and the path as it is elsewhere', () => {
+    deepStrictEqual(
+      [
+        folderUriOf(
+          'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\run\\proj',
+          'win32',
+        ),
+        folderUriOf('/tmp/run/proj', 'linux'),
+        folderUriOf('/tmp/run/proj', 'darwin'),
+      ],
+      [
+        'file:///c:/Users/RUNNER~1/AppData/Local/Temp/run/proj',
+        'file:///tmp/run/proj',
+        'file:///tmp/run/proj',
       ],
     );
   });

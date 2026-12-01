@@ -66,6 +66,8 @@ export interface DetailsViewPorts {
   setTimer(milliseconds: number, callback: () => void): () => void;
   /** Whether the engine runs from a Windows-side Docker CLI, which bridges two systems at a bind mount. */
   mountPerformanceHint(): boolean;
+  /** The platform of the editor's UI, which decides how the title splits a folder label's value. */
+  platform: string;
   translate: Translate;
   logger: Logger;
 }
@@ -179,7 +181,12 @@ export async function showDetails(
     const next =
       shown === undefined
         ? undefined
-        : detailsTreeOf(shown, ports.translate, ports.mountPerformanceHint());
+        : detailsTreeOf(
+            shown,
+            ports.translate,
+            ports.mountPerformanceHint(),
+            ports.platform,
+          );
     const showing = held !== undefined || choice !== undefined;
     await editor.setContext(
       contextKeys.remoteContainersShowDetails.id,
