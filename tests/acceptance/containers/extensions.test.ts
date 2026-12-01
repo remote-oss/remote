@@ -17,6 +17,7 @@ import {
   waitFor,
 } from '../windows/harness.ts';
 import {installedIn} from '../windows/container-extensions.ts';
+import {ownExtensionsOf} from '../windows/own-extensions.ts';
 import {
   dialogOf,
   extensionStatusShown,
@@ -105,8 +106,9 @@ describe('the configuration’s extensions in the container (card containers-16)
       [
         installed.filter(entry => entry.startsWith(DRACULA_PREFIX)).length,
         notices,
+        ownExtensionsOf(installed),
       ],
-      [1, []],
+      [1, [], []],
     );
   });
 
@@ -213,9 +215,10 @@ describe('the configuration’s extensions in the container (card containers-16)
         folders => startingWith(folders, DRACULA_PREFIX).length > 0,
       );
       await closeWindow(name);
-      deepStrictEqual(startingWith(installed, DRACULA_PREFIX), [
-        `${DRACULA_PREFIX}2.24.2${UNIVERSAL}`,
-      ]);
+      deepStrictEqual(
+        [startingWith(installed, DRACULA_PREFIX), ownExtensionsOf(installed)],
+        [[`${DRACULA_PREFIX}2.24.2${UNIVERSAL}`], []],
+      );
     } finally {
       await removeContainers(folder);
     }

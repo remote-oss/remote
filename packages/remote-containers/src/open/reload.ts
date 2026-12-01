@@ -33,6 +33,10 @@ export interface ReloadPorts {
   shutdown: {
     /** Tells the shutdown helper that this window leaves the container it holds, before the reload. */
     leave(): Promise<void>;
+    /** Tells the shutdown helper that the reload will hold the container of `payload`, before the reload. */
+    handOver(payload: string): Promise<void>;
+    /** Takes back the hand-over this window made, for a command that ends without the reload. */
+    releaseHandOver(): Promise<void>;
   };
   logger: Logger;
 }
@@ -56,21 +60,53 @@ export interface ReloadRequest {
   rebuild?: {options: RebuildOptions; intents: RebuildHandoffs};
 }
 
-/** Opens the window of this command on the folder's container; a refusal or a store that fails is logged, not thrown. */
-export async function reloadIntoContainer(
-  ports: ReloadPorts,
-  request: ReloadRequest,
-): Promise<void> {
-  const {logger} = ports;
-  const {title, folder, chosen, rebuild} = request;
-  const engine = await ports.engine.pinnedEngine(request.dockerFile);
-  const payload = devContainerPayloadOf({
+/** The payload of `configFile` of `folder`, with the engine the window is pinned to. */
+function folderPayloadOf(
+  ports: Pick<ReloadPorts, 'window'>,
+  folder: string,
+  configFile: string,
+  engine: PinnedEngine,
+): string {
+  return devContainerPayloadOf({
     kind: 'folder',
     hostPath: folder,
     localDocker: false,
     ...engine,
-    configFile: ports.window.serializedFile(chosen.configFile),
+    configFile: ports.window.serializedFile(configFile),
   });
+}
+
+/**
+ * Hands the container of the chosen configuration over to the shutdown helper as soon as the command has chosen it,
+ * before its remaining checks and the reload. The helper matches a hand-over by its folder and configuration file
+ * alone, so its payload pins no engine, and the command still asks for the engine once, for the reload.
+ */
+export function handOverChosen(
+  ports: Pick<ReloadPorts, 'window' | 'shutdown'>,
+  folder: string,
+  configFile: string,
+): Promise<void> {
+  return ports.shutdown.handOver(
+    folderPayloadOf(ports, folder, configFile, {}),
+  );
+}
+
+/**
+ * Opens the window of this command on the folder's container, and says whether this window reloaded into it; a refusal
+ * or a store that fails is logged, not thrown. A command takes its hand-over back whenever this window did not reload.
+ */
+export async function reloadIntoContainer(
+  ports: ReloadPorts,
+  request: ReloadRequest,
+): Promise<boolean> {
+  const {logger} = ports;
+  const {title, folder, chosen, rebuild} = request;
+  const payload = folderPayloadOf(
+    ports,
+    folder,
+    chosen.configFile,
+    await ports.engine.pinnedEngine(request.dockerFile),
+  );
   if (rebuild !== undefined) {
     try {
       await storeRebuildIntent(rebuild.intents, payload, rebuild.options);
@@ -78,12 +114,13 @@ export async function reloadIntoContainer(
       logger.warn(
         `the rebuild intent could not be stored: ${error instanceof Error ? error.message : String(error)}`,
       );
-      return;
+      return false;
     }
   }
   request.progress.close();
   if (request.target === 'current') {
     await ports.shutdown.leave();
+    await ports.shutdown.handOver(payload);
   }
   const opened = await openRemote(
     ports.opener,
@@ -106,5 +143,8 @@ export async function reloadIntoContainer(
   );
   if (opened.kind === 'rejected') {
     logger.warn(`${title} was refused: ${opened.reason}`);
+    return false;
   }
+  // A new window registers on its own, so this one did not reload into the container.
+  return request.target === 'current';
 }

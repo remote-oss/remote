@@ -6,7 +6,14 @@ import {
 import type {LastResolve} from 'lib-authority';
 import {switchContainer} from '../../src/open/switch-container.ts';
 import {pendingOf, settled} from './pending.ts';
-import {CONFIG, FOLDER, portsOf, setup, type Setup} from './reopen.fixture.ts';
+import {
+  CONFIG,
+  FOLDER,
+  portsOf,
+  setup,
+  type Setup,
+  releasedByReload,
+} from './reopen.fixture.ts';
 
 /** The second configuration of the folder, in a subfolder of `.devcontainer`. */
 const OTHER = `${FOLDER}/.devcontainer/other/devcontainer.json`;
@@ -131,6 +138,19 @@ describe('Switch Container (card containers-166, F-0407)', () => {
         state.order.indexOf('leave') < state.order.indexOf('open'),
       ],
       [['vscode.openFolder'], OTHER, 1, true],
+    );
+  });
+
+  it('F-0417 BR-5 (#3440): a refused reload into another configuration takes the hand-over back, and a reload that goes through takes nothing back', async () => {
+    deepStrictEqual(
+      await releasedByReload(async state => {
+        state.pick = {kind: 'picked', index: 1};
+        await commandOf(state).handler();
+      }, containerSetup),
+      [
+        [true, 1],
+        [true, 0],
+      ],
     );
   });
 
