@@ -1,0 +1,166 @@
+import {deepStrictEqual} from 'node:assert';
+import {execFileSync} from 'node:child_process';
+import {existsSync, mkdtempSync, readFileSync} from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  browserFolderOf,
+  browsersStartedIn,
+  processListingCommand,
+  withBrowserFirst,
+  writeBrowserStandIn,
+} from './browser-stand-in.ts';
+
+describe('the recording browser every launch has first on its PATH (card #3545)', () => {
+  it('#3545: the stand-in is first on the PATH of a launch: its own PATH when it names one, else the run’s, and not twice', () => {
+    const runFolder = '/run';
+    const folder = browserFolderOf(runFolder);
+    deepStrictEqual(
+      [
+        withBrowserFirst(undefined, runFolder, '/usr/bin').PATH,
+        withBrowserFirst({PATH: '/run/nodocker-bin'}, runFolder, '/usr/bin')
+          .PATH,
+        withBrowserFirst({PATH: `${folder}:/usr/bin`}, runFolder, '/other')
+          .PATH,
+        withBrowserFirst({HOME: '/h'}, runFolder, '/usr/bin'),
+        withBrowserFirst({}, runFolder, '').PATH,
+      ],
+      [
+        `${folder}:/usr/bin`,
+        `${folder}:/run/nodocker-bin`,
+        `${folder}:/usr/bin`,
+        {HOME: '/h', PATH: `${folder}:/usr/bin`},
+        folder,
+      ],
+    );
+  });
+
+  it('#3545: the written xdg-open records the address it is asked to open, whole, beside the run folder', () => {
+    const runFolder = mkdtempSync(path.join(os.tmpdir(), 'browser-stand-in-'));
+    writeBrowserStandIn(runFolder);
+    execFileSync(path.join(browserFolderOf(runFolder), 'xdg-open'), [
+      'https://example.test/a b?x=1&y=2',
+    ]);
+    deepStrictEqual(
+      [
+        readFileSync(path.join(runFolder, 'browser-urls'), 'utf8'),
+        existsSync(path.join(browserFolderOf(runFolder), 'open')),
+        existsSync(
+          path.join(browserFolderOf(runFolder), 'acceptance-browser.cmd'),
+        ),
+      ],
+      ['https://example.test/a b?x=1&y=2\n', true, true],
+    );
+  });
+
+  const listing = [
+    '    1     2-03:04:05 systemd',
+    ' 4100        12:30 codium-insiders',
+    ' 4101        12:29 chrome_crashpad_handler',
+    ' 5200           00:40 chrome',
+    ' 5300           05:10 firefox',
+    ' 5400        03:00:10 google-chrome',
+    ' 5500           01:00 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    ' 5600           00:20 Safari',
+    'garbage line',
+  ].join('\n');
+
+  it('#3545: a browser started within the run is named, one running before it, an editor’s helper and a line that is not a process are not', () => {
+    deepStrictEqual(browsersStartedIn(listing, 600), [
+      '5200 chrome',
+      '5300 firefox',
+      '5500 Google Chrome',
+      '5600 Safari',
+    ]);
+  });
+
+  it('#3545: the run’s length bounds how old a browser may be, with a margin of a few seconds', () => {
+    deepStrictEqual(
+      [
+        browsersStartedIn(listing, 30),
+        browsersStartedIn(listing, 36),
+        browsersStartedIn(listing, 100_000).map(line => line.split(' ')[0]),
+      ],
+      [
+        ['5600 Safari'],
+        ['5200 chrome', '5600 Safari'],
+        ['5200', '5300', '5400', '5500', '5600'],
+      ],
+    );
+  });
+
+  it('#3545: every name of the set of browsers is found: the Linux, macOS and Windows names of Chrome, Chromium, Firefox, Edge, Brave, Opera, Vivaldi, Epiphany and Safari', () => {
+    const names = [
+      'chrome',
+      'google-chrome',
+      'google-chrome-stable',
+      'chromium',
+      'chromium-browser',
+      'firefox',
+      'epiphany',
+      'brave',
+      'brave-browser',
+      'msedge',
+      'microsoft-edge',
+      'opera',
+      'vivaldi',
+      'Google Chrome',
+      'Safari',
+      'Firefox',
+      'Microsoft Edge',
+      'Brave Browser',
+    ];
+    deepStrictEqual(
+      names.map(name => browsersStartedIn(`700 00:10 ${name}`, 60)),
+      names.map(name => [`700 ${name}`]),
+    );
+  });
+
+  it('#3545: an elapsed time of days counts as days: a browser two days old is not the run’s, whatever its clock reads', () => {
+    const listing = '800 2-03:04:05 chrome';
+    deepStrictEqual(
+      [
+        browsersStartedIn(listing, 100_000),
+        browsersStartedIn(listing, 200_000),
+        browsersStartedIn('801 1-00:00:00 chrome', 86_000),
+        browsersStartedIn('801 1-00:00:00 chrome', 86_400),
+      ],
+      [[], ['800 chrome'], [], ['801 chrome']],
+    );
+  });
+
+  it('#3545: the process table is listed by ps on Linux and macOS and through PowerShell on Windows', () => {
+    deepStrictEqual(
+      (['linux', 'darwin', 'win32'] as const).map(platform => {
+        const {program, programArguments} = processListingCommand(platform);
+        return [program, programArguments[0]];
+      }),
+      [
+        ['ps', '-A'],
+        ['ps', '-A'],
+        ['powershell.exe', '-NoProfile'],
+      ],
+    );
+  });
+
+  it('#3545: the Windows listing, run under PowerShell, gives lines the parse reads, this process among them', function () {
+    const {programArguments} = processListingCommand('win32');
+    let listing: string;
+    try {
+      listing = execFileSync('pwsh', programArguments, {encoding: 'utf8'});
+    } catch {
+      this.skip();
+    }
+    const mine = listing
+      .split('\n')
+      .filter(line => line.startsWith(`${String(process.pid)} `));
+    deepStrictEqual(
+      [
+        mine.length,
+        /^\d+ \d+-\d\d:\d\d:\d\d \S+$/.test(mine[0]?.trim() ?? ''),
+        browsersStartedIn(`${String(process.pid)} 0-00:00:03 chrome`, 60),
+      ],
+      [1, true, [`${String(process.pid)} chrome`]],
+    );
+  });
+});
