@@ -514,20 +514,23 @@ describe("acceptance-parts: the platform workflow's groups (#2763)", () => {
     const labels = new Set(
       launchesOf(REPOSITORY_ROOT).map(launch => launch.label),
     );
-    const textsOf = (platform: string): string[] => [
-      new RegExp(
-        `${platform}-launches:\\n(?:.*\\n)*?\\s+default: (\\S+)\\n`,
-        'u',
-      ).exec(workflow)?.[1] ?? '',
-      new RegExp(`inputs\\.${platform}-launches \\|\\| '([^']+)'`, 'u').exec(
-        workflow,
-      )?.[1] ?? '',
-    ];
-    const unknownIn = (text: string): string[] =>
-      text
+    function textsOf(platform: string): string[] {
+      return [
+        new RegExp(
+          `${platform}-launches:\\n(?:.*\\n)*?\\s+default: (\\S+)\\n`,
+          'u',
+        ).exec(workflow)?.[1] ?? '',
+        new RegExp(`inputs\\.${platform}-launches \\|\\| '([^']+)'`, 'u').exec(
+          workflow,
+        )?.[1] ?? '',
+      ];
+    }
+    function unknownIn(text: string): string[] {
+      return text
         .split(/[;,]/u)
         .map(launch => launch.split(':')[0] ?? '')
         .filter(label => !labels.has(label));
+    }
     const [windowsDispatch = '', windowsSchedule = ''] = textsOf('windows');
     const [macosDispatch = '', macosSchedule = ''] = textsOf('macos');
     deepStrictEqual(
