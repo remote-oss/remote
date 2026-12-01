@@ -20,6 +20,10 @@
       "types": "./.tsc/src/testing/local-processes.d.ts",
       "default": "./src/testing/local-processes.ts"
     },
+    "./testing/idle-leader": {
+      "types": "./.tsc/src/testing/idle-leader.d.ts",
+      "default": "./src/testing/idle-leader.ts"
+    },
     "./testing/noise": {
       "types": "./.tsc/src/testing/noise.d.ts",
       "default": "./src/testing/noise.ts"
