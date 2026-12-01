@@ -16,7 +16,7 @@ import path from 'node:path';
 import {promisify} from 'node:util';
 import {openFolderWindow} from './folder-windows.ts';
 import {
-  closeWindow,
+  closeContained,
   inWindow,
   startInWindow,
   variable,
@@ -28,6 +28,7 @@ import {
   chooseQuickPickRow,
   type DetailedQuickPickRow,
   detailedQuickPickRows,
+  dismissClosing,
   moveQuickPickFocus,
   notificationCentre,
   pressEscape,
@@ -193,7 +194,14 @@ async function removeContainersAt(folder: string): Promise<void> {
   }
 }
 
-/** Runs `body` over a window with the files, closes the window after, and removes the containers made for its folder. */
+/** How long a close of a row's window may take before it is dismissed: a window with unsaved changes waits on core's prompt. */
+const CLOSE_MILLISECONDS = 20_000;
+
+/**
+ * Runs `body` over a window with the files, closes the window after, and removes the containers made for its folder. A
+ * window that a row left with unsaved changes is closed through core's save prompt with Don't Save, so it does not stay
+ * open for the rows after it.
+ */
 export async function withWindow(
   name: string,
   contents: Readonly<Record<string, string>>,
@@ -203,7 +211,9 @@ export async function withWindow(
   try {
     await body(window, folder);
   } finally {
-    await closeWindow(window).catch(() => undefined);
+    await closeContained(window, dismissClosing, CLOSE_MILLISECONDS).catch(
+      () => undefined,
+    );
     await removeContainersAt(folder).catch(() => undefined);
   }
 }

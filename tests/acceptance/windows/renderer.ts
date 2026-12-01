@@ -41,6 +41,7 @@ import {
   LONG_READ_MILLISECONDS,
   unavailableWhenNoAnswer,
 } from './page-protocol.ts';
+import {dismissalOf} from './close-dismissal.ts';
 import {
   type AgentAnswer,
   agentDescription,
@@ -3112,6 +3113,19 @@ export async function dialogOf(name: string): Promise<ShownDialog | undefined> {
   return (
     (await evaluate<ShownDialog | null>(name, DIALOG_EXPRESSION)) ?? undefined
   );
+}
+
+/**
+ * Answers the dialog that stops window `name` from closing: "Don't Save" where the dialog has that button (core's save
+ * prompt of a window with unsaved changes), Escape for any other.
+ */
+export async function dismissClosing(name: string): Promise<void> {
+  const dismissal = dismissalOf((await dialogOf(name))?.buttons ?? []);
+  if (dismissal === 'escape') {
+    await pressEscape(name);
+  } else {
+    await answerDialog(name, dismissal.button);
+  }
 }
 
 /** Clicks the status bar item `itemId` of window `name`, as a user's click on its label does. */
