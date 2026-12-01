@@ -76,17 +76,21 @@ async function stopServer(user: string): Promise<void> {
   );
 }
 
-/** Opens window `window` on the alias of host user `user`, connects it, runs `body`, and closes the window. */
+/**
+ * Opens window `window` on the alias of host user `user`, on a folder in the home of `owner`, connects it, runs `body`,
+ * and closes the window. The owner is the account that logs in where another account may not enter its home.
+ */
 export async function withWindow<Result>(
   user: string,
   window: string,
   body: () => Promise<Result>,
+  owner = 'harness',
 ): Promise<Result> {
   const mark = connectionLog().length;
-  await openWindow(user, window);
+  await openWindow(user, window, owner);
   try {
     try {
-      await connectedWithin(window, INSTALL_MILLISECONDS);
+      await connectedWithin(window, INSTALL_MILLISECONDS, owner);
     } catch (caught) {
       // The connection log of the window says how far the connect got.
       throw new Error(
@@ -148,6 +152,19 @@ export async function newTerminalIs(
 export function surfaceLines(window: string, surface: string): string[] {
   return recordLines(surface, window).map(line => line.question);
 }
+
+/** The names of the variables of `environment` that start with `prefix`, sorted. */
+export function marked(
+  environment: Record<string, string>,
+  prefix: string,
+): string[] {
+  return Object.keys(environment)
+    .filter(key => key.startsWith(prefix))
+    .sort();
+}
+
+/** The buttons of the failure dialog, in the order the editor lists them. */
+export const FAILURE_BUTTONS = ['Close Remote', 'Retry', 'More Actions...'];
 
 /** The failure dialog and the pick lines of a window whose connect failed. */
 export interface FailedConnect {

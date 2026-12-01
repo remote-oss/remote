@@ -38,6 +38,12 @@ const TIMEOUT_EXIT = '    exit 124';
  * `exec sh` it prints `LAYER1-READY`: the connect is set up only when a reader has seen that line. Each of the three is
  * printed after a line end of its own, so that it is a line even when what came before wrote none.
  */
+/** The lines that end every bootstrap: the ready line, and the hand-over to POSIX `sh`. */
+const HAND_OVER_LINES: readonly string[] = [
+  "printf '\\nLAYER1-READY\\n'",
+  'exec sh',
+];
+
 const SESSION_BOOTSTRAP_LINES: readonly string[] = [
   'LAYER1_DIR=$(mktemp -d 2>/dev/null) || LAYER1_DIR=',
   'if [ -n "$LAYER1_DIR" ] && [ -n "${SHELL:-}" ] && [ -x "$SHELL" ]; then',
@@ -76,8 +82,7 @@ const SESSION_BOOTSTRAP_LINES: readonly string[] = [
   'fi',
   '[ -n "$LAYER1_DIR" ] && rm -rf "$LAYER1_DIR"',
   'unset LAYER1_DIR LAYER1_PID LAYER1_WATCH LAYER1_STATUS LAYER1_SECONDS',
-  "printf '\\nLAYER1-READY\\n'",
-  'exec sh',
+  ...HAND_OVER_LINES,
 ];
 
 /** The lines of the bootstrap: when the login shell outlasts its bound, `exit` the session, or go on to `exec sh` after the report. */
@@ -135,6 +140,19 @@ export function sessionStartFor(
     ),
     goesOnAfterTimeout,
   );
+}
+
+/**
+ * The start of a session whose shell is the user's login shell already: the ready line and the hand-over, with no
+ * second run of the user's startup files. The `sh` it starts is a child of that shell, which has read them, so it
+ * inherits what they exported; nothing here bounds the shell's own startup, which the client's wait does.
+ */
+export function loginShellStart(): {remoteProgram: string; prelude: string} {
+  const prelude = `${HAND_OVER_LINES.join('\n')}\n`;
+  return {
+    remoteProgram: preludeProgram(Buffer.byteLength(prelude, 'utf8')),
+    prelude,
+  };
 }
 
 /**
@@ -198,7 +216,12 @@ export function sessionOpeningFor(
       },
     };
   }
-  const posix = sessionStartFor(settings, false, 'unknown');
+  // With the host's RemoteCommand in effect the shell that reads the probe is that command's program, not sshd's login
+  // shell, so nothing says the startup files were applied: the second run stays. Without it the shell is sshd's own login
+  // shell, which applied them.
+  const posix = remoteCommandInEffect
+    ? sessionStartFor(settings, false, 'unknown')
+    : loginShellStart();
   return {
     remoteProgram: undefined,
     opening: {

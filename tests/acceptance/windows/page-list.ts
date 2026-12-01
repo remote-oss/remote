@@ -433,6 +433,21 @@ export async function waitUntilPageLeft(
   }
 }
 
+/**
+ * The page a window added to the editor's list: the one page of `after` that `before` did not list, among the pages that
+ * are windows. Nothing when there is none yet, or when several are new, since then none can be told to be the window's.
+ */
+export function newPageAmong(
+  before: readonly DebugTarget[],
+  after: readonly DebugTarget[],
+): DebugTarget | undefined {
+  const known = new Set(before.map(page => page.id));
+  const added = after.filter(
+    page => page.type === 'page' && !known.has(page.id),
+  );
+  return added.length === 1 ? added[0] : undefined;
+}
+
 /** What one close of a window ended with: its page gone, or still listed with the note and the list that say so. */
 export type CloseAttempt =
   | {state: 'left'}

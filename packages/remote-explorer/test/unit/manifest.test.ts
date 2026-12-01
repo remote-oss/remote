@@ -162,7 +162,7 @@ describe('the manifest of the Remote Explorer package', () => {
           'remote-explorer',
           'Remote Explorer',
           '%description%',
-          '0.1.0',
+          '0.1.1',
           'remote-oss',
           true,
           'MIT',

@@ -64,10 +64,25 @@ describe('F-2409 the start of the server', function () {
     host.stop();
   });
 
+  /** The stand-ins the running row installed, each in its own data folder, which the row's end stops. */
+  const installedThisRow: ScriptParameters[] = [];
+
+  afterEach(async () => {
+    for (const parameters of installedThisRow.splice(0)) {
+      await runStep(
+        host.channel,
+        {installMode: 'singleScript', step: 'kill'},
+        parameters,
+        {cancellation: new AbortController().signal},
+      );
+    }
+  });
+
   async function installed(
     behaviour: StandInBehaviour = 'serving',
   ): Promise<ScriptParameters> {
     const parameters = parametersFor({archivePath: hostArchiveOf(behaviour)});
+    installedThisRow.push(parameters);
     await installStatus(host, parameters);
     return parameters;
   }
@@ -322,6 +337,20 @@ describe('F-2409 the start of the server', function () {
     deepStrictEqual([echo(), echo()], ['ping', 'ping']);
   });
 
+  /** The host's processes and the listeners of `port`, for a failure that finds the port still answering. */
+  function hostStateOf(port: number): string {
+    return [
+      `the port ${String(port)} still answers; the host's processes:`,
+      host.onHost('sh', '-c', 'ps -o pid,ppid,user,args 2>/dev/null || ps'),
+      'its listeners:',
+      host.onHost(
+        'sh',
+        '-c',
+        `netstat -ltnp 2>/dev/null | grep ':${String(port)} ' || echo none`,
+      ),
+    ].join('\n');
+  }
+
   it('contracts §S9: a kill leaves nothing listening on the stand-in port', async () => {
     const {parameters, port} = await listening();
     await runStep(
@@ -345,6 +374,24 @@ describe('F-2409 the start of the server', function () {
     for (let attempt = 0; attempt < 20 && answers(); attempt++) {
       await new Promise(resolve => setTimeout(resolve, 250));
     }
-    deepStrictEqual(answers(), false);
+    const answering = answers();
+    deepStrictEqual(
+      answering,
+      false,
+      answering ? hostStateOf(port) : undefined,
+    );
+  });
+
+  it('every row stops the stand-ins it started: no launcher and no listener is left on the host', () => {
+    deepStrictEqual(
+      host
+        .onHost(
+          'sh',
+          '-c',
+          "ps -o args 2>/dev/null | grep -e '[s]tand-in-server' -e '[n]c -l' || true",
+        )
+        .trim(),
+      '',
+    );
   });
 });
