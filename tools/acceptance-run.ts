@@ -19,6 +19,7 @@ import {base32Of} from './one-time-code.ts';
 import {checked, type CommandRunner, runCommand} from './command-runner.ts';
 import {HOST_BASE_VARIANTS, type HostBase} from './host-variants.ts';
 import {isMainModule, messageOf} from './repository.ts';
+import {runnerUbuntuMirror} from './ubuntu-mirror.ts';
 
 /** The label every Docker object of an acceptance run carries; its value is the run's id. */
 export const RUN_LABEL = 'remote-oss.acceptance.run';
@@ -103,6 +104,19 @@ function hostBuildContexts(root: string, base: HostBase): string[] {
         '--build-context',
         `apt-host=${hostFolderOf(root, 'ubuntu-26.04')}`,
       ];
+}
+
+/**
+ * The `docker build` arguments that give an Ubuntu base's Dockerfile the runner's own official Ubuntu mirror as
+ * UBUNTU_MIRROR (#3406), or none, which keeps the image's own sources.
+ */
+export function hostMirrorArguments(
+  base: HostBase,
+  mirror: string | undefined = runnerUbuntuMirror(),
+): string[] {
+  return base.startsWith('ubuntu-') && mirror !== undefined
+    ? ['--build-arg', `UBUNTU_MIRROR=${mirror}`]
+    : [];
 }
 
 /** The folder under tests/acceptance that holds the Dockerfile of a base's host. */
@@ -437,6 +451,7 @@ export function startHostContainer(
     '--tag',
     hostImageOf(runId, base),
     ...hostBuildContexts(root, base),
+    ...hostMirrorArguments(base),
     hostFolderOf(root, base),
   ]);
   const keyFile = path.join(runFolder, 'id_ed25519');

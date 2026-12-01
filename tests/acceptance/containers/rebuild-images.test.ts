@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import {userIdSyncs} from '../windows/platform-forms.ts';
 import {mkdirSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {
@@ -71,6 +72,9 @@ async function pushedBase(label: string): Promise<string> {
   return base;
 }
 
+/** Whether the CLI makes the `-uid` image of a configuration: where it syncs the account to the host's ids. */
+const SYNCS = userIdSyncs();
+
 describe('F-0405 the rebuild of the images (card coverage-67)', function () {
   this.timeout(900_000);
 
@@ -142,12 +146,12 @@ describe('F-0405 the rebuild of the images (card coverage-67)', function () {
           dangling: await danglingImages(),
         },
         {
-          twoImages: 2,
+          twoImages: SYNCS ? 2 : 1,
           cachedRepointed: true,
           cachedMarkerKept: true,
           uncachedRepointed: true,
           uncachedMarkerAtRebuild: true,
-          previousPruned: [false, false, false, false],
+          previousPruned: SYNCS ? [false, false, false, false] : [false, false],
           dangling: danglingBefore,
         },
       );
@@ -210,7 +214,7 @@ describe('F-0405 the rebuild of the images (card coverage-67)', function () {
           oneContainer: (await devContainersOf(folder)).length,
         },
         {
-          uidImages: [[true], [true], [true]],
+          uidImages: SYNCS ? [[true], [true], [true]] : [[], [], []],
           sameTag: 1,
           sourceUnchanged: true,
           pulled: false,
