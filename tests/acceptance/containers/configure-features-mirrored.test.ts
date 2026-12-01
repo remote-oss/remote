@@ -213,7 +213,12 @@ describe('Configure Container Features on a configuration outside the repository
       {
         url: 'https://GitHub.com/O/R.git',
         exact: 'GitHub.com/O/R',
-        decoys: ['github.com/o/r'],
+        // On the case-insensitive file system of macOS (card #3518) a decoy that differs in letter case only is the
+        // target folder itself, so the decoy there differs in more than letter case.
+        decoys:
+          process.platform === 'darwin'
+            ? ['GitHub.com/X/R']
+            : ['github.com/o/r'],
       },
       {
         url: 'https://github.com/o/r',

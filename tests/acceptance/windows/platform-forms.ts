@@ -24,6 +24,21 @@ export function coreButtons(
 }
 
 /**
+ * The buttons of the dialog the engine shows when its command is missing (the S146 message), in the order the platform
+ * lays them out: on Linux the dialog of `License`, `Cancel` and `Install`, the order the notFound row of
+ * containers-03 observed, on Windows the same dialog in the order of {@link coreButtons}, and on macOS the dialog of a
+ * failed connect, `Edit devcontainer.json Locally`, `More Actions...` and `Retry` in the editor's order, with no
+ * Cancel of its own (read off the R2b macOS baseline 46624498565, card #3518).
+ */
+export function engineDialogButtons(
+  platform: string = process.platform,
+): string[] {
+  return platform === 'darwin'
+    ? ['Edit devcontainer.json Locally', 'More Actions...', 'Retry']
+    : coreButtons(['License', 'Cancel', 'Install'], platform);
+}
+
+/**
  * Whether `toast` is the notice of the checks before a reload (S283) as the product shows it: a Cancel and an endless
  * bar. The product shows it after half a second of those checks, which the engine of the Windows job takes and the
  * Linux one does not (gate.test.ts has the row that makes them slow on any platform); on every other platform, and for

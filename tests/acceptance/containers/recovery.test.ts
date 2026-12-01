@@ -34,6 +34,7 @@ import {
   waitForDialog,
   waitForQuickPick,
 } from '../windows/renderer.ts';
+import {engineDialogButtons} from '../windows/platform-forms.ts';
 import {dockerObjects} from './resolve-support.ts';
 import {
   activations,
@@ -404,7 +405,8 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     const name = await open(folderOf('c74-missing-docker', {}));
     await setUserSetting('dev.containers.dockerPath', bogus);
     try {
-      const shown: Array<[string, string, string, boolean]> = [];
+      const buttons = engineDialogButtons();
+      const shown: Array<[string, string, string, boolean, string[]]> = [];
       for (const command of [
         'remote-containers.reopenInContainer',
         'remote-containers.rebuildAndReopenInContainer',
@@ -418,8 +420,15 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
           dialog.message,
           dialog.details,
           (await quickPickOf(name)) === undefined,
+          dialog.buttons,
         ]);
-        await answerDialog(name, 'Cancel');
+        // On macOS the dialog has no Cancel button, so it is dismissed with the dialog's own cancel, the Escape the
+        // other macOS rows answer with (card #3518).
+        if (buttons.includes('Cancel')) {
+          await answerDialog(name, 'Cancel');
+        } else {
+          await pressEscape(name);
+        }
         await running.catch(() => undefined);
       }
       const adding = inWindow(name, 'remote-containers.createDevContainerFile');
@@ -439,6 +448,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
             'Docker version 17.12.0 or later required.',
             `Command not found: '${bogus}'. Check the license for details.`,
             true,
+            buttons,
           ]),
           pick: true,
           dialog: undefined,
