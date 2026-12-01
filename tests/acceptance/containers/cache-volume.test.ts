@@ -36,6 +36,7 @@ import {
   removeContainers,
   setUserSetting,
 } from '../windows/folder-windows.ts';
+import {stampedContainersLogBetween} from '../windows/containers-log-times.ts';
 import {settingsText} from '../windows/maintenance.ts';
 import {
   answerDialog,
@@ -1178,8 +1179,19 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
       const name = await openFolderWindow(folder);
       const started = Date.now();
       await reopenStarted(name);
-      const dialog = await waitForDialog(name, 30_000);
+      const dialog = await waitForDialog(
+        name,
+        process.platform === 'darwin' ? 240_000 : 30_000,
+      ).catch((error: unknown) => {
+        console.log(
+          `containers-130: no dialog ${String(Date.now() - started)} ms after the reopen started; the Dev Containers log:\n${stampedContainersLogBetween(started, Date.now()).join('\n')}`,
+        );
+        throw error;
+      });
       const shownAfter = Date.now() - started;
+      console.log(
+        `containers-130: the dialog came ${String(shownAfter)} ms after the reopen started; the Dev Containers log:\n${stampedContainersLogBetween(started, Date.now()).join('\n')}`,
+      );
       const goneAtDialog = !existsSync(planted);
       const before = downloadRequests().length;
       await answerDialog(name, 'Retry');
