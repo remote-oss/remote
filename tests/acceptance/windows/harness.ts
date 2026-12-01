@@ -2655,11 +2655,13 @@ export async function connectedWithin(
       milliseconds,
     );
   } catch (caught) {
-    throw await explainedFailure(
-      caught,
-      async () => `${await connectState()}\n${ownConnectOf(name)}`,
-    );
+    throw await explainedFailure(caught, () => connectDiagnosis(name));
   }
+}
+
+/** What the host and this machine hold, and what window `name` recorded of its own connect, for a failure to carry. */
+export async function connectDiagnosis(name: string): Promise<string> {
+  return `${await connectState()}\n${ownConnectOf(name)}`;
 }
 
 /**

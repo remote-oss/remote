@@ -6,6 +6,8 @@
  * a row still fails on the wrong form.
  */
 
+import {editorFolderOf} from './editor-folder.ts';
+
 /**
  * The buttons of a core dialog in the order the platform lays them out. `linuxOrder` is the order observed on Linux, which
  * puts the primary button last; Windows puts it first and leaves the others as they are (observed on the Windows job).
@@ -19,6 +21,25 @@ export function coreButtons(
   return platform === 'win32' && primary !== undefined
     ? [primary, ...linuxOrder.slice(0, -1)]
     : [...linuxOrder];
+}
+
+/**
+ * Whether `toast` is the notice of the checks before a reload (S283) as the product shows it: a Cancel and an endless
+ * bar. The product shows it after half a second of those checks, which the engine of the Windows job takes and the
+ * Linux one does not (gate.test.ts has the row that makes them slow on any platform); on every other platform, and for
+ * any other toast, a row that expects no notice still sees it as extra.
+ */
+export function isPreReloadNotice(
+  toast: {message: string; buttons: readonly string[]; progress?: string},
+  platform: string = process.platform,
+): boolean {
+  return (
+    platform === 'win32' &&
+    toast.message === 'Reading Dev Container Configuration (show log)' &&
+    toast.buttons.length === 1 &&
+    toast.buttons[0] === 'Cancel' &&
+    toast.progress === 'infinite'
+  );
 }
 
 /**
@@ -67,4 +88,17 @@ export function labelNote(
   platform: string = process.platform,
 ): string {
   return `the label of ${name} before the status bar's cut is "Dev Container: ${name}${engineSuffix(address ?? process.env.DOCKER_HOST, platform)}", which is shown cut to its first ${String(SHOWN_LABEL_LENGTH)} characters and an ellipsis`;
+}
+
+/**
+ * A local folder's `file:` URI as the editor gives it: on Windows a third slash, the drive letter in lower case and
+ * forward slashes (observed on the Windows job, `file:///c:/Users/…`), and on Linux and macOS the path after `file://`.
+ */
+export function folderUriOf(
+  folder: string,
+  platform: string = process.platform,
+): string {
+  return platform === 'win32'
+    ? `file:///${editorFolderOf(folder).replaceAll('\\', '/')}`
+    : `file://${folder}`;
 }
