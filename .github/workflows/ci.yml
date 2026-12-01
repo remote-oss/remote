@@ -177,7 +177,7 @@ jobs:
                   | ($entries[0] | if length > 60 then .[0:60] + "…" else . end)
                     + (if ($entries | length) > 1 then " and \($entries | length - 1) more" else "" end) end),
               launches: $launches, minutes: 180}]')
-          elif [ "$GITHUB_REF_TYPE" = tag ]; then
+          elif [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = tag ]; then
             # the tag's package's own parts, and why, to the log and the job's summary; a tag the release refuses, or
             # a scoped package whose groups make no part, stops the run here
             parts=$(node tools/tag-scope.ts --matrix "$GITHUB_REF_NAME" 2> >(tee -a "$GITHUB_STEP_SUMMARY" >&2))
@@ -190,7 +190,7 @@ jobs:
           echo "containers-parts=$(printf '%s' "$parts" | jq -c '[.[] | select((.cliArchives | not) and (.launches | contains("containers"))) | del(.cliArchives)]')" >> "$GITHUB_OUTPUT"
           echo "cli-parts=$(printf '%s' "$parts" | jq -c '[.[] | select(.cliArchives) | del(.cliArchives)]')" >> "$GITHUB_OUTPUT"
       - id: tag-jobs
-        if: github.ref_type == 'tag'
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         run: node tools/tag-scope.ts --jobs "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
 
   checks:

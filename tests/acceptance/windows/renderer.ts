@@ -19,6 +19,7 @@ import {existsSync, readFileSync} from 'node:fs';
 import path from 'node:path';
 import type {InputBoxFacts} from './settled-answer.ts';
 import {
+  connectDiagnosis,
   inWindow,
   isOpen,
   variable,
@@ -35,6 +36,8 @@ import {
   type WindowCandidate,
   type WindowInstant,
 } from './display.ts';
+import {explainedFailure} from './connect-failure.ts';
+import {indicatorAfterOpening} from './indicator.ts';
 import {
   dispatchAt,
   evaluateAt,
@@ -2602,6 +2605,22 @@ export async function statusBarText(
     name,
     `(document.getElementById(${JSON.stringify(itemId)})?.textContent ?? '').trim()`,
   );
+}
+
+/**
+ * The remote indicator of window `name`, which has connected a moment ago, once it has left `Opening Remote...` (up to ten
+ * seconds): `connectedWithin` proves the remote file system works, not that core has painted the indicator.
+ */
+export async function connectedIndicator(name: string): Promise<string> {
+  try {
+    return await indicatorAfterOpening({
+      read: () => statusBarText(name, 'status.host'),
+      pause: () => new Promise(resolve => setTimeout(resolve, 50)),
+      now: () => Date.now(),
+    });
+  } catch (caught) {
+    throw await explainedFailure(caught, () => connectDiagnosis(name));
+  }
 }
 
 /**

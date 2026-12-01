@@ -23,6 +23,7 @@ import {
   waitForDialog,
   pressEscape,
 } from '../windows/renderer.ts';
+import {productFileOf} from '../../../tools/acceptance-cli-editor.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -37,12 +38,7 @@ function productOf(): {
 } {
   return JSON.parse(
     readFileSync(
-      path.join(
-        path.dirname(variable('HARNESS_VSCODIUM_EXECUTABLE')),
-        'resources',
-        'app',
-        'product.json',
-      ),
+      productFileOf(variable('HARNESS_VSCODIUM_EXECUTABLE')),
       'utf8',
     ),
   ) as ReturnType<typeof productOf>;
