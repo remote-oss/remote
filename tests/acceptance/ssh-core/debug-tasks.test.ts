@@ -106,7 +106,9 @@ describe('debugging in an SSH window (card coverage-80)', function () {
     await openWindow('harness', 'c80-debug');
     try {
       try {
+        const clicked = Date.now();
         await inWindow('c80-debug', 'workbench.action.debug.start');
+        const started = Date.now();
         await waitFor(
           'the program to stop and print',
           async () => {
@@ -117,6 +119,9 @@ describe('debugging in an SSH window (card coverage-80)', function () {
             );
           },
           90_000,
+        );
+        console.log(
+          `F-2508 AC-12: debug.start finished ${String(started - clicked)} ms after the click, and the program stopped and printed ${String(Date.now() - clicked)} ms after it`,
         );
       } catch (caught) {
         throw await explainedFailure(caught, () =>
