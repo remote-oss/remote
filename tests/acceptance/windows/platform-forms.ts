@@ -220,3 +220,12 @@ export function cloneInVolumeNotice(platform: string = process.platform): {
         ],
       };
 }
+
+/**
+ * How long a reload that reuses the running server may take to resolve its remote: two seconds on Linux and macOS, and
+ * eight on Windows, where a reuse took 5.7 to 6.5 s and a fresh connect 9.5 to 11.2 s on the measurement host
+ * (#2828), so the bound is above every reuse and below every fresh connect and still says that the reload reuses.
+ */
+export function reuseMilliseconds(platform: string = process.platform): number {
+  return platform === 'win32' ? 8000 : 2000;
+}

@@ -20,6 +20,7 @@ import {
   withoutAdministratorMark,
 } from '../windows/renderer.ts';
 import {editorFolderOf} from '../windows/editor-folder.ts';
+import {reuseMilliseconds} from '../windows/platform-forms.ts';
 import {
   containerLabel,
   engineMountSourceOf,
@@ -144,7 +145,7 @@ describe('F-0502 the resolution of a dev container window (card containers-43)',
         reused: lines.includes('reusing the running server'),
         alreadyRunning: matching(lines, ALREADY_RUNNING).length,
         newlyStarted: matching(lines, NEWLY_STARTED).length,
-        underTwoSeconds: resolvedMilliseconds(lines) < 2000,
+        reusedInTime: resolvedMilliseconds(lines) < reuseMilliseconds(),
         title: withoutAdministratorMark(await windowTitle(name)).startsWith(
           `[c43-reload [Dev Container: c43-reload${engineSuffix()}]]`,
         ),
@@ -156,7 +157,7 @@ describe('F-0502 the resolution of a dev container window (card containers-43)',
         reused: true,
         alreadyRunning: 1,
         newlyStarted: 0,
-        underTwoSeconds: true,
+        reusedInTime: true,
         title: true,
         indicator: containerLabel('c43-reload'),
       });
@@ -203,10 +204,10 @@ describe('F-0502 the resolution of a dev container window (card containers-43)',
       const lines = logSince(logMark);
       const state = {
         labels: await labelsOf(containerId, folder),
-        underTwoSeconds: resolvedMilliseconds(lines) < 2000,
+        reusedInTime: resolvedMilliseconds(lines) < reuseMilliseconds(),
       };
       await closeWindow(name);
-      deepStrictEqual(state, {labels: ['onCreate'], underTwoSeconds: true});
+      deepStrictEqual(state, {labels: ['onCreate'], reusedInTime: true});
     } finally {
       await removeContainers(folder);
     }

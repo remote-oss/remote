@@ -8,6 +8,7 @@ import {
   engineMountSourceOf,
   engineSettingsOf,
   engineSuffix,
+  reuseMilliseconds,
   configFileUriOf,
   folderUriOf,
   posixPath,
@@ -256,5 +257,14 @@ describe('cloneInVolumeNotice (F-0708 AC-19)', () => {
 
   it('#2828: a Linux host adds nothing', () => {
     deepStrictEqual(cloneInVolumeNotice('linux'), {sentence: '', links: []});
+  });
+});
+
+describe('reuseMilliseconds (#2828)', () => {
+  it('#2828: a reload that reuses the server gets two seconds on Linux and macOS and eight on Windows', () => {
+    deepStrictEqual(
+      ['linux', 'darwin', 'win32'].map(platform => reuseMilliseconds(platform)),
+      [2000, 2000, 8000],
+    );
   });
 });
