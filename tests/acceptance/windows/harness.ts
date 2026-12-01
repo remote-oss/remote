@@ -1784,7 +1784,7 @@ export async function closeContained(
   const host = liveProcessIdOf(name);
   if (host !== undefined) {
     // The same refusal as killWindow's: a host that is the harness itself or an ancestor of it is never killed.
-    const refused = refusedTargets(processTreeOf('/proc'), harnessProcess(), {
+    const refused = refusedTargets(processTable(), harnessProcess(), {
       kind: 'processes',
       processIds: [host],
     });
