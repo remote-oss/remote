@@ -2,6 +2,7 @@ import {deepStrictEqual} from 'node:assert';
 import {
   backLabel,
   caseSensitive,
+  bareContainerLabel,
   containerLabel,
   cloneInVolumeNotice,
   coreButtons,
@@ -285,6 +286,18 @@ describe('ioPerformanceRows (#2828)', () => {
     deepStrictEqual(
       ['linux', 'darwin', 'win32'].map(platform => ioPerformanceRows(platform)),
       [[], [], ['3 I/O performance: reduced by bridging OSes']],
+    );
+  });
+});
+
+describe('bareContainerLabel (#2828)', () => {
+  it('#2828: a window with no name shows the engine suffix on Windows only', () => {
+    deepStrictEqual(
+      [
+        bareContainerLabel('tcp://127.0.0.1:61168', 'win32'),
+        bareContainerLabel('tcp://127.0.0.1:61168', 'linux'),
+      ],
+      ['Dev Container @ tcp://127.0.0.1:61168', 'Dev Container'],
     );
   });
 });

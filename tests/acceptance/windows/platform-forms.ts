@@ -147,6 +147,16 @@ export function containerLabel(
   );
 }
 
+/** The label of a dev container window with no name as the status bar shows it on this run: the engine's suffix and the cut. */
+export function bareContainerLabel(
+  address?: string,
+  platform: string = process.platform,
+): string {
+  return shownLabel(
+    `Dev Container${engineSuffix(address ?? process.env.DOCKER_HOST, platform)}`,
+  );
+}
+
 /** What a row adds to the message of a label that did not match: the label as the product writes it, before the status bar's cut. */
 export function labelNote(
   name: string,

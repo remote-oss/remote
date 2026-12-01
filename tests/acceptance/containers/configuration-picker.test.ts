@@ -28,7 +28,11 @@ import {
   chooseQuickPickItem,
 } from '../windows/renderer.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
-import {containerLabel, engineSuffix} from '../windows/platform-forms.ts';
+import {
+  bareContainerLabel,
+  containerLabel,
+  engineSuffix,
+} from '../windows/platform-forms.ts';
 
 const NOTICE_START = 'Folder contains a Dev Container configuration file.';
 
@@ -156,7 +160,7 @@ describe('F-0301 configuration discovery and picker (card containers-50)', funct
       await reopenInContainer(window);
       reads.push(await settledIndicator(window));
     }
-    deepStrictEqual(reads, ['Dev Container: Dotted', 'Dev Container']);
+    deepStrictEqual(reads, [containerLabel('Dotted'), bareContainerLabel()]);
   });
 
   it('F-0301 AC-3, F-0401 AC-7 (c3): several configurations show the picker with the root first, each with its path and an Open File button and the first row focused, again after a choice and a return to the local folder', async () => {

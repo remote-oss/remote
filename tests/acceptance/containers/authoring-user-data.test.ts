@@ -46,7 +46,7 @@ import {
   acceptQuickPick,
   windowTitle,
 } from '../windows/renderer.ts';
-import {coreButtons} from '../windows/platform-forms.ts';
+import {coreButtons, posixPath} from '../windows/platform-forms.ts';
 import {
   ALPINE_OPTION,
   BOOLEAN_SCREEN,
@@ -349,7 +349,9 @@ describe('the location pick and the store of user data (card containers-91)', fu
       );
       deepStrictEqual(
         {
-          slot: readdirSync(slot, {recursive: true}).map(String).sort(),
+          slot: readdirSync(slot, {recursive: true})
+            .map(each => posixPath(String(each)))
+            .sort(),
           marker: readFileSync(path.join(slot, MARKER), 'utf8'),
           workspace: existing(folder, '.devcontainer', '.devcontainer.json'),
           notice: (await notificationCentre(window)).filter(text =>
