@@ -62,7 +62,7 @@ async function debugStartNotes(name: string): Promise<string> {
             onHost(
               'sh',
               '-c',
-              "find /home /root \\( -name remoteagent.log -o -name remoteexthost.log -o -ipath '*js-debug*' -name '*.log' \\) -printf '%T@ %p\\n' 2>/dev/null | sort -rn | head -6 | cut -d' ' -f2- | while IFS= read -r file; do echo \"== $file\"; tail -n 60 \"$file\" | cut -c1-240; done",
+              'find /home /root \\( -name remoteagent.log -o -name remoteexthost.log -o -ipath \'*js-debug*\' -name \'*.log\' \\) 2>/dev/null | sort -r | head -6 | while IFS= read -r file; do echo "== $file"; tail -n 60 "$file" | cut -c1-240; done',
             ),
           ),
       ),
