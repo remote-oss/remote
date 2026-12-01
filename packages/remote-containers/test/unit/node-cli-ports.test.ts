@@ -1,5 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
-import {systemCliPorts} from '../../src/cli/node-cli-ports.ts';
+import {killGroupOn, systemCliPorts} from '../../src/cli/node-cli-ports.ts';
 
 const OPTIONS: Parameters<typeof systemCliPorts.spawn>[2] = {
   shell: false,
@@ -69,5 +69,18 @@ describe('the system ports of the CLI host (card containers-04)', () => {
       thrown = true;
     }
     deepStrictEqual(thrown, true);
+  });
+
+  it('#3504: on Windows, which has no process groups, the first signal ends the CLI’s whole process tree, and a later one does nothing', () => {
+    const ended: number[] = [];
+    const killGroup = killGroupOn({
+      posix: false,
+      killTree: leader => {
+        ended.push(leader);
+      },
+    });
+    killGroup(4321, 'SIGTERM');
+    killGroup(4321, 'SIGKILL');
+    deepStrictEqual(ended, [4321]);
   });
 });
