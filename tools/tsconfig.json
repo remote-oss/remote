@@ -42,6 +42,7 @@
     "../tests/acceptance/windows/foreign-archive.ts",
     "../tests/acceptance/windows/platform-forms.ts",
     "../tests/acceptance/windows/indicator.ts",
+    "../tests/acceptance/windows/row-windows.ts",
     "../tests/acceptance/windows/folder-listing.ts",
     "../tests/acceptance/windows/image-pull.ts",
     "../tests/acceptance/windows/late-pickup.ts",

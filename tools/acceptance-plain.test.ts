@@ -436,6 +436,49 @@ describe('the Node tests of a plain launch', () => {
     ]);
   });
 
+  it('#3534: a Dev Containers launch requires the root hooks that close a failed row’s windows, before its specs, and no other launch does', () => {
+    const hooks = path.join(
+      '/repo',
+      'tests',
+      'acceptance',
+      'windows',
+      'failed-row-hooks.ts',
+    );
+    deepStrictEqual(
+      [
+        plainTestsOf(
+          '/repo',
+          {...LAUNCH, suite: 'containers'},
+          {},
+        ).programArguments.slice(6),
+        plainTestsOf(
+          '/repo',
+          {...LAUNCH, suite: 'containers-trust'},
+          {},
+        ).programArguments.slice(6, 8),
+        plainTestsOf('/repo', LAUNCH, {}).programArguments.includes(
+          '--require',
+        ),
+        plainTestsOf(
+          '/repo',
+          {...LAUNCH, suite: 'ssh-core'},
+          {},
+        ).programArguments.includes('--require'),
+      ],
+      [
+        [
+          '--require',
+          hooks,
+          '--spec',
+          path.join('/repo', 'tests', 'acceptance', 'containers', '*.test.ts'),
+        ],
+        ['--require', hooks],
+        false,
+        false,
+      ],
+    );
+  });
+
   it('tooling-96: a launch that lists its files runs those of its suite folder, one spec each, in the list’s order', () => {
     const program = plainTestsOf(
       '/repo',
