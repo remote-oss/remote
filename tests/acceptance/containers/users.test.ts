@@ -884,13 +884,17 @@ describe('F-0416 users and the UID image (card containers-42)', function () {
       );
       await connectedToContainer(name, 300_000);
       const rebuilt = await containerOf(folder);
-      const uidImages = await uidImagesOf(folder);
+      const images = await folderImagesOf(folder);
+      const uidImages = images.filter(each => each.endsWith('-uid'));
+      const accountImage = SYNCS
+        ? uidImages[0]
+        : images.find(each => !each.endsWith('-uid'));
       const uidUser = await docker(
         'run',
         '--rm',
         '--entrypoint',
         '/bin/sh',
-        uidImages[0] ?? '',
+        accountImage ?? '',
         '-c',
         'id -u builder',
       );
@@ -919,8 +923,8 @@ describe('F-0416 users and the UID image (card containers-42)', function () {
                 : '',
           },
           rebuilt: true,
-          uidUser: String(HOST_UID),
-          uidImages: [uidImageName(folder)],
+          uidUser: String(SYNCS ? HOST_UID : THIRD_ID),
+          uidImages: SYNCS ? [uidImageName(folder)] : [],
         },
       );
     } finally {
