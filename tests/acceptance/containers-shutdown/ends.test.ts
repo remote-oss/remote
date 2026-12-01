@@ -109,18 +109,35 @@ describe('what ends a window decides when its container stops (card containers-6
     const window = await openFolderWindow(folder);
     await reopenInContainer(window, 300_000);
     const [containerId = ''] = await devContainersOf(folder);
+    let closeAll: () => Promise<unknown> = () => Promise.resolve();
     try {
       const mark = containersLog().length;
+      const closedAt = Date.now();
       await closeWindow(window);
       // The check runs 10 s after the close, and docker stop then waits its full 10 s for a command that ignores the signal.
       await new Promise(resolve => setTimeout(resolve, 12_000));
       const stoppingAtReopen = await statusOf(containerId);
       const again = await openFolderWindow(folder);
+      closeAll = () => closeWindow(again).catch(() => undefined);
       await reopenInContainer(again, 300_000);
       const waited = containersLog()
         .slice(mark)
         .map(line => /answered the register after ([0-9.]+) s/.exec(line)?.[1])
         .find(seconds => seconds !== undefined);
+      const {stdout: timeline} = await execFileAsync('docker', [
+        'events',
+        '--since',
+        String(Math.floor(closedAt / 1000)),
+        '--until',
+        String(Math.ceil(Date.now() / 1000) + 1),
+        '--filter',
+        `container=${containerId}`,
+        '--format',
+        '{{.TimeNano}} {{.Action}}',
+      ]);
+      console.log(
+        `acceptance: c2645 closedAt ${String(closedAt)} connectedAt ${String(Date.now())} waited ${String(waited)} events ${JSON.stringify(timeline.split('\n').filter(line => /^[0-9]+ (kill|stop|die|start)$/.test(line)))}`,
+      );
       deepStrictEqual(
         [
           stoppingAtReopen,
@@ -131,8 +148,8 @@ describe('what ends a window decides when its container stops (card containers-6
         ['running', true, [containerId], 'running'],
         `the register's wait: ${String(waited)} s`,
       );
-      await closeWindow(again);
     } finally {
+      await closeAll();
       await removeContainersOf(folder);
     }
   });
