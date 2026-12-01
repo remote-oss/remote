@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import {harnessFolderOf} from '../windows/editor-folder.ts';
 import {execFile} from 'node:child_process';
 import {
   existsSync,
@@ -194,7 +195,7 @@ async function labelOfContainer(
     `{{index .Config.Labels "${label}"}}`,
     container,
   ]);
-  return stdout.trim();
+  return harnessFolderOf(stdout.trim());
 }
 
 /** A folder named `name` below `parent` in the run's folder, made empty. */

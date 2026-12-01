@@ -1,5 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
 import {
+  backKeybinding,
   containerLabel,
   coreButtons,
   engineMountSourceOf,
@@ -163,6 +164,37 @@ describe('the forms of a value on the platform of the run (card #2828)', () => {
         'Select to open (hold Cmd-key to force new window or Option-key for same window)',
         'Select to open (hold Ctrl-key to force new window or Alt-key for same window)',
         'Select to open (hold Ctrl-key to force new window or Alt-key for same window)',
+      ],
+    );
+  });
+});
+
+describe('backKeybinding (#3484)', () => {
+  it('#3484: the Back keybinding per platform pins the label and the chord the pinned bundle registers', () => {
+    deepStrictEqual(
+      ['win32', 'darwin', 'linux'].map(platform => backKeybinding(platform)),
+      [
+        {
+          label: 'Back (Alt+LeftArrow)',
+          key: 'ArrowLeft',
+          code: 'ArrowLeft',
+          windowsVirtualKeyCode: 37,
+          modifiers: 'ALT',
+        },
+        {
+          label: 'Back (⌃-)',
+          key: '-',
+          code: 'Minus',
+          windowsVirtualKeyCode: 189,
+          modifiers: 'CONTROL',
+        },
+        {
+          label: 'Back (Ctrl+Alt+-)',
+          key: '-',
+          code: 'Minus',
+          windowsVirtualKeyCode: 189,
+          modifiers: 'ALT_AND_CONTROL',
+        },
       ],
     );
   });
