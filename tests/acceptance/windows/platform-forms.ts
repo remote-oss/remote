@@ -69,12 +69,27 @@ export function preReloadNoticeFor(readMilliseconds: number): PreReloadNotice {
 
 /**
  * Whether a row that samples the notice must have seen it: the notice, shown after half a second of the read, has been
- * up for long enough to be sampled.
+ * up for longer than the sampler's largest gap between two readings, and for at least a second, which is the floor of
+ * that gap: a pause of 100 ms plus a read of the page, which a loaded runner lengthens.
  */
-export function preReloadNoticeSampled(readMilliseconds: number): boolean {
+export function preReloadNoticeSampled(
+  readMilliseconds: number,
+  largestGapMilliseconds = 0,
+): boolean {
   return (
     readMilliseconds - PRE_RELOAD_NOTICE_MILLISECONDS >=
-    PRE_RELOAD_NOTICE_SAMPLED_MILLISECONDS
+    Math.max(PRE_RELOAD_NOTICE_SAMPLED_MILLISECONDS, largestGapMilliseconds)
+  );
+}
+
+/** The largest gap between two consecutive times of `takenAt`, in milliseconds; none of a run with fewer than two. */
+export function largestGapOf(takenAt: readonly number[]): number {
+  return takenAt.reduce(
+    (largest, time, index) =>
+      index === 0
+        ? largest
+        : Math.max(largest, time - (takenAt[index - 1] ?? time)),
+    0,
   );
 }
 

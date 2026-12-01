@@ -10,6 +10,7 @@ import {
   isPreReloadNotice,
   posixPath,
   preReloadNoticeFor,
+  largestGapOf,
   preReloadNoticeSampled,
   readMillisecondsOf,
   recentPlaceholder,
@@ -125,6 +126,34 @@ describe('the forms of a value on the platform of the run (card #2828)', () => {
         preReloadNoticeSampled(milliseconds),
       ),
       [false, false, false, false, false, true, true],
+    );
+  });
+
+  it('#3520: a row that samples must have seen the notice only when it was up for longer than the largest gap between its readings, a second at least', () => {
+    deepStrictEqual(
+      [
+        preReloadNoticeSampled(1500, 0),
+        preReloadNoticeSampled(1500, 1000),
+        preReloadNoticeSampled(1500, 1001),
+        preReloadNoticeSampled(1700, 1200),
+        preReloadNoticeSampled(1699, 1200),
+        preReloadNoticeSampled(1499, 300),
+        preReloadNoticeSampled(1500, 300),
+      ],
+      [true, true, false, true, false, false, true],
+    );
+  });
+
+  it('#3520: the largest gap between readings is the largest difference of two consecutive times, and none for fewer than two', () => {
+    deepStrictEqual(
+      [
+        largestGapOf([]),
+        largestGapOf([5]),
+        largestGapOf([0, 100, 1300, 1400]),
+        largestGapOf([0, 1200, 1300, 1400]),
+        largestGapOf([10, 10]),
+      ],
+      [0, 0, 1200, 1200, 0],
     );
   });
 
