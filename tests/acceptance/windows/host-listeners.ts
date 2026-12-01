@@ -54,19 +54,22 @@ function listeningOf(output: string): string[] {
     .map(line => fieldOf(line, 1));
 }
 
-/** The darwin local field `local`, its last `.<port>` made `:<port>`, bracketed for a tcp6 address that is not `*`. */
+/** The darwin local field `local`, its last `.<port>` made `:<port>`, bracketed for a tcp6 address that is not `*`, and darwin's wildcard `*` as the allInterfaces form. */
 function darwinAddressOf(proto: string, local: string): string {
   const cutAt = local.lastIndexOf('.');
-  const address = local.slice(0, cutAt);
+  let address = local.slice(0, cutAt);
   const port = local.slice(cutAt + 1);
-  return proto === 'tcp6' && address !== '*'
+  if (address === '*') {
+    address = '0.0.0.0';
+  }
+  return proto === 'tcp6' && address !== '0.0.0.0'
     ? `[${address}]:${port}`
     : `${address}:${port}`;
 }
 
 /**
  * The local addresses the host's TCP sockets listen on, each as `<address>:<port>`: an IPv4 address as written
- * (`127.0.0.1:8000`, `0.0.0.0:22`), an IPv6 one in brackets (`[::1]:8000`, `[::]:22`) and a wildcard as `*:<port>`.
+ * (`127.0.0.1:8000`, `0.0.0.0:22`), an IPv6 one in brackets (`[::1]:8000`, `[::]:22`) and a wildcard as the allInterfaces form `0.0.0.0:<port>` — darwin writes it `*`, which the darwin parse normalizes.
  */
 export async function hostListeningAddresses(
   platform: string = process.platform,

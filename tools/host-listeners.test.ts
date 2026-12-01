@@ -40,7 +40,22 @@ Proto Recv-Q Send-Q  Local Address          Foreign Address        (state)
 tcp4       0      0  127.0.0.1.8000         *.*                    LISTEN
 tcp4       0      0  *.22                   *.*                    LISTEN
 tcp6       0      0  ::1.8000               *.*                    LISTEN
+tcp6       0      0  *.5000                 *.*                    LISTEN
 tcp4       0      0  127.0.0.1.50000        127.0.0.1.50001        ESTABLISHED
+`;
+
+const NETSTAT_TCP_DUP = `Active Connections
+
+  Proto  Local Address          Foreign Address        State           PID
+  TCP    0.0.0.0:135            0.0.0.0:0              LISTENING       1012
+  TCP    0.0.0.0:135            0.0.0.0:0              LISTENING       1012
+  TCP    127.0.0.1:8000         0.0.0.0:0              LISTENING       4242
+`;
+
+const NETSTAT_TCP6_DUP = `Active Connections
+
+  Proto  Local Address          Foreign Address        State           PID
+  TCP    [::1]:8000             [::]:0                 LISTENING       4242
 `;
 
 /** A runner that gives the output it was told for each program's arguments and records every call it was asked. */
@@ -99,7 +114,7 @@ describe('hostListeningAddresses', () => {
     deepStrictEqual(
       [await hostListeningAddresses('darwin', runner), calls],
       [
-        ['127.0.0.1:8000', '*:22', '[::1]:8000'],
+        ['127.0.0.1:8000', '0.0.0.0:22', '[::1]:8000', '0.0.0.0:5000'],
         [['netstat', ['-anv', '-p', 'tcp']]],
       ],
     );
@@ -120,6 +135,18 @@ describe('hostListeningAddresses', () => {
     const {runner} = fakeRunner([[['-ltn'], DOUBLED_SS_LISTING]]);
     deepStrictEqual(await hostListeningAddresses('linux', runner), [
       '0.0.0.0:22',
+    ]);
+  });
+
+  it('the win32 parse dedupes an address its listings give twice', async () => {
+    const {runner} = fakeRunner([
+      [['-ano', '-p', 'TCP'], NETSTAT_TCP_DUP],
+      [['-ano', '-p', 'TCPv6'], NETSTAT_TCP6_DUP],
+    ]);
+    deepStrictEqual(await hostListeningAddresses('win32', runner), [
+      '0.0.0.0:135',
+      '127.0.0.1:8000',
+      '[::1]:8000',
     ]);
   });
 });
