@@ -16,3 +16,5 @@ packages/*/icon.svg
 tools/fixtures/
 # The run's template index, written by tools/trim-template-index.ts from the public one.
 tests/acceptance/fixtures/templates/devcontainer-index.json
+# The editor's devcontainer.json schemas, kept as their sources publish them (#3539).
+tests/acceptance/fixtures/devcontainer-schemas/

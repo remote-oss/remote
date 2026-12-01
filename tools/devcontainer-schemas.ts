@@ -29,7 +29,7 @@ export const DEVCONTAINER_SCHEMAS: ReadonlyArray<{url: string; file: string}> =
   ];
 
 /** The folder of the copies under the repository `root`. */
-export function schemaFolderOf(root: string): string {
+function schemaFolderOf(root: string): string {
   return path.join(
     root,
     'tests',
