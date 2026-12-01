@@ -8,7 +8,7 @@
 
 import path from 'node:path';
 
-import {distroPathOf, longPath} from '../../../tools/engine-stand-in.ts';
+import {distroPathOf, longPath} from '../../../tools/engine-paths.ts';
 import {editorFolderOf} from './editor-folder.ts';
 
 /**
