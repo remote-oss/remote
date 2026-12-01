@@ -4921,12 +4921,18 @@ export async function pressQuickPickBack(name: string): Promise<void> {
   );
 }
 
-/** The protocol modifier bits the keybinding's modifier names name, so a chord's data reads as its bits. */
-const BACK_MODIFIER_BITS = {
-  ALT_BIT,
-  ALT_AND_CONTROL,
-  CONTROL,
-};
+/** The protocol modifier bit a keybinding's modifier name names, so a chord's data reads as its bits. */
+function backModifierBits(
+  modifiers: 'ALT' | 'ALT_AND_CONTROL' | 'CONTROL',
+): number {
+  if (modifiers === 'ALT') {
+    return ALT_BIT;
+  }
+  if (modifiers === 'ALT_AND_CONTROL') {
+    return ALT_AND_CONTROL;
+  }
+  return CONTROL;
+}
 
 /**
  * Presses the platform's keybinding of the quick input's Back in window `name`, as the platform forms'
@@ -4939,7 +4945,7 @@ export async function pressQuickPickBackKey(name: string): Promise<void> {
     code: binding.code,
     windowsVirtualKeyCode: binding.windowsVirtualKeyCode,
     nativeVirtualKeyCode: binding.windowsVirtualKeyCode,
-    modifiers: BACK_MODIFIER_BITS[binding.modifiers],
+    modifiers: backModifierBits(binding.modifiers),
   });
 }
 
