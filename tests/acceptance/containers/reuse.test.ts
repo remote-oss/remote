@@ -1684,7 +1684,9 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
   });
 
   it('F-0501 AC-27 (m3): a host folder whose name has #, ? and % is mounted under its full name, its authority carries the full host path, and the window opens that folder with its full name in the title and no dialog', async () => {
-    const folder = devContainerFolder('c54-h #x?%', {name: 'Hash Name'});
+    // '?' is no character of a legal Windows name, so the Windows form holds the special characters that one is.
+    const special = process.platform === 'win32' ? 'c54-h #x%' : 'c54-h #x?%';
+    const folder = devContainerFolder(special, {name: 'Hash Name'});
     try {
       const name = await reopened(folder);
       const [uri = ''] = (await windowState(name)).folders;
@@ -1700,15 +1702,15 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
         inside,
         mount: mounts.trim(),
         title: (await windowTitle(name)).startsWith(
-          '[c54-h #x?% [Dev Container: Hash Name]]',
+          `[${special} [Dev Container: Hash Name]]`,
         ),
         dialog: await dialogOf(name),
       };
       await closeWindow(name);
       deepStrictEqual(state, {
         hostPath: folder,
-        inside: '/workspaces/c54-h #x?%',
-        mount: '/workspaces/c54-h #x?%',
+        inside: `/workspaces/${special}`,
+        mount: `/workspaces/${special}`,
         title: true,
         dialog: undefined,
       });
