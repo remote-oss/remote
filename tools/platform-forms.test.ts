@@ -2,11 +2,11 @@ import {deepStrictEqual} from 'node:assert';
 import {
   containerLabel,
   coreButtons,
-  engineDialogButtons,
   engineSuffix,
   folderUriOf,
   isPreReloadNotice,
   shownLabel,
+  userIdSyncs,
 } from '../tests/acceptance/windows/platform-forms.ts';
 
 describe('the forms of a value on the platform of the run (card #2828)', () => {
@@ -26,21 +26,6 @@ describe('the forms of a value on the platform of the run (card #2828)', () => {
         ['Reload Window', 'Cancel'],
         ['Retry', 'Edit devcontainer.json Locally', 'More Actions...'],
         [],
-      ],
-    );
-  });
-
-  it('#3518: the missing-command dialog of the engine is the install dialog of License, Cancel and Install on Linux and Windows, and on macOS the dialog of a failed connect', () => {
-    deepStrictEqual(
-      [
-        engineDialogButtons('linux'),
-        engineDialogButtons('win32'),
-        engineDialogButtons('darwin'),
-      ],
-      [
-        ['License', 'Cancel', 'Install'],
-        ['Install', 'License', 'Cancel'],
-        ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
       ],
     );
   });
@@ -115,6 +100,15 @@ describe('the forms of a value on the platform of the run (card #2828)', () => {
         ),
       ],
       [true, false, false, false, false, false, false, false],
+    );
+  });
+});
+
+describe('userIdSyncs (#2828)', () => {
+  it('#2828: the CLI syncs the account to the host ids on Linux only', () => {
+    deepStrictEqual(
+      ['linux', 'darwin', 'win32'].map(platform => userIdSyncs(platform)),
+      [true, false, false],
     );
   });
 });

@@ -24,18 +24,12 @@ export function coreButtons(
 }
 
 /**
- * The buttons of the dialog the engine shows when its command is missing (the S146 message), in the order the platform
- * lays them out: on Linux the dialog of `License`, `Cancel` and `Install`, the order the notFound row of
- * containers-03 observed, on Windows the same dialog in the order of {@link coreButtons}, and on macOS the dialog of a
- * failed connect, `Edit devcontainer.json Locally`, `More Actions...` and `Retry` in the editor's order, with no
- * Cancel of its own (read off the R2b macOS baseline 46624498565, card #3518).
+ * The label core writes on the quick input's Back button in the title bar: the keybinding of the Back, as the
+ * platform's core writes it. macOS binds it to Ctrl+-, which macOS writes as ⌃-; Linux binds it to Ctrl+Alt+-.
+ * The win32 form is a separate card (#3484): core's bundle registers the Back there as Alt+LeftArrow.
  */
-export function engineDialogButtons(
-  platform: string = process.platform,
-): string[] {
-  return platform === 'darwin'
-    ? ['Edit devcontainer.json Locally', 'More Actions...', 'Retry']
-    : coreButtons(['License', 'Cancel', 'Install'], platform);
+export function backLabel(platform: string = process.platform): string {
+  return platform === 'darwin' ? 'Back (⌃-)' : 'Back (Ctrl+Alt+-)';
 }
 
 /**
@@ -116,4 +110,13 @@ export function folderUriOf(
   return platform === 'win32'
     ? `file:///${editorFolderOf(folder).replaceAll('\\', '/')}`
     : `file://${folder}`;
+}
+
+/**
+ * Whether the dev container CLI syncs the container account to the host's user and group ids on `platform`: it does on
+ * Linux only (CLI 0.89.0 returns no sync on any other platform but macOS with its option, which the suites do not set),
+ * so elsewhere the account keeps the ids the image gave it and no `-uid` image is made.
+ */
+export function userIdSyncs(platform: string = process.platform): boolean {
+  return platform === 'linux';
 }
