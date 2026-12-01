@@ -40,8 +40,11 @@ describe('a file as the harness writes it (#2828)', () => {
 
 describe('a path under a run base the editor reaches through a link (#3500)', () => {
   it("#3500: a file the editor reports under the run base's real path comes back under the run base itself", () => {
-    const realTarget = path.join(os.tmpdir(), `harness-real-${process.pid}`);
-    const base = path.join(os.tmpdir(), `harness-base-${process.pid}`);
+    const realTarget = path.join(
+      os.tmpdir(),
+      `harness-real-${String(process.pid)}`,
+    );
+    const base = path.join(os.tmpdir(), `harness-base-${String(process.pid)}`);
     mkdirSync(realTarget);
     symlinkSync(realTarget, base);
     const realBase = realpathSync(base);
