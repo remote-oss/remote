@@ -281,6 +281,11 @@ export function windowNames(): string[] {
     .map(file => file.slice(0, -'.events.jsonl'.length));
 }
 
+/** The names of the windows that are open now: those whose agent has activated more often than it has deactivated. */
+export function openWindowNames(): string[] {
+  return windowNames().filter(isOpen);
+}
+
 /** The events the agent of window `name` has reported, in order. */
 export function windowEvents(name: string): AgentEvent[] {
   return linesOf<AgentEvent>(agentFile(name, 'events'));
