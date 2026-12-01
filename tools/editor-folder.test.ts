@@ -1,4 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
+import {mkdirSync, realpathSync, rmSync, symlinkSync} from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import {
   editorFolderOf,
   harnessFolderOf,
@@ -32,5 +35,27 @@ describe('a file as the harness writes it (#2828)', () => {
       ],
       ['C:\\Users\\RUNNER~1\\Temp\\f.json', '/home/runner/f.json'],
     );
+  });
+});
+
+describe('a path under a run base the editor reaches through a link (#3500)', () => {
+  it("#3500: a file the editor reports under the run base's real path comes back under the run base itself", () => {
+    const realTarget = path.join(os.tmpdir(), `harness-real-${process.pid}`);
+    const base = path.join(os.tmpdir(), `harness-base-${process.pid}`);
+    mkdirSync(realTarget);
+    symlinkSync(realTarget, base);
+    const realBase = realpathSync(base);
+    try {
+      deepStrictEqual(
+        [
+          harnessFolderOf(path.join(realBase, 'file.txt'), base),
+          harnessFolderOf(path.join(os.tmpdir(), 'other.txt'), base),
+        ],
+        [path.join(base, 'file.txt'), path.join(os.tmpdir(), 'other.txt')],
+      );
+    } finally {
+      rmSync(base);
+      rmSync(realTarget, {recursive: true});
+    }
   });
 });
