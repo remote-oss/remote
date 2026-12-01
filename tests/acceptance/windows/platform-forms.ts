@@ -8,7 +8,7 @@
 
 import path from 'node:path';
 
-import {distroPathOf, longPath} from '../../../tools/engine-stand-in.ts';
+import {distroPathOf, longPath} from '../../../tools/engine-paths.ts';
 import {editorFolderOf} from './editor-folder.ts';
 
 /**
@@ -90,12 +90,47 @@ export function readMillisecondsOf(
 }
 
 /**
- * The label core writes on the quick input's Back button in the title bar: the keybinding of the Back, as the
- * platform's core writes it. macOS binds it to Ctrl+-, which macOS writes as ⌃-; Linux binds it to Ctrl+Alt+-.
- * The win32 form is a separate card (#3484): core's bundle registers the Back there as Alt+LeftArrow.
+ * The platform's Back keybinding of the quick input, as the pinned bundle registers `workbench.action.quickInputBack`
+ * (card #3484's decode against its KeyMod and KeyCode tables): Alt+LeftArrow on win32, Ctrl+- on macOS, and
+ * Ctrl+Alt+- on Linux. The label the title bar writes, and the chord's stroke in the protocol's terms.
  */
+export function backKeybinding(platform: string = process.platform): {
+  label: string;
+  key: string;
+  code: string;
+  windowsVirtualKeyCode: number;
+  modifiers: 'ALT' | 'ALT_AND_CONTROL' | 'CONTROL';
+} {
+  if (platform === 'win32') {
+    return {
+      label: 'Back (Alt+LeftArrow)',
+      key: 'ArrowLeft',
+      code: 'ArrowLeft',
+      windowsVirtualKeyCode: 37,
+      modifiers: 'ALT',
+    };
+  }
+  if (platform === 'darwin') {
+    return {
+      label: 'Back (⌃-)',
+      key: '-',
+      code: 'Minus',
+      windowsVirtualKeyCode: 189,
+      modifiers: 'CONTROL',
+    };
+  }
+  return {
+    label: 'Back (Ctrl+Alt+-)',
+    key: '-',
+    code: 'Minus',
+    windowsVirtualKeyCode: 189,
+    modifiers: 'ALT_AND_CONTROL',
+  };
+}
+
+/** The label core writes on the quick input's Back button in the title bar: the platform's form of the keybinding. */
 export function backLabel(platform: string = process.platform): string {
-  return platform === 'darwin' ? 'Back (⌃-)' : 'Back (Ctrl+Alt+-)';
+  return backKeybinding(platform).label;
 }
 
 /**

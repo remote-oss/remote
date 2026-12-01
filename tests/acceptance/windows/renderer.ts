@@ -44,6 +44,8 @@ import {
   LONG_READ_MILLISECONDS,
   unavailableWhenNoAnswer,
 } from './page-protocol.ts';
+import {dismissalOf} from './close-dismissal.ts';
+import {backKeybinding} from './platform-forms.ts';
 import {
   type AgentAnswer,
   agentDescription,
@@ -3133,6 +3135,19 @@ export async function dialogOf(name: string): Promise<ShownDialog | undefined> {
   );
 }
 
+/**
+ * Answers the dialog that stops window `name` from closing: "Don't Save" where the dialog has that button (core's save
+ * prompt of a window with unsaved changes), Escape for any other.
+ */
+export async function dismissClosing(name: string): Promise<void> {
+  const dismissal = dismissalOf((await dialogOf(name))?.buttons ?? []);
+  if (dismissal === 'escape') {
+    await pressEscape(name);
+  } else {
+    await answerDialog(name, dismissal.button);
+  }
+}
+
 /** Clicks the status bar item `itemId` of window `name`, as a user's click on its label does. */
 export async function clickStatusItem(
   name: string,
@@ -4674,6 +4689,7 @@ export async function typeInFocus(name: string, text: string): Promise<void> {
 }
 
 /** The modifier bits of the protocol's key events. */
+const ALT_BIT = 1;
 const ALT_AND_CONTROL = 3;
 
 /** The key events' fields of the characters that are not letters, which the keys press by their name. */
@@ -4919,17 +4935,31 @@ export async function pressQuickPickBack(name: string): Promise<void> {
   );
 }
 
+/** The protocol modifier bit a keybinding's modifier name names, so a chord's data reads as its bits. */
+function backModifierBits(
+  modifiers: 'ALT' | 'ALT_AND_CONTROL' | 'CONTROL',
+): number {
+  if (modifiers === 'ALT') {
+    return ALT_BIT;
+  }
+  if (modifiers === 'ALT_AND_CONTROL') {
+    return ALT_AND_CONTROL;
+  }
+  return CONTROL;
+}
+
 /**
- * Presses the platform's keybinding of the quick input's Back in window `name`: Ctrl+- on macOS, Ctrl+Alt+- on
- * Linux (the win32 chord is a separate card, #3484).
+ * Presses the platform's keybinding of the quick input's Back in window `name`, as the platform forms'
+ * `backKeybinding` gives it (card #3484's derivation).
  */
 export async function pressQuickPickBackKey(name: string): Promise<void> {
+  const binding = backKeybinding();
   await pressStroke(await pageOf(name), name, {
-    key: '-',
-    code: 'Minus',
-    windowsVirtualKeyCode: 189,
-    nativeVirtualKeyCode: 189,
-    modifiers: process.platform === 'darwin' ? CONTROL : ALT_AND_CONTROL,
+    key: binding.key,
+    code: binding.code,
+    windowsVirtualKeyCode: binding.windowsVirtualKeyCode,
+    nativeVirtualKeyCode: binding.windowsVirtualKeyCode,
+    modifiers: backModifierBits(binding.modifiers),
   });
 }
 
