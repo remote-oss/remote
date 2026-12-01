@@ -1140,6 +1140,9 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
         60_000,
       ).catch(() => undefined);
       const seconds = (Date.now() - connected) / 1000;
+      console.log(
+        `F-0505 AC-21: the offline extension was installed ${String(seconds)} s after the window connected`,
+      );
       deepStrictEqual(
         {
           installed: await installedExtension(containerId, OFFLINE_EXTENSION),

@@ -903,6 +903,9 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
         const started = Date.now();
         const shown = await waitForDialog(name, DIALOG_MILLISECONDS);
         const elapsed = Date.now() - started;
+        console.log(
+          `F-0412 AC-31: the dialog of ${folderName} came ${String(elapsed)} ms after the reopen started`,
+        );
         const lines = containersLogSince(mark);
         seen.push([
           folderName,
