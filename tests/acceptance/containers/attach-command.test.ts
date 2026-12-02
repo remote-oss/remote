@@ -16,13 +16,16 @@ import {
 import {setUserSetting} from '../windows/folder-windows.ts';
 import {
   answerDialog,
+  answerDialogAt,
   dialogOf,
   pressEscape,
   quickPickOf,
   quickPickRows,
   rememberPage,
+  statusBarTextAt,
   typeInQuickPick,
   waitForDialog,
+  waitForDialogElsewhere,
   waitForQuickPick,
 } from '../windows/renderer.ts';
 
@@ -227,5 +230,37 @@ describe('Attach to Running Container (card containers-162)', function () {
         undefined,
       ],
     );
+  });
+
+  it('F-0503 AC-46 (c163-requirements): attaching to a running container whose system fails the server’s requirements shows, in the new window, a modal dialog with the message of S346, the check’s output as its detail and the buttons Close Remote, More Actions... and Learn More (primary), while the remote indicator reads Opening Remote...', async () => {
+    await docker('pull', 'busybox:latest');
+    await started('c163-busybox', 'requirements', 'busybox:latest');
+    await setUserSetting(DOCKER_PATH, listingOnly('c163-req', 'requirements'));
+    try {
+      await pickedContainer('/c163-busybox');
+      const {dialog, address} = await waitForDialogElsewhere('local', 300_000);
+      const indicator = await statusBarTextAt(address, 'status.host');
+      await answerDialogAt(address, 'Close Remote');
+      deepStrictEqual(
+        {
+          message: dialog.message,
+          detailIsTheCheck: [
+            dialog.details.includes('Missing GLIBCXX'),
+            dialog.details.includes('Missing required dependencies'),
+          ],
+          buttons: dialog.buttons,
+          indicator,
+        },
+        {
+          message:
+            'The container does not meet all the requirements of the VS Code Server.',
+          detailIsTheCheck: [true, true],
+          buttons: ['Close Remote', 'More Actions...', 'Learn More'],
+          indicator: 'Opening Remote...',
+        },
+      );
+    } finally {
+      await removeGroup('requirements');
+    }
   });
 });

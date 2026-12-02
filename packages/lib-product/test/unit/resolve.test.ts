@@ -509,6 +509,33 @@ describe('resolveServerArchive', () => {
       'workspaceFolder',
     ] as const;
 
+    /** The editor identities of the fixtures: one with a template, genuine VS Code with none, and an unnamed synthetic one. */
+    const IDENTITIES = [
+      ['vscodium-reduced', 'codium', '1a46a584', 'stable'],
+      ['vscode-reduced', 'code', '04c0d99f', 'stable'],
+      ['synthetic', 'fixture-editor', 'f1f2f3f4', 'fixture-quality'],
+    ] as const;
+
+    it('F-0503 AC-35: the base URL is the override for every editor identity, the table’s, the genuine one’s and one the table does not name, each with its own commit and quality', () => {
+      deepStrictEqual(
+        IDENTITIES.map(([fixture]) => {
+          const resolution = resolveServerArchive(
+            fixtureProfile(fixture),
+            LINUX_X64,
+            CONTAINERS_POLICY,
+            {value: 'https://mirror.test/base', layer: 'profileUser'},
+          );
+          return resolution.kind === 'resolved'
+            ? [resolution.step, resolution.address]
+            : resolution.kind;
+        }),
+        IDENTITIES.map(([, , commit, quality]) => [
+          'override',
+          `https://mirror.test/base/commit:${commit}/server-linux-x64/${quality}`,
+        ]),
+      );
+    });
+
     for (const layer of LAYERS) {
       it(`F-0503 AC-35: a base URL from the ${layer} layer is the override, with the commit, platform and quality appended`, () => {
         const resolution = resolveServerArchive(
@@ -542,6 +569,34 @@ describe('resolveServerArchive', () => {
         [
           'productTemplate',
           'https://github.com/VSCodium/vscodium/releases/download/1.135.06055/vscodium-reh-linux-x64-1.135.06055.tar.gz',
+        ],
+      );
+    });
+
+    it('F-0503 AC-53: a product with a template uses it whatever its applicationName, the genuine one and one the built-in table names included, and the table is not consulted', () => {
+      deepStrictEqual(
+        ['code', 'codium', 'codium-insiders', 'never-heard-of'].map(
+          applicationName => {
+            const resolution = resolveServerArchive(
+              fixtureProfile('synthetic', {applicationName}),
+              LINUX_X64,
+              CONTAINERS_POLICY,
+            );
+            return resolution.kind === 'resolved'
+              ? [
+                  resolution.step,
+                  resolution.address.startsWith(
+                    'https://archives.example.invalid/fixture-quality/f1f2f3f4/',
+                  ),
+                ]
+              : resolution.kind;
+          },
+        ),
+        [
+          ['productTemplate', true],
+          ['productTemplate', true],
+          ['productTemplate', true],
+          ['productTemplate', true],
         ],
       );
     });
@@ -611,6 +666,38 @@ describe('resolveServerArchive', () => {
           ),
         ],
         [false, false, 'update.code.visualstudio.com'],
+      );
+    });
+
+    it('F-0503 AC-37: an identity the table does not name, the genuine one or any other, with no override and no template has no source and no address, and names the setting', () => {
+      deepStrictEqual(
+        [
+          fixtureProfile('vscode-reduced'),
+          fixtureProfile('synthetic', {serverDownloadUrlTemplate: ''}),
+          fixtureProfile('vscodium-reduced', {
+            applicationName: 'never-heard-of',
+            serverDownloadUrlTemplate: '',
+          }),
+        ].map(profile => {
+          const resolution = resolveServerArchive(
+            profile,
+            LINUX_X64,
+            CONTAINERS_POLICY,
+          );
+          return resolution.kind === 'noSource'
+            ? [
+                resolution.kind,
+                resolution.applicationName === profile.applicationName,
+                resolution.settingKey,
+                'address' in resolution,
+              ]
+            : resolution.kind;
+        }),
+        [
+          ['noSource', true, 'remote.serverDownloadBaseUrl', false],
+          ['noSource', true, 'remote.serverDownloadBaseUrl', false],
+          ['noSource', true, 'remote.serverDownloadBaseUrl', false],
+        ],
       );
     });
 

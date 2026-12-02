@@ -326,6 +326,59 @@ describe('F-0503 server install (card containers-41)', function () {
     );
   });
 
+  it('F-0503 AC-25 (s-after-partial): after an install was interrupted, opening the same target again shows Installing server then Starting server, installs a complete tree, connects with no dialog, and leaves the old partial directory where it was', async () => {
+    await removeTree();
+    const tree = await treeOfImage();
+    const partial = `${tree}_1600000000000`;
+    await inVolume(
+      `rm -rf ${partial} && mkdir -p ${partial}/bin && echo half > ${partial}/partial`,
+    );
+    try {
+      const again = await connect(folderOf('c41-after-partial'));
+      deepStrictEqual(
+        {
+          phases: again.phases,
+          installed: await installedIn(again.containerId, tree),
+          partial: (await inVolume(`cat ${partial}/partial`)).trim(),
+          dialog: await dialogOf(again.name),
+        },
+        {
+          phases: [INSTALLING, STARTING],
+          installed: {link: tree, productJson: true},
+          partial: 'half',
+          dialog: undefined,
+        },
+      );
+    } finally {
+      await inVolume(`rm -rf ${partial}`);
+    }
+  });
+
+  it('F-0503 AC-52 (s-telemetry): the server runs with telemetry-level off on a volume miss, on a volume hit and after a window reload (its own log lists no startup options at its default level, so the row reads its command line)', async () => {
+    await removeTree();
+    /** Whether the container's server process, the node one, carries `--telemetry-level off`. */
+    async function telemetryOff(containerId: string): Promise<boolean> {
+      return (
+        (
+          await inContainer(
+            containerId,
+            "ps -ef 2>/dev/null | grep 'server-main.js' | grep -v grep | grep -c -- '--telemetry-level off' || true",
+          )
+        ).trim() !== '0'
+      );
+    }
+    const miss = await connect(folderOf('c41-telemetry-miss'));
+    const missOff = await telemetryOff(miss.containerId);
+    const hitting = await connect(folderOf('c41-telemetry-hit'));
+    const hitOff = await telemetryOff(hitting.containerId);
+    await reloadingCommand(hitting.name, 'workbench.action.reloadWindow');
+    await connectedToContainer(hitting.name);
+    deepStrictEqual(
+      [missOff, hitOff, await telemetryOff(hitting.containerId)],
+      [true, true, true],
+    );
+  });
+
   it('F-0503 AC-3 (s3): a volume miss with the archive in the cache downloads nothing, and Installing server still shows', async () => {
     await removeTree();
     await connect(folderOf('c41-cached-prepare'));

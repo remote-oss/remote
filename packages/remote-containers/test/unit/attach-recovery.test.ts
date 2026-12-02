@@ -72,11 +72,13 @@ describe('the dialogs of an attach that failed (card containers-163, part A)', (
     deepStrictEqual(
       [
         dialog.message,
+        dialog.detail,
         labelsOf(dialog.buttons),
         labelsOf(attachPickOf(failed, translate).items),
       ],
       [
         'The container does not meet all the requirements of the VS Code Server.',
+        'no libstdc++',
         ['Learn More', 'Close Remote', 'More Actions...'],
         ['Learn More', 'Open Recent...', 'Open Documentation'],
       ],

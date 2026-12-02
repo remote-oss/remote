@@ -667,16 +667,32 @@ describe('the server steps of a connect (card containers-08)', () => {
     ]);
   });
 
-  it('F-0503 BR-14(e): no source at all is noServerSource', async () => {
-    const {result} = await runSteps(channelOf(), {override: undefined});
+  it('F-0503 AC-37, BR-14(e): no source at all is noServerSource, naming the editor identity, and no fetch is attempted: nothing is downloaded, installed or started', async () => {
+    const channel = channelOf();
+    const {result, seen} = await runSteps(channel, {override: undefined});
     deepStrictEqual(
-      result.kind === 'failed' && [result.failure.kind, result.failure.reason],
       [
-        'noServerSource',
-        {
-          id: 'noServerSource',
-          values: ['remote-oss.remote-containers', 'fixture'],
-        },
+        result.kind === 'failed' && [
+          result.failure.kind,
+          result.failure.reason,
+        ],
+        seen.downloads,
+        channel.calls.every(call => call.operation === 'runScript'),
+        scriptsOf(channel).some(isInstall),
+        scriptsOf(channel).some(isStart),
+      ],
+      [
+        [
+          'noServerSource',
+          {
+            id: 'noServerSource',
+            values: ['remote-oss.remote-containers', 'fixture'],
+          },
+        ],
+        [],
+        true,
+        false,
+        false,
       ],
     );
   });
@@ -1310,43 +1326,88 @@ describe('the server steps of a connect (card containers-08)', () => {
     );
   });
 
-  it('F-1402 AC-2, F-0503 AC-50: a licence the user declines ends the connect as cancelled, with no transfer and no start', async () => {
-    const licensed: ProductProfile = {...PROFILE, serverLicense: ['terms']};
-    const channel = channelOf();
-    const {result, seen} = await runSteps(channel, {
-      profile: licensed,
+  /** A licensed profile and the Microsoft source of a genuine editor, with the answer of the licence dialog. */
+  function licensedOptions(
+    answerOf: 'accept' | 'cancel',
+  ): Parameters<typeof runSteps>[1] {
+    return {
+      profile: {...PROFILE, serverLicense: ['terms']},
       override: {
         value: 'https://update.code.visualstudio.com/x/${os}-${arch}.tar.gz',
         layer: 'defaultProfileUser',
       },
-      modal: {askUser: () => Promise.resolve('cancel')},
+      modal: {askUser: () => Promise.resolve(answerOf)},
+    };
+  }
+
+  it('F-1402 AC-2, F-0503 AC-50: a licence the user declines ends the connect as cancelled before any archive is downloaded or copied, with no install script (it makes the commit directory, the tree and the link) and no start', async () => {
+    const channel = channelOf();
+    const {result, seen} = await runSteps(channel, licensedOptions('cancel'));
+    deepStrictEqual(
+      [
+        failureKind(result),
+        seen.downloads,
+        channel.calls.every(call => call.operation === 'runScript'),
+        scriptsOf(channel).some(isInstall),
+        scriptsOf(channel).some(isStart),
+      ],
+      ['cancelled', [], true, false, false],
+    );
+  });
+
+  it('F-0503 AC-51 (f0503-q2): a licence the user declines on a complete tree on the volume ends the connect as cancelled before any start, and the existing tree is not installed over, dropped or linked again', async () => {
+    const channel = channelOf({volume: true, treeComplete: true});
+    const {result, seen} = await runSteps(channel, {
+      volume: true,
+      ...licensedOptions('cancel'),
     });
     deepStrictEqual(
       [
         failureKind(result),
         seen.downloads,
-        channel.calls.filter(call => call.operation === 'copyToHost'),
+        channel.calls.every(call => call.operation === 'runScript'),
+        scriptsOf(channel).some(isInstall),
+        scriptsOf(channel).some(isDrop),
         scriptsOf(channel).some(isStart),
       ],
-      ['cancelled', [], [], false],
+      ['cancelled', [], true, false, false, false],
     );
   });
 
-  it('F-0503 AC-51 (f0503-q2): a licence the user declines on a complete tree on the volume ends the connect as cancelled before any start', async () => {
-    const licensed: ProductProfile = {...PROFILE, serverLicense: ['terms']};
-    const channel = channelOf({volume: true, treeComplete: true});
-    const {result, seen} = await runSteps(channel, {
+  it('F-0503 AC-51 (f0503-q2): after Accept and Continue the server starts on the complete tree, with no install, and a later connect of the same profile asks nothing and starts it again', async () => {
+    let accepted = false;
+    let asked = 0;
+    const options = {
       volume: true,
-      profile: licensed,
-      override: {
-        value: 'https://update.code.visualstudio.com/x/${os}-${arch}.tar.gz',
-        layer: 'defaultProfileUser',
+      ...licensedOptions('accept'),
+      modal: {
+        askUser: () => {
+          asked += 1;
+          return Promise.resolve('accept' as const);
+        },
       },
-      modal: {askUser: () => Promise.resolve('cancel')},
-    });
+      store: {
+        isAccepted: () => accepted,
+        accept: () => {
+          accepted = true;
+          return Promise.resolve();
+        },
+      },
+    };
+    const first = channelOf({volume: true, treeComplete: true});
+    const second = channelOf({volume: true, treeComplete: true});
+    const results = [
+      (await runSteps(first, options)).result.kind,
+      (await runSteps(second, options)).result.kind,
+    ];
     deepStrictEqual(
-      [failureKind(result), seen.downloads, scriptsOf(channel).some(isStart)],
-      ['cancelled', [], false],
+      [
+        results,
+        asked,
+        [first, second].map(channel => scriptsOf(channel).some(isStart)),
+        [first, second].map(channel => scriptsOf(channel).some(isInstall)),
+      ],
+      [['started', 'started'], 1, [true, true], [false, false]],
     );
   });
 

@@ -3425,6 +3425,18 @@ export async function waitForDialogOfName(
   );
 }
 
+/** The text of the status bar item `itemId` of the page at `address`, read at once; empty when there is none. */
+export async function statusBarTextAt(
+  address: string,
+  itemId: string,
+): Promise<string> {
+  return evaluateAt<string>(
+    address,
+    `status bar item ${itemId}`,
+    `(document.getElementById(${JSON.stringify(itemId)})?.textContent ?? '').trim()`,
+  );
+}
+
 /** The whole text of the dialog open in the page at `address`, or `undefined` when none is. */
 export async function dialogTextAt(
   address: string,
