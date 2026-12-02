@@ -87,14 +87,17 @@ These facts bind the design:
    - The release PR renames it to the version, and `tools/release-tag.ts` refuses a release tag whose CHANGELOG still
      says `Next release`.
    - `release-tag.ts`'s semver-suffix support (`TAG_SHAPE` and its test) goes, since no gallery takes suffixes.
-9. **Protection** (the user, 2026-12-02, "Option A").
-   - `.github/CODEOWNERS` names @bot-athena and @bot-proteus, and only them, as owners of six paths:
+9. **Protection** (the user, 2026-12-02: "Option A", then "Go with A").
+   - `.github/CODEOWNERS` names @bot-athena and @bot-proteus, and only them, as owners of seven paths:
      `.github/workflows/**`, `tools/publish/**`, `.github/CODEOWNERS`, `tools/prerelease*.ts`,
-     `tools/package-extensions.ts` and `tools/check-workflow-tokens.ts`.
-   - The user's ruleset on main requires a code owner's review for them. Each architect covers the other's PRs.
-   - `tools/check-workflow-tokens.ts` enforces the token rules in CI: `publish.yml` never requests `id-token`, and every
-     publishing job names its environment. `secrets.OVSX_PAT` appears only in `publish`. In `prerelease.yml`, only the
-     publishing jobs hold `id-token`. Composite actions and called workflows count as the job's own steps.
+     `tools/package-extensions.ts`, `tools/check-workflow-tokens.ts` and `tools/repository.ts`.
+   - **The closure rule:** every file a publishing job runs must be code-owned. `codeOwnerProblems` in
+     `tools/check-workflow-tokens.ts` follows the publishing jobs' scripts and their imports, and fails CI on any file
+     that no owner line covers, so the list can't go stale.
+   - The user's ruleset on main requires a code owner's review for those paths. Each architect covers the other's PRs.
+   - The same tool enforces the token rules: `publish.yml` never requests `id-token`, and every publishing job names
+     its environment. `secrets.OVSX_PAT` appears only in `publish`. In `prerelease.yml`, only the publishing jobs hold
+     `id-token`. Composite actions and called workflows count as the job's own steps.
 10. **Behaviour never depends on the channel** (F-3904 C-4): the extension never reads which channel it came from.
 11. **What users see:**
     - Release users get only releases, because a plain Install and the updates of a stable-quality editor such as
@@ -112,7 +115,7 @@ These facts bind the design:
    `publish-prerelease`; the `publish` environment keeps `OVSX_PAT`, with its deployment branches limited to release
    tags;
 3. the variable `PRERELEASE_ENABLED=true`;
-4. the code-owner ruleset of point 9 (six paths, the two architects as owners).
+4. the code-owner ruleset of point 9 (seven paths, the two architects as owners).
 
 ## Options considered
 
