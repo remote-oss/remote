@@ -486,7 +486,7 @@ describe("C10's root step for the vscode volume (card containers-25)", function 
     };
   }
 
-  it('F-0419 AC-16 (s16): a vscode volume that cannot be mounted shows the setup dialog with the window local and Opening Remote..., runs no container, and Retry shows it again', async () => {
+  it('F-0410 AC-1, AC-3 (s16): a vscode volume that cannot be mounted shows the setup dialog with the window local and Opening Remote..., runs no container, and Retry shows it again', async () => {
     await clearVolume();
     await recreateVolume(
       '--driver',
@@ -579,7 +579,7 @@ describe("C10's root step for the vscode volume (card containers-25)", function 
     }
   });
 
-  it('F-0419 AC-26 (s26): a vscode volume of 1 MiB makes the setup dialog with Opening Remote..., and the container runs with the volume at /vscode', async () => {
+  it('F-0410 AC-1, F-0419 AC-1 (s26): a vscode volume of 1 MiB makes the setup dialog with Opening Remote..., and the container runs with the volume at /vscode', async () => {
     await clearVolume();
     await recreateVolume(
       '--driver',

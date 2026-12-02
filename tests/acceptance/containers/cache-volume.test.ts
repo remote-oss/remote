@@ -697,7 +697,7 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
     }
   });
 
-  it('containers-148 (c43): F-0419 7.E2, after the collision dialog, a mounts entry retargeted to /data connects with the vscode volume at /vscode', async () => {
+  it('F-0419 AC-43 (c43): after the collision dialog (7.E2), a mounts entry retargeted to /data connects with the vscode volume at /vscode', async () => {
     await noCollisionVolumes('c53v-retarget');
     const folder = devContainerFolder('c53v-retarget', {
       name: 'Volume Retarget',
@@ -740,7 +740,7 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
     }
   });
 
-  it('containers-148 (c44): F-0419 7.E2, with cacheVolume false a mounts entry at /vscode is no collision: the window connects with the mount as written and no vscode volume exists', async () => {
+  it('F-0419 AC-44 (c44): with cacheVolume false a mounts entry at /vscode is no collision: the window connects with the mount as written and no vscode volume exists', async () => {
     await noCollisionVolumes('c53v-off');
     await setUserSetting('dev.containers.cacheVolume', false);
     const folder = devContainerFolder('c53v-off', {

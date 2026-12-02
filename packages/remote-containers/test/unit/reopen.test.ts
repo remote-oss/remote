@@ -543,7 +543,7 @@ describe('Reopen in Container', () => {
     );
   });
 
-  it('F-0410 AC-13, F-0414 AC-9: a merged read that fails with requirements met or absent shows no dialog and the window reloads, where the resolve shows the failure', async () => {
+  it('F-0410 AC-13: a merged read that fails with requirements met or absent shows no dialog and the window reloads, where the resolve shows the failure', async () => {
     const state = setup();
     state.readQueue = [{kind: 'configurationFailed', message: 'no image'}];
     await reopened(state);
