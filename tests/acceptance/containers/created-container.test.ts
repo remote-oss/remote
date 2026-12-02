@@ -6,6 +6,10 @@ import {closeWindow, runLabelArguments, variable} from '../windows/harness.ts';
 import {removeContainers} from '../windows/folder-windows.ts';
 import {connectedWindow, docker, serverProcessesOf} from './resolve-support.ts';
 
+/** The ids of the runner's account, which are the host's the CLI syncs an account to; a host without them (Windows) gives the ids of the run's image's own `node` account, so no fixture uses an id that cannot exist. */
+const HOST_UID = process.getuid?.() ?? 1000;
+const HOST_GID = process.getgid?.() ?? 1000;
+
 /** Builds an image from the run's with a non-root `vscode` user named by its metadata label, and a label of its own; gives its tag. */
 async function imageWithUser(label: string): Promise<string> {
   const context = path.join(variable('HARNESS_RUN_FOLDER'), label);
@@ -15,7 +19,7 @@ async function imageWithUser(label: string): Promise<string> {
     [
       `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}`,
       // The remote user is on the host's UID, as the reference's is, so the UID update changes nothing; the run's own `node` user may hold that UID.
-      `RUN (deluser node || true) && adduser -D -u ${String(process.getuid?.())} vscode`,
+      `RUN (deluser node || true) && adduser -D -u ${String(HOST_UID)} vscode`,
       'LABEL c71.base="present"',
       `LABEL devcontainer.metadata='[{"remoteUser":"vscode"}]'`,
       '',
@@ -144,10 +148,8 @@ describe('F-0403 the container Open Folder in Container creates (card coverage-7
           addsOnlyEmptyLayers: true,
           derivedLabelsKept: true,
           derivedUser: userIdSyncs() ? 'root' : baseUser,
-          userId: String(process.getuid?.()),
-          groupId: String(
-            userIdSyncs() ? process.getgid?.() : process.getuid?.(),
-          ),
+          userId: String(HOST_UID),
+          groupId: String(userIdSyncs() ? HOST_GID : HOST_UID),
           containerUser: userIdSyncs() ? 'root' : '',
           serverUser: 'vscode',
         },
