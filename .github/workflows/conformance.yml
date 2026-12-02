@@ -157,6 +157,12 @@ jobs:
           echo "VS Code $reported"
         env:
           RPM_BASE_URL: ${{ vars.VSCODE_RPM_BASE_URL }}
+      # Ubuntu 24.04 restricts unprivileged user namespaces, which the editor's renderer sandbox needs (as in ci.yml); a
+      # kernel without that AppArmor switch (a Fedora runner) has nothing to lift.
+      - run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
+          fi
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
@@ -211,6 +217,8 @@ jobs:
           echo "$published" > "$fixtures/.published-catalog"
         env:
           CONFORMANCE_SUITE: ${{ github.workspace }}/suite/tests/conformance
+          # fixture.py's verify reads the package's rules as the replay does; without them every verify fails and rebuilds
+          ENCODE_RULES: ${{ github.workspace }}/tests/conformance/packages/${{ inputs.package }}/rules.json
       - name: Replay this shard's cases
         run: |
           vsix=$(realpath vsix/*.vsix)
