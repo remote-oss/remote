@@ -1,8 +1,8 @@
-# Replays a recorded conformance suite against our build on the self-hosted X64 runners (linux/x86_64). The recordings
-# and the VS Code rpm are x86_64, so every job asks for the X64 label: the arm64 Mac mini runners carry the runners'
-# shared label too (2026-10-20). A workflow of its own, so it never shares ci.yml's concurrency groups or slows pull
-# requests. Dispatch only. The suite is a private repository; CONFORMANCE_SUITES_TOKEN reads
-# remote-oss/remote-containers only (contents, read-only).
+# Replays a recorded conformance suite against our build on linux/x86_64: GitHub's hosted ubuntu-24.04 runners, or the
+# self-hosted runners named by vars.CI_RUNS_ON with the X64 label (the recordings and the editor are x86_64, and the
+# arm64 Mac mini runners carry the runners' shared label too, 2026-10-20). A workflow of its own, so it never shares
+# ci.yml's concurrency groups or slows pull requests. Dispatch only. The suite is a private repository;
+# CONFORMANCE_SUITES_TOKEN reads remote-oss/remote-containers only (contents, read-only).
 name: conformance
 
 on:
@@ -36,15 +36,19 @@ concurrency:
 
 env:
   # the VS Code the suite was recorded on (recorded.vscode_version); the list job refuses a suite recorded on another
-  # version. The runners' image carries it; a runner without it installs the rpm from vars.VSCODE_RPM_BASE_URL (the
-  # editor's own yum repository), checked against this sha256 first
+  # version. A Fedora runner installs the rpm from vars.VSCODE_RPM_BASE_URL (the editor's own yum repository) and an
+  # Ubuntu runner the deb of the same build from the editor's download site, each checked against its sha256 first;
+  # either way the installed editor must report this version and commit (#3696)
   VSCODE_VERSION: '1.139.1'
+  VSCODE_COMMIT: '04c0d99f4fb0d8afe6ce4f0c58e31e183ac3e4b1'
   VSCODE_RPM: 'code-1.139.1-1790309585.el8.x86_64.rpm'
   VSCODE_RPM_SHA256: 'b0676fa039df53589acdd5aa55673267cff910d260e875e7c6118144592d05f0'
+  VSCODE_DEB: 'code_1.139.1-1790309529_amd64.deb'
+  VSCODE_DEB_SHA256: 'cc8e35cf69ff4c7e515e19fa981bf6aba41f61ddb61c79370e9fe460c5dbaf8b'
 
 jobs:
   build:
-    runs-on: ${{ vars.CI_RUNS_ON && fromJSON(format('["{0}","X64"]', vars.CI_RUNS_ON)) || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_RUNS_ON && fromJSON(format('["{0}","X64"]', vars.CI_RUNS_ON)) || 'ubuntu-24.04' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -67,7 +71,7 @@ jobs:
           if-no-files-found: error
 
   list:
-    runs-on: ${{ vars.CI_RUNS_ON && fromJSON(format('["{0}","X64"]', vars.CI_RUNS_ON)) || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_RUNS_ON && fromJSON(format('["{0}","X64"]', vars.CI_RUNS_ON)) || 'ubuntu-24.04' }}
     timeout-minutes: 10
     outputs:
       shards: ${{ steps.list.outputs.shards }}
@@ -101,7 +105,7 @@ jobs:
   replay:
     needs: [build, list]
     if: needs.list.outputs.count != '0'
-    runs-on: ${{ vars.CI_RUNS_ON && fromJSON(format('["{0}","X64"]', vars.CI_RUNS_ON)) || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_RUNS_ON && fromJSON(format('["{0}","X64"]', vars.CI_RUNS_ON)) || 'ubuntu-24.04' }}
     timeout-minutes: 240
     strategy:
       fail-fast: false
@@ -130,16 +134,28 @@ jobs:
           echo "CONFORMANCE_WORK=$work" >> "$GITHUB_ENV"
       - name: VS Code ${{ env.VSCODE_VERSION }}
         run: |
-          installed=$(rpm -q code 2>/dev/null || true)
-          if [ "$installed.rpm" = "$VSCODE_RPM" ]; then
-            echo "$installed is installed"; exit 0
+          if command -v dnf >/dev/null; then
+            installed=$(rpm -q code 2>/dev/null || true)
+            if [ "$installed.rpm" != "$VSCODE_RPM" ]; then
+              [ -n "$RPM_BASE_URL" ] || { echo "this runner has '$installed', not $VSCODE_RPM, and vars.VSCODE_RPM_BASE_URL is unset" >&2; exit 1; }
+              package="$RUNNER_TEMP/$VSCODE_RPM"
+              curl -fsSL -o "$package" "$RPM_BASE_URL/$VSCODE_RPM"
+              echo "$VSCODE_RPM_SHA256  $package" | sha256sum -c -
+              sudo dnf install -y "$package"
+            fi
+          else
+            package="$RUNNER_TEMP/$VSCODE_DEB"
+            curl -fsSL -o "$package" "https://vscode.download.prss.microsoft.com/dbazure/download/stable/$VSCODE_COMMIT/$VSCODE_DEB"
+            echo "$VSCODE_DEB_SHA256  $package" | sha256sum -c -
+            # the package would otherwise add the editor's own apt repository to the runner
+            echo 'code code/add-microsoft-repo boolean false' | sudo debconf-set-selections
+            sudo apt-get update -qq
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y "$package"
           fi
-          [ -n "$RPM_BASE_URL" ] || { echo "this runner has '$installed', not $VSCODE_RPM, and vars.VSCODE_RPM_BASE_URL is unset" >&2; exit 1; }
-          package="$RUNNER_TEMP/$VSCODE_RPM"
-          curl -fsSL -o "$package" "$RPM_BASE_URL/$VSCODE_RPM"
-          echo "$VSCODE_RPM_SHA256  $package" | sha256sum -c -
-          sudo dnf install -y "$package"
-          [ "$(rpm -q code).rpm" = "$VSCODE_RPM" ]
+          # the recorded build, whichever package installed it: its version and its commit
+          reported=$(code --version | head -2 | tr '\n' ' ')
+          [ "$reported" = "$VSCODE_VERSION $VSCODE_COMMIT " ] || { echo "code --version reports '$reported', not $VSCODE_VERSION $VSCODE_COMMIT" >&2; exit 1; }
+          echo "VS Code $reported"
         env:
           RPM_BASE_URL: ${{ vars.VSCODE_RPM_BASE_URL }}
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -241,7 +257,7 @@ jobs:
   summary:
     needs: [list, replay]
     if: always() && needs.list.result == 'success'
-    runs-on: ${{ vars.CI_RUNS_ON && fromJSON(format('["{0}","X64"]', vars.CI_RUNS_ON)) || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_RUNS_ON && fromJSON(format('["{0}","X64"]', vars.CI_RUNS_ON)) || 'ubuntu-24.04' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
