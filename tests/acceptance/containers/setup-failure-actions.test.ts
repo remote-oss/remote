@@ -142,7 +142,7 @@ describe('F-0502 the failures of the resolution (card containers-43)', function 
     }
   });
 
-  it('F-0502 AC-28 (c43-more-actions): R-31, More Actions... after a failed image build lists its four actions with Reload Window focused, and Open Documentation opens our troubleshooting page, not the reference’s aka.ms one', async () => {
+  it('F-0401 AC-17, F-0502 AC-28 (c43-more-actions): R-31, More Actions... after a failed image build lists its four actions with Reload Window focused, and Open Documentation opens our troubleshooting page, not the reference’s aka.ms one', async () => {
     installBrowser();
     const folder = failingBuildFolder('c43-build-fails');
     const name = await failedSetup(folder);
@@ -190,7 +190,7 @@ describe('F-0502 the failures of the resolution (card containers-43)', function 
     }
   });
 
-  it('F-0401 AC-17 (c74-reload-window): More Actions... Reload Window reloads the window and tries the connection again, and a further failure shows the same dialog again', async () => {
+  it('F-0401 AC-17, F-0410 AC-7 (c74-reload-window): More Actions... Reload Window reloads the window and tries the connection again, and a further failure shows the same dialog again', async () => {
     const folder = failingBuildFolder('c74-reload-window');
     const name = await failedSetup(folder);
     try {
@@ -228,7 +228,7 @@ describe('F-0502 the failures of the resolution (card containers-43)', function 
     }
   });
 
-  it('F-0502 AC-30 (c43-rebuild-item): after a setup that fails with a container, More Actions... Rebuild Container removes the old container and makes a new one before the resolution runs again, and Open Recent... opens the Open Recent picker', async () => {
+  it('F-0401 AC-17, F-0502 AC-30 (c43-rebuild-item): after a setup that fails with a container, More Actions... Rebuild Container removes the old container and makes a new one before the resolution runs again, and Open Recent... opens the Open Recent picker', async () => {
     const folder = devContainerFolder('c43-has-container', {
       name: 'Has Container',
       containerUser: 'doesnotexist123',
@@ -309,7 +309,7 @@ describe('F-0502 the failures of the resolution (card containers-43)', function 
     }
   });
 
-  it('F-0502 AC-29 (c43-edit-locally): Edit devcontainer.json Locally after a failed setup reloads the same window as the local folder with devcontainer.json open and focused, and the failed attempt’s log in a second editor group as a preview tab', async () => {
+  it('F-0401 AC-17, F-0502 AC-29 (c43-edit-locally): Edit devcontainer.json Locally after a failed setup reloads the same window as the local folder with devcontainer.json open and focused, and the failed attempt’s log in a second editor group as a preview tab', async () => {
     const folder = failingBuildFolder('c43-edit-locally');
     const name = await failedSetup(folder);
     try {
