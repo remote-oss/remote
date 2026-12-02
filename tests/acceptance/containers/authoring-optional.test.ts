@@ -226,7 +226,7 @@ describe('Optional Files/Directories in the wizard (card containers-90)', functi
     });
   });
 
-  it('F-0805 AC-6 (boilerplate, user data): the user data branch with every entry checked writes the slot without the template’s boilerplate files, beside its marker, with the workspace untouched and the stored reopen notice', async () => {
+  it('F-0805 AC-6 (boilerplate-user-data): the user data branch with every entry checked writes the slot without the template’s boilerplate files, beside its marker, with the workspace untouched and the stored reopen notice', async () => {
     await withWindow('o90-boilerplate-store', {}, async (window, folder) => {
       await startCommand(window);
       await chooseUserData(window);
@@ -312,7 +312,7 @@ describe('Optional Files/Directories in the wizard (card containers-90)', functi
     });
   });
 
-  it('F-0805 AC-9 (back, no options stage): with a template without an options stage, Back returns to Select Features with its checks intact, nothing is written, and the stage is fresh when reached again', async () => {
+  it('F-0805 AC-9 (back-no-options): with a template without an options stage, Back returns to Select Features with its checks intact, nothing is written, and the stage is fresh when reached again', async () => {
     await withWindow('o90-back-no-options', {}, async (window, folder) => {
       await startedWith(window, 'paths-bare-lab');
       await screenWith(window, FEATURES_PLACEHOLDER);
@@ -351,7 +351,7 @@ describe('Optional Files/Directories in the wizard (card containers-90)', functi
     });
   });
 
-  it('F-0805 AC-10 (escape, user data): Escape in the user data branch does not cancel: every entry and the base configuration are written to the slot beside its marker, the workspace stays empty, and the stored reopen notice appears', async () => {
+  it('F-0805 AC-10 (escape-user-data): Escape in the user data branch does not cancel: every entry and the base configuration are written to the slot beside its marker, the workspace stays empty, and the stored reopen notice appears', async () => {
     await withWindow('o90-escape-store', {}, async (window, folder) => {
       await startCommand(window);
       await chooseUserData(window);
