@@ -145,7 +145,7 @@ describe('F-0403 the container Open Folder in Container creates (card coverage-7
           ),
           remoteUserInMetadata: true,
           inherited: 'present',
-          bind: [['bind', engineMountSourceOf(folder), true]],
+          bind: [['bind', folder, true]],
           volume: [['volume', 'vscode']],
           derivedName: userIdSyncs(),
           addsOnlyEmptyLayers: true,
