@@ -22,6 +22,14 @@
  * Every action a step uses, and every workflow a job calls, is a local path or is pinned to a commit's full sha: a tag
  * or a branch can be moved to other code under the same name, and a release tag's run builds the VSIX that ships
  * behind them (#3365). The composite actions' steps are read the same way.
+ *
+ * Publishing has two doors (ADR-0017, option A). Open VSX's trusted publishers name prerelease.yml and its environment
+ * `publish-prerelease`, one entry per extension, so only that workflow's publishing jobs hold `id-token`, and each of
+ * them runs in that environment. publish.yml publishes the releases with `OVSX_PAT`, the secret of its environment
+ * `publish`: it holds no `id-token`, and each of its publishing jobs runs in `publish`, the only kind of job that reads
+ * the secret. No other workflow publishes, holds `id-token` or reads the secret. A job publishes when a command it runs
+ * names ovsx in any form or runs `vsce publish`, counting the steps of the local composite actions it uses and the jobs
+ * of the local workflow it calls.
  */
 
 import {existsSync, readdirSync, readFileSync} from 'node:fs';
@@ -355,6 +363,187 @@ function actionFilesOf(root: string): Array<[string, string]> {
     );
 }
 
+/** The two publishing workflows and the environment each one's publishing jobs run in. */
+const RELEASE_WORKFLOW = `${WORKFLOWS}/publish.yml`;
+const RELEASE_ENVIRONMENT = 'publish';
+const PRERELEASE_WORKFLOW = `${WORKFLOWS}/prerelease.yml`;
+const PRERELEASE_ENVIRONMENT = 'publish-prerelease';
+
+/** A command that publishes an extension: ovsx in any form (`npx ovsx`, a bare `ovsx`, a path to it), or `vsce publish`. */
+const PUBLISHING_COMMAND = /\bovsx\b|\bvsce\s+publish\b/;
+
+/** An expression that reads the Open VSX token, by a dot or by an index. */
+const READS_OPEN_VSX_TOKEN =
+  /secrets\s*(?:\.\s*OVSX_PAT\b|\[\s*['"]OVSX_PAT['"]\s*\])/;
+
+/** A job of a workflow, by the fields the publication rules read. */
+interface PublicationJob {
+  environment?: unknown;
+  permissions?: Permissions;
+  uses?: unknown;
+  steps?: Array<{uses?: unknown; run?: unknown}>;
+}
+
+/** The parsed workflow or composite action at the local path `reference` (`./…`) under `root`, if there is one. */
+function localDocumentOf(
+  root: string,
+  reference: string,
+): (CacheDocument & {jobs?: Record<string, PublicationJob>}) | undefined {
+  const target = path.join(root, reference);
+  const file = [
+    target,
+    path.join(target, 'action.yml'),
+    path.join(target, 'action.yaml'),
+  ].find(candidate => existsSync(candidate) && /\.ya?ml$/.test(candidate));
+  return file === undefined
+    ? undefined
+    : ((parseYaml(readFileSync(file, 'utf8')) ?? {}) as CacheDocument & {
+        jobs?: Record<string, PublicationJob>;
+      });
+}
+
+/**
+ * The commands that `steps` run under `root`, with those of the local composite actions they use; `seen` holds the
+ * actions already read, so an action that uses itself is read once.
+ */
+function stepCommands(
+  root: string,
+  steps: ReadonlyArray<{uses?: unknown; run?: unknown}>,
+  seen: Set<string>,
+): string[] {
+  return steps.flatMap(step => {
+    if (typeof step.run === 'string') {
+      return [step.run];
+    }
+    if (
+      typeof step.uses !== 'string' ||
+      !step.uses.startsWith('./') ||
+      seen.has(step.uses)
+    ) {
+      return [];
+    }
+    seen.add(step.uses);
+    return stepCommands(
+      root,
+      localDocumentOf(root, step.uses)?.runs?.steps ?? [],
+      seen,
+    );
+  });
+}
+
+/**
+ * The commands the job `definition` runs under `root`: its steps' and their actions', or every job's of the workflow it
+ * calls.
+ */
+function jobCommands(
+  root: string,
+  definition: PublicationJob,
+  seen = new Set<string>(),
+): string[] {
+  const called = definition.uses;
+  if (typeof called === 'string' && called.startsWith('./')) {
+    if (seen.has(called)) {
+      return [];
+    }
+    seen.add(called);
+    return Object.values(localDocumentOf(root, called)?.jobs ?? {}).flatMap(
+      calledJob => jobCommands(root, calledJob, seen),
+    );
+  }
+  return stepCommands(root, definition.steps ?? [], seen);
+}
+
+/** The name of a job's environment: a name, or an object with its `name`. */
+function environmentOf(environment: unknown): unknown {
+  return typeof environment === 'object' && environment !== null
+    ? (environment as {name?: unknown}).name
+    : environment;
+}
+
+/** Whether `permissions` give the token `id-token`, by name or as `write-all`. */
+function holdsIdToken(permissions: Permissions): boolean {
+  return typeof permissions === 'string'
+    ? permissions === 'write-all'
+    : Object.hasOwn(permissions ?? {}, 'id-token');
+}
+
+/**
+ * What is wrong with the workflow `file` whose text is `text`, in the repository at `root`, in the two doors that
+ * publish: a job that publishes outside its workflow's environment or outside the two publishing workflows, an
+ * `id-token` outside prerelease.yml's publishing jobs, and the Open VSX token outside publish.yml's.
+ */
+export function publicationProblems(
+  root: string,
+  file: string,
+  text: string,
+): string[] {
+  const workflow = (parseYaml(text) ?? {}) as Workflow & {
+    jobs?: Record<string, PublicationJob>;
+  };
+  const allowed =
+    file === RELEASE_WORKFLOW
+      ? RELEASE_ENVIRONMENT
+      : file === PRERELEASE_WORKFLOW
+        ? PRERELEASE_ENVIRONMENT
+        : undefined;
+  const problems: string[] = [];
+  if (holdsIdToken(workflow.permissions)) {
+    problems.push(
+      `${file}: its top-level permissions hold id-token, which only prerelease.yml's publishing jobs may`,
+    );
+  }
+  if (READS_OPEN_VSX_TOKEN.test(JSON.stringify({...workflow, jobs: {}}))) {
+    problems.push(
+      `${file}: reads secrets.OVSX_PAT outside its jobs, where only publish.yml's publishing jobs may`,
+    );
+  }
+  for (const [name, definition] of Object.entries(workflow.jobs ?? {})) {
+    const publishes = jobCommands(root, definition).some(command =>
+      PUBLISHING_COMMAND.test(command),
+    );
+    const environment = environmentOf(definition.environment);
+    if (publishes && allowed === undefined) {
+      problems.push(
+        `${file}: job ${name} publishes (ovsx or vsce publish), and only publish.yml and prerelease.yml may`,
+      );
+    }
+    if (publishes && allowed !== undefined && environment !== allowed) {
+      problems.push(
+        `${file}: job ${name} publishes outside environment ${allowed}`,
+      );
+    }
+    if (
+      holdsIdToken(definition.permissions) &&
+      !(file === PRERELEASE_WORKFLOW && publishes && environment === allowed)
+    ) {
+      problems.push(
+        `${file}: job ${name} holds id-token, which only prerelease.yml's publishing jobs in ${PRERELEASE_ENVIRONMENT} may`,
+      );
+    }
+    if (
+      READS_OPEN_VSX_TOKEN.test(JSON.stringify(definition)) &&
+      !(file === RELEASE_WORKFLOW && environment === RELEASE_ENVIRONMENT)
+    ) {
+      problems.push(
+        `${file}: job ${name} reads secrets.OVSX_PAT, which only publish.yml's jobs in ${RELEASE_ENVIRONMENT} may`,
+      );
+    }
+  }
+  return problems;
+}
+
+/** What is wrong with the composite action `file` whose text is `text`: any read of the Open VSX token. */
+export function actionPublicationProblems(
+  file: string,
+  text: string,
+): string[] {
+  return READS_OPEN_VSX_TOKEN.test(JSON.stringify(parseYaml(text) ?? {}))
+    ? [
+        `${file}: reads secrets.OVSX_PAT, which only publish.yml's jobs in ${RELEASE_ENVIRONMENT} may`,
+      ]
+    : [];
+}
+
 /** The events of a workflow's `on`: a name, a list of names, or a map from name to its filters. */
 function eventsOf(on: unknown): string[] {
   if (typeof on === 'string') {
@@ -443,8 +632,8 @@ export function workflowTokenProblems(file: string, text: string): string[] {
 
 /**
  * The problems of every workflow under `root`'s `.github/workflows`: its tokens, the reach of the confined secrets, its
- * caches' reach of the CLI archives' bytes and its pins; then those of the caches and the pins of every composite
- * action under `.github/actions`.
+ * caches' reach of the CLI archives' bytes, its pins and its publishing; then those of the caches, the pins and the
+ * Open VSX token of every composite action under `.github/actions`.
  */
 export function workflowsTokenProblems(root: string): string[] {
   const folder = path.join(root, WORKFLOWS);
@@ -459,12 +648,14 @@ export function workflowsTokenProblems(root: string): string[] {
         ...confinedSecretProblems(file, text),
         ...cliArchivesCacheProblems(file, text),
         ...unpinnedUseProblems(file, text),
+        ...publicationProblems(root, file, text),
       ];
     })
     .concat(
       actionFilesOf(root).flatMap(([file, text]) => [
         ...cliArchivesCacheProblems(file, text),
         ...unpinnedUseProblems(file, text),
+        ...actionPublicationProblems(file, text),
       ]),
     );
 }

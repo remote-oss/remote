@@ -3,8 +3,10 @@ import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {parse as parseYaml} from 'yaml';
 import {
+  actionPublicationProblems,
   cliArchivesCacheProblems,
   confinedSecretProblems,
+  publicationProblems,
   unpinnedUseProblems,
   workflowsTokenProblems,
   workflowTokenProblems,
@@ -596,6 +598,262 @@ describe('check-workflow-tokens: no cache holds the CLI archives (card #3197)', 
         },
         true,
       ]),
+    );
+  });
+});
+
+describe('check-workflow-tokens: the two doors that publish (ADR-0017, option A)', () => {
+  const RELEASE = '.github/workflows/publish.yml';
+  const PRERELEASE = '.github/workflows/prerelease.yml';
+  const OVSX = 'tools/publish/node_modules/.bin/ovsx publish x.vsix';
+  let workspace: TemporaryWorkspace;
+
+  /** A workflow whose jobs are `jobs`, each a name and its definition's lines, indented under the job. */
+  function jobsWorkflow(
+    jobs: Record<string, string[]>,
+    header = 'permissions:\n  contents: read\n',
+  ): string {
+    return `on: workflow_dispatch\n${header}jobs:\n${Object.entries(jobs)
+      .map(
+        ([name, lines]) =>
+          `  ${name}:\n    runs-on: x\n${lines.map(line => `    ${line}`).join('\n')}\n`,
+      )
+      .join('')}`;
+  }
+
+  /** The lines of a job that runs `command` in the environment `environment` (none when empty). */
+  function runs(
+    command: string,
+    environment = '',
+    more: string[] = [],
+  ): string[] {
+    return [
+      ...(environment === '' ? [] : [`environment: ${environment}`]),
+      ...more,
+      'steps:',
+      `  - run: ${command}`,
+    ];
+  }
+
+  beforeEach(() => {
+    workspace = new TemporaryWorkspace('check-publication');
+  });
+
+  afterEach(() => {
+    workspace.remove();
+  });
+
+  it("passes publishing jobs in their workflow's environment, with id-token on prerelease.yml's alone and the token on publish.yml's alone", () => {
+    deepStrictEqual(
+      [
+        publicationProblems(
+          workspace.root,
+          RELEASE,
+          jobsWorkflow({
+            publish: runs(OVSX, 'publish', [
+              'env:',
+              '  OVSX_PAT: ${{ secrets.OVSX_PAT }}',
+            ]),
+            verify: runs('ovsx verify-pat remote-oss', '{name: publish}'),
+            release: runs('gh release create'),
+          }),
+        ),
+        publicationProblems(
+          workspace.root,
+          PRERELEASE,
+          jobsWorkflow({
+            plan: runs('node tools/prerelease.ts plan', '', [
+              'permissions: {actions: read}',
+            ]),
+            publish: runs(OVSX, 'publish-prerelease', [
+              'permissions: {contents: read, id-token: write}',
+            ]),
+          }),
+        ),
+      ],
+      [[], []],
+    );
+  });
+
+  it('fails a publish.yml or prerelease.yml job that publishes outside its environment: ovsx in any form, and vsce publish', () => {
+    deepStrictEqual(
+      [
+        ...publicationProblems(
+          workspace.root,
+          RELEASE,
+          jobsWorkflow({
+            byNpx: runs('npx ovsx publish x.vsix'),
+            bare: runs('ovsx publish x.vsix', 'publish-prerelease'),
+            named: runs(OVSX, '{name: other}'),
+            vsce: runs('npx @vscode/vsce publish -p "$TOKEN"'),
+          }),
+        ),
+        ...publicationProblems(
+          workspace.root,
+          PRERELEASE,
+          jobsWorkflow({publish: runs(OVSX, 'publish')}),
+        ),
+      ],
+      [
+        `${RELEASE}: job byNpx publishes outside environment publish`,
+        `${RELEASE}: job bare publishes outside environment publish`,
+        `${RELEASE}: job named publishes outside environment publish`,
+        `${RELEASE}: job vsce publishes outside environment publish`,
+        `${PRERELEASE}: job publish publishes outside environment publish-prerelease`,
+      ],
+    );
+  });
+
+  it('fails id-token in publish.yml (at the top, in a job, as write-all), in prerelease.yml outside its publishing jobs, and anywhere else', () => {
+    const idToken = 'permissions: {id-token: write}';
+    deepStrictEqual(
+      [
+        ...publicationProblems(
+          workspace.root,
+          RELEASE,
+          jobsWorkflow(
+            {publish: runs(OVSX, 'publish', [idToken])},
+            'permissions: write-all\n',
+          ),
+        ),
+        ...publicationProblems(
+          workspace.root,
+          PRERELEASE,
+          jobsWorkflow(
+            {
+              plan: runs('node tools/prerelease.ts plan', '', [idToken]),
+              build: runs('pnpm build', 'publish-prerelease', [idToken]),
+            },
+            'permissions: {contents: read, id-token: write}\n',
+          ),
+        ),
+        ...publicationProblems(
+          workspace.root,
+          '.github/workflows/ci.yml',
+          jobsWorkflow({checks: runs('pnpm lint', '', [idToken])}),
+        ),
+      ],
+      [
+        `${RELEASE}: its top-level permissions hold id-token, which only prerelease.yml's publishing jobs may`,
+        `${RELEASE}: job publish holds id-token, which only prerelease.yml's publishing jobs in publish-prerelease may`,
+        `${PRERELEASE}: its top-level permissions hold id-token, which only prerelease.yml's publishing jobs may`,
+        `${PRERELEASE}: job plan holds id-token, which only prerelease.yml's publishing jobs in publish-prerelease may`,
+        `${PRERELEASE}: job build holds id-token, which only prerelease.yml's publishing jobs in publish-prerelease may`,
+        ".github/workflows/ci.yml: job checks holds id-token, which only prerelease.yml's publishing jobs in publish-prerelease may",
+      ],
+    );
+  });
+
+  it('fails another workflow that publishes, and a job whose composite action or called workflow publishes', () => {
+    workspace.write(
+      '.github/actions/upload/action.yml',
+      `runs:\n  using: composite\n  steps:\n    - uses: ./.github/actions/upload\n    - run: ${OVSX}\n      shell: bash\n`,
+    );
+    workspace.write(
+      '.github/workflows/called.yml',
+      jobsWorkflow({
+        upload: runs(OVSX),
+        again: ['uses: ./.github/workflows/called.yml'],
+      }),
+    );
+    deepStrictEqual(
+      [
+        ...publicationProblems(
+          workspace.root,
+          '.github/workflows/ci.yml',
+          jobsWorkflow({checks: runs('npx ovsx publish x.vsix')}),
+        ),
+        ...publicationProblems(
+          workspace.root,
+          RELEASE,
+          jobsWorkflow({
+            hidden: ['steps:', '  - uses: ./.github/actions/upload'],
+            called: ['uses: ./.github/workflows/called.yml'],
+            missing: ['steps:', '  - uses: ./.github/actions/missing'],
+            pinned: ['steps:', `  - uses: actions/checkout@${'0'.repeat(40)}`],
+          }),
+        ),
+      ],
+      [
+        '.github/workflows/ci.yml: job checks publishes (ovsx or vsce publish), and only publish.yml and prerelease.yml may',
+        `${RELEASE}: job hidden publishes outside environment publish`,
+        `${RELEASE}: job called publishes outside environment publish`,
+      ],
+    );
+  });
+
+  it("fails secrets.OVSX_PAT outside publish.yml's jobs in publish: in prerelease.yml, a job without the environment, a workflow's env, by index, and in a composite action", () => {
+    const token = ['env:', '  OVSX_PAT: ${{ secrets.OVSX_PAT }}'];
+    deepStrictEqual(
+      [
+        ...publicationProblems(
+          workspace.root,
+          PRERELEASE,
+          jobsWorkflow({
+            publish: runs(OVSX, 'publish-prerelease', token),
+          }),
+        ),
+        ...publicationProblems(
+          workspace.root,
+          RELEASE,
+          jobsWorkflow(
+            {
+              release: runs('gh release create', '', [
+                'env:',
+                "  TOKEN: ${{ secrets['OVSX_PAT'] }}",
+              ]),
+            },
+            'permissions:\n  contents: read\nenv:\n  OVSX_PAT: ${{ secrets . OVSX_PAT }}\n',
+          ),
+        ),
+        ...actionPublicationProblems(
+          '.github/actions/upload/action.yml',
+          'runs:\n  using: composite\n  steps:\n    - run: echo "${{ secrets.OVSX_PAT }}"\n      shell: bash\n',
+        ),
+        ...actionPublicationProblems(
+          '.github/actions/setup/action.yml',
+          'runs:\n  using: composite\n  steps: []\n',
+        ),
+      ],
+      [
+        `${PRERELEASE}: job publish reads secrets.OVSX_PAT, which only publish.yml's jobs in publish may`,
+        `${RELEASE}: reads secrets.OVSX_PAT outside its jobs, where only publish.yml's publishing jobs may`,
+        `${RELEASE}: job release reads secrets.OVSX_PAT, which only publish.yml's jobs in publish may`,
+        ".github/actions/upload/action.yml: reads secrets.OVSX_PAT, which only publish.yml's jobs in publish may",
+      ],
+    );
+  });
+
+  it("the repository's publish.yml holds no id-token, and its prerelease.yml holds it on the publish job alone, in publish-prerelease", () => {
+    /** Each job of the repository's workflow `file`: its name, its environment and whether it holds id-token. */
+    function jobsOf(file: string): Array<[string, string, boolean]> {
+      return Object.entries(
+        (
+          parseYaml(readFileSync(path.join(REPOSITORY_ROOT, file), 'utf8')) as {
+            jobs: Record<string, {environment?: string; permissions?: object}>;
+          }
+        ).jobs,
+      ).map(([name, definition]) => [
+        name,
+        definition.environment ?? 'none',
+        Object.hasOwn(definition.permissions ?? {}, 'id-token'),
+      ]);
+    }
+    deepStrictEqual(
+      [jobsOf(RELEASE), jobsOf(PRERELEASE)],
+      [
+        [
+          ['publish', 'publish', false],
+          ['release', 'none', false],
+          ['verify', 'publish', false],
+        ],
+        [
+          ['plan', 'none', false],
+          ['refusals', 'none', false],
+          ['build', 'none', false],
+          ['publish', 'publish-prerelease', true],
+        ],
+      ],
     );
   });
 });
