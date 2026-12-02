@@ -3167,10 +3167,6 @@ export async function activate(
       mountPerformanceHint: () =>
         mountPerformanceHintApplies({
           platform: process.platform,
-          executeInWSL:
-            vscode.workspace
-              .getConfiguration()
-              .get(settings.executeInWSL.id) === true,
           remoteName: vscode.env.remoteName,
         }),
       editor: {
