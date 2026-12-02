@@ -24,6 +24,7 @@ import {
   waitFor,
 } from '../windows/harness.ts';
 import {hostBlock, writeConfig} from '../windows/config-keywords-support.ts';
+import {matchesOf} from '../windows/process-matches.ts';
 import {
   closeAllButLocal,
   dismissals,
@@ -406,14 +407,12 @@ describe('the reconnection loop of a window whose host stops answering (card #27
    */
   async function hostProcesses() {
     async function pids(...pattern: string[]): Promise<number[]> {
-      try {
-        return (await onHost('pgrep', '-u', 'harness', ...pattern))
-          .split('\n')
-          .filter(line => line !== '')
-          .map(Number);
-      } catch {
-        return [];
-      }
+      return (
+        await matchesOf(() => onHost('pgrep', '-u', 'harness', ...pattern))
+      )
+        .split('\n')
+        .filter(line => line !== '')
+        .map(Number);
     }
     const folder = `/home/harness/${editorProduct().serverDataFolderName}/bin/`;
     const server = await pids('-f', folder);

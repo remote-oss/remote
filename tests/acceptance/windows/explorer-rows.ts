@@ -11,6 +11,7 @@ import {
   windowEvents,
   windowNames,
 } from './harness.ts';
+import {failingWordIn} from './failing-words.ts';
 import {bindKey} from './key-bindings.ts';
 import {
   activeSideBar,
@@ -128,13 +129,11 @@ export async function rendering(
 export async function nothingFails(name: string): Promise<void> {
   const toasts = await notifications(name);
   for (const toast of toasts) {
-    for (const word of ['Error', 'error', 'not found', 'failed']) {
-      strictEqual(
-        toast.includes(word),
-        false,
-        `window ${name} holds a failing toast: ${toast}`,
-      );
-    }
+    strictEqual(
+      failingWordIn(toast),
+      undefined,
+      `window ${name} holds a failing toast: ${toast}`,
+    );
   }
   deepStrictEqual(recordLines('notice', name), []);
   deepStrictEqual(
