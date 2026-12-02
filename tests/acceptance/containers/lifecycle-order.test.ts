@@ -5,11 +5,18 @@ import {
   closeWindow,
   connectedToContainer,
   devContainerFolder,
+  inWindow,
   reopenInContainer,
   reopenStarted,
   waitFor,
 } from '../windows/harness.ts';
-import {dialogOf, notifications} from '../windows/renderer.ts';
+import {
+  dialogOf,
+  notifications,
+  pressEscape,
+  quickPickRows,
+  waitForQuickPick,
+} from '../windows/renderer.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
 import {
   OPENING,
@@ -42,6 +49,15 @@ function configuringOnlyAtTheEnd(
     flags[0] === false &&
     (firstShown === -1 || flags.slice(firstShown).every(Boolean))
   );
+}
+
+/** The rows of "Terminal: Switch Active Terminal" in window `name`: the terminals core lists, then the pick is closed. */
+async function switchTerminalRows(name: string): Promise<string[]> {
+  await inWindow(name, 'workbench.action.quickOpenTerm');
+  await waitForQuickPick(name, 30_000);
+  const rows = (await quickPickRows(name)).map(each => each.label.trim());
+  await pressEscape(name);
+  return rows;
 }
 
 describe('F-0415 the order of the commands and waitFor (card containers-44)', function () {
@@ -164,6 +180,29 @@ describe('F-0415 the order of the commands and waitFor (card containers-44)', fu
           labelsBefore: ['onCreate', 'updateContent'],
           toasts: [],
         },
+      );
+    } finally {
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0415 AC-35 (o35-picker, #3618): the "Configuring..." terminal is listed by Terminal: Switch Active Terminal, as core lists every terminal it shows (Editor limitation #3618: no stable option keeps a shown terminal out of the picker)', async () => {
+    const folder = devContainerFolder('c44-picker', {
+      name: 'Picker',
+      updateContentCommand: `sleep 8; ${mark('updateContent')}`,
+      postCreateCommand: `${waitSignal('go')}; ${mark('postCreate')}`,
+    });
+    try {
+      const name = await openFolderWindow(folder);
+      await reopenInContainer(name);
+      const containerId = await containerOf(folder);
+      const rows = await switchTerminalRows(name);
+      await signal(containerId, folder, 'go');
+      await untilLabels(containerId, folder, ['postCreate']);
+      await closeWindow(name);
+      deepStrictEqual(
+        rows.filter(each => each.endsWith(': Configuring...')),
+        ['1: Configuring...'],
       );
     } finally {
       await removeContainers(folder);

@@ -128,6 +128,12 @@ the rulings stays here.
     the label doesn't find that entry (athena on #737, 2026-10-19, "acceptable, no pre-pass"; athena on #1609).
     Rows: `ruling-13`.
 
+- **The "Configuring..." terminal is listed by "Terminal: Switch Active Terminal".** F-0415 AC-35 says it is not. The
+  stable extension API has no option that keeps a terminal the user can see out of that picker: `isTransient`,
+  `hideFromUser` followed by `show`, and the editor and panel locations were each measured on the pinned VSCodium, and
+  core lists every terminal it shows. Every other clause of AC-35 holds (athena on #941 and #3614; Editor limitation
+  #3618).
+
 - **When you copy a configuration from the user data folder into the workspace, the copy is made before the question
   "Delete the configuration from the user data folder?", so it stays when you choose Keep.** If the workspace already
   has a configuration, the Overwrite, Cancel or Skip question comes first, with Skip as the primary button.
