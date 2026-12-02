@@ -57,6 +57,13 @@ function userSettingsText(): string {
   }
 }
 
+/**
+ * How long the Run and Debug view must show the launch configuration, without a gap, before the row starts debugging:
+ * a window in its first second after the connect shows it before the editor's debug selection holds it, and a start in
+ * between opens the pick of a debugger instead.
+ */
+const SETTLED_MILLISECONDS = 2000;
+
 /** How long the second start waits after the first one's pick is closed, and after it itself. */
 const SECOND_START_PAUSE_MILLISECONDS = 5000;
 
@@ -188,18 +195,24 @@ describe('debugging in an SSH window (card coverage-80)', function () {
         // use; the Run and Debug view names the configuration once it is read.
         const opened = Date.now();
         await inWindow('c80-debug', 'workbench.view.debug');
+        let shownSince: number | undefined;
         await waitFor(
-          'the launch configuration to be loaded',
+          `the Run and Debug view to show the launch configuration for ${String(SETTLED_MILLISECONDS / 1000)} s running`,
           async () => {
             const page = await pageText('c80-debug');
             const position = page.indexOf('Run app');
-            if (position >= 0 && configurationSeen.snippet === '') {
+            if (position < 0) {
+              shownSince = undefined;
+              return false;
+            }
+            if (configurationSeen.snippet === '') {
               configurationSeen.snippet = page.slice(
                 Math.max(0, position - 60),
                 position + 80,
               );
             }
-            return position >= 0;
+            shownSince ??= Date.now();
+            return Date.now() - shownSince >= SETTLED_MILLISECONDS;
           },
           60_000,
         );
