@@ -460,6 +460,82 @@ describe('F-0415 the command forms, the failures and the metadata (card containe
     }
   });
 
+  it('F-0415 AC-23 (c23): a process an in-container command backgrounds, with & or with nohup, does not outlive the command, unlike one backgrounded by a plain docker exec', async () => {
+    const folder = devContainerFolder('c44-background', {
+      name: 'Background',
+      onCreateCommand: 'sleep 301 & nohup sleep 302 >/dev/null 2>&1 &',
+      updateContentCommand: mark('updateContent'),
+    });
+    try {
+      const name = await openFolderWindow(folder);
+      await reopenInContainer(name);
+      const containerId = await containerOf(folder);
+      await untilLabels(containerId, folder, ['updateContent']);
+      await docker('exec', '-d', containerId, 'sleep', '303');
+      // The engine ends a command's children within 15 s of the command, on every client: the row polls once a
+      // second until both are gone, and a survivor is named with its group, session and terminal and the wait.
+      function lineOf(listing: string, command: string): string[] | undefined {
+        return listing
+          .split('\n')
+          .map(line => line.trim().split(/\s+/))
+          .find(
+            fields =>
+              fields.length >= 7 && fields.slice(6).join(' ') === command,
+          );
+      }
+      function listed(listing: string, command: string): boolean {
+        return lineOf(listing, command) !== undefined;
+      }
+      const started = Date.now();
+      let table = await docker(
+        'exec',
+        containerId,
+        'ps',
+        '-o',
+        'pid,ppid,pgid,sid,stat,tty,args',
+      );
+      const children = ['sleep 301', 'sleep 302'];
+      for (;;) {
+        const alive = children.filter(child => listed(table, child));
+        if (alive.length === 0) {
+          break;
+        }
+        const waitedMilliseconds = Date.now() - started;
+        if (waitedMilliseconds >= 15_000) {
+          const waited = String(Math.round(waitedMilliseconds / 100) / 10);
+          const survivors = alive.map(child => {
+            const fields = lineOf(table, child);
+            return fields === undefined
+              ? child
+              : `${child} (pgid ${String(fields[2])}, sid ${String(fields[3])}, tty ${String(fields[5])})`;
+          });
+          throw new Error(
+            `the command's background children had not ended after ${waited} s of polling: ${survivors.join('; ')}`,
+          );
+        }
+        await new Promise(resolve => setTimeout(resolve, 1_000));
+        table = await docker(
+          'exec',
+          containerId,
+          'ps',
+          '-o',
+          'pid,ppid,pgid,sid,stat,tty,args',
+        );
+      }
+      await closeWindow(name);
+      deepStrictEqual(
+        {
+          ampersand: listed(table, 'sleep 301'),
+          nohup: listed(table, 'sleep 302'),
+          plainExec: listed(table, 'sleep 303'),
+        },
+        {ampersand: false, nohup: false, plainExec: true},
+      );
+    } finally {
+      await removeContainers(folder);
+    }
+  });
+
   it('F-0415 AC-30 (c30): an array entry run without a shell and an entry with spaces in its name run, with remoteEnv present and the entry named unchanged in the log, and an empty string, array and object cause no error and no Running line while a later command still runs', async () => {
     const folder = devContainerFolder('c44-odd-forms', {
       name: 'Odd Forms',
