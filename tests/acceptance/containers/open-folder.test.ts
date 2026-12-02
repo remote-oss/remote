@@ -21,7 +21,9 @@ import {
   statusItem,
   waitForDialog,
   windowTitle,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
+import {engineSuffix} from '../windows/platform-forms.ts';
 
 /**
  * Opens a local window on a folder of its own and gives its name. The rows start from a window with a folder because
@@ -58,12 +60,12 @@ describe('Open Folder in Container (card containers-17)', function () {
     deepStrictEqual(
       {
         remoteName: (await windowState('open-b')).remoteName,
-        title: await windowTitle('open-b'),
+        title: withoutAdministratorMark(await windowTitle('open-b')),
         containerCount: (await devContainersOf(folder)).length,
       },
       {
         remoteName: 'dev-container',
-        title: '[open-b [Dev Container: Open B]]',
+        title: `[open-b [Dev Container: Open B${engineSuffix()}]]`,
         containerCount: 1,
       },
     );
@@ -72,7 +74,7 @@ describe('Open Folder in Container (card containers-17)', function () {
   it('F-0403 AC-13 (open-again): picking the folder the container window shows changes nothing', async () => {
     const folder = `${variable('HARNESS_RUN_FOLDER')}/open-b`;
     const before = {
-      title: await windowTitle('open-b'),
+      title: withoutAdministratorMark(await windowTitle('open-b')),
       indicator: await indicatorOf('open-b'),
       centre: await notificationCentre('open-b'),
     };
@@ -82,7 +84,7 @@ describe('Open Folder in Container (card containers-17)', function () {
     await new Promise(resolve => setTimeout(resolve, 5000));
     deepStrictEqual(
       {
-        title: await windowTitle('open-b'),
+        title: withoutAdministratorMark(await windowTitle('open-b')),
         indicator: await indicatorOf('open-b'),
         centre: await notificationCentre('open-b'),
         containerCount: (await devContainersOf(folder)).length,
@@ -95,13 +97,13 @@ describe('Open Folder in Container (card containers-17)', function () {
   it('F-0403 AC-14: Escape in the folder dialog leaves the window as it was and makes no container', async () => {
     const folder = devContainerFolder('open-escape');
     const empty = await startWindow('open-escape-from');
-    const title = await windowTitle(empty);
+    const title = withoutAdministratorMark(await windowTitle(empty));
     const running = startOpenFolder(empty);
     await cancelFolderDialog(empty);
     await running;
     deepStrictEqual(
       {
-        title: await windowTitle(empty),
+        title: withoutAdministratorMark(await windowTitle(empty)),
         remoteName: (await windowState(empty)).remoteName,
         containers: await devContainersOf(folder),
       },
@@ -167,7 +169,7 @@ describe('Open Folder in Container (card containers-17)', function () {
       await connectedToContainer('c74-removed-b');
       const restored = {
         remoteName: (await windowState('c74-removed-b')).remoteName,
-        title: await windowTitle('c74-removed-b'),
+        title: withoutAdministratorMark(await windowTitle('c74-removed-b')),
         created: (await devContainersOf(other)).length,
       };
       await closeWindow('c74-removed-b');
@@ -185,7 +187,7 @@ describe('Open Folder in Container (card containers-17)', function () {
           },
           restored: {
             remoteName: 'dev-container',
-            title: '[c74-removed-b [Dev Container: Removed B]]',
+            title: `[c74-removed-b [Dev Container: Removed B${engineSuffix()}]]`,
             created: 1,
           },
         },
