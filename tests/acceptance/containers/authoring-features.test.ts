@@ -15,6 +15,7 @@ import {
 } from '../windows/harness.ts';
 import {
   acceptQuickPick,
+  allQuickPickRows,
   chooseQuickPickRow,
   clickQuickPickRow,
   clearQuickPickInput,
@@ -138,7 +139,7 @@ describe('Select Features in the wizard (card containers-88)', function () {
     await withWindow('f88-owners', {}, async window => {
       await startedWith(window, 'bare-lab');
       await screenWith(window, FEATURES);
-      const rows = await detailedQuickPickRows(window);
+      const rows = await allQuickPickRows(window);
       deepStrictEqual(
         [GIT_FEATURE, 'Add Community Tool', LAB_OPTIONS].map(label =>
           rows
@@ -157,13 +158,18 @@ describe('Select Features in the wizard (card containers-88)', function () {
     });
   });
 
-  it('F-0804 AC-3, AC-4 (filter): typing filters by label only, so an owner matches nothing, a word of a label keeps its Features, and a reference matches nothing and adds no row', async () => {
+  it('F-0804 AC-3, AC-4, AC-30, F-0807 AC-12 (filter): typing filters by label and second-line sentence, so an owner matches nothing, a word of a label keeps its Features, a fragment of one sentence lists that Feature alone, and a reference matches nothing', async () => {
     await withWindow('f88-filter', {}, async window => {
       await startedWith(window, 'bare-lab');
       await screenWith(window, FEATURES);
-      const all = await listedLabels(window);
+      const all = await allQuickPickRows(window);
       const seen: string[][] = [];
-      for (const typed of ['remote-oss-run', 'Lab', 'ghcr.io/x/y']) {
+      for (const typed of [
+        'remote-oss-run',
+        'Lab',
+        'every shape of option',
+        'ghcr.io/x/y',
+      ]) {
         await typeInQuickPick(window, typed);
         await new Promise(resolve => setTimeout(resolve, 1000));
         seen.push(await listedLabels(window));
@@ -172,7 +178,36 @@ describe('Select Features in the wizard (card containers-88)', function () {
         seen.map(labels => labels.toSorted()),
         [
           [],
-          all.filter(label => label.toLowerCase().includes('lab')).toSorted(),
+          all
+            .filter(entry =>
+              `${entry.label} ${entry.detail}`.toLowerCase().includes('lab'),
+            )
+            .map(entry => entry.label)
+            .toSorted(),
+          [LAB_OPTIONS],
+          [],
+        ],
+      );
+    });
+  });
+
+  it('F-0807 AC-10, F-0804 AC-30 (second-line): a Feature with a sentence shows it on its row’s second line, which is never its owner’s login', async () => {
+    await withWindow('f88-detail', {}, async window => {
+      await startedWith(window, 'bare-lab');
+      await screenWith(window, FEATURES);
+      const rows = await allQuickPickRows(window);
+      function detailOf(label: string): string | undefined {
+        return rows.find(entry => entry.label === label)?.detail;
+      }
+      deepStrictEqual(
+        [
+          detailOf(LAB_OPTIONS),
+          detailOf('Lab Plain'),
+          rows.filter(entry => entry.detail === entry.description),
+        ],
+        [
+          "The acceptance run's own Feature with every shape of option.",
+          "The acceptance run's own Feature with no options.",
           [],
         ],
       );

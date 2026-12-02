@@ -12,6 +12,8 @@ import {openFolderWindow} from '../windows/folder-windows.ts';
 import {backLabel} from '../windows/platform-forms.ts';
 import {
   acceptQuickPick,
+  allQuickPickChecks,
+  allQuickPickRows,
   clearQuickPickInput,
   detailedQuickPickRows,
   dialogOf,
@@ -246,29 +248,47 @@ describe('Configure Container Features: the pick and the write (card containers-
     );
   });
 
-  it('F-0807 AC-10, AC-12 (reading-1971-picker-is-f0804s): the pre-checked item is checked and counted, typing narrows the list to the items whose label matches, and a text that only the raw reference holds matches no item', async () => {
+  it('F-0807 AC-10, AC-12, F-0804 AC-30 (c150-filter): the pre-checked item is checked and counted, typing narrows the list to the items whose label or second-line sentence matches, a fragment of one sentence lists that item alone, and an owner login or a reference matches no item', async () => {
     const listed = JSON.stringify({
       features: {[`${idOf(GIT_LABEL)}:1.2`]: {}},
     });
     await withPick('c150-filter', listed, async window => {
       const checks = await quickPickChecks(window);
       const counter = (await quickPickChrome(window)).counter;
-      await typeInQuickPick(window, 'common');
-      await new Promise(resolve => setTimeout(resolve, 700));
-      const narrowed = (await quickPickRows(window)).map(each => each.label);
-      await clearQuickPickInput(window);
-      await typeInQuickPick(window, 'ghcr.io/devcontainers');
-      await new Promise(resolve => setTimeout(resolve, 700));
-      const byReference = (await quickPickRows(window)).map(each => each.label);
+      const everything = await allQuickPickRows(window);
+      function matching(typed: string): string[] {
+        return everything
+          .filter(
+            entry =>
+              entry.label.toLowerCase().includes(typed) ||
+              entry.detail.toLowerCase().includes(typed),
+          )
+          .map(entry => entry.label);
+      }
+      const narrowedBy: string[][] = [];
+      for (const typed of [
+        'common',
+        'every shape of option',
+        'remote-oss-run',
+        'ghcr.io/devcontainers',
+      ]) {
+        await clearQuickPickInput(window);
+        await typeInQuickPick(window, typed);
+        await new Promise(resolve => setTimeout(resolve, 700));
+        narrowedBy.push((await quickPickRows(window)).map(each => each.label));
+      }
       await pressEscape(window);
       deepStrictEqual(
         [
           checks.filter(each => each.checked).map(each => labelOf(each.label)),
           counter,
-          narrowed,
-          byReference,
+          narrowedBy.map(labels => labels.toSorted()),
         ],
-        [[GIT_LABEL], '1 Selected', [COMMON], []],
+        [
+          [GIT_LABEL],
+          '1 Selected',
+          [matching('common').toSorted(), [LAB_LABEL], [], []],
+        ],
       );
     });
   });
@@ -556,7 +576,7 @@ describe('Configure Container Features: the pick and the write (card containers-
         4,
       ),
       async window => {
-        const checks = await quickPickChecks(window);
+        const checks = await allQuickPickChecks(window);
         await pressEscape(window);
         checkedAgain = checks
           .filter(each => each.checked)

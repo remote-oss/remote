@@ -273,6 +273,49 @@ describe('the template catalogue (card containers-77)', () => {
     );
   });
 
+  it('F-0807 AC-10, F-0804 AC-30: a Feature carries the sentence of its index entry, and none when the entry has no sentence, one that is no text or an empty one', () => {
+    const result = parseCatalogue(
+      JSON.stringify({
+        collections: [
+          {
+            features: [
+              {
+                id: 'ghcr.io/x/features/with',
+                version: '1.0.0',
+                name: 'With',
+                description: 'Installs the tool.',
+              },
+              {id: 'ghcr.io/x/features/none', version: '1.0.0', name: 'None'},
+              {
+                id: 'ghcr.io/x/features/number',
+                version: '1.0.0',
+                name: 'Number',
+                description: 7,
+              },
+              {
+                id: 'ghcr.io/x/features/empty',
+                version: '1.0.0',
+                name: 'Empty',
+                description: '',
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    deepStrictEqual(
+      result.kind === 'catalogue'
+        ? result.features.map(each => [each.name, each.description])
+        : [],
+      [
+        ['With', 'Installs the tool.'],
+        ['None', undefined],
+        ['Number', undefined],
+        ['Empty', undefined],
+      ],
+    );
+  });
+
   it('F-0804 BR-1: one index gives the templates and the Features, in the index’s order, and an entry without a text id, name and version is skipped', () => {
     const result = parseCatalogue(
       JSON.stringify({

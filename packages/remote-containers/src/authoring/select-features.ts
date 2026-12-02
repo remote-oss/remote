@@ -1,7 +1,8 @@
 /**
  * @fileoverview The stage of the wizard that asks which Features to install: one multi-select screen over the
- * catalogue's Features, sorted by label, with nothing checked unless the user comes back to it. Finish and OK both end it
- * with what is checked; they differ in the mode they leave for the stages after it.
+ * catalogue's Features, sorted by label, each with its owner and its sentence on a second line, and with nothing checked
+ * unless the user comes back to it. Finish and OK both end it with what is checked; they differ in the mode they leave
+ * for the stages after it.
  */
 
 import type {Translate} from '../surfaces/engine-dialogs.ts';
@@ -85,11 +86,15 @@ export async function askFeatures(
       title: text(ports.quick.translate, FEATURE_TEMPLATES.S301),
       placeholder: text(ports.quick.translate, FEATURE_TEMPLATES.S308),
       finishButton: true,
+      matchOnDetail: true,
       ...(ports.withoutBack === true ? {withoutBack: true as const} : {}),
       items: listed.map(feature => ({
         key: featureKeyOf(feature),
         label: feature.name,
         ...(feature.owner === undefined ? {} : {description: feature.owner}),
+        ...(feature.description === undefined
+          ? {}
+          : {detail: feature.description}),
         checked: kept.has(featureKeyOf(feature)),
         verified: feature.owner === VERIFIED_OWNER,
       })),

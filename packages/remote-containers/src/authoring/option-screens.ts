@@ -19,6 +19,8 @@ const SCREEN_TEMPLATES = {
 export interface OptionRow {
   label: string;
   description?: string;
+  /** The second line of the row. */
+  detail?: string;
   /** Shown whatever the user typed, as the row for typed text is. */
   alwaysShow?: boolean;
   /** The value the row stands for: a listed value, the typed text of the custom row, or a boolean's key. */
@@ -94,6 +96,8 @@ interface BooleanItem {
   key: string;
   label: string;
   description?: string;
+  /** The sentence on the second line of the row. */
+  detail?: string;
   checked: boolean;
   /** Carries the verified icon. */
   verified?: boolean;
@@ -112,6 +116,8 @@ export interface BooleanScreen {
   keepOpen?: true;
   /** True for a screen that starts with no row focused. */
   unfocused?: true;
+  /** True on Select Features: the filter also matches the second line of a row, never its description. */
+  matchOnDetail?: true;
 }
 
 /** What a boolean screen ends with. */
@@ -303,11 +309,13 @@ export function pickBooleans(
         ...(item.description === undefined
           ? {}
           : {description: item.description}),
+        ...(item.detail === undefined ? {} : {detail: item.detail}),
         ...(item.verified === true ? {iconPath: ports.verifiedIcon} : {}),
         value: item.key,
       }));
       picker.title = screen.title;
       picker.placeholder = screen.placeholder;
+      picker.matchOnDetail = screen.matchOnDetail === true;
       picker.canSelectMany = true;
       if (screen.keepOpen === true) {
         picker.ignoreFocusOut = true;

@@ -25,23 +25,30 @@ function featureOf(
   name: string,
   owner: string | undefined,
   version = '1.0.0',
+  description?: string,
 ): CatalogueFeature {
   return {
     id: `ghcr.io/x/features/${name.toLowerCase().replaceAll(' ', '-')}`,
     version,
     name,
     ...(owner === undefined ? {} : {owner}),
+    ...(description === undefined ? {} : {description}),
     options: {},
   };
 }
 
 const FEATURES = [
-  featureOf('Lab Options', 'remote-oss-run'),
-  featureOf('Git', 'devcontainers', '1.3.2'),
+  featureOf('Lab Options', 'remote-oss-run', '1.0.0', 'Options for the lab.'),
+  featureOf('Git', 'devcontainers', '1.3.2', 'Installs Git from a package.'),
   featureOf('apt-get packages', 'someone'),
-  featureOf('Docker (Docker-in-Docker)', 'devcontainers', '2.12.0'),
-  featureOf('Lab Plain', 'remote-oss-run'),
-  featureOf('Unowned', undefined, '10.1.0'),
+  featureOf(
+    'Docker (Docker-in-Docker)',
+    'devcontainers',
+    '2.12.0',
+    'Runs a nested engine.',
+  ),
+  featureOf('Lab Plain', 'remote-oss-run', '1.0.0', 'A plain lab Feature.'),
+  featureOf('Unowned', undefined, '10.1.0', 'Has no owner at all.'),
   featureOf('Lookalike', 'devcontainers-community'),
 ];
 
@@ -144,11 +151,27 @@ describe('Select Features (card containers-88)', () => {
     );
   });
 
-  it('F-0804 BR-5, AC-3: filtering matches the label only, so neither the description nor the detail is searched', async () => {
+  it('F-0804 BR-5, AC-30, F-0807 AC-12: filtering matches the label and the second-line sentence, and never the description, so an owner login matches nothing', async () => {
     const {screen} = await asked(pressEscape);
     deepStrictEqual(
       [screen?.matchOnDescription, screen?.matchOnDetail],
-      [false, false],
+      [false, true],
+    );
+  });
+
+  it('F-0807 AC-10, F-0804 AC-2: a Feature with a sentence shows it as its second line, with no owner login in it, and a Feature without one shows none', async () => {
+    const {screen} = await asked(pressEscape);
+    deepStrictEqual(
+      screen?.items.map(each => [each.label, each.detail]),
+      [
+        ['apt-get packages', undefined],
+        ['Docker (Docker-in-Docker)', 'Runs a nested engine.'],
+        ['Git', 'Installs Git from a package.'],
+        ['Lab Options', 'Options for the lab.'],
+        ['Lab Plain', 'A plain lab Feature.'],
+        ['Lookalike', undefined],
+        ['Unowned', 'Has no owner at all.'],
+      ],
     );
   });
 

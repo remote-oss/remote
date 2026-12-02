@@ -4976,16 +4976,64 @@ export async function quickPickChecks(
   );
 }
 
-/** Clicks the checkbox of the row labelled `label` of the multi-select quick pick open in window `name`. */
+/**
+ * The rows of the multi-select quick pick open in window `name` with the state of each one's checkbox, all of them in
+ * list order: the list renders only the rows near its focus, so the read moves the focus down with the arrow key, as
+ * the list shows its next rows, until it has met every row. The focus is where the read leaves it.
+ */
+export async function allQuickPickChecks(
+  name: string,
+): Promise<Array<{label: string; checked: boolean}>> {
+  return evaluate<Array<{label: string; checked: boolean}>>(
+    name,
+    `(async () => {
+      const list = document.querySelector('${QUICK_WIDGET} .quick-input-list .monaco-list');
+      const read = () => [...document.querySelectorAll('${QUICK_WIDGET} .quick-input-list .monaco-list-row[role=checkbox]')].map(row => ({
+        position: Number(row.getAttribute('aria-posinset')),
+        label: row.getAttribute('aria-label') ?? '',
+        checked: row.getAttribute('aria-checked') === 'true',
+      }));
+      const key = () => list.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', code: 'ArrowDown', keyCode: 40, which: 40, bubbles: true, cancelable: true}));
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      const setSize = Number(document.querySelector('${QUICK_WIDGET} .quick-input-list .monaco-list-row')?.getAttribute('aria-setsize') ?? 0);
+      const seen = new Map();
+      for (const row of read()) {
+        seen.set(row.position, row);
+      }
+      for (let step = 0; seen.size < setSize && step < setSize + 20; step += 1) {
+        key();
+        await wait(32);
+        for (const row of read()) {
+          seen.set(row.position, row);
+        }
+      }
+      return [...seen.values()].sort((left, right) => left.position - right.position).map(row => ({label: row.label, checked: row.checked}));
+    })()`,
+  );
+}
+
+/**
+ * Clicks the checkbox of the row labelled `label` of the multi-select quick pick open in window `name`. A row the list
+ * has not rendered yet, as one further down a list of rows with a second line is, is revealed with the pick's arrow key,
+ * which is how the list shows its next rows; a row that is rendered is clicked without any key.
+ */
 export async function toggleQuickPickRow(
   name: string,
   label: string,
 ): Promise<void> {
   await evaluate<null>(
     name,
-    `(() => {
-      const row = [...document.querySelectorAll('${QUICK_WIDGET} .quick-input-list .monaco-list-row[role=checkbox]')].find(each => each.querySelector('.label-name')?.textContent === ${JSON.stringify(label)});
-      row.querySelector('.monaco-custom-toggle').click();
+    `(async () => {
+      const list = document.querySelector('${QUICK_WIDGET} .quick-input-list .monaco-list');
+      const find = () => [...document.querySelectorAll('${QUICK_WIDGET} .quick-input-list .monaco-list-row[role=checkbox]')].find(each => each.querySelector('.label-name')?.textContent === ${JSON.stringify(label)});
+      const key = () => list.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', code: 'ArrowDown', keyCode: 40, which: 40, bubbles: true, cancelable: true}));
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      const setSize = Number(document.querySelector('${QUICK_WIDGET} .quick-input-list .monaco-list-row')?.getAttribute('aria-setsize') ?? 0);
+      for (let step = 0; find() === undefined && step < setSize; step += 1) {
+        key();
+        await wait(32);
+      }
+      find().querySelector('.monaco-custom-toggle').click();
       return null;
     })()`,
   );
