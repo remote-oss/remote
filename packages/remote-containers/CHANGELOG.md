@@ -1,5 +1,9 @@
 # Changelog
 
+## Next release
+
+- **New setting `remote.serverDownloadRedirectHosts`:** list extra hosts that a VS Code Server download may be redirected to, in your user settings, instead of editing the editor's `product.json`.
+
 ## 0.1.1
 
 - **Closing a window no longer stops a container that another window still uses.** When a window closed, Dev Containers

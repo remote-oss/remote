@@ -2627,6 +2627,9 @@ export async function activate(
           serverDownloadFolder: configuration.get(
             settings.serverDownloadFolder.id,
           ),
+          serverDownloadRedirectHosts: configuration.inspect(
+            settings.serverDownloadRedirectHosts.id,
+          )?.globalValue,
           cacheVolume: () =>
             cacheVolumeOf(
               configuration.inspect(settings.cacheVolume.id)?.globalValue,
@@ -2708,6 +2711,7 @@ export async function activate(
             profile,
             override: serverSettings.serverDownloadBaseUrl,
             downloadFolder: serverSettings.serverDownloadFolder,
+            redirectHosts: serverSettings.serverDownloadRedirectHosts,
             temporaryFolder: os.tmpdir(),
             store: acceptances,
             modal,

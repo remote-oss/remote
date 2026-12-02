@@ -9,7 +9,7 @@ import {mkdir} from 'node:fs/promises';
 import path from 'node:path';
 import {Readable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
-import {redirectAllows} from 'lib-product';
+import {type RedirectRule, redirectAllows} from 'lib-product';
 import type {DownloadPort, DownloadRequest, DownloadResult} from './ports.ts';
 
 /** The one HTTP call the download makes: a GET that follows no redirect by itself. */
@@ -24,6 +24,13 @@ export type HttpGet = (
 
 const MAXIMUM_REDIRECTS = 10;
 
+/** What a refusal adds when the rule names the user's setting: where the host would be allowed. */
+function refusalHint(rule: RedirectRule): string {
+  return rule.kind === 'hosts' && rule.settingKey !== undefined
+    ? ` (not in the product's hosts or ${rule.settingKey})`
+    : '';
+}
+
 /** The final response of a download and the address it came from, following redirects only to hosts the rule allows. */
 async function finalResponse(
   httpGet: HttpGet,
@@ -34,7 +41,9 @@ async function finalResponse(
   for (let redirects = 0; redirects <= MAXIMUM_REDIRECTS; redirects++) {
     const {hostname, protocol} = new URL(address);
     if (!redirectAllows(request.redirect, hostname)) {
-      return {refused: `redirected to ${hostname}`};
+      return {
+        refused: `redirected to ${hostname}${refusalHint(request.redirect)}`,
+      };
     }
     if (protocol !== firstProtocol && protocol === 'http:') {
       return {refused: `redirected to ${hostname} over http`};
