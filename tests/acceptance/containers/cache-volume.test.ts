@@ -1129,7 +1129,7 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
     );
   });
 
-  it('F-0419 AC-42 (c105-reference-cache): a package of the same version in the reference’s folder is left alone, our file appears in the shared cache folder, and the container’s entry does not link into the reference’s folder', async () => {
+  it('F-0419 AC-42 (c105-reference-cache): a package of the same version in the reference’s folder is left alone, our file appears in the shared cache folder, and the container’s entry is its own copy, no link into the reference’s folder (ruling-3604-extension-cache)', async () => {
     await noVscodeVolume();
     const first = extensionFolder('c105-ref-a', CACHED_EXTENSION);
     const second = extensionFolder('c105-ref-b', CACHED_EXTENSION);
@@ -1172,7 +1172,7 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
         },
         {
           ourFile: true,
-          link: `${sharedCacheFolder()}/${file}`,
+          link: '',
           referenceUnchanged: true,
         },
       );

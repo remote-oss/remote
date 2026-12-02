@@ -353,7 +353,12 @@ describe("C10's root step for the vscode volume (card containers-25)", function 
     await clearVolume();
     const {applicationName, commit, serverApplicationName} = productOf();
     const serverFolder = serverFolderOf();
-    const platformFolder = `${serverFolder}/bin/linux-${process.arch}`;
+    const libc = (
+      await onVolume(
+        'ls /lib/ld-musl-* >/dev/null 2>&1 && echo alpine || echo linux',
+      )
+    ).trim();
+    const platformFolder = `${serverFolder}/bin/${libc}-${process.arch}`;
     const tree = `${platformFolder}/${commit}`;
     const cache = `/vscode/extensionsCache-${applicationName}`;
     const launcher = `${tree}/bin/${serverApplicationName}`;
