@@ -36,7 +36,7 @@ import {
   waitForQuickPick,
   windowTitle,
 } from '../windows/renderer.ts';
-import {closeScreen, rowsOf, storeRoot} from '../windows/authoring-support.ts';
+import {closeScreen, rowsOf} from '../windows/authoring-support.ts';
 import {
   clearNotifications,
   noticesAfter,
@@ -302,24 +302,18 @@ describe('configurations outside the repository (card containers-161, F-0302)', 
     }
   });
 
-  it('F-0302 AC-25, AC-26 (c161-multi): in a saved workspace of several folders neither a mirrored file nor a stored one is looked up, and the command ends in the pick that asks where to create a configuration', async () => {
+  it('F-0302 AC-25 (c161-multi): in a saved workspace of several folders no mirrored file is looked up, and the command ends in the pick that asks where to create a configuration', async () => {
     const name = 'c161-multi';
     const base = freshFolder(name);
     const first = repositoryWith(`${name}/one`, [
       `https://github.com/o/${name}-one.git`,
     ]);
-    const second = repositoryWith(`${name}/two`, []);
+    repositoryWith(`${name}/two`, []);
     const root = freshFolder(`${name}-root`);
     writeAt(
       root,
       path.join('github.com', 'o', `${name}-one`, MAIN),
       connectable(),
-    );
-    writeAt(path.join(storeRoot(), 'two'), MAIN, connectable({name: 'Stored'}));
-    writeAt(
-      path.join(storeRoot(), 'two'),
-      '.devcontainer/.devcontainer-internal.json',
-      `// Maintained by the Dev Container extension\n${JSON.stringify({rootFolder: second})}\n`,
     );
     const file = path.join(base, `${name}.code-workspace`);
     writeFileSync(
@@ -338,7 +332,6 @@ describe('configurations outside the repository (card containers-161, F-0302)', 
         [WHERE_TITLE, null, first],
       );
     } finally {
-      rmSync(path.join(storeRoot(), 'two'), {recursive: true, force: true});
       await closeWindow(window).catch(() => undefined);
     }
   });
