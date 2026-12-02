@@ -3,6 +3,7 @@ import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {parse as parseYaml} from 'yaml';
 import {
+  codeOwnerProblems,
   actionPublicationProblems,
   cliArchivesCacheProblems,
   confinedSecretProblems,
@@ -635,6 +636,36 @@ describe('check-workflow-tokens: the two doors that publish (ADR-0017, option A)
     ];
   }
 
+  /** The lines of a job in `environment` that checks out the `sparse` paths (the whole repository when none), then runs `command`. */
+  function checksOut(
+    sparse: string[] | undefined,
+    command: string,
+    environment: string,
+    more: string[] = [],
+  ): string[] {
+    return [
+      `environment: ${environment}`,
+      ...more,
+      'steps:',
+      `  - uses: actions/checkout@${'c'.repeat(40)}`,
+      ...(sparse === undefined
+        ? []
+        : [
+            '    with:',
+            '      sparse-checkout: |',
+            ...sparse.map(entry => `        ${entry}`),
+          ]),
+      `  - run: ${command}`,
+    ];
+  }
+
+  /** Writes `files`, each a repository path and its text, into the workspace. */
+  function writeAll(files: Record<string, string>): void {
+    for (const [file, text] of Object.entries(files)) {
+      workspace.write(file, text);
+    }
+  }
+
   beforeEach(() => {
     workspace = new TemporaryWorkspace('check-publication');
   });
@@ -644,6 +675,7 @@ describe('check-workflow-tokens: the two doors that publish (ADR-0017, option A)
   });
 
   it("the repository's check reads the two doors: a workflow's job that publishes outside its environment, and a composite action that reads the token", () => {
+    workspace.write('.github/CODEOWNERS', '.github/ @owner\n');
     workspace.write(
       RELEASE,
       jobsWorkflow({publish: runs(OVSX, 'publish-prerelease')}),
@@ -868,6 +900,197 @@ describe('check-workflow-tokens: the two doors that publish (ADR-0017, option A)
           ['build', 'none', false],
           ['publish', 'publish-prerelease', true],
         ],
+      ],
+    );
+  });
+
+  it('passes the files a publishing job loads when each has a code owner, and reads no job that holds no credential', () => {
+    writeAll({
+      '.github/CODEOWNERS':
+        '# owners\n\n.github/** @owner\ntools/publish/package.json @owner\ntools/**/*.ts @owner\n',
+      'tools/publish/package.json': '{}',
+      'tools/publish/node_modules/ovsx/index.js': '',
+      'tools/check.ts': "import {one} from './lib/one.ts';\n",
+      'tools/lib/one.ts': "import './two.ts';\nexport const one = 1;\n",
+      'tools/lib/two.ts': "await import('../check.ts');\n",
+    });
+    deepStrictEqual(
+      codeOwnerProblems(
+        workspace.root,
+        PRERELEASE,
+        jobsWorkflow({
+          build: checksOut(undefined, 'node tools/unowned.ts', 'none'),
+          publish: checksOut(
+            ['tools/publish', 'tools/check.ts', 'tools/lib'],
+            'node tools/check.ts --flag',
+            'publish-prerelease',
+            ['permissions: {id-token: write}'],
+          ),
+        }),
+      ),
+      [],
+    );
+  });
+
+  it("names each file a publishing job loads that no code owner covers: a folder's file, an import at any depth, a script that isn't there, and an action", () => {
+    writeAll({
+      '.github/CODEOWNERS':
+        '.github/workflows/** @owner\ntools/check.ts @owner\n',
+      '.github/actions/setup/action.yml':
+        'runs:\n  using: composite\n  steps:\n    - uses: ./.github/actions/setup\n',
+      'tools/publish/package.json': '{}',
+      'tools/publish/node_modules/ovsx/index.js': '',
+      'tools/check.ts': "import {one} from './lib/one.ts';\n",
+      'tools/lib/one.ts': "import './two.ts';\nexport const one = 1;\n",
+      'tools/lib/two.ts': "await import('../check.ts');\n",
+    });
+    deepStrictEqual(
+      codeOwnerProblems(
+        workspace.root,
+        RELEASE,
+        jobsWorkflow({
+          publish: [
+            ...checksOut(
+              ['tools/publish'],
+              'node tools/check.ts && node --no-warnings tools/gone.mjs',
+              'publish',
+            ),
+            '  - uses: ./.github/actions/setup',
+            '  - uses: ./.github/actions/gone',
+            `  - run: ${OVSX}`,
+          ],
+        }),
+      ),
+      [
+        '.github/actions/gone',
+        '.github/actions/setup/action.yml',
+        'tools/gone.mjs',
+        'tools/lib/one.ts',
+        'tools/lib/two.ts',
+        'tools/publish/package.json',
+      ].map(
+        file =>
+          `${RELEASE}: job publish loads ${file}, which no line of .github/CODEOWNERS gives an owner`,
+      ),
+    );
+  });
+
+  it('fails a publishing job that checks out the whole repository, through a workflow it calls and beside a checkout of named paths', () => {
+    writeAll({
+      '.github/CODEOWNERS':
+        '.github/workflows/prerelease.yml @owner\n.github/workflows/called.yml @owner\ntools/publish/ @owner\n',
+      '.github/workflows/called.yml': jobsWorkflow({
+        again: ['uses: ./.github/workflows/called.yml'],
+        gone: ['uses: ./.github/workflows/gone.yml'],
+        publish: [
+          ...checksOut(['tools/publish'], OVSX, 'publish-prerelease'),
+          `  - uses: actions/checkout@${'c'.repeat(40)}`,
+        ],
+      }),
+    });
+    deepStrictEqual(
+      codeOwnerProblems(
+        workspace.root,
+        PRERELEASE,
+        jobsWorkflow({publish: ['uses: ./.github/workflows/called.yml']}),
+      ),
+      [
+        `${PRERELEASE}: job publish checks out the whole repository, which no code owner can cover; name its paths`,
+        `${PRERELEASE}: job publish loads .github/workflows/gone.yml, which no line of .github/CODEOWNERS gives an owner`,
+      ],
+    );
+  });
+
+  it('reads the code owners as gitignore does: anchored or at any depth, the wildcards, a folder, a comment, an owner-less line that takes the owner away, and the last match', () => {
+    const files = [
+      '#draft.md',
+      'deep/in/notes.yml',
+      'docs/a/b/x1.md',
+      'docs/x2.md',
+      'docs/xyz.md',
+      'lib/a+b.ts',
+      'lib/aab.ts',
+      'nested/tools/x.ts',
+      'other.ts',
+      'src/a.ts',
+      'src/deep/b.ts',
+      'tools/a.ts',
+      'tools/generated/g.ts',
+      'tools/generated/kept.ts',
+    ];
+    writeAll({
+      '.github/CODEOWNERS': [
+        '#draft.md @owner',
+        '*.yml @owner',
+        'src/*.ts @owner',
+        '/tools/ @owner',
+        'tools/generated/',
+        'tools/generated/kept.ts @owner',
+        'docs/**/x?.md @owner',
+        '**/a+b.ts @owner',
+      ].join('\n'),
+      ...Object.fromEntries(files.map(file => [file, ''])),
+    });
+    deepStrictEqual(
+      codeOwnerProblems(
+        workspace.root,
+        RELEASE,
+        jobsWorkflow({
+          verify: checksOut(files, 'echo "$TOKEN"', 'publish', [
+            'env:',
+            '  TOKEN: ${{ secrets.OVSX_PAT }}',
+          ]),
+        }),
+      ).map(problem => / loads (\S+), /.exec(problem)?.[1]),
+      [
+        '#draft.md',
+        'docs/xyz.md',
+        'lib/aab.ts',
+        'nested/tools/x.ts',
+        'other.ts',
+        'src/deep/b.ts',
+        'tools/generated/g.ts',
+      ],
+    );
+  });
+
+  it('owns nothing when there is no code owners file, the workflow itself included, for a job that holds id-token alone', () => {
+    deepStrictEqual(
+      codeOwnerProblems(
+        workspace.root,
+        PRERELEASE,
+        jobsWorkflow({
+          publish: checksOut(
+            ['tools/sign.ts'],
+            'node tools/sign.ts',
+            'publish-prerelease',
+            ['permissions: {id-token: write}'],
+          ),
+        }),
+      ),
+      [PRERELEASE, 'tools/sign.ts'].map(
+        file =>
+          `${PRERELEASE}: job publish loads ${file}, which no line of .github/CODEOWNERS gives an owner`,
+      ),
+    );
+  });
+
+  it("the repository's check reads what the publishing jobs load", () => {
+    workspace.write(
+      PRERELEASE,
+      jobsWorkflow({
+        publish: checksOut(undefined, OVSX, 'publish-prerelease', [
+          'permissions: {id-token: write}',
+        ]),
+      }),
+    );
+    deepStrictEqual(
+      workflowsTokenProblems(workspace.root).filter(problem =>
+        / loads | checks out /.test(problem),
+      ),
+      [
+        `${PRERELEASE}: job publish checks out the whole repository, which no code owner can cover; name its paths`,
+        `${PRERELEASE}: job publish loads ${PRERELEASE}, which no line of .github/CODEOWNERS gives an owner`,
       ],
     );
   });
