@@ -48,6 +48,16 @@ function startOpenFolder(name: string): Promise<void> {
   return running;
 }
 
+/** The text of core's progress notice that shows while the extensions of a window start, and goes by itself. */
+const STARTING_NOTICE = 'Activating Extensions...';
+
+/** The notification centre of window `name` without core's notice that the window's extensions are starting. */
+async function settledNotifications(name: string): Promise<string[]> {
+  return (await notificationCentre(name)).filter(
+    text => text !== STARTING_NOTICE,
+  );
+}
+
 describe('Open Folder in Container (card containers-17)', function () {
   this.timeout(600_000);
 
@@ -76,7 +86,7 @@ describe('Open Folder in Container (card containers-17)', function () {
     const before = {
       title: withoutAdministratorMark(await windowTitle('open-b')),
       indicator: await indicatorOf('open-b'),
-      centre: await notificationCentre('open-b'),
+      centre: await settledNotifications('open-b'),
     };
     const running = startOpenFolder('open-b');
     await answerFolderDialog('open-b', folder);
@@ -86,7 +96,7 @@ describe('Open Folder in Container (card containers-17)', function () {
       {
         title: withoutAdministratorMark(await windowTitle('open-b')),
         indicator: await indicatorOf('open-b'),
-        centre: await notificationCentre('open-b'),
+        centre: await settledNotifications('open-b'),
         containerCount: (await devContainersOf(folder)).length,
       },
       {...before, containerCount: 1},
