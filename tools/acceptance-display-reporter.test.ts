@@ -13,6 +13,7 @@ import type {ListedWindow} from '../tests/acceptance/windows/display.ts';
 import {
   displayLine,
   displayNoAnswerLine,
+  displayPidReaderOf,
   displayReadoutOf,
   HARNESS_SUITE_VARIABLE,
   'module.exports' as DisplayReporter,
@@ -34,8 +35,14 @@ const STOOD_WINDOWS: ListedWindow[] = [
 const STOOD_LINE =
   'acceptance: display ssh-core/first.test: 2 windows: 514 (VSCodium - Insiders, WM_CLASS "VSCodium", "VSCodium", no WM_STATE), 4194465 (no name, WM_CLASS none, managed)';
 
-/** The reporter's listeners for the end of a suite and the end of the run, on a runner that holds them. */
-function reportListeners(standIn: () => ListedWindow[] = () => STOOD_WINDOWS): {
+/**
+ * The reporter's listeners for the end of a suite and the end of the run, on a runner that holds them: the stand-in
+ * display and the stand-in pid read, so a row never asks the harness display for its windows.
+ */
+function reportListeners(
+  standIn: () => ListedWindow[] = () => STOOD_WINDOWS,
+  pidStandIn: (windowId: string) => string | undefined = () => undefined,
+): {
   suiteEnd: (suite: Mocha.Suite) => void;
   runEnd: () => void;
 } {
@@ -50,7 +57,7 @@ function reportListeners(standIn: () => ListedWindow[] = () => STOOD_WINDOWS): {
     },
   } as unknown as Mocha.Runner;
   new DisplayReporter(runner, {
-    reporterOptions: {listWindows: standIn},
+    reporterOptions: {listWindows: standIn, pidReader: pidStandIn},
   });
   const suiteEnd = listeners.get(Mocha.Runner.constants.EVENT_SUITE_END);
   const runEnd = listeners.get(Mocha.Runner.constants.EVENT_RUN_END);
@@ -125,8 +132,21 @@ describe('acceptance-display-reporter (card #3210)', () => {
         'ssh-core',
         '/repo/tests/acceptance/dist-re/first.test.cjs',
         STOOD_WINDOWS,
+        () => undefined,
       ),
       STOOD_LINE,
+    );
+  });
+
+  it("card #3210: the line carries a window's pid while the display gives one, and not the one it does not", () => {
+    deepStrictEqual(
+      displayLine(
+        'ssh-core',
+        '/repo/tests/acceptance/dist-re/first.test.cjs',
+        STOOD_WINDOWS,
+        each => (each === '514' ? '4123' : undefined),
+      ),
+      'acceptance: display ssh-core/first.test: 2 windows: 514 (VSCodium - Insiders, WM_CLASS "VSCodium", "VSCodium", pid 4123, no WM_STATE), 4194465 (no name, WM_CLASS none, managed)',
     );
   });
 
@@ -136,6 +156,7 @@ describe('acceptance-display-reporter (card #3210)', () => {
         'ssh-core',
         '/repo/tests/acceptance/dist-re/settle.test.cjs',
         [],
+        () => undefined,
       ),
       'acceptance: display ssh-core/settle.test: 0 windows: ',
     );
@@ -179,9 +200,17 @@ describe('acceptance-display-reporter (card #3210)', () => {
     function standIn(): ListedWindow[] {
       return STOOD_WINDOWS;
     }
+    function pidStandIn(windowId: string): string | undefined {
+      return windowId === '514' ? '4123' : undefined;
+    }
     deepStrictEqual(
-      displayReadoutOf({reporterOptions: {listWindows: standIn}}) === standIn,
-      true,
+      [
+        displayReadoutOf({reporterOptions: {listWindows: standIn}}) === standIn,
+        displayPidReaderOf({
+          reporterOptions: {pidReader: pidStandIn},
+        }) === pidStandIn,
+      ],
+      [true, true],
     );
   });
 
@@ -192,6 +221,21 @@ describe('acceptance-display-reporter (card #3210)', () => {
         parent: {root: true} as unknown as Mocha.Suite,
       } as unknown as Mocha.Suite);
       strictEqual(lines[0], STOOD_LINE);
+    });
+  });
+
+  it("card #3210: the reporter says a window's pid the display gives it, beside the rest of the window", () => {
+    underSuite('ssh-core', lines => {
+      reportListeners(undefined, each =>
+        each === '514' ? '4123' : undefined,
+      ).suiteEnd({
+        file: '/repo/tests/acceptance/dist-re/first.test.cjs',
+        parent: {root: true} as unknown as Mocha.Suite,
+      } as unknown as Mocha.Suite);
+      strictEqual(
+        lines[0],
+        'acceptance: display ssh-core/first.test: 2 windows: 514 (VSCodium - Insiders, WM_CLASS "VSCodium", "VSCodium", pid 4123, no WM_STATE), 4194465 (no name, WM_CLASS none, managed)',
+      );
     });
   });
 

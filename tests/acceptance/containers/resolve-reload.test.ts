@@ -18,6 +18,7 @@ import {
   toastDetails,
   windowTitle,
 } from '../windows/renderer.ts';
+import {engineMountSourceOf} from '../windows/platform-forms.ts';
 import {
   connectedWindow,
   docker,
@@ -369,7 +370,7 @@ describe('F-0502 the resolution of a dev container window (card containers-43)',
           folder,
           config: path.join(folder, '.devcontainer', 'devcontainer.json'),
           metadata: true,
-          workspace: folder,
+          workspace: engineMountSourceOf(folder),
           ports: {},
           bindings: {},
         },

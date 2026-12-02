@@ -1340,6 +1340,9 @@ async function prepare(
       base,
     );
     started.push(baseHost.container);
+    for (const line of baseHost.aptFetchLines) {
+      console.log(`acceptance: host ${base}: ${line}`);
+    }
     baseHosts[base] = baseHost.container;
     const baseConfig = sshConfigOf(runFolder, base);
     writeFileSync(
