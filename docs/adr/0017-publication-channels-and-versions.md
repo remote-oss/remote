@@ -64,12 +64,19 @@ These facts bind the design:
    - **The off switch:** the workflow runs only when the repository variable `PRERELEASE_ENABLED` is `true`, and stops
      at its first step otherwise. It's off by default.
 5. **All five packages publish pre-releases,** the pack included.
-6. **Credentials and approval.**
-   - Open VSX trusted publishing (OIDC), bound to `prerelease.yml` and the environment `publish-prerelease`
-     (deployment branch: main only). No token is stored, and only the publishing job holds `id-token: write`.
+6. **Credentials and approval.** Open VSX takes one trusted-publisher entry per extension (the user, at its form,
+   2026-12-02).
+   - **The entry names `prerelease.yml` and the environment `publish-prerelease`.** That environment's only deployment
+     branch is main, so a run of a branch's own copy of the workflow can't get a token Open VSX accepts. Only the
+     publishing job holds `id-token: write`.
+   - **Releases keep the `OVSX_PAT` secret of the `publish` environment, behind the user's approval.** `publish.yml`
+     gets no `id-token: write`, and that environment's deployment branches are limited to the release tags. The
+     channels are separated by credential as well as by workflow: neither workflow can publish with the other's.
+   - **An entry with no environment is never used.** It would let any job of the named workflow publish, including one
+     run from a branch with an edited copy, protected only by the workflow's own text. (Whether Open VSX also checks
+     the run's ref isn't known, so this ADR doesn't rely on it.)
    - **Approval, by default: none beyond the guards.** Every commit on main already has a design check, a peer review
      and a green gate. The alternative the user may choose is bot-athena as the environment's required reviewer.
-   - Releases keep `publish.yml`'s `publish` environment, which is the user's.
 7. **Stable releases** go through the tag run, then `publish.yml`'s approval by the user:
    - Linux green on the first attempt (ruling-3368-release-reds);
    - the Windows and macOS groups that cover the release's own fixes green at the tag commit;
@@ -98,8 +105,9 @@ These facts bind the design:
 
 **The user's one-time settings** (nothing publishes before them):
 1. the environment `publish-prerelease`, with main as its only deployment branch;
-2. Open VSX trusted publishers for `prerelease.yml` and `publish-prerelease`, one per extension, like those he made for
-   `publish.yml`;
+2. Open VSX's one trusted-publisher entry per extension changed to `prerelease.yml` with the environment
+   `publish-prerelease`; the `publish` environment keeps `OVSX_PAT`, with its deployment branches limited to release
+   tags;
 3. the variable `PRERELEASE_ENABLED=true`;
 4. the code-owner ruleset of point 9.
 
