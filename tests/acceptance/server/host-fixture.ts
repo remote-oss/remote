@@ -158,6 +158,7 @@ export async function startHost(
   let container = '';
   try {
     const runId = acceptanceRunId(process.env, process.pid);
+    const hostBase = hostBaseOf(process.env);
     const host = startHostContainer(
       runCommand,
       REPOSITORY_ROOT,
@@ -171,9 +172,12 @@ export async function startHost(
         ...(variant.downloads === true ? downloadHostArguments() : []),
         ...makeRunKeys(runCommand, runFolder).hostArguments,
       ],
-      hostBaseOf(process.env),
+      hostBase,
     );
     container = host.container;
+    for (const line of host.aptFetchLines) {
+      console.log(`server acceptance: host ${hostBase}: ${line}`);
+    }
     const port = host.port;
     const routedAddress = connectRunNetwork(runCommand, runId, container);
     const configFile = path.join(runFolder, 'ssh_config');

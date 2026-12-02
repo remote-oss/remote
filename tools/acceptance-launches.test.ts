@@ -76,7 +76,7 @@ function publisherBreaches(
       JSON.stringify(launch).includes(host),
     );
     const genuine = launchGroupOf(launch) === 'genuine';
-    const settings = settingsOfLaunch(launch) ?? {};
+    const settings = settingsOfLaunch(launch);
     return [
       ...(named.length > 0 && launch.publisherDownloads !== true
         ? [`${launch.label} names ${named.join(', ')}`]
@@ -218,6 +218,29 @@ const CONTAINERS_LAUNCHES = [
 ];
 
 describe('the launches of the VSCodium run', () => {
+  it('#2829 (reading-2829-terminal-renderer): every launch has the terminal drawn by core’s DOM renderer, unless its own settings say another, which stays', () => {
+    const launches = launchesOf(REPOSITORY_ROOT);
+    const first = launches[0];
+    if (first === undefined) {
+      throw new Error('the table has no launch');
+    }
+    const own: Launch = {
+      ...first,
+      settings: {'terminal.integrated.gpuAcceleration': 'on'},
+    };
+    deepStrictEqual(
+      [
+        launches.filter(
+          launch =>
+            settingsOfLaunch(launch)['terminal.integrated.gpuAcceleration'] !==
+            'off',
+        ).length,
+        settingsOfLaunch(own)['terminal.integrated.gpuAcceleration'],
+      ],
+      [0, 'on'],
+    );
+  });
+
   it('tooling-53: every launch has one group from the table, and every group has a launch', () => {
     const launches = launchesOf(REPOSITORY_ROOT);
     function groupOf(label: string): string {
@@ -1109,12 +1132,12 @@ describe('the launches of the VSCodium run', () => {
           .filter(launch => launch.engine === undefined)
           .every(
             launch =>
-              settingsOfLaunch(launch)?.['dev.containers.dockerPath'] ===
+              settingsOfLaunch(launch)['dev.containers.dockerPath'] ===
               undefined,
           ),
         podman === undefined
           ? undefined
-          : settingsOfLaunch(podman)?.['dev.containers.dockerPath'],
+          : settingsOfLaunch(podman)['dev.containers.dockerPath'],
         launches.find(launch => launch.label === 'containers-a')?.settings?.[
           'dev.containers.dockerPath'
         ],
@@ -1363,7 +1386,7 @@ describe('the launches of the VSCodium run', () => {
 
   it('#2940: every launch whose rows read the order of the palette’s list starts with the palette’s history switched off, so no earlier command leads the alphabetical list', () => {
     function history(launch: Launch): unknown {
-      return settingsOfLaunch(launch)?.['workbench.commandPalette.history'];
+      return settingsOfLaunch(launch)['workbench.commandPalette.history'];
     }
     deepStrictEqual(
       [
@@ -2653,19 +2676,17 @@ describe('the platform cases (card coverage-12)', () => {
           .filter(
             launch =>
               launchGroupOf(launch) === 'ssh' &&
-              settingsOfLaunch(launch)?.[WINDOW_PORT_RANGE_SETTING] ===
-                undefined,
+              settingsOfLaunch(launch)[WINDOW_PORT_RANGE_SETTING] === undefined,
           )
           .map(launch => launch.label),
         all
           .filter(
             launch =>
               launchGroupOf(launch) !== 'ssh' &&
-              settingsOfLaunch(launch)?.[WINDOW_PORT_RANGE_SETTING] !==
-                undefined,
+              settingsOfLaunch(launch)[WINDOW_PORT_RANGE_SETTING] !== undefined,
           )
           .map(launch => launch.label),
-        settingsOfLaunch(launchLabelled(all, 'failure-port-range-busy'))?.[
+        settingsOfLaunch(launchLabelled(all, 'failure-port-range-busy'))[
           WINDOW_PORT_RANGE_SETTING
         ],
         Object.values(WINDOW_PORT_DEFAULT_LAUNCHES).every(

@@ -5,12 +5,8 @@
  */
 
 import type * as vscode from 'vscode';
-import {
-  reapProcessGroup,
-  type LoginTerminals,
-  type TerminalEnd,
-  TerminalStream,
-} from 'lib-ssh';
+import {reapProcessGroup} from 'lib-host';
+import {type LoginTerminals, type TerminalEnd, TerminalStream} from 'lib-ssh';
 
 /** The reason names the port tells, by the editor's exit reason. */
 function reasonOf(
