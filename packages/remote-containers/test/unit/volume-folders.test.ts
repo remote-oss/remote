@@ -1,12 +1,13 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
-  readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -49,24 +50,44 @@ const PROFILE: ProductProfile = {
   downloadUrl: '',
 };
 
-/** A folder's mode bits, as `stat` gives them in octal. */
+/** A folder's mode bits with the sticky bit, as `stat` gives them in octal. */
 function modeOf(folder: string): string {
-  return (statSync(folder).mode & 0o777).toString(8);
+  return (statSync(folder).mode & 0o1777).toString(8);
 }
 
-/** The script's four folders under `root`: the server folder, its bin, its platform folder and the extensions cache. */
-function foldersUnder(root: string): string[] {
-  return [
-    path.join(root, 's'),
-    path.join(root, 's', 'bin'),
-    path.join(root, 's', 'bin', 'p'),
-    path.join(root, 'extensionsCache-codium'),
+/** The launcher inside a commit folder. */
+const LAUNCHER = 'bin/codium-server';
+
+/** A volume under `root`: its root, its four folders (the server folder, its bin, its platform folder and the extensions cache) and its commit folder. */
+interface Volume {
+  volumeRoot: string;
+  folders: string[];
+  tree: string;
+}
+
+function volumeUnder(root: string): Volume {
+  const volumeRoot = path.join(root, 'v');
+  mkdirSync(volumeRoot, {recursive: true, mode: 0o755});
+  chmodSync(volumeRoot, 0o755);
+  const folders = [
+    path.join(volumeRoot, 's'),
+    path.join(volumeRoot, 's', 'bin'),
+    path.join(volumeRoot, 's', 'bin', 'p'),
+    path.join(volumeRoot, 'extensionsCache-codium'),
   ];
+  return {volumeRoot, folders, tree: path.join(folders[2] ?? '', 'abc123')};
 }
 
-/** Runs the script in `/bin/sh` on the folders and gives its result block's status and facts. */
+/** Puts a sealed tree with its launcher at `tree`. */
+function sealedTree(tree: string): void {
+  mkdirSync(path.join(tree, 'bin'), {recursive: true, mode: 0o755});
+  writeFileSync(path.join(tree, LAUNCHER), '#!/bin/sh\n', {mode: 0o755});
+  writeFileSync(path.join(tree, 'product.json'), '{}', {mode: 0o644});
+}
+
+/** Runs the script in `/bin/sh` on `volume` and gives its result block's status and facts. */
 async function runScriptOn(
-  folders: readonly string[],
+  volume: Volume,
 ): Promise<{status: string; facts: Record<string, string>}> {
   const {stdout} = await execFileAsync(
     '/bin/sh',
@@ -74,10 +95,13 @@ async function runScriptOn(
     {
       env: {
         PATH: process.env.PATH ?? '/usr/bin:/bin',
-        SHARED_FOLDER_1: folders[0] ?? '',
-        SHARED_FOLDER_2: folders[1] ?? '',
-        SHARED_FOLDER_3: folders[2] ?? '',
-        SHARED_FOLDER_4: folders[3] ?? '',
+        VOLUME_ROOT: volume.volumeRoot,
+        SHARED_FOLDER_1: volume.folders[0] ?? '',
+        SHARED_FOLDER_2: volume.folders[1] ?? '',
+        SHARED_FOLDER_3: volume.folders[2] ?? '',
+        SHARED_FOLDER_4: volume.folders[3] ?? '',
+        SHARED_TREE: volume.tree,
+        SHARED_LAUNCHER: LAUNCHER,
       },
     },
   );
@@ -86,6 +110,14 @@ async function runScriptOn(
     throw new Error(`no result block in: ${stdout}`);
   }
   return {status: parsed.block.status, facts: parsed.block.serverFacts};
+}
+
+/** The entries of the folder that holds `entry` whose names start with its name, sorted. */
+function besides(entry: string): string[] {
+  return readdirSync(path.dirname(entry))
+    .filter(name => name.startsWith(path.basename(entry)))
+    .map(name => name.replace(/\.\d+$/, '.<pid>'))
+    .sort();
 }
 
 /** A channel whose one script prints `lines` and ends as `ending` says. */
@@ -127,71 +159,147 @@ describe("C10's root step for the vscode volume (card containers-25)", () => {
     rmSync(root, {recursive: true, force: true});
   });
 
-  it('F-0419 5.0 step 6: a fresh volume gets the four folders, each 0777', async () => {
-    const folders = foldersUnder(root);
-    const result = await runScriptOn(folders);
+  it('ruling-3604-server-tree: a fresh volume gets its server folders 0755 and its extensions cache 1777, each the installing user’s, and nothing else changes', async () => {
+    const volume = volumeUnder(root);
+    const result = await runScriptOn(volume);
     deepStrictEqual(
-      [result, folders.map(modeOf)],
+      [result, volume.folders.map(modeOf), modeOf(volume.volumeRoot)],
       [
-        {status: 'Ok', facts: {created: folders.join(' ')}},
-        ['777', '777', '777', '777'],
+        {
+          status: 'Ok',
+          facts: {
+            created: volume.folders.join(' '),
+            repaired: '',
+            movedAside: '',
+          },
+        },
+        ['755', '755', '755', '1777'],
+        '755',
       ],
     );
   });
 
-  it('F-0419 7.E4: an existing folder keeps its mode', async () => {
-    const folders = foldersUnder(root);
-    mkdirSync(folders[0] ?? '', {mode: 0o700});
-    const result = await runScriptOn(folders);
+  it('ruling-3604-server-tree: a 0.1.0 volume’s 0777 folders, a 0700 folder and a volume root other users may write are given their modes, the root first', async () => {
+    const volume = volumeUnder(root);
+    chmodSync(volume.volumeRoot, 0o777);
+    mkdirSync(volume.folders[2] ?? '', {recursive: true});
+    chmodSync(volume.folders[0] ?? '', 0o777);
+    chmodSync(volume.folders[1] ?? '', 0o700);
+    chmodSync(volume.folders[2] ?? '', 0o777);
+    mkdirSync(volume.folders[3] ?? '', {mode: 0o777});
+    chmodSync(volume.folders[3] ?? '', 0o777);
+    const result = await runScriptOn(volume);
     deepStrictEqual(
-      [result, folders.map(modeOf)],
+      [result, volume.folders.map(modeOf), modeOf(volume.volumeRoot)],
       [
-        {status: 'Ok', facts: {created: folders.slice(1).join(' ')}},
-        ['700', '777', '777', '777'],
+        {
+          status: 'Ok',
+          facts: {
+            created: '',
+            repaired: [volume.volumeRoot, ...volume.folders].join(' '),
+            movedAside: '',
+          },
+        },
+        ['755', '755', '755', '1777'],
+        '755',
       ],
     );
   });
 
-  it('F-0419 7.E5: an existing tree is left as found', async () => {
-    const folders = foldersUnder(root);
-    mkdirSync(folders[2] ?? '', {recursive: true, mode: 0o755});
-    mkdirSync(folders[3] ?? '', {mode: 0o755});
-    const stray = path.join(folders[2] ?? '', 'stray');
-    writeFileSync(stray, 'x');
-    const before = folders.map(modeOf);
-    const result = await runScriptOn(folders);
-    deepStrictEqual(
-      [result, folders.map(modeOf), readdirSync(folders[2] ?? '')],
-      [{status: 'Ok', facts: {created: ''}}, before, ['stray']],
-    );
-  });
-
-  it("contracts §5.2: an existing file in a folder's place is left alone", async () => {
-    const folders = foldersUnder(root);
-    mkdirSync(folders[1] ?? '', {recursive: true});
-    mkdirSync(folders[3] ?? '');
-    writeFileSync(folders[2] ?? '', 'kept');
-    const result = await runScriptOn(folders);
-    deepStrictEqual(
-      [result, readFileSync(folders[2] ?? '', 'utf8')],
-      [{status: 'Ok', facts: {created: ''}}, 'kept'],
-    );
-  });
-
-  it('contracts §5.2: a folder that cannot be made is reported, the first failure is the one kept, and the others are still made', async () => {
-    const folders = foldersUnder(root);
-    writeFileSync(folders[0] ?? '', 'not a folder');
-    const result = await runScriptOn(folders);
+  it('ruling-3604-server-tree: a link or a file in a folder’s place is moved aside and the folder made, and nothing is made where the link pointed', async () => {
+    const volume = volumeUnder(root);
+    const elsewhere = path.join(root, 'elsewhere');
+    mkdirSync(elsewhere);
+    mkdirSync(volume.folders[0] ?? '');
+    symlinkSync(elsewhere, volume.folders[1] ?? '');
+    writeFileSync(volume.folders[3] ?? '', 'planted');
+    const result = await runScriptOn(volume);
     deepStrictEqual(
       [
-        result.status,
-        result.facts.created,
-        result.facts.writeFailedPath,
-        result.facts.writeFailedError?.startsWith('mkdir: '),
-        result.facts.writeFailedError?.includes('\n'),
+        result.facts.movedAside,
+        statSync(volume.folders[1] ?? '').isDirectory(),
+        modeOf(volume.folders[2] ?? ''),
+        readdirSync(elsewhere),
+        besides(volume.folders[1] ?? ''),
+        besides(volume.folders[3] ?? ''),
       ],
-      ['CreateInstallDirFailed', folders[3], folders[1], true, false],
+      [
+        [volume.folders[1], volume.folders[3]].join(' '),
+        true,
+        '755',
+        [],
+        ['bin', 'bin.replaced.<pid>'],
+        ['extensionsCache-codium', 'extensionsCache-codium.replaced.<pid>'],
+      ],
     );
+  });
+
+  it('ruling-3604-server-tree: a sealed commit folder with its launcher is kept as it is', async () => {
+    const volume = volumeUnder(root);
+    sealedTree(volume.tree);
+    const result = await runScriptOn(volume);
+    deepStrictEqual(
+      [result.facts.movedAside, besides(volume.tree)],
+      ['', ['abc123']],
+    );
+  });
+
+  it('ruling-3604-server-tree: a commit folder with a file other users may write, a folder others may write, no launcher, or a link in its place is moved aside under a name no install takes', async () => {
+    const shapes: Array<(tree: string) => void> = [
+      tree => {
+        sealedTree(tree);
+        chmodSync(path.join(tree, 'product.json'), 0o666);
+      },
+      tree => {
+        sealedTree(tree);
+        chmodSync(path.join(tree, 'bin'), 0o775);
+      },
+      tree => {
+        sealedTree(tree);
+        rmSync(path.join(tree, LAUNCHER));
+      },
+      tree => {
+        const planted = path.join(path.dirname(tree), 'planted');
+        sealedTree(planted);
+        symlinkSync(planted, tree);
+      },
+    ];
+    const outcomes = [];
+    for (const [index, shape] of shapes.entries()) {
+      const volume = volumeUnder(path.join(root, String(index)));
+      mkdirSync(volume.folders[2] ?? '', {recursive: true});
+      shape(volume.tree);
+      const result = await runScriptOn(volume);
+      outcomes.push([result.facts.movedAside, besides(volume.tree)]);
+    }
+    deepStrictEqual(
+      outcomes,
+      shapes.map((shape, index) => [
+        path.join(root, String(index), 'v', 's', 'bin', 'p', 'abc123'),
+        ['abc123_replaced.<pid>'],
+      ]),
+    );
+  });
+
+  it('ruling-3604-server-tree: a folder that cannot be made is reported, and nothing under it or after it is touched', async () => {
+    const volume = volumeUnder(root);
+    chmodSync(volume.volumeRoot, 0o555);
+    try {
+      const result = await runScriptOn(volume);
+      deepStrictEqual(
+        [
+          result.status,
+          result.facts.created,
+          result.facts.writeFailedPath,
+          result.facts.writeFailedError?.startsWith('mkdir: '),
+          result.facts.writeFailedError?.includes('\n'),
+          readdirSync(volume.volumeRoot),
+        ],
+        ['CreateInstallDirFailed', '', volume.folders[0], true, false, []],
+      );
+    } finally {
+      chmodSync(volume.volumeRoot, 0o755);
+    }
   });
 
   it('contracts §5.2: the script is the fixed text and the folders come in the environment', async () => {
@@ -211,10 +319,13 @@ describe("C10's root step for the vscode volume (card containers-25)", () => {
         true,
         'posixShell',
         {
+          VOLUME_ROOT: '/vscode',
           SHARED_FOLDER_1: '/vscode/codium-server',
           SHARED_FOLDER_2: '/vscode/codium-server/bin',
           SHARED_FOLDER_3: '/vscode/codium-server/bin/linux-x64',
           SHARED_FOLDER_4: '/vscode/extensionsCache-codium',
+          SHARED_TREE: '/vscode/codium-server/bin/linux-x64/abc123',
+          SHARED_LAUNCHER: 'bin/codium-server',
         },
         {kind: 'text', text: ''},
       ],
@@ -251,7 +362,27 @@ describe("C10's root step for the vscode volume (card containers-25)", () => {
     );
   });
 
-  it('contracts §5.2: a folder that could not be made logs "the volume\'s shared folder … could not be made"', async () => {
+  it('ruling-3604-server-tree: folders given their modes and folders moved aside log a line each', async () => {
+    deepStrictEqual(
+      await loggedBy(
+        rootChannelOf([
+          RESULT_BEGIN,
+          'status=Ok',
+          'server.created=/vscode/a/bin',
+          'server.repaired=/vscode /vscode/a',
+          'server.movedAside=/vscode/a/bin/linux-x64/abc123',
+          RESULT_END,
+        ]),
+      ),
+      [
+        "the volume's shared folders were created: /vscode/a/bin",
+        "the volume's shared folders were made root’s and closed to other users: /vscode, /vscode/a",
+        "the volume's shared folders were moved aside: /vscode/a/bin/linux-x64/abc123",
+      ],
+    );
+  });
+
+  it('contracts §5.2: a folder that could not be settled logs "the volume\'s shared folder … could not be settled"', async () => {
     deepStrictEqual(
       await loggedBy(
         rootChannelOf([
@@ -264,7 +395,7 @@ describe("C10's root step for the vscode volume (card containers-25)", () => {
         ]),
       ),
       [
-        "the volume's shared folder /vscode/a could not be made: mkdir: /vscode/a: Read-only file system",
+        "the volume's shared folder /vscode/a could not be settled: mkdir: /vscode/a: Read-only file system",
       ],
     );
   });
@@ -278,7 +409,7 @@ describe("C10's root step for the vscode volume (card containers-25)", () => {
           RESULT_END,
         ]),
       ),
-      ["the volume's shared folder  could not be made: "],
+      ["the volume's shared folder  could not be settled: "],
     );
   });
 
@@ -312,7 +443,49 @@ describe("C10's root step for the vscode volume (card containers-25)", () => {
         }),
       ),
       [
-        "the volume's shared folders were not prepared: the root step gave no result (exit 126)",
+        "the volume's shared folders were not prepared: the root step gave no result (exit 126: unable to find user root)",
+      ],
+    );
+  });
+
+  it('#3604: the step gives why the volume’s tree can’t be used, when the container ran no command as root, the volume could not be settled or the platform is no folder name, and nothing when it was settled', async () => {
+    function refusalOf(
+      channel: RecordingChannel,
+      platform = 'linux-x64',
+    ): Promise<string | undefined> {
+      return prepareVolumeFolders(
+        channel,
+        PROFILE,
+        platform,
+        createLogger(new MemorySink(), {minimumLevel: () => 'info'}),
+        NEVER,
+      );
+    }
+    deepStrictEqual(
+      [
+        await refusalOf(rootChannelOf([RESULT_BEGIN, 'status=Ok', RESULT_END])),
+        await refusalOf(
+          rootChannelOf([
+            RESULT_BEGIN,
+            'status=CreateInstallDirFailed',
+            RESULT_END,
+          ]),
+        ),
+        await refusalOf(
+          rootChannelOf([], {
+            kind: 'fail',
+            failure: {kind: 'spawnFailed', detail: 'docker: not found'},
+          }),
+        ),
+        await refusalOf(rootChannelOf([], {kind: 'exit', status: 1})),
+        await refusalOf(rootChannelOf([]), 'Linux x64'),
+      ],
+      [
+        undefined,
+        "the root step could not settle the volume: the volume's shared folder  could not be settled: ",
+        'the container ran no command as root: spawnFailed: docker: not found',
+        'the container ran no command as root: the root step gave no result (exit 1: )',
+        'the platform "Linux x64" is not a folder name',
       ],
     );
   });
