@@ -238,7 +238,12 @@ describe('Show Details, Inspect and Show Container Log from a row (card containe
       entry => entry.label === 'rs-menu-running',
     );
     deepStrictEqual(
-      [menus, running?.icon, running?.ariaLabel],
+      [
+        menus,
+        running?.icon,
+        running?.ariaLabel,
+        await rowActionTitles('local', VIEW, 'rs-menu-running'),
+      ],
       [
         [
           [
@@ -262,6 +267,11 @@ describe('Show Details, Inspect and Show Container Log from a row (card containe
         ],
         'vm-running',
         `rs-menu-running (${runScopedName('rs-menu-running')}) Running, has actions`,
+        [
+          'Open in Container in Current Window',
+          'Open in Container in New Window',
+          'Remove Container',
+        ],
       ],
     );
   });

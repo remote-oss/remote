@@ -45,8 +45,8 @@ const RECOVERY_BUTTONS = [
 /** How long a connect that ends in a dialog takes. */
 const DIALOG_MILLISECONDS = 180_000;
 
-/** How long a dialog left alone is watched (the same wait as F-0410 AC-2's row). */
-const IDLE_MILLISECONDS = 35_000;
+/** How long a dialog left alone is watched: the three minutes of F-0415 AC-18b. */
+const IDLE_MILLISECONDS = 180_000;
 
 /** A dialog's details and sorted buttons. */
 function sayingAndButtons(dialog: ShownDialog): {
@@ -204,7 +204,7 @@ describe('F-0415 the command forms, the failures and the metadata (card containe
     }
   });
 
-  it('F-0415 AC-18 (c18): a failing entry lets its sibling finish, and only then shows the dialog and skips the later commands; the dialog stays', async () => {
+  it('F-0415 AC-18, AC-18b (c18): a failing entry lets its sibling finish, and only then shows the dialog with the container running and skips every later command; the dialog stays three minutes', async () => {
     const folder = devContainerFolder('c44-object-fails', {
       name: 'Object Fails',
       updateContentCommand: {
@@ -212,6 +212,8 @@ describe('F-0415 the command forms, the failures and the metadata (card containe
         sibling: `sleep 8; ${mark('sibling-done')}`,
       },
       postCreateCommand: mark('postCreate'),
+      postStartCommand: mark('postStart'),
+      postAttachCommand: mark('postAttach'),
     });
     try {
       const name = await openFolderWindow(folder);
@@ -225,22 +227,36 @@ describe('F-0415 the command forms, the failures and the metadata (card containe
         return devContainersOf(folder);
       })();
       const dialog = await waitForDialog(name, DIALOG_MILLISECONDS);
+      const atDialog = await docker(
+        'inspect',
+        '-f',
+        '{{.State.Status}}',
+        containerId,
+      );
       const labelsAtDialog = await labelsOf(containerId, folder);
       await new Promise(resolve => setTimeout(resolve, IDLE_MILLISECONDS));
       const stillShown = await dialogOf(name);
       const indicator = (await statusItem(name, 'status.host')).text;
+      const labelsAfter = hostFile(folder, ORDER_FILE)
+        .split('\n')
+        .filter(line => line !== '')
+        .map(line => line.split(' ')[0]);
       await closeWindow(name);
       deepStrictEqual(
         {
           saying: sayingAndButtons(dialog),
+          atDialog,
           labelsAtDialog,
+          labelsAfter,
           stillShown:
             stillShown === undefined ? undefined : sayingAndButtons(stillShown),
           indicator,
         },
         {
           saying: {details: S034, buttons: RECOVERY_BUTTONS},
+          atDialog: 'running',
           labelsAtDialog: ['sibling-done'],
+          labelsAfter: ['sibling-done'],
           stillShown: {details: S034, buttons: RECOVERY_BUTTONS},
           indicator: 'Opening Remote...',
         },

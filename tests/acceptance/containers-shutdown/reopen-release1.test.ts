@@ -80,22 +80,29 @@ describe('the lines that waited on Reopen Folder Locally (card coverage-103)', f
         inWindow(connected.window, 'workbench.action.remote.close'),
       );
       const seconds = (Date.now() - from) / 1000;
+      const atNewWindow = await stateOf(connected.containerId);
       await rememberPage(local);
       const shown = await statusItem(local, 'status.host');
       const outcome = await watched(connected.containerId, 30, from);
       deepStrictEqual(
         {
+          identityKnown: identity !== null,
           sameWindow: await vscodeWindowId(local),
           // The criterion's 2 s are the user's; the time measured here ends when the new window's agent has activated.
           seconds: seconds < 3,
+          // The container stops separately: it still runs when the window has turned local.
+          atNewWindow:
+            atNewWindow === 'gone' ? atNewWindow : atNewWindow.status,
           title: await windowTitle(local),
           indicator: `${shown.text}|${shown.ariaLabel}`,
           remoteName: (await windowState(local)).remoteName,
-          stopped: stoppedWithin(outcome, 0, {from: 0, until: 30}),
+          stopped: stoppedWithin(outcome, 0, {from: 0, until: 15}),
         },
         {
+          identityKnown: true,
           sameWindow: identity,
           seconds: true,
+          atNewWindow: 'running',
           title: plainTitle,
           indicator: `${plain.text}|${plain.ariaLabel}`,
           remoteName: null,
@@ -104,6 +111,45 @@ describe('the lines that waited on Reopen Folder Locally (card coverage-103)', f
         JSON.stringify([seconds, identity]),
       );
       await closeWindow(local).catch(() => undefined);
+    } finally {
+      await closeWindow(connected.window).catch(() => undefined);
+      await removeContainersOf(connected.folder);
+    }
+  });
+
+  it('F-0906 AC-6 (reading-2273-reopen-locally): Reopen Folder Locally leaves the folder open in the same window as a local one, shows the reopen notification again, and the container is still running then and stops within about 10 s', async () => {
+    const connected = await connectedWindow('c103-reopen-local');
+    try {
+      const identity = await vscodeWindowId(connected.window);
+      const from = Date.now();
+      await reloadingCommand(connected.window, REOPEN_LOCALLY);
+      const atReload = await stateOf(connected.containerId);
+      const outcome = await watched(connected.containerId, 30, from);
+      await waitFor(
+        'the reopen notification in the local window',
+        async () =>
+          (await noticesOnceSettled(connected.window).catch(() => [])).some(
+            text => text.startsWith(NOTICE_START),
+          ),
+        60_000,
+      );
+      deepStrictEqual(
+        {
+          identityKnown: identity !== null,
+          sameWindow: await vscodeWindowId(connected.window),
+          remoteName: (await windowState(connected.window)).remoteName,
+          atReload: atReload === 'gone' ? atReload : atReload.status,
+          stopped: stoppedWithin(outcome, 0, {from: 0, until: 15}),
+        },
+        {
+          identityKnown: true,
+          sameWindow: identity,
+          remoteName: null,
+          atReload: 'running',
+          stopped: true,
+        },
+        JSON.stringify(outcome.states.slice(0, 16)),
+      );
     } finally {
       await closeWindow(connected.window).catch(() => undefined);
       await removeContainersOf(connected.folder);
