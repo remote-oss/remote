@@ -235,26 +235,33 @@ describe('what closing one of two windows of a Compose project does (card contai
   it('F-0417 AC-40 (c144-own-second-first): with runServices naming only its own service, closing the second window kills only its container, and the first window’s close kills the other', () =>
     ownKilled('second'));
 
-  it('F-0417 AC-18 (c144-two-none): with shutdownAction none in both configurations no container stops through either close, and Docker shows no kill or stop', async () => {
-    const result = await twoWindowsClosed(
-      'c144-two-none',
-      () => ({shutdownAction: 'none'}),
-      'first',
-      QUIET_SECONDS,
-    );
-    deepStrictEqual(
-      {
+  it('F-0417 AC-18 (c144-two-none): with shutdownAction none in both configurations no container stops through either close, whichever window is closed first, and Docker shows no kill or stop event for the project', async () => {
+    const seen = [];
+    for (const first of WINDOWS) {
+      const result = await twoWindowsClosed(
+        `c144-two-none-${first}`,
+        () => ({shutdownAction: 'none'}),
+        first,
+        QUIET_SECONDS,
+      );
+      seen.push({
+        first,
         quiet: result.afterFirst.map(stayedRunning),
         otherConnected: result.otherConnected,
         stillUp: result.afterSecond.map(stayedRunning),
         events: result.events,
-      },
-      {
+      });
+      await removeComposeContainers();
+    }
+    deepStrictEqual(
+      seen,
+      WINDOWS.map(first => ({
+        first,
         quiet: [true, true],
         otherConnected: true,
         stillUp: [true, true],
         events: [[], []],
-      },
+      })),
     );
   });
 });

@@ -18,6 +18,7 @@ import {
   answerDialog,
   dialogOf,
   notificationCentre,
+  statusItem,
   typeInTerminal,
   waitForDialog,
 } from '../windows/renderer.ts';
@@ -63,7 +64,7 @@ function dockerWrapper(
 describe('more of what ends a window decides when its container stops (card containers-69)', function () {
   this.timeout(900_000);
 
-  it('F-0417 AC-17, AC-19 (m17): a container killed from the host leaves the window disconnected with core’s dialog; Cancel keeps it, and once the container is started by hand the close stops it about 11 s later', async () => {
+  it('F-0417 AC-17, AC-19 (m17): a container killed from the host leaves the window disconnected with core’s dialog; Cancel closes the dialog and keeps the window open and disconnected, the container started by hand stays running while it stays open, and the close then stops it 9 to 17 s later', async () => {
     const connected = await connectedWindow('c69-m17');
     try {
       await new Promise(resolve => setTimeout(resolve, 5000));
@@ -71,14 +72,56 @@ describe('more of what ends a window decides when its container stops (card cont
       const shown = await waitForDialog(connected.window, 180_000);
       await answerDialog(connected.window, 'Cancel');
       await execFileAsync('docker', ['start', connected.containerId]);
+      const whileOpen = await watched(connected.containerId, 20, Date.now());
+      const afterCancel = [
+        await dialogOf(connected.window),
+        (await statusItem(connected.window, 'status.host')).text.startsWith(
+          'Disconnected from Dev Container',
+        ),
+      ];
       const outcome = await closedAndWatched(connected, 22);
       deepStrictEqual(
         [
-          shown.details.includes('Cannot reconnect'),
+          [shown.message, shown.details],
+          afterCancel,
+          stayedRunning(whileOpen),
           stoppedWithin(outcome, 0, {from: 9, until: 17}),
         ],
-        [true, true],
-        `${shown.details} ${JSON.stringify(outcome)}`,
+        [
+          ['', 'Cannot reconnect. Please reload the window.'],
+          [undefined, true],
+          true,
+          true,
+        ],
+        JSON.stringify([whileOpen, outcome]),
+      );
+    } finally {
+      await closeWindow(connected.window).catch(() => undefined);
+      await removeContainersOf(connected.folder);
+    }
+  });
+
+  it('F-0417 AC-17 (m17-reload): Reload Window on that dialog connects the window to its container again within about 15 s, the container runs, and nothing stops it during the next 25 s', async () => {
+    const connected = await connectedWindow('c69-m17-reload');
+    try {
+      await new Promise(resolve => setTimeout(resolve, 5000));
+      await execFileAsync('docker', ['kill', connected.containerId]);
+      await waitForDialog(connected.window, 180_000);
+      const clicked = Date.now();
+      await answerDialog(connected.window, 'Reload Window');
+      await connectedToContainer(connected.window, 120_000);
+      const secondsToConnect = (Date.now() - clicked) / 1000;
+      const containers = await devContainersOf(connected.folder);
+      const afterwards = await watched(connected.containerId, 25, Date.now());
+      deepStrictEqual(
+        [
+          secondsToConnect <= 25,
+          containers.length === 1,
+          stayedRunning(afterwards),
+          await dialogOf(connected.window),
+        ],
+        [true, true, true, undefined],
+        JSON.stringify([secondsToConnect, afterwards]),
       );
     } finally {
       await closeWindow(connected.window).catch(() => undefined);
@@ -225,8 +268,9 @@ describe('more of what ends a window decides when its container stops (card cont
           [
             stayedRunning(during),
             lifecycleEvents(await eventsSince(connected.containerId, since)),
+            await dialogOf(connected.window),
           ],
-          [true, []],
+          [true, [], undefined],
           JSON.stringify(during),
         );
       } finally {
@@ -336,7 +380,7 @@ describe('more of what ends a window decides when its container stops (card cont
         [
           shown.details,
           (await dialogOf(connected.window))?.details,
-          outcome.stoppedAfter !== undefined && outcome.stoppedAfter <= 25,
+          stoppedWithin(outcome, 0, {from: 9, until: 14}),
         ],
         [
           'An error occurred setting up the container.',
@@ -360,14 +404,20 @@ describe('more of what ends a window decides when its container stops (card cont
       const closing = closeWindow(first.window);
       const opening = openFolderWindow(first.folder);
       await Promise.all([closing, opening]);
+      const reopenedAfter = (Date.now() - since) / 1000;
       await reopenInContainer(first.window);
+      await connectedToContainer(first.window, 120_000);
       await new Promise(resolve => setTimeout(resolve, 40_000));
       deepStrictEqual(
         [
+          // The criterion's reopen comes within 5 s of the close.
+          reopenedAfter <= 5,
           lifecycleEvents(await eventsSince(first.containerId, since)),
           (await devContainersOf(first.folder))[0] === first.containerId,
+          await dialogOf(first.window),
         ],
-        [[], true],
+        [true, [], true, undefined],
+        String(reopenedAfter),
       );
     } finally {
       await closeWindow(first.window).catch(() => undefined);
@@ -389,13 +439,15 @@ describe('more of what ends a window decides when its container stops (card cont
         setTimeout(resolve, Math.max(0, since + 8000 - Date.now())),
       );
       await reopenInContainer(first.window);
+      await connectedToContainer(first.window, 120_000);
       await new Promise(resolve => setTimeout(resolve, 40_000));
       deepStrictEqual(
         [
           lifecycleEvents(await eventsSince(first.containerId, since)),
           (await devContainersOf(first.folder))[0] === first.containerId,
+          await dialogOf(first.window),
         ],
-        [[], true],
+        [[], true, undefined],
       );
     } finally {
       await closeWindow(first.window).catch(() => undefined);
