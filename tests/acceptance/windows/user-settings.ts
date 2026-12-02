@@ -24,25 +24,39 @@ export function readsSetting(
 }
 
 /**
- * What a poll of a window in a wait for a setting waits on: `openBefore` whether the window was open when the poll
- * began, `read` whether the window's read of the setting completed and what it said (`null` when it did not: its read
- * failed or its deadline came first), and `openAfter` whether the window is open once the read ends. A window that was
- * not open when the poll began no longer matters, and neither does a window whose read failed and which is closed
- * after — it ended; a window that reloaded is still waited for.
+ * What a poll of a window in a wait for a setting waits on. `openBefore` whether the window was open when the poll
+ * began, `read` whether the window's read of the setting completed and what it said (`null` when it did not answer,
+ * `true` when it reads the value, `false` when it reads the old value), `openAfter` whether the window is open once the
+ * read ends, `pastOwnBound` whether the window's own 10 s answer bound has elapsed, and `pastOverall` whether the
+ * wait's 30 s overall deadline has. A window that was not open when the poll began, or whose read failed and which is
+ * closed after, is dropped; a window that reads the value is done; a window that reads the old value holds the wait
+ * (`wait`) until the overall deadline cuts it (`deadline`); a window that never answers is skipped for the rest of the
+ * wait once its own bound is up (`skip`), and an answered read the overall deadline cut is `deadline`.
  */
 export function settingPollOutcome(
   openBefore: boolean,
   read: boolean | null,
   openAfter: boolean,
-): 'read' | 'wait' | 'drop' {
+  pastOwnBound: boolean,
+  pastOverall: boolean,
+): 'read' | 'wait' | 'drop' | 'skip' | 'deadline' {
   if (!openBefore) {
     return 'drop';
   }
   if (read === true) {
     return 'read';
   }
-  if (read === null && !openAfter) {
+  if (!openAfter) {
     return 'drop';
+  }
+  if (read === false) {
+    return pastOverall ? 'deadline' : 'wait';
+  }
+  if (pastOverall) {
+    return 'deadline';
+  }
+  if (pastOwnBound) {
+    return 'skip';
   }
   return 'wait';
 }

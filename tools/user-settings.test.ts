@@ -51,8 +51,8 @@ describe('the poll of a window in the wait for a setting (card #3546)', () => {
   it('#3546: a window that is not open when the poll begins is dropped, whatever its read says', () => {
     deepStrictEqual(
       [
-        settingPollOutcome(false, null, false),
-        settingPollOutcome(false, true, false),
+        settingPollOutcome(false, null, false, false, false),
+        settingPollOutcome(false, true, false, false, false),
       ],
       ['drop', 'drop'],
     );
@@ -61,8 +61,8 @@ describe('the poll of a window in the wait for a setting (card #3546)', () => {
   it('#3546: a window that reads the value is done, and one that reads another stays', () => {
     deepStrictEqual(
       [
-        settingPollOutcome(true, true, true),
-        settingPollOutcome(true, false, true),
+        settingPollOutcome(true, true, true, false, false),
+        settingPollOutcome(true, false, true, false, false),
       ],
       ['read', 'wait'],
     );
@@ -71,10 +71,52 @@ describe('the poll of a window in the wait for a setting (card #3546)', () => {
   it('#3546: an unread whose window closed is dropped, and one whose window reloaded stays', () => {
     deepStrictEqual(
       [
-        settingPollOutcome(true, null, false),
-        settingPollOutcome(true, null, true),
+        settingPollOutcome(true, null, false, false, false),
+        settingPollOutcome(true, null, true, false, false),
       ],
       ['drop', 'wait'],
+    );
+  });
+
+  it('#3546: a window that does not answer within its own 10 s bound is skipped for the rest of the wait, and one within it is still waited for', () => {
+    deepStrictEqual(
+      [
+        settingPollOutcome(true, null, true, true, false),
+        settingPollOutcome(true, null, true, false, false),
+      ],
+      ['skip', 'wait'],
+    );
+  });
+
+  it('#3546: a window that answers with the old value still holds the wait, even once its own bound is up', () => {
+    deepStrictEqual(
+      [
+        settingPollOutcome(true, false, true, true, false),
+        settingPollOutcome(true, false, true, false, false),
+      ],
+      ['wait', 'wait'],
+    );
+  });
+
+  it('#3546: a window that closes during the wait is dropped, whatever it read, while one that read the value is done', () => {
+    deepStrictEqual(
+      [
+        settingPollOutcome(true, null, false, true, false),
+        settingPollOutcome(true, false, false, true, false),
+        settingPollOutcome(true, true, false, true, false),
+      ],
+      ['drop', 'drop', 'read'],
+    );
+  });
+
+  it('#3546: a read the overall deadline cuts is named as cut (not as skipped), whatever it had read, and a not-answered read whose own bound is up but the overall is not is skipped', () => {
+    deepStrictEqual(
+      [
+        settingPollOutcome(true, false, true, true, true),
+        settingPollOutcome(true, null, true, true, true),
+        settingPollOutcome(true, null, true, true, false),
+      ],
+      ['deadline', 'deadline', 'skip'],
     );
   });
 });

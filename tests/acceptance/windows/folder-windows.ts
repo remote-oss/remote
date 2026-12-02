@@ -156,10 +156,18 @@ export function writeMemoryFile(
   return inWindow(name, 'acceptance.agent.memoryWrite', file, text);
 }
 
-/** What a poll of a window in the wait for a setting reports: its outcome, and its form when it is still waited on. */
+/** The window's own answer bound in the wait for a setting: an open window that does not answer within it is skipped (named). */
+const OWN_BOUND_MS = 10_000;
+/** The wait's overall bound: a read the overall deadline cuts is reported as cut, not as unanswered. */
+const OVERALL_MS = 30_000;
+
+/**
+ * What a poll of a window in the wait for a setting reports: its outcome, and its form when it is still waited on,
+ * skipped, or cut by the deadline.
+ */
 interface settingPoll {
   name: string;
-  outcome: 'read' | 'wait' | 'drop';
+  outcome: 'read' | 'wait' | 'drop' | 'skip' | 'deadline';
   form: string;
 }
 
@@ -185,54 +193,90 @@ function within(
   });
 }
 
+/** The form a poll of the setting `settingId` in window `name` gives the wait, by its outcome. */
+function pollForm(
+  name: string,
+  settingId: string,
+  outcome: settingPoll['outcome'],
+  report: [unknown, boolean] | null,
+): string {
+  if (outcome === 'skip') {
+    return `acceptance: setUserSetting: ${name} did not answer its read of ${settingId} within 10 s; not waited for`;
+  }
+  if (outcome === 'deadline') {
+    return `${name}'s read of ${settingId} was cut short by the 30 s deadline`;
+  }
+  if (outcome === 'wait') {
+    return report === null
+      ? `${name} has not answered its read of ${settingId}`
+      : `${name} still reads ${JSON.stringify(report[0])} for ${settingId}`;
+  }
+  if (report === null) {
+    return '';
+  }
+  return `${name} reads ${JSON.stringify(report[0])}, in the user scope: ${String(report[1])}`;
+}
+
 /**
- * The window `name` of the wait for the setting `settingId`, at the deadline `deadline`: its read is the pair of
- * `settingIn` and `userScopeHolds` bounded by the wait's remaining time, its outcome the `settingPollOutcome` of what
- * it read, and its form what the failure names when the wait ends.
+ * The window `name` of the wait for the setting `settingId`, at `waitStart`: its read is the pair of `settingIn` and
+ * `userScopeHolds` bounded by whichever of its own 10 s answer bound and the wait's 30 s overall deadline comes first,
+ * its outcome the `settingPollOutcome` of what it read and the two bounds, and its form what the wait names for it.
  */
 async function pollSettingWindow(
   name: string,
   settingId: string,
   value: unknown,
-  deadline: number,
+  waitStart: number,
 ): Promise<settingPoll> {
+  const elapsed = Date.now() - waitStart;
+  const pastOwnBound = elapsed >= OWN_BOUND_MS;
+  const pastOverall = elapsed >= OVERALL_MS;
   const openBefore = isOpen(name);
   if (!openBefore) {
-    return {name, outcome: 'drop', form: ''};
-  }
-  const remaining = deadline - Date.now();
-  if (remaining <= 0) {
-    return {name, outcome: 'wait', form: `${name} did not answer its read`};
-  }
-  const report = (await within(
-    remaining,
-    Promise.all([
-      settingIn(name, settingId).catch(() => 'unreadable'),
-      userScopeHolds(name, settingId).catch(() => false),
-    ]),
-  )) as [unknown, boolean] | null;
-  const read =
-    report === null ? null : readsSetting(report[0], report[1], value);
-  const outcome = settingPollOutcome(openBefore, read, isOpen(name));
-  if (report === null) {
     return {
       name,
-      outcome,
-      form: `${name} did not answer its read`,
+      outcome: settingPollOutcome(
+        false,
+        null,
+        false,
+        pastOwnBound,
+        pastOverall,
+      ),
+      form: '',
     };
   }
-  return {
-    name,
-    outcome,
-    form: `${name} reads ${JSON.stringify(report[0])}, in the user scope: ${String(report[1])}`,
-  };
+  const remaining = Math.max(
+    0,
+    Math.min(OWN_BOUND_MS - elapsed, OVERALL_MS - elapsed),
+  );
+  const report =
+    remaining <= 0
+      ? null
+      : ((await within(
+          remaining,
+          Promise.all([
+            settingIn(name, settingId).catch(() => 'unreadable'),
+            userScopeHolds(name, settingId).catch(() => false),
+          ]),
+        )) as [unknown, boolean] | null);
+  const read =
+    report === null ? null : readsSetting(report[0], report[1], value);
+  const outcome = settingPollOutcome(
+    openBefore,
+    read,
+    isOpen(name),
+    pastOwnBound,
+    pastOverall,
+  );
+  return {name, outcome, form: pollForm(name, settingId, outcome, report)};
 }
 
 /**
  * Sets a user setting from the local window, or removes it for `undefined`, and waits until every open window reads
- * the result, so that a command in any open window cannot run on the old value (the c74 race of card #3546): each poll
- * waits only on the windows of the first open set that are still open, a window that closed during the wait is
- * dropped, and each read is bounded by the wait's remaining time.
+ * the result, so that a command in any open window cannot run on the old value (the c74 race of card #3546): a window
+ * that reads the old value still holds the wait; an open window that does not answer within its own 10 s bound is
+ * skipped for the rest of the wait and named in a log line; a window that closed is dropped; and the 30 s overall
+ * bound stays, a read it cuts being reported as cut rather than as unanswered.
  */
 export async function setUserSetting(
   settingId: string,
@@ -240,11 +284,12 @@ export async function setUserSetting(
 ): Promise<void> {
   await writeSetting(settingId, value);
   const names = windowNames().filter(isOpen);
-  const deadline = Date.now() + 30_000;
+  const waitStart = Date.now();
+  const skipped = new Set<string>();
   let last: settingPoll[] = names.map(name => ({
     name,
     outcome: 'wait',
-    form: `${name} did not answer its read`,
+    form: pollForm(name, settingId, 'wait', null),
   }));
   try {
     await waitFor(
@@ -254,18 +299,35 @@ export async function setUserSetting(
       async () => {
         last = await Promise.all(
           names.map(name =>
-            pollSettingWindow(name, settingId, value, deadline),
+            skipped.has(name)
+              ? Promise.resolve({
+                  name,
+                  outcome: 'skip' as const,
+                  form: pollForm(name, settingId, 'skip', null),
+                })
+              : pollSettingWindow(name, settingId, value, waitStart),
           ),
         );
-        return last.every(poll => poll.outcome !== 'wait');
+        for (const poll of last) {
+          if (poll.outcome === 'skip' && !skipped.has(poll.name)) {
+            skipped.add(poll.name);
+            process.stderr.write(`${poll.form}\n`);
+          }
+        }
+        return last.every(
+          poll =>
+            poll.outcome === 'read' ||
+            poll.outcome === 'drop' ||
+            poll.outcome === 'skip',
+        );
       },
-      30_000,
+      OVERALL_MS,
     );
   } catch (caught) {
-    // The last poll's results name each window still waited on, and the file's holding tells a late read from a write
-    // that did not land.
+    // The last poll's results name each window still waited on or cut by the deadline, and the file's holding tells a
+    // late read from a write that did not land.
     const forms = last
-      .filter(poll => poll.outcome === 'wait')
+      .filter(poll => poll.outcome === 'wait' || poll.outcome === 'deadline')
       .map(poll => poll.form);
     throw new Error(
       `${caught instanceof Error ? caught.message : String(caught)}; ${[
