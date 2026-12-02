@@ -80,4 +80,19 @@ describe('what the editor’s stand-in recorded of the launcher’s starts (card
       [['a'], [100, 200, 300]],
     );
   });
+
+  it('#3592: a line the record gains during the last pause before the deadline is in the answer: the record is read after the pause, not before it', async () => {
+    const {time, pauses} = clock();
+    let reads = 0;
+    const lines = await recordedUntil(
+      () => {
+        reads += 1;
+        return pauses.length === 0 ? undefined : 'a\n';
+      },
+      2,
+      100,
+      time,
+    );
+    deepStrictEqual([lines, reads, pauses], [['a'], 2, [100]]);
+  });
 });
