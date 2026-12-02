@@ -126,6 +126,17 @@ describe('when the Command Palette has listed the command (card #3183)', () => {
     );
   });
 
+  it('#3183: a caller that wants no particular row gets an empty palette that stays empty after exactly three reads', async () => {
+    const reads = readsOf([listing([])]);
+    deepStrictEqual(
+      [
+        await settledListing(reads.read, optionsOf({listed: () => true})),
+        reads.calls(),
+      ],
+      [{labels: [], listed: true}, 3],
+    );
+  });
+
   it('#3183: a caller that wants no particular row gets the rows once they settle, as before', async () => {
     const reads = readsOf([listing([]), STALE]);
     deepStrictEqual(
