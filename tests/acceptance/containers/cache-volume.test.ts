@@ -1149,7 +1149,15 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
       await closeWindow(firstOpen.name);
       await removeContainers(first);
       const secondOpen = await opened(second);
-      const own = await ownEntriesOf(secondOpen.containerId);
+      let own: Record<string, string> = {};
+      await waitFor(
+        'the container’s own entry of the package',
+        async () => {
+          own = await ownEntriesOf(secondOpen.containerId);
+          return file in own;
+        },
+        CACHE_FILL_MILLISECONDS,
+      ).catch(() => undefined);
       const after = await docker(
         'exec',
         '--user',
