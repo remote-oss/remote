@@ -200,6 +200,8 @@ function dependenciesOf(
     profile?: ProductProfile;
     override?: OverrideValue | undefined;
     downloadFolder?: unknown;
+    /** The user's value of `remote.serverDownloadRedirectHosts`; none by default. */
+    redirectHosts?: unknown;
     downloads?: DownloadResult[];
     modal?: LicenceModal;
     /** The record of acceptances, shared by the runs of a profile; none remembers by default. */
@@ -257,6 +259,7 @@ function dependenciesOf(
     profile: options.profile ?? PROFILE,
     override: 'override' in options ? options.override : OVERRIDE,
     downloadFolder: options.downloadFolder,
+    redirectHosts: options.redirectHosts,
     temporaryFolder: '/tmp',
     store: options.store ?? {
       isAccepted: () => false,
@@ -408,6 +411,13 @@ const ACME_TOOL_ANSWER = {
       ],
     },
   ],
+};
+
+/** A profile whose product template, not an override, chooses the source. */
+const TEMPLATED: ProductProfile = {
+  ...PROFILE,
+  serverDownloadUrlTemplate:
+    'https://product.invalid/${os}-${arch}-${commit}.tar.gz',
 };
 
 describe('the server steps of a connect (card containers-08)', () => {
@@ -663,7 +673,11 @@ describe('the server steps of a connect (card containers-08)', () => {
     }
     deepStrictEqual(rules, [
       {kind: 'any'},
-      {kind: 'hosts', hosts: ['product.invalid', 'cdn.product.invalid']},
+      {
+        kind: 'hosts',
+        hosts: ['product.invalid', 'cdn.product.invalid'],
+        settingKey: 'remote.serverDownloadRedirectHosts',
+      },
     ]);
   });
 
@@ -856,6 +870,81 @@ describe('the server steps of a connect (card containers-08)', () => {
         },
       }),
       ['remote.serverDownloadBaseUrl = https://downloads.example.invalid/base'],
+    );
+  });
+
+  it('card #3738: the user’s redirect hosts reach the download’s rule with the setting’s key, and a log line names them', async () => {
+    const {seen} = await runSteps(channelOf(), {
+      profile: TEMPLATED,
+      override: undefined,
+      redirectHosts: ['Mirror.Example.net', 'mirror.example.net'],
+    });
+    deepStrictEqual(
+      [
+        seen.downloads.map(request => request.redirect),
+        seen.sink.lines
+          .map(line => line.message)
+          .filter(message => message.startsWith('server download:')),
+      ],
+      [
+        [
+          {
+            kind: 'hosts',
+            hosts: ['product.invalid', 'mirror.example.net'],
+            settingKey: 'remote.serverDownloadRedirectHosts',
+          },
+        ],
+        [
+          'server download: remote.serverDownloadRedirectHosts also allows redirects to mirror.example.net',
+        ],
+      ],
+    );
+  });
+
+  it('card #3738: an entry that is not a host name is dropped from the rule and named once in a warning', async () => {
+    const {seen} = await runSteps(channelOf(), {
+      profile: TEMPLATED,
+      override: undefined,
+      redirectHosts: ['https://x.example.net', 'mirror.example.net'],
+    });
+    deepStrictEqual(
+      [
+        seen.downloads.map(request =>
+          request.redirect.kind === 'hosts' ? request.redirect.hosts : 'any',
+        ),
+        seen.sink.lines
+          .filter(line => line.message.includes('ignores'))
+          .map(line => [line.level, line.message]),
+      ],
+      [
+        [['product.invalid', 'mirror.example.net']],
+        [
+          [
+            'warn',
+            'remote.serverDownloadRedirectHosts ignores https://x.example.net: not a host name',
+          ],
+        ],
+      ],
+    );
+  });
+
+  it('card #3738: with no hosts listed no line is logged, and with an override the rule still allows any host', async () => {
+    const plain = await runSteps(channelOf(), {
+      profile: TEMPLATED,
+      override: undefined,
+      redirectHosts: [],
+    });
+    const overridden = await runSteps(channelOf(), {
+      redirectHosts: ['mirror.example.net'],
+    });
+    deepStrictEqual(
+      [
+        plain.seen.sink.lines.some(line =>
+          line.message.startsWith('server download:'),
+        ),
+        overridden.seen.downloads.map(request => request.redirect.kind),
+      ],
+      [false, ['any']],
     );
   });
 
