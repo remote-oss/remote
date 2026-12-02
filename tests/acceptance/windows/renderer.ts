@@ -17,6 +17,15 @@ import {
 } from '../../../tools/view-rows.ts';
 import {existsSync, readFileSync} from 'node:fs';
 import path from 'node:path';
+import {
+  DIALOG_BOX,
+  DIALOG_BUTTONS,
+  DIALOG_READING_EXPRESSION,
+  readingOf,
+  type DialogKind,
+  type DialogReading,
+  type PageDialog,
+} from './dialog-reading.ts';
 import type {InputBoxFacts} from './settled-answer.ts';
 import {
   connectDiagnosis,
@@ -2516,22 +2525,10 @@ export async function selectRemote(
   }
 }
 
-/** The box of core's open dialog, and its buttons inside it ([oss] `src/vs/base/browser/ui/dialog/dialog.ts`). */
-const DIALOG_BOX = '.monaco-dialog-box';
-
-const DIALOG_BUTTONS = '.dialog-buttons .monaco-button';
-
-/** The page-side reading of the open dialog: `null` when none is open. */
+/** The page-side reading of the open dialog, as its message, its detail and its buttons: `null` when none is open. */
 const DIALOG_EXPRESSION = `(() => {
-  const box = document.querySelector('${DIALOG_BOX}');
-  if (box === null) {
-    return null;
-  }
-  return {
-    message: box.querySelector('.dialog-message-text')?.textContent ?? '',
-    details: box.querySelector('.dialog-message-detail')?.textContent ?? '',
-    buttons: [...box.querySelectorAll('${DIALOG_BUTTONS}')].map(button => button.textContent ?? ''),
-  };
+  const reading = ${DIALOG_READING_EXPRESSION};
+  return reading === null ? null : {message: reading.message, details: reading.details, buttons: reading.buttons};
 })()`;
 
 /**
@@ -3248,23 +3245,22 @@ export async function statusItemIcons(
   );
 }
 
-/** The kind of the open dialog, as its icon says ([oss] `src/vs/base/browser/ui/dialog/dialog.ts`): the icon element carries `codicon-dialog-<kind>`. */
-export type DialogKind = 'info' | 'warning' | 'error';
+export type {DialogKind};
+
+/** The dialog open in window `name`, read at one instant with its primary button and its kind, or `undefined` when none is. */
+async function dialogReadingOf(
+  name: string,
+): Promise<DialogReading | undefined> {
+  return readingOf(
+    await evaluate<PageDialog | null>(name, DIALOG_READING_EXPRESSION),
+  );
+}
 
 /** The kind of the dialog open in window `name`, or `undefined` when none is open or its icon names no kind. */
 export async function dialogKindOf(
   name: string,
 ): Promise<DialogKind | undefined> {
-  return (
-    (await evaluate<DialogKind | null>(
-      name,
-      `(() => {
-  const icon = document.querySelector('${DIALOG_BOX} .dialog-icon');
-  const kind = /codicon-dialog-(info|warning|error)/.exec(icon?.className ?? '');
-  return kind === null ? null : kind[1];
-})()`,
-    )) ?? undefined
-  );
+  return (await dialogReadingOf(name))?.kind;
 }
 
 /** The whole text of the dialog open in window `name`, the markdown details included, or `undefined` when none is. */
@@ -3307,6 +3303,18 @@ export async function waitForDialog(
       {cause: caught},
     );
   }
+}
+
+/** Waits until window `name` shows a dialog and returns it as one reading, its primary button and kind with it; it fails naming the window. */
+export async function waitForDialogReading(
+  name: string,
+  milliseconds = WAIT_MILLISECONDS,
+): Promise<DialogReading> {
+  return settled(
+    () => `a dialog in window ${name}`,
+    () => dialogReadingOf(name),
+    milliseconds,
+  );
 }
 
 /**
@@ -3488,16 +3496,7 @@ export async function dialogDetailLines(name: string): Promise<string[]> {
 export async function primaryButtonOf(
   name: string,
 ): Promise<string | undefined> {
-  return (
-    (await evaluate<string | null>(
-      name,
-      `(() => {
-  const box = document.querySelector('${DIALOG_BOX}');
-  const primary = [...(box?.querySelectorAll('${DIALOG_BUTTONS}') ?? [])].filter(button => !button.classList.contains('secondary'));
-  return primary.length === 1 ? (primary[0].textContent ?? '') : null;
-})()`,
-    )) ?? undefined
-  );
+  return (await dialogReadingOf(name))?.primary;
 }
 
 /** The quick pick the window shows ([oss] `src/vs/platform/quickinput/browser/`): its widget, its input and its rows. */

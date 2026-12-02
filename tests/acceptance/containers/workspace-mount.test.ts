@@ -20,8 +20,10 @@ import {
   answerDialog,
   type ShownDialog,
   waitForDialog,
+  waitForDialogReading,
   windowTitle,
 } from '../windows/renderer.ts';
+import {recoveryDialog} from '../windows/dialog-reading.ts';
 import {
   activations,
   openFolderWindow,
@@ -724,21 +726,14 @@ describe('F-0411 workspace mount and folder (card containers-26)', function () {
       const before = activationsOf();
       await inWindow(name, 'remote-containers.reopenInContainer');
       live = await renamedSince(before, DIALOG_MILLISECONDS);
-      const dialog = await waitForDialog(live, DIALOG_MILLISECONDS);
+      const dialog = await waitForDialogReading(live, DIALOG_MILLISECONDS);
       deepStrictEqual(
         {
-          failure: sayingAndButtons(dialog),
+          failure: dialog,
           containers: await devContainersOf(folder),
         },
         {
-          failure: {
-            saying: {message: '', details: S018},
-            buttons: [
-              'Edit devcontainer.json Locally',
-              'More Actions...',
-              'Retry',
-            ],
-          },
+          failure: recoveryDialog(S018),
           containers: [],
         },
       );
@@ -774,7 +769,10 @@ describe('F-0411 workspace mount and folder (card containers-26)', function () {
       await inWindow(firstWindow.orig, 'remote-containers.reopenInContainer');
       const firstLive = await renamedSince(beforeFirst, DIALOG_MILLISECONDS);
       firstWindow.live = firstLive;
-      const firstDialog = await waitForDialog(firstLive, DIALOG_MILLISECONDS);
+      const firstDialog = await waitForDialogReading(
+        firstLive,
+        DIALOG_MILLISECONDS,
+      );
       // The first window reclaims the name the second will take, so it goes before the next opens.
       await closeWindow(firstLive);
       windows.splice(0, 1);
@@ -787,11 +785,14 @@ describe('F-0411 workspace mount and folder (card containers-26)', function () {
       await inWindow(secondWindow.orig, 'remote-containers.reopenInContainer');
       const secondLive = await renamedSince(beforeSecond, DIALOG_MILLISECONDS);
       secondWindow.live = secondLive;
-      const secondDialog = await waitForDialog(secondLive, DIALOG_MILLISECONDS);
+      const secondDialog = await waitForDialogReading(
+        secondLive,
+        DIALOG_MILLISECONDS,
+      );
       deepStrictEqual(
         {
-          noSource: sayingAndButtons(firstDialog),
-          badVolume: sayingAndButtons(secondDialog),
+          noSource: firstDialog,
+          badVolume: secondDialog,
           containers: [
             await devContainersOf(noSource),
             await devContainersOf(badVolume),
@@ -799,22 +800,8 @@ describe('F-0411 workspace mount and folder (card containers-26)', function () {
           volumes: await dockerVolumes(),
         },
         {
-          noSource: {
-            saying: {message: '', details: S018},
-            buttons: [
-              'Edit devcontainer.json Locally',
-              'More Actions...',
-              'Retry',
-            ],
-          },
-          badVolume: {
-            saying: {message: '', details: S034},
-            buttons: [
-              'Edit devcontainer.json Locally',
-              'More Actions...',
-              'Retry',
-            ],
-          },
+          noSource: recoveryDialog(S018),
+          badVolume: recoveryDialog(S034),
           containers: [[], []],
           volumes: volumesBefore,
         },
