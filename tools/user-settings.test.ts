@@ -1,5 +1,8 @@
 import {deepStrictEqual} from 'node:assert';
 import {
+  OWN_BOUND_MS,
+  OVERALL_MS,
+  readBoundOf,
   readsSetting,
   settingPollOutcome,
 } from '../tests/acceptance/windows/user-settings.ts';
@@ -43,6 +46,29 @@ describe('the form a read of a user setting takes, as the rows wait on it (card 
     deepStrictEqual(
       [readsSetting(undefined, true, 'a'), readsSetting(undefined, true, null)],
       [false, false],
+    );
+  });
+});
+
+describe('the bound on the next read in the wait for a setting (card #3546)', () => {
+  it('#3546: an unanswered window is bounded by its own answer bound: one second before it, one second remains; at it, none, so it is skipped', () => {
+    deepStrictEqual(
+      [
+        readBoundOf(OWN_BOUND_MS - 1_000, false),
+        readBoundOf(OWN_BOUND_MS, false),
+      ],
+      [1_000, 0],
+    );
+  });
+
+  it('#3546: an answered window is bounded by the wait’s overall deadline instead: at 12 s, 18 s remain, so it keeps reading after its own bound is up', () => {
+    deepStrictEqual(readBoundOf(12_000, true), 18_000);
+  });
+
+  it('#3546: at the overall deadline no read remains, whether the window had answered or not', () => {
+    deepStrictEqual(
+      [readBoundOf(OVERALL_MS, true), readBoundOf(OVERALL_MS, false)],
+      [0, 0],
     );
   });
 });

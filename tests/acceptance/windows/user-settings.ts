@@ -23,6 +23,21 @@ export function readsSetting(
   );
 }
 
+/** The window's own answer bound in the wait for a setting: an open window that does not answer within it is skipped (named). */
+export const OWN_BOUND_MS = 10_000;
+
+/** The wait's overall bound: a read the overall deadline cuts is reported as cut, not as unanswered. */
+export const OVERALL_MS = 30_000;
+
+/**
+ * The bound on the next read in the wait for a setting, `elapsedMs` after the wait began: an unanswered window is
+ * bounded by its own answer bound, and one that has answered by the wait's overall deadline, so a window that reads
+ * the old value keeps reading until it reads the value or the deadline cuts it.
+ */
+export function readBoundOf(elapsedMs: number, answered: boolean): number {
+  return Math.max(0, (answered ? OVERALL_MS : OWN_BOUND_MS) - elapsedMs);
+}
+
 /**
  * What a poll of a window in a wait for a setting waits on. `openBefore` whether the window was open when the poll
  * began, `read` whether the window's read of the setting completed and what it said (`null` when it did not answer,
