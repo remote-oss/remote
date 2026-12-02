@@ -12,6 +12,7 @@ import {
   reopenInContainer,
   startInWindow,
   variable,
+  waitFor,
 } from '../windows/harness.ts';
 import {openFolderWindow, setUserSetting} from '../windows/folder-windows.ts';
 import {
@@ -134,7 +135,22 @@ describe('more of what ends a window decides when its container stops (card cont
     try {
       void startInWindow(connected.window, 'workbench.action.terminal.new');
       await typeInTerminal(connected.window, 'sleep 600\n');
-      await new Promise(resolve => setTimeout(resolve, 2000));
+      // The precondition of the criterion: the terminal's command runs in the container when the window is closed.
+      await waitFor(
+        'the terminal’s sleep to run in the container',
+        async () =>
+          await execFileAsync('docker', [
+            'exec',
+            connected.containerId,
+            'sh',
+            '-c',
+            'ps -eo args | grep -c "^sleep 600$"',
+          ]).then(
+            ({stdout}) => Number(stdout.trim()) > 0,
+            () => false,
+          ),
+        30_000,
+      );
       const outcome = await closedAndWatched(connected, 20);
       deepStrictEqual(stoppedWithin(outcome, 0), true, JSON.stringify(outcome));
     } finally {

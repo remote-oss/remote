@@ -16,6 +16,7 @@ import {
   waitFor,
 } from '../windows/harness.ts';
 import {openFolderWindow} from '../windows/folder-windows.ts';
+import {statusItem} from '../windows/renderer.ts';
 import {
   closedAndWatched,
   connectedWindow,
@@ -245,10 +246,12 @@ describe('what ends a window decides when its container stops (card containers-6
       180_000,
     );
     try {
+      // The precondition of the criterion: the window still says Opening Remote... when it is closed.
+      const indicator = (await statusItem(window, 'status.host')).text;
       const outcome = await closedAndWatched({window, folder, containerId}, 22);
       deepStrictEqual(
-        stoppedWithin(outcome, 0, {from: 9, until: 17}),
-        true,
+        [indicator, stoppedWithin(outcome, 0, {from: 9, until: 17})],
+        ['Opening Remote...', true],
         JSON.stringify(outcome),
       );
     } finally {
