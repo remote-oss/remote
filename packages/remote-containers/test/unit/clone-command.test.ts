@@ -6,6 +6,7 @@ import {
   type CloneTrustAnswer,
   cloneFromLink,
   cloneInUniqueVolume,
+  cloneTrustAnswerOf,
 } from '../../src/volumes/clone-command.ts';
 import type {PrecheckOutcome} from '../../src/volumes/precheck.ts';
 import type {PickedRepository} from '../../src/volumes/source-pick.ts';
@@ -151,6 +152,37 @@ describe('Clone Repository in Container Volume, up to the reload (card container
         await runWith({accepted: false, trust: 'learnMore'}),
       ],
       [['trust'], ['trust', 'learnMore']],
+    );
+  });
+
+  it('F-0106 AC-11: the confirmation registers Got It before Learn More, so that core shows it as Learn More | Cancel | Got It with Got It primary, and each answer maps', async () => {
+    const shown: Array<[string, string, readonly string[]]> = [];
+    async function answerTo(
+      chosen: string | undefined,
+    ): Promise<CloneTrustAnswer> {
+      return cloneTrustAnswerOf({
+        show: (message, detail, buttons) => {
+          shown.push([message, detail, buttons]);
+          return Promise.resolve(chosen);
+        },
+        translate: template => template,
+      });
+    }
+    const answers = [
+      await answerTo('Got It'),
+      await answerTo('Learn More'),
+      await answerTo(undefined),
+    ];
+    deepStrictEqual(
+      [shown[0], answers],
+      [
+        [
+          'Cloning a repository in a Dev Container may execute arbitrary code.',
+          'Only clone a repository in a Dev Container if you trust its authors.',
+          ['Got It', 'Learn More'],
+        ],
+        ['gotIt', 'learnMore', 'cancel'],
+      ],
     );
   });
 
