@@ -17,14 +17,22 @@ import {
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
 import {
   closeWindow,
+  connectedToContainer,
   readUserSettings,
+  recentlyOpenedIn,
   reopenInContainer,
   restoreUserSettings,
   runLabelArguments,
   runScopedName,
+  startInWindow,
   variable,
+  windowState,
 } from '../windows/harness.ts';
-import {windowTitle} from '../windows/renderer.ts';
+import {
+  chooseQuickPickRow,
+  waitForQuickPick,
+  windowTitle,
+} from '../windows/renderer.ts';
 
 /** Which of the engines' own containers the labels list, by the engines' names. */
 function listedOf(
@@ -131,6 +139,64 @@ describe('the engine of an editor that starts with a DOCKER_HOST and a DOCKER_CO
         true,
       );
     } finally {
+      await closeWindow(window).catch(() => undefined);
+      await removeContainers(folder).catch(() => undefined);
+    }
+  });
+
+  it('F-0504 AC-33 (c133-env-label): a folder connected through the DOCKER_HOST of the editor has, after its window is closed, an Open Recent entry whose label ends [Dev Container] and holds no configuration name, and choosing it opens the folder in its container', async () => {
+    const folder = path.join(shared, 'c133-env-label');
+    mkdirSync(path.join(folder, '.devcontainer'), {recursive: true});
+    writeFileSync(
+      path.join(folder, '.devcontainer', 'devcontainer.json'),
+      JSON.stringify({
+        name: 'Env Label',
+        image: variable('HARNESS_DEVCONTAINER_IMAGE'),
+        runArgs: runLabelArguments(),
+      }),
+    );
+    const plain = path.join(shared, 'c133-env-label-starter');
+    mkdirSync(plain, {recursive: true});
+    await engineSettingsAre(saved, {});
+    const window = await openFolderWindow(folder);
+    const starter = await openFolderWindow(plain);
+    try {
+      await reopenInContainer(window);
+      await closeWindow(window);
+      const labels = (await recentlyOpenedIn(starter))
+        .filter(
+          entry =>
+            entry.remoteAuthority?.startsWith('dev-container+') === true &&
+            entry.uri.endsWith('/workspaces/c133-env-label'),
+        )
+        .map(entry => entry.label ?? '');
+      await startInWindow(starter, 'workbench.action.openRecent');
+      await waitForQuickPick(starter, 30_000);
+      await new Promise(resolve => setTimeout(resolve, 2000));
+      // Core shows an entry under the last path segment of its label.
+      const shown = (labels[0] ?? '').split('/').at(-1) ?? '';
+      await chooseQuickPickRow(starter, shown);
+      await connectedToContainer('c133-env-label');
+      const reopened = (await windowState('c133-env-label')).remoteName;
+      deepStrictEqual(
+        {
+          entries: labels.length,
+          endsInDevContainer: labels.every(label =>
+            label.endsWith(' [Dev Container]'),
+          ),
+          noName: labels.every(label => !label.includes('Env Label')),
+          reopened,
+        },
+        {
+          entries: 1,
+          endsInDevContainer: true,
+          noName: true,
+          reopened: 'dev-container',
+        },
+      );
+    } finally {
+      await closeWindow('c133-env-label').catch(() => undefined);
+      await closeWindow(starter).catch(() => undefined);
       await closeWindow(window).catch(() => undefined);
       await removeContainers(folder).catch(() => undefined);
     }
