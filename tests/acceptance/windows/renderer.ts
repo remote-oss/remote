@@ -2675,6 +2675,8 @@ export interface ToastDetails extends ConnectingToast {
   buttons: string[];
   /** The accessible names of the toolbar's actions. */
   toolbar: string[];
+  /** `info`, `warning` or `error`, from the toast's icon; none when the icon names no severity. */
+  severity: string;
 }
 
 /** The toasts on screen of window `name` in the order shown, each with what a user sees and can click on it. */
@@ -2685,6 +2687,7 @@ export async function toastDetails(name: string): Promise<ToastDetails[]> {
   message: item.querySelector('.notification-list-item-message')?.textContent ?? '',
   links: [...item.querySelectorAll('.notification-list-item-message a')].map(each => ({text: each.textContent ?? '', href: each.getAttribute('href') ?? each.getAttribute('data-href') ?? ''})),
   buttons: [...item.querySelectorAll('.notification-list-item-buttons-container .monaco-button')].map(each => each.textContent ?? ''),
+  severity: ['info', 'warning', 'error'].find(each => item.querySelector('.notification-list-item-icon.codicon-' + each) !== null) ?? '',
   toolbar: [...item.querySelectorAll('.notification-list-item-toolbar-container .action-label')].map(each => each.getAttribute('aria-label') ?? each.getAttribute('title') ?? ''),
   progress: ${TOAST_PROGRESS},
 }))`,

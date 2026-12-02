@@ -30,8 +30,9 @@ import {
   notificationProgress,
   pressDelete,
   statusBarText,
-  terminalText,
+  pageText,
   toastDetails,
+  dialogOf,
   waitForDialog,
   windowTitle,
 } from '../windows/renderer.ts';
@@ -79,14 +80,17 @@ async function flowOf(name: string, connect: () => Promise<void>) {
   const surfaces = (await sampler.stop()).flat();
   await startInWindow(name, 'remote-containers.revealLogTerminal');
   await new Promise(resolve => setTimeout(resolve, 2000));
-  const terminal = await terminalText(name);
+  // The log opens in the Output panel in this release (the log terminal is F-0104's, deferred), so the panel's text is
+  // what the page shows of it; the integrated terminal's viewport holds none of it. The editor draws a space of a line
+  // as a no-break space, which is read as the space it stands for.
+  const panel = (await pageText(name)).replaceAll('\u00a0', ' ');
   const lines = containersLogSince(logMark);
   return {
     onSurfaces: surfaces.filter(text =>
       NEVER_SHOWN.some(shown => text.includes(shown)),
     ),
-    inTerminal: NEVER_SHOWN.filter(
-      shown => shown !== 'Starting container' && terminal.includes(shown),
+    inPanel: NEVER_SHOWN.filter(
+      shown => shown !== 'Starting container' && panel.includes(shown),
     ),
     inLog: NEVER_SHOWN.filter(
       shown =>
@@ -94,6 +98,8 @@ async function flowOf(name: string, connect: () => Promise<void>) {
         lines.some(line => line.includes(shown)),
     ),
     stepInLog: lines.includes('Starting container'),
+    // The panel shows the log: a line of it is on the page, so the absence of the strings above is read, not assumed.
+    panelShowsLog: lines.some(line => line.length >= 8 && panel.includes(line)),
   };
 }
 
@@ -152,6 +158,9 @@ describe('F-0408 the connect progress (card containers-53)', function () {
           )
           .map(sample => sample.takenAt),
       );
+      const connectingFirstAt = samples.find(sample =>
+        sample.toasts.some(toast => toast.message.startsWith('Connecting')),
+      )?.takenAt;
       const quiet = samples.filter(
         sample =>
           sample.takenAt > lastToastAt &&
@@ -190,6 +199,7 @@ describe('F-0408 the connect progress (card containers-53)', function () {
             buttons: first.buttons,
             toolbar: first.toolbar,
             progress: first.progress,
+            severity: first.severity,
           },
           texts: [...new Set(connecting.map(toast => toast.message))].filter(
             text =>
@@ -239,6 +249,18 @@ describe('F-0408 the connect progress (card containers-53)', function () {
           // S085 shows for no more than about 2 s; the samples are every 100 ms, so the measured span allows the bound plus the sampling margin.
           configuringProgressBrief: configuringSpan <= 3000,
           quietGap: quiet.length >= 1,
+          // S087 stays until it is removed: no sample between its first and its last lacks it.
+          connectingUnbroken: samples
+            .filter(
+              sample =>
+                sample.takenAt >= (connectingFirstAt ?? Infinity) &&
+                sample.takenAt <= lastToastAt,
+            )
+            .every(sample =>
+              sample.toasts.some(toast =>
+                toast.message.startsWith('Connecting'),
+              ),
+            ),
           indicator: await statusBarText(name, 'status.host'),
           title: await windowTitle(name),
           containers: (await devContainersOf(folder)).length,
@@ -252,6 +274,7 @@ describe('F-0408 the connect progress (card containers-53)', function () {
             buttons: [],
             toolbar: ['More Actions...', 'Expand Notification'],
             progress: 'infinite',
+            severity: 'info',
           },
           texts: [],
           doubled: false,
@@ -265,6 +288,7 @@ describe('F-0408 the connect progress (card containers-53)', function () {
           configuringProgressOnlyAfterToast: true,
           configuringProgressBrief: true,
           quietGap: true,
+          connectingUnbroken: true,
           indicator: 'Dev Container: Progress One',
           title: '[c53-first [Dev Container: Progress One]]',
           containers: 1,
@@ -293,9 +317,10 @@ describe('F-0408 the connect progress (card containers-53)', function () {
       await closeWindow(second);
       const clean = {
         onSurfaces: [],
-        inTerminal: [],
+        inPanel: [],
         inLog: [],
         stepInLog: true,
+        panelShowsLog: true,
       };
       deepStrictEqual(
         {opened, rebuilt, restarted},
@@ -438,6 +463,7 @@ describe('F-0408 the connect progress (card containers-53)', function () {
           again,
           containers: (await devContainersOf(folder)).length,
           indicator: await statusBarText(name, 'status.host'),
+          dialog: await dialogOf(name),
         },
         {
           started: true,
@@ -446,6 +472,7 @@ describe('F-0408 the connect progress (card containers-53)', function () {
           again: true,
           containers: 1,
           indicator: 'Dev Container: Progress Reload',
+          dialog: undefined,
         },
       );
       await closeWindow(name);
@@ -468,6 +495,7 @@ describe('F-0408 the connect progress (card containers-53)', function () {
       await running;
       deepStrictEqual(
         {
+          sampled: samples.length > 0,
           dialog: dialog.message,
           strings: samples
             .flatMap(sample => [
@@ -481,6 +509,7 @@ describe('F-0408 the connect progress (card containers-53)', function () {
             ),
         },
         {
+          sampled: true,
           dialog: 'Docker version 17.12.0 or later required.',
           strings: [],
         },

@@ -236,8 +236,13 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
           newLogFile: newLogFiles.length > 0,
           firstToast: firstToast !== undefined,
           noToastBefore: toastsBefore,
+          // A sample fell in the pause: the absence of a toast in it is read, not assumed.
+          sampledInPause: before.length > 0,
           pauseAtLeast400:
             firstToast !== undefined && firstToast.takenAt - resolvedAt >= 400,
+          // About half a second: the bound above is the criterion's lower one, this the upper one with the sampling's margin.
+          pauseAtMost2000:
+            firstToast !== undefined && firstToast.takenAt - resolvedAt <= 2000,
           quietSamplesAllOpening: before.every(sample =>
             sample.indicator.includes('Opening Remote'),
           ),
@@ -249,7 +254,9 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
           newLogFile: true,
           firstToast: true,
           noToastBefore: [],
+          sampledInPause: true,
           pauseAtLeast400: true,
+          pauseAtMost2000: true,
           quietSamplesAllOpening: true,
           indicatorSeen: true,
         },
@@ -296,6 +303,8 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
       );
       deepStrictEqual(
         {
+          // The sampler read the surfaces: an empty reading would pass the absence of every name.
+          sampled: surfaces.length > 0,
           inside: [step, pull, downloaded, started].every(
             (position, index, all) =>
               position >= 0 &&
@@ -305,7 +314,7 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
             text => /pull/i.test(text) || text.includes('c68-pull'),
           ),
         },
-        {inside: true, named: []},
+        {sampled: true, inside: true, named: []},
         `the positions of Starting container, the pull, the download and Container started are ${[step, pull, downloaded, started].join(', ')} in:\n${lines.join('\n')}`,
       );
       await closeWindow(name);
