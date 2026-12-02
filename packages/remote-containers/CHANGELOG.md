@@ -18,6 +18,19 @@ stays on your machine; the files, terminals and extensions that need to run next
 - **Find out what went wrong.** When a container cannot be set up, a dialog says why and offers to retry or to edit
   the `devcontainer.json` locally, and **Dev Containers: Show Container Log** has the whole story.
 
+### Security note
+
+Dev Containers keeps the VS Code server in a Docker volume named `vscode`, which every dev container on the same Docker
+engine shares. In 0.1.0 the server's files belong to the container's user, not to root, so a dev container whose user
+has the same user id (often 1000) can change the server that your other dev containers then run. A repository you don't
+trust could use that to run code in your other dev containers. Version 0.1.1 makes the server's files root's, as they
+should be. Until then:
+
+- Open repositories you don't trust in dev containers on a Docker engine you don't use for the ones you do, for example
+  a separate Docker context or machine.
+- If you have already used a repository you don't trust, stop all dev containers and remove the volume with
+  `docker volume rm vscode`. The next connection installs the server again from scratch.
+
 ### Known limits
 
 - The version lookups for Features in `devcontainer.json` run only in a trusted workspace. In Restricted Mode you see no

@@ -159,6 +159,11 @@ the rulings stays here.
 The user's decision of 2026-12-02 ships 0.1.0 without the every-platform-green bar (athena's cut on #3368, decisions
 96bfa26). The changelog's "Known limits" and "Not in this release" are built from this list.
 
+- **Security, accepted by the user for 0.1.0 ("Accept the risk", relayed by hermes, 2026-12-02):** the shared
+  `vscode` volume's server tree is owned by the installing container's remote user, not root (F-0419 AC-37's owner
+  clause), so a container with the same uid can rewrite the server other dev containers run. #3604 (its design approved,
+  decisions a7c0add) leads v0.1.1. The changelog's Security note gives users the workaround: a separate engine for
+  untrusted repositories, and `docker volume rm vscode` after one was used.
 - **Editor limitations:** #3618 (the lifecycle terminal is listed by Switch Active Terminal, F-0415 AC-35) and #3547
   (devcontainer.json's schemas are downloaded from GitHub, F-0502 AC-10).
 - **Product gaps, fixed in 0.1.1:** the reopen offer in ssh-remote, wsl and tunnel windows (F-0402 AC-16, remote#3015);
