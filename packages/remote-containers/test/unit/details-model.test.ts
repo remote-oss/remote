@@ -207,12 +207,32 @@ describe('the Details tree (card containers-33)', () => {
     );
   });
 
-  it('F-0903 AC-14: no entry speaks of mount performance', () => {
+  it('F-0903 AC-14: on a Linux host the Mounts of a dev container, bind-mounted or volume-cloned, freshly or after a Rebuild, has no mountPerformanceInfo row and offers no inline info action', () => {
+    const volumeCloned: ShownContainer = {
+      ...BOUND,
+      mounts: [
+        {type: 'volume', name: 'vscode', destination: '/vscode'},
+        {
+          type: 'volume',
+          name: 'workspaces-proj',
+          destination: '/workspaces/proj',
+        },
+      ],
+    };
     deepStrictEqual(
-      flat(detailsTreeOf(BOUND, identity, false, 'linux').sections).filter(
-        entry => /performance/i.test(entry.label),
-      ),
-      [],
+      [BOUND, volumeCloned].map(container => {
+        const rows = flat(
+          detailsTreeOf(container, identity, false, 'linux').sections,
+        );
+        return [
+          rows.filter(entry => /performance/i.test(entry.label)),
+          rows.filter(entry => entry.viewItem === 'mountPerformance'),
+        ];
+      }),
+      [
+        [[], []],
+        [[], []],
+      ],
     );
   });
 
