@@ -340,13 +340,19 @@ describe('the leftover close on the display (card #3210)', () => {
     );
   });
 
-  /** The windows of a pass whose display shows `title` for window `3` at its first read of the windows and `later` at every read after it. */
-  async function retitledPass(title: string, later: string): Promise<string[]> {
+  /** A display with the launch's own window `1`, after the first pass that settles it: its table, what was closed, and the step. */
+  async function afterFirstPass() {
     const table = new Map<string, DisplayWindow>([
       ['1', displayWindowOf('[]', '42', true)],
     ]);
     const {closed, step} = stepOf(table, '42', []);
     await maintenance.closeLeftoverWindows(step);
+    return {table, closed, step};
+  }
+
+  /** The windows of a pass whose display shows `title` for window `3` at its first read of the windows and `later` at every read after it. */
+  async function retitledPass(title: string, later: string): Promise<string[]> {
+    const {table, closed, step} = await afterFirstPass();
     table.set('3', displayWindowOf(title, '42', true));
     let reads = 0;
     await maintenance.closeLeftoverWindows({
@@ -388,11 +394,7 @@ describe('the leftover close on the display (card #3210)', () => {
   });
 
   it('leaves to the next pass a window that came in between the two reads, and closes it then (card #3722)', async () => {
-    const table = new Map<string, DisplayWindow>([
-      ['1', displayWindowOf('[]', '42', true)],
-    ]);
-    const {closed, step} = stepOf(table, '42', []);
-    await maintenance.closeLeftoverWindows(step);
+    const {table, closed, step} = await afterFirstPass();
     let reads = 0;
     const late: DisplayStep = {
       ...step,
