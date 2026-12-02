@@ -1,49 +1,52 @@
 /**
  * @fileoverview When the Command Palette of a window has listed what the row typed (card #3183): its rows are read
- * until they stop changing, and a command is run only once a row names it. A palette that has listed nothing yet, or
- * still lists what it listed before the typing, holds steady for as long as one that is done, so steadiness alone
- * says nothing about what Enter would run.
+ * and the row the list has focused are read until they stop changing, and a command is run only once the focused row
+ * names it, the row Enter runs. A palette that has listed nothing yet, or still lists what it listed before the typing
+ * (the command may be there, below another focused row), holds steady for as long as one that is done, so steadiness
+ * alone says nothing about what Enter would run.
  */
+
+/** What a read of the palette gives: the labels of its rows in order, and the label of the focused one when there is one. */
+export interface Listing {
+  labels: readonly string[];
+  focused: string | undefined;
+}
 
 /** How the rows of a palette are read until they settle. */
 export interface ListingOptions {
-  /** How many reads in a row must give the same rows for them to count as settled. */
+  /** How many reads in a row must give the same rows and focus for them to count as settled. */
   steadyReads: number;
   /** How many reads at most, settled or not. */
   maxReads: number;
-  /** Whether the settled rows are the ones the caller waits for. */
-  listed: (labels: readonly string[]) => boolean;
+  /** Whether the settled listing is the one the caller waits for. */
+  listed: (listing: Listing) => boolean;
   /** The pause before each read. */
   pause: () => Promise<void>;
 }
 
-/** Whether a row of `labels` names the command `text`, as a palette's own filter does: ignoring case. */
-export function commandListed(
-  labels: readonly string[],
-  text: string,
-): boolean {
-  const wanted = text.toLowerCase();
-  return labels.some(label => label.toLowerCase().includes(wanted));
+/** Whether the focused row of `listing` names the command `text`, as a palette's own filter does: ignoring case. */
+export function commandListed(listing: Listing, text: string): boolean {
+  return listing.focused?.toLowerCase().includes(text.toLowerCase()) === true;
 }
 
 /**
- * Reads the palette's rows with `read` until the same rows come `steadyReads` times in a row and `listed` accepts them,
- * and gives them; after `maxReads` reads it gives the last rows and whether `listed` accepts them.
+ * Reads the palette with `read` until the same rows and focus come `steadyReads` times in a row and `listed` accepts
+ * them, and gives the rows; after `maxReads` reads it gives the last rows and whether `listed` accepts them.
  */
 export async function settledListing(
-  read: () => Promise<string[]>,
+  read: () => Promise<Listing>,
   options: ListingOptions,
-): Promise<{labels: string[]; listed: boolean}> {
-  let labels: string[] = [];
+): Promise<{labels: readonly string[]; listed: boolean}> {
+  let last: Listing = {labels: [], focused: undefined};
   let steady = 0;
   for (let reads = 0; reads < options.maxReads; reads += 1) {
     await options.pause();
     const now = await read();
-    steady = JSON.stringify(now) === JSON.stringify(labels) ? steady + 1 : 0;
-    labels = now;
-    if (steady >= options.steadyReads && options.listed(labels)) {
-      return {labels, listed: true};
+    steady = JSON.stringify(now) === JSON.stringify(last) ? steady + 1 : 0;
+    last = now;
+    if (steady >= options.steadyReads && options.listed(last)) {
+      return {labels: last.labels, listed: true};
     }
   }
-  return {labels, listed: options.listed(labels)};
+  return {labels: last.labels, listed: options.listed(last)};
 }

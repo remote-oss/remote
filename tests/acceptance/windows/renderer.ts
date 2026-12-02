@@ -37,7 +37,7 @@ import {
   type WindowInstant,
 } from './display.ts';
 import {explainedFailure} from './connect-failure.ts';
-import {commandListed, settledListing} from './palette-wait.ts';
+import {commandListed, type Listing, settledListing} from './palette-wait.ts';
 import {indicatorAfterOpening} from './indicator.ts';
 import {
   dispatchAt,
@@ -2180,9 +2180,9 @@ const PALETTE_LISTED_READS = 120;
 async function openedPalette(
   name: string,
   text: string,
-  listed: (labels: readonly string[]) => boolean = () => true,
+  listed: (listing: Listing) => boolean = () => true,
   maxReads = 40,
-): Promise<{labels: string[]; listed: boolean}> {
+): Promise<{labels: readonly string[]; listed: boolean}> {
   await pressStroke(await pageOf(name), name, {
     key: 'F1',
     code: 'F1',
@@ -2192,7 +2192,13 @@ async function openedPalette(
   // The palette starts with `>`, which is what makes it list commands.
   await keyInFolderDialog(name, undefined, `>${text}`);
   return settledListing(
-    async () => (await quickPickRows(name)).map(each => each.label),
+    async () => {
+      const rows = await quickPickRows(name);
+      return {
+        labels: rows.map(each => each.label),
+        focused: rows.find(each => each.focused)?.label,
+      };
+    },
     {
       steadyReads: 3,
       maxReads,
@@ -2209,7 +2215,7 @@ export async function paletteRows(
 ): Promise<string[]> {
   const {labels} = await openedPalette(name, text);
   await pressEscape(name);
-  return labels;
+  return [...labels];
 }
 
 /**
@@ -2221,7 +2227,7 @@ export async function paletteRun(name: string, text: string): Promise<void> {
   const {labels, listed} = await openedPalette(
     name,
     text,
-    rows => commandListed(rows, text),
+    listing => commandListed(listing, text),
     PALETTE_LISTED_READS,
   );
   if (!listed) {
