@@ -229,12 +229,34 @@ lib-authority's `containerCodec('attached-container', …)` carries it the same 
    - `<platform>` is the first probe's `templatePlatformOf`, checked against `^[a-z0-9-]+$` and passed as a script
      parameter, never interpolated unchecked.
    - The script reports through our result block (ADR-0010).
-   - A refused or failed root step is logged and the connect goes on, so the remote user's install fails or succeeds on
-     its own terms.
-   - The install, the start and the commit folder stay the remote user's (0755): F-0419 calls the owner reference data
-     for its layout decision, and a later container's other user can read and run it.
-   - Running the whole tree install as root is rejected, because it would leave root-owned files in the user's
-     `~/.vscode-server`.
+   - **Superseded for security (amended 2026-12-02, daedalus; #3604, ruling-3604-server-tree and
+     ruling-3604-extension-cache, athena's design check a7c0add and its amendments).** The paragraph above and F-0419
+     AC-37's 0777 and BR-16's "used as is" are deviated from on purpose: any container user could rename or plant a
+     commit folder, or a cached package, that another container then runs. The release notes list both deviations.
+   - **The settle, top down.** The fixed root step first makes the volume root (`/vscode`) root's and closed to writes by
+     any other user, so nothing under it can be renamed while the rest is settled. Then `<server>/`, `bin/` and
+     `bin/<platform>/` become root 0755, and `extensionsCache-<app>/` root 1777. A link or a file in a folder's place is
+     moved aside (`<name>.replaced.<pid>`), a missing folder is made, and an existing one gets owner and mode, which
+     repairs a 0.1.0 volume on its first connect. Nothing is deleted.
+   - **The commit folder is checked before any server runs from it.** It must be a real folder of root's, holding
+     nothing of another user's and nothing group or world writable, with its launcher executable. Anything else is moved
+     aside as `<commit>_replaced.<pid>`, a name no install takes (F-0503 BR-6), and installed again.
+   - **Root installs the tree alone.** The install's transfer runs over the root channel in lib-server's `treeOnly`
+     mode. It keeps BR-6's staging: unpack into `{commit}_{epoch-ms}`, then rename to `{commit}` only when the launcher
+     is in place. Before the rename, it gives every file of the tree to root and takes write access from every other
+     user. Its lock is in the temporary folder. It makes no data folder and no link. The remote user's start makes
+     `~/<data folder>/bin/<commit>` a link to the tree. Nothing writes inside `<commit>/` at run time. A failure of the
+     root install itself (download, unpack, a damaged cached archive) takes the transfer's own path, a second download
+     and then S034, and never falls back.
+   - **No root, no shared tree.** When the container runs no command of ours as root, or the step can't settle the
+     volume, the server is installed in the remote user's own data folder (the no-volume install), and the log says
+     why: `the server is installed in <user>'s own folder, not the volume's shared tree, since <reason>`.
+   - **The extensions cache** stays shared, but a shared package is never installed as found. The container copies it
+     into its own cache, where only its user writes, and checks the SHA-256 of the copy against the checksum the gallery
+     publishes for that version. Only a match is installed. On a mismatch, no published checksum, or no `sha256sum` in
+     the container, the server installs the extension from the gallery, and the log says why. The container's entry is
+     that copy, never a link to the shared file, which deviates from F-0419 AC-5's link. A link 0.1.0 left there is
+     replaced.
 3. **lib-authority:** nothing new. `Failed.silent`, `Connected.trusted` and the container codec already exist (dossier
    Q3 and Q6 are answered by them).
 
