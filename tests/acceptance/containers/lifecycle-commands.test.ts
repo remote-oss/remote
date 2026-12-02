@@ -624,6 +624,10 @@ describe('F-0415 the command forms, the failures and the metadata (card containe
       updateContentCommand: ['touch', 'literal*star'],
       postCreateCommand: mark('postCreate'),
     });
+    // A file matching each pattern is planted, so a run through a shell expands the glob onto it and a
+    // literal-named file can exist only under a run without a shell.
+    writeFileSync(path.join(folder, 'literalXhoststar'), '');
+    writeFileSync(path.join(folder, 'literalXstar'), '');
     try {
       const name = await openFolderWindow(folder);
       await reopenInContainer(name);

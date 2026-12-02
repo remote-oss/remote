@@ -123,7 +123,7 @@ describe('F-0415 the markers and the output of the lifecycle commands (card cove
     }
   });
 
-  it('F-0415 AC-28 (c77-markers): the first connect leaves the marker files in the remote user’s home, for the three base properties set or not and empty or not, the postStart one only when postStartCommand or postAttachCommand is set, and none for postAttachCommand, and a deleted onCreateCommand marker makes only onCreateCommand run again', async () => {
+  it('F-0415 AC-28 (c77-markers): the first connect leaves the marker files in the remote user’s home, the onCreate one even with onCreateCommand empty and the postStart one with postStartCommand alone set and none for postAttachCommand, and a reload that loses the onCreate marker reruns only onCreateCommand', async () => {
     const base = devContainerFolder('c77-markers', {
       name: 'Markers',
       build: {dockerfile: 'Dockerfile'},
@@ -132,13 +132,31 @@ describe('F-0415 the markers and the output of the lifecycle commands (card cove
       postCreateCommand: '',
       postAttachCommand: mark('postAttach'),
     });
+    const reload = devContainerFolder('c77-markers-reload', {
+      name: 'Markers Reload',
+      build: {dockerfile: 'Dockerfile'},
+      remoteUser: 'vscode',
+      onCreateCommand: mark('onCreate'),
+      updateContentCommand: mark('updateContent'),
+      postCreateCommand: mark('postCreate'),
+      postStartCommand: mark('postStart'),
+      postAttachCommand: mark('postAttach'),
+    });
+    const forms = devContainerFolder('c77-markers-forms', {
+      name: 'Markers Forms',
+      build: {dockerfile: 'Dockerfile'},
+      remoteUser: 'vscode',
+      onCreateCommand: '',
+      updateContentCommand: mark('updateContent'),
+      postStartCommand: mark('postStart'),
+    });
     const solo = devContainerFolder('c77-markers-solo', {
       name: 'Markers Solo',
       build: {dockerfile: 'Dockerfile'},
       remoteUser: 'vscode',
       onCreateCommand: mark('onCreate'),
     });
-    for (const folder of [base, solo]) {
+    for (const folder of [base, reload, forms, solo]) {
       mkdirSync(path.join(folder, '.devcontainer'), {recursive: true});
       writeFileSync(
         path.join(folder, '.devcontainer', 'Dockerfile'),
@@ -147,51 +165,89 @@ ${accountDockerfileLines('vscode')}`,
       );
     }
     const markers = '/home/vscode/.devcontainer';
+    /** The names of a `ls -A` listing, sorted. */
+    function sortedList(listing: string): string[] {
+      return listing
+        .split('\n')
+        .filter(each => each !== '')
+        .sort();
+    }
     try {
       const name = await openFolderWindow(base);
       await reopenInContainer(name);
-      const containerId = await containerOf(base);
-      await untilLabels(containerId, base, ['onCreate', 'postAttach']);
-      const listed = (await inWorkspace(containerId, base, `ls -A ${markers}`))
-        .split('\n')
-        .filter(each => each !== '')
-        .sort();
+      const baseId = await containerOf(base);
+      await untilLabels(baseId, base, ['onCreate', 'postAttach']);
+      const listed = sortedList(
+        await inWorkspace(baseId, base, `ls -A ${markers}`),
+      );
+      await closeWindow(name);
+
+      const reloadName = await openFolderWindow(reload);
+      await reopenInContainer(reloadName);
+      const reloadId = await containerOf(reload);
+      await untilLabels(reloadId, reload, [
+        'onCreate',
+        'updateContent',
+        'postCreate',
+        'postStart',
+        'postAttach',
+      ]);
       await execFileAsync('docker', [
         'exec',
-        containerId,
+        reloadId,
         'rm',
         `${markers}/.onCreateCommandMarker`,
       ]);
-      await reloadWindow(name);
+      await reloadWindow(reloadName);
       await waitFor(
-        'the second onCreateCommand',
+        'the reload’s postAttachCommand',
         async () =>
-          (await labelsOf(containerId, base)).filter(
-            label => label === 'onCreate',
-          ).length === 2,
+          (await labelsOf(reloadId, reload)).filter(
+            label => label === 'postAttach',
+          ).length >= 2,
         180_000,
       );
-      const labels = await labelsOf(containerId, base);
+      const reloadLabels = await labelsOf(reloadId, reload);
       const back = (
-        await inWorkspace(containerId, base, `ls -A ${markers}`)
+        await inWorkspace(reloadId, reload, `ls -A ${markers}`)
       ).split('\n');
-      await closeWindow(name);
+      await closeWindow(reloadName);
+
+      const formsName = await openFolderWindow(forms);
+      await reopenInContainer(formsName);
+      const formsId = await containerOf(forms);
+      await untilLabels(formsId, forms, ['updateContent', 'postStart']);
+      const formsListed = sortedList(
+        await inWorkspace(formsId, forms, `ls -A ${markers}`),
+      );
+      await closeWindow(formsName);
+
       const soloName = await openFolderWindow(solo);
+      const soloLogMark = containersLog().length;
       await reopenInContainer(soloName);
       const soloId = await containerOf(solo);
       await untilLabels(soloId, solo, ['onCreate']);
-      const soloListed = (await inWorkspace(soloId, solo, `ls -A ${markers}`))
-        .split('\n')
-        .filter(each => each !== '')
-        .sort();
+      await waitFor(
+        'the background run of the solo folder to end',
+        () =>
+          containersLogSince(soloLogMark).includes(
+            'the lifecycle commands finished',
+          ),
+        120_000,
+      );
+      const soloListed = sortedList(
+        await inWorkspace(soloId, solo, `ls -A ${markers}`),
+      );
       await closeWindow(soloName);
+
       deepStrictEqual(
         {
           listed,
-          runs: ['onCreate', 'postCreate'].map(
-            label => labels.filter(each => each === label).length,
+          runs: ['onCreate', 'updateContent', 'postCreate'].map(
+            label => reloadLabels.filter(each => each === label).length,
           ),
           markerBack: back.includes('.onCreateCommandMarker'),
+          formsListed,
           soloListed,
         },
         {
@@ -201,8 +257,14 @@ ${accountDockerfileLines('vscode')}`,
             '.postStartCommandMarker',
             '.updateContentCommandMarker',
           ],
-          runs: [2, 0],
+          runs: [2, 1, 1],
           markerBack: true,
+          formsListed: [
+            '.onCreateCommandMarker',
+            '.postCreateCommandMarker',
+            '.postStartCommandMarker',
+            '.updateContentCommandMarker',
+          ],
           soloListed: [
             '.onCreateCommandMarker',
             '.postCreateCommandMarker',
@@ -212,6 +274,8 @@ ${accountDockerfileLines('vscode')}`,
       );
     } finally {
       await removeContainers(base);
+      await removeContainers(reload);
+      await removeContainers(forms);
       await removeContainers(solo);
     }
   });

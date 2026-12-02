@@ -232,6 +232,7 @@ describe('F-0415 the order of the commands and waitFor (card containers-44)', fu
       const containerId = await containerOf(folder);
       const connected = await connectedState(name, 'Dev Container: Wait Init');
       const labelsBefore = await labelsOf(containerId, folder);
+      const hostDone = hostFile(folder, 'init-done');
       await signal(containerId, folder, 'go');
       await untilLabels(containerId, folder, ['updateContent']);
       await waitFor(
@@ -241,7 +242,7 @@ describe('F-0415 the order of the commands and waitFor (card containers-44)', fu
       );
       await closeWindow(name);
       deepStrictEqual(
-        {connected, labelsBefore, hostDone: hostFile(folder, 'init-done')},
+        {connected, labelsBefore, hostDone},
         {
           connected: {indicator: 'Dev Container: Wait Init', configuring: true},
           labelsBefore: ['onCreate'],
