@@ -165,7 +165,6 @@ describe('F-0415 reopening, the environment, the log and the terminal (card cont
   });
 
   it('F-0415 AC-24 (m24): containerEnv and remoteEnv reach every in-container command, and neither reaches initializeCommand', async () => {
-  
     const files = [
       '.c44-env-create',
       '.c44-env-update',
