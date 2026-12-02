@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import {createHash} from 'node:crypto';
 import {
   chmodSync,
   existsSync,
@@ -509,8 +510,22 @@ function treeOnlyParameters(
 ) {
   const parameters = treeParameters(host, archive);
   parameters.treeOnly = true;
+  parameters.archiveSha256 = sha256Of(archive);
   parameters.lock.filePrefix = `${parameters.lock.filePrefix}.${lockName}`;
   return parameters;
+}
+
+/** The SHA-256 of a file, as the client gives it. */
+function sha256Of(file: string): string {
+  return createHash('sha256').update(readFileSync(file)).digest('hex');
+}
+
+/** A copy of `archive` staged where root's transfer leaves it, which the install removes. */
+function stagedCopy(host: FakeHost, archive: string): string {
+  const staged = path.join(path.dirname(treeOf(host)), 'server-staged.tar.gz');
+  mkdirSync(path.dirname(staged), {recursive: true});
+  writeFileSync(staged, readFileSync(archive));
+  return staged;
 }
 
 /** Every entry under `folder`, the folder included, but for symbolic links. */
@@ -699,6 +714,64 @@ describe('the install of the tree alone (card #3604)', () => {
         entries(path.dirname(treeOf(host))),
       ],
       [['Ok', 'Ok'], true, [COMMIT]],
+    );
+  });
+
+  it('#3700: a staged archive with the client’s hash is unpacked and then removed', () => {
+    const staged = stagedCopy(host, host.archive);
+    const parameters = {
+      ...treeOnlyParameters(host, staged),
+      archiveSha256: sha256Of(host.archive),
+      removeArchive: true,
+    };
+    deepStrictEqual(
+      [
+        statusOf(host, 'install', parameters),
+        existsSync(path.join(treeOf(host), LAUNCHER)),
+        existsSync(staged),
+      ],
+      ['Ok', true, false],
+    );
+  });
+
+  it('#3700: an archive swapped after the client hashed it, one with another hash, and one given no hash are each refused, name no tree, and are removed', () => {
+    const outcomes = [];
+    for (const shape of ['swapped', 'other', 'none'] as const) {
+      const staged = stagedCopy(
+        host,
+        shape === 'swapped' ? openArchive(host) : host.archive,
+      );
+      const parameters = {
+        ...treeOnlyParameters(host, staged),
+        archiveSha256:
+          shape === 'none'
+            ? ''
+            : shape === 'other'
+              ? 'f'.repeat(64)
+              : sha256Of(host.archive),
+        removeArchive: true,
+      };
+      outcomes.push([
+        statusOf(host, 'install', parameters),
+        existsSync(treeOf(host)),
+        existsSync(staged),
+      ]);
+    }
+    deepStrictEqual(outcomes, [
+      ['UnpackFailed', false, false],
+      ['UnpackFailed', false, false],
+      ['UnpackFailed', false, false],
+    ]);
+  });
+
+  it('#3700: a host with no sha256sum unpacks no tree-only archive', () => {
+    rmSync(path.join(host.tools, 'sha256sum'));
+    deepStrictEqual(
+      [
+        statusOf(host, 'install', treeOnlyParameters(host)),
+        existsSync(treeOf(host)),
+      ],
+      ['UnpackFailed', false],
     );
   });
 

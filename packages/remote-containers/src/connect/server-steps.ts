@@ -634,7 +634,11 @@ async function installServerFiles(
           downloadBounds: CLIENT_DOWNLOAD_BOUNDS,
           temporaryToken: dependencies.newTemporaryToken(),
           verification: CONTAINERS_POLICY.verification,
-          hostFolder: host.temporaryFolder,
+          // Root stages its archive in the settled platform folder, which no other user can write, never in the user's.
+          hostFolder:
+            treeChannel === undefined
+              ? host.temporaryFolder
+              : installTree.slice(0, installTree.lastIndexOf('/')),
           cancellation,
           discardDeadlineMilliseconds: DISCARD_DEADLINE_MILLISECONDS,
         },

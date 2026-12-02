@@ -203,7 +203,7 @@ describe("C10's root step for the vscode volume (card containers-25)", function 
     await clearVolume();
   });
 
-  it('F-0419 AC-37 (v1): a non-root remote user connects on a fresh volume, its server installs an extension and the window reloads; the volume root and the server folders are root 0755, the extensions cache root 1777, and the commit folder root 0755 with nothing in it the remote user can write, rename or add beside it (ruling-3604-server-tree, ruling-3604-extension-cache)', async () => {
+  it('F-0419 AC-37 (v1): a non-root remote user connects on a fresh volume, its server installs an extension and the window reloads; the volume root and the server folders are root 0755, the extensions cache root 1777, and the commit folder root 0755 with nothing in it the remote user can write, rename or add beside it; it needs a remote user other than root, and skips when the CLI gave node uid 0 (ruling-3604-server-tree, ruling-3604-extension-cache)', async function () {
     await clearVolume();
     const folder = devContainerFolder('volume-user', {
       name: 'Volume User',
@@ -213,6 +213,13 @@ describe("C10's root step for the vscode volume (card containers-25)", function 
     const name = await openFolderWindow(folder);
     await reopenInContainer(name);
     const [containerId = ''] = await devContainersOf(folder);
+    if ((await docker('exec', containerId, 'id', '-u', 'node')) === '0') {
+      console.log(
+        'containers-25 V1: skipped, node has uid 0 here, so it may write anything and the row has no non-root user to check',
+      );
+      await closeWindow(name);
+      this.skip();
+    }
     const dataFolderName = productOf().serverDataFolderName;
     await waitFor(
       'the extension to be installed',
@@ -345,6 +352,44 @@ describe("C10's root step for the vscode volume (card containers-25)", function 
       await closeWindow(name);
     } finally {
       await setUserSetting('dev.containers.dockerPath', undefined);
+      await removeContainers(folder);
+    }
+  });
+
+  it('ruling-3604-server-tree (v5): a remote user whose temporary folder is a folder of their own still gets a sealed tree of root’s, and no archive is left there or beside the tree', async () => {
+    await clearVolume();
+    const folder = devContainerFolder('volume-own-tmp', {
+      name: 'Volume Own Tmp',
+      remoteUser: 'node',
+      containerEnv: {TMPDIR: '/home/node'},
+    });
+    try {
+      const name = await openFolderWindow(folder);
+      await reopenInContainer(name);
+      const [containerId = ''] = await devContainersOf(folder);
+      const folders = await serverFolders();
+      const tree = folders[3]?.split(' ')[2] ?? '';
+      const platformFolder = tree.slice(0, tree.lastIndexOf('/'));
+      const open = await onVolume(
+        `find '${tree}' ! -type l \\( ! -user 0 -o -perm /022 \\) | head -5`,
+      );
+      const archives = await docker(
+        'exec',
+        containerId,
+        'sh',
+        '-c',
+        `ls /home/node '${platformFolder}' | grep -c 'tar.gz' || true`,
+      );
+      deepStrictEqual(
+        {
+          commit: folders[3]?.split(' ').slice(0, 2),
+          open: open.trim(),
+          archives,
+        },
+        {commit: ['root', '755'], open: '', archives: '0'},
+      );
+      await closeWindow(name);
+    } finally {
       await removeContainers(folder);
     }
   });

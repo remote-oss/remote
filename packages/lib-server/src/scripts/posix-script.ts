@@ -199,7 +199,7 @@ const TREE_INSTALL_LINES: readonly string[] = [
   '    fetch_archive "$ARCHIVE_URL" "$ARCHIVE" || leave ServerDownloadFailed',
   '  fi',
   '  DOWNLOADED_AT=$(now_seconds)',
-  '  install_tree "$ARCHIVE" || UNPACK_FAILED=yes',
+  '  archive_checked "$ARCHIVE" && install_tree "$ARCHIVE" || UNPACK_FAILED=yes',
   '  [ -n "$ARCHIVE_PATH" ] || rm -f "$ARCHIVE"',
   '  [ -z "${UNPACK_FAILED:-}" ] || leave_unpack_failed',
   '  rewrite_identity "$INSTALL_TREE" || leave UnpackFailed',
@@ -227,18 +227,22 @@ const INSTALL_TREE_BODY: readonly string[] = [
 
 /**
  * The install of the tree alone: its lock is in the temporary folder and no data folder or link is made, so no home is
- * written, and the unpacked tree is sealed before it is named.
+ * written; the archive is unpacked only when it has the hash the client gave, and the tree is sealed before it is named.
  */
-const INSTALL_TREE_ONLY_BODY: readonly string[] = [
-  'STARTED_AT=$(now_seconds)',
-  'LOCK_IN_TEMPORARY=yes',
-  'TREE_SEALED=yes',
-  'MKDIR_ERROR=$(mkdir -p "${INSTALL_TREE%/*}" 2>&1) || write_failed "${INSTALL_TREE%/*}" "$MKDIR_ERROR"',
-  'take_lock_or_finish "$COMMIT"',
-  ...TREE_INSTALL_LINES,
-  'fact server.installDir "$INSTALL_TREE"',
-  'leave Ok',
-];
+function installTreeOnlyBody(archiveSha256: string): readonly string[] {
+  return [
+    'STARTED_AT=$(now_seconds)',
+    'LOCK_IN_TEMPORARY=yes',
+    'TREE_SEALED=yes',
+    'ARCHIVE_CHECK=yes',
+    `ARCHIVE_SHA256=${shellQuote(archiveSha256)}`,
+    'MKDIR_ERROR=$(mkdir -p "${INSTALL_TREE%/*}" 2>&1) || write_failed "${INSTALL_TREE%/*}" "$MKDIR_ERROR"',
+    'take_lock_or_finish "$COMMIT"',
+    ...TREE_INSTALL_LINES,
+    'fact server.installDir "$INSTALL_TREE"',
+    'leave Ok',
+  ];
+}
 
 const INSTALL_CLI_BODY: readonly string[] = [
   'clear_staging() {',
@@ -671,7 +675,7 @@ function installBodyOf(parameters: ScriptParameters): readonly string[] {
     return INSTALL_BODY;
   }
   return parameters.treeOnly === true
-    ? INSTALL_TREE_ONLY_BODY
+    ? installTreeOnlyBody(parameters.archiveSha256 ?? '')
     : INSTALL_TREE_BODY;
 }
 

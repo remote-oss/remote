@@ -51,6 +51,7 @@ const REAL_TOOLS = [
   'rmdir',
   'sed',
   'sh',
+  'sha256sum',
   'sleep',
   'tail',
   'tar',
