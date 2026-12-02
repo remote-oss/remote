@@ -143,6 +143,16 @@ describe('the container connector: the connect (card containers-08)', () => {
     );
   });
 
+  it('F-0416 AC-41: a folder asks for its container with no default for the account id update, so the CLI keeps its own', async () => {
+    const scene = sceneOf();
+    scene.candidates = [{file: '/work/proj/.devcontainer/devcontainer.json'}];
+    await scene.connector.connect(inputOf(LEGACY));
+    deepStrictEqual(
+      scene.prepared.map(request => 'updateRemoteUserUidDefault' in request),
+      [false],
+    );
+  });
+
   it('F-0501 AC-7: a legacy payload whose folder has several configurations takes the first and logs the choice', async () => {
     const scene = sceneOf();
     scene.candidates = [

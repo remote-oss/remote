@@ -175,7 +175,7 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
     await removeClone(REPOSITORY);
   });
 
-  it('F-0701 AC-6, AC-7 (c151-clone-url-part): a typed URL clones into a new unique volume through a bootstrap, connects the reloaded window, and the bootstrap is gone within 20 s', async () => {
+  it('F-0701 AC-6, AC-7, F-0416 AC-41 (c151-clone-url-part): a typed URL clones into a new unique volume through a bootstrap, connects the reloaded window, and the bootstrap is gone within 20 s; the clone’s non-root account keeps its own ids, from no -uid image', async () => {
     await startClone(REPOSITORY);
     await connectedToContainer(FOLDER, 900_000);
     const connectedAt = Date.now();
@@ -189,6 +189,20 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
     const devContainers = await containersWith(
       `vsch.local.repository.volume=${volume}`,
     );
+    const [devContainer = ''] = devContainers;
+    const image = await execFileAsync('docker', [
+      'inspect',
+      '-f',
+      '{{.Config.Image}}',
+      devContainer,
+    ]);
+    const accountIds = await execFileAsync('docker', [
+      'exec',
+      devContainer,
+      'sh',
+      '-c',
+      'echo "$(id -u node):$(id -g node)"',
+    ]);
     deepStrictEqual(
       {
         volumes: volumes.map(line =>
@@ -197,12 +211,16 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
         devContainers: devContainers.length,
         remoteName: (await windowState(FOLDER)).remoteName,
         withinTwentySeconds: Date.now() - connectedAt <= 20_000,
+        uidImage: image.stdout.trim().endsWith('-uid'),
+        accountIds: accountIds.stdout.trim(),
       },
       {
         volumes: [`${FOLDER}-<digest> true`],
         devContainers: 1,
         remoteName: 'dev-container',
         withinTwentySeconds: true,
+        uidImage: false,
+        accountIds: '1000:1000',
       },
     );
     await closeWindow(FOLDER);
