@@ -145,10 +145,9 @@ jobs:
             fi
           else
             package="$RUNNER_TEMP/$VSCODE_DEB"
-            curl -fsSL -o "$package" "https://vscode.download.prss.microsoft.com/dbazure/download/stable/$VSCODE_COMMIT/$VSCODE_DEB"
+            # the editor's update service redirects to the version's deb; the sha256 is what proves the file
+            curl -fsSL -o "$package" "https://update.code.visualstudio.com/$VSCODE_VERSION/linux-deb-x64/stable"
             echo "$VSCODE_DEB_SHA256  $package" | sha256sum -c -
-            # the package would otherwise add the editor's own apt repository to the runner
-            echo 'code code/add-microsoft-repo boolean false' | sudo debconf-set-selections
             sudo apt-get update -qq
             sudo DEBIAN_FRONTEND=noninteractive apt-get install -y "$package"
           fi
