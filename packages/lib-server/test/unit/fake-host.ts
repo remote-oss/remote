@@ -30,6 +30,7 @@ const REAL_TOOLS = [
   'basename',
   'cat',
   'chmod',
+  'chown',
   'cp',
   'cut',
   'date',

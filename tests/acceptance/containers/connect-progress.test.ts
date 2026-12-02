@@ -41,7 +41,13 @@ import {
   sampling,
   slowBuildFolder,
 } from '../windows/sampling.ts';
-import {isPreReloadNotice} from '../windows/platform-forms.ts';
+import {
+  isPreReloadNotice,
+  preReloadNoticeFor,
+  largestGapOf,
+  preReloadNoticeSampled,
+  readMillisecondsOf,
+} from '../windows/platform-forms.ts';
 
 const CONNECTING = 'Connecting to Dev Container (show log)';
 
@@ -130,9 +136,12 @@ describe('F-0408 the connect progress (card containers-53)', function () {
     const folder = slowBuildFolder('c53-first', 'Progress One');
     const name = await openFolderWindow(folder);
     try {
+      const logMark = containersLog().length;
       const sampler = sampling(name);
       await reopenInContainer(name);
       const samples = await sampler.stop();
+      const readMilliseconds = readMillisecondsOf(containersLogSince(logMark));
+      const largestGap = largestGapOf(samples.map(sample => sample.takenAt));
       const connecting = connectingOf(samples);
       const first = connecting[0];
       const lastToastAt = Math.max(
@@ -153,6 +162,9 @@ describe('F-0408 the connect progress (card containers-53)', function () {
         sample.toasts.filter(
           toast => !toast.message.startsWith('Folder contains'),
         ),
+      );
+      console.log(
+        `F-0415 S283: the configuration read took ${String(readMilliseconds)} ms, the sampler took ${String(samples.length)} readings with a largest gap of ${String(largestGap)} ms between them, and the notice was ${thisFeature.some(isPreReloadNotice) ? 'seen' : 'not seen'}`,
       );
       const everything = samples.flatMap(sample => [
         sample.indicator,
@@ -185,10 +197,19 @@ describe('F-0408 the connect progress (card containers-53)', function () {
           plainDuringBuild:
             connecting.filter(toast => toast.message === CONNECTING).length >=
             10,
+          readLogged: readMilliseconds !== undefined,
+          noticeSeenWhenSampled:
+            readMilliseconds === undefined ||
+            !preReloadNoticeSampled(readMilliseconds, largestGap) ||
+            thisFeature.some(isPreReloadNotice),
           otherToasts: thisFeature.filter(
             toast =>
               !toast.message.startsWith('Connecting') &&
-              !isPreReloadNotice(toast),
+              !(
+                readMilliseconds !== undefined &&
+                preReloadNoticeFor(readMilliseconds) !== 'forbidden' &&
+                isPreReloadNotice(toast)
+              ),
           ),
           neverShown: everything.filter(text =>
             NEVER_SHOWN.some(shown => text.includes(shown)),
@@ -215,6 +236,8 @@ describe('F-0408 the connect progress (card containers-53)', function () {
           doubled: false,
           stagedBars: ['discrete'],
           plainDuringBuild: true,
+          readLogged: true,
+          noticeSeenWhenSampled: true,
           otherToasts: [],
           neverShown: [],
           configuringToast: false,

@@ -9,6 +9,7 @@ import {
   waitFor,
 } from '../windows/harness.ts';
 import {removeContainers, openFolderWindow} from '../windows/folder-windows.ts';
+import {recentPlaceholder} from '../windows/platform-forms.ts';
 import {
   answerDialog,
   answerFolderDialog,
@@ -21,10 +22,6 @@ import {
   waitForQuickPick,
   windowTitle,
 } from '../windows/renderer.ts';
-
-/** The placeholder of core's Open Recent picker. */
-const RECENT_PLACEHOLDER =
-  'Select to open (hold Ctrl-key to force new window or Alt-key for same window)';
 
 describe('F-0403 Open Folder in Container with an image that cannot be pulled (card coverage-71)', function () {
   this.timeout(600_000);
@@ -62,7 +59,7 @@ describe('F-0403 Open Folder in Container with an image that cannot be pulled (c
       await waitFor(
         'core’s Open Recent picker',
         async () =>
-          (await quickPickFacts(name))?.placeholder === RECENT_PLACEHOLDER,
+          (await quickPickFacts(name))?.placeholder === recentPlaceholder(),
         30_000,
       );
       deepStrictEqual(

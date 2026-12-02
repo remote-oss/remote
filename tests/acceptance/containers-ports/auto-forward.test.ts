@@ -10,6 +10,7 @@ import {
   reopenInContainer,
   waitFor,
 } from '../windows/harness.ts';
+import {hostListeningAddresses} from '../windows/host-listeners.ts';
 import {
   answerDialog,
   dialogOf,
@@ -44,12 +45,10 @@ const execFileAsync = promisify(execFile);
 /** How long after a declared port's row shows core has surely made its first scan of the listening ports. */
 const INITIAL_SCAN_MILLISECONDS = 10_000;
 
-/** The addresses the host listens on for local port `port`, as `ss -ltn` writes them. */
+/** The addresses the host listens on for local port `port`, by the platform's own listing. */
 async function listeningFor(port: number): Promise<string[]> {
-  const {stdout} = await execFileAsync('ss', ['-ltn']);
-  return stdout
-    .split('\n')
-    .map(line => line.trim().split(/\s+/)[3] ?? '')
+  const addresses = await hostListeningAddresses();
+  return addresses
     .filter(address => address.endsWith(`:${String(port)}`))
     .sort();
 }

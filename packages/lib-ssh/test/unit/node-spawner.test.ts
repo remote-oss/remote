@@ -1,6 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
 import {createNodeProcessSpawner} from '../../src/process/node-spawner.ts';
-import type {GroupSystem} from '../../src/process/process-group.ts';
+import type {GroupSystem} from 'lib-host';
 
 /** A system for a client of `posix` kind that records what it was asked to end and does nothing about it. */
 function recording(posix: boolean): {system: GroupSystem; done: string[]} {

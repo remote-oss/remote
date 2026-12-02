@@ -36,19 +36,34 @@ need to run next to the code run on the host.
 
 ## The proposed API
 
-Remote - SSH uses editor APIs that the editor enables only for the extensions you name. Add the extension's id to
-`enable-proposed-api` in the editor's `argv.json`, then restart the editor:
+Remote - SSH uses editor APIs that the editor enables only for the extensions you name. Until you name it, Connect to
+Host... opens no window: a notice says "Remote - SSH needs proposed VS Code APIs that ... has not enabled for it", with a
+**Configure Runtime Arguments** button that opens the right `argv.json` and a **Not Now** button. Add the extension's id
+to `enable-proposed-api` there, keeping any entries that are already in the list, and add
+[Remote Explorer's](../remote-explorer#readme) id beside it if you use that view:
 
 ```json
 {
   "enable-proposed-api": [
-    "remote-oss.remote-ssh"
+    "remote-oss.remote-ssh",
+    "remote-oss.remote-explorer"
   ]
 }
 ```
 
-Quit the editor completely before you start it again. Reloading a window is not enough, because the editor reads
-`argv.json` only when it starts.
+Quit the editor completely before you restart it. Reloading a window is not enough, because the editor reads
+`argv.json` only when it starts. Use the ids exactly as written.
+
+Each editor keeps its own `argv.json`, in its data folder under your home folder (`%USERPROFILE%` on Windows):
+
+| Editor | The file |
+|---|---|
+| VS Code | `~/.vscode/argv.json` |
+| VS Code Insiders | `~/.vscode-insiders/argv.json` |
+| VSCodium | `~/.vscode-oss/argv.json` |
+| VSCodium Insiders | `~/.vscodium-insiders/argv.json` |
+
+Remote - SSH: Editing Configuration Files needs no proposed API.
 
 ## Get started
 
@@ -72,9 +87,10 @@ Uninstalling the extension uninstalls both companions; disabling it disables bot
 
 ## One at a time
 
-Only one extension for the `ssh-remote` authority, the kind of connection this extension provides, may be enabled at a
-time. If another one is enabled, Remote - SSH steps aside and tells you so, rather than running twice. Disable the other
-one and reload the window to use this one.
+Two extensions for the `ssh-remote` authority, the kind of connection this extension provides, can't run side by side.
+When another publisher's Remote - SSH extension is enabled, this one steps aside and tells you so, rather than running
+twice: disable the other one and reload the window to use this one. An extension of another name for `ssh-remote` is
+not detected, so running one beside this extension isn't supported.
 
 ## Documentation
 
