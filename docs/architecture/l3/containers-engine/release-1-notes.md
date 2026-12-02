@@ -128,6 +128,12 @@ the rulings stays here.
     the label doesn't find that entry (athena on #737, 2026-10-19, "acceptable, no pre-pass"; athena on #1609).
     Rows: `ruling-13`.
 
+- **The rows of "Select Features" have no hover text of their own.** F-0804 AC-2 says each row also shows its Feature's
+  sentence as hover text. The stable extension API has no hover text for a quick pick item: `QuickPickItem.tooltip` is
+  a proposal (`quickPickItemTooltip`), setting it ended the wizard in the pinned VSCodium, and a proposal is the user's
+  to ask for (ADR-0007). Each row shows the sentence as its visible second line, which the filter matches, and the row's
+  accessible label reads the label, the owner and the sentence (athena on #3577; Editor limitation #3703).
+
 - **When you copy a configuration from the user data folder into the workspace, the copy is made before the question
   "Delete the configuration from the user data folder?", so it stays when you choose Keep.** If the workspace already
   has a configuration, the Overwrite, Cancel or Skip question comes first, with Skip as the primary button.

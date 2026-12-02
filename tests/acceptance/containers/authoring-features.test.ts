@@ -15,6 +15,7 @@ import {
 } from '../windows/harness.ts';
 import {
   acceptQuickPick,
+  allQuickPickChecks,
   allQuickPickRows,
   chooseQuickPickRow,
   clickQuickPickRow,
@@ -191,7 +192,7 @@ describe('Select Features in the wizard (card containers-88)', function () {
     });
   });
 
-  it('F-0807 AC-10, F-0804 AC-30 (second-line): a Feature with a sentence shows it on its row’s second line, which is never its owner’s login', async () => {
+  it('F-0807 AC-10, F-0804 AC-2, AC-30 (second-line): a Feature with a sentence shows it on its row’s second line, which is never its owner’s login, and its accessible label reads the label, the owner and the sentence (F-0804 AC-2’s hover text is Editor limitation #3703)', async () => {
     await withWindow('f88-detail', {}, async window => {
       await startedWith(window, 'bare-lab');
       await screenWith(window, FEATURES);
@@ -199,16 +200,23 @@ describe('Select Features in the wizard (card containers-88)', function () {
       function detailOf(label: string): string | undefined {
         return rows.find(entry => entry.label === label)?.detail;
       }
+      const accessible = (await allQuickPickChecks(window)).map(
+        entry => entry.label,
+      );
       deepStrictEqual(
         [
           detailOf(LAB_OPTIONS),
           detailOf('Lab Plain'),
           rows.filter(entry => entry.detail === entry.description),
+          accessible.filter(label => label.startsWith(`${LAB_OPTIONS},`)),
         ],
         [
           "The acceptance run's own Feature with every shape of option.",
           "The acceptance run's own Feature with no options.",
           [],
+          [
+            `${LAB_OPTIONS}, remote-oss-run, The acceptance run's own Feature with every shape of option.`,
+          ],
         ],
       );
     });
