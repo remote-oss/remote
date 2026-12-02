@@ -302,4 +302,19 @@ describe('the connector of an attached container (card containers-163, #2030)', 
       [false, false, ['register', 'container', 'failed']],
     );
   });
+
+  it('F-0415 AC-28 (c163-connector-post-start): the attached path adopts with the post-start stage its merged configuration sets, so neither command is no stage and a postStartCommands is one', async () => {
+    const none = attachedScene('running');
+    await none.connector.connect(inputOf(PAYLOAD));
+    const some = attachedScene('running');
+    some.setUpResult = {
+      kind: 'setUp',
+      mergedConfiguration: {postStartCommands: ['x']},
+    };
+    await some.connector.connect(inputOf(PAYLOAD));
+    deepStrictEqual(
+      [none.adoptedStages, some.adoptedStages],
+      [[false], [true]],
+    );
+  });
 });

@@ -93,6 +93,7 @@ import {sourceTypesValid} from '../config/source-types.ts';
 import {type PreflightDependencies, secondCheck} from '../engine/preflight.ts';
 import {execChannelOf, execChannelOver} from '../exec/exec-channel.ts';
 import {
+  hasPostStartStage,
   type BackgroundStage,
   type ContainerLifecycle,
   type ContainerOutcome,
@@ -2525,7 +2526,12 @@ export function containerConnectorOf(
       runsBridge,
       dependencies.lifecyclePresenter,
     );
-    lifecycle.adopt(container.id, attachedReadyTarget(runsOn), logCliEvent);
+    lifecycle.adopt(
+      container.id,
+      attachedReadyTarget(runsOn),
+      logCliEvent,
+      hasPostStartStage(merged),
+    );
     const remoteUser = await attachedUserOf(
       engine,
       container.id,

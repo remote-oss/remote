@@ -26,6 +26,7 @@ import type {
 } from '../../src/engine/engine-host.ts';
 import {
   containerLifecycleOf,
+  hasPostStartStage,
   type ContainerOutcome,
   type ContainerRequest,
   type ContainerStep,
@@ -338,6 +339,39 @@ function skipWarningsOf(sink: MemorySink): string[] {
   return sink.lines
     .filter(line => line.level === 'warn' && line.message.includes('skipped'))
     .map(line => line.message);
+}
+
+/** A bridge whose `up` gives the merged configuration `merged`; `undefined` is none. */
+function bridgeWithMerged(
+  merged: Record<string, unknown> | undefined,
+): FakeBridge {
+  const bridge = fakeBridge();
+  bridge.upResult = {
+    kind: 'up',
+    containerId: NEW,
+    remoteUser: 'vscode',
+    remoteWorkspaceFolder: '/workspaces/a',
+    ...(merged === undefined ? {} : {mergedConfiguration: merged}),
+  };
+  return bridge;
+}
+
+/** The options of the run-user-commands the background run makes for the merged configuration `merged`. */
+async function backgroundRuns(
+  merged: Record<string, unknown> | undefined,
+): Promise<Array<RunUserCommandsOptions | undefined>> {
+  const bridge = bridgeWithMerged(merged);
+  const {lifecycle} = lifecycleOver(bridge);
+  await prepareAndStart(
+    lifecycle,
+    REQUEST,
+    () => undefined,
+    () => undefined,
+    new AbortController().signal,
+  );
+  await settle();
+  await settle();
+  return bridge.runs.map(run => run.options);
 }
 
 /** A lifecycle over `bridge` after one `prepare` whose background run waits for `settleFirst`. */
@@ -2946,7 +2980,7 @@ describe('the container of a clone in a volume (card containers-151)', () => {
       mounts: [],
       logLevel: 'info',
     };
-    lifecycle.adopt('adopted', target, () => undefined);
+    lifecycle.adopt('adopted', target, () => undefined, true);
     const done = await lifecycle.runBlocking({}, new AbortController().signal);
     deepStrictEqual(
       [done, bridge.runs.map(run => [run.containerId, run.target])],
@@ -2955,5 +2989,77 @@ describe('the container of a clone in a volume (card containers-151)', () => {
         [['adopted', {...target, terminalSize: {rows: 30, columns: 100}}]],
       ],
     );
+  });
+});
+
+describe('the post-start stage of the background run (card #3718, F-0415 AC-28 BR-9)', () => {
+  it('hasPostStartStage keeps undefined and an empty read, and runs on a non-empty postStartCommands or postAttachCommands alone', () => {
+    deepStrictEqual(
+      [
+        hasPostStartStage(undefined),
+        hasPostStartStage({}),
+        hasPostStartStage({postStartCommands: ['x']}),
+        hasPostStartStage({postAttachCommands: ['y']}),
+        hasPostStartStage({postStartCommands: [], postAttachCommands: []}),
+        hasPostStartStage({postStartCommands: 'x', postAttachCommands: 'y'}),
+      ],
+      [true, false, true, true, false, false],
+    );
+  });
+
+  it('a merged configuration with neither command runs one run-user-commands and logs the skip', async () => {
+    const bridge = bridgeWithMerged({remoteUser: 'vscode'});
+    const {lifecycle, sink} = lifecycleOver(bridge);
+    await prepareAndStart(
+      lifecycle,
+      REQUEST,
+      () => undefined,
+      () => undefined,
+      new AbortController().signal,
+    );
+    await settle();
+    await settle();
+    deepStrictEqual(
+      [
+        bridge.runs.map(run => run.options),
+        sink.lines
+          .filter(
+            line => line.level === 'info' && line.message.includes('skipped'),
+          )
+          .map(line => line.message),
+      ],
+      [
+        [{stopForPersonalization: true, remoteEnvironment: {}}],
+        [
+          'the post-start commands were skipped: the configuration sets neither postStartCommand nor postAttachCommand',
+        ],
+      ],
+    );
+  });
+
+  it('a non-empty postStartCommands or postAttachCommands runs both run-user-commands', async () => {
+    deepStrictEqual(
+      [
+        await backgroundRuns({postStartCommands: ['x']}),
+        await backgroundRuns({postAttachCommands: ['y']}),
+      ],
+      [
+        [
+          {stopForPersonalization: true, remoteEnvironment: {}},
+          {remoteEnvironment: {}},
+        ],
+        [
+          {stopForPersonalization: true, remoteEnvironment: {}},
+          {remoteEnvironment: {}},
+        ],
+      ],
+    );
+  });
+
+  it('no merged configuration runs both run-user-commands', async () => {
+    deepStrictEqual(await backgroundRuns(undefined), [
+      {stopForPersonalization: true, remoteEnvironment: {}},
+      {remoteEnvironment: {}},
+    ]);
   });
 });
