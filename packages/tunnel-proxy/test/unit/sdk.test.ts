@@ -117,6 +117,40 @@ describe("the proxy's legs over the dev tunnels SDK", () => {
     );
   });
 
+  it('connects a new token after an older connect it waited on failed, and streams', async () => {
+    const {made, newClient} = factoryOf([new Error('gone')]);
+    const legs = sdkLegs(newClient);
+    const [older, newer] = await Promise.all([
+      legs.stream(TUNNEL, 'token-a', 3000),
+      legs.stream(TUNNEL, 'token-b', 3000),
+    ]);
+    deepStrictEqual(
+      [older.kind, newer.kind, made],
+      [
+        'failed',
+        'stream',
+        [
+          {tokens: ['token-a'], disposed: true},
+          {tokens: ['token-b'], disposed: false},
+        ],
+      ],
+    );
+  });
+
+  it('keeps the newer token’s connect when an older one it replaced fails, so a later stream with the newer token makes no second client', async () => {
+    const {made, newClient} = factoryOf([new Error('gone')]);
+    const legs = sdkLegs(newClient);
+    await Promise.all([
+      legs.stream(TUNNEL, 'token-a', 3000),
+      legs.stream(TUNNEL, 'token-b', 3000),
+    ]);
+    const later = await legs.stream(TUNNEL, 'token-b', 3001);
+    deepStrictEqual(
+      [later.kind, made.filter(each => each.tokens[0] === 'token-b').length],
+      ['stream', 1],
+    );
+  });
+
   it('gives a failure the reason of its HTTP status, and none when there is no status', async () => {
     const reasons = [];
     for (const failure of [
