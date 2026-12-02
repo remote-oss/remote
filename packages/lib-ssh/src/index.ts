@@ -117,11 +117,6 @@ export {
   createNodeProcessSpawner,
   nodeProcessSpawner,
 } from './process/node-spawner.ts';
-export {
-  endProcessGroup,
-  type GroupSystem,
-  reapProcessGroup,
-} from './process/process-group.ts';
 export type {
   ProcessHandle,
   ProcessSpawner,

@@ -46,6 +46,7 @@ import {
   removeContainers,
   setUserSetting,
 } from '../windows/folder-windows.ts';
+import {engineMountSourceOf} from '../windows/platform-forms.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -889,7 +890,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
             dialog: ['', S018, RECOVERY_BUTTONS],
             containers: [containerId],
             status: 'running',
-            mount: ['bind', source, '/bind'],
+            mount: ['bind', engineMountSourceOf(source), '/bind'],
           },
         );
         await closeWindow(name);
