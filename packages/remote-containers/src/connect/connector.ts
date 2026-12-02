@@ -534,6 +534,8 @@ interface ChannelTarget {
   channel: HostChannel;
   /** The channel as root, for the shared folders of a mounted volume; used only where `volumeMounted` is true. */
   rootChannel: HostChannel;
+  /** The channel as another user of the target; used only where `volumeMounted` is true. */
+  channelAs: (user: string) => HostChannel;
   remoteUser: string;
   /** Whether the target mounts the `vscode` volume. */
   volumeMounted: boolean;
@@ -1736,6 +1738,7 @@ export function containerConnectorOf(
           prepared.remoteUser,
         ),
         rootChannel,
+        channelAs: user => execChannelOf(engine, prepared.containerId, user),
         remoteUser: prepared.remoteUser,
         volumeMounted: prepared.volumeMounted,
         created: prepared.created,
@@ -1868,6 +1871,7 @@ export function containerConnectorOf(
       {
         channel,
         rootChannel: tail.rootChannel,
+        channelAs: tail.channelAs,
         remoteUser: tail.remoteUser,
         volumeMounted: tail.volumeMounted,
         defaultExtensions: tail.defaultExtensions,
@@ -2524,6 +2528,7 @@ export function containerConnectorOf(
         payload,
         channel: execChannelOf(engine, container.id, remoteUser),
         rootChannel: execChannelOf(engine, container.id, 'root'),
+        channelAs: user => execChannelOf(engine, container.id, user),
         remoteUser,
         volumeMounted: false,
         created: false,
@@ -2637,6 +2642,7 @@ export function containerConnectorOf(
         payload,
         channel,
         rootChannel: channel,
+        channelAs: () => channel,
         remoteUser,
         volumeMounted: false,
         created: false,

@@ -113,6 +113,11 @@ export interface ScriptParameters {
    * lock in the temporary folder, and leaves every file of the tree the installing user's and writable by no other.
    */
   treeOnly?: boolean;
+  /**
+   * The SHA-256 the archive at `archivePath` has on the client, which a tree-only install checks right before it unpacks
+   * the archive; a tree-only install with none unpacks nothing.
+   */
+  archiveSha256?: string;
   proxy: ProxyVariables;
   downloader: {
     /** Whether `curl` and `wget` read their configuration files. */
