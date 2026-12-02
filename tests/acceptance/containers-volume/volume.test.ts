@@ -420,7 +420,7 @@ describe("C10's root step for the vscode volume (card containers-25)", function 
     }
   });
 
-  it('F-0419 AC-24 (v2): a server folder that is root 0700 is given 0755, and the window connects with the commit folder root 0755 under it (ruling-3604-server-tree)', async () => {
+  it('ruling-3604-server-tree (v2): a server folder that is root 0700 is given 0755, and the window connects with the commit folder root 0755 under it', async () => {
     await clearVolume();
     await onVolume(`mkdir -m 0700 ${serverFolderOf()}`);
     const folder = devContainerFolder('volume-closed', {
@@ -544,7 +544,7 @@ describe("C10's root step for the vscode volume (card containers-25)", function 
     return installed;
   }
 
-  it('F-0419 AC-25 (s25): a commit folder with only a stray file in it is moved aside and installed again, and the window connects (ruling-3604-server-tree)', async () => {
+  it('ruling-3604-server-tree (s25): a commit folder with only a stray file in it is moved aside and installed again, and the window connects', async () => {
     const installed = await populate('volume-seed');
     const [platform = '', commit = ''] = installed.split('/');
     const commitFolder = `${serverFolderOf()}/bin/${installed}`;
