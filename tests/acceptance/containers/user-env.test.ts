@@ -247,7 +247,7 @@ function printingUnset(label: string, variables: readonly string[]): string {
   return variables
     .map(
       (each, index) =>
-        `printf '${label}${String(index)}:%s\\n' "$${each}-unset"`,
+        `printf '${label}${String(index)}:%s\\n' "\${${each}-unset}"`,
     )
     .join('; ');
 }
