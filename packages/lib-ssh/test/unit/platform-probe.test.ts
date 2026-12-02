@@ -53,10 +53,12 @@ const PWSH_OUTPUT =
   'PS C:\\Users\\runneradmin> ';
 
 /** A POSIX login shell (sh, bash, dash, mksh, zsh, tcsh, fish): nothing expands `%OS%`, `$HOME` is a path. */
-const POSIX_OUTPUT = `REMOTE-OSS-PROBE-${NONCE}-%OS%\nREMOTE-OSS-HOME-${NONCE}-/home/harness\nREMOTE-OSS-PROBE-${NONCE}-DONE\n`;
+const POSIX_OUTPUT = `REMOTE-OSS-PROBE-${NONCE}-START\nREMOTE-OSS-PROBE-${NONCE}-%OS%\nREMOTE-OSS-HOME-${NONCE}-/home/harness\nREMOTE-OSS-PROBE-${NONCE}-DONE\n`;
 
 /** pwsh 7 as the login shell of a Linux host: each command echoed after its prompt, each output line after a terminal code. */
 const LINUX_PWSH_OUTPUT =
+  `PS /home/harness> echo REMOTE-OSS-PROBE-${NONCE}-START\n` +
+  `\u001b[?1lREMOTE-OSS-PROBE-${NONCE}-START\n` +
   `PS /home/harness> echo REMOTE-OSS-PROBE-${NONCE}-%OS%\n` +
   `\u001b[?1lREMOTE-OSS-PROBE-${NONCE}-%OS%\n` +
   `PS /home/harness> echo REMOTE-OSS-HOME-${NONCE}-$HOME\n` +
@@ -93,7 +95,8 @@ describe('the platform probe of a session whose host platform is unknown (card s
   it('#1835: the echo of our input, a banner holding a marker inside a line, and a home that is no drive path never read as windows', () => {
     deepStrictEqual(
       answers(
-        `C:\\>echo REMOTE-OSS-PROBE-${NONCE}-Windows_NT\n` +
+        `REMOTE-OSS-PROBE-${NONCE}-START\n` +
+          `C:\\>echo REMOTE-OSS-PROBE-${NONCE}-Windows_NT\n` +
           `banner REMOTE-OSS-PROBE-${NONCE}-Windows_NT\n` +
           `REMOTE-OSS-HOME-${NONCE}-$HOME\n` +
           `REMOTE-OSS-HOME-${NONCE}-C:/Users/x\n` +
@@ -101,6 +104,27 @@ describe('the platform probe of a session whose host platform is unknown (card s
           `REMOTE-OSS-PROBE-${NONCE}-DONE\n`,
       ),
       ['posix'],
+    );
+  });
+
+  it("F-2704 AC-11: a POSIX shell that never answers the probe's first line had it read by a startup file, and a Windows one is still Windows", () => {
+    deepStrictEqual(
+      [
+        `REMOTE-OSS-PROBE-${NONCE}-%OS%\nREMOTE-OSS-HOME-${NONCE}-/home/harness\nREMOTE-OSS-PROBE-${NONCE}-DONE\n`,
+        `REMOTE-OSS-PROBE-${NONCE}-Windows_NT\r\nREMOTE-OSS-PROBE-${NONCE}-DONE\r\n`,
+      ].map(answers),
+      [['swallowed'], ['windows']],
+    );
+  });
+
+  it("F-2704 AC-11, F-2109 AC-12: the first line's answer counts at the end of a line a LocalCommand's last words joined, and not inside one", () => {
+    deepStrictEqual(
+      [
+        `out-tailREMOTE-OSS-PROBE-${NONCE}-START\nREMOTE-OSS-PROBE-${NONCE}-%OS%\nREMOTE-OSS-PROBE-${NONCE}-DONE\n`,
+        `REMOTE-OSS-PROBE-${NONCE}-START and more\nREMOTE-OSS-PROBE-${NONCE}-DONE\n`,
+        `REMOTE-OSS-PROBE-ffff-START\nREMOTE-OSS-PROBE-${NONCE}-DONE\n`,
+      ].map(answers),
+      [['posix'], ['swallowed'], ['swallowed']],
     );
   });
 

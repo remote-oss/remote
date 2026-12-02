@@ -1031,7 +1031,7 @@ F-2508.AC-17	acceptance
 F-2508.AC-18	acceptance	
 F-2508.AC-19	acceptance	
 F-2508.AC-20	acceptance	
-F-2508.AC-21	acceptance	
+F-2508.AC-21	core	core: the debug session's start is the editor's debug service's; it never stood on the five reds (45114208198 to 45997624380) and on the 11-19 probes, with no onDebugResolve sent to the remote extension host (card #2646)
 F-2508.AC-22	acceptance	
 F-2508.AC-23	acceptance	
 F-2508.AC-24	acceptance	

@@ -13,6 +13,7 @@ import {
   setup,
   type Setup,
   WRITTEN_IN_FOLDER,
+  releasedByReload,
 } from './reopen.fixture.ts';
 
 /** What the dialog is asked, and what it answers. */
@@ -230,6 +231,20 @@ describe('Open Folder in Container', () => {
         [],
         [],
         ['info: the folder is already open in this container'],
+      ],
+    );
+  });
+
+  it('F-0417 BR-5 (#3440): a refused reload takes the hand-over back, and a reload that goes through takes nothing back', async () => {
+    deepStrictEqual(
+      await releasedByReload(async state => {
+        state.folders = [];
+        await commandOf(state).handler();
+        await settled();
+      }),
+      [
+        [true, 1],
+        [true, 0],
       ],
     );
   });

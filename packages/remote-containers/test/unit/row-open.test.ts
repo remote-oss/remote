@@ -13,6 +13,7 @@ import {
   portsOf,
   setup,
   type Setup,
+  releasedByReload,
 } from './reopen.fixture.ts';
 
 /** A dev container row that offers the open commands. */
@@ -100,6 +101,19 @@ describe('the open commands of the Dev Containers rows (card containers-103)', (
     deepStrictEqual([state.calls, state.commands, asked], [[], [], []]);
   });
 
+  it('F-0417 BR-5 (#3440): Current Window takes the hand-over back when the reload is refused, and nothing back when it goes through', async () => {
+    deepStrictEqual(
+      await releasedByReload(async state => {
+        await commandsOf(state, inspected(LABELS)).commands.current(OPEN_ROW);
+        await settled();
+      }),
+      [
+        [true, 1],
+        [true, 0],
+      ],
+    );
+  });
+
   it('F-0902 AC-17: Current Window reloads this window on the row’s configuration, tells the shutdown helper, and shows no picker', async () => {
     const state = setup();
     state.existing = [CONFIG, '/w/p/.devcontainer/other/devcontainer.json'];
@@ -143,14 +157,26 @@ describe('the open commands of the Dev Containers rows (card containers-103)', (
     );
   });
 
-  it('F-0902 AC-6: New Window opens another window and leaves the issuing window as it is: the shutdown helper is not told', async () => {
+  it('F-0902 AC-6, #3440: New Window opens another window and leaves the issuing window as it is: no leave, and the hand-over it made at the choice is taken back once the new window opens, since that window registers on its own', async () => {
     const state = setup();
     const {commands} = commandsOf(state, inspected(LABELS));
     await commands.inNewWindow(OPEN_ROW);
     await settled();
     deepStrictEqual(
-      [state.left, openedOf(state), state.order],
-      [0, [{forceNewWindow: true, forceReuseWindow: false}], ['open']],
+      [
+        state.left,
+        state.handedOver.length,
+        state.released > 0,
+        openedOf(state),
+        state.order,
+      ],
+      [
+        0,
+        1,
+        true,
+        [{forceNewWindow: true, forceReuseWindow: false}],
+        ['handOver', 'open'],
+      ],
     );
   });
 

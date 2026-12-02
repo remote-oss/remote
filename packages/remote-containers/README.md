@@ -23,12 +23,43 @@ This extension is under development; its features arrive in coming releases.
 ## Get started
 
 1. Make sure Docker is installed and that the `docker` command works for your user.
-2. Install the extension, and add its id, `remote-oss.remote-containers`, to `enable-proposed-api` in the editor's
-   `argv.json`.
+2. Install the extension, and let the editor enable the proposed APIs it uses: add its id,
+   `remote-oss.remote-containers`, to `enable-proposed-api` in the editor's `argv.json` (see
+   [The proposed API](#the-proposed-api)), then quit the editor and start it again.
 3. Open a folder that has a `devcontainer.json` and run **Dev Containers: Reopen in Container** from the Command Palette.
 
 [The guide](../../docs/remote-containers/README.md) walks through each of these steps, with the editors it supports and
 where to get the extension.
+
+## The proposed API
+
+Dev Containers uses editor APIs that the editor enables only for the extensions you name. Until you name it, the editor
+starts without them and Dev Containers cannot open a window in a container: a notice says "Dev Containers needs proposed
+VS Code APIs that ... has not enabled for it", with a **Configure Runtime Arguments** button that opens the right
+`argv.json` and a **Not Now** button. Add the extension's id to `enable-proposed-api` there, keeping any entries that are
+already in the list:
+
+```json
+{
+  "enable-proposed-api": [
+    "remote-oss.remote-containers"
+  ]
+}
+```
+
+Then quit the editor completely and start it again: reloading a window is not enough, because the editor reads
+`argv.json` only when it starts. If you use [Remote - SSH](../remote-ssh#readme) too, its ids go in the same list; the
+notice names every extension of this family that still needs it.
+
+Each editor keeps its own `argv.json`, in its data folder under your home folder (`%USERPROFILE%` on Windows):
+
+| Editor | The file |
+|---|---|
+| VS Code | `~/.vscode/argv.json` |
+| VS Code Insiders | `~/.vscode-insiders/argv.json` |
+| VSCodium | `~/.vscode-oss/argv.json` |
+| VSCodium Insiders | `~/.vscodium-insiders/argv.json` |
+
 
 ## Requirements
 
@@ -58,8 +89,9 @@ this section.
 ## Good to know
 
 - Dev Containers collects no telemetry.
-- If another Dev Containers extension is enabled, this one steps aside and tells you so, because both use the same
-  commands, settings and remote connections. Disable one of the two and reload the window.
+- If another publisher's Dev Containers extension is enabled, this one steps aside and tells you so, because both use
+  the same commands, settings and remote connections. Disable the other one and reload the window. This extension does
+  not look for an extension of any other name.
 - A container runs the code it holds. Clone only repositories whose authors you trust, and attach only to containers
   whose image and contents you trust. The guide explains
   [what cloning runs](../../docs/remote-containers/README.md#only-clone-what-you-trust) and
@@ -74,16 +106,3 @@ editor's server comes from, attaching to a running container, and
 ## License
 
 MIT. See [LICENSE](LICENSE).
-
-<details>
-<summary>For maintainers</summary>
-
-| | |
-|---|---|
-| Maintainers | remote-oss |
-| Features | the package manifest and activation: the guard against another enabled Dev Containers extension, the proposed-API setup, and the Dev Containers log; the connect to a dev container, with its progress, its label and its failure dialog with Retry, Edit Locally and More Actions...; the checks of the Docker command before a dev container opens and inside the resolve, with their dialogs |
-| Components | `containers.package-shell` (`package.json`, `identifiers.json`, `src/activation.ts`, `src/extension.ts`); `containers.engine-host` (`src/engine/`: the Docker CLI behind a port, and its Node adapter); `containers.engine` (`src/engine/` and `src/surfaces/engine-dialogs.ts`: the pre-flight checks of the Docker CLI and their dialogs); `containers.exec` (`src/exec/`: the host channel and the dialer over `docker exec`, the relay script); `containers.cli-bridge` (`src/cli/`: the dev container CLI as a program, its arguments, its output, its override file and what it echoes of the user's secrets; `src/programs/cli-preload.ts`); `containers.reopen` (`src/authority/`: the payload of a dev-container authority; `src/open/`: the Reopen in Container command, its ports and its configuration lookup); `containers.connector` (`src/connect/` and `src/authority/`: the connector of the `dev-container` authority, its server steps, its relay on the host's loopback, its failures and the payload of the authority); `containers.recovery` (`src/surfaces/`: the failure dialog and its quick pick, the presenter that waits for the user, the texts they show, and their editor adapters; `src/open/pending-edit.ts` and `src/state/`: the configuration file that Edit Locally opens in the next window, which is a file of the extension's storage taken once, as the rebuild intent is, and the expiring map in `globalState` of the other records); `containers.shutdown-manager` (`src/shutdown/`, `src/programs/shutdown-helper.ts` and `src/programs/helper-launcher.ts`: the registry of the connections that windows tell the shutdown helper about, its ten-second check and its `docker stop`, the effective `shutdownAction`, the helper program and its launcher) |
-| Allowed imports | `jsonc-parser`, `lib-authority`, `lib-forwarding`, `lib-helper`, `lib-host`, `lib-identifiers`, `lib-log`, `lib-product`, `lib-server`, `lib-standdown`; `vscode` and `node:` modules in `src/extension.ts` only; `node:` modules in `src/engine/node-engine-host.ts`, `src/exec/`, `src/cli/node-cli-host.ts`, `src/cli/node-cli-ports.ts`, `src/cli/override-files.ts`, `src/cli/cli-paths.ts`, `src/line-splitter.ts`, `src/open/config-candidates.ts`, `src/volumes/build-context.ts`, `src/volumes/bootstrap-files.ts` and `src/programs/` |
-| Coverage exclusions | `src/extension.ts`: it loads the `vscode` module, which exists only in the extension host; `src/engine/node-engine-host.ts`: it spawns real processes, which the server acceptance rows cover; `src/programs/cli-preload.ts`: it runs as a preload in the CLI's own process, which the preload row covers; `src/programs/shutdown-helper.ts` and `src/programs/helper-launcher.ts`: each runs as a program of its own over real sockets and processes, and the launcher starts a detached one, which the acceptance run covers; `src/programs/askpass.ts`: it runs as the askpass program of git and ssh, one call of lib-helper's `runAskpassMain`, which lib-helper's askpass rows cover; `src/programs/cli-launcher.ts`: it runs as the `devcontainer` command of a user's shell, over the disk, real processes and the terminal, and the rows of `tests/acceptance/containers-cli/user-cli.test.ts` cover it, while every decision of it is in `src/cli-bin/` under unit rows |
-
-</details>

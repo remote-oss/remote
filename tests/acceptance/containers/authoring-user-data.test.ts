@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import {harnessFolderOf} from '../windows/editor-folder.ts';
 import {execFile} from 'node:child_process';
 import {
   existsSync,
@@ -12,6 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {activations, openFolderWindow} from '../windows/folder-windows.ts';
+import {posixPath} from '../windows/platform-forms.ts';
 import {
   closeWindow,
   connectedToContainer,
@@ -193,7 +195,7 @@ async function labelOfContainer(
     `{{index .Config.Labels "${label}"}}`,
     container,
   ]);
-  return stdout.trim();
+  return harnessFolderOf(stdout.trim());
 }
 
 /** A folder named `name` below `parent` in the run's folder, made empty. */
@@ -346,7 +348,9 @@ describe('the location pick and the store of user data (card containers-91)', fu
       );
       deepStrictEqual(
         {
-          slot: readdirSync(slot, {recursive: true}).map(String).sort(),
+          slot: readdirSync(slot, {recursive: true})
+            .map(each => posixPath(String(each)))
+            .sort(),
           marker: readFileSync(path.join(slot, MARKER), 'utf8'),
           workspace: existing(folder, '.devcontainer', '.devcontainer.json'),
           notice: (await notificationCentre(window)).filter(text =>

@@ -15,9 +15,18 @@ import {
   wheelTopProbe,
   type ViewRowRead,
 } from '../../../tools/view-rows.ts';
+import {existsSync, readFileSync} from 'node:fs';
 import path from 'node:path';
 import type {InputBoxFacts} from './settled-answer.ts';
-import {inWindow, isOpen, variable, windowState} from './harness.ts';
+import {
+  connectDiagnosis,
+  inWindow,
+  isOpen,
+  variable,
+  windowEvents,
+  windowNames,
+  windowState,
+} from './harness.ts';
 import {
   activateWindowWithin,
   activeWindowName,
@@ -27,13 +36,21 @@ import {
   type WindowCandidate,
   type WindowInstant,
 } from './display.ts';
+import {explainedFailure} from './connect-failure.ts';
+import {indicatorAfterOpening} from './indicator.ts';
 import {
   dispatchAt,
   evaluateAt,
   LONG_READ_MILLISECONDS,
   unavailableWhenNoAnswer,
 } from './page-protocol.ts';
+import {dismissalOf} from './close-dismissal.ts';
+import {backKeybinding} from './platform-forms.ts';
 import {
+  type AgentAnswer,
+  agentDescription,
+  answerOf,
+  askedState,
   type DebugTarget,
   listedTargets,
   localPageAmong,
@@ -41,6 +58,7 @@ import {
   pagesDescription,
   portIn,
   REMEMBERED_PAGES,
+  restartDescription,
 } from './page-list.ts';
 
 /** How long a wait for the renderer lasts, in milliseconds. */
@@ -406,26 +424,29 @@ export function pageTitleByName(
 }
 
 /**
- * The state of window `name` for the page choice, or `undefined` when it doesn't arrive within `remaining`
- * milliseconds: a window that never reports a page of its own fails with the titles, not the agent's wait.
+ * What a failure says of the window's restart: the windows whose agent activated after its last deactivation, and the
+ * tail of the extension host's log from the folder its last activation reported.
  */
-async function stateForPage(
-  name: string,
-  remaining: number,
-): Promise<Awaited<ReturnType<typeof windowState>> | undefined> {
-  const state = windowState(name);
-  state.catch(() => undefined);
-  let timer: NodeJS.Timeout | undefined;
+function agentsSinceDeactivation(name: string): string {
   try {
-    return await Promise.race([
-      state,
-      new Promise<undefined>(resolve => {
-        timer = setTimeout(resolve, remaining, undefined);
-      }),
-    ]);
-  } finally {
-    clearTimeout(timer);
+    return agentsSinceDeactivationOf(name);
+  } catch (caught) {
+    // A failure's own text must not hide the failure: a record that cannot be read is said so.
+    return `the restart could not be read: ${caught instanceof Error ? caught.message : String(caught)}`;
   }
+}
+
+/** The restart's facts of window `name`, which throw when a record or the log cannot be read. */
+function agentsSinceDeactivationOf(name: string): string {
+  return restartDescription(
+    windowEvents(name),
+    new Map(
+      windowNames()
+        .filter(other => other !== name)
+        .map(other => [other, windowEvents(other)] as const),
+    ),
+    file => (existsSync(file) ? readFileSync(file, 'utf8') : undefined),
+  );
 }
 
 /**
@@ -438,10 +459,14 @@ export async function pageOf(
 ): Promise<string> {
   let titles: string[] = [];
   let described = '';
+  let answer: AgentAnswer = 'not asked';
   const started = Date.now();
   return settled(
     () =>
-      `one page of window ${name} among ${JSON.stringify(titles)}; the pages and who remembers each: ${described}`,
+      `one page of window ${name} among ${JSON.stringify(titles)}; the pages and who remembers each: ${described}; ${agentDescription(
+        windowEvents(name).map(each => each.event),
+        answer,
+      )}; ${agentsSinceDeactivation(name)}`,
     async () => {
       const found = (await pages()).map(page => ({
         ...page,
@@ -479,10 +504,13 @@ export async function pageOf(
         REMEMBERED_PAGES.set(name, local.id);
         return local.webSocketDebuggerUrl;
       }
-      const state = await stateForPage(
+      const state = await askedState(
+        () => windowState(name),
         name,
+        isOpen,
         milliseconds - (Date.now() - started),
       );
+      answer = answerOf(state);
       if (state === undefined) {
         return undefined;
       }
@@ -2582,6 +2610,22 @@ export async function statusBarText(
 }
 
 /**
+ * The remote indicator of window `name`, which has connected a moment ago, once it has left `Opening Remote...` (up to ten
+ * seconds): `connectedWithin` proves the remote file system works, not that core has painted the indicator.
+ */
+export async function connectedIndicator(name: string): Promise<string> {
+  try {
+    return await indicatorAfterOpening({
+      read: () => statusBarText(name, 'status.host'),
+      pause: () => new Promise(resolve => setTimeout(resolve, 50)),
+      now: () => Date.now(),
+    });
+  } catch (caught) {
+    throw await explainedFailure(caught, () => connectDiagnosis(name));
+  }
+}
+
+/**
  * Gives core's remote indicator of window `name` up to `milliseconds` (a second) to read "Disconnected", for a row that
  * reads it at the moment a failure dialog is recorded. The spec has the dialog and the indicator at the same moment and
  * orders neither (F-2601 5.0 step 3, F-2003 6.4 step 2), and the log reveal of a failed connect lets the indicator follow
@@ -3089,6 +3133,19 @@ export async function dialogOf(name: string): Promise<ShownDialog | undefined> {
   return (
     (await evaluate<ShownDialog | null>(name, DIALOG_EXPRESSION)) ?? undefined
   );
+}
+
+/**
+ * Answers the dialog that stops window `name` from closing: "Don't Save" where the dialog has that button (core's save
+ * prompt of a window with unsaved changes), Escape for any other.
+ */
+export async function dismissClosing(name: string): Promise<void> {
+  const dismissal = dismissalOf((await dialogOf(name))?.buttons ?? []);
+  if (dismissal === 'escape') {
+    await pressEscape(name);
+  } else {
+    await answerDialog(name, dismissal.button);
+  }
 }
 
 /** Clicks the status bar item `itemId` of window `name`, as a user's click on its label does. */
@@ -4632,6 +4689,7 @@ export async function typeInFocus(name: string, text: string): Promise<void> {
 }
 
 /** The modifier bits of the protocol's key events. */
+const ALT_BIT = 1;
 const ALT_AND_CONTROL = 3;
 
 /** The key events' fields of the characters that are not letters, which the keys press by their name. */
@@ -4875,6 +4933,34 @@ export async function pressQuickPickBack(name: string): Promise<void> {
       return null;
     })()`,
   );
+}
+
+/** The protocol modifier bit a keybinding's modifier name names, so a chord's data reads as its bits. */
+function backModifierBits(
+  modifiers: 'ALT' | 'ALT_AND_CONTROL' | 'CONTROL',
+): number {
+  if (modifiers === 'ALT') {
+    return ALT_BIT;
+  }
+  if (modifiers === 'ALT_AND_CONTROL') {
+    return ALT_AND_CONTROL;
+  }
+  return CONTROL;
+}
+
+/**
+ * Presses the platform's keybinding of the quick input's Back in window `name`, as the platform forms'
+ * `backKeybinding` gives it (card #3484's derivation).
+ */
+export async function pressQuickPickBackKey(name: string): Promise<void> {
+  const binding = backKeybinding();
+  await pressStroke(await pageOf(name), name, {
+    key: binding.key,
+    code: binding.code,
+    windowsVirtualKeyCode: binding.windowsVirtualKeyCode,
+    nativeVirtualKeyCode: binding.windowsVirtualKeyCode,
+    modifiers: backModifierBits(binding.modifiers),
+  });
 }
 
 /** The rows of the multi-select quick pick open in window `name` with the state of each one's checkbox. */

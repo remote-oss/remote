@@ -7,6 +7,7 @@ import {execFile} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {drive} from './display.ts';
 import {promisify} from 'node:util';
 import {
   closeWindow,
@@ -14,6 +15,8 @@ import {
   devContainersOf,
   inWindow,
   isOpen,
+  listedPagesNow,
+  rememberNewPage,
   reopenInContainer,
   variable,
   waitFor,
@@ -44,27 +47,64 @@ async function openLocalWindow(target: string, name: string): Promise<string> {
     ),
   ];
   const before = candidates.map(candidate => activations(candidate));
+  const pagesBefore = await listedPagesNow();
   await inWindow(
     'local',
     'acceptance.agent.openWindow',
     target === 'memfs:/' ? target : pathToFileURL(target).href,
   );
   const taken = {name};
-  await waitFor(
-    `a window named ${name} to activate its agent`,
-    () => {
-      const grown = candidates.find(
-        (candidate, position) =>
-          activations(candidate) > (before[position] ?? 0),
-      );
-      if (grown !== undefined) {
-        taken.name = grown;
-      }
-      return grown !== undefined;
-    },
-    60_000,
-  );
+  try {
+    await waitFor(
+      `a window named ${name} to activate its agent`,
+      () => {
+        const grown = candidates.find(
+          (candidate, position) =>
+            activations(candidate) > (before[position] ?? 0),
+        );
+        if (grown !== undefined) {
+          taken.name = grown;
+        }
+        return grown !== undefined;
+      },
+      60_000,
+    );
+  } catch (caught) {
+    const screen = await displayTitles().catch(
+      (failure: unknown) => `no list: ${String(failure)}`,
+    );
+    throw new Error(
+      `${caught instanceof Error ? caught.message : String(caught)}; opening ${target}; the candidates' activations before: ${JSON.stringify(before)}; the windows now: ${windowTable(candidates)}; the display's windows: ${screen}`,
+      {cause: caught},
+    );
+  }
+  await rememberNewPage(taken.name, pagesBefore);
   return taken.name;
+}
+
+/** The titles of the windows the display shows, as `xdotool` lists them. */
+async function displayTitles(): Promise<string> {
+  const targets = (await drive('search', '--name', '.')).split('\n');
+  const titles: string[] = [];
+  for (const target of targets) {
+    titles.push(await drive('getwindowname', target).catch(() => '?'));
+  }
+  return titles.filter(title => title !== '').join(' / ');
+}
+
+/** Every window the agents have reported: whether it is open, how often it activated and deactivated, and its last two events. */
+function windowTable(candidates: readonly string[]): string {
+  return windowNames()
+    .filter(each => candidates.includes(each) || isOpen(each))
+    .map(each => {
+      const events = windowEvents(each);
+      const last = events
+        .slice(-2)
+        .map(event => JSON.stringify({...event, logFolder: undefined}))
+        .join(' ');
+      return `${each} open=${String(isOpen(each))} activated=${String(events.filter(event => event.event === 'activated').length)} deactivated=${String(events.filter(event => event.event === 'deactivated').length)} last=${last}`;
+    })
+    .join(' | ');
 }
 
 /** Opens a local window on `folder` and waits for its agent; the window is named after the folder, with a number when another live window has that name. */

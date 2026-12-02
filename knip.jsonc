@@ -46,6 +46,8 @@
         "suite-slow/*.test.ts",
         "slow-remote/src/extension.ts",
         "windows/*.test.ts",
+        // The mocha root hooks the Dev Containers launches require (tools/acceptance-plain.ts).
+        "windows/failed-row-hooks.ts",
         "login-shells/*.test.ts",
         "config-files/*.test.ts",
         "secrets/*.test.ts",

@@ -72,6 +72,7 @@ describe('acceptance-variants (card tooling-14)', () => {
             'tests/acceptance/server/login-shells.test.ts',
             'tests/acceptance/server/start.test.ts',
             'tests/acceptance/server/shared-session.test.ts',
+            'tests/acceptance/server/startup-runs.test.ts',
             'tests/acceptance/server/install.test.ts',
             'tests/acceptance/server/probe.test.ts',
           ],
@@ -101,6 +102,7 @@ describe('acceptance-variants (card tooling-14)', () => {
         'tests/acceptance/server/login-shells.test.ts',
         'tests/acceptance/server/start.test.ts',
         'tests/acceptance/server/shared-session.test.ts',
+        'tests/acceptance/server/startup-runs.test.ts',
       ],
     );
   });

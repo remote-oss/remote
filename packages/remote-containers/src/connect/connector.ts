@@ -113,6 +113,7 @@ import {
   takeRebuildIntent,
 } from '../open/rebuild-intent.ts';
 import {takePausedRetry} from '../state/paused-retry.ts';
+import {REQUEST_MILLISECONDS} from '../shutdown/window-lease.ts';
 import type {IntentMemento} from '../state/timed-store.ts';
 import {
   ensureTrusted,
@@ -266,6 +267,15 @@ export interface ContainerConnector extends Connector {
   announceShutdown(authority: string | undefined): void;
   /** Tells the shutdown helper that the window leaves the container it holds, before the window reloads elsewhere. */
   leaveShutdown(): Promise<void>;
+  /**
+   * Tells the shutdown helper, right before this window reloads into the container of `payload`, that the reload will
+   * hold that container, so that a check that runs before the reloaded window registers does not stop it: nothing for a
+   * payload of another kind or a folder that is not trusted, and nothing more for a container it already handed over. It
+   * waits for the helper's answer no longer than a request.
+   */
+  handOverShutdown(payload: string): Promise<void>;
+  /** Takes back the hand-over this window made, for a command that ends without the reload; nothing when there is none. */
+  releaseHandOverShutdown(): Promise<void>;
   /** The local path a URI of this window's container folder stands for; nothing otherwise. */
   canonicalPathOf(authority: string, path: string): Promise<string | undefined>;
 }
@@ -780,6 +790,8 @@ export function containerConnectorOf(
   let attemptIdentity: WindowIdentity | undefined;
   /** The id the shutdown helper knows this window's connection by; nothing before the connect passed the trust gate. */
   let shutdownConnection: string | undefined;
+  /** The hand-over this window made before reloading into a container, by its identity, until it reloads or takes it back. */
+  let handedOver: {identity: string; connectionId: string} | undefined;
   /** The helper's answer to this window's register, which comes once any stop of its container already running ended. */
   let shutdownRegistered: Promise<void> = Promise.resolve();
   let checking = false;
@@ -1060,6 +1072,35 @@ export function containerConnectorOf(
     }
   }
 
+  /** Waits for `sent`, the helper's answer to a request, no longer than a request may take. */
+  async function withinRequest(sent: Promise<void>): Promise<void> {
+    const waiting = {stop: (): void => undefined};
+    await Promise.race([
+      sent,
+      new Promise<void>(resolve => {
+        waiting.stop = dependencies.preflight.setTimer(
+          REQUEST_MILLISECONDS,
+          resolve,
+        );
+      }),
+    ]);
+    waiting.stop();
+  }
+
+  /** Takes back the hand-over this window made, if it made one. */
+  async function releaseHandOver(): Promise<void> {
+    const held = handedOver;
+    handedOver = undefined;
+    if (held !== undefined) {
+      await withinRequest(
+        dependencies.shutdown.send({
+          type: 'leave',
+          connectionId: held.connectionId,
+        }),
+      );
+    }
+  }
+
   /** Tells the shutdown helper that this window's connection ends, if it has one registered, and forgets it. */
   async function leaveShutdown(): Promise<void> {
     const connectionId = shutdownConnection;
@@ -1186,6 +1227,7 @@ export function containerConnectorOf(
     const executable = executableOf(
       settings.dockerPath,
       folder.hostPath,
+      dependencies.clientPlatform,
     ) as Extract<Executable, {kind: 'spawn'}>;
     const unwrapped = dependencies.engineFor(executable.file);
     return {
@@ -1209,7 +1251,11 @@ export function containerConnectorOf(
    */
   function readToolsOf(tools: Tools, folder: DevContainerFolder): Tools {
     const relative =
-      executableOf(tools.settings.dockerPath, undefined).kind === 'notFound';
+      executableOf(
+        tools.settings.dockerPath,
+        undefined,
+        dependencies.clientPlatform,
+      ).kind === 'notFound';
     return relative &&
       executableOf(
         tools.settings.dockerPath,
@@ -1217,6 +1263,7 @@ export function containerConnectorOf(
           folder: folder.hostPath,
           trusted: dependencies.trust.isTrusted(),
         }),
+        dependencies.clientPlatform,
       ).kind === 'notFound'
       ? {
           ...tools,
@@ -2116,7 +2163,11 @@ export function containerConnectorOf(
       }
   > {
     const settings = dependencies.settings();
-    const executable = executableOf(settings.dockerPath, undefined);
+    const executable = executableOf(
+      settings.dockerPath,
+      undefined,
+      dependencies.clientPlatform,
+    );
     if (executable.kind !== 'spawn') {
       logger.info('dev.containers.dockerPath names no program');
       return engineCheckFailed('S339');
@@ -2773,6 +2824,38 @@ export function containerConnectorOf(
       }
     },
     leaveShutdown,
+    handOverShutdown: async payload => {
+      const decoded = devContainerTargetOf(payload);
+      if (
+        'malformed' in decoded ||
+        decoded.kind === 'legacy' ||
+        !dependencies.trust.isTrusted()
+      ) {
+        return;
+      }
+      const tools = toolsOf(decoded);
+      const identity = {
+        hostPath: decoded.hostPath,
+        configFile: tools.configFile,
+      };
+      const key = JSON.stringify(identity);
+      if (handedOver?.identity === key) {
+        return;
+      }
+      await releaseHandOver();
+      const connectionId = dependencies.newConnectionId();
+      handedOver = {identity: key, connectionId};
+      await withinRequest(
+        dependencies.shutdown.send({
+          type: 'register',
+          connectionId,
+          identity,
+          engine: engineCoordinatesOf(decoded, tools),
+          handover: true,
+        }),
+      );
+    },
+    releaseHandOverShutdown: releaseHandOver,
     canonicalPathOf,
     onHeldChanged: listener => heldChanges.subscribe(listener),
     onPhase: listener => phases.subscribe(listener),

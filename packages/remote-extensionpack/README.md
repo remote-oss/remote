@@ -3,9 +3,6 @@
 This extension pack lets you open a folder inside a container, or on a remote machine over SSH, and keep working with
 the full feature set of your editor. It installs the extensions below in one step.
 
-A pack installs the extensions it lists by id, so a pack that lists another publisher's extension ids installs those, not
-this family's.
-
 ## The members
 
 - [Dev Containers](https://github.com/remote-oss/remote/tree/main/packages/remote-containers#readme): work on a
@@ -34,8 +31,9 @@ Install the pack from the Extensions view of your editor, or from the page of th
 installs the members of this release, Dev Containers and Remote - SSH, and Remote Explorer with them.
 
 - Install one Remote Development pack, not two. Running Dev Containers, Remote - SSH, Remote Explorer or Remote - SSH: Editing Configuration Files next to another
-  publisher's extensions with the same identifiers isn't supported: this family's extensions stand down there, staying
-  inactive with one warning each.
+  publisher's extensions with the same identifiers isn't supported. Dev Containers, Remote - SSH and Remote Explorer
+  step aside, staying inactive with one warning each, when another publisher's extension of the same name is enabled;
+  an extension of another name is not detected.
 - An extension pack or an extension that lists another publisher's Remote Development extensions installs those, not
   this family's. Install this pack directly.
 - If the gallery does not have one of the members, the pack installs without it and says nothing. Install that member
@@ -70,15 +68,3 @@ Neither this pack nor its members collect or send telemetry.
 ## License
 
 The pack is licensed under the MIT License; see the `LICENSE` file in the package.
-
-<details>
-<summary>For maintainers</summary>
-
-| | |
-|---|---|
-| Maintainers | remote-oss |
-| Components | none |
-| Allowed imports | none |
-| Coverage exclusions | none |
-
-</details>

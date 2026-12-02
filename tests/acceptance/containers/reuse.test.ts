@@ -46,6 +46,7 @@ import {
   removeContainers,
   setUserSetting,
 } from '../windows/folder-windows.ts';
+import {engineMountSourceOf} from '../windows/platform-forms.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -338,7 +339,10 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
   this.timeout(900_000);
 
   it('F-0409 AC-1, AC-3 (gate-row-3): a folder gets one new container with a generated name and the folder labels, and the next Reopen reuses it while it runs', async () => {
-    const folder = devContainerFolder('reuse-same', {name: 'Reuse'});
+    const folder = devContainerFolder('reuse-same', {
+      name: 'Reuse',
+      shutdownAction: 'none',
+    });
     try {
       const created = await inspectOf(await containerLeftBy(folder));
       const second = await reopened(folder);
@@ -886,7 +890,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
             dialog: ['', S018, RECOVERY_BUTTONS],
             containers: [containerId],
             status: 'running',
-            mount: ['bind', source, '/bind'],
+            mount: ['bind', engineMountSourceOf(source), '/bind'],
           },
         );
         await closeWindow(name);
@@ -1684,7 +1688,9 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
   });
 
   it('F-0501 AC-27 (m3): a host folder whose name has #, ? and % is mounted under its full name, its authority carries the full host path, and the window opens that folder with its full name in the title and no dialog', async () => {
-    const folder = devContainerFolder('c54-h #x?%', {name: 'Hash Name'});
+    // '?' is no character of a legal Windows name, so the Windows form holds the special characters that one is.
+    const special = process.platform === 'win32' ? 'c54-h #x%' : 'c54-h #x?%';
+    const folder = devContainerFolder(special, {name: 'Hash Name'});
     try {
       const name = await reopened(folder);
       const [uri = ''] = (await windowState(name)).folders;
@@ -1700,15 +1706,15 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
         inside,
         mount: mounts.trim(),
         title: (await windowTitle(name)).startsWith(
-          '[c54-h #x?% [Dev Container: Hash Name]]',
+          `[${special} [Dev Container: Hash Name]]`,
         ),
         dialog: await dialogOf(name),
       };
       await closeWindow(name);
       deepStrictEqual(state, {
         hostPath: folder,
-        inside: '/workspaces/c54-h #x?%',
-        mount: '/workspaces/c54-h #x?%',
+        inside: `/workspaces/${special}`,
+        mount: `/workspaces/${special}`,
         title: true,
         dialog: undefined,
       });

@@ -137,6 +137,7 @@ import {
   withHarnessBases,
   pathKeysOf,
   runEnvironmentOf,
+  UNREACHABLE_GALLERY,
   withRunTokens,
 } from './acceptance-launches.ts';
 import {
@@ -1339,6 +1340,9 @@ async function prepare(
       base,
     );
     started.push(baseHost.container);
+    for (const line of baseHost.aptFetchLines) {
+      console.log(`acceptance: host ${base}: ${line}`);
+    }
     baseHosts[base] = baseHost.container;
     const baseConfig = sshConfigOf(runFolder, base);
     writeFileSync(
@@ -1434,6 +1438,10 @@ async function prepare(
     // The editor's command line writes a log session as the editor does: into the run's folder, not the user's.
     const stateBefore = process.env.XDG_STATE_HOME;
     process.env.XDG_STATE_HOME = stateFolderOf(runFolder, 'install');
+    const galleryBefore = Object.keys(UNREACHABLE_GALLERY).map(
+      name => [name, process.env[name]] as const,
+    );
+    Object.assign(process.env, UNREACHABLE_GALLERY);
     try {
       await step(
         `installing the extensions into ${String(installs.length)} folders`,
@@ -1458,6 +1466,13 @@ async function prepare(
         delete process.env.XDG_STATE_HOME;
       } else {
         process.env.XDG_STATE_HOME = stateBefore;
+      }
+      for (const [name, value] of galleryBefore) {
+        if (value === undefined) {
+          Reflect.deleteProperty(process.env, name);
+        } else {
+          process.env[name] = value;
+        }
       }
     }
   }

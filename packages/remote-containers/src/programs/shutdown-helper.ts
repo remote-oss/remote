@@ -6,7 +6,13 @@
  */
 
 import {execFile} from 'node:child_process';
-import {inheritedEnvironment, nodeTimer, runHelper} from 'lib-helper';
+import {
+  helperParameters,
+  inheritedEnvironment,
+  nodeTimer,
+  runHelper,
+} from 'lib-helper';
+import {helperLogLine, NODE_LOG_FILES} from '../shutdown/helper-log.ts';
 import {
   createShutdownRegistry,
   type DockerResult,
@@ -14,10 +20,12 @@ import {
 import type {EngineCoordinates} from '../shutdown/protocol.ts';
 import {createShutdownHandler} from '../shutdown/shutdown-handler.ts';
 
-/** Writes a line to the error stream, which the extension that started the helper keeps as its log. */
-function logLine(line: string): void {
-  process.stderr.write(`${line}\n`);
-}
+/** Writes a line to the helper's own log file, which the window that started it named. */
+const logLine = helperLogLine(
+  String(helperParameters(process.env).options.logFile),
+  NODE_LOG_FILES,
+  Date.now,
+);
 
 /** Runs the engine's `docker` with its environment added to the helper's; the result is never a rejection. */
 function runDocker(
@@ -46,10 +54,16 @@ function runDocker(
 
 runHelper(
   createShutdownHandler(
-    createShutdownRegistry({runDocker, setTimer: nodeTimer, logLine}),
+    createShutdownRegistry({
+      runDocker,
+      setTimer: nodeTimer,
+      logLine,
+      logDecision: logLine,
+    }),
   ),
   logLine,
   process.platform,
+  logLine,
 )
   .then(() => {
     // The helper has ended by its policy or a stop; the editor's runtime may still hold handles that keep it up.
