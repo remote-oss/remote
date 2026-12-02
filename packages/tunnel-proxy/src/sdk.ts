@@ -10,9 +10,22 @@ import type {Tunnel} from '@microsoft/dev-tunnels-contracts';
 import type {OpenFailureReason, RelayTunnel} from 'lib-tunnels';
 import type {LegOutcome, TunnelLegs} from './handler.ts';
 
-/** A tunnel's client leg and the connect token it was opened with. */
+/** The SDK client's calls the legs make; a row gives a client of its own. */
+export type LegClient = Pick<
+  TunnelRelayTunnelClient,
+  | 'acceptLocalConnectionsForForwardedPorts'
+  | 'connect'
+  | 'dispose'
+  | 'waitForForwardedPort'
+  | 'connectToForwardedPort'
+>;
+
+/**
+ * A tunnel's client leg, as the connect that makes it: every stream of the tunnel waits on the same connect, so two at
+ * once make one client. The connect token it was opened with.
+ */
 interface Held {
-  client: TunnelRelayTunnelClient;
+  client: Promise<LegClient>;
   connectToken: string;
 }
 
@@ -37,27 +50,65 @@ function failureOf(caught: unknown): LegOutcome {
   };
 }
 
-/** The legs to the relay's tunnels. */
-export function sdkLegs(): TunnelLegs {
-  const held = new Map<string, Held>();
+/** A client leg of the SDK's. */
+function sdkClient(): LegClient {
+  return new TunnelRelayTunnelClient();
+}
 
-  async function clientOf(
-    tunnel: RelayTunnel,
-    connectToken: string,
-  ): Promise<TunnelRelayTunnelClient> {
-    const known = held.get(tunnel.tunnelId);
-    if (known?.connectToken === connectToken) {
-      return known.client;
-    }
-    await known?.client.dispose();
-    const client = new TunnelRelayTunnelClient();
-    client.acceptLocalConnectionsForForwardedPorts = false;
+/** Connects a fresh client to `tunnel` with `connectToken`; a client whose connect fails is disposed. */
+async function connected(
+  newClient: () => LegClient,
+  tunnel: RelayTunnel,
+  connectToken: string,
+): Promise<LegClient> {
+  const client = newClient();
+  client.acceptLocalConnectionsForForwardedPorts = false;
+  try {
     await client.connect({
       ...(tunnel as unknown as Tunnel),
       accessTokens: {connect: connectToken},
     });
-    held.set(tunnel.tunnelId, {client, connectToken});
-    return client;
+  } catch (caught) {
+    await client.dispose();
+    throw caught;
+  }
+  return client;
+}
+
+/** The legs to the relay's tunnels, over the clients `newClient` makes. */
+export function sdkLegs(newClient: () => LegClient = sdkClient): TunnelLegs {
+  const held = new Map<string, Held>();
+
+  /**
+   * The client leg of `tunnel` for `connectToken`: the one held or being made with that token, else a new one, after
+   * the one held with another token is disposed. A connect that fails is held by no one.
+   */
+  function clientOf(
+    tunnel: RelayTunnel,
+    connectToken: string,
+  ): Promise<LegClient> {
+    const known = held.get(tunnel.tunnelId);
+    if (known?.connectToken === connectToken) {
+      return known.client;
+    }
+    const previous = known?.client;
+    const entry: Held = {
+      connectToken,
+      client: (async () => {
+        await previous?.then(
+          client => client.dispose(),
+          () => undefined,
+        );
+        return connected(newClient, tunnel, connectToken);
+      })(),
+    };
+    held.set(tunnel.tunnelId, entry);
+    entry.client.catch(() => {
+      if (held.get(tunnel.tunnelId) === entry) {
+        held.delete(tunnel.tunnelId);
+      }
+    });
+    return entry.client;
   }
 
   return {

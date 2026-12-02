@@ -92,6 +92,39 @@ describe("the proxy's data socket", () => {
     deepStrictEqual(stream.destroyed, true);
   });
 
+  it('keeps a stream joined in time past its ticket’s lifetime', async () => {
+    const quick = await DataSocket.listen(
+      path.join(folder, 'rtd-kept.sock'),
+      process.platform,
+      50,
+    );
+    const {stream, written, answer} = promised();
+    const ticket = quick.issue(stream);
+    const window = connect(quick.address);
+    window.write(`${ticket}\nfirst`);
+    await once(written, 'data');
+    await new Promise(resolve => setTimeout(resolve, 150));
+    answer.write('later');
+    const [later] = (await once(window, 'data')) as [Buffer];
+    const alive = !stream.destroyed;
+    window.destroy();
+    await quick.close();
+    deepStrictEqual([alive, later.toString()], [true, 'later']);
+  });
+
+  it('issues each stream a ticket of 32 random bytes as 64 hex digits, never the same twice', () => {
+    const tickets = [promised(), promised()].map(each =>
+      socket.issue(each.stream),
+    );
+    deepStrictEqual(
+      [
+        tickets.every(ticket => /^[0-9a-f]{64}$/.test(ticket)),
+        tickets[0] !== tickets[1],
+      ],
+      [true, true],
+    );
+  });
+
   it('destroys the streams still waiting when it closes', async () => {
     const {stream} = promised();
     socket.issue(stream);
