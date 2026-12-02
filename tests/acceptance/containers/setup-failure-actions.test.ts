@@ -35,6 +35,7 @@ import {
   setUserSetting,
 } from '../windows/folder-windows.ts';
 import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
+import {recentPlaceholder} from '../windows/platform-forms.ts';
 import {noDaemonDocker} from './resolve-support.ts';
 
 /** The dialog of a setup that fails, as F-0410 words it. */
@@ -42,10 +43,6 @@ const FAILED_SETUP = 'An error occurred setting up the container.';
 
 /** The title of the quick pick that More Actions... opens. */
 const PICK_PLACEHOLDER = 'Pick an action to help resolve the problem.';
-
-/** The placeholder of core's Open Recent picker. */
-const RECENT_PLACEHOLDER =
-  'Select to open (hold Ctrl-key to force new window or Alt-key for same window)';
 
 /** A folder whose image build fails, so that no container is created. */
 function failingBuildFolder(label: string): string {
@@ -267,7 +264,7 @@ describe('F-0502 the failures of the resolution (card containers-43)', function 
       const recent = await quickPickFacts(name);
       deepStrictEqual(
         {oldGone, recent: recent?.placeholder},
-        {oldGone: true, recent: RECENT_PLACEHOLDER},
+        {oldGone: true, recent: recentPlaceholder()},
       );
     } finally {
       await closeWindow(name);
