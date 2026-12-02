@@ -1250,7 +1250,17 @@ export function devContainerFolder(
   name: string,
   configuration: Readonly<Record<string, unknown>> = {},
 ): string {
-  const folder = path.join(variable('HARNESS_RUN_FOLDER'), name);
+  return devContainerConfigurationIn(
+    path.join(variable('HARNESS_RUN_FOLDER'), name),
+    configuration,
+  );
+}
+
+/** Writes the dev container configuration of the harness into `folder`, with `configuration` over it, and gives `folder`. */
+export function devContainerConfigurationIn(
+  folder: string,
+  configuration: Readonly<Record<string, unknown>> = {},
+): string {
   mkdirSync(path.join(folder, '.devcontainer'), {recursive: true});
   writeFileSync(
     path.join(folder, '.devcontainer', 'devcontainer.json'),
