@@ -255,11 +255,20 @@ function fakeBridge(): FakeBridge {
  */
 async function prepareAndStart(
   lifecycle: ContainerLifecycle,
-  ...given: Parameters<ContainerLifecycle['prepare']>
+  request: ContainerRequest,
+  onStep: (step: ContainerStep) => void,
+  onCliEvent: (event: CliEvent) => void,
+  cancellation: AbortSignal,
+  personalize: () => Promise<void> = () => Promise.resolve(),
 ): Promise<ContainerOutcome> {
-  const outcome = await lifecycle.prepare(...given);
+  const outcome = await lifecycle.prepare(
+    request,
+    onStep,
+    onCliEvent,
+    cancellation,
+  );
   if (outcome.kind === 'ready') {
-    lifecycle.startBackground({}, () => Promise.resolve());
+    lifecycle.startBackground({}, personalize);
   }
   return outcome;
 }
@@ -3009,19 +3018,30 @@ describe('the post-start stage of the background run (card #3718, F-0415 AC-28 B
 
   it('a merged configuration with neither command runs one run-user-commands and logs the skip', async () => {
     const bridge = bridgeWithMerged({remoteUser: 'vscode'});
-    const {lifecycle, sink} = lifecycleOver(bridge);
+    const {calls, lifecycle, sink} = lifecycleOver(bridge);
     await prepareAndStart(
       lifecycle,
       REQUEST,
       () => undefined,
       () => undefined,
       new AbortController().signal,
+      () => {
+        calls.push('personalize');
+        return Promise.resolve();
+      },
     );
     await settle();
     await settle();
     deepStrictEqual(
       [
         bridge.runs.map(run => run.options),
+        calls.filter(
+          call =>
+            call === 'started' ||
+            call === 'attach-stdin' ||
+            call === 'personalize' ||
+            call === 'ended',
+        ),
         sink.lines
           .filter(
             line => line.level === 'info' && line.message.includes('skipped'),
@@ -3030,6 +3050,7 @@ describe('the post-start stage of the background run (card #3718, F-0415 AC-28 B
       ],
       [
         [{stopForPersonalization: true, remoteEnvironment: {}}],
+        ['attach-stdin', 'started', 'attach-stdin', 'personalize', 'ended'],
         [
           'the post-start commands were skipped: the configuration sets neither postStartCommand nor postAttachCommand',
         ],
