@@ -30,7 +30,7 @@ export function commandListed(listing: Listing, text: string): boolean {
 }
 
 /** The row a palette lists when nothing matches what was typed. */
-export const NO_MATCH_ROW = 'No matching commands';
+const NO_MATCH_ROW = 'No matching commands';
 
 /**
  * Whether the palette has filtered by the typed `text`, `baseline` being what it listed before the typing: its rows
