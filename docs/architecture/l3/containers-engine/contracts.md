@@ -240,11 +240,18 @@ lib-authority's `containerCodec('attached-container', …)` carries it the same 
      repairs a 0.1.0 volume on its first connect.
    - **The commit folder is checked before any server runs from it.** It must be a real folder of root's, holding
      nothing of another user's and nothing group or world writable, with its launcher executable. Anything else is moved
-     aside as `<commit>_replaced.<pid>`, a name no install takes (F-0503 BR-6), and installed again. The same step then
-     removes every `<commit>_replaced.<digits>` tree in the platform folder, this connect's and any an earlier one
-     left (amendment to ruling-3604-server-tree, 2026-12-02): it first makes the tree's top folder root's and 0700, so no
-     other user can reach inside while root walks it, and reports a tree it could not remove. Only our own name is
-     removed; the reference's `{commit}_{epoch-ms}` partials stay.
+     aside as `<commit>_replaced.<pid>`, a name no install takes (F-0503 BR-6), and installed again.
+   - **What was moved aside is removed without root walking a tree another user may write** (amendment to
+     ruling-3604-server-tree, 2026-12-02). Every `<commit>_replaced.<digits>` entry in the platform folder, this
+     connect's and any an earlier one left, is sorted by the same root step, with no chown or chmod first:
+     - a link or a file is unlinked by root;
+     - a tree only root may write (every entry root's, none group or world writable) is removed by root;
+     - a tree whose top folder is one other user's, holding nothing a third user may write, is emptied by an exec as
+       that owner's `uid:gid`, and root then removes only the empty top folder (`rmdir`);
+     - any other tree stays.
+
+     A tree that stays is named in the log. Only our own name is touched; the reference's `{commit}_{epoch-ms}`
+     partials stay.
    - **Root installs the tree alone.** The install's transfer runs over the root channel in lib-server's `treeOnly`
      mode. It keeps BR-6's staging: unpack into `{commit}_{epoch-ms}`, then rename to `{commit}` only when the launcher
      is in place. Before the rename, it gives every file of the tree to root and takes write access from every other

@@ -674,6 +674,22 @@ describe('the install of the tree alone (card #3604)', () => {
     ]);
   });
 
+  it('#3700: a tree-only install given no hash on a host with no sha256sum unpacks nothing, though both read as empty', () => {
+    rmSync(path.join(host.tools, 'sha256sum'));
+    const staged = stagedCopy(host, host.archive);
+    deepStrictEqual(
+      [
+        statusOf(host, 'install', {
+          ...treeOnlyParameters(host, staged),
+          archiveSha256: '',
+          removeArchive: true,
+        }),
+        existsSync(treeOf(host)),
+      ],
+      ['UnpackFailed', false],
+    );
+  });
+
   it('#3700: a host with no sha256sum unpacks no tree-only archive', () => {
     rmSync(path.join(host.tools, 'sha256sum'));
     deepStrictEqual(
