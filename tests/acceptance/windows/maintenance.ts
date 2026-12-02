@@ -392,7 +392,7 @@ function launchDisplayStep(): DisplayStep {
   };
 }
 
-/** How long the page of an open agent that has none remembered is looked for, in milliseconds. */
+/** How long a pass waits for the look for the page of an open agent that has none remembered, in milliseconds: a look is no longer than this, whatever the agent does. */
 const AGENT_PAGE_MILLISECONDS = 500;
 
 /** The agents whose page was looked for in this launch: each is looked for once, found or not. */
@@ -412,6 +412,7 @@ function liveAgentTitles(): Promise<string[] | undefined> {
       findPage: async name => {
         await pageOf(name, AGENT_PAGE_MILLISECONDS).catch(() => undefined);
       },
+      lookMilliseconds: AGENT_PAGE_MILLISECONDS,
       listed: () => listedPagesNow(),
     },
     agentsLookedFor,

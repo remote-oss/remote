@@ -503,8 +503,28 @@ export interface LiveAgentPorts {
   remembered: ReadonlyMap<string, string>;
   /** Looks for the page of agent `name`, which remembers it when found; a page not found is no error. */
   findPage(name: string): Promise<void>;
+  /** How long a pass waits for a look, in milliseconds: a look that has not ended then is left to end on its own. */
+  lookMilliseconds: number;
   /** The pages the editor lists now; none when the list cannot be read. */
   listed(): Promise<ReadonlyArray<{id: string; title: string}> | undefined>;
+}
+
+/** `look`, or its end after `milliseconds`, whichever comes first: a look that asks a window that does not answer is not waited for. */
+async function lookWithin(
+  look: Promise<void>,
+  milliseconds: number,
+): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    await Promise.race([
+      look,
+      new Promise<void>(resolve => {
+        timer = setTimeout(resolve, milliseconds);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**
@@ -519,7 +539,7 @@ export async function liveTitlesOfAgents(
   for (const name of ports.names()) {
     if (ports.remembered.get(name) === undefined && !lookedFor.has(name)) {
       lookedFor.add(name);
-      await ports.findPage(name);
+      await lookWithin(ports.findPage(name), ports.lookMilliseconds);
     }
   }
   const listed = await ports.listed();

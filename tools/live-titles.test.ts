@@ -65,6 +65,7 @@ describe('the titles of the live agents’ pages, for the display leftover close
           looks.push(name);
           return Promise.resolve();
         },
+        lookMilliseconds: 50,
         listed: () => Promise.resolve(LISTED),
       },
     };
@@ -94,6 +95,20 @@ describe('the titles of the live agents’ pages, for the display leftover close
     deepStrictEqual(
       [first, second, looks],
       [undefined, ['[]', '[c1]'], ['c1']],
+    );
+  });
+
+  it('#3722: a look for an agent that does not answer holds the pass for the look’s bound only, whatever the look does after it', async () => {
+    const {ports} = portsOf(['local', 'c1'], new Map([['local', 'p1']]));
+    const started = Date.now();
+    const titles = await liveTitlesOfAgents(
+      {...ports, findPage: () => new Promise<void>(() => undefined)},
+      new Set<string>(),
+    );
+    const heldMilliseconds = Date.now() - started;
+    deepStrictEqual(
+      [titles, heldMilliseconds >= 40, heldMilliseconds < 1000],
+      [undefined, true, true],
     );
   });
 });
