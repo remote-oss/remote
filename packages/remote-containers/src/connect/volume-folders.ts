@@ -23,19 +23,20 @@ const VOLUME_ROOT = '/vscode';
 
 /**
  * The fixed script of the root step. Its folders come in VOLUME_ROOT, SHARED_FOLDER_1 to 3 (the server folder, its
- * `bin` and its platform folder) and SHARED_FOLDER_4 (the extensions cache), its commit folder in SHARED_TREE and the
- * launcher inside it in SHARED_LAUNCHER. Each folder is settled before anything under it is read: the volume root is
- * made the installing user's and closed to writes by any other, then each shared folder that is a link or no folder
- * is moved aside, made when missing, and given to the installing user with its mode. The commit folder is moved aside
- * under a name no install takes unless it is a folder of the installing user's, with its launcher, holding nothing of
- * another user's and nothing another user may write. A commit folder that stays is made readable by every user in place
- * (read on every entry, search on every folder, execute where the archive gave any execute bit), which repairs a tree an
- * earlier version sealed without it. The tree's `extensions` folder then gets a new modification time, which is what makes
- * the server drop the scan of its built-in extensions that it made while their manifests were unreadable.
- * Of everything moved aside under that name in the platform folder,
+ * `bin` and its platform folder) and SHARED_FOLDER_4 (the extensions cache), its commit folder in SHARED_TREE, the
+ * launcher inside it in SHARED_LAUNCHER and the container's accounts file in ACCOUNTS_FILE. Each folder is settled
+ * before anything under it is read: the volume root is made the installing user's and closed to writes by any other,
+ * then each shared folder that is a link or no folder is moved aside, made when missing, and given to the installing
+ * user with its mode. The commit folder is moved aside under a name no install takes unless it is a folder of the
+ * installing user's, with its launcher, holding nothing of another user's and nothing another user may write. A commit
+ * folder that stays is made readable by every user in place (read on every entry, search on every folder, execute where
+ * the archive gave any execute bit), which repairs a tree an earlier version sealed without it. The tree's `extensions`
+ * folder then gets a new modification time, which is what makes the server drop the scan of its built-in extensions
+ * that it made while their manifests were unreadable. Of everything moved aside under that name in the platform folder,
  * now or by an earlier connect, a link, a file and a tree only the installing user may write are removed, a tree whose
- * top folder is another user's and that no third user may write is reported in `asideOwned` with its owner, for that
- * owner to empty, and any other tree stays and is reported in `asideLeft`.
+ * top folder is another user's and that no third user may write is reported in `asideOwned` with that user and the
+ * primary group of its account (the user's own id when it has none, or when that group is 0), for that user to empty,
+ * and any other tree stays and is reported in `asideLeft`.
  */
 export const VOLUME_FOLDERS_SCRIPT = [
   'set -u',
@@ -114,10 +115,10 @@ export const VOLUME_FOLDERS_SCRIPT = [
   '    remove_aside "$1"',
   '    return 0',
   '  fi',
-  '  treeOwner=$(stat -c %u:%g -- "$1" 2>/dev/null) || treeOwner=',
+  '  treeOwner=$(stat -c %u -- "$1" 2>/dev/null) || treeOwner=',
   '  case $treeOwner in',
   '    "") asideLeft="$asideLeft $1" ;;',
-  '    "$uid":*)',
+  '    "$uid")',
   '      if shared_with_others "$1" ! -user "$uid"; then',
   '        asideLeft="$asideLeft $1"',
   '      else',
@@ -125,10 +126,13 @@ export const VOLUME_FOLDERS_SCRIPT = [
   '      fi',
   '      ;;',
   '    *)',
-  '      if shared_with_others "$1" ! -user "${treeOwner%%:*}" ! -user "$uid"; then',
+  '      if shared_with_others "$1" ! -user "$treeOwner" ! -user "$uid"; then',
   '        asideLeft="$asideLeft $1"',
   '      else',
-  '        asideOwned="$asideOwned $treeOwner:$1"',
+  // The owner's exec takes the group of the owner's account, never the tree's, which an archive chooses.
+  '        ownerGroup=$(awk -F: -v owner="$treeOwner" \'$3 == owner { print $4; exit }\' "$ACCOUNTS_FILE" 2>/dev/null)',
+  '        case $ownerGroup in "" | 0 | *[!0-9]*) ownerGroup=$treeOwner ;; esac',
+  '        asideOwned="$asideOwned $treeOwner:$ownerGroup:$1"',
   '      fi',
   '      ;;',
   '  esac',
@@ -304,6 +308,7 @@ function rootStepEnvironment(
     ),
     SHARED_TREE: tree,
     SHARED_LAUNCHER: `bin/${profile.serverApplicationName}`,
+    ACCOUNTS_FILE: '/etc/passwd',
   };
 }
 

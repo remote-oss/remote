@@ -624,7 +624,7 @@ describe("C10's root step for the vscode volume (card containers-25)", function 
     }
   });
 
-  it('ruling-3604-server-tree (v6): a tree moved aside that only the remote user may write is emptied as that user and removed, and nothing a link inside it points to is touched; one holding a folder of root’s, and one whose top folder is root’s with a folder every user may write, stay, and the log names each', async () => {
+  it('ruling-3604-server-tree (v6): a tree moved aside that only the remote user may write, even one whose group is root’s, is emptied as that user and removed, and nothing a link inside it points to is touched; one holding a folder of root’s, and one whose top folder is root’s with a folder every user may write, stay, and the log names each', async () => {
     const installed = await populate('volume-seed');
     const [platform = '', commit = ''] = installed.split('/');
     const platformFolder = `${serverFolderOf()}/bin/${platform}`;
@@ -639,7 +639,8 @@ describe("C10's root step for the vscode volume (card containers-25)", function 
         `printf x > ${owned}/.hidden`,
         `ln -s ${platformFolder}/${commit} ${owned}/commit`,
         `ln -s /vscode/root-file ${owned}/bin/root-file`,
-        `chown -R -h 1000:1000 ${owned} ${holding}`,
+        `chown -R -h 1000:0 ${owned}`,
+        `chown -R -h 1000:1000 ${holding}`,
         `printf root > ${holding}/held/file`,
         `chown -R 0:0 ${holding}/held`,
         `mkdir ${rootTop}/open`,

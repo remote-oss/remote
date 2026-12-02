@@ -247,7 +247,9 @@ lib-authority's `containerCodec('attached-container', …)` carries it the same 
      - a link or a file is unlinked by root;
      - a tree only root may write (every entry root's, none group or world writable) is removed by root;
      - a tree whose top folder is one other user's, holding nothing a third user may write, is emptied by an exec as
-       that owner's `uid:gid`, and root then removes only the empty top folder (`rmdir`);
+       that user with the primary group of its account in `/etc/passwd` (the user's own id when it has no account or
+       that group is 0), never the tree's own group, which an archive chooses; root then removes only the empty top
+       folder (`rmdir`);
      - any other tree stays.
 
      A tree that stays is named in the log. Only our own name is touched; the reference's `{commit}_{epoch-ms}`
