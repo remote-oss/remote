@@ -23,11 +23,12 @@ import {
 import {matchesOf} from '../windows/process-matches.ts';
 import {PLATFORMS} from '../windows/tunnel-support.ts';
 
-/** Whether a process of the host's server whose command line holds `pattern` runs. */
+/** Whether a process of the host's server whose command line holds `pattern` runs; `--` keeps a pattern of dashes from being an option. */
 async function runs(pattern: string): Promise<boolean> {
   return (
-    (await matchesOf(() => onHost('pgrep', '-u', 'harness', '-f', pattern))) !==
-    ''
+    (await matchesOf(() =>
+      onHost('pgrep', '-u', 'harness', '-f', '--', pattern),
+    )) !== ''
   );
 }
 

@@ -26,6 +26,11 @@ describe('what a pgrep on the host found (card #3602)', () => {
       exited(255, ''),
       exited(127, ''),
       exited(1, 'Error response from daemon: No such container: host'),
+      exited(
+        2,
+        "pgrep: unrecognized option '--type=extensionHost'\n\nUsage:\n pgrep [options] <pattern>\n",
+      ),
+      exited(3, 'pgrep: fatal'),
       exited(1, undefined),
       new Error('spawn docker ENOENT'),
     ];
