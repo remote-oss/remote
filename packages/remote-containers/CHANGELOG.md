@@ -44,6 +44,9 @@ stays on your machine; the files, terminals and extensions that need to run next
 - **Inspect** on a volume in the Remote Explorer does nothing.
 - When an attached container doesn't meet the server's requirements, **More Actions...** also offers Learn More.
 - The configuration picker shows a configuration kept in your user data folder with a `~/` path, not the full path.
+- When a container cloned into a volume fails, **Edit devcontainer.json in Recovery Container** connects a recovery
+  container, but its window isn't marked "[Recovery Container]" in the title or the remote indicator, and the
+  notification offering to reopen in the container doesn't appear there.
 - On Windows, if you choose **Close Remote Connection** while a container is being rebuilt, the build can go on running
   in the background.
 - Our tests pass in full on Linux. On Windows and macOS, part of the suite doesn't run cleanly yet, mostly because of
@@ -56,8 +59,6 @@ stays on your machine; the files, terminals and extensions that need to run next
   the `dev.containers.executeInWSL` and `dev.containers.executeInWSLDistro` settings aren't offered yet.
 - **Your Git configuration and credentials in the container.** Dev Containers doesn't yet copy your `.gitconfig`,
   forward Git credentials, SSH or GPG agents, Docker credentials, or your GitHub CLI sign-in into the container.
-- **The Recovery Container.** When a container cloned into a volume fails to start, the failure dialog doesn't offer
-  to edit its configuration in a recovery container.
 - **Installing the `devcontainer` command-line tool.**
 - **New Dev Container..., Open Container Configuration File and Try a Dev Container Sample.** Where a welcome view
   suggests trying a sample, it names it in plain words, with no link.

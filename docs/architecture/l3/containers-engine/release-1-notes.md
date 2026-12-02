@@ -165,10 +165,10 @@ The user's decision of 2026-12-02 ships 0.1.0 without the every-platform-green b
   the Features' second line in Select Features and Configure Container Features (F-0804 AC-30, F-0807 AC-10 and AC-12,
   #3577); Inspect on a volume row (F-0902 AC-40); the attach pick's Learn More (F-0503 AC-47); the mirrored
   configuration's `~/` path (F-0807 AC-68, #3590); on Windows, a rebuild's build left running after Close Remote
-  Connection (#3504, the bar's W9).
+  Connection (#3504, the bar's W9); the Recovery Container's window marks and S372 notice (F-0410 AC-16's title, indicator and S372 clauses, AC-17; the container itself is built and asserted by AC-14, AC-16a to AC-16c, #3609).
 - **Not in 0.1.0** (families no release has taken yet; v0.2.0): running the CLI through WSL (F-0207, #2156 part B;
   its settings aren't contributed), Git configuration copy and credential, agent and CLI forwarding (F-1001 to F-1006),
-  the Recovery Container (F-0410 AC-16's clauses; M1 removes S159 "Edit devcontainer.json in Recovery Container" from the clone-in-volume failure dialog and its pick, with its handler, #3609), the `devcontainer` CLI installer (F-1201), New Dev Container (F-0806),
+   the `devcontainer` CLI installer (F-1201), New Dev Container (F-0806),
   Open Container Configuration File (F-0812) and Try a Sample (F-0808).
 - **Windows and macOS:** the bar's red classes are on #3368 (proteus, W1 to W13 and the macOS classes). Every class but
   W9 is the harness's, or still being read (W10, W11, W13).
