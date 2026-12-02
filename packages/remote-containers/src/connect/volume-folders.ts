@@ -32,6 +32,8 @@ const VOLUME_ROOT = '/vscode';
  * (read on every entry, search on every folder, execute where the archive gave any execute bit), which repairs a tree an
  * earlier version sealed without it. The tree's `extensions` folder then gets a new modification time, which is what makes
  * the server drop the scan of its built-in extensions that it made while their manifests were unreadable.
+ * Every tree moved aside under that name in the platform folder, now
+ * or by an earlier connect, is then removed, as best it can be; one that stays is reported.
  */
 export const VOLUME_FOLDERS_SCRIPT = [
   'set -u',
@@ -41,6 +43,8 @@ export const VOLUME_FOLDERS_SCRIPT = [
   'created=',
   'repaired=',
   'movedAside=',
+  'asideRemoved=',
+  'asideLeft=',
   'failedPath=',
   'failedError=',
   'fail() {',
@@ -88,6 +92,20 @@ export const VOLUME_FOLDERS_SCRIPT = [
   '  [ ! -L "$1" ] && [ -d "$1" ] && [ -x "$1/$SHARED_LAUNCHER" ] &&',
   '    [ -z "$(find "$1" ! -user "$uid" -o ! -type l -perm -020 -o ! -type l -perm -002 2>/dev/null | head -n 1)" ]',
   '}',
+  // A moved-aside tree is closed to every other user before it is removed, so nothing inside it can be swapped for a
+  // link while root walks it.
+  'clear_aside() {',
+  '  if [ -L "$1" ] || [ ! -d "$1" ]; then',
+  '    rm -f -- "$1" 2>/dev/null',
+  '  else',
+  '    chown -- "$owner" "$1" 2>/dev/null && chmod 0700 -- "$1" 2>/dev/null && rm -rf -- "$1" 2>/dev/null',
+  '  fi',
+  '  if [ -e "$1" ] || [ -L "$1" ]; then',
+  '    asideLeft="$asideLeft $1"',
+  '  else',
+  '    asideRemoved="$asideRemoved $1"',
+  '  fi',
+  '}',
   'settle_root',
   'settle "$SHARED_FOLDER_1" 0755',
   'settle "$SHARED_FOLDER_2" 0755',
@@ -106,7 +124,13 @@ export const VOLUME_FOLDERS_SCRIPT = [
   '    fail "$SHARED_TREE" "$output"',
   '  fi',
   'fi',
-  `printf '%s\\n' '${RESULT_BEGIN}' "status=$status" "server.created=\${created# }" "server.repaired=\${repaired# }" "server.movedAside=\${movedAside# }"`,
+  'if [ "$status" = Ok ]; then',
+  '  for aside in "$SHARED_FOLDER_3"/*_replaced.*; do',
+  '    case ${aside##*_replaced.} in "" | *[!0-9]*) continue ;; esac',
+  '    { [ -e "$aside" ] || [ -L "$aside" ]; } && clear_aside "$aside"',
+  '  done',
+  'fi',
+  `printf '%s\\n' '${RESULT_BEGIN}' "status=$status" "server.created=\${created# }" "server.repaired=\${repaired# }" "server.movedAside=\${movedAside# }" "server.asideRemoved=\${asideRemoved# }" "server.asideLeft=\${asideLeft# }"`,
   'if [ -n "$failedPath" ]; then',
   `  printf '%s\\n' "server.writeFailedPath=$failedPath" "server.writeFailedError=$failedError"`,
   'fi',
@@ -185,6 +209,8 @@ function outcomeLines(block: ResultBlock): string[] {
       foldersIn(serverFacts.repaired),
     ],
     ['were moved aside', foldersIn(serverFacts.movedAside)],
+    ['moved aside were removed', foldersIn(serverFacts.asideRemoved)],
+    ['moved aside could not be removed', foldersIn(serverFacts.asideLeft)],
   ] as const;
   const lines = changes
     .filter(([, folders]) => folders.length > 0)

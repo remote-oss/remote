@@ -237,10 +237,14 @@ lib-authority's `containerCodec('attached-container', …)` carries it the same 
      any other user, so nothing under it can be renamed while the rest is settled. Then `<server>/`, `bin/` and
      `bin/<platform>/` become root 0755, and `extensionsCache-<app>/` root 1777. A link or a file in a folder's place is
      moved aside (`<name>.replaced.<pid>`), a missing folder is made, and an existing one gets owner and mode, which
-     repairs a 0.1.0 volume on its first connect. Nothing is deleted.
+     repairs a 0.1.0 volume on its first connect.
    - **The commit folder is checked before any server runs from it.** It must be a real folder of root's, holding
      nothing of another user's and nothing group or world writable, with its launcher executable. Anything else is moved
-     aside as `<commit>_replaced.<pid>`, a name no install takes (F-0503 BR-6), and installed again.
+     aside as `<commit>_replaced.<pid>`, a name no install takes (F-0503 BR-6), and installed again. The same step then
+     removes every `<commit>_replaced.<digits>` tree in the platform folder, this connect's and any an earlier one
+     left (amendment to ruling-3604-server-tree, 2026-12-02): it first makes the tree's top folder root's and 0700, so no
+     other user can reach inside while root walks it, and reports a tree it could not remove. Only our own name is
+     removed; the reference's `{commit}_{epoch-ms}` partials stay.
    - **Root installs the tree alone.** The install's transfer runs over the root channel in lib-server's `treeOnly`
      mode. It keeps BR-6's staging: unpack into `{commit}_{epoch-ms}`, then rename to `{commit}` only when the launcher
      is in place. Before the rename, it gives every file of the tree to root and takes write access from every other

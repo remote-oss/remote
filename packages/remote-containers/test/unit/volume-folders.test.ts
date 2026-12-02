@@ -189,6 +189,8 @@ describe("C10's root step for the vscode volume (card containers-25)", () => {
             created: volume.folders.join(' '),
             repaired: '',
             movedAside: '',
+            asideRemoved: '',
+            asideLeft: '',
           },
         },
         ['755', '755', '755', '1777'],
@@ -216,6 +218,8 @@ describe("C10's root step for the vscode volume (card containers-25)", () => {
             created: '',
             repaired: [volume.volumeRoot, ...volume.folders].join(' '),
             movedAside: '',
+            asideRemoved: '',
+            asideLeft: '',
           },
         },
         ['755', '755', '755', '1777'],
@@ -376,7 +380,7 @@ describe("C10's root step for the vscode volume (card containers-25)", () => {
     );
   });
 
-  it('ruling-3604-server-tree: a commit folder with a file other users may write, a folder others may write, no launcher, or a link in its place is moved aside under a name no install takes', async () => {
+  it('ruling-3604-server-tree: a commit folder with a file other users may write, a folder others may write, no launcher, or a link in its place is moved aside under a name no install takes, and then removed', async () => {
     const shapes: Array<(tree: string) => void> = [
       tree => {
         sealedTree(tree);
@@ -402,14 +406,48 @@ describe("C10's root step for the vscode volume (card containers-25)", () => {
       mkdirSync(volume.folders[2] ?? '', {recursive: true});
       shape(volume.tree);
       const result = await runScriptOn(volume);
-      outcomes.push([result.facts.movedAside, besides(volume.tree)]);
+      outcomes.push([
+        result.facts.movedAside,
+        result.facts.asideRemoved?.replace(/\.\d+$/, '.<pid>'),
+        besides(volume.tree),
+      ]);
     }
     deepStrictEqual(
       outcomes,
       shapes.map((shape, index) => [
         path.join(root, String(index), 'v', 's', 'bin', 'p', 'abc123'),
-        ['abc123_replaced.<pid>'],
+        `${path.join(root, String(index), 'v', 's', 'bin', 'p', 'abc123')}_replaced.<pid>`,
+        [],
       ]),
+    );
+  });
+
+  it('ruling-3604-server-tree: a tree an earlier connect moved aside is removed, even one another user could write, and the reference’s own partials and other names stay', async () => {
+    const volume = volumeUnder(root);
+    const platformFolder = volume.folders[2] ?? '';
+    mkdirSync(platformFolder, {recursive: true});
+    sealedTree(volume.tree);
+    const leftover = `${volume.tree}_replaced.7`;
+    mkdirSync(path.join(leftover, 'bin', 'deep'), {
+      recursive: true,
+      mode: 0o777,
+    });
+    chmodSync(leftover, 0o777);
+    writeFileSync(path.join(leftover, 'bin', 'deep', 'file'), 'x', {
+      mode: 0o666,
+    });
+    const partial = `${volume.tree}_1700000000000`;
+    mkdirSync(partial);
+    const otherName = `${volume.tree}_replaced.x`;
+    mkdirSync(otherName);
+    const result = await runScriptOn(volume);
+    deepStrictEqual(
+      [
+        result.facts.asideRemoved,
+        result.facts.asideLeft,
+        readdirSync(platformFolder).sort(),
+      ],
+      [leftover, '', ['abc123', 'abc123_1700000000000', 'abc123_replaced.x']],
     );
   });
 
@@ -503,6 +541,8 @@ describe("C10's root step for the vscode volume (card containers-25)", () => {
           'server.created=/vscode/a/bin',
           'server.repaired=/vscode /vscode/a',
           'server.movedAside=/vscode/a/bin/linux-x64/abc123',
+          'server.asideRemoved=/vscode/a/bin/linux-x64/abc123_replaced.9',
+          'server.asideLeft=/vscode/a/bin/linux-x64/abc123_replaced.4',
           RESULT_END,
         ]),
       ),
@@ -510,6 +550,8 @@ describe("C10's root step for the vscode volume (card containers-25)", () => {
         "the volume's shared folders were created: /vscode/a/bin",
         "the volume's shared folders were made root’s and closed to other users: /vscode, /vscode/a",
         "the volume's shared folders were moved aside: /vscode/a/bin/linux-x64/abc123",
+        "the volume's shared folders moved aside were removed: /vscode/a/bin/linux-x64/abc123_replaced.9",
+        "the volume's shared folders moved aside could not be removed: /vscode/a/bin/linux-x64/abc123_replaced.4",
       ],
     );
   });
