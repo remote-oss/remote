@@ -1,0 +1,102 @@
+import {deepStrictEqual} from 'node:assert';
+import {
+  FOLDER_HISTORY_KEY,
+  historyOf,
+  listedFoldersOf,
+  storeHistory,
+  storedHistoryOf,
+  withFolderClosed,
+  withFolderOpened,
+  withFolderRemoved,
+} from '../../src/attach/folder-history.ts';
+import {mementoOf} from './memento.fixture.ts';
+
+describe('the folder history of attached containers (card containers-165, F-0901 BR-10)', () => {
+  it('F-0901 AC-13 (c165-order): a folder opened is the most recent and the active one, and the others follow most recent first', () => {
+    const opened = ['/a', '/b', '/c'].reduce(
+      (history, folder) => withFolderOpened(history, '/web', folder),
+      {},
+    );
+    const again = withFolderOpened(opened, '/web', '/a');
+    deepStrictEqual(
+      [
+        listedFoldersOf(opened, '/web'),
+        listedFoldersOf(again, '/web'),
+        again['/web']?.folders,
+      ],
+      [
+        ['/c', '/b', '/a'],
+        ['/a', '/c', '/b'],
+        ['/a', '/c', '/b'],
+      ],
+    );
+  });
+
+  it('F-0901 AC-20 (c165-closed): a closed window leaves its folders in the order they had and none active, and the container with no record lists none', () => {
+    const opened = withFolderOpened(
+      withFolderOpened({}, '/web', '/a'),
+      '/web',
+      '/b',
+    );
+    const closed = withFolderClosed(opened, '/web');
+    deepStrictEqual(
+      [
+        closed['/web'],
+        listedFoldersOf(closed, '/web'),
+        listedFoldersOf(closed, '/db'),
+        withFolderClosed(closed, '/db'),
+      ],
+      [{folders: ['/b', '/a'], active: undefined}, ['/b', '/a'], [], closed],
+    );
+  });
+
+  it('F-0902 AC-10 (c165-remove): removing a folder keeps the others and the active one, drops the active mark of the removed, and drops the container with no folder left', () => {
+    const opened = withFolderOpened(
+      withFolderOpened({}, '/web', '/a'),
+      '/web',
+      '/b',
+    );
+    const recent = withFolderRemoved(opened, '/web', '/a');
+    const active = withFolderRemoved(opened, '/web', '/b');
+    deepStrictEqual(
+      [
+        recent['/web'],
+        active['/web'],
+        withFolderRemoved(recent, '/web', '/b'),
+        withFolderRemoved(opened, '/db', '/a'),
+      ],
+      [
+        {folders: ['/b'], active: '/b'},
+        {folders: ['/a'], active: undefined},
+        {},
+        opened,
+      ],
+    );
+  });
+
+  it('F-0902 AC-21 (c165-stored): the history is kept in the profile under the extension’s key and read back, and what is not well formed is dropped', async () => {
+    const memento = mementoOf();
+    await storeHistory(memento, withFolderOpened({}, '/web', '/a'));
+    deepStrictEqual(
+      [
+        storedHistoryOf(memento),
+        memento.get(FOLDER_HISTORY_KEY),
+        historyOf(undefined),
+        historyOf([]),
+        historyOf({
+          '/ok': {folders: ['/a', '/a', 7, ''], active: '/gone'},
+          '/empty': {folders: []},
+          '/text': 'x',
+          '/list': {folders: 'x'},
+        }),
+      ],
+      [
+        {'/web': {folders: ['/a'], active: '/a'}},
+        {'/web': {folders: ['/a'], active: '/a'}},
+        {},
+        {},
+        {'/ok': {folders: ['/a'], active: undefined}},
+      ],
+    );
+  });
+});

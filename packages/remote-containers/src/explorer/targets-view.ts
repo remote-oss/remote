@@ -4,6 +4,7 @@
  * on Refresh, replaces the whole tree in one change and never shows an empty one in between.
  */
 
+import type {FolderHistory} from '../attach/folder-history.ts';
 import type {Logger} from 'lib-log';
 import type {HeldConnection} from '../connect/connector.ts';
 import type {EngineHost} from '../engine/engine-host.ts';
@@ -119,6 +120,8 @@ export interface TargetsViewPorts {
   trusted(): boolean;
   /** The paths of the window's workspace folders. */
   folders(): readonly string[];
+  /** The folders opened in attached containers, which the profile keeps. */
+  folderHistory(): FolderHistory;
   /** The Docker CLI for a program. */
   engineFor(file: string): EngineHost;
   /** The Docker events of the window, shared with the other views. */
@@ -314,6 +317,7 @@ export async function showTargets(
                 remoteWorkspaceFolder: held.remoteWorkspaceFolder,
               },
       },
+      folderHistory: ports.folderHistory(),
       withConfiguration:
         containers === 'unreachable'
           ? new Set()

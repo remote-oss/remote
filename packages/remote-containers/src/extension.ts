@@ -194,6 +194,7 @@ import {
   attachWarningAccepted,
   attachWarningConfirmed,
 } from './attach/warning.ts';
+import {storedHistoryOf} from './attach/folder-history.ts';
 import {attachPicked, recordAttachPick} from './attach/pick-record.ts';
 import {
   k8sAttachCommandsOf,
@@ -3052,6 +3053,7 @@ export async function activate(
         result.registerDeferred();
       },
       held: () => connector.heldConnection(),
+      folderHistory: () => storedHistoryOf(context.globalState),
       ...windowEngine,
       events: containerEvents,
       exists: file =>
