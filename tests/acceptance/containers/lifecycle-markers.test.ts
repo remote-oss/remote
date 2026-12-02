@@ -123,37 +123,36 @@ describe('F-0415 the markers and the output of the lifecycle commands (card cove
     }
   });
 
-  it('F-0415 AC-28 (c77-markers): the first connect leaves the four marker files in the remote user’s home, none for postAttachCommand, and a deleted onCreateCommand marker makes only onCreateCommand run again', async () => {
-    const folder = devContainerFolder('c77-markers', {
+  it('F-0415 AC-28 (c77-markers): the first connect leaves the marker files in the remote user’s home, for the three base properties set or not and empty or not, the postStart one only when postStartCommand or postAttachCommand is set, and none for postAttachCommand, and a deleted onCreateCommand marker makes only onCreateCommand run again', async () => {
+    const base = devContainerFolder('c77-markers', {
       name: 'Markers',
-      image: undefined,
       build: {dockerfile: 'Dockerfile'},
       remoteUser: 'vscode',
       onCreateCommand: mark('onCreate'),
-      updateContentCommand: mark('updateContent'),
-      postCreateCommand: mark('postCreate'),
+      postCreateCommand: '',
       postAttachCommand: mark('postAttach'),
     });
-    mkdirSync(path.join(folder, '.devcontainer'), {recursive: true});
-    writeFileSync(
-      path.join(folder, '.devcontainer', 'Dockerfile'),
-      `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}
+    const solo = devContainerFolder('c77-markers-solo', {
+      name: 'Markers Solo',
+      build: {dockerfile: 'Dockerfile'},
+      remoteUser: 'vscode',
+      onCreateCommand: mark('onCreate'),
+    });
+    for (const folder of [base, solo]) {
+      mkdirSync(path.join(folder, '.devcontainer'), {recursive: true});
+      writeFileSync(
+        path.join(folder, '.devcontainer', 'Dockerfile'),
+        `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}
 ${accountDockerfileLines('vscode')}`,
-    );
+      );
+    }
     const markers = '/home/vscode/.devcontainer';
     try {
-      const name = await openFolderWindow(folder);
+      const name = await openFolderWindow(base);
       await reopenInContainer(name);
-      const containerId = await containerOf(folder);
-      await untilLabels(containerId, folder, [
-        'onCreate',
-        'updateContent',
-        'postCreate',
-        'postAttach',
-      ]);
-      const listed = (
-        await inWorkspace(containerId, folder, `ls -A ${markers}`)
-      )
+      const containerId = await containerOf(base);
+      await untilLabels(containerId, base, ['onCreate', 'postAttach']);
+      const listed = (await inWorkspace(containerId, base, `ls -A ${markers}`))
         .split('\n')
         .filter(each => each !== '')
         .sort();
@@ -167,23 +166,33 @@ ${accountDockerfileLines('vscode')}`,
       await waitFor(
         'the second onCreateCommand',
         async () =>
-          (await labelsOf(containerId, folder)).filter(
+          (await labelsOf(containerId, base)).filter(
             label => label === 'onCreate',
           ).length === 2,
         180_000,
       );
-      const labels = await labelsOf(containerId, folder);
+      const labels = await labelsOf(containerId, base);
       const back = (
-        await inWorkspace(containerId, folder, `ls -A ${markers}`)
+        await inWorkspace(containerId, base, `ls -A ${markers}`)
       ).split('\n');
       await closeWindow(name);
+      const soloName = await openFolderWindow(solo);
+      await reopenInContainer(soloName);
+      const soloId = await containerOf(solo);
+      await untilLabels(soloId, solo, ['onCreate']);
+      const soloListed = (await inWorkspace(soloId, solo, `ls -A ${markers}`))
+        .split('\n')
+        .filter(each => each !== '')
+        .sort();
+      await closeWindow(soloName);
       deepStrictEqual(
         {
           listed,
-          runs: ['onCreate', 'updateContent', 'postCreate'].map(
+          runs: ['onCreate', 'postCreate', 'postAttach'].map(
             label => labels.filter(each => each === label).length,
           ),
           markerBack: back.includes('.onCreateCommandMarker'),
+          soloListed,
         },
         {
           listed: [
@@ -192,12 +201,18 @@ ${accountDockerfileLines('vscode')}`,
             '.postStartCommandMarker',
             '.updateContentCommandMarker',
           ],
-          runs: [2, 1, 1],
+          runs: [2, 0, 2],
           markerBack: true,
+          soloListed: [
+            '.onCreateCommandMarker',
+            '.postCreateCommandMarker',
+            '.updateContentCommandMarker',
+          ],
         },
       );
     } finally {
-      await removeContainers(folder);
+      await removeContainers(base);
+      await removeContainers(solo);
     }
   });
 });

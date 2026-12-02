@@ -1,5 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
+import {readFileSync} from 'node:fs';
+import path from 'node:path';
 import {promisify} from 'node:util';
 import {
   closeWindow,
@@ -26,6 +28,15 @@ import {
 } from './lifecycle-support.ts';
 
 const execFileAsync = promisify(execFile);
+
+/** The text of `fileName` in `folder` on the host, or an empty string when the command has not written it. */
+function hostFile(folder: string, fileName: string): string {
+  try {
+    return readFileSync(path.join(folder, fileName), 'utf8');
+  } catch {
+    return '';
+  }
+}
 
 /**
  * Whether, among the samples that read Opening Remote..., the first ones show no Configuring text and the text shows
@@ -108,11 +119,14 @@ describe('F-0415 the order of the commands and waitFor (card containers-44)', fu
     }
   });
 
-  it('F-0415 AC-4 (o4): by default the window connects when updateContentCommand ends, while the later commands are still to run, and Configuring shows until they end', async () => {
+  it('F-0415 AC-4 (o4): by default the window connects when the object updateContentCommand’s entries all end, while the later commands are still to run, and Configuring shows until they end', async () => {
     const folder = devContainerFolder('c44-default-wait', {
       name: 'Default Wait',
       onCreateCommand: mark('onCreate'),
-      updateContentCommand: `sleep 8; ${mark('updateContent')}`,
+      updateContentCommand: {
+        slow: `sleep 8; ${mark('slow-end')}`,
+        quick: mark('quick-end'),
+      },
       postCreateCommand: `${waitSignal('go')}; ${mark('postCreate')}`,
     });
     try {
@@ -161,7 +175,7 @@ describe('F-0415 the order of the commands and waitFor (card containers-44)', fu
             indicator: 'Dev Container: Default Wait',
             configuring: true,
           },
-          labelsBefore: ['onCreate', 'updateContent'],
+          labelsBefore: ['onCreate', 'quick-end', 'slow-end'],
           toasts: [],
         },
       );
@@ -208,6 +222,7 @@ describe('F-0415 the order of the commands and waitFor (card containers-44)', fu
     const folder = devContainerFolder('c44-wait-init', {
       name: 'Wait Init',
       waitFor: 'initializeCommand',
+      initializeCommand: 'echo init-done > init-done',
       onCreateCommand: mark('onCreate'),
       updateContentCommand: `${waitSignal('go')}; ${mark('updateContent')}`,
     });
@@ -226,10 +241,11 @@ describe('F-0415 the order of the commands and waitFor (card containers-44)', fu
       );
       await closeWindow(name);
       deepStrictEqual(
-        {connected, labelsBefore},
+        {connected, labelsBefore, hostDone: hostFile(folder, 'init-done')},
         {
           connected: {indicator: 'Dev Container: Wait Init', configuring: true},
           labelsBefore: ['onCreate'],
+          hostDone: 'init-done\n',
         },
       );
     } finally {
