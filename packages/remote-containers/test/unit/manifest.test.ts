@@ -156,11 +156,11 @@ const REOPEN_ROW_ENTRIES = [
   },
 ];
 
-/** The Inspect entry of the Details view's Image row. */
+/** The Inspect entry of the Details view's Image row and of each of its Volume rows. */
 const DETAILS_IMAGE_INSPECT = {
   command: 'remote-containers.inspectDockerResource',
   group: '1_container@5',
-  when: 'view == detailsContainers && viewItem == image && !remote-containers:standingDown',
+  when: 'view == detailsContainers && viewItem =~ /^(image|volume)$/ && !remote-containers:standingDown',
 };
 
 /** The inline information action of the hint row under a bind mount in the Details view. */

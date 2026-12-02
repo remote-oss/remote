@@ -6,6 +6,7 @@ import {
   devContainersOf,
   inWindow,
   reopenInContainer,
+  runLabelArguments,
   runScopedName,
   untitledDocuments,
   waitFor,
@@ -167,6 +168,51 @@ describe('Show Details, Inspect and Show Container Log from a row (card containe
       );
     } finally {
       await discardTabs(1);
+    }
+  });
+
+  it('F-0902 AC-40 (volume-half): Inspect on a Volume row of a Details section opens an untitled, dirty JSON tab with the volume’s inspect object, and it is the only item of that row’s menu', async () => {
+    const base = 'rs-volume';
+    const volume = `${runScopedName(base)}-data`;
+    await docker('volume', 'create', ...runLabelArguments(), volume);
+    const container = await made(base, ['sleep', '600'], {
+      extra: ['-v', `${volume}:/data`],
+    });
+    try {
+      await viewed(base);
+      await chosen(base, 'Show Details');
+      await waitFor(
+        'the Details section',
+        async () => (await sectionsTitled(base)) === 1,
+        30_000,
+      );
+      const menu = await rowContextMenu('local', base, 'Volume');
+      const before = (await untitledDocuments('local')).length;
+      await rowMenuAction('local', base, 'Volume', 'Inspect');
+      const [inspected] = (await untitledOnceThereAre(before + 1)).slice(
+        before,
+      );
+      try {
+        const parsed = JSON.parse(inspected?.text ?? 'null') as {
+          Name?: unknown;
+          Driver?: unknown;
+        } | null;
+        deepStrictEqual(
+          [
+            menu,
+            inspected?.dirty,
+            inspected?.language,
+            parsed?.Name,
+            parsed?.Driver,
+          ],
+          [['Inspect'], true, 'json', volume, 'local'],
+        );
+      } finally {
+        await discardTabs(1);
+      }
+    } finally {
+      await docker('rm', '--force', container).catch(() => undefined);
+      await docker('volume', 'rm', '--force', volume).catch(() => undefined);
     }
   });
 

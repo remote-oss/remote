@@ -1,6 +1,6 @@
 /**
- * @fileoverview Inspect, for a container row of the Dev Containers view and for the Image row of the Details view: it
- * runs Docker's inspect on the view's own engine and opens the first object of the reply as an untitled JSON document,
+ * @fileoverview Inspect, for a container row of the Dev Containers view and for the Image and Volume rows of the Details
+ * view: it runs Docker's inspect on the view's own engine and opens the first object of the reply as an untitled JSON document,
  * indented with tabs. Every call opens a new document, and a call without such a row does nothing at all.
  */
 
@@ -27,18 +27,30 @@ export interface InspectPorts {
   cancellation: AbortSignal;
 }
 
-/** The Docker arguments for the target a command was given; none when it is neither a container row nor an Image row. */
+/**
+ * The Docker arguments for the target a command was given; none when it is neither a container row nor an Image or
+ * Volume row of the Details view that shows its reference or its name.
+ */
 function inspectArgumentsOf(argument: unknown): string[] | undefined {
   const container = containerRowOf(argument);
   if (container !== undefined) {
     return ['inspect', container.id];
   }
-  const imageRow = recordOf(argument);
-  return imageRow?.viewItem === 'image' &&
-    typeof imageRow.description === 'string' &&
-    imageRow.description !== ''
-    ? ['image', 'inspect', imageRow.description]
-    : undefined;
+  const detailsRow = recordOf(argument);
+  if (
+    typeof detailsRow?.description !== 'string' ||
+    detailsRow.description === ''
+  ) {
+    return undefined;
+  }
+  switch (detailsRow.viewItem) {
+    case 'image':
+      return ['image', 'inspect', detailsRow.description];
+    case 'volume':
+      return ['volume', 'inspect', detailsRow.description];
+    default:
+      return undefined;
+  }
 }
 
 /** The first element of the JSON array `docker inspect` printed, as text; none for anything else. */
