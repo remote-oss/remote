@@ -72,7 +72,7 @@ describe('Open Folder in Container (card containers-17)', function () {
   });
 
   it('F-0403 AC-13 (open-again): picking the folder the container window shows changes nothing', async () => {
-    const folder = `${variable('HARNESS_RUN_FOLDER')}/open-b`;
+    const folder = path.join(variable('HARNESS_RUN_FOLDER'), 'open-b');
     const before = {
       title: withoutAdministratorMark(await windowTitle('open-b')),
       indicator: await indicatorOf('open-b'),
