@@ -51,7 +51,7 @@ to `enable-proposed-api` there, keeping any entries that are already in the list
 }
 ```
 
-Quit the editor completely before you start it again. Reloading a window is not enough, because the editor reads
+Quit the editor completely before you restart it. Reloading a window is not enough, because the editor reads
 `argv.json` only when it starts. Use the ids exactly as written.
 
 Each editor keeps its own `argv.json`, in its data folder under your home folder (`%USERPROFILE%` on Windows):
