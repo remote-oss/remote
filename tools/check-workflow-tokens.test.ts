@@ -643,6 +643,21 @@ describe('check-workflow-tokens: the two doors that publish (ADR-0017, option A)
     workspace.remove();
   });
 
+  it("the repository's check reads the two doors: a workflow's job that publishes outside its environment, and a composite action that reads the token", () => {
+    workspace.write(
+      RELEASE,
+      jobsWorkflow({publish: runs(OVSX, 'publish-prerelease')}),
+    );
+    workspace.write(
+      '.github/actions/leak/action.yml',
+      'runs:\n  using: composite\n  steps:\n    - run: echo "$TOKEN"\n      shell: bash\n      env:\n        TOKEN: ${{ secrets.OVSX_PAT }}\n',
+    );
+    deepStrictEqual(workflowsTokenProblems(workspace.root), [
+      `${RELEASE}: job publish publishes outside environment publish`,
+      ".github/actions/leak/action.yml: reads secrets.OVSX_PAT, which only publish.yml's jobs in publish may",
+    ]);
+  });
+
   it("passes publishing jobs in their workflow's environment, with id-token on prerelease.yml's alone and the token on publish.yml's alone", () => {
     deepStrictEqual(
       [
