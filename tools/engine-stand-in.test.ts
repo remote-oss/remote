@@ -16,9 +16,8 @@ import {type AddressInfo, connect, type Socket} from 'node:net';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {buffer} from 'node:stream/consumers';
+import {distroPathOf, longPath} from './engine-paths.ts';
 import {
-  distroPathOf,
-  longPath,
   rewriteCreate,
   type StandIn,
   standInFromCommandLine,

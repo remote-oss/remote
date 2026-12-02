@@ -148,6 +148,24 @@ the rulings stays here.
     Remote... before core asks, and the product acts on the answer. The chooser itself is core's and the operating
     system's. `reading-2831-native-dialog-linux` (athena on #2831), card #2831.
 
+- **The shared `vscode` volume's server folders are closed to every user but root, and a server never runs from a
+  folder that isn't root's sealed install.** Every commit folder is checked before a server runs from it. One that
+  isn't a complete install of root's, closed to writes by any other user, is moved aside and installed again. A
+  container that runs nothing as root installs the server in the user's own folder.
+  - F-0419 AC-37 has the server folders 0777 and BR-16 uses existing content as it is. On a volume that every container
+    of the daemon mounts, either lets one container's user plant the server another container runs. The volume root and
+    the server folders are root 0755, root installs each commit folder sealed, and a volume 0.1.0 laid out is repaired
+    on its first connect (athena on #3604, `ruling-3604-server-tree`). Rows: `v1`, `v2`, `v3`, `v4`, `s25`, and the root
+    step's unit rows.
+
+- **A cached extension package from the shared volume is checked before it is installed, and the container keeps its
+  own copy of it.**
+  - F-0419 AC-37 has the shared extensions cache 0777 and AC-5 has the container's entry link to the shared package. The
+    cache is 1777, and a shared package is copied into the container's own cache, its copy checked against the SHA-256
+    the gallery publishes for that version, and installed only when it matches; otherwise the extension comes from the
+    gallery (athena on #3604, `ruling-3604-extension-cache`). Rows: `c105-shared`, `c105-planted`, `glibc-then-alpine`,
+    and the cache's unit rows.
+
 ## Interim behaviour
 
 - **"show log" in the progress notification, and the log commands, open the Dev Containers log in the Output panel.**

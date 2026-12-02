@@ -9,7 +9,7 @@ import {
   NODE_GROUP_SYSTEM,
   reapProcessGroup,
   treeKillerOver,
-} from '../../src/process/process-group.ts';
+} from '../../src/process-group.ts';
 
 /** A system that records what was done to it, and runs what was scheduled when asked. */
 function recording(posix: boolean) {

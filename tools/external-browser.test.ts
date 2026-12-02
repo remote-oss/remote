@@ -14,6 +14,9 @@ import {
   BROWSER_NAME,
   BROWSER_SETTING,
   openStandIn,
+  recordedUrls,
+  WINDOWS_BROWSER_FILE,
+  windowsBrowserStandIn,
   withBrowser,
 } from '../tests/acceptance/windows/external-browser.ts';
 
@@ -93,6 +96,37 @@ describe('the recording open that catches a link on macOS (card #3122)', () => {
       [
         {[BROWSER_SETTING]: BROWSER_NAME},
         {'editor.fontSize': 12, [BROWSER_SETTING]: BROWSER_NAME},
+      ],
+    );
+  });
+
+  it('#3545: the Windows recording browser takes its first argument without quotes, through a quoted set and delayed expansion, into the run folder’s browser-urls, with CRLF line ends', () => {
+    deepStrictEqual(
+      [WINDOWS_BROWSER_FILE, windowsBrowserStandIn().split('\r\n')],
+      [
+        'acceptance-browser.cmd',
+        [
+          '@echo off',
+          'setlocal EnableDelayedExpansion',
+          'set "link=%~1"',
+          '>> "%~dp0..\\browser-urls" echo(!link!',
+          '',
+        ],
+      ],
+    );
+  });
+
+  it('#3545: the recorded addresses are read whichever line ending wrote them', () => {
+    deepStrictEqual(
+      [
+        recordedUrls('https://a.test/\nhttps://b.test/?x=1&y=2\n'),
+        recordedUrls('https://a.test/\r\nhttps://b.test/\r\n\r\n'),
+        recordedUrls(''),
+      ],
+      [
+        ['https://a.test/', 'https://b.test/?x=1&y=2'],
+        ['https://a.test/', 'https://b.test/'],
+        [],
       ],
     );
   });
