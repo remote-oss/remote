@@ -133,7 +133,7 @@ describe('the open commands of the Dev Containers rows (card containers-103)', (
     );
   });
 
-  it('F-0901 AC-38: the folder row of a Compose dev container opens the window of its container, and a folder row without a container or without the folder token does nothing', async () => {
+  it('F-0901: the folder row of a Compose dev container opens the window of its container, and a folder row without a container or without the folder token does nothing', async () => {
     const state = setup();
     const {commands, asked} = commandsOf(state, inspected(LABELS));
     const folderRow = {

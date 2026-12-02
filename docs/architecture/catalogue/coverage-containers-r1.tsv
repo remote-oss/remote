@@ -3,7 +3,7 @@ F-0101.AC-1	todo
 F-0101.AC-2	todo	
 F-0101.AC-3	acceptance	
 F-0101.AC-3b	acceptance	
-F-0101.AC-4	acceptance	
+F-0101.AC-4	todo	
 F-0101.AC-5	acceptance	
 F-0101.AC-6	todo	
 F-0101.AC-7	acceptance	
@@ -132,7 +132,7 @@ F-0201.AC-54	todo
 F-0201.AC-55	acceptance	
 F-0201.AC-56	acceptance	
 F-0205.AC-1	acceptance	
-F-0205.AC-2	acceptance	
+F-0205.AC-2	todo	
 F-0205.AC-2a	todo	
 F-0205.AC-3	todo	
 F-0205.AC-4	todo	
@@ -246,7 +246,7 @@ F-0301.AC-49	acceptance
 F-0301.AC-50	acceptance	
 F-0301.AC-51	todo	
 F-0301.AC-52	todo	
-F-0301.AC-53	acceptance	
+F-0301.AC-53	todo	
 F-0301.AC-54	acceptance	
 F-0301.AC-55	acceptance	
 F-0301.AC-56	acceptance	
@@ -778,7 +778,7 @@ F-0417.AC-11	unit
 F-0417.AC-12	acceptance	
 F-0417.AC-13	acceptance	
 F-0417.AC-14	todo	
-F-0417.AC-15	unit	
+F-0417.AC-15	todo	
 F-0417.AC-16	acceptance	
 F-0417.AC-17	acceptance	
 F-0417.AC-18	acceptance	
@@ -798,7 +798,7 @@ F-0417.AC-31	todo
 F-0417.AC-32	todo	
 F-0417.AC-33	todo	
 F-0417.AC-34	todo	
-F-0417.AC-35	acceptance	
+F-0417.AC-35	todo	
 F-0417.AC-36	todo	
 F-0417.AC-37	todo	
 F-0417.AC-38	acceptance	
@@ -806,14 +806,14 @@ F-0417.AC-39	acceptance
 F-0417.AC-40	acceptance	
 F-0417.AC-41	todo	
 F-0417.AC-42	todo	
-F-0417.AC-43	acceptance	
+F-0417.AC-43	todo	
 F-0417.AC-44	unit	
 F-0417.AC-45	acceptance	
 F-0417.AC-46	acceptance	
 F-0417.AC-47	todo	
-F-0417.AC-48	unit	
-F-0417.AC-49	unit	
-F-0417.AC-50	unit	
+F-0417.AC-48	todo	
+F-0417.AC-49	todo	
+F-0417.AC-50	todo	
 F-0417.AC-51	acceptance	
 F-0417.AC-52	todo	
 F-0417.AC-53	unit	
@@ -822,7 +822,7 @@ F-0417.AC-55	todo
 F-0417.AC-56	acceptance	
 F-0417.AC-57	acceptance	
 F-0417.AC-58	acceptance	
-F-0417.AC-59	unit	
+F-0417.AC-59	todo	
 F-0417.AC-60	acceptance	
 F-0417.AC-61	acceptance	
 F-0417.AC-62	acceptance	
@@ -872,8 +872,8 @@ F-0419.AC-38	todo
 F-0419.AC-39	acceptance	
 F-0419.AC-40	acceptance	
 F-0419.AC-42	acceptance	
-F-0419.AC-43	acceptance	
-F-0419.AC-44	acceptance	
+F-0419.AC-43	todo	
+F-0419.AC-44	todo	
 F-0501.AC-1	acceptance	
 F-0501.AC-2	acceptance	
 F-0501.AC-3	todo	

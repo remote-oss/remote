@@ -96,7 +96,7 @@ the rulings stays here.
   requirements page, and "Open Documentation" opens our own documentation page.**
   - F-0503 AC-48 has "Learn More" open the reference's old-Linux FAQ and "Open Documentation" its resolve-failed page,
     both `aka.ms` addresses; the pick and the disconnected status it leaves are the ones the row proves. Ours opens
-    the requirements section of our README and our documentation instead (athena on #892, ruling 2; R-31, ADR-0008).
+    the requirements section of our README and our documentation instead (athena on #892, rulings 2 and 3; R-31, ADR-0008).
     Rows: `c163-requirements-learn-more`.
 
 - **Add Files..., Add Dev Container Configuration Files... and Open Container Configuration File name a virtual
