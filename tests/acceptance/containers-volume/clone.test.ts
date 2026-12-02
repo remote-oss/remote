@@ -125,6 +125,36 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
     await removeClone(BARE);
   });
 
+  it('F-0106 AC-11 (c171-warning-part): in a fresh profile the clone warning modal asks before any source picker, with its message, detail and the buttons Learn More, Cancel and Got It', async () => {
+    // The row goes first in the file: its Cancel leaves the profile's trust record unset for the c171 rows that ask it too.
+    const local = await openMemoryWindow();
+    try {
+      await startInWindow(
+        local,
+        'remote-containers.openRepositoryInUniqueVolume',
+      );
+      const dialog = await waitForDialog(local, 120_000);
+      deepStrictEqual(
+        {
+          message: dialog.message,
+          detail: dialog.details,
+          buttons: dialog.buttons,
+          sourcePick: (await quickPickOf(local)) !== undefined,
+        },
+        {
+          message: CLONE_WARNING,
+          detail:
+            'Only clone a repository in a Dev Container if you trust its authors.',
+          buttons: ['Learn More', 'Cancel', 'Got It'],
+          sourcePick: false,
+        },
+      );
+      await answerDialog(local, 'Cancel');
+    } finally {
+      await closeWindow(local);
+    }
+  });
+
   it('F-0106 AC-17 (c171-crafted-part): a clone window opened from a link, in a profile that never gave the warning, asks it before any Docker object; Cancel leaves an empty local window with nothing cloned', async () => {
     const known = openEmptyWindows();
     await inWindow('local', 'acceptance.agent.openWindow', CLONE_URI);
@@ -173,35 +203,6 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
     );
     await closeWindow(FOLDER);
     await removeClone(REPOSITORY);
-  });
-
-  it('F-0106 AC-11 (c171-warning-part): in a fresh profile the clone warning modal asks before any source picker, with its message, detail and the buttons Learn More, Cancel and Got It', async () => {
-    const local = await openMemoryWindow();
-    try {
-      await startInWindow(
-        local,
-        'remote-containers.openRepositoryInUniqueVolume',
-      );
-      const dialog = await waitForDialog(local, 120_000);
-      deepStrictEqual(
-        {
-          message: dialog.message,
-          detail: dialog.details,
-          buttons: dialog.buttons,
-          sourcePick: (await quickPickOf(local)) !== undefined,
-        },
-        {
-          message: CLONE_WARNING,
-          detail:
-            'Only clone a repository in a Dev Container if you trust its authors.',
-          buttons: ['Learn More', 'Cancel', 'Got It'],
-          sourcePick: false,
-        },
-      );
-      await answerDialog(local, 'Cancel');
-    } finally {
-      await closeWindow(local);
-    }
   });
 
   it('F-0701 AC-6, AC-7 (c151-clone-url-part): a typed URL clones into a new unique volume through a bootstrap, connects the reloaded window, and the bootstrap is gone within 20 s', async () => {
