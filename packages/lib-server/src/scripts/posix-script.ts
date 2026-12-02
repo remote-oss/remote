@@ -185,15 +185,8 @@ const INSTALL_BODY: readonly string[] = [
   'leave Ok',
 ];
 
-/**
- * The install into a tree: the lock is the container's own, in the temporary folder; a complete tree is not
- * touched, and the link `bin/<commit>` is made whether the tree was installed now or by another container.
- */
-const INSTALL_TREE_BODY: readonly string[] = [
-  'STARTED_AT=$(now_seconds)',
-  '[ -n "$DATA_ROOT" ] || finish CreateInstallDirFailed',
-  'MKDIR_ERROR=$(mkdir -p "$DATA_DIR/bin" "${INSTALL_TREE%/*}" 2>&1) || write_failed "$DATA_DIR/bin" "$MKDIR_ERROR"',
-  'take_lock_or_finish "$COMMIT"',
+/** The tree's install under the lock: a complete tree is not touched, and an incomplete one is fetched and unpacked. */
+const TREE_INSTALL_LINES: readonly string[] = [
   'if [ -x "$INSTALL_TREE/$LAUNCHER" ]; then',
   '  fact server.treeInstalled no',
   'else',
@@ -214,9 +207,36 @@ const INSTALL_TREE_BODY: readonly string[] = [
   '  fact timing.download "$(( ( DOWNLOADED_AT - STARTED_AT ) * 1000 ))"',
   '  fact timing.install "$(elapsed_milliseconds "$DOWNLOADED_AT")"',
   'fi',
+];
+
+/**
+ * The install into a tree: the lock is the container's own, in the temporary folder; a complete tree is not
+ * touched, and the link `bin/<commit>` is made whether the tree was installed now or by another container.
+ */
+const INSTALL_TREE_BODY: readonly string[] = [
+  'STARTED_AT=$(now_seconds)',
+  '[ -n "$DATA_ROOT" ] || finish CreateInstallDirFailed',
+  'MKDIR_ERROR=$(mkdir -p "$DATA_DIR/bin" "${INSTALL_TREE%/*}" 2>&1) || write_failed "$DATA_DIR/bin" "$MKDIR_ERROR"',
+  'take_lock_or_finish "$COMMIT"',
+  ...TREE_INSTALL_LINES,
   'ensure_install_link',
   '[ -x "$INSTALL_DIR/$LAUNCHER" ] || leave UnpackFailed',
   'fact server.installDir "$INSTALL_DIR"',
+  'leave Ok',
+];
+
+/**
+ * The install of the tree alone: its lock is in the temporary folder and no data folder or link is made, so no home is
+ * written, and the unpacked tree is sealed before it is named.
+ */
+const INSTALL_TREE_ONLY_BODY: readonly string[] = [
+  'STARTED_AT=$(now_seconds)',
+  'LOCK_IN_TEMPORARY=yes',
+  'TREE_SEALED=yes',
+  'MKDIR_ERROR=$(mkdir -p "${INSTALL_TREE%/*}" 2>&1) || write_failed "${INSTALL_TREE%/*}" "$MKDIR_ERROR"',
+  'take_lock_or_finish "$COMMIT"',
+  ...TREE_INSTALL_LINES,
+  'fact server.installDir "$INSTALL_TREE"',
   'leave Ok',
 ];
 
@@ -645,6 +665,16 @@ function bodyOf(step: BodyStep): readonly string[] {
   }
 }
 
+/** The install's body: into the data folder, into a tree and its link, or into the tree alone. */
+function installBodyOf(parameters: ScriptParameters): readonly string[] {
+  if (parameters.installTree === '') {
+    return INSTALL_BODY;
+  }
+  return parameters.treeOnly === true
+    ? INSTALL_TREE_ONLY_BODY
+    : INSTALL_TREE_BODY;
+}
+
 function stepBody(
   request: BootstrapRequest,
   parameters: ScriptParameters,
@@ -657,7 +687,7 @@ function stepBody(
     case 'probe':
       return probeBody(parameters.installTree);
     case 'install':
-      return parameters.installTree === '' ? INSTALL_BODY : INSTALL_TREE_BODY;
+      return installBodyOf(parameters);
     default:
       return bodyOf(request.step);
   }

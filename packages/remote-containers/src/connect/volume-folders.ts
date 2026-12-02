@@ -6,7 +6,13 @@
 import type {HostChannel} from 'lib-host';
 import type {Logger} from 'lib-log';
 import {type ProductProfile, volumeServerFolder} from 'lib-product';
-import {cacheFolders, parseResult, RESULT_BEGIN, RESULT_END} from 'lib-server';
+import {
+  cacheFolders,
+  parseResult,
+  RESULT_BEGIN,
+  RESULT_END,
+  type ResultBlock,
+} from 'lib-server';
 
 /** The platforms whose names may be a folder on the volume. */
 const PLATFORM_FOLDER = /^[a-z0-9-]+$/;
@@ -67,14 +73,10 @@ function notPrepared(reason: string): string {
   return `the volume's shared folders were not prepared: ${reason}`;
 }
 
-/** The one log line of a step whose script printed `lines` and exited with `status`. */
-function outcomeLine(lines: readonly string[], status: number): string {
-  const parsed = parseResult(lines);
-  if ('failure' in parsed) {
-    return notPrepared(`the root step gave no result (exit ${String(status)})`);
-  }
-  const {serverFacts} = parsed.block;
-  if (parsed.block.status !== 'Ok') {
+/** The one log line of a step that ran as root and gave its result `block`. */
+function outcomeLine(block: ResultBlock): string {
+  const {serverFacts} = block;
+  if (block.status !== 'Ok') {
     return `the volume's shared folder ${serverFacts.writeFailedPath ?? ''} could not be made: ${serverFacts.writeFailedError ?? ''}`;
   }
   const created = (serverFacts.created ?? '')
@@ -87,7 +89,8 @@ function outcomeLine(lines: readonly string[], status: number): string {
 
 /**
  * Runs the script over `rootChannel` for the folders of `platform`; it logs what happened and never fails the connect
- * (contracts §5.2).
+ * (contracts §5.2). Gives why the container ran no command as root, when it ran none, so that the tree is installed as
+ * the remote user instead.
  */
 export async function prepareVolumeFolders(
   rootChannel: HostChannel,
@@ -95,11 +98,11 @@ export async function prepareVolumeFolders(
   platform: string,
   logger: Logger,
   cancellation: AbortSignal,
-): Promise<void> {
+): Promise<string | undefined> {
   const folders = sharedFoldersOf(profile, platform);
   if (folders === undefined) {
     logger.info(notPrepared(`the platform "${platform}" is not a folder name`));
-    return;
+    return undefined;
   }
   const lines: string[] = [];
   const outcome = await rootChannel.runScript(
@@ -119,9 +122,15 @@ export async function prepareVolumeFolders(
       lines.push(line);
     },
   );
-  logger.info(
-    outcome.kind === 'failed'
-      ? notPrepared(`${outcome.failure.kind}: ${outcome.failure.detail}`)
-      : outcomeLine(lines, outcome.status),
-  );
+  const parsed = outcome.kind === 'failed' ? undefined : parseResult(lines);
+  if (parsed === undefined || 'failure' in parsed) {
+    const refusal =
+      outcome.kind === 'failed'
+        ? `${outcome.failure.kind}: ${outcome.failure.detail}`
+        : `the root step gave no result (exit ${String(outcome.status)}: ${lines.at(-1) ?? ''})`;
+    logger.info(notPrepared(refusal));
+    return refusal;
+  }
+  logger.info(outcomeLine(parsed.block));
+  return undefined;
 }

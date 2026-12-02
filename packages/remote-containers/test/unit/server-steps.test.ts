@@ -275,11 +275,15 @@ function dependenciesOf(
   };
 }
 
-/** A root channel whose one script prints `lines` and ends as `ending` says; `onRun` sees when it runs. */
+/**
+ * A root channel whose folders script prints `lines` and ends as `ending` says, `onRun` seeing when it runs, and whose
+ * install of the tree alone ends with `install`.
+ */
 function rootChannelOf(
   lines: readonly string[] = blockOf('Ok', 'server.created='),
   ending: ScriptAnswer['ending'] = {kind: 'exit', status: 0},
   onRun: () => void = () => undefined,
+  install: readonly string[] = blockOf('Ok', 'server.treeInstalled=yes'),
 ): RecordingChannel {
   return new RecordingChannel({
     identity: 'c1',
@@ -294,7 +298,9 @@ function rootChannelOf(
         },
         ending,
       },
+      answer(isInstall, install),
     ],
+    copies: [COPIED],
   });
 }
 
@@ -712,7 +718,7 @@ describe('the server steps of a connect (card containers-08)', () => {
   it('contracts §5.2: with the volume the first probe has no tree and the second has the tree of the first probe’s platform, and every later script has it', async () => {
     const channel = channelOf({volume: true});
     await runSteps(channel, {volume: true});
-    deepStrictEqual(treesOf(channel), ['', TREE, 'none', TREE, TREE]);
+    deepStrictEqual(treesOf(channel), ['', TREE, 'none', TREE]);
   });
 
   it('contracts §5.2: without the volume there is one probe and no script has a tree', async () => {
@@ -1693,13 +1699,13 @@ describe("the server steps with the volume's root step (card containers-25)", ()
       [
         result.kind,
         userCallsAtRoot,
-        root.calls.length,
+        root.calls.map(rootCall => rootCall.operation),
         call?.operation === 'runScript' ? call.request.environment : undefined,
       ],
       [
         'started',
         [1],
-        1,
+        ['runScript', 'copyToHost', 'runScript'],
         {
           SHARED_FOLDER_1: '/vscode/fixture-server',
           SHARED_FOLDER_2: '/vscode/fixture-server/bin',
@@ -1761,6 +1767,94 @@ describe("the server steps with the volume's root step (card containers-25)", ()
         ),
       ],
       ['started', true],
+    );
+  });
+
+  it('F-0419 AC-37: an incomplete tree is installed alone over the root channel, and the remote user’s channel installs nothing', async () => {
+    const channel = channelOf({volume: true});
+    const root = rootChannelOf();
+    const {result} = await runSteps(channel, {volume: true, root});
+    const [installed] = scriptsOf(root).filter(isInstall);
+    deepStrictEqual(
+      [
+        result.kind,
+        installed?.includes('TREE_SEALED=yes'),
+        installed?.includes(`INSTALL_TREE='${TREE}'`),
+        installed?.includes("LOCK_PREFIX='remote-lock.root'"),
+        scriptsOf(channel).filter(isInstall),
+      ],
+      ['started', true, true, true, []],
+    );
+  });
+
+  it('F-0419 AC-37: a complete tree is installed by no channel', async () => {
+    const channel = channelOf({volume: true, treeComplete: true});
+    const root = rootChannelOf();
+    await runSteps(channel, {volume: true, root});
+    deepStrictEqual(
+      [scriptsOf(root).filter(isInstall), scriptsOf(channel).filter(isInstall)],
+      [[], []],
+    );
+  });
+
+  it('contracts §5.2: a container that runs nothing as root has the tree installed and linked as the remote user, and the log says why', async () => {
+    const channel = channelOf({volume: true});
+    const root = rootChannelOf(['unable to find user root'], {
+      kind: 'exit',
+      status: 126,
+    });
+    const {result, seen} = await runSteps(channel, {volume: true, root});
+    deepStrictEqual(
+      [
+        result.kind,
+        scriptsOf(root).filter(isInstall),
+        scriptsOf(channel)
+          .filter(isInstall)
+          .map(script => script.includes('ensure_install_link')),
+        seen.sink.lines
+          .map(line => line.message)
+          .filter(message => message.startsWith('the server tree is')),
+      ],
+      [
+        'started',
+        [],
+        [true],
+        [
+          'the server tree is installed as node, since the container ran no command as root: the root step gave no result (exit 126: unable to find user root)',
+        ],
+      ],
+    );
+  });
+
+  it('contracts §5.2: with a complete tree, a container that runs nothing as root logs nothing about the tree', async () => {
+    const root = rootChannelOf([], {
+      kind: 'fail',
+      failure: {kind: 'spawnFailed', detail: 'no root'},
+    });
+    const {seen} = await runSteps(
+      channelOf({volume: true, treeComplete: true}),
+      {volume: true, root},
+    );
+    deepStrictEqual(
+      seen.sink.lines.filter(line =>
+        line.message.startsWith('the server tree is'),
+      ),
+      [],
+    );
+  });
+
+  it('F-0503 AC-55: a tree that root could not unpack fails the connect, and is not installed as the remote user instead', async () => {
+    const channel = channelOf({
+      volume: true,
+      extra: [answer(isDiscard, blockOf('Ok'))],
+    });
+    const root = rootChannelOf(undefined, undefined, undefined, [
+      ...blockOf('UnpackFailed'),
+    ]);
+    const {result} = await runSteps(channel, {volume: true, root});
+    deepStrictEqual(
+      [failureKind(result), scriptsOf(channel).filter(isInstall)],
+      ['serverFailed', []],
     );
   });
 

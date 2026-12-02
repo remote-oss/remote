@@ -231,10 +231,22 @@ lib-authority's `containerCodec('attached-container', …)` carries it the same 
    - The script reports through our result block (ADR-0010).
    - A refused or failed root step is logged and the connect goes on, so the remote user's install fails or succeeds on
      its own terms.
-   - The install, the start and the commit folder stay the remote user's (0755): F-0419 calls the owner reference data
-     for its layout decision, and a later container's other user can read and run it.
-   - Running the whole tree install as root is rejected, because it would leave root-owned files in the user's
-     `~/.vscode-server`.
+   - **The tree is root's, the link, the start and the data the remote user's (amended 2026-12-02, daedalus; #3604,
+     F-0419 AC-37, athena's design check a7c0add).** When the root step ran and the second probe finds the tree
+     incomplete, the install's transfer runs over the same root channel, with lib-server's install in its tree-only
+     mode (`treeOnly`). It keeps BR-6's staging: it unpacks into `{commit}_{epoch-ms}`, and renames that to `{commit}`
+     only when it's complete, with the launcher in place. Before the rename, it gives every file of the tree to root
+     and takes write access from every other user. Its lock is in the container's temporary folder. It makes no data
+     folder and no link, so nothing lands in root's home or the remote user's. The commit folder is then root's, mode
+     0755, as AC-37 says. The server's start, as the remote user, makes `~/<data folder>/bin/<commit>` a link to the
+     tree, which is the path a tree another container installed already takes. Nothing writes inside `<commit>/` at
+     run time.
+   - Only a root step that gave no result, because the engine or the image ran no command as root, sends the tree to
+     the remote user's install as before. The log names the reason: `the server tree is installed as <user>, since
+     the container ran no command as root: <reason>`. A failure of the root install itself (download, unpack, a damaged
+     cached archive) takes the transfer's own path: a cached archive that won't unpack is downloaded once more, and
+     what still fails ends in S034. It never falls back to the remote user.
+   - A tree the remote user installed earlier is used as it is (F-0419 BR-16).
 3. **lib-authority:** nothing new. `Failed.silent`, `Connected.trusted` and the container codec already exist (dossier
    Q3 and Q6 are answered by them).
 

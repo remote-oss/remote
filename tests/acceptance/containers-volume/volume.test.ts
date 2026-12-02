@@ -7,16 +7,25 @@ import {volumeServerFolder} from 'lib-product';
 import {
   closeWindow,
   connectedToContainer,
+  containersLog,
+  containersLogSince,
   devContainerFolder,
   devContainersOf,
+  reloadWindow,
   reopenInContainer,
   reopenStarted,
   startInWindow,
   variable,
+  waitFor,
   windowState,
 } from '../windows/harness.ts';
 import {closeWindowsBut, openWindowNames} from './leftover-windows.ts';
-import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
+import {
+  openFolderWindow,
+  removeContainers,
+  setUserSetting,
+} from '../windows/folder-windows.ts';
+import {dockerWrapper} from '../windows/dev-containers-view.ts';
 import {
   answerDialog,
   statusBarText,
@@ -26,6 +35,9 @@ import {
 import {productFileOf} from '../../../tools/acceptance-cli-editor.ts';
 
 const execFileAsync = promisify(execFile);
+
+/** An extension of the gallery that the remote user's server installs on its first start. */
+const EXTENSION = 'mechatroner.rainbow-csv';
 
 /** The detail of F-0410's generic dialog (S034). */
 const SETUP_FAILED = 'An error occurred setting up the container.';
@@ -190,38 +202,67 @@ describe("C10's root step for the vscode volume (card containers-25)", function 
     await clearVolume();
   });
 
-  it('F-0419 AC-37 (v1): a non-root remote user connects on a fresh volume (contracts §5.2); the shared folders are root 0777 and the commit folder is the user’s 0755', async () => {
+  it('F-0419 AC-37 (v1): a non-root remote user connects on a fresh volume, its server installs an extension and the window reloads; the shared folders and the extensions cache are root 0777, and the commit folder is root 0755 with nothing in it the remote user can write', async () => {
     await clearVolume();
     const folder = devContainerFolder('volume-user', {
       name: 'Volume User',
       remoteUser: 'node',
+      customizations: {vscode: {extensions: [EXTENSION]}},
     });
     const name = await openFolderWindow(folder);
     await reopenInContainer(name);
+    const [containerId = ''] = await devContainersOf(folder);
+    const dataFolderName = productOf().serverDataFolderName;
+    await waitFor(
+      'the extension to be installed',
+      async () =>
+        (await docker(
+          'exec',
+          '--user',
+          'node',
+          containerId,
+          'sh',
+          '-c',
+          `ls "$HOME/${dataFolderName}/extensions" | grep -ci '^${EXTENSION}-' || true`,
+        )) !== '0',
+      300_000,
+    );
+    await reloadWindow(name);
+    await connectedToContainer(name);
     const state = await windowState(name);
     const folders = await serverFolders();
     console.log(
       `containers-25 V1: the server folders: ${JSON.stringify(folders)}`,
     );
     const serverFolder = serverFolderOf();
-    const containers = await devContainersOf(folder);
-    // The CLI gives the remote user the host user's uid on Linux, so the owner is read as the uid the container has.
-    const remoteUid = await docker(
+    const tree = folders[3]?.split(' ')[2] ?? '';
+    const cache = await onVolume(
+      `stat -c '%U %a' /vscode/extensionsCache-${productOf().applicationName}`,
+    );
+    const open = await onVolume(
+      `find '${tree}' ! -type l \\( ! -user 0 -o -perm /022 \\) | head -5`,
+    );
+    const written = await docker(
       'exec',
-      String(containers[0]),
-      'id',
-      '-u',
+      '--user',
       'node',
+      containerId,
+      'sh',
+      '-c',
+      `touch '${tree}/written' 2>/dev/null && echo written || echo refused`,
     );
     deepStrictEqual(
       {
         remoteName: state.remoteName,
-        containers: containers.length,
+        containers: (await devContainersOf(folder)).length,
         shared: folders.slice(0, 3).map(line => line.split(' ').slice(0, 2)),
         names: folders.slice(0, 2).map(line => line.split(' ')[2]),
         depths: folders.map(line => line.split(' ')[2]?.split('/').length),
         commitOwner: folders[3]?.split(' ')[3],
         commitMode: folders[3]?.split(' ')[1],
+        cache: cache.trim(),
+        open: open.trim(),
+        written,
       },
       {
         remoteName: 'dev-container',
@@ -233,11 +274,65 @@ describe("C10's root step for the vscode volume (card containers-25)", function 
         ],
         names: [serverFolder, `${serverFolder}/bin`],
         depths: [3, 4, 5, 6],
-        commitOwner: remoteUid,
+        commitOwner: '0',
         commitMode: '755',
+        cache: 'root 777',
+        open: '',
+        written: 'refused',
       },
     );
     await closeWindow(name);
+  });
+
+  it('contracts §5.2 (v3): a container that runs no command of ours as root has the tree installed and owned by the remote user, and the log says why', async () => {
+    await clearVolume();
+    const serverFolder = serverFolderOf();
+    const platformFolders = ['', '/bin', '/bin/linux-x64', '/bin/linux-arm64'];
+    await onVolume(
+      platformFolders
+        .map(
+          part =>
+            `mkdir -p ${serverFolder}${part} && chmod 0777 ${serverFolder}${part}`,
+        )
+        .join(' && '),
+    );
+    const program = dockerWrapper(
+      'v3-no-root',
+      `case "$*" in 'exec -i --user root -e SHARED_FOLDER_1 '*) echo 'Error response from daemon: unable to find user root: no matching entries in passwd file' >&2; exit 126 ;; esac`,
+    );
+    await setUserSetting('dev.containers.dockerPath', program);
+    const folder = devContainerFolder('volume-no-root', {
+      name: 'Volume No Root',
+      remoteUser: 'node',
+    });
+    try {
+      const mark = containersLog().length;
+      const name = await openFolderWindow(folder);
+      await reopenInContainer(name);
+      const [containerId = ''] = await devContainersOf(folder);
+      const remoteUid = await docker('exec', containerId, 'id', '-u', 'node');
+      const commit = (await serverFolders()).find(
+        line => line.split(' ')[2]?.split('/').length === 6,
+      );
+      deepStrictEqual(
+        {
+          commitOwner: commit?.split(' ')[3],
+          logged: containersLogSince(mark)
+            .filter(line => line.includes('the server tree is installed as'))
+            .map(line => line.slice(line.indexOf('the server tree'))),
+        },
+        {
+          commitOwner: remoteUid,
+          logged: [
+            'the server tree is installed as node, since the container ran no command as root: channelClosed: Error response from daemon: unable to find user root: no matching entries in passwd file',
+          ],
+        },
+      );
+      await closeWindow(name);
+    } finally {
+      await setUserSetting('dev.containers.dockerPath', undefined);
+      await removeContainers(folder);
+    }
   });
 
   it('F-0419 AC-24 (v2): a server folder that is root 0700 stays so, the install fails with the setup dialog, and the missing folders under it are made 0777', async () => {
@@ -263,11 +358,13 @@ describe("C10's root step for the vscode volume (card containers-25)", function 
       },
       {
         detail: SETUP_FAILED,
-        // The kept 0700 folder, then its bin and bin/<platform> made 0777, and no commit folder.
+        // The kept 0700 folder, then its bin and bin/<platform> made 0777, and the commit folder root installed there,
+        // which the remote user can't reach.
         folders: [
           ['root', '700'],
           ['root', '777'],
           ['root', '777'],
+          ['root', '755'],
         ],
         first: serverFolder,
       },

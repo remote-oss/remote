@@ -312,7 +312,49 @@ describe("C10's root step for the vscode volume (card containers-25)", () => {
         }),
       ),
       [
-        "the volume's shared folders were not prepared: the root step gave no result (exit 126)",
+        "the volume's shared folders were not prepared: the root step gave no result (exit 126: unable to find user root)",
+      ],
+    );
+  });
+
+  it('#3604: the step gives why the container ran no command as root, and nothing when its script ran as root or had no folder to make', async () => {
+    function refusalOf(
+      channel: RecordingChannel,
+      platform = 'linux-x64',
+    ): Promise<string | undefined> {
+      return prepareVolumeFolders(
+        channel,
+        PROFILE,
+        platform,
+        createLogger(new MemorySink(), {minimumLevel: () => 'info'}),
+        NEVER,
+      );
+    }
+    deepStrictEqual(
+      [
+        await refusalOf(rootChannelOf([RESULT_BEGIN, 'status=Ok', RESULT_END])),
+        await refusalOf(
+          rootChannelOf([
+            RESULT_BEGIN,
+            'status=CreateInstallDirFailed',
+            RESULT_END,
+          ]),
+        ),
+        await refusalOf(
+          rootChannelOf([], {
+            kind: 'fail',
+            failure: {kind: 'spawnFailed', detail: 'docker: not found'},
+          }),
+        ),
+        await refusalOf(rootChannelOf([], {kind: 'exit', status: 1})),
+        await refusalOf(rootChannelOf([]), 'Linux x64'),
+      ],
+      [
+        undefined,
+        undefined,
+        'spawnFailed: docker: not found',
+        'the root step gave no result (exit 1: )',
+        undefined,
       ],
     );
   });

@@ -464,6 +464,11 @@ interface FoundHost {
   host: ProbedHost;
   /** The tree the server installs into and links to; empty for an install in the data folder. */
   installTree: string;
+  /**
+   * The channel as root that installs the tree alone, which the server's start then links to; none when the tree is
+   * installed and linked over the request's channel.
+   */
+  treeChannel?: HostChannel;
   dataFolder: string;
 }
 
@@ -492,8 +497,8 @@ async function installServerFiles(
   found: FoundHost,
 ): Promise<InstalledServerFiles | FailedResult> {
   const {profile, logger} = dependencies;
-  const {channel, cancellation} = request;
-  const {platform, host, installTree, dataFolder} = found;
+  const {cancellation} = request;
+  const {platform, host, installTree, treeChannel, dataFolder} = found;
   const policy = containersOverridePolicy();
   const resolution = resolveServerArchive(
     profile,
@@ -580,7 +585,18 @@ async function installServerFiles(
       return transfer(
         {
           plan: downloading,
-          parameters: parametersOf(dependencies, request, installTree, address),
+          parameters:
+            treeChannel === undefined
+              ? parametersOf(dependencies, request, installTree, address)
+              : {
+                  ...parametersOf(
+                    dependencies,
+                    {...request, remoteUser: 'root'},
+                    installTree,
+                    address,
+                  ),
+                  treeOnly: true,
+                },
           clientFolder: dependencies.temporaryFolder,
           cache: {kind: 'kept', archivePath: keptArchive},
           downloadBounds: CLIENT_DOWNLOAD_BOUNDS,
@@ -591,7 +607,7 @@ async function installServerFiles(
           discardDeadlineMilliseconds: DISCARD_DEADLINE_MILLISECONDS,
         },
         {
-          channel,
+          channel: treeChannel ?? request.channel,
           download: dependencies.download,
           credentials: dependencies.credentials,
           files: dependencies.files,
@@ -722,8 +738,9 @@ export async function runServerSteps(
     cacheFolders(profile, profile.commit, platformName, request.volumeMounted)
       .serverTree ?? '';
   let host = discovered.host;
+  let treeChannel: HostChannel | undefined;
   if (installTree !== '') {
-    await prepareVolumeFolders(
+    const rootRefusal = await prepareVolumeFolders(
       request.rootChannel,
       profile,
       platformName,
@@ -739,6 +756,13 @@ export async function runServerSteps(
       return failedWith(probeFailure(withTree, logger));
     }
     host = withTree.host;
+    if (rootRefusal === undefined) {
+      treeChannel = request.rootChannel;
+    } else if (!host.treeComplete) {
+      logger.info(
+        `the server tree is installed as ${request.remoteUser}, since the container ran no command as root: ${rootRefusal}`,
+      );
+    }
   }
   const dataFolder = `${host.home}/${serverDataFolderNameOrDefault(profile)}`;
   const firstForUser =
@@ -765,6 +789,7 @@ export async function runServerSteps(
     platform,
     host,
     installTree,
+    ...(treeChannel === undefined ? {} : {treeChannel}),
     dataFolder,
   });
   if (files.kind === 'failed') {

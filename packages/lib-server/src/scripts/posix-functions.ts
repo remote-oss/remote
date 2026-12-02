@@ -357,6 +357,12 @@ const SIBLING_TRIES = 100;
  * have: the own sibling is removed and the tree is used.
  */
 const TREE_FUNCTIONS: readonly string[] = [
+  // An archive unpacked by root keeps the owners it names, so the tree is given to the installing user and closed to
+  // writes by any other before it is named.
+  'seal_tree() {',
+  '  chown -R -h "$(id -u):$(id -g)" "$1" || return 1',
+  '  find "$1" ! -type l -exec chmod go-w {} + || return 1',
+  '}',
   'ensure_install_link() {',
   '  if [ -L "$INSTALL_DIR" ]; then',
   '    if [ "$(readlink "$INSTALL_DIR")" = "$INSTALL_TREE" ]; then',
@@ -392,6 +398,7 @@ const TREE_FUNCTIONS: readonly string[] = [
   '  TREE_STAGING=${INSTALL_TREE}_$TREE_SUFFIX',
   '  unpack_into "$1" "$TREE_STAGING" || return 1',
   '  [ -x "$TREE_STAGING/$LAUNCHER" ] || return 1',
+  '  [ "${TREE_SEALED:-}" != yes ] || seal_tree "$TREE_STAGING" || return 1',
   '  if [ -x "$INSTALL_TREE/$LAUNCHER" ]; then',
   '    rm -rf "$TREE_STAGING"',
   '    return 0',
