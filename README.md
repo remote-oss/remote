@@ -78,8 +78,8 @@ Each extension has its own page with what it needs and how to start.
   the Docker you already run.
 - **Nothing to set up on the other side.** The extension installs what it needs on the host or in the container for
   you. An SSH host needs no editor, no software installed by hand and no administrator rights.
-- **A good neighbour.** If another extension that provides the same remote connection is enabled, ours steps aside and
-  tells you so, rather than running twice.
+- **A good neighbour.** When another publisher's extension of the same name (Remote - SSH, Dev Containers or Remote
+  Explorer) is enabled, ours steps aside and tells you so, rather than running twice.
 
 ## Get started
 
@@ -87,8 +87,10 @@ You need an editor built on Code - OSS, version 1.125.0 or later.
 
 1. **Install an extension.** [Remote - SSH](packages/remote-ssh/README.md#installing) and
    [Dev Containers](docs/remote-containers/README.md#1-install-the-extension) each say where to get it.
-2. **Let the editor enable its proposed APIs.** This is a short entry in the editor's `argv.json`, once for each
-   extension. Both pages show it.
+2. **Let the editor enable its proposed APIs.** This is a short entry in the editor's `argv.json` that names each
+   extension you use. Each extension's page shows it: [Remote - SSH](packages/remote-ssh/README.md#the-proposed-api),
+   [Dev Containers](docs/remote-containers/README.md#2-let-the-editor-enable-the-proposed-apis) and
+   [Remote Explorer](packages/remote-explorer/README.md#the-proposed-api).
 3. **Connect.** Run **Remote-SSH: Connect to Host...** or **Dev Containers: Reopen in Container** from the Command
    Palette.
 
