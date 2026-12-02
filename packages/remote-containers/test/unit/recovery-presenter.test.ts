@@ -16,6 +16,7 @@ import {
   requirementsNotMet,
 } from '../../src/connect/failures.ts';
 import {inertRecoveryPorts} from './inert-recovery-ports.ts';
+import {failureDialogOf} from '../../src/surfaces/failure-dialog.ts';
 import {
   CONTAINERS_DOCUMENTATION,
   CONTAINERS_REQUIREMENTS,
@@ -185,17 +186,18 @@ async function present(failed: Failed, script: Script = {}) {
 }
 
 describe('the failure presenter C8 (card containers-11)', () => {
-  it('F-0410 AC-3, AC-7, AC-7b: Retry resolves reload', async () => {
-    const {outcome, calls} = await present(containerSetupFailed(), {
-      errors: ['Retry'],
-    });
+  it('F-0410 AC-3, AC-7, AC-7b: the dialog’s first button is the Retry, and answering it, by Enter or by click, is a fresh attempt that resolves the reload', async () => {
+    const failed = containerSetupFailed();
+    const {outcome, calls} = await present(failed, {errors: ['Retry']});
+    const dialog = failureDialogOf(failed, TARGET, template => template, false);
     deepStrictEqual(
-      [outcome, calls],
+      [outcome, calls, [dialog.buttons[0]?.label, dialog.buttons[0]?.action]],
       [
         'reload',
         [
           `showError |An error occurred setting up the container.|Retry,${EDIT},More Actions... (close)`,
         ],
+        ['Retry', 'retry'],
       ],
     );
   });
@@ -508,27 +510,49 @@ describe('the failure presenter C8 (card containers-11)', () => {
     ]);
   });
 
-  it('F-0410 AC-9: Open Recent runs openRecent', async () => {
+  it('F-0410 AC-9: Open Recent runs openRecent, and leaving it there leaves the window disconnected, with no resolve pick behind', async () => {
     const seen = await present(containerSetupFailed(), {
       errors: ['More Actions...'],
       picks: ['Open Recent...'],
     });
     await seen.flush();
-    deepStrictEqual(seen.calls.at(-1), 'openRecent');
+    deepStrictEqual(
+      [seen.outcome, seen.calls, seen.order],
+      [
+        'handled',
+        [
+          `showError |An error occurred setting up the container.|Retry,${EDIT},More Actions... (close)`,
+          'later',
+          `pick Pick an action to help resolve the problem.|Reload Window,${EDIT},Open Recent...,Open Documentation`,
+          'openRecent',
+        ],
+        ['disconnected after 1 calls'],
+      ],
+    );
   });
 
-  it('F-0410 AC-9b, F-0202 AC-10: Open Documentation opens the address and shows the same pick again', async () => {
+  it('F-0410 AC-9b, F-0202 AC-10: Open Documentation opens the address and shows the identical pick again, with Reload Window first', async () => {
     const seen = await present(containerSetupFailed(), {
       errors: ['More Actions...'],
       picks: ['Open Documentation', undefined],
     });
     await seen.flush();
+    const picks = seen.calls.filter(call => call.startsWith('pick '));
     deepStrictEqual(
-      seen.calls.slice(2).map(call => call.split('|')[0]),
       [
-        'pick Pick an action to help resolve the problem.',
-        `openExternal ${CONTAINERS_DOCUMENTATION}`,
-        'pick Pick an action to help resolve the problem.',
+        seen.outcome,
+        seen.calls.slice(2).map(call => call.split(' ')[0]),
+        picks,
+        picks.map(call => call.split('|')[1]?.split(',')[0]),
+      ],
+      [
+        'handled',
+        ['pick', 'openExternal', 'pick'],
+        [
+          `pick Pick an action to help resolve the problem.|Reload Window,${EDIT},Open Recent...,Open Documentation`,
+          `pick Pick an action to help resolve the problem.|Reload Window,${EDIT},Open Recent...,Open Documentation`,
+        ],
+        ['Reload Window', 'Reload Window'],
       ],
     );
   });

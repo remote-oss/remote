@@ -35,6 +35,7 @@ import {
   waitForQuickPick,
 } from '../windows/renderer.ts';
 import {dockerObjects} from './resolve-support.ts';
+import {paletteItems} from '../windows/palette.ts';
 import {
   activations,
   openFolderWindow,
@@ -258,13 +259,12 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     }
   });
 
-  it('F-0410 AC-12b, F-0409 AC-31 (p12b): after a port conflict leaves a created container, Retry starts that same container', async () => {
+  it('F-0410 AC-12b, F-0409 AC-31 (p12b): with the conflicting host port still held, Retry starts that same created container into the connected state, with the appPort absent from its live ports', async () => {
     const {helperId, port} = await portHolder();
     try {
       const folder = folderOf('recover-port-retry', {appPort: [port]});
       const {name} = await failed(folder);
       const created = await devContainersOf(folder);
-      await execFileAsync('docker', ['rm', '--force', helperId]);
       const before = activations(name);
       await answerDialog(name, 'Retry');
       await waitFor(
@@ -279,13 +279,23 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
         '{{.State.Status}}',
         ...created,
       ]);
+      const {stdout: published} = await execFileAsync('docker', [
+        'port',
+        ...created,
+      ]);
       deepStrictEqual(
         {
           containers: await devContainersOf(folder),
           states: states.trim(),
+          published: published.trim(),
           created: created.length,
         },
-        {containers: created, states: 'running', created: 1},
+        {
+          containers: created,
+          states: 'running',
+          published: '',
+          created: 1,
+        },
       );
     } finally {
       await execFileAsync('docker', ['rm', '--force', helperId]).catch(
@@ -342,6 +352,9 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     );
     const state = await windowState(name);
     const [first = [], second = []] = await editorGroups(name);
+    const palette = (await paletteItems(name, 'Reopen in Container')).filter(
+      each => each === 'Dev Containers: Reopen in Container',
+    );
     deepStrictEqual(
       {
         remoteName: state.remoteName,
@@ -352,6 +365,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
           entry.label.startsWith('dev-containers-attempt-'),
           entry.preview,
         ]),
+        palette,
       },
       {
         remoteName: null,
@@ -359,24 +373,43 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
         active: configuration,
         first: [['devcontainer', true]],
         second: [[true, true]],
+        palette: ['Dev Containers: Reopen in Container'],
       },
     );
   });
 
-  it('F-0410 AC-3 (r6): Retry shows the same dialog again after the reload', async () => {
-    const {name, dialog} = await failed(
-      folderOf('recover-retry', {
-        runArgs: [...runLabelArguments(), '--no-such-flag'],
-      }),
-    );
+  it('F-0410 AC-3 (r6): with no container for the folder, Retry shows the same dialog again, and the title and the window’s state stay as they were', async () => {
+    const folder = folderOf('recover-retry', {
+      runArgs: [...runLabelArguments(), '--no-such-flag'],
+    });
+    const {name, dialog} = await failed(folder);
     const before = activations(name);
+    const title = await windowTitle(name);
+    const state = await windowState(name);
+    const noContainer = await devContainersOf(folder);
     await answerDialog(name, 'Retry');
     await waitFor(
       `window ${name} to activate again`,
       () => activations(name) > before,
       60_000,
     );
-    deepStrictEqual(await waitForDialog(name, DIALOG_MILLISECONDS), dialog);
+    deepStrictEqual(
+      {
+        again: await waitForDialog(name, DIALOG_MILLISECONDS),
+        containers: await devContainersOf(folder),
+        title: await windowTitle(name),
+        state: {
+          remoteName: (await windowState(name)).remoteName,
+          folders: (await windowState(name)).folders,
+        },
+      },
+      {
+        again: dialog,
+        containers: noContainer,
+        title,
+        state: {remoteName: state.remoteName, folders: state.folders},
+      },
+    );
   });
 
   it('containers-11 (r7) F-0201 7.E14: a window that was connected and then has no docker command shows the pre-flight dialog with its detail', async () => {
@@ -532,19 +565,21 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     }
   });
 
-  it('F-0410 AC-2 (r8): the dialog left alone stays as it is, and the window stays on Opening Remote...', async () => {
+  it('F-0410 AC-2 (r8): the dialog left alone stays as it is, and the window’s title and indicator stay on Opening Remote...', async () => {
     const {name, dialog} = await failed(
       folderOf('recover-idle', {
         runArgs: [...runLabelArguments(), '--no-such-flag'],
       }),
     );
+    const title = await windowTitle(name);
     await new Promise(resolve => setTimeout(resolve, IDLE_MILLISECONDS));
     deepStrictEqual(
       {
         dialog: await dialogOf(name),
+        title: await windowTitle(name),
         indicator: (await statusItem(name, 'status.host')).text,
       },
-      {dialog, indicator: 'Opening Remote...'},
+      {dialog, title, indicator: 'Opening Remote...'},
     );
   });
 

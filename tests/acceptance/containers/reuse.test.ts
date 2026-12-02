@@ -1101,6 +1101,12 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
         containers: await devContainersOf(folder),
         status: (await inspectOf(containerId)).status,
       };
+      await reloadWindow(name);
+      const reloaded = await waitForDialog(name, DIALOG_MILLISECONDS);
+      const reloadedKept = {
+        containers: await devContainersOf(folder),
+        status: (await inspectOf(containerId)).status,
+      };
       await answerDialog(name, 'More Actions...');
       const pick = await waitForQuickPick(name, 30_000);
       await chooseQuickPickItem(name, 'Rebuild Container');
@@ -1122,6 +1128,8 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
           ),
           again: dialogText(again),
           kept,
+          reloaded: dialogText(reloaded),
+          reloadedKept,
           items: pick.items,
           rebuiltAnew: rebuilt.length === 1 && rebuilt[0] !== containerId,
           oldGone: leftover.trim(),
@@ -1131,6 +1139,8 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
           title: true,
           again: ['', S018, RECOVERY_BUTTONS],
           kept: {containers: [containerId], status: 'exited'},
+          reloaded: ['', S018, RECOVERY_BUTTONS],
+          reloadedKept: {containers: [containerId], status: 'exited'},
           items: [
             'Reload Window',
             'Rebuild Container',
