@@ -9,7 +9,7 @@ import {
   type GroupSystem,
   NODE_GROUP_SYSTEM,
   reapProcessGroup,
-} from './process-group.ts';
+} from 'lib-host';
 import type {
   ProcessHandle,
   ProcessSpawner,
