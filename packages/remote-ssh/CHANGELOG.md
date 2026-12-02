@@ -1,5 +1,9 @@
 # Changelog
 
+## Next release
+
+- **New setting `remote.SSH.serverDownloadRedirectHosts`:** list extra hosts that a VS Code Server download may be redirected to, in your user settings, instead of editing the editor's `product.json`.
+
 ## 0.1.0
 
 ### What's in this release

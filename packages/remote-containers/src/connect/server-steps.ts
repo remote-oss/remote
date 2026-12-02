@@ -16,7 +16,9 @@ import {
   type ProductProfile,
   resolveServerArchive,
   serverDataFolderNameOrDefault,
+  userRedirectHosts,
 } from 'lib-product';
+import {settings} from '../identifiers.generated.ts';
 import {
   type AcceptanceStore,
   addressForLog,
@@ -86,6 +88,9 @@ const LOCK_INTERVAL_MILLISECONDS = 1000;
 /** The folder under the system's temporary folder that holds the archives the client downloads. */
 const DEFAULT_CACHE_FOLDER = 'vscode-remote-containers';
 
+/** The setting where the user adds the hosts a download may be redirected to. */
+const REDIRECT_HOSTS_KEY = settings.serverDownloadRedirectHosts.id;
+
 /** What the steps of one connect are made from. */
 export interface ServerStepDependencies {
   profile: ProductProfile;
@@ -93,6 +98,8 @@ export interface ServerStepDependencies {
   override: OverrideValue | undefined;
   /** The value of `remote.serverDownloadFolder`, whatever it is. */
   downloadFolder: unknown;
+  /** The user's own value of `remote.serverDownloadRedirectHosts`, whatever it is. */
+  redirectHosts: unknown;
   /** The system's temporary folder on the client. */
   temporaryFolder: string;
   store: AcceptanceStore;
@@ -436,11 +443,32 @@ function retryLine(
 }
 
 /**
+ * The user's own value of `remote.serverDownloadRedirectHosts`: the global one only, so a value of the workspace, a
+ * folder or the default is never read.
+ */
+export function redirectHostsOf(configuration: {
+  inspect(key: string): {globalValue?: unknown} | undefined;
+}): unknown {
+  return configuration.inspect(REDIRECT_HOSTS_KEY)?.globalValue;
+}
+
+/**
  * Logs each server-download setting that has a value, at every connect: the base URL as its scheme, host and path, and
  * the download folder as written.
  */
 function logDownloadSettings(dependencies: ServerStepDependencies): void {
   const {override, downloadFolder, logger} = dependencies;
+  const {hosts, ignored} = userRedirectHosts(dependencies.redirectHosts);
+  if (ignored.length > 0) {
+    logger.warn(
+      `${REDIRECT_HOSTS_KEY} ignores ${ignored.join(', ')}: not a host name`,
+    );
+  }
+  if (hosts.length > 0) {
+    logger.info(
+      `server download: ${REDIRECT_HOSTS_KEY} also allows redirects to ${hosts.join(', ')}`,
+    );
+  }
   if (override !== undefined) {
     logger.info(
       `remote.serverDownloadBaseUrl = ${addressForLog(override.value)}`,
@@ -507,6 +535,10 @@ async function installServerFiles(
     platform,
     policy,
     dependencies.override,
+    {
+      hosts: userRedirectHosts(dependencies.redirectHosts).hosts,
+      settingKey: REDIRECT_HOSTS_KEY,
+    },
   );
   const planned = plan({
     facts: {
