@@ -481,7 +481,7 @@ describe('the wizard (card containers-80)', () => {
     );
   });
 
-  it('F-0801 AC-19: Escape on the pick cancels and writes nothing', async () => {
+  it('F-0801 AC-3: Escape on the pick cancels and writes nothing', async () => {
     const scene = sceneOf();
     const {picker, result} = await started(scene);
     picker.hide();
