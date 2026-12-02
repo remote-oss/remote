@@ -56,10 +56,11 @@ stays on your machine; the files, terminals and extensions that need to run next
   the `dev.containers.executeInWSL` and `dev.containers.executeInWSLDistro` settings aren't offered yet.
 - **Your Git configuration and credentials in the container.** Dev Containers doesn't yet copy your `.gitconfig`,
   forward Git credentials, SSH or GPG agents, Docker credentials, or your GitHub CLI sign-in into the container.
-- **The Recovery Container.**
+- **The Recovery Container.** When a container cloned into a volume fails to start, the failure dialog doesn't offer
+  to edit its configuration in a recovery container.
 - **Installing the `devcontainer` command-line tool.**
-- **New Dev Container..., Open Container Configuration File and Try a Dev Container Sample.** The welcome views show
-  these names as plain words.
+- **New Dev Container..., Open Container Configuration File and Try a Dev Container Sample.** Where a welcome view
+  suggests trying a sample, it names it in plain words, with no link.
 
 ### Good to know
 
