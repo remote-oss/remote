@@ -441,6 +441,16 @@ function retryLine(
 }
 
 /**
+ * The user's own value of `remote.serverDownloadRedirectHosts`: the global one only, so a value of the workspace, a
+ * folder or the default is never read.
+ */
+export function redirectHostsOf(configuration: {
+  inspect(key: string): {globalValue?: unknown} | undefined;
+}): unknown {
+  return configuration.inspect(REDIRECT_HOSTS_KEY)?.globalValue;
+}
+
+/**
  * Logs each server-download setting that has a value, at every connect: the base URL as its scheme, host and path, and
  * the download folder as written.
  */
