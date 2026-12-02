@@ -274,7 +274,7 @@ describe("C10's root step for the vscode volume (card containers-25)", () => {
     }
     deepStrictEqual(
       outcomes,
-      shapes.map((_shape, index) => [
+      shapes.map((shape, index) => [
         path.join(root, String(index), 'v', 's', 'bin', 'p', 'abc123'),
         ['abc123_replaced.<pid>'],
       ]),

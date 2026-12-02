@@ -531,7 +531,7 @@ describe('the extensions cache', () => {
       const {ports, sink} = portsOf(
         {
           ...containerOf().channel,
-          runScript: (_request, onLine) => {
+          runScript: (request, onLine) => {
             for (const line of [
               RESULT_BEGIN,
               'status=Ok',
