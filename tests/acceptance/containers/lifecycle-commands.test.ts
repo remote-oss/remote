@@ -473,6 +473,8 @@ describe('F-0415 the command forms, the failures and the metadata (card containe
       const containerId = await containerOf(folder);
       await untilLabels(containerId, folder, ['updateContent']);
       await docker('exec', '-d', containerId, 'sleep', '303');
+      // The dispatch's cleanup may lag the last mark, so the list is read a few seconds on.
+      await new Promise(resolve => setTimeout(resolve, 5_000));
       const processes = await docker('exec', containerId, 'ps', '-o', 'args');
       await closeWindow(name);
       function running(fragment: string): boolean {
