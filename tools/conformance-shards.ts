@@ -6,10 +6,10 @@
  * usage: node tools/conformance-shards.ts list <suite tests/conformance> <shards> <pinned VS Code version> <feature>...
  *          prints {"shards": [[names], ...], "count": n} as JSON (the replay matrix)
  *        node tools/conformance-shards.ts merge <folder holding one results folder per shard>
- *          prints the merged table as Markdown; exit 1 when any case failed or was not comparable
+ *          prints the merged table as Markdown; exit 1 when any case failed or was not comparable, or a shard was cut
  */
 import {readdirSync, readFileSync} from 'node:fs';
-import {join} from 'node:path';
+import {join, relative} from 'node:path';
 import {parse} from 'yaml';
 import {isMainModule} from './repository.ts';
 
@@ -125,9 +125,13 @@ export interface CaseOutcome {
   readonly reason?: string | null;
 }
 
-/** One shard's `summary.json`, as the runner writes it. */
+/**
+ * One shard's `summary.json`, as the runner writes it at the shard's end; or, for a shard its job's time limit cut,
+ * the outcomes of its cases' own result files and `cut`, its folder.
+ */
 export interface ShardSummary {
   readonly cases: Readonly<Record<string, CaseOutcome>>;
+  readonly cut?: string;
 }
 
 /** A failed or not-comparable case and its first difference. */
@@ -137,10 +141,11 @@ export interface FailingCase {
   readonly first: string;
 }
 
-/** The merged verdict: counts per feature and result, the failing cases, and whether the run passed. */
+/** The merged verdict: counts per feature and result, the failing cases, the cut shards, and whether the run passed. */
 export interface Merged {
   readonly counts: Readonly<Record<string, Readonly<Record<string, number>>>>;
   readonly failing: readonly FailingCase[];
+  readonly cut: readonly string[];
   readonly passed: boolean;
 }
 
@@ -152,7 +157,7 @@ function featureOf(name: string): string {
 /**
  * The shards' summaries merged. `firstDifference` gives a failing case's first mismatch line. A failed or
  * not-comparable case makes the whole run fail, as the runner's own exit rule does, and so does a run where no case
- * applied.
+ * applied or a shard was cut: a cut shard's cases after its last finished one never ran.
  */
 export function merge(
   summaries: readonly ShardSummary[],
@@ -181,7 +186,15 @@ export function merge(
     }
   }
   failing.sort((left, right) => left.name.localeCompare(right.name));
-  return {counts, failing, passed: applied > 0 && failing.length === 0};
+  const cut = summaries.flatMap(summary =>
+    summary.cut === undefined ? [] : [summary.cut],
+  );
+  return {
+    counts,
+    failing,
+    cut,
+    passed: applied > 0 && failing.length === 0 && cut.length === 0,
+  };
 }
 
 /** The merged verdict as the job summary's Markdown. */
@@ -205,21 +218,60 @@ export function markdown(merged: Merged): string {
       );
     }
   }
+  if (merged.cut.length > 0) {
+    lines.push(
+      '',
+      `**Cut before their end:** ${merged.cut.join(', ')}. Their finished cases are counted above; the rest never ran.`,
+    );
+  }
   lines.push('', merged.passed ? '**Result: pass**' : '**Result: fail**');
   return lines.join('\n');
 }
 
-/** Every folder under `root` that holds a `summary.json`. */
-function summaryFolders(root: string): string[] {
-  const folders: string[] = [];
-  for (const entry of readdirSync(root, {withFileTypes: true})) {
-    if (entry.isDirectory()) {
-      folders.push(...summaryFolders(join(root, entry.name)));
-    } else if (entry.name === 'summary.json') {
-      folders.push(root);
+/** A case's own result file, as the runner writes it when the case ends: `F-<feature>-AC<n>-<n>.json`. */
+const CASE_FILE = /^F-\d{4}-AC\d+[a-z]?-\d+\.json$/;
+
+/** A shard's results folder: whether the runner wrote its `summary.json`, which a cut shard lacks. */
+interface ResultFolder {
+  readonly folder: string;
+  readonly summarized: boolean;
+}
+
+/** Every folder under `root` that holds a `summary.json`, or only its cases' own result files. */
+function resultFolders(root: string): ResultFolder[] {
+  const entries = readdirSync(root, {withFileTypes: true});
+  const below = entries
+    .filter(entry => entry.isDirectory())
+    .flatMap(entry => resultFolders(join(root, entry.name)));
+  if (entries.some(entry => entry.name === 'summary.json')) {
+    return [{folder: root, summarized: true}, ...below];
+  }
+  if (entries.some(entry => CASE_FILE.test(entry.name))) {
+    return [{folder: root, summarized: false}, ...below];
+  }
+  return below;
+}
+
+/** A cut shard's summary: its cases' own result files, a file that is not JSON failing its case. */
+function cutSummary(root: string, folder: string): ShardSummary {
+  const cases: Record<string, CaseOutcome> = {};
+  for (const file of readdirSync(folder).filter(name => CASE_FILE.test(name))) {
+    try {
+      const outcome = JSON.parse(
+        readFileSync(join(folder, file), 'utf8'),
+      ) as {result?: string; reason?: string | null};
+      cases[file.slice(0, -5)] = {
+        result: outcome.result ?? 'fail',
+        reason: outcome.reason ?? null,
+      };
+    } catch {
+      cases[file.slice(0, -5)] = {
+        result: 'fail',
+        reason: 'its result file is not JSON',
+      };
     }
   }
-  return folders;
+  return {cases, cut: relative(root, folder)};
 }
 
 /** The first mismatch line of a case's own result file in `folder`, or empty. */
@@ -237,10 +289,12 @@ function firstMismatch(folder: string, name: string): string {
 /** The shards' results under `root`, merged. */
 export function mergeFolder(root: string): Merged {
   const folderOf = new Map<string, string>();
-  const summaries = summaryFolders(root).map(folder => {
-    const summary = JSON.parse(
-      readFileSync(join(folder, 'summary.json'), 'utf8'),
-    ) as ShardSummary;
+  const summaries = resultFolders(root).map(({folder, summarized}) => {
+    const summary = summarized
+      ? (JSON.parse(
+          readFileSync(join(folder, 'summary.json'), 'utf8'),
+        ) as ShardSummary)
+      : cutSummary(root, folder);
     for (const name of Object.keys(summary.cases)) {
       folderOf.set(name, folder);
     }

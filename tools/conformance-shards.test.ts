@@ -223,6 +223,7 @@ describe('the conformance replay workflow', () => {
           failing: [
             {name: 'F-0409-AC5-2', result: 'fail', first: '/labels: a | b'},
           ],
+          cut: [],
           passed: false,
         },
         [
@@ -349,6 +350,59 @@ describe('the conformance replay workflow', () => {
       {name: 'F-0409-AC5-2', result: 'fail', first: '/x: 1 != 2'},
       {name: 'F-0409-AC6-1', result: 'fail', first: ''},
     ]);
+  });
+
+  it("#3696: a shard its time limit cut counts its cases' own result files, is named, and fails the run", () => {
+    const merged = inFolder(root => {
+      writeUnder(
+        root,
+        'results-a/one-suite/summary.json',
+        JSON.stringify({cases: {'F-0201-AC1-1': {result: 'pass'}}}),
+      );
+      const cut = 'results-b/two-suite';
+      writeUnder(root, `${cut}/F-0201-AC1-2.json`, '{"result": "pass"}');
+      writeUnder(
+        root,
+        `${cut}/F-0409-AC5-1.json`,
+        JSON.stringify({result: 'fail', reason: 'timed out', mismatches: ['/x']}),
+      );
+      writeUnder(root, `${cut}/F-0409-AC5-2.json`, '{}');
+      writeUnder(root, `${cut}/F-0409-AC5-3.json`, '{not json');
+      writeUnder(root, `${cut}/F-0409-AC5-3.log`, '');
+      return mergeFolder(root);
+    });
+    deepStrictEqual(
+      [merged, markdown(merged).split('\n').slice(-3)],
+      [
+        {
+          counts: {'F-0201': {pass: 2}, 'F-0409': {fail: 3}},
+          failing: [
+            {name: 'F-0409-AC5-1', result: 'fail', first: '/x'},
+            {name: 'F-0409-AC5-2', result: 'fail', first: ''},
+            {
+              name: 'F-0409-AC5-3',
+              result: 'fail',
+              first: 'its result file is not JSON',
+            },
+          ],
+          cut: [join('results-b', 'two-suite')],
+          passed: false,
+        },
+        [
+          '**Cut before their end:** results-b/two-suite. Their finished cases are counted above; the rest never ran.',
+          '',
+          '**Result: fail**',
+        ],
+      ],
+    );
+  });
+
+  it('#3696: a run with every case passing but a cut shard fails', () => {
+    deepStrictEqual(
+      merge([{cases: {'F-0201-AC1-1': {result: 'pass'}}, cut: 'results-b'}], () => '')
+        .passed,
+      false,
+    );
   });
 
   it('tooling-49: list prints the shards and the count; merge prints the table and exits 1 on a failure', () => {
