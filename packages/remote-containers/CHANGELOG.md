@@ -56,7 +56,8 @@ stays on your machine; the files, terminals and extensions that need to run next
 ### Not in this release
 
 - **Running Dev Containers' commands through WSL.** On Windows, Dev Containers runs its commands on Windows itself, so
-  the `dev.containers.executeInWSL` and `dev.containers.executeInWSLDistro` settings aren't offered yet.
+  the `dev.containers.executeInWSL`, `dev.containers.executeInWSLDistro` and `dev.containers.forwardWSLServices` settings
+  aren't offered yet.
 - **Your Git configuration and credentials in the container.** Dev Containers doesn't yet copy your `.gitconfig`,
   forward Git credentials, SSH or GPG agents, Docker credentials, or your GitHub CLI sign-in into the container.
 - **Installing the `devcontainer` command-line tool.**
