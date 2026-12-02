@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import {hostProcessIdsHolding} from '../windows/host-processes.ts';
 import {execFile} from 'node:child_process';
 import path from 'node:path';
 import {promisify} from 'node:util';
@@ -40,7 +41,13 @@ import {
   sampling,
   slowBuildFolder,
 } from '../windows/sampling.ts';
-import {isPreReloadNotice} from '../windows/platform-forms.ts';
+import {
+  isPreReloadNotice,
+  preReloadNoticeFor,
+  largestGapOf,
+  preReloadNoticeSampled,
+  readMillisecondsOf,
+} from '../windows/platform-forms.ts';
 
 const CONNECTING = 'Connecting to Dev Container (show log)';
 
@@ -89,20 +96,6 @@ async function flowOf(name: string, connect: () => Promise<void>) {
   };
 }
 
-/** The ids of the host's processes whose command line holds `needle`: the image build of a folder holds the folder's image tag. */
-async function buildersOf(needle: string): Promise<number[]> {
-  try {
-    const {stdout} = await promisify(execFile)('pgrep', ['-f', needle]);
-    return stdout
-      .split('\n')
-      .filter(line => line !== '')
-      .map(Number)
-      .filter(processId => processId !== process.pid);
-  } catch {
-    return [];
-  }
-}
-
 /** Whether the process `processId` still runs. */
 function isAlive(processId: number): boolean {
   try {
@@ -143,9 +136,12 @@ describe('F-0408 the connect progress (card containers-53)', function () {
     const folder = slowBuildFolder('c53-first', 'Progress One');
     const name = await openFolderWindow(folder);
     try {
+      const logMark = containersLog().length;
       const sampler = sampling(name);
       await reopenInContainer(name);
       const samples = await sampler.stop();
+      const readMilliseconds = readMillisecondsOf(containersLogSince(logMark));
+      const largestGap = largestGapOf(samples.map(sample => sample.takenAt));
       const connecting = connectingOf(samples);
       const first = connecting[0];
       const lastToastAt = Math.max(
@@ -166,6 +162,9 @@ describe('F-0408 the connect progress (card containers-53)', function () {
         sample.toasts.filter(
           toast => !toast.message.startsWith('Folder contains'),
         ),
+      );
+      console.log(
+        `F-0415 S283: the configuration read took ${String(readMilliseconds)} ms, the sampler took ${String(samples.length)} readings with a largest gap of ${String(largestGap)} ms between them, and the notice was ${thisFeature.some(isPreReloadNotice) ? 'seen' : 'not seen'}`,
       );
       const everything = samples.flatMap(sample => [
         sample.indicator,
@@ -198,10 +197,19 @@ describe('F-0408 the connect progress (card containers-53)', function () {
           plainDuringBuild:
             connecting.filter(toast => toast.message === CONNECTING).length >=
             10,
+          readLogged: readMilliseconds !== undefined,
+          noticeSeenWhenSampled:
+            readMilliseconds === undefined ||
+            !preReloadNoticeSampled(readMilliseconds, largestGap) ||
+            thisFeature.some(isPreReloadNotice),
           otherToasts: thisFeature.filter(
             toast =>
               !toast.message.startsWith('Connecting') &&
-              !isPreReloadNotice(toast),
+              !(
+                readMilliseconds !== undefined &&
+                preReloadNoticeFor(readMilliseconds) !== 'forbidden' &&
+                isPreReloadNotice(toast)
+              ),
           ),
           neverShown: everything.filter(text =>
             NEVER_SHOWN.some(shown => text.includes(shown)),
@@ -228,6 +236,8 @@ describe('F-0408 the connect progress (card containers-53)', function () {
           doubled: false,
           stagedBars: ['discrete'],
           plainDuringBuild: true,
+          readLogged: true,
+          noticeSeenWhenSampled: true,
           otherToasts: [],
           neverShown: [],
           configuringToast: false,
@@ -368,7 +378,7 @@ describe('F-0408 the connect progress (card containers-53)', function () {
           : true,
       );
       const building = await eventually('the build to start', async () => {
-        const found = await buildersOf('vsc-c53-reload');
+        const found = await hostProcessIdsHolding('vsc-c53-reload');
         return found.length > 0 ? found : undefined;
       });
       await reloadWindow(name);
@@ -380,7 +390,7 @@ describe('F-0408 the connect progress (card containers-53)', function () {
       const rebuilding = await eventually(
         'the build to start again',
         async () => {
-          const found = (await buildersOf('vsc-c53-reload')).filter(
+          const found = (await hostProcessIdsHolding('vsc-c53-reload')).filter(
             processId => !building.includes(processId),
           );
           return found.length > 0 ? found : undefined;

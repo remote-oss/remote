@@ -1,10 +1,11 @@
 /**
  * @fileoverview The operating system calls under the CLI host, behind a port so that the host's rows can fake them:
- * starting the program, and signalling a process group.
+ * starting the program, and ending what it started.
  */
 
 import {spawn} from 'node:child_process';
 import type {Writable} from 'node:stream';
+import {type GroupSystem, NODE_GROUP_SYSTEM} from 'lib-host';
 
 /** A process that started, with its streams and its end. */
 export interface SpawnedCli {
@@ -37,6 +38,23 @@ export interface NodeCliPorts {
   killGroup(processId: number, signal: 'SIGTERM' | 'SIGKILL'): void;
 }
 
+/**
+ * The signal to the CLI's group on `system`. On POSIX it signals the group, and throws when the group is gone. Windows
+ * has no process groups, so the first signal ends the CLI's whole process tree, its engine's processes included, and
+ * a later one does nothing, since by then the CLI's id may be another process's.
+ */
+export function killGroupOn(
+  system: Pick<GroupSystem, 'posix' | 'killTree'>,
+): NodeCliPorts['killGroup'] {
+  return (processId, signal) => {
+    if (system.posix) {
+      process.kill(-processId, signal);
+    } else if (signal === 'SIGTERM') {
+      system.killTree(processId);
+    }
+  };
+}
+
 /** The ports over `node:child_process` and `process.kill`. */
 export const systemCliPorts: NodeCliPorts = {
   spawn: (program, programArguments, options) =>
@@ -62,7 +80,5 @@ export const systemCliPorts: NodeCliPorts = {
         });
       });
     }),
-  killGroup: (processId, signal) => {
-    process.kill(-processId, signal);
-  },
+  killGroup: killGroupOn(NODE_GROUP_SYSTEM),
 };
