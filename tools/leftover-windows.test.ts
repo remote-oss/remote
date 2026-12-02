@@ -140,7 +140,7 @@ describe('the teardown that closes the windows a row left (card #2936)', () => {
     windowReporting(folder, 'w3', ['activated', 'deactivated']);
     windowReporting(folder, 'local', ['activated']);
     answering = windowsThatClose(folder, ['w1', 'w2', 'w3', 'local']);
-    await maintenance.closeLeftoverWindows();
+    await maintenance.closeLeftoverWindows(stepOf(new Map(), undefined).step);
     deepStrictEqual(
       ['w1', 'w2', 'w3', 'local'].map(name => commandsOf(folder, name)),
       [
@@ -155,7 +155,7 @@ describe('the teardown that closes the windows a row left (card #2936)', () => {
   it('#2936: with every window but `local` closed it sends nothing', async () => {
     windowReporting(folder, 'w1', ['activated', 'deactivated']);
     windowReporting(folder, 'local', ['activated']);
-    await maintenance.closeLeftoverWindows();
+    await maintenance.closeLeftoverWindows(stepOf(new Map(), undefined).step);
     deepStrictEqual(
       ['w1', 'local'].map(name => commandsOf(folder, name)),
       [[], []],
@@ -170,6 +170,39 @@ interface DisplayWindow {
   windowPid: string | undefined;
   acceptsClose: boolean;
   closes: boolean;
+}
+/** A display step over `table`, whose editor is `editor`; a close takes only when the window says it will, and the step says which windows it closed, and which pid reads it made. */
+function stepOf(
+  table: Map<string, DisplayWindow>,
+  editor: string | undefined,
+): {closed: string[]; pidReads: string[]; step: DisplayStep} {
+  const closed: string[] = [];
+  const pidReads: string[] = [];
+  const step: DisplayStep = {
+    windows: () =>
+      Promise.resolve(
+        [...table.entries()].map(([windowId, each]) => ({
+          id: windowId,
+          name: each.name,
+          managed: each.managed,
+        })),
+      ),
+    pidOf: windowId => {
+      pidReads.push(windowId);
+      return Promise.resolve(table.get(windowId)?.windowPid);
+    },
+    editorPid: () => Promise.resolve(editor),
+    mayClose: windowId =>
+      Promise.resolve(table.get(windowId)?.acceptsClose ?? false),
+    close: windowId => {
+      closed.push(windowId);
+      if (table.get(windowId)?.closes) {
+        table.delete(windowId);
+      }
+      return Promise.resolve();
+    },
+  };
+  return {closed, pidReads, step};
 }
 
 describe('the leftover close on the display (card #3210)', () => {
@@ -208,36 +241,6 @@ describe('the leftover close on the display (card #3210)', () => {
     };
   }
 
-  /** A display step over `table`, whose editor is `editor`; a close takes only when the window says it will, and the step says which windows it closed. */
-  function stepOf(
-    table: Map<string, DisplayWindow>,
-    editor: string | undefined,
-  ) {
-    const closed: string[] = [];
-    const step: DisplayStep = {
-      windows: () =>
-        Promise.resolve(
-          [...table.entries()].map(([windowId, each]) => ({
-            id: windowId,
-            name: each.name,
-            managed: each.managed,
-          })),
-        ),
-      pidOf: windowId => Promise.resolve(table.get(windowId)?.windowPid),
-      editorPid: () => Promise.resolve(editor),
-      mayClose: windowId =>
-        Promise.resolve(table.get(windowId)?.acceptsClose ?? false),
-      close: windowId => {
-        closed.push(windowId);
-        if (table.get(windowId)?.closes) {
-          table.delete(windowId);
-        }
-        return Promise.resolve();
-      },
-    };
-    return {closed, step};
-  }
-
   /** The nameless X child a top-level draws: the manager does not manage it, so the display pass never targets it. */
   function childOf(windowPid: string): DisplayWindow {
     return {
@@ -256,7 +259,7 @@ describe('the leftover close on the display (card #3210)', () => {
   async function passesOf(
     own: Array<[string, DisplayWindow]>,
     left: Array<[string, DisplayWindow]>,
-    editor: string,
+    editor: string | undefined,
     passes = 1,
   ): Promise<string[]> {
     const table = new Map<string, DisplayWindow>(own);
@@ -313,27 +316,41 @@ describe('the leftover close on the display (card #3210)', () => {
     );
   });
 
-  it('tells once of a top-level that will not close, holds it in its record, and does not ask it again', async function () {
-    this.timeout(45_000);
+  it('settles a top-level\u2019s close once, so a window that will not close re-asks its close on every later pass without another settle', async function () {
+    this.timeout(60_000);
+    // The row drives its own passes: it measures the settle the first ask spends, between them.
+    const table = new Map<string, DisplayWindow>([
+      ['1', displayWindowOf('[]', '42', true)],
+    ]);
+    const {closed, pidReads, step} = stepOf(table, '42');
+    await maintenance.closeLeftoverWindows(step);
+    table.set('2', {
+      name: 'VSCodium - Insiders',
+      managed: true,
+      windowPid: '42',
+      acceptsClose: true,
+      closes: false,
+    });
+    await maintenance.closeLeftoverWindows(step);
+    // The first ask settles: the settle polls the window's pid, one read at a time, for the 30 s bound.
+    const firstSettle = pidReads.filter(read => read === '2').length;
+    await maintenance.closeLeftoverWindows(step);
+    const reAskReads =
+      pidReads.filter(read => read === '2').length - firstSettle;
+    deepStrictEqual(
+      {closed, firstSettled: firstSettle > 20, reAskReads},
+      {closed: ['2', '2'], firstSettled: true, reAskReads: 2},
+    );
+  });
+
+  it('names the editor from the launch\u2019s folderless window while its recorded agents name no group, so a pass before any agent is recorded still closes a row\u2019s window', async () => {
     deepStrictEqual(
       await passesOf(
         [['1', displayWindowOf('[]', '42', true)]],
-        [
-          [
-            '2',
-            {
-              name: 'VSCodium - Insiders',
-              managed: true,
-              windowPid: '42',
-              acceptsClose: true,
-              closes: false,
-            },
-          ],
-        ],
-        '42',
-        2,
+        [['3', displayWindowOf('VSCodium - Insiders', '42', true)]],
+        undefined,
       ),
-      ['2'],
+      ['3'],
     );
   });
 
