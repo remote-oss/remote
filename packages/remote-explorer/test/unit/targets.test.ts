@@ -365,6 +365,60 @@ describe('the targets of the Remotes view (card explorer-04)', () => {
     );
   });
 
+  /** What a full build number `index` leaves marked, after it settles with `pull` and the hosts `Alpha` and `beta`. */
+  async function markedAfter(
+    scenario: Setup,
+    index: number,
+    pull: CallOutcome<ActiveRemote>,
+    hosts: Hostnames = hostsOf('Alpha', 'beta'),
+  ): Promise<string[]> {
+    void scenario.targets.rebuild();
+    await scenario.settleAll(pull, answered(hosts), index);
+    return (await scenario.hosts())
+      .filter(node => node.connected)
+      .map(node => node.hostRow.alias);
+  }
+
+  it('F-5103.AC-41: once a pull said the window is connected, the host stays marked when a later pull says it is not, fails, or names no host: a lost connection, a reconnect, a reconnect that failed', async () => {
+    const scenario = setup();
+    const marks = [
+      await markedAfter(scenario, 0, answered(pullOf(true, 'Alpha'))),
+      await markedAfter(scenario, 1, answered(pullOf(false))),
+      await markedAfter(scenario, 2, UNAVAILABLE),
+      await markedAfter(scenario, 3, answered(pullOf(false, 'beta'))),
+      await markedAfter(scenario, 4, answered(pullOf(true))),
+    ];
+    deepStrictEqual(marks, [
+      ['Alpha'],
+      ['Alpha'],
+      ['Alpha'],
+      ['Alpha'],
+      ['Alpha'],
+    ]);
+  });
+
+  it('F-5103.AC-41: a window whose connection never succeeded has no marked host, whatever its pulls say, until a pull says it is connected', async () => {
+    const scenario = setup();
+    const marks = [
+      await markedAfter(scenario, 0, answered(pullOf(false))),
+      await markedAfter(scenario, 1, UNAVAILABLE),
+      await markedAfter(scenario, 2, answered(pullOf(false, 'Alpha'))),
+      await markedAfter(scenario, 3, answered(pullOf(true, 'Alpha'))),
+    ];
+    deepStrictEqual(marks, [[], [], [], ['Alpha']]);
+  });
+
+  it('F-5103.AC-41: the host a later pull says the window is connected to takes the mark, and a kept host that the list no longer has marks nothing until it is listed again', async () => {
+    const scenario = setup();
+    const marks = [
+      await markedAfter(scenario, 0, answered(pullOf(true, 'Alpha'))),
+      await markedAfter(scenario, 1, answered(pullOf(true, 'beta'))),
+      await markedAfter(scenario, 2, answered(pullOf(false)), hostsOf('Alpha')),
+      await markedAfter(scenario, 3, answered(pullOf(false))),
+    ];
+    deepStrictEqual(marks, [['Alpha'], ['beta'], [], ['beta']]);
+  });
+
   it('F-5101.AC-14, F-5902.AC-5: a host list that fails leaves the group with no host rows', async () => {
     const scenario = setup();
     void scenario.targets.rebuild();

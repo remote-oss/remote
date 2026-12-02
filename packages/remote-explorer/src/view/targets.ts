@@ -141,6 +141,12 @@ export function createTargets(options: TargetsOptions): Targets {
   const group: GroupNode = {kind: 'sshGroup'};
   const listeners = new Set<() => void>();
   let pull: ActivePull | undefined;
+  /**
+   * The newest pull that said the window is connected, kept for the life of the window: the host it names stays marked
+   * after the connection is lost, while it reconnects and after a reconnect fails, whatever a later pull
+   * says. A window whose connection never succeeded has none.
+   */
+  let connectedPull: ActivePull | undefined;
   let aliases: readonly string[] = [];
   let history: ReadonlyMap<string, readonly string[]> = new Map();
   let settings: FolderSettings = {sortOrder: undefined, collapse: undefined};
@@ -162,7 +168,7 @@ export function createTargets(options: TargetsOptions): Targets {
       settings.sortOrder,
       options.clientPlatform,
     );
-    const marked = new Set(markedRowIds(rows, pull));
+    const marked = new Set(markedRowIds(rows, connectedPull));
     hostNodes = rows.map(hostRow => ({
       kind: 'sshHost',
       hostRow,
@@ -217,6 +223,9 @@ export function createTargets(options: TargetsOptions): Targets {
                 : {hostKey: pullOutcome.value.hostKey}),
             }
           : undefined;
+      if (pull?.connected === true && pull.hostKey !== undefined) {
+        connectedPull = pull;
+      }
       history =
         historyOutcome?.status === 'answered'
           ? historyMapOf(historyOutcome.value)
