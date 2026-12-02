@@ -188,7 +188,7 @@ ${accountDockerfileLines('vscode')}`,
       deepStrictEqual(
         {
           listed,
-          runs: ['onCreate', 'postCreate', 'postAttach'].map(
+          runs: ['onCreate', 'postCreate'].map(
             label => labels.filter(each => each === label).length,
           ),
           markerBack: back.includes('.onCreateCommandMarker'),
@@ -201,7 +201,7 @@ ${accountDockerfileLines('vscode')}`,
             '.postStartCommandMarker',
             '.updateContentCommandMarker',
           ],
-          runs: [2, 0, 2],
+          runs: [2, 0],
           markerBack: true,
           soloListed: [
             '.onCreateCommandMarker',

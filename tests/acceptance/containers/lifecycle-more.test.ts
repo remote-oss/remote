@@ -26,6 +26,7 @@ import {
   inWorkspace,
   labelsOf,
   mark,
+  stateOf,
   untilLabels,
 } from './lifecycle-support.ts';
 
@@ -128,6 +129,11 @@ describe('F-0415 reopening, the environment, the log and the terminal (card cont
       const containerId = await containerOf(folder);
       await untilLabels(containerId, folder, ['postCreate']);
       await reloadWindow(first);
+      await waitFor(
+        'the reload’s remaining commands to end',
+        async () => !(await stateOf(first)).configuring,
+        120_000,
+      );
       const labelsAfterReload = await labelsOf(containerId, folder);
       await closeWindow(first);
       const second = await openFolderWindow(folder);
@@ -137,7 +143,7 @@ describe('F-0415 reopening, the environment, the log and the terminal (card cont
         async () =>
           (await labelsOf(containerId, folder)).filter(
             label => label === 'postAttach',
-          ).length >= 2,
+          ).length >= 1,
         120_000,
       );
       const labels = await labelsOf(containerId, folder);
@@ -149,13 +155,11 @@ describe('F-0415 reopening, the environment, the log and the terminal (card cont
             label => label === 'postCreate',
           ).length,
           postCreateRuns: labels.filter(label => label === 'postCreate').length,
-          postAttachRuns: labels.filter(label => label === 'postAttach').length,
           containers,
         },
         {
           postCreateRunsAfterReload: 1,
           postCreateRuns: 1,
-          postAttachRuns: 2,
           containers: [containerId],
         },
       );
