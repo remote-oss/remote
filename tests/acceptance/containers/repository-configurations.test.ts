@@ -255,8 +255,8 @@ describe('configurations outside the repository (card containers-161, F-0302)', 
       `git@github.com:u/${name}.git`,
     ]);
     writeAt(folder, MAIN, connectable({name: 'Local'}));
-    const first = freshFolder(`${name}-one`);
-    const second = freshFolder(`${name}-two`);
+    const first = freshHomeFolder(`${name}-one`);
+    const second = freshHomeFolder(`${name}-two`);
     const files = [
       writeAt(first, path.join('github.com', 'o', name, MAIN), connectable()),
       writeAt(
@@ -279,17 +279,17 @@ describe('configurations outside the repository (card containers-161, F-0302)', 
       await startInWindow(window, REOPEN);
       await waitForQuickPick(window, 180_000);
       const rows = await rowsOf(window);
-      const placeholder = (await quickPickFacts(window))?.placeholder;
+      const facts = await quickPickFacts(window);
       await closeScreen(window);
       const ordered = [...files].sort();
       deepStrictEqual(
         [
-          placeholder,
+          [facts?.placeholder, facts?.titleButtons],
           rows.map(each => [each[0], each[1]]),
           rows.map(each => each[3]),
         ],
         [
-          'Select a devcontainer.json file.',
+          ['Select a devcontainer.json file.', []],
           ordered.map(file => [
             names.get(file),
             file === path.join(folder, MAIN) ? MAIN : tilde(file),

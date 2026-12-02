@@ -776,6 +776,8 @@ describe('a stored configuration is found, picked and copied to the workspace (c
 
   it('F-0302 AC-34, AC-38 (c92-open-file): the Open File button of the copy row closes the pick and opens the stored file with nothing written and no dialog, and an editor on the stored file stays open after a copy that deletes it', async () => {
     await withStored('c92-open-file', {}, async (window, folder, stored) => {
+      const storedBefore = readFileSync(stored, 'utf8');
+      const slotBefore = slotNames();
       await chooserOf(window);
       await pressQuickPickRowButton(window, COPY_ROW, 'Open File');
       await waitFor(
@@ -792,6 +794,8 @@ describe('a stored configuration is found, picked and copied to the workspace (c
         await quickPickOf(window),
         existing(folder, '.devcontainer'),
         existsSync(stored),
+        readFileSync(stored, 'utf8') === storedBefore,
+        slotNames().join() === slotBefore.join(),
       ];
       await chooserOf(window);
       await chooseQuickPickRow(window, COPY_ROW);
@@ -812,7 +816,7 @@ describe('a stored configuration is found, picked and copied to the workspace (c
             .sort(),
         ],
         [
-          [undefined, undefined, [], true],
+          [undefined, undefined, [], true, true, true],
           [false, true],
         ],
       );
@@ -866,12 +870,14 @@ describe('a stored configuration is found, picked and copied to the workspace (c
       await startCommand(window, REOPEN);
       await containerMade(folder);
       try {
+        await connectedToContainer(window);
         deepStrictEqual(
           [
             await dialogOf(window),
             await labelOfContainer(folder, 'devcontainer.config_file'),
+            (await windowState(window)).remoteName,
           ],
-          [undefined, stored],
+          [undefined, stored, 'dev-container'],
         );
       } finally {
         await closeWindow('c92-reopen').catch(() => undefined);
