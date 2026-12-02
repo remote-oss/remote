@@ -2924,6 +2924,45 @@ export async function answerNotification(
 }
 
 /**
+ * Closes the notification of window `name` whose message starts with `messageStart`, as its own close button does,
+ * found in the notification centre, which this opens. It fails naming the notifications it found.
+ */
+export async function clearNotification(
+  name: string,
+  messageStart: string,
+): Promise<void> {
+  let found = '';
+  await settled(
+    () =>
+      `the notification "${messageStart}" to close in window ${name} (${found})`,
+    async () => {
+      found = await evaluate<string>(
+        name,
+        `(() => {
+  const centre = document.querySelector('${OPEN_CENTRE}');
+  if (centre === null) {
+    document.querySelector('${CENTRE_BELL}')?.click();
+    return 'the centre is closed';
+  }
+  const items = [...centre.querySelectorAll('.notification-list-item')];
+  const item = items.find(each => (each.querySelector('.notification-list-item-message')?.textContent ?? '').startsWith(${JSON.stringify(messageStart)}));
+  if (item === undefined) {
+    return 'notifications: ' + JSON.stringify(items.map(each => each.querySelector('.notification-list-item-message')?.textContent));
+  }
+  const close = item.querySelector('.codicon-notifications-clear');
+  if (close === null) {
+    return 'no close button';
+  }
+  close.click();
+  return 'closed';
+})()`,
+      );
+      return found === 'closed' ? true : undefined;
+    },
+  );
+}
+
+/**
  * Clicks the button labelled `label` of the notification toast of window `name` whose message starts with
  * `messageStart`, with the notification centre closed as it stays. It fails naming the toasts or the buttons it found.
  */
