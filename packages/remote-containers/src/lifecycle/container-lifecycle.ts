@@ -86,6 +86,8 @@ export interface ContainerRequest {
   composeIdentified?: (membership: ComposeMembership) => void;
   /** Takes, once, the retry the failure dialog left for the paused container `containerId`; whether there was one. */
   pausedRetry: (containerId: string) => Promise<boolean>;
+  /** The default of the account's id update when the configuration names none; absent leaves the CLI's own. */
+  updateRemoteUserUidDefault?: 'off';
 }
 
 /** How the preparation ended. */
@@ -788,6 +790,9 @@ export function containerLifecycleOf(dependencies: {
           ],
       logLevel: request.logLevel,
       ...(userDataFolder === undefined ? {} : {userDataFolder}),
+      ...(request.updateRemoteUserUidDefault === undefined
+        ? {}
+        : {updateRemoteUserUidDefault: request.updateRemoteUserUidDefault}),
       ...(composeResolution.kind === 'ready'
         ? {environment: {COMPOSE_PROJECT_NAME: composeResolution.projectName}}
         : {}),

@@ -2025,6 +2025,8 @@ export function containerConnectorOf(
       windowsClient: dependencies.clientPlatform === 'win32',
       workspaceMount: undefined,
       pausedRetry: takenPausedRetry,
+      // A clone into a volume has no host folder whose owner the account must match, so its ids change only on request.
+      updateRemoteUserUidDefault: 'off',
       ...(rebuild === undefined ? {} : {rebuild}),
     };
   }

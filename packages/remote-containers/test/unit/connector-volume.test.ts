@@ -70,6 +70,17 @@ function linesOf(scene: Scene): string[] {
 }
 
 describe('the connector of a clone in a volume (card containers-151)', () => {
+  it('F-0416 AC-41: a clone into a volume asks for its container with the account id update defaulting to off', async () => {
+    const scene = volumeScene();
+    await scene.connector.connect(inputOf(VOLUME_PAYLOAD));
+    await new Promise(setImmediate);
+    scene.backgroundStages[0]?.ended();
+    deepStrictEqual(
+      scene.prepared.map(request => request.updateRemoteUserUidDefault),
+      ['off'],
+    );
+  });
+
   it('F-0701 5.0, ADR-0009: a typed source clones in the bootstrap, reads on the host CLI, connects trusted, registers its volume with the shutdown helper, and removes the bootstrap', async () => {
     const scene = volumeScene();
     const connected = await scene.connector.connect(inputOf(VOLUME_PAYLOAD));
