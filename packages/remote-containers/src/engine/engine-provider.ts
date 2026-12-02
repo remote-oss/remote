@@ -7,18 +7,23 @@
  */
 
 /** The engine providers a failed check may start or offer. */
-export type EngineProvider = 'podman' | 'rancher' | 'dockerDesktop';
+export type EngineProvider =
+  'podman' | 'rancher' | 'dockerDesktopLinux' | 'dockerDesktop';
 
 /** What the provider in use is decided from. */
 export interface ProviderFacts {
+  /** The host's platform, a value of `process.platform`. */
+  platform: string;
   /** `dev.containers.dockerPath` as the user's settings hold it, whatever it is. */
   dockerPath: unknown;
   /** The Docker CLI's current context, when it could be read. */
   context: string | undefined;
   /** `DOCKER_HOST` of the extension host's environment, when set. */
   dockerHost: string | undefined;
-  /** Whether Docker Desktop is installed at its standard location. */
+  /** Whether Docker Desktop is installed at its standard location, on macOS and Windows. */
   dockerDesktopInstalled: boolean;
+  /** The name of the context Docker Desktop for Linux makes current while it runs. */
+  linuxContext: string;
   /** The names a Rancher Desktop context has, and the parts its own socket or pipe address ends with. */
   rancherMarks: {contexts: readonly string[]; addresses: readonly string[]};
 }
@@ -43,8 +48,9 @@ function pointsAtRancher(facts: ProviderFacts): boolean {
 }
 
 /**
- * The provider the user already uses, first match wins : Podman when `dockerPath` names it, else
- * Rancher Desktop, else Docker Desktop when it is installed; none when no provider is in use.
+ * The provider the user already uses, first match wins: Podman when `dockerPath` names it, else Rancher Desktop, else on
+ * Linux Docker Desktop for Linux when its context is current, else on macOS and Windows Docker Desktop when it is
+ * installed; none when no provider is in use.
  */
 export function providerInUseOf(
   facts: ProviderFacts,
@@ -55,11 +61,20 @@ export function providerInUseOf(
   if (pointsAtRancher(facts)) {
     return 'rancher';
   }
+  if (facts.platform === 'linux') {
+    return facts.context?.trim() === facts.linuxContext
+      ? 'dockerDesktopLinux'
+      : undefined;
+  }
   return facts.dockerDesktopInstalled ? 'dockerDesktop' : undefined;
 }
 
 /** The kinds of message of the provider messages, each with the flag that "Don't Ask Again" stores for it. */
-export type OfferKind = 'offerRancher' | 'rancherContainerd' | 'offerPodman';
+export type OfferKind =
+  | 'offerDockerDesktopLinux'
+  | 'offerRancher'
+  | 'rancherContainerd'
+  | 'offerPodman';
 
 /** The state of Rancher Desktop on this host: not installed, or installed with the engine it is set to use. */
 export type RancherState = 'absent' | 'dockerd' | 'containerd';
@@ -72,6 +87,8 @@ export interface OfferFacts {
   daemonDown: boolean;
   /** Whether a Docker CLI is available at all (the first check ran its version query). */
   dockerCliAvailable: boolean;
+  /** Whether Docker Desktop for Linux is installed, on a Linux host whose current context is not its own. */
+  dockerDesktopLinuxInstalled: boolean;
   rancher: RancherState;
   podmanInstalled: boolean;
   /** The messages the user chose "Don't Ask Again" for. */
@@ -94,6 +111,9 @@ export function offerOf(facts: OfferFacts): OfferKind | undefined {
   if (facts.provider !== undefined) {
     return undefined;
   }
+  if (facts.daemonDown && facts.dockerDesktopLinuxInstalled) {
+    return shownUnlessDismissed('offerDockerDesktopLinux', facts.dismissed);
+  }
   if (facts.daemonDown && facts.rancher === 'dockerd') {
     return shownUnlessDismissed('offerRancher', facts.dismissed);
   }
@@ -110,6 +130,7 @@ export function offerOf(facts: OfferFacts): OfferKind | undefined {
 export const OFFER_BUTTONS: Readonly<
   Record<OfferKind, readonly ['accept' | 'learnMore', 'notNow', 'dontAsk']>
 > = {
+  offerDockerDesktopLinux: ['accept', 'notNow', 'dontAsk'],
   offerRancher: ['accept', 'notNow', 'dontAsk'],
   rancherContainerd: ['learnMore', 'notNow', 'dontAsk'],
   offerPodman: ['accept', 'notNow', 'dontAsk'],
@@ -119,6 +140,8 @@ export const OFFER_BUTTONS: Readonly<
 export interface OfferPorts {
   /** Starts Rancher Desktop as the provider in use is started . */
   startRancher(): Promise<void>;
+  /** Starts Docker Desktop for Linux through its unprivileged user service. */
+  startDockerDesktopLinux(): Promise<void>;
   /** Writes `dev.containers.dockerPath` into the user's own settings, never a workspace's or folder's. */
   setUserDockerPath(value: string): Promise<void>;
   /** Opens the page that tells how to switch Rancher Desktop's engine. */
@@ -158,7 +181,9 @@ export async function answerOffer(
         );
         return 'podman';
       }
-      await ports.startRancher();
+      await (kind === 'offerRancher'
+        ? ports.startRancher()
+        : ports.startDockerDesktopLinux());
       return 'started';
     case 'learnMore':
       await ports.openRancherPage();

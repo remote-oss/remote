@@ -12,10 +12,12 @@ import {
 /** Facts of a host with Docker Desktop installed and the Docker CLI on its default context. */
 function providerFacts(overrides: Partial<ProviderFacts> = {}): ProviderFacts {
   return {
+    platform: 'darwin',
     dockerPath: 'docker',
     context: 'default',
     dockerHost: undefined,
     dockerDesktopInstalled: true,
+    linuxContext: 'desktop-linux',
     rancherMarks: {
       contexts: ['rancher-desktop'],
       addresses: ['/.rd/docker.sock'],
@@ -30,6 +32,7 @@ function offerFacts(overrides: Partial<OfferFacts> = {}): OfferFacts {
     provider: undefined,
     daemonDown: true,
     dockerCliAvailable: true,
+    dockerDesktopLinuxInstalled: false,
     rancher: 'absent',
     podmanInstalled: false,
     dismissed: new Set<OfferKind>(),
@@ -43,6 +46,10 @@ function notingPorts(): {ports: OfferPorts; notes: string[]} {
   return {
     notes,
     ports: {
+      startDockerDesktopLinux: () => {
+        notes.push('start linux');
+        return Promise.resolve();
+      },
       startRancher: () => {
         notes.push('start');
         return Promise.resolve();
@@ -121,7 +128,93 @@ describe('the engine provider in use (card #3743, F-0202 6.4 step 1)', () => {
   });
 });
 
+describe('Docker Desktop for Linux as the provider in use (card #3743, F-0202 6.4 step 1)', () => {
+  it('F-0202 AC-70, BR-14: on Linux the current context desktop-linux is Docker Desktop for Linux, after Podman and Rancher Desktop', () => {
+    const linux = {platform: 'linux', dockerDesktopInstalled: false};
+    deepStrictEqual(
+      [
+        providerInUseOf(providerFacts({...linux, context: 'desktop-linux'})),
+        providerInUseOf(
+          providerFacts({
+            ...linux,
+            context: 'desktop-linux',
+            dockerPath: 'podman',
+          }),
+        ),
+        providerInUseOf(
+          providerFacts({
+            ...linux,
+            context: 'desktop-linux',
+            dockerHost: 'unix:///home/someone/.rd/docker.sock',
+          }),
+        ),
+      ],
+      ['dockerDesktopLinux', 'podman', 'rancher'],
+    );
+  });
+
+  it('F-0202 AC-71, BR-14: on Linux another context is no provider in use whatever is installed, and on macOS the context never names Docker Desktop', () => {
+    deepStrictEqual(
+      [
+        providerInUseOf(
+          providerFacts({
+            platform: 'linux',
+            context: 'default',
+            dockerDesktopInstalled: true,
+          }),
+        ),
+        providerInUseOf(
+          providerFacts({
+            platform: 'linux',
+            context: undefined,
+            dockerDesktopInstalled: true,
+          }),
+        ),
+        providerInUseOf(
+          providerFacts({
+            platform: 'darwin',
+            context: 'desktop-linux',
+            dockerDesktopInstalled: false,
+          }),
+        ),
+      ],
+      [undefined, undefined, undefined],
+    );
+  });
+});
+
 describe('the message a failed check shows (card #3743, F-0202 6.4 step 4)', () => {
+  it('F-0202 AC-71: no provider, the daemon down and Docker Desktop for Linux installed shows offerDockerDesktopLinux, before Rancher Desktop and Podman', () => {
+    deepStrictEqual(
+      [
+        offerOf(offerFacts({dockerDesktopLinuxInstalled: true})),
+        offerOf(
+          offerFacts({
+            dockerDesktopLinuxInstalled: true,
+            rancher: 'dockerd',
+            podmanInstalled: true,
+            dockerCliAvailable: false,
+          }),
+        ),
+        offerOf(
+          offerFacts({dockerDesktopLinuxInstalled: true, daemonDown: false}),
+        ),
+        offerOf(
+          offerFacts({
+            dockerDesktopLinuxInstalled: true,
+            dismissed: new Set<OfferKind>(['offerDockerDesktopLinux']),
+          }),
+        ),
+      ],
+      [
+        'offerDockerDesktopLinux',
+        'offerDockerDesktopLinux',
+        undefined,
+        undefined,
+      ],
+    );
+  });
+
   it('F-0202 AC-66: no provider, the daemon down and Rancher Desktop in dockerd mode shows offerRancher', () => {
     deepStrictEqual(offerOf(offerFacts({rancher: 'dockerd'})), 'offerRancher');
   });
@@ -206,6 +299,14 @@ describe('answering a message (card #3743, F-0202 6.4 step 4)', () => {
     );
   });
 
+  it('F-0202 AC-71: Start Docker Desktop starts it through its own port and not Rancher Desktop', async () => {
+    const {ports, notes} = notingPorts();
+    deepStrictEqual(
+      [await answerOffer('offerDockerDesktopLinux', 'accept', ports), notes],
+      ['started', ['start linux']],
+    );
+  });
+
   it('F-0202 AC-68: Use Podman writes the user’s dockerPath as podman, says so in the log and starts nothing', async () => {
     const {ports, notes} = notingPorts();
     deepStrictEqual(
@@ -223,6 +324,7 @@ describe('answering a message (card #3743, F-0202 6.4 step 4)', () => {
   it('F-0202 AC-66, AC-67, AC-68: Not Now and a closed message store and change nothing, whatever the message', async () => {
     const {ports, notes} = notingPorts();
     const kinds: OfferKind[] = [
+      'offerDockerDesktopLinux',
       'offerRancher',
       'rancherContainerd',
       'offerPodman',
@@ -234,26 +336,18 @@ describe('answering a message (card #3743, F-0202 6.4 step 4)', () => {
     }
     deepStrictEqual(
       [outcomes, notes],
-      [
-        [
-          'unchanged',
-          'unchanged',
-          'unchanged',
-          'unchanged',
-          'unchanged',
-          'unchanged',
-        ],
-        [],
-      ],
+      [Array.from({length: 8}, () => 'unchanged'), []],
     );
   });
 
   it('F-0202 AC-66, AC-67, AC-68: Don’t Ask Again stores the flag of that message only', async () => {
     const {ports, notes} = notingPorts();
+    await answerOffer('offerDockerDesktopLinux', 'dontAsk', ports);
     await answerOffer('offerRancher', 'dontAsk', ports);
     await answerOffer('rancherContainerd', 'dontAsk', ports);
     await answerOffer('offerPodman', 'dontAsk', ports);
     deepStrictEqual(notes, [
+      'remember offerDockerDesktopLinux',
       'remember offerRancher',
       'remember rancherContainerd',
       'remember offerPodman',
