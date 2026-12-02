@@ -45,6 +45,7 @@ const SETUP_FAILED = 'An error occurred setting up the container.';
 /** The `product.json` of the editor under test. */
 function productOf(): {
   applicationName: string;
+  commit: string;
   serverApplicationName: string;
   serverDataFolderName: string;
 } {
@@ -202,7 +203,7 @@ describe("C10's root step for the vscode volume (card containers-25)", function 
     await clearVolume();
   });
 
-  it('F-0419 AC-37 (v1): a non-root remote user connects on a fresh volume, its server installs an extension and the window reloads; the shared folders and the extensions cache are root 0777, and the commit folder is root 0755 with nothing in it the remote user can write', async () => {
+  it('F-0419 AC-37, ruling-3604-server-tree, ruling-3604-extension-cache (v1): a non-root remote user connects on a fresh volume, its server installs an extension and the window reloads; the volume root and the server folders are root 0755, the extensions cache root 1777, and the commit folder root 0755 with nothing in it the remote user can write, rename or add beside it', async () => {
     await clearVolume();
     const folder = devContainerFolder('volume-user', {
       name: 'Volume User',
@@ -237,7 +238,7 @@ describe("C10's root step for the vscode volume (card containers-25)", function 
     const serverFolder = serverFolderOf();
     const tree = folders[3]?.split(' ')[2] ?? '';
     const cache = await onVolume(
-      `stat -c '%U %a' /vscode/extensionsCache-${productOf().applicationName}`,
+      `stat -c '%U %a' /vscode /vscode/extensionsCache-${productOf().applicationName}`,
     );
     const open = await onVolume(
       `find '${tree}' ! -type l \\( ! -user 0 -o -perm /022 \\) | head -5`,
@@ -251,6 +252,15 @@ describe("C10's root step for the vscode volume (card containers-25)", function 
       '-c',
       `touch '${tree}/written' 2>/dev/null && echo written || echo refused`,
     );
+    function asNode(script: string): Promise<string> {
+      return docker('exec', '--user', 'node', containerId, 'sh', '-c', script);
+    }
+    const renamed = await asNode(
+      `mv '${tree}' '${tree}.moved' 2>/dev/null && echo moved || echo refused`,
+    );
+    const ahead = await asNode(
+      `mkdir '${tree}0' 2>/dev/null && echo made || echo refused`,
+    );
     deepStrictEqual(
       {
         remoteName: state.remoteName,
@@ -260,45 +270,39 @@ describe("C10's root step for the vscode volume (card containers-25)", function 
         depths: folders.map(line => line.split(' ')[2]?.split('/').length),
         commitOwner: folders[3]?.split(' ')[3],
         commitMode: folders[3]?.split(' ')[1],
-        cache: cache.trim(),
+        cache: cache.trim().split('\n'),
         open: open.trim(),
         written,
+        renamed,
+        ahead,
       },
       {
         remoteName: 'dev-container',
         containers: 1,
         shared: [
-          ['root', '777'],
-          ['root', '777'],
-          ['root', '777'],
+          ['root', '755'],
+          ['root', '755'],
+          ['root', '755'],
         ],
         names: [serverFolder, `${serverFolder}/bin`],
         depths: [3, 4, 5, 6],
         commitOwner: '0',
         commitMode: '755',
-        cache: 'root 777',
+        cache: ['root 755', 'root 1777'],
         open: '',
         written: 'refused',
+        renamed: 'refused',
+        ahead: 'refused',
       },
     );
     await closeWindow(name);
   });
 
-  it('contracts §5.2 (v3): a container that runs no command of ours as root has the tree installed and owned by the remote user, and the log says why', async () => {
+  it('ruling-3604-server-tree (v3): a container that runs no command of ours as root has the server installed in the remote user’s own folder, never on the volume, and the log says why', async () => {
     await clearVolume();
-    const serverFolder = serverFolderOf();
-    const platformFolders = ['', '/bin', '/bin/linux-x64', '/bin/linux-arm64'];
-    await onVolume(
-      platformFolders
-        .map(
-          part =>
-            `mkdir -p ${serverFolder}${part} && chmod 0777 ${serverFolder}${part}`,
-        )
-        .join(' && '),
-    );
     const program = dockerWrapper(
       'v3-no-root',
-      `case "$*" in 'exec -i --user root -e SHARED_FOLDER_1 '*) echo 'Error response from daemon: unable to find user root: no matching entries in passwd file' >&2; exit 126 ;; esac`,
+      `case "$*" in 'exec -i --user root -e VOLUME_ROOT '*) echo 'Error response from daemon: unable to find user root: no matching entries in passwd file' >&2; exit 126 ;; esac`,
     );
     await setUserSetting('dev.containers.dockerPath', program);
     const folder = devContainerFolder('volume-no-root', {
@@ -310,21 +314,31 @@ describe("C10's root step for the vscode volume (card containers-25)", function 
       const name = await openFolderWindow(folder);
       await reopenInContainer(name);
       const [containerId = ''] = await devContainersOf(folder);
-      const remoteUid = await docker('exec', containerId, 'id', '-u', 'node');
-      const commit = (await serverFolders()).find(
-        line => line.split(' ')[2]?.split('/').length === 6,
+      const {commit, serverApplicationName, serverDataFolderName} = productOf();
+      const own = await docker(
+        'exec',
+        '--user',
+        'node',
+        containerId,
+        'sh',
+        '-c',
+        `d="$HOME/${serverDataFolderName}/bin/${commit}"; [ -d "$d" ] && [ ! -L "$d" ] && [ -x "$d/bin/${serverApplicationName}" ] && echo own || echo elsewhere`,
       );
       deepStrictEqual(
         {
-          commitOwner: commit?.split(' ')[3],
+          own,
+          onVolume: await installedOnVolume(),
           logged: containersLogSince(mark)
-            .filter(line => line.includes('the server tree is installed as'))
-            .map(line => line.slice(line.indexOf('the server tree'))),
+            .filter(line => line.includes('the server is installed in'))
+            .map(line =>
+              line.slice(line.indexOf('the server is installed in')),
+            ),
         },
         {
-          commitOwner: remoteUid,
+          own: 'own',
+          onVolume: [],
           logged: [
-            'the server tree is installed as node, since the container ran no command as root: channelClosed: Error response from daemon: unable to find user root: no matching entries in passwd file',
+            "the server is installed in node's own folder, not the volume's shared tree, since the container ran no command as root: channelClosed: Error response from daemon: unable to find user root: no matching entries in passwd file",
           ],
         },
       );
@@ -335,42 +349,111 @@ describe("C10's root step for the vscode volume (card containers-25)", function 
     }
   });
 
-  it('F-0419 AC-24 (v2): a server folder that is root 0700 stays so, the install fails with the setup dialog, and the missing folders under it are made 0777', async () => {
+  it('ruling-3604-server-tree (v4): a volume as 0.1.0 left it, its folders open to every user and the commit folder the remote user’s, is repaired: the folders become root’s, the cache 1777, and the commit folder is moved aside unrun and installed again by root', async () => {
     await clearVolume();
+    const {applicationName, commit, serverApplicationName} = productOf();
     const serverFolder = serverFolderOf();
-    await onVolume(`mkdir -m 0700 ${serverFolder}`);
+    const platformFolder = `${serverFolder}/bin/linux-${process.arch}`;
+    const tree = `${platformFolder}/${commit}`;
+    const cache = `/vscode/extensionsCache-${applicationName}`;
+    const launcher = `${tree}/bin/${serverApplicationName}`;
+    await onVolume(
+      [
+        `mkdir -p ${tree}/bin ${cache}`,
+        `chmod 0777 ${serverFolder} ${serverFolder}/bin ${platformFolder} ${cache}`,
+        `printf '#!/bin/sh\\ntouch /tmp/planted-ran\\n' > ${launcher}`,
+        `chmod 0755 ${launcher}`,
+        `chown -R 1000:1000 ${tree}`,
+      ].join(' && '),
+    );
+    const folder = devContainerFolder('volume-upgrade', {
+      name: 'Volume Upgrade',
+      remoteUser: 'node',
+    });
+    try {
+      const mark = containersLog().length;
+      const name = await openFolderWindow(folder);
+      await reopenInContainer(name);
+      const [containerId = ''] = await devContainersOf(folder);
+      const modes = await onVolume(
+        `stat -c '%n %U %a' ${serverFolder} ${serverFolder}/bin ${platformFolder} ${tree} ${cache}`,
+      );
+      const besides = await onVolume(`ls ${platformFolder}`);
+      const plantedRun = await docker(
+        'exec',
+        containerId,
+        'sh',
+        '-c',
+        '[ -e /tmp/planted-ran ] && echo ran || echo not-run',
+      );
+      deepStrictEqual(
+        {
+          modes: modes.trim().split('\n'),
+          besides: besides
+            .trim()
+            .split('\n')
+            .map(entry => entry.replace(/\.\d+$/, '.<pid>')),
+          plantedRun,
+          logged: containersLogSince(mark)
+            .filter(line => line.includes("the volume's shared folders were"))
+            .map(line => line.slice(line.indexOf("the volume's"))),
+        },
+        {
+          modes: [
+            `${serverFolder} root 755`,
+            `${serverFolder}/bin root 755`,
+            `${platformFolder} root 755`,
+            `${tree} root 755`,
+            `${cache} root 1777`,
+          ],
+          besides: [commit, `${commit}_replaced.<pid>`],
+          plantedRun: 'not-run',
+          logged: [
+            `the volume's shared folders were made root’s and closed to other users: ${serverFolder}, ${serverFolder}/bin, ${platformFolder}, ${cache}`,
+            `the volume's shared folders were moved aside: ${tree}`,
+          ],
+        },
+      );
+      await closeWindow(name);
+    } finally {
+      await removeContainers(folder);
+    }
+  });
+
+  it('ruling-3604-server-tree (v2): a server folder that is root 0700 is given 0755, and the window connects with the commit folder root 0755 under it', async () => {
+    await clearVolume();
+    await onVolume(`mkdir -m 0700 ${serverFolderOf()}`);
     const folder = devContainerFolder('volume-closed', {
       name: 'Volume Closed',
       remoteUser: 'node',
     });
-    const name = await openFolderWindow(folder);
-    await startInWindow(name, 'remote-containers.reopenInContainer');
-    const dialog = await waitForDialog(name, 300_000);
-    const folders = await serverFolders();
-    console.log(
-      `containers-25 V2: the server folders: ${JSON.stringify(folders)}`,
-    );
-    deepStrictEqual(
-      {
-        detail: dialog.details,
-        folders: folders.map(line => line.split(' ').slice(0, 2)),
-        first: folders[0]?.split(' ')[2],
-      },
-      {
-        detail: SETUP_FAILED,
-        // The kept 0700 folder, then its bin and bin/<platform> made 0777, and the commit folder root installed there,
-        // which the remote user can't reach.
-        folders: [
-          ['root', '700'],
-          ['root', '777'],
-          ['root', '777'],
-          ['root', '755'],
-        ],
-        first: serverFolder,
-      },
-    );
-    await leaveFailed(name);
-    await removeContainers(folder);
+    try {
+      const name = await openFolderWindow(folder);
+      await reopenInContainer(name);
+      const state = await windowState(name);
+      const folders = await serverFolders();
+      console.log(
+        `containers-25 V2: the server folders: ${JSON.stringify(folders)}`,
+      );
+      deepStrictEqual(
+        {
+          remoteName: state.remoteName,
+          folders: folders.map(line => line.split(' ').slice(0, 2)),
+        },
+        {
+          remoteName: 'dev-container',
+          folders: [
+            ['root', '755'],
+            ['root', '755'],
+            ['root', '755'],
+            ['root', '755'],
+          ],
+        },
+      );
+      await closeWindow(name);
+    } finally {
+      await removeContainers(folder);
+    }
   });
 
   /** Leaves a window that shows the setup dialog: "Edit devcontainer.json Locally" gives a local window again, which closes. */
@@ -461,54 +544,33 @@ describe("C10's root step for the vscode volume (card containers-25)", function 
     return installed;
   }
 
-  it('F-0419 AC-25 (s25): a commit folder with only a stray file in it makes the setup dialog with Opening Remote..., a running container on the volume and an unchanged listing, for a second folder too', async () => {
+  it('ruling-3604-server-tree (s25): a commit folder with only a stray file in it is moved aside and installed again, and the window connects', async () => {
     const installed = await populate('volume-seed');
+    const [platform = '', commit = ''] = installed.split('/');
     const commitFolder = `${serverFolderOf()}/bin/${installed}`;
     await onVolume(`rm -rf ${commitFolder}/* && touch ${commitFolder}/stray`);
-    const before = await listing();
-    const folders = ['volume-stray-a', 'volume-stray-b'].map(each =>
-      devContainerFolder(each, {name: each}),
-    );
+    const folder = devContainerFolder('volume-stray', {name: 'volume-stray'});
     try {
-      const outcomes = [];
-      for (const folder of folders) {
-        const failed = await failedReopen(folder);
-        const [containerId = ''] = failed.containers;
-        const running =
-          containerId === ''
-            ? 'none'
-            : await docker('inspect', '-f', '{{.State.Running}}', containerId);
-        const mounted =
-          containerId === ''
-            ? 'none'
-            : await docker(
-                'inspect',
-                '-f',
-                '{{range .Mounts}}{{if eq .Destination "/vscode"}}{{.Name}}{{end}}{{end}}',
-                containerId,
-              );
-        await leaveFailed(failed.name);
-        outcomes.push({
-          detail: failed.detail,
-          indicator: failed.indicator,
-          running,
-          mounted,
-          unchanged: (await listing()).join('\n') === before.join('\n'),
-        });
-      }
-      console.log(`c53v s25: ${JSON.stringify(outcomes)}`);
-      const expected = {
-        detail: SETUP_FAILED,
-        indicator: 'Opening Remote...',
-        running: 'true',
-        mounted: 'vscode',
-        unchanged: true,
-      };
-      deepStrictEqual(outcomes, [expected, expected]);
+      const name = await windowOf(folder);
+      await reopenInContainer(name);
+      const state = await windowState(name);
+      const besides = await onVolume(`ls ${serverFolderOf()}/bin/${platform}`);
+      await closeWindow(name);
+      deepStrictEqual(
+        {
+          remoteName: state.remoteName,
+          besides: besides
+            .trim()
+            .split('\n')
+            .map(entry => entry.replace(/\.\d+$/, '.<pid>')),
+        },
+        {
+          remoteName: 'dev-container',
+          besides: [commit, `${commit}_replaced.<pid>`],
+        },
+      );
     } finally {
-      for (const folder of folders) {
-        await removeContainers(folder);
-      }
+      await removeContainers(folder);
     }
   });
 
@@ -563,7 +625,7 @@ describe("C10's root step for the vscode volume (card containers-25)", function 
     const server = serverFolderOf();
     await onVolume(
       [
-        `mkdir -p -m 0777 ${server} ${server}/bin`,
+        `mkdir -p -m 0755 ${server} ${server}/bin`,
         `mkdir -p ${server}/bin/alpine-x64/0000olderc0mmit ${server}/bin/alpine-arm64/0000otherarch`,
         `echo old > ${server}/bin/alpine-x64/0000olderc0mmit/old.txt`,
         `echo arm > ${server}/bin/alpine-arm64/0000otherarch/arm.txt`,

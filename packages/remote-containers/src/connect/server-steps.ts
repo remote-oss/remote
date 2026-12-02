@@ -734,19 +734,28 @@ export async function runServerSteps(
     );
   }
   const platformName = `${platform.operatingSystem}-${platform.architecture}`;
-  const installTree =
+  const volumeTree =
     cacheFolders(profile, profile.commit, platformName, request.volumeMounted)
       .serverTree ?? '';
-  let host = discovered.host;
-  let treeChannel: HostChannel | undefined;
-  if (installTree !== '') {
-    const rootRefusal = await prepareVolumeFolders(
-      request.rootChannel,
-      profile,
-      platformName,
-      logger,
-      cancellation,
+  const unusable =
+    volumeTree === ''
+      ? undefined
+      : await prepareVolumeFolders(
+          request.rootChannel,
+          profile,
+          platformName,
+          logger,
+          cancellation,
+        );
+  if (unusable !== undefined) {
+    logger.info(
+      `the server is installed in ${request.remoteUser}'s own folder, not the volume's shared tree, since ${unusable}`,
     );
+  }
+  // Only a volume root settled by root holds a tree a server may run from, and only root installs it.
+  const installTree = unusable === undefined ? volumeTree : '';
+  let host = discovered.host;
+  if (installTree !== '') {
     const withTree = await probe(
       channel,
       parametersOf(dependencies, request, installTree, ''),
@@ -756,13 +765,6 @@ export async function runServerSteps(
       return failedWith(probeFailure(withTree, logger));
     }
     host = withTree.host;
-    if (rootRefusal === undefined) {
-      treeChannel = request.rootChannel;
-    } else if (!host.treeComplete) {
-      logger.info(
-        `the server tree is installed as ${request.remoteUser}, since the container ran no command as root: ${rootRefusal}`,
-      );
-    }
   }
   const dataFolder = `${host.home}/${serverDataFolderNameOrDefault(profile)}`;
   const firstForUser =
@@ -789,7 +791,7 @@ export async function runServerSteps(
     platform,
     host,
     installTree,
-    ...(treeChannel === undefined ? {} : {treeChannel}),
+    ...(installTree === '' ? {} : {treeChannel: request.rootChannel}),
     dataFolder,
   });
   if (files.kind === 'failed') {

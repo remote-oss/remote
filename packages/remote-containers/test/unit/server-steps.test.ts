@@ -45,6 +45,9 @@ const OVERRIDE: OverrideValue = {
 const NEVER = new AbortController().signal;
 const TREE = '/vscode/fixture-server/bin/linux-x64/abc123';
 
+/** A SHA-256 the gallery publishes beside a package. */
+const CHECKSUM = 'a'.repeat(64);
+
 function blockOf(status: string, ...facts: string[]): string[] {
   return [RESULT_BEGIN, `status=${status}`, ...facts, RESULT_END];
 }
@@ -209,6 +212,8 @@ function dependenciesOf(
     cached?: boolean;
     /** What the extension gallery answers every query with. */
     galleryAnswer?: unknown;
+    /** The checksum the gallery publishes beside every package; none by default. */
+    checksum?: string;
   } = {},
 ): ServerStepDependencies {
   const downloads = [...(options.downloads ?? [])];
@@ -269,7 +274,8 @@ function dependenciesOf(
     clock: options.clock ?? new FakeClock(),
     newTemporaryToken: () => 'token',
     queryGallery: () => Promise.resolve(options.galleryAnswer),
-    readText: () => Promise.resolve(undefined),
+    readText: file =>
+      Promise.resolve(file.endsWith('.sha256') ? options.checksum : undefined),
     logger: createLogger(seen.sink, {minimumLevel: () => 'info'}),
     translate: template => template,
   };
@@ -525,6 +531,7 @@ describe('the server steps of a connect (card containers-08)', () => {
       defaultExtensions: ['acme.tool'],
       profile: {...PROFILE, gallery: {serviceUrl: 'https://gallery.invalid'}},
       galleryAnswer: ACME_TOOL_ANSWER,
+      checksum: CHECKSUM,
     });
     return {channel, result};
   }
@@ -570,6 +577,7 @@ describe('the server steps of a connect (card containers-08)', () => {
       defaultExtensions: ['acme.tool'],
       profile: {...PROFILE, gallery: {serviceUrl: 'https://gallery.invalid'}},
       galleryAnswer: ACME_TOOL_ANSWER,
+      checksum: CHECKSUM,
     });
     deepStrictEqual(
       (scriptsOf(channel).find(isStart) ?? '').includes(
@@ -1711,6 +1719,9 @@ describe("the server steps with the volume's root step (card containers-25)", ()
           SHARED_FOLDER_2: '/vscode/fixture-server/bin',
           SHARED_FOLDER_3: '/vscode/fixture-server/bin/linux-x64',
           SHARED_FOLDER_4: '/vscode/extensionsCache-fixture',
+          SHARED_TREE: TREE,
+          SHARED_LAUNCHER: 'bin/fixture-server',
+          VOLUME_ROOT: '/vscode',
         },
       ],
     );
@@ -1797,7 +1808,7 @@ describe("the server steps with the volume's root step (card containers-25)", ()
     );
   });
 
-  it('contracts §5.2: a container that runs nothing as root has the tree installed and linked as the remote user, and the log says why', async () => {
+  it('ruling-3604-server-tree: a container that runs nothing as root installs the server in the remote user’s own folder, never the volume’s tree, and the log says why', async () => {
     const channel = channelOf({volume: true});
     const root = rootChannelOf(['unable to find user root'], {
       kind: 'exit',
@@ -1808,38 +1819,51 @@ describe("the server steps with the volume's root step (card containers-25)", ()
       [
         result.kind,
         scriptsOf(root).filter(isInstall),
-        scriptsOf(channel)
-          .filter(isInstall)
-          .map(script => script.includes('ensure_install_link')),
+        scriptsOf(channel).map(script =>
+          script.includes("INSTALL_TREE='/vscode"),
+        ),
         seen.sink.lines
           .map(line => line.message)
-          .filter(message => message.startsWith('the server tree is')),
+          .filter(message => message.startsWith('the server is installed in')),
       ],
       [
         'started',
         [],
-        [true],
+        [false, false, false, false],
         [
-          'the server tree is installed as node, since the container ran no command as root: the root step gave no result (exit 126: unable to find user root)',
+          "the server is installed in node's own folder, not the volume's shared tree, since the container ran no command as root: the root step gave no result (exit 126: unable to find user root)",
         ],
       ],
     );
   });
 
-  it('contracts §5.2: with a complete tree, a container that runs nothing as root logs nothing about the tree', async () => {
-    const root = rootChannelOf([], {
-      kind: 'fail',
-      failure: {kind: 'spawnFailed', detail: 'no root'},
-    });
-    const {seen} = await runSteps(
-      channelOf({volume: true, treeComplete: true}),
-      {volume: true, root},
-    );
-    deepStrictEqual(
-      seen.sink.lines.filter(line =>
-        line.message.startsWith('the server tree is'),
+  it('ruling-3604-server-tree: a volume the root step could not settle is not used either, even with a complete tree on it', async () => {
+    const channel = channelOf({volume: true, treeComplete: true});
+    const root = rootChannelOf(
+      blockOf(
+        'CreateInstallDirFailed',
+        'server.writeFailedPath=/vscode/fixture-server',
+        'server.writeFailedError=mv: cannot move',
       ),
-      [],
+    );
+    const {result, seen} = await runSteps(channel, {volume: true, root});
+    deepStrictEqual(
+      [
+        result.kind,
+        scriptsOf(channel).some(script =>
+          script.includes("INSTALL_TREE='/vscode"),
+        ),
+        seen.sink.lines
+          .map(line => line.message)
+          .filter(message => message.startsWith('the server is installed in')),
+      ],
+      [
+        'started',
+        false,
+        [
+          "the server is installed in node's own folder, not the volume's shared tree, since the root step could not settle the volume: the volume's shared folder /vscode/fixture-server could not be settled: mv: cannot move",
+        ],
+      ],
     );
   });
 
