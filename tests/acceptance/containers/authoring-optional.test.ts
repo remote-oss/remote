@@ -462,7 +462,12 @@ describe('Optional Files/Directories in the wizard (card containers-90)', functi
           (await editorTabs(window)).find(each => each.label === 'devcontainer')
             ?.preview,
         ],
-        ['Type a command...', true, [BASE, ...ALL_OPTIONAL].sort(), true],
+        [
+          'Type the name of a command to run.',
+          true,
+          [BASE, ...ALL_OPTIONAL].sort(),
+          true,
+        ],
       );
     });
   });
