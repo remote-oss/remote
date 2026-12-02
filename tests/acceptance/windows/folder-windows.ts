@@ -29,7 +29,8 @@ import {
 } from './harness.ts';
 import {
   OVERALL_MS,
-  pollSetting,
+  settingRound,
+  type SettingPollPorts,
   type SettingPollResult,
 } from './user-settings.ts';
 
@@ -218,41 +219,20 @@ function pollForm(
 }
 
 /**
- * The window `name` of the wait for the setting `settingId`, at `waitStart`, the window having `answered` before or not:
- * its read is the pair of `settingIn` and `userScopeHolds` bounded by `readBoundOf`, its outcome that of `pollSetting`,
- * and its form what the wait names for it.
+ * The `pollSetting` ports of window `name` reading the setting `settingId`: its open state, and its read, the pair of
+ * `settingIn` and `userScopeHolds`, bounded by the wait's remaining time.
  */
-async function pollSettingWindow(
-  name: string,
-  settingId: string,
-  value: unknown,
-  waitStart: number,
-  answered: boolean,
-): Promise<settingPoll> {
-  const result = await pollSetting(
-    {
-      isOpen: () => isOpen(name),
-      read: milliseconds =>
-        within(
-          milliseconds,
-          Promise.all([
-            settingIn(name, settingId).catch(() => 'unreadable'),
-            userScopeHolds(name, settingId).catch(() => false),
-          ]),
-        ) as Promise<[unknown, boolean] | null>,
-    },
-    value,
-    Date.now() - waitStart,
-    answered,
-  );
+function settingPorts(name: string, settingId: string): SettingPollPorts {
   return {
-    name,
-    outcome: result.outcome,
-    answered: result.answered,
-    form:
-      result.outcome === 'drop'
-        ? ''
-        : pollForm(name, settingId, result.outcome, result.report),
+    isOpen: () => isOpen(name),
+    read: milliseconds =>
+      within(
+        milliseconds,
+        Promise.all([
+          settingIn(name, settingId).catch(() => 'unreadable'),
+          userScopeHolds(name, settingId).catch(() => false),
+        ]),
+      ) as Promise<[unknown, boolean] | null>,
   };
 }
 
@@ -284,39 +264,29 @@ export async function setUserSetting(
         value === undefined ? 'removed' : `as ${JSON.stringify(value)}`
       }`,
       async () => {
-        last = await Promise.all(
-          names.map(name =>
-            skipped.has(name)
-              ? Promise.resolve({
-                  name,
-                  outcome: 'skip' as const,
-                  answered: false,
-                  form: pollForm(name, settingId, 'skip', null),
-                })
-              : pollSettingWindow(
-                  name,
-                  settingId,
-                  value,
-                  waitStart,
-                  answered.has(name),
-                ),
-          ),
+        const round = await settingRound(
+          names,
+          name => settingPorts(name, settingId),
+          value,
+          Date.now() - waitStart,
+          answered,
+          skipped,
         );
-        for (const poll of last) {
-          if (poll.answered) {
-            answered.add(poll.name);
-          }
-          if (poll.outcome === 'skip' && !skipped.has(poll.name)) {
-            skipped.add(poll.name);
-            process.stderr.write(`${poll.form}\n`);
-          }
+        last = round.polls.map(poll => ({
+          name: poll.name,
+          outcome: poll.outcome,
+          answered: poll.answered,
+          form:
+            poll.outcome === 'drop'
+              ? ''
+              : pollForm(poll.name, settingId, poll.outcome, poll.report),
+        }));
+        for (const poll of round.newlySkipped) {
+          process.stderr.write(
+            `${pollForm(poll.name, settingId, poll.outcome, poll.report)}\n`,
+          );
         }
-        return last.every(
-          poll =>
-            poll.outcome === 'read' ||
-            poll.outcome === 'drop' ||
-            poll.outcome === 'skip',
-        );
+        return round.done;
       },
       OVERALL_MS,
     );

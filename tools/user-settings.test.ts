@@ -4,6 +4,7 @@ import {
   readBoundOf,
   readsSetting,
   settingPollOutcome,
+  settingRound,
   type SettingPollPorts,
 } from '../tests/acceptance/windows/user-settings.ts';
 
@@ -231,6 +232,78 @@ describe('the poll of a window in the wait for a setting (card #3546)', () => {
     deepStrictEqual(
       [dropped.outcome, shut.bounds, closed.outcome],
       ['drop', [], 'drop'],
+    );
+  });
+});
+
+describe('the round of the wait that carries the answered and skipped windows (card #3546)', () => {
+  it('#3546: a window that answered the old value is read again and waited past its own bound, and one that never answered is skipped without a read and no longer polled', async () => {
+    const slow = window([
+      ['old', true],
+      ['old', true],
+      ['new', true],
+    ]);
+    const silent = window([]);
+    function portsOf(name: string): SettingPollPorts {
+      return name === 'slow' ? slow.ports : silent.ports;
+    }
+    const answered = new Set<string>();
+    const skipped = new Set<string>();
+    const names = ['slow', 'silent'];
+    const round1 = await settingRound(
+      names,
+      portsOf,
+      'new',
+      2_000,
+      answered,
+      skipped,
+    );
+    const round2 = await settingRound(
+      names,
+      portsOf,
+      'new',
+      12_000,
+      answered,
+      skipped,
+    );
+    const round3 = await settingRound(
+      names,
+      portsOf,
+      'new',
+      20_000,
+      answered,
+      skipped,
+    );
+    deepStrictEqual(
+      [
+        round1.polls.map(poll => [poll.name, poll.outcome]),
+        round1.done,
+        round2.polls.map(poll => [poll.name, poll.outcome]),
+        round2.done,
+        round3.polls.map(poll => [poll.name, poll.outcome]),
+        round3.done,
+        slow.bounds,
+        silent.bounds,
+      ],
+      [
+        [
+          ['slow', 'wait'],
+          ['silent', 'wait'],
+        ],
+        false,
+        [
+          ['slow', 'wait'],
+          ['silent', 'skip'],
+        ],
+        false,
+        [
+          ['slow', 'read'],
+          ['silent', 'skip'],
+        ],
+        true,
+        [8_000, 18_000, 10_000],
+        [8_000],
+      ],
     );
   });
 });

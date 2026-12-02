@@ -119,3 +119,70 @@ export async function pollSetting(
     report,
   };
 }
+
+/** A poll of one window in a round of the wait: its name, and the `pollSetting` result for it. */
+export interface SettingRoundPoll {
+  name: string;
+  outcome: ReturnType<typeof settingPollOutcome>;
+  answered: boolean;
+  report: [unknown, boolean] | null;
+}
+
+/**
+ * One round of the wait for the setting `value` at `elapsed` milliseconds in: each window of `names` is polled with
+ * `pollSetting`, a window already in `skipped` giving the skip poll with no read; `answered` and `skipped` are updated
+ * from the polls, which are the wait's memory carried from one round to the next; and `done` is whether every window is
+ * read, dropped or skipped. `newlySkipped` are the windows that reached the skip in this round.
+ */
+export async function settingRound(
+  names: readonly string[],
+  portsOf: (name: string) => SettingPollPorts,
+  value: unknown,
+  elapsed: number,
+  answered: Set<string>,
+  skipped: Set<string>,
+): Promise<{
+  polls: SettingRoundPoll[];
+  done: boolean;
+  newlySkipped: SettingRoundPoll[];
+}> {
+  const polls: SettingRoundPoll[] = await Promise.all(
+    names.map(async (name): Promise<SettingRoundPoll> => {
+      if (skipped.has(name)) {
+        return {name, outcome: 'skip', answered: false, report: null};
+      }
+      const result = await pollSetting(
+        portsOf(name),
+        value,
+        elapsed,
+        answered.has(name),
+      );
+      return {
+        name,
+        outcome: result.outcome,
+        answered: result.answered,
+        report: result.report,
+      };
+    }),
+  );
+  const newlySkipped: SettingRoundPoll[] = [];
+  for (const poll of polls) {
+    if (poll.answered) {
+      answered.add(poll.name);
+    }
+    if (poll.outcome === 'skip' && !skipped.has(poll.name)) {
+      skipped.add(poll.name);
+      newlySkipped.push(poll);
+    }
+  }
+  return {
+    polls,
+    done: polls.every(
+      poll =>
+        poll.outcome === 'read' ||
+        poll.outcome === 'drop' ||
+        poll.outcome === 'skip',
+    ),
+    newlySkipped,
+  };
+}
