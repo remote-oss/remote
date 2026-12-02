@@ -1722,6 +1722,7 @@ describe("the server steps with the volume's root step (card containers-25)", ()
           SHARED_FOLDER_4: '/vscode/extensionsCache-fixture',
           SHARED_TREE: TREE,
           SHARED_LAUNCHER: 'bin/fixture-server',
+          ACCOUNTS_FILE: '/etc/passwd',
           VOLUME_ROOT: '/vscode',
         },
       ],

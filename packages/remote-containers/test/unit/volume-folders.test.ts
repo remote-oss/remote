@@ -105,10 +105,10 @@ async function runShell(
 }
 
 /**
- * A folder beside `volume` holding a `stat` that gives `owner` as the owner of every tree moved aside and runs the
- * machine's own `stat` for anything else, standing in for a tree another user owns.
+ * A folder beside `volume` holding a `stat` that gives `owner` as the user owning every tree moved aside and `group` as
+ * its group, and runs the machine's own `stat` for anything else, standing in for a tree another user owns.
  */
-function statGiving(volume: Volume, owner: string): string {
+function statGiving(volume: Volume, owner: string, group: string): string {
   const tools = path.join(path.dirname(volume.volumeRoot), 'tools');
   mkdirSync(tools, {recursive: true});
   const machineStat = execFileSync('/bin/sh', ['-c', 'command -v stat'])
@@ -116,20 +116,41 @@ function statGiving(volume: Volume, owner: string): string {
     .trim();
   writeFileSync(
     path.join(tools, 'stat'),
-    `#!/bin/sh\ncase "$*" in *_replaced.*) echo '${owner}' ;; *) exec '${machineStat}' "$@" ;; esac\n`,
+    [
+      '#!/bin/sh',
+      'case "$*" in',
+      `  *%u:%g*_replaced.*) echo '${owner}:${group}' ;;`,
+      `  *%u*_replaced.*) echo '${owner}' ;;`,
+      `  *%g*_replaced.*) echo '${group}' ;;`,
+      `  *) exec '${machineStat}' "$@" ;;`,
+      'esac',
+      '',
+    ].join('\n'),
     {mode: 0o755},
   );
   return tools;
 }
 
+/** Who owns each tree moved aside, as the stand-in `stat` tells it, and the accounts file's lines. */
+interface Owners {
+  owner: string;
+  group: string;
+  accounts: readonly string[];
+}
+
 /**
- * Runs the step's script in `/bin/sh` on `volume` and gives its result block's status and facts; with `treeOwner`,
- * every tree moved aside reads as that owner's.
+ * Runs the step's script in `/bin/sh` on `volume` and gives its result block's status and facts; with `owners`, every
+ * tree moved aside reads as that user's and group's, and the accounts are those lines.
  */
 function runScriptOn(
   volume: Volume,
-  treeOwner?: string,
+  owners?: Owners,
 ): Promise<{status: string; facts: Record<string, string>}> {
+  const accounts = path.join(path.dirname(volume.volumeRoot), 'passwd');
+  writeFileSync(
+    accounts,
+    (owners?.accounts ?? []).map(line => `${line}\n`).join(''),
+  );
   const machinePath = process.env.PATH ?? '/usr/bin:/bin';
   return runShell(
     VOLUME_FOLDERS_SCRIPT,
@@ -141,10 +162,11 @@ function runScriptOn(
       SHARED_FOLDER_4: volume.folders[3] ?? '',
       SHARED_TREE: volume.tree,
       SHARED_LAUNCHER: LAUNCHER,
+      ACCOUNTS_FILE: accounts,
     },
-    treeOwner === undefined
+    owners === undefined
       ? machinePath
-      : `${statGiving(volume, treeOwner)}:${machinePath}`,
+      : `${statGiving(volume, owners.owner, owners.group)}:${machinePath}`,
   );
 }
 
@@ -346,7 +368,11 @@ describe("C10's root step for the vscode volume (card containers-25)", () => {
     symlinkSync(planted, link);
     mkdirSync(`${volume.tree}_1700000000000`);
     mkdirSync(`${volume.tree}_replaced.x`);
-    const result = await runScriptOn(volume, '4242:4242');
+    const result = await runScriptOn(volume, {
+      owner: '4242',
+      group: '4242',
+      accounts: [],
+    });
     deepStrictEqual(
       [
         result.facts.asideOwned,
@@ -371,6 +397,33 @@ describe("C10's root step for the vscode volume (card containers-25)", () => {
         ],
       ],
     );
+  });
+
+  it('ruling-3604-server-tree: a tree its owner empties is named with the primary group of the owner’s account, never the group the tree has, and with the owner’s own id when the account is missing or its group is 0', async () => {
+    const cases: Array<[string, readonly string[]]> = [
+      ['0', ['dev:x:4242:1000::/home/dev:/bin/sh']],
+      ['42', ['dev:x:4242:1000::/home/dev:/bin/sh']],
+      ['0', ['other:x:4243:1000::/home/other:/bin/sh']],
+      ['42', ['dev:x:4242:0::/home/dev:/bin/sh']],
+    ];
+    const named = [];
+    for (const [index, [group, accounts]] of cases.entries()) {
+      const volume = volumeUnder(path.join(root, String(index)));
+      mkdirSync(volume.folders[2] ?? '', {recursive: true});
+      sealedTree(`${volume.tree}_replaced.7`);
+      const result = await runScriptOn(volume, {
+        owner: '4242',
+        group,
+        accounts,
+      });
+      named.push(result.facts.asideOwned?.replace(/:\/.*$/, ''));
+    }
+    deepStrictEqual(named, [
+      '4242:1000',
+      '4242:1000',
+      '4242:4242',
+      '4242:4242',
+    ]);
   });
 
   it('ruling-3604-server-tree: a tree moved aside that only the step’s own user may write is removed by the step, and one whose top folder is that user’s with a folder inside that others may write stays as it is and is reported', async () => {
@@ -408,7 +461,11 @@ describe("C10's root step for the vscode volume (card containers-25)", () => {
     symlinkSync(leftover, link);
     chmodSync(volume.volumeRoot, 0o555);
     try {
-      const result = await runScriptOn(volume, '4242:4242');
+      const result = await runScriptOn(volume, {
+        owner: '4242',
+        group: '4242',
+        accounts: [],
+      });
       deepStrictEqual(
         [
           result.status,
@@ -647,6 +704,7 @@ describe("C10's root step for the vscode volume (card containers-25)", () => {
           SHARED_FOLDER_4: '/vscode/extensionsCache-codium',
           SHARED_TREE: '/vscode/codium-server/bin/linux-x64/abc123',
           SHARED_LAUNCHER: 'bin/codium-server',
+          ACCOUNTS_FILE: '/etc/passwd',
         },
         {kind: 'text', text: ''},
       ],
