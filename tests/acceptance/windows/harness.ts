@@ -64,6 +64,7 @@ import {
   REMEMBERED_PAGES,
   waitUntilPageLeft,
 } from './page-list.ts';
+import {readsSetting} from './user-settings.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -2640,6 +2641,37 @@ async function userValueIn(name: string, settingId: string): Promise<unknown> {
 }
 
 /**
+ * Sets the user setting from the local window, or removes it for `undefined`: the editor's command of the write, with
+ * no wait for a window's read.
+ */
+export async function writeSetting(
+  settingId: string,
+  value: unknown,
+): Promise<void> {
+  if (value === undefined) {
+    await inWindow('local', 'acceptance.agent.removeSetting', settingId);
+  } else {
+    await inWindow('local', 'acceptance.agent.updateSetting', settingId, value);
+  }
+}
+
+/**
+ * Whether window `name` reads the user setting `settingId` as the write of `value` left it, by the `readsSetting` form
+ * of what `settingIn` reports and what the user scope holds.
+ */
+async function windowReadsSetting(
+  name: string,
+  settingId: string,
+  value: unknown,
+): Promise<boolean> {
+  return readsSetting(
+    await settingIn(name, settingId),
+    await userScopeHolds(name, settingId),
+    value,
+  );
+}
+
+/**
  * Sets the user setting from the local window, or removes it for `undefined`, and waits until `window` reads the
  * result: `undefined` would reach the agent as `null`, which the editor writes as a key with `null`, not as no key.
  */
@@ -2650,22 +2682,12 @@ export async function writeUserSetting(
   milliseconds: number,
 ): Promise<void> {
   try {
-    if (value === undefined) {
-      await inWindow('local', 'acceptance.agent.removeSetting', settingId);
-      await waitFor(
-        `${window} to read ${settingId} removed`,
-        async () => !(await userScopeHolds(window, settingId)),
-        milliseconds,
-      );
-      return;
-    }
-    await inWindow('local', 'acceptance.agent.updateSetting', settingId, value);
+    await writeSetting(settingId, value);
     await waitFor(
-      `${window} to read ${settingId} as ${JSON.stringify(value)}`,
-      async () =>
-        JSON.stringify(await settingIn(window, settingId)) ===
-          JSON.stringify(value) &&
-        (value === null || (await userScopeHolds(window, settingId))),
+      `${window} to read ${settingId} ${
+        value === undefined ? 'removed' : `as ${JSON.stringify(value)}`
+      }`,
+      async () => windowReadsSetting(window, settingId, value),
       milliseconds,
     );
   } catch (caught) {
@@ -2677,7 +2699,7 @@ export async function writeUserSetting(
       () => 'unreadable',
     );
     throw new Error(
-      `${caught instanceof Error ? caught.message : String(caught)}; the window reads ${read}, in the user scope: ${String(inUserScope)}; the user settings file holds ${JSON.stringify(readUserSettings())}`,
+      `${caught instanceof Error ? caught.message : String(caught)}; ${window} reads ${read}, in the user scope: ${String(inUserScope)}; the user settings file holds ${JSON.stringify(readUserSettings())}`,
       {cause: caught},
     );
   }
