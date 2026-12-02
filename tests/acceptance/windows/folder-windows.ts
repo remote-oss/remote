@@ -29,10 +29,8 @@ import {
 } from './harness.ts';
 import {
   OVERALL_MS,
-  OWN_BOUND_MS,
-  readBoundOf,
-  readsSetting,
-  settingPollOutcome,
+  pollSetting,
+  type SettingPollResult,
 } from './user-settings.ts';
 
 const execFileAsync = promisify(execFile);
@@ -168,9 +166,9 @@ export function writeMemoryFile(
  */
 interface settingPoll {
   name: string;
-  outcome: 'read' | 'wait' | 'drop' | 'skip' | 'deadline';
+  outcome: SettingPollResult['outcome'];
+  answered: boolean;
   form: string;
-  readCompleted: boolean;
 }
 
 /** `promise` or `null` once `milliseconds` are up, whichever is first: a read bounded by the wait's remaining time. */
@@ -220,10 +218,9 @@ function pollForm(
 }
 
 /**
- * The window `name` of the wait for the setting `settingId`, at `waitStart`, `answered` whether it completed a read
- * before: its read is the pair of `settingIn` and `userScopeHolds` bounded by the `readBoundOf` of the wait's age and
- * that answer, an unanswered window by its own answer bound and an answered one by the wait's overall deadline, its
- * outcome the `settingPollOutcome` of what it read and the two bounds, and its form what the wait names for it.
+ * The window `name` of the wait for the setting `settingId`, at `waitStart`, the window having `answered` before or not:
+ * its read is the pair of `settingIn` and `userScopeHolds` bounded by `readBoundOf`, its outcome that of `pollSetting`,
+ * and its form what the wait names for it.
  */
 async function pollSettingWindow(
   name: string,
@@ -232,49 +229,30 @@ async function pollSettingWindow(
   waitStart: number,
   answered: boolean,
 ): Promise<settingPoll> {
-  const elapsed = Date.now() - waitStart;
-  const pastOwnBound = elapsed >= OWN_BOUND_MS;
-  const pastOverall = elapsed >= OVERALL_MS;
-  const openBefore = isOpen(name);
-  if (!openBefore) {
-    return {
-      name,
-      outcome: settingPollOutcome(
-        false,
-        null,
-        false,
-        pastOwnBound,
-        pastOverall,
-      ),
-      form: '',
-      readCompleted: false,
-    };
-  }
-  const remaining = readBoundOf(elapsed, answered);
-  const report =
-    remaining <= 0
-      ? null
-      : ((await within(
-          remaining,
+  const result = await pollSetting(
+    {
+      isOpen: () => isOpen(name),
+      read: milliseconds =>
+        within(
+          milliseconds,
           Promise.all([
             settingIn(name, settingId).catch(() => 'unreadable'),
             userScopeHolds(name, settingId).catch(() => false),
           ]),
-        )) as [unknown, boolean] | null);
-  const read =
-    report === null ? null : readsSetting(report[0], report[1], value);
-  const outcome = settingPollOutcome(
-    openBefore,
-    read,
-    isOpen(name),
-    pastOwnBound,
-    pastOverall,
+        ) as Promise<[unknown, boolean] | null>,
+    },
+    value,
+    Date.now() - waitStart,
+    answered,
   );
   return {
     name,
-    outcome,
-    form: pollForm(name, settingId, outcome, report),
-    readCompleted: report !== null,
+    outcome: result.outcome,
+    answered: result.answered,
+    form:
+      result.outcome === 'drop'
+        ? ''
+        : pollForm(name, settingId, result.outcome, result.report),
   };
 }
 
@@ -297,8 +275,8 @@ export async function setUserSetting(
   let last: settingPoll[] = names.map(name => ({
     name,
     outcome: 'wait',
+    answered: false,
     form: pollForm(name, settingId, 'wait', null),
-    readCompleted: false,
   }));
   try {
     await waitFor(
@@ -312,8 +290,8 @@ export async function setUserSetting(
               ? Promise.resolve({
                   name,
                   outcome: 'skip' as const,
+                  answered: false,
                   form: pollForm(name, settingId, 'skip', null),
-                  readCompleted: false,
                 })
               : pollSettingWindow(
                   name,
@@ -325,7 +303,7 @@ export async function setUserSetting(
           ),
         );
         for (const poll of last) {
-          if (poll.readCompleted) {
+          if (poll.answered) {
             answered.add(poll.name);
           }
           if (poll.outcome === 'skip' && !skipped.has(poll.name)) {

@@ -23,21 +23,6 @@ export function readsSetting(
   );
 }
 
-/** The window's own answer bound in the wait for a setting: an open window that does not answer within it is skipped (named). */
-export const OWN_BOUND_MS = 10_000;
-
-/** The wait's overall bound: a read the overall deadline cuts is reported as cut, not as unanswered. */
-export const OVERALL_MS = 30_000;
-
-/**
- * The bound on the next read in the wait for a setting, `elapsedMs` after the wait began: an unanswered window is
- * bounded by its own answer bound, and one that has answered by the wait's overall deadline, so a window that reads
- * the old value keeps reading until it reads the value or the deadline cuts it.
- */
-export function readBoundOf(elapsedMs: number, answered: boolean): number {
-  return Math.max(0, (answered ? OVERALL_MS : OWN_BOUND_MS) - elapsedMs);
-}
-
 /**
  * What a poll of a window in a wait for a setting waits on. `openBefore` whether the window was open when the poll
  * began, `read` whether the window's read of the setting completed and what it said (`null` when it did not answer,
@@ -74,4 +59,63 @@ export function settingPollOutcome(
     return 'skip';
   }
   return 'wait';
+}
+
+/** The window's own answer bound in the wait for a setting: an open window that has not answered within it is skipped (named). */
+const OWN_BOUND_MS = 10_000;
+
+/** The wait's overall bound: a read the overall deadline cuts is reported as cut, not as unanswered. */
+export const OVERALL_MS = 30_000;
+
+/**
+ * How long the read of a window may take `elapsed` milliseconds into the wait: until its own bound while the window
+ * has not answered once, the rest of the overall bound once it has (a window that answered the old value is waited on
+ * to the overall deadline, not skipped at its own bound). None when the bound has passed.
+ */
+export function readBoundOf(elapsed: number, answered: boolean): number {
+  return Math.max(0, (answered ? OVERALL_MS : OWN_BOUND_MS) - elapsed);
+}
+
+/** What a poll of one window needs of it: whether it is open, and its read bounded by `milliseconds`, `null` when it did not complete. */
+export interface SettingPollPorts {
+  isOpen(): boolean;
+  read(milliseconds: number): Promise<[unknown, boolean] | null>;
+}
+
+/** What a poll of a window gives the wait: its outcome, whether any read of it has completed, and what the read said. */
+export interface SettingPollResult {
+  outcome: ReturnType<typeof settingPollOutcome>;
+  answered: boolean;
+  report: [unknown, boolean] | null;
+}
+
+/**
+ * The poll of a window `elapsed` milliseconds into a wait for `value`, the window having `answered` before or not: its
+ * read is bounded by `readBoundOf` and none is made when the bound has passed, its outcome is the
+ * `settingPollOutcome` of the read and of the two bounds (the window's own only while it has not answered).
+ */
+export async function pollSetting(
+  ports: SettingPollPorts,
+  value: unknown,
+  elapsed: number,
+  answered: boolean,
+): Promise<SettingPollResult> {
+  const pastOwnBound = !answered && elapsed >= OWN_BOUND_MS;
+  const pastOverall = elapsed >= OVERALL_MS;
+  const openBefore = ports.isOpen();
+  const bound = openBefore ? readBoundOf(elapsed, answered) : 0;
+  const report = bound > 0 ? await ports.read(bound) : null;
+  const read =
+    report === null ? null : readsSetting(report[0], report[1], value);
+  return {
+    outcome: settingPollOutcome(
+      openBefore,
+      read,
+      ports.isOpen(),
+      pastOwnBound,
+      pastOverall,
+    ),
+    answered: answered || report !== null,
+    report,
+  };
 }
