@@ -18,9 +18,10 @@ along. Open the **Remote Explorer** view in the side bar, and connect to a host 
 
 Remote Explorer uses editor APIs that the editor enables only for the extensions you name. Add its id to
 `enable-proposed-api` in the editor's `argv.json`, keeping any entries that are already in the list, then quit the editor
-completely and start it again. The notice that [Remote - SSH](../remote-ssh#readme) or Dev Containers shows when the
-APIs are missing has a **Configure Runtime Arguments** button that opens the right file, and it names every extension of
-this family that still needs the entry.
+completely and start it again. When the APIs are missing, Remote Explorer shows a notice of its own, with a
+**Configure Runtime Arguments** button that opens the right file. Only one extension of this family shows that notice in
+a window, and it names every extension of the family that still needs the entry, so you may see
+[Remote - SSH](../remote-ssh#readme)'s or Dev Containers' notice instead.
 
 ```json
 {
