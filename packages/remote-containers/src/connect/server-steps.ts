@@ -121,6 +121,8 @@ export interface ServerRequest {
   channel: HostChannel;
   /** The container's channel as root, for the volume's shared folders (contracts §5.2). */
   rootChannel: HostChannel;
+  /** The container's channel as `user`, a `uid:gid`, for the owner of a tree moved aside on the volume (contracts §5.2). */
+  channelAs: (user: string) => HostChannel;
   remoteUser: string;
   /** Whether the container mounts the `vscode` volume, so that the server installs into its shared tree. */
   volumeMounted: boolean;
@@ -602,7 +604,11 @@ async function installServerFiles(
           downloadBounds: CLIENT_DOWNLOAD_BOUNDS,
           temporaryToken: dependencies.newTemporaryToken(),
           verification: CONTAINERS_POLICY.verification,
-          hostFolder: host.temporaryFolder,
+          // Root stages its archive in the settled platform folder, which no other user can write, never in the user's.
+          hostFolder:
+            treeChannel === undefined
+              ? host.temporaryFolder
+              : installTree.slice(0, installTree.lastIndexOf('/')),
           cancellation,
           discardDeadlineMilliseconds: DISCARD_DEADLINE_MILLISECONDS,
         },
@@ -742,6 +748,7 @@ export async function runServerSteps(
       ? undefined
       : await prepareVolumeFolders(
           request.rootChannel,
+          request.channelAs,
           profile,
           platformName,
           logger,

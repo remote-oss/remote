@@ -342,6 +342,7 @@ async function runSteps(
   const request: ServerRequest = {
     channel,
     rootChannel: options.root ?? rootChannelOf(),
+    channelAs: () => rootChannelOf(),
     remoteUser: 'node',
     volumeMounted: options.volume ?? false,
     defaultExtensions: options.defaultExtensions ?? [],
@@ -1721,6 +1722,7 @@ describe("the server steps with the volume's root step (card containers-25)", ()
           SHARED_FOLDER_4: '/vscode/extensionsCache-fixture',
           SHARED_TREE: TREE,
           SHARED_LAUNCHER: 'bin/fixture-server',
+          ACCOUNTS_FILE: '/etc/passwd',
           VOLUME_ROOT: '/vscode',
         },
       ],
@@ -1795,6 +1797,28 @@ describe("the server steps with the volume's root step (card containers-25)", ()
         scriptsOf(channel).filter(isInstall),
       ],
       ['started', true, true, true, []],
+    );
+  });
+
+  it('#3700: root’s install stages the archive in the settled platform folder, not the user’s temporary folder, and is given its hash', async () => {
+    const channel = channelOf({volume: true});
+    const root = rootChannelOf();
+    await runSteps(channel, {volume: true, root});
+    const [installed] = scriptsOf(root).filter(isInstall);
+    deepStrictEqual(
+      [
+        root.calls.flatMap(call =>
+          call.operation === 'copyToHost'
+            ? [
+                call.request.remotePath.startsWith(
+                  `${TREE.slice(0, TREE.lastIndexOf('/'))}/server-`,
+                ),
+              ]
+            : [],
+        ),
+        /ARCHIVE_SHA256='[0-9a-f]+'/.test(installed ?? ''),
+      ],
+      [[true], true],
     );
   });
 

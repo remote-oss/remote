@@ -563,6 +563,30 @@ describe('containerLifecycleOf', () => {
     );
   });
 
+  it('F-0416 AC-41: a request whose id update defaults to off gives up a target with that default, and one with none gives up a target without it', async () => {
+    function engine(): EngineHost {
+      return scriptedEngine({
+        ...EMPTY_LISTING,
+        [`inspect --type container ${NEW}`]: [
+          ran(inspected([[NEW, 'running']])),
+        ],
+      });
+    }
+    const off = await prepared(engine(), fakeBridge(), undefined, {
+      ...REQUEST,
+      updateRemoteUserUidDefault: 'off',
+    });
+    const none = await prepared(engine());
+    deepStrictEqual(
+      [
+        off.bridge.ups[0]?.target.updateRemoteUserUidDefault,
+        none.bridge.ups[0] !== undefined &&
+          'updateRemoteUserUidDefault' in none.bridge.ups[0].target,
+      ],
+      ['off', false],
+    );
+  });
+
   it('uses a running container of the pair and reports it as not created', async () => {
     const result = await prepared(runningPairEngine());
     deepStrictEqual(result.outcome, {
