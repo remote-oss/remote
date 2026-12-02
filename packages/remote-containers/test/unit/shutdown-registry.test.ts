@@ -770,7 +770,7 @@ describe('the shutdown registry, the Compose stop (card containers-144)', () => 
       [runs, world.running()],
       [
         [
-          '10s ps --filter label=com.docker.compose.project=proj --format {{.ID}}\t{{.Label "com.docker.compose.service"}}',
+          '10s ps --no-trunc --filter label=com.docker.compose.project=proj --format {{.ID}}\t{{.Label "com.docker.compose.service"}}',
           '10s kill a1',
           '10s kill d1',
         ],
@@ -892,7 +892,22 @@ describe('the shutdown registry, the Compose stop (card containers-144)', () => 
     return seen;
   }
 
-  it('F-0417 AC-15 (reading-1912-primary-in-use): an attach window on the primary container makes the close stop nothing, and the last close of the project stops what it skipped', async () => {
+  /** The services running after window 1's close, and after window 2's close that follows it. */
+  async function runningAfterEach(
+    world: ReturnType<typeof project>,
+    registry: ShutdownRegistry,
+    advance: (milliseconds: number) => Promise<void>,
+  ): Promise<string[][]> {
+    const seen: string[][] = [];
+    for (const live of [[2], []]) {
+      registry.leasesChanged(live);
+      await advance(CHECK_MILLISECONDS);
+      seen.push(world.running());
+    }
+    return seen;
+  }
+
+  it('F-0417 AC-15, BR-7: an attach window on the primary and a window whose scope names db keep both up; the project’s last close stops what was left', async () => {
     deepStrictEqual(await attachScene('a1'), [
       ['app', 'db'],
       ['app', 'db'],
@@ -900,22 +915,53 @@ describe('the shutdown registry, the Compose stop (card containers-144)', () => 
     ]);
   });
 
+  it('F-0417 AC-15, BR-7: an attach window on the primary keeps the primary up while the close kills every other container of the scope, and the attach window’s later close stops nothing', async () => {
+    const world = project(APP_AND_DB);
+    const {registry, advance} = scene(world.answer);
+    composeConnect(registry, 1, 'a', ['app', 'db'], {containerId: 'a1'});
+    connect(registry, 2, 'attached', OTHER_IDENTITY, {
+      containerId: 'a1',
+      action: 'none',
+    });
+    deepStrictEqual(await runningAfterEach(world, registry, advance), [
+      ['app'],
+      ['app'],
+    ]);
+  });
+
+  it('F-0417 AC-15: the project’s containers are listed with their whole ids, as the windows tell them, so a window’s container is told from the rest', async () => {
+    const world = project(APP_AND_DB);
+    const asked: string[][] = [];
+    const {registry, advance} = scene(argv => {
+      asked.push([...argv]);
+      return world.answer(argv);
+    });
+    composeConnect(registry, 1, 'a', ['app', 'db']);
+    registry.leasesChanged([]);
+    await advance(CHECK_MILLISECONDS);
+    const listings = asked.filter(argv => argv[0] === 'ps');
+    deepStrictEqual(
+      [
+        listings.length > 0,
+        listings.every(argv => argv.includes('--no-trunc')),
+      ],
+      [true, true],
+    );
+  });
+
   it('F-0417 AC-15: an attach window on a container that is not the primary keeps only that container up', async () => {
     deepStrictEqual(await attachScene('d1'), [['db'], ['db'], []]);
   });
 
-  it('F-0417 AC-15, AC-16 (reading-1912-primary-in-use): a second window on the same primary service makes the first close stop nothing, and the last close stops the whole scope', async () => {
+  it('F-0417 BR-7: a second window on the same primary service keeps the primary up while the first close kills db, and the last close kills the primary', async () => {
     const world = project(APP_AND_DB);
     const {registry, advance} = scene(world.answer);
     composeConnect(registry, 1, 'a', ['app', 'db'], {containerId: 'a1'});
     composeConnect(registry, 2, 'b', ['app'], {containerId: 'a1'});
-    const seen: string[][] = [];
-    for (const live of [[2], []]) {
-      registry.leasesChanged(live);
-      await advance(CHECK_MILLISECONDS);
-      seen.push(world.running());
-    }
-    deepStrictEqual(seen, [['app', 'db'], []]);
+    deepStrictEqual(await runningAfterEach(world, registry, advance), [
+      ['app'],
+      [],
+    ]);
   });
 
   /** The services running after a window of `app` and `db` ends while a reloaded window of the same folder, on `engine`, has not yet said which project it holds. */
