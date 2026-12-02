@@ -423,6 +423,65 @@ describe('F-0416 users and the UID image (card containers-42)', function () {
     }
   });
 
+  it('F-0416 AC-51 (u51): off Linux a mismatched remoteUser keeps its own ids, no -uid image is made, the container runs from the plain image and the account creates files in the workspace folder, which is root-owned and world-writable on Windows', async function () {
+    if (userIdSyncs()) {
+      this.skip();
+    }
+    const folder = dockerfileFolder(
+      'c42-no-uid-forms',
+      accountLines('tester', OTHER_ID),
+      {remoteUser: 'tester'},
+    );
+    try {
+      const name = await reopened(folder);
+      const containerId = await containerOf(folder);
+      const workspace = `/workspaces/${path.basename(folder)}`;
+      const image = await docker(
+        'inspect',
+        '-f',
+        '{{.Config.Image}}',
+        containerId,
+      );
+      const created = await docker(
+        'exec',
+        '--user',
+        'tester',
+        containerId,
+        'sh',
+        '-c',
+        `touch ${workspace}/u51-created && echo created`,
+      );
+      const folderState = await docker(
+        'exec',
+        containerId,
+        'stat',
+        '-c',
+        '%u:%g %a',
+        workspace,
+      );
+      await closeWindow(name);
+      deepStrictEqual(
+        {
+          uidImages: await uidImagesOf(folder),
+          plainImage: !image.endsWith('-uid'),
+          accountIds: await idsOf(containerId, 'tester'),
+          created,
+          folderState: process.platform === 'win32' ? folderState : undefined,
+        },
+        {
+          uidImages: [],
+          plainImage: true,
+          accountIds: `${String(OTHER_ID)}:${String(OTHER_ID)}`,
+          created: 'created',
+          folderState: process.platform === 'win32' ? '0:0 777' : undefined,
+        },
+      );
+    } finally {
+      await removeContainers(folder);
+      await removeImages(folder);
+    }
+  });
+
   it('F-0416 AC-8 (u8): host ids another account already uses leave the remoteUser’s ids alone, with no notification', async () => {
     const taken =
       HOST_ACCOUNT === 'node' ? '' : accountLines('squatter', HOST_UID);
