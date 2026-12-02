@@ -14,11 +14,38 @@ This extension is under development; its features arrive in coming releases.
 Remote Explorer comes with [Remote - SSH](../remote-ssh#readme), so installing that extension from Open VSX brings it
 along. Open the **Remote Explorer** view in the side bar, and connect to a host from its row.
 
+## The proposed API
+
+Remote Explorer uses editor APIs that the editor enables only for the extensions you name. Add its id to
+`enable-proposed-api` in the editor's `argv.json`, keeping any entries that are already in the list, then quit the editor
+completely and start it again. The notice that [Remote - SSH](../remote-ssh#readme) or Dev Containers shows when the
+APIs are missing has a **Configure Runtime Arguments** button that opens the right file, and it names every extension of
+this family that still needs the entry.
+
+```json
+{
+  "enable-proposed-api": [
+    "remote-oss.remote-explorer"
+  ]
+}
+```
+
+If you use Remote - SSH too, its id goes in the same list: its page has an example with both.
+
+Each editor keeps its own `argv.json`, in its data folder under your home folder (`%USERPROFILE%` on Windows):
+
+| Editor | The file |
+|---|---|
+| VS Code | `~/.vscode/argv.json` |
+| VS Code Insiders | `~/.vscode-insiders/argv.json` |
+| VSCodium | `~/.vscode-oss/argv.json` |
+| VSCodium Insiders | `~/.vscodium-insiders/argv.json` |
+
 ## Good to know
 
 - Remote Explorer collects no telemetry.
-- Running it beside another Remote Explorer extension isn't supported: when one is installed and enabled, this one
-  stands down and shows a warning.
+- Running it beside another publisher's Remote Explorer extension isn't supported: when that one is enabled, this one
+  steps aside and shows a warning.
 - Extension packs that list another Remote Explorer extension don't install this one. Install it directly.
 
 ## License
