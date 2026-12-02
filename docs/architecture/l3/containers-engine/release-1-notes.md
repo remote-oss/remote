@@ -92,6 +92,13 @@ the rulings stays here.
     question on remote-oss/remote-containers#34). Rows: `ruling-1591-no-partials` (AC-21), `ruling-1591-no-leftovers`
     (AC-23).
 
+- **"Learn More" in the dialog that says the container doesn't meet the server's requirements opens our own
+  requirements page, and "Open Documentation" opens our own documentation page.**
+  - F-0503 AC-48 has "Learn More" open the reference's old-Linux FAQ and "Open Documentation" its resolve-failed page,
+    both `aka.ms` addresses; the pick and the disconnected status it leaves are the ones the row proves. Ours opens
+    the requirements section of our README and our documentation instead (athena on #892, ruling 2; R-31, ADR-0008).
+    Rows: `c163-requirements-learn-more`.
+
 - **Add Files..., Add Dev Container Configuration Files... and Open Container Configuration File name a virtual
   folder in a saved workspace as the problem.** In a saved workspace whose first folder is not on the local file
   system, the reference reads the workspace file through that folder and reports "Problems loading workspace file";

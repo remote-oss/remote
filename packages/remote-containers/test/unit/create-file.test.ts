@@ -127,11 +127,15 @@ describe('the Add Dev Container Configuration Files command (card containers-80)
     deepStrictEqual(scene.calls, ['wizard /w/p', 'offerReopen folder']);
   });
 
+  const criterionOf = {
+    cancelled: 'F-0801 AC-3',
+    failed: 'F-0801 AC-36',
+  };
   for (const outcome of [
     {kind: 'cancelled'},
     {kind: 'failed', detail: 'x'},
   ] as const) {
-    it(`F-0801 AC-19: a wizard that ended ${outcome.kind} opens nothing and offers nothing`, async () => {
+    it(`${criterionOf[outcome.kind]}: a wizard that ended ${outcome.kind} opens nothing and offers nothing`, async () => {
       const scene = sceneOf(outcome);
       await createDevContainerFile(scene.ports)();
       deepStrictEqual(scene.calls, ['wizard /w/p']);
