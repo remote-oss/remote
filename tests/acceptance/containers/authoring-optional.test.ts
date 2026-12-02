@@ -54,6 +54,7 @@ import {
   withWindow,
   writtenToStore,
 } from '../windows/authoring-support.ts';
+import {dockerObjects} from './resolve-support.ts';
 
 /** The windows that are open now. */
 function openWindows(): string[] {
@@ -274,6 +275,7 @@ describe('Optional Files/Directories in the wizard (card containers-90)', functi
       await pressQuickPickOk(window);
       await screenWith(window, FEATURES_PLACEHOLDER);
       await toggleQuickPickRow(window, 'Lab Plain');
+      const before = await dockerObjects();
       const seen = [];
       for (const method of ['button', 'keys'] as const) {
         await pressQuickPickTitleButton(window, 'Finish');
@@ -293,7 +295,7 @@ describe('Optional Files/Directories in the wizard (card containers-90)', functi
         await screenWith(window, FEATURES_PLACEHOLDER);
       }
       deepStrictEqual(
-        [seen, filesIn(folder)],
+        [seen, filesIn(folder), (await dockerObjects()) === before],
         [
           [
             [{label: 'Lab Plain, remote-oss-run', checked: true}],
@@ -302,6 +304,7 @@ describe('Optional Files/Directories in the wizard (card containers-90)', functi
             '0 Selected',
           ],
           [],
+          true,
         ],
       );
     });
@@ -312,6 +315,7 @@ describe('Optional Files/Directories in the wizard (card containers-90)', functi
       await startedWith(window, 'paths-bare-lab');
       await screenWith(window, FEATURES_PLACEHOLDER);
       await toggleQuickPickRow(window, 'Lab Plain');
+      const before = await dockerObjects();
       await pressQuickPickTitleButton(window, 'Finish');
       await screenWith(window, OPTIONAL_PLACEHOLDER);
       await toggleQuickPickRow(window, 'delta.txt');
@@ -324,26 +328,40 @@ describe('Optional Files/Directories in the wizard (card containers-90)', functi
       await screenWith(window, OPTIONAL_PLACEHOLDER);
       const counter = (await quickPickChrome(window)).counter;
       deepStrictEqual(
-        [checks, counter, filesIn(folder)],
+        [checks, counter, filesIn(folder), (await dockerObjects()) === before],
         [
           [{label: 'Lab Plain, remote-oss-run', checked: true}],
           '0 Selected',
           [],
+          true,
         ],
       );
     });
   });
 
   it('F-0805 AC-10, F-0801 AC-42 (escape-all): Escape on the screen does not cancel: every entry and the base configuration are written, and the reopen notification shows', async () => {
-    await withWindow('o90-escape', {}, async (window, folder) => {
-      await toOptionalScreen(window);
-      await toggleQuickPickRow(window, 'alpha.txt');
-      await pressEscape(window);
-      deepStrictEqual(
-        await writtenFiles(window, folder),
-        [BASE, ...ALL_OPTIONAL].sort(),
+    const toggled: ReadonlyArray<readonly string[]> = [
+      [],
+      ['alpha.txt'],
+      [...ALL_OPTIONAL],
+    ];
+    for (const [index, entries] of toggled.entries()) {
+      await withWindow(
+        `o90-escape-${String(index)}`,
+        {},
+        async (window, folder) => {
+          await toOptionalScreen(window);
+          for (const entry of entries) {
+            await toggleQuickPickRow(window, entry);
+          }
+          await pressEscape(window);
+          deepStrictEqual(
+            await writtenFiles(window, folder),
+            [BASE, ...ALL_OPTIONAL].sort(),
+          );
+        },
       );
-    });
+    }
   });
 
   it('F-0805 AC-10 (escape-user-data): Escape in the user data branch does not cancel: every entry and the base configuration are written to the slot beside its marker, the workspace stays empty, and the stored reopen notice appears', async () => {
