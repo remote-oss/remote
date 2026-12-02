@@ -340,6 +340,76 @@ describe('the leftover close on the display (card #3210)', () => {
     );
   });
 
+  /** The windows of a pass whose display shows `title` for window `3` at its first read of the windows and `later` at every read after it. */
+  async function retitledPass(title: string, later: string): Promise<string[]> {
+    const table = new Map<string, DisplayWindow>([
+      ['1', displayWindowOf('[]', '42', true)],
+    ]);
+    const {closed, step} = stepOf(table, '42', []);
+    await maintenance.closeLeftoverWindows(step);
+    table.set('3', displayWindowOf(title, '42', true));
+    let reads = 0;
+    await maintenance.closeLeftoverWindows({
+      ...step,
+      windows: async () => {
+        reads += 1;
+        const listed = await step.windows();
+        return reads === 1
+          ? listed
+          : listed.map(each =>
+              each.id === '3' ? {...each, name: later} : each,
+            );
+      },
+    });
+    return closed;
+  }
+
+  it('judges a window by its title at the second read of the windows: one whose title applied after the first read is no leftover (card #3722)', async () => {
+    deepStrictEqual(
+      [
+        await retitledPass('Welcome - VSCodium - Insiders', '[]'),
+        await retitledPass(
+          'Welcome - VSCodium - Insiders',
+          'Welcome - VSCodium - Insiders',
+        ),
+      ],
+      [[], ['3']],
+    );
+  });
+
+  it('leaves to the next pass a window whose title changed between the two reads, whichever skip its new title meets (card #3722)', async () => {
+    deepStrictEqual(
+      await retitledPass(
+        'VSCodium - Insiders',
+        'file.ts - VSCodium - Insiders',
+      ),
+      [],
+    );
+  });
+
+  it('leaves to the next pass a window that came in between the two reads, and closes it then (card #3722)', async () => {
+    const table = new Map<string, DisplayWindow>([
+      ['1', displayWindowOf('[]', '42', true)],
+    ]);
+    const {closed, step} = stepOf(table, '42', []);
+    await maintenance.closeLeftoverWindows(step);
+    let reads = 0;
+    const late: DisplayStep = {
+      ...step,
+      windows: async () => {
+        reads += 1;
+        if (reads === 2) {
+          table.set('3', displayWindowOf('VSCodium - Insiders', '42', true));
+        }
+        return step.windows();
+      },
+    };
+    await maintenance.closeLeftoverWindows(late);
+    const afterFirst = [...closed];
+    await maintenance.closeLeftoverWindows(step);
+    deepStrictEqual([afterFirst, closed], [[], ['3']]);
+  });
+
   it('closes nothing in a pass that cannot tell an open agent\u2019s page, whatever windows the display holds (card #3722)', async () => {
     deepStrictEqual(
       await passesOf(

@@ -512,7 +512,9 @@ async function closeUnownedDisplayWindows(step: DisplayStep): Promise<void> {
     return;
   }
   const names = windowNames();
-  const windows = await step.windows();
+  const seenBefore = new Map(
+    (await step.windows()).map(each => [each.id, each.name]),
+  );
   const live = await step.liveTitles();
   if (live === undefined) {
     if (!unknownTold) {
@@ -523,11 +525,18 @@ async function closeUnownedDisplayWindows(step: DisplayStep): Promise<void> {
     }
     return;
   }
+  // The windows are read again once the live titles are: a window whose title applied between the two reads (a reload
+  // ends with the editor's default title, then the setting's) is judged by the second title, and a window that changed
+  // or came in between is left to the next pass.
+  const windows = await step.windows();
   // The launch found the display as it held it before any row ran: a window of the launch, titled or not, is never a row's
   // to close, and only a later pass closes a top-level a row has left since.
   settledWindows ??= new Set(windows.map(each => each.id));
   for (const window of windows) {
     if (!window.managed) {
+      continue;
+    }
+    if (seenBefore.get(window.id) !== window.name) {
       continue;
     }
     // The launch's folder-less windows own the title its window.title setting gives them, and among them the suite's own window,
