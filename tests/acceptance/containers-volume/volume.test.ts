@@ -394,7 +394,7 @@ describe("C10's root step for the vscode volume (card containers-25)", function 
     }
   });
 
-  it('ruling-3604-server-tree (v4): a volume as 0.1.0 left it, its folders open to every user and the commit folder the remote user’s, is repaired: the folders become root’s, the cache 1777, and the commit folder is moved aside unrun and installed again by root', async () => {
+  it('ruling-3604-server-tree (v4): a volume as 0.1.0 left it, its folders open to every user and the commit folder the remote user’s, is repaired: the folders become root’s, the cache 1777, and the commit folder is moved aside unrun, removed, and installed again by root', async () => {
     await clearVolume();
     const {applicationName, commit, serverApplicationName} = productOf();
     const serverFolder = serverFolderOf();
@@ -456,7 +456,7 @@ describe("C10's root step for the vscode volume (card containers-25)", function 
             `${tree} root 755`,
             `${cache} root 1777`,
           ],
-          besides: [commit, `${commit}_replaced.<pid>`],
+          besides: [commit],
           plantedRun: 'not-run',
           logged: [
             `the volume's shared folders were made root’s and closed to other users: ${serverFolder}, ${serverFolder}/bin, ${platformFolder}, ${cache}`,
@@ -594,7 +594,7 @@ describe("C10's root step for the vscode volume (card containers-25)", function 
     return installed;
   }
 
-  it('ruling-3604-server-tree (s25): a commit folder with only a stray file in it is moved aside and installed again, and the window connects', async () => {
+  it('ruling-3604-server-tree (s25): a commit folder with only a stray file in it is moved aside, removed and installed again, and the window connects', async () => {
     const installed = await populate('volume-seed');
     const [platform = '', commit = ''] = installed.split('/');
     const commitFolder = `${serverFolderOf()}/bin/${installed}`;
@@ -616,7 +616,7 @@ describe("C10's root step for the vscode volume (card containers-25)", function 
         },
         {
           remoteName: 'dev-container',
-          besides: [commit, `${commit}_replaced.<pid>`],
+          besides: [commit],
         },
       );
     } finally {
