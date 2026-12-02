@@ -65,6 +65,19 @@ async function repositoriesStarting(prefix: string): Promise<string[]> {
     .sort();
 }
 
+/** The layer digests of `imageTag`, in image order. */
+async function layersOf(imageTag: string): Promise<string[]> {
+  return (
+    await docker(
+      'image',
+      'inspect',
+      '-f',
+      '{{range .RootFS.Layers}}{{.}} {{end}}',
+      imageTag,
+    )
+  ).split(' ');
+}
+
 /** The part of a `vsc-` tag that names `folder`: its base name in lower case, with what Docker does not take dropped. */
 function nameOf(folder: string): string {
   return path
@@ -255,13 +268,8 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
         firstId,
       );
       const uidTag = `${tagOf(imageFolder)}-uid`;
-      const uidBase = await docker(
-        'image',
-        'inspect',
-        '-f',
-        '{{.Config.Image}}',
-        uidTag,
-      );
+      const baseLayers = await layersOf(nonRoot);
+      const uidLayers = await layersOf(uidTag);
       await closeWindow(first);
       const second = await openFolderWindow(builtFolder);
       await reopenInContainer(second);
@@ -277,10 +285,15 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
       );
       await closeWindow(second);
       deepStrictEqual(
-        [imageRun, uidBase, builtRun, builtImages],
+        [
+          imageRun,
+          baseLayers.every(layer => uidLayers.includes(layer)),
+          builtRun,
+          builtImages,
+        ],
         [
           uidTag,
-          nonRoot,
+          true,
           `${tagOf(builtFolder)}-uid`,
           [tagOf(builtFolder), `${tagOf(builtFolder)}-uid`],
         ],
