@@ -11,7 +11,7 @@
  * of its long form. Every other request, and the upgraded streams of attach, exec and BuildKit, pass through unchanged.
  */
 
-import {realpathSync, writeFileSync} from 'node:fs';
+import {writeFileSync} from 'node:fs';
 import {
   createServer,
   type IncomingMessage,
@@ -21,10 +21,13 @@ import {
 import {type AddressInfo, connect, type Socket} from 'node:net';
 import {pipeline} from 'node:stream';
 import {buffer} from 'node:stream/consumers';
+import {
+  DRIVE_PATH,
+  distroPathOf,
+  longPath,
+  longPathOfDrive,
+} from './engine-paths.ts';
 import {isMainModule, messageOf} from './repository.ts';
-
-/** A path on a Windows drive, `C:\…` or `c:/…`. */
-const DRIVE_PATH = /^[A-Za-z]:[\\/]/;
 
 /** The engine API's container create, with or without a version prefix. */
 const CREATE_PATH = /^\/(v[0-9.]+\/)?containers\/create(\?|$)/;
@@ -54,34 +57,6 @@ export type CreateReading =
 export interface StandIn {
   readonly address: string;
   close(): Promise<void>;
-}
-
-/** The long form of `source` on this machine (`RUNNER~1` spelled out), or `source` itself when it does not exist. */
-export function longPath(source: string): string {
-  try {
-    return realpathSync.native(source);
-  } catch {
-    return source;
-  }
-}
-
-/** The distro's `/mnt/<drive>/…` path of the long form of `source`, a Windows drive path. */
-function longPathOfDrive(
-  source: string,
-  longPathOf: (source: string) => string,
-): string {
-  const long = longPathOf(source);
-  return `/mnt/${long.charAt(0).toLowerCase()}${long.slice(2).replaceAll('\\', '/')}`;
-}
-
-/** The distro's `/mnt/<drive>/…` path of a Windows drive path's long form, or undefined for any other path. */
-export function distroPathOf(
-  source: string,
-  longPathOf: (source: string) => string,
-): string | undefined {
-  return DRIVE_PATH.test(source)
-    ? longPathOfDrive(source, longPathOf)
-    : undefined;
 }
 
 /**
