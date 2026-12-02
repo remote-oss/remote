@@ -38,6 +38,7 @@
     "../tests/acceptance/windows/page-protocol.ts",
     "../tests/acceptance/windows/renderer.ts",
     "../tests/acceptance/windows/close-dismissal.ts",
+    "../tests/acceptance/containers-cli/launch-record.ts",
     "../tests/acceptance/windows/command-text.ts",
     "../tests/acceptance/windows/editor-folder.ts",
     "../tests/acceptance/windows/own-extensions.ts",
