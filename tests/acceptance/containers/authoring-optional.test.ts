@@ -69,6 +69,9 @@ const BASE = '.devcontainer/devcontainer.json';
 
 const ALL_OPTIONAL = ['alpha.txt', 'docs/a.md', 'docs/sub/b.md', 'zeta.txt'];
 
+/** The optional screen's rows, as the template names them. */
+const ROW_LABELS = ['alpha.txt', 'docs/*', 'zeta.txt'];
+
 const STORED_MARKER = '.devcontainer/.devcontainer-internal.json';
 
 const STORED_NOTICE_START =
@@ -218,7 +221,7 @@ describe('Optional Files/Directories in the wizard (card containers-90)', functi
   it('F-0805 AC-6 (boilerplate): with every entry checked, README.md, NOTES.md and devcontainer-template.json are not written', async () => {
     await withWindow('o90-boilerplate', {}, async (window, folder) => {
       await toOptionalScreen(window);
-      for (const label of ['zeta.txt', 'docs/*', 'alpha.txt']) {
+      for (const label of ROW_LABELS) {
         await toggleQuickPickRow(window, label);
       }
       await pressQuickPickOk(window);
@@ -242,7 +245,7 @@ describe('Optional Files/Directories in the wizard (card containers-90)', functi
       await screenWith(window, FEATURES_PLACEHOLDER);
       await pressQuickPickTitleButton(window, 'Finish');
       await screenWith(window, OPTIONAL_PLACEHOLDER);
-      for (const label of ['zeta.txt', 'docs/*', 'alpha.txt']) {
+      for (const label of ROW_LABELS) {
         await toggleQuickPickRow(window, label);
       }
       await pressQuickPickOk(window);
@@ -343,7 +346,7 @@ describe('Optional Files/Directories in the wizard (card containers-90)', functi
     const toggled: ReadonlyArray<readonly string[]> = [
       [],
       ['alpha.txt'],
-      [...ALL_OPTIONAL],
+      [...ROW_LABELS],
     ];
     for (const [index, entries] of toggled.entries()) {
       await withWindow(
