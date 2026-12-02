@@ -67,6 +67,22 @@ function windowClassOf(windowId: string): string {
   }
 }
 
+/** The X window `id`'s _NET_WM_PID, read at once, none while the display gives it none. */
+export function windowPidSyncOf(windowId: string): string | undefined {
+  try {
+    const windowPid = driveSync('getwindowpid', windowId);
+    return windowPid === '' ? undefined : windowPid;
+  } catch (caught) {
+    // `xdotool getwindowpid` exits with 1 when the window holds no _NET_WM_PID, and a display that cannot be reached
+    // fails the same way: both are no answers, and a driver that fails otherwise is an error.
+    const error = caught as {code?: unknown; status?: unknown};
+    if (error.status === 1 || error.code === 'ENOENT') {
+      return undefined;
+    }
+    throw caught;
+  }
+}
+
 /** A key driver over the harness display: the harness installs `xdotool`, and a test stands a stand-in in its place. */
 export type KeyDriver = typeof drive;
 
