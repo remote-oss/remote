@@ -311,7 +311,6 @@ export function createServerSteps(
     );
   }
 
-  /** The CLI archive's address, which a CLI plan always comes with: asking for it before such a plan is a defect. */
   /** The hosts the user adds in `remote.SSH.serverDownloadRedirectHosts`, read when a download needs them. */
   function redirectSetting(): RedirectSetting {
     return {
@@ -336,6 +335,7 @@ export function createServerSteps(
     }
   }
 
+  /** The CLI archive's address, which a CLI plan always comes with: asking for it before such a plan is a defect. */
   function plannedCliAddress(): string {
     if (cliAddress === undefined) {
       throw new Error('a CLI step ran before a CLI plan');

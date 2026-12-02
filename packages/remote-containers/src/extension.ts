@@ -112,7 +112,7 @@ import {
   registerContainerResolver,
   RESOLVER_EDITOR_OPTIONS,
 } from './connect/register-connector.ts';
-import {runServerSteps} from './connect/server-steps.ts';
+import {redirectHostsOf, runServerSteps} from './connect/server-steps.ts';
 import {folderDialogOptions} from './open/folder-dialog.ts';
 import {reopenOriginHandlersOf} from './open/reopen-origin.ts';
 import {
@@ -2627,9 +2627,7 @@ export async function activate(
           serverDownloadFolder: configuration.get(
             settings.serverDownloadFolder.id,
           ),
-          serverDownloadRedirectHosts: configuration.inspect(
-            settings.serverDownloadRedirectHosts.id,
-          )?.globalValue,
+          serverDownloadRedirectHosts: redirectHostsOf(configuration),
           cacheVolume: () =>
             cacheVolumeOf(
               configuration.inspect(settings.cacheVolume.id)?.globalValue,
