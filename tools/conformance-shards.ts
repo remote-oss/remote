@@ -127,11 +127,11 @@ export interface CaseOutcome {
 
 /**
  * One shard's `summary.json`, as the runner writes it at the shard's end; or, for a shard its job's time limit cut,
- * the outcomes of its cases' own result files and `cut`, its folder.
+ * the outcomes of its cases' own result files and `cutFolder`, its folder.
  */
 export interface ShardSummary {
   readonly cases: Readonly<Record<string, CaseOutcome>>;
-  readonly cut?: string;
+  readonly cutFolder?: string;
 }
 
 /** A failed or not-comparable case and its first difference. */
@@ -145,7 +145,7 @@ export interface FailingCase {
 export interface Merged {
   readonly counts: Readonly<Record<string, Readonly<Record<string, number>>>>;
   readonly failing: readonly FailingCase[];
-  readonly cut: readonly string[];
+  readonly cutShards: readonly string[];
   readonly passed: boolean;
 }
 
@@ -186,14 +186,14 @@ export function merge(
     }
   }
   failing.sort((left, right) => left.name.localeCompare(right.name));
-  const cut = summaries.flatMap(summary =>
-    summary.cut === undefined ? [] : [summary.cut],
+  const cutShards = summaries.flatMap(summary =>
+    summary.cutFolder === undefined ? [] : [summary.cutFolder],
   );
   return {
     counts,
     failing,
-    cut,
-    passed: applied > 0 && failing.length === 0 && cut.length === 0,
+    cutShards,
+    passed: applied > 0 && failing.length === 0 && cutShards.length === 0,
   };
 }
 
@@ -218,10 +218,10 @@ export function markdown(merged: Merged): string {
       );
     }
   }
-  if (merged.cut.length > 0) {
+  if (merged.cutShards.length > 0) {
     lines.push(
       '',
-      `**Cut before their end:** ${merged.cut.join(', ')}. Their finished cases are counted above; the rest never ran.`,
+      `**Cut before their end:** ${merged.cutShards.join(', ')}. Their finished cases are counted above; the rest never ran.`,
     );
   }
   lines.push('', merged.passed ? '**Result: pass**' : '**Result: fail**');
@@ -257,9 +257,10 @@ function cutSummary(root: string, folder: string): ShardSummary {
   const cases: Record<string, CaseOutcome> = {};
   for (const file of readdirSync(folder).filter(name => CASE_FILE.test(name))) {
     try {
-      const outcome = JSON.parse(
-        readFileSync(join(folder, file), 'utf8'),
-      ) as {result?: string; reason?: string | null};
+      const outcome = JSON.parse(readFileSync(join(folder, file), 'utf8')) as {
+        result?: string;
+        reason?: string | null;
+      };
       cases[file.slice(0, -5)] = {
         result: outcome.result ?? 'fail',
         reason: outcome.reason ?? null,
@@ -271,7 +272,7 @@ function cutSummary(root: string, folder: string): ShardSummary {
       };
     }
   }
-  return {cases, cut: relative(root, folder)};
+  return {cases, cutFolder: relative(root, folder)};
 }
 
 /** The first mismatch line of a case's own result file in `folder`, or empty. */

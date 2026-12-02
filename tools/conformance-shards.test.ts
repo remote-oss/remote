@@ -223,7 +223,7 @@ describe('the conformance replay workflow', () => {
           failing: [
             {name: 'F-0409-AC5-2', result: 'fail', first: '/labels: a | b'},
           ],
-          cut: [],
+          cutShards: [],
           passed: false,
         },
         [
@@ -359,16 +359,20 @@ describe('the conformance replay workflow', () => {
         'results-a/one-suite/summary.json',
         JSON.stringify({cases: {'F-0201-AC1-1': {result: 'pass'}}}),
       );
-      const cut = 'results-b/two-suite';
-      writeUnder(root, `${cut}/F-0201-AC1-2.json`, '{"result": "pass"}');
+      const cutFolder = 'results-b/two-suite';
+      writeUnder(root, `${cutFolder}/F-0201-AC1-2.json`, '{"result": "pass"}');
       writeUnder(
         root,
-        `${cut}/F-0409-AC5-1.json`,
-        JSON.stringify({result: 'fail', reason: 'timed out', mismatches: ['/x']}),
+        `${cutFolder}/F-0409-AC5-1.json`,
+        JSON.stringify({
+          result: 'fail',
+          reason: 'timed out',
+          mismatches: ['/x'],
+        }),
       );
-      writeUnder(root, `${cut}/F-0409-AC5-2.json`, '{}');
-      writeUnder(root, `${cut}/F-0409-AC5-3.json`, '{not json');
-      writeUnder(root, `${cut}/F-0409-AC5-3.log`, '');
+      writeUnder(root, `${cutFolder}/F-0409-AC5-2.json`, '{}');
+      writeUnder(root, `${cutFolder}/F-0409-AC5-3.json`, '{not json');
+      writeUnder(root, `${cutFolder}/F-0409-AC5-3.log`, '');
       return mergeFolder(root);
     });
     deepStrictEqual(
@@ -385,7 +389,7 @@ describe('the conformance replay workflow', () => {
               first: 'its result file is not JSON',
             },
           ],
-          cut: [join('results-b', 'two-suite')],
+          cutShards: [join('results-b', 'two-suite')],
           passed: false,
         },
         [
@@ -399,8 +403,10 @@ describe('the conformance replay workflow', () => {
 
   it('#3696: a run with every case passing but a cut shard fails', () => {
     deepStrictEqual(
-      merge([{cases: {'F-0201-AC1-1': {result: 'pass'}}, cut: 'results-b'}], () => '')
-        .passed,
+      merge(
+        [{cases: {'F-0201-AC1-1': {result: 'pass'}}, cutFolder: 'results-b'}],
+        () => '',
+      ).passed,
       false,
     );
   });
