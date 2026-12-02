@@ -11,7 +11,8 @@ the rulings stays here.
 
 - **"Open Setting" in the dialog that says the server has no download source opens your user settings file at the
   setting**, not the Settings editor. Nothing is written to the file.
-  - F-3902 AC-9, which the family shares, describes the Settings editor on the User tab. The Settings editor can't
+  - F-3902 AC-9, which the family shares, and F-0503 AC-37, for the dialog of no download source in a dev container
+    window, describe the Settings editor on the User tab. The Settings editor can't
     open in a window whose remote authority did not resolve (measured on VS Code 1.139.1 and VSCodium); the settings
     file opens there (athena on #737; spec question on remote-oss/remote-ssh#79). Rows: `ruling-ac9-json`.
 

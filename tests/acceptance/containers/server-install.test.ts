@@ -354,7 +354,7 @@ describe('F-0503 server install (card containers-41)', function () {
     }
   });
 
-  it('F-0503 AC-52 (s-telemetry): the server runs with telemetry-level off on a volume miss, on a volume hit and after a window reload (its own log lists no startup options at its default level, so the row reads its command line)', async () => {
+  it('F-0503 AC-52 (s-telemetry): the server runs with telemetry-level off on a volume miss, on a volume hit and after a window reload (the server’s command line carries `--telemetry-level off`)', async () => {
     await removeTree();
     /** Whether the container's server process, the node one, carries `--telemetry-level off`. */
     async function telemetryOff(containerId: string): Promise<boolean> {
