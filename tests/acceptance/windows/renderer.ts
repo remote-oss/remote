@@ -37,7 +37,12 @@ import {
   type WindowInstant,
 } from './display.ts';
 import {explainedFailure} from './connect-failure.ts';
-import {commandListed, type Listing, settledListing} from './palette-wait.ts';
+import {
+  commandListed,
+  filteredBy,
+  type Listing,
+  settledListing,
+} from './palette-wait.ts';
 import {indicatorAfterOpening} from './indicator.ts';
 import {
   dispatchAt,
@@ -2173,15 +2178,40 @@ export async function portRowAction(
 /** How long the palette is read for a command to be listed: 120 reads, a quarter of a second apart. */
 const PALETTE_LISTED_READS = 120;
 
+/** The rows of the quick pick of window `name` and the one the list has focused. */
+async function listingOf(name: string): Promise<Listing> {
+  const rows = await quickPickRows(name);
+  return {
+    labels: rows.map(each => each.label),
+    focused: rows.find(each => each.focused)?.label,
+  };
+}
+
+/** What the palette of window `name` lists, once its rows and focus stop changing, `maxReads` reads at most. */
+function steadyListing(
+  name: string,
+  listed: (listing: Listing) => boolean,
+  maxReads: number,
+): Promise<{labels: readonly string[]; listed: boolean}> {
+  return settledListing(() => listingOf(name), {
+    steadyReads: 3,
+    maxReads,
+    listed,
+    pause: () => new Promise(resolve => setTimeout(resolve, 250)),
+  });
+}
+
 /**
  * Opens the Command Palette of window `name` with F1, types `text`, and gives the labels of its rows once they stop
- * changing and `listed` accepts them, with whether it did within `maxReads` reads.
+ * changing and `listed` accepts them, with whether it did within `maxReads` reads. `listed` is also given what the
+ * palette listed before the typing, which is read first when `withBaseline` is set.
  */
 async function openedPalette(
   name: string,
   text: string,
-  listed: (listing: Listing) => boolean = () => true,
+  listed: (listing: Listing, baseline: Listing) => boolean = () => true,
   maxReads = 40,
+  withBaseline = false,
 ): Promise<{labels: readonly string[]; listed: boolean}> {
   await pressStroke(await pageOf(name), name, {
     key: 'F1',
@@ -2189,32 +2219,40 @@ async function openedPalette(
     windowsVirtualKeyCode: 112,
     nativeVirtualKeyCode: 112,
   });
+  const baseline = withBaseline
+    ? await steadyListing(name, () => true, PALETTE_LISTED_READS)
+    : {labels: [], listed: true};
   // The palette starts with `>`, which is what makes it list commands.
   await keyInFolderDialog(name, undefined, `>${text}`);
-  return settledListing(
-    async () => {
-      const rows = await quickPickRows(name);
-      return {
-        labels: rows.map(each => each.label),
-        focused: rows.find(each => each.focused)?.label,
-      };
-    },
-    {
-      steadyReads: 3,
-      maxReads,
-      listed,
-      pause: () => new Promise(resolve => setTimeout(resolve, 250)),
-    },
+  return steadyListing(
+    name,
+    listing => listed(listing, {labels: baseline.labels, focused: undefined}),
+    maxReads,
   );
 }
 
-/** The labels of the rows the Command Palette of window `name` lists for `text`; the palette is closed again with Escape. */
+/**
+ * The labels of the rows the Command Palette of window `name` lists for `text`, once a row names `text` or the palette
+ * says nothing matches, so that a row's absence is read from a filtered palette; one that never filters fails the call.
+ * The palette is closed again with Escape.
+ */
 export async function paletteRows(
   name: string,
   text: string,
 ): Promise<string[]> {
-  const {labels} = await openedPalette(name, text);
+  const {labels, listed} = await openedPalette(
+    name,
+    text,
+    (listing, baseline) => filteredBy(listing, text, baseline),
+    PALETTE_LISTED_READS,
+    true,
+  );
   await pressEscape(name);
+  if (!listed) {
+    throw new Error(
+      `the Command Palette of window ${name} had not filtered by "${text}"; it listed ${JSON.stringify(labels)}`,
+    );
+  }
   return [...labels];
 }
 

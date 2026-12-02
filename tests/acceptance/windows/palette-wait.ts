@@ -29,6 +29,29 @@ export function commandListed(listing: Listing, text: string): boolean {
   return listing.focused?.toLowerCase().includes(text.toLowerCase()) === true;
 }
 
+/** The row a palette lists when nothing matches what was typed. */
+export const NO_MATCH_ROW = 'No matching commands';
+
+/**
+ * Whether the palette has filtered by the typed `text`, `baseline` being what it listed before the typing: its rows
+ * are no longer those and not none, or a row names the text, or it says nothing matches. A palette that still lists what it listed
+ * before the typing (the recent commands) is none of these, so an absence read of it proves nothing; a palette that
+ * lists only fuzzy matches, none naming the text, differs from the baseline all the same.
+ */
+export function filteredBy(
+  listing: Listing,
+  text: string,
+  baseline: Listing,
+): boolean {
+  const wanted = text.toLowerCase();
+  return (
+    (listing.labels.length > 0 &&
+      JSON.stringify(listing.labels) !== JSON.stringify(baseline.labels)) ||
+    listing.labels.some(label => label.toLowerCase().includes(wanted)) ||
+    (listing.labels.length === 1 && listing.labels[0] === NO_MATCH_ROW)
+  );
+}
+
 /**
  * Reads the palette with `read` until the same rows and focus come `steadyReads` times in a row and `listed` accepts
  * them, and gives the rows; after `maxReads` reads it gives the last rows and whether `listed` accepts them.

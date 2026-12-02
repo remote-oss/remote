@@ -1,6 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {
   commandListed,
+  filteredBy,
   type Listing,
   type ListingOptions,
   settledListing,
@@ -142,6 +143,65 @@ describe('when the Command Palette has listed the command (card #3183)', () => {
     deepStrictEqual(
       await settledListing(reads.read, optionsOf({listed: () => true})),
       {labels: RECENT, listed: true},
+    );
+  });
+});
+
+describe('when the Command Palette has filtered by the typed text, for an absence read (card #3751)', () => {
+  const NO_MATCH = listing(['No matching commands'], 'No matching commands');
+  const BASELINE = listing(RECENT, RECENT[0]);
+  const FUZZY = listing(['Terminal: Create New Terminal'], 'x');
+
+  it('#3751: a row naming the text, the one row that says nothing matches, or rows that are no longer the baseline mean a filtered palette; the baseline itself does not', () => {
+    deepStrictEqual(
+      [
+        filteredBy(FILTERED, KILL, BASELINE),
+        filteredBy(BASELINE, 'kill the active', BASELINE),
+        filteredBy(NO_MATCH, 'Open Web UI', BASELINE),
+        filteredBy(FUZZY, 'Open Web UI', BASELINE),
+        filteredBy(listing(RECENT), 'Open Web UI', BASELINE),
+        filteredBy(listing([]), 'Open Web UI', BASELINE),
+      ],
+      [true, true, true, true, false, false],
+    );
+  });
+
+  it('#3751: an absence is not read from what the palette listed before the typing: it is waited for until the rows change', async () => {
+    const reads = readsOf([
+      BASELINE,
+      BASELINE,
+      BASELINE,
+      BASELINE,
+      BASELINE,
+      NO_MATCH,
+    ]);
+    deepStrictEqual(
+      [
+        await settledListing(
+          reads.read,
+          optionsOf({
+            listed: each => filteredBy(each, 'Open Web UI', BASELINE),
+          }),
+        ),
+        reads.calls(),
+      ],
+      [{labels: ['No matching commands'], listed: true}, 9],
+    );
+  });
+
+  it('#3751: a palette that stays on the baseline is given up on, not taken for one without the command', async () => {
+    const reads = readsOf([BASELINE]);
+    deepStrictEqual(
+      (
+        await settledListing(
+          reads.read,
+          optionsOf({
+            maxReads: 6,
+            listed: each => filteredBy(each, 'Open Web UI', BASELINE),
+          }),
+        )
+      ).listed,
+      false,
     );
   });
 });
