@@ -1,5 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
-import {execFile} from 'node:child_process';
+import {execFile, spawn} from 'node:child_process';
 import {mkdirSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
@@ -136,8 +136,17 @@ describe('what ends a window decides when its container stops (card containers-6
     }
   });
 
-  it('F-0417 AC-22 (e22): a process started in the container from the host with docker exec does not keep it running', async () => {
+  it('F-0417 AC-22 (e22): a process started in the container from the host with docker exec, detached or an interactive shell held open, does not keep it running', async () => {
     const connected = await connectedWindow('c69-e22');
+    // The shell is held open by its standard input: it ends only when the container does.
+    const shell = spawn('docker', ['exec', '-i', connected.containerId, 'sh'], {
+      stdio: ['pipe', 'ignore', 'ignore'],
+    });
+    const shellEnded = new Promise<number | null>(resolve => {
+      shell.once('exit', code => {
+        resolve(code);
+      });
+    });
     try {
       await execFileAsync('docker', [
         'exec',
@@ -146,9 +155,37 @@ describe('what ends a window decides when its container stops (card containers-6
         'sleep',
         '600',
       ]);
+      await waitFor(
+        'the interactive shell to run in the container',
+        async () =>
+          await execFileAsync('docker', [
+            'exec',
+            connected.containerId,
+            'sh',
+            '-c',
+            'ps -eo args | grep -c "^sh$"',
+          ]).then(
+            ({stdout}) => Number(stdout.trim()) > 0,
+            () => false,
+          ),
+        30_000,
+      );
       const outcome = await closedAndWatched(connected, 20);
-      deepStrictEqual(stoppedWithin(outcome, 0), true, JSON.stringify(outcome));
+      const shellEnds = await Promise.race([
+        shellEnded.then(() => true),
+        new Promise<boolean>(resolve => {
+          setTimeout(() => {
+            resolve(false);
+          }, 10_000);
+        }),
+      ]);
+      deepStrictEqual(
+        [stoppedWithin(outcome, 0), shellEnds],
+        [true, true],
+        JSON.stringify(outcome),
+      );
     } finally {
+      shell.kill();
       await removeContainersOf(connected.folder);
     }
   });
@@ -260,49 +297,70 @@ describe('what ends a window decides when its container stops (card containers-6
     }
   });
 
-  it('F-0417 AC-69 (e69): a container made with only the folder’s two labels and a file saying none stays running after its window is closed', async () => {
-    const folder = devContainerFolder('c69-e69', {
-      name: 'Shutdown',
-      shutdownAction: 'none',
-    });
-    const configFile = path.join(folder, '.devcontainer', 'devcontainer.json');
-    const {stdout} = await execFileAsync('docker', [
-      'run',
-      '-d',
-      ...runLabelArguments(),
-      '--label',
-      `devcontainer.local_folder=${folder}`,
-      '--label',
-      `devcontainer.config_file=${configFile}`,
-      '--mount',
-      `type=bind,source=${folder},target=/workspaces/${path.basename(folder)}`,
-      variable('HARNESS_DEVCONTAINER_IMAGE'),
-      'sleep',
-      '3600',
-    ]);
-    const containerId = stdout.trim();
-    const window = await openFolderWindow(folder);
-    await reopenInContainer(window);
-    try {
-      const reused = (await devContainersOf(folder)).length === 1;
-      const outcome = await closedAndWatched({window, folder, containerId}, 40);
-      deepStrictEqual(
-        [reused, stayedRunning(outcome)],
-        [true, true],
-        JSON.stringify(outcome),
+  it('F-0417 AC-69 (e69): a container made with only the folder’s two labels stays running after its window is closed when the file says none, and is stopped when the file does not: its stop begins about 11 s after the close, and a `sleep` that ignores the signal is killed 10 s later', async () => {
+    const results: Array<[boolean, boolean]> = [];
+    for (const [label, configuration] of [
+      ['c69-e69', {shutdownAction: 'none'}],
+      ['c69-e69-default', {}],
+    ] as const) {
+      const folder = devContainerFolder(label, {
+        name: 'Shutdown',
+        ...configuration,
+      });
+      const configFile = path.join(
+        folder,
+        '.devcontainer',
+        'devcontainer.json',
       );
-    } finally {
-      await removeContainersOf(folder, [containerId]);
+      const {stdout} = await execFileAsync('docker', [
+        'run',
+        '-d',
+        ...runLabelArguments(),
+        '--label',
+        `devcontainer.local_folder=${folder}`,
+        '--label',
+        `devcontainer.config_file=${configFile}`,
+        '--mount',
+        `type=bind,source=${folder},target=/workspaces/${path.basename(folder)}`,
+        variable('HARNESS_DEVCONTAINER_IMAGE'),
+        'sleep',
+        '3600',
+      ]);
+      const containerId = stdout.trim();
+      const window = await openFolderWindow(folder);
+      await reopenInContainer(window);
+      try {
+        const reused = (await devContainersOf(folder)).length === 1;
+        const outcome = await closedAndWatched(
+          {window, folder, containerId},
+          label === 'c69-e69' ? 40 : 30,
+        );
+        results.push([
+          reused,
+          label === 'c69-e69'
+            ? stayedRunning(outcome)
+            : // The stop begins about 11 s after the close; the container's `sleep` is its first process and ignores the signal.
+              stoppedWithin(outcome, 137, {from: 19, until: 24}),
+        ]);
+      } finally {
+        await removeContainersOf(folder, [containerId]);
+      }
     }
+    deepStrictEqual(results, [
+      [true, true],
+      [true, true],
+    ]);
   });
 
   it('F-0417 AC-24 (e24): a reload keeps the container running for 40 s with no kill, stop or die, and the close after it stops it', async () => {
     const connected = await connectedWindow('c69-e24');
     try {
+      // The container is watched from the reload's start: a stop and a start during the reload show.
       const began = Date.now();
+      const watching = watched(connected.containerId, 40, began);
       await reloadWindow(connected.window);
       await connectedToContainer(connected.window, 300_000);
-      const during = await watched(connected.containerId, 40, began);
+      const during = await watching;
       const outcome = await closedAndWatched(connected, 20);
       deepStrictEqual(
         [stayedRunning(during), stoppedWithin(outcome, 0)],

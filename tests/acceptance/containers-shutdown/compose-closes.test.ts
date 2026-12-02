@@ -1,6 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
 import path from 'node:path';
 import {closeWindow, variable} from '../windows/harness.ts';
+import {dialogOf, noticesOnceSettled} from '../windows/renderer.ts';
 import {
   composeFolder,
   composeNetworks,
@@ -91,6 +92,43 @@ describe('what closing a Compose window does to its project (card containers-144
         present: containers.map(full => full.slice(0, 12)),
         networksKept: true,
       },
+    );
+  });
+
+  it('F-0417 AC-9 (c144-stop-container): stopContainer on a Compose configuration shows no validation error at the connect, and the close kills every service container 11 to 17 seconds later, as the Compose kind does', async () => {
+    const opened = await openedCompose(
+      composeFolder({
+        name: 'c144-stop-container',
+        place: 'devcontainer',
+        configuration: {shutdownAction: 'stopContainer'},
+      }),
+    );
+    const containers = [
+      opened.containerId,
+      await serviceContainerOf(opened.project, 'db'),
+    ];
+    const shown = [
+      await dialogOf(opened.name),
+      (await noticesOnceSettled(opened.name)).filter(text =>
+        /shutdownAction|invalid|not valid|unknown value/i.test(text),
+      ),
+    ];
+    await closeWindow(opened.name);
+    const began = Date.now();
+    const outcomes = await Promise.all(
+      containers.map(containerId => watched(containerId, 22, began)),
+    );
+    deepStrictEqual(
+      [
+        shown,
+        outcomes.map(outcome =>
+          stoppedWithin(outcome, 137, COMPOSE_STOP_WINDOW),
+        ),
+      ],
+      [
+        [undefined, []],
+        [true, true],
+      ],
     );
   });
 
