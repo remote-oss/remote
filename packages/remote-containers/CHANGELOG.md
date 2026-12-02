@@ -34,6 +34,32 @@ stays on your machine; the files, terminals and extensions that need to run next
   sooner with Escape.
 - The container log opens in the Output panel.
 - The interface is in English in every display language.
+- The "Configuring..." terminal that runs your lifecycle commands is listed by **Terminal: Switch Active Terminal**. The
+  editor gives extensions no way to keep a terminal you can see out of that list.
+- The warnings in `devcontainer.json` come from schemas the editor downloads from GitHub. If GitHub limits the download,
+  some warnings are missing until a later download succeeds.
+- The offer to reopen a folder in a container doesn't appear yet in an SSH, WSL or tunnel window.
+- In **Add Dev Container Configuration Files...** and **Configure Container Features...**, Features show no description
+  line, and typing filters them by name only.
+- **Inspect** on a volume in the Remote Explorer does nothing.
+- When an attached container doesn't meet the server's requirements, **More Actions...** also offers Learn More.
+- The configuration picker shows a configuration kept in your user data folder with a `~/` path, not the full path.
+- On Windows, if you choose **Close Remote Connection** while a container is being rebuilt, the build can go on running
+  in the background.
+- Our tests pass in full on Linux. On Windows and macOS, part of the suite doesn't run cleanly yet, mostly because of
+  how the tests themselves are set up on those systems. The product issues found there so far are listed above, and a
+  few failures are still being looked into.
+
+### Not in this release
+
+- **Running Dev Containers' commands through WSL.** On Windows, Dev Containers runs its commands on Windows itself, so
+  the `dev.containers.executeInWSL` and `dev.containers.executeInWSLDistro` settings aren't offered yet.
+- **Your Git configuration and credentials in the container.** Dev Containers doesn't yet copy your `.gitconfig`,
+  forward Git credentials, SSH or GPG agents, Docker credentials, or your GitHub CLI sign-in into the container.
+- **The Recovery Container.**
+- **Installing the `devcontainer` command-line tool.**
+- **New Dev Container..., Open Container Configuration File and Try a Dev Container Sample.** The welcome views show
+  these names as plain words.
 
 ### Good to know
 

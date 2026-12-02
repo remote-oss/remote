@@ -153,3 +153,22 @@ the rulings stays here.
 - **"show log" in the progress notification, and the log commands, open the Dev Containers log in the Output panel.**
   They do not open a terminal named "Dev Containers". The log terminal (F-0104) comes in a later release.
   - F-0408 AC-17 and F-0301 AC-53 describe the terminal and stay deferred (athena on #737, ruling 5 as amended).
+
+## Known gaps and limits in 0.1.0
+
+The user's decision of 2026-12-02 ships 0.1.0 without the every-platform-green bar (athena's cut on #3368, decisions
+96bfa26). The changelog's "Known limits" and "Not in this release" are built from this list.
+
+- **Editor limitations:** #3618 (the lifecycle terminal is listed by Switch Active Terminal, F-0415 AC-35) and #3547
+  (devcontainer.json's schemas are downloaded from GitHub, F-0502 AC-10).
+- **Product gaps, fixed in 0.1.1:** the reopen offer in ssh-remote, wsl and tunnel windows (F-0402 AC-16, remote#3015);
+  the Features' second line in Select Features and Configure Container Features (F-0804 AC-30, F-0807 AC-10 and AC-12,
+  #3577); Inspect on a volume row (F-0902 AC-40); the attach pick's Learn More (F-0503 AC-47); the mirrored
+  configuration's `~/` path (F-0807 AC-68, #3590); on Windows, a rebuild's build left running after Close Remote
+  Connection (#3504, the bar's W9).
+- **Not in 0.1.0** (families no release has taken yet; v0.2.0): running the CLI through WSL (F-0207, #2156 part B;
+  its settings aren't contributed), Git configuration copy and credential, agent and CLI forwarding (F-1001 to F-1006),
+  the Recovery Container (F-0410 AC-16's clauses), the `devcontainer` CLI installer (F-1201), New Dev Container (F-0806),
+  Open Container Configuration File (F-0812) and Try a Sample (F-0808).
+- **Windows and macOS:** the bar's red classes are on #3368 (proteus, W1 to W13 and the macOS classes). Every class but
+  W9 is the harness's, or still being read (W10, W11, W13).
