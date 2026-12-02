@@ -94,6 +94,12 @@ These facts bind the design:
    - **The closure rule:** every file a publishing job runs must be code-owned. `codeOwnerProblems` in
      `tools/check-workflow-tokens.ts` follows the publishing jobs' scripts and their imports, and fails CI on any file
      that no owner line covers, so the list can't go stale.
+   - **Known limits of the closure check:**
+     - It doesn't follow a `require()`, a `bash` script, `pnpm run` or a `git clone` inside a publishing job.
+     - What such a job can reach on disk is bounded by its sparse checkout, and a credentialed job that checks out the
+       whole repository fails the check.
+     - A new command form in a publishing job is a reason to extend the check, and that job's change is itself a
+       code-owned path.
    - The user's ruleset on main requires a code owner's review for those paths. Each architect covers the other's PRs.
    - The same tool enforces the token rules: `publish.yml` never requests `id-token`, and every publishing job names
      its environment. `secrets.OVSX_PAT` appears only in `publish`. In `prerelease.yml`, only the publishing jobs hold
