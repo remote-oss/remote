@@ -126,6 +126,12 @@ const ROW_ACTION_ENTRIES = [
   ['openFolderInContainerInCurrentWindow', 'inline@1', 'openFolder', false],
   ['openFolderInContainerInNewWindow', 'inline@2', 'openFolder', false],
   ['removeContainer', 'inline@3', 'remove', false],
+  ['attachToContainerInCurrentWindow', '1_container@1', 'attach', false],
+  ['attachToContainerInCurrentWindow', 'inline@1', 'attach', false],
+  ['attachToContainerInNewWindow', '1_container@2', 'attach', false],
+  ['attachToContainerInNewWindow', 'inline@2', 'attach', false],
+  ['removeRecentFolder', '1_folder@3', 'removeFolder', false],
+  ['removeRecentFolder', 'inline@3', 'removeFolder', false],
 ].map(([command, group, token, later]) => ({
   command: `remote-containers.${String(command)}`,
   group: String(group),
@@ -1432,7 +1438,7 @@ describe('the manifest', () => {
         clauses.every(clause => clause.endsWith(` && ${STANDING_DOWN}`)),
         JSON.stringify(VIEW_PARTS.views).includes('standingDown'),
       ],
-      [28, true, false],
+      [34, true, false],
     );
   });
 

@@ -29,6 +29,9 @@ const COMMAND_TEMPLATES = {
   confirm: 'OK',
 } as const;
 
+/** The window an attach opens: a new one, or the one that runs it. */
+export type AttachWindow = 'new' | 'current';
+
 /** The picker over the running containers, while it is open. */
 export interface AttachPicker {
   /** Fills the picker with its items and stops its busy state. */
@@ -65,10 +68,11 @@ export interface AttachPorts {
   registerLabel(decoded: DecodedTarget, suffix: string): void;
   /** Records the target named `key` as picked, before its window opens. */
   recordPick(key: string): Promise<void>;
-  /** Opens a new window on the authority, on the folder when there is one. */
+  /** Opens the authority, on the folder when there is one, in a new window or in the window that runs the command. */
   openWindow(
     authority: string,
     folder: string | undefined,
+    target: AttachWindow,
   ): Promise<OpenOutcome>;
   translate: Translate;
   logger: Logger;
@@ -136,15 +140,25 @@ export async function attachToRunningContainer(
   if (item === undefined) {
     return;
   }
+  await attachTo(ports, item, 'new');
+}
+
+/** Opens a window on `item` after the checks: the container is the one the user picked, in the window `target`. */
+async function attachTo(
+  ports: AttachPorts,
+  item: AttachItem,
+  target: AttachWindow,
+): Promise<void> {
+  const {translate, logger} = ports;
   const folder = await folderOf(ports, item);
   const pinned = await ports.pinnedEngine();
   const wslRoot = ports.wslRoot();
-  const target: AttachedTarget = {
+  const attached: AttachedTarget = {
     containerName: `/${item.name}`,
     ...pinned,
     ...(wslRoot === undefined ? {} : {cwd: wslRoot}),
   };
-  const payload = attachedPayloadOf(target);
+  const payload = attachedPayloadOf(attached);
   const decoded: DecodedTarget = {
     family: 'attached-container',
     target: {payload},
@@ -154,9 +168,59 @@ export async function attachToRunningContainer(
     decoded,
     attachedSuffixOf({image: item.image, name: item.name}, pinned, translate),
   );
-  await ports.recordPick(attachPickKeyOf(target));
-  const opened = await ports.openWindow(encodeAuthority(decoded), folder);
+  await ports.recordPick(attachPickKeyOf(attached));
+  const opened = await ports.openWindow(
+    encodeAuthority(decoded),
+    folder,
+    target,
+  );
   if (opened.kind === 'rejected') {
     logger.warn(`Attach to Running Container was refused: ${opened.reason}`);
   }
+}
+
+/** The container of a row of the Dev Containers view, as far as an attach needs it. */
+export interface AttachRow {
+  image: string;
+  name: string;
+  containerId: string;
+  /** Docker's state of the container: a container that is not running is started first. */
+  state: string;
+}
+
+/** What attaching from a row needs besides the command's: the start of a container. */
+export interface AttachRowPorts extends AttachPorts {
+  /** Starts the container, and says whether it is started: a failure is shown to the user by the start itself. */
+  startContainer(containerId: string): Promise<boolean>;
+}
+
+/** Attaches to the container of a row: the warning and the checks first, the container started when it is not running. */
+export async function attachToContainerRow(
+  ports: AttachRowPorts,
+  source: AttachRow,
+  target: AttachWindow,
+): Promise<void> {
+  if (!(await ports.warning())) {
+    return;
+  }
+  const checked = await ports.checks(ports.cancellation);
+  if (ports.engine() === undefined || checked === 'stopped') {
+    return;
+  }
+  if (source.state !== 'running') {
+    if (!(await ports.startContainer(source.containerId))) {
+      return;
+    }
+  }
+  await attachTo(
+    ports,
+    {
+      label: source.name,
+      description: source.image,
+      containerId: source.containerId,
+      image: source.image,
+      name: source.name,
+    },
+    target,
+  );
 }

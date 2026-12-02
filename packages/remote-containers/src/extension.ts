@@ -182,6 +182,9 @@ import {
 import {volumeTargetOf} from './volumes/volume-payload.ts';
 import {
   type AttachPicker,
+  type AttachPorts,
+  type AttachWindow,
+  attachToContainerRow,
   attachToRunningContainer,
 } from './attach/attach-command.ts';
 import type {AttachItem} from './attach/containers.ts';
@@ -194,7 +197,11 @@ import {
   attachWarningAccepted,
   attachWarningConfirmed,
 } from './attach/warning.ts';
-import {storedHistoryOf} from './attach/folder-history.ts';
+import {
+  storedHistoryOf,
+  storeHistory,
+  withFolderRemoved,
+} from './attach/folder-history.ts';
 import {attachPicked, recordAttachPick} from './attach/pick-record.ts';
 import {
   k8sAttachCommandsOf,
@@ -277,6 +284,7 @@ import {
   type RowActions,
   rowActionsOf,
 } from './explorer/row-actions.ts';
+import {recordedFolderOf} from './explorer/targets-model.ts';
 import {rowOpenOf} from './explorer/row-open.ts';
 import {sharedContainerEvents} from './explorer/targets-events.ts';
 import {registeredNameOf} from './explorer/view-name.ts';
@@ -2137,6 +2145,107 @@ export async function activate(
         translate,
         logger: served.logger,
       });
+      /** Attaches to the container of a entry of the view, in a new window or the window that runs the command. */
+      async function attachFromRow(
+        argument: unknown,
+        target: AttachWindow,
+      ): Promise<void> {
+        const entry = containerRowOf(argument);
+        if (entry === undefined) {
+          return;
+        }
+        await attachToContainerRow(
+          {
+            ...attachPorts(),
+            startContainer: containerId =>
+              rowActions?.started({...entry, id: containerId}) ??
+              Promise.resolve(false),
+          },
+          {
+            image: entry.label,
+            name: entry.description,
+            containerId: entry.id,
+            state: entry.viewItem.split(' ').includes('running')
+              ? 'running'
+              : 'stopped',
+          },
+          target,
+        );
+      }
+      /** Removes a folder from the history of its attached container, without asking. */
+      async function removeRecentFolder(argument: unknown): Promise<void> {
+        const recorded = recordedFolderOf(argument);
+        if (recorded === undefined) {
+          return;
+        }
+        await storeHistory(
+          context.globalState,
+          withFolderRemoved(
+            storedHistoryOf(context.globalState),
+            recorded.containerName,
+            recorded.folder,
+          ),
+        );
+        await targetsView?.refresh();
+      }
+      /** The ports of an attach: the engine and the editor of this window. */
+      function attachPorts(): AttachPorts {
+        return {
+          warning: () => attachWarningAsked(context.globalState),
+          recordPick: key => recordAttachPick(context.globalState, key),
+          engine: () =>
+            engineOfWindow(windowEnginePortsOf(served.preflight), undefined),
+          checks: cancellation =>
+            firstCheck(
+              served.preflight,
+              engineBaseOf({
+                folder: firstFolder(),
+                trusted: vscode.workspace.isTrusted,
+              }),
+              cancellation,
+            ),
+          openPicker: () => attachPickerOf(translate),
+          showModal: (message, detail, button) =>
+            vscode.window.showErrorMessage(
+              message,
+              {modal: true, detail},
+              {title: button, isCloseAffordance: true},
+            ),
+          configFiles: (image, name) =>
+            attachConfigFilesOf(context.globalStorageUri.fsPath, image, name),
+          exists: file =>
+            stat(file).then(
+              () => true,
+              () => false,
+            ),
+          readText: file => readFile(file, 'utf8'),
+          pinnedEngine: () => windowPinnedEngine(),
+          wslRoot: () => wslRootOf(vscode.env.remoteAuthority),
+          registerLabel: (decoded, suffix) => {
+            context.subscriptions.push(
+              registerAuthorityLabel(vscode.workspace, decoded, suffix),
+            );
+          },
+          openWindow: (authority, folder, target) =>
+            openRemote(
+              {
+                executeCommand: (command, ...parameters) =>
+                  vscode.commands.executeCommand(command, ...parameters),
+                addressOf: parts => vscode.Uri.from(parts),
+              },
+              authority,
+              {
+                ...(folder === undefined ? {} : {path: folder}),
+                pathKind: 'folder',
+                target,
+              },
+            ),
+          translate,
+          logger: served.logger,
+          cancellation: new AbortController().signal,
+        };
+      }
+
       return {
         reopenInContainer: {execute: reopenHandler()},
         reopenLocally: {execute: reopenOrigin.reopenLocally},
@@ -2196,68 +2305,16 @@ export async function activate(
           },
         },
         attachToRunningContainer: {
-          execute: () =>
-            attachToRunningContainer({
-              warning: () => attachWarningAsked(context.globalState),
-              recordPick: key => recordAttachPick(context.globalState, key),
-              engine: () =>
-                engineOfWindow(
-                  windowEnginePortsOf(served.preflight),
-                  undefined,
-                ),
-              checks: cancellation =>
-                firstCheck(
-                  served.preflight,
-                  engineBaseOf({
-                    folder: firstFolder(),
-                    trusted: vscode.workspace.isTrusted,
-                  }),
-                  cancellation,
-                ),
-              openPicker: () => attachPickerOf(translate),
-              showModal: (message, detail, button) =>
-                vscode.window.showErrorMessage(
-                  message,
-                  {modal: true, detail},
-                  {title: button, isCloseAffordance: true},
-                ),
-              configFiles: (image, name) =>
-                attachConfigFilesOf(
-                  context.globalStorageUri.fsPath,
-                  image,
-                  name,
-                ),
-              exists: file =>
-                stat(file).then(
-                  () => true,
-                  () => false,
-                ),
-              readText: file => readFile(file, 'utf8'),
-              pinnedEngine: () => windowPinnedEngine(),
-              wslRoot: () => wslRootOf(vscode.env.remoteAuthority),
-              registerLabel: (decoded, suffix) => {
-                context.subscriptions.push(
-                  registerAuthorityLabel(vscode.workspace, decoded, suffix),
-                );
-              },
-              openWindow: (authority, folder) =>
-                openRemote(
-                  {
-                    executeCommand: (command, ...parameters) =>
-                      vscode.commands.executeCommand(command, ...parameters),
-                    addressOf: parts => vscode.Uri.from(parts),
-                  },
-                  authority,
-                  {
-                    ...(folder === undefined ? {} : {path: folder}),
-                    pathKind: 'folder',
-                    target: 'new',
-                  },
-                ),
-              translate,
-              logger: served.logger,
-              cancellation: new AbortController().signal,
-            }),
+          execute: () => attachToRunningContainer(attachPorts()),
+        },
+        attachToContainerInCurrentWindow: {
+          execute: argument => attachFromRow(argument, 'current'),
+        },
+        attachToContainerInNewWindow: {
+          execute: argument => attachFromRow(argument, 'new'),
+        },
+        removeRecentFolder: {
+          execute: argument => removeRecentFolder(argument),
         },
         attachToK8sContainer: {execute: () => kubernetes.fromPalette()},
         attachToK8sContainerFromViewlet: {

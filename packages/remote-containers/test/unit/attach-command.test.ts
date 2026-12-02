@@ -5,6 +5,7 @@ import {decodeAuthority, type DecodedTarget} from 'lib-authority';
 import {
   type AttachPicker,
   type AttachPorts,
+  attachToContainerRow,
   attachToRunningContainer,
 } from '../../src/attach/attach-command.ts';
 import type {AttachItem} from '../../src/attach/containers.ts';
@@ -289,6 +290,7 @@ describe('the attach command (card containers-162, brief-attach §2)', () => {
     files: Record<string, string>;
     unreadable: boolean;
     opened: Array<[string, string | undefined]>;
+    windows: string[];
     labels: Array<[DecodedTarget, string]>;
     modals: Array<[string, string, string]>;
     refused: boolean;
@@ -309,6 +311,7 @@ describe('the attach command (card containers-162, brief-attach §2)', () => {
       files: {},
       unreadable: false,
       opened: [],
+      windows: [],
       labels: [],
       modals: [],
       refused: false,
@@ -316,13 +319,13 @@ describe('the attach command (card containers-162, brief-attach §2)', () => {
     };
   }
 
-  async function attach(
+  function portsOf(
     scene: Scene,
     pinned: Record<string, string> = {},
     distroRoot?: string,
-  ): Promise<void> {
+  ): AttachPorts {
     const sink = new MemorySink();
-    const ports: AttachPorts = {
+    return {
       warning: () => {
         scene.events.push('warning');
         return Promise.resolve(scene.warning);
@@ -369,9 +372,10 @@ describe('the attach command (card containers-162, brief-attach §2)', () => {
         scene.recorded.push(key);
         return Promise.resolve();
       },
-      openWindow: (authority, folder) => {
+      openWindow: (authority, folder, target) => {
         scene.events.push('open');
         scene.opened.push([authority, folder]);
+        scene.windows.push(target);
         return Promise.resolve(
           scene.refused ? {kind: 'rejected', reason: 'no'} : {kind: 'opened'},
         );
@@ -380,7 +384,14 @@ describe('the attach command (card containers-162, brief-attach §2)', () => {
       logger: createLogger(sink, {minimumLevel: () => 'info'}),
       cancellation: SIGNAL,
     };
-    await attachToRunningContainer(ports);
+  }
+
+  async function attach(
+    scene: Scene,
+    pinned: Record<string, string> = {},
+    distroRoot?: string,
+  ): Promise<void> {
+    await attachToRunningContainer(portsOf(scene, pinned, distroRoot));
   }
 
   it('F-0601 5.0: the warning comes first, then the checks, and only then the picker opens, busy until the list fills it', async () => {
@@ -552,6 +563,81 @@ describe('the attach command (card containers-162, brief-attach §2)', () => {
         wslRootOf(undefined),
       ],
       ['\\\\wsl.localhost\\Ubuntu-24.04', undefined, undefined, undefined],
+    );
+  });
+
+  it('F-0902 AC-7, AC-33, AC-46 (c165-row): attaching from a row shows the warning and the checks first, starts a container that is not running, and opens its window in the window asked', async () => {
+    const stopped = sceneOf([NGINX]);
+    const started: string[] = [];
+    const ports = {
+      ...portsOf(stopped),
+      startContainer: (containerId: string) => {
+        stopped.events.push('start');
+        started.push(containerId);
+        return Promise.resolve(true);
+      },
+    };
+    await attachToContainerRow(
+      ports,
+      {image: 'nginx', name: 'web', containerId: 'id1', state: 'exited'},
+      'current',
+    );
+    const running = sceneOf([NGINX]);
+    await attachToContainerRow(
+      {...portsOf(running), startContainer: () => Promise.resolve(false)},
+      {image: 'nginx', name: 'web', containerId: 'id1', state: 'running'},
+      'new',
+    );
+    deepStrictEqual(
+      [
+        stopped.events,
+        started,
+        stopped.windows,
+        running.events,
+        running.windows,
+      ],
+      [
+        ['warning', 'checks', 'start', 'record', 'open'],
+        ['id1'],
+        ['current'],
+        ['warning', 'checks', 'record', 'open'],
+        ['new'],
+      ],
+    );
+  });
+
+  it('F-0902 AC-7, F-0601 PRE-1 (c165-source-stops): a warning that is not accepted, a check that stops, and a container that cannot be started each end the attach from a source before any window opens', async () => {
+    const refused = sceneOf([NGINX]);
+    refused.warning = false;
+    const stopped = sceneOf([NGINX]);
+    stopped.check = 'stopped';
+    const noEngine = sceneOf([NGINX]);
+    noEngine.engine = undefined;
+    const failing = sceneOf([NGINX]);
+    const source = {
+      image: 'nginx',
+      name: 'web',
+      containerId: 'id1',
+      state: 'exited',
+    };
+    for (const scene of [refused, stopped, noEngine, failing]) {
+      await attachToContainerRow(
+        {...portsOf(scene), startContainer: () => Promise.resolve(false)},
+        source,
+        'new',
+      );
+    }
+    deepStrictEqual(
+      [refused, stopped, noEngine, failing].map(scene => [
+        scene.events,
+        scene.windows,
+      ]),
+      [
+        [['warning'], []],
+        [['warning', 'checks'], []],
+        [['warning', 'checks'], []],
+        [['warning', 'checks'], []],
+      ],
     );
   });
 });

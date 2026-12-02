@@ -184,6 +184,24 @@
         "icon": "$(empty-window)"
       },
       {
+        "command": "remote-containers.attachToContainerInCurrentWindow",
+        "title": "%commands.attachToContainerInCurrentWindow.title%",
+        "category": "Dev Containers",
+        "icon": "$(arrow-right)"
+      },
+      {
+        "command": "remote-containers.attachToContainerInNewWindow",
+        "title": "%commands.attachToContainerInNewWindow.title%",
+        "category": "Dev Containers",
+        "icon": "$(empty-window)"
+      },
+      {
+        "command": "remote-containers.removeRecentFolder",
+        "title": "%commands.removeRecentFolder.title%",
+        "category": "Dev Containers",
+        "icon": "$(close)"
+      },
+      {
         "command": "remote-containers.showDetails",
         "title": "%commands.showDetails.title%",
         "category": "Dev Containers"
@@ -355,6 +373,18 @@
           "when": "false"
         },
         {
+          "command": "remote-containers.attachToContainerInCurrentWindow",
+          "when": "false"
+        },
+        {
+          "command": "remote-containers.attachToContainerInNewWindow",
+          "when": "false"
+        },
+        {
+          "command": "remote-containers.removeRecentFolder",
+          "when": "false"
+        },
+        {
           "command": "remote-containers.showDetails",
           "when": "false"
         },
@@ -518,6 +548,36 @@
           "command": "remote-containers.removeContainer",
           "group": "inline@3",
           "when": "view == targetsContainers && viewItem =~ /(^| )remove( |$)/ && !remote-containers:standingDown"
+        },
+        {
+          "command": "remote-containers.attachToContainerInCurrentWindow",
+          "group": "1_container@1",
+          "when": "view == targetsContainers && viewItem =~ /(^| )attach( |$)/ && !remote-containers:standingDown"
+        },
+        {
+          "command": "remote-containers.attachToContainerInCurrentWindow",
+          "group": "inline@1",
+          "when": "view == targetsContainers && viewItem =~ /(^| )attach( |$)/ && !remote-containers:standingDown"
+        },
+        {
+          "command": "remote-containers.attachToContainerInNewWindow",
+          "group": "1_container@2",
+          "when": "view == targetsContainers && viewItem =~ /(^| )attach( |$)/ && !remote-containers:standingDown"
+        },
+        {
+          "command": "remote-containers.attachToContainerInNewWindow",
+          "group": "inline@2",
+          "when": "view == targetsContainers && viewItem =~ /(^| )attach( |$)/ && !remote-containers:standingDown"
+        },
+        {
+          "command": "remote-containers.removeRecentFolder",
+          "group": "1_folder@3",
+          "when": "view == targetsContainers && viewItem =~ /(^| )removeFolder( |$)/ && !remote-containers:standingDown"
+        },
+        {
+          "command": "remote-containers.removeRecentFolder",
+          "group": "inline@3",
+          "when": "view == targetsContainers && viewItem =~ /(^| )removeFolder( |$)/ && !remote-containers:standingDown"
         },
         {
           "command": "remote-containers.inspectDockerResource",

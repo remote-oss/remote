@@ -6,6 +6,7 @@ import {
   targetsTreeOf,
   type TargetRow,
   type TargetsInput,
+  recordedFolderOf,
   type WelcomeKey,
 } from '../../src/explorer/targets-model.ts';
 
@@ -953,6 +954,33 @@ describe('the attached containers in the view (card containers-165)', () => {
           ['b', 'folderActive', 'Active Folder b', 'folder own activeFolder'],
           ['a', 'folder', 'a', 'folder openFolder removeFolder'],
         ],
+      ],
+    );
+  });
+  it('F-0902 AC-10 (c165-recorded): a folder of the history names its container and folder to a command, and any other argument names none', () => {
+    const plain = container({name: 'webapp', image: 'node:20'});
+    const parent = targetsTreeOf(
+      inputOf([plain], {
+        folderHistory: {
+          webapp: {folders: ['/work/b', '/work/a'], active: undefined},
+        },
+      }),
+    ).groups[0]?.rows[0];
+    const [first] = parent?.children ?? [];
+    deepStrictEqual(
+      [
+        recordedFolderOf(first),
+        recordedFolderOf(parent),
+        recordedFolderOf(undefined),
+        recordedFolderOf('text'),
+        recordedFolderOf({...first, viewItem: 'container other'}),
+      ],
+      [
+        {containerName: 'webapp', folder: '/work/b'},
+        undefined,
+        undefined,
+        undefined,
+        undefined,
       ],
     );
   });

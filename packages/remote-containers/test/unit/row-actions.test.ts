@@ -153,6 +153,29 @@ describe('the row actions of the Dev Containers view (card containers-102)', () 
     ]);
   });
 
+  it('F-0902 AC-33 (c165-started): started says whether the container is started: a Start that works is true, one that fails is false and is shown as S170, and no row is false and does nothing', async () => {
+    const works = sceneOf(quiet);
+    const fails = sceneOf(() => finished(125));
+    deepStrictEqual(
+      [
+        await works.actions.started(EXITED),
+        works.scene.events,
+        await fails.actions.started(EXITED),
+        fails.scene.errors,
+        await works.actions.started('target'),
+        works.scene.events,
+      ],
+      [
+        true,
+        ['start target'],
+        false,
+        ['Error starting container: Command failed: docker start target'],
+        false,
+        ['start target'],
+      ],
+    );
+  });
+
   it('F-0902 AC-3: Stop shows only a detail naming the row’s label, with the Stop Container button, and Cancel stops nothing', async () => {
     const {scene, actions} = sceneOf(quiet, {confirmed: false});
     await actions.stop(rowWith(RUNNING.viewItem, 'alpine:latest'));

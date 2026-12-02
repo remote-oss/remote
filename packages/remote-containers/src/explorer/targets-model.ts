@@ -34,6 +34,8 @@ export interface TargetRow {
   id: string;
   /** The container a folder row belongs to; none for a container row, whose id it is. */
   containerId?: string;
+  /** The name of the container of a folder row recorded in the folder history; none for any other row. */
+  containerName?: string;
   label: string;
   description: string;
   tooltip: string;
@@ -232,6 +234,7 @@ function attachedFolderRowsOf(
     return {
       id: `${container.id}/folder/${folder}`,
       containerId: container.id,
+      containerName: container.name,
       label,
       description: folder,
       tooltip: isActive
@@ -364,4 +367,17 @@ export function targetsTreeOf(input: TargetsInput): TargetsTree {
     welcome: undefined,
     groups: groups.filter(group => group.rows.length > 0),
   };
+}
+
+/** The container name and the folder of a row of the folder history, as a command was given it; none for any other argument. */
+export function recordedFolderOf(
+  argument: unknown,
+): {containerName: string; folder: string} | undefined {
+  const entry = argument as Partial<TargetRow> | undefined;
+  return typeof entry?.containerName === 'string' &&
+    typeof entry.description === 'string' &&
+    typeof entry.viewItem === 'string' &&
+    entry.viewItem.split(' ').includes('folder')
+    ? {containerName: entry.containerName, folder: entry.description}
+    : undefined;
 }
