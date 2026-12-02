@@ -289,6 +289,8 @@ export interface VolumeConnectDependencies {
   /** Whether our record says the source of `payload` was typed. */
   typed(payload: string): boolean;
   clearTyped(payload: string): Promise<void>;
+  /** The text of the editor's file URI of the POSIX path `posixPath`. */
+  fileUriText(posixPath: string): string;
   /**
    * The bridge whose CLI runs in the bootstrap container, through `engine`'s program `dockerPath`, the configuration
    * rewritten for `workspace`.
@@ -2015,6 +2017,9 @@ export function containerConnectorOf(
       folder: request.folder,
       configFile: request.configFile,
       idLabels: request.idLabels,
+      ...(request.formerIdLabels === undefined
+        ? {}
+        : {formerIdLabels: request.formerIdLabels}),
       dockerPath: 'docker',
       logLevel: 'info',
       cacheVolume: settings.cacheVolume(),
@@ -2300,7 +2305,12 @@ export function containerConnectorOf(
         {
           // eslint-disable-next-line id-length -- the stage's bridge is named cli, as the lifecycle's own
           cli: pass.bridge,
-          targetOf: upTarget => ({...upTarget, ...pass.target}),
+          // the labels the lifecycle chose stay: a container found by the former labels is used with them
+          targetOf: upTarget => ({
+            ...upTarget,
+            ...pass.target,
+            idLabels: upTarget.idLabels,
+          }),
           ended: () => {
             void standIn.dispose();
           },
@@ -2339,6 +2349,7 @@ export function containerConnectorOf(
             {
               ...stepPorts,
               typed: typedPayload => volumes.typed(typedPayload),
+              fileUriText: posixPath => volumes.fileUriText(posixPath),
               clearTyped: typedPayload => volumes.clearTyped(typedPayload),
               addConfiguration: (bootstrap, folder) =>
                 volumes.addConfiguration(bootstrap, folder, {
