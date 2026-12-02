@@ -495,6 +495,39 @@ export function liveTitlesOf(
   return titles;
 }
 
+/** What the titles of the live agents' pages are told from: the open agents, their remembered pages, the editor's list, and a look for a page. */
+export interface LiveAgentPorts {
+  /** The names of the launch's open agents. */
+  names(): readonly string[];
+  /** The page each agent remembers, by name. */
+  remembered: ReadonlyMap<string, string>;
+  /** Looks for the page of agent `name`, which remembers it when found; a page not found is no error. */
+  findPage(name: string): Promise<void>;
+  /** The pages the editor lists now; none when the list cannot be read. */
+  listed(): Promise<ReadonlyArray<{id: string; title: string}> | undefined>;
+}
+
+/**
+ * The titles of the open agents' pages (`liveTitlesOf`), after one look for the page of each agent that remembers none.
+ * An agent is looked for once in a launch, whether the page was found or not: `lookedFor` holds the names already looked
+ * for, so a pass pays the look for an agent whose page cannot be told once and not at every pass.
+ */
+export async function liveTitlesOfAgents(
+  ports: LiveAgentPorts,
+  lookedFor: Set<string>,
+): Promise<string[] | undefined> {
+  for (const name of ports.names()) {
+    if (ports.remembered.get(name) === undefined && !lookedFor.has(name)) {
+      lookedFor.add(name);
+      await ports.findPage(name);
+    }
+  }
+  const listed = await ports.listed();
+  return listed === undefined
+    ? undefined
+    : liveTitlesOf(ports.names(), ports.remembered, listed);
+}
+
 /**
  * The step a leftover close runs on: the display's windows, the ownership it reads and the close it sends. The launch
  * runs it on the harness display, and a test stands a table in its place.

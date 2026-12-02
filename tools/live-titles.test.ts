@@ -1,5 +1,9 @@
 import {deepStrictEqual} from 'node:assert';
-import {liveTitlesOf} from '../tests/acceptance/windows/display.ts';
+import {
+  liveTitlesOf,
+  liveTitlesOfAgents,
+  type LiveAgentPorts,
+} from '../tests/acceptance/windows/display.ts';
 
 const LISTED = [
   {id: 'p1', title: '[]'},
@@ -43,6 +47,53 @@ describe('the titles of the live agents’ pages, for the display leftover close
     deepStrictEqual(
       liveTitlesOf(['local', 'c1'], new Map([['local', 'p1']]), LISTED),
       undefined,
+    );
+  });
+
+  /** The ports of a launch with the open agents `names`, of which `remembered` have a page; each look is noted. */
+  function portsOf(
+    names: string[],
+    remembered: Map<string, string>,
+  ): {ports: LiveAgentPorts; looks: string[]} {
+    const looks: string[] = [];
+    return {
+      looks,
+      ports: {
+        names: () => names,
+        remembered,
+        findPage: name => {
+          looks.push(name);
+          return Promise.resolve();
+        },
+        listed: () => Promise.resolve(LISTED),
+      },
+    };
+  }
+
+  it('#3722: an open agent whose page cannot be told is looked for once in the launch, not at every pass, and the titles stay unknown', async () => {
+    const {ports, looks} = portsOf(['local', 'c1'], new Map([['local', 'p1']]));
+    const lookedFor = new Set<string>();
+    const passes = [
+      await liveTitlesOfAgents(ports, lookedFor),
+      await liveTitlesOfAgents(ports, lookedFor),
+      await liveTitlesOfAgents(ports, lookedFor),
+    ];
+    deepStrictEqual(
+      [passes, looks],
+      [[undefined, undefined, undefined], ['c1']],
+    );
+  });
+
+  it('#3722: an agent whose page is remembered is not looked for, and one whose page is found by the look gives its title from that pass on', async () => {
+    const remembered = new Map([['local', 'p1']]);
+    const {ports, looks} = portsOf(['local', 'c1'], remembered);
+    const lookedFor = new Set<string>();
+    const first = await liveTitlesOfAgents(ports, lookedFor);
+    remembered.set('c1', 'p3');
+    const second = await liveTitlesOfAgents(ports, lookedFor);
+    deepStrictEqual(
+      [first, second, looks],
+      [undefined, ['[]', '[c1]'], ['c1']],
     );
   });
 });

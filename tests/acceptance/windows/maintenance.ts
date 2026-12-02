@@ -19,7 +19,7 @@ import type {AppendedEntry} from '../../../tools/script-file.ts';
 import {
   closeWindowOnDisplay,
   drive,
-  liveTitlesOf,
+  liveTitlesOfAgents,
   mayCloseOnDisplay,
   nameHoldsName,
   topLevelWindows,
@@ -393,25 +393,29 @@ function launchDisplayStep(): DisplayStep {
 }
 
 /** How long the page of an open agent that has none remembered is looked for, in milliseconds. */
-const AGENT_PAGE_MILLISECONDS = 5_000;
+const AGENT_PAGE_MILLISECONDS = 500;
+
+/** The agents whose page was looked for in this launch: each is looked for once, found or not. */
+const agentsLookedFor = new Set<string>();
 
 /**
  * The titles the pages of the launch's open agents show now: the page each remembers, found as the editor lists it, so
  * a window whose title has not applied yet (a reload leaves the default one) still shows what its agent's page shows. An
- * open agent whose page is not remembered is looked for once; none when a page cannot be told, and the pass closes nothing.
+ * open agent whose page is not remembered is looked for once in the launch; none when a page cannot be told, and the pass
+ * closes nothing.
  */
-async function liveAgentTitles(): Promise<string[] | undefined> {
-  const names = windowNames().filter(isOpen);
-  for (const name of names) {
-    if (REMEMBERED_PAGES.get(name) === undefined) {
-      await pageOf(name, AGENT_PAGE_MILLISECONDS).catch(() => undefined);
-    }
-  }
-  const listed = await listedPagesNow();
-  if (listed === undefined) {
-    return undefined;
-  }
-  return liveTitlesOf(names, REMEMBERED_PAGES, listed);
+function liveAgentTitles(): Promise<string[] | undefined> {
+  return liveTitlesOfAgents(
+    {
+      names: () => windowNames().filter(isOpen),
+      remembered: REMEMBERED_PAGES,
+      findPage: async name => {
+        await pageOf(name, AGENT_PAGE_MILLISECONDS).catch(() => undefined);
+      },
+      listed: () => listedPagesNow(),
+    },
+    agentsLookedFor,
+  );
 }
 
 /**
