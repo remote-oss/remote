@@ -108,6 +108,11 @@ export interface ScriptParameters {
    * folder.
    */
   installTree: string;
+  /**
+   * Whether an install into `installTree` only puts the tree in place: it makes no data folder and no link, takes its
+   * lock in the temporary folder, and leaves every file of the tree the installing user's and writable by no other.
+   */
+  treeOnly?: boolean;
   proxy: ProxyVariables;
   downloader: {
     /** Whether `curl` and `wget` read their configuration files. */

@@ -338,6 +338,10 @@ leave() {
   lock_release
   finish "$1"
 }
+seal_tree() {
+  chown -R -h "$(id -u):$(id -g)" "$1" || return 1
+  find "$1" ! -type l -exec chmod go-w {} + || return 1
+}
 ensure_install_link() {
   if [ -L "$INSTALL_DIR" ]; then
     if [ "$(readlink "$INSTALL_DIR")" = "$INSTALL_TREE" ]; then
@@ -373,6 +377,7 @@ install_tree() {
   TREE_STAGING=${INSTALL_TREE}_$TREE_SUFFIX
   unpack_into "$1" "$TREE_STAGING" || return 1
   [ -x "$TREE_STAGING/$LAUNCHER" ] || return 1
+  [ "${TREE_SEALED:-}" != yes ] || seal_tree "$TREE_STAGING" || return 1
   if [ -x "$INSTALL_TREE/$LAUNCHER" ]; then
     rm -rf "$TREE_STAGING"
     return 0

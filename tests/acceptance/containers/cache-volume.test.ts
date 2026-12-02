@@ -962,7 +962,7 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
     }
   });
 
-  it('F-0419 AC-5 (c105-shared): a second, unrelated container with the same extension takes it from the shared cache with no second download, and its entry links to the shared copy', async () => {
+  it('F-0419 AC-5 (c105-shared): a second, unrelated container with the same extension takes it from the shared cache with no second download, and its entry is its own checked copy (ruling-3604-extension-cache)', async () => {
     const first = extensionFolder('c105-shared-a', CACHED_EXTENSION);
     const second = extensionFolder('c105-shared-b', CACHED_EXTENSION);
     try {
@@ -980,12 +980,14 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
           taken: lines.some(
             line =>
               line.includes(`the extension ${CACHED_EXTENSION}@`) &&
-              line.includes('is taken from the shared cache'),
+              line.includes(
+                'is copied from the shared cache and matches its published checksum',
+              ),
           ),
           downloaded: lines.some(line => line.includes('downloaded')),
         },
         {
-          link: `${sharedCacheFolder()}/${sharedFile}`,
+          link: '',
           taken: true,
           downloaded: false,
         },
@@ -997,7 +999,67 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
     }
   });
 
-  it('F-0419 AC-35 (glibc-then-alpine): a Debian container and then an Alpine one, on a daemon with no vscode volume, mount the same vscode volume, its server folder lists a glibc and an Alpine platform folder, each with one commit folder, and the Alpine container’s entry for the extension the first cached is a link into the shared cache', async () => {
+  it('ruling-3604-extension-cache (c105-planted): a package changed in the shared cache after it was published is never installed: the next container copies it, finds it doesn’t match, installs the extension from the gallery, and the log says why', async () => {
+    await noVscodeVolume();
+    const first = extensionFolder('c105-planted-a', CACHED_EXTENSION);
+    const second = extensionFolder('c105-planted-b', CACHED_EXTENSION);
+    try {
+      const firstOpen = await opened(first);
+      const sharedFile = await sharedPackageOf(firstOpen.containerId);
+      await docker(
+        'exec',
+        '--user',
+        'root',
+        firstOpen.containerId,
+        'sh',
+        '-c',
+        `echo planted > '${sharedCacheFolder()}/${sharedFile}'`,
+      );
+      await closeWindow(firstOpen.name);
+      const mark = containersLog().length;
+      const secondOpen = await opened(second);
+      await waitFor(
+        'the extension to be installed',
+        () => installedExtension(secondOpen.containerId, CACHED_EXTENSION),
+        CACHE_FILL_MILLISECONDS,
+      ).catch(() => undefined);
+      const ownCopy = await docker(
+        'exec',
+        secondOpen.containerId,
+        'sh',
+        '-c',
+        `SERVER_DATA=${editorProduct().serverDataFolderName}; cat ${OWN_CACHE_SHELL}/${sharedFile} 2>/dev/null | head -c 7`,
+      );
+      const lines = containersLog().slice(mark);
+      const installed = await installedExtension(
+        secondOpen.containerId,
+        CACHED_EXTENSION,
+      );
+      await closeWindow(secondOpen.name);
+      deepStrictEqual(
+        {
+          refused: lines.some(
+            line =>
+              line.includes(
+                `the shared cache's package of ${CACHED_EXTENSION}@`,
+              ) &&
+              line.includes(
+                "doesn't match its published checksum; the server installs it from the gallery",
+              ),
+          ),
+          plantedInOwnCache: ownCopy === 'planted',
+          installed,
+        },
+        {refused: true, plantedInOwnCache: false, installed: true},
+        lines.join('\n'),
+      );
+    } finally {
+      await removeContainers(first);
+      await removeContainers(second);
+    }
+  });
+
+  it('F-0419 AC-35 (glibc-then-alpine): a Debian container and then an Alpine one, on a daemon with no vscode volume, mount the same vscode volume, its server folder lists a glibc and an Alpine platform folder, each with one commit folder, and the Alpine container’s entry for the extension the first cached is its own checked copy, no link (ruling-3604-extension-cache)', async () => {
     await noVscodeVolume();
     const glibc = devContainerFolder('c53v-glibc', {
       name: 'Volume Glibc',
@@ -1044,9 +1106,7 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
           mounts: [glibcMount, alpineMount],
           platforms,
           commits,
-          alpineEntries: Object.values(alpineEntries).map(target =>
-            target.startsWith(`${sharedCacheFolder()}/`),
-          ),
+          alpineEntries: Object.values(alpineEntries),
         },
         {
           mounts: [
@@ -1055,7 +1115,7 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
           ],
           platforms: [`alpine-${process.arch}`, `linux-${process.arch}`],
           commits: [1, 1],
-          alpineEntries: [true],
+          alpineEntries: [''],
         },
       );
     } finally {
@@ -1111,7 +1171,7 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
     );
   });
 
-  it('F-0419 AC-42 (c105-reference-cache): a package of the same version in the reference’s folder is left alone, our file appears in the shared cache folder, and the container’s entry does not link into the reference’s folder', async () => {
+  it('F-0419 AC-42 (c105-reference-cache): a package of the same version in the reference’s folder is left alone, our file appears in the shared cache folder, and the container’s entry is its own copy, no link into the reference’s folder (ruling-3604-extension-cache)', async () => {
     await noVscodeVolume();
     const first = extensionFolder('c105-ref-a', CACHED_EXTENSION);
     const second = extensionFolder('c105-ref-b', CACHED_EXTENSION);
@@ -1131,7 +1191,15 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
       await closeWindow(firstOpen.name);
       await removeContainers(first);
       const secondOpen = await opened(second);
-      const own = await ownEntriesOf(secondOpen.containerId);
+      let own: Record<string, string> = {};
+      await waitFor(
+        'the container’s own entry of the package',
+        async () => {
+          own = await ownEntriesOf(secondOpen.containerId);
+          return file in own;
+        },
+        CACHE_FILL_MILLISECONDS,
+      ).catch(() => undefined);
       const after = await docker(
         'exec',
         '--user',
@@ -1154,7 +1222,7 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
         },
         {
           ourFile: true,
-          link: `${sharedCacheFolder()}/${file}`,
+          link: '',
           referenceUnchanged: true,
         },
       );
