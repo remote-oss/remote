@@ -1,6 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
 import {readFileSync} from 'node:fs';
-import {setTimeout as pause} from 'node:timers/promises';
 import {
   closeWindow,
   inWindow,
@@ -8,6 +7,7 @@ import {
   onHost,
   openWindow,
   rendererLines,
+  startDebuggingIn,
   userSettingsFile,
   waitFor,
 } from '../windows/harness.ts';
@@ -17,7 +17,6 @@ import {
   notificationCentre,
   notifications,
   pageText,
-  pressEscape,
   quickPickOf,
 } from '../windows/renderer.ts';
 
@@ -26,9 +25,6 @@ const NOTE_MILLISECONDS = 20_000;
 
 /** How many of the last lines of the window's renderer log the explanation keeps. */
 const RENDERER_LINES = 60;
-
-/** How long the read of the second start may take. */
-const SECOND_START_NOTE_MILLISECONDS = 60_000;
 
 /** The longest page text the explanation keeps. */
 const PAGE_TEXT_LIMIT = 4000;
@@ -55,36 +51,6 @@ function userSettingsText(): string {
   } catch {
     return '(no settings file)';
   }
-}
-
-/**
- * How long the Run and Debug view must show the launch configuration, without a gap, before the row starts debugging:
- * a window in its first second after the connect shows it before the editor's debug selection holds it, and a start in
- * between opens the pick of a debugger instead.
- */
-const SETTLED_MILLISECONDS = 2000;
-
-/** How long the second start waits after the first one's pick is closed, and after it itself. */
-const SECOND_START_PAUSE_MILLISECONDS = 5000;
-
-/**
- * Closes the pick the first start left with Escape on the page, waits, and reads the launch configurations the window
- * holds, whether the view shows the configuration again, and what a second start does: the pick it leaves and whether
- * the program printed.
- */
-async function secondStart(name: string): Promise<string> {
-  await pressEscape(name);
-  await pause(SECOND_START_PAUSE_MILLISECONDS);
-  const launchAfterEscape = await launchConfigurationsIn(name);
-  const configurationShown = (await pageText(name)).includes('Run app');
-  await inWindow(name, 'workbench.action.debug.start');
-  await pause(SECOND_START_PAUSE_MILLISECONDS);
-  return JSON.stringify({
-    launchAfterEscape,
-    configurationShownAfterEscape: configurationShown,
-    pickAfterSecondStart: (await quickPickOf(name))?.placeholder,
-    printed: (await pageText(name)).includes('c80-printed-on-'),
-  });
 }
 
 /**
@@ -143,9 +109,6 @@ async function debugStartNotes(
     await settledSection('the user settings now', () =>
       Promise.resolve(userSettingsText()),
     ),
-    await settledSection('a second debug.start after 5 s', () =>
-      within(() => secondStart(name), SECOND_START_NOTE_MILLISECONDS),
-    ),
   ].join('\n');
 }
 
@@ -184,6 +147,7 @@ describe('debugging in an SSH window (card coverage-80)', function () {
     );
     const settingsBefore = userSettingsText();
     await openWindow('harness', 'c80-debug');
+    let debugStarted: boolean | undefined;
     const configurationSeen = {
       snippet: '',
       afterMilliseconds: -1,
@@ -191,28 +155,23 @@ describe('debugging in an SSH window (card coverage-80)', function () {
     };
     try {
       try {
-        // Until the window has read the folder's launch.json, debug.start finds no configuration and asks which debugger to
-        // use; the Run and Debug view names the configuration once it is read.
+        // The session is started by the configuration's name, as the Run and Debug view starts it when the user picks it.
+        // The command that starts the selected configuration can, in the first second after a connect, find none selected
+        // and ask which debugger to use, though the window holds the folder's launch configuration.
         const opened = Date.now();
         await inWindow('c80-debug', 'workbench.view.debug');
-        let shownSince: number | undefined;
         await waitFor(
-          `the Run and Debug view to show the launch configuration for ${String(SETTLED_MILLISECONDS / 1000)} s running`,
+          'the Run and Debug view to show the launch configuration',
           async () => {
             const page = await pageText('c80-debug');
             const position = page.indexOf('Run app');
-            if (position < 0) {
-              shownSince = undefined;
-              return false;
-            }
-            if (configurationSeen.snippet === '') {
+            if (position >= 0 && configurationSeen.snippet === '') {
               configurationSeen.snippet = page.slice(
                 Math.max(0, position - 60),
                 position + 80,
               );
             }
-            shownSince ??= Date.now();
-            return Date.now() - shownSince >= SETTLED_MILLISECONDS;
+            return position >= 0;
           },
           60_000,
         );
@@ -221,11 +180,11 @@ describe('debugging in an SSH window (card coverage-80)', function () {
           await launchConfigurationsIn('c80-debug'),
         );
         console.log(
-          `F-2508 AC-12: the launch configurations the window holds just before debug.start: ${configurationSeen.launchBefore}`,
+          `F-2508 AC-12: the launch configurations the window holds just before the start: ${configurationSeen.launchBefore}`,
         );
         const clicked = Date.now();
-        await inWindow('c80-debug', 'workbench.action.debug.start');
-        const started = Date.now();
+        debugStarted = await startDebuggingIn('c80-debug', 0, 'Run app');
+        const returned = Date.now();
         await waitFor(
           'the program to stop and print',
           async () => {
@@ -238,23 +197,24 @@ describe('debugging in an SSH window (card coverage-80)', function () {
           90_000,
         );
         console.log(
-          `F-2508 AC-12: debug.start finished ${String(started - clicked)} ms after the click, and the program stopped and printed ${String(Date.now() - clicked)} ms after it`,
+          `F-2508 AC-12: the start by name returned ${String(returned - clicked)} ms after the click, and the program stopped and printed ${String(Date.now() - clicked)} ms after it`,
         );
       } catch (caught) {
         throw await explainedFailure(
           caught,
           async () =>
-            `the page showed "Run app" ${String(configurationSeen.afterMilliseconds)} ms after the Run and Debug view was opened, around: ${JSON.stringify(configurationSeen.snippet)}\nthe launch configurations the window held just before debug.start: ${configurationSeen.launchBefore}\n${await debugStartNotes('c80-debug', settingsBefore)}`,
+            `the page showed "Run app" ${String(configurationSeen.afterMilliseconds)} ms after the Run and Debug view was opened, around: ${JSON.stringify(configurationSeen.snippet)}\nthe launch configurations the window held just before the start: ${configurationSeen.launchBefore}\n${await debugStartNotes('c80-debug', settingsBefore)}`,
         );
       }
       const text = await pageText('c80-debug');
       deepStrictEqual(
         [
+          debugStarted,
           text.includes(`c80-printed-on-${host}`),
           text.includes('debugging paused'),
           text.includes('app.js:2'),
         ],
-        [true, true, true],
+        [true, true, true, true],
       );
     } finally {
       await inWindow('c80-debug', 'workbench.action.debug.stop').catch(

@@ -81,6 +81,7 @@ export interface AgentEvent {
     | 'state'
     | 'setting'
     | 'launch'
+    | 'debugStarted'
     | 'forwarded'
     | 'commands'
     | 'extension'
@@ -107,6 +108,8 @@ export interface AgentEvent {
   remoteName?: string | null;
   remoteAuthority?: string | null;
   folders?: string[];
+  /** Whether the editor started the debug session a `debugStarted` event reports. */
+  started?: boolean;
   /** The `launch` configurations each workspace folder holds, by name, as a `launch` event reports them. */
   launchConfigurations?: Array<{folder: string; names: Array<string | null>}>;
   /** The window's workspace file, `untitled:` for an unsaved one, or null for a folder window, as `state` reports it. */
@@ -2542,6 +2545,29 @@ export async function settingIn(
   return (
     await readOnlyReport(name, 'setting', 'acceptance.agent.setting', settingId)
   )?.value;
+}
+
+/**
+ * Has window `name` start the launch configuration `configurationName` of its workspace folder number `folderIndex`, as
+ * the Run and Debug view does when the user picks it by name, and gives whether the editor started the session. The
+ * start is not asked again: a second session would be another start.
+ */
+export async function startDebuggingIn(
+  name: string,
+  folderIndex: number,
+  configurationName: string,
+): Promise<boolean> {
+  return (
+    (
+      await reported(
+        name,
+        'debugStarted',
+        'acceptance.agent.startDebugging',
+        folderIndex,
+        configurationName,
+      )
+    )?.started === true
+  );
 }
 
 /** The names of the `launch` configurations each workspace folder of window `name` holds, as the window's configuration has them now. */
