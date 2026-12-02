@@ -68,6 +68,8 @@ describe("a host's paths", () => {
         ]),
         WINDOWS_PATHS.resolve('c:\\w\\p', 'tools/dk.exe'),
         POSIX_PATHS.resolve('/w/p', 'tools/../dk'),
+        [WINDOWS_PATHS.dirname('C:\\w\\p\\f'), WINDOWS_PATHS.dirname('C:\\')],
+        [POSIX_PATHS.dirname('/w/p/f'), POSIX_PATHS.dirname('/')],
       ],
       [
         [
@@ -84,6 +86,8 @@ describe("a host's paths", () => {
         ],
         'c:\\w\\p\\tools\\dk.exe',
         '/w/p/dk',
+        ['C:\\w\\p', 'C:\\'],
+        ['/w/p', '/'],
       ],
     );
   });
