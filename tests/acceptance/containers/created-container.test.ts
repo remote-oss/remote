@@ -1,5 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
-import {userIdSyncs} from '../windows/platform-forms.ts';
+import {editorFolderOf} from '../windows/editor-folder.ts';
+import {engineMountSourceOf, userIdSyncs} from '../windows/platform-forms.ts';
 import {mkdirSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {closeWindow, runLabelArguments, variable} from '../windows/harness.ts';
@@ -138,11 +139,13 @@ describe('F-0403 the container Open Folder in Container creates (card coverage-7
         },
         {
           randomName: true,
-          folder,
-          configFile: path.join(folder, '.devcontainer', 'devcontainer.json'),
+          folder: editorFolderOf(folder),
+          configFile: editorFolderOf(
+            path.join(folder, '.devcontainer', 'devcontainer.json'),
+          ),
           remoteUserInMetadata: true,
           inherited: 'present',
-          bind: [['bind', folder, true]],
+          bind: [['bind', engineMountSourceOf(folder), true]],
           volume: [['volume', 'vscode']],
           derivedName: userIdSyncs(),
           addsOnlyEmptyLayers: true,
