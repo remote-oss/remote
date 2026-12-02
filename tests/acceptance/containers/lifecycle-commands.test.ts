@@ -28,6 +28,7 @@ import {
   labelsOf,
   mark,
   ORDER_FILE,
+  timeOf,
   untilLabels,
   workspaceOf,
 } from './lifecycle-support.ts';
@@ -425,20 +426,74 @@ describe('F-0415 the command forms, the failures and the metadata (card containe
     }
   });
 
-  it('F-0415 AC-23 (c23): a process an in-container command backgrounds, with & or with nohup, does not outlive the command, unlike one backgrounded by a plain docker exec', async () => {
+  /** The value of the `Version:` line in the `section` of the raw `docker version` output. */
+  function versionOf(output: string, section: string): string {
+    const from = output.indexOf(section);
+    const lines =
+      from === -1
+        ? []
+        : output
+            .slice(from + section.length)
+            .split('\n')
+            .slice(1);
+    const line = lines.find(each => each.includes('Version:'));
+    return line === undefined
+      ? 'unknown'
+      : (line.split('Version:')[1] ?? '').trim();
+  }
+
+  it('F-0415 AC-23 (c23): a process an in-container command backgrounds with & ends with the command, a nohup one has the fate the engine gives under a plain terminal-attached exec, and a plain docker exec’s child survives', async () => {
+    // The lifecycle form of the command: each form backgrounds its own sleep and records its pid, and the order
+    // file line times the dispatch's end. The control runs the same forms, shifted, as a terminal-attached exec of
+    // the same container, the way the CLI runs the command under a pty.
+    const lifecycleCommand =
+      'sleep 301 & echo $! > c44-301.pid; nohup sleep 302 >/dev/null 2>&1 & echo $! > c44-302.pid; nohup sh -c "sleep 304 &" >/dev/null 2>&1 & echo $! > c44-304.pid';
+    const controlCommand =
+      'sleep 311 & echo $! > c44-311.pid; nohup sleep 312 >/dev/null 2>&1 & echo $! > c44-312.pid; nohup sh -c "sleep 314 &" >/dev/null 2>&1 & echo $! > c44-314.pid';
+    const NOHUP_PAIRS: Array<[string, string]> = [
+      ['sleep 302', 'sleep 312'],
+      ['sleep 304', 'sleep 314'],
+    ];
+    const POLL_WINDOW_MS = 15_000;
     const folder = devContainerFolder('c44-background', {
       name: 'Background',
-      onCreateCommand: 'sleep 301 & nohup sleep 302 >/dev/null 2>&1 &',
-      updateContentCommand: mark('updateContent'),
+      postStartCommand: `${lifecycleCommand}; ${mark('postStart')}`,
     });
     try {
       const name = await openFolderWindow(folder);
       await reopenInContainer(name);
       const containerId = await containerOf(folder);
-      await untilLabels(containerId, folder, ['updateContent']);
+      await untilLabels(containerId, folder, ['postStart']);
+      const dispatchEnded =
+        (await timeOf(containerId, folder, 'postStart')) * 1000;
+      const engineOutput = await docker('version');
+      const engine = [
+        versionOf(engineOutput, ' Engine:'),
+        `containerd ${versionOf(engineOutput, ' containerd:')}`,
+        `runc ${versionOf(engineOutput, ' runc:')}`,
+        await docker(
+          'info',
+          '--format',
+          '{{.Driver}} cgroup {{.CgroupVersion}}',
+        ),
+      ].join(', ');
+      console.log(`c23 on ${engine}`);
+      await docker(
+        'exec',
+        '-t',
+        '--workdir',
+        workspaceOf(folder),
+        containerId,
+        'sh',
+        '-c',
+        controlCommand,
+      );
+      const controlEnded = Date.now();
       await docker('exec', '-d', containerId, 'sleep', '303');
-      // The engine ends a command's children within 15 s of the command, on every client: the row polls once a
-      // second until both are gone, and a survivor is named with its group, session and terminal and the wait.
+      // A dispatch's & child ends with it, on every engine; a nohup child's end is the engine's, so each nohup form's
+      // fate must equal the same form's under a plain terminal-attached exec. Each child is polled once a second, up
+      // to 15 s from the end of its own dispatch; a survivor is named with its group, session and terminal and the
+      // wait.
       function lineOf(listing: string, command: string): string[] | undefined {
         return listing
           .split('\n')
@@ -451,35 +506,8 @@ describe('F-0415 the command forms, the failures and the metadata (card containe
       function listed(listing: string, command: string): boolean {
         return lineOf(listing, command) !== undefined;
       }
-      const started = Date.now();
-      let table = await docker(
-        'exec',
-        containerId,
-        'ps',
-        '-o',
-        'pid,ppid,pgid,sid,stat,tty,args',
-      );
-      const children = ['sleep 301', 'sleep 302'];
-      for (;;) {
-        const alive = children.filter(child => listed(table, child));
-        if (alive.length === 0) {
-          break;
-        }
-        const waitedMilliseconds = Date.now() - started;
-        if (waitedMilliseconds >= 15_000) {
-          const waited = String(Math.round(waitedMilliseconds / 100) / 10);
-          const survivors = alive.map(child => {
-            const fields = lineOf(table, child);
-            return fields === undefined
-              ? child
-              : `${child} (pgid ${String(fields[2])}, sid ${String(fields[3])}, tty ${String(fields[5])})`;
-          });
-          throw new Error(
-            `the command's background children had not ended after ${waited} s of polling: ${survivors.join('; ')}`,
-          );
-        }
-        await new Promise(resolve => setTimeout(resolve, 1_000));
-        table = await docker(
+      function tableOf(): Promise<string> {
+        return docker(
           'exec',
           containerId,
           'ps',
@@ -487,14 +515,84 @@ describe('F-0415 the command forms, the failures and the metadata (card containe
           'pid,ppid,pgid,sid,stat,tty,args',
         );
       }
+      const children = [
+        {command: 'sleep 301', ended: dispatchEnded, ampersand: true},
+        {command: 'sleep 311', ended: controlEnded, ampersand: true},
+        {command: 'sleep 302', ended: dispatchEnded, ampersand: false},
+        {command: 'sleep 312', ended: controlEnded, ampersand: false},
+        {command: 'sleep 304', ended: dispatchEnded, ampersand: false},
+        {command: 'sleep 314', ended: controlEnded, ampersand: false},
+      ];
+      const fates = new Map<string, 'alive' | 'gone'>();
+      let table = await tableOf();
+      for (;;) {
+        const timestamp = Date.now();
+        const late: Array<{
+          child: string;
+          fields: string[] | undefined;
+          waited: number;
+        }> = [];
+        for (const child of children) {
+          if (fates.has(child.command)) {
+            continue;
+          }
+          const fields = lineOf(table, child.command);
+          if (fields === undefined) {
+            fates.set(child.command, 'gone');
+            continue;
+          }
+          if (timestamp >= child.ended + POLL_WINDOW_MS) {
+            fates.set(child.command, 'alive');
+            if (child.ampersand) {
+              late.push({
+                child: child.command,
+                fields,
+                waited: timestamp - child.ended,
+              });
+            }
+          }
+        }
+        if (late.length > 0) {
+          const survivors = late.map(entry => {
+            const fields = entry.fields;
+            const waited = String(Math.round(entry.waited / 100) / 10);
+            return fields === undefined
+              ? `${entry.child} after ${waited} s`
+              : `${entry.child} (pgid ${String(fields[2])}, sid ${String(fields[3])}, tty ${String(fields[5])}) after ${waited} s`;
+          });
+          throw new Error(
+            `the command's & child had not ended: ${survivors.join('; ')}, on ${engine}`,
+          );
+        }
+        if (fates.size === children.length) {
+          break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 1_000));
+        table = await tableOf();
+      }
+      for (const [extensionForm, controlForm] of NOHUP_PAIRS) {
+        const extensionFate = String(fates.get(extensionForm));
+        const controlFate = String(fates.get(controlForm));
+        if (extensionFate !== controlFate) {
+          throw new Error(
+            `the nohup form ${extensionForm} has fate ${extensionFate} but the control's ${controlForm} has fate ${controlFate}, on ${engine}`,
+          );
+        }
+      }
       await closeWindow(name);
       deepStrictEqual(
         {
-          ampersand: listed(table, 'sleep 301'),
-          nohup: listed(table, 'sleep 302'),
+          ampersand: [listed(table, 'sleep 301'), listed(table, 'sleep 311')],
+          nohup: fates.get('sleep 302') === fates.get('sleep 312'),
+          nohupShell: fates.get('sleep 304') === fates.get('sleep 314'),
           plainExec: listed(table, 'sleep 303'),
         },
-        {ampersand: false, nohup: false, plainExec: true},
+        {
+          ampersand: [false, false],
+          nohup: true,
+          nohupShell: true,
+          plainExec: true,
+        },
       );
     } finally {
       await removeContainers(folder);

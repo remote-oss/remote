@@ -351,6 +351,15 @@ describe('the "Configuring..." terminal (card containers-20)', () => {
     );
   });
 
+  it('F-0415 AC-23: once the run ends, the extension adds no keep-alive and no kill: nothing goes to the run’s stdin, and the terminal stays open', () => {
+    const {scene, delivered} = stdinScene();
+    scene.presenter.ended();
+    deepStrictEqual(
+      [delivered, scene.record.slice(2)],
+      [[], [`write ${JSON.stringify(S153)}`]],
+    );
+  });
+
   it('F-0415 7.E6: a run after an ended run gets its own stdin, and a key of the old terminal closes it alone', () => {
     const scene = sceneOf();
     const first: string[] = [];
