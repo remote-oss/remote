@@ -293,6 +293,9 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
         working-directory: tools/publish
       - run: node tools/publish-proof.ts dist/remote-explorer-*.vsix
+      # the dry run of a pre-release (ADR-0017, #3733): packed with --pre-release, its manifest checked, the release
+      # VSIX passed by publish.yml's release check, and the pre-release uploaded as it is to a stand-in registry
+      - run: node tools/prerelease-proof.ts
       # the tag's VSIX, as packed and checked above, with its release's notes and title, for publish.yml (#3365)
       - if: github.ref_type == 'tag'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

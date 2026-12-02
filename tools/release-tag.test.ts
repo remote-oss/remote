@@ -174,18 +174,38 @@ describe('release-tag (card #3365)', () => {
     );
   });
 
-  it('takes a pre-release version as the manifest and the CHANGELOG hold it', () => {
+  it('ADR-0017: refuses a tag with a pre-release suffix, which no gallery takes, even where the manifest and the CHANGELOG hold it', () => {
     writeShipped('remote-ssh', '0.1.0-rc.1', 'Remote - SSH');
     workspace.write(
       'packages/remote-ssh/CHANGELOG.md',
       '## 0.1.0-rc.1\n\nA candidate.\n',
     );
-    deepStrictEqual(releaseOf(workspace.root, 'remote-ssh-v0.1.0-rc.1'), {
-      folder: 'remote-ssh',
-      vsix: 'dist/remote-ssh-0.1.0-rc.1.vsix',
-      title: 'Remote - SSH 0.1.0-rc.1',
-      notes: 'A candidate.',
-    });
+    deepStrictEqual(
+      releaseOf(workspace.root, 'remote-ssh-v0.1.0-rc.1'),
+      'remote-ssh-v0.1.0-rc.1 is no release tag: a tag is <folder>-v<version>',
+    );
+  });
+
+  it("ADR-0017: refuses a tag while its package's CHANGELOG still has a ## Next release section, above or below the version's", () => {
+    const sections = "## 0.1.0\n\n### What's in this release\n\nSSH hosts.\n";
+    workspace.write(
+      'packages/remote-ssh/CHANGELOG.md',
+      `# Changelog\n\n## Next release\n\nA fix.\n\n${sections}`,
+    );
+    workspace.write(
+      'docs/remote-extensionpack/CHANGELOG.md',
+      '# Changelog\n\n## 0.1.0\n\nThe pack.\n\n## Next release  \n',
+    );
+    deepStrictEqual(
+      [
+        releaseOf(workspace.root, 'remote-ssh-v0.1.0'),
+        releaseOf(workspace.root, 'remote-extensionpack-v0.1.0'),
+      ],
+      [
+        'remote-ssh-v0.1.0: packages/remote-ssh/CHANGELOG.md still has a ## Next release section; the release names it ## 0.1.0',
+        'remote-extensionpack-v0.1.0: docs/remote-extensionpack/CHANGELOG.md still has a ## Next release section; the release names it ## 0.1.0',
+      ],
+    );
   });
 
   it('refuses a tag of no release shape, of no folder, of a package the release does not ship, and of another version', () => {
@@ -312,7 +332,7 @@ describe('release-tag (card #3365)', () => {
       [
         'release/remote-ssh-0.1.0',
         'release/remote-ssh-edit-0.1.1',
-        'release/remote-explorer-0.2.0-rc.1',
+        undefined,
         undefined,
         undefined,
       ],
