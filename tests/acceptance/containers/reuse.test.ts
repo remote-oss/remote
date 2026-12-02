@@ -1,5 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import {mkdirSync, rmSync, writeFileSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -49,6 +50,22 @@ import {
 import {engineMountSourceOf} from '../windows/platform-forms.ts';
 
 const execFileAsync = promisify(execFile);
+
+/** The image a container runs, from its `Config.Image`. */
+async function imageOf(containerId: string): Promise<string> {
+  const {stdout} = await execFileAsync('docker', [
+    'inspect',
+    '-f',
+    '{{.Config.Image}}',
+    containerId,
+  ]);
+  return stdout.trim();
+}
+
+/** The SHA-256 of the folder's path as text: the hash part of the CLI's tag of BR-3. */
+function digestOf(folder: string): string {
+  return createHash('sha256').update(folder).digest('hex');
+}
 
 /** What `docker inspect` says of a container. */
 interface Inspected {
@@ -473,14 +490,11 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
 
   it('F-0412 AC-41 (t41): the image tags of folders with odd names are the pinned CLI’s, and Docker accepts each', async () => {
     const cases = [
-      {
-        folder: '.f412x-_a..b___c_.d',
-        image: /^vsc-f412x-a\.b__c_d-[0-9a-f]{64}$/,
-      },
-      {folder: 'f412end.', image: /^vsc-f412end\.[0-9a-f]{64}$/},
-      {folder: '-f412lead', image: /^vsc--f412lead-[0-9a-f]{64}$/},
+      {folder: '.f412x-_a..b___c_.d', prefix: 'vsc-f412x-a.b__c_d-'},
+      {folder: 'f412end.', prefix: 'vsc-f412end.'},
+      {folder: '-f412lead', prefix: 'vsc--f412lead-'},
     ];
-    const folders = cases.map(each => {
+    const made = cases.map(each => {
       const folder = devContainerFolder(each.folder, {
         image: undefined,
         build: {dockerfile: 'Dockerfile'},
@@ -489,30 +503,23 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
         path.join(folder, '.devcontainer', 'Dockerfile'),
         `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}\n`,
       );
-      return folder;
+      return {...each, folder};
     });
+    const runs: string[] = [];
     try {
-      for (const folder of folders) {
-        await closeWindow(await reopened(folder));
+      for (const each of made) {
+        const name = await reopened(each.folder);
+        const [containerId = ''] = await devContainersOf(each.folder);
+        runs.push(await imageOf(containerId));
+        await closeWindow(name);
       }
-      const {stdout} = await execFileAsync('docker', [
-        'images',
-        '--format',
-        '{{.Repository}}',
-      ]);
-      const repositories = stdout.split('\n');
-      console.log(
-        `containers-19 T41: the vsc- images: ${JSON.stringify(repositories.filter(each => each.includes('f412')))}`,
-      );
       deepStrictEqual(
-        cases.map(each =>
-          repositories.some(repository => each.image.test(repository)),
-        ),
-        [true, true, true],
+        runs,
+        made.map(each => `${each.prefix}${digestOf(each.folder)}`),
       );
     } finally {
-      for (const folder of folders) {
-        await removeContainers(folder);
+      for (const each of made) {
+        await removeContainers(each.folder);
       }
     }
   });

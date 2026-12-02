@@ -204,8 +204,10 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
   it('F-0412 AC-1, AC-2 (i1): an image-only configuration builds no vsc- image of the folder, and a root image runs as the literal image string', async () => {
     const folder = devContainerFolder('c52-image-only', {name: 'Image Only'});
     try {
+      const mark = containersLog().length;
       const name = await openFolderWindow(folder);
       await reopenInContainer(name);
+      const lines = containersLogSince(mark);
       const [containerId = ''] = await devContainersOf(folder);
       const image = await docker(
         'inspect',
@@ -215,7 +217,15 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
       );
       const made = await repositoriesStarting(`vsc-${nameOf(folder)}-`);
       await closeWindow(name);
-      deepStrictEqual([image, made], [base(), []]);
+      deepStrictEqual(
+        {
+          image,
+          made,
+          pulled: lines.some(line => line.includes('Pulling from')),
+        },
+        {image: base(), made: [], pulled: false},
+        `the connect's log:\n${lines.join('\n')}`,
+      );
     } finally {
       await cleanUp(folder);
     }
@@ -244,6 +254,14 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
         '{{.Config.Image}}',
         firstId,
       );
+      const uidTag = `${tagOf(imageFolder)}-uid`;
+      const uidBase = await docker(
+        'image',
+        'inspect',
+        '-f',
+        '{{.Config.Image}}',
+        uidTag,
+      );
       await closeWindow(first);
       const second = await openFolderWindow(builtFolder);
       await reopenInContainer(second);
@@ -259,9 +277,10 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
       );
       await closeWindow(second);
       deepStrictEqual(
-        [imageRun, builtRun, builtImages],
+        [imageRun, uidBase, builtRun, builtImages],
         [
-          `${tagOf(imageFolder)}-uid`,
+          uidTag,
+          nonRoot,
           `${tagOf(builtFolder)}-uid`,
           [tagOf(builtFolder), `${tagOf(builtFolder)}-uid`],
         ],

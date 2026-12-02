@@ -88,6 +88,16 @@ async function linesIn(containerId: string, file: string): Promise<number> {
   }
 }
 
+/** Whether the folder's `-uid` sync image of a non-root container user exists. */
+async function syncMade(folder: string): Promise<boolean> {
+  try {
+    await docker('image', 'inspect', `${builtTag(folder)}-uid`);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Removes the containers of `folder` and the images a row made. */
 async function cleanUp(folder: string): Promise<void> {
   await removeContainers(folder);
@@ -178,6 +188,7 @@ describe('Dev Containers: the Dockerfile path and the lifecycle (card containers
             '{{.Config.Image}}',
             containerId,
           ),
+          user: await docker('inspect', '-f', '{{.Config.User}}', containerId),
           alpine: await docker(
             'image',
             'inspect',
@@ -185,8 +196,9 @@ describe('Dev Containers: the Dockerfile path and the lifecycle (card containers
             '-f',
             '{{.Id}}',
           ).catch(() => 'none'),
+          sync: await syncMade(folder),
         },
-        {image: builtTag(folder), alpine: noted},
+        {image: builtTag(folder), user: '', alpine: noted, sync: false},
       );
       await closeWindow(name);
     } finally {
