@@ -624,6 +624,61 @@ describe("C10's root step for the vscode volume (card containers-25)", function 
     }
   });
 
+  it('ruling-3604-server-tree (v6): a tree moved aside that only the remote user may write is emptied as that user and removed, and nothing a link inside it points to is touched; one holding a folder of root’s, and one whose top folder is root’s with a folder every user may write, stay, and the log names each', async () => {
+    const installed = await populate('volume-seed');
+    const [platform = '', commit = ''] = installed.split('/');
+    const platformFolder = `${serverFolderOf()}/bin/${platform}`;
+    const owned = `${platformFolder}/${commit}_replaced.11`;
+    const holding = `${platformFolder}/${commit}_replaced.12`;
+    const rootTop = `${platformFolder}/${commit}_replaced.13`;
+    await onVolume(
+      [
+        'printf root > /vscode/root-file',
+        `mkdir -p ${owned}/bin ${holding}/held ${rootTop}`,
+        `printf x > ${owned}/bin/file`,
+        `printf x > ${owned}/.hidden`,
+        `ln -s ${platformFolder}/${commit} ${owned}/commit`,
+        `ln -s /vscode/root-file ${owned}/bin/root-file`,
+        `chown -R -h 1000:1000 ${owned} ${holding}`,
+        `printf root > ${holding}/held/file`,
+        `chown -R 0:0 ${holding}/held`,
+        `mkdir ${rootTop}/open`,
+        `chmod 0777 ${rootTop}/open`,
+      ].join(' && '),
+    );
+    const folder = devContainerFolder('volume-asides', {name: 'volume-asides'});
+    try {
+      const mark = containersLog().length;
+      const name = await windowOf(folder);
+      await reopenInContainer(name);
+      const state = await windowState(name);
+      const besides = await onVolume(`ls -A ${platformFolder}`);
+      const kept = await onVolume(`cat /vscode/root-file ${holding}/held/file`);
+      await closeWindow(name);
+      deepStrictEqual(
+        {
+          remoteName: state.remoteName,
+          besides: besides.trim().split('\n'),
+          kept,
+          logged: containersLogSince(mark)
+            .filter(line => line.includes('moved aside'))
+            .map(line => line.slice(line.indexOf("the volume's"))),
+        },
+        {
+          remoteName: 'dev-container',
+          besides: [commit, `${commit}_replaced.12`, `${commit}_replaced.13`],
+          kept: 'rootroot',
+          logged: [
+            `the volume's shared folders moved aside were removed: ${platformFolder}/[redacted].11`,
+            `the volume's shared folders moved aside could not be removed: ${platformFolder}/[redacted].13, ${platformFolder}/[redacted].12`,
+          ],
+        },
+      );
+    } finally {
+      await removeContainers(folder);
+    }
+  });
+
   it('F-0419 AC-26 (s26): a vscode volume of 1 MiB makes the setup dialog with Opening Remote..., and the container runs with the volume at /vscode', async () => {
     await clearVolume();
     await recreateVolume(
