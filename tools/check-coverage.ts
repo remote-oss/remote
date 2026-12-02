@@ -7,7 +7,7 @@
  * The files are those of `COVERAGE_SCOPES` under docs/architecture/catalogue (the first slice of Remote - SSH, Remote
  * - Containers release 1, and the first slice of Remote Explorer), each with its own features: `ac`, `tag`, `reason` per line. An id's number may end in
  * a lower-case letter (`AC-17b`). A test row proves the
- * criteria its name starts with (feature ids, each with its `AC-` numbers, after a space or a dot, in a `, `-separated list, then a colon). The check fails when a line is malformed, when a tag asks for a
+ * criteria its name starts with (feature ids, each with its `AC-` numbers after a space or a dot and the references that may follow them, in a `, `-separated list, then a colon). The check fails when a line is malformed, when a tag asks for a
  * kind of row that does not cite the criterion, when a row cites a criterion the file does not have, or when an
  * acceptance row names a feature of a file and no criterion. It prints how many criteria each tag holds, per file. A `todo` line a row already cites gets a note, which never changes the exit code. Exit 0
  * when it passes, 1 with problems, 2 when a file cannot be read.
@@ -65,11 +65,38 @@ const READABLE_SET = 'slice1';
 
 const AC_PATTERN = /^(F-\d{4})\.AC-(\d+)([a-z]?)$/;
 
+/** A criterion of a feature, whose number may end in a lower-case letter: `AC-1`, `AC-3b`. */
+const CRITERION = String.raw`AC-\d+[a-z]?`;
+
 /**
- * One feature's part of a cite: its id, then its criteria, `AC-1` or a list `AC-1, AC-3b`, after a space or a dot. A
- * number may end in a lower-case letter.
+ * The references a feature cite may hold after its first criterion besides other criteria, none of which cites a
+ * criterion of the cited feature: a business rule (`BR-1`), a section (`§11`, `§5.0`) or a numbered part of a
+ * feature's text with an optional step (`6.4`, `7.E2`, `6.4 step 2`), each after its feature's id when it is another
+ * feature's or names one, a ruling or a reading (`ruling 12`,
+ * `ruling-3604-extension-cache`, `reading-1608-title`), an issue, which may name in parentheses the criteria it bears on
+ * in another feature, whose cite they are (`#1835`), a task by its issue or its name, after the word for a task or
+ * alone (`#2995`, `containers-108`), a `VS-` id (`VS-4`) or a string id (`S278`). They point at the authority or the
+ * work behind a row and don't narrow what it asserts; a free-text qualifier such as `the second half` does, and is none
+ * of them (#3739).
  */
-const FEATURE_CITE = String.raw`F-\d{4}[ .]AC-\d+[a-z]?(?:, ?AC-\d+[a-z]?)*`;
+const REFERENCE = [
+  String.raw`(?:F-\d{4}[ .])?(?:BR-\d+[a-z]?|§\d+(?:\.\d+)*|\d+\.(?:\d+|E\d+)(?: step \d+)?)`,
+  String.raw`(?:ruling[ -]|reading-)[a-z0-9]+(?:-[a-z0-9]+)*`,
+  String.raw`#\d+(?: \(F-\d{4}[ .]${CRITERION}(?:, ?${CRITERION})*\))?`,
+  String.raw`card #\d+`,
+  String.raw`(?:card )?[a-z]+(?:-[a-z]+)*-\d+`,
+  String.raw`VS-\d+`,
+  String.raw`S\d+`,
+]
+  .map(form => `(?:${form})`)
+  .join('|');
+
+/**
+ * One feature's part of a cite: its id, then its first criterion after a space or a dot, then its other criteria and
+ * references, each after a comma (`AC-1, AC-3b`, `AC-55, BR-1`, `AC-7, ruling 12`) or in parentheses after a space
+ * (`AC-7 (ruling-1277-tilde, #2995)`), in any order.
+ */
+const FEATURE_CITE = String.raw`F-\d{4}[ .]${CRITERION}(?:, ?(?:${CRITERION}|${REFERENCE})| \((?:${REFERENCE})(?:, (?:${REFERENCE}))*\))*`;
 
 /**
  * The criteria a name or cite starts with: one or more feature cites separated by `, `, then an optional lower-case case
@@ -115,6 +142,25 @@ function isPartLabel(label: string): boolean {
 const PART_WORD_PATTERN = /(?:^|-)(?:half|part|clause|only)(?:-|$)/;
 
 /**
+ * The criterion ids of the feature cites in `cites`, in their order: each criterion counts for the feature named last
+ * before it, and an issue's criteria in parentheses count for the feature named inside them.
+ */
+function criteriaOf(cites: string): string[] {
+  const criteria: string[] = [];
+  let feature = '';
+  for (const [token] of cites.matchAll(/\(F-[^)]*\)|F-\d{4}|AC-\d+[a-z]?/g)) {
+    if (token.startsWith('(')) {
+      criteria.push(...criteriaOf(token.slice(1, -1)));
+    } else if (token.startsWith('F-')) {
+      feature = token;
+    } else {
+      criteria.push(`${feature}.${token}`);
+    }
+  }
+  return criteria;
+}
+
+/**
  * The criterion ids a name or cite starts with, in the order the features are cited, or none for a name that cites
  * nothing.
  */
@@ -123,20 +169,7 @@ export function citedBy(name: string): string[] {
   if (match === null) {
     return [];
   }
-  const criteria: string[] = [];
-  for (const featureCite of (match[1] ?? '').matchAll(
-    /(F-\d{4})[ .]AC-(\d+[a-z]?)((?:, ?AC-\d+[a-z]?)*)/g,
-  )) {
-    const [, feature, first, rest] = featureCite;
-    const numbers = [
-      first,
-      ...[...(rest ?? '').matchAll(/AC-(\d+[a-z]?)/g)].map(each => each[1]),
-    ];
-    for (const number of numbers) {
-      criteria.push(`${String(feature)}.AC-${String(number)}`);
-    }
-  }
-  return criteria;
+  return criteriaOf(match[1] ?? '');
 }
 
 /** The test files under `folder` whose names end in `.test.ts`, skipping what is installed or built. */

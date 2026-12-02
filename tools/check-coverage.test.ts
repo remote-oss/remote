@@ -650,6 +650,15 @@ describe('check-coverage', () => {
       deepStrictEqual(problems(), []);
     });
 
+    it("#3739: a case label after a cite's other references still reads, so a -half row after BR-1 is not counted", () => {
+      acceptanceTest(
+        'F-2601 AC-1, BR-1 (first): x',
+        'F-2601 AC-1, 7.E2 (own-half): y',
+      );
+      tagged('F-2601.AC-1\topen\t(first)');
+      deepStrictEqual([problems(), acceptanceCount()], [[], 'acceptance: 1']);
+    });
+
     it('tooling-39: a row that cites an open line with another partial wording fails', () => {
       acceptanceTest('F-2601 AC-1 (first): x', 'F-2601 AC-1 (only-image): y');
       tagged('F-2601.AC-1\topen\t(first)');
@@ -958,6 +967,145 @@ describe('check-coverage', () => {
         'F-0101.AC-3',
         'F-0101.AC-3b',
       ]);
+    });
+
+    it('#3739: a cite whose AC ids a business rule, a section or a part of the text follows cites the AC ids alone', () => {
+      deepStrictEqual(
+        [
+          'F-0201 AC-55, BR-1: x',
+          'F-0408 AC-12, 7.E2: x',
+          'F-0503 AC-48, §5.0: x',
+          'F-0903 AC-33, §11: x',
+          'F-2407 AC-15, 6.4 step 2: x',
+          'F-0408 AC-12, 7.E14, 7.E16: x',
+          'F-0201 AC-7, BR-7, BR-16',
+        ].map(citedBy),
+        [
+          ['F-0201.AC-55'],
+          ['F-0408.AC-12'],
+          ['F-0503.AC-48'],
+          ['F-0903.AC-33'],
+          ['F-2407.AC-15'],
+          ['F-0408.AC-12'],
+          ['F-0201.AC-7'],
+        ],
+      );
+    });
+
+    it("#3739: an AC id after a reference counts, and so does the next feature's cite after one, with its case label", () => {
+      deepStrictEqual(
+        [
+          citedBy('F-0201 AC-3, BR-12, AC-56: x'),
+          citedBy('F-0201 AC-1, BR-7, F-0202 AC-4, 6.2: x'),
+          citedBy('F-0502 AC-1, AC-31 (c43-first): x'),
+          citedBy('F-0502 AC-1, BR-3 (c43-first): x'),
+        ],
+        [
+          ['F-0201.AC-3', 'F-0201.AC-56'],
+          ['F-0201.AC-1', 'F-0202.AC-4'],
+          ['F-0502.AC-1', 'F-0502.AC-31'],
+          ['F-0502.AC-1'],
+        ],
+      );
+    });
+
+    it('#3739: a ruling or a reading after an AC id, alone or in parentheses, leaves the AC cited', () => {
+      deepStrictEqual(
+        [
+          'F-0409 AC-7, ruling 12: x',
+          'F-2604 AC-19, ruling-3604-extension-cache: x',
+          'F-2704 AC-13, reading-1608-primary: x',
+          'F-2002 AC-14 (ruling-2880-deprecation, reading-2716-vacuous): x',
+        ].map(citedBy),
+        [['F-0409.AC-7'], ['F-2604.AC-19'], ['F-2704.AC-13'], ['F-2002.AC-14']],
+      );
+    });
+
+    it('#3739: an issue after an AC id leaves the AC cited', () => {
+      deepStrictEqual(citedBy('F-0902 AC-6, #3440: x'), ['F-0902.AC-6']);
+    });
+
+    it("#3739: an issue's own AC in parentheses counts for the feature it names, and a later AC for the cite's own", () => {
+      deepStrictEqual(
+        citedBy('F-2704 AC-11, #2598 (F-2109 AC-12, AC-13), AC-14: x'),
+        ['F-2704.AC-11', 'F-2109.AC-12', 'F-2109.AC-13', 'F-2704.AC-14'],
+      );
+    });
+
+    it('#3739: a card by its issue, alone or in parentheses, leaves the AC cited', () => {
+      deepStrictEqual(
+        [
+          'F-2407 AC-7, 6.4 step 5 (card #2995): x',
+          'F-2002 AC-14 (card #2961, ruling-2880-deprecation): x',
+          'F-2407 AC-17, card #2997: x',
+        ].map(citedBy),
+        [['F-2407.AC-7'], ['F-2002.AC-14'], ['F-2407.AC-17']],
+      );
+    });
+
+    it('#3739: a card by its name, with or without `card`, leaves the AC cited', () => {
+      deepStrictEqual(
+        [
+          'F-0301 AC-11 (card containers-57): x',
+          'F-0903 AC-8, card containers-33: x',
+          'F-0903 AC-9, containers-108 (first): x',
+        ].map(citedBy),
+        [['F-0301.AC-11'], ['F-0903.AC-8'], ['F-0903.AC-9']],
+      );
+    });
+
+    it('#3739: a VS- id after an AC id leaves the AC cited', () => {
+      deepStrictEqual(citedBy('F-1101 AC-16, VS-4: x'), ['F-1101.AC-16']);
+    });
+
+    it('#3739: a string id after an AC id leaves the AC cited', () => {
+      deepStrictEqual(citedBy('F-1101 AC-16, S278: x'), ['F-1101.AC-16']);
+    });
+
+    it("#3739: another feature's business rule after an AC id leaves the AC cited", () => {
+      deepStrictEqual(citedBy('F-2402 AC-26, F-2408 BR-4: x'), [
+        'F-2402.AC-26',
+      ]);
+    });
+
+    it("#3739: another feature's section after an AC id leaves the AC cited", () => {
+      deepStrictEqual(citedBy('F-0201 AC-1, F-0903 §11: x'), ['F-0201.AC-1']);
+    });
+
+    it("#3739: a feature's numbered part named with its feature, another's or its own, leaves the AC ids cited", () => {
+      deepStrictEqual(
+        [
+          'F-0202 AC-18, AC-9, F-0503 7.E1: x',
+          'F-2411 AC-12, F-2411 6.4: x',
+          'F-2407 AC-15, F-2404 6.4 step 2 (card #2995): x',
+        ].map(citedBy),
+        [['F-0202.AC-18', 'F-0202.AC-9'], ['F-2411.AC-12'], ['F-2407.AC-15']],
+      );
+    });
+
+    it("#3739: an AC id after another feature's reference counts for that feature, the one named last before it", () => {
+      deepStrictEqual(citedBy('F-0201 AC-1, F-0202 BR-2, AC-5: x'), [
+        'F-0201.AC-1',
+        'F-0202.AC-5',
+      ]);
+    });
+
+    it('#3739: a free-text qualifier after an AC id is no reference, so the row cites nothing and its author rewords it', () => {
+      deepStrictEqual(
+        [
+          'F-2410 AC-34, the second half: x',
+          'F-2410 AC-34 (the second half): x',
+          'F-0201 AC-1, BR-1, and more: x',
+        ].map(citedBy),
+        [[], [], []],
+      );
+    });
+
+    it('#3739: a cite that names a business rule or a section in place of its first AC id cites nothing', () => {
+      deepStrictEqual(
+        ['F-0201 BR-2: x', 'F-0201 §3: x', 'F-0201 ruling 12: x'].map(citedBy),
+        [[], [], []],
+      );
     });
 
     it('daedalus on #546: an upper-case or spaced label is not a label', () => {
