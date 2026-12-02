@@ -7,7 +7,14 @@
 import {deepStrictEqual, throws} from 'node:assert';
 import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
-import {closeWindow, inWindow, variable, waitFor} from '../windows/harness.ts';
+import {
+  closeWindow,
+  inWindow,
+  runLabelArguments,
+  variable,
+  waitFor,
+} from '../windows/harness.ts';
+import {docker} from './resolve-support.ts';
 import {openFolderWindow} from '../windows/folder-windows.ts';
 import {backLabel} from '../windows/platform-forms.ts';
 import {
@@ -18,6 +25,7 @@ import {
   detailedQuickPickRows,
   dialogOf,
   editorTabs,
+  pageText,
   pressEscape,
   pressQuickPickTitleButton,
   quickPickChecks,
@@ -289,6 +297,62 @@ describe('Configure Container Features: the pick and the write (card containers-
           '1 Selected',
           [matching('common').toSorted(), [LAB_LABEL], [], []],
         ],
+      );
+    });
+  });
+
+  /** What the spec gives as reference data for a Feature the image already holds: the two strings the screen must not show. */
+  const LOCKED_TEXTS = [
+    'Feature is included in base image and cannot be removed',
+    'pre-installed features',
+  ];
+
+  /** Builds an image from the run's whose `devcontainer.metadata` label names the Feature `key` as applied; gives its tag. */
+  async function imageNaming(key: string): Promise<string> {
+    const context = path.join(
+      variable('HARNESS_RUN_FOLDER'),
+      'c150-applied-image',
+    );
+    mkdirSync(context, {recursive: true});
+    writeFileSync(
+      path.join(context, 'Dockerfile'),
+      [
+        `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}`,
+        `LABEL devcontainer.metadata='${JSON.stringify([{id: key}])}'`,
+        '',
+      ].join('\n'),
+    );
+    const imageTag = `c150-applied:${variable('HARNESS_RUN_ID')}`;
+    await docker('build', '--tag', imageTag, ...runLabelArguments(), context);
+    return imageTag;
+  }
+
+  it('F-0804 AC-18 (c150-applied): a Feature that the target image’s devcontainer.metadata label names is an ordinary item, listed unchecked and toggled on and off, with neither "included in base image" nor "pre-installed features" anywhere on the screen', async () => {
+    const image = await imageNaming(keyOf(GIT_LABEL));
+    await withPick('c150-applied', JSON.stringify({image}), async window => {
+      const states: boolean[] = [];
+      async function checked(): Promise<boolean> {
+        return (await allQuickPickChecks(window)).some(
+          each => labelOf(each.label) === GIT_LABEL && each.checked,
+        );
+      }
+      states.push(await checked());
+      await toggleQuickPickRow(window, GIT_LABEL);
+      states.push(await checked());
+      await toggleQuickPickRow(window, GIT_LABEL);
+      states.push(await checked());
+      const texts = [
+        await pageText(window),
+        ...(await allQuickPickRows(window)).flatMap(each => [
+          each.label,
+          each.description,
+          each.detail,
+        ]),
+      ].join('\n');
+      await pressEscape(window);
+      deepStrictEqual(
+        [states, LOCKED_TEXTS.filter(shown => texts.includes(shown))],
+        [[false, true, false], []],
       );
     });
   });
