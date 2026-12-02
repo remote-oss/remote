@@ -1867,7 +1867,7 @@ describe("the server steps with the volume's root step (card containers-25)", ()
     );
   });
 
-  it('F-0503 AC-55: a tree that root could not unpack fails the connect, and is not installed as the remote user instead', async () => {
+  it('ruling-3604-server-tree: a tree that root could not unpack fails the connect, and is not installed as the remote user instead', async () => {
     const channel = channelOf({
       volume: true,
       extra: [answer(isDiscard, blockOf('Ok'))],

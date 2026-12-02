@@ -920,7 +920,7 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
     }
   });
 
-  it('F-0419 AC-5, ruling-3604-extension-cache (c105-shared): a second, unrelated container with the same extension takes it from the shared cache with no second download, and its entry is its own checked copy', async () => {
+  it('F-0419 AC-5 (c105-shared): a second, unrelated container with the same extension takes it from the shared cache with no second download, and its entry is its own checked copy (ruling-3604-extension-cache)', async () => {
     const first = extensionFolder('c105-shared-a', CACHED_EXTENSION);
     const second = extensionFolder('c105-shared-b', CACHED_EXTENSION);
     try {

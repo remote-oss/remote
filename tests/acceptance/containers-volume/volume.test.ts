@@ -203,7 +203,7 @@ describe("C10's root step for the vscode volume (card containers-25)", function 
     await clearVolume();
   });
 
-  it('F-0419 AC-37, ruling-3604-server-tree, ruling-3604-extension-cache (v1): a non-root remote user connects on a fresh volume, its server installs an extension and the window reloads; the volume root and the server folders are root 0755, the extensions cache root 1777, and the commit folder root 0755 with nothing in it the remote user can write, rename or add beside it', async () => {
+  it('F-0419 AC-37 (v1): a non-root remote user connects on a fresh volume, its server installs an extension and the window reloads; the volume root and the server folders are root 0755, the extensions cache root 1777, and the commit folder root 0755 with nothing in it the remote user can write, rename or add beside it (ruling-3604-server-tree, ruling-3604-extension-cache)', async () => {
     await clearVolume();
     const folder = devContainerFolder('volume-user', {
       name: 'Volume User',
@@ -420,7 +420,7 @@ describe("C10's root step for the vscode volume (card containers-25)", function 
     }
   });
 
-  it('ruling-3604-server-tree (v2): a server folder that is root 0700 is given 0755, and the window connects with the commit folder root 0755 under it', async () => {
+  it('F-0419 AC-24 (v2): a server folder that is root 0700 is given 0755, and the window connects with the commit folder root 0755 under it (ruling-3604-server-tree)', async () => {
     await clearVolume();
     await onVolume(`mkdir -m 0700 ${serverFolderOf()}`);
     const folder = devContainerFolder('volume-closed', {
@@ -544,7 +544,7 @@ describe("C10's root step for the vscode volume (card containers-25)", function 
     return installed;
   }
 
-  it('ruling-3604-server-tree (s25): a commit folder with only a stray file in it is moved aside and installed again, and the window connects', async () => {
+  it('F-0419 AC-25 (s25): a commit folder with only a stray file in it is moved aside and installed again, and the window connects (ruling-3604-server-tree)', async () => {
     const installed = await populate('volume-seed');
     const [platform = '', commit = ''] = installed.split('/');
     const commitFolder = `${serverFolderOf()}/bin/${installed}`;

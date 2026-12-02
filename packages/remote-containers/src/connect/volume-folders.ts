@@ -129,7 +129,7 @@ export function sharedFoldersOf(
  * The environment of the root step for `platform`: the volume root, the shared folders, the running commit's folder and
  * the launcher inside it; nothing for a platform that isn't a folder name.
  */
-export function rootStepEnvironment(
+function rootStepEnvironment(
   profile: ProductProfile,
   platform: string,
 ): Record<string, string> | undefined {
