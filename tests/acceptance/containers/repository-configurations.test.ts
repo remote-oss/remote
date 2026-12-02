@@ -26,6 +26,7 @@ import {
   setUserSetting,
 } from '../windows/folder-windows.ts';
 import {editorFolderOf} from '../windows/editor-folder.ts';
+import {freshHomeFolder, removeHomeRunFolder} from '../windows/home-folder.ts';
 import {
   dialogOf,
   type NotificationLink,
@@ -180,6 +181,10 @@ describe('configurations outside the repository (card containers-161, F-0302)', 
 
   afterEach(async () => {
     await setUserSetting(SETTING, undefined);
+  });
+
+  after(() => {
+    removeHomeRunFolder();
   });
 
   it('F-0302 AC-1, AC-16, AC-31, AC-46, F-0303 AC-19 (c161-reopen): Reopen in Container on a folder with no configuration of its own, whose two remotes have one URL, builds from the mirrored file with no pick, with the folder’s mount and labels, and the mirrored file’s deletion shows no notification', async () => {
@@ -340,10 +345,8 @@ describe('configurations outside the repository (card containers-161, F-0302)', 
 
   it('F-0402 AC-10, F-0302 AC-3, AC-13, AC-36, AC-44 (c161-notice): the window of a repository with a mirrored file shows the notification with the repository’s wording, also beside its own file, for a portless ssh remote and for a subfolder; a root written with ~, ${env:HOME} or ${userHome} matches nothing and a trailing slash still matches', async () => {
     const name = 'c161-notice';
-    const root = freshFolder(`${name}-root`);
-    const home = os.homedir();
-    const relative = path.relative(home, root);
-    const underHome = !relative.startsWith('..') && !path.isAbsolute(relative);
+    const root = freshHomeFolder(`${name}-root`);
+    const relative = path.relative(os.homedir(), root);
     async function noticeFor(
       label: string,
       folder: string,
@@ -400,14 +403,12 @@ describe('configurations outside the repository (card containers-161, F-0302)', 
       subfolder: await noticeFor('subfolder', nested, [root]),
       trailing: await noticeFor('trailing', portless, [`${root}/`]),
       userHome: await noticeFor('userHome', portless, [
-        path.join('${userHome}', underHome ? relative : 'none'),
+        path.join('${userHome}', relative),
       ]),
       env: await noticeFor('env', portless, [
-        path.join('${env:HOME}', underHome ? relative : 'none'),
+        path.join('${env:HOME}', relative),
       ]),
-      tilde: await noticeFor('tilde', portless, [
-        path.join('~', underHome ? relative : 'none'),
-      ]),
+      tilde: await noticeFor('tilde', portless, [path.join('~', relative)]),
     };
     const links = [
       {

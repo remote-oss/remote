@@ -32,6 +32,7 @@
     "../tests/acceptance/windows/harness.ts",
     "../tests/acceptance/windows/host-listeners.ts",
     "../tests/acceptance/windows/host-processes.ts",
+    "../tests/acceptance/windows/home-folder.ts",
     "../tests/acceptance/windows/host-logins.ts",
     "../tests/acceptance/windows/page-protocol.ts",
     "../tests/acceptance/windows/renderer.ts",
