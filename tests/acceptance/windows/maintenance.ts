@@ -19,6 +19,7 @@ import type {AppendedEntry} from '../../../tools/script-file.ts';
 import {
   closeWindowOnDisplay,
   drive,
+  liveTitlesOf,
   mayCloseOnDisplay,
   nameHoldsName,
   topLevelWindows,
@@ -410,15 +411,7 @@ async function liveAgentTitles(): Promise<string[] | undefined> {
   if (listed === undefined) {
     return undefined;
   }
-  const titles: string[] = [];
-  for (const name of names) {
-    const page = listed.find(each => each.id === REMEMBERED_PAGES.get(name));
-    if (page === undefined) {
-      return undefined;
-    }
-    titles.push(page.title);
-  }
-  return titles;
+  return liveTitlesOf(names, REMEMBERED_PAGES, listed);
 }
 
 /**

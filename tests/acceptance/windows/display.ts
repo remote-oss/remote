@@ -475,6 +475,27 @@ export function nameHoldsName(title: string, name: string): boolean {
 }
 
 /**
+ * The titles the pages of the open agents `names` show, each agent's page being the one `remembered` gives it and
+ * `listed` the pages the editor lists now; none when an agent has no remembered page or its page is not listed, since
+ * then a window cannot be told from that agent's.
+ */
+export function liveTitlesOf(
+  names: readonly string[],
+  remembered: ReadonlyMap<string, string>,
+  listed: ReadonlyArray<{id: string; title: string}>,
+): string[] | undefined {
+  const titles: string[] = [];
+  for (const name of names) {
+    const page = listed.find(each => each.id === remembered.get(name));
+    if (page === undefined) {
+      return undefined;
+    }
+    titles.push(page.title);
+  }
+  return titles;
+}
+
+/**
  * The step a leftover close runs on: the display's windows, the ownership it reads and the close it sends. The launch
  * runs it on the harness display, and a test stands a table in its place.
  */
