@@ -160,8 +160,10 @@ The user's decision of 2026-12-02 ships 0.1.0 without the every-platform-green b
 96bfa26). The changelog's "Known limits" and "Not in this release" are built from this list.
 
 - **Security, accepted by the user for 0.1.0 ("Accept the risk", relayed by hermes, 2026-12-02):** the shared
-  `vscode` volume's server tree is owned by the installing container's remote user, not root (F-0419 AC-37's owner
-  clause), so a container with the same uid can rewrite the server other dev containers run. #3604 (its design approved,
+  `vscode` volume's server folders can be changed from any container on the engine: `<commit>/` is owned by the
+  installing container's remote user, not root (F-0419 AC-37's owner clause), and its parents are root 0777 without the
+  sticky bit (volume-folders.ts), so any container user can rename an installed commit folder aside or pre-create a
+  future one, and nothing checks an existing folder's owner before the server runs from it (proteus on #3681). #3604 (its design approved,
   decisions a7c0add) leads v0.1.1. The changelog's Security note gives users the workaround: a separate engine for
   untrusted repositories, and `docker volume rm vscode` after one was used.
 - **Editor limitations:** #3618 (the lifecycle terminal is listed by Switch Active Terminal, F-0415 AC-35) and #3547
