@@ -489,4 +489,9 @@ export interface DisplayStep {
   mayClose(windowId: string): Promise<boolean>;
   /** Closes window `windowId`, as a user's close asks the window manager. */
   close(windowId: string): Promise<void>;
+  /**
+   * The titles the pages of the launch's open agents show now, or none when one cannot be told. A top-level that shows
+   * one of them is a window with a live agent, whatever its title says, and is never a leftover.
+   */
+  liveTitles(): Promise<string[] | undefined>;
 }

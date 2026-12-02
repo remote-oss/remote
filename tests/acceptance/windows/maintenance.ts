@@ -13,7 +13,8 @@ import {
   writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
-import {dismissClosing} from './renderer.ts';
+import {REMEMBERED_PAGES} from './page-list.ts';
+import {dismissClosing, pageOf} from './renderer.ts';
 import type {AppendedEntry} from '../../../tools/script-file.ts';
 import {
   closeWindowOnDisplay,
@@ -34,6 +35,7 @@ import {
   inWindow,
   isOpen,
   leftoverPagesNote,
+  listedPagesNow,
   noHelperWithin,
   onHost,
   onHostAs,
@@ -385,7 +387,38 @@ function launchDisplayStep(): DisplayStep {
     editorPid: () => editorMainProcess(),
     mayClose: windowId => mayCloseOnDisplay(windowId),
     close: windowId => closeWindowOnDisplay(windowId),
+    liveTitles: () => liveAgentTitles(),
   };
+}
+
+/** How long the page of an open agent that has none remembered is looked for, in milliseconds. */
+const AGENT_PAGE_MILLISECONDS = 5_000;
+
+/**
+ * The titles the pages of the launch's open agents show now: the page each remembers, found as the editor lists it, so
+ * a window whose title has not applied yet (a reload leaves the default one) still shows what its agent's page shows. An
+ * open agent whose page is not remembered is looked for once; none when a page cannot be told, and the pass closes nothing.
+ */
+async function liveAgentTitles(): Promise<string[] | undefined> {
+  const names = windowNames().filter(isOpen);
+  for (const name of names) {
+    if (REMEMBERED_PAGES.get(name) === undefined) {
+      await pageOf(name, AGENT_PAGE_MILLISECONDS).catch(() => undefined);
+    }
+  }
+  const listed = await listedPagesNow();
+  if (listed === undefined) {
+    return undefined;
+  }
+  const titles: string[] = [];
+  for (const name of names) {
+    const page = listed.find(each => each.id === REMEMBERED_PAGES.get(name));
+    if (page === undefined) {
+      return undefined;
+    }
+    titles.push(page.title);
+  }
+  return titles;
 }
 
 /**
@@ -402,6 +435,9 @@ const toldWindows = new Set<string>();
 
 /** A window the close pass already settled once and that stayed, so its close re-asked on a later pass waits no settle: one read, and on. */
 const settledOnce = new Set<string>();
+
+/** Whether the pass that could not tell an open agent's page has told once, so a launch that cannot says so once and not at every row. */
+let unknownTold = false;
 
 /** Whether the launch's inert pass has told once, so a launch that cannot own the display says so once and not at every row. */
 let inertTold = false;
@@ -484,6 +520,16 @@ async function closeUnownedDisplayWindows(step: DisplayStep): Promise<void> {
   }
   const names = windowNames();
   const windows = await step.windows();
+  const live = await step.liveTitles();
+  if (live === undefined) {
+    if (!unknownTold) {
+      unknownTold = true;
+      process.stderr.write(
+        'acceptance: the display leftover close skipped a pass: the page of an open agent cannot be told, so no window can be told from its own\n',
+      );
+    }
+    return;
+  }
   // The launch found the display as it held it before any row ran: a window of the launch, titled or not, is never a row's
   // to close, and only a later pass closes a top-level a row has left since.
   settledWindows ??= new Set(windows.map(each => each.id));
@@ -500,6 +546,11 @@ async function closeUnownedDisplayWindows(step: DisplayStep): Promise<void> {
       continue;
     }
     if (names.some(name => nameHoldsName(window.name, name))) {
+      continue;
+    }
+    // A window whose agent is live is no leftover, whatever its title says: after a reload it shows the editor's default
+    // title for a while, and its agent's page shows the same.
+    if (live.includes(window.name)) {
       continue;
     }
     if ((await step.pidOf(window.id)) !== editor) {

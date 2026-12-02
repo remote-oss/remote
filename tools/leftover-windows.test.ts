@@ -175,6 +175,7 @@ interface DisplayWindow {
 function stepOf(
   table: Map<string, DisplayWindow>,
   editor: string | undefined,
+  live: string[] | 'unknown' = [],
 ): {closed: string[]; pidReads: string[]; step: DisplayStep} {
   const closed: string[] = [];
   const pidReads: string[] = [];
@@ -192,6 +193,7 @@ function stepOf(
       return Promise.resolve(table.get(windowId)?.windowPid);
     },
     editorPid: () => Promise.resolve(editor),
+    liveTitles: () => Promise.resolve(live === 'unknown' ? undefined : live),
     mayClose: windowId =>
       Promise.resolve(table.get(windowId)?.acceptsClose ?? false),
     close: windowId => {
@@ -261,9 +263,10 @@ describe('the leftover close on the display (card #3210)', () => {
     left: Array<[string, DisplayWindow]>,
     editor: string | undefined,
     passes = 1,
+    live: string[] | 'unknown' = [],
   ): Promise<string[]> {
     const table = new Map<string, DisplayWindow>(own);
-    const {closed, step} = stepOf(table, editor);
+    const {closed, step} = stepOf(table, editor, live);
     await maintenance.closeLeftoverWindows(step);
     for (const [windowId, window] of left) {
       table.set(windowId, window);
@@ -300,6 +303,53 @@ describe('the leftover close on the display (card #3210)', () => {
         '42',
       ),
       ['4'],
+    );
+  });
+
+  it('never closes a window that shows the title a live agent\u2019s page shows, whatever the title is: a reloaded window shows the editor\u2019s default one for a while (card #3722)', async () => {
+    const own: Array<[string, DisplayWindow]> = [
+      ['1', displayWindowOf('[]', '42', true)],
+    ];
+    const reloaded: Array<[string, DisplayWindow]> = [
+      ['3', displayWindowOf('Welcome - VSCodium - Insiders', '42', true)],
+    ];
+    deepStrictEqual(
+      [
+        await passesOf(own, reloaded, '42', 1, [
+          'Welcome - VSCodium - Insiders',
+        ]),
+        await passesOf(own, reloaded, '42', 1, []),
+      ],
+      [[], ['3']],
+    );
+  });
+
+  it('closes a leftover whose title no live agent\u2019s page shows, and a window of another title is not spared by a live one (card #3722)', async () => {
+    deepStrictEqual(
+      await passesOf(
+        [['1', displayWindowOf('[]', '42', true)]],
+        [
+          ['3', displayWindowOf('Welcome - VSCodium - Insiders', '42', true)],
+          ['4', displayWindowOf('VSCodium - Insiders', '42', true)],
+        ],
+        '42',
+        1,
+        ['Welcome - VSCodium - Insiders'],
+      ),
+      ['4'],
+    );
+  });
+
+  it('closes nothing in a pass that cannot tell an open agent\u2019s page, whatever windows the display holds (card #3722)', async () => {
+    deepStrictEqual(
+      await passesOf(
+        [['1', displayWindowOf('[]', '42', true)]],
+        [['3', displayWindowOf('VSCodium - Insiders', '42', true)]],
+        '42',
+        1,
+        'unknown',
+      ),
+      [],
     );
   });
 
