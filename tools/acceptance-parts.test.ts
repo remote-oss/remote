@@ -342,6 +342,9 @@ describe('acceptance-parts (card tooling-159)', () => {
   });
 });
 
+/** The longest a platform group's text may be: a job is named by its group, and a long name stopped a run's matrix (#3552). */
+const PLATFORM_GROUP_CHARACTERS = 64;
+
 describe("acceptance-parts: the platform workflow's groups (#2763)", () => {
   it('#2763: a group that is one long launch measured by file is a job per run of its files at the platform target, an unmeasured file counted at its default; every other group is one job as written, blanks and empty groups dropped', () => {
     const table: PartsTable = {
@@ -503,6 +506,51 @@ describe("acceptance-parts: the platform workflow's groups (#2763)", () => {
         [true, true],
         [],
       ],
+    );
+  });
+
+  it("#3557: the platform workflow's dispatch defaults are its schedule's, every launch they name is one the harness makes, and no group's text is over 64 characters", () => {
+    const workflow = readFileSync(
+      `${REPOSITORY_ROOT}/.github/workflows/platform.yml`,
+      'utf8',
+    );
+    const labels = new Set(
+      launchesOf(REPOSITORY_ROOT).map(launch => launch.label),
+    );
+    function textsOf(platform: string): string[] {
+      return [
+        new RegExp(
+          `${platform}-launches:\\n(?:.*\\n)*?\\s+default: (\\S+)\\n`,
+          'u',
+        ).exec(workflow)?.[1] ?? '',
+        new RegExp(`inputs\\.${platform}-launches \\|\\| '([^']+)'`, 'u').exec(
+          workflow,
+        )?.[1] ?? '',
+      ];
+    }
+    function unknownIn(text: string): string[] {
+      return text
+        .split(/[;,]/u)
+        .map(launch => launch.split(':')[0] ?? '')
+        .filter(label => !labels.has(label));
+    }
+    function longGroupsIn(text: string): string[] {
+      return text
+        .split(';')
+        .filter(group => group.length > PLATFORM_GROUP_CHARACTERS);
+    }
+    const [windowsDispatch = '', windowsSchedule = ''] = textsOf('windows');
+    const [macosDispatch = '', macosSchedule = ''] = textsOf('macos');
+    deepStrictEqual(
+      [
+        windowsDispatch === windowsSchedule && windowsDispatch !== '',
+        macosDispatch === macosSchedule && macosDispatch !== '',
+        unknownIn(windowsDispatch),
+        unknownIn(macosDispatch),
+        longGroupsIn(windowsDispatch),
+        longGroupsIn(macosDispatch),
+      ],
+      [true, true, [], [], [], []],
     );
   });
 });
