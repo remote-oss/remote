@@ -191,9 +191,13 @@ jobs:
           if [ "$SKIP" = true ]; then
             parts='[]'
           elif [ -n "$(printf '%s' "$PARTS" | tr -d '[:space:]')" ]; then
-            # the dispatch's parts, or the refusal that names what is wrong, to the log and the job's summary; a refusal
-            # lists the head's own parts with their launches there
-            if ! parts=$(node tools/acceptance-plan.ts --parts "$PARTS" --launches "$LAUNCHES" 2> >(tee -a "$GITHUB_STEP_SUMMARY" >&2)); then
+            # the dispatch's parts, the selection's reasons to the log; a refusal, which names what is wrong, to the
+            # job's summary too, with the head's own parts and their launches
+            status=0
+            parts=$(node tools/acceptance-plan.ts --parts "$PARTS" --launches "$LAUNCHES" 2> "$RUNNER_TEMP/parts.err") || status=$?
+            cat "$RUNNER_TEMP/parts.err" >&2
+            if [ "$status" != 0 ]; then
+              grep '^acceptance-plan:' "$RUNNER_TEMP/parts.err" >> "$GITHUB_STEP_SUMMARY"
               node tools/acceptance-parts.ts --matrix | node tools/acceptance-plan.ts --summary >> "$GITHUB_STEP_SUMMARY"
               exit 1
             fi
