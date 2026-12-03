@@ -58,12 +58,26 @@ import {
   closeUntilGone,
   type DebugTarget,
   listedPages,
+  listedTargets,
+  logTail,
   leftoverNote,
   newPageAmong,
   pagesDescription,
+  portIn,
   REMEMBERED_PAGES,
   waitUntilPageLeft,
 } from './page-list.ts';
+import {
+  logLinesSince,
+  silentStateOf,
+  type WindowPartRead,
+} from './agent-silence.ts';
+import {
+  listedWindows,
+  nameHoldsName,
+  type ListedWindow,
+  windowsOf,
+} from './display.ts';
 import {readsSetting} from './user-settings.ts';
 
 const execFileAsync = promisify(execFile);
@@ -1712,6 +1726,171 @@ function closeStateOf(name: string, commandId: string): string {
   } catch (caught) {
     return `the window's state could not be read: ${String(caught)}`;
   }
+}
+
+/** How long the read of the editor's list takes in the state of a silent window: a diagnostic on a path that already lost its own bound. */
+const SILENT_LIST_MILLISECONDS = 5000;
+
+/** The process a window recorded in its pid files, live or gone and a live one preferred, or none when it recorded no process. */
+function recordedProcessOf(
+  name: string,
+): {processId: number; live: boolean} | undefined {
+  const pids = variable('REMOTE_OSS_ACCEPTANCE_WINDOWS');
+  let files: string[];
+  try {
+    files = readdirSync(pids);
+  } catch {
+    // The folder exists from the first activation on: a window that never activated its agent recorded no process.
+    return undefined;
+  }
+  let recorded: {processId: number; live: boolean} | undefined;
+  for (const file of files) {
+    if (
+      !/^\d+$/.test(file) ||
+      readFileSync(path.join(pids, file), 'utf8') !== name
+    ) {
+      continue;
+    }
+    const live = !processIsGone(Number(file));
+    if (live || recorded === undefined) {
+      recorded = {processId: Number(file), live};
+    }
+  }
+  return recorded;
+}
+
+/** The newest main-process log below the launch's state folder: one session folder per start of the editor. */
+function mainProcessLogFile(): string | undefined {
+  const state = editorLogsFolder();
+  let apps: string[];
+  try {
+    apps = readdirSync(state);
+  } catch {
+    return undefined;
+  }
+  let newest: string | undefined;
+  let newestChanged = -1;
+  for (const appName of apps) {
+    const appFolder = path.join(state, appName);
+    let sessions: string[];
+    try {
+      sessions = readdirSync(appFolder);
+    } catch {
+      continue;
+    }
+    for (const session of sessions) {
+      const file = path.join(appFolder, session, 'main.log');
+      if (!existsSync(file)) {
+        continue;
+      }
+      const changed = statSync(file).mtimeMs;
+      if (changed > newestChanged) {
+        newestChanged = changed;
+        newest = file;
+      }
+    }
+  }
+  return newest;
+}
+
+/** The extension host's log of the folder window `name`'s last `activated` reported, or none when it never activated its agent. */
+function extensionHostLogFile(name: string): string | undefined {
+  const logFolder = windowEvents(name)
+    .filter(each => each.event === 'activated')
+    .at(-1)?.logFolder;
+  return logFolder === undefined
+    ? undefined
+    : path.join(path.dirname(logFolder), 'exthost.log');
+}
+
+/** The tail of the log at `file` since `since`, redacted and bounded; none when the file cannot be read. */
+function logTailSince(
+  file: string | undefined,
+  since: number,
+): string | undefined {
+  if (file === undefined) {
+    return undefined;
+  }
+  try {
+    return logTail(logLinesSince(readFileSync(file, 'utf8'), since).join('\n'));
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * What window `name` shows of itself once its agent accepted nothing after its last event, at the timeout of a read
+ * the window did not answer (#3734): its page and title or the list's silence, whether its extension host still runs,
+ * and the last lines of its main-process and extension-host logs since its last event. A window that closed, crashed
+ * or reloaded reads apart from an agent that stopped polling. Nothing here throws: a part that cannot be read is told
+ * in its place.
+ */
+export async function silentWindowState(name: string): Promise<string> {
+  const events = windowEvents(name);
+  const last = events.at(-1);
+  const since = last === undefined ? 0 : last.time;
+  const port = portIn(
+    path.join(variable('HARNESS_USER_DATA'), 'DevToolsActivePort'),
+  );
+  let listed: DebugTarget[] | undefined;
+  if (port !== undefined) {
+    try {
+      listed = (await listedTargets(port, SILENT_LIST_MILLISECONDS)).filter(
+        target => target.type === 'page',
+      );
+    } catch {
+      listed = undefined;
+    }
+  }
+  let window: WindowPartRead;
+  if (listed !== undefined) {
+    const rememberedId = REMEMBERED_PAGES.get(name);
+    const page = listed.find(target => target.id === rememberedId);
+    window = {
+      source: 'page',
+      title: page === undefined ? undefined : page.title,
+      rememberedGone: rememberedId !== undefined && page === undefined,
+      pages:
+        rememberedId === undefined && page === undefined
+          ? listed.length
+          : undefined,
+      others: undefined,
+    };
+  } else {
+    let display: ListedWindow[] | undefined;
+    try {
+      display = listedWindows();
+    } catch {
+      display = undefined;
+    }
+    if (display === undefined) {
+      window = {
+        source: 'none',
+        title: undefined,
+        rememberedGone: false,
+        pages: undefined,
+        others: undefined,
+      };
+    } else {
+      const own = display.find(each => nameHoldsName(each.name, name));
+      window = {
+        source: 'display',
+        title: own === undefined ? undefined : own.name,
+        rememberedGone: false,
+        pages: undefined,
+        others: own === undefined ? windowsOf(display) : undefined,
+      };
+    }
+  }
+  return silentStateOf({
+    name,
+    last,
+    window,
+    process: recordedProcessOf(name),
+    mainLog: logTailSince(mainProcessLogFile(), since),
+    exthostLog: logTailSince(extensionHostLogFile(name), since),
+    now: Date.now(),
+  });
 }
 
 /** How `closeContained` ended: the first close worked, a dismissed dialog and a second close did, or the host was ended. */

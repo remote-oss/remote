@@ -19,6 +19,7 @@
     "../tests/acceptance/containers-shutdown/stop-order.ts",
     "../tests/acceptance/ssh-agents/stored-scan.ts",
     "../tests/acceptance/windows/agent-events.ts",
+    "../tests/acceptance/windows/agent-silence.ts",
     "../tests/acceptance/windows/settled-answer.ts",
     "../tests/acceptance/windows/process-matches.ts",
     "../tests/acceptance/windows/failing-words.ts",
