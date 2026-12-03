@@ -747,6 +747,16 @@
           "scope": "application",
           "description": "%setting.ServerDownloadFolder.description%"
         },
+        "remote.serverDownloadRedirectHosts": {
+          "type": "array",
+          "scope": "application",
+          "default": [],
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$"
+          },
+          "markdownDescription": "%setting.ServerDownloadRedirectHosts.description%"
+        },
         "dev.containers.cacheVolume": {
           "type": "boolean",
           "default": true,

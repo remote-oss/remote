@@ -12,7 +12,7 @@ import {
   dialogOf,
   statusBarText,
   toastDetails,
-  waitForDialog,
+  waitForDialogReading,
 } from '../windows/renderer.ts';
 import {coreButtons} from '../windows/platform-forms.ts';
 
@@ -24,22 +24,24 @@ describe('F-0409 a connected window whose container changes outside the editor (
     try {
       const began = Date.now();
       await docker('stop', containerId);
-      const dialog = await waitForDialog(name, 30_000);
+      const dialog = await waitForDialogReading(name, 30_000);
       const seconds = (Date.now() - began) / 1000;
       const indicator = await statusBarText(name, 'status.host');
       await answerDialog(name, 'Cancel');
       deepStrictEqual(
         {
-          message: dialog.message,
-          details: dialog.details,
-          buttons: [...dialog.buttons],
+          dialog,
           withinFiveSeconds: seconds < 5,
           indicator,
         },
         {
-          message: '',
-          details: 'Cannot reconnect. Please reload the window.',
-          buttons: coreButtons(['Cancel', 'Reload Window']),
+          dialog: {
+            message: '',
+            details: 'Cannot reconnect. Please reload the window.',
+            buttons: coreButtons(['Cancel', 'Reload Window']),
+            primary: 'Reload Window',
+            kind: 'error',
+          },
           withinFiveSeconds: true,
           indicator: 'Disconnected from Dev Container: c61-stop',
         },

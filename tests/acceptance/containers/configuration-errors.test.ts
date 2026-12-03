@@ -13,6 +13,7 @@ import {
 } from '../windows/harness.ts';
 import {
   answerDialog,
+  dialogHasMessageLine,
   dialogOf,
   editorGroups,
   editorTabs,
@@ -102,6 +103,7 @@ describe('F-0301 configuration errors (card containers-50)', function () {
       30_000,
     );
     const behind = await editorTabs(shown.window);
+    const messageLine = await dialogHasMessageLine(shown.window);
     await answerDialog(shown.window, 'Show Log');
     await shown.running.catch(() => undefined);
     deepStrictEqual(
@@ -110,6 +112,7 @@ describe('F-0301 configuration errors (card containers-50)', function () {
           details:
             "Failed to read Dev Container configuration '.devcontainer/devcontainer.json' file.",
           buttons: ['Cancel', 'Show Log'],
+          messageLine,
         },
         behind: behind.map(entry => [entry.label, entry.active, entry.preview]),
         after: [
@@ -123,7 +126,7 @@ describe('F-0301 configuration errors (card containers-50)', function () {
         ],
       },
       {
-        dialog: sayingOf(shown.dialog),
+        dialog: {...sayingOf(shown.dialog), messageLine: false},
         behind: [['devcontainer', true, true]],
         after: [undefined, [['devcontainer', true]], null, []],
       },

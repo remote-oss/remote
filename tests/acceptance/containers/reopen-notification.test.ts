@@ -77,7 +77,7 @@ function slowDocker(seconds: number): string {
 describe('the reopen notification (card containers-23, F-0402)', function () {
   this.timeout(600_000);
 
-  it('F-0402 AC-1, AC-2, F-0101 AC-3, F-0301 AC-18 (reading-1808-own-link): a folder with a configuration shows the notification with its link and buttons, and Reopen in Container reconnects the window to its container', async () => {
+  it('F-0402 AC-1, AC-2, F-0101 AC-3, F-0301 AC-18, F-0801 AC-4 (reading-1808-own-link): a folder with a configuration shows the notification with its link and buttons, and Reopen in Container reconnects the window to its container', async () => {
     const folder = devContainerFolder('notice-shown', {name: 'Notice'});
     const name = await openFolderWindow(folder);
     await showsNotice(name);

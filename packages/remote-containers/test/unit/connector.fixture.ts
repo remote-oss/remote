@@ -313,6 +313,7 @@ function volumeDependenciesOf(
   bridge: CliBridge,
 ): VolumeConnectDependencies {
   return {
+    fileUriText: posixPath => `file://${posixPath}`,
     bootstrapSettings: () => ({
       image: '',
       pull: false,
@@ -755,6 +756,7 @@ export function sceneOf(
       dockerPath: scene.dockerPath,
       serverDownloadBaseUrl: undefined,
       serverDownloadFolder: undefined,
+      serverDownloadRedirectHosts: undefined,
       defaultFeatures: scene.defaultFeatures,
       lockfile: scene.lockfile,
       cacheVolume: () =>

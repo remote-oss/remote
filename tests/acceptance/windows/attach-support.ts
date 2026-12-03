@@ -95,6 +95,26 @@ export async function openedPicker(): Promise<void> {
   );
 }
 
+/**
+ * Opens the picker of Attach to Running Container... in the window `local`, accepts the warning when it comes, waits until
+ * a row named `label` is listed (the picker lists every running container, so it is not the one row), and picks it.
+ */
+export async function pickedContainerAmong(label: string): Promise<void> {
+  await startInWindow('local', ATTACH_COMMAND);
+  await waitForDialog('local', 60_000).then(
+    () => answerDialog('local', 'Got It'),
+    () => undefined,
+  );
+  await waitForQuickPick('local', 60_000);
+  await waitFor(
+    `the picker to list ${label}`,
+    async () =>
+      (await quickPickRows('local')).some(entry => entry.label === label),
+    60_000,
+  );
+  await chooseQuickPickRow('local', label);
+}
+
 /** Opens the picker as above and picks the one row `label`. */
 export async function pickedContainer(label: string): Promise<void> {
   await openedPicker();
