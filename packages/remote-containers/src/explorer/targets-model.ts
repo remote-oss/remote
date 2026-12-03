@@ -108,7 +108,7 @@ const STATE_TOKENS: readonly string[] = [
 /** The states in which Docker lets the row start, stop and remove its container, one list for each action. */
 const START_STATES: readonly string[] = ['exited', 'created', 'restarting'];
 const STOP_STATES: readonly string[] = ['running', 'paused'];
-const REMOVE_STATES: readonly string[] = ['running', 'exited'];
+const REMOVE_STATES: readonly string[] = ['running', 'paused', 'exited'];
 
 /**
  * BR-9's order for an English display language: the collator's default strength, which puts punctuation first, a

@@ -1429,6 +1429,41 @@ export async function rowContextMenu(
 }
 
 /**
+ * The titles of the inline actions that show when the pointer is over the row `rowLabel` of view `viewName` in window
+ * `name`, in order. It waits for the row to be drawn, as `rowContextMenu` does.
+ */
+export async function rowInlineActions(
+  name: string,
+  viewName: string,
+  rowLabel: string,
+  position: RowPosition = {index: 0, count: 1},
+): Promise<string[]> {
+  return settled(
+    () =>
+      `the one row labelled ${JSON.stringify(rowLabel)} of ${viewName} in window ${name}`,
+    async () => {
+      const titles = await evaluate<string[] | null>(
+        name,
+        `(async () => {
+      const pane = ${paneExpression(viewName)};
+      const rows = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)});
+      if (rows.length !== ${String(position.count)}) {
+        return null;
+      }
+      const row = rows[${String(position.index)}];
+      row.dispatchEvent(new MouseEvent('mouseover', {bubbles: true}));
+      await new Promise(resolve => setTimeout(resolve, 500));
+      const titles = [...row.querySelectorAll('.actions-container .action-label')].map(label => label.getAttribute('aria-label') ?? label.getAttribute('title') ?? '');
+      row.dispatchEvent(new MouseEvent('mouseout', {bubbles: true}));
+      return titles;
+    })()`,
+      );
+      return titles ?? undefined;
+    },
+  );
+}
+
+/**
  * Clicks the item `itemLabel` of the context menu that a right click on the row `rowLabel` of view `viewName` in
  * window `name` opens. It waits for the row to be drawn, so a row that is not drawn yet, or is mid-render, is found; it
  * fails naming the row, or the menu's items, when it finds no such row or item.

@@ -70,6 +70,7 @@ async function flowOf(name: string, connect: () => Promise<void>) {
   const logMark = containersLog().length;
   const sampler = sampled(async () => [
     await statusBarText(name, 'status.host'),
+    await statusBarText(name, 'status.progress'),
     await windowTitle(name),
     ...(await toastDetails(name)).map(toast => toast.message),
     ...(await editorTabs(name)).map(editor => editor.label),
@@ -168,8 +169,19 @@ describe('F-0408 the connect progress (card containers-53)', function () {
       );
       const everything = samples.flatMap(sample => [
         sample.indicator,
+        sample.progress,
         ...sample.toasts.map(toast => toast.message),
       ]);
+      const configuring = samples.filter(sample =>
+        sample.progress.includes('Configuring Dev Container'),
+      );
+      const firstConfiguring = configuring[0];
+      // The span S085 was sampled, 0 when never sampled.
+      const configuringSpan =
+        firstConfiguring === undefined
+          ? 0
+          : (configuring[configuring.length - 1]?.takenAt ?? 0) -
+            firstConfiguring.takenAt;
       const centre = await notificationCentre(name);
       deepStrictEqual(
         {
@@ -217,6 +229,15 @@ describe('F-0408 the connect progress (card containers-53)', function () {
           configuringToast: thisFeature.some(toast =>
             toast.message.includes('Configuring Dev Container'),
           ),
+          // S085 is status-bar progress only, never a notification (the toast half is configuringToast).
+          configuringProgressOnlyAfterToast: configuring.every(
+            sample =>
+              !sample.toasts.some(toast =>
+                toast.message.startsWith('Connecting'),
+              ),
+          ),
+          // S085 shows for no more than about 2 s; the samples are every 100 ms, so the measured span allows the bound plus the sampling margin.
+          configuringProgressBrief: configuringSpan <= 3000,
           quietGap: quiet.length >= 1,
           indicator: await statusBarText(name, 'status.host'),
           title: await windowTitle(name),
@@ -241,6 +262,8 @@ describe('F-0408 the connect progress (card containers-53)', function () {
           otherToasts: [],
           neverShown: [],
           configuringToast: false,
+          configuringProgressOnlyAfterToast: true,
+          configuringProgressBrief: true,
           quietGap: true,
           indicator: 'Dev Container: Progress One',
           title: '[c53-first [Dev Container: Progress One]]',
@@ -447,7 +470,10 @@ describe('F-0408 the connect progress (card containers-53)', function () {
         {
           dialog: dialog.message,
           strings: samples
-            .flatMap(sample => sample.toasts.map(toast => toast.message))
+            .flatMap(sample => [
+              sample.progress,
+              ...sample.toasts.map(toast => toast.message),
+            ])
             .filter(text =>
               /Connecting|Reading Dev Container|Configuring Dev Container/.test(
                 text,

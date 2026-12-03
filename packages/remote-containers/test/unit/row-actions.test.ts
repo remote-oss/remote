@@ -256,6 +256,19 @@ describe('the row actions of the Dev Containers view (card containers-102)', () 
     );
   });
 
+  it('F-0901 AC-41 (c3763-paused-remove): a confirmed Remove of a paused container stops it first, since the engine refuses to remove a paused one, then removes it', async () => {
+    const {scene, actions} = sceneOf(quiet);
+    await actions.remove(
+      rowWith('container other paused stop remove details inspect log'),
+    );
+    deepStrictEqual(
+      scene.events.filter(
+        each => each.startsWith('rm') || each.startsWith('stop'),
+      ),
+      ['stop target', 'rm target'],
+    );
+  });
+
   it('F-0902 AC-37: a Remove whose rm fails is the error S168 naming rm, and the view is read again', async () => {
     const {scene, actions} = sceneOf(argv =>
       argv[0] === 'rm' ? finished(1) : finished(0),

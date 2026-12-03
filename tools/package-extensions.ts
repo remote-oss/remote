@@ -114,11 +114,14 @@ export function packageExtensions(
   const selected =
     folders.length > 0
       ? folders
-      : packageFolders(root).filter(
-          folder =>
-            existsSync(path.join(root, 'packages', folder, 'dist')) ||
-            isCodeless(manifestOf(root, folder) ?? {}),
-        );
+      : packageFolders(root).filter(folder => {
+          const manifest = manifestOf(root, folder) ?? {};
+          return (
+            (manifest.main !== undefined &&
+              existsSync(path.join(root, 'packages', folder, 'dist'))) ||
+            isCodeless(manifest)
+          );
+        });
   const outcomes: string[] = [];
   for (const folder of selected) {
     const directory = path.join(root, 'packages', folder);

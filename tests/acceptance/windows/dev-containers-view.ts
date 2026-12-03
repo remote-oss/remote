@@ -16,6 +16,7 @@ import {
 } from './harness.ts';
 import {
   dialogKindOf,
+  rowContextMenu,
   rowDetails,
   type RowDetails,
   rowMenuAction,
@@ -181,4 +182,79 @@ export function chosen(
   name = 'local',
 ): Promise<void> {
   return rowMenuAction(name, VIEW, label, item);
+}
+
+/**
+ * Makes container `containerName` directly with Docker, carrying `labels` and the run's own labels: `docker create`
+ * for a Created one, `docker run` of `true` for one that has exited.
+ */
+export async function labelledContainer(
+  containerName: string,
+  labels: Readonly<Record<string, string>>,
+  state: 'created' | 'exited',
+): Promise<void> {
+  const labelArguments = Object.entries(labels).flatMap(([key, value]) => [
+    '--label',
+    `${key}=${value}`,
+  ]);
+  const image = variable('HARNESS_DEVCONTAINER_IMAGE');
+  await execFileAsync(
+    'docker',
+    state === 'created'
+      ? [
+          'create',
+          '--name',
+          containerName,
+          ...runLabelArguments(),
+          ...labelArguments,
+          image,
+          'true',
+        ]
+      : [
+          'run',
+          '--name',
+          containerName,
+          ...runLabelArguments(),
+          ...labelArguments,
+          image,
+          'true',
+        ],
+  );
+}
+
+/** The labels of row `rowLabel`'s context menu in the local window, without the separators. */
+export async function menuOf(rowLabel: string): Promise<string[]> {
+  return (await rowContextMenu('local', VIEW, rowLabel)).filter(
+    label => label !== '',
+  );
+}
+
+/** Waits until the local window's view shows a row for every label of `labels`, and gives the rows. */
+export async function shownRows(
+  labels: readonly string[],
+): Promise<RowDetails[]> {
+  await inWindow('local', 'workbench.view.remote');
+  return rowsWhen('local', rows =>
+    labels.every(label => rows.some(each => each.label === label)),
+  );
+}
+
+/** The row labelled `label`, of which `shownRows` guarantees one. */
+export function rowOf(rows: readonly RowDetails[], label: string): RowDetails {
+  const theRow = rows.find(each => each.label === label);
+  if (theRow === undefined) {
+    throw new Error(`the view holds no row ${label}`);
+  }
+  return theRow;
+}
+
+/** Whether the row `label` sits under the view's Dev Containers header, before Other Containers if that is shown. */
+export function underDevContainers(
+  rows: readonly RowDetails[],
+  label: string,
+): boolean {
+  const rowAt = rows.findIndex(each => each.label === label);
+  const devAt = rows.findIndex(each => each.label === VIEW);
+  const otherAt = rows.findIndex(each => each.label === 'Other Containers');
+  return rowAt > devAt && (otherAt === -1 || rowAt < otherAt);
 }
