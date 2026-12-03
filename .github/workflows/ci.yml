@@ -11,13 +11,16 @@
 # GitHub's runners, which use no Actions minutes in a public repository. Unset, every job runs on GitHub's runners. A
 # job takes the pool only for its own repository's runs: each pool runs-on holds the same-repository guard, so no step
 # of a fork's pull request reaches the pool, and no pool job reads a secret (tools/check-ci-gate.ts asserts both).
-# A draft pull request runs nothing: its pushes would hold the runners while merge-ready heads wait. Marking it ready for
-# review starts its run (`ready_for_review`), and that run, at the head, is the one green-at-head looks for.
+# A draft pull request runs nothing: its pushes would hold the runners while merge-ready heads wait. Its ci-gate fails,
+# naming why, so that the required check is never green on jobs that did not run (#3840). Marking it ready for review
+# starts its run (`ready_for_review`), and that run, at the head, replaces the draft's result: it is the one green-at-head
+# looks for.
 name: ci
 
 on:
   # a fork's pull request never runs: its code would run on the self-hosted runners (each job checks the head's repo);
-  # nor does a draft (each job checks `draft`) until it is marked ready
+  # nor does a draft (each job checks `draft`, and ci-gate fails it) until it is marked ready, and the run that starts
+  # then at the same head replaces the draft's result
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
@@ -730,9 +733,10 @@ jobs:
         run: pnpm acceptance:clean
 
   # The one check the main ruleset requires (athena, 2026-10-19): it needs every job and runs whatever they did. A job
-  # that failed or was cancelled fails it; a skipped job passes (a docs-only change, a draft, a dispatch's opt-in jobs).
-  # A fork's pull request runs no CI here (every job checks the head's repo), so the gate fails it rather than passing
-  # on skipped jobs. It runs on a GitHub runner (allowed by the user, 2026-10-20): it only reads the needed jobs'
+  # that failed or was cancelled fails it; a skipped job passes (a docs-only change, a dispatch's opt-in jobs). A draft
+  # runs no CI, so its first refusal step fails a draft with its own reason rather than passing on skipped jobs (#3840);
+  # the draft's ready_for_review run at the same head replaces that result. A fork's pull request runs no CI here
+  # (every job checks the head's repo), so the gate fails it rather than passing on skipped jobs. It runs on a GitHub runner (allowed by the user, 2026-10-20): it only reads the needed jobs'
   # results, so it takes no self-hosted runner, and no step of a fork's run reaches one.
   ci-gate:
     name: ci-gate
@@ -761,6 +765,11 @@ jobs:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           echo "changes vscodium-plan checks unit quality slice-1 server host-variants real-server containers-cli vscodium vscodium-containers vscodium-cli pr-launches genuine: $RESULTS"
+      - name: A draft pull request fails the gate
+        if: github.event_name == 'pull_request' && github.event.pull_request.draft
+        run: |
+          echo 'refused: a draft pull request runs no CI. Mark it ready for review: the run that starts is the one that proves this head.' >&2
+          exit 1
       - name: A failed or cancelled job, or a fork's pull request, fails the gate
         if: >-
           contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') ||

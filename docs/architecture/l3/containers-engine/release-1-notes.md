@@ -62,12 +62,12 @@ the rulings stays here.
     forwarded rows; the order is the one our resolver gives (athena on #1334; spec question on
     remote-oss/remote-containers#42). Rows: `ruling-1334`.
 
-- **A dev container whose setup failed is stopped about ten seconds after the failure dialog**, unless its
+- **Fixed after 0.1.0 (#3779, #3817): a dev container whose setup failed is stopped about ten seconds after the failure dialog**, unless its
   `shutdownAction` is `none`; it is not left running. The dialog stays, and Retry or a reload starts the container
   again.
   - F-0415 AC-18b has the container keep running after the failure; F-0417 BR-5 stops a container whose window's
     connection ended, and a failed connect ends it (athena's ruling on #1331; spec question on
-    remote-oss/remote-containers#32). Rows: `ruling-1331`.
+    remote-oss/remote-containers#32). Rows in 0.1.0: `ruling-1331`; since #3817, `c44-failure-stops` proves the container stays running until the window ends.
 
 - **Picking a Recent entry of a dev container whose folder was deleted shows the setup failure, not "The 'docker'
   command was not found."** The window shows the remembered title and "Opening Remote...", then "An error occurred

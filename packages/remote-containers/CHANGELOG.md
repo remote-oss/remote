@@ -3,6 +3,11 @@
 ## Next release
 
 - **New setting `remote.serverDownloadRedirectHosts`:** list extra hosts that a VS Code Server download may be redirected to, in your user settings, instead of editing the editor's `product.json`.
+- **A failed Reopen in Container no longer stops the container:** it keeps running while the error dialog shows, and
+  stops only when the window ends, as a working window's would.
+- **A paused container stays paused:** closing or reloading a window never stops, and so never unpauses, a container
+  that was paused.
+- **Compose:** a paused service is left paused while the window's other services stop.
 
 ## 0.1.0
 
