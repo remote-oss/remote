@@ -28,6 +28,9 @@ import {
 
 const ATTACH_ITEMS = ['Attach in Current Window', 'Attach in New Window'];
 
+/** A little more than the shutdown helper's grace after the last window closed (F-0417). */
+const SHUTDOWN_GRACE_MILLISECONDS = 15_000;
+
 /** The label of the row of a plain container of the harness's image. */
 function imageLabel(): string {
   return variable('HARNESS_DEVCONTAINER_IMAGE');
@@ -51,6 +54,10 @@ describe('The views of attached containers (card containers-165, #2032)', functi
     for (const name of windows.splice(0)) {
       await closeWindow(name).catch(() => undefined);
     }
+    // The shutdown helper of the closed windows ends after its grace; a window that joins one that is ending waits for it.
+    await new Promise(resolve =>
+      setTimeout(resolve, SHUTDOWN_GRACE_MILLISECONDS),
+    );
     for (const file of files.splice(0)) {
       rmSync(file, {force: true});
     }
