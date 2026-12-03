@@ -34,6 +34,16 @@ describe('the folder history of attached containers (card containers-165, F-0901
     );
   });
 
+  it('F-0901 AC-13 (c165-active-listed): the active folder is listed first and the others keep their order, whichever place the active one has among them', () => {
+    deepStrictEqual(
+      listedFoldersOf(
+        {'/web': {folders: ['/a', '/b', '/c'], active: '/c'}},
+        '/web',
+      ),
+      ['/c', '/a', '/b'],
+    );
+  });
+
   it('F-0901 AC-20 (c165-closed): a closed window leaves its folders in the order they had and none active, and the container with no record lists none', () => {
     const opened = withFolderOpened(
       withFolderOpened({}, '/web', '/a'),

@@ -958,6 +958,59 @@ describe('the attached containers in the view (card containers-165)', () => {
       ],
     );
   });
+  it('F-0901 AC-12 (c165-other-window): a record whose container another window is connected to shows no active folder, and a window that is not connected to any shows none either', () => {
+    const plain = container({name: 'webapp', image: 'node:20'});
+    const history = {
+      webapp: {folders: ['/work/b', '/work/a'], active: '/work/b'},
+    };
+    function icons(
+      connection: TargetsInput['window']['connection'],
+    ): string[] | undefined {
+      return targetsTreeOf(
+        inputOf([plain], {
+          window: {folderOpen: true, connection},
+          folderHistory: history,
+        }),
+      ).groups[0]?.rows[0]?.children.map(child => child.icon);
+    }
+    deepStrictEqual(
+      [
+        icons({
+          containerId: 'another',
+          hostPath: '',
+          remoteWorkspaceFolder: '/work/b',
+        }),
+        icons(undefined),
+      ],
+      [
+        ['folder', 'folder'],
+        ['folder', 'folder'],
+      ],
+    );
+  });
+
+  it('F-0902 AC-10 (c165-no-state): a row whose container has no state names no recorded folder to a command', () => {
+    const plain = container({name: 'webapp', image: 'node:20'});
+    const [first] =
+      targetsTreeOf(
+        inputOf([plain], {
+          folderHistory: {
+            webapp: {folders: ['/work/b', '/work/a'], active: undefined},
+          },
+        }),
+      ).groups[0]?.rows[0]?.children ?? [];
+    deepStrictEqual(
+      [
+        recordedFolderOf(first)?.folder,
+        recordedFolderOf({
+          ...first,
+          container: {image: 'node:20', state: undefined},
+        }),
+      ],
+      ['/work/b', undefined],
+    );
+  });
+
   it('F-0902 AC-10 (c165-recorded): a folder of the history names its container and folder to a command, and any other argument names none', () => {
     const plain = container({name: 'webapp', image: 'node:20'});
     const parent = targetsTreeOf(
