@@ -405,6 +405,21 @@ describe("C10's root step for the vscode volume (card containers-25)", () => {
     deepStrictEqual(statSync(extensions).mtimeMs, longAgo.getTime());
   });
 
+  it('ruling-3850-tree-readable: the repair of a tree that has no extensions folder makes none', async () => {
+    const volume = volumeUnder(root);
+    sealedTree(volume.tree);
+    const manifest = path.join(volume.tree, 'package.json');
+    writeFileSync(manifest, '{}', {mode: 0o600});
+    await runScriptOn(volume);
+    deepStrictEqual(
+      [
+        (statSync(manifest).mode & 0o777).toString(8),
+        existsSync(path.join(volume.tree, 'extensions')),
+      ],
+      ['644', false],
+    );
+  });
+
   it('ruling-3850-tree-readable: a volume with no commit folder yet runs nothing on it and stays Ok', async () => {
     const volume = volumeUnder(root);
     const result = await runScriptOn(volume);
