@@ -134,6 +134,35 @@ describe('what closing a Compose window does to its project (card containers-144
     );
   });
 
+  it('F-0417 AC-73, BR-7a (e73-compose-paused): with db paused from outside while the window is connected, the close kills app as AC-10 says and db is still paused 30 s after the close', async () => {
+    const opened = await openedCompose(
+      composeFolder({name: 'e73-paused', place: 'devcontainer'}),
+    );
+    const database = await serviceContainerOf(opened.project, 'db');
+    await dockerRun('pause', database);
+    try {
+      await closeWindow(opened.name);
+      const began = Date.now();
+      const app = await watched(opened.containerId, 30, began);
+      deepStrictEqual(
+        {
+          appKilled: stoppedWithin(app, 137, COMPOSE_STOP_WINDOW),
+          database: (
+            await dockerRun(
+              'inspect',
+              '--format',
+              '{{.State.Status}}',
+              database,
+            )
+          ).trim(),
+        },
+        {appKilled: true, database: 'paused'},
+      );
+    } finally {
+      await dockerRun('unpause', database).catch(() => undefined);
+    }
+  });
+
   it('F-0417 AC-4 (c144-none): with shutdownAction none every container of the project stays up for 60 seconds after the close, with no kill, stop or die event', async () => {
     const opened = await openedCompose(
       composeFolder({

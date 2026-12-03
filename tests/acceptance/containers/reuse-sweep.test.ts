@@ -394,7 +394,7 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
     }
   });
 
-  it('F-0409 AC-11 (c70-countdown-reload): Reload Window on the countdown dialog of a paused container shows F-0410’s dialog under the same title, and More Actions... then Escape leaves Disconnected from Dev Container: <name> with the container still paused', async () => {
+  it('F-0409 AC-11 (c70-countdown-reload): Reload Window on the countdown dialog of a paused container shows F-0410’s dialog under the same title, and More Actions... then Escape leaves Disconnected from Dev Container: <name> with the container still paused, and still paused 15 s later', async () => {
     const {name, containerId, folder} = await connectedWindow('c70-countdown');
     try {
       await docker('pause', containerId);
@@ -416,8 +416,10 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
         title: await windowTitle(name),
       };
       const settled = await settledByEscape(name);
+      const state = await stateOf(containerId);
+      await new Promise(resolve => setTimeout(resolve, 15_000));
       deepStrictEqual(
-        {shown, settled, state: await stateOf(containerId)},
+        {shown, settled, state, later: await stateOf(containerId)},
         {
           shown: {
             countdown: true,
@@ -426,6 +428,7 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
           },
           settled: 'Disconnected from Dev Container: c70-countdown',
           state: 'paused',
+          later: 'paused',
         },
       );
       await closeWindow(name);
@@ -435,7 +438,7 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
     }
   });
 
-  it('F-0409 AC-13 (c70-paused-unknown): a paused container of a folder this profile never connected gives the same dialog, and More Actions... then Escape leaves the window with the unnamed title and indicator, no Dev Containers terminal and no notification', async () => {
+  it('F-0409 AC-13 (c70-paused-unknown): a paused container of a folder this profile never connected gives the same dialog, and More Actions... then Escape leaves the window with the unnamed title and indicator, no Dev Containers terminal and no notification, and the container paused, then and 15 s later', async () => {
     const folder = devContainerFolder('c70-unknown', {
       name: 'Unknown',
       shutdownAction: 'none',
@@ -447,6 +450,8 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
       await reopenStarted(name);
       const dialog = await waitForDialog(name, DIALOG_MILLISECONDS);
       const settled = await settledByEscape(name);
+      const state = await stateOf(container);
+      await new Promise(resolve => setTimeout(resolve, 15_000));
       deepStrictEqual(
         {
           dialog: [dialog.message, dialog.details, [...dialog.buttons].sort()],
@@ -454,6 +459,8 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
           title: await windowTitle(name),
           terminals: await terminalNames(name),
           notifications: await notifications(name),
+          state,
+          later: await stateOf(container),
         },
         {
           dialog: ['', S034, RECOVERY_BUTTONS],
@@ -461,6 +468,8 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
           title: '[c70-unknown [Dev Container]]',
           terminals: [],
           notifications: [],
+          state: 'paused',
+          later: 'paused',
         },
       );
       await closeWindow(name);

@@ -979,13 +979,13 @@ describe('the container connector: the connect (card containers-08)', () => {
     deepStrictEqual(actions, ['stop', 'none', 'stop']);
   });
 
-  it('F-0417 BR-8, BR-9 (#3779): a connect that fails after its container started has told the helper that container first, and sends nothing more, since a failure is not an ending', async () => {
+  it('F-0417 AC-60, BR-8, BR-9 (#3779): a connect that fails after its container started has told the helper that container first, then that it failed, and does not leave, since a failure is not an ending', async () => {
     const scene = sceneOf();
     scene.server = failedServer();
     await scene.connector.connect(inputOf(PAYLOAD));
     deepStrictEqual(
       scene.shutdownSent.map(request => request.type),
-      ['register', 'container'],
+      ['register', 'container', 'failed'],
     );
   });
 
@@ -998,7 +998,7 @@ describe('the container connector: the connect (card containers-08)', () => {
     ]);
   });
 
-  it('F-0417 BR-4, BR-8 (#3779): a Compose connect that fails after its project was told sends neither failed nor leave, so its end still stops what started', async () => {
+  it('F-0417 BR-4, BR-8 (#3779): a Compose connect that fails after its project was told says it failed after the project, and does not leave', async () => {
     const scene = sceneOf();
     scene.outcome = () => {
       scene.prepared[0]?.composeIdentified?.({
@@ -1011,7 +1011,7 @@ describe('the container connector: the connect (card containers-08)', () => {
     await scene.connector.connect(inputOf(PAYLOAD));
     deepStrictEqual(
       scene.shutdownSent.map(request => request.type),
-      ['register', 'compose'],
+      ['register', 'compose', 'failed'],
     );
   });
 

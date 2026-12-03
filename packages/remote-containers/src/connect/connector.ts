@@ -82,7 +82,6 @@ import {effectiveAction} from '../shutdown/effective-action.ts';
 import type {
   ContainerIdentity,
   EngineCoordinates,
-  ShutdownRequest,
 } from '../shutdown/protocol.ts';
 import {
   metadataArguments,
@@ -799,8 +798,6 @@ export function containerConnectorOf(
   let attemptIdentity: WindowIdentity | undefined;
   /** The id the shutdown helper knows this window's connection by; nothing before the connect passed the trust gate. */
   let shutdownConnection: string | undefined;
-  /** Whether the helper was told the container or the Compose project of that connection, which its end then owes. */
-  let containerTold = false;
   /** Whether this window's latest connect failed, so that the next one, a Retry, ends that connection first. */
   let lastConnectFailed = false;
   /** The hand-over this window made before reloading into a container, by its identity, until it reloads or takes it back. */
@@ -1124,23 +1121,15 @@ export function containerConnectorOf(
   }
 
   /**
-   * Tells the shutdown helper that this window's connect failed. A connection that named no container holds none; one
-   * that did keeps what its end owes until the window ends, since a failure is not an ending.
+   * Tells the shutdown helper that this window's connect failed: the connection no longer counts, and keeps what its
+   * end owes until the window ends, since a failure is not an ending.
    */
   async function failShutdown(): Promise<void> {
     lastConnectFailed = true;
     const connectionId = shutdownConnection;
-    if (connectionId !== undefined && !containerTold) {
+    if (connectionId !== undefined) {
       await dependencies.shutdown.send({type: 'failed', connectionId});
     }
-  }
-
-  /** Tells the shutdown helper what the connection started or holds, which its end then owes. It does not wait for the helper. */
-  function tellShutdown(
-    request: Extract<ShutdownRequest, {type: 'container' | 'compose'}>,
-  ): void {
-    containerTold = true;
-    void dependencies.shutdown.send(request);
   }
 
   /** The engine of `tools`, as the shutdown helper must reach it: the program and the variables that pick the engine. */
@@ -1180,7 +1169,6 @@ export function containerConnectorOf(
     }
     const connectionId = dependencies.newConnectionId();
     shutdownConnection = connectionId;
-    containerTold = false;
     shutdownRegistered = dependencies.shutdown.send({
       type: 'register',
       connectionId,
@@ -1246,7 +1234,7 @@ export function containerConnectorOf(
       outcome.kind === 'ran' && outcome.status === 0
         ? recordedMetadataOf(outcome.stdout)
         : undefined;
-    tellShutdown({
+    void dependencies.shutdown.send({
       type: 'container',
       connectionId,
       containerId,
@@ -1572,7 +1560,11 @@ export function containerConnectorOf(
           : [],
         workspaceMount: read?.configuration.workspaceMount,
         composeIdentified: compose => {
-          tellShutdown({type: 'compose', connectionId, compose});
+          void dependencies.shutdown.send({
+            type: 'compose',
+            connectionId,
+            compose,
+          });
         },
         pausedRetry: takenPausedRetry,
         ...(rebuild === undefined
@@ -2511,7 +2503,7 @@ export function containerConnectorOf(
       {dockerPath: dockerFile, environment},
       false,
     );
-    tellShutdown({
+    void dependencies.shutdown.send({
       type: 'container',
       connectionId,
       containerId: container.id,

@@ -64,7 +64,7 @@ export interface ShutdownRegistry {
   ): ShutdownReply;
   /** Ends the connection: the window left its container without the lease closing. */
   leave(request: Extract<ShutdownRequest, {type: 'leave'}>): ShutdownReply;
-  /** Records that the connection's connect failed before it named a container: it holds none and does not count. */
+  /** Records that the connection's connect failed: it no longer counts, and owns nothing when it named no container. */
   fail(request: Extract<ShutdownRequest, {type: 'failed'}>): ShutdownReply;
   /** Ends every live connection whose lease is not among `liveLeases`. */
   leasesChanged(liveLeases: readonly number[]): void;
@@ -96,7 +96,7 @@ interface Connection {
   action: 'stop' | 'none' | undefined;
   /** Whether the connection's end stops the container, unless it is in use. */
   owning: boolean;
-  /** Whether its connect failed before it named a container: it then holds nothing for any check. */
+  /** Whether its connect failed: it then holds nothing for any check. */
   failed: boolean;
   live: boolean;
   /**
@@ -561,11 +561,20 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
       if (connection === undefined) {
         return unknown;
       }
-      connection.owning = false;
       connection.failed = true;
-      ports.logDecision(
-        `connection ${request.connectionId} failed before it named a container; it holds none`,
-      );
+      if (
+        connection.containerId === undefined &&
+        connection.compose === undefined
+      ) {
+        connection.owning = false;
+        ports.logDecision(
+          `connection ${request.connectionId} failed before it named a container; it holds none`,
+        );
+      } else {
+        ports.logDecision(
+          `connection ${request.connectionId} failed; it no longer counts, and its end still owes its check`,
+        );
+      }
       return {accepted: true};
     },
     leasesChanged: liveLeases => {
