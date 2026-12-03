@@ -25,7 +25,7 @@ and `summary.json`.
 | Requirement | Detail |
 |---|---|
 | Docker Engine | privileged containers allowed (the private daemons are `docker:dind`); the docker bridge at 172.17.0.1, where the fixture mirror listens on port 5055 |
-| tools | bubblewrap (`bwrap`; shows each run's private daemon to VS Code as `/run/docker.sock`), `socat`, `python3` with PyYAML, Node.js 20+ |
+| tools | bubblewrap (`bwrap`; shows each run's private daemon to VS Code as `/run/docker.sock`), `socat`, `python3` with PyYAML, Node.js 20+, `zsh` (the states that set the user's shell profile check it through a `zsh` login shell) |
 | VS Code | the version the suite was recorded on (`recorded.vscode_version` in the cases; 1.139.1); `ENCODE_VSCODE` (the executable) and `ENCODE_CODE_CLI` (`bin/code`) if not under `/usr/share/code`. `bin/lab-code` starts it with `--enable-proposed-api=<reimplementation.extension_id>` from the package's identity file, so the build under test keeps its proposed API as the reference keeps its own through the editor's product.json (athena, 0.2 gate, remote#737) |
 | display | an X display (for example Xvfb with `DISPLAY` set) |
 | Git fixtures | `git` on the machine; port 9418 on 172.17.0.1 free: cases clone from `git://172.17.0.1/<repo>.git`, served there by the fixture Git server (container `encode-git`); the image the Git fixture definitions pin (`image:`), pulled by digest |

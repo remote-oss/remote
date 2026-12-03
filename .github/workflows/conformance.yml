@@ -160,6 +160,19 @@ jobs:
           echo "VS Code $reported"
         env:
           RPM_BASE_URL: ${{ vars.VSCODE_RPM_BASE_URL }}
+      # The suite's states that set the user's shell profile (PATH without docker or git, DOCKER_HOST) check it through a
+      # zsh login shell; the Ubuntu image has no zsh.
+      - name: zsh, for the states that set the user's shell profile
+        run: |
+          if ! command -v zsh >/dev/null; then
+            if command -v dnf >/dev/null; then
+              sudo dnf install -y zsh
+            else
+              sudo apt-get update -qq
+              sudo DEBIAN_FRONTEND=noninteractive apt-get install -y zsh
+            fi
+          fi
+          zsh --version
       # Ubuntu 24.04 restricts unprivileged user namespaces, which the editor's renderer sandbox needs (as in ci.yml); a
       # kernel without that AppArmor switch (a Fedora runner) has nothing to lift.
       - run: |
