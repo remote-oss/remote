@@ -22,7 +22,7 @@ import {
   closeWindow,
   hexOf,
   inWindow,
-  reloadingCommand,
+  reloadWindow,
   variable,
   waitFor,
 } from '../windows/harness.ts';
@@ -454,7 +454,7 @@ describe('The views of attached containers (card containers-165, #2032)', functi
       await collapsedRow('local', VIEW, VIEW);
       await expandedRow('local', VIEW, VIEW);
       stillCollapsed.push(await collapsedNow());
-      await reloadingCommand('local', 'workbench.action.reloadWindow');
+      await reloadWindow('local');
       const reloaded = await rowsOfOpenedView('local', shown =>
         ['var', 'tmp'].every(label => shown.some(each => each.label === label)),
       );
