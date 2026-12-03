@@ -1,8 +1,8 @@
 /**
  * @fileoverview acceptance-display-reporter: the file-times reporter that the ssh-core launch's mocha runs with,
  * printing after the end of each of its files, and at the end of the run, the display's visible windows, each with its
- * name, its WM_CLASS and whether the window manager manages it (#3210), so the launch's log says which of its files
- * left which windows on the display, and what the run left there.
+ * name, its WM_CLASS, its _NET_WM_PID while the display gives one, and whether the window manager manages it (#3210),
+ * so the launch's log says which of its files left which windows on the display, and what the run left there.
  *
  *     acceptance: display <suite>/<file> <windows>
  *
@@ -15,6 +15,7 @@ import Mocha from 'mocha';
 import {
   type ListedWindow,
   listedWindows,
+  windowPidSyncOf,
 } from '../tests/acceptance/windows/display.ts';
 import {'module.exports' as FileTimes} from './acceptance-file-times.ts';
 
@@ -25,19 +26,23 @@ const {
 /** The variable a launch's run gives for the suite its display lines print under. */
 export const HARNESS_SUITE_VARIABLE = 'HARNESS_ACCEPTANCE_SUITE';
 
-/** The line of a file of `suite`: the display's window count, and each window with its name, its WM_CLASS and its managedness. */
+/**
+ * The line of a file of `suite`: the display's window count, and each window with its name, its WM_CLASS, its
+ * _NET_WM_PID while `pidReader` gives one, and its managedness.
+ */
 export function displayLine(
   suite: string,
   file: string,
   windows: readonly ListedWindow[],
+  pidReader: (windowId: string) => string | undefined,
 ): string {
   const named = windows
-    .map(
-      each =>
-        `${each.id} (${each.name === '' ? 'no name' : each.name}, WM_CLASS ${each.windowClass}, ${
-          each.managed ? 'managed' : 'no WM_STATE'
-        })`,
-    )
+    .map(each => {
+      const windowPid = pidReader(each.id);
+      return `${each.id} (${each.name === '' ? 'no name' : each.name}, WM_CLASS ${each.windowClass}${
+        windowPid === undefined ? '' : `, pid ${windowPid}`
+      }, ${each.managed ? 'managed' : 'no WM_STATE'})`;
+    })
     .join(', ');
   return `acceptance: display ${suite}/${path.basename(file, '.cjs')}: ${String(
     windows.length,
@@ -76,6 +81,21 @@ export function displayReadoutOf(
     : listedWindows;
 }
 
+/**
+ * The read of each window's _NET_WM_PID a reporter's lines take, from its `pidReader` option: the harness's display
+ * while the option does not stand one in its place.
+ */
+export function displayPidReaderOf(
+  options?: Mocha.MochaOptions,
+): (windowId: string) => string | undefined {
+  const stoodIn = (options?.reporterOptions ?? {}) as {
+    pidReader?: (windowId: string) => string | undefined;
+  };
+  return typeof stoodIn.pidReader === 'function'
+    ? stoodIn.pidReader
+    : windowPidSyncOf;
+}
+
 /** The file-times report of a launch's run, and the display's windows after the end of each of the run's files. */
 class DisplayReporter extends FileTimes {
   /** Reports the run as the default reporter does, and says the display's windows at each file's end and at the run's end. */
@@ -86,10 +106,11 @@ class DisplayReporter extends FileTimes {
       return;
     }
     const readout = displayReadoutOf(options);
+    const pidReader = displayPidReaderOf(options);
     function sayDisplay(file: string): void {
       let line: string;
       try {
-        line = displayLine(launchSuite, file, readout());
+        line = displayLine(launchSuite, file, readout(), pidReader);
       } catch (caught) {
         line = displayNoAnswerLine(launchSuite, file, caught);
       }
