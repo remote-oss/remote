@@ -11,7 +11,11 @@ Each selected case runs once in its profile (same provisioning as record.py) and
   not-applicable  the case's profile is not available on any host given (or the case has no recording yet)
   not-comparable  the case was recorded under a newer normalization version than this runner's: never a pass or a
                   fail, and the run exits 1 while any case is not-comparable (the runner needs a sync)
-plus summary.json (counts, per-case result, timing). Exit 0 when every applicable case passed.
+plus summary.json (counts, per-case result, timing). Exit 0 when every applicable case passed; exit 2, before any case
+runs, when the global state the package's identity names (reimplementation.global_state) is missing or malformed.
+A result also names the settings the package's identity gave the slot (identity_settings, identity.yaml's
+reimplementation.settings): they are never compared, and a case whose expect reads one through user_settings is flagged
+(reads_identity_settings) in the result, the summary and the table.
 """
 import argparse
 import datetime
@@ -20,6 +24,7 @@ import os
 import sys
 
 import caselib
+import provision
 import record_batch
 import redact
 
@@ -93,20 +98,36 @@ def main():
         counts[res["result"]] = counts.get(res["result"], 0) + 1
     summary = {"suite_run": run_id, "features": a.feature, "profile": a.profile, "hosts": sorted(hosts),
                "platforms": sorted({caselib.host_platform(h) for h in hosts}),
-               "counts": counts, "cases": {cid: {k: res.get(k) for k in ("result", "reason", "seconds", "transcript", "platform")}
-                                           for cid, res in sorted(results.items())}}
+               "counts": counts, "cases": {cid: case_summary(res) for cid, res in sorted(results.items())}}
     with open(f"{out_dir}/summary.json", "w") as f:
         json.dump(redact.redact_obj(summary), f, indent=1)
     print("summary: " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items())) + f"  ({os.path.relpath(out_dir, caselib.ROOT)}/summary.json)")
-    for cid, res in sorted(results.items()):
-        print(f"  {cid:24} {res['result']:15} {res.get('reason') or ''}")
-        for m in (res.get("mismatches") or [])[:10]:
-            print(f"      {m}")
+    for line in table_lines(results):
+        print(line)
     stale = [cid for cid, r in results.items() if r["result"] == "not-comparable"]
     if stale:
         print(f"suite: {len(stale)} case(s) not comparable: recorded under a newer normalization than this runner's; "
               "sync the runner (kit sync_runner.py) before taking a verdict from this run")
     sys.exit(exit_code(results))
+
+
+def case_summary(res):
+    """A case's entry in summary.json: its result, reason, time, transcript and platform, and its flag when it has one."""
+    out = {k: res.get(k) for k in ("result", "reason", "seconds", "transcript", "platform")}
+    if res.get("reads_identity_settings"):
+        out["reads_identity_settings"] = res["reads_identity_settings"]
+    return out
+
+
+def table_lines(results):
+    """The run's table: a line per case (id, result, reason), then its flag and its first ten mismatches."""
+    lines = []
+    for cid, res in sorted(results.items()):
+        lines.append(f"  {cid:24} {res['result']:15} {res.get('reason') or ''}")
+        if res.get("reads_identity_settings"):   # remote#3767: its expect reads a setting the identity gave the slot
+            lines.append(f"      reads the identity's settings, not compared: {', '.join(res['reads_identity_settings'])}")
+        lines += [f"      {m}" for m in (res.get("mismatches") or [])[:10]]
+    return lines
 
 
 def exit_code(results):
