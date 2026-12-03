@@ -546,6 +546,20 @@ class Run:
             raise ProvisionError("keybindings.json: the profile's file is not a plain JSON list: "
                                  + (p.stderr or p.stdout).strip()[-200:])
 
+    def url_handler_error(self):
+        """Why the slot's window does not have the runner's recording shim as its URL handler (bin/lab-code's
+        url_handler: xdg-open on its PATH, its BROWSER and its default handler), else None."""
+        shim = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "shims", "xdg-open")
+        try:
+            with open(f"{self.slot_dir}/url-handler.json", encoding="utf-8") as f:
+                got = json.load(f)
+        except (OSError, ValueError):
+            return "the window's launcher recorded no URL handler (url-handler.json)"
+        wrong = [k for k in ("xdg-open", "BROWSER", "default") if (got or {}).get(k) != shim]
+        if wrong or not os.access(shim, os.X_OK):
+            return f"the window's URL handler is not the recording shim {shim} ({', '.join(wrong) or 'not executable'})"
+        return None
+
     def client_listeners(self, holder=None, address=None):
         """The listening addresses and ports of this window's editor and every process below it, and of the ssh
         processes connected to the case's own SSH target wherever they run, with each holder's name (kit #289, K2),

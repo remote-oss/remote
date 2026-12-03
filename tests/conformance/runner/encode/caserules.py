@@ -16,6 +16,14 @@ its case and why, in one of two forms:
 a comment id or a decisions commit; a date alone names none. CASE_RULES with an entry without one, or of any other
 shape, stops the run before any case runs. The values
 are the English texts, so the rules apply only to a case run in the runner's own display language (en).
+
+The same file's LINK_PROMPT, {"message", "answer", "urls", "why"}, is the package's answer to the editor's own prompt
+before it opens a link off its trusted list, for the package's own links (`urls`, exact), each of which must be an
+`ours` of identity.yaml's reimplementation.equivalents: a link of ours that stands for one of the reference's. Only in
+the wait right after a `button` step, a state whose only dialog has exactly `message` and one of `urls` as its detail,
+and a button `answer`, gets that button pressed (driver.py); the case's result records each answer. The window's URL
+handler must be the runner's recording shim, or the case stops as a setup error. Malformed, or with a link the
+identity does not list, it stops the run as CASE_RULES do.
 """
 import copy
 import json
@@ -29,6 +37,8 @@ COMMON = ("case", "rule", "why")
 # an acceptance criterion ("F-nnnn AC-n", "F-nnnn.AC-n"), a ruling id ("R-n"), a comment id ("issuecomment-n", or
 # "comment n" with six or more digits) or a decisions commit ("decisions <hex>", seven or more hex digits)
 WHY = re.compile(r"\bF-\d{4}[ .]AC-\d+\b|\bR-\d+\b|\b(?:issuecomment-|comment )\d{6,}\b|\bdecisions [0-9a-f]{7,40}\b")
+WHY_NAMES = ("why must name an acceptance criterion (F-nnnn AC-n), a ruling id (R-n), a comment id (issuecomment-n, "
+             "or comment n) or a decisions commit (decisions <hex>); a date alone names none")
 SEGMENT = re.compile(r"([^/\[\]]+)((?:\[\d+\])*)")
 MISSING = object()
 
@@ -58,6 +68,69 @@ def load(path=MISSING):
     return entries
 
 
+def link_prompt(path=MISSING, identity=MISSING):
+    """LINK_PROMPT of `path` (rules_path() by default), checked, or None when there is none. ValueError names what is
+    malformed, or the links of `urls` that `identity` (the run's identity.yaml, normalize.identity_config(), by
+    default) does not list among its equivalents."""
+    path = rules_path() if path is MISSING else path
+    if not path or not os.path.isfile(path):
+        return None
+    with open(path, encoding="utf-8") as f:
+        prompt = json.load(f).get("LINK_PROMPT")
+    if prompt is None:
+        return None
+    errs = link_prompt_errors(prompt)
+    if not errs:
+        listed = equivalent_links(run_identity() if identity is MISSING else identity)
+        stray = [u for u in prompt["urls"] if u not in listed]
+        if stray:
+            errs.append("urls must each be an `ours` of identity.yaml's reimplementation.equivalents (a link of ours "
+                        "that stands for one of the reference's); not listed there: " + ", ".join(stray))
+    if errs:
+        raise ValueError(f"{path}: LINK_PROMPT: " + "; ".join(errs))
+    return prompt
+
+
+def run_identity():
+    """The run's identity.yaml as normalize reads it, or {} when there is none (then no link is listed)."""
+    import normalize
+    try:
+        return normalize.identity_config() or {}
+    except OSError:
+        return {}
+
+
+def equivalent_links(identity):
+    """The `ours` texts of an identity's reimplementation.equivalents: the links a link prompt may be answered for."""
+    entries = ((identity or {}).get("reimplementation") or {}).get("equivalents") or []
+    if not isinstance(entries, list):
+        return set()
+    return {e["ours"] for e in entries if isinstance(e, dict) and isinstance(e.get("ours"), str)}
+
+
+def link_prompt_errors(prompt):
+    """Why LINK_PROMPT is malformed, as a list (empty when it is fine)."""
+    if not isinstance(prompt, dict):
+        return ["it is a mapping of message, answer, urls and why"]
+    keys = ("message", "answer", "urls", "why")
+    errs = [f"{k} is missing" for k in keys if k not in prompt] + [f"{k} is not one of its fields" for k in prompt if k not in keys]
+    errs += [f"{k} must be a text" for k in ("message", "answer") if k in prompt and (not isinstance(prompt[k], str) or not prompt[k])]
+    urls = prompt.get("urls")
+    if "urls" in prompt and (not isinstance(urls, list) or not urls or
+                             not all(isinstance(u, str) and re.fullmatch(r"https?://\S+", u) for u in urls)):
+        errs.append("urls must list the package's own links, each an http or https address")
+    elif isinstance(urls, list) and len(set(urls)) != len(urls):
+        errs.append("urls lists a link twice")
+    if "why" in prompt and (not isinstance(prompt["why"], str) or not WHY.search(prompt["why"])):
+        errs.append(WHY_NAMES)
+    return errs
+
+
+def check(path=MISSING, identity=MISSING):
+    """CASE_RULES and LINK_PROMPT of `path`, both checked: (rules, prompt). ValueError as load() and link_prompt()."""
+    return load(path), link_prompt(path, identity)
+
+
 def entry_errors(entry):
     """Why one entry is malformed, as a list (empty when it is fine)."""
     if not isinstance(entry, dict):
@@ -71,8 +144,7 @@ def entry_errors(entry):
         errs.append("case must name the case's id")
     why = entry.get("why")
     if not isinstance(why, str) or not WHY.search(why):
-        errs.append("why must name an acceptance criterion (F-nnnn AC-n), a ruling id (R-n), a comment id "
-                    "(issuecomment-n, or comment n) or a decisions commit (decisions <hex>); a date alone names none")
+        errs.append(WHY_NAMES)
     if form == "equivalent":
         if not isinstance(entry.get("path"), str) or path_keys(entry["path"]) is None:
             errs.append("path must be a difference line's path, /<observe id>/<key>... ([n] for a list's item)")
