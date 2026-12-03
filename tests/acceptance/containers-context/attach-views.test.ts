@@ -298,17 +298,22 @@ describe('The views of attached containers (card containers-165, #2032)', functi
         ),
       );
       await expandedRow('local', VIEW, imageLabel());
-      const folders = (shown: readonly RowDetails[]) =>
-        ['var', 'tmp'].every(label => shown.some(each => each.label === label));
+      function folders(shown: readonly RowDetails[]): boolean {
+        return ['var', 'tmp'].every(label =>
+          shown.some(each => each.label === label),
+        );
+      }
       const before = await rowsOfOpenedView('local', folders);
       await inWindow('local', 'remote-containers.explorerTargetsRefresh');
       const after = await rowsOfOpenedView('local', folders, 120_000, true);
-      const summary = (shown: readonly RowDetails[]) => [
-        shown.find(each => each.label === imageLabel())?.expanded,
-        shown
-          .filter(each => ['var', 'tmp'].includes(each.label))
-          .map(each => [each.label, each.icon === 'folder-active.svg']),
-      ];
+      function summary(shown: readonly RowDetails[]): unknown[] {
+        return [
+          shown.find(each => each.label === imageLabel())?.expanded,
+          shown
+            .filter(each => ['var', 'tmp'].includes(each.label))
+            .map(each => [each.label, each.icon === 'folder-active.svg']),
+        ];
+      }
       deepStrictEqual(
         [summary(before), summary(after)],
         [
