@@ -41,7 +41,6 @@ import {
   notifications,
   waitForQuickPick,
 } from '../windows/renderer.ts';
-import {editorFolderOf} from '../windows/editor-folder.ts';
 import {cachedWorkspaceSuffixes} from '../windows/global-state.ts';
 import {freshHomeFolder, removeHomeRunFolder} from '../windows/home-folder.ts';
 import {recoveryDialog, type DialogReading} from '../windows/dialog-reading.ts';
@@ -1745,10 +1744,12 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
         dialog: await dialogOf(name),
       };
       await reloadingCommand(name, 'remote-containers.reopenLocally');
-      const reopened = await windowState(name);
+      const backLocal = await windowState(name);
       const afterReopen = {
-        remoteName: reopened.remoteName,
-        folders: reopened.folders,
+        remoteName: backLocal.remoteName,
+        folders: backLocal.folders.map(entry =>
+          decodeURIComponent(new URL(entry).pathname),
+        ),
         dialog: await dialogOf(name),
       };
       await closeWindow(name);
@@ -1762,7 +1763,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
           dialog: undefined,
           afterReopen: {
             remoteName: null,
-            folders: [editorFolderOf(folder)],
+            folders: [folder],
             dialog: undefined,
           },
         },
