@@ -3,14 +3,15 @@
  * contributions, the string tables, and the generated identifier table.
  */
 
-import {
-  deepStrictEqual,
-  notDeepStrictEqual,
-  partialDeepStrictEqual,
-} from 'node:assert';
+import {deepStrictEqual, partialDeepStrictEqual} from 'node:assert';
 import {readFileSync, readdirSync} from 'node:fs';
 import path from 'node:path';
 import {SSH_HAND_OVERS} from 'lib-companion';
+import {
+  type InventoryFixture,
+  inventoryFidelity,
+  nlsKey,
+} from '../../../../tools/inventory-compare.ts';
 import {
   authorities,
   commands,
@@ -106,11 +107,6 @@ function englishTable(): Record<string, unknown> {
   return read('package.nls.json') as Record<string, unknown>;
 }
 
-/** The name inside a `%name%` reference, or null when the value is not a key. */
-function nlsKey(value: unknown): string | null {
-  return /^%[\w.]+%$/.test(String(value)) ? String(value).slice(1, -1) : null;
-}
-
 function manifest(): Manifest {
   return read('package.json') as Manifest;
 }
@@ -144,110 +140,12 @@ const INVENTORY_FIXTURE = path.join(
   'identity-inventory.json',
 );
 
-/** A setting of the inventory fixture, the fields the fidelity row compares. */
-interface InventorySetting {
-  key: string;
-  declared?: boolean;
-  type: string | string[];
-  default?: unknown;
-  scope?: string;
-  descriptionForm?: string;
-  enum?: unknown[];
-  enumDescriptions?: string[];
-  minimum?: number;
-  maximum?: number;
-  pattern?: string;
-  tags?: string[];
-  items?: Record<string, unknown> | string;
-  additionalProperties?: Record<string, unknown>;
-  deprecationMessage?: string;
-  markdownDeprecationMessage?: string;
-  description: string;
-  invented?: boolean;
-}
-
-/** A command of the inventory fixture. */
-interface InventoryCommand {
-  id: string;
-  title: string;
-  category: string;
-  enablement?: string | null;
-  icon?: string;
-}
-
-interface InventoryFixture {
-  settings: InventorySetting[];
-  commands: InventoryCommand[];
-  menus: Array<{menu: string; command: string; group?: string; when: string}>;
-  remoteHelp: Record<string, unknown>;
-}
-
 /** The inventory fixture, read once. */
 function inventory(): InventoryFixture {
   const fixture = JSON.parse(
     readFileSync(INVENTORY_FIXTURE, 'utf8'),
   ) as InventoryFixture;
   return fixture;
-}
-
-/** The English text of a manifest string: the table's text of a `%key%` reference, or the string itself. */
-function englishText(value: unknown): unknown {
-  const key = nlsKey(value);
-  return key === null ? value : englishTable()[key];
-}
-
-/** The fields of a setting schema the fidelity row compares, with a single-element type array unwrapped. */
-function settingFields(
-  value: Record<string, unknown>,
-  typeArray?: string[],
-): Record<string, unknown> {
-  return {
-    type:
-      typeArray !== undefined
-        ? typeArray.length === 1
-          ? typeArray[0]
-          : typeArray
-        : value.type,
-    default: value.default,
-    scope: value.scope,
-    enum: value.enum,
-    enumDescriptions: value.enumDescriptions,
-    minimum: value.minimum,
-    maximum: value.maximum,
-    pattern: value.pattern,
-    tags: value.tags,
-    items: value.items,
-    additionalProperties: value.additionalProperties,
-    deprecationMessage: englishText(value.deprecationMessage),
-    markdownDeprecationMessage: englishText(value.markdownDeprecationMessage),
-  };
-}
-
-/**
- * The fields the fidelity row compares of a setting: all of `fields`, or for an entry the inventory marks invented, its
- * type, default, scope and deprecation. An invented setting is our own decision, so our manifest decides the rest of its
- * schema (#3785).
- */
-function comparedFields(
-  fields: Record<string, unknown>,
-  invented: boolean,
-): Record<string, unknown> {
-  return invented
-    ? {
-        type: fields.type,
-        default: fields.default,
-        scope: fields.scope,
-        deprecationMessage: fields.deprecationMessage,
-        markdownDeprecationMessage: fields.markdownDeprecationMessage,
-      }
-    : fields;
-}
-
-/** Which field holds a setting's description text. */
-function descriptionForm(schema: Record<string, unknown>): string {
-  return schema.markdownDescription !== undefined
-    ? 'markdownDescription'
-    : 'description';
 }
 
 describe('manifest (card remote-ssh-01 table)', () => {
@@ -424,34 +322,6 @@ describe('manifest (card remote-ssh-01 table)', () => {
         '-cdn.example.com',
       ].map(host => pattern.test(host)),
       [true, false, false],
-    );
-  });
-
-  it('inventory fidelity (#3785): an invented entry is compared by its type, default, scope and deprecation, so its prose items pass against our schema', () => {
-    const ours = {
-      type: 'array',
-      default: [],
-      scope: 'application',
-      items: {type: 'string', pattern: '^[a-z]+$'},
-    };
-    const listed = {...ours, items: 'string (a lower-case host name)'};
-    deepStrictEqual(
-      comparedFields(settingFields(listed), true),
-      comparedFields(settingFields(ours), true),
-    );
-  });
-
-  it('inventory fidelity (#3785): an entry that is not invented is compared whole, so another items schema still differs', () => {
-    const ours = {
-      type: 'array',
-      default: [],
-      scope: 'application',
-      items: {type: 'string', pattern: '^[a-z]+$'},
-    };
-    const listed = {...ours, items: {type: 'string'}};
-    notDeepStrictEqual(
-      comparedFields(settingFields(listed), false),
-      comparedFields(settingFields(ours), false),
     );
   });
 
@@ -766,95 +636,12 @@ describe('manifest (card remote-ssh-01 table)', () => {
   });
 
   it('inventory fidelity: every setting, command, menu and remoteHelp matches the inventory', () => {
-    const {settings, commands, menus, remoteHelp} = inventory();
-    const nlsTable = nlsTables().get('package.nls.json') ?? {};
-    const properties = manifest().contributes?.configuration?.properties ?? {};
-    const menuEntries = Object.entries(
-      manifest().contributes?.menus ?? {},
-    ).flatMap(([menu, entries]) =>
-      entries.map(entry => ({
-        menu,
-        command: String(entry.command),
-        entry,
-      })),
-    );
-    deepStrictEqual(
-      {
-        settings: settings
-          .filter(settingRow => settingRow.declared !== false)
-          .map(settingRow => {
-            const schema = properties[settingRow.key] ?? {};
-            const descriptionKey = nlsKey(schema[descriptionForm(schema)]);
-            return {
-              key: settingRow.key,
-              fields: comparedFields(
-                settingFields(schema, settingRow.type as string[]),
-                settingRow.invented === true,
-              ),
-              form: descriptionForm(schema),
-              formIsKey: descriptionKey !== null,
-              nlsValue:
-                descriptionKey === null ? null : englishTable()[descriptionKey],
-            };
-          }),
-        commands: commands.map(commandRow => {
-          const entry = (manifest().contributes?.commands ?? []).find(
-            command => String(command.command) === commandRow.id,
-          );
-          const titleKey = String(entry?.title).replace(/^%|%/g, '');
-          const title =
-            typeof nlsTable[titleKey] === 'string' ? nlsTable[titleKey] : '';
-          return {
-            id: commandRow.id,
-            title,
-            category: String(entry?.category),
-            enablement: entry?.enablement ?? null,
-            icon: entry?.icon ?? null,
-          };
-        }),
-        menus: menuEntries.map(menuRow => ({
-          menu: menuRow.menu,
-          command: menuRow.command,
-          group: menuRow.entry.group,
-          when: menuRow.entry.when,
-        })),
-        remoteHelp: manifest().contributes?.remoteHelp,
-      },
-      {
-        settings: settings
-          .filter(settingRow => settingRow.declared !== false)
-          .map(settingRow => ({
-            key: settingRow.key,
-            fields: comparedFields(
-              settingFields(
-                settingRow as unknown as Record<string, unknown>,
-                settingRow.type as string[],
-              ),
-              settingRow.invented === true,
-            ),
-            form:
-              settingRow.descriptionForm === 'markdownDescription'
-                ? 'markdownDescription'
-                : 'description',
-            formIsKey: true,
-            nlsValue: settingRow.description,
-          })),
-        commands: commands.map(commandRow => ({
-          id: commandRow.id,
-          title: commandRow.title,
-          category: commandRow.category,
-          enablement: commandRow.enablement ?? null,
-          icon: commandRow.icon ?? null,
-        })),
-        menus: menus.map(menuRow => ({
-          menu: menuRow.menu,
-          command: menuRow.command,
-          group: menuRow.group,
-          when: menuRow.when,
-        })),
-        remoteHelp,
-      },
-    );
+    const {actual, expected} = inventoryFidelity({
+      contributes: manifest().contributes ?? {},
+      strings: englishTable(),
+      inventory: inventory(),
+    });
+    deepStrictEqual(actual, expected);
   });
 
   it('the generated table: the ids of the manifest, the keys, the authority and the stand-down', () => {
