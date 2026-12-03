@@ -480,7 +480,12 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
           (await statusBarText(name, 'status.host')) !== CONNECTED_INDICATOR,
         30_000,
       );
-      deepStrictEqual(await survivorsOf(name, killedAt), 0);
+      // The editor takes the old terminal out of the list a moment after the indicator changes.
+      await waitFor(
+        'the install terminal from before the kill to end',
+        async () => (await survivorsOf(name, killedAt)) === 0,
+        30_000,
+      );
     } finally {
       await closeIfOpen(name);
     }
