@@ -5,6 +5,8 @@ import * as vscode from 'vscode';
 import {hostPlatformLine} from '../../../packages/remote-ssh/src/diagnostics/log-content.ts';
 import {type RecordLine} from '../suite-local/script.ts';
 import {connectionLog, recordLines} from '../suite/harness.ts';
+import {waitFor} from '../windows/harness.ts';
+import {platformEntriesOf} from '../windows/stored-platform.ts';
 import casesFile from './cases.json' with {type: 'json'};
 
 /** What the settings file holds of `remote.SSH.remotePlatform` afterwards: the case's expectation. */
@@ -60,18 +62,6 @@ const settingsFile = path.join(
 
 /** The launch's copy of the settings it was given. */
 const givenFile = path.join(runFolder, `${label}-settings.json`);
-
-/** The members of the file's `remote.SSH.remotePlatform` as the editor wrote it, in order; undefined when it has none. */
-function platformEntries(text: string): Array<[string, string]> | undefined {
-  const parsed = JSON.parse(text.replace(/,(\s*[}\]])/g, '$1')) as Record<
-    string,
-    unknown
-  >;
-  const value = parsed['remote.SSH.remotePlatform'];
-  return value === undefined
-    ? undefined
-    : Object.entries(value as Record<string, string>);
-}
 
 /**
  * What tells a late write of the platform setting from one that never came, for the row's failure to name: how long ago
@@ -163,20 +153,21 @@ describe(`the platform case "${label}" of the VSCodium run`, () => {
                 >)
               : (expected ?? {}),
           );
-    let found =
-      expected === 'bytes'
-        ? undefined
-        : platformEntries(readFileSync(settingsFile, 'utf8'));
-    // The editor writes the setting while the connect goes on: wait for it up to 10 s.
-    for (let attempt = 0; attempt < 40 && expected !== 'bytes'; attempt++) {
-      if (JSON.stringify(found) === JSON.stringify(wanted)) {
-        break;
-      }
-      await new Promise(resolve => setTimeout(resolve, 250));
-      found = platformEntries(readFileSync(settingsFile, 'utf8'));
+    if (expected !== 'bytes') {
+      // The editor writes the setting while the connect goes on: wait up to 10 s in the shared reader, whose not yet is
+      // a read that landed while the extension wrote the file.
+      await waitFor(
+        `remote.SSH.remotePlatform to reach the case's value`,
+        () =>
+          JSON.stringify(platformEntriesOf(settingsFile)) ===
+          JSON.stringify(wanted),
+        10_000,
+      );
     }
     deepStrictEqual(
-      expected === 'bytes' ? readFileSync(settingsFile, 'utf8') : found,
+      expected === 'bytes'
+        ? readFileSync(settingsFile, 'utf8')
+        : platformEntriesOf(settingsFile),
       expected === 'bytes' ? readFileSync(givenFile, 'utf8') : wanted,
       platformWriteFacts(),
     );
