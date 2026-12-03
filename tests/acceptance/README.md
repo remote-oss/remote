@@ -917,7 +917,9 @@ is refused.
 - **One run at a time:** `%USERPROFILE%\remote-target\run.lock` names the holding run's commit and start. A run whose
   holder is gone is a crashed one, and the next run ends its process tree, scheduled task and distro first.
 - **The bundle's files** are checked against `SHA256SUMS`, and buildx against platform.yml's pin.
-- **The commit** is fetched into the account's clone with no credentials, and checked out detached.
+- **The commit** is fetched into the account's clone with no credentials, and checked out detached. A file whose
+  working copy has CRLF where the repository has LF is checked out again, since a CRLF entrypoint ends the host
+  container at once; the run is refused if one remains.
 - **The launches run in the account's desktop session:**
   - They run in a scheduled task of the run's own, made from an XML and read back: the account's interactive token with
     no stored password, no power condition, the run's minutes as its limit, and one instance.
@@ -927,12 +929,15 @@ is refused.
     of it, as platform.yml does.
   - It installs the repository's pnpm into the run's folder, prints the fidelity block, and runs
     `pnpm test:acceptance:vscodium`.
+  - It keeps the logs of each container that dies during the run, from the engine's die events, before the harness
+    removes the container.
 - **The run's end:** the task writes its exit code to a file, the run's SSH session streams its console until that file
   appears, and the task and the distro are removed when the run ends, cancelled or not. Cancel and timeout end the
   task's whole process tree, from the pid it writes.
 
 **The logs** come back into `<runs>/<target>/<sha8>-<UTC time>/` (`REMOTE_TARGET_RUNS`, else `~/remote-target/runs`):
-`remote-target.log`, and `target/` with the run's `console.log`, `engine.log`, `engine-stand-in.log` and `task.xml`.
+`remote-target.log`, and `target/` with the run's `console.log`, `engine.log`, `engine-stand-in.log`, `task.xml`, and
+`containers/` with the logs of each container that died (`died.txt` names each, with its exit code).
 
 **Exit codes:** the launches' own exit code, else:
 
