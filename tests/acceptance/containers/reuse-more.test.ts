@@ -141,7 +141,7 @@ describe('F-0409 the container of a folder: stops, removals, failures and worksp
       await settled(name);
       await docker('stop', containerId);
       await disconnected(name, 'Stopped One');
-      const title = await windowTitle(name);
+      const title = withoutAdministratorMark(await windowTitle(name));
       await reloadWindow(name);
       await connectedToContainer(name, DIALOG_MILLISECONDS);
       deepStrictEqual(
@@ -227,7 +227,7 @@ describe('F-0409 the container of a folder: stops, removals, failures and worksp
       deepStrictEqual(
         [
           removed.saying,
-          await windowTitle(removed.name),
+          withoutAdministratorMark(await windowTitle(removed.name)),
           await devContainersOf(removed.folder),
         ],
         [
