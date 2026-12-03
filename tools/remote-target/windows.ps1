@@ -185,6 +185,11 @@ function Invoke-Git([string[]]$Arguments) {
   & git.exe @Arguments 2>&1 | ForEach-Object { Write-Line "git: $_" }
 }
 
+# The clone's files whose working copy has CRLF where the repository has LF.
+function Get-ConvertedFile {
+  @(& git.exe -C $Clone ls-files --eol 2>$null | Where-Object { $_ -match '^i/lf\s+w/crlf\s' } | ForEach-Object { ($_ -split '\t', 2)[1] })
+}
+
 # The commit in the account's clone, fetched from the public repository with no credentials.
 function Update-Clone {
   if (-not (Test-Path (Join-Path $Clone '.git'))) {
@@ -200,6 +205,16 @@ function Update-Clone {
   Invoke-Git @('-C', $Clone, 'clean', '-q', '-ffdx', '-e', 'node_modules')
   $head = "$(& git.exe -C $Clone rev-parse HEAD)".Trim()
   if ($head -ne $Commit) { return "the clone's HEAD is $head after the checkout, not $Commit" }
+  # A file checked out with CRLF where the repository has LF (a clone made before core.autocrlf was set) is checked
+  # out again; a CRLF entrypoint ends the host container at once.
+  $converted = @(Get-ConvertedFile)
+  if ($converted.Count -gt 0) {
+    Write-Line "$($converted.Count) files have CRLF where the repository has LF, $($converted[0]) first: they are checked out again"
+    Invoke-Git @('-C', $Clone, 'rm', '--cached', '-r', '-q', '.')
+    Invoke-Git @('-C', $Clone, 'reset', '-q', '--hard', $Commit)
+    $converted = @(Get-ConvertedFile)
+    if ($converted.Count -gt 0) { return "$($converted.Count) files still have CRLF where the repository has LF, $($converted[0]) first" }
+  }
   Write-Line "the clone is at $head"
   $null
 }
@@ -464,12 +479,33 @@ function Write-Fidelity([string]$Address) {
   foreach ($line in $lines) { Add-Console $line }
 }
 
+# Keeps the logs of every container that dies during the run in the run's containers folder, before the harness removes
+# it: the engine's die events, each followed by `docker logs` of that container. Returns the watcher's process.
+function Start-ContainerWatch([string]$Address) {
+  $folder = Join-Path $RunFolder 'containers'
+  New-Item -ItemType Directory -Force $folder | Out-Null
+  $watch = Join-Path $RunFolder 'containers.ps1'
+  $text = @(
+    '$ErrorActionPreference = ''Continue''',
+    "`$engine = 'tcp://${Address}:2375'",
+    "`$folder = '$folder'",
+    '& docker.exe -H $engine events --filter type=container --filter event=die --format ''{{.ID}} {{.Actor.Attributes.name}} {{.Actor.Attributes.exitCode}}'' | ForEach-Object {',
+    '  $id, $name, $exitCode = "$_" -split '' ''',
+    '  Add-Content (Join-Path $folder ''died.txt'') "$((Get-Date).ToUniversalTime().ToString(''o'')) $name $id exit $exitCode"',
+    '  & docker.exe -H $engine logs --timestamps $id 2>&1 | ForEach-Object { "$_" } | Out-File -Encoding utf8 (Join-Path $folder "$name-$($id.Substring(0, 12)).log")',
+    '}'
+  ) -join "`r`n"
+  [IO.File]::WriteAllText($watch, $text, $Utf8)
+  Start-Process powershell.exe -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$watch`""
+}
+
 function Invoke-TaskPhase {
   [Console]::OutputEncoding = [Text.Encoding]::UTF8
   $self = Get-Process -Id $PID
   [IO.File]::WriteAllText($PidFile, "$PID $($self.StartTime.ToUniversalTime().ToString('o'))", $Utf8)
   $code = 1
   $standIn = $null
+  $watcher = $null
   try {
     $tokens = @(Get-TokenName)
     if ($tokens.Count -gt 0) {
@@ -560,6 +596,7 @@ function Invoke-TaskPhase {
     $env:HARNESS_RUN_BASE = $harnessBase
     # the target's account serves these runs alone, so the run may empty its agent service at its start and end
     $env:REMOTE_OSS_ACCEPTANCE_EMPTY_AGENT = '1'
+    $watcher = Start-ContainerWatch $address
     Add-Console "pnpm test:acceptance:vscodium --launches $Launches"
     $code = Invoke-Logged pnpm.cmd @('test:acceptance:vscodium', '--launches', $Launches)
     Add-Console "the launches ended with exit code $code"
@@ -568,6 +605,7 @@ function Invoke-TaskPhase {
     $code = 1
   } finally {
     if ($null -ne $standIn -and -not $standIn.HasExited) { Stop-Process -InputObject $standIn -ErrorAction SilentlyContinue }
+    if ($null -ne $watcher -and -not $watcher.HasExited) { & taskkill.exe /pid $watcher.Id /t /f 2>&1 | Out-Null }
     & wsl.exe --terminate $DistroName 2>$null | Out-Null
     & wsl.exe --unregister $DistroName 2>$null | Out-Null
     Remove-Item (Join-Path $Distros $RunId) -Recurse -Force -ErrorAction SilentlyContinue
