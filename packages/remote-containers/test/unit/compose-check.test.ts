@@ -43,6 +43,7 @@ function sceneOf(options: {
     commands: [],
   };
   scene.dependencies = {
+    platform: 'linux',
     engineFor: (file): EngineHost => ({
       // eslint-disable-next-line id-length -- the port's method is named run
       run: argv => {
@@ -186,7 +187,7 @@ describe('the check of Docker Compose before a reload (F-0201 BR-4, brief-compos
     );
   });
 
-  it('F-0201 AC-25: a Docker program that cannot be found leaves the setting’s program to try, and the route is read again at every call', async () => {
+  it('F-0201 BR-2: a Docker program that cannot be found leaves the setting’s program to try, and the route is read again at every call', async () => {
     const scene = sceneOf({
       plugin: ended(1),
       dockerPath: 'tools/docker',

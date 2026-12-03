@@ -166,6 +166,8 @@ export interface Scene {
   stopped: number;
   /** The lifecycle's runs after `prepare`, in order: `blocking`, then `background`. */
   lifecycleRuns: string[];
+  /** The `postStartStage` flags `adopt` was called with, in order. */
+  adoptedStages: boolean[];
   /** What the blocking run gives; done by default. */
   blockingResult: Awaited<ReturnType<ContainerLifecycle['runBlocking']>>;
   /** What the engine answers the inspect that reads the container's creation time and environment; `fails` for an error. */
@@ -311,6 +313,7 @@ function volumeDependenciesOf(
   bridge: CliBridge,
 ): VolumeConnectDependencies {
   return {
+    fileUriText: posixPath => `file://${posixPath}`,
     bootstrapSettings: () => ({
       image: '',
       pull: false,
@@ -412,6 +415,7 @@ export function sceneOf(
     relays: [],
     stopped: 0,
     lifecycleRuns: [],
+    adoptedStages: [],
     blockingResult: {kind: 'done'},
     markerInspect: '"2026-11-12T00:00:00.5Z"\n["PATH=/bin"]',
     markersRan: false,
@@ -653,8 +657,9 @@ export function sceneOf(
         ? scene.outcome()
         : scene.outcome;
     },
-    adopt: containerId => {
+    adopt: (containerId, target, onCliEvent, postStartStage) => {
       scene.lifecycleRuns.push(`adopt ${containerId}`);
+      scene.adoptedStages.push(postStartStage);
     },
     runBlocking: remoteEnvironment => {
       scene.lifecycleRuns.push(`blocking ${JSON.stringify(remoteEnvironment)}`);
@@ -751,6 +756,7 @@ export function sceneOf(
       dockerPath: scene.dockerPath,
       serverDownloadBaseUrl: undefined,
       serverDownloadFolder: undefined,
+      serverDownloadRedirectHosts: undefined,
       defaultFeatures: scene.defaultFeatures,
       lockfile: scene.lockfile,
       cacheVolume: () =>
@@ -766,6 +772,7 @@ export function sceneOf(
       deprecatedDefaultExtensions: scene.deprecatedDefaultExtensions,
     }),
     preflight: {
+      platform: 'linux',
       logger: createLogger(sink, {minimumLevel: () => 'debug'}),
       searchPath: () => '/usr/bin',
       clock: () => scene.clockNow,

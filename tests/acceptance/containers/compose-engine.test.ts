@@ -10,7 +10,12 @@ import {
   windowState,
 } from '../windows/harness.ts';
 import {openFolderWindow, setUserSetting} from '../windows/folder-windows.ts';
-import {answerDialog, dialogOf, waitForDialog} from '../windows/renderer.ts';
+import {
+  answerDialog,
+  dialogOf,
+  waitForDialogReading,
+} from '../windows/renderer.ts';
+import type {DialogReading} from '../windows/dialog-reading.ts';
 import {
   composeContainersOfRun,
   composeFolder,
@@ -28,17 +33,10 @@ const DOCKER_PATH = 'dev.containers.dockerPath';
 const COMPOSE_PATH = 'dev.containers.dockerComposePath';
 
 /** Runs Reopen in Container in window `name`, reads the dialog it shows, and answers Cancel. */
-async function dialogOfReopen(
-  name: string,
-): Promise<{message: string; details: string; buttons: string[]}> {
+async function dialogOfReopen(name: string): Promise<DialogReading> {
   const running = inWindow(name, 'remote-containers.reopenInContainer');
   running.catch(() => undefined);
-  const dialog = await waitForDialog(name, 60_000);
-  const shown = {
-    message: dialog.message,
-    details: dialog.details,
-    buttons: dialog.buttons,
-  };
+  const shown = await waitForDialogReading(name, 60_000);
   await answerDialog(name, 'Cancel');
   await running.catch(() => undefined);
   return shown;
@@ -94,7 +92,7 @@ describe('the Compose that a connect runs with (card containers-143, part B)', f
       'c143-plain-file',
     );
     writeFileSync(notExecutable, 'not a program');
-    const shown: Array<[string, string, string, string[]]> = [];
+    const shown: DialogReading[] = [];
     for (const value of [
       undefined,
       '/nowhere/dc',
@@ -105,13 +103,7 @@ describe('the Compose that a connect runs with (card containers-143, part B)', f
       'dc-only-in-the-folder',
     ]) {
       await setUserSetting(COMPOSE_PATH, value);
-      const dialog = await dialogOfReopen(name);
-      shown.push([
-        String(value),
-        dialog.message,
-        dialog.details,
-        dialog.buttons,
-      ]);
+      shown.push(await dialogOfReopen(name));
     }
     const afterwards = {
       remote: (await windowState(name).catch(() => undefined))?.remoteName,
@@ -120,27 +112,40 @@ describe('the Compose that a connect runs with (card containers-143, part B)', f
     await closeWindow(name);
     deepStrictEqual(
       [
-        shown.map(([, message, details, buttons]) => [
+        shown.map(({message, details, buttons, primary}) => [
           [message, details].filter(line => line !== ''),
           buttons,
+          primary,
         ]),
         afterwards,
+        shown[0]?.kind,
       ],
       [
         [
-          [['Docker Compose required'], ['Cancel', 'Documentation']],
+          [
+            ['Docker Compose required'],
+            ['Cancel', 'Documentation'],
+            'Documentation',
+          ],
           [
             ['Docker Compose required', "Command not found: '/nowhere/dc'."],
             ['Cancel', 'Documentation'],
+            'Documentation',
           ],
-          [['Docker Compose returned an error.'], ['Cancel', 'Show Log']],
+          [
+            ['Docker Compose returned an error.'],
+            ['Cancel', 'Show Log'],
+            'Show Log',
+          ],
           [
             ['Docker Compose required', "Command not found: '~/bin/dc'."],
             ['Cancel', 'Documentation'],
+            'Documentation',
           ],
           [
             ['Docker Compose required', "Command not found: '$HOME/bin/dc'."],
             ['Cancel', 'Documentation'],
+            'Documentation',
           ],
           [
             [
@@ -148,6 +153,7 @@ describe('the Compose that a connect runs with (card containers-143, part B)', f
               `Command not found: '${notExecutable} --verbose'.`,
             ],
             ['Cancel', 'Documentation'],
+            'Documentation',
           ],
           [
             [
@@ -155,9 +161,11 @@ describe('the Compose that a connect runs with (card containers-143, part B)', f
               "Command not found: 'dc-only-in-the-folder'.",
             ],
             ['Cancel', 'Documentation'],
+            'Documentation',
           ],
         ],
         {remote: null, containers: []},
+        'error',
       ],
     );
   });

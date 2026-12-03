@@ -8,7 +8,11 @@ import type {OverridePolicy, SettingsLayer} from './policies.ts';
 import type {ResolutionStep} from './resolution-step.ts';
 import {BUILT_IN_SOURCES} from './product-table.ts';
 import type {ProductProfile} from './profile.ts';
-import {type RedirectRule, redirectRuleFor} from './redirect-rule.ts';
+import {
+  type RedirectRule,
+  type RedirectSetting,
+  redirectRuleFor,
+} from './redirect-rule.ts';
 
 /** The host's platform, as the server archives name it. */
 export interface HostPlatform {
@@ -71,13 +75,14 @@ function resolvedAt(
   address: string,
   step: ResolutionStep,
   skipped: readonly SkippedSource[],
+  setting: RedirectSetting | undefined,
 ): ArchiveResolution {
   const urlHost = new URL(address).hostname;
   return {
     kind: 'resolved',
     address,
     step,
-    redirect: redirectRuleFor(profile, step, urlHost),
+    redirect: redirectRuleFor(profile, step, urlHost, setting),
     urlHost,
     serverLicenseEmpty: profile.serverLicense.length === 0,
     skipped,
@@ -106,12 +111,14 @@ function expandOverride(
 /**
  * Resolves the archive for `host`. An override counts when it comes from a layer the policy allows, whatever its
  * value; an unusable one is `invalidOverride`. An unusable product template or table entry is skipped and reported.
+ * `redirectSetting` holds the extra redirect hosts the user lists.
  */
 export function resolveServerArchive(
   profile: ProductProfile,
   host: HostPlatform,
   policy: OverridePolicy,
   override?: OverrideValue,
+  redirectSetting?: RedirectSetting,
 ): ArchiveResolution {
   const values: PlaceholderValues = {
     operatingSystem: host.operatingSystem,
@@ -125,7 +132,7 @@ export function resolveServerArchive(
   if (override !== undefined && policy.layers.includes(override.layer)) {
     const expansion = expandOverride(override, policy, values);
     return expansion.kind === 'url'
-      ? resolvedAt(profile, expansion.address, 'override', [])
+      ? resolvedAt(profile, expansion.address, 'override', [], redirectSetting)
       : {
           kind: 'invalidOverride',
           settingKey: policy.settingKey,
@@ -146,7 +153,13 @@ export function resolveServerArchive(
   for (const [step, template] of candidates) {
     const expansion = expand(template, values, policy.placeholders);
     if (expansion.kind === 'url') {
-      return resolvedAt(profile, expansion.address, step, skipped);
+      return resolvedAt(
+        profile,
+        expansion.address,
+        step,
+        skipped,
+        redirectSetting,
+      );
     }
     skipped.push({step, problem: expansion});
   }

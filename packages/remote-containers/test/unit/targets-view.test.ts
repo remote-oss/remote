@@ -183,6 +183,7 @@ function engineOf(scene: Scene, name: string): EngineHost {
 
 function portsOf(scene: Scene): TargetsViewPorts {
   const ports: Omit<TargetsViewPorts, 'events'> = {
+    platform: 'linux',
     loaded: () => {
       scene.loads += 1;
     },

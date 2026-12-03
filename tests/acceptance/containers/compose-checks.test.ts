@@ -30,6 +30,7 @@ import {
   type ComposeFolderOptions,
   removeComposeContainers,
 } from '../windows/compose-support.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 
 /** The generic dialog of a setup that fails (F-0410's). */
 const GENERIC_DIALOG = 'An error occurred setting up the container.';
@@ -122,7 +123,7 @@ describe('the checks of a Compose configuration before and while it connects (ca
       ['absent', 'empty'].map(label => ({
         label,
         shown: [S412],
-        buttons: ['Cancel', 'Open devcontainer.json'],
+        buttons: coreButtons(['Cancel', 'Open devcontainer.json']),
         primary: 'Open devcontainer.json',
         quiet: [],
         titled: true,
@@ -161,7 +162,7 @@ describe('the checks of a Compose configuration before and while it connects (ca
     deepStrictEqual(after, before);
   });
 
-  it('F-0301 AC-12, F-0413 AC-2, AC-11, AC-13, AC-14, AC-15, AC-53 (c143-failures): a missing compose file, a YAML error, a model Compose rejects, a service the model lacks and no service at all each give the generic dialog, with no container and no text of Compose’s own', async () => {
+  it('F-0301 AC-12, F-0410 AC-13, F-0413 AC-2, AC-11, AC-13, AC-14, AC-15, AC-53 (c143-failures): a missing compose file, a YAML error, a model Compose rejects, a service the model lacks and no service at all each give the generic dialog, with no container and no text of Compose’s own', async () => {
     const cases: Array<[string, Partial<ComposeFolderOptions>]> = [
       ['missing-file', {configuration: {dockerComposeFile: 'missing.yml'}}],
       ['yaml-error', {composeText: 'services: [unclosed\n'}],

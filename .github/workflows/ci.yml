@@ -64,9 +64,10 @@ on:
     - cron: '43 4 * * *'
   # Each merge to main runs checks, unit and coverage, on GitHub's runners and not the self-hosted ones. Two pull
   # requests that pass alone can break each other once both are in: main shows it within minutes, not at the next pull
-  # request's run.
+  # request's run. A push to a release branch, `release/<package folder>-<version>` (#3459), runs too and skips
+  # nothing: main-push-skip is main's alone, so the run is the release proof of the branch's head.
   push:
-    branches: [main]
+    branches: [main, 'release/**']
     # a release tag, `<package folder>-v<semver>` (tools/release-tag.ts), and no other tag; publish.yml's is the same
     tags: ['remote-*-v[0-9]*.[0-9]*.[0-9]*']
 
@@ -126,7 +127,9 @@ jobs:
   # launches a dispatch names, as one part of 180 minutes. The parts with a containers launch go to their own job.
   # One merge to main runs none: a release train's merge whose tree a gate run of the train's head passed with every
   # part (tools/main-push-skip.ts, athena's ruling-3147-throughput), so that proof is the gate's. Every other merge,
-  # a light train's among them, runs every part, and so does the nightly run.
+  # a light train's among them, runs every part, and so does the nightly run. A release tag runs the parts of its
+  # package's own launch groups, and says whether its package exercises the host-variants and real-server jobs
+  # (tools/tag-scope.ts, #3442): the tag's commit was proved on every part before the go.
   vscodium-plan:
     if: inputs.vscodium || github.event_name == 'schedule' || github.event_name == 'push'
     # the launch table and the parts table only, as the changes job
@@ -142,6 +145,8 @@ jobs:
       parts: ${{ steps.plan.outputs.parts }}
       containers-parts: ${{ steps.plan.outputs.containers-parts }}
       cli-parts: ${{ steps.plan.outputs.cli-parts }}
+      tag-host-variants: ${{ steps.tag-jobs.outputs.host-variants }}
+      tag-real-server: ${{ steps.tag-jobs.outputs.real-server }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -172,6 +177,10 @@ jobs:
                   | ($entries[0] | if length > 60 then .[0:60] + "…" else . end)
                     + (if ($entries | length) > 1 then " and \($entries | length - 1) more" else "" end) end),
               launches: $launches, minutes: 180}]')
+          elif [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = tag ]; then
+            # the tag's package's own parts, and why, to the log and the job's summary; a tag the release refuses, or
+            # a scoped package whose groups make no part, stops the run here
+            parts=$(node tools/tag-scope.ts --matrix "$GITHUB_REF_NAME" 2> >(tee -a "$GITHUB_STEP_SUMMARY" >&2))
           else
             parts=$(node tools/acceptance-parts.ts --matrix)
           fi
@@ -180,6 +189,9 @@ jobs:
           echo "parts=$(printf '%s' "$parts" | jq -c '[.[] | select((.cliArchives | not) and (.launches | contains("containers") | not)) | del(.cliArchives)]')" >> "$GITHUB_OUTPUT"
           echo "containers-parts=$(printf '%s' "$parts" | jq -c '[.[] | select((.cliArchives | not) and (.launches | contains("containers"))) | del(.cliArchives)]')" >> "$GITHUB_OUTPUT"
           echo "cli-parts=$(printf '%s' "$parts" | jq -c '[.[] | select(.cliArchives) | del(.cliArchives)]')" >> "$GITHUB_OUTPUT"
+      - id: tag-jobs
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        run: node tools/tag-scope.ts --jobs "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
 
   checks:
     if: >-
@@ -202,12 +214,16 @@ jobs:
       - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
       # a release tag names a package tools/release-packages.json lists, at its manifest's version, with a CHANGELOG
-      # section for that version, on a commit of main (fetched here with its history), or the run stops before anything
-      # is packed (#3365)
+      # section for that version, on a commit of main or of the tag's own release branch (both fetched here with their
+      # history; the branch only when it exists), or the run stops before anything is packed (#3365, #3459)
       - id: release
         if: github.ref_type == 'tag'
         run: |
           git fetch -q --no-tags --unshallow origin +refs/heads/main:refs/remotes/origin/main
+          branch=$(node tools/release-tag.ts --release-branch "$GITHUB_REF_NAME")
+          if git ls-remote --exit-code --heads origin "$branch" > /dev/null; then
+            git fetch -q --no-tags origin "+refs/heads/$branch:refs/remotes/origin/$branch"
+          fi
           node tools/release-tag.ts "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
       - run: pnpm identifiers # the git-ignored tables every later step reads
       - run: pnpm check-layout
@@ -381,10 +397,14 @@ jobs:
 
   # The host variants (#443): the rows that depend on the host's download tool (and, later, its login shell), once per
   # variant on the same SSH host image, each variant chosen when its container starts. Part of the release gate: opt-in
-  # on a dispatch (the `variants` input, default false), always on the tag of a release.
+  # on a dispatch (the `variants` input, default false), and on the tag of a release whose package exercises it
+  # (tools/tag-scope.ts, #3442). `!cancelled()` keeps a dispatch's run when vscodium-plan is skipped.
   acceptance-host-variants:
     name: acceptance (host variants)
-    if: inputs.variants || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/'))
+    needs: vscodium-plan
+    if: >-
+      !cancelled() && (inputs.variants || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') &&
+      needs.vscodium-plan.outputs.tag-host-variants == 'true'))
     runs-on: >-
       ${{ inputs.runner-arch == 'ARM64' && 'ubuntu-24.04-arm' || (vars.CI_POOL_RUNS_ON && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
       fromJSON(format('["{0}","X64","ephemeral"]', vars.CI_POOL_RUNS_ON))) ||
@@ -404,10 +424,14 @@ jobs:
   # with the host's network cut so that the client downloads and copies, and once from the archive the client kept.
   # The archive (about 125 MB) is fetched twice in a run, into a folder the run removes. Every pull request's CI is a
   # manual dispatch, so the job is opt-in there (the `real-server` input, default false); the tag of a release runs it
-  # always.
+  # when its package exercises it (tools/tag-scope.ts, #3442). `!cancelled()` keeps a dispatch's run when vscodium-plan
+  # is skipped.
   acceptance-real-server:
     name: acceptance (real server)
-    if: inputs.real-server || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/'))
+    needs: vscodium-plan
+    if: >-
+      !cancelled() && (inputs.real-server || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') &&
+      needs.vscodium-plan.outputs.tag-real-server == 'true'))
     runs-on: >-
       ${{ inputs.runner-arch == 'ARM64' && 'ubuntu-24.04-arm' || (vars.CI_POOL_RUNS_ON && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
       fromJSON(format('["{0}","X64","ephemeral"]', vars.CI_POOL_RUNS_ON))) ||
@@ -549,8 +573,9 @@ jobs:
       - if: always()
         run: pnpm acceptance:clean
 
-  # The parts with a containers launch, on GitHub's runners, at most eight at once: a merge's 33 such parts would
-  # otherwise take all of the organisation's 20 and hold the pull requests' own legs, genuine and ci-gate behind them.
+  # The parts with a containers launch, on GitHub's runners, at most 16 at once: a merge's 33 such parts would otherwise
+  # take more of the Team plan's 60 hosted jobs than a gate leaves them (the gate's containers parts take up to 24,
+  # acceptance-launches.yml), and hold the pull requests' own legs, genuine and ci-gate behind them.
   # They run on the pool, as ruling-2257-main-on-pool allows, once the pool's image matches GitHub's runners and both
   # run Docker on the containerd store (tooling-144); the same steps, groups and limits as acceptance-vscodium.
   acceptance-vscodium-containers:
@@ -561,7 +586,7 @@ jobs:
       (inputs.vscodium || github.event_name == 'schedule' || github.event_name == 'push')
     strategy:
       fail-fast: false
-      max-parallel: 8
+      max-parallel: 16
       matrix:
         part: ${{ fromJSON(needs.vscodium-plan.outputs.containers-parts) }}
     concurrency:

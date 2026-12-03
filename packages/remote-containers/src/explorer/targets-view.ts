@@ -105,6 +105,8 @@ interface TargetsEditor {
 /** Everything the view needs. */
 export interface TargetsViewPorts {
   editor: TargetsEditor;
+  /** The platform of the editor's UI, which decides how a row's name is split from its folder label. */
+  platform: string;
   /** Called once, after the first time the view's data has loaded. */
   loaded(): void;
   /** Whether the Docker host in effect is an `ssh://` one whose host name starts with a dash, which no process may be started for. */
@@ -185,7 +187,7 @@ function childrenOf(
 export function engineOfWindow(
   ports: Pick<
     TargetsViewPorts,
-    'dockerPath' | 'folders' | 'engineFor' | 'trusted'
+    'dockerPath' | 'folders' | 'engineFor' | 'trusted' | 'platform'
   >,
   held: HeldConnection | undefined,
 ): EngineHost | undefined {
@@ -195,6 +197,7 @@ export function engineOfWindow(
   const executable = executableOf(
     ports.dockerPath(),
     ports.trusted() ? ports.folders()[0] : undefined,
+    ports.platform,
   );
   return executable.kind === 'spawn'
     ? ports.engineFor(executable.file)
@@ -317,6 +320,7 @@ export async function showTargets(
           : await withConfigurationOf(containers),
       now: ports.now(),
       translate: ports.translate,
+      platform: ports.platform,
     });
     if (stopping.signal.aborted) {
       return next;

@@ -112,7 +112,7 @@ import {
   registerContainerResolver,
   RESOLVER_EDITOR_OPTIONS,
 } from './connect/register-connector.ts';
-import {runServerSteps} from './connect/server-steps.ts';
+import {redirectHostsOf, runServerSteps} from './connect/server-steps.ts';
 import {folderDialogOptions} from './open/folder-dialog.ts';
 import {reopenOriginHandlersOf} from './open/reopen-origin.ts';
 import {
@@ -247,6 +247,8 @@ import {
   SHUTDOWN_CLIENT_WAITS,
   shutdownHelperRequest,
 } from './shutdown/helper-request.ts';
+import {helperLogFileOf} from './shutdown/helper-log.ts';
+import {handOverChosen} from './open/reload.ts';
 import {createWindowLease} from './shutdown/window-lease.ts';
 import {forwarderOf, type TunnelHost} from './ports/forwarder.ts';
 import {admitsWindow, type WindowManifest} from './open/command-window.ts';
@@ -748,8 +750,12 @@ function engineSources(): EngineSources {
 /** What the window's engine is made from: the Docker program the settings name, the folders and their trust. */
 function windowEnginePortsOf(preflight: {
   engineFor(file: string): EngineHost;
-}): Pick<TargetsViewPorts, 'dockerPath' | 'folders' | 'engineFor' | 'trusted'> {
+}): Pick<
+  TargetsViewPorts,
+  'dockerPath' | 'folders' | 'engineFor' | 'trusted' | 'platform'
+> {
   return {
+    platform: process.platform,
     dockerPath: () =>
       vscode.workspace.getConfiguration().get(settings.dockerPath.id),
     trusted: () => vscode.workspace.isTrusted,
@@ -838,7 +844,15 @@ export async function activate(
     lastResolve: () => 'none',
   };
   /** Tells the shutdown helper that this window leaves its container; the connector gives it once it exists. */
-  const windowShutdown = {leave: (): Promise<void> => Promise.resolve()};
+  const windowShutdown: {
+    leave(): Promise<void>;
+    handOver(payload: string): Promise<void>;
+    releaseHandOver(): Promise<void>;
+  } = {
+    leave: () => Promise.resolve(),
+    handOver: () => Promise.resolve(),
+    releaseHandOver: () => Promise.resolve(),
+  };
   const channelPort = containersChannelPortFor(
     process.env,
     vscode.window,
@@ -1216,6 +1230,7 @@ export async function activate(
       }),
     preflight: logger => {
       const dependencies: PreflightDependencies = {
+        platform: process.platform,
         engineFor: file =>
           withEnvironment(nodeEngineHost(file), () =>
             engineEnvironment(engineSources()),
@@ -1639,6 +1654,7 @@ export async function activate(
         served.logger,
       );
       const reopenPorts: ReopenPorts = {
+        platform: process.platform,
         requirements: {
           daemonFigures: (base, cancellation) =>
             daemonFigures(served.preflight, base, cancellation),
@@ -1829,7 +1845,13 @@ export async function activate(
             vscode.commands.executeCommand(command, ...parameters),
           addressOf: parts => vscode.Uri.from(parts),
         },
-        shutdown: {leave: () => windowShutdown.leave()},
+        shutdown: {
+          leave: () => windowShutdown.leave(),
+          handOver: payload => windowShutdown.handOver(payload),
+          releaseHandOver: () => windowShutdown.releaseHandOver(),
+        },
+        handOverChosen: (folder, configFile) =>
+          handOverChosen(reopenPorts, folder, configFile),
         logger: served.logger,
       };
       const reopenHandler = reopenHandlersOf(reopenPorts);
@@ -2392,6 +2414,7 @@ export async function activate(
               new AbortController().signal,
             ),
           ),
+        helperLog: helperLogFileOf(context.globalStorageUri.fsPath),
         logger,
       }),
       newConnectionId: randomUUID,
@@ -2443,6 +2466,7 @@ export async function activate(
           typedSourceRecorded(context.globalState, payload, Date.now()),
         clearTyped: payload =>
           clearTypedSource(context.globalState, payload, Date.now()),
+        fileUriText: posixPath => vscode.Uri.file(posixPath).toString(),
         bootstrapBridge: (bootstrap, workspace, environment, engine) => {
           const steps = {
             engine: engine.host,
@@ -2556,6 +2580,7 @@ export async function activate(
                       {
                         docker: engine,
                         engineFor: nodeEngineHost,
+                        platform: process.platform,
                         composePath: () =>
                           vscode.workspace
                             .getConfiguration()
@@ -2606,6 +2631,7 @@ export async function activate(
           serverDownloadFolder: configuration.get(
             settings.serverDownloadFolder.id,
           ),
+          serverDownloadRedirectHosts: redirectHostsOf(configuration),
           cacheVolume: () =>
             cacheVolumeOf(
               configuration.inspect(settings.cacheVolume.id)?.globalValue,
@@ -2687,6 +2713,7 @@ export async function activate(
             profile,
             override: serverSettings.serverDownloadBaseUrl,
             downloadFolder: serverSettings.serverDownloadFolder,
+            redirectHosts: serverSettings.serverDownloadRedirectHosts,
             temporaryFolder: os.tmpdir(),
             store: acceptances,
             modal,
@@ -2746,6 +2773,8 @@ export async function activate(
       },
     });
     windowShutdown.leave = () => connector.leaveShutdown();
+    windowShutdown.handOver = payload => connector.handOverShutdown(payload);
+    windowShutdown.releaseHandOver = () => connector.releaseHandOverShutdown();
     // `env.remoteAuthority` belongs to the resolvers proposal: reading it without the grant throws.
     const windowOrigin = served.missing.includes('resolvers')
       ? undefined
@@ -3056,7 +3085,9 @@ export async function activate(
     const rowActionsStop = new AbortController();
     rowActions = rowActionsOf({
       engine: () => engineOfWindow(windowEngine, connector.heldConnection()),
-      program: () => executableOf(windowEngine.dockerPath(), undefined).written,
+      program: () =>
+        executableOf(windowEngine.dockerPath(), undefined, process.platform)
+          .written,
       confirm: async ({message, detail, accept}) =>
         (await vscode.window.showWarningMessage(
           message,
@@ -3074,12 +3105,16 @@ export async function activate(
     });
     volumeListing = engineListingOf({
       engine: () => engineOfWindow(windowEngine, connector.heldConnection()),
-      program: () => executableOf(windowEngine.dockerPath(), undefined).written,
+      program: () =>
+        executableOf(windowEngine.dockerPath(), undefined, process.platform)
+          .written,
       cancellation: rowActionsStop.signal,
     });
     cleanUp = cleanUpCommandsOf({
       engine: () => engineOfWindow(windowEngine, connector.heldConnection()),
-      program: () => executableOf(windowEngine.dockerPath(), undefined).written,
+      program: () =>
+        executableOf(windowEngine.dockerPath(), undefined, process.platform)
+          .written,
       pickMany: async (placeholder, items) => {
         const picked = await vscode.window.showQuickPick([...items], {
           canPickMany: true,
@@ -3101,7 +3136,9 @@ export async function activate(
     });
     inspectRow = inspectOf({
       engine: () => engineOfWindow(windowEngine, connector.heldConnection()),
-      program: () => executableOf(windowEngine.dockerPath(), undefined).written,
+      program: () =>
+        executableOf(windowEngine.dockerPath(), undefined, process.platform)
+          .written,
       open: async content => {
         const document = await vscode.workspace.openTextDocument({
           language: 'json',
@@ -3118,22 +3155,24 @@ export async function activate(
     showContainerLog = containerLogOf({
       engine: () => engineOfWindow(windowEngine, connector.heldConnection()),
       engineFile: () => {
-        const executable = executableOf(windowEngine.dockerPath(), undefined);
+        const executable = executableOf(
+          windowEngine.dockerPath(),
+          undefined,
+          process.platform,
+        );
         return executable.kind === 'spawn'
           ? executable.file
           : executable.written;
       },
       createTerminal: options => vscode.window.createTerminal(options),
+      platform: process.platform,
       cancellation: rowActionsStop.signal,
     });
     detailsView = showDetailsWhenRegistered({
+      platform: process.platform,
       mountPerformanceHint: () =>
         mountPerformanceHintApplies({
           platform: process.platform,
-          executeInWSL:
-            vscode.workspace
-              .getConfiguration()
-              .get(settings.executeInWSL.id) === true,
           remoteName: vscode.env.remoteName,
         }),
       editor: {

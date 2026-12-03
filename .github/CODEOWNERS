@@ -1,0 +1,10 @@
+# The publishing paths (ADR-0017, decision 9): the workflows, the publisher, the pre-release tools, the packer, the
+# publication check, the helper the publishing jobs load and this file. The ruleset on main requires a code owner's
+# review for a change to any of them, and check-workflow-tokens fails a publishing job that loads a file none owns.
+.github/workflows/** @bot-athena @bot-proteus
+tools/publish/** @bot-athena @bot-proteus
+.github/CODEOWNERS @bot-athena @bot-proteus
+tools/prerelease*.ts @bot-athena @bot-proteus
+tools/package-extensions.ts @bot-athena @bot-proteus
+tools/check-workflow-tokens.ts @bot-athena @bot-proteus
+tools/repository.ts @bot-athena @bot-proteus

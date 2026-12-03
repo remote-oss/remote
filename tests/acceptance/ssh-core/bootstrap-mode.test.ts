@@ -31,6 +31,7 @@ import {
   serverMainProcesses,
 } from '../windows/maintenance.ts';
 import {
+  connectedIndicator,
   notifications,
   pageText,
   settingRow,
@@ -347,7 +348,7 @@ describe('the setting and the legacy bootstrap on the standard editor (card #302
           mentions: /exec server|legacy|bootstrap/iu.exec(
             await pageText(name),
           )?.[0],
-          indicator: await statusBarText(name, 'status.host'),
+          indicator: await connectedIndicator(name),
         },
         {mentions: undefined, indicator: 'SSH: harness'},
       );
