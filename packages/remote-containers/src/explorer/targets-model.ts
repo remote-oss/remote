@@ -310,7 +310,11 @@ function rowOf(container: ListedContainer, input: TargetsInput): TargetRow {
       : []),
     ...(configured ? ['configuration'] : []),
     ...(devContainer ? [] : ['attach']),
-    ...actionTokensOf(state, own, configured && !compose),
+    ...actionTokensOf(
+      state,
+      own,
+      configured && !compose && folderRows.length === 0,
+    ),
   ];
   return {
     id: containerId,
