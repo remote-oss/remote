@@ -29,12 +29,14 @@ export const VIEW = 'Dev Containers';
 
 /**
  * Opens the Remote Explorer in window `name` again on every look, since a window whose agent reports while it is still
- * starting may not have it ready for the first command, and waits until the view has rows that `ready` accepts.
+ * starting may not have it ready for the first command, and waits until the view has rows that `ready` accepts. With
+ * `refreshed` it also asks the view to read again: another window's change of the folder history is no Docker event.
  */
 export async function rowsOfOpenedView(
   name: string,
   ready: (rows: RowDetails[]) => boolean,
   milliseconds = 120_000,
+  refreshed = false,
 ): Promise<RowDetails[]> {
   let shown: RowDetails[] = [];
   await waitFor(
@@ -42,6 +44,9 @@ export async function rowsOfOpenedView(
     async () => {
       try {
         await inWindow(name, 'workbench.view.remote');
+        if (refreshed) {
+          await inWindow(name, 'remote-containers.explorerTargetsRefresh');
+        }
         shown = (await rowDetails(name, VIEW)) ?? [];
       } catch {
         return false;
