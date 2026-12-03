@@ -65,14 +65,15 @@ describe('the attach rows of the Dev Containers view (card containers-165, #2032
     const first = devContainerFolder('c165-ac7-a');
     const second = devContainerFolder('c165-ac7-b');
     made.push('c165-ac7-a-box', 'c165-ac7-b-box', 'c165-ac7-plain');
-    await labelledContainer(
-      'c165-ac7-a-box',
-      {'devcontainer.local_folder': first},
-      'exited',
-    );
+    // Made in the reverse of the alphabet, so that the order shown is not the order made.
     await labelledContainer(
       'c165-ac7-b-box',
       {'devcontainer.local_folder': second},
+      'exited',
+    );
+    await labelledContainer(
+      'c165-ac7-a-box',
+      {'devcontainer.local_folder': first},
       'exited',
     );
     await plainContainer('c165-ac7-plain');
@@ -86,6 +87,8 @@ describe('the attach rows of the Dev Containers view (card containers-165, #2032
         headers,
         underDevContainers(rows, 'c165-ac7-a'),
         underDevContainers(rows, 'c165-ac7-b'),
+        rows.findIndex(each => each.label === 'c165-ac7-a') <
+          rows.findIndex(each => each.label === 'c165-ac7-b'),
         underDevContainers(rows, plainLabel()),
         rowOf(rows, plainLabel()).description,
         inline,
@@ -93,6 +96,7 @@ describe('the attach rows of the Dev Containers view (card containers-165, #2032
       ],
       [
         [VIEW, 'Other Containers'],
+        true,
         true,
         true,
         false,
@@ -117,22 +121,65 @@ describe('the attach rows of the Dev Containers view (card containers-165, #2032
     deepStrictEqual(await menuOf(plainLabel()), PLAIN_MENU);
   });
 
-  it('F-0901 AC-32 (c165-volume-label): a stopped container with only a volume label is a plain row under Other Containers, labelled by its image, with the Attach actions', async () => {
-    made.push('c165-ac32-volume');
-    await labelledContainer(
-      'c165-ac32-volume',
-      {'vsc.devcontainer.volume.name': 'c165-ac32'},
-      'exited',
+  it('F-0901 AC-41 (c165-paused-folder): a paused container labelled with a folder offers Stop Container and Remove Container and no Start Container', async () => {
+    const folder = devContainerFolder('c165-ac41-folder');
+    made.push('c165-ac41-folder-box');
+    await execFileAsync('docker', [
+      'run',
+      '--detach',
+      '--name',
+      'c165-ac41-folder-box',
+      ...runLabelArguments(),
+      '--label',
+      `devcontainer.local_folder=${folder}`,
+      variable('HARNESS_DEVCONTAINER_IMAGE'),
+      'sleep',
+      '600',
+    ]);
+    await execFileAsync('docker', ['pause', 'c165-ac41-folder-box']);
+    await shownRows(['c165-ac41-folder']);
+    await rowsWhen('local', rows =>
+      rows.some(
+        each => each.label === 'c165-ac41-folder' && each.icon === 'vm-outline',
+      ),
     );
-    const rows = await shownRows([plainLabel()]);
-    deepStrictEqual(
-      [
+    deepStrictEqual(await menuOf('c165-ac41-folder'), []);
+  });
+
+  it('F-0901 AC-32 (c165-volume-label): a stopped container with only vsc.devcontainer.volume.name, and one with only vsch.local.volume, are each a plain row under Other Containers, labelled by the image and tied to its container, with the whole menu of an ordinary exited plain container', async () => {
+    made.push('c165-ac32-plain', 'c165-ac32-volume', 'c165-ac32-local');
+    await labelledContainer('c165-ac32-plain', {}, 'exited');
+    const plainRows = await shownRows([plainLabel()]);
+    const plainMenu = await menuOf(plainLabel());
+    await execFileAsync('docker', ['rm', '-f', 'c165-ac32-plain']);
+    const read: unknown[] = [];
+    for (const [name, labels] of [
+      ['c165-ac32-volume', {'vsc.devcontainer.volume.name': 'c165-ac32'}],
+      ['c165-ac32-local', {'vsch.local.volume': 'c165-ac32-local'}],
+    ] as const) {
+      await labelledContainer(name, labels, 'exited');
+      const rows = await rowsWhen('local', shown =>
+        shown.some(
+          each => each.label === plainLabel() && each.description === name,
+        ),
+      );
+      read.push([
         underDevContainers(rows, plainLabel()),
         rows.some(each => each.label === 'Other Containers'),
-        (await menuOf(plainLabel())).slice(0, 2),
+        await menuOf(plainLabel()),
         await rowInlineActions('local', VIEW, plainLabel()),
-      ],
-      [false, true, ATTACH_ITEMS, [...ATTACH_ITEMS, 'Remove Container']],
+      ]);
+      await execFileAsync('docker', ['rm', '-f', name]);
+    }
+    const expected = [
+      false,
+      true,
+      plainMenu,
+      [...ATTACH_ITEMS, 'Remove Container'],
+    ];
+    deepStrictEqual(
+      [underDevContainers(plainRows, plainLabel()), read],
+      [false, [expected, expected]],
     );
   });
 });
