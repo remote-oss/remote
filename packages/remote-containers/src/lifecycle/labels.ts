@@ -196,8 +196,17 @@ export function decide(
     legacy.length > 0 ? legacy : exact.length > 0 ? exact : candidates;
   const fromLegacy = tier === legacy;
   // A container with the folder label only is found by that label alone: the pair would not find it, and the CLI would
-  // make a second container.
-  const fromFolderOnly = !fromLegacy && exact.length === 0;
+  // make a second container. The label alone could also match the folder's container of another configuration, and the
+  // CLI might take that one, so with one of those about the pair stays.
+  const otherConfiguration = containers.some(
+    container =>
+      container.labels[FOLDER_LABEL] === folder &&
+      container.status !== 'removing' &&
+      container.labels[CONFIG_LABEL] !== undefined &&
+      container.labels[CONFIG_LABEL] !== configFile,
+  );
+  const fromFolderOnly =
+    !fromLegacy && exact.length === 0 && !otherConfiguration;
   return decisionAbout(
     newestOf(tier),
     fromLegacy

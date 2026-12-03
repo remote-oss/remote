@@ -147,6 +147,36 @@ describe('how a folder is labelled and its container chosen', () => {
     );
   });
 
+  it('F-0409 AC-1, BR-2: with a container of another configuration of the folder about, the folder-only container is used with the pair, since the folder label alone would find either', () => {
+    deepStrictEqual(
+      decide(FOLDER, CONFIG, [
+        container('folder-only', 'exited', EARLIER, null),
+        container('other', 'running', LATER, '/w/a b/other.json'),
+      ]),
+      {
+        kind: 'use',
+        containerId: 'folder-only',
+        status: 'exited',
+        idLabels: STANDARD,
+      },
+    );
+  });
+
+  it('F-0409 AC-1, BR-2: a container of another configuration that is being removed does not keep the pair', () => {
+    deepStrictEqual(
+      decide(FOLDER, CONFIG, [
+        container('folder-only', 'exited', EARLIER, null),
+        container('other', 'removing', LATER, '/w/a b/other.json'),
+      ]),
+      {
+        kind: 'use',
+        containerId: 'folder-only',
+        status: 'exited',
+        idLabels: [`devcontainer.local_folder=${FOLDER}`],
+      },
+    );
+  });
+
   it('F-0409 BR-2: an exact pair older than a folder-only container still wins, since tiers come before age', () => {
     deepStrictEqual(
       decide(FOLDER, CONFIG, [
