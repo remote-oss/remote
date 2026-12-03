@@ -149,10 +149,11 @@ describe('when the Command Palette has listed the command (card #3183)', () => {
 
 describe('when the Command Palette has filtered by the typed text, for an absence read (card #3751)', () => {
   const NO_MATCH = listing(['No matching commands'], 'No matching commands');
+  const NOT_YET = listing([]);
   const BASELINE = listing(RECENT, RECENT[0]);
   const FUZZY = listing(['Terminal: Create New Terminal'], 'x');
 
-  it('#3751: a row naming the text, the one row that says nothing matches, or rows that are no longer the baseline mean a filtered palette; the baseline itself does not', () => {
+  it('#3751: a row naming the text, or rows that are no longer the baseline, mean a filtered palette (the row that says nothing matches among them); the baseline itself, an empty listing and an empty baseline do not', () => {
     deepStrictEqual(
       [
         filteredBy(FILTERED, KILL, BASELINE),
@@ -161,8 +162,10 @@ describe('when the Command Palette has filtered by the typed text, for an absenc
         filteredBy(FUZZY, 'Open Web UI', BASELINE),
         filteredBy(listing(RECENT), 'Open Web UI', BASELINE),
         filteredBy(listing([]), 'Open Web UI', BASELINE),
+        filteredBy(BASELINE, 'Open Web UI', NOT_YET),
+        filteredBy(NO_MATCH, 'Open Web UI', NOT_YET),
       ],
-      [true, true, true, true, false, false],
+      [true, true, true, true, false, false, false, false],
     );
   });
 

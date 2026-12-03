@@ -2220,8 +2220,18 @@ async function openedPalette(
     nativeVirtualKeyCode: 112,
   });
   const baseline = withBaseline
-    ? await steadyListing(name, () => true, PALETTE_LISTED_READS)
+    ? await steadyListing(
+        name,
+        listing => listing.labels.length > 0,
+        PALETTE_LISTED_READS,
+      )
     : {labels: [], listed: true};
+  if (!baseline.listed) {
+    await pressEscape(name);
+    throw new Error(
+      `the Command Palette of window ${name} listed nothing before "${text}" was typed: ${JSON.stringify(baseline.labels)}`,
+    );
+  }
   // The palette starts with `>`, which is what makes it list commands.
   await keyInFolderDialog(name, undefined, `>${text}`);
   return steadyListing(
