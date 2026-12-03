@@ -19,20 +19,28 @@ function probes(alive: number[], signalError?: string) {
 }
 
 describe('the processes the killed-window rows look at (#3561)', () => {
-  it('#3561: a process is gone on Linux when its /proc folder is, and on Windows when a signal 0 finds no such process', () => {
+  it('#3561: a process is gone on Linux when its /proc folder is, and on Windows and macOS when a signal 0 finds no such process', () => {
     deepStrictEqual(
       [
         processIsGone(7, 'linux', probes([7])),
         processIsGone(7, 'linux', probes([])),
         processIsGone(7, 'win32', probes([])),
         processIsGone(7, 'win32', probes([], 'ESRCH')),
+        processIsGone(7, 'darwin', probes([])),
+        processIsGone(7, 'darwin', probes([], 'ESRCH')),
       ],
-      [false, true, false, true],
+      [false, true, false, true, false, true],
     );
   });
 
-  it('#3561: a Windows process that answers EPERM runs', () => {
-    deepStrictEqual(processIsGone(7, 'win32', probes([], 'EPERM')), false);
+  it('#3561: a Windows or macOS process that answers EPERM runs', () => {
+    deepStrictEqual(
+      [
+        processIsGone(7, 'win32', probes([], 'EPERM')),
+        processIsGone(7, 'darwin', probes([], 'EPERM')),
+      ],
+      [false, false],
+    );
   });
 
   it('#3561: the commands list the table and kill one process, with or without its tree', () => {

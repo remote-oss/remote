@@ -7,6 +7,7 @@
 
 import type {Logger} from 'lib-log';
 import type {HeldConnection} from '../connect/connector.ts';
+import {dockerConnectionOf} from './docker-connection.ts';
 import type {EngineHost} from '../engine/engine-host.ts';
 import {contextKeys, views} from '../identifiers.generated.ts';
 import type {Translate} from '../surfaces/engine-dialogs.ts';
@@ -163,7 +164,7 @@ export async function showDetails(
     const emptying = refreshAsked;
     refreshAsked = false;
     readingRefresh = emptying;
-    const held = ports.held();
+    const held = dockerConnectionOf(ports.held());
     const choice = chosen;
     const engine = choice === undefined ? held?.engine : ports.engine();
     const containerId = choice?.containerId ?? held?.containerId;
@@ -290,7 +291,7 @@ export async function showDetails(
       stopChoiceTimer = undefined;
       chosen = {containerId, label};
       generation += 1;
-      if (ports.held() !== undefined) {
+      if (dockerConnectionOf(ports.held()) !== undefined) {
         stopChoiceTimer = ports.setTimer(CHOICE_MILLISECONDS, () => {
           endChoice();
           readLogged();
