@@ -223,7 +223,7 @@ function portsOf(scene: Scene): TargetsViewPorts {
     held: () => scene.held,
     dockerPath: () => scene.dockerPath,
     folders: () => scene.folders,
-    folderHistory: () => ({}),
+    folderHistory: () => Promise.resolve({}),
     engineFor: file => {
       scene.engineFiles.push(file);
       return engineOf(scene, 'setting');

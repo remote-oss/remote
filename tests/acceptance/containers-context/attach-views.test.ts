@@ -133,14 +133,8 @@ describe('The views of attached containers (card containers-165, #2032)', functi
       windows.push(await attachedWindow(name));
       openingFolder(name, '/var');
       windows.push(await attachedWindow(name));
-      const rows = await rowsOfOpenedView(
-        'local',
-        shown =>
-          ['var', 'tmp'].every(label =>
-            shown.some(each => each.label === label),
-          ),
-        120_000,
-        true,
+      const rows = await rowsOfOpenedView('local', shown =>
+        ['var', 'tmp'].every(label => shown.some(each => each.label === label)),
       );
       const labels = rows.map(each => each.label);
       const newestFirst = labels.indexOf('var') < labels.indexOf('tmp');

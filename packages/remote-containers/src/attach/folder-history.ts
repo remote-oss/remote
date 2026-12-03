@@ -4,12 +4,6 @@
  * again. The attached window writes it, and the Dev Containers view reads it.
  */
 
-import type {IntentMemento} from '../state/timed-store.ts';
-
-/** The key under which the profile keeps the folder history. */
-export const FOLDER_HISTORY_KEY =
-  'remote-oss.remote-containers.attachedFolderHistory';
-
 /** What is recorded of one container: its folders, most recent first, and the active one, if a window holds one. */
 interface FolderRecord {
   folders: readonly string[];
@@ -150,15 +144,67 @@ export function withWindowFolders(
         );
 }
 
-/** The history the profile keeps. */
-export function storedHistoryOf(memento: IntentMemento): FolderHistory {
-  return historyOf(memento.get(FOLDER_HISTORY_KEY));
+/** The name of the file the history is kept in, in the extension's global storage folder. */
+export const FOLDER_HISTORY_FILE = 'attached-folder-history.json';
+
+/** The disk the history file is on. */
+export interface HistoryFiles {
+  /** The text of the file; none when it is missing or cannot be read. */
+  read(file: string): Promise<string | undefined>;
+  /** Writes the text to the file, which the folder around it holds or is made for. */
+  write(file: string, text: string): Promise<void>;
+  rename(from: string, to: string): Promise<void>;
+  /** A name part that no other write uses. */
+  unique(): string;
 }
 
-/** Keeps `history` in the profile. */
-export async function storeHistory(
-  memento: IntentMemento,
-  history: FolderHistory,
-): Promise<void> {
-  await memento.update(FOLDER_HISTORY_KEY, history);
+/** The history of one file, read and changed on the disk each time, so that every window of the profile shares it. */
+export interface HistoryStore {
+  /** The history in the file now; empty for a file that is missing, unreadable or not a history. */
+  read(): Promise<FolderHistory>;
+  /**
+   * Changes the history: the file is read again first, the change is applied to what it holds, and the result is written
+   * to a file of its own that is then renamed over the old one. Nothing is written when the change leaves it as it was.
+   * The changes of one store run one after the other.
+   */
+  update(change: (history: FolderHistory) => FolderHistory): Promise<void>;
+}
+
+/** The store of the history in `file`. */
+export function historyStoreOf(
+  files: HistoryFiles,
+  file: string,
+): HistoryStore {
+  let tail: Promise<unknown> = Promise.resolve();
+  async function read(): Promise<FolderHistory> {
+    const text = await files.read(file);
+    if (text === undefined) {
+      return {};
+    }
+    try {
+      return historyOf(JSON.parse(text));
+    } catch {
+      return {};
+    }
+  }
+  async function update(
+    change: (history: FolderHistory) => FolderHistory,
+  ): Promise<void> {
+    const before = await read();
+    const after = change(before);
+    if (JSON.stringify(after) === JSON.stringify(before)) {
+      return;
+    }
+    const temporary = `${file}.${files.unique()}.tmp`;
+    await files.write(temporary, JSON.stringify(after));
+    await files.rename(temporary, file);
+  }
+  return {
+    read,
+    update: change => {
+      const done = tail.then(() => update(change));
+      tail = done.catch(() => undefined);
+      return done;
+    },
+  };
 }

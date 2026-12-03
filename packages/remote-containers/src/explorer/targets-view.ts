@@ -121,7 +121,7 @@ export interface TargetsViewPorts {
   /** The paths of the window's workspace folders. */
   folders(): readonly string[];
   /** The folders opened in attached containers, which the profile keeps. */
-  folderHistory(): FolderHistory;
+  folderHistory(): Promise<FolderHistory>;
   /** The Docker CLI for a program. */
   engineFor(file: string): EngineHost;
   /** The Docker events of the window, shared with the other views. */
@@ -317,7 +317,7 @@ export async function showTargets(
                 remoteWorkspaceFolder: held.remoteWorkspaceFolder,
               },
       },
-      folderHistory: ports.folderHistory(),
+      folderHistory: await ports.folderHistory(),
       withConfiguration:
         containers === 'unreachable'
           ? new Set()
