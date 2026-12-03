@@ -16,17 +16,27 @@ describe('the Windows login wrapper under Windows PowerShell (card #3820)', func
     }
   });
 
-  it('F-2308 AC-25 (c82-wrapper-argv): every shape of the arguments of ssh reaches the program as it was, and the status 7 is written before the wrapper exits 0', () => {
-    const results = WRAPPER_SHAPES.map(([label, shape]) => [
-      label,
-      runWrapper('powershell.exe', shape, 7),
-    ]);
-    deepStrictEqual(
-      results,
-      WRAPPER_SHAPES.map(([label, shape]) => [
+  /** The wrapper's runs over every shape, with their results beside what they should be. */
+  function roundTrips(constrained: boolean) {
+    return {
+      results: WRAPPER_SHAPES.map(([label, shape]) => [
+        label,
+        runWrapper('powershell.exe', shape, 7, constrained),
+      ]),
+      wanted: WRAPPER_SHAPES.map(([label, shape]) => [
         label,
         {received: shape, status: '7', error: null, exit: 0},
       ]),
-    );
+    };
+  }
+
+  it('F-2308 AC-25 (c82-wrapper-argv): every shape of the arguments of ssh reaches the program as it was, and the status 7 is written before the wrapper exits 0', () => {
+    const {results, wanted} = roundTrips(false);
+    deepStrictEqual(results, wanted);
+  });
+
+  it('F-2308 AC-25 (c82-wrapper-constrained): the same in Constrained Language mode, which a locked-down client sets: no .NET call of the script is refused', () => {
+    const {results, wanted} = roundTrips(true);
+    deepStrictEqual(results, wanted);
   });
 });

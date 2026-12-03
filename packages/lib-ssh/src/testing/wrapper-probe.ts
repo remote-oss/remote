@@ -7,7 +7,14 @@ import {spawnSync} from 'node:child_process';
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {windowsWrapperCommand} from '../terminal/windows-wrapper.ts';
+import {
+  windowsWrapperCommand,
+  windowsWrapperScript,
+} from '../terminal/windows-wrapper.ts';
+
+/** The line that puts the session in Constrained Language mode before the script, as a locked-down client does. */
+const CONSTRAINED =
+  "$ExecutionContext.SessionState.LanguageMode = 'ConstrainedLanguage'";
 
 /** The argument shapes ssh is run with, and the awkward ones a ProxyCommand or a path brings. */
 export const WRAPPER_SHAPES: ReadonlyArray<[string, string[]]> = [
@@ -66,6 +73,7 @@ export function runWrapper(
   shell: string,
   programArguments: string[],
   exitCode: number,
+  constrained = false,
 ): {
   received: string[] | null;
   status: string | null;
@@ -88,7 +96,21 @@ export function runWrapper(
       'utf8',
     );
     const command = windowsWrapperCommand(argvFile, statusFile);
-    const finished = spawnSync(shell, command.shellArgs, {encoding: 'utf8'});
+    const finished = spawnSync(
+      shell,
+      constrained
+        ? [
+            '-NoProfile',
+            '-NonInteractive',
+            '-EncodedCommand',
+            Buffer.from(
+              `${CONSTRAINED}\n${windowsWrapperScript(argvFile, statusFile)}`,
+              'utf16le',
+            ).toString('base64'),
+          ]
+        : command.shellArgs,
+      {encoding: 'utf8'},
+    );
     const received = contentOf(seen);
     return {
       received: received === null ? null : (JSON.parse(received) as string[]),

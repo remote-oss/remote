@@ -20,6 +20,16 @@ describe('the Windows login wrapper script, run under pwsh (card #3820)', functi
     });
   }
 
+  it('does the same in Constrained Language mode: the status is written and the arguments reach the program', () => {
+    const shape = WRAPPER_SHAPES[0]?.[1] ?? [];
+    deepStrictEqual(runWrapper('pwsh', shape, 7, true), {
+      received: shape,
+      status: '7',
+      error: null,
+      exit: 0,
+    });
+  });
+
   it('writes the status 0 of a program that ends well, and runs it with no arguments', () => {
     deepStrictEqual(runWrapper('pwsh', [], 0), {
       received: [],

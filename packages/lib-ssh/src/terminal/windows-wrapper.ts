@@ -4,7 +4,7 @@
  * exit alert for the terminal process. The arguments never pass through a parser of ours or of PowerShell's: they are
  * written as JSON, read back as strings and joined with the quoting that Windows programs split their command line by,
  * and `Start-Process` hands that line over as it is. The script runs from `-EncodedCommand`, which the execution policy
- * does not apply to, and uses nothing that Constrained Language mode refuses.
+ * does not apply to, and uses only cmdlets and members that Constrained Language mode allows (no .NET static call, no `New-Object`).
  */
 
 /** The script's lines, with `{ARGV}` and `{STATUS}` for the two paths as single-quoted literals. */
@@ -47,13 +47,12 @@ try {
   } else {
     $process = Start-Process -FilePath $items[0] -ArgumentList $line -NoNewWindow -Wait -PassThru
   }
-  $process.WaitForExit()
   $status = $process.ExitCode
 } catch {
   $status = 127
-  [IO.File]::WriteAllText($statusFile + '.error', [string]$_.Exception.Message)
+  Set-Content -LiteralPath ($statusFile + '.error') -Value ([string]$_.Exception.Message) -NoNewline -Encoding UTF8
 }
-[IO.File]::WriteAllText($statusFile, [string]$status)
+Set-Content -LiteralPath $statusFile -Value ([string]$status) -NoNewline -Encoding ASCII
 exit 0
 `;
 
