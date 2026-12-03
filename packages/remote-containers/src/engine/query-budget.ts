@@ -6,6 +6,9 @@
 
 import type {BoxCounter} from './pausable-timer.ts';
 
+/** How long one query of the engine's program may take, in milliseconds, and how long the queries of one attempt of the first check may take together. */
+export const QUERY_TIMEOUT_MILLISECONDS = 60_000;
+
 /** What one attempt of a check may spend on its queries. */
 export interface QueryBudget {
   /** Whether nothing is left, so that no further query may start. */

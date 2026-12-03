@@ -29,7 +29,11 @@ import {type ComposeRoute, composeRouteOf} from './compose-route.ts';
 import {type Executable, executableOf} from './executable.ts';
 import type {EngineHost} from './engine-host.ts';
 import {type BoxCounter, pausableTimer} from './pausable-timer.ts';
-import {type QueryBudget, queryBudget} from './query-budget.ts';
+import {
+  QUERY_TIMEOUT_MILLISECONDS,
+  type QueryBudget,
+  queryBudget,
+} from './query-budget.ts';
 import {
   type DaemonFigures,
   daemonFiguresOf,
@@ -43,9 +47,6 @@ import {apiCheckSkipped} from './version-reply.ts';
 /** The log line of a first check whose version reply names no server API version. */
 const API_CHECK_SKIPPED =
   "the engine's version reply names no server API version; the API check was skipped";
-
-/** How long one query may take, in milliseconds, and how long the queries of one attempt of the first check may take together. */
-const QUERY_TIMEOUT_MILLISECONDS = 60_000;
 
 /** The modal error dialog and the other editor actions the first check needs. */
 export interface EngineDialogPort {

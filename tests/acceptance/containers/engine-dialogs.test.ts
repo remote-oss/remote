@@ -239,9 +239,6 @@ function processRuns(processId: number): boolean {
   }
 }
 
-/** The arguments of the Dev Containers view's list of containers, which no bound ends yet (#3788). */
-const VIEW_LISTING = ' ps -a -q --no-trunc';
-
 /** The calls of the program of the run that the file `calls` lists as `<pid> <arguments>`, and that still run. */
 function runningOf(calls: string): string[] {
   return readFileSync(calls, 'utf8')
@@ -600,7 +597,7 @@ describe('the dialogs of the engine checks, and what a refused open leaves (card
     ]);
   });
 
-  it('F-0201 AC-20 (e20-hang-first): a docker that starts and never exits is ended after 30 s to 60 s, with F-0202’s dialog and none of the calls of the check left running', async function () {
+  it('F-0201 AC-20 (e20-hang-first): a docker that starts and never exits is ended after 30 s to 60 s, with F-0202’s dialog and no call of the program left running', async function () {
     needsScripts(this);
     const {name, folder} = await windowOf('e20-hang-first');
     const pids = path.join(variable('HARNESS_RUN_FOLDER'), 'e20-first-pid');
@@ -621,25 +618,16 @@ describe('the dialogs of the engine checks, and what a refused open leaves (card
       );
       await answerDialog(name, 'Cancel');
       await running.catch(() => undefined);
-      const waited = Date.now();
       await waitFor(
-        'the calls of the check to end',
-        () =>
-          Promise.resolve(
-            runningOf(pids).filter(call => !call.endsWith(VIEW_LISTING))
-              .length === 0,
-          ),
-        20_000,
+        'the calls of the program to end',
+        () => Promise.resolve(runningOf(pids).length === 0),
+        90_000,
       ).catch(() => undefined);
-      const view = runningOf(pids).filter(call => call.endsWith(VIEW_LISTING));
-      console.log(
-        `acceptance: e20-hang-first: ${String(view.length)} listings of the Dev Containers view still run ${String(Date.now() - waited)} ms after the dialog was answered (#3788)`,
-      );
       deepStrictEqual(
         {
           dialog,
           withinBound: took >= 30_000 && took <= 65_000,
-          left: runningOf(pids).filter(call => !call.endsWith(VIEW_LISTING)),
+          left: runningOf(pids),
           untouched:
             JSON.stringify(await dockerHolds(folder)) ===
             JSON.stringify(before),

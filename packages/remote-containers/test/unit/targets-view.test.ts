@@ -6,6 +6,7 @@ import type {
   EngineHost,
   EngineRunOutcome,
 } from '../../src/engine/engine-host.ts';
+import {QUERY_TIMEOUT_MILLISECONDS} from '../../src/engine/query-budget.ts';
 import {sharedContainerEvents} from '../../src/explorer/targets-events.ts';
 import {
   engineOfWindow,
@@ -81,6 +82,8 @@ interface Scene {
   commands: string[];
   /** What the view asked the clock for, and how many of those waits were stopped. */
   timers: Array<{milliseconds: number; callback: () => void}>;
+  /** The bounds the view set on its queries (60 000 ms each), kept apart from the waits of its own. */
+  queries: Array<{callback: () => void; stopped: boolean}>;
   stopped: number;
   commandFailure: Error | undefined;
   containers: FakeContainer[];
@@ -120,6 +123,7 @@ function sceneOf(): Scene {
     dashHost: false,
     commands: [`${views.targetsContainers}.focus`],
     timers: [],
+    queries: [],
     stopped: 0,
     commandFailure: undefined,
     containers: [],
@@ -258,6 +262,13 @@ function portsOf(scene: Scene): TargetsViewPorts {
       };
     },
     setTimer: (milliseconds, callback) => {
+      if (milliseconds === QUERY_TIMEOUT_MILLISECONDS) {
+        const query = {callback, stopped: false};
+        scene.queries.push(query);
+        return () => {
+          query.stopped = true;
+        };
+      }
       scene.timers.push({milliseconds, callback});
       return () => {
         scene.stopped += 1;
@@ -1093,6 +1104,81 @@ describe('the Dev Containers view (card containers-30)', () => {
         ],
       ],
     ]);
+  });
+
+  /** A run of the fake `docker` that ends only when its signal aborts, as a program that never exits does. */
+  function neverEnding(scene: Scene): () => Promise<EngineRunOutcome> {
+    return () =>
+      new Promise(resolve => {
+        scene.signals.at(-1)?.addEventListener('abort', () => {
+          resolve({kind: 'ran', status: undefined, stdout: '', stderr: ''});
+        });
+      });
+  }
+
+  it('F-0201 AC-20 (card #3788): a listing that never answers is ended at 60 000 ms, and the view shows what a failed listing shows, with a line in the log', async () => {
+    const scene = sceneOf();
+    scene.listing = neverEnding(scene);
+    const {provider} = await shown(scene);
+    const reading = provider.getChildren(undefined);
+    await settled();
+    scene.queries[0]?.callback();
+    deepStrictEqual(
+      [
+        await reading,
+        scene.contexts[0],
+        lines(scene),
+        scene.signals.at(-1)?.aborted,
+      ],
+      [
+        [],
+        ['remote-containers:needsDockerStartOrInstall', true],
+        [
+          'info: the containers could not be listed: the listing did not end in 60000 ms',
+        ],
+        true,
+      ],
+    );
+  });
+
+  it('F-0201 AC-20 (card #3788): an inspect that never answers is ended at 60 000 ms the same way, and the listing before it keeps its own bound', async () => {
+    const scene = sceneOf();
+    scene.containers = [containerOf(OTHER)];
+    scene.inspecting = neverEnding(scene);
+    const {provider} = await shown(scene);
+    const reading = provider.getChildren(undefined);
+    await settled();
+    scene.queries[1]?.callback();
+    deepStrictEqual(
+      [
+        await reading,
+        lines(scene),
+        scene.queries.map(query => query.stopped),
+        scene.signals.at(-1)?.aborted,
+      ],
+      [
+        [],
+        [
+          'info: the containers could not be listed: the inspect did not end in 60000 ms',
+        ],
+        [true, true],
+        true,
+      ],
+    );
+  });
+
+  it('F-0201 AC-20 (card #3788): a bound belongs to each listing and inspect and is stopped when it ends, and the events process has none', async () => {
+    const scene = sceneOf();
+    scene.containers = [containerOf(OTHER)];
+    await populatedAndVisible(scene);
+    deepStrictEqual(
+      [
+        scene.queries.length,
+        scene.runs.filter(entry => /ps$|inspect$/.test(entry)).length,
+        scene.queries.every(query => query.stopped),
+      ],
+      [4, 4, true],
+    );
   });
 
   it('F-0901 BR-12: a container that went between the list and the inspect leaves the others listed, since docker inspect still prints them', async () => {

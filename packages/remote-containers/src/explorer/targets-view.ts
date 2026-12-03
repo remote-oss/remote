@@ -6,7 +6,8 @@
 
 import type {Logger} from 'lib-log';
 import type {HeldConnection} from '../connect/connector.ts';
-import type {EngineHost} from '../engine/engine-host.ts';
+import type {EngineHost, EngineRunOutcome} from '../engine/engine-host.ts';
+import {QUERY_TIMEOUT_MILLISECONDS} from '../engine/query-budget.ts';
 import {executableOf} from '../engine/executable.ts';
 import {contextKeys, views} from '../identifiers.generated.ts';
 import {
@@ -225,6 +226,27 @@ export async function showTargets(
     return 'unreachable';
   }
 
+  /** What `engine` answers to `argv`, once it ends it when `QUERY_TIMEOUT_MILLISECONDS` have run: no process is left. */
+  async function bounded(
+    engine: EngineHost,
+    argv: readonly string[],
+  ): Promise<EngineRunOutcome | 'timed out'> {
+    const timedOut = new AbortController();
+    const cancelTimer = ports.setTimer(QUERY_TIMEOUT_MILLISECONDS, () => {
+      timedOut.abort();
+    });
+    try {
+      const outcome = await engine.run(
+        argv,
+        {kind: 'none'},
+        {cancellation: AbortSignal.any([stopping.signal, timedOut.signal])},
+      );
+      return timedOut.signal.aborted ? 'timed out' : outcome;
+    } finally {
+      cancelTimer();
+    }
+  }
+
   /** The containers the engine lists, or why it can't. */
   async function listedBy(
     engine: EngineHost | undefined,
@@ -235,8 +257,12 @@ export async function showTargets(
     if ((await ports.dashHost?.()) === true) {
       return unreachable('the Docker host over ssh starts with a dash');
     }
-    const options = {cancellation: stopping.signal};
-    const listed = await engine.run(LIST_ARGUMENTS, {kind: 'none'}, options);
+    const listed = await bounded(engine, LIST_ARGUMENTS);
+    if (listed === 'timed out') {
+      return unreachable(
+        `the listing did not end in ${String(QUERY_TIMEOUT_MILLISECONDS)} ms`,
+      );
+    }
     if (listed.kind !== 'ran' || listed.status !== 0) {
       return unreachable(
         listed.kind === 'failed'
@@ -251,11 +277,12 @@ export async function showTargets(
     if (wanted.length === 0) {
       return [];
     }
-    const inspected = await engine.run(
-      inspectArguments(wanted),
-      {kind: 'none'},
-      options,
-    );
+    const inspected = await bounded(engine, inspectArguments(wanted));
+    if (inspected === 'timed out') {
+      return unreachable(
+        `the inspect did not end in ${String(QUERY_TIMEOUT_MILLISECONDS)} ms`,
+      );
+    }
     if (inspected.kind !== 'ran') {
       return unreachable(inspected.detail);
     }
