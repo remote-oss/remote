@@ -454,7 +454,7 @@ describe('the shutdown registry (card containers-68)', () => {
     registry.leasesChanged([]);
     await advance(CHECK_MILLISECONDS);
     deepStrictEqual(runs, [
-      `10s ps -q --filter label=devcontainer.local_folder=${IDENTITY.hostPath} --filter label=devcontainer.config_file=${IDENTITY.configFile}`,
+      `10s ps -q --no-trunc --filter label=devcontainer.local_folder=${IDENTITY.hostPath} --filter label=devcontainer.config_file=${IDENTITY.configFile}`,
       '10s stop c0ffee',
     ]);
   });
@@ -541,7 +541,7 @@ describe('the shutdown registry (card containers-68)', () => {
       [found.runs, held.logs, await Promise.all(mixed), never.logs],
       [
         [
-          '10s ps -q --filter label=vsch.local.repository.volume=r-1 --filter label=vsch.local.repository.folder=r',
+          '10s ps -q --no-trunc --filter label=vsch.local.repository.volume=r-1 --filter label=vsch.local.repository.folder=r',
           '10s stop c0ffee',
         ],
         ['container c0ffee is in use and stays running'],
@@ -573,7 +573,7 @@ describe('the shutdown registry (card containers-68)', () => {
       [found.runs, same.logs, different.runs.at(-1), never.logs],
       [
         [
-          '10s ps -q --filter label=vsch.local.volume=data --filter label=devcontainer.config_file=/t/devcontainer.json',
+          '10s ps -q --no-trunc --filter label=vsch.local.volume=data --filter label=devcontainer.config_file=/t/devcontainer.json',
           '10s stop c0ffee',
         ],
         ['container c0ffee is in use and stays running'],
@@ -770,7 +770,7 @@ describe('the shutdown registry, the Compose stop (card containers-144)', () => 
       [runs, world.running()],
       [
         [
-          '10s ps --filter label=com.docker.compose.project=proj --format {{.ID}}\t{{.Label "com.docker.compose.service"}}',
+          '10s ps --no-trunc --filter label=com.docker.compose.project=proj --format {{.ID}}\t{{.Label "com.docker.compose.service"}}',
           '10s kill a1',
           '10s kill d1',
         ],
