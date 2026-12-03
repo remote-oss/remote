@@ -89,6 +89,25 @@ function legacyLabels(folder: string): string[] {
   return [`vsch.local.folder=${folder}`, 'vsch.quality=stable'];
 }
 
+/** The arguments, after `run` or `create`, of a container of the run named `container` that carries `labels` and mounts `folder`. */
+function containerArguments(
+  folder: string,
+  container: string,
+  labels: readonly string[],
+): string[] {
+  return [
+    '--name',
+    container,
+    ...runLabelArguments(),
+    ...labels.flatMap(label => ['--label', label]),
+    '--volume',
+    `${folder}:/workspaces/${path.basename(folder)}`,
+    variable('HARNESS_DEVCONTAINER_IMAGE'),
+    'sleep',
+    '3600',
+  ];
+}
+
 /**
  * Makes, with Docker itself, a container of the run that carries `labels`, the folder and configuration labels of
  * `folder` by default, and gives its name. It is left running, or stopped when `running` is false.
@@ -100,22 +119,20 @@ async function labelled(
   labels: readonly string[] = exactLabels(folder),
 ): Promise<string> {
   const container = runScopedName(base);
-  await docker(
-    'run',
-    '-d',
-    '--name',
-    container,
-    ...runLabelArguments(),
-    ...labels.flatMap(label => ['--label', label]),
-    '--volume',
-    `${folder}:/workspaces/${path.basename(folder)}`,
-    variable('HARNESS_DEVCONTAINER_IMAGE'),
-    'sleep',
-    '3600',
-  );
+  await docker('run', '-d', ...containerArguments(folder, container, labels));
   if (!running) {
     await docker('stop', '--time', '1', container);
   }
+  return container;
+}
+
+/** Makes, with Docker itself, a container of the run with the folder and configuration labels of `folder` that was created and never started, and gives its name. */
+async function createdOnly(folder: string, base: string): Promise<string> {
+  const container = runScopedName(base);
+  await docker(
+    'create',
+    ...containerArguments(folder, container, exactLabels(folder)),
+  );
   return container;
 }
 
@@ -782,6 +799,67 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
       });
     } finally {
       await removeContainers(link);
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0409 AC-2 (c70-created): a container that was created and never started is the one started, with its id, and no other is made', async () => {
+    const folder = devContainerFolder('c70-created', {
+      name: 'Created One',
+      shutdownAction: 'none',
+    });
+    try {
+      const created = await createdOnly(folder, 'c70-created');
+      const before = await stateOf(created);
+      const name = await openFolderWindow(folder);
+      await reopenInContainer(name);
+      const outcome = {
+        before,
+        after: await stateOf(created),
+        containers: (await devContainersOf(folder)).length,
+        title: await windowTitle(name),
+      };
+      await closeWindow(name);
+      deepStrictEqual(outcome, {
+        before: 'created',
+        after: 'running',
+        containers: 1,
+        title: '[c70-created [Dev Container: Created One]]',
+      });
+    } finally {
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0409 AC-3 (c70-create-quiet): a folder with no container gets a new one from the image that is already there, with no dialog, no notification of its own and no build line', async () => {
+    const folder = devContainerFolder('c70-create-quiet', {
+      name: 'Create Quiet',
+      shutdownAction: 'none',
+    });
+    try {
+      const mark = containersLog().length;
+      const name = await openFolderWindow(folder);
+      await reopenInContainer(name);
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      const [made = ''] = await devContainersOf(folder);
+      const outcome = {
+        containers: (await devContainersOf(folder)).length,
+        image: await docker('inspect', '-f', '{{.Config.Image}}', made),
+        dialog: await dialogOf(name),
+        centre: (await notificationCentre(name)).filter(
+          text => !/^(Connecting|Reading|Configuring) /.test(text),
+        ),
+        builds: containersLogSince(mark).filter(line => /^#\d+ /.test(line)),
+      };
+      await closeWindow(name);
+      deepStrictEqual(outcome, {
+        containers: 1,
+        image: variable('HARNESS_DEVCONTAINER_IMAGE'),
+        dialog: undefined,
+        centre: [],
+        builds: [],
+      });
+    } finally {
       await removeContainers(folder);
     }
   });

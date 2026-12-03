@@ -817,9 +817,8 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
       const name = await openFolderWindow(folder);
       try {
         await reopenStarted(name);
-        const first = await waitForDialog(name, DIALOG_MILLISECONDS);
-        await answerDialog(name, 'Retry');
-        const second = await waitForDialog(name, DIALOG_MILLISECONDS);
+        const first = await waitForDialogReading(name, DIALOG_MILLISECONDS);
+        const second = await nextDialogAfter(name, 'Retry');
         deepStrictEqual(
           {
             first: dialogText(first),
