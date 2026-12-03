@@ -1,5 +1,9 @@
 import {deepStrictEqual, strictEqual} from 'node:assert';
-import {cliRedirectRule, redirectAllows} from '../../src/index.ts';
+import {
+  cliRedirectRule,
+  redirectAllows,
+  userRedirectHosts,
+} from '../../src/index.ts';
 import {redirectRuleFor} from '../../src/redirect-rule.ts';
 
 const LISTED = {
@@ -89,6 +93,113 @@ describe('cliRedirectRule (card server-22, athena on #1047)', () => {
           'cdn.example.com',
         ],
       },
+    );
+  });
+});
+
+describe('the user’s redirect hosts (card #3738, ADR-0006 decision 7a)', () => {
+  const SETTING_KEY = 'remote.serverDownloadRedirectHosts';
+  const USER = {
+    hosts: ['Mirror.Example.net', 'mirror.example.net', 'cdn.example.com'],
+    settingKey: SETTING_KEY,
+  };
+
+  it('join the product template’s rule, lower-cased and without repeats', () => {
+    deepStrictEqual(
+      redirectRuleFor(LISTED, 'productTemplate', 'dl.example.com', USER),
+      {
+        kind: 'hosts',
+        hosts: ['dl.example.com', 'cdn.example.com', 'mirror.example.net'],
+        settingKey: SETTING_KEY,
+      },
+    );
+  });
+
+  it('join the built-in table’s rule, which product.json’s list does not', () => {
+    deepStrictEqual(
+      redirectRuleFor(LISTED, 'builtInTable', 'dl.example.com', USER),
+      {
+        kind: 'hosts',
+        hosts: ['dl.example.com', 'mirror.example.net', 'cdn.example.com'],
+        settingKey: SETTING_KEY,
+      },
+    );
+  });
+
+  it('join the CLI download’s rule', () => {
+    const rule = cliRedirectRule(
+      {serverDownloadRedirectHosts: []},
+      'https://dl.example.com/cli.tar.gz',
+      USER,
+    );
+    deepStrictEqual(
+      [
+        redirectAllows(rule, 'mirror.example.net'),
+        redirectAllows(rule, 'other.example.net'),
+      ],
+      [true, false],
+    );
+  });
+
+  it('leave the override at any host', () => {
+    deepStrictEqual(
+      redirectRuleFor(LISTED, 'override', 'dl.example.com', USER),
+      {kind: 'any'},
+    );
+  });
+
+  it('match exactly: a sub-domain of a listed host is refused', () => {
+    const rule = redirectRuleFor(LISTED, 'productTemplate', 'dl.example.com', {
+      hosts: ['mirror.example.net'],
+      settingKey: SETTING_KEY,
+    });
+    deepStrictEqual(
+      [
+        redirectAllows(rule, 'a.mirror.example.net'),
+        redirectAllows(rule, 'mirror.example.net'),
+      ],
+      [false, true],
+    );
+  });
+});
+
+describe('userRedirectHosts (card #3738)', () => {
+  it('keeps host names in lower case once, and names the entries that are not', () => {
+    deepStrictEqual(
+      userRedirectHosts([
+        ' Mirror.Example.net ',
+        'mirror.example.net',
+        'localhost',
+        'https://x.example.net',
+        'x.example.net:8080',
+        '*.example.net',
+        'a/b',
+        '',
+        '-a.example.net',
+        7,
+      ]),
+      {
+        hosts: ['mirror.example.net', 'localhost'],
+        ignored: [
+          'https://x.example.net',
+          'x.example.net:8080',
+          '*.example.net',
+          'a/b',
+          '',
+          '-a.example.net',
+          '7',
+        ],
+      },
+    );
+  });
+
+  it('reads a value that is not a list as no hosts', () => {
+    deepStrictEqual(
+      [userRedirectHosts(undefined), userRedirectHosts('a.example.net')],
+      [
+        {hosts: [], ignored: []},
+        {hosts: [], ignored: []},
+      ],
     );
   });
 });

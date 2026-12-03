@@ -3,14 +3,39 @@ import {
   backKeybinding,
   containerLabel,
   coreButtons,
+  engineMountSourceOf,
   engineSuffix,
   folderUriOf,
+  ioPerformanceRows,
   isPreReloadNotice,
+  posixPath,
+  preReloadNoticeFor,
+  largestGapOf,
+  preReloadNoticeSampled,
+  checksMillisecondsOf,
+  recentPlaceholder,
   shownLabel,
   userIdSyncs,
 } from '../tests/acceptance/windows/platform-forms.ts';
 
 describe('the forms of a value on the platform of the run (card #2828)', () => {
+  it('#3414: a path under a folder is written with / between its segments whatever the separator, and a path with none is unchanged', () => {
+    deepStrictEqual(
+      [
+        posixPath('.devcontainer\\devcontainer.json', '\\'),
+        posixPath('docs\\sub\\b.md', '\\'),
+        posixPath('docs/sub/b.md', '/'),
+        posixPath('zeta.txt', '\\'),
+      ],
+      [
+        '.devcontainer/devcontainer.json',
+        'docs/sub/b.md',
+        'docs/sub/b.md',
+        'zeta.txt',
+      ],
+    );
+  });
+
   it('#2828: core puts the primary button last on Linux and first on Windows, the others in their order', () => {
     deepStrictEqual(
       [
@@ -77,7 +102,81 @@ describe('the forms of a value on the platform of the run (card #2828)', () => {
       ],
     );
   });
-  it('#3464: the notice of the checks before a reload is allowed only on Windows, and only as the product shows it', () => {
+  it('#3535: checks under 400 ms forbid the pre-reload notice, from 400 to 499 ms either is fine, and from 500 ms on it is expected', () => {
+    deepStrictEqual(
+      [0, 399, 400, 499, 500, 501, 1500, 40_943].map(milliseconds =>
+        preReloadNoticeFor(milliseconds),
+      ),
+      [
+        'forbidden',
+        'forbidden',
+        'allowed',
+        'allowed',
+        'expected',
+        'expected',
+        'expected',
+        'expected',
+      ],
+    );
+  });
+
+  it('#3535: a row that samples must have seen the notice only when it was expected and has been up for a second', () => {
+    deepStrictEqual(
+      [0, 400, 499, 500, 1499, 1500, 40_943].map(milliseconds =>
+        preReloadNoticeSampled(milliseconds),
+      ),
+      [false, false, false, false, false, true, true],
+    );
+  });
+
+  it('#3520: a row that samples must have seen the notice only when it was up for longer than the largest gap between its readings, a second at least', () => {
+    deepStrictEqual(
+      [
+        preReloadNoticeSampled(1500, 0),
+        preReloadNoticeSampled(1500, 1000),
+        preReloadNoticeSampled(1500, 1001),
+        preReloadNoticeSampled(1700, 1200),
+        preReloadNoticeSampled(1699, 1200),
+        preReloadNoticeSampled(1499, 300),
+        preReloadNoticeSampled(1500, 300),
+      ],
+      [true, true, false, true, false, false, true],
+    );
+  });
+
+  it('#3520: the largest gap between readings is the largest difference of two consecutive times, and none for fewer than two', () => {
+    deepStrictEqual(
+      [
+        largestGapOf([]),
+        largestGapOf([5]),
+        largestGapOf([0, 100, 1300, 1400]),
+        largestGapOf([0, 1200, 1300, 1400]),
+        largestGapOf([10, 10]),
+      ],
+      [0, 0, 1200, 1200, 0],
+    );
+  });
+
+  it('#3748: the length of the checks is the last the-checks-took line of the log, and none when there is no such line', () => {
+    deepStrictEqual(
+      [
+        checksMillisecondsOf([]),
+        checksMillisecondsOf(['Reading configuration: 2977 ms']),
+        checksMillisecondsOf([
+          'Reading configuration: 2977 ms',
+          'the checks before the reload took 3410 ms',
+          'the engine check failed: x',
+          'the checks before the reload took 607 ms',
+        ]),
+        checksMillisecondsOf(['the checks before the reload took 12 s']),
+        checksMillisecondsOf(['x the checks before the reload took 12 ms']),
+        checksMillisecondsOf(['the checks before the reload took 12 ms later']),
+      ],
+      [undefined, undefined, 607, undefined, undefined, undefined],
+    );
+  });
+
+  it('#3464, #3535: the notice of the checks before a reload is a Cancel and an endless bar with the product’s title, and nothing else is', () => {
     const notice = {
       message: 'Reading Dev Container Configuration (show log)',
       buttons: ['Cancel'],
@@ -85,22 +184,57 @@ describe('the forms of a value on the platform of the run (card #2828)', () => {
     };
     deepStrictEqual(
       [
-        isPreReloadNotice(notice, 'win32'),
-        isPreReloadNotice(notice, 'linux'),
-        isPreReloadNotice(notice, 'darwin'),
-        isPreReloadNotice(
-          {...notice, message: 'Connecting to Dev Container'},
-          'win32',
-        ),
-        isPreReloadNotice({...notice, buttons: []}, 'win32'),
-        isPreReloadNotice({...notice, buttons: ['Cancel', 'Retry']}, 'win32'),
-        isPreReloadNotice({...notice, buttons: ['Retry']}, 'win32'),
-        isPreReloadNotice(
-          {message: notice.message, buttons: notice.buttons},
-          'win32',
-        ),
+        isPreReloadNotice(notice),
+        isPreReloadNotice({...notice, message: 'Connecting to Dev Container'}),
+        isPreReloadNotice({...notice, buttons: []}),
+        isPreReloadNotice({...notice, buttons: ['Cancel', 'Retry']}),
+        isPreReloadNotice({...notice, buttons: ['Retry']}),
+        isPreReloadNotice({message: notice.message, buttons: notice.buttons}),
       ],
-      [true, false, false, false, false, false, false, false],
+      [true, false, false, false, false, false],
+    );
+  });
+
+  it('#3424: the mount source of a folder on a drive is the distro path of its long form on Windows, read through the given long-path function', () => {
+    deepStrictEqual(
+      engineMountSourceOf(
+        'C:\\Users\\RUNNER~1\\work',
+        'win32',
+        () => 'C:\\Users\\runneradmin\\work',
+      ),
+      '/mnt/c/Users/runneradmin/work',
+    );
+  });
+
+  it('#3424: a folder that is not on a drive stands as written as its mount source on Windows', () => {
+    deepStrictEqual(
+      engineMountSourceOf('/mnt/c/Users/runneradmin/work', 'win32'),
+      '/mnt/c/Users/runneradmin/work',
+    );
+  });
+
+  it('#3424: a folder stands as written as its mount source on Linux and macOS', () => {
+    deepStrictEqual(
+      [
+        engineMountSourceOf('/run/c122/work', 'linux'),
+        engineMountSourceOf('/Users/selene/work', 'darwin'),
+      ],
+      ['/run/c122/work', '/Users/selene/work'],
+    );
+  });
+
+  it('#3487: the Open Recent picker names the platform’s keys: Cmd-key and Option-key on macOS, Ctrl-key and Alt-key on the others [oss]', () => {
+    deepStrictEqual(
+      [
+        recentPlaceholder('darwin'),
+        recentPlaceholder('win32'),
+        recentPlaceholder('linux'),
+      ],
+      [
+        'Select to open (hold Cmd-key to force new window or Option-key for same window)',
+        'Select to open (hold Ctrl-key to force new window or Alt-key for same window)',
+        'Select to open (hold Ctrl-key to force new window or Alt-key for same window)',
+      ],
     );
   });
 });
@@ -132,6 +266,15 @@ describe('backKeybinding (#3484)', () => {
           modifiers: 'ALT_AND_CONTROL',
         },
       ],
+    );
+  });
+});
+
+describe('ioPerformanceRows (#2828)', () => {
+  it('#2828: the Details view adds the I/O performance hint under a bind mount on Windows only', () => {
+    deepStrictEqual(
+      ['linux', 'darwin', 'win32'].map(platform => ioPerformanceRows(platform)),
+      [[], [], ['3 I/O performance: reduced by bridging OSes']],
     );
   });
 });

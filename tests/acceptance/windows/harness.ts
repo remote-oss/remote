@@ -71,6 +71,7 @@ import {
   REMEMBERED_PAGES,
   waitUntilPageLeft,
 } from './page-list.ts';
+import {readsSetting} from './user-settings.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -87,6 +88,8 @@ export interface AgentEvent {
     | 'failed'
     | 'state'
     | 'setting'
+    | 'launch'
+    | 'debugStarted'
     | 'forwarded'
     | 'commands'
     | 'extension'
@@ -113,6 +116,10 @@ export interface AgentEvent {
   remoteName?: string | null;
   remoteAuthority?: string | null;
   folders?: string[];
+  /** Whether the editor started the debug session a `debugStarted` event reports. */
+  started?: boolean;
+  /** The `launch` configurations each workspace folder holds, by name, as a `launch` event reports them. */
+  launchConfigurations?: Array<{folder: string; names: Array<string | null>}>;
   /** The window's workspace file, `untitled:` for an unsaved one, or null for a folder window, as `state` reports it. */
   workspaceFile?: string | null;
   /** Whether the window's workspace is trusted, as `state` reports it. */
@@ -2576,6 +2583,44 @@ export async function settingIn(
   )?.value;
 }
 
+/**
+ * Has window `name` start the launch configuration `configurationName` of its workspace folder number `folderIndex`, as
+ * the Run and Debug view does when the user picks it by name, and gives whether the editor started the session. The
+ * start is not asked again: a second session would be another start.
+ */
+export async function startDebuggingIn(
+  name: string,
+  folderIndex: number,
+  configurationName: string,
+): Promise<boolean> {
+  return (
+    (
+      await reported(
+        name,
+        'debugStarted',
+        'acceptance.agent.startDebugging',
+        folderIndex,
+        configurationName,
+      )
+    )?.started === true
+  );
+}
+
+/** The names of the `launch` configurations each workspace folder of window `name` holds, as the window's configuration has them now. */
+export async function launchConfigurationsIn(
+  name: string,
+): Promise<Array<{folder: string; names: Array<string | null>}>> {
+  return (
+    (
+      await readOnlyReport(
+        name,
+        'launch',
+        'acceptance.agent.launchConfigurations',
+      )
+    )?.launchConfigurations ?? []
+  );
+}
+
 /** The whole `inspect` of the setting `settingId` in window `name`: the value of every scope the window knows, null when it reports none. */
 export async function inspectedIn(
   name: string,
@@ -2625,6 +2670,37 @@ async function userValueIn(name: string, settingId: string): Promise<unknown> {
 }
 
 /**
+ * Sets the user setting from the local window, or removes it for `undefined`: the editor's command of the write, with
+ * no wait for a window's read.
+ */
+export async function writeSetting(
+  settingId: string,
+  value: unknown,
+): Promise<void> {
+  if (value === undefined) {
+    await inWindow('local', 'acceptance.agent.removeSetting', settingId);
+  } else {
+    await inWindow('local', 'acceptance.agent.updateSetting', settingId, value);
+  }
+}
+
+/**
+ * Whether window `name` reads the user setting `settingId` as the write of `value` left it, by the `readsSetting` form
+ * of what `settingIn` reports and what the user scope holds.
+ */
+async function windowReadsSetting(
+  name: string,
+  settingId: string,
+  value: unknown,
+): Promise<boolean> {
+  return readsSetting(
+    await settingIn(name, settingId),
+    await userScopeHolds(name, settingId),
+    value,
+  );
+}
+
+/**
  * Sets the user setting from the local window, or removes it for `undefined`, and waits until `window` reads the
  * result: `undefined` would reach the agent as `null`, which the editor writes as a key with `null`, not as no key.
  */
@@ -2635,22 +2711,12 @@ export async function writeUserSetting(
   milliseconds: number,
 ): Promise<void> {
   try {
-    if (value === undefined) {
-      await inWindow('local', 'acceptance.agent.removeSetting', settingId);
-      await waitFor(
-        `${window} to read ${settingId} removed`,
-        async () => !(await userScopeHolds(window, settingId)),
-        milliseconds,
-      );
-      return;
-    }
-    await inWindow('local', 'acceptance.agent.updateSetting', settingId, value);
+    await writeSetting(settingId, value);
     await waitFor(
-      `${window} to read ${settingId} as ${JSON.stringify(value)}`,
-      async () =>
-        JSON.stringify(await settingIn(window, settingId)) ===
-          JSON.stringify(value) &&
-        (value === null || (await userScopeHolds(window, settingId))),
+      `${window} to read ${settingId} ${
+        value === undefined ? 'removed' : `as ${JSON.stringify(value)}`
+      }`,
+      async () => windowReadsSetting(window, settingId, value),
       milliseconds,
     );
   } catch (caught) {
@@ -2662,7 +2728,7 @@ export async function writeUserSetting(
       () => 'unreadable',
     );
     throw new Error(
-      `${caught instanceof Error ? caught.message : String(caught)}; the window reads ${read}, in the user scope: ${String(inUserScope)}; the user settings file holds ${JSON.stringify(readUserSettings())}`,
+      `${caught instanceof Error ? caught.message : String(caught)}; ${window} reads ${read}, in the user scope: ${String(inUserScope)}; the user settings file holds ${JSON.stringify(readUserSettings())}`,
       {cause: caught},
     );
   }

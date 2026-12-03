@@ -67,6 +67,22 @@ function windowClassOf(windowId: string): string {
   }
 }
 
+/** The X window `id`'s _NET_WM_PID, read at once, none while the display gives it none. */
+export function windowPidSyncOf(windowId: string): string | undefined {
+  try {
+    const windowPid = driveSync('getwindowpid', windowId);
+    return windowPid === '' ? undefined : windowPid;
+  } catch (caught) {
+    // `xdotool getwindowpid` exits with 1 when the window holds no _NET_WM_PID, and a display that cannot be reached
+    // fails the same way: both are no answers, and a driver that fails otherwise is an error.
+    const error = caught as {code?: unknown; status?: unknown};
+    if (error.status === 1 || error.code === 'ENOENT') {
+      return undefined;
+    }
+    throw caught;
+  }
+}
+
 /** A key driver over the harness display: the harness installs `xdotool`, and a test stands a stand-in in its place. */
 export type KeyDriver = typeof drive;
 
@@ -459,6 +475,80 @@ export function nameHoldsName(title: string, name: string): boolean {
 }
 
 /**
+ * The titles the pages of the open agents `names` show, each agent's page being the one `remembered` gives it and
+ * `listed` the pages the editor lists now; none when an agent has no remembered page or its page is not listed, since
+ * then a window cannot be told from that agent's.
+ */
+export function liveTitlesOf(
+  names: readonly string[],
+  remembered: ReadonlyMap<string, string>,
+  listed: ReadonlyArray<{id: string; title: string}>,
+): string[] | undefined {
+  const titles: string[] = [];
+  for (const name of names) {
+    const page = listed.find(each => each.id === remembered.get(name));
+    if (page === undefined) {
+      return undefined;
+    }
+    titles.push(page.title);
+  }
+  return titles;
+}
+
+/** What the titles of the live agents' pages are told from: the open agents, their remembered pages, the editor's list, and a look for a page. */
+export interface LiveAgentPorts {
+  /** The names of the launch's open agents. */
+  names(): readonly string[];
+  /** The page each agent remembers, by name. */
+  remembered: ReadonlyMap<string, string>;
+  /** Looks for the page of agent `name`, which remembers it when found; a page not found is no error. */
+  findPage(name: string): Promise<void>;
+  /** How long a pass waits for a look, in milliseconds: a look that has not ended then is left to end on its own. */
+  lookMilliseconds: number;
+  /** The pages the editor lists now; none when the list cannot be read. */
+  listed(): Promise<ReadonlyArray<{id: string; title: string}> | undefined>;
+}
+
+/** `look`, or its end after `milliseconds`, whichever comes first: a look that asks a window that does not answer is not waited for. */
+async function lookWithin(
+  look: Promise<void>,
+  milliseconds: number,
+): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    await Promise.race([
+      look,
+      new Promise<void>(resolve => {
+        timer = setTimeout(resolve, milliseconds);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * The titles of the open agents' pages (`liveTitlesOf`), after one look for the page of each agent that remembers none.
+ * An agent is looked for once in a launch, whether the page was found or not: `lookedFor` holds the names already looked
+ * for, so a pass pays the look for an agent whose page cannot be told once and not at every pass.
+ */
+export async function liveTitlesOfAgents(
+  ports: LiveAgentPorts,
+  lookedFor: Set<string>,
+): Promise<string[] | undefined> {
+  for (const name of ports.names()) {
+    if (ports.remembered.get(name) === undefined && !lookedFor.has(name)) {
+      lookedFor.add(name);
+      await lookWithin(ports.findPage(name), ports.lookMilliseconds);
+    }
+  }
+  const listed = await ports.listed();
+  return listed === undefined
+    ? undefined
+    : liveTitlesOf(ports.names(), ports.remembered, listed);
+}
+
+/**
  * The step a leftover close runs on: the display's windows, the ownership it reads and the close it sends. The launch
  * runs it on the harness display, and a test stands a table in its place.
  */
@@ -473,4 +563,9 @@ export interface DisplayStep {
   mayClose(windowId: string): Promise<boolean>;
   /** Closes window `windowId`, as a user's close asks the window manager. */
   close(windowId: string): Promise<void>;
+  /**
+   * The titles the pages of the launch's open agents show now, or none when one cannot be told. A top-level that shows
+   * one of them is a window with a live agent, whatever its title says, and is never a leftover.
+   */
+  liveTitles(): Promise<string[] | undefined>;
 }
