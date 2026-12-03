@@ -19,6 +19,18 @@ reimplementation:
   - ours: https://github.com/remote-oss/remote/blob/main/packages/remote-containers/README.md
     reference: https://aka.ms/vscode-remote/docker
     why: 'R-31: the help links are our own, family-wide'
+  - ours: https://docs.docker.com/engine/install/
+    reference: https://aka.ms/download-docker-linux-vscode
+    why: 'R-31; F-0201 BR-16'
+  - ours: https://www.docker.com/legal/docker-subscription-service-agreement/
+    reference: https://aka.ms/docker-subscription-service-agreement
+    why: 'R-31; F-0201 BR-16'
+  - ours: https://docs.docker.com/engine/install/linux-postinstall/
+    reference: https://go.microsoft.com/fwlink/?linkid=2079224
+    why: 'R-31; F-0201 BR-16'
+  - ours: https://docs.docker.com/compose/install/
+    reference: https://go.microsoft.com/fwlink/?linkid=2079610
+    why: 'R-31; F-0201 BR-16'
 app_names:
 - Visual Studio Code
 - VSCodium
