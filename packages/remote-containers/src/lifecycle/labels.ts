@@ -195,9 +195,16 @@ export function decide(
   const tier =
     legacy.length > 0 ? legacy : exact.length > 0 ? exact : candidates;
   const fromLegacy = tier === legacy;
+  // A container with the folder label only is found by that label alone: the pair would not find it, and the CLI would
+  // make a second container.
+  const fromFolderOnly = !fromLegacy && exact.length === 0;
   return decisionAbout(
     newestOf(tier),
-    fromLegacy ? legacyIdLabels(folder) : idLabels(folder, configFile),
+    fromLegacy
+      ? legacyIdLabels(folder)
+      : fromFolderOnly
+        ? [`${FOLDER_LABEL}=${folder}`]
+        : idLabels(folder, configFile),
   );
 }
 

@@ -135,10 +135,15 @@ describe('how a folder is labelled and its container chosen', () => {
     );
   });
 
-  it('F-0409 BR-2: a container with the folder label only is used', () => {
+  it('F-0409 AC-1, BR-2: a container with the folder label only is used, found by that label alone, so that the CLI finds it and makes no second one', () => {
     deepStrictEqual(
       decide(FOLDER, CONFIG, [container('c1', 'exited', EARLIER, null)]),
-      {kind: 'use', containerId: 'c1', status: 'exited', idLabels: STANDARD},
+      {
+        kind: 'use',
+        containerId: 'c1',
+        status: 'exited',
+        idLabels: [`devcontainer.local_folder=${FOLDER}`],
+      },
     );
   });
 
