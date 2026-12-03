@@ -232,6 +232,7 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
   ): Promise<Array<{id: string; service: string}> | undefined> {
     const result = await ports.runDocker(connection.engine, [
       'ps',
+      '--no-trunc',
       '--filter',
       `label=${PROJECT_LABEL}=${project}`,
       '--format',
@@ -348,6 +349,7 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
     const result = await ports.runDocker(connection.engine, [
       'ps',
       '-q',
+      '--no-trunc',
       ...identityFilters(connection.identity),
     ]);
     if (result.status !== 0) {
