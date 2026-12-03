@@ -126,7 +126,7 @@ describe('The views of attached containers (card containers-165, #2032)', functi
       windows.push(attached);
       async function appearance(): Promise<unknown[]> {
         const shownRow = (
-          await rowsWhen('local', shown =>
+          await rowsOfOpenedView('local', shown =>
             shown.some(each => each.label === imageLabel()),
           )
         ).find(each => each.label === imageLabel());
@@ -138,12 +138,12 @@ describe('The views of attached containers (card containers-165, #2032)', functi
           await menuOf(imageLabel()),
         ];
       }
-      const before = await rowsWhen('local', shown =>
+      const before = await rowsOfOpenedView('local', shown =>
         shown.some(each => each.label === imageLabel()),
       );
       const beforeAppearance = await appearance();
       await inWindow(attached, 'acceptance.agent.addFolder', '/tmp');
-      const after = await rowsWhen('local', shown =>
+      const after = await rowsOfOpenedView('local', shown =>
         underDevContainers(shown, imageLabel()),
       );
       deepStrictEqual(
