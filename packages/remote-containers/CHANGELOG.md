@@ -12,7 +12,8 @@
 - **Built-in extensions could be unreadable in a dev container whose user isn't root.** Files the VS Code Server's
   archive marks readable only by their owner were installed readable by root alone, while the server runs as the
   container's user. The installed server is now readable by every user, and one an earlier version installed is
-  fixed on the next connect.
+  fixed on the next connect; built-in extensions it couldn't read load once that container's VS Code Server restarts,
+  for example after the container restarts.
 
 ## 0.1.0
 
