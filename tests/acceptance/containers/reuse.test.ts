@@ -31,6 +31,7 @@ import {
   chooseQuickPickItem,
   dialogOf,
   pressEscape,
+  quickPickRows,
   type ShownDialog,
   statusItem,
   waitForDialog,
@@ -1688,17 +1689,28 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
       const second = await reopened(folder);
       const after = await recentEntriesOf(second, folder);
       const indicator = (await statusItem(second, 'status.host')).text;
+      await startInWindow(second, 'workbench.action.openRecent');
+      await waitForQuickPick(second, 60_000);
+      const listed = (await quickPickRows(second)).filter(entry =>
+        `${entry.label} ${entry.description}`.includes('c71-rename'),
+      );
+      await pressEscape(second);
       await closeWindow(second);
       deepStrictEqual(
         [
           indicator,
           before.map(entry => entry.label),
           after.map(entry => entry.label),
+          listed.map(entry => [entry.label, entry.buttons]),
         ],
         [
           'Dev Container: New Name',
           [storedLabelOf(folder)],
           [storedLabelOf(folder)],
+          [
+            ['c71-rename [Dev Container]', ['Folder Opened in Active Window']],
+            ['c71-rename', ['Remove from Recently Opened']],
+          ],
         ],
       );
     } finally {
