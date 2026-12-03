@@ -2185,12 +2185,13 @@ const PALETTE_LISTED_READS = 120;
  */
 async function listingOf(name: string, typed: string): Promise<Listing> {
   if ((await inputBoxFacts(name)).value !== typed) {
-    return {labels: [], focused: undefined};
+    return {labels: [], focused: undefined, inputHeld: false};
   }
   const rows = await quickPickRows(name);
   return {
     labels: rows.map(each => each.label),
     focused: rows.find(each => each.focused)?.label,
+    inputHeld: true,
   };
 }
 
@@ -2255,7 +2256,12 @@ async function openedPalette(
     ...(await steadyListing(
       name,
       `>${text}`,
-      listing => listed(listing, {labels: baseline.labels, focused: undefined}),
+      listing =>
+        listed(listing, {
+          labels: baseline.labels,
+          focused: undefined,
+          inputHeld: true,
+        }),
       maxReads,
     )),
     before: baseline.labels,

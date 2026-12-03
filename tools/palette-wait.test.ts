@@ -11,8 +11,12 @@ const KILL = 'Terminal: Kill the Active Terminal';
 const RECENT = ['Terminal: Create New Terminal', KILL, 'View: Toggle Panel'];
 
 /** A listing of `labels` whose row `focused` is focused. */
-function listing(labels: readonly string[], focused?: string): Listing {
-  return {labels, focused};
+function listing(
+  labels: readonly string[],
+  focused?: string,
+  inputHeld = true,
+): Listing {
+  return {labels, focused, inputHeld};
 }
 
 /** The listing of a palette that has not filtered yet: the recent commands, the first of them focused, the kill one second. */
@@ -153,19 +157,21 @@ describe('when the Command Palette has filtered, for an absence read (card #3751
   const BASELINE = listing(RECENT, RECENT[0]);
   const FUZZY = listing(['Terminal: Create New Terminal'], 'x');
 
-  it('#3751: rows that are no longer the baseline mean a filtered palette, the row that says nothing matches and fuzzy matches among them; the baseline itself, an empty listing and an empty baseline do not', () => {
+  it('#3751: rows that are no longer the baseline mean a filtered palette, the row that says nothing matches, fuzzy matches and no row at all among them; the baseline itself, rows read before the input held the text and an empty baseline do not', () => {
     deepStrictEqual(
       [
         filteredBy(FILTERED, BASELINE),
         filteredBy(NO_MATCH, BASELINE),
         filteredBy(FUZZY, BASELINE),
+        filteredBy(listing([]), BASELINE),
         filteredBy(BASELINE, BASELINE),
         filteredBy(listing(RECENT), BASELINE),
-        filteredBy(listing([]), BASELINE),
+        filteredBy(listing([], undefined, false), BASELINE),
+        filteredBy(listing(['x'], 'x', false), BASELINE),
         filteredBy(BASELINE, NOT_YET),
         filteredBy(NO_MATCH, NOT_YET),
       ],
-      [true, true, true, false, false, false, false, false],
+      [true, true, true, true, false, false, false, false, false, false],
     );
   });
 

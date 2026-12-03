@@ -10,6 +10,8 @@
 export interface Listing {
   labels: readonly string[];
   focused: string | undefined;
+  /** Whether the quick input held the text the listing is of: rows read before that are not the typed text's. */
+  inputHeld: boolean;
 }
 
 /** How the rows of a palette are read until they settle. */
@@ -31,7 +33,8 @@ export function commandListed(listing: Listing, text: string): boolean {
 
 /**
  * Whether the palette has filtered by what was typed, `baseline` being what it listed before the typing, which is
- * never empty: its rows are other rows than those, and not none. A palette that still lists what it listed before the
+ * never empty: the quick input holds the typed text and its rows are other rows than those, none at all included (a
+ * palette in which nothing matches may list no row). A palette that still lists what it listed before the
  * typing (the recent commands) is not filtered, whatever its rows hold, so an absence read of it proves nothing; the
  * row that says nothing matches, or fuzzy matches that do not name the text, differ from the baseline all the same.
  * Without a baseline nothing is known of it, so nothing counts as filtered.
@@ -39,7 +42,7 @@ export function commandListed(listing: Listing, text: string): boolean {
 export function filteredBy(listing: Listing, baseline: Listing): boolean {
   return (
     baseline.labels.length > 0 &&
-    listing.labels.length > 0 &&
+    listing.inputHeld &&
     JSON.stringify(listing.labels) !== JSON.stringify(baseline.labels)
   );
 }
@@ -52,7 +55,7 @@ export async function settledListing(
   read: () => Promise<Listing>,
   options: ListingOptions,
 ): Promise<{labels: readonly string[]; listed: boolean}> {
-  let last: Listing = {labels: [], focused: undefined};
+  let last: Listing = {labels: [], focused: undefined, inputHeld: true};
   let steady = 0;
   for (let reads = 0; reads < options.maxReads; reads += 1) {
     await options.pause();
