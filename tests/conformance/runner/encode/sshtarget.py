@@ -97,10 +97,19 @@ class kitlib:
 
 
 class units:
-    """The run's agents: each a process of its own session, its pid in the plugin's state folder."""
+    """The run's agents: each a process of its own session, its pid and start time in the plugin's state folder."""
     @staticmethod
     def pid_file(unit):
         return os.path.join(lab_dir("sshtarget"), "units", f"{unit}.pid")
+
+    @staticmethod
+    def started(pid):
+        """When process `pid` started (the 22nd field of /proc/<pid>/stat, in clock ticks since boot), or None."""
+        try:
+            with open(f"/proc/{pid}/stat") as fh:
+                return fh.read().rpartition(")")[2].split()[19]
+        except (OSError, IndexError):
+            return None
 
     @staticmethod
     def start(unit, argv, env, cwd):
@@ -108,16 +117,24 @@ class units:
         p = subprocess.Popen(argv, env=env, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL, start_new_session=True)
         with open(units.pid_file(unit), "w") as fh:
-            fh.write(str(p.pid))
+            fh.write(f"{p.pid} {units.started(p.pid)}")
 
     @staticmethod
     def stop(unit):
+        """Ends the unit's session, only while its pid is still the process that was started: a pid the system gave
+        to another process since, or a file that holds no pid and start time, kills nothing and is removed."""
         try:
             with open(units.pid_file(unit)) as fh:
-                pid = int(fh.read())
-        except (OSError, ValueError):
+                text = fh.read()
+        except OSError:
             return
-        for sig, rounds in ((signal.SIGTERM, 50), (signal.SIGKILL, 25)):
+        try:
+            pid, start = text.split()
+            pid = int(pid)
+            ours = start != "None" and units.started(pid) == start and os.getsid(pid) == pid
+        except (ValueError, OSError):
+            ours = False
+        for sig, rounds in ((signal.SIGTERM, 50), (signal.SIGKILL, 25)) if ours else ():
             try:
                 os.killpg(pid, sig)
             except OSError:
