@@ -107,6 +107,7 @@ async function sceneOf(
       }),
       buildContext: () =>
         Promise.resolve({folder: '/ctx', dispose: () => Promise.resolve()}),
+      fileUriText: posixPath => `uri:${posixPath}`,
       typed: payload => {
         record.push(`read ${payload}`);
         return options.typed ?? true;
@@ -161,6 +162,9 @@ describe('the resolve of a clone in a volume (card containers-151)', () => {
           idLabels: request?.idLabels.map(label =>
             label.replace(volumeName, 'VOLUME'),
           ),
+          formerIdLabels: request?.formerIdLabels?.map(label =>
+            label.replace(volumeName, 'VOLUME'),
+          ),
         },
         named: UNIQUE_NAME.test(volumeName),
         resolution:
@@ -197,6 +201,12 @@ describe('the resolve of a clone in a volume (card containers-151)', () => {
           folder: '/workspaces/r',
           configFile: '/workspaces/r/.devcontainer/devcontainer.json',
           idLabels: [
+            'vsch.local.repository=https://github.com/o/r',
+            'vsch.local.repository.volume=VOLUME',
+            'vsch.local.repository.folder=r',
+            'devcontainer.config_file=uri:/workspaces/r/.devcontainer/devcontainer.json',
+          ],
+          formerIdLabels: [
             'vsch.local.repository=https://github.com/o/r',
             'vsch.local.repository.volume=VOLUME',
             'vsch.local.repository.folder=r',

@@ -92,6 +92,13 @@ the rulings stays here.
     question on remote-oss/remote-containers#34). Rows: `ruling-1591-no-partials` (AC-21), `ruling-1591-no-leftovers`
     (AC-23).
 
+- **"Learn More" in the dialog that says the container doesn't meet the server's requirements opens our own
+  requirements page, and "Open Documentation" opens our own documentation page.**
+  - F-0503 AC-48 has "Learn More" open the reference's old-Linux FAQ and "Open Documentation" its resolve-failed page,
+    both `aka.ms` addresses; the pick and the disconnected status it leaves are the ones the row proves. Ours opens
+    the requirements section of our README and our documentation instead (athena on #892, rulings 2 and 3; R-31, ADR-0008).
+    Rows: `c163-requirements-learn-more`.
+
 - **Add Files..., Add Dev Container Configuration Files... and Open Container Configuration File name a virtual
   folder in a saved workspace as the problem.** In a saved workspace whose first folder is not on the local file
   system, the reference reads the workspace file through that folder and reports "Problems loading workspace file";
@@ -127,6 +134,12 @@ the rulings stays here.
   - F-0409 AC-4 has the label's JSON array end with the resolved `remoteUser`. Ours is the pinned CLI's, so a reader of
     the label doesn't find that entry (athena on #737, 2026-10-19, "acceptable, no pre-pass"; athena on #1609).
     Rows: `ruling-13`.
+
+- **The "Configuring..." terminal is listed by "Terminal: Switch Active Terminal".** F-0415 AC-35 says it is not. The
+  stable extension API has no option that keeps a terminal the user can see out of that picker: `isTransient`,
+  `hideFromUser` followed by `show`, and the editor and panel locations were each measured on the pinned VSCodium, and
+  core lists every terminal it shows. Every other clause of AC-35 holds (athena on #941 and #3614; Editor limitation
+  #3618).
 
 - **When you copy a configuration from the user data folder into the workspace, the copy is made before the question
   "Delete the configuration from the user data folder?", so it stays when you choose Keep.** If the workspace already

@@ -97,7 +97,7 @@ connection_token_usable "$TOKEN_FILE" || { fact cli.tokenInvalid yes; finish Ser
 fact cli.connectionToken "$(cat "$TOKEN_FILE")"
 LOG_FILE=$DATA_DIR/.cli.$COMMIT.log
 (umask 077; printf '' >"$LOG_FILE") || finish ServerFailedToStart
-nohup "$CLI_FILE" command-shell --on-host 127.0.0.1 --on-port 0 --cli-data-dir "$CLI_DATA" --parent-process-id "$PPID" </dev/null >"$LOG_FILE" 2>&1 9>&- &
+nohup "$CLI_FILE" command-shell --on-host 127.0.0.1 --on-port 0 --cli-data-dir "$CLI_DATA" --parent-process-id "$PPID" </dev/null >"$LOG_FILE" 2>&1 3>&- 9>&- &
 CLI_PID=$!
 if sleep 0.2 2>/dev/null; then TICK=0.2; TICKS=$((READY_SECONDS * 5)); else TICK=1; TICKS=$READY_SECONDS; fi
 WAITED=0

@@ -230,8 +230,10 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
     connection: Connection,
     project: string,
   ): Promise<Array<{id: string; service: string}> | undefined> {
+    // The whole ids: the windows tell the helper the ids Docker gives in full, and `docker ps` shortens them without this.
     const result = await ports.runDocker(connection.engine, [
       'ps',
+      '--no-trunc',
       '--filter',
       `label=${PROJECT_LABEL}=${project}`,
       '--format',
@@ -270,9 +272,8 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
 
   /**
    * Kills the running containers of the connection's scope that no other live connection uses, and at the last close of
-   * the project those of the services that earlier closes left running. When another live connection is connected to the
-   * primary service's container (an attach window, or a window on the same primary service), nothing of the scope is
-   * killed and its running services count as skipped. A failure is one line and is not retried.
+   * the project those of the services that earlier closes left running. A container another live connection uses stays
+   * running and is remembered, the primary service's too. A failure is one line and is not retried.
    */
   async function stopComposeScope(
     connection: Connection,
@@ -285,28 +286,6 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
     const memory = `${engineKeyOf(connection.engine)} ${compose.project}`;
     const remembered = skipped.get(memory) ?? new Set<string>();
     const last = lastOfProject(connection, compose);
-    const primaryInUse = running.some(
-      container =>
-        container.service === compose.service &&
-        [...connections.values()].some(
-          other =>
-            other !== connection &&
-            holds(other) &&
-            other.containerId === container.id,
-        ),
-    );
-    if (primaryInUse) {
-      ports.logLine(
-        `the primary service ${compose.service} of ${compose.project} is in use: nothing of its scope is stopped`,
-      );
-      for (const container of running) {
-        if (compose.scope.includes(container.service)) {
-          remembered.add(container.service);
-        }
-      }
-      skipped.set(memory, remembered);
-      return;
-    }
     for (const container of running) {
       const inScope = compose.scope.includes(container.service);
       if (!inScope && !(last && remembered.has(container.service))) {
@@ -345,9 +324,11 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
     connection: Connection,
     attempt: number,
   ): Promise<void> {
+    // The whole id: another window tells the helper the whole ids of its container, and it is compared with this one.
     const result = await ports.runDocker(connection.engine, [
       'ps',
       '-q',
+      '--no-trunc',
       ...identityFilters(connection.identity),
     ]);
     if (result.status !== 0) {

@@ -34,6 +34,7 @@ import {
   toastDetails,
   waitForDialog,
   windowTitle,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
 import {
   connectingOf,
@@ -42,6 +43,8 @@ import {
   slowBuildFolder,
 } from '../windows/sampling.ts';
 import {
+  containerLabel,
+  engineSuffix,
   isPreReloadNotice,
   preReloadNoticeFor,
   largestGapOf,
@@ -133,7 +136,7 @@ async function eventually<Value>(
 describe('F-0408 the connect progress (card containers-53)', function () {
   this.timeout(900_000);
 
-  it('F-0408 AC-1, AC-2, AC-3, AC-5, AC-10, AC-11, AC-12 (p1): a first open with a slow build shows one S087 link toast with no buttons, a suffix only with a determinate bar, nothing for the build, a gap with no toast, and ends clean', async () => {
+  it('F-0401 AC-2, F-0408 AC-1, AC-2, AC-3, AC-5, AC-10, AC-11, AC-12 (p1): a first open with a slow build shows one S087 link toast with no buttons, a suffix only with a determinate bar, nothing for the build, a gap with no toast, and ends clean', async () => {
     const folder = slowBuildFolder('c53-first', 'Progress One');
     const name = await openFolderWindow(folder);
     try {
@@ -242,7 +245,7 @@ describe('F-0408 the connect progress (card containers-53)', function () {
           configuringProgressBrief: configuringSpan <= 3000,
           quietGap: quiet.length >= 1,
           indicator: await statusBarText(name, 'status.host'),
-          title: await windowTitle(name),
+          title: withoutAdministratorMark(await windowTitle(name)),
           containers: (await devContainersOf(folder)).length,
           centreOfThisFeature: centre.filter(text =>
             /^(Connecting|Reading|Configuring) /.test(text),
@@ -267,8 +270,8 @@ describe('F-0408 the connect progress (card containers-53)', function () {
           configuringProgressOnlyAfterToast: true,
           configuringProgressBrief: true,
           quietGap: true,
-          indicator: 'Dev Container: Progress One',
-          title: '[c53-first [Dev Container: Progress One]]',
+          indicator: containerLabel('Progress One'),
+          title: `[c53-first [Dev Container: Progress One${engineSuffix()}]]`,
           containers: 1,
           centreOfThisFeature: [],
         },
@@ -447,7 +450,7 @@ describe('F-0408 the connect progress (card containers-53)', function () {
           restarted: true,
           again: true,
           containers: 1,
-          indicator: 'Dev Container: Progress Reload',
+          indicator: containerLabel('Progress Reload'),
         },
       );
       await closeWindow(name);
