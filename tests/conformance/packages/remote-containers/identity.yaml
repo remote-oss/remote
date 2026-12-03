@@ -9,6 +9,12 @@ reimplementation:
   # job's stand-in host (tools/conformance-server.ts) serves the recorded commit's archives there, and nothing else.
   settings:
     remote.serverDownloadBaseUrl: http://127.0.0.1:28473/server
+  # That server comes under the server licence terms (remote-oss/remote-containers#F-1402), so a fresh profile asks for
+  # their acceptance on its first connect. The replay job writes the entry this build's own store records on "Accept and
+  # Continue" for the editor's product.json (tools/conformance-licence.ts) to the file ENCODE_GLOBAL_STATE names, and
+  # each slot's profile gets it before the editor starts. A case that still meets the modal fails at once, as a setup
+  # error. No case is about the licence terms.
+  global_state: ENCODE_GLOBAL_STATE
   equivalents:
   - ours: https://github.com/remote-oss/remote/blob/main/packages/remote-containers/README.md
     reference: https://aka.ms/vscode-remote/docker

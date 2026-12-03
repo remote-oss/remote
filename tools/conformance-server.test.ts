@@ -10,8 +10,8 @@ import {
 } from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {parse} from 'yaml';
 import {startPinnedHost} from './acceptance-downloads.ts';
+import {packageIdentity, replayWorkflow} from './conformance-files.ts';
 import {
   archiveFile,
   BASE_PATH,
@@ -263,24 +263,10 @@ describe("the conformance replay's server source", function () {
   });
 
   it("#3767: the identity file's server URL is the stand-in host's base URL at the workflow's port, and the workflow's editor commit is the pinned one", () => {
-    const root = path.join(import.meta.dirname, '..');
-    const workflow = readFileSync(
-      path.join(root, '.github', 'workflows', 'conformance.yml'),
-      'utf8',
-    );
-    const identity = parse(
-      readFileSync(
-        path.join(
-          root,
-          'tests',
-          'conformance',
-          'packages',
-          'remote-containers',
-          'identity.yaml',
-        ),
-        'utf8',
-      ),
-    ) as {reimplementation: {settings: Record<string, unknown>}};
+    const workflow = replayWorkflow();
+    const identity = packageIdentity('remote-containers') as {
+      reimplementation: {settings: Record<string, unknown>};
+    };
     const port = /CONFORMANCE_SERVER_PORT: '(?<port>\d+)'/u.exec(workflow)
       ?.groups?.port;
     const commit = /VSCODE_COMMIT: '(?<commit>[0-9a-f]{40})'/u.exec(workflow)

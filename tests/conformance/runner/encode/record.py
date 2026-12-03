@@ -173,6 +173,15 @@ def run_once(case, profile, slot, host, run_id, log=print, out_dir=None, counter
         return _run_once(case, profile, slot, host, run_id, log=log, out_dir=out_dir, counterparts=counterparts)
 
 
+def wait_step(sess, arg):
+    """A `wait` step. A dialog the identity's global state keeps away (remote#3767) ends it at once, as a setup error
+    of the slot: never the case's own failure."""
+    res = sess.wait(arg["until"], arg["timeout"])
+    if res.get("setup"):
+        raise provision.ProvisionError(res["error"])
+    return res
+
+
 def _run_once(case, profile, slot, host, run_id, log=print, out_dir=None, counterparts=False):
     """One provisioned run of a case. Returns the transcript, also written to <recordings>/<case-id>/ (or out_dir)."""
     t0 = time.time()
@@ -187,6 +196,7 @@ def _run_once(case, profile, slot, host, run_id, log=print, out_dir=None, counte
         sess = driver.Session(slot, host, run.ph, docker=run.docker, known_names=known, log=log, run_target=run.run_target())
         sess.user_settings = lambda keys: run.read_user_settings(keys)
         sess.client_listeners = lambda holder=None, address=None: run.client_listeners(holder, address)
+        sess.setup_dialog = (getattr(run, "global_state", None) or {}).get("dialog")
         sess.mark_urls()   # opened_urls counts from here: this case's URLs only
         run.start_window()
         run.ready(sess)
@@ -201,7 +211,7 @@ def _run_once(case, profile, slot, host, run_id, log=print, out_dir=None, counte
             if missing:
                 res = {"ok": False, "error": f"unbound {missing}: no earlier observe bound them"}
             elif verb == "wait":
-                res = sess.wait(arg["until"], arg["timeout"])
+                res = wait_step(sess, arg)
             elif verb == "observe":
                 obs = sess.observe(arg["what"])
                 tr["observations"][arg["id"]] = obs
@@ -569,6 +579,8 @@ def replay_case(path, host, slot, result_path, log=print):
             read = identity_keys_read(case.get("expect") or {}, added)
             if read:
                 res["reads_identity_settings"] = read
+        if (tr.get("provision") or {}).get("global_state"):   # the identity's global state the slot got (remote#3767)
+            res["global_state"] = tr["provision"]["global_state"]
         if tr["failure"]:
             res.update(result="fail", reason="step failed: " + str(tr["failure"].get("error"))[:300])
         else:

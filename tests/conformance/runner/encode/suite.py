@@ -11,7 +11,8 @@ Each selected case runs once in its profile (same provisioning as record.py) and
   not-applicable  the case's profile is not available on any host given (or the case has no recording yet)
   not-comparable  the case was recorded under a newer normalization version than this runner's: never a pass or a
                   fail, and the run exits 1 while any case is not-comparable (the runner needs a sync)
-plus summary.json (counts, per-case result, timing). Exit 0 when every applicable case passed.
+plus summary.json (counts, per-case result, timing). Exit 0 when every applicable case passed; exit 2, before any case
+runs, when the global state the package's identity names (reimplementation.global_state) is missing or malformed.
 A result also names the settings the package's identity gave the slot (identity_settings, identity.yaml's
 reimplementation.settings): they are never compared, and a case whose expect reads one through user_settings is flagged
 (reads_identity_settings) in the result, the summary and the table.
@@ -23,6 +24,7 @@ import os
 import sys
 
 import caselib
+import provision
 import record_batch
 import redact
 

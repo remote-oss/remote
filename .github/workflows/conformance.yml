@@ -166,9 +166,9 @@ jobs:
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
             sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
           fi
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: .node-version
+      # the workspace's own packages, for tools/conformance-licence.ts (below)
+      - uses: ./.github/actions/setup-pnpm
+      - run: pnpm install --frozen-lockfile
       - name: The runner's driver dependencies
         run: |
           for folder in tests/conformance/runner/*/; do
@@ -241,6 +241,17 @@ jobs:
           done
           cat "$RUNNER_TEMP/server-host.out"
           grep -q '^serving ' "$RUNNER_TEMP/server-host.out"
+      # The stand-in host's server comes under the server licence terms, so a fresh profile asks for their acceptance on
+      # its first connect. The package's identity file names ENCODE_GLOBAL_STATE: the entry this commit's own store
+      # records on "Accept and Continue" for the editor's product.json, which the runner puts in each slot's profile
+      # before the editor starts; a case that still meets the modal fails at once, as a setup error (#3767).
+      - name: The licence acceptance this build stores, for the editor's product.json
+        run: |
+          editor=$(dirname "$(realpath "${ENCODE_VSCODE:-/usr/share/code/code}")")
+          file="$CONFORMANCE_WORK/global-state.json"
+          node tools/conformance-licence.ts "$editor/resources/app/product.json" > "$file"
+          cat "$file"
+          echo "ENCODE_GLOBAL_STATE=$file" >> "$GITHUB_ENV"
       - name: Replay this shard's cases
         run: |
           vsix=$(realpath vsix/*.vsix)

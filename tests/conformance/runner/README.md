@@ -113,6 +113,12 @@ ENCODE_EXTENSION=/path/to/your-extension.vsix bin/conformance run --feature F-02
 - **Texts your build shows by a standing rule.** `reimplementation.equivalents` in the identity file lists
   `{ours, reference, why}`: where your build shows `ours` (such as its own help link) and the reference shows
   `reference`, an observed `ours` is read as `reference` before any other normalization. `why` names the rule.
+- **State your build needs before the editor starts.** `reimplementation.global_state` in the identity file names an
+  environment variable. Before any case runs, the runner reads the file that variable names:
+  `{"entries": {...}, "dialog": "..."}`. Each slot's profile gets `entries` in your extension's own global state (the
+  record the editor keeps for `reimplementation.extension_id`) before the editor starts, and a result names their keys
+  (`global_state`). A `wait` that sees a dialog holding the `dialog` text fails the case at once, as a setup error: the
+  entries did not take. A missing or malformed file stops the run before any case, with exit status 2.
 - **Command lines are not compared.** Any command line shown on screen is replaced by `<docker command>`
   (`redact.py`). A case asserts the message around it and that a command is named, never the command's construction.
 

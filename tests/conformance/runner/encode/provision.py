@@ -180,6 +180,42 @@ def reimplementation_settings():
     return dict(settings)
 
 
+GLOBAL_STATE_FIELDS = {"entries", "dialog"}
+
+
+def global_state_of(reimplementation, environ):
+    """identity.yaml's reimplementation.global_state (remote#3767), the name of the environment variable whose file holds
+    {entries, dialog}: entries the build under test needs in its own global state before the editor starts, and a text
+    of the dialog it shows when they did not take. Returns None when the identity names none, else {extension, entries,
+    dialog}. A file the identity names that is missing or malformed is a ProvisionError, never a default."""
+    name = reimplementation.get("global_state")
+    if name is None:
+        return None
+    if not isinstance(name, str) or not name:
+        raise ProvisionError("identity.yaml: reimplementation.global_state is not the name of an environment variable")
+    extension = reimplementation.get("extension_id")
+    if not isinstance(extension, str) or not extension:
+        raise ProvisionError("identity.yaml: reimplementation.global_state needs reimplementation.extension_id")
+    path = environ.get(name)
+    if not path:
+        raise ProvisionError(f"identity.yaml: reimplementation.global_state: {name} names no file")
+    try:
+        with open(path, encoding="utf-8") as f:
+            seed = json.load(f)
+    except (OSError, ValueError) as e:
+        raise ProvisionError(f"{name}: {e}")
+    entries = seed.get("entries") if isinstance(seed, dict) else None
+    if not (isinstance(seed, dict) and set(seed) == GLOBAL_STATE_FIELDS and isinstance(entries, dict) and entries
+            and all(isinstance(key, str) and key for key in entries) and isinstance(seed["dialog"], str) and seed["dialog"]):
+        raise ProvisionError(f"{name}: {path} is not {{entries: a mapping of state keys to values, dialog: a text}}")
+    return {"extension": extension, "entries": entries, "dialog": seed["dialog"]}
+
+
+def reimplementation_global_state():
+    """The global state a replaying runner's slots get (global_state_of); a slot of the kit gets none."""
+    return global_state_of(fixture.normalize.identity_config().get("reimplementation") or {}, os.environ)
+
+
 LAB_DEBUGGING_PORT = 9222   # lab-code starts each slot's editor with --remote-debugging-port=9222+slot
 
 
@@ -355,6 +391,7 @@ class Run:
         if fx.get("client_ports"):
             self.provision_client_ports(fx["client_ports"])
         extra = self.provision_settings(settings_path, fx)
+        self.provision_global_state()
         ids = []
         # An SSH window needs the Remote - SSH extensions: a profile that names nothing besides the extension under test
         # gets the companions too
@@ -602,6 +639,27 @@ class Run:
                  "a={k: x for k, x in v.items() if k not in d}; d.update(a); json.dump(d, open(p,'w'), indent=2); "
                  "print(json.dumps(a))")
         return json.loads(self.sh(["python3", "-c", merge, path], input=json.dumps(values), check=True).stdout)
+
+    def provision_global_state(self):
+        """The identity's global state (remote#3767), over the profile snapshot and before the editor starts: its entries
+        go into the record the editor keeps for the extension under test, and their keys are recorded with the run. A
+        wait fails at once on its dialog (record.py)."""
+        self.global_state = reimplementation_global_state()
+        if self.global_state:
+            self.write_global_state(f"{self.slot_dir}/user-data/User/globalStorage/state.vscdb",
+                                    self.global_state["extension"], self.global_state["entries"])
+            self.info["global_state"] = sorted(self.global_state["entries"])
+
+    def write_global_state(self, path, extension, entries):
+        """Merge `entries` into the record the editor keeps for `extension` in the state database at `path`, which is
+        made when the snapshot has none; an entry replaces the record's own of the same key."""
+        merge = ("import json,os,sqlite3,sys; p,x=sys.argv[1:3]; v=json.loads(sys.stdin.read()); "
+                 "os.makedirs(os.path.dirname(p),exist_ok=True); db=sqlite3.connect(p); "
+                 "db.execute('CREATE TABLE IF NOT EXISTS ItemTable (key TEXT UNIQUE ON CONFLICT REPLACE, value BLOB)'); "
+                 "r=db.execute('SELECT value FROM ItemTable WHERE key = ?',(x,)).fetchone(); d=json.loads(r[0]) if r else {}; "
+                 "d.update(v); db.execute('INSERT INTO ItemTable (key, value) VALUES (?, ?)',(x,json.dumps(d))); "
+                 "db.commit(); db.close()")
+        self.sh(["python3", "-c", merge, path, extension], input=json.dumps(entries), check=True)
 
     def workspace_fixture(self, fx):
         """Extract the case's workspace fixture (fixture.workspace_fixture, pinned <name>@<sha12>) into the case folder:
