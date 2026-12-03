@@ -706,6 +706,65 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
     }
   });
 
+  it('F-0419 AC-43 (c43-recover): after the colliding mounts entry is taken out of devcontainer.json, Reopen in Container connects with the vscode volume at /vscode and the container is still running 30 s later', async () => {
+    await noCollisionVolumes('c53v-recover');
+    const folder = devContainerFolder('c53v-recover', {
+      name: 'Recover',
+      mounts: ['source=c53v-recover,target=/vscode/data,type=volume'],
+    });
+    const name = await openFolderWindow(folder);
+    try {
+      await startInWindow(name, 'remote-containers.reopenInContainer');
+      await collisionOf(name, folder);
+      await answerDialog(name, 'Edit devcontainer.json Locally');
+      await waitFor(
+        'the configuration file to be open in a local window',
+        async () =>
+          (await activeEditorOf(name).catch(() => null)) ===
+          path.join(folder, '.devcontainer', 'devcontainer.json'),
+        60_000,
+      );
+      devContainerFolder('c53v-recover', {name: 'Recover'});
+      await reopenInContainer(name);
+      const [containerId = ''] = await devContainersOf(folder);
+      async function mounted(): Promise<boolean> {
+        const mounts = JSON.parse(
+          await docker('inspect', '-f', '{{json .Mounts}}', containerId),
+        ) as Array<{Destination: string}>;
+        return mounts.some(mount => mount.Destination === '/vscode');
+      }
+      const atConnect = {
+        remote: (await windowState(name)).remoteName,
+        volume: await mounted(),
+      };
+      await new Promise(resolve => setTimeout(resolve, 30_000));
+      const status = await docker(
+        'inspect',
+        '-f',
+        '{{.State.Status}}',
+        containerId,
+      );
+      deepStrictEqual(
+        {
+          atConnect,
+          status: status.trim(),
+          containers: await devContainersOf(folder),
+        },
+        {
+          atConnect: {remote: 'dev-container', volume: true},
+          status: 'running',
+          containers: [containerId],
+        },
+      );
+    } finally {
+      await closeWindow(name).catch(() => undefined);
+      await removeContainers(folder);
+      await docker('volume', 'rm', '--force', 'c53v-recover').catch(
+        () => undefined,
+      );
+    }
+  });
+
   it('F-0419 AC-14 (c14-cache): a mounts entry that names the vscode volume at /cache is no collision: the container connects with the volume at /vscode and at /cache', async () => {
     await noVscodeVolume();
     const folder = devContainerFolder('c53v-cache', {
