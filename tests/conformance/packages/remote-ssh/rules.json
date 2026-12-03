@@ -220,6 +220,24 @@
    "reference": "Opening Remote...",
    "ours": "alert  Disconnected from SSH: ${SSH_HOST}",
    "why": "ruling-1985-forwarding-fails: ours fails at once instead of waiting for port forwarding, so no waiting progress and the indicator is the disconnected label (F-2304 AC-24, AC-35 notes: reference data, not a requirement); the indicator's host follows remote-ssh#60. athena on #3785 (issuecomment-7380350988; 2026-12-03 13:48Z and 13:50Z, on issuecomment-7380452913)"
+  },
+  {
+   "case": "F-2304-AC14-2",
+   "rule": "reference-only",
+   "why": "an empty Enter in the reference's host-key box has no counterpart on our fingerprint pick (F-2305 §6.1 [adaptation]); our own rows cover the pick's answers. athena on #3785 (issuecomment-7380350988; 2026-12-03 13:50Z, on issuecomment-7380452913)"
   }
- ]
+ ],
+ "HOST_KEY_PROMPT": {
+  "box": {
+   "placeholder": " The authenticity of host '${SSH_TARGET_ADDR} (${SSH_TARGET_ADDR})' can't be established.\nED25519 key fingerprint is: ${SSH_TARGET_FINGERPRINT}\nThis key is not known by any other names.\nAre you sure you want to continue connecting (yes/no/[fingerprint])? ",
+   "message": "Press 'Enter' to confirm your input or 'Escape' to cancel"
+  },
+  "pick": {
+   "title": "\"${SSH_HOST}\" has fingerprint \"${SSH_TARGET_FINGERPRINT}\".",
+   "placeholder": "Are you sure you want to continue?"
+  },
+  "yes": "Continue",
+  "escape": "Cancel",
+  "why": "F-2305 §6.1 [adaptation]: the reimplementation shows the same fingerprint pick for the OpenSSH 10 wording '<TYPE> key fingerprint is: <FP>' where the reference shows its masked box; a typed yes is Continue and Escape is Cancel, for the same host and fingerprint. athena on #3785 (issuecomment-7380350988; 2026-12-03 13:50Z, on issuecomment-7380452913)"
+ }
 }
