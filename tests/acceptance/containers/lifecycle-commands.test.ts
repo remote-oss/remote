@@ -1,6 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
-import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
+import {mkdirSync, readFileSync, statSync, writeFileSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {promisify} from 'node:util';
@@ -80,17 +80,28 @@ function hostFile(folder: string, fileName: string): string {
   }
 }
 
+/** Whether `fileName` exists in `folder` on the host. */
+function hostFileExists(folder: string, fileName: string): boolean {
+  try {
+    statSync(path.join(folder, fileName));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 describe('F-0415 the command forms, the failures and the metadata (card containers-44)', function () {
   this.timeout(900_000);
 
-  it('F-0415 AC-1 (c1): initializeCommand in its string, array and object forms runs on the host in the local folder, under the host’s name and user', async () => {
+  it('F-0415 AC-1 (c1): initializeCommand in its string, array and object forms runs on the host before the container is created, in the local folder, under the host’s name and user', async () => {
     const whoCommand = 'echo "$(hostname) $(id -un)" > init-who';
     const forms: Array<[string, unknown]> = [
       ['c44-init-string', whoCommand],
       ['c44-init-array', ['sh', '-c', whoCommand]],
       ['c44-init-object', {first: whoCommand}],
     ];
-    const seen: string[] = [];
+    const expected = `${os.hostname()} ${os.userInfo().username}`;
+    const seen: Array<[string, string]> = [];
     for (const [folderName, command] of forms) {
       const folder = devContainerFolder(folderName, {
         name: folderName,
@@ -98,15 +109,33 @@ describe('F-0415 the command forms, the failures and the metadata (card containe
       });
       try {
         const name = await openFolderWindow(folder);
+        const atCreation: string[] = [];
+        const watcher = waitFor(
+          `the host file of ${folderName} to be read once the container appears`,
+          async () => {
+            if (
+              atCreation.length === 0 &&
+              (await devContainersOf(folder)).length > 0
+            ) {
+              atCreation.push(hostFile(folder, 'init-who').trim());
+            }
+            return atCreation.length > 0 && atCreation[0] !== '';
+          },
+          180_000,
+        );
         await reopenInContainer(name);
-        seen.push(hostFile(folder, 'init-who').trim());
+        await watcher;
+        seen.push([hostFile(folder, 'init-who').trim(), atCreation[0] ?? '']);
         await closeWindow(name);
       } finally {
         await removeContainers(folder);
       }
     }
-    const expected = `${os.hostname()} ${os.userInfo().username}`;
-    deepStrictEqual(seen, [expected, expected, expected]);
+    deepStrictEqual(seen, [
+      [expected, expected],
+      [expected, expected],
+      [expected, expected],
+    ]);
   });
 
   it('F-0415 AC-10 (c10): Rebuild Container runs all six commands again on the new container', async () => {
@@ -359,6 +388,8 @@ describe('F-0415 the command forms, the failures and the metadata (card containe
       onCreateCommand: 'echo create ${containerWorkspaceFolder}',
       updateContentCommand: ['echo', 'update'],
       postCreateCommand: {first: 'echo one', second: ['echo', 'two']},
+      postStartCommand: 'echo start',
+      postAttachCommand: ['echo', 'attach'],
     });
     try {
       const name = await openFolderWindow(folder);
@@ -382,12 +413,16 @@ describe('F-0415 the command forms, the failures and the metadata (card containe
           onCreateCommand: commandsOf('onCreateCommand'),
           updateContentCommand: commandsOf('updateContentCommand'),
           postCreateCommand: commandsOf('postCreateCommand'),
+          postStartCommand: commandsOf('postStartCommand'),
+          postAttachCommand: commandsOf('postAttachCommand'),
           initializeCommand: 'initializeCommand' in merged,
         },
         {
           onCreateCommand: 'echo create ${containerWorkspaceFolder}',
           updateContentCommand: ['echo', 'update'],
           postCreateCommand: {first: 'echo one', second: ['echo', 'two']},
+          postStartCommand: 'echo start',
+          postAttachCommand: ['echo', 'attach'],
           initializeCommand: false,
         },
       );
@@ -590,15 +625,22 @@ describe('F-0415 the command forms, the failures and the metadata (card containe
     }
   });
 
-  it('F-0415 AC-31 (c31): a string command runs through /bin/sh and an array command runs its program with no shell', async () => {
+  it('F-0415 AC-31 (c31): a string command runs through /bin/sh and an array command runs its program with no shell, on the host and in the container', async () => {
     const zero = 'echo "$0" > .c44-zero';
     const folder = devContainerFolder('c44-shell-forms', {
       name: 'Shell Forms',
-      initializeCommand: 'echo "$0" > init-zero',
+      initializeCommand: {
+        shell: 'echo "$0" > init-zero',
+        direct: ['touch', 'literal*hoststar'],
+      },
       onCreateCommand: zero,
       updateContentCommand: ['touch', 'literal*star'],
       postCreateCommand: mark('postCreate'),
     });
+    // A file matching each pattern is planted, so a run through a shell expands the glob onto it and a
+    // literal-named file can exist only under a run without a shell.
+    writeFileSync(path.join(folder, 'literalXhoststar'), '');
+    writeFileSync(path.join(folder, 'literalXstar'), '');
     try {
       const name = await openFolderWindow(folder);
       await reopenInContainer(name);
@@ -616,8 +658,13 @@ describe('F-0415 the command forms, the failures and the metadata (card containe
       ).trim();
       await closeWindow(name);
       deepStrictEqual(
-        {host: hostFile(folder, 'init-zero').trim(), inside, literal},
-        {host: '/bin/sh', inside: '/bin/sh', literal: '1'},
+        {
+          host: hostFile(folder, 'init-zero').trim(),
+          hostArray: hostFileExists(folder, 'literal*hoststar'),
+          inside,
+          literal,
+        },
+        {host: '/bin/sh', hostArray: true, inside: '/bin/sh', literal: '1'},
       );
     } finally {
       await removeContainers(folder);
