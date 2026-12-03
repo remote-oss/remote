@@ -49,6 +49,7 @@ export async function started(
   name: string,
   group: string,
   image = variable('HARNESS_DEVCONTAINER_IMAGE'),
+  extra: readonly string[] = [],
 ): Promise<string> {
   return docker(
     'run',
@@ -58,6 +59,7 @@ export async function started(
     ...runLabelArguments(),
     '--label',
     `${GROUP}=${group}`,
+    ...extra,
     image,
     'sleep',
     'infinity',

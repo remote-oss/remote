@@ -4,6 +4,7 @@ import path from 'node:path';
 import {
   attachedWindow,
   attachFileOf,
+  docker,
   listingOnly,
   removeGroup,
   started,
@@ -25,12 +26,16 @@ import {
   rememberPage,
   rowInlineActions,
   rowMenuAction,
+  titleActions,
   statusBarText,
   waitForDialog,
   answerDialog,
 } from '../windows/renderer.ts';
 
 const ATTACH_ITEMS = ['Attach in Current Window', 'Attach in New Window'];
+
+/** The name of the Details view. */
+const DETAILS_VIEW = 'Details (Containers)';
 
 /** A little more than the shutdown helper's grace after the last window closed (F-0417). */
 const SHUTDOWN_GRACE_MILLISECONDS = 15_000;
@@ -69,8 +74,12 @@ describe('The views of attached containers (card containers-165, #2032)', functi
   });
 
   /** Starts the container `name` of group `group` and lists only it, in the view and in the picker. */
-  async function listed(name: string, group: string): Promise<void> {
-    await started(name, group);
+  async function listed(
+    name: string,
+    group: string,
+    extra: readonly string[] = [],
+  ): Promise<void> {
+    await started(name, group, variable('HARNESS_DEVCONTAINER_IMAGE'), extra);
     await setUserSetting('dev.containers.dockerPath', listingOnly(name, group));
   }
 
@@ -213,6 +222,36 @@ describe('The views of attached containers (card containers-165, #2032)', functi
       );
     } finally {
       await removeGroup('stop');
+    }
+  });
+
+  it('F-0903 AC-4 (c165-details): the Details view of an attached container with no configuration lists only its name and image as attributes, its own mounts, and a toolbar without Rebuild Container', async () => {
+    const name = 'c165-details';
+    try {
+      await listed(name, 'details', ['--volume', 'c165-details-data:/data']);
+      const attached = await attachedWindow(name);
+      windows.push(attached);
+      const rows = await rowsOfOpenedView(
+        attached,
+        shown => shown.some(each => each.label === 'Mounts'),
+        120_000,
+        false,
+        DETAILS_VIEW,
+      );
+      const toolbar = await titleActions(attached, DETAILS_VIEW);
+      deepStrictEqual(
+        [
+          rows.map(each => [each.label, each.description]),
+          toolbar.includes('Rebuild Container'),
+          toolbar.includes('Attach in New Window'),
+        ],
+        [[], false, true],
+      );
+    } finally {
+      await removeGroup('details');
+      await docker('volume', 'rm', '--force', 'c165-details-data').catch(
+        () => undefined,
+      );
     }
   });
 });
