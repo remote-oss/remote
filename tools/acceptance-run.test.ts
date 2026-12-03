@@ -21,6 +21,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {
   acceptanceRunId,
+  aptFetchLinesOf,
   buildDevContainerImage,
   cleanPodmanRun,
   cleanRun,
@@ -42,6 +43,7 @@ import {
 } from './acceptance-run.ts';
 import {
   checked,
+  checkedResult,
   type CommandResult,
   type CommandRunner,
   runCommand,
@@ -59,8 +61,8 @@ interface RecordedCall {
 /** A scripted CommandRunner: it records each call and answers from a list of results, one per call. */
 interface ScriptedCommands {
   readonly calls: RecordedCall[];
-  /** Queues a successful answer with the given standard output. */
-  passes(stdout?: string): void;
+  /** Queues a successful answer with the given standard output and error. */
+  passes(stdout?: string, stderr?: string): void;
   /** Queues a failed answer with the given status and standard error. */
   fails(status: number, stderr: string): void;
   /** The arguments of the calls made to one program, in order. */
@@ -90,8 +92,8 @@ function scriptedCommands(): ScriptedCommands & CommandRunner {
     return answer;
   }
 
-  function passes(stdout = ''): void {
-    script.push({status: 0, stdout, stderr: ''});
+  function passes(stdout = '', stderr = ''): void {
+    script.push({status: 0, stdout, stderr});
   }
 
   function fails(status: number, stderr: string): void {
@@ -232,6 +234,54 @@ describe('checked (card tooling-10)', () => {
   });
 });
 
+describe('checkedResult (#3536)', () => {
+  it('gives the standard output and error of a command that succeeded', () => {
+    const scripted = scriptedCommands();
+    scripted.passes('out\n', 'progress\n');
+    deepStrictEqual(checkedResult(scripted, 'docker', ['build']), {
+      status: 0,
+      stdout: 'out\n',
+      stderr: 'progress\n',
+    });
+  });
+});
+
+/** A host build's plain progress on standard error, its apt step on the runner's mirror after two failed attempts. */
+const APT_FETCH_BUILD = [
+  '#1 [internal] load build definition from Dockerfile',
+  '#8 [stage-0 3/6] RUN apt-fetch openssh-server openssh-client',
+  '#8 0.214 apt-fetch: the Ubuntu sources point at http://azure.archive.ubuntu.com/ubuntu',
+  '#8 0.402 Hit:1 http://azure.archive.ubuntu.com/ubuntu resolute InRelease',
+  '#8 20.13 apt-fetch: attempt 1 failed; the next in 15 s\r',
+  '#8 95.7 apt-fetch: attempt 2 failed; the next in 60 s',
+  '#8 DONE 158.3s',
+  '',
+].join('\n');
+
+describe('aptFetchLinesOf (#3536)', () => {
+  it('takes the apt-fetch lines of a plain-progress build, the mirror and the failed attempts, in order', () => {
+    deepStrictEqual(aptFetchLinesOf(APT_FETCH_BUILD), [
+      'apt-fetch: the Ubuntu sources point at http://azure.archive.ubuntu.com/ubuntu',
+      'apt-fetch: attempt 1 failed; the next in 15 s',
+      'apt-fetch: attempt 2 failed; the next in 60 s',
+    ]);
+  });
+
+  it('takes none from a cached step, the step that names the command, or a line without the step prefix at its start', () => {
+    deepStrictEqual(
+      aptFetchLinesOf(
+        [
+          '#8 [stage-0 3/6] RUN apt-fetch openssh-server',
+          '#8 CACHED',
+          'apt-fetch: the Ubuntu sources point at http://azure.archive.ubuntu.com/ubuntu',
+          'echo #8 0.214 apt-fetch: the Ubuntu sources point at http://azure.archive.ubuntu.com/ubuntu',
+        ].join('\n'),
+      ),
+      [],
+    );
+  });
+});
+
 /** The scripted commands of a successful start: build, key, run, the range inside, port. */
 function startingCommands(): ScriptedCommands & CommandRunner {
   const scripted = scriptedCommands();
@@ -294,6 +344,7 @@ describe('startHostContainer (card tooling-10)', () => {
             keyFile: path.join(runFolder, 'id_ed25519'),
             passwordFile: path.join(runFolder, 'password'),
             totpFile: path.join(runFolder, 'totp-secret'),
+            aptFetchLines: [],
           },
           build: [
             [
@@ -473,6 +524,29 @@ describe('the Ubuntu host (card tooling-70)', () => {
         'remote-oss-acceptance-host:77-2-ubuntu-26.04',
       ],
     );
+  });
+
+  it("gives the apt-fetch lines its image's build printed on standard error (#3536)", () => {
+    const runFolder = mkdtempSync(path.join(tmpdir(), 'acceptance-run-'));
+    try {
+      const scripted = scriptedCommands();
+      scripted.passes('', APT_FETCH_BUILD); // docker build
+      scripted.passes(); // ssh-keygen
+      scripted.passes('c456\n'); // docker run
+      scripted.passes('47000\t60999\n'); // docker exec: the range inside
+      scripted.passes('127.0.0.1:49154\n'); // docker port
+      const ubuntu = startHostContainer(
+        scripted,
+        '/root',
+        RUN_ID,
+        runFolder,
+        [],
+        'ubuntu-26.04',
+      );
+      deepStrictEqual(ubuntu.aptFetchLines, aptFetchLinesOf(APT_FETCH_BUILD));
+    } finally {
+      rmSync(runFolder, {recursive: true, force: true});
+    }
   });
 });
 

@@ -143,6 +143,16 @@ describe('the container connector: the connect (card containers-08)', () => {
     );
   });
 
+  it('F-0416 AC-41: a folder asks for its container with no default for the account id update, so the CLI keeps its own', async () => {
+    const scene = sceneOf();
+    scene.candidates = [{file: '/work/proj/.devcontainer/devcontainer.json'}];
+    await scene.connector.connect(inputOf(LEGACY));
+    deepStrictEqual(
+      scene.prepared.map(request => 'updateRemoteUserUidDefault' in request),
+      [false],
+    );
+  });
+
   it('F-0501 AC-7: a legacy payload whose folder has several configurations takes the first and logs the choice', async () => {
     const scene = sceneOf();
     scene.candidates = [
@@ -1318,7 +1328,7 @@ describe('the container connector: the connect (card containers-08)', () => {
     );
   });
 
-  it('F-0408 AC-14: a container whose outcome carries the configuration up read takes its merged part from it, with no read of its own', async () => {
+  it('contracts §2 step 3: a container whose outcome carries the configuration up read takes its merged part from it, with no read of its own', async () => {
     const scene = sceneOf();
     scene.defaultExtensions = ['c.d'];
     scene.outcome = {

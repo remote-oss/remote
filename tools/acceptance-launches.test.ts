@@ -34,6 +34,7 @@ import {
   withRunTokens,
 } from './acceptance-launches.ts';
 import {chosenLaunches} from './acceptance.ts';
+import {browserFolderOf, withBrowserStandIn} from './browser-stand-in.ts';
 import {HOST_EPHEMERAL_RANGE} from './acceptance-run.ts';
 import {UPDATE_SERVICE_NAME} from './acceptance-downloads.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
@@ -76,7 +77,7 @@ function publisherBreaches(
       JSON.stringify(launch).includes(host),
     );
     const genuine = launchGroupOf(launch) === 'genuine';
-    const settings = settingsOfLaunch(launch) ?? {};
+    const settings = settingsOfLaunch(launch);
     return [
       ...(named.length > 0 && launch.publisherDownloads !== true
         ? [`${launch.label} names ${named.join(', ')}`]
@@ -218,6 +219,98 @@ const CONTAINERS_LAUNCHES = [
 ];
 
 describe('the launches of the VSCodium run', () => {
+  it('#2829 (reading-2829-terminal-renderer): every launch has the terminal drawn by core’s DOM renderer, unless its own settings say another, which stays', () => {
+    const launches = launchesOf(REPOSITORY_ROOT);
+    const first = launches[0];
+    if (first === undefined) {
+      throw new Error('the table has no launch');
+    }
+    const own: Launch = {
+      ...first,
+      settings: {'terminal.integrated.gpuAcceleration': 'on'},
+    };
+    deepStrictEqual(
+      [
+        launches.filter(
+          launch =>
+            settingsOfLaunch(launch)['terminal.integrated.gpuAcceleration'] !==
+            'off',
+        ).length,
+        settingsOfLaunch(own)['terminal.integrated.gpuAcceleration'],
+      ],
+      [0, 'on'],
+    );
+  });
+
+  it('#3545: on macOS and Windows every launch has the recording browser named as the editor’s external browser, unless its own settings name another; on Linux none has the key', () => {
+    const launches = launchesOf(REPOSITORY_ROOT);
+    const first = launches[0];
+    if (first === undefined) {
+      throw new Error('the table has no launch');
+    }
+    const own: Launch = {
+      ...first,
+      settings: {'workbench.externalBrowser': 'chrome'},
+    };
+    deepStrictEqual(
+      [
+        launches.filter(
+          launch =>
+            settingsOfLaunch(launch, 'darwin')['workbench.externalBrowser'] !==
+              'acceptance-browser' &&
+            launch.settings?.['workbench.externalBrowser'] === undefined,
+        ).length,
+        settingsOfLaunch(own, 'darwin')['workbench.externalBrowser'],
+        launches.filter(
+          launch =>
+            settingsOfLaunch(launch, 'win32')['workbench.externalBrowser'] !==
+              'acceptance-browser' &&
+            launch.settings?.['workbench.externalBrowser'] === undefined,
+        ).length,
+        launches.filter(
+          launch =>
+            settingsOfLaunch(launch, 'linux')['workbench.externalBrowser'] !==
+            undefined,
+        ).length,
+      ],
+      [0, 'chrome', 0, 0],
+    );
+  });
+
+  it('#3545: a launch that puts folders of its own first on its PATH keeps them first, the recording browser after them and before the run’s search path', () => {
+    const search = '/usr/bin';
+    const folder = browserFolderOf('/run');
+    const launches = launchesOf(REPOSITORY_ROOT).filter(
+      launch => launch.environment?.PATH !== undefined,
+    );
+    const broken = launches.flatMap(launch => {
+      const own = withRunTokens(launch.environment, '/run', search)?.PATH ?? '';
+      const entries = own
+        .split(path.delimiter)
+        .filter(entry => entry !== search);
+      const made =
+        withBrowserStandIn(
+          withRunTokens(launch.environment, '/run', search),
+          '/run',
+          search,
+        ).PATH?.split(path.delimiter) ?? [];
+      const expected = entries.includes(folder)
+        ? entries
+        : [...entries, folder];
+      return made.slice(0, expected.length).join('|') === expected.join('|')
+        ? []
+        : [launch.label];
+    });
+    deepStrictEqual(
+      [
+        launches.length > 5,
+        launches.some(launch => launch.label === 'containers-ports'),
+        broken,
+      ],
+      [true, true, []],
+    );
+  });
+
   it('tooling-53: every launch has one group from the table, and every group has a launch', () => {
     const launches = launchesOf(REPOSITORY_ROOT);
     function groupOf(label: string): string {
@@ -1109,12 +1202,12 @@ describe('the launches of the VSCodium run', () => {
           .filter(launch => launch.engine === undefined)
           .every(
             launch =>
-              settingsOfLaunch(launch)?.['dev.containers.dockerPath'] ===
+              settingsOfLaunch(launch)['dev.containers.dockerPath'] ===
               undefined,
           ),
         podman === undefined
           ? undefined
-          : settingsOfLaunch(podman)?.['dev.containers.dockerPath'],
+          : settingsOfLaunch(podman)['dev.containers.dockerPath'],
         launches.find(launch => launch.label === 'containers-a')?.settings?.[
           'dev.containers.dockerPath'
         ],
@@ -1363,7 +1456,7 @@ describe('the launches of the VSCodium run', () => {
 
   it('#2940: every launch whose rows read the order of the palette’s list starts with the palette’s history switched off, so no earlier command leads the alphabetical list', () => {
     function history(launch: Launch): unknown {
-      return settingsOfLaunch(launch)?.['workbench.commandPalette.history'];
+      return settingsOfLaunch(launch)['workbench.commandPalette.history'];
     }
     deepStrictEqual(
       [
@@ -2653,19 +2746,17 @@ describe('the platform cases (card coverage-12)', () => {
           .filter(
             launch =>
               launchGroupOf(launch) === 'ssh' &&
-              settingsOfLaunch(launch)?.[WINDOW_PORT_RANGE_SETTING] ===
-                undefined,
+              settingsOfLaunch(launch)[WINDOW_PORT_RANGE_SETTING] === undefined,
           )
           .map(launch => launch.label),
         all
           .filter(
             launch =>
               launchGroupOf(launch) !== 'ssh' &&
-              settingsOfLaunch(launch)?.[WINDOW_PORT_RANGE_SETTING] !==
-                undefined,
+              settingsOfLaunch(launch)[WINDOW_PORT_RANGE_SETTING] !== undefined,
           )
           .map(launch => launch.label),
-        settingsOfLaunch(launchLabelled(all, 'failure-port-range-busy'))?.[
+        settingsOfLaunch(launchLabelled(all, 'failure-port-range-busy'))[
           WINDOW_PORT_RANGE_SETTING
         ],
         Object.values(WINDOW_PORT_DEFAULT_LAUNCHES).every(

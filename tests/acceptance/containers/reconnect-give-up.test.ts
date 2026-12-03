@@ -160,6 +160,7 @@ describe('F-0502 reconnection and the give-up rules (card containers-43)', funct
       const attempts = phasesIn(logSince(mark));
       await answerDialog(name, 'Reload Window');
       await connectedToContainer(name);
+      const newPorts = serverPortsOf(logSince(mark));
       const state = {
         details: dialog.details,
         buttons: [...dialog.buttons],
@@ -167,7 +168,7 @@ describe('F-0502 reconnection and the give-up rules (card containers-43)', funct
         indicator,
         attempts,
         status: await docker('inspect', '-f', '{{.State.Status}}', containerId),
-        newPort: serverPortsOf(logSince(mark)).every(each => each !== port),
+        newPort: newPorts.length > 0 && newPorts.every(each => each !== port),
       };
       await closeWindow(name);
       deepStrictEqual(
@@ -214,9 +215,9 @@ describe('F-0502 reconnection and the give-up rules (card containers-43)', funct
       };
       await answerDialog(name, 'Reload Window');
       await connectedToContainer(name);
-      const newPort = serverPortsOf(logSince(mark)).every(
-        each => each !== port,
-      );
+      const newPorts = serverPortsOf(logSince(mark));
+      const newPort =
+        newPorts.length > 0 && newPorts.every(each => each !== port);
       await closeWindow(name);
       deepStrictEqual(
         {...state, newPort},
@@ -461,6 +462,7 @@ describe('F-0502 reconnection and the give-up rules (card containers-43)', funct
         `c43-five-minutes: the reload took ${String(seconds)} s: ${spans}`,
       );
       const gaps = gapsOf(arrivals);
+      const newPorts = serverPortsOf(logSince(mark));
       const state = {
         numbered: numbersOf(logSince(mark))
           .slice(0, arrivals.length)
@@ -475,7 +477,7 @@ describe('F-0502 reconnection and the give-up rules (card containers-43)', funct
         countdown: COUNTDOWN.test(dialog.details),
         indicator,
         withinEightSeconds: seconds < 8,
-        newPort: serverPortsOf(logSince(mark)).every(each => each !== port),
+        newPort: newPorts.length > 0 && newPorts.every(each => each !== port),
         started: logSince(mark).includes('Starting VS Code Server'),
       };
       await closeWindow(name);

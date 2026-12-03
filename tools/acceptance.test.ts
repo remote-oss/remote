@@ -101,6 +101,7 @@ import type {RunRegistry} from './acceptance-registry.ts';
 import {runDistros, type RunWslDistros} from './acceptance-wsl.ts';
 import {STOP_PROGRAM} from './acceptance-helper-stop.ts';
 import {acceptanceRunId} from './acceptance-run.ts';
+import {processListingCommand} from './browser-stand-in.ts';
 import type {CommandRunner} from './command-runner.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
 import {TemporaryWorkspace} from './temporary-workspace.ts';
@@ -1485,7 +1486,7 @@ describe('acceptance', () => {
         writeUserSettings(
           workspace.root,
           '/run/ssh_config',
-          settingsOfLaunch(launch) ?? {},
+          settingsOfLaunch(launch),
           launch,
           '32768\t60999',
         );
@@ -1498,7 +1499,7 @@ describe('acceptance', () => {
         failures,
         launches.some(
           launch =>
-            settingsOfLaunch(launch)?.['remote.SSH.preferredLocalPortRange'] ===
+            settingsOfLaunch(launch)['remote.SSH.preferredLocalPortRange'] ===
             '41060-41061',
         ),
       ],
@@ -2216,6 +2217,31 @@ describe('acceptance', () => {
       );
     });
 
+    it('#3545: a run in which a web browser started fails and names it, and a run with none does not', async () => {
+      const listing = processListingCommand(process.platform);
+      harness.answers.set(
+        `${listing.program} ${listing.programArguments[0] ?? ''}`,
+        {
+          status: 0,
+          stdout:
+            ' 4242       00:03 chrome\n 4300       00:03 codium-insiders\n',
+          stderr: '',
+        },
+      );
+      const {result, lines} = await withErrorLines(() =>
+        runAcceptance(workspace.root, harness),
+      );
+      deepStrictEqual(
+        [result, lines.filter(line => line.includes('real browser'))],
+        [
+          1,
+          [
+            'acceptance: a real browser started during the run, so a link reached it past the recording one: 4242 chrome',
+          ],
+        ],
+      );
+    });
+
     it('builds the host, starts it with the run key, waits for SSH, bundles and runs the tests', async () => {
       await runAcceptance(workspace.root, harness);
       deepStrictEqual(
@@ -2232,6 +2258,7 @@ describe('acceptance', () => {
           'docker inspect',
           'ssh -F',
           'bundle suite',
+          `${processListingCommand(process.platform).program} ${processListingCommand(process.platform).programArguments[0] ?? ''}`,
           `docker rm`,
           // the clean-up of what the run's label holds: containers, networks, volumes, editors, images, then the check
           'docker ps',
@@ -2591,6 +2618,7 @@ describe('acceptance', () => {
     const BASE = {
       'remote.SSH.configFile': '/run/ssh_config',
       'remote.SSH.preferredLocalPortRange': WINDOW_PORT_RANGE,
+      'terminal.integrated.gpuAcceleration': 'off',
     };
     const TERMINAL: Launch = {
       label: 'terminal',
@@ -4044,14 +4072,14 @@ describe('acceptance', () => {
           windows.length > 0,
           windows.filter(launch => {
             const settings = settingsOfLaunch(launch);
-            return settings?.['extensions.autoCheckUpdates'] !== false;
+            return settings['extensions.autoCheckUpdates'] !== false;
           }),
           settingsOfLaunch({
             kind: 'plain',
             label: 'own',
             suite: 'own',
             settings: {'extensions.autoCheckUpdates': true},
-          })?.['extensions.autoCheckUpdates'],
+          })['extensions.autoCheckUpdates'],
           settingsOfLaunch({
             kind: 'plain',
             label: 'genuine-own',
@@ -4059,7 +4087,7 @@ describe('acceptance', () => {
             client: 'vscode',
           }),
         ],
-        [true, [], true, undefined],
+        [true, [], true, {'terminal.integrated.gpuAcceleration': 'off'}],
       );
     });
 
@@ -4431,6 +4459,7 @@ describe('acceptance', () => {
           HARNESS_USER_DATA: path.join('/run', 'user-data'),
           XDG_STATE_HOME: path.join('/run', 'extra', 'state'),
           HARNESS_EDITOR_LOGS: path.join('/run', 'extra', 'state'),
+          PATH: path.join('/run', 'browser-bin'),
         },
       );
     });

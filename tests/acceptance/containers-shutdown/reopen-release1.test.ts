@@ -45,9 +45,12 @@ const REOPEN_IN_CONTAINER = 'remote-containers.reopenInContainer';
 /** The start of the reopen notification's message (F-0402). */
 const NOTICE_START = 'Folder contains a Dev Container configuration file.';
 
-/** The notices of window `name` other than the reopen notification. */
+/**
+ * The notices of window `name` other than the reopen notification. A failed read rejects: the rows that assert no
+ * notice shows must not pass on a read that never happened.
+ */
 async function otherNotices(name: string): Promise<string[]> {
-  return (await noticesOnceSettled(name).catch(() => [])).filter(
+  return (await noticesOnceSettled(name)).filter(
     text => !text.startsWith(NOTICE_START),
   );
 }
