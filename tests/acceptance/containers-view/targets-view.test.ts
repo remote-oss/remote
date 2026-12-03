@@ -16,6 +16,7 @@ import {
   titleActions,
   welcomeLink,
   welcomeText,
+  rowTooltip,
 } from '../windows/renderer.ts';
 import {
   openFolderWindow,
@@ -109,7 +110,9 @@ describe('the Dev Containers view of the Remote Explorer (card containers-30)', 
             (index === 0 || position > (positions[index - 1] ?? -1)),
         ),
         icon: own?.icon,
-        connected: own?.ariaLabel.endsWith(' Connected'),
+        connected: (await rowTooltip(name, VIEW, 'view-one')).endsWith(
+          ' Connected',
+        ),
       },
       {order: true, icon: 'vm-active.svg', connected: true},
     );
