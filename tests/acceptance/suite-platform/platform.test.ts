@@ -155,14 +155,15 @@ describe(`the platform case "${label}" of the VSCodium run`, () => {
           );
     if (expected !== 'bytes') {
       // The editor writes the setting while the connect goes on: wait up to 10 s in the shared reader, whose not yet is
-      // a read that landed while the extension wrote the file.
+      // a read that landed while the extension wrote the file. A timeout falls through to the assertion, which reads
+      // again and fails with the case's facts, as the pre-fold loop did.
       await waitFor(
         `remote.SSH.remotePlatform to reach the case's value`,
         () =>
           JSON.stringify(platformEntriesOf(settingsFile)) ===
           JSON.stringify(wanted),
         10_000,
-      );
+      ).catch(() => undefined);
     }
     deepStrictEqual(
       expected === 'bytes'
