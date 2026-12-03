@@ -62,6 +62,36 @@ export function processTreeOf(folder: string): Map<number, ProcessStat> {
 }
 
 /**
+ * The tree's fields of a machine's process table, listed by `ps -A -o pid=,ppid=,pgid=` on a platform without a
+ * `/proc` folder: one line per process, its id, the id of the process that started it, and the id of the group
+ * it runs in. A line that is not exactly three whole numbers, and a pid that is not positive, are left out.
+ *
+ * The sibling `processTreeOfTable` parses the two-column form the Windows runner lists.
+ */
+export function psTableOf(output: string): Map<number, ProcessStat> {
+  const table = new Map<number, ProcessStat>();
+  for (const line of output.split('\n')) {
+    const fields = line.trim().split(/\s+/);
+    if (fields.length !== 3) {
+      continue;
+    }
+    const processId = Number(fields[0]);
+    const parent = Number(fields[1]);
+    const group = Number(fields[2]);
+    if (
+      !Number.isInteger(processId) ||
+      processId <= 0 ||
+      !Number.isInteger(parent) ||
+      !Number.isInteger(group)
+    ) {
+      continue;
+    }
+    table.set(processId, {processId, parent, group});
+  }
+  return table;
+}
+
+/**
  * The tree over a table of `<id> <parent id>` lines, as Windows lists its processes: no process has a group there, so
  * every group is 0. A line that is not two whole-number ids is left out.
  */
