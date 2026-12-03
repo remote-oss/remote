@@ -18,6 +18,7 @@ import {
   reloadWindow,
   reopenInContainer,
   waitFor,
+  windowState,
 } from '../windows/harness.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
 import {rowsWhen, VIEW, viewed} from '../windows/dev-containers-view.ts';
@@ -26,6 +27,7 @@ import {
   type RowPosition,
   rowContextMenu,
   rowInlineActions,
+  rowMenuAction,
   rowTooltip,
 } from '../windows/renderer.ts';
 
@@ -190,6 +192,57 @@ describe('the sub-folders of a bind-mount dev container in the view (card #3894)
             ],
           ],
         ],
+      );
+    } finally {
+      await closeWindow(current).catch(() => undefined);
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0409 AC-17 (c3894-open): Open in Container in New Window on the sub-folder row of a local window opens that folder in the same container', async () => {
+    const folder = devContainerFolder('c3894-open', {name: 'Open'});
+    mkdirSync(path.join(folder, 'inner'), {recursive: true});
+    const window = await openFolderWindow(folder);
+    let current = window;
+    try {
+      await reopenInContainer(window);
+      const [containerId = ''] = await devContainersOf(folder);
+      await inWindow(
+        current,
+        'acceptance.agent.openHere',
+        '/workspaces/c3894-open/inner',
+      );
+      await waitFor(
+        'window inner to open',
+        () => Promise.resolve(isOpen('inner')),
+        120_000,
+      );
+      await connectedToContainer('inner');
+      current = 'inner';
+      await closeWindow(current);
+      await viewed('c3894-open');
+      await rowsWhen('local', shown =>
+        shown.some(each => each.label === 'inner'),
+      );
+      await rowMenuAction(
+        'local',
+        VIEW,
+        'inner',
+        'Open in Container in New Window',
+      );
+      await waitFor(
+        'window inner to open again',
+        () => Promise.resolve(isOpen('inner')),
+        120_000,
+      );
+      await connectedToContainer('inner');
+      current = 'inner';
+      deepStrictEqual(
+        [
+          (await devContainersOf(folder)).join(),
+          (await windowState('inner')).folders,
+        ],
+        [containerId, ['/workspaces/c3894-open/inner']],
       );
     } finally {
       await closeWindow(current).catch(() => undefined);
