@@ -1,6 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
-import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
+import {mkdirSync, readFileSync, statSync, writeFileSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {promisify} from 'node:util';
@@ -80,17 +80,28 @@ function hostFile(folder: string, fileName: string): string {
   }
 }
 
+/** Whether `fileName` exists in `folder` on the host. */
+function hostFileExists(folder: string, fileName: string): boolean {
+  try {
+    statSync(path.join(folder, fileName));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 describe('F-0415 the command forms, the failures and the metadata (card containers-44)', function () {
   this.timeout(900_000);
 
-  it('F-0415 AC-1 (c1): initializeCommand in its string, array and object forms runs on the host in the local folder, under the host’s name and user', async () => {
+  it('F-0415 AC-1 (c1): initializeCommand in its string, array and object forms runs on the host before the container is created, in the local folder, under the host’s name and user', async () => {
     const whoCommand = 'echo "$(hostname) $(id -un)" > init-who';
     const forms: Array<[string, unknown]> = [
       ['c44-init-string', whoCommand],
       ['c44-init-array', ['sh', '-c', whoCommand]],
       ['c44-init-object', {first: whoCommand}],
     ];
-    const seen: string[] = [];
+    const expected = `${os.hostname()} ${os.userInfo().username}`;
+    const seen: Array<[string, string]> = [];
     for (const [folderName, command] of forms) {
       const folder = devContainerFolder(folderName, {
         name: folderName,
@@ -98,15 +109,33 @@ describe('F-0415 the command forms, the failures and the metadata (card containe
       });
       try {
         const name = await openFolderWindow(folder);
+        const atCreation: string[] = [];
+        const watcher = waitFor(
+          `the host file of ${folderName} to be read once the container appears`,
+          async () => {
+            if (
+              atCreation.length === 0 &&
+              (await devContainersOf(folder)).length > 0
+            ) {
+              atCreation.push(hostFile(folder, 'init-who').trim());
+            }
+            return atCreation.length > 0 && atCreation[0] !== '';
+          },
+          180_000,
+        );
         await reopenInContainer(name);
-        seen.push(hostFile(folder, 'init-who').trim());
+        await watcher;
+        seen.push([hostFile(folder, 'init-who').trim(), atCreation[0] ?? '']);
         await closeWindow(name);
       } finally {
         await removeContainers(folder);
       }
     }
-    const expected = `${os.hostname()} ${os.userInfo().username}`;
-    deepStrictEqual(seen, [expected, expected, expected]);
+    deepStrictEqual(seen, [
+      [expected, expected],
+      [expected, expected],
+      [expected, expected],
+    ]);
   });
 
   it('F-0415 AC-10 (c10): Rebuild Container runs all six commands again on the new container', async () => {
@@ -250,7 +279,7 @@ describe('F-0415 the command forms, the failures and the metadata (card containe
     }
   });
 
-  it('F-0415 AC-18b (ruling-1331): after the setup failure the container is running when the dialog appears and exited within about 15 s, while the dialog stays', async () => {
+  it('F-0415 AC-18b, F-0417 AC-1 (c44-failure-stops): after the setup failure the container is running when the dialog appears and still running 15 s later while the dialog stays, and the window’s close stops it', async () => {
     const folder = devContainerFolder('c44-failure-stops', {
       name: 'Failure Stops',
       updateContentCommand: 'exit 3',
@@ -266,41 +295,36 @@ describe('F-0415 the command forms, the failures and the metadata (card containe
       const [containerId = ''] = await devContainersOf(folder);
       await waitForDialog(name, DIALOG_MILLISECONDS);
       const shown = Date.now();
-      const atDialog = await docker(
-        'inspect',
-        '-f',
-        '{{.State.Status}}',
-        containerId,
-      );
-      let exitedAfter: number | undefined;
-      while (exitedAfter === undefined && Date.now() - shown < 25_000) {
-        const status = await docker(
-          'inspect',
-          '-f',
-          '{{.State.Status}}',
-          containerId,
-        );
-        if (status === 'exited') {
-          exitedAfter = (Date.now() - shown) / 1000;
-        } else {
-          await new Promise(resolve => setTimeout(resolve, 500));
-        }
+      function status(): Promise<string> {
+        return docker('inspect', '-f', '{{.State.Status}}', containerId);
       }
+      const atDialog = await status();
+      await new Promise(resolve =>
+        setTimeout(resolve, Math.max(0, shown + 15_000 - Date.now())),
+      );
+      const later = await status();
       const stillShown = await dialogOf(name);
       await closeWindow(name);
+      const closed = Date.now();
+      let afterClose = await status();
+      while (afterClose !== 'exited' && Date.now() - closed < 25_000) {
+        await new Promise(resolve => setTimeout(resolve, 500));
+        afterClose = await status();
+      }
       deepStrictEqual(
         {
           atDialog,
-          exitedWithinAbout15: exitedAfter !== undefined && exitedAfter <= 17,
+          later,
           dialog:
             stillShown === undefined ? undefined : sayingAndButtons(stillShown),
+          afterClose,
         },
         {
           atDialog: 'running',
-          exitedWithinAbout15: true,
+          later: 'running',
           dialog: {details: S034, buttons: RECOVERY_BUTTONS},
+          afterClose: 'exited',
         },
-        `exited ${String(exitedAfter)} s after the dialog`,
       );
     } finally {
       await removeContainers(folder);
@@ -359,6 +383,8 @@ describe('F-0415 the command forms, the failures and the metadata (card containe
       onCreateCommand: 'echo create ${containerWorkspaceFolder}',
       updateContentCommand: ['echo', 'update'],
       postCreateCommand: {first: 'echo one', second: ['echo', 'two']},
+      postStartCommand: 'echo start',
+      postAttachCommand: ['echo', 'attach'],
     });
     try {
       const name = await openFolderWindow(folder);
@@ -382,12 +408,16 @@ describe('F-0415 the command forms, the failures and the metadata (card containe
           onCreateCommand: commandsOf('onCreateCommand'),
           updateContentCommand: commandsOf('updateContentCommand'),
           postCreateCommand: commandsOf('postCreateCommand'),
+          postStartCommand: commandsOf('postStartCommand'),
+          postAttachCommand: commandsOf('postAttachCommand'),
           initializeCommand: 'initializeCommand' in merged,
         },
         {
           onCreateCommand: 'echo create ${containerWorkspaceFolder}',
           updateContentCommand: ['echo', 'update'],
           postCreateCommand: {first: 'echo one', second: ['echo', 'two']},
+          postStartCommand: 'echo start',
+          postAttachCommand: ['echo', 'attach'],
           initializeCommand: false,
         },
       );
@@ -425,20 +455,31 @@ describe('F-0415 the command forms, the failures and the metadata (card containe
     }
   });
 
-  it('F-0415 AC-23 (c23): a process an in-container command backgrounds, with & or with nohup, does not outlive the command, unlike one backgrounded by a plain docker exec', async () => {
+  it('F-0415 AC-23 (c23): a post-start command’s & child ends with the dispatch, its nohup children stay up with the engine’s fate, and a plain unwrapped exec’s child stays up', async () => {
     const folder = devContainerFolder('c44-background', {
       name: 'Background',
-      onCreateCommand: 'sleep 301 & nohup sleep 302 >/dev/null 2>&1 &',
-      updateContentCommand: mark('updateContent'),
+      postStartCommand:
+        'sleep 301 & nohup sleep 302 >/dev/null 2>&1 & nohup sh -c "sleep 304 &"; sleep 1',
+      postAttachCommand: mark('postAttach'),
     });
     try {
       const name = await openFolderWindow(folder);
       await reopenInContainer(name);
       const containerId = await containerOf(folder);
-      await untilLabels(containerId, folder, ['updateContent']);
-      await docker('exec', '-d', containerId, 'sleep', '303');
-      // The engine ends a command's children within 15 s of the command, on every client: the row polls once a
-      // second until both are gone, and a survivor is named with its group, session and terminal and the wait.
+      console.log(
+        `c23: the engine is ${await docker(
+          'version',
+          '--format',
+          '{{.Server.Version}}',
+        )}`,
+      );
+      // The marker of the command after the post-start command’s dispatch is read as the dispatch’s end.
+      await untilLabels(containerId, folder, ['postAttach']);
+      const dispatchEnd = Date.now();
+      // The spec’s contrast: a plain, unwrapped exec has no -t, so its child is not hung up.
+      await docker('exec', containerId, 'sh', '-c', 'sleep 303 &');
+      // The engine’s fate is read by polling once a second until 15 s from the dispatch’s end, and the
+      // row asserts the deterministic forms only: a command that exits at once races its own nohup child.
       function lineOf(listing: string, command: string): string[] | undefined {
         return listing
           .split('\n')
@@ -448,37 +489,14 @@ describe('F-0415 the command forms, the failures and the metadata (card containe
               fields.length >= 7 && fields.slice(6).join(' ') === command,
           );
       }
-      function listed(listing: string, command: string): boolean {
-        return lineOf(listing, command) !== undefined;
-      }
-      const started = Date.now();
-      let table = await docker(
-        'exec',
-        containerId,
-        'ps',
-        '-o',
-        'pid,ppid,pgid,sid,stat,tty,args',
-      );
-      const children = ['sleep 301', 'sleep 302'];
+      const children: Array<[string, string]> = [
+        ['ampersand', 'sleep 301'],
+        ['nohup', 'sleep 302'],
+        ['nohupShell', 'sleep 304'],
+        ['plainExec', 'sleep 303'],
+      ];
+      let table = '';
       for (;;) {
-        const alive = children.filter(child => listed(table, child));
-        if (alive.length === 0) {
-          break;
-        }
-        const waitedMilliseconds = Date.now() - started;
-        if (waitedMilliseconds >= 15_000) {
-          const waited = String(Math.round(waitedMilliseconds / 100) / 10);
-          const survivors = alive.map(child => {
-            const fields = lineOf(table, child);
-            return fields === undefined
-              ? child
-              : `${child} (pgid ${String(fields[2])}, sid ${String(fields[3])}, tty ${String(fields[5])})`;
-          });
-          throw new Error(
-            `the command's background children had not ended after ${waited} s of polling: ${survivors.join('; ')}`,
-          );
-        }
-        await new Promise(resolve => setTimeout(resolve, 1_000));
         table = await docker(
           'exec',
           containerId,
@@ -486,16 +504,41 @@ describe('F-0415 the command forms, the failures and the metadata (card containe
           '-o',
           'pid,ppid,pgid,sid,stat,tty,args',
         );
+        if (Date.now() - dispatchEnd >= 15_000) {
+          break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 1_000));
       }
+      const waited = String(Math.round((Date.now() - dispatchEnd) / 100) / 10);
+      function stateWordOf(command: string): string {
+        return lineOf(table, command) === undefined ? 'gone' : 'alive';
+      }
+      function stateOf(command: string): string {
+        const fields = lineOf(table, command);
+        return fields === undefined
+          ? 'gone'
+          : `alive (pid ${String(fields[0])} pgid ${String(fields[2])} sid ${String(fields[3])} tty ${String(fields[5])})`;
+      }
+      const observed: Record<string, string> = {};
+      for (const [label, command] of children) {
+        observed[label] = stateWordOf(command);
+      }
+      const expected = {
+        ampersand: 'gone',
+        nohup: 'alive',
+        nohupShell: 'alive',
+        plainExec: 'alive',
+      };
+      if (JSON.stringify(observed) !== JSON.stringify(expected)) {
+        const named = children.map(
+          ([label, command]) => `${label} ${command}: ${stateOf(command)}`,
+        );
+        throw new Error(
+          `the children had not reached their fates after ${waited} s of polling: ${named.join('; ')}`,
+        );
+      }
+      deepStrictEqual(observed, expected);
       await closeWindow(name);
-      deepStrictEqual(
-        {
-          ampersand: listed(table, 'sleep 301'),
-          nohup: listed(table, 'sleep 302'),
-          plainExec: listed(table, 'sleep 303'),
-        },
-        {ampersand: false, nohup: false, plainExec: true},
-      );
     } finally {
       await removeContainers(folder);
     }
@@ -577,15 +620,22 @@ describe('F-0415 the command forms, the failures and the metadata (card containe
     }
   });
 
-  it('F-0415 AC-31 (c31): a string command runs through /bin/sh and an array command runs its program with no shell', async () => {
+  it('F-0415 AC-31 (c31): a string command runs through /bin/sh and an array command runs its program with no shell, on the host and in the container', async () => {
     const zero = 'echo "$0" > .c44-zero';
     const folder = devContainerFolder('c44-shell-forms', {
       name: 'Shell Forms',
-      initializeCommand: 'echo "$0" > init-zero',
+      initializeCommand: {
+        shell: 'echo "$0" > init-zero',
+        direct: ['touch', 'literal*hoststar'],
+      },
       onCreateCommand: zero,
       updateContentCommand: ['touch', 'literal*star'],
       postCreateCommand: mark('postCreate'),
     });
+    // A file matching each pattern is planted, so a run through a shell expands the glob onto it and a
+    // literal-named file can exist only under a run without a shell.
+    writeFileSync(path.join(folder, 'literalXhoststar'), '');
+    writeFileSync(path.join(folder, 'literalXstar'), '');
     try {
       const name = await openFolderWindow(folder);
       await reopenInContainer(name);
@@ -603,8 +653,13 @@ describe('F-0415 the command forms, the failures and the metadata (card containe
       ).trim();
       await closeWindow(name);
       deepStrictEqual(
-        {host: hostFile(folder, 'init-zero').trim(), inside, literal},
-        {host: '/bin/sh', inside: '/bin/sh', literal: '1'},
+        {
+          host: hostFile(folder, 'init-zero').trim(),
+          hostArray: hostFileExists(folder, 'literal*hoststar'),
+          inside,
+          literal,
+        },
+        {host: '/bin/sh', hostArray: true, inside: '/bin/sh', literal: '1'},
       );
     } finally {
       await removeContainers(folder);

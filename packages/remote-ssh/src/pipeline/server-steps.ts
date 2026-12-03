@@ -15,8 +15,11 @@ import {
   type LicenceFacts,
   type OverrideValue,
   type ProductProfile,
+  type RedirectSetting,
   resolveServerArchive,
+  userRedirectHosts,
 } from 'lib-product';
+import {settings as settingIds} from '../identifiers.generated.ts';
 import {
   type AcceptanceStore,
   addressForLog,
@@ -76,6 +79,8 @@ export interface ServerStepDependencies {
   useExecServer: boolean;
   /** The user's download override and where it came from, when one is set. */
   override: OverrideValue | undefined;
+  /** The user's own value of `remote.SSH.serverDownloadRedirectHosts`, as written. */
+  redirectHosts: unknown;
   overridePolicy: OverridePolicy;
   /**
    * Tells the user that the host's bind host entry is not valid and the loopback address is used; `configured` is the
@@ -306,6 +311,30 @@ export function createServerSteps(
     );
   }
 
+  /** The hosts the user adds in `remote.SSH.serverDownloadRedirectHosts`, read when a download needs them. */
+  function redirectSetting(): RedirectSetting {
+    return {
+      hosts: userRedirectHosts(dependencies.redirectHosts).hosts,
+      settingKey: settingIds.serverDownloadRedirectHosts.id,
+    };
+  }
+
+  /** Logs the hosts the user's list adds, and the entries it ignores. */
+  function logRedirectHosts(): void {
+    const {hosts, ignored} = userRedirectHosts(dependencies.redirectHosts);
+    const key = settingIds.serverDownloadRedirectHosts.id;
+    if (ignored.length > 0) {
+      dependencies.logger.warn(
+        `${key} ignores ${ignored.join(', ')}: not a host name`,
+      );
+    }
+    if (hosts.length > 0) {
+      dependencies.logger.info(
+        `server download: ${key} also allows redirects to ${hosts.join(', ')}`,
+      );
+    }
+  }
+
   /** The CLI archive's address, which a CLI plan always comes with: asking for it before such a plan is a defect. */
   function plannedCliAddress(): string {
     if (cliAddress === undefined) {
@@ -430,7 +459,9 @@ export function createServerSteps(
         platform,
         dependencies.overridePolicy,
         dependencies.override,
+        redirectSetting(),
       );
+      logRedirectHosts();
       const cliSource = cliAddressOf(profile, platform);
       if (cliSource.kind === 'unusable') {
         dependencies.logger.info(
@@ -633,7 +664,11 @@ export function createServerSteps(
         {
           plan: cliPlan,
           address: plannedCliAddress(),
-          redirect: cliRedirectRule(profile, plannedCliAddress()),
+          redirect: cliRedirectRule(
+            profile,
+            plannedCliAddress(),
+            redirectSetting(),
+          ),
           transfer: {
             clientFolder: dependencies.clientFolder,
             cache: dependencies.archiveCache,

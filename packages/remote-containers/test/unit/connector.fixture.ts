@@ -130,6 +130,8 @@ interface EngineCall {
 
 /** What a test steers and reads: the fakes, their answers and what they recorded. */
 export interface Scene {
+  /** The path of the window's own root folder, or none. */
+  windowRoot: string | undefined;
   /** Whether the folder the payload names exists on the machine. */
   folderExists: boolean;
   /** Whether the configuration file exists on this machine. */
@@ -166,6 +168,8 @@ export interface Scene {
   stopped: number;
   /** The lifecycle's runs after `prepare`, in order: `blocking`, then `background`. */
   lifecycleRuns: string[];
+  /** The `postStartStage` flags `adopt` was called with, in order. */
+  adoptedStages: boolean[];
   /** What the blocking run gives; done by default. */
   blockingResult: Awaited<ReturnType<ContainerLifecycle['runBlocking']>>;
   /** What the engine answers the inspect that reads the container's creation time and environment; `fails` for an error. */
@@ -311,6 +315,7 @@ function volumeDependenciesOf(
   bridge: CliBridge,
 ): VolumeConnectDependencies {
   return {
+    fileUriText: posixPath => `file://${posixPath}`,
     bootstrapSettings: () => ({
       image: '',
       pull: false,
@@ -412,6 +417,7 @@ export function sceneOf(
     relays: [],
     stopped: 0,
     lifecycleRuns: [],
+    adoptedStages: [],
     blockingResult: {kind: 'done'},
     markerInspect: '"2026-11-12T00:00:00.5Z"\n["PATH=/bin"]',
     markersRan: false,
@@ -434,6 +440,7 @@ export function sceneOf(
     outcome: READY,
     steps: [],
     cliEvents: [],
+    windowRoot: undefined,
     configuration: {
       kind: 'configuration',
       configuration: {name: 'Proj'},
@@ -653,8 +660,9 @@ export function sceneOf(
         ? scene.outcome()
         : scene.outcome;
     },
-    adopt: containerId => {
+    adopt: (containerId, target, onCliEvent, postStartStage) => {
       scene.lifecycleRuns.push(`adopt ${containerId}`);
+      scene.adoptedStages.push(postStartStage);
     },
     runBlocking: remoteEnvironment => {
       scene.lifecycleRuns.push(`blocking ${JSON.stringify(remoteEnvironment)}`);
@@ -687,6 +695,7 @@ export function sceneOf(
   const dependencies: ContainerConnectorDependencies = {
     noEngineProgram: noEngineProgramOf(FIXTURE_STORAGE),
     clientPlatform: 'linux',
+    windowRoot: () => scene.windowRoot,
     pathExists: place =>
       Promise.resolve(
         place.endsWith('.json')
@@ -751,6 +760,7 @@ export function sceneOf(
       dockerPath: scene.dockerPath,
       serverDownloadBaseUrl: undefined,
       serverDownloadFolder: undefined,
+      serverDownloadRedirectHosts: undefined,
       defaultFeatures: scene.defaultFeatures,
       lockfile: scene.lockfile,
       cacheVolume: () =>
