@@ -39,22 +39,29 @@ export async function rowsOfOpenedView(
   refreshed = false,
 ): Promise<RowDetails[]> {
   let shown: RowDetails[] = [];
-  await waitFor(
-    `the rows of ${VIEW} in window ${name}, the Remote Explorer opened`,
-    async () => {
-      try {
-        await inWindow(name, 'workbench.view.remote');
-        if (refreshed) {
-          await inWindow(name, 'remote-containers.explorerTargetsRefresh');
+  try {
+    await waitFor(
+      `the rows of ${VIEW} in window ${name}, the Remote Explorer opened`,
+      async () => {
+        try {
+          await inWindow(name, 'workbench.view.remote');
+          if (refreshed) {
+            await inWindow(name, 'remote-containers.explorerTargetsRefresh');
+          }
+          shown = (await rowDetails(name, VIEW)) ?? [];
+        } catch {
+          return false;
         }
-        shown = (await rowDetails(name, VIEW)) ?? [];
-      } catch {
-        return false;
-      }
-      return ready(shown);
-    },
-    milliseconds,
-  );
+        return ready(shown);
+      },
+      milliseconds,
+    );
+  } catch (caught) {
+    throw new Error(
+      `${caught instanceof Error ? caught.message : String(caught)}; the last rows read: ${JSON.stringify(shown.map(each => each.label))}`,
+      {cause: caught},
+    );
+  }
   return shown;
 }
 
