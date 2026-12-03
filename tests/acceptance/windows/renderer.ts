@@ -591,7 +591,7 @@ export async function rememberPage(name: string): Promise<void> {
  * a reload of the window meets (Retry at a connection dialog reloads it) ends with the protocol's "Inspected target
  * navigated or closed", since the page it asked is gone: it asks the page that replaces it, for as long as a wait lasts.
  */
-async function evaluate<Value>(
+export async function evaluate<Value>(
   name: string,
   expression: string,
   milliseconds?: number,
