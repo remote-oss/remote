@@ -260,7 +260,7 @@ async function connectedEnd(name: string): Promise<{
   return {
     remoteName: (await windowState(name)).remoteName,
     connected: await connected(name),
-    indicator: await connectedIndicator(name).catch(() => ''),
+    indicator: await connectedIndicator(name),
     failures: recordLines('failureDialog', name).length,
   };
 }

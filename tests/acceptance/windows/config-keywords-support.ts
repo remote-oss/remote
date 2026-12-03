@@ -224,6 +224,7 @@ export async function connectWith<Result>(
     await options.during?.(name);
     if (expectation === 'connects') {
       await connectedWithin(name, 120_000);
+      await connectedIndicator(name);
     } else {
       await waitFor(
         `the failure dialog of ${name}`,
@@ -238,10 +239,7 @@ export async function connectWith<Result>(
     return await body(
       {
         connected: expectation === 'connects',
-        indicator:
-          expectation === 'connects'
-            ? await connectedIndicator(name)
-            : (await statusItem(name, 'status.host')).text,
+        indicator: (await statusItem(name, 'status.host')).text,
         toasts: await notifications(name),
         dialog: dialog?.question,
         buttons: dialog?.buttons,
