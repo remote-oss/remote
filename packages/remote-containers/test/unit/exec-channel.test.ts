@@ -319,7 +319,7 @@ describe('the exec channel (card containers-02)', () => {
     deepStrictEqual(
       [spawned?.argv.at(-1), spawned?.stdin().toString()],
       [
-        'exec 2>&1; printf "%s\\n" "$$"; eval "$(dd bs=1 count=7 2>/dev/null)"',
+        'exec 3>&2 2>&1; printf "%s\\n" "$$"; eval "$(dd bs=1 count=7 2>/dev/null)"',
         'echo éx',
       ],
     );
