@@ -445,7 +445,7 @@ export function ofCliServe(
  * The reason a failed start gives: the server's own cause when it named one, else, when `useExecServer` is off, that it
  * failed to start. With it on and no cause, the dialog names only the host.
  */
-function startReason(
+export function startReason(
   failure: Extract<StartFailure, {kind: 'serverStart'}>,
   useExecServer: boolean,
 ): FailureReason | undefined {

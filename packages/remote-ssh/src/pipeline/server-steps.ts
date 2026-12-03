@@ -68,7 +68,7 @@ import {
 import {english, textOfId} from '../surfaces/failure-strings.ts';
 import type {ConnectSteps} from './steps.ts';
 import {proxyProblem, type ProxyProblem} from './proxy-check.ts';
-import {localDownloadValue} from './failure.ts';
+import {localDownloadValue, startReason} from './failure.ts';
 
 /** What the server steps of one connect are made from. */
 export interface ServerStepDependencies {
@@ -112,6 +112,8 @@ export interface ServerStepDependencies {
   onPrerequisitesMissing: () => void;
   /** Keeps the hint of an install that stopped for a program the host does not have, `program` being `tar` or `gzip`. */
   onCommandMissing: (program: string) => void;
+  /** Keeps the hint of a server start that failed with STR:S135, for the troubleshooting view. */
+  onServerStartFailed: () => void;
   /** Keeps the hint of a download the client could not make, `value` being the reason the dialog gives. */
   onLocalDownloadFailed: (value: string) => void;
   /** Where a manual bootstrap reads the user's server archive on the client. */
@@ -279,6 +281,15 @@ export function createServerSteps(
     });
   }
 
+  /** Whether the failed start's reason is STR:S135. */
+  function startsWithS135(
+    failure: Extract<StartFailure, {kind: 'serverStart'}>,
+    useExecServer: boolean,
+  ): boolean {
+    const reason = startReason(failure, useExecServer);
+    return reason !== undefined && 'id' in reason && reason.id === 'S135';
+  }
+
   /**
    * Keeps the hint of a failure that has one: an install folder the host could not create, a program the host lacks
    * for the unpack, a host the server's requirements check refused, or a download the client could not make.
@@ -291,6 +302,11 @@ export function createServerSteps(
       dependencies.onInstallFolderRefused();
     } else if (failure.kind === 'unpack' && failure.missing !== undefined) {
       dependencies.onCommandMissing(failure.missing);
+    } else if (
+      failure.kind === 'serverStart' &&
+      startsWithS135(failure, dependencies.useExecServer)
+    ) {
+      dependencies.onServerStartFailed();
     } else if (failure.kind === 'prerequisitesMissing') {
       dependencies.onPrerequisitesMissing();
     } else if (failure.kind === 'localDownload') {
