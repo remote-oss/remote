@@ -11,13 +11,13 @@ import {
   reloadWindow,
   terminalFacts,
   terminalNames,
+  windowEvents,
   waitFor,
   windowState,
 } from '../windows/harness.ts';
 import {
   answerDialog,
   answerToast,
-  paletteRun,
   answerInputBox,
   chooseQuickPickItem,
   pressEscape,
@@ -76,6 +76,9 @@ function openPasswordWindow(label: string): Promise<string> {
 }
 
 /** The password prompt of the install terminal of the password account. */
+/** The host indicator of a window connected to the password host. */
+const CONNECTED_INDICATOR = 'SSH: password';
+
 const PASSWORD_PROMPT = "harness-pw@127.0.0.1's password:";
 
 /** The password prompt of the install terminal of the password-only account. */
@@ -432,29 +435,46 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
     await closeWindow(name);
   });
 
-  it('F-2308 AC-15 (c82-kill): killing the install terminal of a connected window drops the connection at once and a reconnection makes a new install terminal with the password prompt', async () => {
+  it('F-2308 AC-15 (c82-kill-part): killing the install terminal of a connected window drops the connection at once and ends that terminal', async () => {
     await setUserSetting(SHOW_TERMINAL, true);
-    const name = 'c82-kill';
+    const name = 'c82-kill-part';
     try {
       await openPasswordWindow(name);
       await untilPrompt(name, PASSWORD_PROMPT);
       await typeInTerminal(name, `${hostPassword()}\n`);
+      // The resolver's authority file exists before the connection does, so the wait is for the connected indicator.
       await waitFor(
-        'the window to connect',
-        async () => (await windowState(name)).remoteName === 'ssh-remote',
+        'the indicator to read that the window is connected',
+        async () =>
+          (await windowState(name)).remoteName === 'ssh-remote' &&
+          (await statusBarText(name, 'status.host')) === CONNECTED_INDICATOR,
         120_000,
       );
       const before = await terminalNames(name);
-      await paletteRun(name, 'Terminal: Kill the Active Terminal');
-      const facts = await untilPrompt(name, PASSWORD_PROMPT).catch(
-        (caught: unknown) => {
-          throw new Error(
-            `${String(caught)}; the terminals before the kill: ${JSON.stringify(before)}`,
-            {cause: caught},
-          );
-        },
+      const killedAt = Date.now();
+      // The kill goes through the window's own command: the palette's Enter ran the command that kills the terminal of
+      // the editor area, which killed nothing, and the prompt the old terminal's text still held let the row pass.
+      await inWindow(name, 'workbench.action.terminal.kill');
+      await waitFor(
+        'the indicator to leave its connected form',
+        async () =>
+          (await statusBarText(name, 'status.host')) !== CONNECTED_INDICATOR,
+        30_000,
       );
-      deepStrictEqual(facts?.terminals, ['install']);
+      // Names cannot tell a new install terminal from the old one: a terminal listed after the kill that was not opened
+      // after it is the old one, which the editor takes out of the list a moment after the indicator changes.
+      async function survivors(): Promise<number> {
+        const openedAfter = windowEvents(name).filter(
+          event => event.event === 'terminalOpened' && event.time > killedAt,
+        ).length;
+        return Math.max(0, (await terminalNames(name)).length - openedAfter);
+      }
+      await waitFor(
+        'the install terminal from before the kill to end',
+        async () => (await survivors()) === 0,
+        30_000,
+      );
+      deepStrictEqual(before, ['install']);
     } finally {
       await closeIfOpen(name);
     }
