@@ -39,6 +39,7 @@ import {
   removeContainers,
   setUserSetting,
 } from '../windows/folder-windows.ts';
+import {stateOf} from '../windows/dev-containers-view.ts';
 import {settingsText} from '../windows/maintenance.ts';
 import {
   answerDialog,
@@ -468,8 +469,6 @@ async function damagedCacheConnect(
     const before = downloadRequests().length;
     if (blocked) {
       await reopenStarted(name);
-      // The container is read where the failed download ends the connect, since it stops about 10 s later, which is a
-      // product defect (#3779) and not the course this row expects.
       await waitFor(
         'the download to fail',
         () =>
@@ -481,10 +480,12 @@ async function damagedCacheConnect(
         60_000,
       );
       const [containerId = ''] = await devContainersOf(folder);
-      const statusAtFailure = (
-        await docker('inspect', '-f', '{{.State.Status}}', containerId)
-      ).trim();
+      const statusAtFailure = await stateOf(containerId);
+      const failedAt = Date.now();
       const dialog = await waitForDialog(name, 60_000);
+      await new Promise(resolve =>
+        setTimeout(resolve, Math.max(0, failedAt + 15_000 - Date.now())),
+      );
       deepStrictEqual(
         {
           dialog: [dialog.details, [...dialog.buttons].sort()],
@@ -492,6 +493,7 @@ async function damagedCacheConnect(
             line => line === 'Starting VS Code Server',
           ),
           status: statusAtFailure,
+          later: await stateOf(containerId),
         },
         {
           dialog: [
@@ -500,6 +502,7 @@ async function damagedCacheConnect(
           ],
           serverStarted: false,
           status: 'running',
+          later: 'running',
         },
       );
     } else {
@@ -1422,7 +1425,7 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
     }
   });
 
-  it('F-0503 AC-55 (c130-bad-cache): 5.0 step 5, a cached archive that holds the wrong server fails the connect at once with F-0410’s dialog, is removed, and Retry downloads the right one and connects', async () => {
+  it('F-0503 AC-55 (c130-bad-cache): 5.0 step 5, a cached archive that holds the wrong server fails the connect at once with F-0410’s dialog, is removed, the container keeps running, and Retry downloads the right one and connects', async () => {
     await docker('volume', 'rm', '--force', 'vscode');
     const planted = cachedArchiveOf('linux-x64');
     mkdirSync(path.dirname(planted), {recursive: true});
@@ -1436,8 +1439,6 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
       const started = Date.now();
       const mark = containersLog().length;
       await reopenStarted(name);
-      // The container is read right after the server's failure is logged, since it stops about 10 s later, which is a
-      // product defect (#3779) and not the course this row expects.
       await waitFor(
         'the server to fail',
         () =>
@@ -1449,13 +1450,16 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
         30_000,
       );
       const [containerAtFailure = ''] = await devContainersOf(folder);
-      const statusAtFailure = (
-        await docker('inspect', '-f', '{{.State.Status}}', containerAtFailure)
-      ).trim();
+      const statusAtFailure = await stateOf(containerAtFailure);
+      const failedAt = Date.now();
       const dialog = await waitForDialog(name, 30_000);
       const shownAfter = Date.now() - started;
       const connectedAtDialog = await containerConnectionHeld(name);
       const goneAtDialog = !existsSync(planted);
+      await new Promise(resolve =>
+        setTimeout(resolve, Math.max(0, failedAt + 15_000 - Date.now())),
+      );
+      const statusLater = await stateOf(containerAtFailure);
       const before = downloadRequests().length;
       await answerDialog(name, 'Retry');
       await connectedToContainer(name);
@@ -1467,6 +1471,7 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
           withinThirtySeconds: shownAfter < 30_000,
           goneAtDialog,
           statusAtFailure,
+          statusLater,
           connectedAtDialog,
           nodeRuns: (
             await docker(
@@ -1489,6 +1494,7 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
           withinThirtySeconds: true,
           goneAtDialog: true,
           statusAtFailure: 'running',
+          statusLater: 'running',
           connectedAtDialog: false,
           nodeRuns: true,
           downloaded: 1,

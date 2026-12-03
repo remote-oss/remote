@@ -673,9 +673,7 @@ describe('the shutdown registry (card containers-68)', () => {
 
   it('F-0417 BR-7a (#3779): a check reads the state right before its stop, and a state it cannot read stops as before', async () => {
     const {registry, advance, runs, reads} = scene(argv =>
-      argv[0] === 'inspect'
-        ? {status: 1, stdout: ''}
-        : {status: 0, stdout: ''},
+      argv[0] === 'inspect' ? {status: 1, stdout: ''} : {status: 0, stdout: ''},
     );
     connect(registry, 1, 'a', IDENTITY, STOP);
     registry.leasesChanged([]);
@@ -709,6 +707,35 @@ describe('the shutdown registry (card containers-68)', () => {
         ],
       ],
     );
+  });
+
+  it('F-0417 AC-60, BR-5 (#3779): a reloaded connection that named the container and then failed does not hold it for the old connection’s check, which stops it', async () => {
+    const {registry, advance, runs, decisions} = scene();
+    connect(registry, 1, 'a', IDENTITY, STOP);
+    connect(registry, 2, 'b', IDENTITY, STOP);
+    registry.leave({type: 'leave', connectionId: 'a'});
+    registry.fail({type: 'failed', connectionId: 'b'});
+    await advance(CHECK_MILLISECONDS);
+    deepStrictEqual(
+      [
+        runs,
+        decisions.includes(
+          '0s connection b failed; it no longer counts, and its end still owes its check',
+        ),
+      ],
+      [['10s stop c0ffee'], true],
+    );
+  });
+
+  it('F-0417 AC-24, AC-55, BR-8 (#3779): a connection that named its container and then failed keeps it running until its window ends, and its end then stops it', async () => {
+    const {registry, advance, runs} = scene();
+    connect(registry, 1, 'a', IDENTITY, STOP);
+    registry.fail({type: 'failed', connectionId: 'a'});
+    await advance(4 * CHECK_MILLISECONDS);
+    const whileOpen = [...runs];
+    registry.leasesChanged([]);
+    await advance(CHECK_MILLISECONDS);
+    deepStrictEqual([whileOpen, runs], [[], ['50s stop c0ffee']]);
   });
 
   it('F-0417 BR-5 (#3779): a connection whose connect failed does not hold the container for another connection’s check', async () => {
@@ -851,6 +878,16 @@ describe('the shutdown registry, the Compose stop (card containers-144)', () => 
         [],
       ],
     );
+  });
+
+  it('F-0417 BR-4, BR-8 (#3779): a Compose connection that failed after its project was told still kills its scope at its end', async () => {
+    const world = project(APP_AND_DB);
+    const {registry, advance} = scene(world.answer);
+    composeConnect(registry, 1, 'a', ['app', 'db']);
+    registry.fail({type: 'failed', connectionId: 'a'});
+    registry.leasesChanged([]);
+    await advance(CHECK_MILLISECONDS);
+    deepStrictEqual(world.running(), []);
   });
 
   it('F-0417 BR-7a, AC-73 (#3779): of a project whose db is paused, the check kills app and leaves db paused', async () => {

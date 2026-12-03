@@ -282,7 +282,7 @@ describe('the connector of an attached container (card containers-163, #2030)', 
     );
   });
 
-  it('F-0602 AC-11, F-0417 AC-14, BR-9 (c163-connector-hook-failed): a blocking command that fails ends the connect without a server, and the window’s connection, which told its container, sends nothing more', async () => {
+  it('F-0602 AC-11, F-0417 AC-14, BR-9 (c163-connector-hook-failed): a blocking command that fails ends the connect without a server, and the window’s connection, which told its container, says it failed and does not leave', async () => {
     const scene = attachedScene('running');
     scene.blockingResult = {
       kind: 'lifecycleFailed',
@@ -299,7 +299,7 @@ describe('the connector of an attached container (card containers-163, #2030)', 
         scene.lifecycleRuns.includes('server start'),
         scene.shutdownSent.map(request => request.type),
       ],
-      [false, false, ['register', 'container']],
+      [false, false, ['register', 'container', 'failed']],
     );
   });
 

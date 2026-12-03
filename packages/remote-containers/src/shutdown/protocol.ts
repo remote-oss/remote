@@ -118,7 +118,10 @@ export type ShutdownRequest =
       action: 'stop' | 'none';
     }
   | {type: 'leave'; connectionId: string}
-  /** The connect of the connection failed before it named a container: the connection holds none, does not count, and its end stops nothing. */
+  /**
+   * The connect of the connection failed: it no longer counts for any check. One that named no container or project
+   * holds none, and its end stops nothing; one that did keeps what its end owes.
+   */
   | {type: 'failed'; connectionId: string};
 
 /** The helper's answer to a request. */
