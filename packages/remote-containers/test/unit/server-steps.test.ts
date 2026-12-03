@@ -1790,7 +1790,7 @@ describe('the server steps write the machine settings (card containers-73)', () 
     );
   });
 
-  it('F-1101 BR-23: a write that fails logs one line and the connect goes on', async () => {
+  it('F-0506 BR-13, AC-16: a machine settings write that fails logs one line and fails the connect as serverFailed', async () => {
     const channel = channelOf({
       extra: [
         READ,
@@ -1800,13 +1800,13 @@ describe('the server steps write the machine settings (card containers-73)', () 
     const {result, seen} = await runSteps(channel, {machineSettings: SETTINGS});
     deepStrictEqual(
       [
-        result.kind,
+        failureKind(result),
         seen.sink.lines
           .map(line => line.message)
           .filter(message => message.startsWith('the machine settings')),
       ],
       [
-        'started',
+        'serverFailed',
         [
           'the machine settings were not written: settings file not written (exit 1)',
         ],

@@ -812,6 +812,8 @@ F-0506.AC-12	todo
 F-0506.AC-13	todo	
 F-0506.AC-14	todo	
 F-0506.AC-15	todo	
+F-0506.AC-16	todo	
+F-0506.AC-17	todo	
 F-0507.AC-1	core	core: the editor opens the Extension Development Host window on the initiating window's remote authority; our resolver only answers for that authority, as it does for any window
 F-0507.AC-2	todo	
 F-0507.AC-3	core	core: our resolver offers no tunnel factory, so the editor's own port forwarding serves the debug port

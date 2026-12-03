@@ -825,6 +825,7 @@ export async function runServerSteps(
     logger.info(
       `the machine settings were not written: ${settingsWrite.detail}`,
     );
+    return failedWith(serverFailed());
   }
   const files = await installServerFiles(dependencies, request, {
     platform,
