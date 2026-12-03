@@ -262,6 +262,10 @@ import {
   resetReopenNotification,
 } from './open/reopen-notification.ts';
 import {openFolderInContainer} from './open/open-folder.ts';
+import {
+  inspectArguments,
+  listedContainersOf,
+} from './explorer/listed-containers.ts';
 import {switchContainer} from './open/switch-container.ts';
 import {
   SHUTDOWN_CLIENT_WAITS,
@@ -2416,7 +2420,7 @@ export async function activate(
         openFolderInContainerInCurrentWindow: {
           execute: argument => {
             const recorded = recordedFolderOf(argument);
-            return recorded === undefined
+            return recorded === undefined || recorded.devContainer
               ? rowOpen.current(argument)
               : attachRecordedFolder(recorded, 'current');
           },
@@ -2424,7 +2428,7 @@ export async function activate(
         openFolderInContainerInNewWindow: {
           execute: argument => {
             const recorded = recordedFolderOf(argument);
-            return recorded === undefined
+            return recorded === undefined || recorded.devContainer
               ? rowOpen.inNewWindow(argument)
               : attachRecordedFolder(recorded, 'new');
           },
@@ -3094,17 +3098,56 @@ export async function activate(
             logger,
           })
         : undefined;
-    /** Records the folders of this window in the history of its attached container, and shows them in the view. */
-    async function recordAttachedFolders(): Promise<void> {
-      const attached = windowTarget.attached();
-      if (attached === undefined) {
-        return;
-      }
+    /**
+     * The name of the container the window holds, and the folders of the window to record under it: for an attached
+     * container all of them, for a bind-mount dev container those that are not its original folder, which the view
+     * derives and no window records; nothing for a window of another kind.
+     */
+    async function recordedWindowOf(): Promise<
+      {name: string; folders: string[]} | undefined
+    > {
       const folders = (vscode.workspace.workspaceFolders ?? []).map(
         folder => folder.uri.path,
       );
+      const attached = windowTarget.attached();
+      if (attached !== undefined) {
+        return {name: attached.name, folders};
+      }
+      const held = connector.heldConnection();
+      if (
+        held === undefined ||
+        held.hostPath === '' ||
+        held.serviceDockerfile !== undefined ||
+        held.podWindow === true
+      ) {
+        return undefined;
+      }
+      const outcome = await held.engine.run(
+        inspectArguments([held.containerId]),
+        {kind: 'none'},
+        {cancellation: new AbortController().signal},
+      );
+      const name =
+        outcome.kind === 'ran' && outcome.status === 0
+          ? listedContainersOf(outcome.stdout)?.[0]?.name
+          : undefined;
+      return name === undefined
+        ? undefined
+        : {
+            name,
+            folders: folders.filter(
+              folder => folder !== held.remoteWorkspaceFolder,
+            ),
+          };
+    }
+    /** Records the folders of this window in the history of its container, and shows them in the view. */
+    async function recordAttachedFolders(): Promise<void> {
+      const recorded = await recordedWindowOf();
+      if (recorded === undefined) {
+        return;
+      }
       await updateStoredHistory(context.globalState, history =>
-        withWindowFolders(history, attached.name, folders),
+        withWindowFolders(history, recorded.name, recorded.folders),
       );
       await targetsView?.changed();
     }

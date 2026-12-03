@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import {historyOf, withFolderRemoved} from '../../src/attach/folder-history.ts';
 import type {ListedContainer} from '../../src/explorer/listed-containers.ts';
 import {
   type RowIcon,
@@ -982,12 +983,133 @@ describe('the attached containers in the view (card containers-165)', () => {
           containerId: plain.id,
           image: 'node:20',
           state: 'running',
+          devContainer: false,
         },
         undefined,
         undefined,
         undefined,
         undefined,
       ],
+    );
+  });
+});
+
+describe('the sub-folders of a bind-mount dev container in the view (card #3894)', () => {
+  function bound(): ListedContainer {
+    return container({
+      id: 'bound',
+      name: 'quirky_bell',
+      labels: DEV_LABELS,
+      binds: [{source: '/home/u/proj', destination: '/workspaces/proj'}],
+    });
+  }
+  const history = {
+    quirky_bell: {
+      folders: ['/workspaces/proj/sub2', '/workspaces/proj/sub'],
+      active: undefined,
+    },
+  };
+  function childrenOf(
+    changes: Partial<TargetsInput>,
+  ): Array<[string, string, string, string]> {
+    return rowOf(bound(), changes).children.map(child => [
+      child.label,
+      child.description,
+      child.icon,
+      child.viewItem,
+    ]);
+  }
+
+  it('F-0901 AC-59, BR-2 (c3894-merged): with no sub-folder recorded the container stays the single merged row with no child', () => {
+    deepStrictEqual(childrenOf({}), []);
+  });
+
+  it('F-0901 AC-59, BR-2 (c3894-order): with sub-folders recorded the container has the original folder first and then the sub-folders most recent first, the original with no Remove Recent Folder', () => {
+    deepStrictEqual(childrenOf({folderHistory: history}), [
+      ['proj', '/workspaces/proj', 'folder', 'folder devFolder openFolder'],
+      [
+        'sub2',
+        '/workspaces/proj/sub2',
+        'folder',
+        'folder devFolder openFolder removeFolder',
+      ],
+      [
+        'sub',
+        '/workspaces/proj/sub',
+        'folder',
+        'folder devFolder openFolder removeFolder',
+      ],
+    ]);
+  });
+
+  it('F-0901 AC-59 (c3894-active): in the window on a sub-folder that row is the active one with the active icon and no open or remove token, and in the window on the original folder the original is', () => {
+    const connection = {
+      containerId: 'bound',
+      hostPath: '/home/u/proj',
+      remoteWorkspaceFolder: '/workspaces/proj',
+    };
+    deepStrictEqual(
+      [
+        childrenOf({
+          folderHistory: {
+            quirky_bell: {
+              ...history.quirky_bell,
+              active: '/workspaces/proj/sub',
+            },
+          },
+          window: {folderOpen: true, connection},
+        }).map(child => [child[0], child[2], child[3]]),
+        childrenOf({
+          folderHistory: history,
+          window: {folderOpen: true, connection},
+        }).map(child => [child[0], child[2], child[3]]),
+      ],
+      [
+        [
+          ['proj', 'folder', 'folder devFolder openFolder'],
+          ['sub', 'folderActive', 'folder devFolder own activeFolder'],
+          ['sub2', 'folder', 'folder devFolder openFolder removeFolder'],
+        ],
+        [
+          ['proj', 'folderActive', 'folder devFolder own activeFolder'],
+          ['sub2', 'folder', 'folder devFolder openFolder removeFolder'],
+          ['sub', 'folder', 'folder devFolder openFolder removeFolder'],
+        ],
+      ],
+    );
+  });
+
+  it('F-0901 AC-59 (c3894-merge-back): once the last sub-folder is removed the container is the single merged row again', () => {
+    deepStrictEqual(
+      childrenOf({
+        folderHistory: withFolderRemoved(
+          withFolderRemoved(
+            historyOf(history),
+            'quirky_bell',
+            '/workspaces/proj/sub2',
+          ),
+          'quirky_bell',
+          '/workspaces/proj/sub',
+        ),
+      }),
+      [],
+    );
+  });
+
+  it('F-0901 AC-59 (c3894-argument): the row of a sub-folder, as a command is given it, names its dev container, and the row of an attached container’s folder does not', () => {
+    const [, nested] = rowOf(bound(), {
+      folderHistory: history,
+    }).children;
+    deepStrictEqual(
+      [
+        recordedFolderOf(nested)?.devContainer,
+        recordedFolderOf(nested)?.folder,
+        recordedFolderOf({
+          ...nested,
+          viewItem: 'folder openFolder removeFolder',
+        })?.devContainer,
+      ],
+      [true, '/workspaces/proj/sub2', false],
     );
   });
 });
