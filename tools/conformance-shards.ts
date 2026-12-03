@@ -123,6 +123,27 @@ export function checkVscodePin(
 export interface CaseOutcome {
   readonly result: string;
   readonly reason?: string | null;
+  /** The settings the package's identity gave the slot that the case's expect reads: never compared, so named. */
+  readonly readsIdentity?: readonly string[];
+}
+
+/** Where the runner names, in a case's outcome, the identity's settings its expect reads. */
+const READS_IDENTITY = 'reads_identity_settings';
+
+/** A case's outcome as the runner writes it, in `summary.json` or in the case's own result file. */
+export function outcomeOf(
+  written: Readonly<Record<string, unknown>>,
+): CaseOutcome {
+  const result = written['result'];
+  const reason = written['reason'];
+  const read = written[READS_IDENTITY];
+  return {
+    result: typeof result === 'string' ? result : 'fail',
+    reason: typeof reason === 'string' ? reason : null,
+    ...(Array.isArray(read) && read.length > 0
+      ? {readsIdentity: read.map(String)}
+      : {}),
+  };
 }
 
 /**
@@ -141,11 +162,21 @@ export interface FailingCase {
   readonly first: string;
 }
 
-/** The merged verdict: counts per feature and result, the failing cases, the cut shards, and whether the run passed. */
+/** A case whose expect reads settings the package's identity gave its slot, and those settings. */
+export interface IdentityReader {
+  readonly name: string;
+  readonly keys: readonly string[];
+}
+
+/**
+ * The merged verdict: counts per feature and result, the failing cases, the cut shards, the cases that read the
+ * identity's settings, and whether the run passed.
+ */
 export interface Merged {
   readonly counts: Readonly<Record<string, Readonly<Record<string, number>>>>;
   readonly failing: readonly FailingCase[];
   readonly cutShards: readonly string[];
+  readonly identityReaders: readonly IdentityReader[];
   readonly passed: boolean;
 }
 
@@ -165,9 +196,13 @@ export function merge(
 ): Merged {
   const counts: Record<string, Record<string, number>> = {};
   const failing: FailingCase[] = [];
+  const identityReaders: IdentityReader[] = [];
   let applied = 0;
   for (const summary of summaries) {
     for (const [name, outcome] of Object.entries(summary.cases)) {
+      if (outcome.readsIdentity !== undefined) {
+        identityReaders.push({name, keys: outcome.readsIdentity});
+      }
       const perFeature = (counts[featureOf(name)] ??= {});
       perFeature[outcome.result] = (perFeature[outcome.result] ?? 0) + 1;
       if (
@@ -186,6 +221,7 @@ export function merge(
     }
   }
   failing.sort((left, right) => left.name.localeCompare(right.name));
+  identityReaders.sort((left, right) => left.name.localeCompare(right.name));
   const cutShards = summaries.flatMap(summary =>
     summary.cutFolder === undefined ? [] : [summary.cutFolder],
   );
@@ -193,6 +229,7 @@ export function merge(
     counts,
     failing,
     cutShards,
+    identityReaders,
     passed: applied > 0 && failing.length === 0 && cutShards.length === 0,
   };
 }
@@ -222,6 +259,15 @@ export function markdown(merged: Merged): string {
     lines.push(
       '',
       `**Cut before their end:** ${merged.cutShards.join(', ')}. Their finished cases are counted above; the rest never ran.`,
+    );
+  }
+  if (merged.identityReaders.length > 0) {
+    const named = merged.identityReaders.map(
+      reader => `${reader.name} (${reader.keys.join(', ')})`,
+    );
+    lines.push(
+      '',
+      `**Read the settings the package's identity gave their slot, which are never compared:** ${named.join(', ')}.`,
     );
   }
   lines.push('', merged.passed ? '**Result: pass**' : '**Result: fail**');
@@ -257,14 +303,12 @@ function cutSummary(root: string, folder: string): ShardSummary {
   const cases: Record<string, CaseOutcome> = {};
   for (const file of readdirSync(folder).filter(name => CASE_FILE.test(name))) {
     try {
-      const outcome = JSON.parse(readFileSync(join(folder, file), 'utf8')) as {
-        result?: string;
-        reason?: string | null;
-      };
-      cases[file.slice(0, -5)] = {
-        result: outcome.result ?? 'fail',
-        reason: outcome.reason ?? null,
-      };
+      cases[file.slice(0, -5)] = outcomeOf(
+        JSON.parse(readFileSync(join(folder, file), 'utf8')) as Record<
+          string,
+          unknown
+        >,
+      );
     } catch {
       cases[file.slice(0, -5)] = {
         result: 'fail',
@@ -273,6 +317,21 @@ function cutSummary(root: string, folder: string): ShardSummary {
     }
   }
   return {cases, cutFolder: relative(root, folder)};
+}
+
+/** A shard's own `summary.json` in `folder`, each case's outcome as `outcomeOf` reads it. */
+function writtenSummary(folder: string): ShardSummary {
+  const written = JSON.parse(
+    readFileSync(join(folder, 'summary.json'), 'utf8'),
+  ) as {cases: Record<string, Record<string, unknown>>};
+  return {
+    cases: Object.fromEntries(
+      Object.entries(written.cases).map(([name, outcome]) => [
+        name,
+        outcomeOf(outcome),
+      ]),
+    ),
+  };
 }
 
 /** The first mismatch line of a case's own result file in `folder`, or empty. */
@@ -292,9 +351,7 @@ export function mergeFolder(root: string): Merged {
   const folderOf = new Map<string, string>();
   const summaries = resultFolders(root).map(({folder, summarized}) => {
     const summary = summarized
-      ? (JSON.parse(
-          readFileSync(join(folder, 'summary.json'), 'utf8'),
-        ) as ShardSummary)
+      ? writtenSummary(folder)
       : cutSummary(root, folder);
     for (const name of Object.keys(summary.cases)) {
       folderOf.set(name, folder);

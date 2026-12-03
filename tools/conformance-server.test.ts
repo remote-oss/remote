@@ -1,0 +1,267 @@
+import {deepStrictEqual, rejects, strictEqual} from 'node:assert';
+import {createHash} from 'node:crypto';
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {parse} from 'yaml';
+import {startPinnedHost} from './acceptance-downloads.ts';
+import {
+  archiveFile,
+  BASE_PATH,
+  fetchArchives,
+  fetchBytes,
+  HOST_ADDRESS,
+  main,
+  PINNED_SERVER,
+  serveArchives,
+} from './conformance-server.ts';
+
+/** The bytes the rows serve, by platform, and the pins they match. */
+const BYTES: Readonly<Record<string, string>> = {
+  'linux-x64': 'the x64 server',
+  'linux-alpine': 'the alpine server',
+};
+const PINS = Object.fromEntries(
+  Object.entries(BYTES).map(([platform, text]) => [
+    platform,
+    createHash('sha256').update(text).digest('hex'),
+  ]),
+);
+
+/** The update service's address of a platform's archive of the pinned commit. */
+function updateAddress(platform: string): string {
+  return `https://update.code.visualstudio.com/commit:${PINNED_SERVER.commit}/server-${platform}/stable`;
+}
+
+/** A download from the rows' update service, recording each address asked: an archive's bytes, or `served` for all. */
+function recording(
+  asked: string[],
+  served?: string,
+): (address: string) => Promise<Uint8Array> {
+  return address => {
+    asked.push(address);
+    const platform = /server-(?<platform>[a-z0-9-]+)\/stable$/u.exec(address)
+      ?.groups?.platform;
+    return Promise.resolve(
+      new TextEncoder().encode(served ?? BYTES[platform ?? ''] ?? ''),
+    );
+  };
+}
+
+/** Ignores a command line's output. */
+function discard(): void {
+  // the output is not checked
+}
+
+describe("the conformance replay's server source", function () {
+  this.timeout(30000);
+  let folder = '';
+
+  beforeEach(() => {
+    folder = mkdtempSync(path.join(tmpdir(), 'conformance-server-'));
+  });
+
+  afterEach(() => {
+    rmSync(folder, {recursive: true, force: true});
+  });
+
+  it("#3767: fetch takes each pinned archive from the update service's address of the pinned commit, and keeps a matching file", async () => {
+    const asked: string[] = [];
+    const files = await fetchArchives(folder, recording(asked), PINS);
+    const again = await fetchArchives(folder, recording(asked), PINS);
+    deepStrictEqual(
+      [files, again, asked, files.map(file => readFileSync(file, 'utf8'))],
+      [
+        [archiveFile(folder, 'linux-x64'), archiveFile(folder, 'linux-alpine')],
+        files,
+        [updateAddress('linux-x64'), updateAddress('linux-alpine')],
+        ['the x64 server', 'the alpine server'],
+      ],
+    );
+  });
+
+  it('#3767: a download that does not match its pin fails the fetch and writes nothing', async () => {
+    await rejects(
+      fetchArchives(folder, recording([], 'not the server'), PINS),
+      /^Error: the server archive for linux-x64 does not match its pinned sha256$/u,
+    );
+    deepStrictEqual(readdirSync(folder), []);
+  });
+
+  it('#3767: the editor commit pins the recorded editor, and both served archives are pinned', () => {
+    deepStrictEqual(
+      [PINNED_SERVER.commit, Object.keys(PINNED_SERVER.sha256)],
+      [
+        '04c0d99f4fb0d8afe6ce4f0c58e31e183ac3e4b1',
+        ['linux-x64', 'linux-alpine'],
+      ],
+    );
+  });
+
+  it('#3767: serve answers each archive whole at its path below the base path, and 404 for another commit, platform, quality or path', async () => {
+    await fetchArchives(folder, recording([]), PINS);
+    const logFile = path.join(folder, 'requests.log');
+    const host = await serveArchives(folder, 0, logFile, PINS);
+    const base = `http://${HOST_ADDRESS}:${String(host.port)}${BASE_PATH}`;
+    const commit = `commit:${PINNED_SERVER.commit}`;
+    try {
+      const answers: [number, string][] = [];
+      for (const below of [
+        `/${commit}/server-linux-x64/stable`,
+        `/${commit}/server-linux-alpine/stable`,
+        '/commit:0000000000000000000000000000000000000000/server-linux-x64/stable',
+        `/${commit}/server-linux-arm64/stable`,
+        `/${commit}/server-darwin/stable`,
+        `/${commit}/server-linux-x64/insider`,
+        `/${commit}/cli-alpine-x64/stable`,
+        '',
+      ]) {
+        const response = await fetch(`${base}${below}`);
+        answers.push([response.status, await response.text()]);
+      }
+      deepStrictEqual(answers, [
+        [200, 'the x64 server'],
+        [200, 'the alpine server'],
+        [404, ''],
+        [404, ''],
+        [404, ''],
+        [404, ''],
+        [404, ''],
+        [404, ''],
+      ]);
+      strictEqual(
+        readFileSync(logFile, 'utf8').trimEnd().split('\n').length,
+        8,
+      );
+    } finally {
+      await host.stop();
+    }
+  });
+
+  it('#3767: serve refuses a missing archive or one that does not match its pin, and fetches nothing', async () => {
+    await rejects(
+      serveArchives(folder, 0, path.join(folder, 'log'), PINS),
+      /was not fetched: run fetch before serve$/u,
+    );
+    writeFileSync(archiveFile(folder, 'linux-x64'), 'changed');
+    writeFileSync(
+      archiveFile(folder, 'linux-alpine'),
+      BYTES['linux-alpine'] ?? '',
+    );
+    await rejects(
+      serveArchives(folder, 0, path.join(folder, 'log'), PINS),
+      new RegExp(`^Error: ${updateAddress('linux-x64')} was not fetched`, 'u'),
+    );
+    strictEqual(
+      readFileSync(archiveFile(folder, 'linux-x64'), 'utf8'),
+      'changed',
+    );
+  });
+
+  it('#3767: the command line fetches, then serves and prints the base URL', async () => {
+    const written: string[] = [];
+    const write = (text: string): void => {
+      written.push(text);
+    };
+    await main(['fetch', folder], write, recording([]), PINS);
+    const host = await main(
+      ['serve', folder, '0', path.join(folder, 'log')],
+      write,
+      recording([]),
+      PINS,
+    );
+    try {
+      deepStrictEqual(written, [
+        `fetched ${archiveFile(folder, 'linux-x64')}\n`,
+        `fetched ${archiveFile(folder, 'linux-alpine')}\n`,
+        `serving http://127.0.0.1:${String(host?.port)}/server\n`,
+      ]);
+    } finally {
+      await host?.stop();
+    }
+  });
+
+  it('#3767: by default, the command line serves only the real pins, and an incomplete command line throws its usage', async () => {
+    await rejects(
+      main(['serve', folder, '0', path.join(folder, 'log')], discard),
+      /was not fetched: run fetch before serve$/u,
+    );
+    for (const argv of [
+      [],
+      ['fetch'],
+      ['serve', folder, '0'],
+      ['list', folder],
+    ]) {
+      await rejects(
+        main(argv, discard),
+        /^Error: usage: conformance-server\.ts fetch <folder> \| serve <folder> <port> <log file>$/u,
+      );
+    }
+    strictEqual(existsSync(path.join(folder, 'log')), false);
+  });
+
+  it('#3767: a download reads a 200 whole and fails on any other status', async () => {
+    writeFileSync(path.join(folder, 'archive'), 'the bytes');
+    const host = await startPinnedHost({
+      address: HOST_ADDRESS,
+      port: 0,
+      archives: {'/a': path.join(folder, 'archive')},
+      logFile: path.join(folder, 'log'),
+    });
+    const base = `http://${HOST_ADDRESS}:${String(host.port)}`;
+    try {
+      deepStrictEqual(
+        new TextDecoder().decode(await fetchBytes(`${base}/a`)),
+        'the bytes',
+      );
+      await rejects(
+        fetchBytes(`${base}/b`),
+        new RegExp(`^Error: ${base}/b: 404$`, 'u'),
+      );
+    } finally {
+      await host.stop();
+    }
+  });
+
+  it("#3767: the identity file's server URL is the stand-in host's base URL at the workflow's port, and the workflow's editor commit is the pinned one", () => {
+    const root = path.join(import.meta.dirname, '..');
+    const workflow = readFileSync(
+      path.join(root, '.github', 'workflows', 'conformance.yml'),
+      'utf8',
+    );
+    const identity = parse(
+      readFileSync(
+        path.join(
+          root,
+          'tests',
+          'conformance',
+          'packages',
+          'remote-containers',
+          'identity.yaml',
+        ),
+        'utf8',
+      ),
+    ) as {reimplementation: {settings: Record<string, unknown>}};
+    const port = /CONFORMANCE_SERVER_PORT: '(?<port>\d+)'/u.exec(workflow)
+      ?.groups?.port;
+    const commit = /VSCODE_COMMIT: '(?<commit>[0-9a-f]{40})'/u.exec(workflow)
+      ?.groups?.commit;
+    deepStrictEqual(
+      [
+        identity.reimplementation.settings['remote.serverDownloadBaseUrl'],
+        commit,
+      ],
+      [
+        `http://${HOST_ADDRESS}:${String(port)}${BASE_PATH}`,
+        PINNED_SERVER.commit,
+      ],
+    );
+  });
+});

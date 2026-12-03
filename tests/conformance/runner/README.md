@@ -104,6 +104,15 @@ ENCODE_EXTENSION=/path/to/your-extension.vsix bin/conformance run --feature F-02
   becomes `${EXT_ID}`, the display name in notification sources `${EXT_NAME}`, and the editor's product name in window
   titles (`app_names`) `${APP_NAME}`. The status bar observation keeps the items whose id contains your extension id.
   No case asserts an identity, so another id or name never fails a case once the file names it.
+- **Settings your build needs on this editor.** `reimplementation.settings` in the identity file, a mapping of setting
+  keys to values (such as `remote.serverDownloadBaseUrl`), goes into each slot's user settings before the window
+  starts. Each key goes in only where the editor fixture, the profile and the case set no value of their own, so theirs
+  win. A result names the keys it added (`identity_settings`). They are never compared: a `user_settings` observation
+  leaves them out on both sides, and a case whose expect reads one is flagged (`reads_identity_settings`) in the
+  result, `summary.json` and the table.
+- **Texts your build shows by a standing rule.** `reimplementation.equivalents` in the identity file lists
+  `{ours, reference, why}`: where your build shows `ours` (such as its own help link) and the reference shows
+  `reference`, an observed `ours` is read as `reference` before any other normalization. `why` names the rule.
 - **Command lines are not compared.** Any command line shown on screen is replaced by `<docker command>`
   (`redact.py`). A case asserts the message around it and that a command is named, never the command's construction.
 

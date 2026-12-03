@@ -501,6 +501,36 @@ def _renamed(case, v):
     return None
 
 
+def identity_keys_read(observations, keys):
+    """The keys of `keys` that a `user_settings` observation of `observations` (by observe id) reads, sorted."""
+    read = set()
+    for obs in observations.values():
+        seen = obs.get("user_settings") if isinstance(obs, dict) else None
+        if isinstance(seen, dict):
+            read |= set(keys) & (set(seen.get("values") or {}) | set(seen.get("absent") or []))
+    return sorted(read)
+
+
+def without_identity_keys(observations, keys):
+    """`observations` (by observe id) with `keys` taken out of every `user_settings` observation, in its values and its
+    absent list, so a run's identity settings never count as a difference; a copy, with the rest unchanged."""
+    if not keys:
+        return observations
+    out = {}
+    for oid, obs in observations.items():
+        seen = obs.get("user_settings") if isinstance(obs, dict) else None
+        if isinstance(seen, dict):
+            kept = {k: v for k, v in seen.items() if k not in ("values", "absent")}
+            if isinstance(seen.get("values"), dict):
+                kept["values"] = {k: v for k, v in seen["values"].items() if k not in keys}
+            absent = [k for k in seen.get("absent") or [] if k not in keys]
+            if absent:
+                kept["absent"] = absent
+            obs = dict(obs, user_settings=kept)
+        out[oid] = obs
+    return out
+
+
 def replay_case(path, host, slot, result_path, log=print):
     """One run compared to the recorded expectation (suite.py)."""
     case = caselib.load_yaml(path)
@@ -532,11 +562,20 @@ def replay_case(path, host, slot, result_path, log=print):
                       counterparts=plat != (case.get("recorded") or {}).get("platform"))
         res["transcript"] = tr["_path"]
         res["observation"] = tr["normalized"]
+        # the identity's settings this run's slot got (remote#3767): recorded, and never compared
+        added = sorted((tr.get("provision") or {}).get("identity_settings") or {})
+        if added:
+            res["identity_settings"] = tr["provision"]["identity_settings"]
+            read = identity_keys_read(case.get("expect") or {}, added)
+            if read:
+                res["reads_identity_settings"] = read
         if tr["failure"]:
             res.update(result="fail", reason="step failed: " + str(tr["failure"].get("error"))[:300])
         else:
             # through the case's narrowing, when it has a sound one (narrowing.py); the expect itself is never changed
-            mism = narrowing.mismatches(case, tr["normalized"], caselib.writer_digest(case), normalize.diff)
+            expect, observed = without_identity_keys(case.get("expect") or {}, added), \
+                without_identity_keys(tr["normalized"], added)
+            mism = narrowing.mismatches(dict(case, expect=expect), observed, caselib.writer_digest(case), normalize.diff)
             if case.get("flaky"):
                 res.update(result="flaky", mismatches=mism)
             else:

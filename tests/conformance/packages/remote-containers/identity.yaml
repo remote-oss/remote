@@ -4,7 +4,15 @@
 # to your build's values; see runner/README.md.
 reimplementation:
   extension_id: remote-oss.remote-containers
-  display_name: null
+  display_name: Dev Containers
+  # The editor's server for this build, which has no built-in download location on the recorded editor: the replay
+  # job's stand-in host (tools/conformance-server.ts) serves the recorded commit's archives there, and nothing else.
+  settings:
+    remote.serverDownloadBaseUrl: http://127.0.0.1:28473/server
+  equivalents:
+  - ours: https://github.com/remote-oss/remote/blob/main/packages/remote-containers/README.md
+    reference: https://aka.ms/vscode-remote/docker
+    why: 'R-31: the help links are our own, family-wide'
 app_names:
 - Visual Studio Code
 - VSCodium

@@ -171,6 +171,15 @@ def split_target_settings(settings, per_case_target):
     late = {k: v for k, v in settings.items() if per_case_target and TARGET_PH.search(json.dumps({k: v}))}
     return {k: v for k, v in settings.items() if k not in late}, late
 
+def reimplementation_settings():
+    """identity.yaml's reimplementation.settings (remote#3767): user settings the build under test needs on this editor,
+    such as where its server downloads from. Only a replaying runner's slots get them; a slot of the kit gets none."""
+    settings = (fixture.normalize.identity_config().get("reimplementation") or {}).get("settings") or {}
+    if not isinstance(settings, dict) or not all(isinstance(key, str) and key for key in settings):
+        raise ProvisionError("identity.yaml: reimplementation.settings is not a mapping of setting keys to values")
+    return dict(settings)
+
+
 LAB_DEBUGGING_PORT = 9222   # lab-code starts each slot's editor with --remote-debugging-port=9222+slot
 
 
@@ -562,6 +571,11 @@ class Run:
             dict(self.editor_env.get("settings") or {}, **(fx.get("settings") or {})), bool(self.ssh_variant))
         extra = caselib.subst(now, self.ph)
         self.write_settings(settings_path, extra, snapshot=True)
+        # the identity's settings (remote#3767) go in first in rank: each only where the snapshot, the profile and the
+        # case (now or after the target) set no value, and recorded with the run, since a replay never compares them
+        identity = {k: v for k, v in reimplementation_settings().items() if k not in self.late_settings}
+        if identity:
+            self.info["identity_settings"] = self.write_identity_settings(settings_path, identity)
         if fx.get("default_title"):   # athena on #227 item 6: the editor's default title, whatever the snapshot set
             res = self.merge_settings({"window.title": None})
             if not res["ok"]:
@@ -580,6 +594,14 @@ class Run:
         merge = ("import json,sys; p=sys.argv[1]; d=json.load(open(p)); " + drop +
                  "d.update(json.loads(sys.stdin.read())); json.dump(d, open(p,'w'), indent=2)")
         self.sh(["python3", "-c", merge, path], input=json.dumps(values), check=True)
+
+    def write_identity_settings(self, path, values):
+        """The identity's settings into the slot's settings.json, each only where the file holds no value for its key;
+        returns the ones written, {key: value}."""
+        merge = ("import json,sys; p=sys.argv[1]; d=json.load(open(p)); v=json.loads(sys.stdin.read()); "
+                 "a={k: x for k, x in v.items() if k not in d}; d.update(a); json.dump(d, open(p,'w'), indent=2); "
+                 "print(json.dumps(a))")
+        return json.loads(self.sh(["python3", "-c", merge, path], input=json.dumps(values), check=True).stdout)
 
     def workspace_fixture(self, fx):
         """Extract the case's workspace fixture (fixture.workspace_fixture, pinned <name>@<sha12>) into the case folder:

@@ -114,6 +114,9 @@ jobs:
     env:
       ENCODE_SLOTS: '31-31' # one slot: each runner has 2 CPUs
       LAB_SLOT: '31' # the fixture builds run in this slot
+      # the stand-in host of the editor's server (tools/conformance-server.ts): the port the package's identity file names
+      # in remote.serverDownloadBaseUrl, below the slots' client ports (30000 and up) and the kernel's ephemeral range
+      CONFORMANCE_SERVER_PORT: '28473'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -219,6 +222,23 @@ jobs:
           CONFORMANCE_SUITE: ${{ github.workspace }}/suite/tests/conformance
           # fixture.py's verify reads the package's rules as the replay does; without them every verify fails and rebuilds
           ENCODE_RULES: ${{ github.workspace }}/tests/conformance/packages/${{ inputs.package }}/rules.json
+      # Our build has no built-in download location for the recorded editor's server. The recorded commit's archives are
+      # fetched once from the editor's update service and checked against their pinned sha256, then served on this runner
+      # by a stand-in host that answers their paths only: any other commit, platform or path gets 404, and the host never
+      # fetches (tools/conformance-server.ts). The package's identity file points remote.serverDownloadBaseUrl at it.
+      - name: The editor's server, from a stand-in host on this runner
+        run: |
+          folder="$CONFORMANCE_WORK/server"
+          node tools/conformance-server.ts fetch "$folder"
+          nohup node tools/conformance-server.ts serve "$folder" "$CONFORMANCE_SERVER_PORT" "$RUNNER_TEMP/server-host.log" \
+            > "$RUNNER_TEMP/server-host.out" 2>&1 &
+          for attempt in $(seq 30); do
+            grep -q '^serving ' "$RUNNER_TEMP/server-host.out" && break
+            echo "waiting for the stand-in host ($attempt)"
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/server-host.out"
+          grep -q '^serving ' "$RUNNER_TEMP/server-host.out"
       - name: Replay this shard's cases
         run: |
           vsix=$(realpath vsix/*.vsix)
@@ -254,6 +274,8 @@ jobs:
       - name: Leftovers (the run's daemons, slots, workspaces and results; fixtures stay)
         if: always()
         run: |
+          # the stand-in host's requests, one line each: which archives the cases' connects took
+          [ ! -f "$RUNNER_TEMP/server-host.log" ] || sed 's/^/stand-in host: /' "$RUNNER_TEMP/server-host.log"
           left=$(docker ps -aq --filter label=encode.run)
           [ -z "$left" ] || { echo "the run left containers behind:"; docker ps -a --filter label=encode.run; docker rm -f $left; }
           rm -rf "$CONFORMANCE_WORK"/slots/* "$CONFORMANCE_WORK"/workspaces/* "$CONFORMANCE_WORK"/results/*

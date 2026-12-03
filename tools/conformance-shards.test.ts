@@ -15,6 +15,7 @@ import {
   markdown,
   merge,
   mergeFolder,
+  outcomeOf,
   readCases,
   replayable,
   shard,
@@ -224,6 +225,7 @@ describe('the conformance replay workflow', () => {
             {name: 'F-0409-AC5-2', result: 'fail', first: '/labels: a | b'},
           ],
           cutShards: [],
+          identityReaders: [],
           passed: false,
         },
         [
@@ -390,6 +392,7 @@ describe('the conformance replay workflow', () => {
             },
           ],
           cutShards: [join('results-b', 'two-suite')],
+          identityReaders: [],
           passed: false,
         },
         [
@@ -397,6 +400,85 @@ describe('the conformance replay workflow', () => {
           '',
           '**Result: fail**',
         ],
+      ],
+    );
+  });
+
+  it("#3767: a case whose expect reads the identity's settings is named under the table, and still counts", () => {
+    const merged = merge(
+      [
+        {
+          cases: {
+            'F-0201-AC1-2': {
+              result: 'pass',
+              readsIdentity: ['remote.serverDownloadBaseUrl'],
+            },
+            'F-0201-AC1-1': {result: 'pass', readsIdentity: ['a.b', 'c.d']},
+            'F-0201-AC1-3': {result: 'pass'},
+          },
+        },
+      ],
+      () => '',
+    );
+    deepStrictEqual(
+      [
+        merged.identityReaders,
+        merged.passed,
+        markdown(merged).split('\n').slice(-3),
+      ],
+      [
+        [
+          {name: 'F-0201-AC1-1', keys: ['a.b', 'c.d']},
+          {name: 'F-0201-AC1-2', keys: ['remote.serverDownloadBaseUrl']},
+        ],
+        true,
+        [
+          "**Read the settings the package's identity gave their slot, which are never compared:** F-0201-AC1-1 (a.b, c.d), F-0201-AC1-2 (remote.serverDownloadBaseUrl).",
+          '',
+          '**Result: pass**',
+        ],
+      ],
+    );
+  });
+
+  it("#3767: the identity's settings a case reads come from summary.json and from a cut shard's own result files", () => {
+    const readers = inFolder(root => {
+      writeUnder(
+        root,
+        'results-a/one-suite/summary.json',
+        JSON.stringify({
+          cases: {
+            'F-0201-AC1-1': {
+              result: 'pass',
+              reads_identity_settings: ['a.b'],
+            },
+            'F-0201-AC1-2': {result: 'pass', reads_identity_settings: []},
+            'F-0201-AC1-3': {result: 'pass', reads_identity_settings: 'a.b'},
+          },
+        }),
+      );
+      writeUnder(
+        root,
+        'results-b/two-suite/F-0409-AC5-1.json',
+        JSON.stringify({result: 'pass', reads_identity_settings: ['c.d']}),
+      );
+      return mergeFolder(root).identityReaders;
+    });
+    deepStrictEqual(readers, [
+      {name: 'F-0201-AC1-1', keys: ['a.b']},
+      {name: 'F-0409-AC5-1', keys: ['c.d']},
+    ]);
+  });
+
+  it("#3767: a case's written outcome without a text result fails, and a reason that is not a text is dropped", () => {
+    deepStrictEqual(
+      [
+        outcomeOf({result: 7, reason: ['x']}),
+        outcomeOf({result: 'pass', reason: 'r'}),
+      ],
+      [
+        {result: 'fail', reason: null},
+        {result: 'pass', reason: 'r'},
       ],
     );
   });
