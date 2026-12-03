@@ -251,7 +251,9 @@ function recordedFolderRowsOf(
         viewItem: [
           'folder',
           ...(original === undefined ? [] : ['devFolder']),
-          ...(isActive ? ['own', 'activeFolder'] : ['openFolder']),
+          ...(isActive
+            ? [...(original === undefined ? ['own'] : []), 'activeFolder']
+            : ['openFolder']),
           ...(isActive || isOriginal ? [] : ['removeFolder']),
         ].join(' '),
         children: [],
@@ -299,7 +301,11 @@ function rowOf(container: ListedContainer, input: TargetsInput): TargetRow {
     devContainer ? 'dev' : 'other',
     ...(STATE_TOKENS.includes(state) ? [state] : []),
     ...(own ? ['own'] : []),
-    ...(own && devContainer && !compose && input.window.folderOpen
+    ...(own &&
+    devContainer &&
+    !compose &&
+    input.window.folderOpen &&
+    folderRows.length === 0
       ? ['activeFolder']
       : []),
     ...(configured ? ['configuration'] : []),
