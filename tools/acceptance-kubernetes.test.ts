@@ -214,38 +214,16 @@ describe("the run's Kubernetes cluster", () => {
     );
   });
 
-  it("#3773: the pod is the one container of the run's image in its own namespace, never pulled, labelled with the run", () => {
-    deepStrictEqual(podManifestOf('77-2', 'devcontainer:77-2'), {
-      apiVersion: 'v1',
-      kind: 'List',
-      items: [
-        {
-          apiVersion: 'v1',
-          kind: 'Namespace',
-          metadata: {name: K8S_POD.namespace},
-        },
-        {
-          apiVersion: 'v1',
-          kind: 'Pod',
-          metadata: {
-            name: K8S_POD.name,
-            namespace: K8S_POD.namespace,
-            labels: {'remote-oss.acceptance.run': '77-2'},
-          },
-          spec: {
-            terminationGracePeriodSeconds: 0,
-            containers: [
-              {
-                name: K8S_POD.container,
-                image: 'devcontainer:77-2',
-                imagePullPolicy: 'Never',
-                command: ['sleep', 'infinity'],
-              },
-            ],
-          },
-        },
-      ],
-    });
+  it("#3773: the manifest kubectl applies is the pod's own namespace and the pod, labelled with the run, whose one container runs the run's image, never pulled, doing nothing", () => {
+    deepStrictEqual(
+      JSON.stringify(podManifestOf('77-2', 'devcontainer:77-2')),
+      '{"apiVersion":"v1","kind":"List","items":[' +
+        '{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"acceptance"}},' +
+        '{"apiVersion":"v1","kind":"Pod","metadata":{"name":"pod-window","namespace":"acceptance",' +
+        '"labels":{"remote-oss.acceptance.run":"77-2"}},"spec":{"terminationGracePeriodSeconds":0,' +
+        '"containers":[{"name":"main","image":"devcontainer:77-2","imagePullPolicy":"Never",' +
+        '"command":["sleep","infinity"]}]}}]}',
+    );
   });
 
   it("#3773: the cluster is made for the run, the run's image loaded for the machine's platform, the pod applied in the current namespace and awaited, and stop deletes it", async () => {
