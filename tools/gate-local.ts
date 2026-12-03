@@ -150,10 +150,16 @@ export function runGate(
   };
 }
 
-/** The output of a git command run from the repository's root. */
-function gitOutput(gitArguments: readonly string[]): string {
+/** The launches as acceptance.ts takes them, from what acceptance-select printed: empty when it named none. */
+export function launchesFrom(selectOutput: string): string {
+  const launches = selectOutput.trim();
+  return launches === 'none' ? '' : launches;
+}
+
+/** The output of a git command run from `root`. */
+function gitOutput(root: string, gitArguments: readonly string[]): string {
   const result = spawnSync('git', gitArguments, {
-    cwd: REPOSITORY_ROOT,
+    cwd: root,
     encoding: 'utf8',
     maxBuffer: 256 * 1024 * 1024,
   });
@@ -163,47 +169,48 @@ function gitOutput(gitArguments: readonly string[]): string {
   return result.stdout;
 }
 
-/** The commit the change started from: where it leaves the main branch the remote holds. */
-function changeBase(): string {
-  return gitOutput(['merge-base', 'origin/main', 'HEAD']).trim();
+/**
+ * The ports over the checkout at `root`, whose change is measured from where it leaves `mainRef`: the workflow file, a
+ * process per step, the clock, acceptance-select's launches (none when it names none), and git's diff.
+ */
+export function localPorts(root: string, mainRef: string): GatePorts {
+  /** The commit the change started from. */
+  function changeBase(): string {
+    return gitOutput(root, ['merge-base', mainRef, 'HEAD']).trim();
+  }
+  return {
+    workflow: () =>
+      readFileSync(path.join(root, '.github/workflows/ci.yml'), 'utf8'),
+    runStep: step =>
+      spawnSync(step.program, step.arguments, {cwd: root, stdio: 'inherit'})
+        .status ?? 1,
+    clock: () => performance.now() / 1000,
+    launches: () => {
+      const result = spawnSync(
+        'node',
+        [
+          'tools/acceptance-select.ts',
+          '--base',
+          changeBase(),
+          '--head',
+          'HEAD',
+        ],
+        {cwd: root, encoding: 'utf8'},
+      );
+      if (result.status !== 0) {
+        throw new Error(`acceptance-select: ${result.stderr.trim()}`);
+      }
+      return launchesFrom(result.stdout);
+    },
+    diff: () => gitOutput(root, ['diff', `${changeBase()}...HEAD`]),
+  };
 }
 
 if (isMainModule(import.meta.url)) {
   try {
-    const withAcceptance = !process.argv.includes('--no-acceptance');
     const {passed, digest} = runGate(
-      {
-        workflow: () =>
-          readFileSync(
-            path.join(REPOSITORY_ROOT, '.github/workflows/ci.yml'),
-            'utf8',
-          ),
-        runStep: step =>
-          spawnSync(step.program, step.arguments, {
-            cwd: REPOSITORY_ROOT,
-            stdio: 'inherit',
-          }).status ?? 1,
-        clock: () => performance.now() / 1000,
-        launches: () => {
-          const result = spawnSync(
-            'node',
-            [
-              'tools/acceptance-select.ts',
-              '--base',
-              changeBase(),
-              '--head',
-              'HEAD',
-            ],
-            {cwd: REPOSITORY_ROOT, encoding: 'utf8'},
-          );
-          if (result.status !== 0) {
-            throw new Error(`acceptance-select: ${result.stderr.trim()}`);
-          }
-          return result.stdout.trim();
-        },
-        diff: () => gitOutput(['diff', `${changeBase()}...HEAD`]),
-      },
-      withAcceptance,
+      localPorts(REPOSITORY_ROOT, 'origin/main'),
+      !process.argv.includes('--no-acceptance'),
     );
     console.log(`\n${digest}`);
     process.exitCode = passed ? 0 : 1;

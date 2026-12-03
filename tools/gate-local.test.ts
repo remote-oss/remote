@@ -1,4 +1,7 @@
 import {deepStrictEqual, ok} from 'node:assert';
+import {execFileSync} from 'node:child_process';
+import {mkdtempSync} from 'node:fs';
+import {tmpdir} from 'node:os';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {
@@ -8,6 +11,8 @@ import {
   type GatePorts,
   type GateStep,
   gateSteps,
+  launchesFrom,
+  localPorts,
   runGate,
 } from './gate-local.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
@@ -163,6 +168,88 @@ describe('gate-local', () => {
         digestOf([], undefined, []).includes('Rows added: none.'),
       ],
       [true, true, true],
+    );
+  });
+
+  it('reads the checkout itself: its ci.yml, a step’s exit status, a clock, and for a change from HEAD no launch and no diff', () => {
+    const local = localPorts(REPOSITORY_ROOT, 'HEAD');
+    const before = local.clock();
+    deepStrictEqual(
+      [
+        local.workflow().includes('\n  checks:'),
+        local.runStep({
+          label: 'exit 3',
+          program: 'node',
+          arguments: ['-e', 'process.exit(3)'],
+        }),
+        local.clock() >= before,
+        local.launches(),
+        local.diff(),
+      ],
+      [true, 3, true, '', ''],
+    );
+  });
+
+  it('names a main branch git cannot find, for the launches and the diff alike', () => {
+    const local = localPorts(REPOSITORY_ROOT, 'no-such-ref-3877');
+    const messages = [() => local.launches(), () => local.diff()].map(read => {
+      try {
+        read();
+        return 'read';
+      } catch (caught) {
+        return (
+          caught instanceof Error &&
+          caught.message.startsWith('git merge-base no-such-ref-3877')
+        );
+      }
+    });
+    deepStrictEqual(messages, [true, true]);
+  });
+
+  it('takes acceptance-select’s none as no launch, and its other answers as they are', () => {
+    deepStrictEqual(['none\n', 'all\n', 'remote,windows\n'].map(launchesFrom), [
+      '',
+      'all',
+      'remote,windows',
+    ]);
+  });
+
+  it('fails a launch read where acceptance-select cannot run, and counts a step killed by a signal as failed', () => {
+    const bare = mkdtempSync(path.join(tmpdir(), 'gate-local-'));
+    for (const gitArguments of [
+      ['init', '-q'],
+      [
+        '-c',
+        'user.name=gate',
+        '-c',
+        'user.email=gate@example.invalid',
+        'commit',
+        '-q',
+        '--allow-empty',
+        '--no-gpg-sign',
+        '-m',
+        'empty',
+      ],
+    ]) {
+      execFileSync('git', gitArguments, {cwd: bare});
+    }
+    const local = localPorts(bare, 'HEAD');
+    let message = '';
+    try {
+      local.launches();
+    } catch (caught) {
+      message = caught instanceof Error ? caught.message : '';
+    }
+    deepStrictEqual(
+      [
+        message.startsWith('acceptance-select: '),
+        local.runStep({
+          label: 'killed',
+          program: 'node',
+          arguments: ['-e', "process.kill(process.pid, 'SIGKILL')"],
+        }),
+      ],
+      [true, 1],
     );
   });
 });
