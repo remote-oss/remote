@@ -196,7 +196,7 @@ describe('the tunnel of a window across reconnects (card coverage-79)', function
       await closeWindow(name).catch(() => undefined);
       deepStrictEqual(result, {
         inputs: ['<supplied>', '<supplied>', 'dismiss'],
-        indicator: 'Disconnected from SSH: password-retry',
+        indicator: 'Disconnected from SSH',
         palette: true,
       });
     });

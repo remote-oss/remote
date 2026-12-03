@@ -94,6 +94,8 @@ const LINUX_ALIASES = [
   'fwd-exit',
   'fwd-busy-exit',
   'fwd-dynamic-exit',
+  'fwd-bind-wait',
+  'fwd-bind-host',
 ];
 
 /** The settings of the rows: the platform of the hosts is stored, so that terminal mode asks no pick. */

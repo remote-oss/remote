@@ -72,6 +72,67 @@ function stepsOf(name: string): string[] {
   return recordLines('progress', name).map(line => line.question);
 }
 
+/** One poll of a connecting window: when, its title and indicator, its notifications, and whether the server listened. */
+interface TitleSample {
+  time: number;
+  title: string;
+  indicator: string;
+  shown: string[];
+  listening: boolean;
+}
+
+/**
+ * Opens window `name` on `alias` and polls it until its title and its indicator both carry the host, giving the polls
+ * and a text of the changes for an assertion's message.
+ */
+async function titleSamples(
+  alias: string,
+  name: string,
+): Promise<{samples: TitleSample[]; transitions: () => string}> {
+  const mark = connectionLog().length;
+  await openWindow(alias, name);
+  const samples: TitleSample[] = [];
+  /** The polls at which the title or the indicator changed: when, the title and the indicator. */
+  function transitions(): string {
+    return JSON.stringify(
+      samples
+        .filter(
+          (sample, index) =>
+            sample.title !== samples[index - 1]?.title ||
+            sample.indicator !== samples[index - 1]?.indicator,
+        )
+        .map(sample => [
+          sample.time - (samples[0]?.time ?? 0),
+          sample.title,
+          sample.indicator,
+        ]),
+    );
+  }
+  await waitFor(
+    `${name} to show the host in its title and its indicator`,
+    async () => {
+      samples.push({
+        time: Date.now(),
+        title: await windowTitle(name).catch(() => ''),
+        indicator: await statusBarText(name, 'status.host').catch(() => ''),
+        shown: await notifications(name).catch(() => []),
+        listening: connectionLog()
+          .slice(mark)
+          .some(line => line.includes('Remote server listening on port')),
+      });
+      const last = samples.at(-1);
+      return (
+        last?.indicator === `SSH: ${alias}` &&
+        last.title.includes(`SSH: ${alias}`)
+      );
+    },
+    INSTALL_MILLISECONDS,
+  ).catch((caught: unknown) => {
+    throw new Error(`${String(caught)}\n${transitions()}`);
+  });
+  return {samples, transitions};
+}
+
 describe('the setting and the legacy bootstrap on the standard editor (card #3027, F-2103)', function () {
   this.timeout(600_000);
   let saved: string | undefined;
@@ -129,54 +190,8 @@ describe('the setting and the legacy bootstrap on the standard editor (card #302
       [SETTING]: false,
     });
     const name = 'c3027-off';
-    const mark = connectionLog().length;
-    await openWindow(alias, name);
-    const samples: Array<{
-      time: number;
-      title: string;
-      indicator: string;
-      shown: string[];
-      listening: boolean;
-    }> = [];
-    /** The polls at which the title or the indicator changed: when, the title and the indicator. */
-    function transitions(): string {
-      return JSON.stringify(
-        samples
-          .filter(
-            (sample, index) =>
-              sample.title !== samples[index - 1]?.title ||
-              sample.indicator !== samples[index - 1]?.indicator,
-          )
-          .map(sample => [
-            sample.time - (samples[0]?.time ?? 0),
-            sample.title,
-            sample.indicator,
-          ]),
-      );
-    }
     try {
-      await waitFor(
-        `${name} to show the host in its title and its indicator`,
-        async () => {
-          samples.push({
-            time: Date.now(),
-            title: await windowTitle(name).catch(() => ''),
-            indicator: await statusBarText(name, 'status.host').catch(() => ''),
-            shown: await notifications(name).catch(() => []),
-            listening: connectionLog()
-              .slice(mark)
-              .some(line => line.includes('Remote server listening on port')),
-          });
-          const last = samples.at(-1);
-          return (
-            last?.indicator === `SSH: ${alias}` &&
-            last.title.includes(`SSH: ${alias}`)
-          );
-        },
-        INSTALL_MILLISECONDS,
-      ).catch((caught: unknown) => {
-        throw new Error(`${String(caught)}\n${transitions()}`);
-      });
+      const {samples, transitions} = await titleSamples(alias, name);
       await connectedWithin(name, INSTALL_MILLISECONDS);
       const titled = samples.findIndex(sample =>
         sample.title.includes(`SSH: ${alias}`),
@@ -217,6 +232,53 @@ describe('the setting and the legacy bootstrap on the standard editor (card #302
           listeningBeforeTitle: true,
           indicatorAfterTitle: true,
           setupBetween: false,
+        },
+        transitions(),
+      );
+    } finally {
+      await closeWindow(name).catch(() => undefined);
+      restoreUserSettings(before);
+    }
+  });
+
+  it('F-2502 AC-36 (c3821-exec-title): in exec mode on a fresh host, a never-resolved alias opens with no suffix, gains the host in its title once the window’s port is open and before the server’s download notification, and only then does the indicator read the host', async () => {
+    await freshHost();
+    const alias = 'c3821-exec-host';
+    const before = readUserSettings();
+    await userSettings({
+      'remote.SSH.configFile': writeConfig(alias, [hostBlock(alias, [])]),
+      'remote.SSH.remotePlatform': {[alias]: 'linux'},
+      [SETTING]: true,
+    });
+    const name = 'c3821-exec-title';
+    try {
+      const {samples, transitions} = await titleSamples(alias, name);
+      await connectedWithin(name, INSTALL_MILLISECONDS);
+      const titled = samples.findIndex(sample =>
+        sample.title.includes(`SSH: ${alias}`),
+      );
+      const indicated = samples.findIndex(
+        sample => sample.indicator === `SSH: ${alias}`,
+      );
+      const downloading = samples.findIndex(sample =>
+        sample.shown.some(text =>
+          text.includes('Downloading VS Code Server...'),
+        ),
+      );
+      deepStrictEqual(
+        {
+          opening: [
+            samples[0]?.title.includes('SSH: ') ?? true,
+            samples[0]?.indicator,
+          ],
+          titledBeforeDownload:
+            titled >= 0 && (downloading < 0 || titled <= downloading),
+          indicatorAfterTitle: titled >= 0 && indicated >= titled,
+        },
+        {
+          opening: [false, 'Opening Remote...'],
+          titledBeforeDownload: true,
+          indicatorAfterTitle: true,
         },
         transitions(),
       );
