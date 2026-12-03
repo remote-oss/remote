@@ -1,8 +1,11 @@
 import {deepStrictEqual} from 'node:assert';
+import {createLogger} from 'lib-log';
+import {MemorySink} from 'lib-log/testing/memory-sink';
 import {MemoryFiles} from 'lib-state/testing/memory-files';
 import {
   isPickValue,
   leaveAttachPick,
+  leaveAttachPickLogged,
   takeAttachPick,
 } from '../../src/attach/pick-handoff.ts';
 import {
@@ -50,6 +53,30 @@ describe('the pick of an attach target, handed to the window that opens for it (
         isPickValue('yes'),
       ],
       [true, false, false, false],
+    );
+  });
+  it('F-0106 AC-25 (c165-handoff-failed): a pick that cannot be left is logged with its key and does not reject, so the window still opens, and the pick is not there to take', async () => {
+    const files = new MemoryFiles();
+    const handoffs = attachPickHandoffsOn(files);
+    files.failWrites = true;
+    const sink = new MemorySink();
+    const logger = createLogger(sink, {minimumLevel: () => 'info'});
+    await leaveAttachPickLogged(handoffs, PICK_KEY, logger);
+    files.failWrites = false;
+    deepStrictEqual(
+      [
+        sink.lines.map(line => [line.level, line.message]),
+        takeAttachPick(handoffs, PICK_KEY),
+      ],
+      [
+        [
+          [
+            'warn',
+            `the pick of ${PICK_KEY} could not be left for the window that opens: the disk is full`,
+          ],
+        ],
+        false,
+      ],
     );
   });
 });

@@ -16,6 +16,7 @@ import {
   VIEW,
 } from '../windows/dev-containers-view.ts';
 import {setUserSetting} from '../windows/folder-windows.ts';
+import {shownLabel} from '../windows/platform-forms.ts';
 import {closeWindow, inWindow, variable} from '../windows/harness.ts';
 import {
   dialogOf,
@@ -207,7 +208,7 @@ describe('The views of attached containers (card containers-165, #2032)', functi
         [
           'Cannot reconnect. Please reload the window.',
           ['Cancel', 'Reload Window'],
-          `Disconnected from Container ${imageLabel()} (${name})`,
+          `Disconnected from ${shownLabel(`Container ${imageLabel()} (${name})`)}`,
         ],
       );
     } finally {

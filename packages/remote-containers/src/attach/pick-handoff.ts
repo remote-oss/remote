@@ -4,6 +4,7 @@
  * handoff that the new window's gate takes once.
  */
 
+import type {Logger} from 'lib-log';
 import {
   type HandoffKind,
   leaveHandoff,
@@ -44,4 +45,22 @@ export function takeAttachPick(
   key: string,
 ): boolean {
   return takeHandoff(handoffs, key) !== undefined;
+}
+
+/**
+ * Leaves the pick as `leaveAttachPick` does, and when the write fails says so in the log with the key and goes on: the
+ * window that opens then finds the pick in the profile instead.
+ */
+export async function leaveAttachPickLogged(
+  handoffs: AttachPickHandoffs,
+  key: string,
+  logger: Logger,
+): Promise<void> {
+  try {
+    await leaveAttachPick(handoffs, key);
+  } catch (caught) {
+    logger.warn(
+      `the pick of ${key} could not be left for the window that opens: ${caught instanceof Error ? caught.message : String(caught)}`,
+    );
+  }
 }

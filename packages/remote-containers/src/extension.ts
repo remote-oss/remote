@@ -211,7 +211,7 @@ import {
 import {
   ATTACH_PICK_HANDOFFS_KEY,
   isPickValue,
-  leaveAttachPick,
+  leaveAttachPickLogged,
   takeAttachPick,
 } from './attach/pick-handoff.ts';
 import {attachPicked, recordAttachPick} from './attach/pick-record.ts';
@@ -908,11 +908,6 @@ export async function activate(
     isValue: isPickValue,
     now: Date.now,
   });
-  /** Records a pick in the profile, and leaves it for the window that opens for it, which may read the profile first. */
-  async function recordPickForNewWindow(key: string): Promise<void> {
-    await recordAttachPick(context.globalState, key);
-    await leaveAttachPick(attachPickHandoffs, key);
-  }
   /** Whether the target was picked: in the profile, or by a window that left the pick for this one. */
   function pickedOrHandedOver(key: string): boolean {
     if (attachPicked(context.globalState, key)) {
@@ -2243,6 +2238,11 @@ export async function activate(
           target,
           recorded.folder,
         );
+      }
+      /** Records a pick in the profile, and leaves it for the window that opens for it, which may read the profile first. */
+      async function recordPickForNewWindow(key: string): Promise<void> {
+        await recordAttachPick(context.globalState, key);
+        await leaveAttachPickLogged(attachPickHandoffs, key, served.logger);
       }
       /** Removes a folder from the history of its attached container, without asking. */
       async function removeRecentFolder(argument: unknown): Promise<void> {
