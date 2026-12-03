@@ -37,6 +37,7 @@ import {
   type ProductProfile,
 } from 'lib-product';
 import {
+  type AcceptanceState,
   type AcceptanceStore,
   CLIENT_DOWNLOAD_BOUNDS,
   type ClientFilePort,
@@ -74,7 +75,6 @@ import {announcePlatform} from './connect/platform-notice.ts';
 import type {PlatformPickVariant} from './connect/platform-picker.ts';
 import type {RemotePlatform} from './pipeline/platform.ts';
 import type {HeldClientLocks} from './pipeline/client-lock-step.ts';
-import type {AcceptanceState} from './surfaces/acceptance-store.ts';
 import type {NoticePort} from './surfaces/notice.ts';
 import {ownText} from './surfaces/own-strings.ts';
 import type {HintRecorder} from './diagnostics/hint-recorder.ts';
