@@ -31,7 +31,7 @@ describe('askpass paths', () => {
   it('names the launcher rh-askpass- and 16 hex digits, in the launcher folder', () => {
     deepStrictEqual(
       /^\/run\/rh-askpass\/rh-askpass-[0-9a-f]{16}$/.test(
-        launcherPath('/run', 'text'),
+        launcherPath('linux', '/run', 'text'),
       ),
       true,
     );
@@ -40,8 +40,10 @@ describe('askpass paths', () => {
   it('gives equal texts one launcher and other texts another', () => {
     deepStrictEqual(
       [
-        launcherPath('/run', 'one') === launcherPath('/run', 'one'),
-        launcherPath('/run', 'one') === launcherPath('/run', 'two'),
+        launcherPath('linux', '/run', 'one') ===
+          launcherPath('linux', '/run', 'one'),
+        launcherPath('linux', '/run', 'one') ===
+          launcherPath('linux', '/run', 'two'),
       ],
       [true, false],
     );

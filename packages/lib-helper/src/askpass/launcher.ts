@@ -8,8 +8,29 @@ import path from 'node:path';
 import {posixQuote} from 'lib-host';
 import {launcherPath} from './paths.ts';
 
-/** The script text: the editor's executable runs the askpass program as Node.js and passes `ssh`'s arguments on. */
-export function launcherText(runtime: string, program: string): string {
+/** `text` as a batch file argument in double quotes: a percent sign doubled, so that the interpreter does not expand it. */
+function batchQuoted(text: string): string {
+  return `"${text.replaceAll('%', '%%')}"`;
+}
+
+/**
+ * The script text: the editor's executable runs the askpass program as Node.js and passes `ssh`'s arguments on. On
+ * Windows it is a batch file, which is the form a Windows program that starts `SSH_ASKPASS` can run; elsewhere a
+ * shell script.
+ */
+export function launcherText(
+  platform: string,
+  runtime: string,
+  program: string,
+): string {
+  if (platform === 'win32') {
+    return [
+      '@echo off',
+      'set ELECTRON_RUN_AS_NODE=1',
+      `${batchQuoted(runtime)} ${batchQuoted(program)} %*`,
+      '',
+    ].join('\r\n');
+  }
   return [
     '#!/bin/sh',
     `ELECTRON_RUN_AS_NODE=1 exec ${posixQuote(runtime)} ${posixQuote(program)} "$@"`,
@@ -42,12 +63,13 @@ export const nodeLauncherFiles: LauncherFiles = {
 /** Writes the launcher into the runtime folder and returns its path. */
 export async function installLauncher(
   files: LauncherFiles,
+  platform: string,
   runtimeFolder: string,
   runtime: string,
   program: string,
 ): Promise<string> {
-  const text = launcherText(runtime, program);
-  const file = launcherPath(runtimeFolder, text);
+  const text = launcherText(platform, runtime, program);
+  const file = launcherPath(platform, runtimeFolder, text);
   await files.writeExecutable(file, text);
   return file;
 }
