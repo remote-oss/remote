@@ -145,6 +145,11 @@ export interface TargetsViewPorts {
 export interface TargetsView {
   /** Rebuilds the tree now, or joins the rebuild that is running. */
   refresh(): Promise<void>;
+  /**
+   * Rebuilds the tree for a change that has been made: a rebuild that is running may have read before it, so another
+   * follows that one. With none running it is a refresh.
+   */
+  changed(): Promise<void>;
   dispose(): void;
 }
 
@@ -352,10 +357,22 @@ export async function showTargets(
 
   const events = ports.events.watch(() => rebuild());
 
+  /** Whether a change came while a rebuild ran, which the rebuild may have read before. */
+  let changedWhileReading = false;
+
   function rebuild(): Promise<TargetsTree> {
-    reading ??= build().finally(() => {
-      reading = undefined;
-    });
+    reading ??= (async () => {
+      try {
+        let tree = await build();
+        while (changedWhileReading) {
+          changedWhileReading = false;
+          tree = await build();
+        }
+        return tree;
+      } finally {
+        reading = undefined;
+      }
+    })();
     return reading;
   }
 
@@ -412,6 +429,10 @@ export async function showTargets(
     refresh: async () => {
       await rebuild();
     },
+    changed: async () => {
+      changedWhileReading = reading !== undefined;
+      await rebuild();
+    },
     dispose: () => {
       if (stopping.signal.aborted) {
         return;
@@ -432,5 +453,20 @@ export async function showTargets(
 export function showTargetsWhenRegistered(
   ports: TargetsViewPorts,
 ): TargetsView {
-  return whenRegistered(() => showTargets(ports), ports, 'Dev Containers');
+  let shown: TargetsView | undefined;
+  const handle = whenRegistered(
+    async () => {
+      shown = await showTargets(ports);
+      return shown;
+    },
+    ports,
+    'Dev Containers',
+  );
+  return {
+    ...handle,
+    // A change before core has registered the view has nothing to rebuild.
+    changed: async () => {
+      await shown?.changed();
+    },
+  };
 }

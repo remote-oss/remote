@@ -969,6 +969,26 @@ describe('the Dev Containers view (card containers-30)', () => {
     deepStrictEqual(scene.runs, ['setting ps', 'setting inspect']);
   });
 
+  it('F-0901 AC-13 (c165-changed): a change during a read makes another read follow it, which two refreshes do not, and without a read it is one read', async () => {
+    const scene = sceneOf();
+    const {view, hold} = await populatedThenHeld(scene);
+    scene.runs.length = 0;
+    const during = Promise.all([view.refresh(), view.changed()]);
+    await settled();
+    hold.resolve({kind: 'ran', status: 0, stdout: `${OTHER}\n`, stderr: ''});
+    await during;
+    const afterChange = [...scene.runs];
+    scene.runs.length = 0;
+    await view.changed();
+    deepStrictEqual(
+      [afterChange, scene.runs],
+      [
+        ['setting ps', 'setting inspect', 'setting ps', 'setting inspect'],
+        ['setting ps', 'setting inspect'],
+      ],
+    );
+  });
+
   it('F-0901 7.E1: each welcome key is set for its welcome, and no key for a tree with containers', async () => {
     const seen: unknown[] = [];
     const cases: Array<(scene: Scene) => void> = [

@@ -586,7 +586,7 @@ function watchHistory(
     logger.info(`watching the folder history in ${folder}`);
     watcher = watch(folder, (...found) => {
       logger.info(
-        `the folder history watch saw ${String(found[0])} ${String(found[1])}`,
+        `the folder history watch saw ${found[0]} ${found[1] ?? 'no name'}`,
       );
       if (found[1] === FOLDER_HISTORY_FILE) {
         clearTimeout(timer);
@@ -2282,7 +2282,7 @@ export async function activate(
         await historyStore.update(history =>
           withFolderRemoved(history, recorded.containerName, recorded.folder),
         );
-        await targetsView?.refresh();
+        await targetsView?.changed();
       }
       /** The ports of an attach: the engine and the editor of this window. */
       function attachPorts(): AttachPorts {
@@ -3137,7 +3137,7 @@ export async function activate(
       await historyStore.update(history =>
         withWindowFolders(history, attached.name, folders),
       );
-      await targetsView?.refresh();
+      await targetsView?.changed();
     }
     /** Records the folders; a failure is one log line. */
     function recordAttachedFoldersLogged(): void {
@@ -3278,7 +3278,7 @@ export async function activate(
         path.dirname(historyFile),
         () => {
           logger.info('the folder history changed; the view reads it again');
-          void targetsView?.refresh();
+          void targetsView?.changed();
         },
         logger,
       ),
