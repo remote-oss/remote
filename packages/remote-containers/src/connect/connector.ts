@@ -359,13 +359,11 @@ interface AttachedConnectDependencies extends PickGate {
 /** The settings the CLI's `up` takes: the workspace mount's consistency and the GPU availability, as the settings have them. */
 function engineSettingsOf(settings: {
   workspaceMountConsistency: unknown;
-  legacyWorkspaceMountConsistency: unknown;
   gpuAvailability: unknown;
 }): {workspaceMountConsistency: string; gpuAvailability: string} {
   return {
     workspaceMountConsistency: workspaceMountConsistencyOf(
       settings.workspaceMountConsistency,
-      settings.legacyWorkspaceMountConsistency,
     ),
     gpuAvailability: gpuAvailabilityOf(settings.gpuAvailability),
   };
@@ -414,10 +412,8 @@ export interface ContainerConnectorDependencies {
     /** The user's own value of `remote.serverDownloadRedirectHosts`, `undefined` when unset. */
     serverDownloadRedirectHosts: unknown;
     cacheVolume(): boolean;
-    /** The user's value of `dev.containers.workspaceMountConsistency`, `undefined` when unset. */
+    /** The effective value of `dev.containers.workspaceMountConsistency` (its deprecated twin counts when it is unset). */
     workspaceMountConsistency: unknown;
-    /** The user's value of the deprecated `remote.containers.workspaceMountConsistency`, `undefined` when unset. */
-    legacyWorkspaceMountConsistency: unknown;
     /** The value of `dev.containers.gpuAvailability`, `undefined` when unset. */
     gpuAvailability: unknown;
     /** The user's value of `dev.containers.experimentalMountGitWorktreeCommonDir`, `undefined` when unset. */
@@ -426,10 +422,8 @@ export interface ContainerConnectorDependencies {
     defaultFeatures: unknown;
     /** The user's value of `dev.containers.lockfile`, `undefined` when unset. */
     lockfile: unknown;
-    /** The user's value of `dev.containers.defaultExtensions`, `undefined` when unset. */
+    /** The effective value of `dev.containers.defaultExtensions` (its deprecated twin counts when it is unset). */
     defaultExtensions: unknown;
-    /** The user's value of the deprecated `remote.containers.defaultExtensions`, `undefined` when unset. */
-    deprecatedDefaultExtensions: unknown;
   };
   /** What the second check needs besides the engine and the program. */
   preflight: Omit<PreflightDependencies, 'engineFor' | 'dockerPath'>;
@@ -990,10 +984,7 @@ export function containerConnectorOf(
   ): string[] {
     const list = effectiveExtensions([
       ...configurationEntries(mergedConfiguration),
-      ...settingEntries(
-        settings.defaultExtensions,
-        settings.deprecatedDefaultExtensions,
-      ),
+      ...settingEntries(settings.defaultExtensions),
     ]);
     logger.info(
       list.length === 0

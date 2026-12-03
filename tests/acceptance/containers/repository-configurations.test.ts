@@ -175,72 +175,126 @@ async function bindMountsOf(folder: string): Promise<string[]> {
     .filter(line => line.endsWith(` -> /workspaces/${path.basename(folder)}`));
 }
 
+/** Opens `folder` with `roots` as the mirrored roots and tells whether the notification of a configuration outside the folder shows, with its text and links. */
+async function noticeFor(
+  label: string,
+  folder: string,
+  roots: readonly string[],
+): Promise<{shown: boolean; message: string[]; links: NotificationLink[]}> {
+  await setUserSetting(SETTING, roots);
+  const window = await openFolderWindow(folder);
+  try {
+    const shown = await waitFor(
+      `the notification of ${label}`,
+      async () =>
+        (await notificationCentre(window)).some(text =>
+          text.startsWith(EXTERNAL_NOTICE_START),
+        ),
+      12_000,
+    ).then(
+      () => true,
+      () => false,
+    );
+    const message = shown
+      ? (await notificationCentre(window)).filter(text =>
+          text.startsWith(EXTERNAL_NOTICE_START),
+        )
+      : [];
+    const links = shown
+      ? await notificationLinks(window, EXTERNAL_NOTICE_START)
+      : [];
+    return {shown, message, links};
+  } finally {
+    await closeWindow(window).catch(() => undefined);
+  }
+}
+
+/**
+ * Reopen in Container on a folder with no configuration of its own, whose remotes have one URL, with the setting
+ * `setting` naming the root of a mirrored configuration: the container is built from the mirrored file, with the folder
+ * as its workspace and no pick shown, and the mirrored file's removal later shows no notification.
+ */
+async function reopenedFromMirrored(
+  setting: string,
+  name: string,
+): Promise<void> {
+  const folder = repositoryWith(name, [
+    `https://github.com/o/${name}.git`,
+    `https://github.com/o/${name}.git`,
+  ]);
+  const root = freshFolder(`${name}-root`);
+  const mirrored = path.join(root, 'github.com', 'o', name);
+  const file = writeAt(
+    mirrored,
+    MAIN,
+    connectable({
+      name: 'X-${localWorkspaceFolderBasename}',
+      build: {dockerfile: 'Dockerfile', context: '..'},
+    }),
+  );
+  writeAt(
+    mirrored,
+    '.devcontainer/Dockerfile',
+    `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}\nCOPY seed.txt /seed.txt\n`,
+  );
+  writeAt(mirrored, 'seed.txt', 'from the mirrored folder\n');
+  await setUserSetting(setting, [root]);
+  const window = await openFolderWindow(folder);
+  try {
+    await startInWindow(window, REOPEN);
+    await connectedToContainer(window, 600_000);
+    const facts = {
+      title: (await windowTitle(window)).includes(`[Dev Container: X-${name}]`),
+      configFile: await labelOf(folder, 'devcontainer.config_file'),
+      localFolder: await labelOf(folder, 'devcontainer.local_folder'),
+      seed: await textInContainer(folder, '/seed.txt'),
+      mounts: await bindMountsOf(folder),
+      pick: await quickPickFacts(window),
+    };
+    await clearNotifications(window);
+    rmSync(file);
+    const notices = await noticesAfter(window, 25);
+    deepStrictEqual(
+      [facts, notices, (await windowState(window)).remoteName],
+      [
+        {
+          title: true,
+          configFile: editorFolderOf(file),
+          localFolder: editorFolderOf(folder),
+          seed: 'from the mirrored folder\n',
+          mounts: [`${folder} -> /workspaces/${name}`],
+          pick: undefined,
+        },
+        [],
+        'dev-container',
+      ],
+    );
+  } finally {
+    await closeWindow(window).catch(() => undefined);
+    await removeContainers(folder).catch(() => undefined);
+  }
+}
+
 describe('configurations outside the repository (card containers-161, F-0302)', function () {
   this.timeout(900_000);
 
   afterEach(async () => {
     await setUserSetting(SETTING, undefined);
+    await setUserSetting(
+      'remote.containers.repositoryConfigurationPaths',
+      undefined,
+    );
   });
 
   it('F-0302 AC-1, AC-16, AC-31, AC-46, F-0303 AC-19 (c161-reopen): Reopen in Container on a folder with no configuration of its own, whose two remotes have one URL, builds from the mirrored file with no pick, with the folder’s mount and labels, and the mirrored file’s deletion shows no notification', async () => {
-    const name = 'c161-reopen';
-    const folder = repositoryWith(name, [
-      `https://github.com/o/${name}.git`,
-      `https://github.com/o/${name}.git`,
-    ]);
-    const root = freshFolder(`${name}-root`);
-    const mirrored = path.join(root, 'github.com', 'o', name);
-    const file = writeAt(
-      mirrored,
-      MAIN,
-      connectable({
-        name: 'X-${localWorkspaceFolderBasename}',
-        build: {dockerfile: 'Dockerfile', context: '..'},
-      }),
+    await reopenedFromMirrored(SETTING, 'c161-reopen');
+  });
+
+  it('F-0102 AC-15, AC-7 (c161-reopen-legacy): the same Reopen in Container with the mirrored root named by remote.containers.repositoryConfigurationPaths builds from the mirrored file and shows no pick', async () => {
+    await reopenedFromMirrored(
+      'remote.containers.repositoryConfigurationPaths',
+      'c161-legacy',
     );
-    writeAt(
-      mirrored,
-      '.devcontainer/Dockerfile',
-      `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}\nCOPY seed.txt /seed.txt\n`,
-    );
-    writeAt(mirrored, 'seed.txt', 'from the mirrored folder\n');
-    await setUserSetting(SETTING, [root]);
-    const window = await openFolderWindow(folder);
-    try {
-      await startInWindow(window, REOPEN);
-      await connectedToContainer(window, 600_000);
-      const facts = {
-        title: (await windowTitle(window)).includes(
-          `[Dev Container: X-${name}]`,
-        ),
-        configFile: await labelOf(folder, 'devcontainer.config_file'),
-        localFolder: await labelOf(folder, 'devcontainer.local_folder'),
-        seed: await textInContainer(folder, '/seed.txt'),
-        mounts: await bindMountsOf(folder),
-        pick: await quickPickFacts(window),
-      };
-      await clearNotifications(window);
-      rmSync(file);
-      const notices = await noticesAfter(window, 25);
-      deepStrictEqual(
-        [facts, notices, (await windowState(window)).remoteName],
-        [
-          {
-            title: true,
-            configFile: editorFolderOf(file),
-            localFolder: editorFolderOf(folder),
-            seed: 'from the mirrored folder\n',
-            mounts: [`${folder} -> /workspaces/${name}`],
-            pick: undefined,
-          },
-          [],
-          'dev-container',
-        ],
-      );
-    } finally {
-      await closeWindow(window).catch(() => undefined);
-      await removeContainers(folder).catch(() => undefined);
-    }
   });
 
   it('F-0302 AC-12, AC-13, AC-31, AC-37 (c161-pick): the folder’s own file and the mirrored files of two remotes under two roots are all listed, none collapsed, ordered by absolute path with the first focused, each named by its name or Main, with ~ paths for the external ones', async () => {
@@ -344,38 +398,6 @@ describe('configurations outside the repository (card containers-161, F-0302)', 
     const home = os.homedir();
     const relative = path.relative(home, root);
     const underHome = !relative.startsWith('..') && !path.isAbsolute(relative);
-    async function noticeFor(
-      label: string,
-      folder: string,
-      roots: readonly string[],
-    ): Promise<{shown: boolean; message: string[]; links: NotificationLink[]}> {
-      await setUserSetting(SETTING, roots);
-      const window = await openFolderWindow(folder);
-      try {
-        const shown = await waitFor(
-          `the notification of ${label}`,
-          async () =>
-            (await notificationCentre(window)).some(text =>
-              text.startsWith(EXTERNAL_NOTICE_START),
-            ),
-          12_000,
-        ).then(
-          () => true,
-          () => false,
-        );
-        const message = shown
-          ? (await notificationCentre(window)).filter(text =>
-              text.startsWith(EXTERNAL_NOTICE_START),
-            )
-          : [];
-        const links = shown
-          ? await notificationLinks(window, EXTERNAL_NOTICE_START)
-          : [];
-        return {shown, message, links};
-      } finally {
-        await closeWindow(window).catch(() => undefined);
-      }
-    }
     writeAt(
       root,
       path.join('example.com', 'o', name, MAIN),
@@ -440,6 +462,35 @@ describe('configurations outside the repository (card containers-161, F-0302)', 
         links,
       ],
     );
+  });
+
+  it('F-0102 AC-28 (c3827-remote-forms): a remote written as git@github.com:o/r.git, an upstream remote of https://github.com/o/r.git beside an origin that matches nothing, and a git:// remote each show the notification of the mirrored configuration, and a remote that matches nothing shows none', async () => {
+    const name = 'c3827-forms';
+    const root = freshFolder(`${name}-root`);
+    for (const mirrored of ['github.com/o/r', 'example.com/o/r']) {
+      writeAt(root, path.join(mirrored, MAIN), connectable({name: 'Mirror'}));
+    }
+    const forms = {
+      shorthand: repositoryWith(`${name}-ssh`, ['git@github.com:o/r.git']),
+      beyondOrigin: repositoryWith(`${name}-other`, [
+        'https://nowhere.invalid/x/y.git',
+        'https://github.com/o/r.git',
+      ]),
+      gitScheme: repositoryWith(`${name}-git`, ['git://example.com/o/r.git']),
+      nothing: repositoryWith(`${name}-none`, [
+        'https://nowhere.invalid/x/y.git',
+      ]),
+    };
+    const shown: Record<string, boolean> = {};
+    for (const [form, folder] of Object.entries(forms)) {
+      shown[form] = (await noticeFor(form, folder, [root])).shown;
+    }
+    deepStrictEqual(shown, {
+      shorthand: true,
+      beyondOrigin: true,
+      gitScheme: true,
+      nothing: false,
+    });
   });
 
   it('F-0302 AC-11 (c161-none): roots with no file for the remote and a root that does not exist change nothing: no error, and the pick that asks where to create a configuration shows', async () => {

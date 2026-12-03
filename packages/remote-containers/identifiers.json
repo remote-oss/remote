@@ -99,6 +99,21 @@
       "current": "dev.containers.workspaceMountConsistency",
       "legacy": "remote.containers.workspaceMountConsistency",
       "winner": "current"
+    },
+    {
+      "current": "dev.containers.dockerPath",
+      "legacy": "remote.containers.dockerPath",
+      "winner": "current"
+    },
+    {
+      "current": "dev.containers.dockerComposePath",
+      "legacy": "remote.containers.dockerComposePath",
+      "winner": "current"
+    },
+    {
+      "current": "dev.containers.repositoryConfigurationPaths",
+      "legacy": "remote.containers.repositoryConfigurationPaths",
+      "winner": "current"
     }
   ],
   "ungated": [],
