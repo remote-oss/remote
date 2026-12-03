@@ -3263,6 +3263,24 @@ export async function dialogOf(name: string): Promise<ShownDialog | undefined> {
 }
 
 /**
+ * Whether the open dialog of window `name` shows a message line: the editor draws the `.dialog-message-text` element of
+ * a modal only when its options carry a detail, so a dialog with no detail shows its one text in the detail element
+ * and has no message line. `false` when no dialog is open.
+ */
+export async function dialogHasMessageLine(name: string): Promise<boolean> {
+  return evaluate<boolean>(
+    name,
+    `(() => {
+      const box = document.querySelector('${DIALOG_BOX}');
+      if (box === null) {
+        return false;
+      }
+      return box.querySelector('.dialog-message-text') !== null;
+    })()`,
+  );
+}
+
+/**
  * Answers the dialog that stops window `name` from closing: "Don't Save" where the dialog has that button (core's save
  * prompt of a window with unsaved changes), Escape for any other.
  */
