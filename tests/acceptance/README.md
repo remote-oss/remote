@@ -707,6 +707,21 @@ literal `docker`. At its end the run removes its Podman containers (by the run's
 volume made after the run began; `pnpm acceptance:clean` removes the containers and the image of a run on a machine
 with a working Podman, and leaves the volume.
 
+## Kubernetes launch
+
+`containers-k8s` is the `containers` launch with a Kubernetes cluster of the run's own (`kubernetes: true`), for the
+rows of a pod window (F-0501). Before the launches, a run that makes it starts a kind cluster in the run's Docker
+(`tools/acceptance-kubernetes.ts`): kind and kubectl at pinned versions, downloaded into
+`.vscode-test/downloads/kubernetes/` and checked against their sha256, the node image by digest, and the cluster named
+`remote-oss-` and 12 hexadecimal digits of the run id's sha256. The run loads its dev container image into the node and
+applies the pod of `K8S_POD` (`tools/acceptance-launches.ts`): the pod `pod-window` in the namespace `acceptance`,
+which the kubeconfig's context has as its current one, whose one container `main` runs the dev container image doing
+nothing. The launch's editor has `KUBECONFIG` set to `<run>/kubernetes/kubeconfig` and `<run>/kubernetes/bin`, which
+holds the pinned `kubectl`, first on its `PATH`. kind and kubectl are pinned for Linux on x64 and arm64, and a run on
+another machine refuses the launch. The run deletes the cluster at its end; kind labels the cluster's node containers
+with the cluster's name, not the run's label, so `pnpm acceptance:clean` removes the run's nodes by that name, and the
+opening sweep removes another run's nodes older than two hours.
+
 ## Genuine VS Code launch
 
 The `genuine` launch starts VS Code at the recorded version of ADR-0007 as amended (`EDITOR_VERSION`, 1.139.1, downloaded under `.vscode-test/` on
