@@ -262,6 +262,33 @@
    "case": "F-2104-AC32-1",
    "rule": "reference-only",
    "why": "the case binds the SOCKS listener by position among five 127.0.0.1 listeners; F-2104 AC-32 doesn't require the fifth, an editor-held port of the reference; our row c79-kill-local-forward proves AC-32's clauses. athena on #3785 (2026-12-03 15:02Z, on proteus-b's data)"
+  },
+  {
+   "case": "F-2304-AC1-2",
+   "rule": "equivalent",
+   "path": "/after-yes/notifications",
+   "reference": [],
+   "ours": [
+    {
+     "severity": "info",
+     "text": "Setting up SSH Host ${SSH_HOST}: Downloading VS Code Server",
+     "links": [],
+     "source": null,
+     "buttons": [],
+     "primary": null,
+     "toolbar": [
+      "More Actions...",
+      "Expand Notification"
+     ],
+     "progress": "infinite"
+    }
+   ],
+   "why": "the install mode: on the runner ours takes the direct install (F-2103 BR-13, decideCliMode noCliSource), whose whole server download runs inside F-2304's progress (5.0 step 4, BR-3), read 0.9 s after Enter with no wait; in the exec mode the progress ends after the small CLI step. AC-1's own clause, the first notification, is unaffected. athena on #3785 (issuecomment-7383623206)"
+  },
+  {
+   "case": "F-2304-AC17-1",
+   "rule": "reference-only",
+   "why": "the case observes the exec mode's CLI download on the host; on the runner ours takes the direct install (F-2103 BR-13, decideCliMode noCliSource), so its files and processes differ; F-2304 AC-17's clause is proven by our own row (#3843). athena on #3785 (issuecomment-7383623206)"
   }
  ],
  "HOST_KEY_PROMPT": {
