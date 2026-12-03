@@ -179,7 +179,7 @@ describe('The views of attached containers (card containers-165, #2032)', functi
     }
   });
 
-  it('F-0901 AC-12, AC-13, F-0902 AC-9, AC-10 (c165-children): two recorded folders make a parent row with a child each, most recent first, a recent child offers Open in Container and Remove Recent Folder, and removing one asks nothing and leaves the one-folder row with the Attach actions (F-0902 AC-9’s configured dev container half is not asserted)', async () => {
+  it('F-0901 AC-12, AC-13, F-0902 AC-9, AC-10, AC-20, AC-23 (c165-children): two recorded folders make a parent row with a child each, most recent first, a recent child offers Open in Container and Remove Recent Folder, and removing one asks nothing and leaves the one-folder row with the Attach actions (F-0902 AC-9’s configured dev container half is not asserted)', async () => {
     const name = 'c165-children';
     try {
       await listed(name, 'children');
@@ -210,6 +210,24 @@ describe('The views of attached containers (card containers-165, #2032)', functi
       const inVar = await rowsOfOpenedView(varWindow, shown =>
         ['var', 'tmp'].every(label => shown.some(each => each.label === label)),
       );
+      const [tmpWindow = ''] = windows;
+      await rowsOfOpenedView(tmpWindow, shown =>
+        shown.some(
+          each => each.label === imageLabel() && each.expanded !== undefined,
+        ),
+      );
+      const ownParents: unknown[] = [];
+      for (const window of [varWindow, tmpWindow]) {
+        const menu = await menuOf(imageLabel(), window);
+        ownParents.push([
+          ATTACH_ITEMS.every(item => menu.includes(item)),
+          menu.some(item =>
+            ['Stop Container', 'Start Container', 'Remove Container'].includes(
+              item,
+            ),
+          ),
+        ]);
+      }
       const activeInVar = [
         inVar.find(each => each.label === 'var')?.icon,
         inVar.find(each => each.label === 'tmp')?.icon,
@@ -236,6 +254,7 @@ describe('The views of attached containers (card containers-165, #2032)', functi
           newestFirst,
           inline,
           activeInVar,
+          ownParents,
           await dialogOf('local'),
           afterRemoval.some(each => each.label === 'var'),
           await menuOf(imageLabel()),
@@ -256,6 +275,10 @@ describe('The views of attached containers (card containers-165, #2032)', functi
             [],
             'Active Folder var',
             'tmp',
+          ],
+          [
+            [true, false],
+            [true, false],
           ],
           undefined,
           false,
