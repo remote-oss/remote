@@ -462,14 +462,19 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
         30_000,
       );
       // Names cannot tell a new install terminal from the old one: a terminal listed after the kill that was not opened
-      // after it is the old one.
-      const openedAfter = windowEvents(name).filter(
-        event => event.event === 'terminalOpened' && event.time > killedAt,
-      ).length;
-      deepStrictEqual(
-        [before, Math.max(0, (await terminalNames(name)).length - openedAfter)],
-        [['install'], 0],
+      // after it is the old one, which the editor takes out of the list a moment after the indicator changes.
+      async function survivors(): Promise<number> {
+        const openedAfter = windowEvents(name).filter(
+          event => event.event === 'terminalOpened' && event.time > killedAt,
+        ).length;
+        return Math.max(0, (await terminalNames(name)).length - openedAfter);
+      }
+      await waitFor(
+        'the install terminal from before the kill to end',
+        async () => (await survivors()) === 0,
+        30_000,
       );
+      deepStrictEqual(before, ['install']);
     } finally {
       await closeIfOpen(name);
     }
