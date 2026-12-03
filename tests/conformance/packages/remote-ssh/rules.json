@@ -259,6 +259,246 @@
    "why": "F-2104 7.E3/7.E7 adaptation: where ours already knows the failure it shows F-2601's dialog at once, where the reference hangs on the progress; R-79's bound is a ceiling, not a delay to sit out. athena on #3820's first pass (#3785, issuecomment-7382041029)"
   },
   {
+   "case": "F-2104-AC33-1",
+   "rule": "equivalent",
+   "path": "/after-escape/statusbar[0]/text",
+   "reference": "Opening Remote...",
+   "ours": "Disconnected from SSH: ${SSH_HOST}",
+   "why": "F-2104 AC-33: 7.E10's final state is F-2601's failure dialog after R-79's bound [adaptation], a ceiling, not a delay (decisions ecb4cfc)"
+  },
+  {
+   "case": "F-2104-AC33-1",
+   "rule": "equivalent",
+   "path": "/after-escape/statusbar[0]/aria",
+   "reference": "Opening Remote...",
+   "ours": "alert  Disconnected from SSH: ${SSH_HOST}",
+   "why": "F-2104 AC-33: 7.E10's final state is F-2601's failure dialog after R-79's bound [adaptation], a ceiling, not a delay (decisions ecb4cfc)"
+  },
+  {
+   "case": "F-2104-AC33-1",
+   "rule": "equivalent",
+   "path": "/after-escape/title",
+   "reference": "[] - ssh-remote+${SSH_HOST}",
+   "ours": "[] - SSH: ${SSH_HOST}",
+   "why": "F-2104 AC-33: 7.E10's final state is F-2601's failure dialog after R-79's bound [adaptation], a ceiling, not a delay (decisions ecb4cfc)"
+  },
+  {
+   "case": "F-2104-AC33-1",
+   "rule": "equivalent",
+   "path": "/after-escape/dialogs",
+   "reference": [],
+   "ours": [
+    {
+     "icon": "codicon-dialog-error",
+     "message": null,
+     "detail": "Could not establish connection to \"${SSH_HOST}\".",
+     "body": [],
+     "links": [],
+     "checkbox": null,
+     "inputs": [],
+     "buttons": [
+      "Retry",
+      "More Actions...",
+      "Close Remote"
+     ],
+     "primary": "Close Remote"
+    }
+   ],
+   "why": "F-2104 AC-33: 7.E10's final state is F-2601's failure dialog after R-79's bound [adaptation], a ceiling, not a delay (decisions ecb4cfc)"
+  },
+  {
+   "case": "F-2104-AC33-1",
+   "rule": "equivalent",
+   "path": "/after-escape/notifications",
+   "reference": [
+    {
+     "severity": "info",
+     "text": "Setting up SSH Host ${SSH_HOST}: (details) Setting up SSH tunnel",
+     "links": [
+      {
+       "text": "details",
+       "href": "command:opensshremotes.showDetails"
+      }
+     ],
+     "source": null,
+     "buttons": [],
+     "primary": null,
+     "toolbar": [
+      "More Actions...",
+      "Expand Notification"
+     ],
+     "progress": "infinite"
+    }
+   ],
+   "ours": [],
+   "why": "F-2104 AC-33: 7.E10's final state is F-2601's failure dialog after R-79's bound [adaptation], a ceiling, not a delay (decisions ecb4cfc)"
+  },
+  {
+   "case": "F-2104-AC33-1",
+   "rule": "equivalent",
+   "path": "/palette-works/notification_center",
+   "reference": [
+    {
+     "severity": "info",
+     "text": "Setting up SSH Host ${SSH_HOST}: (details) Setting up SSH tunnel",
+     "source": null,
+     "buttons": []
+    }
+   ],
+   "ours": [],
+   "why": "F-2104 AC-33: 7.E10's final state is F-2601's failure dialog after R-79's bound [adaptation], a ceiling, not a delay (decisions ecb4cfc)"
+  },
+  {
+   "case": "F-2104-AC33-4",
+   "rule": "equivalent",
+   "path": "/after-escape/statusbar[0]/text",
+   "reference": "Opening Remote...",
+   "ours": "Disconnected from SSH: ${SSH_HOST}",
+   "why": "F-2104 AC-33: 7.E10's final state is F-2601's failure dialog after R-79's bound [adaptation], a ceiling, not a delay (decisions ecb4cfc)"
+  },
+  {
+   "case": "F-2104-AC33-4",
+   "rule": "equivalent",
+   "path": "/after-escape/statusbar[0]/aria",
+   "reference": "Opening Remote...",
+   "ours": "alert  Disconnected from SSH: ${SSH_HOST}",
+   "why": "F-2104 AC-33: 7.E10's final state is F-2601's failure dialog after R-79's bound [adaptation], a ceiling, not a delay (decisions ecb4cfc)"
+  },
+  {
+   "case": "F-2104-AC33-4",
+   "rule": "equivalent",
+   "path": "/after-escape/title",
+   "reference": "[] - ssh-remote+${SSH_HOST}",
+   "ours": "[] - SSH: ${SSH_HOST}",
+   "why": "F-2104 AC-33: 7.E10's final state is F-2601's failure dialog after R-79's bound [adaptation], a ceiling, not a delay (decisions ecb4cfc)"
+  },
+  {
+   "case": "F-2104-AC33-4",
+   "rule": "equivalent",
+   "path": "/after-escape/dialogs",
+   "reference": [],
+   "ours": [
+    {
+     "icon": "codicon-dialog-error",
+     "message": null,
+     "detail": "Could not establish connection to \"${SSH_HOST}\".",
+     "body": [],
+     "links": [],
+     "checkbox": null,
+     "inputs": [],
+     "buttons": [
+      "Retry",
+      "More Actions...",
+      "Close Remote"
+     ],
+     "primary": "Close Remote"
+    }
+   ],
+   "why": "F-2104 AC-33: 7.E10's final state is F-2601's failure dialog after R-79's bound [adaptation], a ceiling, not a delay (decisions ecb4cfc)"
+  },
+  {
+   "case": "F-2104-AC33-4",
+   "rule": "equivalent",
+   "path": "/after-escape/notifications",
+   "reference": [
+    {
+     "severity": "info",
+     "text": "Setting up SSH Host ${SSH_HOST}: (details) Setting up SSH tunnel",
+     "links": [
+      {
+       "text": "details",
+       "href": "command:opensshremotes.showDetails"
+      }
+     ],
+     "source": null,
+     "buttons": [],
+     "primary": null,
+     "toolbar": [
+      "More Actions...",
+      "Expand Notification"
+     ],
+     "progress": "infinite"
+    }
+   ],
+   "ours": [],
+   "why": "F-2104 AC-33: 7.E10's final state is F-2601's failure dialog after R-79's bound [adaptation], a ceiling, not a delay (decisions ecb4cfc)"
+  },
+  {
+   "case": "F-2104-AC33-5",
+   "rule": "equivalent",
+   "path": "/after-escape/statusbar[0]/text",
+   "reference": "Opening Remote...",
+   "ours": "Disconnected from SSH: ${SSH_HOST}",
+   "why": "F-2104 AC-33: 7.E10's final state is F-2601's failure dialog after R-79's bound [adaptation], a ceiling, not a delay (decisions ecb4cfc)"
+  },
+  {
+   "case": "F-2104-AC33-5",
+   "rule": "equivalent",
+   "path": "/after-escape/statusbar[0]/aria",
+   "reference": "Opening Remote...",
+   "ours": "alert  Disconnected from SSH: ${SSH_HOST}",
+   "why": "F-2104 AC-33: 7.E10's final state is F-2601's failure dialog after R-79's bound [adaptation], a ceiling, not a delay (decisions ecb4cfc)"
+  },
+  {
+   "case": "F-2104-AC33-5",
+   "rule": "equivalent",
+   "path": "/after-escape/title",
+   "reference": "[] - ssh-remote+${SSH_HOST}",
+   "ours": "[] - SSH: ${SSH_HOST}",
+   "why": "F-2104 AC-33: 7.E10's final state is F-2601's failure dialog after R-79's bound [adaptation], a ceiling, not a delay (decisions ecb4cfc)"
+  },
+  {
+   "case": "F-2104-AC33-5",
+   "rule": "equivalent",
+   "path": "/after-escape/dialogs",
+   "reference": [],
+   "ours": [
+    {
+     "icon": "codicon-dialog-error",
+     "message": null,
+     "detail": "Could not establish connection to \"${SSH_HOST}\".",
+     "body": [],
+     "links": [],
+     "checkbox": null,
+     "inputs": [],
+     "buttons": [
+      "Retry",
+      "More Actions...",
+      "Close Remote"
+     ],
+     "primary": "Close Remote"
+    }
+   ],
+   "why": "F-2104 AC-33: 7.E10's final state is F-2601's failure dialog after R-79's bound [adaptation], a ceiling, not a delay (decisions ecb4cfc)"
+  },
+  {
+   "case": "F-2104-AC33-5",
+   "rule": "equivalent",
+   "path": "/after-escape/notifications",
+   "reference": [
+    {
+     "severity": "info",
+     "text": "Setting up SSH Host ${SSH_HOST}: (details) Setting up SSH tunnel",
+     "links": [
+      {
+       "text": "details",
+       "href": "command:opensshremotes.showDetails"
+      }
+     ],
+     "source": null,
+     "buttons": [],
+     "primary": null,
+     "toolbar": [
+      "More Actions...",
+      "Expand Notification"
+     ],
+     "progress": "infinite"
+    }
+   ],
+   "ours": [],
+   "why": "F-2104 AC-33: 7.E10's final state is F-2601's failure dialog after R-79's bound [adaptation], a ceiling, not a delay (decisions ecb4cfc)"
+  },
+  {
    "case": "F-2104-AC32-1",
    "rule": "reference-only",
    "why": "the case binds the SOCKS listener by position among five 127.0.0.1 listeners; F-2104 AC-32 doesn't require the fifth, an editor-held port of the reference; our row c79-kill-local-forward proves AC-32's clauses. athena on #3785 (2026-12-03 15:02Z, on proteus-b's data)"
@@ -289,6 +529,11 @@
    "case": "F-2304-AC17-1",
    "rule": "reference-only",
    "why": "the case observes the exec mode's CLI download on the host; on the runner ours takes the direct install (F-2103 BR-13, decideCliMode noCliSource), so its files and processes differ; F-2304 AC-17's clause is proven by our own row (#3843). athena on #3785 (issuecomment-7383623206)"
+  },
+  {
+   "case": "F-2304-AC12-1",
+   "rule": "reference-only",
+   "why": "after 'details' the case answers the host-key question in the install terminal; with `remote.SSH.showLoginTerminal` false ours asks in F-2305's fingerprint pick (BR-2, AC-43), and whether that pick stays open after 'details' moves the focus is not asserted (F-2304 AC-12: 'not asserted here (Q2, F-2305 Q3)'); our rows c2654-terminal and c2654-pick prove AC-12's asserted clauses"
   }
  ],
  "HOST_KEY_PROMPT": {
