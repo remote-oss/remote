@@ -130,11 +130,19 @@ async function asks(name: string) {
   return dialogOf(name);
 }
 
-/** Opens window `folder` on the host and waits until it is connected. */
+/**
+ * Opens window `folder` on the host and waits until it is connected: the resolver's authority file, which
+ * `connectedWithin` waits for, exists before the connection does, so the wait is also for the host indicator.
+ */
 async function connectedWindow(folder: string): Promise<string> {
   await onHost([folder]);
   await openWindow('harness', folder);
   await connectedWithin(folder, 120_000);
+  await waitFor(
+    `the indicator of ${folder} to read that the window is connected`,
+    async () => (await statusBarText(folder, 'status.host')) === 'SSH: harness',
+    120_000,
+  );
   return folder;
 }
 
