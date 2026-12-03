@@ -128,19 +128,29 @@ export async function attachedWindow(name: string): Promise<string> {
   const [attached = ''] = openWindowNames().filter(
     each => !before.includes(each),
   );
-  await waitFor(
-    'the new window to connect as an attached container',
-    async () => {
-      try {
-        return (
-          (await windowState(attached)).remoteName === 'attached-container' &&
-          (await statusBarText(attached, 'status.host')).startsWith('Container')
-        );
-      } catch {
-        return false;
-      }
-    },
-    240_000,
-  );
+  let indicator = 'not read';
+  try {
+    await waitFor(
+      'the new window to connect as an attached container',
+      async () => {
+        try {
+          indicator = await statusBarText(attached, 'status.host');
+          return (
+            (await windowState(attached)).remoteName === 'attached-container' &&
+            indicator.startsWith('Container')
+          );
+        } catch (caught) {
+          indicator = `unreadable: ${String(caught).slice(0, 200)}`;
+          return false;
+        }
+      },
+      240_000,
+    );
+  } catch (caught) {
+    throw new Error(
+      `${caught instanceof Error ? caught.message : String(caught)}; window ${attached}, its indicator last read ${JSON.stringify(indicator)}, the open windows ${JSON.stringify(openWindowNames())}`,
+      {cause: caught},
+    );
+  }
   return attached;
 }
