@@ -42,7 +42,10 @@ export interface GatePorts {
   diff(): string;
 }
 
-/** The pnpm scripts of the workflow's `checks` job, in its order; the install is the job's, not the gate's. */
+/**
+ * The pnpm scripts of the workflow's `checks` job, in its order: the steps that run one script with no arguments, which
+ * leaves out the job's own install (`pnpm install --frozen-lockfile`).
+ */
 export function checksScripts(workflowText: string): string[] {
   const workflow = parseYaml(workflowText) as {
     jobs?: Record<string, {steps?: Array<{run?: unknown}>}>;
@@ -52,7 +55,7 @@ export function checksScripts(workflowText: string): string[] {
       typeof step.run === 'string'
         ? /^pnpm ([a-z][a-z:-]*)\s*$/u.exec(step.run.trim())
         : null;
-    return match?.[1] === undefined || match[1] === 'install' ? [] : [match[1]];
+    return match?.[1] === undefined ? [] : [match[1]];
   });
 }
 
