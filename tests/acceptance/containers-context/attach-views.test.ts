@@ -22,6 +22,7 @@ import {
   closeWindow,
   hexOf,
   inWindow,
+  reloadingCommand,
   variable,
   waitFor,
 } from '../windows/harness.ts';
@@ -387,7 +388,7 @@ describe('The views of attached containers (card containers-165, #2032)', functi
     }
   });
 
-  it('F-0901 AC-20, AC-58 (c165-closed-part): when both windows are closed the two folders stay in their order with none active, and the parent row stays expanded through a Refresh and collapsed through two more and a window that attaches again lists them in the same order and removing the container takes the row and its folders away (AC-58’s Reload Window, new-container, stopped-container and header fold steps and the last-active clause of AC-20 are not asserted)', async () => {
+  it('F-0901 AC-20, AC-58 (c165-closed-part): when both windows are closed the two folders stay in their order with none active, and the parent row stays expanded through a Refresh and collapsed through two more, a new and a stopped container, a fold of the header and a window that attaches again lists them in the same order and removing the container takes the row and its folders away (the last-active clause of AC-20 is not asserted)', async () => {
     const name = 'c165-closed';
     try {
       await listed(name, 'closed');
@@ -434,6 +435,29 @@ describe('The views of attached containers (card containers-165, #2032)', functi
       const collapsed = await rowsOfOpenedView('local', shown =>
         shown.some(each => each.label === imageLabel()),
       );
+      const stillCollapsed: unknown[] = [];
+      async function collapsedNow(): Promise<unknown> {
+        const shown = await rowsOfOpenedView(
+          'local',
+          rows => rows.some(each => each.label === imageLabel()),
+          120_000,
+          true,
+        );
+        return summary(shown);
+      }
+      await started('c165-closed-new', 'closed');
+      await inWindow('local', 'remote-containers.explorerTargetsRefresh');
+      stillCollapsed.push(await collapsedNow());
+      await docker('stop', 'c165-closed-new');
+      await inWindow('local', 'remote-containers.explorerTargetsRefresh');
+      stillCollapsed.push(await collapsedNow());
+      await collapsedRow('local', VIEW, VIEW);
+      await expandedRow('local', VIEW, VIEW);
+      stillCollapsed.push(await collapsedNow());
+      await reloadingCommand('local', 'workbench.action.reloadWindow');
+      const reloaded = await rowsOfOpenedView('local', shown =>
+        ['var', 'tmp'].every(label => shown.some(each => each.label === label)),
+      );
       await expandedRow('local', VIEW, imageLabel());
       const reattached = await attachedWindow(name);
       windows.push(reattached);
@@ -459,6 +483,8 @@ describe('The views of attached containers (card containers-165, #2032)', functi
           summary(before),
           summary(after),
           summary(collapsed),
+          stillCollapsed,
+          summary(reloaded),
           again,
           removed.some(each => ['var', 'tmp'].includes(each.label)),
         ],
@@ -478,6 +504,18 @@ describe('The views of attached containers (card containers-165, #2032)', functi
             ],
           ],
           [false, []],
+          [
+            [false, []],
+            [false, []],
+            [false, []],
+          ],
+          [
+            true,
+            [
+              ['var', false],
+              ['tmp', false],
+            ],
+          ],
           ['var', 'tmp'],
           false,
         ],
