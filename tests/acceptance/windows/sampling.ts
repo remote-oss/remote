@@ -13,6 +13,8 @@ export interface Sample {
   takenAt: number;
   toasts: ToastDetails[];
   indicator: string;
+  /** The core status-bar progress text (S085's surface), empty while core shows no progress. */
+  progress: string;
 }
 
 /** Reads every 100 ms until `stop` is called; a reading that fails because the window reloads is skipped. */
@@ -43,12 +45,16 @@ export function sampled<Reading>(
   };
 }
 
-/** Samples window `name`'s toasts and remote indicator every 100 ms until `stop` is called. */
+/**
+ * Samples window `name`'s toasts, remote indicator and core status-bar progress (S085's surface, the entry core adds
+ * only while a window progress runs) every 100 ms until `stop` is called.
+ */
 export function sampling(name: string): {stop(): Promise<Sample[]>} {
   return sampled(async () => ({
     takenAt: Date.now(),
     toasts: await toastDetails(name),
     indicator: await statusBarText(name, 'status.host'),
+    progress: await statusBarText(name, 'status.progress'),
   }));
 }
 

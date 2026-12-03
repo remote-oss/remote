@@ -229,6 +229,11 @@ leave() {
   lock_release
   finish "$1"
 }
+archive_checked() {
+  [ "${ARCHIVE_CHECK:-}" = yes ] || return 0
+  [ -n "$ARCHIVE_SHA256" ] || return 1
+  [ "$(sha256sum <"$1" 2>/dev/null | cut -d " " -f 1)" = "$ARCHIVE_SHA256" ]
+}
 seal_tree() {
   chown -R -h "$(id -u):$(id -g)" "$1" || return 1
   find "$1" ! -type l -exec chmod go-w {} + || return 1

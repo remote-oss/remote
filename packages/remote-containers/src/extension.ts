@@ -112,7 +112,7 @@ import {
   registerContainerResolver,
   RESOLVER_EDITOR_OPTIONS,
 } from './connect/register-connector.ts';
-import {runServerSteps} from './connect/server-steps.ts';
+import {redirectHostsOf, runServerSteps} from './connect/server-steps.ts';
 import {folderDialogOptions} from './open/folder-dialog.ts';
 import {reopenOriginHandlersOf} from './open/reopen-origin.ts';
 import {
@@ -2463,6 +2463,7 @@ export async function activate(
           typedSourceRecorded(context.globalState, payload, Date.now()),
         clearTyped: payload =>
           clearTypedSource(context.globalState, payload, Date.now()),
+        fileUriText: posixPath => vscode.Uri.file(posixPath).toString(),
         bootstrapBridge: (bootstrap, workspace, environment, engine) => {
           const steps = {
             engine: engine.host,
@@ -2627,6 +2628,7 @@ export async function activate(
           serverDownloadFolder: configuration.get(
             settings.serverDownloadFolder.id,
           ),
+          serverDownloadRedirectHosts: redirectHostsOf(configuration),
           cacheVolume: () =>
             cacheVolumeOf(
               configuration.inspect(settings.cacheVolume.id)?.globalValue,
@@ -2708,6 +2710,7 @@ export async function activate(
             profile,
             override: serverSettings.serverDownloadBaseUrl,
             downloadFolder: serverSettings.serverDownloadFolder,
+            redirectHosts: serverSettings.serverDownloadRedirectHosts,
             temporaryFolder: os.tmpdir(),
             store: acceptances,
             modal,

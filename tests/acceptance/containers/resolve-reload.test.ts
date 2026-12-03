@@ -124,7 +124,7 @@ describe('F-0502 the resolution of a dev container window (card containers-43)',
     }
   });
 
-  it('F-0502 AC-31 (c43-reload): Reload Window reuses the running server on the same port within 2 s, logs the container as already running, and reconnects under the same title and indicator', async () => {
+  it('F-0502 AC-2, AC-31 (c43-reload): Reload Window reuses the running server on the same port within 2 s, logs the container as already running, and reconnects under the same title and indicator', async () => {
     const connectMark = containersLog().length;
     const {name, folder} = await connectedWindow('c43-reload');
     try {
@@ -243,11 +243,13 @@ describe('F-0502 the resolution of a dev container window (card containers-43)',
         `grep -c ":${oldPort.toString(16).toUpperCase().padStart(4, '0')} " /proc/net/tcp`,
       );
       await closeWindow(name);
+      const otherPorts = serverPortsOf(lines);
       deepStrictEqual(
         {
           started: lines.includes('Starting VS Code Server'),
           reused: lines.includes('reusing the running server'),
-          otherPort: serverPortsOf(lines).every(port => port !== oldPort),
+          otherPort:
+            otherPorts.length > 0 && otherPorts.every(port => port !== oldPort),
           stillListening: Number(listening) > 0,
         },
         {started: true, reused: false, otherPort: true, stillListening: true},
@@ -280,6 +282,7 @@ describe('F-0502 the resolution of a dev container window (card containers-43)',
       await reloadWindow(name);
       const failure = await shownContaining(name, 'auth mismatch', 90_000);
       const lines = logSince(logMark);
+      const samePorts = serverPortsOf(lines);
       const mismatch = {
         noReconnectDialog: !(await shownContaining(
           name,
@@ -291,7 +294,8 @@ describe('F-0502 the resolution of a dev container window (card containers-43)',
         )),
         failure,
         reused: lines.includes('reusing the running server'),
-        samePort: serverPortsOf(lines).every(port => port === oldPort),
+        samePort:
+          samePorts.length > 0 && samePorts.every(port => port === oldPort),
       };
       const servers = await serverProcessesOf(containerId);
       await docker(
@@ -306,12 +310,14 @@ describe('F-0502 the resolution of a dev container window (card containers-43)',
       await reloadWindow(name);
       await connectedToContainer(name);
       const next = logSince(nextMark);
+      const newPorts = serverPortsOf(next);
       await closeWindow(name);
       deepStrictEqual(
         {
           mismatch,
           started: next.includes('Starting VS Code Server'),
-          newPort: serverPortsOf(next).every(port => port !== oldPort),
+          newPort:
+            newPorts.length > 0 && newPorts.every(port => port !== oldPort),
         },
         {
           mismatch: {

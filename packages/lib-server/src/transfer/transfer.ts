@@ -175,6 +175,7 @@ interface Delivery {
   archivePath: string;
   removeArchive: boolean;
   archiveIntoInstall?: boolean;
+  archiveSha256?: string;
 }
 
 function failed(failure: TransferFailure): TransferOutcome {
@@ -465,6 +466,9 @@ async function deliver(
     archivePath: remotePath,
     removeArchive: true,
     archiveIntoInstall: intoInstall,
+    ...(input.parameters.treeOnly === true
+      ? {archiveSha256: await dependencies.files.sha256(localFile)}
+      : {}),
   });
   if (leftArchive(outcome)) {
     await discardCopy(input, dependencies, remotePath);
