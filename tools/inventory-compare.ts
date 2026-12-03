@@ -71,14 +71,11 @@ function englishText(
 function settingFields(
   strings: Record<string, unknown>,
   value: Record<string, unknown>,
-  typeArray?: string[],
 ): Record<string, unknown> {
   return {
     type:
-      typeArray !== undefined
-        ? typeArray.length === 1
-          ? typeArray[0]
-          : typeArray
+      Array.isArray(value.type) && value.type.length === 1
+        ? value.type[0]
         : value.type,
     default: value.default,
     scope: value.scope,
@@ -162,7 +159,7 @@ export function inventoryFidelity(options: {
         return {
           key: found.key,
           fields: comparedFields(
-            settingFields(strings, schema, found.type as string[]),
+            settingFields(strings, schema),
             found.invented === true,
           ),
           form: descriptionForm(schema),
@@ -198,11 +195,7 @@ export function inventoryFidelity(options: {
       settings: declared.map(found => ({
         key: found.key,
         fields: comparedFields(
-          settingFields(
-            strings,
-            found as unknown as Record<string, unknown>,
-            found.type as string[],
-          ),
+          settingFields(strings, found as unknown as Record<string, unknown>),
           found.invented === true,
         ),
         form:

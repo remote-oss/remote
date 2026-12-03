@@ -206,6 +206,33 @@ describe('inventory-compare', () => {
     );
   });
 
+  it('a changed type differs, for an entry that is invented and for one that is not, and a one-element type array is its single type', () => {
+    function sameWith(invented: boolean, type: unknown): boolean {
+      const contributes = matching();
+      const schema = contributes.configuration?.properties?.['x.size'];
+      if (schema !== undefined) {
+        schema.type = type;
+      }
+      const {actual, expected} = fidelity(contributes, {
+        ...INVENTORY,
+        settings: INVENTORY.settings.map(setting =>
+          setting.key === 'x.size' ? {...setting, invented} : setting,
+        ),
+      });
+      return JSON.stringify(actual) === JSON.stringify(expected);
+    }
+    deepStrictEqual(
+      [
+        sameWith(false, 'string'),
+        sameWith(true, 'string'),
+        sameWith(false, ['number']),
+        sameWith(true, ['number']),
+        sameWith(false, 'number'),
+      ],
+      [false, false, true, true, true],
+    );
+  });
+
   it('a string that is a %key% reads its English text, and one that is not a key is its own', () => {
     deepStrictEqual(
       [nlsKey('%size.description%'), nlsKey('plain'), nlsKey('%a b%')],
