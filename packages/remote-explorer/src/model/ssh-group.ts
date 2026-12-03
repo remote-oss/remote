@@ -120,7 +120,7 @@ export function orderedPaths(
         }
         return left > right ? 1 : 0;
       })
-    : [...paths];
+    : [...paths].reverse();
 }
 
 /** The rows of the group: one per alias in the given order, with the folders recorded under that exact alias. */

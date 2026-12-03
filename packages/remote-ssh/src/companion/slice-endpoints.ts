@@ -62,7 +62,7 @@ function hostnamesOf(
     }
     throw new Error(`${file}: ${reason}`);
   }
-  const hostnames = listing.hosts.map(entry => entry.name);
+  const hostnames = listing.hosts.map(entry => entry.name).reverse();
   memory.lastGood = {source: ports.hostSource(), hostnames};
   return writeHostnames({hostnames});
 }
