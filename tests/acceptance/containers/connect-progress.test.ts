@@ -136,7 +136,7 @@ async function eventually<Value>(
 describe('F-0408 the connect progress (card containers-53)', function () {
   this.timeout(900_000);
 
-  it('F-0408 AC-1, AC-2, AC-3, AC-5, AC-10, AC-11, AC-12 (p1): a first open with a slow build shows one S087 link toast with no buttons, a suffix only with a determinate bar, nothing for the build, a gap with no toast, and ends clean', async () => {
+  it('F-0401 AC-2, F-0408 AC-1, AC-2, AC-3, AC-5, AC-10, AC-11, AC-12 (p1): a first open with a slow build shows one S087 link toast with no buttons, a suffix only with a determinate bar, nothing for the build, a gap with no toast, and ends clean', async () => {
     const folder = slowBuildFolder('c53-first', 'Progress One');
     const name = await openFolderWindow(folder);
     try {

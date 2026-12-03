@@ -600,7 +600,7 @@ describe('containerLifecycleOf', () => {
     });
   });
 
-  it('F-0408 AC-14: the configuration and the merged configuration that up gave come out with the ready container, and none when up gave none', async () => {
+  it('the configuration and the merged configuration that up gave come out with the ready container, and none when up gave none', async () => {
     const withConfiguration = fakeBridge();
     withConfiguration.upResult = {
       ...UP,
