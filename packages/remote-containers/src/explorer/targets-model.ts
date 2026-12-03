@@ -27,13 +27,7 @@ const EXPLORER_TEMPLATES = {
 
 /** The icon of a row, by its name in the icon table. */
 export type RowIcon =
-  | 'vmActive'
-  | 'vmRunning'
-  | 'vm'
-  | 'vmOutline'
-  | 'folder'
-  | 'folderActive'
-  | 'folderRecent';
+  'vmActive' | 'vmRunning' | 'vm' | 'vmOutline' | 'folder' | 'folderActive';
 
 /** One row: a container, or the folder a Docker Compose dev container's window opens, which is its only child. */
 export interface TargetRow {
@@ -249,7 +243,7 @@ function attachedFolderRowsOf(
       tooltip: isActive
         ? filled(input.translate, EXPLORER_TEMPLATES.S022, [label])
         : label,
-      icon: isActive ? 'folderActive' : 'folderRecent',
+      icon: isActive ? 'folderActive' : 'folder',
       viewItem: (isActive
         ? ['folder', 'own', 'activeFolder']
         : ['folder', 'openFolder', 'removeFolder']

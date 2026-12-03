@@ -901,25 +901,13 @@ describe('the Dev Containers view (card containers-30)', () => {
     );
   });
 
-  it('F-0901 AC-13 (c165-recent-icon): the recent folder of an attached container has the package icon folder.svg, which the folder row of a Compose dev container does not', () => {
-    deepStrictEqual(
-      (['folderRecent', 'folder'] as const).map(
-        icon => specOf(rowOf({icon})).icon,
-      ),
-      [
-        {kind: 'resource', file: 'folder.svg'},
-        {kind: 'theme', id: 'folder'},
-      ],
-    );
-  });
-
-  it('F-0901 AC-37: the folder row of a Compose dev container has the codicon folder, and the package icon folder-active while it is the window’s own', () => {
+  it('F-0901 AC-38, AC-13 (c165-recent-icon): the folder row that is not the window’s own, a recent folder of an attached container or the folder of a Compose dev container, has the package icon folder.svg, and the package icon folder-active.svg while it is the window’s own', () => {
     deepStrictEqual(
       (['folder', 'folderActive'] as const).map(
         icon => specOf(rowOf({icon})).icon,
       ),
       [
-        {kind: 'theme', id: 'folder'},
+        {kind: 'resource', file: 'folder.svg'},
         {kind: 'resource', file: 'folder-active.svg'},
       ],
     );
