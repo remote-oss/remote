@@ -6,7 +6,7 @@ SOCKET_PATH_MAX = 107   # a unix socket's path: sun_path holds 108 bytes on Linu
 
 
 def socket_path_refusal(path):
-    """None when a unix socket can be bound at `path`, else why not (dirty-side, 2026-10-12: a deep clone made the
+    """None when a unix socket can be bound at `path`, else why not (a deep clone made the
     slot's socket path too long, and bind() failed with a bare EINVAL)."""
     n = len(os.fsencode(path))
     if n <= SOCKET_PATH_MAX:
@@ -144,7 +144,7 @@ def docker_up(fid, slot, data_root=None, daemon_args=(), seed=None):
     elif LABEL:   # R-51: the data volume exists, labelled, before the run that mounts it
         sh("docker", "volume", "create", *labels(), name, check=True)
     # the mounted folder exists, ours, before the daemon mounts it: Docker would create a missing bind source as root,
-    # and the recorder could not write its own workspaces (dirty-side, 2026-10-12)
+    # and the recorder could not write its own workspaces
     os.makedirs(WS, exist_ok=True)
     sh("docker", "run", "-d", *labels(), "--privileged", "--name", name, "--label", f"lab.isolation={fid}",
        "-e", "DOCKER_TLS_CERTDIR=", "-p", f"127.0.0.1:{port}:2375",

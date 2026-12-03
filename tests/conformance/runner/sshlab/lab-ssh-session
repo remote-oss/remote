@@ -19,7 +19,7 @@ for p in /usr/lib/openssh/sftp-server /usr/libexec/openssh/sftp-server /usr/lib/
 done
 # A subsystem request arrives as its command line. OpenSSH 9.6 (Ubuntu 24.04) sends "internal-sftp " with a trailing
 # space, which an exact match missed (the session then ran `internal-sftp` as a shell command and closed): compare the
-# whole trimmed line (as remote-containers' lab host does), so a command with arguments, such as `sftp host`, stays a
+# whole trimmed line, so a command with arguments, such as `sftp host`, stays a
 # command.
 oc=${SSH_ORIGINAL_COMMAND-}
 while :; do case "$oc" in [[:space:]]*) oc=${oc#?} ;; *[[:space:]]) oc=${oc%?} ;; *) break ;; esac; done

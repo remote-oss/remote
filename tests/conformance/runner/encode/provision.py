@@ -359,12 +359,12 @@ class Run:
             self.sh(["sh", "-c", f"cat > {shlex.quote(self.home)}/.gitconfig"], input=GITCONFIG, check=True)
             self.env["LAB_HOME"] = self.home
             self.step("home", path=self.home)
-        # 3. case workspace (always written on this machine; the lab hosts share the folder): the workspace fixture's
+        # 3. case workspace (always written on this machine; another host shares the folder): the workspace fixture's
         # files, then the case's own files over them, then its symbolic links (its modes come last, see 7)
         remove_tree(self.ws)
         os.makedirs(self.ws)
         wsfx = self.workspace_fixture(fx)
-        # a file whose content names the per-case target waits for it, step 8 (dirty-side, F-2502: an alias written into
+        # a file whose content names the per-case target waits for it, step 8 (F-2502: an alias written into
         # an ssh configuration file; the same rule as the settings and state scripts). The target mounts the folder live.
         texts = {rel: c if isinstance(c, str) else json.dumps(c, indent=2) for rel, c in (fx.get("files") or {}).items()}
         self.late_files = {rel: t for rel, t in texts.items() if self.ssh_variant and TARGET_PH.search(t)}
@@ -442,7 +442,7 @@ class Run:
         if self.ssh_host:   # an SSH window: the host it reaches and the folder it opens there
             senv.update(ENC_SSH_HOST=self.ssh_host, ENC_REMOTE_FOLDER=self.ws)
         # the shared guards (state/lib/guard.sh) go ahead of every script: the scripts check paths only against the roots
-        # above, through them, wherever the script runs (another lab host has no copy of the lib folder)
+        # above, through them, wherever the script runs (another host has no copy of the lib folder)
         lib = f"{caselib.PROFILES}/state/lib"
         guard = open(f"{lib}/guard.sh", encoding="utf-8").read() if os.path.exists(f"{lib}/guard.sh") else ""
         senv["ENC_STATE_LIB"] = lib
@@ -640,7 +640,7 @@ class Run:
         """Step 4's user settings and keybindings, over the profile snapshot just unpacked into the slot; returns the
         settings written now (the target-keyed rest waits in self.late_settings)."""
         # a setting that names the per-case target (${SSH_HOST}, ${SSH_TARGET_ADDR}, in its key or value) waits for the
-        # target, step 8 (dirty-side, F-2409 2026-10-12: written here it kept the literal placeholder and matched no host)
+        # target, step 8 (F-2409: written here it kept the literal placeholder and matched no host)
         now, self.late_settings = split_target_settings(
             dict(self.editor_env.get("settings") or {}, **(fx.get("settings") or {})), bool(self.ssh_variant))
         extra = caselib.subst(now, self.ph)
@@ -663,7 +663,7 @@ class Run:
         """Merge values into the slot's settings.json. With snapshot=True (step 4, over the editor fixture's snapshot) a
         snapshot's remote.SSH.configFile (a path on the machine that captured it) is dropped first: the window uses the
         SSH config of its own HOME unless the profile or the case sets the key (to a ${HOME} path). A later write keeps
-        it (dirty-side, F-2409: the step-8 write of target-keyed settings dropped the case's own configFile)."""
+        it (F-2409: the step-8 write of target-keyed settings dropped the case's own configFile)."""
         drop = "d.pop('remote.SSH.configFile', None); " if snapshot else ""
         merge = ("import json,sys; p=sys.argv[1]; d=json.load(open(p)); " + drop +
                  "d.update(json.loads(sys.stdin.read())); json.dump(d, open(p,'w'), indent=2)")

@@ -605,7 +605,7 @@ CLIENT_FILES = ["", ".pub", "-passphrase", "-passphrase.pub", "-agent.pub", "-ce
 
 
 def known_hosts(home, run):
-    """The run's own known hosts (dirty-side, F-2301 2026-10-12: per-case targets reuse a slot's addresses with new host
+    """The run's own known hosts (F-2301: per-case targets reuse a slot's addresses with new host
     keys, and one known_hosts shared across cases raised "REMOTE HOST IDENTIFICATION HAS CHANGED"). Empty at the first
     `up`, removed by `down`."""
     return os.path.join(home, ".ssh", f"sshtarget-{run}.known_hosts")
@@ -701,7 +701,7 @@ def make_target(st, name, variants):
 
     def entry(cname, ips, p):
         """Where the client dials a container on the outer network: its address, or the published port on this host's
-        LAN name for a platform client (a macOS or Windows lab host)."""
+        LAN name for a platform client (a macOS or Windows client host)."""
         return (socket.gethostname(), st["ports"][cname]) if plat else (ips[outer], p)
 
     def pub(cname, nets, p):
@@ -774,7 +774,7 @@ def make_target(st, name, variants):
     if "smallhome" in v and "filled" in v:
         die("filled has its own HOME, which holds a server once freed: drop smallhome")
     # Docker mounts a --tmpfs noexec, nosuid, nodev unless told `exec`: a HOME that runs nothing failed every server
-    # start for a reason no real host has (the dirty side, F-2403 AC22-1, 2026-10-14). These HOMEs differ from a plain
+    # start for a reason no real host has (F-2403 AC22-1). These HOMEs differ from a plain
     # target in size only, so they say `exec`.
     if "smallhome" in v:   # 16 MB: too small for a VS Code Server
         extra += ["--tmpfs", "/home/lab:rw,exec,size=16m,uid=1000,gid=1000,mode=0755"]
@@ -834,7 +834,7 @@ def forget_stale_keys(st):
     """At `up`, the run's target addresses ([addr]:port too) leave the known_hosts files the window's ssh reads for a
     host typed by address: the lab HOME's and the user's own, which lab-code's Match all names (athena on kit #203,
     option b: no Host line changes, so no case shows anything new). An earlier run's target at the same address had
-    other keys ("Host key for <addr> has changed", dirty-side, F-2409); `down` clears the HOME's again at the end."""
+    other keys ("Host key for <addr> has changed", F-2409); `down` clears the HOME's again at the end."""
     names = set()
     for t in st["targets"].values():
         env = t.get("env") or {}
@@ -1207,15 +1207,14 @@ def heal(run, name):
             docker("network", "connect", "--ip", ip, net, c, check=True)
 
 
-# athena on kit #232 (A): a `filled` HOME holds a fresh server install once freed: 1.5 x the install's measured peak,
-# rounded up to 128 MB. The dirty side measured 1356960 KiB (archive plus extracted folder, du -sk every 0.5 s, two runs
-# alike; Remote - SSH 0.128.0, linux/x86_64, plain debian target; kit #232): x 1.5 = 1988 MiB -> 2048 MB.
+# athena on kit #232 (A): a `filled` HOME holds a fresh server install once freed: 1.5 x the install's peak
+# (INSTALL_PEAK_KIB: the archive and the extracted folder at the recorded version, on a plain debian target), rounded
+# up to 128 MB.
 FILLED_HOME = "2048m"
-# athena on kit #232 (7.E2): the filler leaves ceil(1.1 x A) KiB free, A the server archive the dirty side measured at the
-# recorded version (Remote - SSH 0.128.0, linux/x86_64, two runs alike: 227173 KiB). That archive is written under the
-# target's temporary folder, not the HOME; in the HOME a fresh install first writes the CLI step (46709 KiB), which fits,
-# then the extracted server (1320488 KiB), which does not: the unpack runs out of space, the 7.E2 shape. The whole
-# install folder once connected is INSTALL_PEAK_KIB.
+# athena on kit #232 (7.E2): the filler leaves ceil(1.1 x A) KiB free, A the server archive at the recorded version
+# (SERVER_ARCHIVE_KIB). That archive is written under the target's temporary folder, not the HOME; in the HOME a fresh
+# install first writes the CLI step, which fits, then the extracted server, which does not: the unpack runs out of
+# space, the 7.E2 shape. The whole install folder once connected is INSTALL_PEAK_KIB.
 INSTALL_PEAK_KIB = 1356960
 SERVER_ARCHIVE_KIB = 227173
 FILLER_FREE_KIB = -(-SERVER_ARCHIVE_KIB * 11 // 10) if SERVER_ARCHIVE_KIB else 0
@@ -1245,7 +1244,7 @@ def commit(run, name):
             "server: start it again from the recorder, or with the variable set (docs/sshtarget.md)")
     img = f"sshlab-preinstalled-{t['system']}"
     # The daemon can fail a commit while another run's containers start ("failed to apply diff ... UtimesNanoAt ...: no
-    # such file or directory", dirty-side on F-2304-AC10-1); the same commit a little later works, so it is tried
+    # such file or directory", F-2304-AC10-1); the same commit a little later works, so it is tried
     # COMMIT_ATTEMPTS times, COMMIT_PAUSE s apart, and the last error is shown.
     for attempt in range(1, COMMIT_ATTEMPTS + 1):
         r = docker("commit", "--change", "LABEL lab.run=", "--change", f"LABEL {INSTALLER_LABEL}={by}", container(st, t),
@@ -1284,7 +1283,7 @@ def build(systems):
         if s not in SYSTEMS:
             die(f"no image {s} (images: {', '.join(SYSTEMS)})")
         # SSHTARGET_BUILD_ARGS: extra `docker build` arguments, for example "--cpu-shares 128 --cpuset-cpus 6,7" with
-        # DOCKER_BUILDKIT=0 to keep a build from crowding recordings on a shared lab host (the daemon runs the build, so
+        # DOCKER_BUILDKIT=0 to keep a build from crowding recordings on a shared host (the daemon runs the build, so
         # nice on this process does not reach it)
         extra = os.environ.get("SSHTARGET_BUILD_ARGS", "").split()
         project_label()

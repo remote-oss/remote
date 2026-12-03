@@ -161,7 +161,7 @@ def recording_lock():
 
 @contextlib.contextmanager
 def case_runs():
-    """All runs of one case under one hold of the recording lock (the dirty side, 2026-10-14: a confirm's two runs, each
+    """All runs of one case under one hold of the recording lock (a confirm's two runs, each
     holding the lock alone, let a follower move land between them, leaving the pair on two kit commits). run_once inside
     takes its own shared hold too, which a shared hold of the same process never blocks."""
     with recording_lock():
@@ -470,7 +470,7 @@ def record_case(path, runs, host, slot, log=print, allow_platform_change=False):
 
 def close_window(sess, want, timeout):
     """`window: {close: <title or #n>, timeout}` (athena's ruling; #n is the `index` that `lab windows` reports, counted
-    from 0, so the first window is #0, dirty-side on F-2502-AC22): closes one window of the run's own slot through the
+    from 0, so the first window is #0; F-2502-AC22): closes one window of the run's own slot through the
     editor core's Close Window command run in that window (an exact palette title: an extension's command shows its
     category), waits (bounded) until it is gone, and fails otherwise. The last non-auxiliary window is never closed (it
     would end the editor). Afterwards no window is selected; R-63's after-verb check runs on every lab call as before."""
@@ -493,7 +493,7 @@ def close_window(sess, want, timeout):
         sess.window, sess.exact = None, False
     err = f"{ran.get('error') or ''} {ran.get('errorDetail') or ''}"
     # Close Window ends the page it ran in, so `lab` can lose that page before it answers ("Target page, context or
-    # browser has been closed"): the command ran, and the wait below decides (dirty-side, F-2502-AC22-1/-2, 2026-10-12).
+    # browser has been closed"): the command ran, and the wait below decides (F-2502-AC22-1/-2).
     # Any other failure fails at once, not after the bound (triton on #205).
     page_gone = not ran.get("ok") and any(n in err for n in driver.NAVIGATION_ERRORS)
     if not ran.get("ok") and not page_gone:
