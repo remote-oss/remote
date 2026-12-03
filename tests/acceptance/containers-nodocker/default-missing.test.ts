@@ -41,6 +41,11 @@ describe('a window with no docker on its PATH and default settings (card #3644, 
     }
     // The row's Given: the run's PATH, as the editor was started with it, holds no docker.
     const onPath = dockerFolderOnPath();
+    // Said first, so that a PATH the editor took back from the user's shell (macOS and Linux resolve it when the editor
+    // is not started from a command line) shows as the folder it holds, not as a dialog that never came.
+    if (onPath !== undefined) {
+      throw new Error(`the PATH of the window holds docker, in ${onPath}`);
+    }
     // This process needs the folder to read what Docker holds.
     putDockerBack();
     await setUserSetting('dev.containers.dockerPath', undefined);

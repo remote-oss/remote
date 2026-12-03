@@ -1724,11 +1724,14 @@ export function launchesOf(root: string): Launch[] {
       workspaceTrust: true,
       // A Docker configuration of its own, and a PATH with no `docker` on it (the run's own, without the folder that holds
       // docker, which the rows' own calls name as HARNESS_DOCKER_FOLDER): a row proves that nothing a window does before
-      // its folder is trusted needs the default program.
+      // its folder is trusted needs the default program. The editor is told it was started from a command line, so that
+      // it does not resolve the user's login shell on macOS and Linux and put the folders of the shell's PATH (a
+      // Homebrew prefix, with docker in it) back: it keeps the PATH given here, as on a Windows host, which never resolves.
       environment: {
         DOCKER_CONFIG: `${RUN_FOLDER_TOKEN}/docker-config`,
         PATH: PATH_WITHOUT_DOCKER_TOKEN,
         HARNESS_DOCKER_FOLDER: DOCKER_FOLDER_TOKEN,
+        VSCODE_CLI: '1',
       },
       settings: {
         ...CONTAINERS_LAUNCH.settings,
