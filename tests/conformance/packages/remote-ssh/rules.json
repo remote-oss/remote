@@ -9,5 +9,217 @@
  },
  "WINDOW_ENV": [
   "ASKPASS_RELAY_WORDING"
+ ],
+ "CASE_RULES": [
+  {
+   "case": "F-2104-AC20-1",
+   "rule": "alternative",
+   "step": 0,
+   "dialog": "Could not establish connection to \"${SSH_HOST}\": TCP port forwarding appears to be disabled on the remote host. Ensure that the sshd_config has `AllowTcpForwarding yes`. Contact your system administrator if needed.",
+   "verdict": "pass (alternative: ruling-1985-forwarding-fails)",
+   "why": "ruling-1985-forwarding-fails: ours fails at once with F-2601's dialog and F-2604's reason S046 where the reference waits (F-2604 AC-24; F-2104 AC-20's note: reference data, not a requirement). athena on #3785 (issuecomment-7380350988; 2026-12-03 13:48Z and 13:50Z, on issuecomment-7380452913)"
+  },
+  {
+   "case": "F-2104-AC21-1",
+   "rule": "alternative",
+   "step": 0,
+   "dialog": "Could not establish connection to \"${SSH_HOST}\": TCP port forwarding appears to be disabled on the remote host. Ensure that the sshd_config has `AllowTcpForwarding yes`. Contact your system administrator if needed.",
+   "verdict": "pass (alternative: ruling-1985-forwarding-fails)",
+   "why": "ruling-1985-forwarding-fails: as F-2104 AC-20, at the wait for the notification; the later Show log steps are the reference's only (F-2104 AC-21's note). athena on #3785 (issuecomment-7380350988; 2026-12-03 13:48Z and 13:50Z, on issuecomment-7380452913)"
+  },
+  {
+   "case": "F-2104-AC47-1",
+   "rule": "alternative",
+   "step": 0,
+   "dialog": "Could not establish connection to \"${SSH_HOST}\": TCP port forwarding appears to be disabled on the remote host. Ensure that the sshd_config has `AllowTcpForwarding yes`. Contact your system administrator if needed.",
+   "verdict": "pass (alternative: ruling-1985-forwarding-fails)",
+   "why": "ruling-1985-forwarding-fails: as F-2104 AC-20 (F-2604 AC-24). athena on #3785 (issuecomment-7380350988; 2026-12-03 13:48Z and 13:50Z, on issuecomment-7380452913)"
+  },
+  {
+   "case": "F-2104-AC22-1",
+   "rule": "alternative",
+   "step": 0,
+   "dialog": "Could not establish connection to \"${SSH_HOST}\": Connection closed.",
+   "verdict": "pass (alternative: ruling-1985-forwarding-fails, F-2104 AC-22)",
+   "why": "ruling-1985-forwarding-fails; F-2104 AC-22: the client clears its own forwards and sshd refuses nothing, so the reason is FORWARD_CLOSED, not S046. athena on #3785 (issuecomment-7380350988; 2026-12-03 13:48Z and 13:50Z, on issuecomment-7380452913)"
+  },
+  {
+   "case": "F-2104-AC48-1",
+   "rule": "alternative",
+   "step": 0,
+   "dialog": "Could not establish connection to \"${SSH_HOST}\": Connection closed.",
+   "verdict": "pass (alternative: ruling-1985-forwarding-fails, F-2104 AC-48)",
+   "why": "ruling-1985-forwarding-fails; F-2104 AC-48: ours shows \"Connection closed.\" at once (F-2104 7.E8, #3806), which does not report success. athena on #3785 (issuecomment-7380350988; 2026-12-03 13:48Z and 13:50Z, on issuecomment-7380452913)"
+  },
+  {
+   "case": "F-2304-AC31-1",
+   "rule": "alternative",
+   "step": 11,
+   "dialog": "Could not establish connection to \"${SSH_HOST}\": Connecting with SSH timed out.",
+   "verdict": "pass (alternative: ruling-1985-forwarding-fails)",
+   "why": "ruling-1985-forwarding-fails: the connect bound ends the hang the reference shows; our own F-2304 AC-31 row owes the reload after it (#3820). athena on #3785 (issuecomment-7380350988; 2026-12-03 13:48Z and 13:50Z, on issuecomment-7380452913)"
+  },
+  {
+   "case": "F-2104-AC28-1",
+   "rule": "equivalent",
+   "path": "/dialog/dialogs[0]/detail",
+   "reference": "Could not establish connection to \"${SSH_HOST}\": Connection closed.",
+   "ours": "Could not establish connection to \"${SSH_HOST}\": TCP port forwarding appears to be disabled on the remote host. Ensure that the sshd_config has `AllowTcpForwarding yes`. Contact your system administrator if needed.",
+   "why": "ruling-1985-forwarding-fails: where sshd refuses forwarding (AllowTcpForwarding no) ours names it with S046; the reference says \"Connection closed.\" (F-2604 AC-24). athena on #3785 (issuecomment-7380350988; 2026-12-03 13:48Z and 13:50Z, on issuecomment-7380452913)"
+  },
+  {
+   "case": "F-2104-AC22-2",
+   "rule": "equivalent",
+   "path": "/result/notifications",
+   "reference": [
+    {
+     "severity": "info",
+     "text": "Setting up SSH Host ${SSH_HOST}: Waiting for port forwarding to be ready",
+     "links": [],
+     "source": null,
+     "buttons": [],
+     "primary": null,
+     "toolbar": [
+      "More Actions...",
+      "Expand Notification"
+     ],
+     "progress": "infinite"
+    }
+   ],
+   "ours": [],
+   "why": "ruling-1985-forwarding-fails: ours fails at once instead of waiting for port forwarding, so no waiting progress and the indicator is the disconnected label (F-2304 AC-24, AC-35 notes: reference data, not a requirement); the indicator's host follows remote-ssh#60. athena on #3785 (issuecomment-7380350988; 2026-12-03 13:48Z and 13:50Z, on issuecomment-7380452913)"
+  },
+  {
+   "case": "F-2104-AC22-2",
+   "rule": "equivalent",
+   "path": "/result/statusbar[0]/text",
+   "reference": "Opening Remote...",
+   "ours": "Disconnected from SSH: ${SSH_HOST}",
+   "why": "ruling-1985-forwarding-fails: ours fails at once instead of waiting for port forwarding, so no waiting progress and the indicator is the disconnected label (F-2304 AC-24, AC-35 notes: reference data, not a requirement); the indicator's host follows remote-ssh#60. athena on #3785 (issuecomment-7380350988; 2026-12-03 13:48Z and 13:50Z, on issuecomment-7380452913)"
+  },
+  {
+   "case": "F-2104-AC22-2",
+   "rule": "equivalent",
+   "path": "/result/statusbar[0]/aria",
+   "reference": "Opening Remote...",
+   "ours": "alert  Disconnected from SSH: ${SSH_HOST}",
+   "why": "ruling-1985-forwarding-fails: ours fails at once instead of waiting for port forwarding, so no waiting progress and the indicator is the disconnected label (F-2304 AC-24, AC-35 notes: reference data, not a requirement); the indicator's host follows remote-ssh#60. athena on #3785 (issuecomment-7380350988; 2026-12-03 13:48Z and 13:50Z, on issuecomment-7380452913)"
+  },
+  {
+   "case": "F-2104-AC22-2",
+   "rule": "equivalent",
+   "path": "/result/dialogs",
+   "reference": [],
+   "ours": [
+    {
+     "icon": "codicon-dialog-error",
+     "message": null,
+     "detail": "Could not establish connection to \"${SSH_HOST}\": Connection closed.",
+     "body": [],
+     "links": [],
+     "checkbox": null,
+     "inputs": [],
+     "buttons": [
+      "Retry",
+      "More Actions...",
+      "Close Remote"
+     ],
+     "primary": "Close Remote"
+    }
+   ],
+   "why": "ruling-1985-forwarding-fails; F-2104 AC-22: ours shows the one dialog with \"Connection closed.\" at once where the reference waits with none. athena on #3785 (issuecomment-7380350988; 2026-12-03 13:48Z and 13:50Z, on issuecomment-7380452913)"
+  },
+  {
+   "case": "F-2304-AC24-1",
+   "rule": "equivalent",
+   "path": "/after-resolve/statusbar[0]/text",
+   "reference": "Opening Remote...",
+   "ours": "Disconnected from SSH: ${SSH_HOST}",
+   "why": "ruling-1985-forwarding-fails: ours fails at once instead of waiting for port forwarding, so no waiting progress and the indicator is the disconnected label (F-2304 AC-24, AC-35 notes: reference data, not a requirement); the indicator's host follows remote-ssh#60. athena on #3785 (issuecomment-7380350988; 2026-12-03 13:48Z and 13:50Z, on issuecomment-7380452913)"
+  },
+  {
+   "case": "F-2304-AC24-1",
+   "rule": "equivalent",
+   "path": "/after-resolve/statusbar[0]/aria",
+   "reference": "Opening Remote...",
+   "ours": "alert  Disconnected from SSH: ${SSH_HOST}",
+   "why": "ruling-1985-forwarding-fails: ours fails at once instead of waiting for port forwarding, so no waiting progress and the indicator is the disconnected label (F-2304 AC-24, AC-35 notes: reference data, not a requirement); the indicator's host follows remote-ssh#60. athena on #3785 (issuecomment-7380350988; 2026-12-03 13:48Z and 13:50Z, on issuecomment-7380452913)"
+  },
+  {
+   "case": "F-2304-AC35-1",
+   "rule": "equivalent",
+   "path": "/after-resolve/notifications",
+   "reference": [
+    {
+     "severity": "info",
+     "text": "Setting up SSH Host ${SSH_HOST}: Waiting for port forwarding to be ready",
+     "links": [],
+     "source": null,
+     "buttons": [],
+     "primary": null,
+     "toolbar": [
+      "More Actions...",
+      "Expand Notification"
+     ],
+     "progress": "infinite"
+    }
+   ],
+   "ours": [],
+   "why": "ruling-1985-forwarding-fails: ours fails at once instead of waiting for port forwarding, so no waiting progress and the indicator is the disconnected label (F-2304 AC-24, AC-35 notes: reference data, not a requirement); the indicator's host follows remote-ssh#60. athena on #3785 (issuecomment-7380350988; 2026-12-03 13:48Z and 13:50Z, on issuecomment-7380452913)"
+  },
+  {
+   "case": "F-2304-AC35-1",
+   "rule": "equivalent",
+   "path": "/after-resolve/statusbar[0]/text",
+   "reference": "Opening Remote...",
+   "ours": "Disconnected from SSH: ${SSH_HOST}",
+   "why": "ruling-1985-forwarding-fails: ours fails at once instead of waiting for port forwarding, so no waiting progress and the indicator is the disconnected label (F-2304 AC-24, AC-35 notes: reference data, not a requirement); the indicator's host follows remote-ssh#60. athena on #3785 (issuecomment-7380350988; 2026-12-03 13:48Z and 13:50Z, on issuecomment-7380452913)"
+  },
+  {
+   "case": "F-2304-AC35-1",
+   "rule": "equivalent",
+   "path": "/after-resolve/statusbar[0]/aria",
+   "reference": "Opening Remote...",
+   "ours": "alert  Disconnected from SSH: ${SSH_HOST}",
+   "why": "ruling-1985-forwarding-fails: ours fails at once instead of waiting for port forwarding, so no waiting progress and the indicator is the disconnected label (F-2304 AC-24, AC-35 notes: reference data, not a requirement); the indicator's host follows remote-ssh#60. athena on #3785 (issuecomment-7380350988; 2026-12-03 13:48Z and 13:50Z, on issuecomment-7380452913)"
+  },
+  {
+   "case": "F-2304-AC35-2",
+   "rule": "equivalent",
+   "path": "/after-resolve/notifications",
+   "reference": [
+    {
+     "severity": "info",
+     "text": "Setting up SSH Host ${SSH_HOST}: Waiting for port forwarding to be ready",
+     "links": [],
+     "source": null,
+     "buttons": [],
+     "primary": null,
+     "toolbar": [
+      "More Actions...",
+      "Expand Notification"
+     ],
+     "progress": "infinite"
+    }
+   ],
+   "ours": [],
+   "why": "ruling-1985-forwarding-fails: ours fails at once instead of waiting for port forwarding, so no waiting progress and the indicator is the disconnected label (F-2304 AC-24, AC-35 notes: reference data, not a requirement); the indicator's host follows remote-ssh#60. athena on #3785 (issuecomment-7380350988; 2026-12-03 13:48Z and 13:50Z, on issuecomment-7380452913)"
+  },
+  {
+   "case": "F-2304-AC35-2",
+   "rule": "equivalent",
+   "path": "/after-resolve/statusbar[0]/text",
+   "reference": "Opening Remote...",
+   "ours": "Disconnected from SSH: ${SSH_HOST}",
+   "why": "ruling-1985-forwarding-fails: ours fails at once instead of waiting for port forwarding, so no waiting progress and the indicator is the disconnected label (F-2304 AC-24, AC-35 notes: reference data, not a requirement); the indicator's host follows remote-ssh#60. athena on #3785 (issuecomment-7380350988; 2026-12-03 13:48Z and 13:50Z, on issuecomment-7380452913)"
+  },
+  {
+   "case": "F-2304-AC35-2",
+   "rule": "equivalent",
+   "path": "/after-resolve/statusbar[0]/aria",
+   "reference": "Opening Remote...",
+   "ours": "alert  Disconnected from SSH: ${SSH_HOST}",
+   "why": "ruling-1985-forwarding-fails: ours fails at once instead of waiting for port forwarding, so no waiting progress and the indicator is the disconnected label (F-2304 AC-24, AC-35 notes: reference data, not a requirement); the indicator's host follows remote-ssh#60. athena on #3785 (issuecomment-7380350988; 2026-12-03 13:48Z and 13:50Z, on issuecomment-7380452913)"
+  }
  ]
 }
