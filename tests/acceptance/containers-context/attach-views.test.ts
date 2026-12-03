@@ -19,6 +19,7 @@ import {setUserSetting} from '../windows/folder-windows.ts';
 import {closeWindow, inWindow, variable} from '../windows/harness.ts';
 import {
   dialogOf,
+  expandedRow,
   pressEscape,
   rememberPage,
   rowInlineActions,
@@ -133,6 +134,12 @@ describe('The views of attached containers (card containers-165, #2032)', functi
       windows.push(await attachedWindow(name));
       openingFolder(name, '/var');
       windows.push(await attachedWindow(name));
+      await rowsOfOpenedView('local', shown =>
+        shown.some(
+          each => each.label === imageLabel() && each.expanded !== undefined,
+        ),
+      );
+      await expandedRow('local', VIEW, imageLabel());
       const rows = await rowsOfOpenedView('local', shown =>
         ['var', 'tmp'].every(label => shown.some(each => each.label === label)),
       );
