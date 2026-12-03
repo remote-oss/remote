@@ -202,6 +202,28 @@ export async function toastsOfPages(): Promise<string[]> {
   return messages;
 }
 
+/**
+ * The details of the dialog each page of the editor has open, whatever the page's title: a window whose page cannot be
+ * told from another's (two folder-less windows are both titled `[]`) still shows its dialog here.
+ */
+export async function dialogsOfPages(): Promise<string[]> {
+  const shown: string[] = [];
+  for (const page of await pages()) {
+    if (page.webSocketDebuggerUrl === undefined) {
+      continue;
+    }
+    const dialog = await evaluateAt<ShownDialog | null>(
+      page.webSocketDebuggerUrl,
+      'a page',
+      DIALOG_EXPRESSION,
+    );
+    if (dialog !== null) {
+      shown.push(`${dialog.message} ${dialog.details}`.trim());
+    }
+  }
+  return shown;
+}
+
 /** The port the editor chose, from the file it writes in the launch's user-data folder. */
 async function debuggingPort(): Promise<number> {
   const file = path.join(variable('HARNESS_USER_DATA'), 'DevToolsActivePort');
