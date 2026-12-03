@@ -1,7 +1,4 @@
 import {deepStrictEqual} from 'node:assert';
-import {existsSync, readFileSync} from 'node:fs';
-import {tmpdir} from 'node:os';
-import {join} from 'node:path';
 import {setUserSetting} from '../windows/folder-windows.ts';
 import {
   connectionLog,
@@ -190,16 +187,6 @@ async function withConnectionLog<Result>(
 
 /** The name of the terminal that a failed attempt with an error hint leaves (F-2605). */
 const TROUBLESHOOTING = 'Session Troubleshooting';
-
-afterEach(function () {
-  // Diagnostic, to be removed: the wrapper's trace, for a row that failed.
-  if (this.currentTest?.state === 'failed') {
-    const file = join(tmpdir(), 'remote-oss-login-trace.log');
-    console.log(
-      `TRACE of the login wrapper after "${this.currentTest.title}": ${existsSync(file) ? readFileSync(file, 'utf8') : 'no trace file'}`,
-    );
-  }
-});
 
 describe('the login terminal of the terminal mode (card coverage-82)', function () {
   this.timeout(300_000);
