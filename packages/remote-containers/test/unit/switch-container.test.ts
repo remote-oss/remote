@@ -49,6 +49,8 @@ function commandOf(
     buttonPressed?: boolean;
     /** Holds the picker open until this settles. */
     holdPick?: Promise<void>;
+    /** What the port that tells whether the engine program can be spawned answers; absent: the flow has no such port. */
+    spawns?: boolean;
   } = {},
 ) {
   const {ports} = portsOf(state);
@@ -59,6 +61,9 @@ function commandOf(
     ...ports,
     config: {
       ...ports.config,
+      ...(options.spawns === undefined
+        ? {}
+        : {programSpawns: () => Promise.resolve(options.spawns ?? true)}),
       surfaces: {
         ...ports.config.surfaces,
         pick: (rows, placeholder, openFileTooltip, title) => {
@@ -72,6 +77,8 @@ function commandOf(
     },
     window: {
       ...ports.window,
+      folders: () =>
+        state.folders.map(each => ({...each, path: each.path ?? each.fsPath})),
       remoteAuthority: () => authority,
       isTrusted: () => state.trust === 'trusted',
     },
@@ -96,7 +103,9 @@ function commandOf(
 function containerSetup(): Setup {
   const state = setup();
   state.remoteName = 'dev-container';
-  state.folders = [{scheme: 'vscode-remote', fsPath: '/workspaces/p'}];
+  state.folders = [
+    {scheme: 'vscode-remote', fsPath: '/workspaces/p', path: '/workspaces/p'},
+  ];
   state.existing = [CONFIG, OTHER];
   return state;
 }
@@ -264,6 +273,29 @@ describe('Switch Container (card containers-166, F-0407)', () => {
       [0, 0, 0],
       [0, 0, 0],
     ]);
+  });
+
+  it('F-0201 AC-50 (card #3808): a switch whose read fails because the program cannot be spawned reloads into the folder as the window’s URI gives it, with forward slashes, not the file-system path of a Windows client', async () => {
+    const state = containerSetup();
+    state.folders = [
+      {
+        scheme: 'vscode-remote',
+        fsPath: '\\workspaces\\p',
+        path: '/workspaces/p',
+      },
+    ];
+    state.read = {kind: 'noResult', status: 1};
+    state.pick = {kind: 'picked', index: 1};
+    await commandOf(state, {spawns: false}).handler();
+    const opened = state.commands[0]?.parameters[0] as {path: string};
+    deepStrictEqual(
+      [
+        state.commands.map(entry => entry.command),
+        opened.path,
+        reloadedConfigOf(state),
+      ],
+      [['vscode.openFolder'], '/workspaces/p', OTHER],
+    );
   });
 
   it('F-0201 AC-50: Switch Container in a connected window asks no engine check before its picker, so a check that would stop it does not, and a second call while one runs returns at once', async () => {

@@ -48,7 +48,7 @@ export interface SwitchContainerPorts extends Pick<
     remoteName(): string | undefined;
     /** The window's `vscode-remote` authority, when it has one. */
     remoteAuthority(): string | undefined;
-    folders(): ReadonlyArray<{scheme: string; fsPath: string}>;
+    folders(): ReadonlyArray<{scheme: string; fsPath: string; path: string}>;
     /** Whether the window's workspace is trusted now. */
     isTrusted(): boolean;
     serializedFile: ReopenPorts['window']['serializedFile'];
@@ -129,7 +129,8 @@ export function switchContainer(
     // No engine check before the pick: the picker comes first, and the reloaded window's own check shows what is wrong
     // with the program.
     const dockerFile = programOf(ports, base);
-    const windowFolder = window.folders()[0]?.fsPath;
+    // The folder as the window's URI gives it (`path`): the container's folder, with forward slashes on every client.
+    const windowFolder = window.folders()[0]?.path;
     const current =
       'configFile' in target
         ? (target.configFile.fsPath ?? target.configFile.path)
