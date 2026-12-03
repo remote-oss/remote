@@ -134,24 +134,28 @@ describe('The views of attached containers (card containers-165, #2032)', functi
       await listed(name, 'folder');
       const attached = await attachedWindow(name);
       windows.push(attached);
-      async function appearance(): Promise<unknown[]> {
+      async function appearance(window: string): Promise<unknown[]> {
         const shownRow = (
-          await rowsOfOpenedView('local', shown =>
+          await rowsOfOpenedView(window, shown =>
             shown.some(each => each.label === imageLabel()),
           )
         ).find(each => each.label === imageLabel());
         return [
           shownRow?.label,
+          shownRow?.description,
           shownRow?.icon,
-          shownRow?.ariaLabel,
-          await rowInlineActions('local', VIEW, imageLabel()),
-          await menuOf(imageLabel()),
+          await rowTooltip(window, VIEW, imageLabel()),
+          await rowInlineActions(window, VIEW, imageLabel()),
+          await menuOf(imageLabel(), window),
         ];
       }
       const before = await rowsOfOpenedView('local', shown =>
         shown.some(each => each.label === imageLabel()),
       );
-      const beforeAppearance = await appearance();
+      const beforeAppearance = [
+        await appearance('local'),
+        await appearance(attached),
+      ];
       await inWindow(
         attached,
         'acceptance.agent.updateWorkspaceFolders',
@@ -168,7 +172,7 @@ describe('The views of attached containers (card containers-165, #2032)', functi
         [
           underDevContainers(before, imageLabel()),
           underDevContainers(after, imageLabel()),
-          await appearance(),
+          [await appearance('local'), await appearance(attached)],
         ],
         [false, true, beforeAppearance],
       );
@@ -212,6 +216,9 @@ describe('The views of attached containers (card containers-165, #2032)', functi
         inVar.find(each => each.label === 'var')?.icon,
         inVar.find(each => each.label === 'tmp')?.icon,
         await menuOf('var', varWindow),
+        await rowInlineActions(varWindow, VIEW, 'var'),
+        await rowTooltip(varWindow, VIEW, 'var'),
+        await rowTooltip('local', VIEW, 'tmp'),
       ];
       const containerBefore = await docker(
         'inspect',
@@ -244,7 +251,14 @@ describe('The views of attached containers (card containers-165, #2032)', functi
             'Open in Container in New Window',
             'Remove Recent Folder',
           ],
-          ['folder-active.svg', 'folder', ['Close Workspace']],
+          [
+            'folder-active.svg',
+            'folder.svg',
+            ['Close Workspace'],
+            [],
+            'Active Folder var',
+            'tmp',
+          ],
           undefined,
           false,
           [
@@ -375,7 +389,7 @@ describe('The views of attached containers (card containers-165, #2032)', functi
     }
   });
 
-  it('F-0901 AC-20, AC-58 (c165-closed-part): when both windows are closed the two folders stay in their order with none active, and the parent row stays expanded through a Refresh and collapsed through two more (the Reload Window clause of AC-58 and the reattach and removal of AC-20 are not asserted)', async () => {
+  it('F-0901 AC-20, AC-58 (c165-closed-part): when both windows are closed the two folders stay in their order with none active, and the parent row stays expanded through a Refresh and collapsed through two more and a window that attaches again lists them in the same order and removing the container takes the row and its folders away (the Reload Window clause of AC-58 and the last-active clause of AC-20 are not asserted)', async () => {
     const name = 'c165-closed';
     try {
       await listed(name, 'closed');
@@ -422,8 +436,34 @@ describe('The views of attached containers (card containers-165, #2032)', functi
       const collapsed = await rowsOfOpenedView('local', shown =>
         shown.some(each => each.label === imageLabel()),
       );
+      await expandedRow('local', VIEW, imageLabel());
+      const reattached = await attachedWindow(name);
+      windows.push(reattached);
+      await rowsOfOpenedView(reattached, shown =>
+        shown.some(
+          each => each.label === imageLabel() && each.expanded !== undefined,
+        ),
+      );
+      await expandedRow(reattached, VIEW, imageLabel());
+      const again = (await rowsOfOpenedView(reattached, folders))
+        .map(each => each.label)
+        .filter(label => ['var', 'tmp'].includes(label));
+      await closeWindow(windows.pop() ?? reattached);
+      await docker('rm', '-f', name);
+      const removed = await rowsOfOpenedView(
+        'local',
+        shown => shown.every(each => each.label !== imageLabel()),
+        120_000,
+        true,
+      );
       deepStrictEqual(
-        [summary(before), summary(after), summary(collapsed)],
+        [
+          summary(before),
+          summary(after),
+          summary(collapsed),
+          again,
+          removed.some(each => ['var', 'tmp'].includes(each.label)),
+        ],
         [
           [
             true,
@@ -440,6 +480,8 @@ describe('The views of attached containers (card containers-165, #2032)', functi
             ],
           ],
           [false, []],
+          ['var', 'tmp'],
+          false,
         ],
       );
     } finally {
@@ -447,13 +489,15 @@ describe('The views of attached containers (card containers-165, #2032)', functi
     }
   });
 
-  it('F-0902 AC-33 (c165-exited): Attach in New Window on the row of an exited container starts it first and opens the attached window', async () => {
+  it('F-0902 AC-33 (c165-exited-part): Attach in New Window on the row of an exited container starts it first and opens the attached window (the absence of the warning after a first attach and the Attach in Current Window variant are not asserted)', async () => {
     const name = 'c165-exited';
     try {
       await listed(name, 'exited');
       await docker('stop', name);
       await rowsOfOpenedView('local', shown =>
-        shown.some(each => each.label === imageLabel()),
+        shown.some(
+          each => each.label === imageLabel() && each.icon === 'vm-outline',
+        ),
       );
       const attached = await attachedAfter(async () => {
         await rowMenuAction(
