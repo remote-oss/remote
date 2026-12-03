@@ -2253,7 +2253,7 @@ export async function paletteRows(
   const {labels, listed} = await openedPalette(
     name,
     text,
-    (listing, baseline) => filteredBy(listing, text, baseline),
+    (listing, baseline) => filteredBy(listing, baseline),
     PALETTE_LISTED_READS,
     true,
   );

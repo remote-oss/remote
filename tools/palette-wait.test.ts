@@ -147,25 +147,39 @@ describe('when the Command Palette has listed the command (card #3183)', () => {
   });
 });
 
-describe('when the Command Palette has filtered by the typed text, for an absence read (card #3751)', () => {
+describe('when the Command Palette has filtered, for an absence read (card #3751)', () => {
   const NO_MATCH = listing(['No matching commands'], 'No matching commands');
   const NOT_YET = listing([]);
   const BASELINE = listing(RECENT, RECENT[0]);
   const FUZZY = listing(['Terminal: Create New Terminal'], 'x');
 
-  it('#3751: a row naming the text, or rows that are no longer the baseline, mean a filtered palette (the row that says nothing matches among them); the baseline itself, an empty listing and an empty baseline do not', () => {
+  it('#3751: rows that are no longer the baseline mean a filtered palette, the row that says nothing matches and fuzzy matches among them; the baseline itself, an empty listing and an empty baseline do not', () => {
     deepStrictEqual(
       [
-        filteredBy(FILTERED, KILL, BASELINE),
-        filteredBy(BASELINE, 'kill the active', BASELINE),
-        filteredBy(NO_MATCH, 'Open Web UI', BASELINE),
-        filteredBy(FUZZY, 'Open Web UI', BASELINE),
-        filteredBy(listing(RECENT), 'Open Web UI', BASELINE),
-        filteredBy(listing([]), 'Open Web UI', BASELINE),
-        filteredBy(BASELINE, 'Open Web UI', NOT_YET),
-        filteredBy(NO_MATCH, 'Open Web UI', NOT_YET),
+        filteredBy(FILTERED, BASELINE),
+        filteredBy(NO_MATCH, BASELINE),
+        filteredBy(FUZZY, BASELINE),
+        filteredBy(BASELINE, BASELINE),
+        filteredBy(listing(RECENT), BASELINE),
+        filteredBy(listing([]), BASELINE),
+        filteredBy(BASELINE, NOT_YET),
+        filteredBy(NO_MATCH, NOT_YET),
       ],
-      [true, true, true, true, false, false, false, false],
+      [true, true, true, false, false, false, false, false],
+    );
+  });
+
+  it('#3751: the baseline is read once the palette lists rows: an undrawn palette that reads empty three times is waited past', async () => {
+    const reads = readsOf([NOT_YET, NOT_YET, NOT_YET, BASELINE]);
+    deepStrictEqual(
+      [
+        await settledListing(
+          reads.read,
+          optionsOf({listed: each => each.labels.length > 0}),
+        ),
+        reads.calls(),
+      ],
+      [{labels: RECENT, listed: true}, 7],
     );
   });
 
@@ -183,7 +197,7 @@ describe('when the Command Palette has filtered by the typed text, for an absenc
         await settledListing(
           reads.read,
           optionsOf({
-            listed: each => filteredBy(each, 'Open Web UI', BASELINE),
+            listed: each => filteredBy(each, BASELINE),
           }),
         ),
         reads.calls(),
@@ -200,7 +214,7 @@ describe('when the Command Palette has filtered by the typed text, for an absenc
           reads.read,
           optionsOf({
             maxReads: 6,
-            listed: each => filteredBy(each, 'Open Web UI', BASELINE),
+            listed: each => filteredBy(each, BASELINE),
           }),
         )
       ).listed,

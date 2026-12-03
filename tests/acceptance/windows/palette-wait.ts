@@ -30,24 +30,17 @@ export function commandListed(listing: Listing, text: string): boolean {
 }
 
 /**
- * Whether the palette has filtered by the typed `text`, `baseline` being what it listed before the typing, which is
- * never empty: its rows are now other rows than those and not none, or a row names the text. A palette that still lists
- * what it listed before the typing (the recent commands) is neither, so an absence read of it proves nothing; one that
- * lists only fuzzy matches, none naming the text, or only the row that says nothing matches, differs from the baseline
- * all the same. Without a baseline nothing is known of it, so nothing counts as filtered.
+ * Whether the palette has filtered by what was typed, `baseline` being what it listed before the typing, which is
+ * never empty: its rows are other rows than those, and not none. A palette that still lists what it listed before the
+ * typing (the recent commands) is not filtered, whatever its rows hold, so an absence read of it proves nothing; the
+ * row that says nothing matches, or fuzzy matches that do not name the text, differ from the baseline all the same.
+ * Without a baseline nothing is known of it, so nothing counts as filtered.
  */
-export function filteredBy(
-  listing: Listing,
-  text: string,
-  baseline: Listing,
-): boolean {
-  if (baseline.labels.length === 0 || listing.labels.length === 0) {
-    return false;
-  }
-  const wanted = text.toLowerCase();
+export function filteredBy(listing: Listing, baseline: Listing): boolean {
   return (
-    JSON.stringify(listing.labels) !== JSON.stringify(baseline.labels) ||
-    listing.labels.some(label => label.toLowerCase().includes(wanted))
+    baseline.labels.length > 0 &&
+    listing.labels.length > 0 &&
+    JSON.stringify(listing.labels) !== JSON.stringify(baseline.labels)
   );
 }
 
