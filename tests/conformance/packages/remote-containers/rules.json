@@ -79,5 +79,16 @@
   "re": "\\bMicrosoft\\b",
   "flags": 32
  },
- "WINDOW_ENV": []
+ "WINDOW_ENV": [],
+ "LINK_PROMPT": {
+  "message": "Do you want Code to open the external website?",
+  "answer": "Open",
+  "urls": [
+   "https://docs.docker.com/engine/install/",
+   "https://www.docker.com/legal/docker-subscription-service-agreement/",
+   "https://docs.docker.com/engine/install/linux-postinstall/",
+   "https://docs.docker.com/compose/install/"
+  ],
+  "why": "R-31: the engine dialogs' Install, License and Documentation buttons open our own help pages (engine-dialogs.ts ENGINE_LINKS), which the editor asks about before opening; the reference's open at once. athena on #3697 (comment 7367133699; Open, 2026-12-03); measured by daedalus on VS Code 1.139.1."
+ }
 }
