@@ -90,6 +90,9 @@
   "title": "Mitigation picker: More Actions..., settings fixes and resources",
   "epic": "E26",
   "acCount": 24,
+  "referenceOnly": [
+   "F-2602.AC-15"
+  ],
   "surfaces": {
    "commands": [
     "opensshremotes.openConfigFile",
