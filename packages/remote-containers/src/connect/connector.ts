@@ -498,17 +498,28 @@ function subscribers<Arguments extends unknown[]>(): {
   };
 }
 
-/** The local path of `path` when it is `root` or under it, `root` standing for `hostPath`; nothing otherwise. */
+/** `path` without the slashes at its end, except a path that is only slashes, which stays the root `/`. */
+function withoutTrailingSlashes(path: string): string {
+  const trimmed = path.replace(/\/+$/, '');
+  return trimmed === '' ? '/' : trimmed;
+}
+
+/**
+ * The local path of `path` when it is `root` or under it, `root` standing for `hostPath`; nothing otherwise. A slash at
+ * the end of either does not matter: a `workspaceFolder` may be written `/srv/app/`.
+ */
 function mappedPath(
   root: string,
   hostPath: string,
   path: string,
 ): string | undefined {
-  if (path === root) {
+  const base = withoutTrailingSlashes(root);
+  const inside = withoutTrailingSlashes(path);
+  if (inside === base) {
     return hostPath;
   }
-  return path.startsWith(`${root}/`)
-    ? hostPath + path.slice(root.length)
+  return inside.startsWith(base === '/' ? '/' : `${base}/`)
+    ? hostPath + inside.slice(base === '/' ? 0 : base.length)
     : undefined;
 }
 
