@@ -46,11 +46,12 @@ describe('the fingerprint pick and "details" (card #3855, F-2305 Q3)', function 
 
   it('F-2305 AC-43 (c3855-details-pick): with the wording of OpenSSH 10 the pick stays open when "details" takes the focus, and its Continue lets the connect go on', async () => {
     const name = 'c3855-details-pick';
+    const logMark = connectionLog().length;
     await openAsking(name, false);
     await waitForQuickPick(name, 90_000);
-    const wording = connectionLog().some(line =>
-      line.includes(OPENSSH_10_WORDING),
-    );
+    const wording = connectionLog()
+      .slice(logMark)
+      .some(line => line.includes(OPENSSH_10_WORDING));
     await clickToastLink(name, PROGRESS, 'details');
     await waitFor('the panel after "details"', () => panelShown(name), 30_000);
     await new Promise(resolve => setTimeout(resolve, 1500));
