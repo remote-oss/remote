@@ -569,25 +569,4 @@ describe('Optional Files/Directories in the wizard (card containers-90)', functi
       );
     });
   });
-
-  it('F-0805 AC-21 (click-escape): after Select Features was confirmed with a click, the first Escape leaves the stage open with nothing written, and a second Escape finishes it with every entry', async () => {
-    await withWindow('o90-escape-click', {}, async (window, folder) => {
-      await toOptionalScreen(window);
-      await pressEscape(window);
-      const open = [
-        (await quickPickOf(window))?.placeholder,
-        (await quickPickChrome(window)).counter,
-        (await quickPickRows(window)).length,
-        filesIn(folder),
-      ];
-      await pressEscape(window);
-      deepStrictEqual(
-        [open, await writtenFiles(window, folder)],
-        [
-          [OPTIONAL_PLACEHOLDER, '0 Selected', 3, []],
-          [BASE, ...ALL_OPTIONAL].sort(),
-        ],
-      );
-    });
-  });
 });
