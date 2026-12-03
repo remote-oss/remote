@@ -295,6 +295,27 @@ describe('coverage', () => {
       });
     });
 
+    it('loads the files its coverage.json requires, so a root hook runs in every worker', function () {
+      this.timeout(30_000);
+      workspace.write(
+        'packages/remote-a/coverage.json',
+        '{"require": ["test/unit/hooks.ts"]}\n',
+      );
+      workspace.write(
+        'packages/remote-a/test/unit/hooks.ts',
+        'export const mochaHooks = {\n  beforeAll() {\n    process.env.UNIT_HOOK_LOADED = "yes";\n  },\n};\n',
+      );
+      workspace.write(
+        'packages/remote-a/test/unit/hooked.test.ts',
+        "import {strictEqual} from 'node:assert';\n\nit('runs after the required root hook', () => {\n  strictEqual(process.env.UNIT_HOOK_LOADED, 'yes');\n});\n",
+      );
+      deepStrictEqual(measureUnit(workspace.root, packageUnit(), []), {
+        lines: 83.33,
+        branches: 66.66,
+        functions: 100,
+      });
+    });
+
     it('returns nothing when the tests fail', function () {
       this.timeout(30_000);
       workspace.write(

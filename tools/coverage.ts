@@ -38,10 +38,15 @@ export interface CoverageNumbers {
   functions: number;
 }
 
-/** A unit's coverage.json: excluded files (relative to the unit) with their reasons, and the ratchet. */
+/**
+ * A unit's coverage.json: excluded files (relative to the unit) with their reasons, the ratchet, and the files (relative
+ * to the unit) that mocha loads before the unit's tests, as `.mocharc.json`'s `require` does for the rest of the run: its
+ * root hooks, which a run with no configuration does not otherwise have.
+ */
 export interface CoverageConfiguration {
   exclude?: Record<string, unknown>;
   ratchet?: CoverageNumbers;
+  require?: string[];
 }
 
 /** A unit of measurement: tools/ or one package. */
@@ -258,6 +263,10 @@ export function measureUnit(
         '--extension=ts',
         '--timeout=10000',
         ...(jobs > 1 ? ['--parallel', `--jobs=${String(jobs)}`] : []),
+        ...(readConfiguration(unit).require ?? []).flatMap(file => [
+          '--require',
+          path.relative(root, path.join(unit.directory, file)),
+        ]),
         ...unit.tests,
       ],
       {cwd: root, stdio: ['ignore', 'inherit', 'inherit']},
