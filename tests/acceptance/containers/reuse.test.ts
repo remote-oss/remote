@@ -39,6 +39,7 @@ import {
   notifications,
   waitForQuickPick,
 } from '../windows/renderer.ts';
+import {cachedWorkspaceSuffixes} from '../windows/global-state.ts';
 import {freshHomeFolder, removeHomeRunFolder} from '../windows/home-folder.ts';
 import {paletteItems} from '../windows/palette.ts';
 import {noDaemonDocker} from './resolve-support.ts';
@@ -1462,19 +1463,27 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
     }
   });
 
-  it('F-0501 AC-2 (r2): a configuration with no name gives the plain suffix in the title and the indicator', async () => {
+  it('F-0501 AC-2 (r2): a configuration with no name gives the plain suffix in the title, the indicator and the formatter cache', async () => {
     const folder = devContainerFolder('c54-no-name', {name: undefined});
     try {
       const name = await reopened(folder);
       const title = await windowTitle(name);
       const indicator = (await statusItem(name, 'status.host')).text;
+      const [windowFolder = ''] = (await windowState(name)).folders;
+      const authority = decodeURIComponent(new URL(windowFolder).host);
       await closeWindow(name);
+      await waitFor(
+        'the formatter cache to hold the window’s authority',
+        () => Promise.resolve(cachedWorkspaceSuffixes(authority).length > 0),
+        60_000,
+      );
       deepStrictEqual(
         {
           title: title.startsWith('[c54-no-name [Dev Container]]'),
           indicator,
+          cached: cachedWorkspaceSuffixes(authority),
         },
-        {title: true, indicator: 'Dev Container'},
+        {title: true, indicator: 'Dev Container', cached: ['Dev Container']},
       );
     } finally {
       await removeContainers(folder);

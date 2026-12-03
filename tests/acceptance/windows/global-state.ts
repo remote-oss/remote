@@ -53,3 +53,25 @@ export function cachedLabelAuthorities(): string[] {
     each.authority === undefined ? [] : [each.authority],
   );
 }
+
+/** The `workspaceSuffix` of each runtime label formatter the profile's cache holds for the authority `authority`. */
+export function cachedWorkspaceSuffixes(authority: string): string[] {
+  const stored = globalState().get('memento/cachedResourceLabelFormatters2');
+  const formatters =
+    stored === undefined
+      ? undefined
+      : (
+          JSON.parse(stored) as {
+            formatters?: Array<{
+              authority?: string;
+              formatting?: {workspaceSuffix?: string};
+            }>;
+          }
+        ).formatters;
+  return (formatters ?? []).flatMap(each =>
+    each.authority === authority &&
+    each.formatting?.workspaceSuffix !== undefined
+      ? [each.formatting.workspaceSuffix]
+      : [],
+  );
+}
