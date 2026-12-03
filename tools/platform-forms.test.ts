@@ -87,6 +87,9 @@ describe('the forms of a value on the platform of the run (card #2828)', () => {
         recordedFolderOf('\\\\server\\share\\proj', 'win32'),
         recordedFolderOf('/tmp/run/proj', 'linux'),
         recordedFolderOf('C:\\run\\proj', 'darwin'),
+        recordedFolderOf('D:\\run\\proj', 'win32'),
+        recordedFolderOf('D:\\run\\a:b', 'win32'),
+        recordedFolderOf('\\\\server\\C:\\share', 'win32'),
       ],
       [
         'c:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\run\\proj',
@@ -94,6 +97,9 @@ describe('the forms of a value on the platform of the run (card #2828)', () => {
         '\\\\server\\share\\proj',
         '/tmp/run/proj',
         'C:\\run\\proj',
+        'd:\\run\\proj',
+        'd:\\run\\a:b',
+        '\\\\server\\C:\\share',
       ],
     );
   });
