@@ -109,6 +109,8 @@ interface WiringSettings {
   connection: () => ConnectionRequestSettings;
   /** The user's server download override and the layer it came from, when one is set. */
   override: () => OverrideValue | undefined;
+  /** The user's own value of `remote.SSH.serverDownloadRedirectHosts`, as written. */
+  redirectHosts: () => unknown;
   /** `remote.SSH.useExecServer`. */
   useExecServer: () => boolean;
   /** Where the connect may download the server archive, from `remote.SSH.localServerDownload`. */
@@ -200,6 +202,7 @@ export interface WiringPorts {
     | 'settings'
     | 'remoteUser'
     | 'override'
+    | 'redirectHosts'
     | 'useExecServer'
     | 'policy'
     | 'socketMode'
@@ -329,6 +332,7 @@ export function stepsOf(
         hostAlias(input.target),
       ),
       override: ports.settings.override(),
+      redirectHosts: ports.settings.redirectHosts(),
       useExecServer: ports.settings.useExecServer(),
       copyAvailable: () => scpStartable(),
       policy: sshPolicyFor(ports.settings.localDownloadMode()),

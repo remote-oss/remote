@@ -409,6 +409,8 @@ export interface ContainerConnectorDependencies {
     dockerPath: unknown;
     serverDownloadBaseUrl: OverrideValue | undefined;
     serverDownloadFolder: unknown;
+    /** The user's own value of `remote.serverDownloadRedirectHosts`, `undefined` when unset. */
+    serverDownloadRedirectHosts: unknown;
     cacheVolume(): boolean;
     /** The user's value of `dev.containers.workspaceMountConsistency`, `undefined` when unset. */
     workspaceMountConsistency: unknown;
@@ -440,6 +442,7 @@ export interface ContainerConnectorDependencies {
     settings: {
       serverDownloadBaseUrl: OverrideValue | undefined;
       serverDownloadFolder: unknown;
+      serverDownloadRedirectHosts: unknown;
     },
   ): Promise<ServerResult>;
   /** The relay into the container, which the host's loopback listener provides. */

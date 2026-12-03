@@ -707,6 +707,18 @@ describe('the manifest', () => {
               scope: 'application',
               description: '%setting.ServerDownloadFolder.description%',
             },
+            'remote.serverDownloadRedirectHosts': {
+              type: 'array',
+              scope: 'application',
+              default: [],
+              items: {
+                type: 'string',
+                pattern:
+                  '^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$',
+              },
+              markdownDescription:
+                '%setting.ServerDownloadRedirectHosts.description%',
+            },
             'dev.containers.cacheVolume': {
               type: 'boolean',
               default: true,
@@ -773,6 +785,32 @@ describe('the manifest', () => {
       'tunnels',
       'workspaceTrust',
     ]);
+  });
+
+  it('card #3738: the redirect hosts are contributed under Dev Containers’ key only, not under Remote - SSH’s', () => {
+    const properties = (
+      MANIFEST.contributes as {
+        configuration: {properties: Record<string, Record<string, unknown>>};
+      }
+    ).configuration.properties;
+    deepStrictEqual(
+      [
+        'remote.serverDownloadRedirectHosts' in properties,
+        'remote.SSH.serverDownloadRedirectHosts' in properties,
+        properties['remote.serverDownloadRedirectHosts']?.scope,
+        (
+          JSON.parse(
+            readFileSync(path.join(PACKAGE, 'package.nls.json'), 'utf8'),
+          ) as Record<string, string>
+        )['setting.ServerDownloadRedirectHosts.description'],
+      ],
+      [
+        true,
+        false,
+        'application',
+        "Host names that a VS Code Server download may also be redirected to, besides the hosts the editor's product allows. Each entry is an exact host name in lower case, such as `downloads.example.com`, with no scheme, port, path or wildcard. A download from `#remote.serverDownloadBaseUrl#` may already be redirected to any host.",
+      ],
+    );
   });
 
   it('F-0419 3.2 and 6.1: both cache-volume settings are contributed, with their English texts', () => {
