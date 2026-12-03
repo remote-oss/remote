@@ -263,7 +263,7 @@ jobs:
           [ -n "$systems" ] || exit 0
           # shellcheck disable=SC2086 # the systems are a space-separated list
           tests/conformance/runner/bin/sshtarget build $systems
-          docker images --filter label=lab.project=conformance --format '{{.Repository}} {{.ID}} {{.Labels}}'
+          docker images --filter 'reference=sshlab-*' --format '{{.Repository}} {{.ID}} {{.Labels}}'
           sudo sysctl --write net.ipv4.ip_nonlocal_bind=1
         env:
           CONFORMANCE_SUITE: ${{ github.workspace }}/suite/tests/conformance
@@ -344,12 +344,13 @@ jobs:
           [ ! -f "$RUNNER_TEMP/server-host.log" ] || sed 's/^/stand-in host: /' "$RUNNER_TEMP/server-host.log"
           left=$(docker ps -aq --filter label=encode.run)
           [ -z "$left" ] || { echo "the run left containers behind:"; docker ps -a --filter label=encode.run; docker rm -f $left; }
-          # the SSH targets (each case's own, removed at its end) and their images (this job's, removed now)
-          targets=$(docker ps -aq --filter label=lab.project=conformance)
-          [ -z "$targets" ] || { echo "the run left SSH targets behind:"; docker ps -a --filter label=lab.project=conformance; docker rm -f $targets; }
-          networks=$(docker network ls -q --filter label=lab.project=conformance)
+          # the SSH targets (each case's own, removed at its end) and their images (this job's, removed now), all named
+          # sshlab-…: the containers sshlab-<run>-<name>, the networks sshlab-<run>[-inner], the images sshlab-<system>
+          targets=$(docker ps -aq --filter 'name=^sshlab-')
+          [ -z "$targets" ] || { echo "the run left SSH targets behind:"; docker ps -a --filter 'name=^sshlab-'; docker rm -f $targets; }
+          networks=$(docker network ls -q --filter 'name=sshlab-')
           [ -z "$networks" ] || { echo "the run left target networks behind:"; docker network rm $networks; }
-          images=$(docker images -q --filter label=lab.project=conformance)
+          images=$(docker images -q --filter 'reference=sshlab-*')
           [ -z "$images" ] || docker image rm -f $images
           rm -rf "$CONFORMANCE_WORK"/slots/* "$CONFORMANCE_WORK"/workspaces/* "$CONFORMANCE_WORK"/results/*
           [ -z "$left" ] && [ -z "$targets" ] && [ -z "$networks" ]
