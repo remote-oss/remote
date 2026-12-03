@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.1
+
+- **Closing a window no longer stops a container that another window still uses.** When a window closed, Dev Containers
+  compared the running containers by their short ids against the full ids the other windows had reported, so a
+  container in use could look unused and be stopped. It now reads the full ids.
+
 ## 0.1.0
 
 ### What's in this release

@@ -230,8 +230,10 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
     connection: Connection,
     project: string,
   ): Promise<Array<{id: string; service: string}> | undefined> {
+    // The whole ids: the windows tell the helper the ids Docker gives in full, and `docker ps` shortens them without this.
     const result = await ports.runDocker(connection.engine, [
       'ps',
+      '--no-trunc',
       '--filter',
       `label=${PROJECT_LABEL}=${project}`,
       '--format',
@@ -345,9 +347,11 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
     connection: Connection,
     attempt: number,
   ): Promise<void> {
+    // The whole id: another window tells the helper the whole ids of its container, and it is compared with this one.
     const result = await ports.runDocker(connection.engine, [
       'ps',
       '-q',
+      '--no-trunc',
       ...identityFilters(connection.identity),
     ]);
     if (result.status !== 0) {
