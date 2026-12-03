@@ -174,15 +174,6 @@ async function withConnectionLog<Result>(
 /** The name of the terminal that a failed attempt with an error hint leaves (F-2605). */
 const TROUBLESHOOTING = 'Session Troubleshooting';
 
-afterEach(function () {
-  // Diagnostic, to be removed: the connection log of a row that failed, for the Windows reds.
-  if (this.currentTest?.state === 'failed') {
-    console.log(
-      `CONNECTION LOG after "${this.currentTest.title}":\n${connectionLog().slice(-80).join('\n')}`,
-    );
-  }
-});
-
 describe('the login terminal of the terminal mode (card coverage-82)', function () {
   this.timeout(300_000);
 
