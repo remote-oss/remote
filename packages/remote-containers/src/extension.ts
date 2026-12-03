@@ -3267,6 +3267,7 @@ export async function activate(
     });
     context.subscriptions.push(
       watchHistory(path.dirname(historyFile), () => {
+        logger.info('the folder history changed; the view reads it again');
         void targetsView?.refresh();
       }),
     );
