@@ -53,6 +53,8 @@ interface Scene {
   titles: Array<string | undefined>;
   rows: unknown[];
   targets: unknown[];
+  /** Whether the engine program can be spawned, as the port answers; none when the flow has no such port. */
+  spawns: boolean | undefined;
   /** The results the next reads give, in turn, before `read` is the answer. */
   queued: Array<ConfigurationResult | CliFailure>;
   /** Whether each read asked for the merged configuration. */
@@ -92,6 +94,7 @@ function sceneOf(contents: Scene['contents']): Scene {
     targets: [],
     merged: [],
     queued: [],
+    spawns: undefined,
     sink: new MemorySink(),
   };
 }
@@ -122,7 +125,11 @@ function listing(scene: Scene): Record<string, Array<[string, string]>> {
 async function choose(
   scene: Scene,
   configFile?: string,
-  switching?: {current: string; reconnectCurrent: boolean},
+  switching?: {
+    current: string;
+    reconnectCurrent: boolean;
+    windowFolder?: string;
+  },
   external?: boolean,
   mergedRead?: boolean,
 ): Promise<ConfigurationChoice> {
@@ -239,6 +246,14 @@ async function choose(
           );
         },
       },
+      ...(scene.spawns === undefined
+        ? {}
+        : {
+            programSpawns: () => {
+              scene.calls.push('programSpawns');
+              return Promise.resolve(scene.spawns ?? true);
+            },
+          }),
       ...(scene.composeCheck === undefined
         ? {}
         : {
@@ -762,6 +777,87 @@ describe('choosing the configuration (card containers-13)', () => {
       ],
       [{kind: 'dismissed'}, [true]],
     );
+  });
+
+  /** A switch from `ALPHA` to `BETA` in a connected window whose container folder is `/workspaces/old`. */
+  async function switched(
+    scene: Scene,
+    windowFolder: string | undefined,
+  ): Promise<ConfigurationChoice> {
+    scene.answer = {kind: 'picked', index: 1};
+    return choose(scene, undefined, {
+      current: `${FOLDER}/${ALPHA}`,
+      reconnectCurrent: false,
+      ...(windowFolder === undefined ? {} : {windowFolder}),
+    });
+  }
+
+  it('F-0201 AC-50 (card #3808): a switch whose read succeeds takes the folder from the read, and never asks whether the program spawns', async () => {
+    const scene = sceneOf({[ALPHA]: IMAGE, [BETA]: IMAGE});
+    scene.spawns = false;
+    deepStrictEqual(
+      [
+        await switched(scene, '/workspaces/old'),
+        scene.calls.includes('programSpawns'),
+      ],
+      [
+        {
+          kind: 'chosen',
+          configFile: `${FOLDER}/${BETA}`,
+          workspaceFolder: '/workspaces/p',
+          features: [],
+        },
+        false,
+      ],
+    );
+  });
+
+  it('F-0201 AC-50 (card #3808): a switch whose read fails only because the program cannot be spawned goes on with the picked file and the window’s folder, and shows no dialog', async () => {
+    const scene = sceneOf({[ALPHA]: IMAGE, [BETA]: IMAGE});
+    scene.read = {kind: 'noResult', status: 1};
+    scene.spawns = false;
+    const choice = await switched(scene, '/workspaces/old');
+    deepStrictEqual(
+      [
+        choice,
+        scene.calls.filter(call => call.startsWith('showError')),
+        lines(scene).filter(line =>
+          line.startsWith('info: the engine program'),
+        ),
+      ],
+      [
+        {
+          kind: 'chosen',
+          configFile: `${FOLDER}/${BETA}`,
+          workspaceFolder: '/workspaces/old',
+          features: [],
+        },
+        [],
+        [
+          `info: the engine program ${DOCKER} cannot be spawned: the switch goes on to the reload, whose check says so`,
+        ],
+      ],
+    );
+  });
+
+  it('F-0201 AC-50 (card #3808): a switch whose read fails for another reason, or that has no window folder, keeps the failed-read dialog of F-0301', async () => {
+    const results = [];
+    for (const [spawns, windowFolder] of [
+      [true, '/workspaces/old'],
+      [false, undefined],
+    ] as const) {
+      const scene = sceneOf({[ALPHA]: IMAGE, [BETA]: IMAGE});
+      scene.read = {kind: 'noResult', status: 1};
+      scene.spawns = spawns;
+      results.push([
+        await switched(scene, windowFolder),
+        scene.calls.filter(call => call.startsWith('showError')).length,
+      ]);
+    }
+    deepStrictEqual(results, [
+      [{kind: 'rejected'}, 1],
+      [{kind: 'rejected'}, 1],
+    ]);
   });
 
   it('F-0301 7.E1: a read that fails without a message is logged with its kind', async () => {

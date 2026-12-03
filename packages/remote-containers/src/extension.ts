@@ -209,6 +209,7 @@ import type {Translate} from './surfaces/engine-dialogs.ts';
 import {filled} from './surfaces/filled.ts';
 import {composeRouteOf} from './engine/compose-route.ts';
 import {effectiveEngineKey, endpointInEffect} from './engine/engine-key.ts';
+import {programSpawns} from './engine/program-spawns.ts';
 import {dashHostOf} from './engine/ssh-endpoint.ts';
 import {engineWatchOf} from './engine/engine-watch.ts';
 import {
@@ -1758,6 +1759,18 @@ export async function activate(
           compare: collate,
           stored: folder => storedCandidate(storedLookup, folder),
           mirrored: mirroredFor(served.logger),
+          programSpawns: (dockerPath, cancellation) =>
+            programSpawns(
+              file => served.preflight.engineFor(file),
+              dockerPath,
+              cancellation,
+              (milliseconds, callback) => {
+                const timer = setTimeout(callback, milliseconds);
+                return () => {
+                  clearTimeout(timer);
+                };
+              },
+            ),
           useTemplate: folder =>
             addConfiguration(continuation, folder, windowRoots()),
           translate,
@@ -1887,6 +1900,7 @@ export async function activate(
         ...reopenPorts,
         window: {
           ...reopenPorts.window,
+          folders: windowFolders,
           remoteAuthority: () => vscode.env.remoteAuthority,
           isTrusted: () => vscode.workspace.isTrusted,
         },
