@@ -202,6 +202,8 @@ def _run_once(case, profile, slot, host, run_id, log=print, out_dir=None, counte
         sess.link_prompt = caserules.link_prompt() if caserules.in_display_language(case) else None
         if sess.link_prompt:
             sess.url_handler_error = run.url_handler_error
+        # the package's host-key pick for the reference's box (caserules.py): English texts, as the link prompt's
+        sess.host_key_prompt = caserules.host_key_prompt() if caserules.in_display_language(case) else None
         sess.mark_urls()   # opened_urls counts from here: this case's URLs only
         # a per-case SSH target's files and accepted logins, read through the kit's own exec on the run's own target
         if run.ssh_run:
@@ -214,7 +216,7 @@ def _run_once(case, profile, slot, host, run_id, log=print, out_dir=None, counte
         run.start_window()
         run.ready(sess)
         uses_seen = "notification_seen" in json.dumps(case["steps"])
-        after_button = False
+        after_button, yes_at = False, None
         for i, step in enumerate(case["steps"]):
             (verb, arg), = step.items()
             if uses_seen:
@@ -320,6 +322,17 @@ def _run_once(case, profile, slot, host, run_id, log=print, out_dir=None, counte
                 res["attempts"] = attempts
             elif verb == "type" and isinstance(arg, str) and SECRET_PH.fullmatch(arg):
                 res = type_secret(run, sess, SECRET_PH.fullmatch(arg).group(1))
+            elif sess.host_key_prompt and step == {"type": "yes"} and case["steps"][i + 1:i + 2] == [{"key": "Enter"}] \
+                    and sess.host_key_pick_shown():
+                # HOST_KEY_PROMPT: the `yes` typed into the reference's box is our pick's yes, chosen at its Enter
+                yes_at, res = i, {"ok": True, "host_key": f"answered at step {i + 1}"}
+            elif sess.host_key_prompt and (yes_at == i - 1 and step == {"key": "Enter"} or
+                                           step == {"key": "Escape"} and sess.host_key_pick_shown()):
+                said, answer = ('type "yes", key Enter', sess.host_key_prompt["yes"]) if arg == "Enter" else \
+                    ("key Escape", sess.host_key_prompt["escape"])
+                res = sess.answer_host_key(i, said, answer)
+                rec["host_key_prompts"] = sess.host_key_answers[-1:]
+                tr.setdefault("host_key_prompts", []).append(sess.host_key_answers[-1])
             else:
                 res = sess.act(*lab_args(verb, caselib.subst(arg, run.ph)))
             rec.update(seconds=round(time.time() - s0, 1), ok=bool(res.get("ok")), error=res.get("error"), output=res)
@@ -601,6 +614,10 @@ def replay_case(path, host, slot, result_path, log=print):
                                                    f"not {plat}")
     elif profile and case_rules_refusal():
         res.update(result="fail", reason=case_rules_refusal())
+    elif profile and caserules.reference_only(caserules.load(), case):
+        only = caserules.reference_only(caserules.load(), case)   # the reference's only: not run, never a pass
+        res.update(result="not-applicable", reason="reference-only: " + only["why"],
+                   case_rules=[caserules.applied_record(only)])
     elif profile:
         rules = caserules.load()
         tr = run_once(case, profile, slot, host, new_run_id(host, slot, "p"), log=log,
@@ -619,6 +636,8 @@ def replay_case(path, host, slot, result_path, log=print):
             res["global_state"] = tr["provision"]["global_state"]
         if tr.get("link_prompts"):   # each link prompt the run answered (caserules.py's LINK_PROMPT)
             res["link_prompts"] = tr["link_prompts"]
+        if tr.get("host_key_prompts"):   # each host-key answer the run gave (caserules.py's HOST_KEY_PROMPT)
+            res["host_key_prompts"] = tr["host_key_prompts"]
         alternative = caserules.alternative(rules, case, tr["failure"], tr.get("placeholders"))
         if alternative:   # the package's accepted alternative at the failing step: a pass, its later steps not compared
             res.update(result="pass", alternative=alternative["verdict"], reason="alternative: " + alternative["verdict"],
@@ -630,6 +649,10 @@ def replay_case(path, host, slot, result_path, log=print):
             # through the case's narrowing, when it has a sound one (narrowing.py); the expect itself is never changed
             expect, observed = without_identity_keys(case.get("expect") or {}, added), \
                 without_identity_keys(tr["normalized"], added)
+            observed, boxes = caserules.host_key_boxes(   # our host-key pick where the reference asked in its box
+                caserules.host_key_prompt() if caserules.in_display_language(case) else None, expect, observed)
+            if boxes:
+                res["host_key_boxes"] = boxes
             observed, applied = caserules.equivalences(rules, case, expect, observed)   # the package's, before comparing
             if applied:
                 res["case_rules"] = applied
