@@ -68,7 +68,7 @@ async function onlyPlainRow(
     return (
       plain.length === 1 &&
       plain[0]?.description === name &&
-      (icon === undefined || plain[0]?.icon === icon) &&
+      (icon === undefined || plain[0].icon === icon) &&
       also.every(label => rows.some(each => each.label === label))
     );
   });
