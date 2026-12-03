@@ -102,6 +102,7 @@
         "containers-ssh-engine/*.test.ts",
         "containers-ssh-env-host/*.test.ts",
         "containers-ssh-noclient/*.test.ts",
+        "containers-k8s/*.test.ts",
         "containers-index/*.test.ts",
         "containers-volume/*.test.ts",
         "containers-config/*.test.ts",
@@ -179,6 +180,8 @@
     "xdotool",
     "xprop",
     "mkfifo",
+    // Windows' own program, which the write-access helper runs to deny a folder's writes.
+    "icacls",
     "pgrep",
     "pwsh",
     "reg",
