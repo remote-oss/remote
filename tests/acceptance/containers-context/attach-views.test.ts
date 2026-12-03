@@ -18,14 +18,17 @@ import {
 } from '../windows/dev-containers-view.ts';
 import {setUserSetting} from '../windows/folder-windows.ts';
 import {shownLabel} from '../windows/platform-forms.ts';
-import {closeWindow, inWindow, variable} from '../windows/harness.ts';
+import {closeWindow, inWindow, variable, waitFor} from '../windows/harness.ts';
 import {
   dialogOf,
   expandedRow,
   pressEscape,
   rememberPage,
   rowInlineActions,
+  remoteExplorerSections,
   rowMenuAction,
+  type ViewRow,
+  viewRows,
   titleActions,
   statusBarText,
   waitForDialog,
@@ -231,17 +234,29 @@ describe('The views of attached containers (card containers-165, #2032)', functi
       await listed(name, 'details', ['--volume', 'c165-details-data:/data']);
       const attached = await attachedWindow(name);
       windows.push(attached);
-      const rows = await rowsOfOpenedView(
-        attached,
-        shown => shown.some(each => each.label === 'Mounts'),
-        120_000,
-        false,
-        DETAILS_VIEW,
-      );
+      let rows: ViewRow[] = [];
+      let sections: string[] = [];
+      try {
+        await waitFor(
+          'the Details section with its rows',
+          async () => {
+            await inWindow(attached, 'workbench.view.remote');
+            sections = await remoteExplorerSections(attached);
+            rows = (await viewRows(attached, DETAILS_VIEW)) ?? [];
+            return rows.length > 0;
+          },
+          120_000,
+        );
+      } catch (caught) {
+        throw new Error(
+          `${caught instanceof Error ? caught.message : String(caught)}; the sections read: ${JSON.stringify(sections)}`,
+          {cause: caught},
+        );
+      }
       const toolbar = await titleActions(attached, DETAILS_VIEW);
       deepStrictEqual(
         [
-          rows.map(each => [each.label, each.description]),
+          rows.map(each => [each.label, each.description, each.level]),
           toolbar.includes('Rebuild Container'),
           toolbar.includes('Attach in New Window'),
         ],

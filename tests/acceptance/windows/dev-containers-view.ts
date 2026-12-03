@@ -37,19 +37,18 @@ export async function rowsOfOpenedView(
   ready: (rows: RowDetails[]) => boolean,
   milliseconds = 120_000,
   refreshed = false,
-  viewName = VIEW,
 ): Promise<RowDetails[]> {
   let shown: RowDetails[] = [];
   try {
     await waitFor(
-      `the rows of ${viewName} in window ${name}, the Remote Explorer opened`,
+      `the rows of ${VIEW} in window ${name}, the Remote Explorer opened`,
       async () => {
         try {
           await inWindow(name, 'workbench.view.remote');
           if (refreshed) {
             await inWindow(name, 'remote-containers.explorerTargetsRefresh');
           }
-          shown = (await rowDetails(name, viewName)) ?? [];
+          shown = (await rowDetails(name, VIEW)) ?? [];
         } catch {
           return false;
         }
