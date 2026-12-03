@@ -964,10 +964,15 @@ export async function activate(
   }
   /** Whether the target was picked: in the profile, or by a window that left the pick for this one. */
   function pickedOrHandedOver(key: string): boolean {
-    return (
-      attachPicked(context.globalState, key) ||
-      takeAttachPick(attachPickHandoffs, key)
-    );
+    if (attachPicked(context.globalState, key)) {
+      return true;
+    }
+    if (!takeAttachPick(attachPickHandoffs, key)) {
+      return false;
+    }
+    // The connector asks the profile again after the resolver's gate, and a handoff is taken only once.
+    recordAttachPick(context.globalState, key).catch(() => undefined);
+    return true;
   }
   const pendingEditHandoffs = handoffKindOf({
     storageFolder: context.globalStorageUri.fsPath,
@@ -2564,7 +2569,7 @@ export async function activate(
     );
     const gate = {
       picks: {
-        includes: (key: string) => attachPicked(context.globalState, key),
+        includes: (key: string) => pickedOrHandedOver(key),
         record: (key: string) => recordAttachPick(context.globalState, key),
       },
       confirm: () =>
