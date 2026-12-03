@@ -94,7 +94,7 @@ F-0201.AC-15	unit
 F-0201.AC-16	unit	
 F-0201.AC-17	todo	
 F-0201.AC-18	todo	
-F-0201.AC-20	unit	
+F-0201.AC-20	todo	
 F-0201.AC-21	unit	
 F-0201.AC-22	unit	
 F-0201.AC-23	todo	
@@ -778,7 +778,7 @@ F-0417.AC-11	unit
 F-0417.AC-12	acceptance	
 F-0417.AC-13	acceptance	
 F-0417.AC-14	todo	
-F-0417.AC-15	todo	
+F-0417.AC-15	acceptance	
 F-0417.AC-16	acceptance	
 F-0417.AC-17	acceptance	
 F-0417.AC-18	acceptance	
@@ -1375,6 +1375,7 @@ F-0903.AC-33	acceptance
 F-0903.AC-34	unit	
 F-0903.AC-35	acceptance	
 F-0903.AC-36	todo	
+F-0903.AC-37	todo	
 F-0906.AC-1	acceptance	
 F-0906.AC-2	todo	
 F-0906.AC-3	todo	
