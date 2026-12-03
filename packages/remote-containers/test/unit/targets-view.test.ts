@@ -379,6 +379,33 @@ async function populatedThenHeld(scene: Scene) {
   return {view, provider, hold};
 }
 
+describe('the engine the views of a window read with', () => {
+  it('#3776: a window holding a container reads with its connection’s engine, and a pod window, whose engine is kubectl, reads with the local engine as a window holding none', async () => {
+    const containerScene = sceneOf();
+    await engineOfWindow(
+      portsOf(containerScene),
+      connectionOf(containerScene, OWN_ID),
+    )?.run(
+      ['ps'],
+      {kind: 'none'},
+      {cancellation: new AbortController().signal},
+    );
+    const podScene = sceneOf();
+    await engineOfWindow(portsOf(podScene), {
+      ...connectionOf(podScene, OWN_ID),
+      podWindow: true,
+    })?.run(
+      ['ps'],
+      {kind: 'none'},
+      {cancellation: new AbortController().signal},
+    );
+    deepStrictEqual(
+      [containerScene.runs, podScene.runs, podScene.engineFiles],
+      [['held ps'], ['setting ps'], ['docker']],
+    );
+  });
+});
+
 describe('the Dev Containers view (card containers-30)', () => {
   it('F-0906 7.E1: a view that core registers after the package activated is shown on the next look, once, and then no look is made', async () => {
     const scene = sceneOf();

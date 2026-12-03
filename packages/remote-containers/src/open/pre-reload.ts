@@ -164,9 +164,13 @@ export async function beforeReload(
   if (available.result === 'stopped') {
     return {choice: {kind: 'stopped'}, progress: NO_PROGRESS, cancellation};
   }
-  const progress = startPreReloadProgress(ports.progress, () => {
-    controller.abort();
-  });
+  const progress = startPreReloadProgress(
+    ports.progress,
+    () => {
+      controller.abort();
+    },
+    {clock: () => ports.clock(), logger},
+  );
   const engineCheck = Promise.resolve<FirstCheckResult>('proceed');
   logger.info('Reading configuration');
   const began = ports.clock();
