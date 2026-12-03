@@ -57,8 +57,6 @@ function iconOf(icon: RowIcon): TreeIcon {
     case 'vm':
       return {kind: 'theme', id: 'vm'};
     case 'folder':
-      return {kind: 'theme', id: 'folder'};
-    case 'folderRecent':
       return {kind: 'resource', file: 'folder.svg'};
     case 'folderActive':
       return {kind: 'resource', file: 'folder-active.svg'};
