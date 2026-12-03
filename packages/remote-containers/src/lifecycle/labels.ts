@@ -205,8 +205,7 @@ export function decide(
       container.labels[CONFIG_LABEL] !== undefined &&
       container.labels[CONFIG_LABEL] !== configFile,
   );
-  const fromFolderOnly =
-    !fromLegacy && exact.length === 0 && !otherConfiguration;
+  const fromFolderOnly = exact.length === 0 && !otherConfiguration;
   return decisionAbout(
     newestOf(tier),
     fromLegacy
