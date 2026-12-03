@@ -203,6 +203,14 @@ def _run_once(case, profile, slot, host, run_id, log=print, out_dir=None, counte
         if sess.link_prompt:
             sess.url_handler_error = run.url_handler_error
         sess.mark_urls()   # opened_urls counts from here: this case's URLs only
+        # a per-case SSH target's files and accepted logins, read through the kit's own exec on the run's own target
+        if run.ssh_run:
+            sess.target_files = lambda path: run.target_files(path)
+            # K3 (kit #289): a case that observes target_logins counts the target's accepted logins from here, before
+            # the window connects; any other case reads nothing of the target's log
+            if "target_logins" in json.dumps(case["steps"]):
+                sess.target_logins = run.target_logins
+                sess.logins_seen = run.target_logins()
         run.start_window()
         run.ready(sess)
         uses_seen = "notification_seen" in json.dumps(case["steps"])

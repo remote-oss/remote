@@ -256,6 +256,15 @@ def container(st, t):
     return t["container"]
 
 
+def own_container(run, st, t):
+    """The target's container, once Docker lists it by the run's labels (the plugin's, the room's and the run's): what
+    the window's run reads of a target (files, logins) comes from its own targets only."""
+    c = container(st, t)
+    if c not in {n for n, _ in objects("container", run)}:
+        die(f"{t['alias']}: its container is not among run {run}'s labelled targets")
+    return c
+
+
 # ---------------------------------------------------------------------------------------------- addresses (R-39)
 
 def is_platform_slot(slot):
@@ -1088,7 +1097,7 @@ def files(run, name, path):
     if not root:
         die(f"files: {path!r} is not under the lab HOME or /tmp (no '.' or '..')")
     st, t = need(run, name)
-    c = container(st, t)
+    c = own_container(run, st, t)
     ex = lambda *argv: subprocess.run(["docker", "exec", "-u", "lab", c, *argv], capture_output=True, text=True,
                                       env=labiso.HOST_ENV, timeout=60)
     found = ex("find", root, "-maxdepth", "3", "-exec", "stat", "-c", "%s:%f:%n", "{}", "+")
@@ -1123,8 +1132,8 @@ def accepted_logins(text):
 def logins(run, name):
     """The target's accepted logins so far, as a number: never a line of the log, a user name or an address."""
     st, t = need(run, name)
-    r = subprocess.run(["docker", "exec", container(st, t), "cat", "/var/log/lab/sshd.log"], env=labiso.HOST_ENV,
-                       capture_output=True, text=True)
+    r = subprocess.run(["docker", "exec", own_container(run, st, t), "cat", "/var/log/lab/sshd.log"],
+                       env=labiso.HOST_ENV, capture_output=True, text=True)
     if r.returncode != 0:
         die(f"{t['alias']}: its sshd log can't be read")
     print(accepted_logins(r.stdout))
