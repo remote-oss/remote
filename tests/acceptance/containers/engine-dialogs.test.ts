@@ -589,6 +589,43 @@ describe('the dialogs of the engine checks, and what a refused open leaves (card
     ]);
   });
 
+  it('F-0201 AC-20 (e20-hang-first): a docker that starts and never exits is ended after 30 s to 60 s, with F-0202’s dialog and no process of it left running', async function () {
+    needsScripts(this);
+    const {name, folder} = await windowOf('e20-hang-first');
+    const pids = path.join(variable('HARNESS_RUN_FOLDER'), 'e20-first-pid');
+    const program = scriptOf('e20-first', [
+      `echo $$ >${pids}`,
+      'exec sleep 3600',
+    ]);
+    try {
+      await setUserSetting(DOCKER_PATH, program);
+      const before = await dockerHolds(folder);
+      const started = Date.now();
+      const running = inWindow(name, 'remote-containers.reopenInContainer');
+      running.catch(() => undefined);
+      const dialog = await dialogFacts(name, 300_000);
+      const took = Date.now() - started;
+      console.log(
+        `e20-hang-first: the dialog came ${String(took)} ms after the trigger`,
+      );
+      await answerDialog(name, 'Cancel');
+      await running.catch(() => undefined);
+      deepStrictEqual(
+        {
+          dialog,
+          withinBound: took >= 30_000 && took <= 65_000,
+          left: processRuns(Number(readFileSync(pids, 'utf8'))),
+          untouched:
+            JSON.stringify(await dockerHolds(folder)) ===
+            JSON.stringify(before),
+        },
+        {dialog: ENGINE_ERROR, withinBound: true, left: false, untouched: true},
+      );
+    } finally {
+      await finish(name, folder);
+    }
+  });
+
   it('F-0201 AC-20 (e20-hang-second): a docker whose first-check queries pass and whose second-check query never exits gives the three-button dialog of S144 in the reloaded window within 30 s to 60 s of the query, and no process of it is left running', async function () {
     needsScripts(this);
     const {name, folder} = await windowOf('e20-hang-second');
