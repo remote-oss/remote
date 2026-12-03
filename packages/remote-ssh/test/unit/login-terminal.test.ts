@@ -17,6 +17,12 @@ const INVOCATION: Invocation = {
   environment: {TERM: 'dumb'},
 };
 
+/** The runtime and the bundled wrapper program of a Windows editor. */
+const NODE_WRAPPER = {
+  runtime: 'C:\\editor\\code.exe',
+  program: 'C:\\ext\\dist\\login-wrapper.js',
+};
+
 const REASONS = {Unknown: 0, Shutdown: 1, Process: 2, User: 3, Extension: 4};
 
 interface FakeTerminal {
@@ -270,6 +276,8 @@ describe('the status of a login terminal’s ssh (card #3820: no exit alert)', (
         taken.push(file);
         return written;
       },
+      wrap: (file, invocation) =>
+        nodeStatusFiles('linux', NODE_WRAPPER).wrap(file, invocation),
     };
     return {files, taken};
   }
@@ -319,15 +327,39 @@ describe('the status of a login terminal’s ssh (card #3820: no exit alert)', (
     );
   });
 
-  it('runs ssh as the terminal’s own process where there is no status file, as on Windows', () => {
+  it('runs the bundled program on the editor’s runtime as Node.js on Windows, where there is no shell to pass the arguments unparsed', () => {
+    const fake = fakeEditor();
+    loginTerminalsOf(
+      fake.editor,
+      '/home/a',
+      nodeStatusFiles('win32', NODE_WRAPPER),
+    ).open(INVOCATION, 'install', false);
     deepStrictEqual(
-      [nodeStatusFiles('win32').create(), opened().created[0]?.shellPath],
-      [undefined, 'ssh'],
+      [
+        fake.created[0]?.shellPath,
+        fake.created[0]?.shellArgs,
+        fake.created[0]?.env,
+      ],
+      [
+        'C:\\editor\\code.exe',
+        [
+          'C:\\ext\\dist\\login-wrapper.js',
+          (fake.created[0]?.shellArgs as string[])[1],
+          'ssh',
+          '-T',
+          'host',
+        ],
+        {TERM: 'dumb', ELECTRON_RUN_AS_NODE: '1'},
+      ],
     );
   });
 
+  it('runs ssh as the terminal’s own process where the editor gives no status files', () => {
+    deepStrictEqual(opened().created[0]?.shellPath, 'ssh');
+  });
+
   it('keeps the status in a private file of the temporary folder: written by the wrapper, read once and gone', () => {
-    const files = nodeStatusFiles('linux');
+    const files = nodeStatusFiles('linux', NODE_WRAPPER);
     const file = files.create() ?? '';
     writeFileSync(file, '255');
     deepStrictEqual(
@@ -337,7 +369,7 @@ describe('the status of a login terminal’s ssh (card #3820: no exit alert)', (
   });
 
   it('reads no status from a file that holds none or a text that is no number', () => {
-    const files = nodeStatusFiles('linux');
+    const files = nodeStatusFiles('linux', NODE_WRAPPER);
     const empty = files.create() ?? '';
     const garbled = files.create() ?? '';
     writeFileSync(garbled, 'x');
@@ -348,7 +380,7 @@ describe('the status of a login terminal’s ssh (card #3820: no exit alert)', (
   });
 
   it('runs the wrapper with the status of ssh: 255 for a failing command, 0 for a good one, the arguments unchanged', () => {
-    const files = nodeStatusFiles('linux');
+    const files = nodeStatusFiles('linux', NODE_WRAPPER);
     function statusOf(program: string, programArguments: string[]) {
       const file = files.create() ?? '';
       execFileSync('/bin/sh', [
