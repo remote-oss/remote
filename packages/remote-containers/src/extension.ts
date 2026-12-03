@@ -206,6 +206,7 @@ import {
   storedHistoryOf,
   updateStoredHistory,
   withFolderRemoved,
+  recordableFoldersOf,
   withWindowFolders,
 } from './attach/folder-history.ts';
 import {
@@ -3104,7 +3105,7 @@ export async function activate(
      * derives and no window records; nothing for a window of another kind.
      */
     async function recordedWindowOf(): Promise<
-      {name: string; folders: string[]} | undefined
+      {name: string; folders: string[]; original?: string} | undefined
     > {
       const folders = (vscode.workspace.workspaceFolders ?? []).map(
         folder => folder.uri.path,
@@ -3114,12 +3115,21 @@ export async function activate(
         return {name: attached.name, folders};
       }
       const held = connector.heldConnection();
+      // Only a window of one folder records: a dev container opened from a workspace file stays one row.
       if (
         held === undefined ||
         held.hostPath === '' ||
         held.serviceDockerfile !== undefined ||
         held.podWindow === true
       ) {
+        return undefined;
+      }
+      const recordable = recordableFoldersOf(
+        folders,
+        vscode.workspace.workspaceFile !== undefined,
+        held.remoteWorkspaceFolder,
+      );
+      if (recordable === undefined) {
         return undefined;
       }
       const outcome = await held.engine.run(
@@ -3135,9 +3145,8 @@ export async function activate(
         ? undefined
         : {
             name,
-            folders: folders.filter(
-              folder => folder !== held.remoteWorkspaceFolder,
-            ),
+            folders: recordable,
+            original: held.remoteWorkspaceFolder,
           };
     }
     /** Records the folders of this window in the history of its container, and shows them in the view. */
@@ -3147,7 +3156,12 @@ export async function activate(
         return;
       }
       await updateStoredHistory(context.globalState, history =>
-        withWindowFolders(history, recorded.name, recorded.folders),
+        withWindowFolders(
+          history,
+          recorded.name,
+          recorded.folders,
+          recorded.original,
+        ),
       );
       await targetsView?.changed();
     }

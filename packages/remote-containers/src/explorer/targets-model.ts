@@ -282,7 +282,7 @@ function rowOf(container: ListedContainer, input: TargetsInput): TargetRow {
   const compose = devContainer && isComposeContainer(labels);
   const recordedFolders = listedFoldersOf(input.folderHistory, name);
   const bindMountOriginal =
-    devContainer && !compose ? workspaceFolderOf(container) : undefined;
+    devContainer && !compose ? input.folderHistory[name]?.original : undefined;
   const folderRows =
     bindMountOriginal !== undefined
       ? recordedFolders.length > 0

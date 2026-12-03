@@ -1060,6 +1060,7 @@ describe('the sub-folders of a bind-mount dev container in the view (card #3894)
     quirky_bell: {
       folders: ['/workspaces/proj/sub2', '/workspaces/proj/sub'],
       active: undefined,
+      original: '/workspaces/proj',
     },
   };
   function childrenOf(
@@ -1164,6 +1165,31 @@ describe('the sub-folders of a bind-mount dev container in the view (card #3894)
         }).viewItem.includes('activeFolder'),
       ],
       [false, true],
+    );
+  });
+
+  it('F-0901 AC-59 (c3894-one-original): the original folder is the one the record keeps, the connect’s own, even when the mount is above it, and no row repeats another’s id', () => {
+    const above = container({
+      id: 'above',
+      name: 'quirky_bell',
+      labels: DEV_LABELS,
+      binds: [{source: '/home/u/proj', destination: '/workspaces/proj'}],
+    });
+    const children = rowOf(above, {
+      folderHistory: {
+        quirky_bell: {
+          folders: ['/workspaces/proj/sub'],
+          active: undefined,
+          original: '/workspaces/proj/src',
+        },
+      },
+    }).children;
+    deepStrictEqual(
+      [
+        children.map(child => child.description),
+        new Set(children.map(child => child.id)).size,
+      ],
+      [['/workspaces/proj/src', '/workspaces/proj/sub'], 2],
     );
   });
 
