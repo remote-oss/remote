@@ -12,6 +12,7 @@ import {
 import {
   echoes,
   freePort,
+  listeningPorts,
   listenInTerminal,
   rowsWhen,
   showPorts,
@@ -154,16 +155,41 @@ describe('the ports of a Docker Compose dev container (card containers-146)', fu
     try {
       const dbContainer = await serviceContainerOf(project, 'db');
       const stopOther = await listenIn(dbContainer, other);
+      const appContainer = await serviceContainerOf(project, 'app');
+      const sentAt = Date.now();
       const stopOwn = await listenInTerminal(
         name,
         await serviceContainerOf(project, 'app'),
         own,
       );
-      const listeningAt = Date.now();
+      let ownUpAt: number | undefined;
+      /** Notes the first time the attached container's own listener is seen listening, without waiting for it. */
+      async function seeOwn(): Promise<string> {
+        const listening = (await listeningPorts(appContainer)).includes(
+          String(own),
+        );
+        if (listening && ownUpAt === undefined) {
+          ownUpAt = Date.now();
+        }
+        return `own listening: ${String(listening)}`;
+      }
       await showPorts(name);
-      await new Promise(resolve => setTimeout(resolve, 20_000));
+      // The listener is looked at every two seconds through the wait, so that a late one is told from a missed one.
+      while (Date.now() - sentAt < 20_000) {
+        await seeOwn();
+        await new Promise(resolve => setTimeout(resolve, 2000));
+      }
       const trace: string[] = [];
-      const rows = await rowsWhen(name, shown => shown.length > 0, trace);
+      let lastReadAt = Date.now();
+      const rows = await rowsWhen(
+        name,
+        shown => shown.length > 0,
+        trace,
+        () => {
+          lastReadAt = Date.now();
+          return seeOwn();
+        },
+      );
       await stopOwn();
       await stopOther();
       try {
@@ -173,7 +199,7 @@ describe('the ports of a Docker Compose dev container (card containers-146)', fu
         );
       } catch (caught) {
         throw new Error(
-          `${String(caught)}; the listeners (own ${String(own)}, other ${String(other)}) were up ${String(Math.round((Date.now() - listeningAt) / 1000))} s ago when the rows were last read; the Ports view showed, seconds after the 20 s wait: ${trace.join(' | ')}`,
+          `${String(caught)}; the listener of ${String(own)} was started ${String(Math.round((lastReadAt - sentAt) / 1000))} s before the last read and first seen listening ${ownUpAt === undefined ? 'never' : `${String(Math.round((ownUpAt - sentAt) / 1000))} s after it was started`}; the Ports view showed, from the end of the 20 s wait: ${trace.join(' | ')}`,
           {cause: caught},
         );
       }
