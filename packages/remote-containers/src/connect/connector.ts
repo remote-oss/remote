@@ -238,6 +238,8 @@ export interface HeldConnection {
   created: boolean;
   /** The Dockerfile the primary service of a Compose configuration builds from, absolute; none otherwise. */
   serviceDockerfile?: string;
+  /** Whether the connection holds a Kubernetes pod's container, which its engine, `kubectl`, reads and no Docker command does. */
+  podWindow?: true;
 }
 
 /** The connector, with the identity the window's label reads. */
@@ -591,6 +593,7 @@ interface ChannelTarget {
     | 'configFile'
     | 'created'
     | 'serviceDockerfile'
+    | 'podWindow'
   >;
   /** Runs once the connection is held: the background lifecycle commands, with the relay variables. */
   afterConnect: (relays: Readonly<Record<string, string>>) => void;
@@ -614,6 +617,8 @@ interface Held {
   /** Whether the connect that made the connection created the container. */
   created: boolean;
   serviceDockerfile: string | undefined;
+  /** Whether the connection holds a Kubernetes pod's container. */
+  podWindow?: true;
   channel: HostChannel;
   server: StartedContainerServer;
   relay: OpenRelay;
@@ -2696,6 +2701,7 @@ export function containerConnectorOf(
           configFile: '',
           created: false,
           serviceDockerfile: undefined,
+          podWindow: true,
         },
         afterConnect: () => undefined,
       },
@@ -2836,6 +2842,7 @@ export function containerConnectorOf(
             ...(held.serviceDockerfile === undefined
               ? {}
               : {serviceDockerfile: held.serviceDockerfile}),
+            ...(held.podWindow === true ? {podWindow: true as const} : {}),
           },
     announceShutdown: authority => {
       const decoded =

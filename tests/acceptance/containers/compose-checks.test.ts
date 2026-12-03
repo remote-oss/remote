@@ -13,6 +13,7 @@ import {
 import {openFolderWindow} from '../windows/folder-windows.ts';
 import {
   answerDialog,
+  dialogHasMessageLine,
   dialogOf,
   editorTabs,
   pressEscape,
@@ -171,7 +172,9 @@ describe('the checks of a Compose configuration before and while it connects (ca
       ['no-such-service', {configuration: {service: 'nowhere'}}],
       ['no-service', {configuration: {service: undefined}}],
     ];
-    const results: Array<[string, string, string[], string[]]> = [];
+    const results: Array<
+      [string, {text: string; messageLine: boolean}, string[], string[]]
+    > = [];
     const started = containersLog().length;
     const slow: string[] = [];
     for (const [label, options] of cases) {
@@ -190,9 +193,12 @@ describe('the checks of a Compose configuration before and while it connects (ca
         }
         results.push([
           label,
-          [dialog.message, dialog.details]
-            .filter(line => line !== '')
-            .join(' | '),
+          {
+            text: [dialog.message, dialog.details]
+              .filter(line => line !== '')
+              .join(' | '),
+            messageLine: await dialogHasMessageLine(name),
+          },
           [...dialog.buttons].sort(),
           [
             ...(await devContainersOf(folder)),
@@ -216,7 +222,7 @@ describe('the checks of a Compose configuration before and while it connects (ca
       [
         cases.map(([label]) => [
           label,
-          GENERIC_DIALOG,
+          {text: GENERIC_DIALOG, messageLine: false},
           ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
           [],
         ]),
