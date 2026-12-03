@@ -1,3 +1,4 @@
+import {CONNECTING, READING} from '../windows/connect-notices.ts';
 import {deepStrictEqual} from 'node:assert';
 import {hostProcessIdsHolding} from '../windows/host-processes.ts';
 import {execFile} from 'node:child_process';
@@ -51,8 +52,6 @@ import {
   preReloadNoticeSampled,
   checksMillisecondsOf,
 } from '../windows/platform-forms.ts';
-
-const CONNECTING = 'Connecting to Dev Container (show log)';
 
 /** How long a progress toast that has been closed may stay on screen. */
 const TOAST_LEAVES_MILLISECONDS = 1000;
@@ -222,6 +221,8 @@ describe('F-0408 the connect progress (card containers-53)', function () {
           otherToasts: thisFeature.filter(
             toast =>
               !toast.message.startsWith('Connecting') &&
+              // The read's own progress notice, which the editor shows once the read has lasted a while (#3916).
+              toast.message !== READING &&
               !(
                 checksMilliseconds !== undefined &&
                 preReloadNoticeFor(checksMilliseconds) !== 'forbidden' &&
