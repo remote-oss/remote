@@ -18,7 +18,13 @@ import {
 } from '../windows/dev-containers-view.ts';
 import {setUserSetting} from '../windows/folder-windows.ts';
 import {shownLabel} from '../windows/platform-forms.ts';
-import {closeWindow, inWindow, variable, waitFor} from '../windows/harness.ts';
+import {
+  closeWindow,
+  hexOf,
+  inWindow,
+  variable,
+  waitFor,
+} from '../windows/harness.ts';
 import {
   dialogOf,
   expandedRow,
@@ -141,7 +147,15 @@ describe('The views of attached containers (card containers-165, #2032)', functi
         shown.some(each => each.label === imageLabel()),
       );
       const beforeAppearance = await appearance();
-      await inWindow(attached, 'acceptance.agent.addFolder', '/tmp');
+      await inWindow(
+        attached,
+        'acceptance.agent.updateWorkspaceFolders',
+        0,
+        0,
+        [
+          `vscode-remote://attached-container+${hexOf({containerName: `/${name}`})}/tmp`,
+        ],
+      );
       const after = await rowsOfOpenedView('local', shown =>
         underDevContainers(shown, imageLabel()),
       );
