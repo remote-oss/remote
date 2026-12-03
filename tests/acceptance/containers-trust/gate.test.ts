@@ -408,6 +408,25 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
     }
   });
 
+  it('F-0106 AC-2 (c69-reload-missing): (BR-13) a connected window of a trusted folder whose configuration file is gone is reloaded: F-0410’s dialog shows at once, with no trust question', async () => {
+    const folder = devContainerFolder('gate-trust-missing', {
+      name: 'Trust Missing',
+    });
+    const name = await trustedContainerWindow(folder);
+    try {
+      rmSync(path.join(folder, '.devcontainer'), {recursive: true});
+      await reloadWindow(name);
+      const shown = await waitForDialog(name, 90_000);
+      deepStrictEqual(
+        [shown.message, shown.details],
+        ['', 'An error occurred setting up the container.'],
+      );
+    } finally {
+      await closeWindow(name).catch(() => undefined);
+      await removeContainers(folder);
+    }
+  });
+
   it('containers-22 (t1) F-0106 6.11: after a trusted Reopen, the connected window is trusted by the local folder’s entry and shows no Restricted Mode item', async () => {
     const folder = devContainerFolder('gate-trust-held', {name: 'Trust Held'});
     const name = await trustedContainerWindow(folder);

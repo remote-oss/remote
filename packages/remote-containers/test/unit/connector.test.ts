@@ -2722,6 +2722,34 @@ describe('the container connector: the canonical path (card containers-22)', () 
     ]);
   });
 
+  it('F-0106 6.11 (athena on #3804): a configuration that cannot be read leaves the window’s root folder to stand for the workspace folder: it maps to the host path, what is under it relatively, and anything else to nothing', async () => {
+    const scene = sceneOf();
+    scene.configuration = {kind: 'configurationFailed', message: 'not found'};
+    scene.windowRoot = '/srv/app/';
+    deepStrictEqual(
+      await pathsOf(scene, ['/srv/app', '/srv/app/sub/a.ts', '/etc', '/srv']),
+      ['/work/proj', '/work/proj/sub/a.ts', undefined, undefined],
+    );
+  });
+
+  it('F-0106 6.11 (athena on #3804): with no readable configuration and no root folder in the window nothing is mapped, and no default folder is guessed', async () => {
+    const scene = sceneOf();
+    scene.configuration = {kind: 'configurationFailed', message: 'not found'};
+    deepStrictEqual(
+      await pathsOf(scene, ['/workspaces/proj', '/workspaces/proj/a']),
+      [undefined, undefined],
+    );
+  });
+
+  it('F-0106 6.11 (athena on #3804): a readable configuration still decides the root, whatever the window shows', async () => {
+    const scene = sceneOf();
+    scene.windowRoot = '/srv/app';
+    deepStrictEqual(await pathsOf(scene, ['/workspaces/proj', '/srv/app']), [
+      '/work/proj',
+      undefined,
+    ]);
+  });
+
   it("contracts §3.2: another family's authority and a payload that isn't a folder map nothing", async () => {
     const scene = sceneOf();
     await connected(scene);

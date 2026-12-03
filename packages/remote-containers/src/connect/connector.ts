@@ -385,6 +385,8 @@ export interface ContainerConnectorDependencies {
   volumes?: VolumeConnectDependencies;
   /** Whether a file or a folder exists on this machine. */
   pathExists(place: string): Promise<boolean>;
+  /** The path of the window's own root folder when it is a folder of this extension's authority; none otherwise. */
+  windowRoot(): string | undefined;
   /** The program a read before the trust answer is given (see `noEngineProgramOf`). */
   noEngineProgram: string;
   /** The client's platform, as `process.platform` names it. */
@@ -1405,14 +1407,18 @@ export function containerConnectorOf(
       connection === undefined
         ? await readWithinCap(payload, decoded)
         : undefined;
+    // A configuration that cannot be read leaves the window's own root folder to stand for the `workspaceFolder`: it maps
+    // to the host path, and what the window shows under it to the folder's files. Nothing is guessed.
     const root =
       connection?.remoteWorkspaceFolder ??
-      (read?.kind === 'configuration' ? read.workspaceFolder : undefined);
+      (read?.kind === 'configuration'
+        ? read.workspaceFolder
+        : dependencies.windowRoot());
     const local =
       root === undefined ? undefined : mappedPath(root, decoded.hostPath, path);
     if (local !== undefined) {
       logger.debug(
-        `the canonical path of ${path} is ${local} (from ${connection === undefined ? 'the configuration read' : 'the connection'})`,
+        `the canonical path of ${path} is ${local} (from ${connection === undefined ? (read?.kind === 'configuration' ? 'the configuration read' : "the window's root folder") : 'the connection'})`,
       );
     }
     return local;
