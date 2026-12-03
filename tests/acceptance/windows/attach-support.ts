@@ -12,7 +12,7 @@ import {
   startInWindow,
   variable,
   waitFor,
-  windowNames,
+  openWindowNames,
   windowState,
 } from './harness.ts';
 import {
@@ -111,16 +111,22 @@ export function attachFileOf(name: string): string {
   );
 }
 
-/** Picks the container `name` in the attach picker of window `local`, and gives the new window once it is attached. */
+/**
+ * Picks the container `name` in the attach picker of window `local`, and gives the new window once it is attached. A
+ * window is new when its name is among the open windows now and was not before: a closed window's name may come back.
+ */
 export async function attachedWindow(name: string): Promise<string> {
-  const before = windowNames();
+  const before = openWindowNames();
   await pickedContainer(`/${name}`);
   await waitFor(
     'a new window',
-    () => Promise.resolve(windowNames().length > before.length),
+    () =>
+      Promise.resolve(openWindowNames().some(each => !before.includes(each))),
     120_000,
   );
-  const [attached = ''] = windowNames().filter(each => !before.includes(each));
+  const [attached = ''] = openWindowNames().filter(
+    each => !before.includes(each),
+  );
   await waitFor(
     'the new window to connect as an attached container',
     async () =>

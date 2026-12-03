@@ -10,6 +10,7 @@ import {
 } from '../windows/attach-support.ts';
 import {
   menuOf,
+  rowsOfOpenedView,
   rowsWhen,
   underDevContainers,
   VIEW,
@@ -17,9 +18,11 @@ import {
 import {setUserSetting} from '../windows/folder-windows.ts';
 import {closeWindow, inWindow, variable} from '../windows/harness.ts';
 import {
+  dialogOf,
   pressEscape,
   rememberPage,
   rowInlineActions,
+  rowMenuAction,
 } from '../windows/renderer.ts';
 
 const ATTACH_ITEMS = ['Attach in Current Window', 'Attach in New Window'];
@@ -65,8 +68,7 @@ describe('The views of attached containers (card containers-165, #2032)', functi
       await listed(name, 'own');
       const attached = await attachedWindow(name);
       windows.push(attached);
-      await inWindow(attached, 'workbench.view.remote');
-      const rows = await rowsWhen(attached, shown =>
+      const rows = await rowsOfOpenedView(attached, shown =>
         shown.some(
           each => each.label === imageLabel() && each.icon === 'vm-active.svg',
         ),
@@ -119,6 +121,53 @@ describe('The views of attached containers (card containers-165, #2032)', functi
       );
     } finally {
       await removeGroup('folder');
+    }
+  });
+
+  it('F-0901 AC-12, AC-13, F-0902 AC-9, AC-10 (c165-children): two recorded folders make a parent row with a child each, most recent first, a recent child offers Open in Container and Remove Recent Folder, and removing one asks nothing and leaves the one-folder row with the Attach actions', async () => {
+    const name = 'c165-children';
+    try {
+      await listed(name, 'children');
+      openingFolder(name, '/tmp');
+      files.push(attachFileOf(name));
+      windows.push(await attachedWindow(name));
+      openingFolder(name, '/var');
+      windows.push(await attachedWindow(name));
+      const rows = await rowsOfOpenedView('local', shown =>
+        ['var', 'tmp'].every(label => shown.some(each => each.label === label)),
+      );
+      const labels = rows.map(each => each.label);
+      const newestFirst = labels.indexOf('var') < labels.indexOf('tmp');
+      const inline = await rowInlineActions('local', VIEW, 'tmp');
+      for (const window of windows.splice(0)) {
+        await closeWindow(window);
+      }
+      await rowMenuAction('local', VIEW, 'tmp', 'Remove Recent Folder');
+      const afterRemoval = await rowsOfOpenedView('local', shown =>
+        shown.every(each => each.label !== 'tmp'),
+      );
+      deepStrictEqual(
+        [
+          newestFirst,
+          inline,
+          await dialogOf('local'),
+          afterRemoval.some(each => each.label === 'var'),
+          (await menuOf(imageLabel())).slice(0, 2),
+        ],
+        [
+          true,
+          [
+            'Open in Container in Current Window',
+            'Open in Container in New Window',
+            'Remove Recent Folder',
+          ],
+          undefined,
+          false,
+          ATTACH_ITEMS,
+        ],
+      );
+    } finally {
+      await removeGroup('children');
     }
   });
 });

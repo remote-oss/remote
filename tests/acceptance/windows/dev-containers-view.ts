@@ -27,6 +27,32 @@ import {editorFolderOf} from './editor-folder.ts';
 /** The name of the view. */
 export const VIEW = 'Dev Containers';
 
+/**
+ * Opens the Remote Explorer in window `name` again on every look, since a window whose agent reports while it is still
+ * starting may not have it ready for the first command, and waits until the view has rows that `ready` accepts.
+ */
+export async function rowsOfOpenedView(
+  name: string,
+  ready: (rows: RowDetails[]) => boolean,
+  milliseconds = 120_000,
+): Promise<RowDetails[]> {
+  let shown: RowDetails[] = [];
+  await waitFor(
+    `the rows of ${VIEW} in window ${name}, the Remote Explorer opened`,
+    async () => {
+      try {
+        await inWindow(name, 'workbench.view.remote');
+        shown = (await rowDetails(name, VIEW)) ?? [];
+      } catch {
+        return false;
+      }
+      return ready(shown);
+    },
+    milliseconds,
+  );
+  return shown;
+}
+
 /** Waits until the view of window `name` has rows that `ready` accepts, and gives them. */
 export async function rowsWhen(
   name: string,
