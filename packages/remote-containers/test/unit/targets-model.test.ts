@@ -976,7 +976,13 @@ describe('the attached containers in the view (card containers-165)', () => {
         recordedFolderOf({...first, viewItem: 'container other'}),
       ],
       [
-        {containerName: 'webapp', folder: '/work/b'},
+        {
+          folder: '/work/b',
+          containerName: 'webapp',
+          containerId: plain.id,
+          image: 'node:20',
+          state: 'running',
+        },
         undefined,
         undefined,
         undefined,

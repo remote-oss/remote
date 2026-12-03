@@ -640,4 +640,29 @@ describe('the attach command (card containers-162, brief-attach §2)', () => {
       ],
     );
   });
+  it('F-0901 AC-13, F-0902 AC-8 (c165-folder): a folder of the history is opened as given, whatever folder the attach configuration names', async () => {
+    const scene = sceneOf([NGINX]);
+    scene.files['/s/names/web.json'] = '{"workspaceFolder": "/configured"}';
+    await attachToContainerRow(
+      {...portsOf(scene), startContainer: () => Promise.resolve(true)},
+      {image: 'nginx', name: 'web', containerId: 'id1', state: 'running'},
+      'new',
+      '/work/b',
+    );
+    const configured = sceneOf([NGINX]);
+    configured.files['/s/names/web.json'] =
+      '{"workspaceFolder": "/configured"}';
+    await attachToContainerRow(
+      {...portsOf(configured), startContainer: () => Promise.resolve(true)},
+      {image: 'nginx', name: 'web', containerId: 'id1', state: 'running'},
+      'new',
+    );
+    deepStrictEqual(
+      [
+        scene.opened.map(each => each[1]),
+        configured.opened.map(each => each[1]),
+      ],
+      [['/work/b'], ['/configured']],
+    );
+  });
 });

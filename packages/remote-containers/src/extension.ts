@@ -285,7 +285,10 @@ import {
   type RowActions,
   rowActionsOf,
 } from './explorer/row-actions.ts';
-import {recordedFolderOf} from './explorer/targets-model.ts';
+import {
+  type RecordedFolder,
+  recordedFolderOf,
+} from './explorer/targets-model.ts';
 import {rowOpenOf} from './explorer/row-open.ts';
 import {sharedContainerEvents} from './explorer/targets-events.ts';
 import {registeredNameOf} from './explorer/view-name.ts';
@@ -2173,6 +2176,31 @@ export async function activate(
           target,
         );
       }
+      /** Opens a folder of the history in its attached container: Attach, with that folder. */
+      async function attachRecordedFolder(
+        recorded: RecordedFolder,
+        target: AttachWindow,
+      ): Promise<void> {
+        await attachToContainerRow(
+          {
+            ...attachPorts(),
+            startContainer: containerId =>
+              rowActions?.started({
+                id: containerId,
+                label: recorded.image,
+                viewItem: 'container',
+              }) ?? Promise.resolve(false),
+          },
+          {
+            image: recorded.image,
+            name: recorded.containerName,
+            containerId: recorded.containerId,
+            state: recorded.state,
+          },
+          target,
+          recorded.folder,
+        );
+      }
       /** Removes a folder from the history of its attached container, without asking. */
       async function removeRecentFolder(argument: unknown): Promise<void> {
         const recorded = recordedFolderOf(argument);
@@ -2350,10 +2378,20 @@ export async function activate(
         inspectDockerResource: {execute: argument => inspectRow?.(argument)},
         showContainerLog: {execute: argument => showContainerLog?.(argument)},
         openFolderInContainerInCurrentWindow: {
-          execute: argument => rowOpen.current(argument),
+          execute: argument => {
+            const recorded = recordedFolderOf(argument);
+            return recorded === undefined
+              ? rowOpen.current(argument)
+              : attachRecordedFolder(recorded, 'current');
+          },
         },
         openFolderInContainerInNewWindow: {
-          execute: argument => rowOpen.inNewWindow(argument),
+          execute: argument => {
+            const recorded = recordedFolderOf(argument);
+            return recorded === undefined
+              ? rowOpen.inNewWindow(argument)
+              : attachRecordedFolder(recorded, 'new');
+          },
         },
         openRepositoryInUniqueVolume: cloneCommand(),
         showReopenInContainerNotificationReset: {

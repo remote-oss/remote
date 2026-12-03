@@ -36,6 +36,8 @@ export interface TargetRow {
   containerId?: string;
   /** The name of the container of a folder row recorded in the folder history; none for any other row. */
   containerName?: string;
+  /** The image and the Docker state of the container of a recorded folder row, which opening the folder attaches to. */
+  container?: {image: string; state: string};
   label: string;
   description: string;
   tooltip: string;
@@ -235,6 +237,7 @@ function attachedFolderRowsOf(
       id: `${container.id}/folder/${folder}`,
       containerId: container.id,
       containerName: container.name,
+      container: {image: container.image, state: container.state},
       label,
       description: folder,
       tooltip: isActive
@@ -369,15 +372,33 @@ export function targetsTreeOf(input: TargetsInput): TargetsTree {
   };
 }
 
-/** The container name and the folder of a row of the folder history, as a command was given it; none for any other argument. */
+/** A folder of the history as a command was given it: the folder, and the container it was opened in. */
+export interface RecordedFolder {
+  folder: string;
+  containerName: string;
+  containerId: string;
+  image: string;
+  state: string;
+}
+
+/** The recorded folder a command was given a row of; none for any other argument. */
 export function recordedFolderOf(
   argument: unknown,
-): {containerName: string; folder: string} | undefined {
+): RecordedFolder | undefined {
   const entry = argument as Partial<TargetRow> | undefined;
   return typeof entry?.containerName === 'string' &&
+    typeof entry.containerId === 'string' &&
+    typeof entry.container?.image === 'string' &&
+    typeof entry.container.state === 'string' &&
     typeof entry.description === 'string' &&
     typeof entry.viewItem === 'string' &&
     entry.viewItem.split(' ').includes('folder')
-    ? {containerName: entry.containerName, folder: entry.description}
+    ? {
+        folder: entry.description,
+        containerName: entry.containerName,
+        containerId: entry.containerId,
+        image: entry.container.image,
+        state: entry.container.state,
+      }
     : undefined;
 }

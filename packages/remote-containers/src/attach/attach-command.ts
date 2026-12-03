@@ -148,9 +148,10 @@ async function attachTo(
   ports: AttachPorts,
   item: AttachItem,
   target: AttachWindow,
+  chosenFolder?: string,
 ): Promise<void> {
   const {translate, logger} = ports;
-  const folder = await folderOf(ports, item);
+  const folder = chosenFolder ?? (await folderOf(ports, item));
   const pinned = await ports.pinnedEngine();
   const wslRoot = ports.wslRoot();
   const attached: AttachedTarget = {
@@ -199,6 +200,7 @@ export async function attachToContainerRow(
   ports: AttachRowPorts,
   source: AttachRow,
   target: AttachWindow,
+  folder?: string,
 ): Promise<void> {
   if (!(await ports.warning())) {
     return;
@@ -222,5 +224,6 @@ export async function attachToContainerRow(
       name: source.name,
     },
     target,
+    folder,
   );
 }
