@@ -27,7 +27,7 @@
   "commands.explorer.refresh.title": "Refresh",
   "commands.explorer.addDistro.title": "Add a Distro",
   "settings.fileWatcherPolling.description": "If set, polling is used for file watching inside WSL1. Polling can be CPU intensive but fixes the WSL1 issue that folders can not be renamed when watched. This option requires restart to take effect.",
-  "settings.fileWatcherPollingInterval.description": "The file watcher polling interval in ms used inside WSL1 distros if `#remote.WSL.fileWatcher.polling#` is set.\nThis option requires restart to take effect.",
+  "settings.fileWatcherPollingInterval.description": "The file watcher polling interval in ms used inside WSL1 distros if `#remote.WSL.fileWatcher.polling#` is set. This option requires restart to take effect.",
   "settings.debug.description": "If set, the output in the WSL log shows debug information.",
   "settings.useShellEnvironment.description": "If set, the WSL windows gets the environment from the shell it was opened from.",
   "settings.downloadInBackground.description": "If set, the WSL extension will download the latest server build in the background. It does this for all WSL platforms that were used in the last 2 weeks.",

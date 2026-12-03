@@ -130,27 +130,32 @@
       {
         "command": "remote-wsl.explorer.connectInCurrentWindow",
         "title": "%commands.explorer.connectInCurrentWindow.title%",
-        "category": "%commands.category.wsl%"
+        "category": "%commands.category.wsl%",
+        "icon": "$(arrow-right)"
       },
       {
         "command": "remote-wsl.explorer.connectInNewWindow",
         "title": "%commands.explorer.connectInNewWindow.title%",
-        "category": "%commands.category.wsl%"
+        "category": "%commands.category.wsl%",
+        "icon": "$(empty-window)"
       },
       {
         "command": "remote-wsl.explorer.removeFolder",
         "title": "%commands.explorer.removeFolder.title%",
-        "category": "%commands.category.wsl%"
+        "category": "%commands.category.wsl%",
+        "icon": "$(close)"
       },
       {
         "command": "remote-wsl.explorer.openDistroInCurrentWindow",
         "title": "%commands.explorer.openDistroInCurrentWindow.title%",
-        "category": "%commands.category.wsl%"
+        "category": "%commands.category.wsl%",
+        "icon": "$(arrow-right)"
       },
       {
         "command": "remote-wsl.explorer.openDistroInNewWindow",
         "title": "%commands.explorer.openDistroInNewWindow.title%",
-        "category": "%commands.category.wsl%"
+        "category": "%commands.category.wsl%",
+        "icon": "$(empty-window)"
       },
       {
         "command": "remote-wsl.explorer.setDefaultDistro",
@@ -165,12 +170,14 @@
       {
         "command": "remote-wsl.explorer.refresh",
         "title": "%commands.explorer.refresh.title%",
-        "category": "%commands.category.wsl%"
+        "category": "%commands.category.wsl%",
+        "icon": "$(refresh)"
       },
       {
         "command": "remote-wsl.explorer.addDistro",
         "title": "%commands.explorer.addDistro.title%",
-        "category": "%commands.category.wsl%"
+        "category": "%commands.category.wsl%",
+        "icon": "$(plus)"
       }
     ],
     "configuration": {
@@ -456,7 +463,16 @@
         "key": "shift+alt+r",
         "when": "(editorFocus && remoteName == wsl) && !wsl.standingDown"
       }
-    ]
+    ],
+    "remoteHelp": {
+      "remoteName": [
+        "wsl"
+      ],
+      "documentation": "https://github.com/remote-oss/remote/tree/main/docs/remote-wsl",
+      "issues": "https://github.com/remote-oss/remote/issues?q=is%3Aissue%20label%3Aext%3Aremote-wsl",
+      "feedback": "https://github.com/remote-oss/remote/issues/new/choose",
+      "bugs": "https://github.com/remote-oss/remote/issues"
+    }
   },
   "dependencies": {
     "lib-identifiers": "workspace:*",
