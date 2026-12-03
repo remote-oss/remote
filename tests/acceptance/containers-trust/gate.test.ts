@@ -379,7 +379,7 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
     return name;
   }
 
-  it('F-0106 BR-13, AC-2 (c69-reload): a connected window of a folder trusted at the first Reopen is reloaded and connects again with no second trust question', async () => {
+  it('F-0106 AC-2 (c69-reload): (BR-13) a connected window of a folder trusted at the first Reopen is reloaded and connects again with no second trust question', async () => {
     const folder = devContainerFolder('gate-trust-reload', {
       name: 'Trust Reload',
     });
