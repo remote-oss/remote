@@ -158,6 +158,11 @@ def shown_has(shown, want):
     return want in shown or (len(want) > 40 and want[:40] + "\u2026" in shown)
 
 
+def dialog_text(dialog):
+    """A dialog's text as the waits read it: its message, its detail and its body lines."""
+    return " ".join(filter(None, [dialog.get("message"), dialog.get("detail")] + dialog.get("body", [])))
+
+
 def screen_only(st):
     """What `quiet` compares: the screen, without how long the `lab` call took (`_seconds`) or other bookkeeping;
     on a busy host the timing changed on every poll and the quiet timer never settled (F-0419, 2026-10-01)."""
@@ -181,6 +186,7 @@ class Session:
         self.logins_seen = None    # the target's accepted logins at the case's start, then at the last target_logins
         self.user_settings = None  # the run's reader of its slot profile's settings.json (record sets it), else None
         self.client_listeners = None   # the run's reader of its window's listeners (record sets it), else None
+        self.setup_dialog = None   # the text of the dialog the identity's global state keeps away (record sets it), else None
         self.urls_start = 0        # how many URLs the slot's log held when the case began (mark_urls); older ones are not its
         self.window = None
         self.log = log or (lambda *_: None)
@@ -249,6 +255,9 @@ class Session:
         while True:
             polls += 1
             st = self.state()
+            if self.setup_dialog and st and any(self.setup_dialog in dialog_text(d) for d in st.get("dialogs") or []):
+                return {"ok": False, "setup": True, "polls": polls, "state": st,
+                        "error": f"a dialog shows {self.setup_dialog!r}: the identity's global state did not take"}
             snap = json.dumps(screen_only(st), sort_keys=True) if st else None
             if snap != last:
                 last, since = snap, time.time()
@@ -332,8 +341,7 @@ class Session:
             text = " ".join(str(x) for x in [q.get("title"), q.get("placeholder")] + [i["label"] for i in q.get("items", [])] if x)
             return vis and str(arg.get("contains", "")) in text
         if kind == "dialog":
-            return any(arg == "*" or arg in " ".join(filter(None, [d.get("message"), d.get("detail")] + d.get("body", [])))
-                       for d in st["dialogs"])
+            return any(arg == "*" or arg in dialog_text(d) for d in st["dialogs"])
         if kind == "no_dialog":
             return not st["dialogs"]
         if kind == "no_notification":   # R-49: no visible toast at all, or none whose text contains the given text
