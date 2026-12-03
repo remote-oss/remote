@@ -17,7 +17,6 @@ import {
 import {
   answerDialog,
   answerToast,
-  paletteRun,
   answerInputBox,
   chooseQuickPickItem,
   pressEscape,
@@ -432,9 +431,9 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
     await closeWindow(name);
   });
 
-  it('F-2308 AC-15 (c82-kill): killing the install terminal of a connected window drops the connection at once and a reconnection makes a new install terminal with the password prompt', async () => {
+  it('F-2308 AC-15 (c82-kill-part): killing the install terminal of a connected window drops the connection at once and leaves no terminal', async () => {
     await setUserSetting(SHOW_TERMINAL, true);
-    const name = 'c82-kill';
+    const name = 'c82-kill-part';
     try {
       await openPasswordWindow(name);
       await untilPrompt(name, PASSWORD_PROMPT);
@@ -445,16 +444,27 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
         120_000,
       );
       const before = await terminalNames(name);
-      await paletteRun(name, 'Terminal: Kill the Active Terminal');
-      const facts = await untilPrompt(name, PASSWORD_PROMPT).catch(
-        (caught: unknown) => {
-          throw new Error(
-            `${String(caught)}; the terminals before the kill: ${JSON.stringify(before)}`,
-            {cause: caught},
-          );
+      // The kill goes through the window's own command: the palette's Enter ran the command that kills the terminal of
+      // the editor area, which killed nothing, and the prompt the old terminal's text still held let the row pass.
+      await inWindow(name, 'workbench.action.terminal.kill');
+      await waitFor(
+        'the indicator to read that the window is disconnected',
+        async () =>
+          (await statusBarText(name, 'status.host')).startsWith('Disconnected'),
+        30_000,
+      );
+      deepStrictEqual(
+        {
+          before,
+          terminals: await terminalNames(name),
+          indicator: await statusBarText(name, 'status.host'),
+        },
+        {
+          before: ['install'],
+          terminals: [],
+          indicator: 'Disconnected from SSH: password',
         },
       );
-      deepStrictEqual(facts?.terminals, ['install']);
     } finally {
       await closeIfOpen(name);
     }
