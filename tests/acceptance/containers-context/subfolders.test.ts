@@ -23,6 +23,7 @@ import {
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
 import {rowsWhen, VIEW, viewed} from '../windows/dev-containers-view.ts';
 import {
+  expandedRow,
   type RowDetails,
   type RowPosition,
   rowContextMenu,
@@ -221,6 +222,7 @@ describe('the sub-folders of a bind-mount dev container in the view (card #3894)
       current = 'inner';
       await closeWindow(current);
       await viewed('c3894-open');
+      await expandedRow('local', VIEW, 'c3894-open');
       await rowsWhen('local', shown =>
         shown.some(each => each.label === 'inner'),
       );
