@@ -256,7 +256,7 @@ describe('the row actions of the Dev Containers view (card containers-102)', () 
     );
   });
 
-  it('F-0901 AC-41 (c3763-paused-remove): a confirmed Remove of a paused container stops it first, since the engine refuses to remove a paused one, then removes it', async () => {
+  it('F-0901 AC-41 (c3763-paused-remove): a confirmed Remove of a paused container runs rm alone, without a stop, which would unpause it', async () => {
     const {scene, actions} = sceneOf(quiet);
     await actions.remove(
       rowWith('container other paused stop remove details inspect log'),
@@ -265,7 +265,30 @@ describe('the row actions of the Dev Containers view (card containers-102)', () 
       scene.events.filter(
         each => each.startsWith('rm') || each.startsWith('stop'),
       ),
-      ['stop target', 'rm target'],
+      ['rm target'],
+    );
+  });
+
+  it('F-0901 AC-41 (c3763-paused-refused): a Remove of a paused container that the engine refuses is the error S168 naming rm, with no stop, and the view is read again', async () => {
+    const {scene, actions} = sceneOf(argv =>
+      argv[0] === 'rm' ? finished(1) : finished(0),
+    );
+    await actions.remove(
+      rowWith('container other paused stop remove details inspect log'),
+    );
+    deepStrictEqual(
+      scene.events.filter(
+        each =>
+          each.startsWith('stop') ||
+          each.startsWith('rm') ||
+          each.startsWith('error') ||
+          each === 'refresh',
+      ),
+      [
+        'rm target',
+        'error: Error removing container: Command failed: docker rm target',
+        'refresh',
+      ],
     );
   });
 
