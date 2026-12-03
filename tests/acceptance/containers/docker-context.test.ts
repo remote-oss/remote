@@ -105,6 +105,11 @@ describe('The Docker context in a dev container window (card coverage-74)', func
   it('F-0501 AC-26, F-0504 AC-32 (c74-context): a connect under a Docker context names it in the payload, the title, the indicator and the Open Recent label, reconnects through it when default is current, and a connect under default makes a second entry without it', async () => {
     const folder = devContainerFolder('c74-context', {name: 'Context Name'});
     const docker = contextDocker();
+    const configuration = path.join(
+      folder,
+      '.devcontainer',
+      'devcontainer.json',
+    );
     try {
       await setUserSetting('dev.containers.dockerPath', docker.program);
       docker.makeCurrent(CONTEXT);
@@ -149,13 +154,7 @@ describe('The Docker context in a dev container window (card coverage-74)', func
       await closeWindow(second);
       deepStrictEqual(
         {
-          connected: {
-            ...connected,
-            entries: connected.entries.map(entry => entry.payload.settings),
-          },
-          labels: connected.entries.map(entry =>
-            (entry.label ?? '').endsWith(` @ ${CONTEXT} [Dev Container]`),
-          ),
+          connected: {...connected, entries: connected.entries},
           reloaded,
           picker,
           payloads: afterDefault
@@ -170,9 +169,24 @@ describe('The Docker context in a dev container window (card coverage-74)', func
           connected: {
             indicator: `Dev Container: Context Name @ ${CONTEXT}`,
             title: `[c74-context [Dev Container: Context Name @ ${CONTEXT}]]`,
-            entries: [{context: CONTEXT}],
+            entries: [
+              {
+                label: `${folder} @ ${CONTEXT} [Dev Container]`,
+                payload: {
+                  hostPath: folder,
+                  localDocker: false,
+                  configFile: {
+                    $mid: 1,
+                    fsPath: configuration,
+                    external: `file://${configuration}`,
+                    path: configuration,
+                    scheme: 'file',
+                  },
+                  settings: {context: CONTEXT},
+                },
+              },
+            ],
           },
-          labels: [true],
           reloaded: {
             indicator: `Dev Container: Context Name @ ${CONTEXT}`,
             title: `[c74-context [Dev Container: Context Name @ ${CONTEXT}]]`,
