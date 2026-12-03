@@ -6,6 +6,7 @@
 
 import path from 'node:path';
 import {dockerFolderOf} from '../../../tools/docker-folder.ts';
+import {environmentOf} from './harness.ts';
 
 /** The folder that holds the run's docker, as the launch took it off the PATH. */
 export function dockerFolder(): string {
@@ -16,15 +17,15 @@ export function dockerFolder(): string {
   return folder;
 }
 
-/** The PATH this process was started with, before a row puts the docker folder back on it. */
-const STARTED_WITH = process.env.PATH ?? '';
-
 /**
- * The folder of a docker program on the PATH the launch started with (not the one a row has put docker back on): the
- * Given of a row with no docker on its PATH reads it; none when none holds one.
+ * The folder of a docker program on the PATH of window `name`'s own extension host: the Given of a row with no docker
+ * on its PATH reads it there, because the window a row opens does not get the PATH of the window the harness runs in
+ * (on macOS and Linux an editor not started from a command line gives it the login shell's); none when none holds one.
  */
-export function dockerFolderOnPath(): string | undefined {
-  return dockerFolderOf(STARTED_WITH);
+export async function dockerFolderInWindow(
+  name: string,
+): Promise<string | undefined> {
+  return dockerFolderOf((await environmentOf(name, 'PATH')) ?? '');
 }
 
 /** The program `docker` of the run, by its full path. */

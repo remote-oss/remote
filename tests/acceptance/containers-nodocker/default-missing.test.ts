@@ -27,7 +27,10 @@ import {
   waitForDialog,
 } from '../windows/renderer.ts';
 import {coreButtons} from '../windows/platform-forms.ts';
-import {dockerFolderOnPath, putDockerBack} from '../windows/docker-on-path.ts';
+import {
+  dockerFolderInWindow,
+  putDockerBack,
+} from '../windows/docker-on-path.ts';
 
 /** The missing-Docker dialog's message (S146). */
 const MESSAGE = 'Docker version 17.12.0 or later required.';
@@ -39,13 +42,6 @@ describe('a window with no docker on its PATH and default settings (card #3644, 
     if (process.platform === 'win32') {
       this.skip();
     }
-    // The row's Given: the run's PATH, as the editor was started with it, holds no docker.
-    const onPath = dockerFolderOnPath();
-    // Said first, so that a PATH the editor took back from the user's shell (macOS and Linux resolve it when the editor
-    // is not started from a command line) shows as the folder it holds, not as a dialog that never came.
-    if (onPath !== undefined) {
-      throw new Error(`the PATH of the window holds docker, in ${onPath}`);
-    }
     // This process needs the folder to read what Docker holds.
     putDockerBack();
     await setUserSetting('dev.containers.dockerPath', undefined);
@@ -54,6 +50,12 @@ describe('a window with no docker on its PATH and default settings (card #3644, 
     });
     const name = await openFolderWindow(folder);
     try {
+      // The row's Given, read in the window itself and said first, so that a PATH that holds docker shows as the folder
+      // it holds, not as a dialog that never came.
+      const onPath = await dockerFolderInWindow(name);
+      if (onPath !== undefined) {
+        throw new Error(`the PATH of the window holds docker, in ${onPath}`);
+      }
       const volumes = await dockerVolumes();
       const shown = [];
       for (let attempt = 0; attempt < 2; attempt += 1) {

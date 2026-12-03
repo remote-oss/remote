@@ -22,7 +22,7 @@ import {answerDialog, waitForDialog} from '../windows/renderer.ts';
 import {folderProgram, recordedCalls} from '../windows/folder-wrapper.ts';
 import {
   dockerFolder,
-  dockerFolderOnPath,
+  dockerFolderInWindow,
   putDockerBack,
 } from '../windows/docker-on-path.ts';
 
@@ -45,8 +45,6 @@ async function connectedWith(
   remoteName: string | null;
   wrapped: boolean | string;
 }> {
-  // The row's Given: the run's PATH, as the editor was started with it, holds no docker.
-  const onPath = dockerFolderOnPath();
   // This process needs the folder for its own clean-up, and the folder's program is made from it.
   putDockerBack();
   const calls = path.join(variable('HARNESS_RUN_FOLDER'), `${label}-calls`);
@@ -63,6 +61,8 @@ async function connectedWith(
   );
   const name = await openFolderWindow(folder);
   try {
+    // The row's Given, read in the window itself: its PATH holds no docker.
+    const onPath = await dockerFolderInWindow(name);
     const reopened = reopenInContainer(name);
     await waitForDialog(name);
     const whileAsking = RECORDS_CALLS ? recordedCalls(calls) : NOT_RECORDED;
