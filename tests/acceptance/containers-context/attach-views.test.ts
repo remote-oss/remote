@@ -257,7 +257,19 @@ describe('The views of attached containers (card containers-165, #2032)', functi
           toolbar.includes('Rebuild Container'),
           toolbar.includes('Attach in New Window'),
         ],
-        [[], false, true],
+        [
+          [
+            ['Attributes', '', 1],
+            ['Name', `/${name}`, 2],
+            ['Image', variable('HARNESS_DEVCONTAINER_IMAGE'), 2],
+            ['Mounts', '', 1],
+            ['Volume mount', '', 2],
+            ['Volume', 'c165-details-data', 3],
+            ['Destination', '/data', 3],
+          ],
+          false,
+          true,
+        ],
       );
     } finally {
       await removeGroup('details');
