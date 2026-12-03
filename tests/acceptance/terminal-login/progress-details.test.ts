@@ -25,6 +25,7 @@ import {
 import {closeAllButLocal, freshHost} from '../windows/maintenance.ts';
 import {
   chooseQuickPickRow,
+  clickQuickPickRow,
   clickToastLink,
   notifications,
   panelShown,
@@ -136,5 +137,20 @@ describe('"details" while ssh waits for a host-key answer (card #2654)', functio
     await connectedWithin(name, 120_000);
     await closeWindow(name);
     deepStrictEqual(focused, 'Continue');
+  });
+
+  it('F-2305 AC-43 (c3855-details-pick): with the wording of OpenSSH 10 the fingerprint pick stays open when "details" takes the focus, and its Continue lets the connect go on', async () => {
+    const name = 'c3855-details-pick';
+    await openAsking(name, false);
+    await waitForQuickPick(name, 90_000);
+    await clickToastLink(name, PROGRESS, 'details');
+    await waitFor('the panel after "details"', () => panelShown(name), 30_000);
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    const afterDetails = (await quickPickOf(name))?.items;
+    // The click on "details" moved the focus to the panel: the user's way back to the pick is a click on its row.
+    await clickQuickPickRow(name, 'Continue');
+    await connectedWithin(name, 120_000);
+    await closeWindow(name);
+    deepStrictEqual(afterDetails, ['Continue', 'Cancel']);
   });
 });
