@@ -143,7 +143,15 @@ describe('the attach rows of the Dev Containers view (card containers-165, #2032
         each => each.label === 'c165-ac41-folder' && each.icon === 'vm-outline',
       ),
     );
-    deepStrictEqual(await menuOf('c165-ac41-folder'), []);
+    deepStrictEqual(await menuOf('c165-ac41-folder'), [
+      'Show Details',
+      'Inspect',
+      'Show Container Log',
+      'Open in Container in Current Window',
+      'Open in Container in New Window',
+      'Stop Container',
+      'Remove Container',
+    ]);
   });
 
   it('F-0901 AC-32 (c165-volume-label): a stopped container with only vsc.devcontainer.volume.name, and one with only vsch.local.volume, are each a plain row under Other Containers, labelled by the image and tied to its container, with the whole menu of an ordinary exited plain container', async () => {
