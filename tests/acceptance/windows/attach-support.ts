@@ -4,6 +4,7 @@
  */
 
 import {execFile} from 'node:child_process';
+import path from 'node:path';
 import {promisify} from 'node:util';
 import {dockerWrapper} from './dev-containers-view.ts';
 import {
@@ -11,6 +12,8 @@ import {
   startInWindow,
   variable,
   waitFor,
+  windowNames,
+  windowState,
 } from './harness.ts';
 import {
   answerDialog,
@@ -94,4 +97,35 @@ export async function openedPicker(): Promise<void> {
 export async function pickedContainer(label: string): Promise<void> {
   await openedPicker();
   await chooseQuickPickRow('local', label);
+}
+
+/** The attach configuration file of the container `name`, in the extension's global storage of the run. */
+export function attachFileOf(name: string): string {
+  return path.join(
+    variable('HARNESS_USER_DATA'),
+    'User',
+    'globalStorage',
+    'remote-oss.remote-containers',
+    'nameConfigs',
+    `${name}.json`,
+  );
+}
+
+/** Picks the container `name` in the attach picker of window `local`, and gives the new window once it is attached. */
+export async function attachedWindow(name: string): Promise<string> {
+  const before = windowNames();
+  await pickedContainer(`/${name}`);
+  await waitFor(
+    'a new window',
+    () => Promise.resolve(windowNames().length > before.length),
+    120_000,
+  );
+  const [attached = ''] = windowNames().filter(each => !before.includes(each));
+  await waitFor(
+    'the new window to connect as an attached container',
+    async () =>
+      (await windowState(attached)).remoteName === 'attached-container',
+    240_000,
+  );
+  return attached;
 }

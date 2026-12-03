@@ -222,9 +222,12 @@ export async function labelledContainer(
   );
 }
 
-/** The labels of row `rowLabel`'s context menu in the local window, without the separators. */
-export async function menuOf(rowLabel: string): Promise<string[]> {
-  return (await rowContextMenu('local', VIEW, rowLabel)).filter(
+/** The labels of row `rowLabel`'s context menu in window `name`, without the separators. */
+export async function menuOf(
+  rowLabel: string,
+  name = 'local',
+): Promise<string[]> {
+  return (await rowContextMenu(name, VIEW, rowLabel)).filter(
     label => label !== '',
   );
 }
