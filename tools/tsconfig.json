@@ -63,6 +63,7 @@
     "../tests/acceptance/windows/stored-hints.ts",
     "../tests/acceptance/windows/unreadable.ts",
     "../tests/acceptance/windows/user-settings.ts",
+    "../tests/acceptance/windows/write-access.ts",
     "../tests/acceptance/extensionpack/obsolete-folders.ts"
   ],
   "exclude": ["**/fixtures", "**/node_modules"]

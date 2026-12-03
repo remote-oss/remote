@@ -179,6 +179,8 @@
     "xdotool",
     "xprop",
     "mkfifo",
+    // Windows' own program, which the write-access helper runs to deny a folder's writes.
+    "icacls",
     "pgrep",
     "pwsh",
     "reg",
