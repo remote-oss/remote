@@ -1079,6 +1079,21 @@ describe('the sub-folders of a bind-mount dev container in the view (card #3894)
     );
   });
 
+  it('F-0901 AC-59 (c3894-parent-open): the container row that has folder rows offers no Open in Container, its folder rows do, and with none recorded it keeps it', () => {
+    deepStrictEqual(
+      [
+        rowOf(bound(), {
+          folderHistory: history,
+          withConfiguration: new Set(['bound']),
+        }).viewItem.includes('openFolder'),
+        rowOf(bound(), {
+          withConfiguration: new Set(['bound']),
+        }).viewItem.includes('openFolder'),
+      ],
+      [false, true],
+    );
+  });
+
   it('F-0901 AC-59 (c3894-parent-menu): the row of a connected container that has folder rows has no Close Workspace token of its own, which its active folder row holds, and with none recorded it keeps it', () => {
     const connection = {
       containerId: 'bound',
