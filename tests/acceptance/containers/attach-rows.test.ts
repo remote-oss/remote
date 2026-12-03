@@ -3,6 +3,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {
   devContainerFolder,
+  inWindow,
   runLabelArguments,
   variable,
 } from '../windows/harness.ts';
@@ -14,7 +15,7 @@ import {
   shownRows,
   underDevContainers,
 } from '../windows/dev-containers-view.ts';
-import {rowInlineActions} from '../windows/renderer.ts';
+import {type RowDetails, rowInlineActions} from '../windows/renderer.ts';
 import {VIEW} from '../windows/dev-containers-view.ts';
 
 const execFileAsync = promisify(execFile);
@@ -51,6 +52,28 @@ function plainLabel(): string {
   return variable('HARNESS_DEVCONTAINER_IMAGE');
 }
 
+/**
+ * Waits until the view shows exactly one row labelled with the image, that of the container `name`, with the icon
+ * `icon` when given and every label of `also` listed, and gives the rows. Any other plain row of the image would make a
+ * read of the label mean another container.
+ */
+async function onlyPlainRow(
+  name: string,
+  icon?: string,
+  also: readonly string[] = [],
+): Promise<RowDetails[]> {
+  await inWindow('local', 'workbench.view.remote');
+  return rowsWhen('local', rows => {
+    const plain = rows.filter(each => each.label === plainLabel());
+    return (
+      plain.length === 1 &&
+      plain[0]?.description === name &&
+      (icon === undefined || plain[0]?.icon === icon) &&
+      also.every(label => rows.some(each => each.label === label))
+    );
+  });
+}
+
 describe('the attach rows of the Dev Containers view (card containers-165, #2032)', function () {
   this.timeout(600_000);
   const made: string[] = [];
@@ -77,7 +100,10 @@ describe('the attach rows of the Dev Containers view (card containers-165, #2032
       'exited',
     );
     await plainContainer('c165-ac7-plain');
-    const rows = await shownRows(['c165-ac7-a', 'c165-ac7-b', plainLabel()]);
+    const rows = await onlyPlainRow('c165-ac7-plain', undefined, [
+      'c165-ac7-a',
+      'c165-ac7-b',
+    ]);
     const headers = rows
       .filter(each => each.label === VIEW || each.label === 'Other Containers')
       .map(each => each.label);
@@ -111,13 +137,8 @@ describe('the attach rows of the Dev Containers view (card containers-165, #2032
     made.push('c165-ac41-plain');
     await plainContainer('c165-ac41-plain');
     await execFileAsync('docker', ['pause', 'c165-ac41-plain']);
-    await shownRows([plainLabel()]);
     // The row is first read while the container runs: its menu is the paused one only once its icon is.
-    await rowsWhen('local', rows =>
-      rows.some(
-        each => each.label === plainLabel() && each.icon === 'vm-outline',
-      ),
-    );
+    await onlyPlainRow('c165-ac41-plain', 'vm-outline');
     deepStrictEqual(await menuOf(plainLabel()), PLAIN_MENU);
   });
 
@@ -154,10 +175,59 @@ describe('the attach rows of the Dev Containers view (card containers-165, #2032
     ]);
   });
 
+  it('F-0901 AC-7 (c165-plain-order): two plain rows of different images are listed under Other Containers in the alphabetical order of their labels, not the order they were made in', async () => {
+    const image = variable('HARNESS_DEVCONTAINER_IMAGE');
+    made.push('c165-ac7-zzz', 'c165-ac7-aaa');
+    await execFileAsync('docker', ['tag', image, 'c165-zzz-image:latest']);
+    await execFileAsync('docker', ['tag', image, 'c165-aaa-image:latest']);
+    try {
+      for (const [name, tagged] of [
+        ['c165-ac7-zzz', 'c165-zzz-image:latest'],
+        ['c165-ac7-aaa', 'c165-aaa-image:latest'],
+      ] as const) {
+        await execFileAsync('docker', [
+          'run',
+          '--detach',
+          '--name',
+          name,
+          ...runLabelArguments(),
+          tagged,
+          'sleep',
+          '600',
+        ]);
+      }
+      const rows = await shownRows([
+        'c165-zzz-image:latest',
+        'c165-aaa-image:latest',
+      ]);
+      deepStrictEqual(
+        rows
+          .map(each => each.label)
+          .filter(
+            label =>
+              label.startsWith('c165-') && label.endsWith('-image:latest'),
+          ),
+        ['c165-aaa-image:latest', 'c165-zzz-image:latest'],
+      );
+    } finally {
+      await execFileAsync('docker', [
+        'rm',
+        '-f',
+        'c165-ac7-zzz',
+        'c165-ac7-aaa',
+      ]).catch(() => undefined);
+      await execFileAsync('docker', [
+        'rmi',
+        'c165-zzz-image:latest',
+        'c165-aaa-image:latest',
+      ]).catch(() => undefined);
+    }
+  });
+
   it('F-0901 AC-32 (c165-volume-label): a stopped container with only vsc.devcontainer.volume.name, and one with only vsch.local.volume, are each a plain row under Other Containers, labelled by the image and tied to its container, with the whole menu of an ordinary exited plain container', async () => {
     made.push('c165-ac32-plain', 'c165-ac32-volume', 'c165-ac32-local');
     await labelledContainer('c165-ac32-plain', {}, 'exited');
-    const plainRows = await shownRows([plainLabel()]);
+    const plainRows = await onlyPlainRow('c165-ac32-plain');
     const plainMenu = await menuOf(plainLabel());
     await execFileAsync('docker', ['rm', '-f', 'c165-ac32-plain']);
     const read: unknown[] = [];
@@ -166,11 +236,7 @@ describe('the attach rows of the Dev Containers view (card containers-165, #2032
       ['c165-ac32-local', {'vsch.local.volume': 'c165-ac32-local'}],
     ] as const) {
       await labelledContainer(name, labels, 'exited');
-      const rows = await rowsWhen('local', shown =>
-        shown.some(
-          each => each.label === plainLabel() && each.description === name,
-        ),
-      );
+      const rows = await onlyPlainRow(name);
       read.push([
         underDevContainers(rows, plainLabel()),
         rows.some(each => each.label === 'Other Containers'),
