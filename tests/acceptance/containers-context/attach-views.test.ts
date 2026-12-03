@@ -179,7 +179,7 @@ describe('The views of attached containers (card containers-165, #2032)', functi
     }
   });
 
-  it('F-0901 AC-12, AC-13, F-0902 AC-9, AC-10, AC-20, AC-23 (c165-children): two recorded folders make a parent row with a child each, most recent first, a recent child offers Open in Container and Remove Recent Folder, and removing one asks nothing and leaves the one-folder row with the Attach actions (F-0902 AC-9’s configured dev container half is not asserted)', async () => {
+  it('F-0901 AC-12, AC-13, F-0902 AC-9, AC-10, AC-19, AC-20, AC-23 (c165-children): two recorded folders make a parent row with a child each, most recent first, a recent child offers Open in Container and Remove Recent Folder, and removing one asks nothing and leaves the one-folder row with the Attach actions (F-0902 AC-9’s configured dev container half is not asserted)', async () => {
     const name = 'c165-children';
     try {
       await listed(name, 'children');
@@ -218,16 +218,9 @@ describe('The views of attached containers (card containers-165, #2032)', functi
       );
       const ownParents: unknown[] = [];
       for (const window of [varWindow, tmpWindow]) {
-        const menu = await menuOf(imageLabel(), window);
-        ownParents.push([
-          ATTACH_ITEMS.every(item => menu.includes(item)),
-          menu.some(item =>
-            ['Stop Container', 'Start Container', 'Remove Container'].includes(
-              item,
-            ),
-          ),
-        ]);
+        ownParents.push(await menuOf(imageLabel(), window));
       }
+      const unconnectedParent = await menuOf(imageLabel());
       const activeInVar = [
         inVar.find(each => each.label === 'var')?.icon,
         inVar.find(each => each.label === 'tmp')?.icon,
@@ -255,6 +248,7 @@ describe('The views of attached containers (card containers-165, #2032)', functi
           inline,
           activeInVar,
           ownParents,
+          unconnectedParent,
           await dialogOf('local'),
           afterRemoval.some(each => each.label === 'var'),
           await menuOf(imageLabel()),
@@ -277,8 +271,16 @@ describe('The views of attached containers (card containers-165, #2032)', functi
             'tmp',
           ],
           [
-            [true, false],
-            [true, false],
+            [...ATTACH_ITEMS, 'Show Details', 'Inspect', 'Show Container Log'],
+            [...ATTACH_ITEMS, 'Show Details', 'Inspect', 'Show Container Log'],
+          ],
+          [
+            ...ATTACH_ITEMS,
+            'Show Details',
+            'Inspect',
+            'Show Container Log',
+            'Stop Container',
+            'Remove Container',
           ],
           undefined,
           false,
@@ -438,7 +440,9 @@ describe('The views of attached containers (card containers-165, #2032)', functi
       const after = await rowsOfOpenedView('local', folders, 120_000, true);
       function summary(shown: readonly RowDetails[]): unknown[] {
         return [
-          shown.find(each => each.label === imageLabel())?.expanded,
+          shown.find(
+            each => each.label === imageLabel() && each.description === name,
+          )?.expanded,
           shown
             .filter(each => ['var', 'tmp'].includes(each.label))
             .map(each => [each.label, each.icon === 'folder-active.svg']),
@@ -458,24 +462,49 @@ describe('The views of attached containers (card containers-165, #2032)', functi
         shown.some(each => each.label === imageLabel()),
       );
       const stillCollapsed: unknown[] = [];
-      async function collapsedNow(): Promise<unknown> {
+      /** The parent's summary once the row of `other` shows with `icon`, after a Refresh. */
+      async function collapsedWhen(icon: string): Promise<unknown> {
+        await inWindow('local', 'remote-containers.explorerTargetsRefresh');
         const shown = await rowsOfOpenedView(
           'local',
-          rows => rows.some(each => each.label === imageLabel()),
+          rows =>
+            rows.some(
+              each =>
+                each.description === 'c165-closed-new' && each.icon === icon,
+            ) && rows.some(each => each.description === name),
           120_000,
           true,
         );
         return summary(shown);
       }
       await started('c165-closed-new', 'closed');
-      await inWindow('local', 'remote-containers.explorerTargetsRefresh');
-      stillCollapsed.push(await collapsedNow());
+      stillCollapsed.push(await collapsedWhen('vm-running'));
       await docker('stop', 'c165-closed-new');
-      await inWindow('local', 'remote-containers.explorerTargetsRefresh');
-      stillCollapsed.push(await collapsedNow());
+      stillCollapsed.push(await collapsedWhen('vm'));
+      const beforeFold = await rowsOfOpenedView('local', shown =>
+        shown.some(each => each.description === name),
+      );
+      const parentAt = beforeFold.findIndex(each => each.description === name);
+      const headerAt = beforeFold.findIndex(each => each.label === VIEW);
+      const otherAt = beforeFold.findIndex(
+        each => each.label === 'Other Containers',
+      );
+      const parentUnderDevContainers =
+        headerAt >= 0 &&
+        headerAt < parentAt &&
+        (otherAt === -1 || parentAt < otherAt);
       await collapsedRow('local', VIEW, VIEW);
       await expandedRow('local', VIEW, VIEW);
-      stillCollapsed.push(await collapsedNow());
+      stillCollapsed.push(
+        summary(
+          await rowsOfOpenedView(
+            'local',
+            shown => shown.some(each => each.description === name),
+            120_000,
+            true,
+          ),
+        ),
+      );
       await expandedRow('local', VIEW, imageLabel());
       const reattached = await attachedWindow(name);
       windows.push(reattached);
@@ -501,6 +530,7 @@ describe('The views of attached containers (card containers-165, #2032)', functi
           summary(before),
           summary(after),
           summary(collapsed),
+          parentUnderDevContainers,
           stillCollapsed,
           again,
           removed.some(each => ['var', 'tmp'].includes(each.label)),
@@ -521,6 +551,7 @@ describe('The views of attached containers (card containers-165, #2032)', functi
             ],
           ],
           [false, []],
+          true,
           [
             [false, []],
             [false, []],
