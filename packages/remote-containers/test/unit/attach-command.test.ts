@@ -671,6 +671,16 @@ describe('the attach command (card containers-162, brief-attach §2)', () => {
       ],
     );
   });
+  it('F-0902 AC-7 (c165-no-engine): a running container is not attached to when no engine is held, after the warning and the checks', async () => {
+    const scene = sceneOf([NGINX]);
+    scene.engine = undefined;
+    await attachToContainerRow(
+      {...portsOf(scene), startContainer: () => Promise.resolve(true)},
+      {image: 'nginx', name: 'web', containerId: 'id1', state: 'running'},
+      'new',
+    );
+    deepStrictEqual([scene.events, scene.windows], [['warning', 'checks'], []]);
+  });
   it('F-0901 AC-13, F-0902 AC-8 (c165-folder): a folder of the history is opened as given, whatever folder the attach configuration names', async () => {
     const scene = sceneOf([NGINX]);
     scene.files['/s/names/web.json'] = '{"workspaceFolder": "/configured"}';
