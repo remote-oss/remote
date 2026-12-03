@@ -28,8 +28,11 @@ import {
   statusItem,
   type ShownDialog,
   waitForDialog,
+  waitForDialogReading,
   windowTitle,
 } from '../windows/renderer.ts';
+import type {DialogReading} from '../windows/dialog-reading.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 import {
   activations,
   openFolderWindow,
@@ -157,7 +160,7 @@ describe('F-0409 the container of a folder: stops, removals, failures and worksp
     folder: string;
     name: string;
     containerId: string;
-    saying: {message: string; details: string; buttons: string[]};
+    saying: DialogReading;
     withinFiveSeconds: boolean;
   }> {
     const folder = devContainerFolder(label, {name: 'Removed One'});
@@ -168,21 +171,23 @@ describe('F-0409 the container of a folder: stops, removals, failures and worksp
     await new Promise(resolve => setTimeout(resolve, SETTLE_MILLISECONDS));
     const began = Date.now();
     await docker('rm', '-f', containerId);
-    const dialog = await waitForDialog(name, 30_000);
+    const dialog = await waitForDialogReading(name, 30_000);
     return {
       folder,
       name,
       containerId,
-      saying: sayingOf(dialog),
+      saying: dialog,
       withinFiveSeconds: (Date.now() - began) / 1000 < 5,
     };
   }
 
-  /** What core's dialog for a connection that cannot be restored says, with its buttons in order. */
-  const CANNOT_RECONNECT = {
+  /** What core's dialog for a connection that cannot be restored shows: its error icon, its buttons in order, the primary one. */
+  const CANNOT_RECONNECT: DialogReading = {
     message: '',
     details: 'Cannot reconnect. Please reload the window.',
-    buttons: ['Cancel', 'Reload Window'],
+    buttons: coreButtons(['Cancel', 'Reload Window']),
+    primary: 'Reload Window',
+    kind: 'error',
   };
 
   it('F-0409 AC-12 (r12): a container removed outside the editor gives core’s Cannot reconnect dialog within a few seconds, and Reload Window creates a new container silently', async () => {
