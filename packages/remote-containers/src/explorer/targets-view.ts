@@ -6,6 +6,7 @@
 
 import type {Logger} from 'lib-log';
 import type {HeldConnection} from '../connect/connector.ts';
+import {dockerConnectionOf} from './docker-connection.ts';
 import type {EngineHost} from '../engine/engine-host.ts';
 import {executableOf} from '../engine/executable.ts';
 import {contextKeys, views} from '../identifiers.generated.ts';
@@ -191,8 +192,9 @@ export function engineOfWindow(
   >,
   held: HeldConnection | undefined,
 ): EngineHost | undefined {
-  if (held !== undefined) {
-    return held.engine;
+  const docker = dockerConnectionOf(held);
+  if (docker !== undefined) {
+    return docker.engine;
   }
   const executable = executableOf(
     ports.dockerPath(),
@@ -299,7 +301,7 @@ export async function showTargets(
 
   /** Reads the engine and the window, builds the next tree and swaps it in. */
   async function build(): Promise<TargetsTree> {
-    const held = ports.held();
+    const held = dockerConnectionOf(ports.held());
     const containers = await listedBy(engineOfWindow(ports, held));
     const next = targetsTreeOf({
       containers,
@@ -391,7 +393,7 @@ export async function showTargets(
   });
   /** The window may have another engine now: the events start again and the tree is read again, unless it holds one. */
   function engineMayHaveChanged(): void {
-    if (ports.held() !== undefined) {
+    if (dockerConnectionOf(ports.held()) !== undefined) {
       return;
     }
     events.stop();
