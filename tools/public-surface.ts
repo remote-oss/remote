@@ -3,7 +3,8 @@
  * decision 5), and that no source of remote-ssh or lib-ssh uses a chat or language-model API (the no-chat rule). It reads each
  * package's README, changelog, manifest, string tables, localisation bundles, grammars and language configuration, and
  * the user documentation under docs/<extension>/. Source comments are checked by the `comments/public-surface` lint
- * rule with the same term list.
+ * rule with the same term list. An extension's README and CHANGELOG, its marketplace page and that page's Changelog tab,
+ * also carry no heading about testing and no word of the testing (#3834).
  *
  *     node tools/public-surface.ts
  */
@@ -12,6 +13,7 @@ import {existsSync, readFileSync} from 'node:fs';
 import path from 'node:path';
 import {forbiddenMatches} from './public-surface-terms.ts';
 import {
+  isLibraryFolder,
   isMainModule,
   isServiceFolder,
   packageFolders,
@@ -179,12 +181,65 @@ export function chatUsages(root: string): string[] {
   return problems;
 }
 
+/** An extension's marketplace texts: its README, the page's description, and its CHANGELOG, the page's Changelog tab. */
+const MARKETPLACE_FILES = /^(README|CHANGELOG)(\..+)?$/;
+
+/** A heading about how the product is tested, which a marketplace page doesn't carry. */
+const TESTING_HEADING =
+  /^#{1,6}[ \t][^\n]*?(?:tested|test coverage|how we test)[^\n]*$/gim;
+
+/** The words of the testing behind the product, which a marketplace page doesn't carry. */
+const TESTING_TERMS: readonly RegExp[] = [
+  /\bharness(?:es)?\b/gi,
+  /\bacceptance\s+suites?\b/gi,
+  /\bconformance\b/gi,
+  /\btest\s+runs?\b/gi,
+  /\bhosted\s+runners?\b/gi,
+  /\btest\s+machines?\b/gi,
+];
+
+/** The marketplace texts of each extension under `root` (a package that is neither a library nor a service), as paths relative to it. */
+export function marketplaceTexts(root: string): string[] {
+  return packageFolders(root)
+    .filter(name => !isLibraryFolder(name) && !isServiceFolder(name))
+    .flatMap(folder =>
+      sortedEntries(path.join(root, 'packages', folder))
+        .filter(entry => entry.isFile() && MARKETPLACE_FILES.test(entry.name))
+        .map(entry => path.join('packages', folder, entry.name)),
+    );
+}
+
+/** One finding per heading about testing and per word of the testing in the marketplace texts under `root`, in the order they appear in each file. */
+export function marketplaceTestWording(root: string): string[] {
+  return marketplaceTexts(root).flatMap(file => {
+    const text = readFileSync(path.join(root, file), 'utf8');
+    const found = [
+      ...[...text.matchAll(TESTING_HEADING)].map(match => ({
+        index: match.index,
+        problem: `'${match[0].trim()}' is a heading about testing; the marketplace page and its Changelog tab describe the product`,
+      })),
+      ...TESTING_TERMS.flatMap(pattern =>
+        [...text.matchAll(pattern)].map(match => ({
+          index: match.index,
+          problem: `'${match[0].replace(/\s+/g, ' ')}' is a word of the testing; the marketplace page and its Changelog tab describe the product`,
+        })),
+      ),
+    ].sort((left, right) => left.index - right.index);
+    return found.map(
+      each => `${file}:${String(lineOf(text, each.index))}: ${each.problem}`,
+    );
+  });
+}
+
 /** The line of the character at `index` in `text`. */
 function lineOf(text: string, index: number): number {
   return text.slice(0, index).split('\n').length;
 }
 
-/** One line per forbidden word or phrase, and per short-link address of another vendor, in the shipped and user-facing files under `root`. */
+/**
+ * One line per forbidden word or phrase, and per short-link address of another vendor, in the shipped and user-facing
+ * files under `root`, and per heading about testing and word of the testing in an extension's marketplace texts.
+ */
 export function checkPublicSurface(root: string): string[] {
   const problems: string[] = [];
   for (const file of surfaceFiles(root)) {
@@ -201,6 +256,7 @@ export function checkPublicSurface(root: string): string[] {
     }
   }
   problems.push(...chatUsages(root));
+  problems.push(...marketplaceTestWording(root));
   return problems;
 }
 

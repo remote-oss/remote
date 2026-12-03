@@ -22,6 +22,7 @@ import {
   userSettings,
 } from '../windows/harness.ts';
 import {closeAllButLocal} from '../windows/maintenance.ts';
+import {workbenchSettled} from '../windows/workbench-settle.ts';
 import {changeTimeline} from '../windows/change-timeline.ts';
 import {explainedFailure} from '../windows/connect-failure.ts';
 import {
@@ -41,16 +42,6 @@ import {
 
 /** The account of the `password-retry` alias, which asks for its password up to three times. */
 const ACCOUNT = 'harness-pwonly';
-
-/**
- * How long a window is given after its connect before the shared connection ends. Core shows "Cannot reconnect" through
- * a listener that is a workbench contribution of the last phase, `LifecyclePhase.Eventually` ([oss]
- * `src/vs/workbench/contrib/remote/browser/remote.contribution.ts`). Nothing in the window shows that phase at the log
- * level the launch runs at, so the row waits a fixed time: the phase came 2.1 s after the window's agent had activated in a
- * trace-level run, and the dialog showed after a 12 s wait. A connection that ends before the phase has no listener for its
- * permanent failure, and core never shows the dialog (card #2753).
- */
-const WORKBENCH_SETTLED_MILLISECONDS = 15_000;
 
 /** The line that starts a reconnection attempt of the alias in the log. */
 const RECONNECTION =
@@ -100,9 +91,7 @@ describe('a reconnection that is refused its password (card #2663, F-2505 AC-12)
     ]);
     await openWindow('password-retry', name, ACCOUNT);
     await connectedWithin(name, 120_000, ACCOUNT);
-    await new Promise(resolve =>
-      setTimeout(resolve, WORKBENCH_SETTLED_MILLISECONDS),
-    );
+    await workbenchSettled();
     const mark = connectionLog().length;
     const asked = recordLines('maskedInput', name).length;
     const endedAt = Date.now();

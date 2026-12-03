@@ -112,7 +112,7 @@ import {
   registerContainerResolver,
   RESOLVER_EDITOR_OPTIONS,
 } from './connect/register-connector.ts';
-import {runServerSteps} from './connect/server-steps.ts';
+import {redirectHostsOf, runServerSteps} from './connect/server-steps.ts';
 import {folderDialogOptions} from './open/folder-dialog.ts';
 import {reopenOriginHandlersOf} from './open/reopen-origin.ts';
 import {
@@ -167,6 +167,7 @@ import {containerCliHost} from './cli/container-cli-host.ts';
 import {harnessRelayKindsOf} from './relays/echo-relay.ts';
 import {startRelayHost} from './relays/relay-host.ts';
 import {ownText} from './surfaces/own-strings.ts';
+import {modalArguments} from './surfaces/modal-arguments.ts';
 import {cloneText} from './volumes/clone-strings.ts';
 import {linkRequestOf} from './volumes/clone-link.ts';
 import type {ClonePromptSurface} from './volumes/git-prompts.ts';
@@ -443,8 +444,7 @@ function attachWarningPortsOf(memento: vscode.Memento): AttachWarningPorts {
     global: memento,
     show: (message, detail, buttons) =>
       vscode.window.showWarningMessage(
-        message,
-        {modal: true, detail},
+        ...modalArguments(message, detail),
         ...buttons,
       ),
     openExternal: address => vscode.env.openExternal(vscode.Uri.parse(address)),
@@ -472,13 +472,11 @@ async function modalShown(
   const chosen =
     severity === 'error'
       ? await vscode.window.showErrorMessage(
-          message,
-          {modal: true, detail},
+          ...modalArguments(message, detail),
           ...items,
         )
       : await vscode.window.showInformationMessage(
-          message,
-          {modal: true, detail},
+          ...modalArguments(message, detail),
           ...items,
         );
   return chosen?.title;
@@ -975,8 +973,10 @@ export async function activate(
         const learnMore = cloneText('learnMore', translate);
         const gotIt = cloneText('gotIt', translate);
         const answer = await vscode.window.showWarningMessage(
-          cloneText('S075', translate),
-          {modal: true, detail: cloneText('S252', translate)},
+          ...modalArguments(
+            cloneText('S075', translate),
+            cloneText('S252', translate),
+          ),
           learnMore,
           gotIt,
         );
@@ -1012,7 +1012,7 @@ export async function activate(
       },
       dialogs: {
         showModalError: message =>
-          vscode.window.showErrorMessage(message, {modal: true}),
+          vscode.window.showErrorMessage(...modalArguments(message, undefined)),
       },
       pick: {
         createQuickPick: () =>
@@ -1241,8 +1241,7 @@ export async function activate(
           showError: (message, detail, items) =>
             Promise.resolve(
               vscode.window.showErrorMessage(
-                message,
-                {modal: true, detail},
+                ...modalArguments(message, detail),
                 ...items,
               ),
             ),
@@ -1336,8 +1335,10 @@ export async function activate(
             ),
           cannotAccess: async repository => {
             await vscode.window.showErrorMessage(
-              cloneText('S052', translate, [repository]),
-              {modal: true},
+              ...modalArguments(
+                cloneText('S052', translate, [repository]),
+                undefined,
+              ),
             );
           },
           currentRepository: () => {
@@ -1434,8 +1435,10 @@ export async function activate(
         if (request.kind === 'refused') {
           served.logger.info(`the link was refused: ${request.text}`);
           await vscode.window.showErrorMessage(
-            cloneText(request.text, translate, [text]),
-            {modal: true},
+            ...modalArguments(
+              cloneText(request.text, translate, [text]),
+              undefined,
+            ),
           );
           return;
         }
@@ -1642,8 +1645,7 @@ export async function activate(
           showError: (message, detail, items) =>
             Promise.resolve(
               vscode.window.showErrorMessage(
-                message,
-                {modal: true, detail},
+                ...modalArguments(message, detail),
                 ...items,
               ),
             ),
@@ -1674,8 +1676,7 @@ export async function activate(
             ),
           confirm: async (message, detail, acceptLabel) =>
             (await vscode.window.showWarningMessage(
-              message,
-              {modal: true, detail},
+              ...modalArguments(message, detail),
               acceptLabel,
             )) === acceptLabel,
           translate,
@@ -1701,10 +1702,7 @@ export async function activate(
           serializedFile: file => serializedUriOf(vscode.Uri.file(file)),
         },
         informModal: text =>
-          vscode.window.showInformationMessage('', {
-            modal: true,
-            detail: text,
-          }),
+          vscode.window.showInformationMessage(...modalArguments('', text)),
         readWorkspaceFile: async file => {
           try {
             return {kind: 'text', text: await readFile(file, 'utf8')};
@@ -1720,8 +1718,7 @@ export async function activate(
           const proceed = translate('Continue');
           return (
             (await vscode.window.showInformationMessage(
-              '',
-              {modal: true, detail: text},
+              ...modalArguments('', text),
               proceed,
             )) === proceed
           );
@@ -1828,8 +1825,7 @@ export async function activate(
           },
           warn: async (message, detail, learnMore, cancel) => {
             const chosen = await vscode.window.showWarningMessage(
-              message,
-              {modal: true, detail},
+              ...modalArguments(message, detail),
               ...(learnMore === undefined ? [] : [{title: learnMore}]),
               {title: cancel, isCloseAffordance: true},
             );
@@ -1897,8 +1893,7 @@ export async function activate(
         lastResolve: () => resolved.lastResolve(),
         askToOpenFolder: async (detail, button) =>
           (await vscode.window.showInformationMessage(
-            '',
-            {modal: true, detail},
+            ...modalArguments('', detail),
             button,
           )) === button,
         openFolder: () => openFolder(),
@@ -1976,8 +1971,7 @@ export async function activate(
             }),
           showModal: (detail, buttons) =>
             vscode.window.showInformationMessage(
-              '',
-              {modal: true, detail},
+              ...modalArguments('', detail),
               ...buttons,
             ),
           showError: (message, detail, items) =>
@@ -2064,7 +2058,7 @@ export async function activate(
           catalogue: wizardPorts.catalogue,
           quick: {...wizardPorts.options, translate},
           showError: (message, detail) =>
-            vscode.window.showErrorMessage(message, {modal: true, detail}),
+            vscode.window.showErrorMessage(...modalArguments(message, detail)),
           openPreview: (file, root) =>
             vscode.window.showTextDocument(addressIn(root, file), {
               preview: true,
@@ -2099,15 +2093,13 @@ export async function activate(
         currentContext: kubectl.currentContext,
         openPicker: placeholder => k8sPickerOf(placeholder),
         showError: (message, detail, button) =>
-          vscode.window.showErrorMessage(
-            message,
-            {modal: true, detail},
-            {title: button, isCloseAffordance: true},
-          ),
+          vscode.window.showErrorMessage(...modalArguments(message, detail), {
+            title: button,
+            isCloseAffordance: true,
+          }),
         showInformation: (detail, buttons) =>
           vscode.window.showInformationMessage(
-            '',
-            {modal: true, detail},
+            ...modalArguments('', detail),
             ...buttons,
           ),
         revealLog: () => {
@@ -2169,8 +2161,7 @@ export async function activate(
             },
             showModal: (message, buttons) =>
               vscode.window.showInformationMessage(
-                '',
-                {modal: true, detail: message},
+                ...modalArguments('', message),
                 ...buttons,
               ),
             openFolder: () =>
@@ -2216,8 +2207,7 @@ export async function activate(
               openPicker: () => attachPickerOf(translate),
               showModal: (message, detail, button) =>
                 vscode.window.showErrorMessage(
-                  message,
-                  {modal: true, detail},
+                  ...modalArguments(message, detail),
                   {title: button, isCloseAffordance: true},
                 ),
               configFiles: (image, name) =>
@@ -2356,8 +2346,7 @@ export async function activate(
       {
         showModal: (message, detail, buttons) =>
           vscode.window.showWarningMessage(
-            message,
-            {modal: true, detail},
+            ...modalArguments(message, detail),
             ...buttons,
           ),
       },
@@ -2463,6 +2452,7 @@ export async function activate(
           typedSourceRecorded(context.globalState, payload, Date.now()),
         clearTyped: payload =>
           clearTypedSource(context.globalState, payload, Date.now()),
+        fileUriText: posixPath => vscode.Uri.file(posixPath).toString(),
         bootstrapBridge: (bootstrap, workspace, environment, engine) => {
           const steps = {
             engine: engine.host,
@@ -2523,8 +2513,7 @@ export async function activate(
             mustSelect: async () => {
               const select = cloneText('selectConfiguration', translate);
               const answer = await vscode.window.showErrorMessage(
-                cloneText('S414', translate),
-                {modal: true},
+                ...modalArguments(cloneText('S414', translate), undefined),
                 {title: select},
                 {
                   title: cloneText('cancel', translate),
@@ -2627,6 +2616,7 @@ export async function activate(
           serverDownloadFolder: configuration.get(
             settings.serverDownloadFolder.id,
           ),
+          serverDownloadRedirectHosts: redirectHostsOf(configuration),
           cacheVolume: () =>
             cacheVolumeOf(
               configuration.inspect(settings.cacheVolume.id)?.globalValue,
@@ -2657,6 +2647,12 @@ export async function activate(
         discoverConfigurations(folder, configFiles, collate),
       noEngineProgram: noEngineProgramOf(context.globalStorageUri.fsPath),
       clientPlatform: process.platform,
+      windowRoot: () =>
+        vscode.workspace.workspaceFolders?.find(
+          folder =>
+            folder.uri.scheme === 'vscode-remote' &&
+            folder.uri.authority === vscode.env.remoteAuthority,
+        )?.uri.path,
       pathExists: async place => {
         try {
           await vscode.workspace.fs.stat(vscode.Uri.file(place));
@@ -2687,10 +2683,9 @@ export async function activate(
         setupAgain: () => served.setupAgain(),
       },
       showDeclined: async (message, detail) => {
-        await vscode.window.showInformationMessage(message, {
-          modal: true,
-          detail,
-        });
+        await vscode.window.showInformationMessage(
+          ...modalArguments(message, detail),
+        );
       },
       beginAttempt: () => {
         attemptLog.begin();
@@ -2708,6 +2703,7 @@ export async function activate(
             profile,
             override: serverSettings.serverDownloadBaseUrl,
             downloadFolder: serverSettings.serverDownloadFolder,
+            redirectHosts: serverSettings.serverDownloadRedirectHosts,
             temporaryFolder: os.tmpdir(),
             store: acceptances,
             modal,
@@ -3084,8 +3080,7 @@ export async function activate(
           .written,
       confirm: async ({message, detail, accept}) =>
         (await vscode.window.showWarningMessage(
-          message,
-          {modal: true, detail},
+          ...modalArguments(message, detail),
           accept,
         )) === accept,
       showError: text => {
@@ -3117,7 +3112,9 @@ export async function activate(
         return picked?.map(item => items.indexOf(item));
       },
       showDone: async detail => {
-        await vscode.window.showInformationMessage('', {modal: true, detail});
+        await vscode.window.showInformationMessage(
+          ...modalArguments('', detail),
+        );
       },
       refresh: async () => {
         await targetsView?.refresh();
@@ -3167,10 +3164,6 @@ export async function activate(
       mountPerformanceHint: () =>
         mountPerformanceHintApplies({
           platform: process.platform,
-          executeInWSL:
-            vscode.workspace
-              .getConfiguration()
-              .get(settings.executeInWSL.id) === true,
           remoteName: vscode.env.remoteName,
         }),
       editor: {
