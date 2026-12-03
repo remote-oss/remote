@@ -47,7 +47,7 @@ describe('the folder history of attached containers (card containers-165, F-0901
 
   it('F-0901 AC-59 (c3894-original-kept): the original folder is stored beside the folders, survives a window closing, a folder opening and a folder being removed, and is dropped with the last folder', () => {
     const opened = withWindowFolders({}, '/db', ['/work/sub'], '/work');
-    const closed = withWindowFolders(opened, '/db', [], '/work');
+    const closed = withFolderClosed(opened, '/db');
     const more = withFolderOpened(closed, '/db', '/work/sub2');
     const removed = withFolderRemoved(more, '/db', '/work/sub2');
     deepStrictEqual(
