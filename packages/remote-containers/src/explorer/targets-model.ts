@@ -218,39 +218,48 @@ function folderRowOf(
 }
 
 /**
- * The rows of the folders recorded for an attached container with two or more: the active one has the active icon and
- * only the actions of a folder that is open, the recent ones open in a window and are removed from the history
- * without asking. The folders are the container's own, so their names are split
- * at slashes.
+ * The rows of the folders recorded for a container, which are the container's own, so their names are split at slashes.
+ * The active one has the active icon and only the actions of a folder that is open; the recent ones open in a window and
+ * are removed from the history without asking. A dev container's original folder, `original`, is not recorded: it is
+ * the first row, active when no recorded folder is, and never removed.
  */
-function attachedFolderRowsOf(
+function recordedFolderRowsOf(
   container: ListedContainer,
   folders: readonly string[],
   input: TargetsInput,
+  original?: string,
 ): TargetRow[] {
   const own = input.window.connection?.containerId === container.id;
   const active = input.folderHistory[container.name]?.active;
-  return folders.map(folder => {
-    const label = POSIX_PATHS.nameOf(folder);
-    const isActive = own && folder === active;
-    return {
-      id: `${container.id}/folder/${folder}`,
-      containerId: container.id,
-      containerName: container.name,
-      container: {image: container.image, state: container.state},
-      label,
-      description: folder,
-      tooltip: isActive
-        ? filled(input.translate, EXPLORER_TEMPLATES.S022, [label])
-        : label,
-      icon: isActive ? 'folderActive' : 'folder',
-      viewItem: (isActive
-        ? ['folder', 'own', 'activeFolder']
-        : ['folder', 'openFolder', 'removeFolder']
-      ).join(' '),
-      children: [],
-    };
-  });
+  return (original === undefined ? folders : [original, ...folders]).map(
+    folder => {
+      const label = POSIX_PATHS.nameOf(folder);
+      const isOriginal = folder === original;
+      const isActive =
+        own && (isOriginal ? active === undefined : folder === active);
+      return {
+        id: `${container.id}/folder/${folder}`,
+        containerId: container.id,
+        containerName: container.name,
+        container: {image: container.image, state: container.state},
+        label,
+        description: folder,
+        tooltip: isActive
+          ? filled(input.translate, EXPLORER_TEMPLATES.S022, [label])
+          : label,
+        icon: isActive ? 'folderActive' : 'folder',
+        viewItem: [
+          'folder',
+          ...(original === undefined ? [] : ['devFolder']),
+          ...(isActive
+            ? [...(original === undefined ? ['own'] : []), 'activeFolder']
+            : ['openFolder']),
+          ...(isActive || isOriginal ? [] : ['removeFolder']),
+        ].join(' '),
+        children: [],
+      };
+    },
+  );
 }
 
 /** The row of one container. */
@@ -271,24 +280,41 @@ function rowOf(container: ListedContainer, input: TargetsInput): TargetRow {
       ? workspaceFolderOf(container)
       : undefined;
   const compose = devContainer && isComposeContainer(labels);
-  const attachedFolders = devContainer
-    ? []
-    : listedFoldersOf(input.folderHistory, name);
+  const recordedFolders = listedFoldersOf(input.folderHistory, name);
+  const bindMountOriginal =
+    devContainer && !compose ? workspaceFolderOf(container) : undefined;
   const folderRows =
-    attachedFolders.length > 1
-      ? attachedFolderRowsOf(container, attachedFolders, input)
-      : [];
+    bindMountOriginal !== undefined
+      ? recordedFolders.length > 0
+        ? recordedFolderRowsOf(
+            container,
+            recordedFolders,
+            input,
+            bindMountOriginal,
+          )
+        : []
+      : !devContainer && recordedFolders.length > 1
+        ? recordedFolderRowsOf(container, recordedFolders, input)
+        : [];
   const tokens = [
     'container',
     devContainer ? 'dev' : 'other',
     ...(STATE_TOKENS.includes(state) ? [state] : []),
     ...(own ? ['own'] : []),
-    ...(own && devContainer && !compose && input.window.folderOpen
+    ...(own &&
+    devContainer &&
+    !compose &&
+    input.window.folderOpen &&
+    folderRows.length === 0
       ? ['activeFolder']
       : []),
     ...(configured ? ['configuration'] : []),
     ...(devContainer ? [] : ['attach']),
-    ...actionTokensOf(state, own, configured && !compose),
+    ...actionTokensOf(
+      state,
+      own,
+      configured && !compose && folderRows.length === 0,
+    ),
   ];
   return {
     id: containerId,
@@ -379,6 +405,8 @@ export interface RecordedFolder {
   containerId: string;
   image: string;
   state: string;
+  /** Whether the container is a dev container, whose folder opens through its configuration and not through Attach. */
+  devContainer: boolean;
 }
 
 /** The recorded folder a command was given a row of; none for any other argument. */
@@ -399,6 +427,7 @@ export function recordedFolderOf(
         containerId: entry.containerId,
         image: entry.container.image,
         state: entry.container.state,
+        devContainer: entry.viewItem.split(' ').includes('devFolder'),
       }
     : undefined;
 }
