@@ -5,6 +5,11 @@
 - **Closing a window no longer stops a container that another window still uses.** When a window closed, Dev Containers
   compared the running containers by their short ids against the full ids the other windows had reported, so a
   container in use could look unused and be stopped. It now reads the full ids.
+- **Built-in extensions could be unreadable in a dev container whose user isn't root.** Files the VS Code Server's
+  archive marks readable only by their owner were installed readable by root alone, while the server runs as the
+  container's user. The installed server is now readable by every user, and one an earlier version installed is
+  fixed on the next connect; built-in extensions it couldn't read load once that container's VS Code Server restarts,
+  for example after the container restarts.
 
 ## 0.1.0
 
@@ -74,6 +79,8 @@ stays on your machine; the files, terminals and extensions that need to run next
 - **Closing a window can stop a container another window still uses**, for example a Compose service that another
   window uses, or the dev container an attach window is connected to. The other window disconnects; the container's
   files are kept. Fixed in 0.1.1.
+- **Built-in extensions can be unreadable in a dev container whose user isn't root**, where the VS Code Server's
+  archive marks some of their files readable only by their owner. Fixed in 0.1.1.
 - **Clone Repository in Container Volume... doesn't connect on Windows or macOS.** The clone runs, but the window never
   connects to the container. Linux works.
 - **Attach to Running Kubernetes Container... doesn't connect to clusters whose nodes run containerd**, which is most

@@ -357,11 +357,12 @@ const SIBLING_TRIES = 100;
  * have: the own sibling is removed and the tree is used.
  */
 const TREE_FUNCTIONS: readonly string[] = [
-  // An archive unpacked by root keeps the owners it names, so the tree is given to the installing user and closed to
-  // writes by any other before it is named.
+  // An archive unpacked by root keeps the owners and modes it names, so the tree is given to the installing user, closed
+  // to writes by any other and open to reads and searches by every user (the containers of the shared volume run their
+  // servers as different users) before it is named.
   'seal_tree() {',
   '  chown -R -h "$(id -u):$(id -g)" "$1" || return 1',
-  '  find "$1" ! -type l -exec chmod go-w {} + || return 1',
+  '  find "$1" ! -type l -exec chmod go-w,a+rX {} + || return 1',
   '}',
   'ensure_install_link() {',
   '  if [ -L "$INSTALL_DIR" ]; then',
