@@ -340,7 +340,7 @@ leave() {
 }
 seal_tree() {
   chown -R -h "$(id -u):$(id -g)" "$1" || return 1
-  find "$1" ! -type l -exec chmod go-w {} + || return 1
+  find "$1" ! -type l -exec chmod go-w,a+rX {} + || return 1
 }
 ensure_install_link() {
   if [ -L "$INSTALL_DIR" ]; then

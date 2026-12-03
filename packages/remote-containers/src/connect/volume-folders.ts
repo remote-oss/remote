@@ -28,7 +28,10 @@ const VOLUME_ROOT = '/vscode';
  * made the installing user's and closed to writes by any other, then each shared folder that is a link or no folder
  * is moved aside, made when missing, and given to the installing user with its mode. The commit folder is moved aside
  * under a name no install takes unless it is a folder of the installing user's, with its launcher, holding nothing of
- * another user's and nothing another user may write.
+ * another user's and nothing another user may write. A commit folder that stays is made readable by every user in place
+ * (read on every entry, search on every folder, execute where the archive gave any execute bit), which repairs a tree an
+ * earlier version sealed without it. The tree's `extensions` folder then gets a new modification time, which is what makes
+ * the server drop the scan of its built-in extensions that it made while their manifests were unreadable.
  */
 export const VOLUME_FOLDERS_SCRIPT = [
   'set -u',
@@ -94,6 +97,12 @@ export const VOLUME_FOLDERS_SCRIPT = [
   '  if output=$(mv -- "$SHARED_TREE" "${SHARED_TREE}_replaced.$$" 2>&1); then',
   '    movedAside="$movedAside $SHARED_TREE"',
   '  else',
+  '    fail "$SHARED_TREE" "$output"',
+  '  fi',
+  'fi',
+  'if [ "$status" = Ok ] && [ -d "$SHARED_TREE" ] &&',
+  '  [ -n "$(find "$SHARED_TREE" ! -type l \\( ! -perm -004 -o -type d ! -perm -001 \\) 2>/dev/null | head -n 1)" ]; then',
+  '  if ! output=$( { find "$SHARED_TREE" ! -type l -exec chmod a+rX {} + && touch -c "$SHARED_TREE/extensions"; } 2>&1); then',
   '    fail "$SHARED_TREE" "$output"',
   '  fi',
   'fi',
