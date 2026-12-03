@@ -35,8 +35,13 @@ const SETUP_CALLS = [
 describe('the setup of a window whose docker is the folder’s wrapper, with no docker on its PATH (card #3798, F-0201 AC-37)', function () {
   this.timeout(600_000);
 
-  it('F-0201 AC-37 (c37-setup-wrapped): with tools/dk as the dockerPath and no docker on the PATH, the volume, the CLI’s queries, the container, its inspect and the server’s exec all go through the wrapper, and the log names no program that was not found', async () => {
-    // The editor was started with an empty PATH; this process needs docker to find the program and to clean up.
+  it('F-0201 AC-37 (c37-setup-wrapped): with tools/dk as the dockerPath and no docker on the PATH, the volume, the CLI’s queries, the container, its inspect and the server’s exec all go through the wrapper, and the log names no program that was not found', async function () {
+    // Windows starts no script without a shell, so the recorded calls are proved on Linux and macOS
+    // (reading-2828-dockerpath-windows).
+    if (process.platform === 'win32') {
+      this.skip();
+    }
+    // The editor was started with a PATH that has no docker (the launch's own folder); this process needs docker to find the program and to clean up.
     process.env.PATH = '/usr/bin:/bin';
     const calls = path.join(variable('HARNESS_RUN_FOLDER'), 'c37-setup-calls');
     const folder = devContainerFolder('c37-setup-wrapped', {
