@@ -24,6 +24,7 @@ import {
   startRunRegistry,
   SYSTEM_CLOCK,
 } from './acceptance-registry.ts';
+import {type RunCluster, startRunCluster} from './acceptance-kubernetes.ts';
 import {
   MINIROOTFS,
   prepareRunDistros,
@@ -420,6 +421,12 @@ export interface HarnessDependencies {
   startAgent: (socket: string) => Started;
   /** Starts the run's registry for a launch that asks for one; the VSCodium run only. */
   startRegistry: (runId: string) => Promise<RunRegistry>;
+  /** Starts the run's Kubernetes cluster for a launch that asks for one, its pod on the run's dev container image. */
+  startCluster: (
+    runId: string,
+    runFolder: string,
+    image: string | undefined,
+  ) => Promise<RunCluster>;
   /** Imports the run's own WSL distros for a launch that asks for them, on a Windows client only. */
   prepareWslDistros: (
     runId: string,
@@ -1504,6 +1511,14 @@ async function prepare(
     : undefined;
   if (registry !== undefined) {
     stops.push(() => registry.stop());
+  }
+  const cluster = chosen.some(launch => launch.kubernetes === true)
+    ? await step('the Kubernetes cluster', () =>
+        dependencies.startCluster(runId, runFolder, devContainerImage),
+      )
+    : undefined;
+  if (cluster !== undefined) {
+    stops.push(() => cluster.stop());
   }
   const wslDistros = chosen.some(launch => launch.wslDistros === true)
     ? await step('the WSL distributions', () =>
@@ -3194,6 +3209,19 @@ if (isMainModule(import.meta.url)) {
           ),
         startRegistry: runId =>
           startRunRegistry(runCommand, SYSTEM_CLOCK, runId),
+        startCluster: (runId, runFolder, image) =>
+          startRunCluster(runCommand, downloadWithRetry, {
+            runId,
+            runFolder,
+            cacheFolder: path.join(
+              REPOSITORY_ROOT,
+              '.vscode-test',
+              'downloads',
+              'kubernetes',
+            ),
+            image,
+            machine: `${process.platform}-${process.arch}`,
+          }),
         prepareTemplates: (root, runFolder, address, devContainerImage) =>
           prepareRunTemplates(
             runCommand,
