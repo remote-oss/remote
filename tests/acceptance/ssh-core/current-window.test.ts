@@ -1,5 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
-import {execFile} from 'node:child_process';
+import {execFile, spawn} from 'node:child_process';
 import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
@@ -47,9 +47,9 @@ import {
 } from '../windows/renderer.ts';
 import {PLATFORMS} from '../windows/tunnel-support.ts';
 
-/** The command that reloads the window it runs in onto a picked host. */
 const execFileAsync = promisify(execFile);
 
+/** The command that reloads the window it runs in onto a picked host. */
 const SWITCH = 'opensshremotes.openEmptyWindowInCurrentWindow';
 
 /** The folder `name` of the launch's run, made. */
@@ -920,6 +920,27 @@ describe('the held check scoped to the run’s own user (harness)', function () 
   it('harness (c3314-held-foreign): a sleep 3600 of another user on the runner does not hold the held check', async () => {
     await closeAllButLocal();
     const baseline = await stillHeld();
+    const own = spawn('sleep', ['3600'], {stdio: 'ignore'});
+    const ownPid = own.pid;
+    if (ownPid === undefined) {
+      throw new Error('the run’s own sleep has no process id');
+    }
+    let ownHeld: boolean;
+    try {
+      await waitFor(
+        'the run’s own sleep to show to the unscoped pgrep',
+        async () => (await unscopedHeldIds()).includes(ownPid),
+        10_000,
+      );
+      ownHeld = await stillHeld();
+    } finally {
+      own.kill('SIGKILL');
+      await waitFor(
+        'the run’s own sleep to be gone',
+        async () => !(await unscopedHeldIds()).includes(ownPid),
+        10_000,
+      );
+    }
     const foreignPid = await startForeignSleep();
     try {
       await waitFor(
@@ -928,9 +949,10 @@ describe('the held check scoped to the run’s own user (harness)', function () 
         10_000,
       );
       const held = await stillHeld();
+      const foreignSeen = (await unscopedHeldIds()).includes(foreignPid);
       deepStrictEqual(
-        [baseline, (await unscopedHeldIds()).includes(foreignPid), held],
-        [false, true, false],
+        [baseline, ownHeld, foreignSeen, held],
+        [false, true, true, false],
       );
     } finally {
       await execFileAsync('sudo', [
