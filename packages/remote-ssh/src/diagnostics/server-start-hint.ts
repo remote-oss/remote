@@ -1,6 +1,6 @@
 /**
  * @fileoverview The error hint of a server that failed to start: that it did, with STR:S135 as its message and its
- * details and no mitigation, which the reference's record gives it for a failed start.
+ * details and no mitigation.
  */
 
 import type {FailureHint} from 'lib-ssh';
