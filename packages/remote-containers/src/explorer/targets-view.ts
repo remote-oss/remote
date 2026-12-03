@@ -191,7 +191,8 @@ export function engineOfWindow(
   >,
   held: HeldConnection | undefined,
 ): EngineHost | undefined {
-  if (held !== undefined) {
+  // A pod window holds no Docker connection: its engine is kubectl, so the views read the local engine.
+  if (held !== undefined && held.podWindow !== true) {
     return held.engine;
   }
   const executable = executableOf(
