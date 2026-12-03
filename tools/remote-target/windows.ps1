@@ -436,6 +436,11 @@ function Get-ConsoleSession {
   if ($null -ne $line -and $line -match "\s+console\s+(\d+)\s+(\S+)") { "$($Matches[1]) $($Matches[2])" } else { 'none' }
 }
 
+# Text fit to quote in public: the machine's name and any IPv4 address masked.
+function Get-PublicText([string]$Text) {
+  ($Text -replace [regex]::Escape($env:COMPUTERNAME), '<computer name>') -replace '\b\d{1,3}(\.\d{1,3}){3}\b', '<address>'
+}
+
 function Write-Fidelity([string]$Address) {
   $windows = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
   # The desktop as the hosted windows-2025 runner has it: 1024x768 at 96 DPI. A difference is printed, not refused, since
@@ -447,7 +452,7 @@ function Write-Fidelity([string]$Address) {
   $video = try { @(Get-CimInstance Win32_VideoController -ErrorAction Stop | ForEach-Object { "$($_.CurrentHorizontalResolution)x$($_.CurrentVerticalResolution)" }) -join ', ' } catch { "unread ($($_.Exception.Message.Trim()))" }
   $desktop = "$($screen.Bounds.Width)x$($screen.Bounds.Height), working area $($screen.WorkingArea.Width)x$($screen.WorkingArea.Height), system DPI $systemDpi"
   $hosted = if ($screen.Bounds.Width -eq 1024 -and $screen.Bounds.Height -eq 768 -and $systemDpi -eq 96) { 'as the hosted runner' } else { 'differs from the hosted runner, 1024x768 at 96 DPI' }
-  $image = if ($ImageVersionFile -ne '' -and (Test-Path $ImageVersionFile)) { "$(Get-Content $ImageVersionFile -Raw)".Trim() } else { 'none (no image-version file)' }
+  $image = if ($ImageVersionFile -ne '' -and (Test-Path $ImageVersionFile)) { Get-PublicText ((Get-Content $ImageVersionFile | Where-Object { $_.Trim() -ne '' } | ForEach-Object { $_.Trim() }) -join ' / ') } else { 'none (no image-version file)' }
   $rootfs = Join-Path $Bundle $RootfsFile
   $release = (& wsl.exe -d $DistroName --exec cat /etc/lsb-release 2>$null | Where-Object { $_ -like 'DISTRIB_DESCRIPTION=*' }) -replace '^DISTRIB_DESCRIPTION=', '' -replace '"', ''
   $packages = (& wsl.exe -d $DistroName --exec dpkg-query -W -f '${Package} ${Version}, ' docker.io containerd runc docker-buildx 2>$null) -join ''
@@ -587,7 +592,7 @@ function Invoke-TaskPhase {
     }
     if ($standInAddress -notmatch '^tcp://127\.0\.0\.1:\d+$') { throw "no stand-in address in $addressFile`: '$standInAddress' (the stand-in exited: $($standIn.HasExited))" }
     $env:DOCKER_HOST = $standInAddress
-    Add-Console "the engine stand-in: $standInAddress, in front of tcp://${address}:2375"
+    Add-Console "the engine stand-in: $standInAddress, in front of the distro's engine on its private address"
     Write-Fidelity $address
     Set-Location $Clone
     if ((Invoke-Logged pnpm.cmd @('install', '--frozen-lockfile')) -ne 0) { throw 'pnpm install failed' }
