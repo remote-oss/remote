@@ -201,6 +201,7 @@ import {
   storedHistoryOf,
   storeHistory,
   withFolderRemoved,
+  withWindowFolders,
 } from './attach/folder-history.ts';
 import {attachPicked, recordAttachPick} from './attach/pick-record.ts';
 import {
@@ -3019,6 +3020,35 @@ export async function activate(
             logger,
           })
         : undefined;
+    /** Records the folders of this window in the history of its attached container, and shows them in the view. */
+    async function recordAttachedFolders(): Promise<void> {
+      const attached = windowTarget.attached();
+      if (attached === undefined) {
+        return;
+      }
+      const history = storedHistoryOf(context.globalState);
+      const next = withWindowFolders(
+        history,
+        attached.name,
+        (vscode.workspace.workspaceFolders ?? []).map(
+          folder => folder.uri.path,
+        ),
+      );
+      if (JSON.stringify(next) !== JSON.stringify(history)) {
+        await storeHistory(context.globalState, next);
+        await targetsView?.refresh();
+      }
+    }
+    context.subscriptions.push(
+      {
+        dispose: connector.onHeldChanged(() => {
+          void recordAttachedFolders();
+        }),
+      },
+      vscode.workspace.onDidChangeWorkspaceFolders(() => {
+        void recordAttachedFolders();
+      }),
+    );
     if (configWatch !== undefined) {
       const stopListening = connector.onHeldChanged(() => {
         const held = connector.heldConnection();

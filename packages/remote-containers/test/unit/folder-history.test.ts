@@ -8,6 +8,7 @@ import {
   withFolderClosed,
   withFolderOpened,
   withFolderRemoved,
+  withWindowFolders,
 } from '../../src/attach/folder-history.ts';
 import {mementoOf} from './memento.fixture.ts';
 
@@ -96,6 +97,27 @@ describe('the folder history of attached containers (card containers-165, F-0901
         {},
         {},
         {'/ok': {folders: ['/a'], active: undefined}},
+      ],
+    );
+  });
+  it('F-0901 AC-20, F-0902 AC-21 (c165-window): a window with folders records them with its first as the active one, a window that opens another keeps the first as recent, and one with none leaves them with none active', () => {
+    const first = withWindowFolders({}, '/web', ['/work/a', '/work/b']);
+    const second = withWindowFolders(first, '/web', ['/work/c']);
+    const none = withWindowFolders(second, '/web', []);
+    deepStrictEqual(
+      [
+        first['/web'],
+        listedFoldersOf(second, '/web'),
+        second['/web']?.active,
+        none['/web'],
+        withWindowFolders({}, '/db', []),
+      ],
+      [
+        {folders: ['/work/a', '/work/b'], active: '/work/a'},
+        ['/work/c', '/work/a', '/work/b'],
+        '/work/c',
+        {folders: ['/work/c', '/work/a', '/work/b'], active: undefined},
+        {},
       ],
     );
   });

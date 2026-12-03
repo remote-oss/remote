@@ -131,6 +131,25 @@ export function withFolderRemoved(
       };
 }
 
+/**
+ * `history` with the folders a window of container `name` has open: they are opened last to first, so that the first
+ * is the most recent and the active one; a window with no folder leaves the folders it had and none active.
+ */
+export function withWindowFolders(
+  history: FolderHistory,
+  name: string,
+  folders: readonly string[],
+): FolderHistory {
+  return folders.length === 0
+    ? withFolderClosed(history, name)
+    : folders
+        .toReversed()
+        .reduce(
+          (changed, folder) => withFolderOpened(changed, name, folder),
+          history,
+        );
+}
+
 /** The history the profile keeps. */
 export function storedHistoryOf(memento: IntentMemento): FolderHistory {
   return historyOf(memento.get(FOLDER_HISTORY_KEY));
