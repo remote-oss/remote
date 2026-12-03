@@ -1250,6 +1250,9 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
         .filter(line => line !== '');
       const commits = [];
       for (const platform of platforms) {
+        console.log(
+          `AC35-LISTING ${platform}: ${await docker('exec', alpineOpen.containerId, 'ls', '-la', `${binFolder}/${platform}`)}`,
+        );
         commits.push(
           (
             await docker(
