@@ -1,5 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
-import {chmodSync, readFileSync, writeFileSync} from 'node:fs';
+import {readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {
   closeWindow,
@@ -35,6 +35,7 @@ import {
   waitForQuickPick,
 } from '../windows/renderer.ts';
 import {activations} from '../windows/folder-windows.ts';
+import {writeAccessOf} from '../windows/write-access.ts';
 import {
   ADD_ITEM,
   ALPINE_OPTION,
@@ -598,8 +599,9 @@ describe('F-0801 the command, its progress and its rows (card coverage-72)', fun
     ] as const;
     for (const [name, contents] of cases) {
       await withWindow(name, contents, async (window, folder) => {
+        const access = writeAccessOf(folder);
         if (name === 'c72-no-readonly') {
-          chmodSync(folder, 0o555);
+          access.deny();
         }
         try {
           await startCommand(window);
@@ -612,7 +614,9 @@ describe('F-0801 the command, its progress and its rows (card coverage-72)', fun
           }
           await closeScreen(window);
         } finally {
-          chmodSync(folder, 0o755);
+          if (name === 'c72-no-readonly') {
+            access.allow();
+          }
         }
       });
     }
