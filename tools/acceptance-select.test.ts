@@ -205,6 +205,7 @@ describe('acceptance-select', () => {
         'tools/build.test.ts',
         'tools/acceptance-select.ts',
         'tools/acceptance-reach.ts',
+        'tools/acceptance-plan.ts',
       ),
       [],
     );
