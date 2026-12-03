@@ -922,7 +922,7 @@ describe('the attached containers in the view (card containers-165)', () => {
     );
   });
 
-  it('F-0901 AC-12, AC-13, F-0902 AC-10 (c165-children): two recorded folders make a parent row with a child for each, the active one first with the active icon and only the open actions, and the recent ones with the actions to open and remove them', () => {
+  it('F-0901 AC-12, AC-13, F-0902 AC-10, AC-19, AC-20 (c165-children): two recorded folders make a parent row with a child for each, the active one first with the active icon and only the open actions, and the recent ones with the actions to open and remove them', () => {
     const plain = container({name: 'webapp', image: 'node:20'});
     const input = inputOf([plain], {
       window: {
@@ -949,7 +949,7 @@ describe('the attached containers in the view (card containers-165)', () => {
         ]),
       ],
       [
-        false,
+        true,
         [
           ['b', 'folderActive', 'Active Folder b', 'folder own activeFolder'],
           ['a', 'folder', 'a', 'folder openFolder removeFolder'],
