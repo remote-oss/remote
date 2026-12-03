@@ -76,6 +76,9 @@ function openPasswordWindow(label: string): Promise<string> {
 }
 
 /** The password prompt of the install terminal of the password account. */
+/** The host indicator of a window connected to the password host. */
+const CONNECTED_INDICATOR = 'SSH: password';
+
 const PASSWORD_PROMPT = "harness-pw@127.0.0.1's password:";
 
 /** The password prompt of the install terminal of the password-only account. */
@@ -439,19 +442,23 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
       await openPasswordWindow(name);
       await untilPrompt(name, PASSWORD_PROMPT);
       await typeInTerminal(name, `${hostPassword()}\n`);
+      // The resolver's authority file exists before the connection does, so the wait is for the connected indicator.
       await waitFor(
-        'the window to connect',
-        async () => (await windowState(name)).remoteName === 'ssh-remote',
+        'the indicator to read that the window is connected',
+        async () =>
+          (await windowState(name)).remoteName === 'ssh-remote' &&
+          (await statusBarText(name, 'status.host')) === CONNECTED_INDICATOR,
         120_000,
       );
-      const connected = await statusBarText(name, 'status.host');
+      const before = await terminalNames(name);
       const killedAt = Date.now();
       // The kill goes through the window's own command: the palette's Enter ran the command that kills the terminal of
       // the editor area, which killed nothing, and the prompt the old terminal's text still held let the row pass.
       await inWindow(name, 'workbench.action.terminal.kill');
       await waitFor(
         'the indicator to leave its connected form',
-        async () => (await statusBarText(name, 'status.host')) !== connected,
+        async () =>
+          (await statusBarText(name, 'status.host')) !== CONNECTED_INDICATOR,
         30_000,
       );
       // Names cannot tell a new install terminal from the old one: a terminal listed after the kill that was not opened
@@ -460,8 +467,8 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
         event => event.event === 'terminalOpened' && event.time > killedAt,
       ).length;
       deepStrictEqual(
-        Math.max(0, (await terminalNames(name)).length - openedAfter),
-        0,
+        [before, Math.max(0, (await terminalNames(name)).length - openedAfter)],
+        [['install'], 0],
       );
     } finally {
       await closeIfOpen(name);
