@@ -4,6 +4,8 @@ import path from 'node:path';
 import {
   closeWindow,
   connectedToContainer,
+  containersLog,
+  containersLogSince,
   devContainerFolder,
   devContainersOf,
   reopenInContainer,
@@ -267,19 +269,28 @@ async function unpausedAll(folder: string): Promise<void> {
 describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', function () {
   this.timeout(900_000);
 
-  it('F-0409 AC-24 (c70-duplicates): of two containers with the same labels the newer one is started and used, both when both are exited and when the older one runs; the other is left as it was', async () => {
+  it('F-0409 AC-24 (c70-duplicates): of two containers with the same labels the newer one is started and used, when both are exited, when the older one runs and when the older one is paused; the other is left as it was, and the container the extension chose is the one the CLI used', async () => {
+    // The newer one wins whatever the older one's run state (BR-3), so a paused older one is no paused error.
     const outcomes: unknown[] = [];
-    for (const olderRunning of [false, true]) {
-      const base = `c70-dup-${olderRunning ? 'running' : 'exited'}`;
+    for (const olderState of ['exited', 'running', 'paused'] as const) {
+      const base = `c70-dup-${olderState}`;
       const folder = devContainerFolder(base, {
         name: 'Duplicates',
         shutdownAction: 'none',
       });
       try {
-        const older = await labelled(folder, `${base}-older`, olderRunning);
+        const older = await labelled(
+          folder,
+          `${base}-older`,
+          olderState !== 'exited',
+        );
+        if (olderState === 'paused') {
+          await docker('pause', older);
+        }
         await new Promise(resolve => setTimeout(resolve, 1500));
         const newer = await labelled(folder, `${base}-newer`, false);
         const olderStarted = await startedAtOf(older);
+        const mark = containersLog().length;
         const name = await openFolderWindow(folder);
         await reopenInContainer(name);
         outcomes.push({
@@ -287,26 +298,26 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
           older: await stateOf(older),
           olderUntouched: (await startedAtOf(older)) === olderStarted,
           title: await windowTitle(name),
+          otherChosen: containersLogSince(mark).filter(line =>
+            / where \S+ was chosen$/u.test(line),
+          ),
         });
         await closeWindow(name);
       } finally {
+        await unpaused(runScopedName(`${base}-older`));
         await removeContainers(folder);
       }
     }
-    deepStrictEqual(outcomes, [
-      {
+    deepStrictEqual(
+      outcomes,
+      (['exited', 'running', 'paused'] as const).map(olderState => ({
         newer: 'running',
-        older: 'exited',
+        older: olderState,
         olderUntouched: true,
-        title: '[c70-dup-exited [Dev Container: Duplicates]]',
-      },
-      {
-        newer: 'running',
-        older: 'running',
-        olderUntouched: true,
-        title: '[c70-dup-running [Dev Container: Duplicates]]',
-      },
-    ]);
+        title: `[c70-dup-${olderState} [Dev Container: Duplicates]]`,
+        otherChosen: [],
+      })),
+    );
   });
 
   it('F-0409 AC-39 (c70-no-docker): with Docker unreachable and the folder’s container exited, connecting shows F-0202’s dialog with Show Log primary, creates no container and leaves the existing one exited', async () => {

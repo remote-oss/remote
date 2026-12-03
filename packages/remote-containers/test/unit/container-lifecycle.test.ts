@@ -39,6 +39,7 @@ import {
   idLabels,
   labelsDiscoveryArguments,
   legacyDiscoveryArguments,
+  formerVolumeIdLabels,
   volumeIdLabels,
   legacyIdLabels,
 } from '../../src/lifecycle/labels.ts';
@@ -599,7 +600,7 @@ describe('containerLifecycleOf', () => {
     });
   });
 
-  it('F-0408 AC-14: the configuration and the merged configuration that up gave come out with the ready container, and none when up gave none', async () => {
+  it('the configuration and the merged configuration that up gave come out with the ready container, and none when up gave none', async () => {
     const withConfiguration = fakeBridge();
     withConfiguration.upResult = {
       ...UP,
@@ -2863,12 +2864,17 @@ describe('containerLifecycleOf', () => {
 
 describe('the container of a clone in a volume (card containers-151)', () => {
   const VOLUME_CONFIG = '/workspaces/r/.devcontainer/devcontainer.json';
-  const VOLUME_LABELS = volumeIdLabels({
+  const VOLUME_IDENTITY = {
     repositoryPath: 'https://github.com/o/r',
     volumeName: 'r-1',
     folder: 'r',
     configFile: VOLUME_CONFIG,
-  });
+  };
+  const VOLUME_LABELS = volumeIdLabels(
+    VOLUME_IDENTITY,
+    `file://${VOLUME_CONFIG}`,
+  );
+  const FORMER_LABELS = formerVolumeIdLabels(VOLUME_IDENTITY);
   const VOLUME_LISTING = labelsDiscoveryArguments(VOLUME_LABELS).join(' ');
   const VOLUME_REQUEST: ContainerRequest = {
     ...REQUEST,
@@ -2924,6 +2930,35 @@ describe('the container of a clone in a volume (card containers-151)', () => {
       [false, NEW, VOLUME_LABELS],
     );
   });
+  it('F-0302 AC-16: a 0.1.0 volume container labelled with the plain path is found and reused, and up is given its own labels', async () => {
+    const formerListing = labelsDiscoveryArguments(FORMER_LABELS).join(' ');
+    const labels = Object.fromEntries(
+      FORMER_LABELS.map(label => label.split('=', 2)),
+    ) as Record<string, string>;
+    const engine = scriptedEngine({
+      [VOLUME_LISTING]: [ran('')],
+      [formerListing]: [ran(`${NEW}\n`)],
+      [`inspect --type container ${NEW}`]: [
+        ran(inspected([[NEW, 'exited']], false, labels)),
+      ],
+    });
+    const result = await prepared(
+      engine,
+      fakeBridge(),
+      new AbortController().signal,
+      {...VOLUME_REQUEST, formerIdLabels: FORMER_LABELS},
+    );
+    deepStrictEqual(
+      [
+        queriesOf(engine),
+        result.outcome.kind === 'ready' && result.outcome.created,
+        result.outcome.kind === 'ready' && result.outcome.containerId,
+        targetIdLabels(result),
+      ],
+      [[VOLUME_LISTING, formerListing], false, NEW, FORMER_LABELS],
+    );
+  });
+
   it('F-0701, ADR-0009: the background run goes to its own bridge with its own target, and its end is told once', async () => {
     const upBridge = fakeBridge();
     const backgroundBridge = fakeBridge();
