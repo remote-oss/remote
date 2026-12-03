@@ -34,6 +34,7 @@ import {
   withRunTokens,
 } from './acceptance-launches.ts';
 import {chosenLaunches} from './acceptance.ts';
+import {browserFolderOf, withBrowserStandIn} from './browser-stand-in.ts';
 import {HOST_EPHEMERAL_RANGE} from './acceptance-run.ts';
 import {UPDATE_SERVICE_NAME} from './acceptance-downloads.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
@@ -238,6 +239,75 @@ describe('the launches of the VSCodium run', () => {
         settingsOfLaunch(own)['terminal.integrated.gpuAcceleration'],
       ],
       [0, 'on'],
+    );
+  });
+
+  it('#3545: on macOS and Windows every launch has the recording browser named as the editor’s external browser, unless its own settings name another; on Linux none has the key', () => {
+    const launches = launchesOf(REPOSITORY_ROOT);
+    const first = launches[0];
+    if (first === undefined) {
+      throw new Error('the table has no launch');
+    }
+    const own: Launch = {
+      ...first,
+      settings: {'workbench.externalBrowser': 'chrome'},
+    };
+    deepStrictEqual(
+      [
+        launches.filter(
+          launch =>
+            settingsOfLaunch(launch, 'darwin')['workbench.externalBrowser'] !==
+              'acceptance-browser' &&
+            launch.settings?.['workbench.externalBrowser'] === undefined,
+        ).length,
+        settingsOfLaunch(own, 'darwin')['workbench.externalBrowser'],
+        launches.filter(
+          launch =>
+            settingsOfLaunch(launch, 'win32')['workbench.externalBrowser'] !==
+              'acceptance-browser' &&
+            launch.settings?.['workbench.externalBrowser'] === undefined,
+        ).length,
+        launches.filter(
+          launch =>
+            settingsOfLaunch(launch, 'linux')['workbench.externalBrowser'] !==
+            undefined,
+        ).length,
+      ],
+      [0, 'chrome', 0, 0],
+    );
+  });
+
+  it('#3545: a launch that puts folders of its own first on its PATH keeps them first, the recording browser after them and before the run’s search path', () => {
+    const search = '/usr/bin';
+    const folder = browserFolderOf('/run');
+    const launches = launchesOf(REPOSITORY_ROOT).filter(
+      launch => launch.environment?.PATH !== undefined,
+    );
+    const broken = launches.flatMap(launch => {
+      const own = withRunTokens(launch.environment, '/run', search)?.PATH ?? '';
+      const entries = own
+        .split(path.delimiter)
+        .filter(entry => entry !== search);
+      const made =
+        withBrowserStandIn(
+          withRunTokens(launch.environment, '/run', search),
+          '/run',
+          search,
+        ).PATH?.split(path.delimiter) ?? [];
+      const expected = entries.includes(folder)
+        ? entries
+        : [...entries, folder];
+      return made.slice(0, expected.length).join('|') === expected.join('|')
+        ? []
+        : [launch.label];
+    });
+    deepStrictEqual(
+      [
+        launches.length > 5,
+        launches.some(launch => launch.label === 'containers-ports'),
+        broken,
+      ],
+      [true, true, []],
     );
   });
 
