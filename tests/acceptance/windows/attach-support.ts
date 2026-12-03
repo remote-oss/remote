@@ -139,10 +139,17 @@ export function attachFileOf(name: string): string {
  * Picks the container `name` in the attach picker of window `local`, and gives the new window once it is attached. A
  * window is new when its name is among the open windows now and was not before: a closed window's name may come back.
  */
-export async function attachedWindow(name: string): Promise<string> {
+export function attachedWindow(name: string): Promise<string> {
+  return attachedAfter(() => pickedContainer(`/${name}`));
+}
+
+/** Runs `attach`, which starts an attach from window `local`, and gives the new window once it is attached. */
+export async function attachedAfter(
+  attach: () => Promise<void>,
+): Promise<string> {
   const before = openWindowNames();
   const mark = containersLog().length;
-  await pickedContainer(`/${name}`);
+  await attach();
   await waitFor(
     'a new window',
     () =>

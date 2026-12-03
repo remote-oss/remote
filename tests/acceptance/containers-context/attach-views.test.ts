@@ -2,6 +2,7 @@ import {deepStrictEqual} from 'node:assert';
 import {mkdirSync, rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {
+  attachedAfter,
   attachedWindow,
   attachFileOf,
   docker,
@@ -335,6 +336,27 @@ describe('The views of attached containers (card containers-165, #2032)', functi
       );
     } finally {
       await removeGroup('closed');
+    }
+  });
+
+  it('F-0902 AC-33 (c165-exited): Attach in New Window on the row of an exited container starts it first and opens the attached window', async () => {
+    const name = 'c165-exited';
+    try {
+      await listed(name, 'exited');
+      await docker('stop', name);
+      await rowsOfOpenedView('local', shown =>
+        shown.some(each => each.label === imageLabel()),
+      );
+      const attached = await attachedAfter(() =>
+        rowMenuAction('local', VIEW, imageLabel(), 'Attach in New Window'),
+      );
+      windows.push(attached);
+      deepStrictEqual(
+        await docker('inspect', '-f', '{{.State.Running}}', name),
+        'true',
+      );
+    } finally {
+      await removeGroup('exited');
     }
   });
 });
