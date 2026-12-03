@@ -128,38 +128,31 @@ describe('The views of attached containers (card containers-165, #2032)', functi
     }
   });
 
-  it('F-0901 AC-33 (c165-folder): when a folder is opened in the zero-folder attached window the row moves from Other Containers to Dev Containers in another window, with the same label, icon, tooltip, actions and menu', async () => {
+  it('F-0901 AC-33 (c165-folder): when a folder is opened in the zero-folder attached window the row moves from Other Containers to Dev Containers in another window, with the same label, description, icon, tooltip, actions and menu (the attached window’s own row after the folder opens is not asserted: the window reloads its extension host)', async () => {
     const name = 'c165-folder';
     try {
       await listed(name, 'folder');
       const attached = await attachedWindow(name);
       windows.push(attached);
-      async function appearance(window: string): Promise<unknown[]> {
+      async function appearance(): Promise<unknown[]> {
         const shownRow = (
-          await rowsOfOpenedView(window, shown =>
-            shown.some(
-              each =>
-                each.label === imageLabel() &&
-                (window === 'local' || each.icon === 'vm-active.svg'),
-            ),
+          await rowsOfOpenedView('local', shown =>
+            shown.some(each => each.label === imageLabel()),
           )
         ).find(each => each.label === imageLabel());
         return [
           shownRow?.label,
           shownRow?.description,
           shownRow?.icon,
-          await rowTooltip(window, VIEW, imageLabel()),
-          await rowInlineActions(window, VIEW, imageLabel()),
-          await menuOf(imageLabel(), window),
+          await rowTooltip('local', VIEW, imageLabel()),
+          await rowInlineActions('local', VIEW, imageLabel()),
+          await menuOf(imageLabel()),
         ];
       }
       const before = await rowsOfOpenedView('local', shown =>
         shown.some(each => each.label === imageLabel()),
       );
-      const beforeAppearance = [
-        await appearance('local'),
-        await appearance(attached),
-      ];
+      const beforeAppearance = await appearance();
       await inWindow(
         attached,
         'acceptance.agent.updateWorkspaceFolders',
@@ -176,7 +169,7 @@ describe('The views of attached containers (card containers-165, #2032)', functi
         [
           underDevContainers(before, imageLabel()),
           underDevContainers(after, imageLabel()),
-          [await appearance('local'), await appearance(attached)],
+          await appearance(),
         ],
         [false, true, beforeAppearance],
       );
