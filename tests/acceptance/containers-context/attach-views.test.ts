@@ -34,6 +34,7 @@ import {
   rowInlineActions,
   remoteExplorerSections,
   rowMenuAction,
+  rowTooltip,
   type RowDetails,
   type ViewRow,
   viewRows,
@@ -106,15 +107,18 @@ describe('The views of attached containers (card containers-165, #2032)', functi
       deepStrictEqual(
         [
           underDevContainers(rows, imageLabel()),
+          rows.findIndex(each => each.label === 'Other Containers') <
+            rows.findIndex(each => each.label === imageLabel()),
           own?.description,
-          own?.ariaLabel.startsWith(`${imageLabel()} (${name}) Connected`),
+          await rowTooltip(attached, VIEW, imageLabel()),
           await rowInlineActions(attached, VIEW, imageLabel()),
           await menuOf(imageLabel(), attached),
         ],
         [
           false,
-          name,
           true,
+          name,
+          `${imageLabel()} (${name}) Connected`,
           ATTACH_ITEMS,
           [...ATTACH_ITEMS, 'Show Details', 'Inspect', 'Show Container Log'],
         ],
@@ -209,6 +213,12 @@ describe('The views of attached containers (card containers-165, #2032)', functi
         inVar.find(each => each.label === 'tmp')?.icon,
         await menuOf('var', varWindow),
       ];
+      const containerBefore = await docker(
+        'inspect',
+        '-f',
+        '{{.Id}} {{.State.Running}}',
+        name,
+      );
       for (const window of windows.splice(0)) {
         await closeWindow(window);
       }
@@ -223,7 +233,9 @@ describe('The views of attached containers (card containers-165, #2032)', functi
           activeInVar,
           await dialogOf('local'),
           afterRemoval.some(each => each.label === 'var'),
-          (await menuOf(imageLabel())).slice(0, 2),
+          await menuOf(imageLabel()),
+          containerBefore ===
+            (await docker('inspect', '-f', '{{.Id}} {{.State.Running}}', name)),
         ],
         [
           true,
@@ -235,11 +247,43 @@ describe('The views of attached containers (card containers-165, #2032)', functi
           ['folder-active.svg', 'folder', ['Close Workspace']],
           undefined,
           false,
-          ATTACH_ITEMS,
+          [],
+          true,
         ],
       );
     } finally {
       await removeGroup('children');
+    }
+  });
+
+  it('F-0901 AC-13 (c165-order): three folders opened in sequence are listed newest first', async () => {
+    const name = 'c165-order';
+    try {
+      await listed(name, 'order');
+      files.push(attachFileOf(name));
+      for (const folder of ['/tmp', '/var', '/usr']) {
+        openingFolder(name, folder);
+        windows.push(await attachedWindow(name));
+      }
+      await rowsOfOpenedView('local', shown =>
+        shown.some(
+          each => each.label === imageLabel() && each.expanded !== undefined,
+        ),
+      );
+      await expandedRow('local', VIEW, imageLabel());
+      const rows = await rowsOfOpenedView('local', shown =>
+        ['usr', 'var', 'tmp'].every(label =>
+          shown.some(each => each.label === label),
+        ),
+      );
+      deepStrictEqual(
+        rows
+          .map(each => each.label)
+          .filter(label => ['usr', 'var', 'tmp'].includes(label)),
+        ['usr', 'var', 'tmp'],
+      );
+    } finally {
+      await removeGroup('order');
     }
   });
 

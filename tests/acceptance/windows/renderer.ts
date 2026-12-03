@@ -1304,6 +1304,22 @@ export async function actionTooltip(
   return text;
 }
 
+/** The text of the hover of the row labelled `rowLabel` of view `viewName` in window `name`, which the row's tooltip draws. */
+export async function rowTooltip(
+  name: string,
+  viewName: string,
+  rowLabel: string,
+): Promise<string> {
+  await hoverRow(name, viewName, rowLabel);
+  await new Promise(resolve => setTimeout(resolve, 2_000));
+  const text = await evaluate<string>(
+    name,
+    "document.querySelector('.monaco-hover .monaco-hover-content')?.textContent ?? ''",
+  );
+  await hoverRow(name, viewName, undefined);
+  return text;
+}
+
 /**
  * The titles of the inline actions of the one row labelled `rowLabel` in view `viewName` of window `name` that are
  * drawn now, in the order shown: the row's actions stay out of sight until it is hovered, focused or selected. It waits
