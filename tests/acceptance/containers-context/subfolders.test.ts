@@ -255,7 +255,7 @@ describe('the sub-folders of a bind-mount dev container in the view (card #3894)
     }
   });
 
-  it('F-0902 AC-23 (c3848-own-single): the row of the container a window of one folder is connected to offers no Stop Container, whichever window reads it', async () => {
+  it('F-0902 AC-23 (c3848-own-single): the row of the container a window of one folder is connected to offers no Stop Container and no Remove Container in the own menu of that window', async () => {
     const folder = devContainerFolder('c3848-own', {name: 'Own'});
     const window = await openFolderWindow(folder);
     try {
