@@ -450,6 +450,7 @@ describe('Clean Up Dev Containers and Dev Volumes (card containers-168)', functi
       return name;
     }
     const windows = await labelled('c168-windows', {
+      // windows-form: the label a Windows client wrote, which the row reads on every host
       'devcontainer.local_folder': 'c:\\Users\\me\\src\\win-dd-basic',
     });
     const recovery = await labelled('c168-recovery', {

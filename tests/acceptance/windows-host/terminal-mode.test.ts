@@ -31,17 +31,21 @@ const ALIAS = 'winhost';
 /** The registry key of Windows' OpenSSH Server, whose `DefaultShell` value is the shell a session starts. */
 const OPENSSH_KEY = 'HKLM\\SOFTWARE\\OpenSSH';
 
-/** The shells a connect runs under, by the name the rows give them. */
+/** The shells a connect runs under, by the name the rows give them, of the Windows hosts this suite runs on only. */
 const SHELLS = {
+  // windows-form: this suite runs on Windows hosts only, where this shell is installed here
   windowsPowershell:
     'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+  // windows-form: this suite runs on Windows hosts only, where this shell is installed here
   commandPrompt: 'C:\\Windows\\System32\\cmd.exe',
+  // windows-form: this suite runs on Windows hosts only, where this shell is installed here
   powershellSeven: 'C:\\Program Files\\PowerShell\\7\\pwsh.exe',
 } as const;
 
 type Shell = keyof typeof SHELLS;
 
 /** A shell that does not exist on the host: a connect under it fails in the host-side step. */
+// windows-form: the name of a shell no Windows host has, the one place the suite needs it
 const NO_SUCH_SHELL = 'C:\\Windows\\System32\\no-such-shell.exe';
 
 /** How long a connect may take, the server install included, in milliseconds. */

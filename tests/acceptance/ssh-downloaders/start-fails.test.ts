@@ -27,6 +27,7 @@ import {
 } from '../windows/maintenance.ts';
 import {installedCommit, reason} from '../windows/bootstrap-support.ts';
 import {failedOn} from '../windows/troubleshooting-support.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 
 const ALIAS = 'harness';
 
@@ -85,7 +86,7 @@ describe('a legacy-mode connect to a host whose downloaded server cannot start (
         },
         {
           texts: [reason(ALIAS, 'The VS Code Server failed to start.')],
-          buttons: [['Close Remote', 'Retry', 'More Actions...']],
+          buttons: [coreButtons(['Close Remote', 'Retry', 'More Actions...'])],
           installs: `${commit}\n`,
         },
       );

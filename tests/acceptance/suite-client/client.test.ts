@@ -19,6 +19,7 @@ import {
   type ScriptEntry,
 } from '../suite-local/script.ts';
 import casesFile from './cases.json' with {type: 'json'};
+import {coreButtons} from '../windows/platform-forms.ts';
 
 /** One launch of the client search, as tests/acceptance/suite-client/cases.json lists it. */
 interface ClientCase {
@@ -135,7 +136,7 @@ describe(`the client search of ${label}`, () => {
     it(`${cite} (${label}): the dialog has Close Remote, Retry and More Actions...`, () => {
       deepStrictEqual(
         dialogRecord.find(line => line.surface === 'failureDialog')?.buttons,
-        ['Close Remote', 'Retry', 'More Actions...'],
+        coreButtons(['Close Remote', 'Retry', 'More Actions...']),
       );
     });
 
