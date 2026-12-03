@@ -351,7 +351,7 @@ describe('more of what ends a window decides when its container stops (card cont
     }
   });
 
-  it('F-0417 AC-60, BR-7a (m60-paused): the same reload of a container paused first shows the failure dialog, and the container is still paused 15 s after the reload began, with no kill, stop or die', async () => {
+  it('F-0417 AC-60 (m60-paused): the same reload of a container paused first shows the failure dialog, and the container is still paused 15 s after the reload began, with no kill, stop or die', async () => {
     const connected = await connectedWindow('c69-m60-paused');
     try {
       writeFileSync(

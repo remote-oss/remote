@@ -7,7 +7,7 @@
   stops only when the window ends, as a working window's would.
 - **A paused container stays paused:** closing or reloading a window never stops, and so never unpauses, a container
   that was paused.
-- **Compose:** unlike Microsoft's extension, a paused service is left paused while the window's other services stop.
+- **Compose:** a paused service is left paused while the window's other services stop.
 
 ## 0.1.1
 
