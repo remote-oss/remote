@@ -27,6 +27,7 @@ import {
   rowInlineActions,
   remoteExplorerSections,
   rowMenuAction,
+  type RowDetails,
   type ViewRow,
   viewRows,
   titleActions,
@@ -276,6 +277,59 @@ describe('The views of attached containers (card containers-165, #2032)', functi
       await docker('volume', 'rm', '--force', 'c165-details-data').catch(
         () => undefined,
       );
+    }
+  });
+
+  it('F-0901 AC-20, AC-58 (c165-closed): when both windows are closed the two folders stay in their order with none active, and the parent row stays expanded through a Refresh', async () => {
+    const name = 'c165-closed';
+    try {
+      await listed(name, 'closed');
+      openingFolder(name, '/tmp');
+      files.push(attachFileOf(name));
+      windows.push(await attachedWindow(name));
+      openingFolder(name, '/var');
+      windows.push(await attachedWindow(name));
+      for (const window of windows.splice(0)) {
+        await closeWindow(window);
+      }
+      await rowsOfOpenedView('local', shown =>
+        shown.some(
+          each => each.label === imageLabel() && each.expanded !== undefined,
+        ),
+      );
+      await expandedRow('local', VIEW, imageLabel());
+      const folders = (shown: readonly RowDetails[]) =>
+        ['var', 'tmp'].every(label => shown.some(each => each.label === label));
+      const before = await rowsOfOpenedView('local', folders);
+      await inWindow('local', 'remote-containers.explorerTargetsRefresh');
+      const after = await rowsOfOpenedView('local', folders, 120_000, true);
+      const summary = (shown: readonly RowDetails[]) => [
+        shown.find(each => each.label === imageLabel())?.expanded,
+        shown
+          .filter(each => ['var', 'tmp'].includes(each.label))
+          .map(each => [each.label, each.icon === 'folder-active.svg']),
+      ];
+      deepStrictEqual(
+        [summary(before), summary(after)],
+        [
+          [
+            true,
+            [
+              ['var', false],
+              ['tmp', false],
+            ],
+          ],
+          [
+            true,
+            [
+              ['var', false],
+              ['tmp', false],
+            ],
+          ],
+        ],
+      );
+    } finally {
+      await removeGroup('closed');
     }
   });
 });
