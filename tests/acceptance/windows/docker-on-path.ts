@@ -5,6 +5,7 @@
  */
 
 import path from 'node:path';
+import {dockerFolderOf} from '../../../tools/docker-folder.ts';
 
 /** The folder that holds the run's docker, as the launch took it off the PATH. */
 export function dockerFolder(): string {
@@ -13,6 +14,17 @@ export function dockerFolder(): string {
     throw new Error('the launch names no folder that holds docker');
   }
   return folder;
+}
+
+/** The PATH this process was started with, before a row puts the docker folder back on it. */
+const STARTED_WITH = process.env.PATH ?? '';
+
+/**
+ * The folder of a docker program on the PATH the launch started with (not the one a row has put docker back on): the
+ * Given of a row with no docker on its PATH reads it; none when none holds one.
+ */
+export function dockerFolderOnPath(): string | undefined {
+  return dockerFolderOf(STARTED_WITH);
 }
 
 /** The program `docker` of the run, by its full path. */

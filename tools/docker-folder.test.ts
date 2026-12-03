@@ -74,4 +74,37 @@ describe('the folder that holds docker, and the search path without it (card #36
       [{searchPath: '/usr/bin:/bin', folder: ''}, undefined],
     );
   });
+
+  it('#3611: every folder that holds a docker program goes, the first is the one named, and a folder that holds none stays', () => {
+    deepStrictEqual(
+      withoutDocker(
+        '/usr/local/bin:/opt/homebrew/bin:/usr/bin:/home/u/bin',
+        'darwin',
+        machine(['/opt/homebrew/bin/docker', '/usr/local/bin/docker']),
+      ),
+      {searchPath: '/usr/bin:/home/u/bin', folder: '/usr/local/bin'},
+    );
+  });
+
+  it('#3611: a search path that still holds docker once the folders were taken off fails, and names where', () => {
+    let reads = 0;
+    const changing: PathProbes = {
+      exists: file => file === '/a/docker',
+      // The folder is read as another one the second time, so that the folder that holds docker is not the one taken off.
+      realpath: folder => {
+        reads += 1;
+        return folder === '/a' ? `/a-${String(reads)}` : folder;
+      },
+    };
+    deepStrictEqual(
+      (() => {
+        try {
+          return withoutDocker('/a:/b', 'linux', changing);
+        } catch (caught) {
+          return String(caught);
+        }
+      })(),
+      'Error: the search path still holds docker in /a after the folders that hold it were taken off',
+    );
+  });
 });

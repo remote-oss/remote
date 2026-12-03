@@ -21,7 +21,11 @@ import {
 } from '../windows/folder-windows.ts';
 import {answerDialog, waitForDialog} from '../windows/renderer.ts';
 import {folderWrapper, recordedCalls} from '../windows/folder-wrapper.ts';
-import {dockerProgram, putDockerBack} from '../windows/docker-on-path.ts';
+import {
+  dockerFolderOnPath,
+  dockerProgram,
+  putDockerBack,
+} from '../windows/docker-on-path.ts';
 
 /** The engine calls of a connect's setup, as the wrapper records their first words: the volume and the checks of the CLI, the container, the server. */
 const SETUP_CALLS = [
@@ -41,8 +45,9 @@ describe('the setup of a window whose docker is the folder’s wrapper, with no 
     if (process.platform === 'win32') {
       this.skip();
     }
-    // The editor was started without the folder that holds docker; this process needs it to clean up, and the folder's
-    // program is made from it.
+    // The row's Given: the run's PATH, as the editor was started with it, holds no docker.
+    const onPath = dockerFolderOnPath();
+    // This process needs the folder to clean up, and the folder's program is made from it.
     putDockerBack();
     const calls = path.join(variable('HARNESS_RUN_FOLDER'), 'c37-setup-calls');
     const folder = devContainerFolder('c37-setup-wrapped', {
@@ -60,6 +65,7 @@ describe('the setup of a window whose docker is the folder’s wrapper, with no 
       const recorded = recordedCalls(calls);
       deepStrictEqual(
         {
+          onPath,
           remoteName: (await windowState(name)).remoteName,
           missing: SETUP_CALLS.filter(
             call => !recorded.some(each => each.startsWith(call)),
@@ -68,7 +74,12 @@ describe('the setup of a window whose docker is the folder’s wrapper, with no 
             /ENOENT|not found/i.test(line),
           ),
         },
-        {remoteName: 'dev-container', missing: [], notFound: []},
+        {
+          onPath: undefined,
+          remoteName: 'dev-container',
+          missing: [],
+          notFound: [],
+        },
       );
     } finally {
       await setUserSetting('dev.containers.dockerPath', undefined);

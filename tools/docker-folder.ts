@@ -66,9 +66,10 @@ export function dockerFolderOf(
 }
 
 /**
- * `searchPath` without every entry that leads to the folder holding docker (the same folder through a link, as `/bin` is
- * `/usr/bin` on a merged-usr Linux, and, on Windows, written in another case), and that folder as it is written; the
- * search path as it is, and no folder, when it holds no docker.
+ * `searchPath` without every entry that holds a docker program, and without every entry that leads to such a folder (the
+ * same folder through a link, as `/bin` is `/usr/bin` on a merged-usr Linux, and, on Windows, written in another case),
+ * and the first of those folders as it is written; the search path as it is, and no folder, when it holds no docker. It
+ * fails when the result still holds one: a launch that must have none does not start with one.
  */
 export function withoutDocker(
   searchPath: string,
@@ -79,11 +80,25 @@ export function withoutDocker(
   if (folder === undefined) {
     return {searchPath, folder: ''};
   }
-  const target = comparable(probes.realpath(folder), platform);
-  return {
-    searchPath: entriesOf(searchPath, platform)
-      .filter(entry => comparable(probes.realpath(entry), platform) !== target)
-      .join(delimiterOf(platform)),
-    folder,
-  };
+  const entries = entriesOf(searchPath, platform);
+  const paths = platform === 'win32' ? path.win32 : path.posix;
+  const holders = new Set(
+    entries
+      .filter(entry =>
+        dockerFilesOf(platform).some(file =>
+          probes.exists(paths.join(entry, file)),
+        ),
+      )
+      .map(entry => comparable(probes.realpath(entry), platform)),
+  );
+  const rest = entries
+    .filter(entry => !holders.has(comparable(probes.realpath(entry), platform)))
+    .join(delimiterOf(platform));
+  const left = dockerFolderOf(rest, platform, probes);
+  if (left !== undefined) {
+    throw new Error(
+      `the search path still holds docker in ${left} after the folders that hold it were taken off`,
+    );
+  }
+  return {searchPath: rest, folder};
 }

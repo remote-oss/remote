@@ -43,7 +43,10 @@ export function folderProgram(
       .split(path.delimiter)
       .map(entry => path.join(entry, 'docker'))
       .find(candidate => existsSync(candidate));
-    folderWrapper(folder, calls, docker ?? 'docker');
+    if (docker === undefined) {
+      throw new Error(`no docker program on the search path: ${searchPath}`);
+    }
+    folderWrapper(folder, calls, docker);
     return 'tools/dk';
   }
   const docker = searchPath
