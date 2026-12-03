@@ -159,15 +159,24 @@ describe('the ports of a Docker Compose dev container (card containers-146)', fu
         await serviceContainerOf(project, 'app'),
         own,
       );
+      const listeningAt = Date.now();
       await showPorts(name);
       await new Promise(resolve => setTimeout(resolve, 20_000));
-      const rows = await rowsWhen(name, shown => shown.length > 0);
+      const trace: string[] = [];
+      const rows = await rowsWhen(name, shown => shown.length > 0, trace);
       await stopOwn();
       await stopOther();
-      deepStrictEqual(
-        rows.map(each => [each.port, each.origin]),
-        [[String(own), 'Auto Forwarded']],
-      );
+      try {
+        deepStrictEqual(
+          rows.map(each => [each.port, each.origin]),
+          [[String(own), 'Auto Forwarded']],
+        );
+      } catch (caught) {
+        throw new Error(
+          `${String(caught)}; the listeners (own ${String(own)}, other ${String(other)}) were up ${String(Math.round((Date.now() - listeningAt) / 1000))} s ago when the rows were last read; the Ports view showed, seconds after the 20 s wait: ${trace.join(' | ')}`,
+          {cause: caught},
+        );
+      }
     } finally {
       await closeWindow(name).catch(() => undefined);
     }
