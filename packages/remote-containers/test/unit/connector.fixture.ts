@@ -130,6 +130,8 @@ interface EngineCall {
 
 /** What a test steers and reads: the fakes, their answers and what they recorded. */
 export interface Scene {
+  /** The path of the window's own root folder, or none. */
+  windowRoot: string | undefined;
   /** Whether the folder the payload names exists on the machine. */
   folderExists: boolean;
   /** Whether the configuration file exists on this machine. */
@@ -438,6 +440,7 @@ export function sceneOf(
     outcome: READY,
     steps: [],
     cliEvents: [],
+    windowRoot: undefined,
     configuration: {
       kind: 'configuration',
       configuration: {name: 'Proj'},
@@ -692,6 +695,7 @@ export function sceneOf(
   const dependencies: ContainerConnectorDependencies = {
     noEngineProgram: noEngineProgramOf(FIXTURE_STORAGE),
     clientPlatform: 'linux',
+    windowRoot: () => scene.windowRoot,
     pathExists: place =>
       Promise.resolve(
         place.endsWith('.json')

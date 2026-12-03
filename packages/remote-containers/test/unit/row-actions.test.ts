@@ -233,6 +233,42 @@ describe('the row actions of the Dev Containers view (card containers-102)', () 
     );
   });
 
+  it('F-0902 15 (c3763-paused-remove): a confirmed Remove of a paused container runs rm alone, without a stop, which would unpause it', async () => {
+    const {scene, actions} = sceneOf(quiet);
+    await actions.remove(
+      rowWith('container other paused stop remove details inspect log'),
+    );
+    deepStrictEqual(
+      scene.events.filter(
+        each => each.startsWith('rm') || each.startsWith('stop'),
+      ),
+      ['rm target'],
+    );
+  });
+
+  it('F-0902 15 (c3763-paused-refused): a Remove of a paused container that the engine refuses is the error S168 naming rm, with no stop, and the view is read again', async () => {
+    const {scene, actions} = sceneOf(argv =>
+      argv[0] === 'rm' ? finished(1) : finished(0),
+    );
+    await actions.remove(
+      rowWith('container other paused stop remove details inspect log'),
+    );
+    deepStrictEqual(
+      scene.events.filter(
+        each =>
+          each.startsWith('stop') ||
+          each.startsWith('rm') ||
+          each.startsWith('error') ||
+          each === 'refresh',
+      ),
+      [
+        'rm target',
+        'error: Error removing container: Command failed: docker rm target',
+        'refresh',
+      ],
+    );
+  });
+
   it('F-0902 AC-37: a Remove whose rm fails is the error S168 naming rm, and the view is read again', async () => {
     const {scene, actions} = sceneOf(argv =>
       argv[0] === 'rm' ? finished(1) : finished(0),

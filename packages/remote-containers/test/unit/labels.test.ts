@@ -135,10 +135,45 @@ describe('how a folder is labelled and its container chosen', () => {
     );
   });
 
-  it('F-0409 BR-2: a container with the folder label only is used', () => {
+  it('F-0409 AC-1, BR-2: a container with the folder label only is used, found by that label alone, so that the CLI finds it and makes no second one', () => {
     deepStrictEqual(
       decide(FOLDER, CONFIG, [container('c1', 'exited', EARLIER, null)]),
-      {kind: 'use', containerId: 'c1', status: 'exited', idLabels: STANDARD},
+      {
+        kind: 'use',
+        containerId: 'c1',
+        status: 'exited',
+        idLabels: [`devcontainer.local_folder=${FOLDER}`],
+      },
+    );
+  });
+
+  it('F-0409 AC-1, BR-2: with a container of another configuration of the folder about, the folder-only container is used with the pair, since the folder label alone would find either', () => {
+    deepStrictEqual(
+      decide(FOLDER, CONFIG, [
+        container('folder-only', 'exited', EARLIER, null),
+        container('other', 'running', LATER, '/w/a b/other.json'),
+      ]),
+      {
+        kind: 'use',
+        containerId: 'folder-only',
+        status: 'exited',
+        idLabels: STANDARD,
+      },
+    );
+  });
+
+  it('F-0409 AC-1, BR-2: a container of another configuration that is being removed does not keep the pair', () => {
+    deepStrictEqual(
+      decide(FOLDER, CONFIG, [
+        container('folder-only', 'exited', EARLIER, null),
+        container('other', 'removing', LATER, '/w/a b/other.json'),
+      ]),
+      {
+        kind: 'use',
+        containerId: 'folder-only',
+        status: 'exited',
+        idLabels: [`devcontainer.local_folder=${FOLDER}`],
+      },
     );
   });
 

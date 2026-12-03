@@ -2646,6 +2646,12 @@ export async function activate(
         discoverConfigurations(folder, configFiles, collate),
       noEngineProgram: noEngineProgramOf(context.globalStorageUri.fsPath),
       clientPlatform: process.platform,
+      windowRoot: () =>
+        vscode.workspace.workspaceFolders?.find(
+          folder =>
+            folder.uri.scheme === 'vscode-remote' &&
+            folder.uri.authority === vscode.env.remoteAuthority,
+        )?.uri.path,
       pathExists: async place => {
         try {
           await vscode.workspace.fs.stat(vscode.Uri.file(place));
