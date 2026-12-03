@@ -181,7 +181,7 @@ describe('The views of attached containers (card containers-165, #2032)', functi
       const activeInVar = [
         inVar.find(each => each.label === 'var')?.icon,
         inVar.find(each => each.label === 'tmp')?.icon,
-        await rowInlineActions(varWindow, VIEW, 'var'),
+        await menuOf('var', varWindow),
       ];
       for (const window of windows.splice(0)) {
         await closeWindow(window);
@@ -206,7 +206,7 @@ describe('The views of attached containers (card containers-165, #2032)', functi
             'Open in Container in New Window',
             'Remove Recent Folder',
           ],
-          ['folder-active.svg', 'folder.svg', ['Close Workspace']],
+          ['folder-active.svg', 'folder', ['Close Workspace']],
           undefined,
           false,
           ATTACH_ITEMS,
