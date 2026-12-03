@@ -58,7 +58,7 @@ export async function rowsOfOpenedView(
     );
   } catch (caught) {
     throw new Error(
-      `${caught instanceof Error ? caught.message : String(caught)}; the last rows read: ${JSON.stringify(shown.map(each => each.label))}`,
+      `${caught instanceof Error ? caught.message : String(caught)}; the last rows read: ${JSON.stringify(shown.map(each => [each.label, each.expanded]))}`,
       {cause: caught},
     );
   }
