@@ -203,15 +203,11 @@ describe('The views of attached containers (card containers-165, #2032)', functi
       const dialog = await waitForDialog(attached, 180_000);
       const indicator = await statusBarText(attached, 'status.host');
       deepStrictEqual(
-        [
-          dialog.message,
-          [...dialog.buttons].sort(),
-          indicator.startsWith(`Disconnected from Container ${imageLabel()}`),
-        ],
+        [dialog.details, [...dialog.buttons].sort(), indicator],
         [
           'Cannot reconnect. Please reload the window.',
           ['Cancel', 'Reload Window'],
-          true,
+          `Disconnected from Container ${imageLabel()} (${name})`,
         ],
       );
     } finally {
