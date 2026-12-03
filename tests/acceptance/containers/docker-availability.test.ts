@@ -16,6 +16,7 @@ import {
 import {
   answerDialog,
   answerNotification,
+  dialogHasMessageLine,
   dialogOf,
   notificationButtons,
   notificationCentre,
@@ -131,6 +132,7 @@ describe('Docker availability rows (card containers-200, part B)', function () {
     const running = inWindow(name, 'remote-containers.reopenInContainer');
     running.catch(() => undefined);
     const dialog = await waitForDialog(name);
+    const messageLine = await dialogHasMessageLine(name);
     await answerDialog(name, 'Cancel');
     await running.catch(() => undefined);
     deepStrictEqual(
@@ -141,9 +143,16 @@ describe('Docker availability rows (card containers-200, part B)', function () {
           'dev.containers.optimisticallyLaunchDocker',
         ),
         dialog: dialog.message,
+        messageLine,
         containers: await devContainersOf(folder),
       },
-      {before: true, value: false, dialog: ENGINE_ERROR, containers: []},
+      {
+        before: true,
+        value: false,
+        dialog: ENGINE_ERROR,
+        messageLine: true,
+        containers: [],
+      },
     );
     await closeWindow(name);
   });

@@ -42,6 +42,12 @@ interface LaunchCommon {
   /** Whether the run starts its registry for this launch; its address is HARNESS_REGISTRY. */
   registry?: true;
   /**
+   * Whether the run starts its Kubernetes cluster for this launch (tools/acceptance-kubernetes.ts): a kind cluster in the
+   * run's Docker with the pod of {@link K8S_POD}, whose kubeconfig and pinned `kubectl` are in the run's
+   * {@link KUBERNETES_FOLDER}.
+   */
+  kubernetes?: true;
+  /**
    * Whether the run imports its own WSL distros for this launch, one at WSL 2 and one at WSL 1, beside the installed
    * one; their names are HARNESS_WSL_DISTROS. Only a Windows client can, and another refuses the launch.
    */
@@ -607,6 +613,16 @@ export function pathKeysOf(
 
 /** The token for the run's folder, which a launch's settings and environment may name. */
 const RUN_FOLDER_TOKEN = '<run>';
+
+/** The folder of the run's Kubernetes cluster in the run's folder: its `kubeconfig`, and `bin` with its `kubectl`. */
+export const KUBERNETES_FOLDER = 'kubernetes';
+
+/** The pod of the run's Kubernetes cluster: its namespace, the kubeconfig's current one, and its one container. */
+export const K8S_POD = {
+  namespace: 'acceptance',
+  name: 'pod-window',
+  container: 'main',
+} as const;
 
 /** The token for the run's `PATH`. */
 const RUN_PATH_TOKEN = '<path>';
@@ -1919,6 +1935,18 @@ export function launchesOf(root: string): Launch[] {
       environment: {
         DOCKER_CONFIG: `${RUN_FOLDER_TOKEN}/docker-config`,
         PATH: `${RUN_FOLDER_TOKEN}/docker-only-bin`,
+      },
+    },
+    // A Kubernetes cluster of the run's own (#3773): the editor's KUBECONFIG is the cluster's, and its PATH
+    // finds the pinned `kubectl` first, as the pod window's calls take them from the login shell.
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-k8s',
+      suite: 'containers-k8s',
+      kubernetes: true,
+      environment: {
+        KUBECONFIG: `${RUN_FOLDER_TOKEN}/${KUBERNETES_FOLDER}/kubeconfig`,
+        PATH: `${RUN_FOLDER_TOKEN}/${KUBERNETES_FOLDER}/bin:${RUN_PATH_TOKEN}`,
       },
     },
     // The pack from its VSIX beside its two members, installed in that order, with no gallery to reach.
