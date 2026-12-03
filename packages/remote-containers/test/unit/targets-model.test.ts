@@ -1067,15 +1067,35 @@ describe('the sub-folders of a bind-mount dev container in the view (card #3894)
       [
         [
           ['proj', 'folder', 'folder devFolder openFolder'],
-          ['sub', 'folderActive', 'folder devFolder own activeFolder'],
+          ['sub', 'folderActive', 'folder devFolder activeFolder'],
           ['sub2', 'folder', 'folder devFolder openFolder removeFolder'],
         ],
         [
-          ['proj', 'folderActive', 'folder devFolder own activeFolder'],
+          ['proj', 'folderActive', 'folder devFolder activeFolder'],
           ['sub2', 'folder', 'folder devFolder openFolder removeFolder'],
           ['sub', 'folder', 'folder devFolder openFolder removeFolder'],
         ],
       ],
+    );
+  });
+
+  it('F-0901 AC-59 (c3894-parent-menu): the row of a connected container that has folder rows has no Close Workspace token of its own, which its active folder row holds, and with none recorded it keeps it', () => {
+    const connection = {
+      containerId: 'bound',
+      hostPath: '/home/u/proj',
+      remoteWorkspaceFolder: '/workspaces/proj',
+    };
+    deepStrictEqual(
+      [
+        rowOf(bound(), {
+          folderHistory: history,
+          window: {folderOpen: true, connection},
+        }).viewItem.includes('activeFolder'),
+        rowOf(bound(), {
+          window: {folderOpen: true, connection},
+        }).viewItem.includes('activeFolder'),
+      ],
+      [false, true],
     );
   });
 
