@@ -6,14 +6,28 @@
  * agent that stopped polling.
  */
 
-/** The lines of `text` from `since` (a time in milliseconds) on: a line's leading time is the one it is read from, and a line with no such time is kept. */
+/**
+ * The lines of `text` from `since` (a time in milliseconds) on: a line's leading time is the one it is read from, a
+ * line with no such time goes with the entry above it, and with nothing at the start of the file.
+ */
 export function logLinesSince(text: string, since: number): string[] {
   const stamp = /^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}) /;
-  return text.split('\n').filter(line => {
+  const kept: string[] = [];
+  let entryKept: boolean | undefined;
+  for (const line of text.split('\n')) {
     const match = stamp.exec(line);
-    const time = match === null ? undefined : match[0];
-    return time === undefined || new Date(time).getTime() >= since;
-  });
+    if (match === null) {
+      if (entryKept !== false) {
+        kept.push(line);
+      }
+      continue;
+    }
+    entryKept = new Date(match[0]).getTime() >= since;
+    if (entryKept) {
+      kept.push(line);
+    }
+  }
+  return kept;
 }
 
 /** The window part of the sentence, as its read gives it: the editor's page list when it was read, the display otherwise, and neither when neither could be read. */
@@ -37,12 +51,24 @@ export interface SilentStateReads {
   last: {event: string; time: number} | undefined;
   /** The window and its title, from the editor's page list or the display. */
   window: WindowPartRead;
-  /** The process the window recorded, live or gone, or none when it recorded no process. */
-  process: {processId: number; live: boolean} | undefined;
+  /** The processes the window recorded in its pid files, each live or gone, or none when it recorded no process. */
+  processes: Array<{processId: number; live: boolean}> | undefined;
   /** The tail of each log since the last event, or none when it could not be read. */
   mainLog: string | undefined;
   exthostLog: string | undefined;
   now: number;
+}
+
+/** The extension host part of the sentence: the single host runs or is gone, or every recorded host, in order. */
+function hostsSentenceOf(
+  processes: Array<{processId: number; live: boolean}>,
+): string {
+  const parts = processes.map(
+    each => `${String(each.processId)} ${each.live ? 'runs' : 'is gone'}`,
+  );
+  return processes.length === 1
+    ? `its extension host ${parts[0] ?? ''}`
+    : `its extension hosts: ${parts.join(', ')}`;
 }
 
 /**
@@ -68,9 +94,9 @@ export function silentStateOf(reads: SilentStateReads): string {
           : `the display lists its window titled "${reads.window.title}"`
         : `the editor's list and the display could not be read`;
   const process =
-    reads.process === undefined
+    reads.processes === undefined
       ? 'it recorded no extension host'
-      : `its extension host ${String(reads.process.processId)} ${reads.process.live ? 'runs' : 'is gone'}`;
+      : hostsSentenceOf(reads.processes);
   function logOf(what: string, lines: string | undefined): string {
     return lines === undefined
       ? `the ${what} could not be read`

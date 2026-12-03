@@ -22,7 +22,7 @@ function reads(over: Partial<SilentStateReads>): SilentStateReads {
       pages: undefined,
       others: undefined,
     },
-    process: {processId: 1234, live: true},
+    processes: [{processId: 1234, live: true}],
     mainLog: 'one | two',
     exthostLog: 'three',
     now: 21000,
@@ -31,7 +31,7 @@ function reads(over: Partial<SilentStateReads>): SilentStateReads {
 }
 
 describe('the state of a window whose agent stopped accepting (card #3734)', () => {
-  it('logLinesSince keeps the lines from the given time on and every line without a time', () => {
+  it('logLinesSince keeps the lines from the given time on, an untimed line going with the entry above it', () => {
     const text = [
       '2026-12-01 09:59:59.999 [info] before',
       '2026-12-01 10:00:00.000 [info] at',
@@ -43,6 +43,23 @@ describe('the state of a window whose agent stopped accepting (card #3734)', () 
       '2026-12-01 10:00:00.000 [info] at',
       '2026-12-01 10:00:00.001 [info] after',
       'a line without a time',
+    ]);
+  });
+
+  it('an untimed line goes with the entry above it, before and after the given time', () => {
+    const text = [
+      '2026-12-01 09:59:58.000 [error] Error: activation failed',
+      '    at Object.activate (/opt/extension.js:1:1)',
+      '    at Object.onResolve (/opt/extension.js:2:1)',
+      '2026-12-01 10:00:01.000 [error] Error: second failure',
+      '    at Object.activate (/opt/extension.js:1:1)',
+      '    at Object.onResolve (/opt/extension.js:2:1)',
+    ].join('\n');
+    const since = stampTime('2026-12-01 10:00:00.000 [info] at');
+    deepStrictEqual(logLinesSince(text, since), [
+      '2026-12-01 10:00:01.000 [error] Error: second failure',
+      '    at Object.activate (/opt/extension.js:1:1)',
+      '    at Object.onResolve (/opt/extension.js:2:1)',
     ]);
   });
 
@@ -68,6 +85,20 @@ describe('the state of a window whose agent stopped accepting (card #3734)', () 
     );
   });
 
+  it('every recorded process is named, each live or gone', () => {
+    deepStrictEqual(
+      silentStateOf(
+        reads({
+          processes: [
+            {processId: 1111, live: false},
+            {processId: 2222, live: true},
+          ],
+        }),
+      ),
+      'window local: its last event was done 12 s ago; its page "[]" is listed; its extension hosts: 1111 is gone, 2222 runs; the main-process log since the last event: one | two; the extension-host log since the last event: three',
+    );
+  });
+
   it('each part that cannot be read is told in its place', () => {
     deepStrictEqual(
       silentStateOf(
@@ -80,7 +111,7 @@ describe('the state of a window whose agent stopped accepting (card #3734)', () 
             pages: undefined,
             others: undefined,
           },
-          process: undefined,
+          processes: undefined,
           mainLog: undefined,
           exthostLog: '',
         }),
@@ -102,7 +133,7 @@ describe('the state of a window whose agent stopped accepting (card #3734)', () 
             pages: undefined,
             others: undefined,
           },
-          process: {processId: 42, live: false},
+          processes: [{processId: 42, live: false}],
           mainLog: '',
           exthostLog: undefined,
           now: 1999,

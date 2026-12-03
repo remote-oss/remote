@@ -783,23 +783,38 @@ export async function inWindow(
   function concerning(): AgentEvent[] {
     return windowEvents(name).filter(each => each.id === commandId);
   }
-  await waitUntil(
-    () =>
-      `window ${name} to finish ${command} (${holdingText(
-        () =>
-          unfinishedCommands(
-            windowEvents(name),
-            linesOf<{id: string; command?: string}>(
-              agentFile(name, 'commands'),
+  try {
+    await waitUntil(
+      () =>
+        `window ${name} to finish ${command} (${holdingText(
+          () =>
+            unfinishedCommands(
+              windowEvents(name),
+              linesOf<{id: string; command?: string}>(
+                agentFile(name, 'commands'),
+              ),
+              Date.now(),
             ),
-            Date.now(),
-          ),
-        () => windowEvents(name).slice(-5),
-      )})`,
-    () =>
-      concerning().some(each => each.event !== 'accepted') ||
-      stoppedBeforeAnswer(windowEvents(name), commandId),
-  );
+          () => windowEvents(name).slice(-5),
+        )})`,
+      () =>
+        concerning().some(each => each.event !== 'accepted') ||
+        stoppedBeforeAnswer(windowEvents(name), commandId),
+    );
+  } catch (caught) {
+    // A window whose agent finished and then accepted nothing shows its state at the timeout (#3734), so a
+    // window that closed, crashed or reloaded is told apart from an agent that stopped polling.
+    if (
+      caught instanceof Error &&
+      !concerning().some(each => each.event === 'accepted') &&
+      windowEvents(name).at(-1)?.event === 'done'
+    ) {
+      throw new Error(`${caught.message}; ${await silentWindowState(name)}`, {
+        cause: caught,
+      });
+    }
+    throw caught;
+  }
   if (stoppedBeforeAnswer(windowEvents(name), commandId)) {
     throw new AgentStoppedError(
       `window ${name}'s agent stopped before it finished ${command}`,
@@ -1731,10 +1746,10 @@ function closeStateOf(name: string, commandId: string): string {
 /** How long the read of the editor's list takes in the state of a silent window: a diagnostic on a path that already lost its own bound. */
 const SILENT_LIST_MILLISECONDS = 5000;
 
-/** The process a window recorded in its pid files, live or gone and a live one preferred, or none when it recorded no process. */
-function recordedProcessOf(
+/** The processes a window recorded in its pid files, each live or gone, in ascending order, or none when it recorded no process. */
+function recordedProcessesOf(
   name: string,
-): {processId: number; live: boolean} | undefined {
+): Array<{processId: number; live: boolean}> | undefined {
   const pids = variable('REMOTE_OSS_ACCEPTANCE_WINDOWS');
   let files: string[];
   try {
@@ -1743,7 +1758,7 @@ function recordedProcessOf(
     // The folder exists from the first activation on: a window that never activated its agent recorded no process.
     return undefined;
   }
-  let recorded: {processId: number; live: boolean} | undefined;
+  const recorded: Array<{processId: number; live: boolean}> = [];
   for (const file of files) {
     if (
       !/^\d+$/.test(file) ||
@@ -1751,12 +1766,15 @@ function recordedProcessOf(
     ) {
       continue;
     }
-    const live = !processIsGone(Number(file));
-    if (live || recorded === undefined) {
-      recorded = {processId: Number(file), live};
-    }
+    recorded.push({
+      processId: Number(file),
+      live: !processIsGone(Number(file)),
+    });
   }
-  return recorded;
+  if (recorded.length === 0) {
+    return undefined;
+  }
+  return recorded.sort((first, second) => first.processId - second.processId);
 }
 
 /** The newest main-process log below the launch's state folder: one session folder per start of the editor. */
@@ -1886,7 +1904,7 @@ export async function silentWindowState(name: string): Promise<string> {
     name,
     last,
     window,
-    process: recordedProcessOf(name),
+    processes: recordedProcessesOf(name),
     mainLog: logTailSince(mainProcessLogFile(), since),
     exthostLog: logTailSince(extensionHostLogFile(name), since),
     now: Date.now(),
