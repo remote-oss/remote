@@ -81,6 +81,23 @@ describe('the dialog the window shows, read at one instant (card #3600)', () => 
     );
   });
 
+  it('#3600: a dialog with no message element and no details element reads both as the empty text', () => {
+    deepStrictEqual(
+      read(
+        element('monaco-dialog-box', '', {
+          '.dialog-buttons .monaco-button': [element('monaco-button', 'Retry')],
+        }),
+      ),
+      {
+        message: '',
+        details: '',
+        buttons: ['Retry'],
+        primary: 'Retry',
+        kind: null,
+      },
+    );
+  });
+
   it('#3600: the kind is the icon’s whichever of the three it names', () => {
     deepStrictEqual(
       ['info', 'warning', 'error'].map(
