@@ -347,9 +347,18 @@ describe('The views of attached containers (card containers-165, #2032)', functi
       await rowsOfOpenedView('local', shown =>
         shown.some(each => each.label === imageLabel()),
       );
-      const attached = await attachedAfter(() =>
-        rowMenuAction('local', VIEW, imageLabel(), 'Attach in New Window'),
-      );
+      const attached = await attachedAfter(async () => {
+        await rowMenuAction(
+          'local',
+          VIEW,
+          imageLabel(),
+          'Attach in New Window',
+        );
+        await waitForDialog('local', 60_000).then(
+          () => answerDialog('local', 'Got It'),
+          () => undefined,
+        );
+      });
       windows.push(attached);
       deepStrictEqual(
         await docker('inspect', '-f', '{{.State.Running}}', name),
