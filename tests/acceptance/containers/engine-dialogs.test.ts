@@ -45,6 +45,7 @@ import {
   windowTitle,
 } from '../windows/renderer.ts';
 import {coreButtons} from '../windows/platform-forms.ts';
+import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 import {
   activations,
   openFolderWindow,
@@ -193,13 +194,14 @@ async function finish(name: string, folder: string): Promise<void> {
 
 /**
  * Sets `dev.containers.dockerPath` to `value` in a local window on a folder, triggers Reopen in Container, answers
- * Cancel and gives what the window and Docker hold after: the dialog, the window's remote and its reloads, and what
- * Docker holds compared with before.
+ * `button` (Cancel unless a row asks for another) and gives what the window and Docker hold after: the dialog, the
+ * window's remote and its reloads, and what Docker holds compared with before.
  */
 async function refused(
   name: string,
   folder: string,
   value: string,
+  button = 'Cancel',
 ): Promise<{
   dialog: DialogFacts;
   remoteName: string | null;
@@ -209,7 +211,7 @@ async function refused(
   await setUserSetting(DOCKER_PATH, value);
   const before = await dockerHolds(folder);
   const activated = activations(name);
-  const dialog = await triggered(name, 'Cancel');
+  const dialog = await triggered(name, button);
   return {
     dialog,
     remoteName: (await windowState(name)).remoteName,
@@ -227,6 +229,11 @@ function stayedLocal(dialog: DialogFacts): {
   untouched: true;
 } {
   return {dialog, remoteName: null, reloaded: false, untouched: true};
+}
+
+/** The time in seconds a file of the run holds, as `date +%s` wrote it; none when it was never written. */
+function secondsIn(file: string): number {
+  return existsSync(file) ? Number(readFileSync(file, 'utf8')) : 0;
 }
 
 /** Whether the process `processId` still runs, as a signal 0 finds it. */
@@ -389,7 +396,11 @@ describe('the dialogs of the engine checks, and what a refused open leaves (card
   });
 
   it('F-0201 AC-22 (e22-setting-read-again): after an attempt failed on a missing program, another missing name in the setting gives a dialog that names the new value without a restart, and removing it makes the default docker connect', async function () {
-    needsScripts(this);
+    // No script runs here: Windows shows 7.E10's dialog for a missing program, which names no value, so there the dialog
+    // would not name the new one.
+    if (process.platform === 'win32') {
+      this.skip();
+    }
     const {name, folder} = await windowOf('e22-read-again');
     const first = path.join(variable('HARNESS_RUN_FOLDER'), 'e22-first');
     const second = path.join(variable('HARNESS_RUN_FOLDER'), 'e22-second');
@@ -449,6 +460,61 @@ describe('the dialogs of the engine checks, and what a refused open leaves (card
           connected: {remoteName: 'dev-container', dialog: undefined},
           local: null,
           again: OLD_ENGINE,
+        },
+      );
+    } finally {
+      await finish(name, folder);
+    }
+  });
+
+  it('F-0201 AC-21 (e21-pages): License and Install of the old-engine dialog open the vendor’s own pages, never a Microsoft short link, and leave the window local with nothing made', async function () {
+    needsScripts(this);
+    installBrowser();
+    const {name, folder} = await windowOf('e21-pages');
+    const program = replyingScript(
+      'e21-pages-docker',
+      versionReply('17.0.0', '1.30'),
+    );
+    try {
+      await setUserSetting(DOCKER_PATH, program);
+      const before = await dockerHolds(folder);
+      const activated = activations(name);
+      const opened: string[][] = [];
+      for (const button of ['License', 'Install']) {
+        const running = inWindow(name, 'remote-containers.reopenInContainer');
+        running.catch(() => undefined);
+        await dialogFacts(name);
+        await answerDialog(name, button);
+        // Core asks before it opens a page of another site.
+        await waitForDialog(name, 30_000);
+        await answerDialog(name, 'Open');
+        await running.catch(() => undefined);
+        await waitFor(
+          `the page of ${button} to be opened`,
+          () => Promise.resolve(openedUrls().length > opened.length),
+          30_000,
+        );
+        opened.push(openedUrls());
+      }
+      deepStrictEqual(
+        {
+          opened: opened.map(urls => urls.at(-1)),
+          microsoft: openedUrls().some(url => /aka\.ms|microsoft/i.test(url)),
+          remoteName: (await windowState(name)).remoteName,
+          reloaded: activations(name) !== activated,
+          untouched:
+            JSON.stringify(await dockerHolds(folder)) ===
+            JSON.stringify(before),
+        },
+        {
+          opened: [
+            'https://www.docker.com/legal/docker-subscription-service-agreement/',
+            'https://docs.docker.com/engine/install/',
+          ],
+          microsoft: false,
+          remoteName: null,
+          reloaded: false,
+          untouched: true,
         },
       );
     } finally {
@@ -638,23 +704,26 @@ describe('the dialogs of the engine checks, and what a refused open leaves (card
       `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}\nRUN true\n`,
     );
     const slowed = path.join(variable('HARNESS_RUN_FOLDER'), 'e20-slowed');
+    const finished = path.join(variable('HARNESS_RUN_FOLDER'), 'e20-finished');
     rmSync(slowed, {force: true});
+    rmSync(finished, {force: true});
     const program = scriptOf('e20-slow', [
       'if [ "$1" = build ] || { [ "$1" = buildx ] && [ "$2" = build ]; }; then',
-      `  if [ ! -f ${slowed} ]; then touch ${slowed}; sleep 70; fi`,
+      `  if [ ! -f ${slowed} ]; then date +%s >${slowed}; sleep 70; date +%s >${finished}; fi`,
       'fi',
       'exec docker "$@"',
     ]);
     try {
       await setUserSetting(DOCKER_PATH, program);
       await reopenInContainer(name, 600_000);
+      // The build ran on past 60 s: its program wrote both the time it was slowed from and the time it was let go.
       deepStrictEqual(
         {
-          slowed: existsSync(slowed),
+          slowedFor: secondsIn(finished) - secondsIn(slowed) >= 65,
           remoteName: (await windowState(name)).remoteName,
           dialog: await dialogOf(name),
         },
-        {slowed: true, remoteName: 'dev-container', dialog: undefined},
+        {slowedFor: true, remoteName: 'dev-container', dialog: undefined},
       );
     } finally {
       await finish(name, folder);
