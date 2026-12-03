@@ -379,6 +379,33 @@ async function populatedThenHeld(scene: Scene) {
   return {view, provider, hold};
 }
 
+describe('the engine the views of a window read with', () => {
+  it('#3776: a window holding a container reads with its connection’s engine, and a pod window, whose engine is kubectl, reads with the local engine as a window holding none', async () => {
+    const containerScene = sceneOf();
+    await engineOfWindow(
+      portsOf(containerScene),
+      connectionOf(containerScene, OWN_ID),
+    )?.run(
+      ['ps'],
+      {kind: 'none'},
+      {cancellation: new AbortController().signal},
+    );
+    const podScene = sceneOf();
+    await engineOfWindow(portsOf(podScene), {
+      ...connectionOf(podScene, OWN_ID),
+      podWindow: true,
+    })?.run(
+      ['ps'],
+      {kind: 'none'},
+      {cancellation: new AbortController().signal},
+    );
+    deepStrictEqual(
+      [containerScene.runs, podScene.runs, podScene.engineFiles],
+      [['held ps'], ['setting ps'], ['docker']],
+    );
+  });
+});
+
 describe('the Dev Containers view (card containers-30)', () => {
   it('F-0906 7.E1: a view that core registers after the package activated is shown on the next look, once, and then no look is made', async () => {
     const scene = sceneOf();
@@ -1144,6 +1171,22 @@ describe('the Dev Containers view (card containers-30)', () => {
         own === undefined ? undefined : specOf(own).icon,
       ],
       [true, false, {kind: 'resource', file: 'vm-active.svg'}],
+    );
+  });
+
+  it('#3776, F-0903 AC-37: a pod window lists the local engine’s containers as an unconnected window does, with none marked as its own, even one whose id is the pod’s', async () => {
+    const scene = sceneOf();
+    scene.containers = [containerOf(OWN_ID), containerOf(OTHER)];
+    scene.held = {...connectionOf(scene, OWN_ID), podWindow: true};
+    const {provider} = await shown(scene);
+    const rows = await rowsOf(provider);
+    deepStrictEqual(
+      [
+        scene.runs[0],
+        rows.map(entry => entry.id).sort(),
+        rows.filter(entry => tokensOf(entry).includes('own')).length,
+      ],
+      ['setting ps', [OTHER, OWN_ID].sort(), 0],
     );
   });
 
