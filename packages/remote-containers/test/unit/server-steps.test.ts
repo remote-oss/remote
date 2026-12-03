@@ -28,6 +28,7 @@ import {
   installedServerOnHost,
   lockWaitLine,
   runServerSteps,
+  redirectHostsOf,
   type ServerRequest,
   type ServerResult,
   type ServerStepDependencies,
@@ -44,6 +45,9 @@ const OVERRIDE: OverrideValue = {
 
 const NEVER = new AbortController().signal;
 const TREE = '/vscode/fixture-server/bin/linux-x64/abc123';
+
+/** A SHA-256 the gallery publishes beside a package. */
+const CHECKSUM = 'a'.repeat(64);
 
 function blockOf(status: string, ...facts: string[]): string[] {
   return [RESULT_BEGIN, `status=${status}`, ...facts, RESULT_END];
@@ -197,6 +201,8 @@ function dependenciesOf(
     profile?: ProductProfile;
     override?: OverrideValue | undefined;
     downloadFolder?: unknown;
+    /** The user's value of `remote.serverDownloadRedirectHosts`; none by default. */
+    redirectHosts?: unknown;
     downloads?: DownloadResult[];
     modal?: LicenceModal;
     /** The record of acceptances, shared by the runs of a profile; none remembers by default. */
@@ -209,6 +215,8 @@ function dependenciesOf(
     cached?: boolean;
     /** What the extension gallery answers every query with. */
     galleryAnswer?: unknown;
+    /** The checksum the gallery publishes beside every package; none by default. */
+    checksum?: string;
   } = {},
 ): ServerStepDependencies {
   const downloads = [...(options.downloads ?? [])];
@@ -252,6 +260,7 @@ function dependenciesOf(
     profile: options.profile ?? PROFILE,
     override: 'override' in options ? options.override : OVERRIDE,
     downloadFolder: options.downloadFolder,
+    redirectHosts: options.redirectHosts,
     temporaryFolder: '/tmp',
     store: options.store ?? {
       isAccepted: () => false,
@@ -269,17 +278,22 @@ function dependenciesOf(
     clock: options.clock ?? new FakeClock(),
     newTemporaryToken: () => 'token',
     queryGallery: () => Promise.resolve(options.galleryAnswer),
-    readText: () => Promise.resolve(undefined),
+    readText: file =>
+      Promise.resolve(file.endsWith('.sha256') ? options.checksum : undefined),
     logger: createLogger(seen.sink, {minimumLevel: () => 'info'}),
     translate: template => template,
   };
 }
 
-/** A root channel whose one script prints `lines` and ends as `ending` says; `onRun` sees when it runs. */
+/**
+ * A root channel whose folders script prints `lines` and ends as `ending` says, `onRun` seeing when it runs, and whose
+ * install of the tree alone ends with `install`.
+ */
 function rootChannelOf(
   lines: readonly string[] = blockOf('Ok', 'server.created='),
   ending: ScriptAnswer['ending'] = {kind: 'exit', status: 0},
   onRun: () => void = () => undefined,
+  install: readonly string[] = blockOf('Ok', 'server.treeInstalled=yes'),
 ): RecordingChannel {
   return new RecordingChannel({
     identity: 'c1',
@@ -294,7 +308,9 @@ function rootChannelOf(
         },
         ending,
       },
+      answer(isInstall, install),
     ],
+    copies: [COPIED],
   });
 }
 
@@ -330,6 +346,7 @@ async function runSteps(
   const request: ServerRequest = {
     channel,
     rootChannel: options.root ?? rootChannelOf(),
+    channelAs: () => rootChannelOf(),
     remoteUser: 'node',
     volumeMounted: options.volume ?? false,
     defaultExtensions: options.defaultExtensions ?? [],
@@ -396,6 +413,13 @@ const ACME_TOOL_ANSWER = {
       ],
     },
   ],
+};
+
+/** A profile whose product template, not an override, chooses the source. */
+const TEMPLATED: ProductProfile = {
+  ...PROFILE,
+  serverDownloadUrlTemplate:
+    'https://product.invalid/${os}-${arch}-${commit}.tar.gz',
 };
 
 describe('the server steps of a connect (card containers-08)', () => {
@@ -519,6 +543,7 @@ describe('the server steps of a connect (card containers-08)', () => {
       defaultExtensions: ['acme.tool'],
       profile: {...PROFILE, gallery: {serviceUrl: 'https://gallery.invalid'}},
       galleryAnswer: ACME_TOOL_ANSWER,
+      checksum: CHECKSUM,
     });
     return {channel, result};
   }
@@ -564,6 +589,7 @@ describe('the server steps of a connect (card containers-08)', () => {
       defaultExtensions: ['acme.tool'],
       profile: {...PROFILE, gallery: {serviceUrl: 'https://gallery.invalid'}},
       galleryAnswer: ACME_TOOL_ANSWER,
+      checksum: CHECKSUM,
     });
     deepStrictEqual(
       (scriptsOf(channel).find(isStart) ?? '').includes(
@@ -649,7 +675,11 @@ describe('the server steps of a connect (card containers-08)', () => {
     }
     deepStrictEqual(rules, [
       {kind: 'any'},
-      {kind: 'hosts', hosts: ['product.invalid', 'cdn.product.invalid']},
+      {
+        kind: 'hosts',
+        hosts: ['product.invalid', 'cdn.product.invalid'],
+        settingKey: 'remote.serverDownloadRedirectHosts',
+      },
     ]);
   });
 
@@ -712,7 +742,7 @@ describe('the server steps of a connect (card containers-08)', () => {
   it('contracts §5.2: with the volume the first probe has no tree and the second has the tree of the first probe’s platform, and every later script has it', async () => {
     const channel = channelOf({volume: true});
     await runSteps(channel, {volume: true});
-    deepStrictEqual(treesOf(channel), ['', TREE, 'none', TREE, TREE]);
+    deepStrictEqual(treesOf(channel), ['', TREE, 'none', TREE]);
   });
 
   it('contracts §5.2: without the volume there is one probe and no script has a tree', async () => {
@@ -842,6 +872,111 @@ describe('the server steps of a connect (card containers-08)', () => {
         },
       }),
       ['remote.serverDownloadBaseUrl = https://downloads.example.invalid/base'],
+    );
+  });
+
+  it('card #3738: the user’s redirect hosts reach the download’s rule with the setting’s key, and a log line names them', async () => {
+    const {seen} = await runSteps(channelOf(), {
+      profile: TEMPLATED,
+      override: undefined,
+      redirectHosts: ['Mirror.Example.net', 'mirror.example.net'],
+    });
+    deepStrictEqual(
+      [
+        seen.downloads.map(request => request.redirect),
+        seen.sink.lines
+          .map(line => line.message)
+          .filter(message => message.startsWith('server download:')),
+      ],
+      [
+        [
+          {
+            kind: 'hosts',
+            hosts: ['product.invalid', 'mirror.example.net'],
+            settingKey: 'remote.serverDownloadRedirectHosts',
+          },
+        ],
+        [
+          'server download: remote.serverDownloadRedirectHosts also allows redirects to mirror.example.net',
+        ],
+      ],
+    );
+  });
+
+  it('card #3738: only the user’s own value of the setting is read, never a workspace, folder or default one', () => {
+    function inspected(inspection: object) {
+      return {
+        inspect: (key: string) =>
+          key === 'remote.serverDownloadRedirectHosts' ? inspection : undefined,
+      };
+    }
+    deepStrictEqual(
+      [
+        redirectHostsOf(
+          inspected({
+            defaultValue: ['default.example.net'],
+            globalValue: ['user.example.net'],
+            workspaceValue: ['workspace.example.net'],
+            workspaceFolderValue: ['folder.example.net'],
+          }),
+        ),
+        redirectHostsOf(
+          inspected({
+            defaultValue: ['default.example.net'],
+            workspaceValue: ['workspace.example.net'],
+            workspaceFolderValue: ['folder.example.net'],
+          }),
+        ),
+        redirectHostsOf({inspect: () => undefined}),
+      ],
+      [['user.example.net'], undefined, undefined],
+    );
+  });
+
+  it('card #3738: an entry that is not a host name is dropped from the rule and named once in a warning', async () => {
+    const {seen} = await runSteps(channelOf(), {
+      profile: TEMPLATED,
+      override: undefined,
+      redirectHosts: ['https://x.example.net', 'mirror.example.net'],
+    });
+    deepStrictEqual(
+      [
+        seen.downloads.map(request =>
+          request.redirect.kind === 'hosts' ? request.redirect.hosts : 'any',
+        ),
+        seen.sink.lines
+          .filter(line => line.message.includes('ignores'))
+          .map(line => [line.level, line.message]),
+      ],
+      [
+        [['product.invalid', 'mirror.example.net']],
+        [
+          [
+            'warn',
+            'remote.serverDownloadRedirectHosts ignores https://x.example.net: not a host name',
+          ],
+        ],
+      ],
+    );
+  });
+
+  it('card #3738: with no hosts listed no line is logged, and with an override the rule still allows any host', async () => {
+    const plain = await runSteps(channelOf(), {
+      profile: TEMPLATED,
+      override: undefined,
+      redirectHosts: [],
+    });
+    const overridden = await runSteps(channelOf(), {
+      redirectHosts: ['mirror.example.net'],
+    });
+    deepStrictEqual(
+      [
+        plain.seen.sink.lines.some(line =>
+          line.message.startsWith('server download:'),
+        ),
+        overridden.seen.downloads.map(request => request.redirect.kind),
+      ],
+      [false, ['any']],
     );
   });
 
@@ -1693,18 +1828,22 @@ describe("the server steps with the volume's root step (card containers-25)", ()
       [
         result.kind,
         userCallsAtRoot,
-        root.calls.length,
+        root.calls.map(rootCall => rootCall.operation),
         call?.operation === 'runScript' ? call.request.environment : undefined,
       ],
       [
         'started',
         [1],
-        1,
+        ['runScript', 'copyToHost', 'runScript'],
         {
           SHARED_FOLDER_1: '/vscode/fixture-server',
           SHARED_FOLDER_2: '/vscode/fixture-server/bin',
           SHARED_FOLDER_3: '/vscode/fixture-server/bin/linux-x64',
           SHARED_FOLDER_4: '/vscode/extensionsCache-fixture',
+          SHARED_TREE: TREE,
+          SHARED_LAUNCHER: 'bin/fixture-server',
+          ACCOUNTS_FILE: '/etc/passwd',
+          VOLUME_ROOT: '/vscode',
         },
       ],
     );
@@ -1761,6 +1900,129 @@ describe("the server steps with the volume's root step (card containers-25)", ()
         ),
       ],
       ['started', true],
+    );
+  });
+
+  it('F-0419 AC-37: an incomplete tree is installed alone over the root channel, and the remote user’s channel installs nothing', async () => {
+    const channel = channelOf({volume: true});
+    const root = rootChannelOf();
+    const {result} = await runSteps(channel, {volume: true, root});
+    const [installed] = scriptsOf(root).filter(isInstall);
+    deepStrictEqual(
+      [
+        result.kind,
+        installed?.includes('TREE_SEALED=yes'),
+        installed?.includes(`INSTALL_TREE='${TREE}'`),
+        installed?.includes("LOCK_PREFIX='remote-lock.root'"),
+        scriptsOf(channel).filter(isInstall),
+      ],
+      ['started', true, true, true, []],
+    );
+  });
+
+  it('#3700: root’s install stages the archive in the settled platform folder, not the user’s temporary folder, and is given its hash', async () => {
+    const channel = channelOf({volume: true});
+    const root = rootChannelOf();
+    await runSteps(channel, {volume: true, root});
+    const [installed] = scriptsOf(root).filter(isInstall);
+    deepStrictEqual(
+      [
+        root.calls.flatMap(call =>
+          call.operation === 'copyToHost'
+            ? [
+                call.request.remotePath.startsWith(
+                  `${TREE.slice(0, TREE.lastIndexOf('/'))}/server-`,
+                ),
+              ]
+            : [],
+        ),
+        /ARCHIVE_SHA256='[0-9a-f]+'/.test(installed ?? ''),
+      ],
+      [[true], true],
+    );
+  });
+
+  it('F-0419 AC-37: a complete tree is installed by no channel', async () => {
+    const channel = channelOf({volume: true, treeComplete: true});
+    const root = rootChannelOf();
+    await runSteps(channel, {volume: true, root});
+    deepStrictEqual(
+      [scriptsOf(root).filter(isInstall), scriptsOf(channel).filter(isInstall)],
+      [[], []],
+    );
+  });
+
+  it('ruling-3604-server-tree: a container that runs nothing as root installs the server in the remote user’s own folder, never the volume’s tree, and the log says why', async () => {
+    const channel = channelOf({volume: true});
+    const root = rootChannelOf(['unable to find user root'], {
+      kind: 'exit',
+      status: 126,
+    });
+    const {result, seen} = await runSteps(channel, {volume: true, root});
+    deepStrictEqual(
+      [
+        result.kind,
+        scriptsOf(root).filter(isInstall),
+        scriptsOf(channel).map(script =>
+          script.includes("INSTALL_TREE='/vscode"),
+        ),
+        seen.sink.lines
+          .map(line => line.message)
+          .filter(message => message.startsWith('the server is installed in')),
+      ],
+      [
+        'started',
+        [],
+        [false, false, false, false],
+        [
+          "the server is installed in node's own folder, not the volume's shared tree, since the container ran no command as root: the root step gave no result (exit 126: unable to find user root)",
+        ],
+      ],
+    );
+  });
+
+  it('ruling-3604-server-tree: a volume the root step could not settle is not used either, even with a complete tree on it', async () => {
+    const channel = channelOf({volume: true, treeComplete: true});
+    const root = rootChannelOf(
+      blockOf(
+        'CreateInstallDirFailed',
+        'server.writeFailedPath=/vscode/fixture-server',
+        'server.writeFailedError=mv: cannot move',
+      ),
+    );
+    const {result, seen} = await runSteps(channel, {volume: true, root});
+    deepStrictEqual(
+      [
+        result.kind,
+        scriptsOf(channel).some(script =>
+          script.includes("INSTALL_TREE='/vscode"),
+        ),
+        seen.sink.lines
+          .map(line => line.message)
+          .filter(message => message.startsWith('the server is installed in')),
+      ],
+      [
+        'started',
+        false,
+        [
+          "the server is installed in node's own folder, not the volume's shared tree, since the root step could not settle the volume: the volume's shared folder /vscode/fixture-server could not be settled: mv: cannot move",
+        ],
+      ],
+    );
+  });
+
+  it('ruling-3604-server-tree: a tree that root could not unpack fails the connect, and is not installed as the remote user instead', async () => {
+    const channel = channelOf({
+      volume: true,
+      extra: [answer(isDiscard, blockOf('Ok'))],
+    });
+    const root = rootChannelOf(undefined, undefined, undefined, [
+      ...blockOf('UnpackFailed'),
+    ]);
+    const {result} = await runSteps(channel, {volume: true, root});
+    deepStrictEqual(
+      [failureKind(result), scriptsOf(channel).filter(isInstall)],
+      ['serverFailed', []],
     );
   });
 

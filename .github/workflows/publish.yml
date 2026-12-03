@@ -4,10 +4,10 @@
 # GitHub release from the notes and title that run cut (the CHANGELOG's section for the version, ruling-3366). No
 # other tag starts a run. A dispatch only checks the Open VSX token.
 #
-# The token: `OVSX_PAT`, a secret of the environment `publish`, is the first versions' credential. ovsx 1.4.0 reads it
-# from the step's env. With the secret deleted, the value is empty, and ovsx publishes through trusted publishing
-# with the job's OIDC token instead. Open VSX's trusted publishers name this file, `publish.yml`, and the environment
-# `publish`, so keep both names.
+# The token: `OVSX_PAT`, a secret of the environment `publish`, which ovsx 1.4.0 reads from the step's env. This
+# workflow holds no `id-token`: Open VSX takes one trusted publisher per extension, and it names prerelease.yml and its
+# environment `publish-prerelease` (ADR-0017, option A). tools/check-workflow-tokens.ts keeps it so, and keeps every job
+# here that runs ovsx in the environment `publish`.
 #
 # The publisher is the interim one the user admitted (ADR-0002 decision 8, amended for #3385): ovsx 1.4.0 from
 # `tools/publish/`, whose lockfile pins every package by its integrity hash and forces `@vscode/vsce` to 2.26.0, so
@@ -37,7 +37,6 @@ jobs:
     permissions:
       contents: read
       actions: read # the tag's ci run and its artifact
-      id-token: write # trusted publishing, once the secret is deleted
     outputs:
       run: ${{ steps.tagrun.outputs.run }}
     steps:

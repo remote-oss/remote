@@ -66,9 +66,6 @@ export function attachRecoveryPresenterOf(
       await ports.reloadWindow();
     } else if (item?.action === 'openRecent') {
       await ports.openRecent();
-    } else if (item?.action === 'learnMore') {
-      await ports.openExternal(CONTAINERS_REQUIREMENTS);
-      await showQuickPick(failed);
     } else if (item?.action === 'openDocumentation') {
       await ports.openExternal(CONTAINERS_DOCUMENTATION);
       await showQuickPick(failed);
