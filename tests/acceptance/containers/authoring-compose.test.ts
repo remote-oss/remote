@@ -99,7 +99,7 @@ describe('the wizard on an existing Compose file (card containers-145)', functio
     );
   });
 
-  it('F-0413 AC-54, F-0801 AC-11, AC-33 (c145-solo): one service in compose.yaml gives no service pick, the Features pick next, and the file first in dockerComposeFile', async () => {
+  it('F-0413 AC-54, F-0801 AC-11, AC-21, AC-33 (c145-solo): one service in compose.yaml gives no service pick, the Features pick next, and the file first in dockerComposeFile', async () => {
     await withWindow(
       'c145-solo',
       {'compose.yaml': composeWith('app')},
