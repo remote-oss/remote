@@ -3,14 +3,14 @@ import {execFile} from 'node:child_process';
 import {mkdirSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
-import {devContainerFolder, variable} from '../windows/harness.ts';
 import {
-  labelledContainer,
-  menuOf,
-  rowOf,
-  shownRows,
-  underDevContainers,
-} from '../windows/dev-containers-view.ts';
+  devContainerFolder,
+  inWindow,
+  runLabelArguments,
+  variable,
+} from '../windows/harness.ts';
+import {rowContextMenu, type RowDetails} from '../windows/renderer.ts';
+import {rowsWhen, VIEW} from '../windows/dev-containers-view.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -25,6 +25,79 @@ function emptyFolder(name: string): string {
   const folder = path.join(variable('HARNESS_RUN_FOLDER'), name);
   mkdirSync(folder, {recursive: true});
   return folder;
+}
+
+/**
+ * Makes container `containerName` directly with Docker, carrying `labels` and the run's own labels: `docker create`
+ * for a Created one, `docker run` of `true` for one that has exited.
+ */
+async function labelledContainer(
+  containerName: string,
+  labels: Readonly<Record<string, string>>,
+  state: 'created' | 'exited',
+): Promise<void> {
+  const labelArguments = Object.entries(labels).flatMap(([key, value]) => [
+    '--label',
+    `${key}=${value}`,
+  ]);
+  const image = variable('HARNESS_DEVCONTAINER_IMAGE');
+  await execFileAsync(
+    'docker',
+    state === 'created'
+      ? [
+          'create',
+          '--name',
+          containerName,
+          ...runLabelArguments(),
+          ...labelArguments,
+          image,
+          'true',
+        ]
+      : [
+          'run',
+          '--name',
+          containerName,
+          ...runLabelArguments(),
+          ...labelArguments,
+          image,
+          'true',
+        ],
+  );
+}
+
+/** The labels of row `rowLabel`'s context menu in the local window, without the separators. */
+async function menuOf(rowLabel: string): Promise<string[]> {
+  return (await rowContextMenu('local', VIEW, rowLabel)).filter(
+    label => label !== '',
+  );
+}
+
+/** Waits until the local window's view shows a row for every label of `labels`, and gives the rows. */
+async function shownRows(labels: readonly string[]): Promise<RowDetails[]> {
+  await inWindow('local', 'workbench.view.remote');
+  return rowsWhen('local', rows =>
+    labels.every(label => rows.some(each => each.label === label)),
+  );
+}
+
+/** The row labelled `label`, of which `shownRows` guarantees one. */
+function rowOf(rows: readonly RowDetails[], label: string): RowDetails {
+  const theRow = rows.find(each => each.label === label);
+  if (theRow === undefined) {
+    throw new Error(`the view holds no row ${label}`);
+  }
+  return theRow;
+}
+
+/** Whether the row `label` sits under the view's Dev Containers header, before Other Containers if that is shown. */
+function underDevContainers(
+  rows: readonly RowDetails[],
+  label: string,
+): boolean {
+  const rowAt = rows.findIndex(each => each.label === label);
+  const devAt = rows.findIndex(each => each.label === VIEW);
+  const otherAt = rows.findIndex(each => each.label === 'Other Containers');
+  return rowAt > devAt && (otherAt === -1 || rowAt < otherAt);
 }
 
 describe('the menus of dev containers Docker made without the extension (card coverage-62)', function () {

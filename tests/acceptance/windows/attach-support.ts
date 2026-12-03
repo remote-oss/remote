@@ -4,18 +4,13 @@
  */
 
 import {execFile} from 'node:child_process';
-import path from 'node:path';
 import {promisify} from 'node:util';
 import {dockerWrapper} from './dev-containers-view.ts';
 import {
-  containersLog,
-  containersLogSince,
   runLabelArguments,
   startInWindow,
   variable,
   waitFor,
-  openWindowNames,
-  windowState,
 } from './harness.ts';
 import {
   answerDialog,
@@ -119,53 +114,4 @@ export async function pickedContainerAmong(label: string): Promise<void> {
 export async function pickedContainer(label: string): Promise<void> {
   await openedPicker();
   await chooseQuickPickRow('local', label);
-}
-
-/** The attach configuration file of the container `name`, in the extension's global storage of the run. */
-export function attachFileOf(name: string): string {
-  return path.join(
-    variable('HARNESS_USER_DATA'),
-    'User',
-    'globalStorage',
-    'remote-oss.remote-containers',
-    'nameConfigs',
-    `${name}.json`,
-  );
-}
-
-/**
- * Picks the container `name` in the attach picker of window `local`, and gives the new window once it is attached. A
- * window is new when its name is among the open windows now and was not before: a closed window's name may come back.
- */
-export async function attachedWindow(name: string): Promise<string> {
-  const before = openWindowNames();
-  const mark = containersLog().length;
-  await pickedContainer(`/${name}`);
-  await waitFor(
-    'a new window',
-    () =>
-      Promise.resolve(openWindowNames().some(each => !before.includes(each))),
-    120_000,
-  );
-  const [attached = ''] = openWindowNames().filter(
-    each => !before.includes(each),
-  );
-  // The window's remote name is known when it opens; its connection is made when the log says how long it took.
-  try {
-    await waitFor(
-      'the new window to connect as an attached container',
-      async () =>
-        (await windowState(attached)).remoteName === 'attached-container' &&
-        containersLogSince(mark).some(line =>
-          /^Resolving Remote: \d+ ms$/.test(line),
-        ),
-      240_000,
-    );
-  } catch (caught) {
-    throw new Error(
-      `${caught instanceof Error ? caught.message : String(caught)}; window ${attached}, the open windows ${JSON.stringify(openWindowNames())}`,
-      {cause: caught},
-    );
-  }
-  return attached;
 }
