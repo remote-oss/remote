@@ -69,7 +69,7 @@ describe('the Windows ProxyCommand that asks on the console (card #3856)', funct
       },
     );
     let answered = '';
-    child.stdout.on('data', data => {
+    child.stdout.on('data', (data: Buffer) => {
       answered += data.toString();
     });
     child.stdin.write('hello');

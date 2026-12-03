@@ -1119,12 +1119,15 @@ describe('acceptance', () => {
       'C:\\run',
       'win32',
     );
-    const proxyOf = (alias: string) =>
-      windows
-        .split('\n\n')
-        .find(block => block.startsWith(`Host ${alias}\n`))
-        ?.split('\n')
-        .find(line => line.trimStart().startsWith('ProxyCommand')) ?? '';
+    function proxyOf(alias: string): string {
+      return (
+        windows
+          .split('\n\n')
+          .find(block => block.startsWith(`Host ${alias}\n`))
+          ?.split('\n')
+          .find(line => line.trimStart().startsWith('ProxyCommand')) ?? ''
+      );
+    }
     deepStrictEqual(
       [
         /^\s+ProxyCommand "[^"]*node[^"]*" "[^"]*\/tools\/proxy-ask-relay\.ts" 49153$/u.test(
