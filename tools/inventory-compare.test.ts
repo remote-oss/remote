@@ -71,12 +71,11 @@ function matching(): Contributions {
 }
 
 /** What the fidelity of `contributes` against the inventory is, as the row compares it. */
-function fidelity(contributes: Contributions) {
-  return inventoryFidelity({
-    contributes,
-    strings: STRINGS,
-    inventory: INVENTORY,
-  });
+function fidelity(
+  contributes: Contributions,
+  inventory: InventoryFixture = INVENTORY,
+) {
+  return inventoryFidelity({contributes, strings: STRINGS, inventory});
 }
 
 describe('inventory-compare', () => {
@@ -139,6 +138,75 @@ describe('inventory-compare', () => {
         const contributes = matching();
         change(contributes);
         const {actual, expected} = fidelity(contributes);
+        return JSON.stringify(actual) === JSON.stringify(expected);
+      }),
+      changes.map(() => false),
+    );
+  });
+
+  it('an invented entry is compared by its type, default, scope and deprecation, so the inventory’s prose items pass against our schema', () => {
+    const contributes = matching();
+    const schema = contributes.configuration?.properties?.['x.size'];
+    if (schema !== undefined) {
+      schema.items = {type: 'string', pattern: '^[a-z]+$'};
+    }
+    const {actual, expected} = fidelity(contributes, {
+      ...INVENTORY,
+      settings: INVENTORY.settings.map(setting =>
+        setting.key === 'x.size'
+          ? {
+              ...setting,
+              invented: true,
+              items: 'string (a lower-case host name)',
+            }
+          : setting,
+      ),
+    });
+    deepStrictEqual(actual, expected);
+  });
+
+  it('an entry that is not invented is compared whole, so another items schema still differs', () => {
+    const contributes = matching();
+    const schema = contributes.configuration?.properties?.['x.size'];
+    if (schema !== undefined) {
+      schema.items = {type: 'string', pattern: '^[a-z]+$'};
+    }
+    const {actual, expected} = fidelity(contributes, {
+      ...INVENTORY,
+      settings: INVENTORY.settings.map(setting =>
+        setting.key === 'x.size'
+          ? {...setting, items: 'string (a lower-case host name)'}
+          : setting,
+      ),
+    });
+    notDeepStrictEqual(actual, expected);
+  });
+
+  it('an invented entry still differs by its default, its scope and its deprecation', () => {
+    const changes: Array<(schema: Record<string, unknown>) => void> = [
+      schema => {
+        schema.default = 6;
+      },
+      schema => {
+        schema.scope = 'window';
+      },
+      schema => {
+        schema.deprecationMessage = 'Gone.';
+      },
+    ];
+    deepStrictEqual(
+      changes.map(change => {
+        const contributes = matching();
+        const schema = contributes.configuration?.properties?.['x.size'];
+        if (schema !== undefined) {
+          change(schema);
+        }
+        const {actual, expected} = fidelity(contributes, {
+          ...INVENTORY,
+          settings: INVENTORY.settings.map(setting =>
+            setting.key === 'x.size' ? {...setting, invented: true} : setting,
+          ),
+        });
         return JSON.stringify(actual) === JSON.stringify(expected);
       }),
       changes.map(() => false),

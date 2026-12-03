@@ -285,7 +285,7 @@
         },
         {
           "command": "remote-wsl.connectInNewWindow",
-          "when": "((isWindows && !isWeb) || wslFeatureInstalled) && !wsl.standingDown"
+          "when": "((isWindows && !isWeb)|| wslFeatureInstalled) && !wsl.standingDown"
         },
         {
           "command": "remote-wsl.connectUsingDistroInNewWindow",

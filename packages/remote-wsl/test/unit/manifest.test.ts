@@ -176,8 +176,7 @@ describe('the WSL manifest (wsl.package)', () => {
       ),
     ) as InventoryFixture;
     // The reference's clause `(false) && !<gated key>` of a hidden palette entry is `false` here: nothing it is joined
-    // with can make it true, so it carries no stand-down term. `connectInNewWindow`'s clause has a space that the
-    // reference's lacks before `||`.
+    // with can make it true, so it carries no stand-down term. Every other clause is the inventory's, byte for byte.
     function writtenHere(menu: {
       menu: string;
       command: string;
@@ -186,7 +185,7 @@ describe('the WSL manifest (wsl.package)', () => {
       return menu.menu === 'commandPalette' &&
         menu.when === '(false) && !wsl.standingDown'
         ? 'false'
-        : menu.when.replace('!isWeb)|| wsl', '!isWeb) || wsl');
+        : menu.when;
     }
     const differing = inventory.menus.filter(
       menu => writtenHere(menu) !== menu.when,
@@ -224,7 +223,6 @@ describe('the WSL manifest (wsl.package)', () => {
       [
         expected,
         [
-          'remote-wsl.connectInNewWindow',
           'remote-wsl.explorer.addDistro',
           'remote-wsl.explorer.connectInCurrentWindow',
           'remote-wsl.explorer.connectInNewWindow',

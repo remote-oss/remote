@@ -19,7 +19,9 @@ interface InventorySetting {
   maximum?: number;
   pattern?: string;
   tags?: string[];
-  items?: Record<string, unknown>;
+  items?: Record<string, unknown> | string;
+  /** Whether the setting is our own decision: the inventory then names only its kind, default, scope and deprecation. */
+  invented?: boolean;
   additionalProperties?: Record<string, unknown>;
   deprecationMessage?: string;
   markdownDeprecationMessage?: string;
@@ -96,6 +98,25 @@ function settingFields(
   };
 }
 
+/** The keys an invented setting is compared by: our own decision fixes the rest of its schema. */
+const INVENTED_FIELDS = [
+  'type',
+  'default',
+  'scope',
+  'deprecationMessage',
+  'markdownDeprecationMessage',
+] as const;
+
+/** `fields` whole, or for an invented setting only the keys of INVENTED_FIELDS. */
+function comparedFields(
+  fields: Record<string, unknown>,
+  invented: boolean,
+): Record<string, unknown> {
+  return invented
+    ? Object.fromEntries(INVENTED_FIELDS.map(name => [name, fields[name]]))
+    : fields;
+}
+
 /** Which field holds a setting's description text. */
 function descriptionForm(schema: Record<string, unknown>): string {
   return schema.markdownDescription !== undefined
@@ -140,7 +161,10 @@ export function inventoryFidelity(options: {
         const descriptionKey = nlsKey(schema[descriptionForm(schema)]);
         return {
           key: found.key,
-          fields: settingFields(strings, schema, found.type as string[]),
+          fields: comparedFields(
+            settingFields(strings, schema, found.type as string[]),
+            found.invented === true,
+          ),
           form: descriptionForm(schema),
           formIsKey: descriptionKey !== null,
           nlsValue: descriptionKey === null ? null : strings[descriptionKey],
@@ -173,10 +197,13 @@ export function inventoryFidelity(options: {
     expected: {
       settings: declared.map(found => ({
         key: found.key,
-        fields: settingFields(
-          strings,
-          found as unknown as Record<string, unknown>,
-          found.type as string[],
+        fields: comparedFields(
+          settingFields(
+            strings,
+            found as unknown as Record<string, unknown>,
+            found.type as string[],
+          ),
+          found.invented === true,
         ),
         form:
           found.descriptionForm === 'markdownDescription'
