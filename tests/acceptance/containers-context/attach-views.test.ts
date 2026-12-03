@@ -24,6 +24,9 @@ import {
   rememberPage,
   rowInlineActions,
   rowMenuAction,
+  statusBarText,
+  waitForDialog,
+  answerDialog,
 } from '../windows/renderer.ts';
 
 const ATTACH_ITEMS = ['Attach in Current Window', 'Attach in New Window'];
@@ -182,6 +185,37 @@ describe('The views of attached containers (card containers-165, #2032)', functi
       );
     } finally {
       await removeGroup('children');
+    }
+  });
+
+  it('F-0902 AC-4 (c165-disconnected): when another window stops the container, the attached window gets core’s modal that it cannot reconnect, and its status bar reads Disconnected from Container and the image', async () => {
+    const name = 'c165-stop';
+    try {
+      await listed(name, 'stop');
+      const attached = await attachedWindow(name);
+      windows.push(attached);
+      await rowsOfOpenedView('local', shown =>
+        shown.some(each => each.label === imageLabel()),
+      );
+      await rowMenuAction('local', VIEW, imageLabel(), 'Stop Container');
+      await waitForDialog('local', 30_000);
+      await answerDialog('local', 'Stop Container');
+      const dialog = await waitForDialog(attached, 180_000);
+      const indicator = await statusBarText(attached, 'status.host');
+      deepStrictEqual(
+        [
+          dialog.message,
+          [...dialog.buttons].sort(),
+          indicator.startsWith(`Disconnected from Container ${imageLabel()}`),
+        ],
+        [
+          'Cannot reconnect. Please reload the window.',
+          ['Cancel', 'Reload Window'],
+          true,
+        ],
+      );
+    } finally {
+      await removeGroup('stop');
     }
   });
 });
