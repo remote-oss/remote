@@ -45,6 +45,7 @@ import {
 } from '../windows/maintenance.ts';
 import {runFromPalette} from '../windows/palette.ts';
 import {
+  connectedIndicator,
   dialogOf,
   notifications,
   pressControlAlt,
@@ -259,7 +260,7 @@ async function connectedEnd(name: string): Promise<{
   return {
     remoteName: (await windowState(name)).remoteName,
     connected: await connected(name),
-    indicator: await statusBarText(name, 'status.host').catch(() => ''),
+    indicator: await connectedIndicator(name).catch(() => ''),
     failures: recordLines('failureDialog', name).length,
   };
 }

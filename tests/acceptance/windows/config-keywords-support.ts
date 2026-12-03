@@ -24,6 +24,7 @@ import {
 } from './harness.ts';
 import {dismissals} from './maintenance.ts';
 import {
+  connectedIndicator,
   indicatorDisconnects,
   notifications,
   statusItem,
@@ -237,7 +238,10 @@ export async function connectWith<Result>(
     return await body(
       {
         connected: expectation === 'connects',
-        indicator: (await statusItem(name, 'status.host')).text,
+        indicator:
+          expectation === 'connects'
+            ? await connectedIndicator(name)
+            : (await statusItem(name, 'status.host')).text,
         toasts: await notifications(name),
         dialog: dialog?.question,
         buttons: dialog?.buttons,
