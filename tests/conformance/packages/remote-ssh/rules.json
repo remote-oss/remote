@@ -225,6 +225,43 @@
    "case": "F-2304-AC14-2",
    "rule": "reference-only",
    "why": "an empty Enter in the reference's host-key box has no counterpart on our fingerprint pick (F-2305 §6.1 [adaptation]); our own rows cover the pick's answers. athena on #3785 (issuecomment-7380350988; 2026-12-03 13:50Z, on issuecomment-7380452913)"
+  },
+  {
+   "case": "F-2104-AC19-1",
+   "rule": "alternative",
+   "step": 0,
+   "dialog": "Could not establish connection to \"${SSH_HOST}\".",
+   "verdict": "pass (alternative: F-2104 7.E3/7.E7 adaptation)",
+   "why": "F-2104 7.E3/7.E7 adaptation: where ours already knows the failure it shows F-2601's dialog at once, where the reference hangs on the progress; R-79's bound is a ceiling, not a delay to sit out. athena on #3820's first pass (#3785, issuecomment-7382041029)"
+  },
+  {
+   "case": "F-2104-AC26-1",
+   "rule": "alternative",
+   "step": 0,
+   "dialog": "Could not establish connection to \"${SSH_HOST}\".",
+   "verdict": "pass (alternative: F-2104 7.E3/7.E7 adaptation)",
+   "why": "F-2104 7.E3/7.E7 adaptation: where ours already knows the failure it shows F-2601's dialog at once, where the reference hangs on the progress; R-79's bound is a ceiling, not a delay to sit out. athena on #3820's first pass (#3785, issuecomment-7382041029)"
+  },
+  {
+   "case": "F-2104-AC42-1",
+   "rule": "alternative",
+   "step": 3,
+   "dialog": "Could not establish connection to \"${SSH_HOST}\": Error establishing tunnel (Failed to find a free local port: No free ports in specified range '${PORT_S}-${PORT_FC}'. Remove or update the 'Preferred Local Port Range' setting and try again.).",
+   "verdict": "pass (alternative: F-2104 7.E3/7.E7 adaptation)",
+   "why": "F-2104 7.E3/7.E7 adaptation: where ours already knows the failure it shows F-2601's dialog at once, where the reference hangs on the progress; R-79's bound is a ceiling, not a delay to sit out. athena on #3820's first pass (#3785, issuecomment-7382041029)"
+  },
+  {
+   "case": "F-2104-AC44-1",
+   "rule": "alternative",
+   "step": 0,
+   "dialog": "Could not establish connection to \"${SSH_HOST}\".",
+   "verdict": "pass (alternative: F-2104 7.E3/7.E7 adaptation)",
+   "why": "F-2104 7.E3/7.E7 adaptation: where ours already knows the failure it shows F-2601's dialog at once, where the reference hangs on the progress; R-79's bound is a ceiling, not a delay to sit out. athena on #3820's first pass (#3785, issuecomment-7382041029)"
+  },
+  {
+   "case": "F-2104-AC32-1",
+   "rule": "reference-only",
+   "why": "the case binds the SOCKS listener by position among five 127.0.0.1 listeners; F-2104 AC-32 doesn't require the fifth, an editor-held port of the reference; our row c79-kill-local-forward proves AC-32's clauses. athena on #3785 (2026-12-03 15:02Z, on proteus-b's data)"
   }
  ],
  "HOST_KEY_PROMPT": {
