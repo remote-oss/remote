@@ -3,7 +3,11 @@
  * contributions, the string tables, and the generated identifier table.
  */
 
-import {deepStrictEqual, partialDeepStrictEqual} from 'node:assert';
+import {
+  deepStrictEqual,
+  notDeepStrictEqual,
+  partialDeepStrictEqual,
+} from 'node:assert';
 import {readFileSync, readdirSync} from 'node:fs';
 import path from 'node:path';
 import {SSH_HAND_OVERS} from 'lib-companion';
@@ -154,11 +158,12 @@ interface InventorySetting {
   maximum?: number;
   pattern?: string;
   tags?: string[];
-  items?: Record<string, unknown>;
+  items?: Record<string, unknown> | string;
   additionalProperties?: Record<string, unknown>;
   deprecationMessage?: string;
   markdownDeprecationMessage?: string;
   description: string;
+  invented?: boolean;
 }
 
 /** A command of the inventory fixture. */
@@ -216,6 +221,26 @@ function settingFields(
     deprecationMessage: englishText(value.deprecationMessage),
     markdownDeprecationMessage: englishText(value.markdownDeprecationMessage),
   };
+}
+
+/**
+ * The fields the fidelity row compares of a setting: all of `fields`, or for an entry the inventory marks invented, its
+ * type, default, scope and deprecation. An invented setting is our own decision, so our manifest decides the rest of its
+ * schema (#3785).
+ */
+function comparedFields(
+  fields: Record<string, unknown>,
+  invented: boolean,
+): Record<string, unknown> {
+  return invented
+    ? {
+        type: fields.type,
+        default: fields.default,
+        scope: fields.scope,
+        deprecationMessage: fields.deprecationMessage,
+        markdownDeprecationMessage: fields.markdownDeprecationMessage,
+      }
+    : fields;
 }
 
 /** Which field holds a setting's description text. */
@@ -384,6 +409,49 @@ describe('manifest (card remote-ssh-01 table)', () => {
         },
         other: false,
       },
+    );
+  });
+
+  it('settings (card #3738): the redirect hosts’ pattern takes a lower-case host name and refuses an upper-case one and one that starts with "-"', () => {
+    const properties = manifest().contributes?.configuration?.properties ?? {};
+    const items = (properties['remote.SSH.serverDownloadRedirectHosts']
+      ?.items ?? {}) as {pattern?: string};
+    const pattern = new RegExp(items.pattern ?? '(?!)', 'u');
+    deepStrictEqual(
+      [
+        'downloads.example.com',
+        'Downloads.example.com',
+        '-cdn.example.com',
+      ].map(host => pattern.test(host)),
+      [true, false, false],
+    );
+  });
+
+  it('inventory fidelity (#3785): an invented entry is compared by its type, default, scope and deprecation, so its prose items pass against our schema', () => {
+    const ours = {
+      type: 'array',
+      default: [],
+      scope: 'application',
+      items: {type: 'string', pattern: '^[a-z]+$'},
+    };
+    const listed = {...ours, items: 'string (a lower-case host name)'};
+    deepStrictEqual(
+      comparedFields(settingFields(listed), true),
+      comparedFields(settingFields(ours), true),
+    );
+  });
+
+  it('inventory fidelity (#3785): an entry that is not invented is compared whole, so another items schema still differs', () => {
+    const ours = {
+      type: 'array',
+      default: [],
+      scope: 'application',
+      items: {type: 'string', pattern: '^[a-z]+$'},
+    };
+    const listed = {...ours, items: {type: 'string'}};
+    notDeepStrictEqual(
+      comparedFields(settingFields(listed), false),
+      comparedFields(settingFields(ours), false),
     );
   });
 
@@ -719,7 +787,10 @@ describe('manifest (card remote-ssh-01 table)', () => {
             const descriptionKey = nlsKey(schema[descriptionForm(schema)]);
             return {
               key: settingRow.key,
-              fields: settingFields(schema, settingRow.type as string[]),
+              fields: comparedFields(
+                settingFields(schema, settingRow.type as string[]),
+                settingRow.invented === true,
+              ),
               form: descriptionForm(schema),
               formIsKey: descriptionKey !== null,
               nlsValue:
@@ -754,9 +825,12 @@ describe('manifest (card remote-ssh-01 table)', () => {
           .filter(settingRow => settingRow.declared !== false)
           .map(settingRow => ({
             key: settingRow.key,
-            fields: settingFields(
-              settingRow as unknown as Record<string, unknown>,
-              settingRow.type as string[],
+            fields: comparedFields(
+              settingFields(
+                settingRow as unknown as Record<string, unknown>,
+                settingRow.type as string[],
+              ),
+              settingRow.invented === true,
             ),
             form:
               settingRow.descriptionForm === 'markdownDescription'
