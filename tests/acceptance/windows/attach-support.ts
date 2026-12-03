@@ -19,6 +19,7 @@ import {
   answerDialog,
   chooseQuickPickRow,
   quickPickRows,
+  statusBarText,
   waitForDialog,
   waitForQuickPick,
 } from './renderer.ts';
@@ -129,8 +130,16 @@ export async function attachedWindow(name: string): Promise<string> {
   );
   await waitFor(
     'the new window to connect as an attached container',
-    async () =>
-      (await windowState(attached)).remoteName === 'attached-container',
+    async () => {
+      try {
+        return (
+          (await windowState(attached)).remoteName === 'attached-container' &&
+          (await statusBarText(attached, 'status.host')).startsWith('Container')
+        );
+      } catch {
+        return false;
+      }
+    },
     240_000,
   );
   return attached;
