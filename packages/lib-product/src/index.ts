@@ -38,6 +38,9 @@ export {
   cliRedirectRule,
   type RedirectRule,
   redirectAllows,
+  type RedirectSetting,
+  type UserRedirectHosts,
+  userRedirectHosts,
 } from './redirect-rule.ts';
 export {type ResolutionStep} from './resolution-step.ts';
 export {

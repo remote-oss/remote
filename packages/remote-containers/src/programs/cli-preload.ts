@@ -9,14 +9,17 @@
  * in `REMOTE_OSS_NO_ENGINE`: a read of a configuration before its folder is trusted must consult no engine, but the
  * CLI asks the Docker program it is given for the container of the folder even then.
  *
- * It also ends the CLI with its build when the extension host that started it is gone. The CLI runs in a process group
- * of its own, so that the host can end the whole group on a cancellation; a window that closes ends the host without
- * telling the extension, and nothing else would end the group then.
+ * It also ends the CLI with its build when the extension host that started it is gone. On POSIX the CLI runs in a
+ * process group of its own, so that the host can end the whole group on a cancellation, and on Windows the host ends
+ * its process tree; a window that closes ends the host without telling the extension, and nothing else would end them
+ * then.
  */
 
 import childProcess from 'node:child_process';
 import module from 'node:module';
 import path from 'node:path';
+import {NODE_GROUP_SYSTEM} from 'lib-host';
+import {parentEnded, processRuns} from '../cli/parent-watch.ts';
 
 /** The marker line's name (ADR-0010 rule 1: a new family starts with `remote-oss-`). */
 const MARKER = 'remote-oss-cli-preload';
@@ -102,14 +105,23 @@ function signalGroup(name: 'SIGTERM' | 'SIGKILL'): void {
   }
 }
 
-if (process.platform !== 'win32') {
-  const startedBy = process.ppid;
-  setInterval(() => {
-    if (process.ppid !== startedBy) {
-      setTimeout(() => {
-        signalGroup('SIGKILL');
-      }, GROUP_GRACE_MILLISECONDS).unref();
-      signalGroup('SIGTERM');
-    }
-  }, PARENT_POLL_MILLISECONDS).unref();
-}
+const startedBy = process.ppid;
+let ending = false;
+setInterval(() => {
+  if (
+    ending ||
+    !parentEnded(NODE_GROUP_SYSTEM.posix, startedBy, process.ppid, processRuns)
+  ) {
+    return;
+  }
+  ending = true;
+  if (NODE_GROUP_SYSTEM.posix) {
+    setTimeout(() => {
+      signalGroup('SIGKILL');
+    }, GROUP_GRACE_MILLISECONDS).unref();
+    signalGroup('SIGTERM');
+  } else {
+    // Windows has no process groups: the CLI's process tree, the CLI included, is ended at once.
+    NODE_GROUP_SYSTEM.killTree(process.pid);
+  }
+}, PARENT_POLL_MILLISECONDS).unref();

@@ -80,6 +80,9 @@ const READING = [
   'info: Reading configuration: 0 ms',
 ];
 
+/** What the log says when the progress of the checks closes, with the fake clock that never moves. */
+const CHECKS_TOOK = 'info: the checks before the reload took 0 ms';
+
 /** The host path the dev-container authority of the first open command names. */
 function hostPathOpened(state: Setup): string | undefined {
   const authority = (state.commands[0]?.parameters[0] as {authority: string})
@@ -608,14 +611,39 @@ describe('Reopen in Container', () => {
         [
           `progress shown ${START}`,
           'handOver',
-          'leave',
           'progress closed',
+          'leave',
           'handOver',
           'open',
         ],
         [2000, 500],
       ],
     );
+  });
+
+  it('F-0408 5.0 step 2, BR-13, AC-6: the progress closes when the reading ends, while the engine has not answered yet and nothing has opened', async () => {
+    const state = setup();
+    const reading = pendingOf<undefined>();
+    const engine = pendingOf<undefined>();
+    state.waitOnRead = reading.promise;
+    state.waitOnEngine = engine.promise;
+    const {ports} = portsOf(state);
+    const running = handlerOf(ports)();
+    await settled();
+    state.timers[1]?.callback();
+    reading.resolve(undefined);
+    await settled();
+    const whileAsked = [
+      [...state.calls].includes('pinnedEngine'),
+      [...state.order],
+    ];
+    engine.resolve(undefined);
+    await running;
+    await settled();
+    deepStrictEqual(whileAsked, [
+      true,
+      [`progress shown ${START}`, 'handOver', 'progress closed'],
+    ]);
   });
 
   it('F-0408 AC-7: Cancel on the progress ends Reopen with no reload, no other notification and a line in the log', async () => {
@@ -688,6 +716,7 @@ describe('Reopen in Container', () => {
           'info: Reading configuration',
           'info: no dev container configuration in /w/p',
           'info: Reading configuration: 0 ms',
+          CHECKS_TOOK,
           'info: Reopen in Container found no configuration in /w/p',
         ],
       ],
@@ -784,6 +813,7 @@ describe('Reopen in Container', () => {
           'info: Reading configuration',
           'warn: the merged configuration could not be read (buildFailed: no build); the configuration is read without it',
           'warn: the configuration could not be read: buildFailed: no build',
+          CHECKS_TOOK,
           'info: Reading configuration: 0 ms',
         ],
         1,
@@ -799,21 +829,16 @@ describe('Reopen in Container', () => {
       'info: Reading configuration',
       'warn: the merged configuration could not be read (noResult); the configuration is read without it',
       'warn: the configuration could not be read: noResult',
+      CHECKS_TOOK,
       'info: Reading configuration: 0 ms',
     ]);
   });
 
-  it('contracts §6: a read the CLI was cancelled in opens nothing and logs only the reading step', async () => {
+  it('contracts §6: a read the CLI was cancelled in opens nothing and logs only the reading step and the time the checks took', async () => {
     const state = setup();
     state.read = {kind: 'cancelled'};
     const {lines} = await reopened(state);
-    deepStrictEqual(
-      [state.commands, lines],
-      [
-        [],
-        ['info: Reading configuration', 'info: Reading configuration: 0 ms'],
-      ],
-    );
+    deepStrictEqual([state.commands, lines], [[], [...READING, CHECKS_TOOK]]);
   });
 
   it('F-0401 BR-1: an editor that refuses the open is logged with its reason', async () => {
@@ -823,6 +848,7 @@ describe('Reopen in Container', () => {
     deepStrictEqual(lines, [
       'info: Reading configuration',
       'info: Reading configuration: 0 ms',
+      CHECKS_TOOK,
       'warn: Reopen in Container was refused: x',
     ]);
   });
@@ -938,8 +964,22 @@ describe('Reopen in Container', () => {
       seen.push([state.commands, lines]);
     }
     deepStrictEqual(seen, [
-      [[], [...READING, 'warn: the rebuild intent could not be stored: disk']],
-      [[], [...READING, 'warn: the rebuild intent could not be stored: gone']],
+      [
+        [],
+        [
+          ...READING,
+          CHECKS_TOOK,
+          'warn: the rebuild intent could not be stored: disk',
+        ],
+      ],
+      [
+        [],
+        [
+          ...READING,
+          CHECKS_TOOK,
+          'warn: the rebuild intent could not be stored: gone',
+        ],
+      ],
     ]);
   });
 

@@ -7,6 +7,10 @@ import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {PASSKEY_VARIANTS, passkeyCopies} from './acceptance-keys.ts';
 import type {HostBase} from './host-variants.ts';
+import {
+  BROWSER_NAME,
+  BROWSER_SETTING,
+} from '../tests/acceptance/windows/external-browser.ts';
 
 /** The window the remote launches open: the harness host's home folder over `ssh-remote`. */
 const REMOTE_FOLDER_URI = 'vscode-remote://ssh-remote+harness/home/harness';
@@ -2047,18 +2051,35 @@ export const NO_UPDATE_CHECKS = {
   'extensions.autoCheckUpdates': false,
 } as const;
 
-/** The user settings a launch gets: its own, the window port range of a launch of the `ssh` group that is not an exception, and the engine's `dev.containers.dockerPath` when it names one. */
+/**
+ * The setting that picks how a terminal is drawn. The harness sets it to `off` on every client, so that core draws the
+ * terminal with its DOM renderer, whose `.xterm-rows` the renderer helpers read: with the default (`auto`) the Windows
+ * runner draws it on canvases and has none (reading-2829-terminal-renderer; the probe of platform run 46274878617 found
+ * the terminal present, two canvases and no rows).
+ */
+const TERMINAL_RENDERER_SETTING = 'terminal.integrated.gpuAcceleration';
+
+/** The user settings a launch gets: the terminal's renderer, the editor's no update checks of a plain launch, its own, the window port range of a launch of the `ssh` group that is not an exception, and the engine's `dev.containers.dockerPath` of a launch that has one. */
 export function settingsOfLaunch(
   launch: Launch,
-): Readonly<Record<string, unknown>> | undefined {
-  const own =
-    launch.kind === 'plain' && launch.client !== 'vscode'
-      ? {...NO_UPDATE_CHECKS, ...launch.settings}
-      : launch.settings;
+  platform: NodeJS.Platform = process.platform,
+): Readonly<Record<string, unknown>> {
+  const own: Record<string, unknown> = {
+    [TERMINAL_RENDERER_SETTING]: 'off',
+    // On macOS core opens a link through LaunchServices, and on Windows through the system's default browser, unless
+    // this names the recording browser (#3545).
+    ...(platform === 'darwin' || platform === 'win32'
+      ? {[BROWSER_SETTING]: BROWSER_NAME}
+      : {}),
+    ...(launch.kind === 'plain' && launch.client !== 'vscode'
+      ? NO_UPDATE_CHECKS
+      : {}),
+    ...launch.settings,
+  };
   const ranged =
     launchGroupOf(launch) === 'ssh' &&
     !(launch.label in WINDOW_PORT_DEFAULT_LAUNCHES) &&
-    own?.[WINDOW_PORT_RANGE_SETTING] === undefined
+    own[WINDOW_PORT_RANGE_SETTING] === undefined
       ? {...own, [WINDOW_PORT_RANGE_SETTING]: WINDOW_PORT_RANGE}
       : own;
   return launch.engine === undefined

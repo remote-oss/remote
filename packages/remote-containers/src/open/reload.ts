@@ -54,7 +54,7 @@ export interface ReloadRequest {
   /** The Docker executable the context is asked of. */
   dockerFile: string;
   chosen: {configFile: string; workspaceFolder: string};
-  /** The progress of the checks, which closes before the reload. */
+  /** The progress of the checks, which closes when the reload starts, before the engine is asked. */
   progress: PreReloadProgress;
   /** Set by a rebuild command: the intent to leave, and where. */
   rebuild?: {options: RebuildOptions; intents: RebuildHandoffs};
@@ -101,6 +101,9 @@ export async function reloadIntoContainer(
 ): Promise<boolean> {
   const {logger} = ports;
   const {title, folder, chosen, rebuild} = request;
+  // The checks before the reload are the reading of the configuration, which ends here; the engine is asked after the
+  // progress, which would otherwise outlast the reading by the engine query and the store of a rebuild.
+  request.progress.close();
   const payload = folderPayloadOf(
     ports,
     folder,
@@ -117,7 +120,6 @@ export async function reloadIntoContainer(
       return false;
     }
   }
-  request.progress.close();
   if (request.target === 'current') {
     await ports.shutdown.leave();
     await ports.shutdown.handOver(payload);
