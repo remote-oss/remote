@@ -242,7 +242,10 @@ describe('the sub-folders of a bind-mount dev container in the view (card #3894)
       deepStrictEqual(
         [
           (await devContainersOf(folder)).join(),
-          (await windowState('inner')).folders,
+          // A folder of a remote window is its whole address; the container's path ends it.
+          (await windowState('inner')).folders.map(address =>
+            address.slice(address.indexOf('/workspaces')),
+          ),
         ],
         [containerId, ['/workspaces/c3894-open/inner']],
       );
