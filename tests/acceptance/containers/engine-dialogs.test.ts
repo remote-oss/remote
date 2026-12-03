@@ -1008,3 +1008,160 @@ describe('the answers to the dialogs of the engine checks (card #3645, F-0201)',
     }
   });
 });
+
+/** F-0202's dialog for an executable that could not be spawned at the second check (S339). */
+const NOT_SPAWNED =
+  "The 'docker' command was not found. Make sure Docker is installed.";
+
+describe('the engine checks of a rebuilt or switched container and of Compose files (card #3798, F-0201)', function () {
+  this.timeout(900_000);
+
+  /** Skips the row where no script can be the engine's program. */
+  function needsScripts(context: Mocha.Context): void {
+    if (!RUNS_SCRIPTS) {
+      context.skip();
+    }
+  }
+
+  afterEach(async () => {
+    await setUserSetting('dev.containers.dockerComposePath', undefined);
+    await removeComposeContainers();
+  });
+
+  /** What the reloading window of a rebuild or a switch shows when the program cannot be spawned. */
+  function notSpawned(label: string): {
+    dialog: DialogFacts;
+    title: string;
+    indicator: string;
+  } {
+    return {
+      dialog: {
+        message: '',
+        details: NOT_SPAWNED,
+        buttons: SECOND_CHECK_BUTTONS,
+        primary: 'Retry',
+        kind: 'error',
+      },
+      title: `[${label} [Dev Container: ${label}]]`,
+      indicator: 'Opening Remote...',
+    };
+  }
+
+  /** A window connected to the container of a folder, with its folder. */
+  async function connectedWindow(
+    label: string,
+    configuration: Readonly<Record<string, unknown>> = {},
+  ): Promise<{name: string; folder: string}> {
+    const opened = await windowOf(label, configuration);
+    await reopenInContainer(opened.name);
+    return opened;
+  }
+
+  it('F-0201 AC-50 (e50-nocache): in a window connected to a container, with the program changed to a missing one, Rebuild Container Without Cache shows the three-button dialog of S339 in the reloaded window, with the container’s title and Opening Remote...', async function () {
+    needsScripts(this);
+    const {name, folder} = await connectedWindow('e50-nocache');
+    try {
+      await setUserSetting(
+        DOCKER_PATH,
+        path.join(variable('HARNESS_RUN_FOLDER'), 'e50-no-such-docker'),
+      );
+      await reloadingCommand(name, 'remote-containers.rebuildContainerNoCache');
+      const dialog = await dialogFacts(name, 180_000);
+      deepStrictEqual(
+        {
+          dialog,
+          title: await windowTitle(name),
+          indicator: (await statusItem(name, 'status.host')).text,
+        },
+        notSpawned('e50-nocache'),
+      );
+    } finally {
+      await finish(name, folder);
+    }
+  });
+
+  it('F-0201 AC-51 (e51-compose-path): a Compose file named tools/dc or ./tools/dc in the folder runs the Compose calls and the window connects; ~/bin/<name>, $HOME/bin/<name>, an absolute path with an argument and a bare name whose file is only in the folder show the no-Compose dialog with the value as written, and none of the files runs', async function () {
+    needsScripts(this);
+    await setUserSetting(DOCKER_PATH, dockerWithoutPlugin());
+    const marker = path.join(variable('HARNESS_RUN_FOLDER'), 'e51-called');
+    const connected: Array<[string, string | null, boolean]> = [];
+    for (const value of ['tools/dc', './tools/dc']) {
+      rmSync(marker, {force: true});
+      const folder = composeFolder({
+        name: `e51-relative-${String(connected.length)}`,
+        place: 'devcontainer',
+      });
+      scriptAt(
+        path.join(folder, 'tools', 'dc'),
+        standaloneLines('1.29.0', marker),
+      );
+      await setUserSetting('dev.containers.dockerComposePath', value);
+      const name = await openFolderWindow(folder);
+      await reopenInContainer(name);
+      connected.push([
+        value,
+        (await windowState(name)).remoteName,
+        existsSync(marker),
+      ]);
+      await closeWindow(name);
+      await removeComposeContainers();
+    }
+    rmSync(marker, {force: true});
+    const unique = `acceptance-e51-${String(process.pid)}`;
+    const homeBin = path.join(os.homedir(), 'bin');
+    const madeHomeBin = !existsSync(homeBin);
+    const inHome = scriptAt(
+      path.join(homeBin, unique),
+      standaloneLines('1.29.0', marker),
+    );
+    const plain = scriptAt(
+      path.join(variable('HARNESS_RUN_FOLDER'), 'e51-absolute', 'dc'),
+      standaloneLines('1.29.0', marker),
+    );
+    const folder = composeFolder({name: 'e51-refused', place: 'devcontainer'});
+    scriptAt(path.join(folder, 'dc-bare'), standaloneLines('1.29.0', marker));
+    const values = [
+      `~/bin/${unique}`,
+      `$HOME/bin/${unique}`,
+      `${plain} --verbose`,
+      'dc-bare',
+    ];
+    const name = await openFolderWindow(folder);
+    try {
+      const shown: DialogFacts[] = [];
+      for (const value of values) {
+        await setUserSetting('dev.containers.dockerComposePath', value);
+        shown.push(await triggered(name, 'Cancel'));
+      }
+      deepStrictEqual(
+        {
+          connected,
+          shown,
+          started: existsSync(marker),
+          remoteName: (await windowState(name)).remoteName,
+        },
+        {
+          connected: [
+            ['tools/dc', 'dev-container', true],
+            ['./tools/dc', 'dev-container', true],
+          ],
+          shown: values.map(value => ({
+            message: 'Docker Compose required',
+            details: `Command not found: '${value}'.`,
+            buttons: coreButtons(['Cancel', 'Documentation']),
+            primary: 'Documentation',
+            kind: 'error',
+          })),
+          started: false,
+          remoteName: null,
+        },
+      );
+    } finally {
+      rmSync(inHome, {force: true});
+      if (madeHomeBin) {
+        rmSync(homeBin, {recursive: true, force: true});
+      }
+      await finish(name, folder);
+    }
+  });
+});
