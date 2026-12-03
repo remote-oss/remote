@@ -706,7 +706,7 @@ describe('startPinnedHost', () => {
 
   /** The answers of a pinned host serving `archive.tar.gz` at `/a/b` to each of `asked`, a method and a path, and its log. */
   async function answers(
-    asked: readonly (readonly [string, string])[],
+    asked: ReadonlyArray<readonly [string, string]>,
   ): Promise<{received: Received[]; logged: string[]}> {
     writeFileSync(path.join(folder, 'archive.tar.gz'), 'the archive');
     const logFile = path.join(folder, 'requests.log');

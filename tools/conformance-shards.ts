@@ -134,8 +134,8 @@ const READS_IDENTITY = 'reads_identity_settings';
 export function outcomeOf(
   written: Readonly<Record<string, unknown>>,
 ): CaseOutcome {
-  const result = written['result'];
-  const reason = written['reason'];
+  const result = written.result;
+  const reason = written.reason;
   const read = written[READS_IDENTITY];
   return {
     result: typeof result === 'string' ? result : 'fail',

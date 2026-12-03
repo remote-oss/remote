@@ -1,4 +1,4 @@
-import {deepStrictEqual, rejects, strictEqual} from 'node:assert';
+import {deepStrictEqual} from 'node:assert';
 import {createHash} from 'node:crypto';
 import {
   existsSync,
@@ -22,6 +22,7 @@ import {
   PINNED_SERVER,
   serveArchives,
 } from './conformance-server.ts';
+import {messageOf} from './repository.ts';
 
 /** The bytes the rows serve, by platform, and the pins they match. */
 const BYTES: Readonly<Record<string, string>> = {
@@ -53,6 +54,16 @@ function recording(
       new TextEncoder().encode(served ?? BYTES[platform ?? ''] ?? ''),
     );
   };
+}
+
+/** What `pending` rejects with, as its message; empty when it resolves. */
+async function failure(pending: Promise<unknown>): Promise<string> {
+  try {
+    await pending;
+    return '';
+  } catch (caught) {
+    return messageOf(caught);
+  }
 }
 
 /** Ignores a command line's output. */
@@ -88,11 +99,13 @@ describe("the conformance replay's server source", function () {
   });
 
   it('#3767: a download that does not match its pin fails the fetch and writes nothing', async () => {
-    await rejects(
+    const failed = await failure(
       fetchArchives(folder, recording([], 'not the server'), PINS),
-      /^Error: the server archive for linux-x64 does not match its pinned sha256$/u,
     );
-    deepStrictEqual(readdirSync(folder), []);
+    deepStrictEqual(
+      [failed, readdirSync(folder)],
+      ['the server archive for linux-x64 does not match its pinned sha256', []],
+    );
   });
 
   it('#3767: the editor commit pins the recorded editor, and both served archives are pinned', () => {
@@ -112,7 +125,7 @@ describe("the conformance replay's server source", function () {
     const base = `http://${HOST_ADDRESS}:${String(host.port)}${BASE_PATH}`;
     const commit = `commit:${PINNED_SERVER.commit}`;
     try {
-      const answers: [number, string][] = [];
+      const answers: Array<[number, string]> = [];
       for (const below of [
         `/${commit}/server-linux-x64/stable`,
         `/${commit}/server-linux-alpine/stable`,
@@ -126,19 +139,21 @@ describe("the conformance replay's server source", function () {
         const response = await fetch(`${base}${below}`);
         answers.push([response.status, await response.text()]);
       }
-      deepStrictEqual(answers, [
-        [200, 'the x64 server'],
-        [200, 'the alpine server'],
-        [404, ''],
-        [404, ''],
-        [404, ''],
-        [404, ''],
-        [404, ''],
-        [404, ''],
-      ]);
-      strictEqual(
-        readFileSync(logFile, 'utf8').trimEnd().split('\n').length,
-        8,
+      deepStrictEqual(
+        [answers, readFileSync(logFile, 'utf8').trimEnd().split('\n').length],
+        [
+          [
+            [200, 'the x64 server'],
+            [200, 'the alpine server'],
+            [404, ''],
+            [404, ''],
+            [404, ''],
+            [404, ''],
+            [404, ''],
+            [404, ''],
+          ],
+          8,
+        ],
       );
     } finally {
       await host.stop();
@@ -146,30 +161,36 @@ describe("the conformance replay's server source", function () {
   });
 
   it('#3767: serve refuses a missing archive or one that does not match its pin, and fetches nothing', async () => {
-    await rejects(
+    const missing = await failure(
       serveArchives(folder, 0, path.join(folder, 'log'), PINS),
-      /was not fetched: run fetch before serve$/u,
     );
     writeFileSync(archiveFile(folder, 'linux-x64'), 'changed');
     writeFileSync(
       archiveFile(folder, 'linux-alpine'),
       BYTES['linux-alpine'] ?? '',
     );
-    await rejects(
+    const changed = await failure(
       serveArchives(folder, 0, path.join(folder, 'log'), PINS),
-      new RegExp(`^Error: ${updateAddress('linux-x64')} was not fetched`, 'u'),
     );
-    strictEqual(
-      readFileSync(archiveFile(folder, 'linux-x64'), 'utf8'),
-      'changed',
+    deepStrictEqual(
+      [
+        missing,
+        changed,
+        readFileSync(archiveFile(folder, 'linux-x64'), 'utf8'),
+      ],
+      [
+        `${updateAddress('linux-x64')} was not fetched: run fetch before serve`,
+        `${updateAddress('linux-x64')} was not fetched: run fetch before serve`,
+        'changed',
+      ],
     );
   });
 
   it('#3767: the command line fetches, then serves and prints the base URL', async () => {
     const written: string[] = [];
-    const write = (text: string): void => {
+    function write(text: string): void {
       written.push(text);
-    };
+    }
     await main(['fetch', folder], write, recording([]), PINS);
     const host = await main(
       ['serve', folder, '0', path.join(folder, 'log')],
@@ -189,22 +210,34 @@ describe("the conformance replay's server source", function () {
   });
 
   it('#3767: by default, the command line serves only the real pins, and an incomplete command line throws its usage', async () => {
-    await rejects(
-      main(['serve', folder, '0', path.join(folder, 'log')], discard),
-      /was not fetched: run fetch before serve$/u,
-    );
+    const failures = [
+      await failure(
+        main(['serve', folder, '0', path.join(folder, 'log')], discard),
+      ),
+    ];
     for (const argv of [
       [],
       ['fetch'],
       ['serve', folder, '0'],
       ['list', folder],
     ]) {
-      await rejects(
-        main(argv, discard),
-        /^Error: usage: conformance-server\.ts fetch <folder> \| serve <folder> <port> <log file>$/u,
-      );
+      failures.push(await failure(main(argv, discard)));
     }
-    strictEqual(existsSync(path.join(folder, 'log')), false);
+    const usage =
+      'usage: conformance-server.ts fetch <folder> | serve <folder> <port> <log file>';
+    deepStrictEqual(
+      [failures, existsSync(path.join(folder, 'log'))],
+      [
+        [
+          `${updateAddress('linux-x64')} was not fetched: run fetch before serve`,
+          usage,
+          usage,
+          usage,
+          usage,
+        ],
+        false,
+      ],
+    );
   });
 
   it('#3767: a download reads a 200 whole and fails on any other status', async () => {
@@ -218,12 +251,11 @@ describe("the conformance replay's server source", function () {
     const base = `http://${HOST_ADDRESS}:${String(host.port)}`;
     try {
       deepStrictEqual(
-        new TextDecoder().decode(await fetchBytes(`${base}/a`)),
-        'the bytes',
-      );
-      await rejects(
-        fetchBytes(`${base}/b`),
-        new RegExp(`^Error: ${base}/b: 404$`, 'u'),
+        [
+          new TextDecoder().decode(await fetchBytes(`${base}/a`)),
+          await failure(fetchBytes(`${base}/b`)),
+        ],
+        ['the bytes', `${base}/b: 404`],
       );
     } finally {
       await host.stop();
