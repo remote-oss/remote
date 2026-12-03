@@ -31,6 +31,7 @@ import {
   placeCliFiles,
   type PlaceRequest,
 } from '../../src/cli/placed-cli.ts';
+import {COPIED_FILES} from '../../../../tools/build.ts';
 import {localHostChannel} from './local-host-channel.fixture.ts';
 import {answer, PROFILE} from './server-profile.fixture.ts';
 
@@ -646,6 +647,21 @@ describe('the list of hashes the extension was packaged with (card #3244)', () =
       ],
       [HASHES, ...Array.from({length: 10}, () => undefined)],
     );
+  });
+
+  it('accepts the names the build ships: the copied files and the built ones, each with a sha256', () => {
+    const remoteContainers = COPIED_FILES['remote-containers'];
+    if (remoteContainers?.hashes === undefined) {
+      throw new Error('the build no longer ships the remote-containers files');
+    }
+    const names = [
+      ...remoteContainers.files,
+      ...Object.keys(remoteContainers.hashes.built),
+    ];
+    const packaged = Object.fromEntries(
+      names.map(name => [name, sha256Of(name)]),
+    );
+    deepStrictEqual(packagedHashesOf(JSON.stringify(packaged)), packaged);
   });
 });
 
