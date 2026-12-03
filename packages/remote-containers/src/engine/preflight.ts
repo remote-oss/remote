@@ -29,6 +29,7 @@ import {type ComposeRoute, composeRouteOf} from './compose-route.ts';
 import {type Executable, executableOf} from './executable.ts';
 import type {EngineHost} from './engine-host.ts';
 import {type BoxCounter, pausableTimer} from './pausable-timer.ts';
+import {type QueryBudget, queryBudget} from './query-budget.ts';
 import {
   type DaemonFigures,
   daemonFiguresOf,
@@ -43,7 +44,7 @@ import {apiCheckSkipped} from './version-reply.ts';
 const API_CHECK_SKIPPED =
   "the engine's version reply names no server API version; the API check was skipped";
 
-/** How long one query may take, in milliseconds. */
+/** How long one query may take, in milliseconds, and how long the queries of one attempt of the first check may take together. */
 const QUERY_TIMEOUT_MILLISECONDS = 60_000;
 
 /** The modal error dialog and the other editor actions the first check needs. */
@@ -76,11 +77,17 @@ export interface PreflightDependencies {
   searchPath(): string;
   /** The boxes an SSH endpoint's questions open; a query's timer waits while one is open. */
   boxes?: BoxCounter;
-  /** The address the Docker CLI will talk to now (`endpointInEffect`); a check that has none reads every endpoint as local. */
+  /**
+   * The address the Docker CLI will talk to now (`endpointInEffect`); a check that has none reads every endpoint as
+   * local. The queries of the read draw from `budget` when it is given.
+   */
   endpoint?(
     base: string | undefined,
     cancellation: AbortSignal,
+    budget?: QueryBudget,
   ): Promise<string | undefined>;
+  /** What the queries of one attempt of the first check share; a query of a check that has none has a timer of its own. */
+  queryBudget?: QueryBudget;
   /** Starts Docker Desktop when the second check finds the daemon down; a host without it has none. */
   desktop?: DesktopPorts;
 }
@@ -96,22 +103,50 @@ function exitText(result: QueryResult): string {
   return result.status === undefined ? 'signal' : String(result.status);
 }
 
-/** Runs one query with the check's timer, and logs it. */
+/** A budget of one attempt of the first check, which its context read and its queries share. */
+function budgetOf(dependencies: PreflightDependencies): QueryBudget {
+  return queryBudget(
+    QUERY_TIMEOUT_MILLISECONDS,
+    (milliseconds, callback) => dependencies.setTimer(milliseconds, callback),
+    () => dependencies.clock(),
+    dependencies.boxes,
+  );
+}
+
+/** Runs one query with the check's timer, and logs it; none starts once the budget of its attempt is spent. */
 async function query(
   dependencies: PreflightDependencies,
   executable: Extract<Executable, {kind: 'spawn'}>,
   argv: readonly string[],
   cancellation: AbortSignal,
 ): Promise<QueryResult> {
+  const budget = dependencies.queryBudget;
+  if (budget?.spent() === true) {
+    dependencies.logger.debug(
+      `docker: ${argv.join(' ')} not started, the budget of the check is spent`,
+    );
+    return {
+      kind: 'ran',
+      status: undefined,
+      stdout: '',
+      stderr: '',
+      timedOut: true,
+    };
+  }
   const timedOut = new AbortController();
-  const cancelTimer = pausableTimer(
-    (milliseconds, callback) => dependencies.setTimer(milliseconds, callback),
-    QUERY_TIMEOUT_MILLISECONDS,
-    () => {
-      timedOut.abort();
-    },
-    dependencies.boxes,
-  );
+  function ended(): void {
+    timedOut.abort();
+  }
+  const cancelTimer =
+    budget === undefined
+      ? pausableTimer(
+          (milliseconds, callback) =>
+            dependencies.setTimer(milliseconds, callback),
+          QUERY_TIMEOUT_MILLISECONDS,
+          ended,
+          dependencies.boxes,
+        )
+      : budget.timerFor(ended);
   const started = dependencies.clock();
   const outcome = await dependencies
     .engineFor(executable.file)
@@ -233,7 +268,12 @@ export async function firstCheck(
     base,
     dependencies.platform,
   );
-  const endpoint = await dependencies.endpoint?.(base, cancellation);
+  const firstBudget = budgetOf(dependencies);
+  const endpoint = await dependencies.endpoint?.(
+    base,
+    cancellation,
+    firstBudget,
+  );
   const dashHost = dashHostOf(endpoint);
   if (dashHost !== undefined) {
     dependencies.logger.warn(
@@ -249,8 +289,16 @@ export async function firstCheck(
     queries: [],
     outcome: 'passed',
   };
+  let attempts = 0;
   async function check(signal: AbortSignal): Promise<CheckResult> {
-    seen.queries = await firstQueries(dependencies, executable, signal);
+    // The first attempt goes on with what the endpoint read left; a re-check after an engine start has a budget of its own.
+    const budget = attempts === 0 ? firstBudget : budgetOf(dependencies);
+    attempts += 1;
+    seen.queries = await firstQueries(
+      {...dependencies, queryBudget: budget},
+      executable,
+      signal,
+    );
     seen.outcome = firstCheckOutcomeOf(executable, seen.queries, viaSsh);
     const last = seen.queries.at(-1);
     return seen.outcome === 'passed'

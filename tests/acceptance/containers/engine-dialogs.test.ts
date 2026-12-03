@@ -603,10 +603,10 @@ describe('the dialogs of the engine checks, and what a refused open leaves (card
       const started = Date.now();
       const running = inWindow(name, 'remote-containers.reopenInContainer');
       running.catch(() => undefined);
-      const dialog = await dialogFacts(name, 300_000);
+      const dialog = await dialogFacts(name, 120_000);
       const took = Date.now() - started;
       console.log(
-        `e20-hang-first: the dialog came ${String(took)} ms after the trigger`,
+        `acceptance: e20-hang-first: the dialog came ${String(took)} ms after the trigger`,
       );
       await answerDialog(name, 'Cancel');
       await running.catch(() => undefined);

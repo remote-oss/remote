@@ -23,6 +23,7 @@ import {
   endpointInEffect,
 } from '../../src/engine/engine-key.ts';
 import type {EngineSources} from '../../src/engine/effective-engine.ts';
+import {boxesOf} from './boxes.fixture.ts';
 
 const NEVER_ABORTED = new AbortController().signal;
 
@@ -30,7 +31,7 @@ const GOOD_REPLY = '{"Server":{"ApiVersion":"1.51"}}';
 const OLD_REPLY = '{"Server":{"ApiVersion":"1.30"}}';
 
 /** How the scripted engine answers an argv: a finished run, a failed spawn, or a run that never ends on its own. */
-type Answer = EngineRunOutcome | 'never';
+type Answer = EngineRunOutcome | 'never' | (() => EngineRunOutcome);
 
 /** A run that finished with `status`. */
 function finished(
@@ -55,6 +56,8 @@ interface Scene {
   logRevealed: number;
   lines: string[];
   timers: Array<{milliseconds: number; callback: () => void; stopped: boolean}>;
+  /** What the check's clock reads, which a row moves. */
+  now: number;
 }
 
 /** Surroundings whose engine answers each argv as `answers` says, and whose dialog answers `choices` in turn. */
@@ -79,6 +82,7 @@ function sceneOf(
     logRevealed: 0,
     lines: [],
     timers: [],
+    now: 0,
   };
   const values = [...(options.values ?? ['docker'])];
   const choices = [...(options.choices ?? [])];
@@ -87,6 +91,9 @@ function sceneOf(
     run: (argv: readonly string[], input, runOptions: EngineOptions) => {
       scene.argvs.push([...argv]);
       const answer = answers[argv.join(' ')] ?? finished(1, '', 'unscripted');
+      if (typeof answer === 'function') {
+        return Promise.resolve(answer());
+      }
       if (answer !== 'never') {
         return Promise.resolve(answer);
       }
@@ -128,7 +135,7 @@ function sceneOf(
         timer.stopped = true;
       };
     },
-    clock: () => 0,
+    clock: () => scene.now,
     logger: createLogger(sink, {minimumLevel: () => 'debug'}),
     searchPath: () => '/usr/bin:/bin',
     ...(options.endpoint === undefined
@@ -607,6 +614,28 @@ describe('the first check, when Docker Desktop is started (card containers-200)'
         scene.dialogs,
       ],
       ['proceed', [5], []],
+    );
+  });
+
+  it('F-0201 AC-20 (card #3784): a re-check after Docker Desktop was started has a budget of its own, whatever the first attempt spent', async () => {
+    const answers: Record<string, Answer> = {};
+    const scene = sceneOf(answers);
+    answers[VERSION.join(' ')] = () => {
+      scene.now += 40_000;
+      return finished(0);
+    };
+    answers[STRUCTURED.join(' ')] = DOWN;
+    scene.dependencies.desktop = desktopOf(() => {
+      answers[STRUCTURED.join(' ')] = finished(0, GOOD_REPLY);
+    }, []);
+    const result = await firstCheck(
+      scene.dependencies,
+      undefined,
+      NEVER_ABORTED,
+    );
+    deepStrictEqual(
+      [result, scene.timers.map(timer => timer.milliseconds)],
+      ['proceed', [60_000, 20_000, 60_000, 20_000]],
     );
   });
 
@@ -1284,5 +1313,91 @@ describe('the key of the effective engine (card containers-142)', () => {
         [undefined, undefined],
       );
     });
+  });
+});
+
+/** Waits for the promises the check has pending, which a fake timer does not end. */
+function settle(): Promise<void> {
+  return new Promise(resolve => {
+    setImmediate(resolve);
+  });
+}
+
+describe('the queries of one attempt of the first check share one budget (card #3784, F-0201 AC-20)', () => {
+  /** A scene whose endpoint read runs the engine's `context show` as the editor's does, over the budget it is given. */
+  function sceneWithRead(answers: Record<string, Answer>): Scene {
+    const scene = sceneOf(answers);
+    scene.dependencies.endpoint = (base, cancellation, budget) =>
+      contextState(
+        budget === undefined
+          ? scene.dependencies
+          : {...scene.dependencies, queryBudget: budget},
+        base,
+        cancellation,
+      ).then(() => undefined);
+    return scene;
+  }
+
+  it('F-0201 AC-20: a context read that never ends gives the dialog at 60 000 ms, not at 120 000, and no --version starts', async () => {
+    const scene = sceneWithRead({
+      'context show': 'never',
+      '--version': 'never',
+    });
+    const checking = firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    await settle();
+    scene.now = 60_000;
+    scene.timers[0]?.callback();
+    await checking;
+    deepStrictEqual(
+      [
+        scene.argvs,
+        scene.timers.map(timer => timer.milliseconds),
+        scene.dialogs,
+      ],
+      [[['context', 'show']], [60_000], [ERROR_DIALOG]],
+    );
+  });
+
+  it('F-0201 AC-20: a context read that fails at 10 000 ms leaves the first query 50 000 ms', async () => {
+    const answers: Record<string, Answer> = {'--version': 'never'};
+    const scene = sceneWithRead(answers);
+    answers['context show'] = () => {
+      scene.now = 10_000;
+      return finished(1, '', 'no such command');
+    };
+    const checking = firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    await settle();
+    scene.timers[1]?.callback();
+    await checking;
+    deepStrictEqual(
+      [scene.timers.map(timer => timer.milliseconds), scene.dialogs],
+      [[60_000, 50_000], [ERROR_DIALOG]],
+    );
+  });
+
+  it('F-0201 AC-20: the time a box is open does not count, so that it moves the dialog by as long', async () => {
+    const scene = sceneWithRead({
+      'context show': 'never',
+      '--version': 'never',
+    });
+    const boxes = boxesOf();
+    scene.dependencies.boxes = boxes.counter;
+    const checking = firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    await settle();
+    scene.now = 30_000;
+    boxes.change(1);
+    scene.now = 50_000;
+    boxes.change(0);
+    const waits = [
+      scene.timers[0]?.stopped,
+      scene.timers.map(timer => timer.milliseconds),
+    ];
+    scene.now = 80_000;
+    scene.timers[1]?.callback();
+    await checking;
+    deepStrictEqual(
+      [waits, scene.dialogs],
+      [[true, [60_000, 30_000]], [ERROR_DIALOG]],
+    );
   });
 });

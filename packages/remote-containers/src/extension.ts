@@ -1266,8 +1266,15 @@ export async function activate(
       const desktop = desktopPortsOf(process.platform);
       return {
         ...dependencies,
-        endpoint: (base, cancellation) =>
-          endpointInEffect(engineSources(), dependencies, base, cancellation),
+        endpoint: (base, cancellation, budget) =>
+          endpointInEffect(
+            engineSources(),
+            budget === undefined
+              ? dependencies
+              : {...dependencies, queryBudget: budget},
+            base,
+            cancellation,
+          ),
         ...(desktop === undefined ? {} : {desktop}),
       };
     },
