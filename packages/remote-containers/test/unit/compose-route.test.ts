@@ -179,7 +179,7 @@ describe('the Compose that a configuration runs with (F-0201 BR-4)', () => {
     ]);
   });
 
-  it('F-0201 AC-25: with no Docker program at all the setting’s program is still tried', async () => {
+  it('F-0201 AC-11: with no Docker program at all the setting’s program is still tried', async () => {
     const {route} = await resolve({
       composePath: '/opt/dc',
       program: ended(0, '1.29.0'),

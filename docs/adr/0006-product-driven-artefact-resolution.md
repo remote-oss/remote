@@ -3,7 +3,7 @@
 - Status: accepted (the user's constraint, 2026-10-05: "VSCodium won't be our only editor, so we have to expect
   that the editor configures the URL patterns for the REH and CLI binaries"; the resolution orders below are the
   lead's design under R-47 and the user may change them)
-- Date: 2026-10-05 (decision 7 added 2026-10-16; decisions 3 and 8 revised 2026-11-02, D-105)
+- Date: 2026-10-05 (decision 7 added 2026-10-16, amended 2026-12-02 as decision 7a, #3738; decisions 3 and 8 revised 2026-11-02, D-105)
 - Deciders: the user; design by `remote-architect`
 - Scope: every package that downloads, installs or starts a server (REH) or the editor CLI on a remote side:
   Remote-SSH, WSL, Dev Containers, Remote - Tunnels, and the shared server-lifecycle library
@@ -89,8 +89,14 @@ Facts checked in VS Code OSS and the VSCodium build on 2026-10-05 ([oss] `src/vs
    trusts that source. A product's template may redirect to its own host, the hosts its `product.json` lists in
    `serverDownloadRedirectHosts` (an array of host names, our invented field; a product that serves its archives
    from a CDN declares the CDN there, as it declares the template), and the hosts the table lists for the
-   template's host. A built-in table source may redirect only to the hosts the table lists. No setting widens
-   this, and no prompt asks. No step allows a weaker scheme. The licence classification stays tied to the
+   template's host. A built-in table source may redirect only to the hosts the table lists. Only the user's own
+   application-scope list widens this (decision 7a, 2026-12-02, #3738), and no prompt asks.
+   **7a (added 2026-12-02, #3738).** Dev Containers reads `remote.serverDownloadRedirectHosts` and Remote - SSH reads
+   `remote.SSH.serverDownloadRedirectHosts`, each only its own key (two extensions cannot contribute one key, R-27).
+   The setting is an array of exact lower-case host names, scope `application`, so user settings only and never a
+   workspace, folder or remote value. Its hosts are allowed for every step but the override, which already allows
+   any host (the product template, the built-in table and the CLI download), and they are read at each download. An
+   entry that is not a host name is ignored and named once in a warning. No step allows a weaker scheme. The licence classification stays tied to the
    template's host (R-80). The rule is in `lib-product` and applies to every extension through `lib-server`
    (contracts §5 V4). When `cliDownloadUrlTemplate` returns (decision 3), it uses the same field.
 8. **Conformance**: the suite's profiles include at least two real products (genuine VS Code with the explicit

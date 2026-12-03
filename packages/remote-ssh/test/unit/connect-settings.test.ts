@@ -7,6 +7,7 @@ import {
   effectiveUseExecServer,
   listedSettings,
   localDownloadModeOf,
+  redirectHostsOf,
   termsSettingsOf,
   x11ForwardingOf,
 } from '../../src/pipeline/connect-settings.ts';
@@ -273,5 +274,28 @@ describe('the effective exec server switch of a connect (F-2406 BR-2, card #2971
       ],
       [[`${EXEC} = false`], [`${EXEC} = true`], [`${EXEC} = undefined`]],
     );
+  });
+});
+
+describe('the redirect hosts the user adds (card #3738)', () => {
+  const SETTING_KEY = 'remote.SSH.serverDownloadRedirectHosts';
+
+  it('is the value the user holds, as written', () => {
+    deepStrictEqual(
+      redirectHostsOf(hostWith({[SETTING_KEY]: ['mirror.example.net']})),
+      ['mirror.example.net'],
+    );
+  });
+
+  it('ignores a value of the workspace, the folder and the remote, and a default', () => {
+    const host: SettingHost = {
+      inspectSetting: () => ({
+        defaultValue: ['default.example.net'],
+        workspaceValue: ['workspace.example.net'],
+        workspaceFolderValue: ['folder.example.net'],
+        remoteValue: ['remote.example.net'],
+      }),
+    };
+    deepStrictEqual(redirectHostsOf(host), undefined);
   });
 });

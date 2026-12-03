@@ -37,6 +37,8 @@ export interface CliTarget {
   userDataFolder?: string;
   /** Variables added to the editor's environment for the CLI's process, such as `COMPOSE_PROJECT_NAME`. */
   environment?: Readonly<Record<string, string>>;
+  /** The default of the account's id update when the configuration names none; absent leaves the CLI's own. */
+  updateRemoteUserUidDefault?: 'off';
 }
 
 /** What `up` may be asked to do beyond the target. */
@@ -123,6 +125,12 @@ export function upArguments(target: CliTarget, options: UpOptions): string[] {
     options.workspaceMountConsistency,
     ...(options.removeExistingContainer ? ['--remove-existing-container'] : []),
     ...(options.buildNoCache ? ['--build-no-cache'] : []),
+    ...(target.updateRemoteUserUidDefault === undefined
+      ? []
+      : [
+          '--update-remote-user-uid-default',
+          target.updateRemoteUserUidDefault,
+        ]),
   ];
 }
 

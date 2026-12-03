@@ -78,7 +78,7 @@ describe('the dialogs of an attach that failed (card containers-163, part A)', (
       [
         'The container does not meet all the requirements of the VS Code Server.',
         ['Learn More', 'Close Remote', 'More Actions...'],
-        ['Learn More', 'Open Recent...', 'Open Documentation'],
+        ['Open Recent...', 'Open Documentation'],
       ],
     );
   });
@@ -240,10 +240,10 @@ describe('the presenter of an attach that failed (card containers-163, part A)',
     deepStrictEqual(scene.done.at(-1), 'choose');
   });
 
-  it('F-0503 AC-47 (c163-requirements-learn-more): Learn More opens our requirements page and leaves the window disconnected with the recovery picker, whose Learn More item opens it again', async () => {
+  it('F-0503 AC-48 (c163-requirements-learn-more): Learn More opens our requirements page and leaves the window disconnected with the two-item recovery picker, whose Open Documentation opens the documentation and shows it again', async () => {
     const scene = sceneOf({
       dialog: 'Learn More',
-      picks: ['Learn More', undefined],
+      picks: ['Open Documentation', undefined],
     });
     const outcome = await scene.present(requirementsNotMet('x'));
     await settled();
@@ -255,10 +255,29 @@ describe('the presenter of an attach that failed (card containers-163, part A)',
         [
           `open ${CONTAINERS_REQUIREMENTS}`,
           'disconnected',
-          'pick Learn More|Open Recent...|Open Documentation',
-          `open ${CONTAINERS_REQUIREMENTS}`,
-          'pick Learn More|Open Recent...|Open Documentation',
+          'pick Open Recent...|Open Documentation',
+          `open ${CONTAINERS_DOCUMENTATION}`,
+          'pick Open Recent...|Open Documentation',
         ],
+      ],
+    );
+  });
+
+  it('F-0503 AC-47: More Actions... and Escape on the requirements dialog disconnect, open no page, and show the picker with exactly Open Recent... and Open Documentation, Open Recent... first', async () => {
+    const scenes = [
+      sceneOf({dialog: 'More Actions...', picks: [undefined]}),
+      sceneOf({dialog: undefined, picks: [undefined]}),
+    ];
+    for (const scene of scenes) {
+      await scene.present(requirementsNotMet('x'));
+      await settled();
+      await settled();
+    }
+    deepStrictEqual(
+      scenes.map(scene => scene.done.slice(1)),
+      [
+        ['disconnected', 'pick Open Recent...|Open Documentation'],
+        ['disconnected', 'pick Open Recent...|Open Documentation'],
       ],
     );
   });

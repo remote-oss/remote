@@ -1,6 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {
   backKeybinding,
+  cliReadsImageWithoutPull,
   containerLabel,
   coreButtons,
   engineMountSourceOf,
@@ -12,7 +13,7 @@ import {
   preReloadNoticeFor,
   largestGapOf,
   preReloadNoticeSampled,
-  readMillisecondsOf,
+  checksMillisecondsOf,
   recentPlaceholder,
   shownLabel,
   userIdSyncs,
@@ -102,7 +103,7 @@ describe('the forms of a value on the platform of the run (card #2828)', () => {
       ],
     );
   });
-  it('#3535: a read of the configuration under 400 ms forbids the pre-reload notice, from 400 to 499 ms either is fine, and from 500 ms on it is expected', () => {
+  it('#3535: checks under 400 ms forbid the pre-reload notice, from 400 to 499 ms either is fine, and from 500 ms on it is expected', () => {
     deepStrictEqual(
       [0, 399, 400, 499, 500, 501, 1500, 40_943].map(milliseconds =>
         preReloadNoticeFor(milliseconds),
@@ -157,20 +158,20 @@ describe('the forms of a value on the platform of the run (card #2828)', () => {
     );
   });
 
-  it('#3535: the length of the read is the last Reading configuration line, and none when there is no such line', () => {
+  it('#3748: the length of the checks is the last the-checks-took line of the log, and none when there is no such line', () => {
     deepStrictEqual(
       [
-        readMillisecondsOf([]),
-        readMillisecondsOf(['Reading configuration']),
-        readMillisecondsOf([
-          'Reading configuration',
+        checksMillisecondsOf([]),
+        checksMillisecondsOf(['Reading configuration: 2977 ms']),
+        checksMillisecondsOf([
           'Reading configuration: 2977 ms',
+          'the checks before the reload took 3410 ms',
           'the engine check failed: x',
-          'Reading configuration: 607 ms',
+          'the checks before the reload took 607 ms',
         ]),
-        readMillisecondsOf(['Reading configuration: 12 s']),
-        readMillisecondsOf(['x Reading configuration: 12 ms']),
-        readMillisecondsOf(['Reading configuration: 12 ms later']),
+        checksMillisecondsOf(['the checks before the reload took 12 s']),
+        checksMillisecondsOf(['x the checks before the reload took 12 ms']),
+        checksMillisecondsOf(['the checks before the reload took 12 ms later']),
       ],
       [undefined, undefined, 607, undefined, undefined, undefined],
     );
@@ -283,6 +284,17 @@ describe('userIdSyncs (#2828)', () => {
   it('#2828: the CLI syncs the account to the host ids on Linux only', () => {
     deepStrictEqual(
       ['linux', 'darwin', 'win32'].map(platform => userIdSyncs(platform)),
+      [true, false, false],
+    );
+  });
+
+  it("#3532: the CLI reads an image's details without a pull on Linux only", () => {
+    deepStrictEqual(
+      [
+        cliReadsImageWithoutPull('linux'),
+        cliReadsImageWithoutPull('darwin'),
+        cliReadsImageWithoutPull('win32'),
+      ],
       [true, false, false],
     );
   });

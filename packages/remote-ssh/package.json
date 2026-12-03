@@ -383,6 +383,16 @@
           "type": "string",
           "scope": "application"
         },
+        "remote.SSH.serverDownloadRedirectHosts": {
+          "markdownDescription": "%setting.ServerDownloadRedirectHosts.description%",
+          "type": "array",
+          "scope": "application",
+          "default": [],
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$"
+          }
+        },
         "remote.SSH.serverInstallPath": {
           "description": "%setting.Serverinstallpath.description%",
           "type": "object",
