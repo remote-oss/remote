@@ -217,6 +217,7 @@ const CONTAINERS_LAUNCHES = [
   'containers-ssh-env-host',
   'containers-ssh-noclient',
   'containers-k8s',
+  'containers-tools',
 ];
 
 describe('the launches of the VSCodium run', () => {
@@ -726,6 +727,7 @@ describe('the launches of the VSCodium run', () => {
           'containers-ssh-env-host',
           'containers-ssh-noclient',
           'containers-k8s',
+          'containers-tools',
         ].map(label => [
           label,
           ['remote-oss.remote-containers'],
@@ -949,6 +951,13 @@ describe('the launches of the VSCodium run', () => {
           'containers-ssh-noclient',
           'containers-k8s',
         ].map(label => [label, label, shared, undefined, undefined]),
+        [
+          'containers-tools',
+          'containers-tools',
+          {...shared, 'telemetry.telemetryLevel': 'off'},
+          undefined,
+          undefined,
+        ],
         [
           'containers-view',
           'containers-view',

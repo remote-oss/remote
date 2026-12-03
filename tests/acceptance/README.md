@@ -722,6 +722,22 @@ another machine refuses the launch. The run deletes the cluster at its end; kind
 with the cluster's name, not the run's label, so `pnpm acceptance:clean` removes the run's nodes by that name, and the
 opening sweep removes another run's nodes older than two hours.
 
+## Pinned extensions of other publishers
+
+A plain launch's `pinnedExtensions` names extensions of other publishers by their ids in `PINNED_EXTENSIONS`
+(`tools/acceptance-pinned-extensions.ts`). Each is pinned to one release on Open VSX: its version and the sha256 of its
+VSIX file. A run that makes such a launch fetches the file into `.vscode-test/downloads/extensions/` and checks it
+before anything else. A cached file whose sha256 matches is kept, and any other is downloaded again; a download that
+doesn't match stops the run. The run installs the file into the launch's own extensions folder, with the gallery
+unreachable, as it installs its own VSIX files. Right after the launch's `acceptance: launch <label>` line, the log names
+each pinned extension's id, version and sha256. CI caches the folder under a digest of the pins (`ci.yml`). A new
+release is a change of the pin, with a run of its own.
+
+`containers-tools` is the `containers` launch with Container Tools (`ms-azuretools.vscode-containers` 2.4.5, MIT;
+#3826), for the rows of F-0603. It is a launch of its own because the extension's activity-bar entry and views would
+change what the other containers launches observe. Its settings turn the editor's telemetry off, because the extension
+carries a telemetry client.
+
 ## Genuine VS Code launch
 
 The `genuine` launch starts VS Code at the recorded version of ADR-0007 as amended (`EDITOR_VERSION`, 1.139.1, downloaded under `.vscode-test/` on

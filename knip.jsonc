@@ -103,6 +103,7 @@
         "containers-ssh-env-host/*.test.ts",
         "containers-ssh-noclient/*.test.ts",
         "containers-k8s/*.test.ts",
+        "containers-tools/*.test.ts",
         "containers-index/*.test.ts",
         "containers-volume/*.test.ts",
         "containers-config/*.test.ts",

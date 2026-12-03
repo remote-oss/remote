@@ -200,6 +200,7 @@
     "containers-ssh-env-host": {"env-host.test.ts": 0.4},
     "containers-ssh-noclient": {"path.test.ts": 0},
     "containers-standdown": {"gate.test.ts": 0.2},
+    "containers-tools": {"smoke.test.ts": 0.3},
     "containers-trust": {
       "authoring-trust.test.ts": 0.6,
       "configuration.test.ts": 0.5,

@@ -563,6 +563,14 @@ jobs:
           key: openssh-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/install-openssh') }}
       - if: contains(matrix.part.launches, 'ssh-newclient') || contains(matrix.part.launches, '@ssh')
         run: tools/install-openssh
+      # the VSIX files of the pinned extensions (tools/acceptance-pinned-extensions.ts), cached under a digest of their pins,
+      # so a part needs no Open VSX: the harness checks a cached file's sha256 as it would a download's, and fetches one
+      # that does not match
+      - if: contains(matrix.part.launches, 'containers-tools') || contains(matrix.part.launches, '@containers')
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .vscode-test/downloads/extensions
+          key: pinned-extensions-${{ hashFiles('tools/acceptance-pinned-extensions.ts') }}
       # the buildx plugin when the machine's Docker has none (the harness builds with `docker build --load`)
       - run: tools/install-buildx
       - run: tools/start-display
@@ -655,6 +663,14 @@ jobs:
           key: openssh-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/install-openssh') }}
       - if: contains(matrix.part.launches, 'ssh-newclient') || contains(matrix.part.launches, '@ssh')
         run: tools/install-openssh
+      # the VSIX files of the pinned extensions (tools/acceptance-pinned-extensions.ts), cached under a digest of their pins,
+      # so a part needs no Open VSX: the harness checks a cached file's sha256 as it would a download's, and fetches one
+      # that does not match
+      - if: contains(matrix.part.launches, 'containers-tools') || contains(matrix.part.launches, '@containers')
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .vscode-test/downloads/extensions
+          key: pinned-extensions-${{ hashFiles('tools/acceptance-pinned-extensions.ts') }}
       # the buildx plugin when the machine's Docker has none (the harness builds with `docker build --load`)
       - run: tools/install-buildx
       - run: tools/start-display

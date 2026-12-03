@@ -53,6 +53,7 @@ import {
   mappedPort,
   installsOf,
   packagedExtensions,
+  pinnedExtensionsOf,
   removeBundles,
   runAcceptance,
   runCommand,
@@ -104,7 +105,7 @@ import {STOP_PROGRAM} from './acceptance-helper-stop.ts';
 import {acceptanceRunId, devContainerImageOf} from './acceptance-run.ts';
 import {processListingCommand} from './browser-stand-in.ts';
 import type {CommandRunner} from './command-runner.ts';
-import {REPOSITORY_ROOT} from './repository.ts';
+import {messageOf, REPOSITORY_ROOT} from './repository.ts';
 import {TemporaryWorkspace} from './temporary-workspace.ts';
 
 const CONTAINER = 'c0ffee';
@@ -286,6 +287,20 @@ class FakeHarness implements HarnessDependencies {
         return Promise.resolve();
       },
     });
+  };
+
+  readonly pinnedExtensions = (
+    extensionIds: readonly string[],
+  ): Promise<ReadonlyMap<string, string>> => {
+    this.calls.push(`pinned extensions ${extensionIds.join(' ')}`);
+    return Promise.resolve(
+      new Map(
+        extensionIds.map(extensionId => [
+          extensionId,
+          `/downloads/extensions/${extensionId}.vsix`,
+        ]),
+      ),
+    );
   };
 
   readonly prepareWslDistros = (
@@ -624,6 +639,7 @@ const LAUNCH_ORDER = [
   'containers-ssh-env-host',
   'containers-ssh-noclient',
   'containers-k8s',
+  'containers-tools',
   'extensionpack',
   'extensionpack-german',
   'extensionpack-partial',
@@ -1699,6 +1715,12 @@ describe('acceptance', () => {
           '/run',
           ['/dist/remote-ssh.vsix', '/run/window-agent.vsix'],
           launchesOf(REPOSITORY_ROOT),
+          new Map([
+            [
+              'ms-azuretools.vscode-containers',
+              '/downloads/container-tools.vsix',
+            ],
+          ]),
         ),
         [
           {
@@ -1840,6 +1862,13 @@ describe('acceptance', () => {
             'containers-ssh-noclient',
             'containers-k8s',
           ].map(containersOnly),
+          {
+            ...containersOnly('containers-tools'),
+            files: [
+              ...containersOnly('containers-tools').files,
+              '/downloads/container-tools.vsix',
+            ],
+          },
           ...['extensionpack', 'extensionpack-german'].map(label => ({
             folder: path.join('/run', `extensions-${label}`),
             files: [
@@ -1943,6 +1972,77 @@ describe('acceptance', () => {
         ['/a.vsix'],
       );
     });
+
+    it('#3826: a launch whose pinned extension has no file in the run is refused', () => {
+      let message = '';
+      try {
+        installsOf(
+          workspace.root,
+          '/run',
+          ['/a.vsix'],
+          [
+            {
+              label: 'tools',
+              kind: 'plain',
+              suite: 'tools',
+              pinnedExtensions: ['publisher.tool'],
+            },
+          ],
+        );
+      } catch (caught) {
+        message = messageOf(caught);
+      }
+      deepStrictEqual(
+        message,
+        'launch tools installs publisher.tool, but the run fetched no file for it',
+      );
+    });
+
+    it('#3826: a launch with pinned extensions alone gets a folder of its own, with the run’s files and the pinned ones', () => {
+      deepStrictEqual(
+        installsOf(
+          workspace.root,
+          '/run',
+          ['/a.vsix'],
+          [
+            {
+              label: 'tools',
+              kind: 'plain',
+              suite: 'tools',
+              pinnedExtensions: ['publisher.tool'],
+            },
+          ],
+          new Map([['publisher.tool', '/downloads/tool.vsix']]),
+        )[1],
+        {
+          folder: path.join('/run', 'extensions-tools'),
+          files: ['/a.vsix', '/downloads/tool.vsix'],
+          client: 'vscodium',
+        },
+      );
+    });
+
+    it('#3826: the pinned extensions of the chosen launches are each named once, and a runner launch has none', () => {
+      deepStrictEqual(
+        pinnedExtensionsOf([
+          {label: 'local', runner: 'runner', suite: 'suite-local'},
+          {
+            kind: 'plain',
+            label: 'one',
+            suite: 'one',
+            pinnedExtensions: ['publisher.tool'],
+          },
+          {
+            kind: 'plain',
+            label: 'two',
+            suite: 'two',
+            pinnedExtensions: ['publisher.tool', 'other.tool'],
+          },
+          {kind: 'plain', label: 'three', suite: 'three'},
+        ]),
+        ['publisher.tool', 'other.tool'],
+      );
+    });
   });
 
   describe('runAcceptance', () => {
@@ -2037,6 +2137,47 @@ describe('acceptance', () => {
       deepStrictEqual(
         harness.calls.filter(call => call.startsWith('cluster')),
         [],
+      );
+    });
+
+    it('#3826: a run with containers-tools fetches Container Tools once and installs its file into that launch’s folder alone', async () => {
+      await runAcceptance(workspace.root, harness, 'vscodium', [
+        'containers-tools',
+      ]);
+      deepStrictEqual(
+        {
+          fetched: harness.calls.filter(call =>
+            call.startsWith('pinned extensions'),
+          ),
+          installedInto: harness.calls
+            .filter(call =>
+              call.includes(
+                '/downloads/extensions/ms-azuretools.vscode-containers.vsix',
+              ),
+            )
+            .map(call => /--extensions-dir=(\S+)/u.exec(call)?.[1]),
+        },
+        {
+          fetched: ['pinned extensions ms-azuretools.vscode-containers'],
+          installedInto: [
+            path.join(harness.runFolder, 'extensions-containers-tools'),
+          ],
+        },
+      );
+    });
+
+    it('#3826: a run without a launch that pins an extension fetches none, and installs nothing into containers-tools’ folder', async () => {
+      await runAcceptance(workspace.root, harness, 'vscodium', ['containers']);
+      deepStrictEqual(
+        {
+          fetched: harness.calls.filter(call =>
+            call.startsWith('pinned extensions'),
+          ),
+          toolsFolder: harness.calls.filter(call =>
+            call.includes('extensions-containers-tools'),
+          ),
+        },
+        {fetched: [], toolsFolder: []},
       );
     });
 
@@ -2782,6 +2923,33 @@ describe('acceptance', () => {
         'acceptance: launch remote',
         'ran remote',
         'ran the one configuration',
+      ]);
+    });
+
+    it('#3826: right after the line of a launch with pinned extensions, the run names each one’s id, version and sha256', async () => {
+      const reported: string[] = [];
+      const {command} = recordingCommand();
+      await runReporting(
+        reported,
+        [
+          {
+            kind: 'plain',
+            label: 'tools',
+            suite: 'tools',
+            pinnedExtensions: ['ms-azuretools.vscode-containers'],
+          },
+        ],
+        '',
+        command,
+        () => {
+          reported.push('ran tools');
+          return Promise.resolve({exitCode: 0, output: ''});
+        },
+      );
+      deepStrictEqual(reported.slice(0, 3), [
+        'acceptance: launch tools',
+        'acceptance: tools installs ms-azuretools.vscode-containers 2.4.5 (Open VSX, sha256 2682ba725c8017867f8e90d7b7737946fa0bb6a897f9011db690917d7bc449f2)',
+        'ran tools',
       ]);
     });
 
