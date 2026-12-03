@@ -27,6 +27,7 @@ import {
 } from '../windows/harness.ts';
 import {
   dialogOf,
+  collapsedRow,
   expandedRow,
   pressEscape,
   rememberPage,
@@ -323,7 +324,7 @@ describe('The views of attached containers (card containers-165, #2032)', functi
     }
   });
 
-  it('F-0901 AC-20, AC-58 (c165-closed): when both windows are closed the two folders stay in their order with none active, and the parent row stays expanded through a Refresh', async () => {
+  it('F-0901 AC-20, AC-58 (c165-closed-part): when both windows are closed the two folders stay in their order with none active, and the parent row stays expanded through a Refresh and collapsed through two more (the Reload Window clause of AC-58 and the reattach and removal of AC-20 are not asserted)', async () => {
     const name = 'c165-closed';
     try {
       await listed(name, 'closed');
@@ -357,8 +358,21 @@ describe('The views of attached containers (card containers-165, #2032)', functi
             .map(each => [each.label, each.icon === 'folder-active.svg']),
         ];
       }
+      await collapsedRow('local', VIEW, imageLabel());
+      for (let refresh = 0; refresh < 2; refresh += 1) {
+        await inWindow('local', 'remote-containers.explorerTargetsRefresh');
+        await rowsOfOpenedView(
+          'local',
+          shown => shown.some(each => each.label === imageLabel()),
+          120_000,
+          true,
+        );
+      }
+      const collapsed = await rowsOfOpenedView('local', shown =>
+        shown.some(each => each.label === imageLabel()),
+      );
       deepStrictEqual(
-        [summary(before), summary(after)],
+        [summary(before), summary(after), summary(collapsed)],
         [
           [
             true,
@@ -374,6 +388,7 @@ describe('The views of attached containers (card containers-165, #2032)', functi
               ['tmp', false],
             ],
           ],
+          [false, []],
         ],
       );
     } finally {
