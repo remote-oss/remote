@@ -72,18 +72,25 @@ export async function rowsWhen(
   milliseconds = 60_000,
 ): Promise<RowDetails[]> {
   let shown: RowDetails[] = [];
-  await waitFor(
-    `the rows of ${VIEW} in window ${name}`,
-    async () => {
-      try {
-        shown = (await rowDetails(name, VIEW)) ?? [];
-      } catch {
-        return false;
-      }
-      return ready(shown);
-    },
-    milliseconds,
-  );
+  try {
+    await waitFor(
+      `the rows of ${VIEW} in window ${name}`,
+      async () => {
+        try {
+          shown = (await rowDetails(name, VIEW)) ?? [];
+        } catch {
+          return false;
+        }
+        return ready(shown);
+      },
+      milliseconds,
+    );
+  } catch (caught) {
+    throw new Error(
+      `${caught instanceof Error ? caught.message : String(caught)}; the last rows read (label, expanded): ${JSON.stringify(shown.map(each => [each.label, each.expanded]))}`,
+      {cause: caught},
+    );
+  }
   return shown;
 }
 
