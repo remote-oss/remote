@@ -13,7 +13,6 @@ import {
 import {
   menuOf,
   rowsOfOpenedView,
-  rowsWhen,
   underDevContainers,
   VIEW,
 } from '../windows/dev-containers-view.ts';
