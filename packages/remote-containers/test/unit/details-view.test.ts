@@ -321,6 +321,63 @@ describe('the Details view (card containers-33)', () => {
     );
   });
 
+  /** A pod window's connection, whose engine is a kubectl that records what it's asked to run. */
+  function podConnectionOf(scene: Scene): {
+    held: HeldConnection;
+    kubectlRuns: string[][];
+  } {
+    const kubectlRuns: string[][] = [];
+    return {
+      held: {
+        ...connectionOf(scene),
+        engine: {
+          // eslint-disable-next-line id-length -- the port's method is named run
+          run: argv => {
+            kubectlRuns.push([...argv]);
+            return Promise.resolve({
+              kind: 'ran',
+              status: 1,
+              stdout: '',
+              stderr: '',
+            });
+          },
+          spawn: (argv, options) => scene.docker.spawn(argv, options),
+        },
+        podWindow: true,
+      },
+      kubectlRuns,
+    };
+  }
+
+  it('#3776: in a pod window the view reads nothing for the window’s own target, through no engine, and says so once in the log', async () => {
+    const scene = sceneOf();
+    const {held, kubectlRuns} = podConnectionOf(scene);
+    scene.held = held;
+    const {view, provider} = await shown(scene);
+    await view.refresh();
+    deepStrictEqual(
+      [
+        kubectlRuns,
+        scene.runs,
+        await labelsOf(provider),
+        lines(scene).filter(line => line.includes('pod')),
+      ],
+      [[], [], [], ["info: the details of a pod's container are not read"]],
+    );
+  });
+
+  it('#3776: in a pod window Show Details of a listed container reads it through the view’s own engine, never through kubectl', async () => {
+    const scene = sceneOf();
+    const {held, kubectlRuns} = podConnectionOf(scene);
+    scene.held = held;
+    const {view, provider} = await shown(scene);
+    await view.showContainer(OTHER, 'My App');
+    deepStrictEqual(
+      [kubectlRuns, scene.runs, (await labelsOf(provider)).slice(0, 1)],
+      [[], [['inspect', '--type', 'container', OTHER]], ['Attributes']],
+    );
+  });
+
   it('F-0903 BR-6: with no connection the key is false, the title is the registered name and there is nothing to show', async () => {
     const scene = sceneOf();
     const {provider} = await shown(scene);
