@@ -3131,14 +3131,22 @@ export async function activate(
       );
       await targetsView?.refresh();
     }
+    /** Records the folders; a failure is one log line. */
+    function recordAttachedFoldersLogged(): void {
+      recordAttachedFolders().catch((caught: unknown) => {
+        logger.warn(
+          `the folders of the window could not be recorded: ${caught instanceof Error ? caught.message : String(caught)}`,
+        );
+      });
+    }
     context.subscriptions.push(
       {
         dispose: connector.onHeldChanged(() => {
-          void recordAttachedFolders();
+          recordAttachedFoldersLogged();
         }),
       },
       vscode.workspace.onDidChangeWorkspaceFolders(() => {
-        void recordAttachedFolders();
+        recordAttachedFoldersLogged();
       }),
     );
     if (configWatch !== undefined) {
