@@ -134,7 +134,7 @@ describe('what closing a Compose window does to its project (card containers-144
     );
   });
 
-  it('F-0417 AC-73, BR-7a (e73-compose-paused): with db paused from outside while the window is connected, the close kills app as AC-10 says and db is still paused 30 s after the close', async () => {
+  it('F-0417 AC-73 (e73-compose-paused): with db paused from outside while the window is connected, the close kills app as AC-10 says and db is still paused 30 s after the close', async () => {
     const opened = await openedCompose(
       composeFolder({name: 'e73-paused', place: 'devcontainer'}),
     );
@@ -143,10 +143,10 @@ describe('what closing a Compose window does to its project (card containers-144
     try {
       await closeWindow(opened.name);
       const began = Date.now();
-      const app = await watched(opened.containerId, 30, began);
+      const appOutcome = await watched(opened.containerId, 30, began);
       deepStrictEqual(
         {
-          appKilled: stoppedWithin(app, 137, COMPOSE_STOP_WINDOW),
+          appKilled: stoppedWithin(appOutcome, 137, COMPOSE_STOP_WINDOW),
           database: (
             await dockerRun(
               'inspect',
