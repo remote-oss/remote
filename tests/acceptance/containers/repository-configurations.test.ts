@@ -36,7 +36,7 @@ import {
   waitForQuickPick,
   windowTitle,
 } from '../windows/renderer.ts';
-import {closeScreen, rowsOf} from '../windows/authoring-support.ts';
+import {closeScreen, rowsOf, storeRoot} from '../windows/authoring-support.ts';
 import {
   clearNotifications,
   noticesAfter,
@@ -298,6 +298,55 @@ describe('configurations outside the repository (card containers-161, F-0302)', 
         ],
       );
     } finally {
+      await closeWindow(window).catch(() => undefined);
+    }
+  });
+
+  it('F-0302 AC-19 (c161-stored-mirrored): a stored configuration and a mirrored one with no local file are both listed, ordered and preselected by absolute path, in a pick with no Back button', async () => {
+    const name = 'c161-stored-mirrored';
+    const folder = repositoryWith(name, [`https://github.com/o/${name}.git`]);
+    const root = freshHomeFolder(`${name}-root`);
+    const mirrored = writeAt(
+      root,
+      path.join('github.com', 'o', name, MAIN),
+      connectable({name: 'Mirrored'}),
+    );
+    const stored = writeAt(
+      path.join(storeRoot(), name),
+      MAIN,
+      connectable({name: 'Stored'}),
+    );
+    writeAt(
+      path.join(storeRoot(), name),
+      '.devcontainer/.devcontainer-internal.json',
+      `// Maintained by the Dev Container extension\n${JSON.stringify({rootFolder: folder})}\n`,
+    );
+    await setUserSetting(SETTING, [root]);
+    const window = await openFolderWindow(folder);
+    try {
+      await startInWindow(window, REOPEN);
+      await waitForQuickPick(window, 180_000);
+      const rows = await rowsOf(window);
+      const facts = await quickPickFacts(window);
+      await closeScreen(window);
+      const ordered = [mirrored, stored].sort();
+      deepStrictEqual(
+        [
+          [facts?.placeholder, facts?.titleButtons],
+          rows.map(each => [each[0], each[1]]),
+          rows.map(each => each[3]),
+        ],
+        [
+          ['Select a devcontainer.json file.', []],
+          ordered.map(file => [
+            file === stored ? 'Stored' : 'Mirrored',
+            tilde(file),
+          ]),
+          ordered.map((each, index) => index === 0),
+        ],
+      );
+    } finally {
+      rmSync(path.join(storeRoot(), name), {recursive: true, force: true});
       await closeWindow(window).catch(() => undefined);
     }
   });

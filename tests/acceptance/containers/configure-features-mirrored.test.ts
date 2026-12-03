@@ -308,6 +308,24 @@ describe('Configure Container Features on a configuration outside the repository
       const lines = containersLog()
         .slice(mark)
         .filter(line => line.includes('looking for a configuration in'));
+      // No line tells the missing folder from the one with no file: each root's path is in one line, the same wording,
+      // and no line since the mark is a warning or an error.
+      const shapes = [missing, root].map(each => {
+        const lookedIn = logged(path.join(each, 'github.com', 'o', name));
+        return [
+          ...new Set(
+            containersLog()
+              .slice(mark)
+              .filter(line => line.includes(lookedIn))
+              .map(line =>
+                line.replace(lookedIn, '<folder>').replace(/^\S+ /, ''),
+              ),
+          ),
+        ];
+      });
+      const problems = containersLog()
+        .slice(mark)
+        .filter(line => /\[(warn|error)\]/.test(line)).length;
       deepStrictEqual(
         [
           dialog.details.includes('No container configuration file found.') ||
@@ -322,8 +340,11 @@ describe('Configure Container Features on a configuration outside the repository
           containersLog()
             .slice(mark)
             .some(line => line.includes('does not exist')),
+          shapes[0]?.length,
+          JSON.stringify(shapes[0]) === JSON.stringify(shapes[1]),
+          problems,
         ],
-        [true, [true, true], false],
+        [true, [true, true], false, 1, true, 0],
       );
     } finally {
       await closeWindow(window).catch(() => undefined);
