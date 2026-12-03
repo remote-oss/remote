@@ -220,7 +220,7 @@ const ORDERING = new Set(['sort', 'toSorted']);
 
 /**
  * `node` and every node under it.
- * @yields each node, `node` first.
+ * @yields {Node} each node, `node` first.
  */
 function* nodesUnder(node: Node): Generator<Node> {
   yield node;
