@@ -1028,6 +1028,7 @@ describe('the engine checks of a rebuilt or switched container and of Compose fi
   }
 
   afterEach(async () => {
+    await setUserSetting(DOCKER_PATH, undefined);
     await setUserSetting('dev.containers.dockerComposePath', undefined);
     await removeComposeContainers();
   });
@@ -1064,8 +1065,8 @@ describe('the engine checks of a rebuilt or switched container and of Compose fi
     return opened;
   }
 
-  it('F-0201 AC-50 (e50-nocache): in a window connected to a container, with the program changed to a missing one, Rebuild Container Without Cache shows the three-button dialog of S339 in the reloaded window, with the container’s title and Opening Remote...', async function () {
-    needsScripts(this);
+  it('F-0201 AC-50 (e50-nocache): in a window connected to a container, with the program changed to a missing one, Rebuild Container Without Cache shows the three-button dialog of S339 in the reloaded window, with the container’s title and Opening Remote...', async () => {
+    // No script runs here, so Windows runs it too: any failed spawn at the second check is S339 (BR-3), with Retry first there.
     const {name, folder} = await connectedWindow('e50-nocache');
     try {
       await setUserSetting(
@@ -1156,14 +1157,17 @@ describe('the engine checks of a rebuilt or switched container and of Compose fi
       );
       await setUserSetting('dev.containers.dockerComposePath', value);
       const name = await openFolderWindow(folder);
-      await reopenInContainer(name);
-      connected.push([
-        value,
-        (await windowState(name)).remoteName,
-        existsSync(marker),
-      ]);
-      await closeWindow(name);
-      await removeComposeContainers();
+      try {
+        await reopenInContainer(name);
+        connected.push([
+          value,
+          (await windowState(name)).remoteName,
+          existsSync(marker),
+        ]);
+      } finally {
+        await closeWindow(name).catch(() => undefined);
+        await removeComposeContainers();
+      }
     }
     rmSync(marker, {force: true});
     const unique = `acceptance-e51-${String(process.pid)}`;
