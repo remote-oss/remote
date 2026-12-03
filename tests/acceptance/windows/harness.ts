@@ -5,7 +5,7 @@
  * behind a signal, and read back what was held and what the host accepted.
  */
 
-import {execFile} from 'node:child_process';
+import {execFile, execFileSync} from 'node:child_process';
 import {
   appendFileSync,
   existsSync,
@@ -33,11 +33,18 @@ import {processIdsOf} from '../../../tools/process-ids.ts';
 import {runWithinWait} from './state-database.ts';
 import {
   descendantRootOf,
+  type ProcessStat,
   processStatOf,
   processTreeOf,
+  processTreeOfTable,
   refusedTargets,
   treeOf,
 } from '../../../tools/process-tree.ts';
+import {
+  killCommandOf,
+  processIsGone,
+  processTableCommand,
+} from './process-control.ts';
 import {
   appendScriptTo,
   signalFile,
@@ -1414,23 +1421,29 @@ function windowProcessId(name: string): number {
   throw new Error(`window ${name} has no live pid file`);
 }
 
-/** Has the process `processId` ended: its /proc folder is gone. */
-function processIsGone(processId: number): boolean {
-  try {
-    statSync(`/proc/${String(processId)}`);
-    return false;
-  } catch {
-    return true;
-  }
-}
-
 /** The process and process group of the harness itself, which no kill may reach (tooling-67). */
 function harnessProcess(): {processId: number; group: number} {
   return {
     processId: process.pid,
-    group: processStatOf(process.pid, readFileSync('/proc/self/stat', 'utf8'))
-      .group,
+    group:
+      process.platform === 'win32'
+        ? 0
+        : processStatOf(process.pid, readFileSync('/proc/self/stat', 'utf8'))
+            .group,
   };
+}
+
+/** The tree of the host's processes now: from `/proc`, and on Windows from its process table. */
+function processTreeNow(): Map<number, ProcessStat> {
+  if (process.platform !== 'win32') {
+    return processTreeOf('/proc');
+  }
+  const command = processTableCommand();
+  return processTreeOfTable(
+    execFileSync(command.program, command.programArguments, {
+      encoding: 'utf8',
+    }),
+  );
 }
 
 /**
@@ -1446,7 +1459,7 @@ export async function killWindow(
   reach: 'processGroup' | 'mainProcess' | 'tree',
 ): Promise<void> {
   const processId = windowProcessId(name);
-  const tree = processTreeOf('/proc');
+  const tree = processTreeNow();
   const own = harnessProcess();
   function refuse(
     target:
@@ -1460,6 +1473,11 @@ export async function killWindow(
   }
   let killed: number[];
   if (reach === 'processGroup') {
+    if (process.platform === 'win32') {
+      throw new Error(
+        `killWindow(${name}): Windows has no process groups to kill`,
+      );
+    }
     const line = readFileSync(`/proc/${String(processId)}/stat`, 'utf8');
     const group = processStatOf(processId, line).group;
     refuse({kind: 'group', group});
@@ -1469,11 +1487,22 @@ export async function killWindow(
     const main = descendantRootOf(tree, processId, process.ppid);
     const victims = reach === 'mainProcess' ? [main] : treeOf(tree, main);
     refuse({kind: 'processes', processIds: victims});
-    for (const victim of victims) {
+    if (process.platform === 'win32') {
       try {
-        process.kill(victim, 'SIGKILL');
+        const command = killCommandOf(main, reach === 'tree');
+        execFileSync(command.program, command.programArguments, {
+          stdio: 'ignore',
+        });
       } catch {
-        // The process ended between the read and the kill; nothing is left of it to kill.
+        // The processes ended between the read and the kill; nothing is left of them to kill.
+      }
+    } else {
+      for (const victim of victims) {
+        try {
+          process.kill(victim, 'SIGKILL');
+        } catch {
+          // The process ended between the read and the kill; nothing is left of it to kill.
+        }
       }
     }
     killed = victims;

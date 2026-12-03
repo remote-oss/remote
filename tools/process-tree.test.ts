@@ -160,6 +160,35 @@ describe('the process tree read from stat lines', () => {
   });
 });
 
+describe('a parent cycle in a table of Windows processes (#3561)', () => {
+  it('#3561: the walk to the root of a process that is in a parent cycle fails and ends', () => {
+    const cycle = new Map<number, ProcessStat>([
+      [1, {processId: 1, parent: 2, group: 0}],
+      [2, {processId: 2, parent: 1, group: 0}],
+    ]);
+    throws(
+      () => descendantRootOf(cycle, 1, 99),
+      /the process 1 never comes under 99/,
+    );
+  });
+
+  it('#3561: the ancestors of the harness in a parent cycle are each listed once, and the walk ends', () => {
+    const cycle = new Map<number, ProcessStat>([
+      [100, {processId: 100, parent: 200, group: 0}],
+      [200, {processId: 200, parent: 300, group: 0}],
+      [300, {processId: 300, parent: 200, group: 0}],
+    ]);
+    deepStrictEqual(
+      refusedTargets(
+        cycle,
+        {processId: 100, group: 0},
+        {kind: 'processes', processIds: [300, 400]},
+      ),
+      ['the process 300 is the harness itself or one of its ancestors'],
+    );
+  });
+});
+
 describe('the victims a kill must refuse (tooling-67)', () => {
   /** One entry of a tree, by its id, parent and group. */
   function entry(
