@@ -2462,6 +2462,7 @@ export async function activate(
           typedSourceRecorded(context.globalState, payload, Date.now()),
         clearTyped: payload =>
           clearTypedSource(context.globalState, payload, Date.now()),
+        fileUriText: posixPath => vscode.Uri.file(posixPath).toString(),
         bootstrapBridge: (bootstrap, workspace, environment, engine) => {
           const steps = {
             engine: engine.host,

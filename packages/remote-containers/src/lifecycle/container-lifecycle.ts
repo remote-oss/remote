@@ -60,6 +60,8 @@ export interface ContainerRequest {
   configFile: string;
   /** The labels that find and name the container instead of the folder's, for a clone in a volume. */
   idLabels?: readonly string[];
+  /** The labels an earlier release found the same container by, tried when none carries `idLabels`. */
+  formerIdLabels?: readonly string[];
   dockerPath: string;
   logLevel: 'info' | 'debug' | 'trace';
   /** Set when the window asked for a rebuild: the existing container is replaced, whatever its state. */
@@ -551,9 +553,15 @@ export function containerLifecycleOf(dependencies: {
         composeDiscoveryArguments(resolution.projectName, resolution.service),
       ];
     }
-    return request.idLabels === undefined
-      ? folderQueries(request.folder)
-      : [labelsDiscoveryArguments(request.idLabels)];
+    if (request.idLabels === undefined) {
+      return folderQueries(request.folder);
+    }
+    return [
+      labelsDiscoveryArguments(request.idLabels),
+      ...(request.formerIdLabels === undefined
+        ? []
+        : [labelsDiscoveryArguments(request.formerIdLabels)]),
+    ];
   }
 
   /** The choice among the containers found: by the Compose labels for a Compose project, else by the folder's. */
@@ -567,7 +575,7 @@ export function containerLifecycleOf(dependencies: {
     }
     return request.idLabels === undefined
       ? decide(request.folder, request.configFile, containers)
-      : decideByLabels(request.idLabels, containers);
+      : decideByLabels(request.idLabels, containers, request.formerIdLabels);
   }
 
   /** The container the engine holds for the folder after a failed `up`, found again: one the connect kept, or made. */
