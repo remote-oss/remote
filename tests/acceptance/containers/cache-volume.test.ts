@@ -1362,17 +1362,28 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
     try {
       const name = await openFolderWindow(folder);
       const started = Date.now();
+      const mark = containersLog().length;
       await reopenStarted(name);
+      // The server's failure is logged before the connect gives up its hold on the container, which the shutdown helper
+      // stops only after its grace: the container is read right after that line.
+      await waitFor(
+        'the server to fail',
+        () =>
+          Promise.resolve(
+            containersLogSince(mark).some(line =>
+              line.startsWith('the server was not started'),
+            ),
+          ),
+        30_000,
+      );
+      const [containerAtFailure = ''] = await devContainersOf(folder);
+      const statusAtFailure = (
+        await docker('inspect', '-f', '{{.State.Status}}', containerAtFailure)
+      ).trim();
       const dialog = await waitForDialog(name, 30_000);
       const shownAfter = Date.now() - started;
+      const connectedAtDialog = await containerConnectionHeld(name);
       const goneAtDialog = !existsSync(planted);
-      const [containerAtDialog = ''] = await devContainersOf(folder);
-      const atDialog = {
-        connected: await containerConnectionHeld(name),
-        container: (
-          await docker('inspect', '-f', '{{.State.Status}}', containerAtDialog)
-        ).trim(),
-      };
       const before = downloadRequests().length;
       await answerDialog(name, 'Retry');
       await connectedToContainer(name);
@@ -1383,7 +1394,8 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
           dialog: [dialog.details, [...dialog.buttons].sort()],
           withinThirtySeconds: shownAfter < 30_000,
           goneAtDialog,
-          atDialog,
+          statusAtFailure,
+          connectedAtDialog,
           nodeRuns: (
             await docker(
               'exec',
@@ -1404,7 +1416,8 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
           ],
           withinThirtySeconds: true,
           goneAtDialog: true,
-          atDialog: {connected: false, container: 'running'},
+          statusAtFailure: 'running',
+          connectedAtDialog: false,
           nodeRuns: true,
           downloaded: 1,
           cacheRefilled: true,
