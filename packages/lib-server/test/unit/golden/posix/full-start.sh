@@ -229,6 +229,15 @@ leave() {
   lock_release
   finish "$1"
 }
+archive_checked() {
+  [ "${ARCHIVE_CHECK:-}" = yes ] || return 0
+  [ -n "$ARCHIVE_SHA256" ] || return 1
+  [ "$(sha256sum <"$1" 2>/dev/null | cut -d " " -f 1)" = "$ARCHIVE_SHA256" ]
+}
+seal_tree() {
+  chown -R -h "$(id -u):$(id -g)" "$1" || return 1
+  find "$1" ! -type l -exec chmod go-w {} + || return 1
+}
 ensure_install_link() {
   if [ -L "$INSTALL_DIR" ]; then
     if [ "$(readlink "$INSTALL_DIR")" = "$INSTALL_TREE" ]; then
@@ -264,6 +273,7 @@ install_tree() {
   TREE_STAGING=${INSTALL_TREE}_$TREE_SUFFIX
   unpack_into "$1" "$TREE_STAGING" || return 1
   [ -x "$TREE_STAGING/$LAUNCHER" ] || return 1
+  [ "${TREE_SEALED:-}" != yes ] || seal_tree "$TREE_STAGING" || return 1
   if [ -x "$INSTALL_TREE/$LAUNCHER" ]; then
     rm -rf "$TREE_STAGING"
     return 0
@@ -385,7 +395,7 @@ fi
   WRITE_ERROR=$( (umask 077; printf '' >"$LOG_FILE") 2>&1 ) || write_failed_leave "$LOG_FILE" "$WRITE_ERROR"
   printf '%s\n' 'server.launching=yes'
   fact server.launching yes
-  nohup "$INSTALL_DIR/$LAUNCHER" "$@" </dev/null >"$LOG_FILE" 2>&1 8>&- 9>&- &
+  nohup "$INSTALL_DIR/$LAUNCHER" "$@" </dev/null >"$LOG_FILE" 2>&1 3>&- 8>&- 9>&- &
   SERVER_PID=$!
   WRITE_ERROR=$( { echo "$SERVER_PID" >"$PID_FILE"; } 2>&1 ) || { kill "$SERVER_PID" 2>/dev/null; write_failed_leave "$PID_FILE" "$WRITE_ERROR"; }
   LAUNCHED=yes

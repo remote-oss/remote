@@ -7,6 +7,10 @@ import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {PASSKEY_VARIANTS, passkeyCopies} from './acceptance-keys.ts';
 import type {HostBase} from './host-variants.ts';
+import {
+  BROWSER_NAME,
+  BROWSER_SETTING,
+} from '../tests/acceptance/windows/external-browser.ts';
 
 /** The window the remote launches open: the harness host's home folder over `ssh-remote`. */
 const REMOTE_FOLDER_URI = 'vscode-remote://ssh-remote+harness/home/harness';
@@ -36,6 +40,12 @@ interface LaunchCommon {
   clientListeners?: readonly number[];
   /** Whether the run starts its registry for this launch; its address is HARNESS_REGISTRY. */
   registry?: true;
+  /**
+   * Whether the run starts its Kubernetes cluster for this launch (tools/acceptance-kubernetes.ts): a kind cluster in the
+   * run's Docker with the pod of {@link K8S_POD}, whose kubeconfig and pinned `kubectl` are in the run's
+   * {@link KUBERNETES_FOLDER}.
+   */
+  kubernetes?: true;
   /**
    * Whether the run imports its own WSL distros for this launch, one at WSL 2 and one at WSL 1, beside the installed
    * one; their names are HARNESS_WSL_DISTROS. Only a Windows client can, and another refuses the launch.
@@ -501,6 +511,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'docker-context.test.ts',
   'dockerfile.test.ts',
   'edit-session-dormant.test.ts',
+  'engine-dialogs.test.ts',
   'extensions.test.ts',
   'gate.test.ts',
   'glibc-server.test.ts',
@@ -601,6 +612,16 @@ export function pathKeysOf(
 
 /** The token for the run's folder, which a launch's settings and environment may name. */
 const RUN_FOLDER_TOKEN = '<run>';
+
+/** The folder of the run's Kubernetes cluster in the run's folder: its `kubeconfig`, and `bin` with its `kubectl`. */
+export const KUBERNETES_FOLDER = 'kubernetes';
+
+/** The pod of the run's Kubernetes cluster: its namespace, the kubeconfig's current one, and its one container. */
+export const K8S_POD = {
+  namespace: 'acceptance',
+  name: 'pod-window',
+  container: 'main',
+} as const;
 
 /** The token for the run's `PATH`. */
 const RUN_PATH_TOKEN = '<path>';
@@ -1900,6 +1921,18 @@ export function launchesOf(root: string): Launch[] {
         PATH: `${RUN_FOLDER_TOKEN}/docker-only-bin`,
       },
     },
+    // A Kubernetes cluster of the run's own (#3773): the editor's KUBECONFIG is the cluster's, and its PATH
+    // finds the pinned `kubectl` first, as the pod window's calls take them from the login shell.
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-k8s',
+      suite: 'containers-k8s',
+      kubernetes: true,
+      environment: {
+        KUBECONFIG: `${RUN_FOLDER_TOKEN}/${KUBERNETES_FOLDER}/kubeconfig`,
+        PATH: `${RUN_FOLDER_TOKEN}/${KUBERNETES_FOLDER}/bin:${RUN_PATH_TOKEN}`,
+      },
+    },
     // The pack from its VSIX beside its two members, installed in that order, with no gallery to reach.
     {
       ...RENDERER_LAUNCH,
@@ -2058,9 +2091,15 @@ const TERMINAL_RENDERER_SETTING = 'terminal.integrated.gpuAcceleration';
 /** The user settings a launch gets: the terminal's renderer, the editor's no update checks of a plain launch, its own, the window port range of a launch of the `ssh` group that is not an exception, and the engine's `dev.containers.dockerPath` of a launch that has one. */
 export function settingsOfLaunch(
   launch: Launch,
+  platform: NodeJS.Platform = process.platform,
 ): Readonly<Record<string, unknown>> {
   const own: Record<string, unknown> = {
     [TERMINAL_RENDERER_SETTING]: 'off',
+    // On macOS core opens a link through LaunchServices, and on Windows through the system's default browser, unless
+    // this names the recording browser (#3545).
+    ...(platform === 'darwin' || platform === 'win32'
+      ? {[BROWSER_SETTING]: BROWSER_NAME}
+      : {}),
     ...(launch.kind === 'plain' && launch.client !== 'vscode'
       ? NO_UPDATE_CHECKS
       : {}),

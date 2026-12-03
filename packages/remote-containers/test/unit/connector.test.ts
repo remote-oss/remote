@@ -143,6 +143,16 @@ describe('the container connector: the connect (card containers-08)', () => {
     );
   });
 
+  it('F-0416 AC-41: a folder asks for its container with no default for the account id update, so the CLI keeps its own', async () => {
+    const scene = sceneOf();
+    scene.candidates = [{file: '/work/proj/.devcontainer/devcontainer.json'}];
+    await scene.connector.connect(inputOf(LEGACY));
+    deepStrictEqual(
+      scene.prepared.map(request => 'updateRemoteUserUidDefault' in request),
+      [false],
+    );
+  });
+
   it('F-0501 AC-7: a legacy payload whose folder has several configurations takes the first and logs the choice', async () => {
     const scene = sceneOf();
     scene.candidates = [
@@ -969,17 +979,64 @@ describe('the container connector: the connect (card containers-08)', () => {
     deepStrictEqual(actions, ['stop', 'none', 'stop']);
   });
 
-  it('F-0417 AC-60, BR-8, BR-5: a connect that fails after its container is ready has told the helper which container the window holds, and then that the connection ends, since a failed window holds nothing', async () => {
+  it('F-0417 AC-60, BR-8, BR-9 (#3779): a connect that fails after its container started has told the helper that container first, then that it failed, and does not leave, since a failure is not an ending', async () => {
     const scene = sceneOf();
     scene.server = failedServer();
     await scene.connector.connect(inputOf(PAYLOAD));
     deepStrictEqual(
       scene.shutdownSent.map(request => request.type),
-      ['register', 'container', 'leave'],
+      ['register', 'container', 'failed'],
     );
   });
 
-  it('F-0417 BR-8: a retry or a reconnection is the same connection and registers nothing again, and after a failed connect the next one is a new connection', async () => {
+  it('F-0409 AC-13, F-0417 BR-9 (#3779): a connect that fails before it named a container, a paused one, tells the helper it failed and does not leave', async () => {
+    const scene = sceneOf();
+    scene.outcome = {kind: 'unusable', containerId: 'p1', status: 'paused'};
+    await scene.connector.connect(inputOf(PAYLOAD));
+    deepStrictEqual(scene.shutdownSent.slice(1), [
+      {type: 'failed', connectionId: 'connection-1'},
+    ]);
+  });
+
+  it('F-0417 BR-4, BR-8 (#3779): a Compose connect that fails after its project was told says it failed after the project, and does not leave', async () => {
+    const scene = sceneOf();
+    scene.outcome = () => {
+      scene.prepared[0]?.composeIdentified?.({
+        project: 'proj',
+        service: 'app',
+        scope: ['app', 'db'],
+      });
+      return Promise.resolve({kind: 'buildFailed', message: 'db failed'});
+    };
+    await scene.connector.connect(inputOf(PAYLOAD));
+    deepStrictEqual(
+      scene.shutdownSent.map(request => request.type),
+      ['register', 'compose', 'failed'],
+    );
+  });
+
+  it('F-0417 BR-9 (#3779): only a connect’s own failure says failed: the window’s leave, a hand-over and its release after it send their own requests', async () => {
+    const scene = sceneOf();
+    scene.outcome = {kind: 'discoveryFailed', detail: 'no engine'};
+    await scene.connector.connect(inputOf(PAYLOAD));
+    await scene.connector.leaveShutdown();
+    await scene.connector.handOverShutdown(PAYLOAD);
+    await scene.connector.releaseHandOverShutdown();
+    deepStrictEqual(
+      scene.shutdownSent.map(
+        request => `${request.type} ${request.connectionId}`,
+      ),
+      [
+        'register connection-1',
+        'failed connection-1',
+        'leave connection-1',
+        'register connection-2',
+        'leave connection-2',
+      ],
+    );
+  });
+
+  it('F-0417 BR-8, 6.8 (#3779): a retry or a reconnection is the same connection and registers nothing again, and after a failed connect the next one, a Retry, ends the failed connection before it registers its own', async () => {
     const scene = sceneOf();
     await scene.connector.connect(inputOf(PAYLOAD));
     await scene.connector.connect(inputOf(PAYLOAD, {attempt: 2}));
@@ -1002,6 +1059,7 @@ describe('the container connector: the connect (card containers-08)', () => {
         ],
         [
           'register connection-1',
+          'failed connection-1',
           'leave connection-1',
           'register connection-2',
           'container connection-2',
@@ -1318,7 +1376,7 @@ describe('the container connector: the connect (card containers-08)', () => {
     );
   });
 
-  it('F-0408 AC-14: a container whose outcome carries the configuration up read takes its merged part from it, with no read of its own', async () => {
+  it('contracts §2 step 3: a container whose outcome carries the configuration up read takes its merged part from it, with no read of its own', async () => {
     const scene = sceneOf();
     scene.defaultExtensions = ['c.d'];
     scene.outcome = {
@@ -2291,11 +2349,11 @@ describe('the container connector: cancelling (card containers-08)', () => {
     deepStrictEqual(
       [created, found].map(scene => {
         const held = scene.connector.heldConnection();
-        return [held?.configFile, held?.created];
+        return [held?.configFile, held?.created, held?.podWindow];
       }),
       [
-        ['/work/proj/.devcontainer/devcontainer.json', true],
-        ['/work/proj/.devcontainer/devcontainer.json', false],
+        ['/work/proj/.devcontainer/devcontainer.json', true, undefined],
+        ['/work/proj/.devcontainer/devcontainer.json', false, undefined],
       ],
     );
   });
@@ -2680,6 +2738,64 @@ describe('the container connector: the canonical path (card containers-22)', () 
       ]),
       ['/work/proj', '/work/proj/src/a.ts', undefined, undefined],
     );
+  });
+
+  it('F-0106 6.11, F-0411 AC-4: a workspace folder written with a trailing slash maps the folder, written with or without it, and a file under it', async () => {
+    const scene = sceneOf();
+    scene.configuration = {
+      kind: 'configuration',
+      configuration: {name: 'Proj'},
+      workspaceFolder: '/srv/app/',
+      workspaceMount: undefined,
+      mergedConfiguration: undefined,
+    };
+    deepStrictEqual(
+      await pathsOf(scene, ['/srv/app', '/srv/app/', '/srv/app/a.ts']),
+      ['/work/proj', '/work/proj', '/work/proj/a.ts'],
+    );
+  });
+
+  it('F-0106 6.11: a workspace folder that is the root of the container maps the root and everything under it', async () => {
+    const scene = sceneOf();
+    scene.configuration = {
+      kind: 'configuration',
+      configuration: {name: 'Proj'},
+      workspaceFolder: '/',
+      workspaceMount: undefined,
+      mergedConfiguration: undefined,
+    };
+    deepStrictEqual(await pathsOf(scene, ['/', '/a/b']), [
+      '/work/proj',
+      '/work/proj/a/b',
+    ]);
+  });
+
+  it('F-0106 6.11 (athena on #3804): a configuration that cannot be read leaves the window’s root folder to stand for the workspace folder: it maps to the host path, what is under it relatively, and anything else to nothing', async () => {
+    const scene = sceneOf();
+    scene.configuration = {kind: 'configurationFailed', message: 'not found'};
+    scene.windowRoot = '/srv/app/';
+    deepStrictEqual(
+      await pathsOf(scene, ['/srv/app', '/srv/app/sub/a.ts', '/etc', '/srv']),
+      ['/work/proj', '/work/proj/sub/a.ts', undefined, undefined],
+    );
+  });
+
+  it('F-0106 6.11 (athena on #3804): with no readable configuration and no root folder in the window nothing is mapped, and no default folder is guessed', async () => {
+    const scene = sceneOf();
+    scene.configuration = {kind: 'configurationFailed', message: 'not found'};
+    deepStrictEqual(
+      await pathsOf(scene, ['/workspaces/proj', '/workspaces/proj/a']),
+      [undefined, undefined],
+    );
+  });
+
+  it('F-0106 6.11 (athena on #3804): a readable configuration still decides the root, whatever the window shows', async () => {
+    const scene = sceneOf();
+    scene.windowRoot = '/srv/app';
+    deepStrictEqual(await pathsOf(scene, ['/workspaces/proj', '/srv/app']), [
+      '/work/proj',
+      undefined,
+    ]);
   });
 
   it("contracts §3.2: another family's authority and a payload that isn't a folder map nothing", async () => {

@@ -14,6 +14,7 @@ import {
   removeContainers,
 } from '../windows/folder-windows.ts';
 import {
+  dialogHasMessageLine,
   notifications,
   pressEscape,
   statusBarText,
@@ -86,9 +87,20 @@ describe('The image label that cannot be used, and the one that is odd (card cov
     const {name, folder, dialog} = await failedOn('c112-bad-mount', image);
     try {
       deepStrictEqual(
-        [dialog, await devContainersOf(folder)],
         [
-          BIND_REFUSAL.test(engineText) ? BIND_REFUSAL_DIALOG : FAILED_SETUP,
+          {
+            ...dialog,
+            messageLine: await dialogHasMessageLine(name),
+          },
+          await devContainersOf(folder),
+        ],
+        [
+          {
+            ...(BIND_REFUSAL.test(engineText)
+              ? BIND_REFUSAL_DIALOG
+              : FAILED_SETUP),
+            messageLine: false,
+          },
           [],
         ],
       );

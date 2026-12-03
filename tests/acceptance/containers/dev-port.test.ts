@@ -174,6 +174,7 @@ describe('the server listens on the configuration’s devPort (card containers-1
           await docker('exec', containerId, 'sh', '-c', 'netstat -ltn')
         ).includes(`127.0.0.1:${String(port)} `);
       }
+      const secondForwards = forwardsOf(second.lines);
       deepStrictEqual(
         {
           listening: [serverPortsOf(first.lines), serverPortsOf(second.lines)],
@@ -183,9 +184,9 @@ describe('the server listens on the configuration’s devPort (card containers-1
             await inside(second.containerId),
           ],
           firstForward: forwardsOf(first.lines),
-          secondForwardsOther: forwardsOf(second.lines).every(
-            ([host]) => host !== port,
-          ),
+          secondForwardsOther:
+            secondForwards.length > 0 &&
+            secondForwards.every(([host]) => host !== port),
           dialogs: [await dialogOf(first.name), await dialogOf(second.name)],
           notices: [
             await noticesOnceSettled(first.name),

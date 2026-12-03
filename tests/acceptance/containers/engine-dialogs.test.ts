@@ -1,0 +1,732 @@
+/**
+ * @fileoverview The acceptance halves of the F-0201 criteria that only unit rows covered (card #3644, R-0201a of the
+ * 0.1.0 clause audit): the dialogs of the engine checks, read in a window with its primary button and its icon, and
+ * what a refused open leaves behind (a window that stays local, and no container, volume or image made). The engine is
+ * a shell script of the run for `dev.containers.dockerPath` that answers as each row's criterion says and passes every
+ * other call on to docker; Windows starts no script without a shell, so these rows run on Linux and macOS
+ * (reading-2828-dockerpath-windows).
+ */
+
+import {deepStrictEqual} from 'node:assert';
+import {execFileSync} from 'node:child_process';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  activeEditorOf,
+  closeWindow,
+  connectedToContainer,
+  devContainerFolder,
+  devContainersOf,
+  dockerVolumes,
+  inWindow,
+  reloadingCommand,
+  reopenInContainer,
+  reopenStarted,
+  variable,
+  waitFor,
+  windowState,
+} from '../windows/harness.ts';
+import {
+  answerDialog,
+  type DialogKind,
+  dialogKindOf,
+  dialogOf,
+  primaryButtonOf,
+  statusItem,
+  waitForDialog,
+  windowTitle,
+} from '../windows/renderer.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
+import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
+import {
+  activations,
+  openFolderWindow,
+  removeContainers,
+  setUserSetting,
+} from '../windows/folder-windows.ts';
+import {dockerObjects} from './resolve-support.ts';
+
+/** Whether the run's host can start a shell script as `dev.containers.dockerPath`. */
+const RUNS_SCRIPTS = process.platform !== 'win32';
+
+/** The setting these rows steer. */
+const DOCKER_PATH = 'dev.containers.dockerPath';
+
+/** What an open dialog shows: its two texts, its buttons in the order drawn, the primary one and the icon's kind. */
+interface DialogFacts {
+  message: string;
+  details: string;
+  buttons: string[];
+  primary: string | undefined;
+  kind: DialogKind | undefined;
+}
+
+/** The dialog of window `name`, once it shows one, read with its primary button and its icon. */
+async function dialogFacts(
+  name: string,
+  milliseconds = 60_000,
+): Promise<DialogFacts> {
+  const dialog = await waitForDialog(name, milliseconds);
+  return {
+    message: dialog.message,
+    details: dialog.details,
+    buttons: [...dialog.buttons],
+    primary: await primaryButtonOf(name),
+    kind: await dialogKindOf(name),
+  };
+}
+
+/** F-0201's missing-Docker dialog (S146, S061) for a program written as `value`: 7.E1. */
+function missingDocker(value: string): DialogFacts {
+  return {
+    message: 'Docker version 17.12.0 or later required.',
+    details: `Command not found: '${value}'. Check the license for details.`,
+    buttons: coreButtons(['License', 'Cancel', 'Install']),
+    primary: 'Install',
+    kind: 'error',
+  };
+}
+
+/** F-0202's dialog for an engine that answers with an error (S143, S226). */
+const ENGINE_ERROR: DialogFacts = {
+  message: 'Docker returned an error.',
+  details: 'Make sure the Docker daemon is running.',
+  buttons: coreButtons(['Cancel', 'Show Log']),
+  primary: 'Show Log',
+  kind: 'error',
+};
+
+/** The dialog of an engine too old for the extension (7.E6): the missing-Docker message and an Ignore before the rest. */
+const OLD_ENGINE: DialogFacts = {
+  message: 'Docker version 17.12.0 or later required.',
+  details: 'Check the license for details.',
+  buttons: coreButtons(['Ignore', 'License', 'Cancel', 'Install']),
+  primary: 'Install',
+  kind: 'error',
+};
+
+/** The buttons of F-0202's dialog in the window that reloaded for a failed second check, and its message (none). */
+const SECOND_CHECK_BUTTONS = coreButtons([
+  'Edit devcontainer.json Locally',
+  'More Actions...',
+  'Retry',
+]);
+
+/** Writes the program `name` of the run, a shell script of `lines`, and gives its path. */
+function scriptOf(name: string, lines: readonly string[]): string {
+  const file = path.join(variable('HARNESS_RUN_FOLDER'), name);
+  writeFileSync(file, `#!/bin/sh\n${lines.join('\n')}\n`);
+  chmodSync(file, 0o755);
+  return file;
+}
+
+/** A script that answers every call with `text` on its error stream, or on its output with `onOutput`, and exits 1. */
+function failingScript(name: string, text: string, onOutput = false): string {
+  return scriptOf(name, [`echo '${text}'${onOutput ? '' : ' >&2'}`, 'exit 1']);
+}
+
+/** The version reply a docker whose client says `client` and whose server says `server` gives, as the structured query. */
+function versionReply(client: string, server: string | undefined): string {
+  return JSON.stringify({
+    Client: {Version: client, ApiVersion: '1.30'},
+    ...(server === undefined
+      ? {}
+      : {Server: {Version: client, ApiVersion: server}}),
+  });
+}
+
+/** A docker that answers the structured version query with `reply` and passes every other call on. */
+function replyingScript(name: string, reply: string): string {
+  return scriptOf(name, [
+    `if [ "$1" = version ] && [ "$2" = --format ]; then echo '${reply}'; exit 0; fi`,
+    'exec docker "$@"',
+  ]);
+}
+
+/** What Docker holds that a refused open must leave as it was: its containers, images and volumes, and the folder's. */
+async function dockerHolds(
+  folder: string,
+): Promise<[string, string[], string[]]> {
+  return [
+    await dockerObjects(),
+    await dockerVolumes(),
+    await devContainersOf(folder),
+  ];
+}
+
+/** Triggers Reopen in Container in window `name`, reads the dialog it shows and answers it with `button`. */
+async function triggered(
+  name: string,
+  button: string,
+  milliseconds = 60_000,
+): Promise<DialogFacts> {
+  const running = inWindow(name, 'remote-containers.reopenInContainer');
+  running.catch(() => undefined);
+  const facts = await dialogFacts(name, milliseconds);
+  await answerDialog(name, button);
+  await running.catch(() => undefined);
+  return facts;
+}
+
+/** The window of a folder of the run, with the folder: closed, and its containers removed, by `finish`. */
+async function windowOf(
+  label: string,
+  configuration: Readonly<Record<string, unknown>> = {},
+): Promise<{name: string; folder: string}> {
+  const folder = devContainerFolder(label, {name: label, ...configuration});
+  return {name: await openFolderWindow(folder), folder};
+}
+
+/** Closes the window and removes what the row made, and gives the setting back. */
+async function finish(name: string, folder: string): Promise<void> {
+  await setUserSetting(DOCKER_PATH, undefined);
+  await closeWindow(name).catch(() => undefined);
+  await removeContainers(folder).catch(() => undefined);
+}
+
+/**
+ * Sets `dev.containers.dockerPath` to `value` in a local window on a folder, triggers Reopen in Container, answers
+ * `button` (Cancel unless a row asks for another) and gives what the window and Docker hold after: the dialog, the
+ * window's remote and its reloads, and what Docker holds compared with before.
+ */
+async function refused(
+  name: string,
+  folder: string,
+  value: string,
+  button = 'Cancel',
+): Promise<{
+  dialog: DialogFacts;
+  remoteName: string | null;
+  reloaded: boolean;
+  untouched: boolean;
+}> {
+  await setUserSetting(DOCKER_PATH, value);
+  const before = await dockerHolds(folder);
+  const activated = activations(name);
+  const dialog = await triggered(name, button);
+  return {
+    dialog,
+    remoteName: (await windowState(name)).remoteName,
+    reloaded: activations(name) !== activated,
+    untouched:
+      JSON.stringify(await dockerHolds(folder)) === JSON.stringify(before),
+  };
+}
+
+/** What a refused open must give: the dialog expected, a window that stays local, and nothing made in Docker. */
+function stayedLocal(dialog: DialogFacts): {
+  dialog: DialogFacts;
+  remoteName: null;
+  reloaded: false;
+  untouched: true;
+} {
+  return {dialog, remoteName: null, reloaded: false, untouched: true};
+}
+
+/** The time in seconds a file of the run holds, as `date +%s` wrote it; none when it was never written. */
+function secondsIn(file: string): number {
+  return existsSync(file) ? Number(readFileSync(file, 'utf8')) : 0;
+}
+
+/** Whether the process `processId` still runs, as a signal 0 finds it. */
+function processRuns(processId: number): boolean {
+  try {
+    process.kill(processId, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** What the reloaded window of a failed second check shows: F-0202's three-button dialog with `details`, and its place. */
+function secondCheckFailed(
+  details: string,
+  label: string,
+): {
+  dialog: DialogFacts;
+  where: {title: string; indicator: string; holds: string[]};
+} {
+  return {
+    dialog: {
+      message: '',
+      details,
+      buttons: SECOND_CHECK_BUTTONS,
+      primary: 'Retry',
+      kind: 'error',
+    },
+    where: {title: `[${label}]`, indicator: 'Opening Remote...', holds: []},
+  };
+}
+
+describe('the dialogs of the engine checks, and what a refused open leaves (card #3644, F-0201)', function () {
+  this.timeout(900_000);
+
+  /** Skips the row where no script can be the engine's program. */
+  function needsScripts(context: Mocha.Context): void {
+    if (!RUNS_SCRIPTS) {
+      context.skip();
+    }
+  }
+
+  it('F-0201 AC-16 (e16-not-executable): a dockerPath that is a file that is not executable, or that runs through a regular file, shows F-0202’s dialog with Show Log primary, not the missing-Docker dialog, and the window stays local with nothing made', async function () {
+    needsScripts(this);
+    const {name, folder} = await windowOf('e16-not-executable');
+    const plain = path.join(variable('HARNESS_RUN_FOLDER'), 'e16-plain-file');
+    writeFileSync(plain, '#!/bin/sh\nexec docker "$@"\n');
+    chmodSync(plain, 0o644);
+    try {
+      deepStrictEqual(
+        [
+          await refused(name, folder, plain),
+          await refused(name, folder, path.join(plain, 'docker')),
+        ],
+        [stayedLocal(ENGINE_ERROR), stayedLocal(ENGINE_ERROR)],
+      );
+    } finally {
+      await finish(name, folder);
+    }
+  });
+
+  it('F-0201 AC-25 (e25-daemon-text): a docker that fails every call with the daemon’s text, a bare no-such-file text, or a not-found text on its output alone with an empty error stream shows F-0202’s dialog, and nothing is made', async function () {
+    needsScripts(this);
+    const {name, folder} = await windowOf('e25-daemon-text');
+    const programs = [
+      failingScript(
+        'e25-daemon',
+        'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?',
+      ),
+      failingScript('e25-bare', 'open /run/e25: no such file or directory'),
+      failingScript('e25-stdout', 'docker: command not found', true),
+    ];
+    try {
+      const shown = [];
+      for (const program of programs) {
+        shown.push(await refused(name, folder, program));
+      }
+      deepStrictEqual(
+        shown,
+        programs.map(() => stayedLocal(ENGINE_ERROR)),
+      );
+    } finally {
+      await finish(name, folder);
+    }
+  });
+
+  it('F-0201 AC-47 (e47-not-found-stderr): a docker that fails every call with a not-found text on its error stream ("context not found", "Error: Not Found") shows the missing-Docker dialog with the configured value, and nothing is made', async function () {
+    needsScripts(this);
+    const {name, folder} = await windowOf('e47-not-found');
+    const programs = [
+      failingScript(
+        'e47-context',
+        'Failed to initialize: unable to resolve docker endpoint: context "e47": context not found: open /home/user/.docker/contexts/meta/ab12/meta.json: no such file or directory',
+      ),
+      failingScript('e47-error', 'Error: Not Found'),
+    ];
+    try {
+      const shown = [];
+      for (const program of programs) {
+        shown.push(await refused(name, folder, program));
+      }
+      deepStrictEqual(
+        shown,
+        programs.map(program => stayedLocal(missingDocker(program))),
+      );
+    } finally {
+      await finish(name, folder);
+    }
+  });
+
+  it('F-0201 AC-38 (e38-no-shell): a dockerPath of ~/bin/<name> or $HOME/bin/<name> with that program in the home folder, of the docker with an argument, or of a bare name whose program lies only in the opened folder shows the missing-Docker dialog with the value as written, and no program runs', async function () {
+    needsScripts(this);
+    const {name, folder} = await windowOf('e38-no-shell');
+    const marker = path.join(variable('HARNESS_RUN_FOLDER'), 'e38-ran');
+    const unique = `acceptance-e38-${String(process.pid)}`;
+    const homeBin = path.join(os.homedir(), 'bin');
+    const madeHomeBin = !existsSync(homeBin);
+    mkdirSync(homeBin, {recursive: true});
+    const program = path.join(homeBin, unique);
+    writeFileSync(
+      program,
+      `#!/bin/sh\necho ran >>${marker}\nexec docker "$@"\n`,
+    );
+    chmodSync(program, 0o755);
+    const bare = `${unique}-bare`;
+    writeFileSync(
+      path.join(folder, bare),
+      `#!/bin/sh\necho ran >>${marker}\nexec docker "$@"\n`,
+    );
+    chmodSync(path.join(folder, bare), 0o755);
+    const docker = execFileSync('which', ['docker']).toString().trim();
+    const values = [
+      `~/bin/${unique}`,
+      `$HOME/bin/${unique}`,
+      `${docker} --debug`,
+      bare,
+    ];
+    try {
+      const shown = [];
+      for (const value of values) {
+        shown.push(await refused(name, folder, value));
+      }
+      deepStrictEqual(
+        {
+          shown,
+          started: existsSync(marker) ? readFileSync(marker, 'utf8') : '',
+        },
+        {
+          shown: values.map(value => stayedLocal(missingDocker(value))),
+          started: '',
+        },
+      );
+    } finally {
+      rmSync(program, {force: true});
+      if (madeHomeBin) {
+        rmSync(homeBin, {recursive: true, force: true});
+      }
+      await finish(name, folder);
+    }
+  });
+
+  it('F-0201 AC-22 (e22-setting-read-again): after an attempt failed on a missing program, another missing name in the setting gives a dialog that names the new value without a restart, and removing it makes the default docker connect', async function () {
+    // No script runs here: Windows shows 7.E10's dialog for a missing program, which names no value, so there the dialog
+    // would not name the new one.
+    if (process.platform === 'win32') {
+      this.skip();
+    }
+    const {name, folder} = await windowOf('e22-read-again');
+    const first = path.join(variable('HARNESS_RUN_FOLDER'), 'e22-first');
+    const second = path.join(variable('HARNESS_RUN_FOLDER'), 'e22-second');
+    try {
+      const shown = [
+        await refused(name, folder, first),
+        await refused(name, folder, second),
+      ];
+      await setUserSetting(DOCKER_PATH, undefined);
+      await reopenInContainer(name);
+      deepStrictEqual(
+        {
+          shown,
+          remoteName: (await windowState(name)).remoteName,
+          dialog: await dialogOf(name),
+        },
+        {
+          shown: [first, second].map(value =>
+            stayedLocal(missingDocker(value)),
+          ),
+          remoteName: 'dev-container',
+          dialog: undefined,
+        },
+      );
+    } finally {
+      await finish(name, folder);
+    }
+  });
+
+  it('F-0201 AC-21 (e21-old-engine): a docker that reports Version 17.0.0 and an API of 1.30 shows the Ignore | License | Cancel | Install dialog on every trigger, Cancel stops with nothing made and the window local, and Ignore connects with no second dialog, after which reopening locally and triggering again shows it again', async function () {
+    needsScripts(this);
+    const {name, folder} = await windowOf('e21-old-engine');
+    const program = replyingScript('e21-old', versionReply('17.0.0', '1.30'));
+    try {
+      const cancelled = [
+        await refused(name, folder, program),
+        await refused(name, folder, program),
+      ];
+      const running = inWindow(name, 'remote-containers.reopenInContainer');
+      running.catch(() => undefined);
+      const asked = await dialogFacts(name);
+      await answerDialog(name, 'Ignore');
+      await running.catch(() => undefined);
+      await connectedToContainer(name);
+      const connected = {
+        remoteName: (await windowState(name)).remoteName,
+        dialog: await dialogOf(name),
+      };
+      await reloadingCommand(name, 'remote-containers.reopenLocally');
+      const local = (await windowState(name)).remoteName;
+      const again = await triggered(name, 'Cancel');
+      deepStrictEqual(
+        {cancelled, asked, connected, local, again},
+        {
+          cancelled: [stayedLocal(OLD_ENGINE), stayedLocal(OLD_ENGINE)],
+          asked: OLD_ENGINE,
+          connected: {remoteName: 'dev-container', dialog: undefined},
+          local: null,
+          again: OLD_ENGINE,
+        },
+      );
+    } finally {
+      await finish(name, folder);
+    }
+  });
+
+  it('F-0201 AC-21 (e21-pages): License and Install of the old-engine dialog open the vendor’s own pages, never a Microsoft short link, and leave the window local with nothing made', async function () {
+    needsScripts(this);
+    installBrowser();
+    const {name, folder} = await windowOf('e21-pages');
+    const program = replyingScript(
+      'e21-pages-docker',
+      versionReply('17.0.0', '1.30'),
+    );
+    try {
+      await setUserSetting(DOCKER_PATH, program);
+      const before = await dockerHolds(folder);
+      const activated = activations(name);
+      const opened: string[][] = [];
+      for (const button of ['License', 'Install']) {
+        const running = inWindow(name, 'remote-containers.reopenInContainer');
+        running.catch(() => undefined);
+        await dialogFacts(name);
+        await answerDialog(name, button);
+        // Core asks before it opens a page of another site.
+        await waitForDialog(name, 30_000);
+        await answerDialog(name, 'Open');
+        await running.catch(() => undefined);
+        await waitFor(
+          `the page of ${button} to be opened`,
+          () => Promise.resolve(openedUrls().length > opened.length),
+          30_000,
+        );
+        opened.push(openedUrls());
+      }
+      deepStrictEqual(
+        {
+          opened: opened.map(urls => urls.at(-1)),
+          microsoft: openedUrls().some(url => /aka\.ms|microsoft/i.test(url)),
+          remoteName: (await windowState(name)).remoteName,
+          reloaded: activations(name) !== activated,
+          untouched:
+            JSON.stringify(await dockerHolds(folder)) ===
+            JSON.stringify(before),
+        },
+        {
+          opened: [
+            'https://www.docker.com/legal/docker-subscription-service-agreement/',
+            'https://docs.docker.com/engine/install/',
+          ],
+          microsoft: false,
+          remoteName: null,
+          reloaded: false,
+          untouched: true,
+        },
+      );
+    } finally {
+      await finish(name, folder);
+    }
+  });
+
+  it('F-0201 AC-31 (e31-api-version): a docker whose server API is 1.34 shows the old-engine dialog whatever its version, and one whose server API is 1.35, or whose Version is 17.0.0 with an API of 1.51, connects with no dialog', async function () {
+    needsScripts(this);
+    const {name, folder} = await windowOf('e31-api-version');
+    try {
+      const refusal = await refused(
+        name,
+        folder,
+        replyingScript('e31-134', versionReply('29.8.1', '1.34')),
+      );
+      const connects: Array<[string | null, unknown]> = [];
+      for (const [label, reply] of [
+        ['e31-135', versionReply('29.8.1', '1.35')],
+        ['e31-old-version', versionReply('17.0.0', '1.51')],
+      ] as const) {
+        await setUserSetting(DOCKER_PATH, replyingScript(label, reply));
+        await reopenInContainer(name);
+        connects.push([
+          (await windowState(name)).remoteName,
+          await dialogOf(name),
+        ]);
+        await reloadingCommand(name, 'remote-containers.reopenLocally');
+      }
+      deepStrictEqual(
+        {refusal, connects},
+        {
+          refusal: stayedLocal(OLD_ENGINE),
+          connects: [
+            ['dev-container', undefined],
+            ['dev-container', undefined],
+          ],
+        },
+      );
+    } finally {
+      await finish(name, folder);
+    }
+  });
+
+  it('F-0201 AC-48 (e48-other-queries): a docker whose client and structured version queries work but whose buildx and server-version queries exit 1 shows no dialog, and the window connects', async function () {
+    needsScripts(this);
+    const {name, folder} = await windowOf('e48-other-queries');
+    const program = scriptOf('e48-docker', [
+      'if [ "$1" = buildx ] && [ "$2" = version ]; then exit 1; fi',
+      'if [ "$1" = version ] && [ "$3" = "{{.Server.Version}}" ]; then exit 1; fi',
+      'exec docker "$@"',
+    ]);
+    try {
+      await setUserSetting(DOCKER_PATH, program);
+      await reopenInContainer(name);
+      deepStrictEqual(
+        {
+          remoteName: (await windowState(name)).remoteName,
+          dialog: await dialogOf(name),
+        },
+        {remoteName: 'dev-container', dialog: undefined},
+      );
+    } finally {
+      await finish(name, folder);
+    }
+  });
+
+  it('F-0201 AC-36, AC-46 (e36-second-check): a docker that passes the first check and fails the second with the permission text, or with any other text, gives F-0202’s three-button dialog with its own detail in the reloaded window, Retry primary, and Edit devcontainer.json Locally returns the window to the folder with the configuration open', async function () {
+    needsScripts(this);
+    const permission =
+      'permission denied while trying to connect to the docker API at unix:///var/run/docker.sock';
+    const other = 'Cannot connect to the Docker daemon';
+    const seen = [];
+    for (const [label, text] of [
+      ['e36-permission', permission],
+      ['e36-other', other],
+    ] as const) {
+      const {name, folder} = await windowOf(label);
+      const program = scriptOf(`${label}-docker`, [
+        `if [ $# -eq 1 ] && [ "$1" = version ]; then echo '${text}' >&2; exit 1; fi`,
+        'exec docker "$@"',
+      ]);
+      try {
+        await setUserSetting(DOCKER_PATH, program);
+        await reopenStarted(name);
+        const dialog = await dialogFacts(name, 180_000);
+        const where = {
+          title: await windowTitle(name),
+          indicator: (await statusItem(name, 'status.host')).text,
+          holds: await devContainersOf(folder),
+        };
+        seen.push({dialog, where});
+        if (label === 'e36-other') {
+          const before = activations(name);
+          await answerDialog(name, 'Edit devcontainer.json Locally');
+          await waitFor(
+            `window ${name} to activate in its local folder`,
+            () => activations(name) > before,
+            30_000,
+          );
+          const configuration = path.join(
+            folder,
+            '.devcontainer',
+            'devcontainer.json',
+          );
+          await waitFor(
+            `the active editor of ${name} to be ${configuration}`,
+            async () => (await activeEditorOf(name)) === configuration,
+            30_000,
+          );
+          seen.push({
+            returned: (await windowState(name)).remoteName,
+            editor: await activeEditorOf(name),
+          });
+        }
+      } finally {
+        await finish(name, folder);
+      }
+    }
+    deepStrictEqual(seen, [
+      secondCheckFailed(
+        "Current user does not have permission to run 'docker'. Try adding the user to the 'docker' group.",
+        'e36-permission',
+      ),
+      secondCheckFailed(
+        'Docker returned an error. Make sure the Docker daemon is running and select an option how to proceed.',
+        'e36-other',
+      ),
+      {
+        returned: null,
+        editor: path.join(
+          variable('HARNESS_RUN_FOLDER'),
+          'e36-other',
+          '.devcontainer',
+          'devcontainer.json',
+        ),
+      },
+    ]);
+  });
+
+  it('F-0201 AC-20 (e20-hang-second): a docker whose first-check queries pass and whose second-check query never exits gives the three-button dialog of S144 in the reloaded window within 30 s to 60 s of the query, and no process of it is left running', async function () {
+    needsScripts(this);
+    const {name, folder} = await windowOf('e20-hang-second');
+    const pids = path.join(variable('HARNESS_RUN_FOLDER'), 'e20-second-pid');
+    const started = path.join(variable('HARNESS_RUN_FOLDER'), 'e20-second-at');
+    const program = scriptOf('e20-second', [
+      `if [ $# -eq 1 ] && [ "$1" = version ]; then echo $$ >${pids}; date +%s >${started}; exec sleep 3600; fi`,
+      'exec docker "$@"',
+    ]);
+    try {
+      await setUserSetting(DOCKER_PATH, program);
+      await reopenStarted(name);
+      const dialog = await dialogFacts(name, 240_000);
+      const took = Date.now() / 1000 - Number(readFileSync(started, 'utf8'));
+      deepStrictEqual(
+        {
+          dialog,
+          withinBound: took >= 29 && took <= 66,
+          left: processRuns(Number(readFileSync(pids, 'utf8'))),
+        },
+        {
+          dialog: {
+            message: '',
+            details:
+              'Docker returned an error. Make sure the Docker daemon is running and select an option how to proceed.',
+            buttons: SECOND_CHECK_BUTTONS,
+            primary: 'Retry',
+            kind: 'error',
+          },
+          withinBound: true,
+          left: false,
+        },
+      );
+    } finally {
+      await finish(name, folder);
+    }
+  });
+
+  it('F-0201 AC-20 (e20-slow-build): a working docker whose image build takes longer than 60 s is not interrupted, and the window connects with no dialog', async function () {
+    needsScripts(this);
+    const {name, folder} = await windowOf('e20-slow-build', {
+      image: undefined,
+      build: {dockerfile: 'Dockerfile'},
+    });
+    writeFileSync(
+      path.join(folder, '.devcontainer', 'Dockerfile'),
+      `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}\nRUN true\n`,
+    );
+    const slowed = path.join(variable('HARNESS_RUN_FOLDER'), 'e20-slowed');
+    const finished = path.join(variable('HARNESS_RUN_FOLDER'), 'e20-finished');
+    rmSync(slowed, {force: true});
+    rmSync(finished, {force: true});
+    const program = scriptOf('e20-slow', [
+      'if [ "$1" = build ] || { [ "$1" = buildx ] && [ "$2" = build ]; }; then',
+      `  if [ ! -f ${slowed} ]; then date +%s >${slowed}; sleep 70; date +%s >${finished}; fi`,
+      'fi',
+      'exec docker "$@"',
+    ]);
+    try {
+      await setUserSetting(DOCKER_PATH, program);
+      await reopenInContainer(name, 600_000);
+      // The build ran on past 60 s: its program wrote both the time it was slowed from and the time it was let go.
+      deepStrictEqual(
+        {
+          slowedFor: secondsIn(finished) - secondsIn(slowed) >= 65,
+          remoteName: (await windowState(name)).remoteName,
+          dialog: await dialogOf(name),
+        },
+        {slowedFor: true, remoteName: 'dev-container', dialog: undefined},
+      );
+    } finally {
+      await finish(name, folder);
+    }
+  });
+});

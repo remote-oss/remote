@@ -12,7 +12,12 @@ import {
   writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
-import {openStandIn, withBrowser} from './external-browser.ts';
+import {
+  openStandIn,
+  recordedUrls,
+  withBrowser,
+  xdgOpenStandIn,
+} from './external-browser.ts';
 import {userSettingsFile, variable} from './harness.ts';
 
 /** The folder of the run's recording browser, which the launch puts first on the editor's PATH. */
@@ -32,10 +37,7 @@ function urlsFile(): string {
 export function installBrowser(): void {
   mkdirSync(browserFolder(), {recursive: true});
   const program = path.join(browserFolder(), 'xdg-open');
-  writeFileSync(
-    program,
-    '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$(dirname "$0")/../browser-urls"\n',
-  );
+  writeFileSync(program, xdgOpenStandIn());
   chmodSync(program, 0o755);
   if (process.platform === 'darwin') {
     const open = path.join(browserFolder(), 'open');
@@ -53,9 +55,7 @@ export function installBrowser(): void {
 /** The addresses the browser was asked to open, in order. */
 export function openedUrls(): string[] {
   return existsSync(urlsFile())
-    ? readFileSync(urlsFile(), 'utf8')
-        .split('\n')
-        .filter(line => line !== '')
+    ? recordedUrls(readFileSync(urlsFile(), 'utf8'))
     : [];
 }
 
