@@ -304,6 +304,25 @@ jobs:
         env:
           TMPDIR: ${{ runner.temp }}
 
+  # The unit suite on GitHub's Windows client, as the unit job runs it, so that a row's Windows form (a client path, a
+  # .cmd spawn, the dialog's button order, a drive letter, the window's size, EPERM on clean-up) fails a pull request
+  # rather than a later platform run (#3875, athena's ruling on #3874). On GitHub's runner only, never the pool, and on
+  # what the unit job runs on: a fork's pull request runs no job here.
+  unit-windows:
+    name: unit (windows-2025)
+    if: >-
+      !inputs.launches-only && ((github.event_name != 'pull_request' && github.event_name != 'schedule') ||
+      (github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft))
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      # the repository's files with their LF line ends, as the rows read them; the image's git would write CRLF
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:unit --parallel --jobs 4
+
   quality:
     name: coverage ${{ matrix.shard }}/4
     needs: changes
@@ -745,6 +764,7 @@ jobs:
       - vscodium-plan
       - checks
       - unit
+      - unit-windows
       - quality
       - acceptance-slice-1
       - acceptance-server
@@ -764,7 +784,7 @@ jobs:
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          echo "changes vscodium-plan checks unit quality slice-1 server host-variants real-server containers-cli vscodium vscodium-containers vscodium-cli pr-launches genuine: $RESULTS"
+          echo "changes vscodium-plan checks unit unit-windows quality slice-1 server host-variants real-server containers-cli vscodium vscodium-containers vscodium-cli pr-launches genuine: $RESULTS"
       - name: A draft pull request fails the gate
         if: github.event_name == 'pull_request' && github.event.pull_request.draft
         run: |
