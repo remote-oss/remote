@@ -15,6 +15,7 @@ import {
   startInWindow,
 } from '../windows/harness.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
+import {cliReadsImageWithoutPull} from '../windows/platform-forms.ts';
 import {
   answerFolderDialog,
   answerToast,
@@ -88,6 +89,24 @@ async function stateOf(
   ]);
   const [fullId = '', status = '', startedAt = ''] = stdout.trim().split('|');
   return {id: fullId, status, startedAt};
+}
+
+/** The image pulls `docker events` recorded after `since`, as their actor ids. */
+async function pullsSince(since: number): Promise<string> {
+  const {stdout} = await execFileAsync('docker', [
+    'events',
+    '--since',
+    String(since),
+    '--until',
+    String(Math.floor(Date.now() / 1000) + 1),
+    '--filter',
+    'type=image',
+    '--filter',
+    'event=pull',
+    '--format',
+    '{{.Actor.ID}}',
+  ]);
+  return stdout;
 }
 
 const CONNECTING = 'Connecting to Dev Container (show log)';
@@ -260,7 +279,7 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
     }
   });
 
-  it('F-0408 AC-15 (c68-pull): an image that is not local is pulled inside the Starting container step, and no notification, suffix, title or editor names the pull', async () => {
+  it('F-0408 AC-15 (c68-pull): an image that is not local is pulled before the container starts — inside the Starting container step on Linux, during the configuration read off it — and no notification, suffix, title or editor names the pull', async () => {
     await execFileAsync('docker', [
       'image',
       'rm',
@@ -278,6 +297,7 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
       image: PULLED_IMAGE,
     });
     const mark = containersLog().length;
+    const since = Math.floor(Date.now() / 1000);
     const name = await openFolderWindow(folder);
     const sampler = sampled(async () => [
       (await connectSurface(name)).indicator,
@@ -294,18 +314,30 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
       const downloaded = lines.findIndex(line =>
         line.startsWith('Status: Downloaded newer image'),
       );
+      const readsWithoutPull = cliReadsImageWithoutPull();
       deepStrictEqual(
-        {
-          inside: [step, pull, downloaded, started].every(
-            (position, index, all) =>
-              position >= 0 &&
-              (index === 0 || position > (all[index - 1] ?? 0)),
-          ),
-          named: surfaces.filter(
-            text => /pull/i.test(text) || text.includes('c68-pull'),
-          ),
-        },
-        {inside: true, named: []},
+        readsWithoutPull
+          ? {
+              inside: [step, pull, downloaded, started].every(
+                (position, index, all) =>
+                  position >= 0 &&
+                  (index === 0 || position > (all[index - 1] ?? 0)),
+              ),
+              named: surfaces.filter(
+                text => /pull/i.test(text) || text.includes('c68-pull'),
+              ),
+            }
+          : {
+              pulled: (await pullsSince(since)).trim() !== '',
+              outside: pull < 0 && downloaded < 0,
+              stepped: step >= 0 && started > step,
+              named: surfaces.filter(
+                text => /pull/i.test(text) || text.includes('c68-pull'),
+              ),
+            },
+        readsWithoutPull
+          ? {inside: true, named: []}
+          : {pulled: true, outside: true, stepped: true, named: []},
         `the positions of Starting container, the pull, the download and Container started are ${[step, pull, downloaded, started].join(', ')} in:\n${lines.join('\n')}`,
       );
       await closeWindow(name);
