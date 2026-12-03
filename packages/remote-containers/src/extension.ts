@@ -3,7 +3,7 @@
  * proposed-API setup and the strings of the notices.
  */
 
-import {appendFileSync, type FSWatcher, readFileSync, watch} from 'node:fs';
+import {appendFileSync, readFileSync, watch} from 'node:fs';
 import {
   mkdir,
   mkdtemp,
@@ -202,9 +202,8 @@ import {
   attachWarningConfirmed,
 } from './attach/warning.ts';
 import {
-  FOLDER_HISTORY_FILE,
-  type HistoryFiles,
-  historyStoreOf,
+  storedHistoryOf,
+  updateStoredHistory,
   withFolderRemoved,
   withWindowFolders,
 } from './attach/folder-history.ts';
@@ -558,52 +557,6 @@ function treeViewOf<Node>(
       treeView.dispose();
       subscription.dispose();
       emitter.dispose();
-    },
-  };
-}
-
-/** The disk of the folder history: the global storage folder of the extension, which every window of the profile shares. */
-const nodeHistoryFiles: HistoryFiles = {
-  read: file =>
-    readFile(file, 'utf8').then(
-      text => text,
-      () => undefined,
-    ),
-  write: async (file, text) => {
-    await mkdir(path.dirname(file), {recursive: true});
-    await writeFile(file, text);
-  },
-  rename,
-  unique: randomUUID,
-};
-
-/**
- * Calls `changed` when the history file of the folder `folder` is written or replaced, whichever window does it, and gives
- * the way to stop watching. The folder is made first, since a watch needs it.
- */
-function watchHistory(
-  folder: string,
-  changed: () => void,
-  logger: Logger,
-): {dispose(): void} {
-  let watcher: FSWatcher | undefined;
-  let timer: NodeJS.Timeout | undefined;
-  void mkdir(folder, {recursive: true}).then(() => {
-    logger.info(`watching the folder history in ${folder}`);
-    watcher = watch(folder, (...found) => {
-      logger.info(
-        `the folder history watch saw ${found[0]} ${found[1] ?? 'no name'}`,
-      );
-      if (found[1] === FOLDER_HISTORY_FILE) {
-        clearTimeout(timer);
-        timer = setTimeout(changed, 200);
-      }
-    });
-  });
-  return {
-    dispose: () => {
-      clearTimeout(timer);
-      watcher?.close();
     },
   };
 }
@@ -1024,11 +977,6 @@ export async function activate(
       );
   }
   let targetsView: TargetsView | undefined;
-  const historyFile = path.join(
-    context.globalStorageUri.fsPath,
-    FOLDER_HISTORY_FILE,
-  );
-  const historyStore = historyStoreOf(nodeHistoryFiles, historyFile);
   let detailsView: DetailsView | undefined;
   let rowActions: RowActions | undefined;
   let cleanUp: CleanUpCommands | undefined;
@@ -2310,7 +2258,7 @@ export async function activate(
         if (recorded === undefined) {
           return;
         }
-        await historyStore.update(history =>
+        await updateStoredHistory(context.globalState, history =>
           withFolderRemoved(history, recorded.containerName, recorded.folder),
         );
         await targetsView?.changed();
@@ -3165,7 +3113,7 @@ export async function activate(
       const folders = (vscode.workspace.workspaceFolders ?? []).map(
         folder => folder.uri.path,
       );
-      await historyStore.update(history =>
+      await updateStoredHistory(context.globalState, history =>
         withWindowFolders(history, attached.name, folders),
       );
       await targetsView?.changed();
@@ -3281,7 +3229,8 @@ export async function activate(
         result.registerDeferred();
       },
       held: () => connector.heldConnection(),
-      folderHistory: () => historyStore.read(),
+      folderHistory: () =>
+        Promise.resolve(storedHistoryOf(context.globalState)),
       ...windowEngine,
       events: containerEvents,
       exists: file =>
@@ -3306,16 +3255,6 @@ export async function activate(
       translate,
       logger,
     });
-    context.subscriptions.push(
-      watchHistory(
-        path.dirname(historyFile),
-        () => {
-          logger.info('the folder history changed; the view reads it again');
-          void targetsView?.changed();
-        },
-        logger,
-      ),
-    );
     const rowActionsStop = new AbortController();
     rowActions = rowActionsOf({
       engine: () => engineOfWindow(windowEngine, connector.heldConnection()),
