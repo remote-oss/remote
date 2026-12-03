@@ -74,7 +74,7 @@ function dockerfileFolder(
 describe('the rebuild prompt when the configuration changes (card coverage-106)', function () {
   this.timeout(900_000);
 
-  it('F-0303 AC-1, AC-2 (c106-image): an edit of devcontainer.json shows the notification within 3 s with Rebuild and Ignore; Rebuild replaces the container in the same window with the new setting, and a reload then shows nothing', async () => {
+  it('F-0303 AC-1, AC-2, F-0405 AC-9 (c106-image): an edit of devcontainer.json shows the notification within 3 s with Rebuild and Ignore; Rebuild replaces the container in the same window with the new setting, and a reload then shows nothing', async () => {
     const folder = devContainerFolder('c106-image', {name: 'C106 Image'});
     const name = await openFolderWindow(folder);
     try {

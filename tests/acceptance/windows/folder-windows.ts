@@ -20,6 +20,7 @@ import {
   rememberNewPage,
   reopenInContainer,
   settingIn,
+  silentWindowState,
   userScopeHolds,
   variable,
   waitFor,
@@ -285,6 +286,13 @@ export async function setUserSetting(
           process.stderr.write(
             `${pollForm(poll.name, settingId, poll.outcome, poll.report)}\n`,
           );
+          // A window whose agent finished and then accepted nothing shows its state at the timeout (#3734), so a
+          // window that closed, crashed or reloaded is told apart from an agent that stopped polling.
+          if (windowEvents(poll.name).at(-1)?.event === 'done') {
+            process.stderr.write(
+              `acceptance: ${await silentWindowState(poll.name)}\n`,
+            );
+          }
         }
         return round.done;
       },

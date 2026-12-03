@@ -1328,7 +1328,7 @@ describe('the container connector: the connect (card containers-08)', () => {
     );
   });
 
-  it('F-0408 AC-14: a container whose outcome carries the configuration up read takes its merged part from it, with no read of its own', async () => {
+  it('contracts §2 step 3: a container whose outcome carries the configuration up read takes its merged part from it, with no read of its own', async () => {
     const scene = sceneOf();
     scene.defaultExtensions = ['c.d'];
     scene.outcome = {
@@ -2301,11 +2301,11 @@ describe('the container connector: cancelling (card containers-08)', () => {
     deepStrictEqual(
       [created, found].map(scene => {
         const held = scene.connector.heldConnection();
-        return [held?.configFile, held?.created];
+        return [held?.configFile, held?.created, held?.podWindow];
       }),
       [
-        ['/work/proj/.devcontainer/devcontainer.json', true],
-        ['/work/proj/.devcontainer/devcontainer.json', false],
+        ['/work/proj/.devcontainer/devcontainer.json', true, undefined],
+        ['/work/proj/.devcontainer/devcontainer.json', false, undefined],
       ],
     );
   });
