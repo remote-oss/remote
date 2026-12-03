@@ -2178,8 +2178,15 @@ export async function portRowAction(
 /** How long the palette is read for a command to be listed: 120 reads, a quarter of a second apart. */
 const PALETTE_LISTED_READS = 120;
 
-/** The rows of the quick pick of window `name` and the one the list has focused. */
-async function listingOf(name: string): Promise<Listing> {
+/**
+ * The rows of the quick pick of window `name` and the one the list has focused; none while the quick input does not
+ * hold `typed` yet, so that rows left by a palette that is closing, or by the one typed before, are not read as this
+ * one's.
+ */
+async function listingOf(name: string, typed: string): Promise<Listing> {
+  if ((await inputBoxFacts(name)).value !== typed) {
+    return {labels: [], focused: undefined};
+  }
   const rows = await quickPickRows(name);
   return {
     labels: rows.map(each => each.label),
@@ -2190,10 +2197,11 @@ async function listingOf(name: string): Promise<Listing> {
 /** What the palette of window `name` lists, once its rows and focus stop changing, `maxReads` reads at most. */
 function steadyListing(
   name: string,
+  typed: string,
   listed: (listing: Listing) => boolean,
   maxReads: number,
 ): Promise<{labels: readonly string[]; listed: boolean}> {
-  return settledListing(() => listingOf(name), {
+  return settledListing(() => listingOf(name, typed), {
     steadyReads: 3,
     maxReads,
     listed,
@@ -2212,16 +2220,25 @@ async function openedPalette(
   listed: (listing: Listing, baseline: Listing) => boolean = () => true,
   maxReads = 40,
   withBaseline = false,
-): Promise<{labels: readonly string[]; listed: boolean}> {
+): Promise<{
+  labels: readonly string[];
+  listed: boolean;
+  before: readonly string[];
+}> {
   await pressStroke(await pageOf(name), name, {
     key: 'F1',
     code: 'F1',
     windowsVirtualKeyCode: 112,
     nativeVirtualKeyCode: 112,
   });
+  if (withBaseline) {
+    // The palette may open with the text of the last time still in it, whose rows are not what it lists before a typing.
+    await keyInFolderDialog(name, undefined, '>');
+  }
   const baseline = withBaseline
     ? await steadyListing(
         name,
+        '>',
         listing => listing.labels.length > 0,
         PALETTE_LISTED_READS,
       )
@@ -2234,11 +2251,15 @@ async function openedPalette(
   }
   // The palette starts with `>`, which is what makes it list commands.
   await keyInFolderDialog(name, undefined, `>${text}`);
-  return steadyListing(
-    name,
-    listing => listed(listing, {labels: baseline.labels, focused: undefined}),
-    maxReads,
-  );
+  return {
+    ...(await steadyListing(
+      name,
+      `>${text}`,
+      listing => listed(listing, {labels: baseline.labels, focused: undefined}),
+      maxReads,
+    )),
+    before: baseline.labels,
+  };
 }
 
 /**
@@ -2250,7 +2271,7 @@ export async function paletteRows(
   name: string,
   text: string,
 ): Promise<string[]> {
-  const {labels, listed} = await openedPalette(
+  const {labels, listed, before} = await openedPalette(
     name,
     text,
     (listing, baseline) => filteredBy(listing, baseline),
@@ -2260,7 +2281,7 @@ export async function paletteRows(
   await pressEscape(name);
   if (!listed) {
     throw new Error(
-      `the Command Palette of window ${name} had not filtered by "${text}"; it listed ${JSON.stringify(labels)}`,
+      `the Command Palette of window ${name} had not filtered by "${text}"; it listed ${JSON.stringify(labels)}, and before the typing ${JSON.stringify(before)}`,
     );
   }
   return [...labels];
