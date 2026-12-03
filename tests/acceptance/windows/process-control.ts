@@ -26,15 +26,15 @@ const HOST_PROBES: ProcessProbes = {
 };
 
 /**
- * Whether the process `processId` has ended: on Windows when a signal 0 finds no such process (a process that answers
- * `EPERM` runs, only not as this user), elsewhere when its `/proc` folder is gone.
+ * Whether the process `processId` has ended: on Windows and macOS when a signal 0 finds no such process (a
+ * process that answers `EPERM` runs, only not as this user), elsewhere when its `/proc` folder is gone.
  */
 export function processIsGone(
   processId: number,
   platform: string = process.platform,
   probes: ProcessProbes = HOST_PROBES,
 ): boolean {
-  if (platform !== 'win32') {
+  if (platform !== 'win32' && platform !== 'darwin') {
     return !probes.procExists(processId);
   }
   try {

@@ -5,13 +5,14 @@
 
 import type {ErrorButton} from './choose.ts';
 import type {RecoveryPorts} from './recovery-presenter.ts';
+import {modalArguments} from './modal-arguments.ts';
 
 /** The parts of the editor's API the adapters use; the `vscode` namespace has them. */
 export interface RecoveryEditor<Address> {
   window: {
     showErrorMessage(
       message: string,
-      options: {modal: boolean; detail: string},
+      options: {modal: boolean; detail?: string},
       ...items: ErrorButton[]
     ): PromiseLike<ErrorButton | undefined>;
     showQuickPick(
@@ -48,8 +49,7 @@ export function recoveryPortsOf<Address>(
     showError: async (message, detail, buttons) =>
       (
         await editor.window.showErrorMessage(
-          message,
-          {modal: true, detail},
+          ...modalArguments(message, detail),
           ...buttons,
         )
       )?.title,

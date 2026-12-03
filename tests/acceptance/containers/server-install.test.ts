@@ -30,6 +30,7 @@ import {
 } from '../windows/harness.ts';
 import {
   answerDialog,
+  dialogHasMessageLine,
   dialogOf,
   primaryButtonOf,
   notifications,
@@ -444,6 +445,7 @@ describe('F-0503 server install (card containers-41)', function () {
           message: dialog.message,
           details: dialog.details,
           buttons: dialog.buttons,
+          messageLine: await dialogHasMessageLine(name),
         },
         {
           message: '',
@@ -453,6 +455,7 @@ describe('F-0503 server install (card containers-41)', function () {
             'More Actions...',
             'Retry',
           ],
+          messageLine: false,
         },
       );
     } finally {

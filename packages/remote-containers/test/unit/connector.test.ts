@@ -2301,11 +2301,11 @@ describe('the container connector: cancelling (card containers-08)', () => {
     deepStrictEqual(
       [created, found].map(scene => {
         const held = scene.connector.heldConnection();
-        return [held?.configFile, held?.created];
+        return [held?.configFile, held?.created, held?.podWindow];
       }),
       [
-        ['/work/proj/.devcontainer/devcontainer.json', true],
-        ['/work/proj/.devcontainer/devcontainer.json', false],
+        ['/work/proj/.devcontainer/devcontainer.json', true, undefined],
+        ['/work/proj/.devcontainer/devcontainer.json', false, undefined],
       ],
     );
   });
