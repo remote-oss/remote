@@ -505,6 +505,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'docker-context.test.ts',
   'dockerfile.test.ts',
   'edit-session-dormant.test.ts',
+  'engine-dialogs.test.ts',
   'extensions.test.ts',
   'gate.test.ts',
   'glibc-server.test.ts',
