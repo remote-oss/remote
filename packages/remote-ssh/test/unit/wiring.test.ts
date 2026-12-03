@@ -243,6 +243,7 @@ function portsOf(
         value: 'https://example.invalid/server-${os}-${arch}-${commit}.tar.gz',
         layer: 'defaultProfileUser',
       }),
+      redirectHosts: () => undefined,
       useExecServer: () => changes.useExecServer ?? false,
       localDownloadMode: () => changes.localDownloadMode ?? 'auto',
       agentForwarding: () => changes.agentForwarding ?? true,
@@ -2042,6 +2043,22 @@ describe("the composition's CLI path", () => {
     deepStrictEqual(
       channels.map(channel => channel.calls.length > 0),
       [true, true, true],
+    );
+  });
+
+  it("ruling-3028-shared-cli: the stop script for the connection server comes from the host's own server steps", async () => {
+    const {steps, plan} = await cliPlanned();
+    deepStrictEqual(
+      steps
+        .stopCliScript(
+          inputFor('dev'),
+          leaseOn(channelAnswering([])),
+          HOST,
+          plan,
+          88,
+        )
+        .includes("CLI_STOP_PID='88'"),
+      true,
     );
   });
 

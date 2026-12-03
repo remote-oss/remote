@@ -1,0 +1,185 @@
+# The pre-releases (ADR-0017). Once a day, and on a dispatch, each package that tools/release-packages.json lists is
+# packed as a pre-release of main's head and published to Open VSX, behind the editor's "Switch to Pre-Release Version".
+# It builds main's head as it was when the run started, and only when that commit's own push run of ci.yml ended with
+# ci-gate success; a red main means no pre-release that day, with a line in the summary saying why. The version is an
+# odd minor with the UTC date and hour as its patch (tools/prerelease.ts), stamped into the build's own copy of each
+# manifest and CHANGELOG: nothing is committed and no tag is made. Release tags and publish.yml stay the user's.
+#
+# The switch: the repository variable PRERELEASE_ENABLED. Anything but `true` ends the run at its first step, as a
+# success with a note, and the variable is unset until the user's one-time settings are in place. `gh workflow disable
+# prerelease.yml` stops it too.
+#
+# The credential: Open VSX trusted publishing, bound to this file and the environment `publish-prerelease`, whose only
+# deployment branch is main. No token is stored: ovsx 1.4.0 publishes with the job's OIDC token when no OVSX_PAT is
+# set, and only the publish jobs hold `id-token: write`. Open VSX's credentials aren't limited to a channel, so the
+# guards live here and in tools/prerelease.ts and tools/prerelease-vsix.ts: the pinned head's green ci-gate, an odd
+# minor, a date-hour patch, a version above Open VSX's newest, and in each VSIX's own manifest the pre-release property
+# and that version, with its sha256 as the build recorded it. A package whose newest pre-release came from the same
+# commit, or from the same UTC day, is skipped; the earlier pre-releases are read from this workflow's earlier runs, by
+# their publish jobs' names.
+name: prerelease
+
+on:
+  schedule:
+    - cron: '20 6 * * *' # after main's nightly full run at 04:43 (ci.yml)
+  workflow_dispatch:
+    inputs:
+      replace:
+        description: >-
+          Replace today's pre-release with a fixed, higher one. It lifts the one-a-day rule only: every other guard
+          holds, a green ci-gate on main's head among them. A replacement within the same UTC hour has the same
+          date-hour, so it is refused as not above the one it replaces: one version an hour at most.
+        type: boolean
+        default: false
+      reason:
+        description: Why today's pre-release is replaced (required with replace; written to the run's summary)
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+# one run at a time, and a later run waits for the one before it rather than replacing it
+concurrency:
+  group: prerelease
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: github.repository == 'remote-oss/remote' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read # the head's push run of ci.yml, and this workflow's earlier runs
+    outputs:
+      sha: ${{ steps.pin.outputs.sha }}
+      packages: ${{ steps.plan.outputs.packages || '[]' }}
+      refused: ${{ steps.plan.outputs.refused || '[]' }}
+    steps:
+      - name: The switch
+        id: switch
+        env:
+          ENABLED: ${{ vars.PRERELEASE_ENABLED }}
+        run: |
+          if [ "$ENABLED" = true ]; then
+            echo "on=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Pre-releases are off: the repository variable PRERELEASE_ENABLED is not true." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "on=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: main's head, pinned for the whole run
+        id: pin
+        if: steps.switch.outputs.on == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          echo "main's head: $sha" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - if: steps.switch.outputs.on == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.pin.outputs.sha }}
+          persist-credentials: false
+      - if: steps.switch.outputs.on == 'true'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      # Node's own modules only, so no install: the packages, their versions or why not, and the refusals
+      - name: The plan
+        id: plan
+        if: steps.switch.outputs.on == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE_SHA: ${{ steps.pin.outputs.sha }}
+          PRERELEASE_REPLACE: ${{ inputs.replace }}
+          PRERELEASE_REASON: ${{ inputs.reason }}
+        run: node tools/prerelease.ts plan >> "$GITHUB_OUTPUT"
+
+  # a refused package fails the run, while the others still publish
+  refusals:
+    needs: plan
+    if: needs.plan.result == 'success' && needs.plan.outputs.refused != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - env:
+          REFUSED: ${{ needs.plan.outputs.refused }}
+        run: |
+          echo "the plan refused: $REFUSED" >&2
+          exit 1
+
+  build:
+    needs: plan
+    if: needs.plan.result == 'success' && needs.plan.outputs.packages != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      hashes: ${{ steps.pack.outputs.hashes }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      # vsce package --pre-release into dist/prerelease/, each VSIX's manifest checked, and their sha256 recorded
+      - id: pack
+        env:
+          PRERELEASE_SHA: ${{ needs.plan.outputs.sha }}
+          PRERELEASE_PACKAGES: ${{ needs.plan.outputs.packages }}
+        run: node tools/prerelease.ts pack >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: prerelease-vsix
+          path: dist/prerelease/*.vsix
+          if-no-files-found: error
+          retention-days: 7
+
+  # One job per package, named `publish <folder> <version> from <sha>`: tools/prerelease.ts reads these names in the
+  # later runs. The job checks out only the publisher and the manifest check, at the pinned commit, without credentials.
+  publish:
+    needs: [plan, build]
+    if: needs.build.result == 'success'
+    name: publish ${{ matrix.folder }} ${{ matrix.version }} from ${{ needs.plan.outputs.sha }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: publish-prerelease
+    permissions:
+      contents: read
+      id-token: write # Open VSX trusted publishing
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.packages) }}
+    env:
+      VSIX: prerelease/${{ matrix.name }}-${{ matrix.version }}.vsix
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          sparse-checkout: |
+            tools/publish
+            tools/prerelease-vsix.ts
+            tools/repository.ts
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: tools/publish
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: prerelease-vsix
+          path: prerelease
+      - name: The VSIX's manifest, and its sha256 as the build recorded it
+        env:
+          VERSION: ${{ matrix.version }}
+          SHA256: ${{ fromJSON(needs.build.outputs.hashes)[matrix.folder] }}
+        run: node tools/prerelease-vsix.ts pre-release "$VSIX" "$VERSION" "$SHA256"
+      - run: tools/publish/node_modules/.bin/ovsx publish "$VSIX"

@@ -229,7 +229,7 @@ describe('the dev container CLI through the bridge, on local Docker (card contai
     );
   });
 
-  it('F-0408 AC-14: the configuration and merged configuration that up gives are the read of the same container, except that each lifecycle list holds its commands once, as the container’s label does', async () => {
+  it('C3: the configuration and merged configuration that up gives are the read of the same container, except that each lifecycle list holds its commands once, as the container’s label does', async () => {
     const featured = path.join(folder, 'featured');
     mkdirSync(path.join(featured, '.devcontainer', 'feat'), {recursive: true});
     writeFileSync(

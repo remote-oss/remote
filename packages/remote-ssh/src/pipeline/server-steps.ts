@@ -15,48 +15,49 @@ import {
   type LicenceFacts,
   type OverrideValue,
   type ProductProfile,
+  type RedirectSetting,
   resolveServerArchive,
+  userRedirectHosts,
 } from 'lib-product';
+import {settings as settingIds} from '../identifiers.generated.ts';
 import {
   type AcceptanceStore,
   addressForLog,
   type ArchiveCache,
-  type ClientFilePort,
   classifyServerLicence,
   cleanup,
-  type DownloadBounds,
-  type DirectReason,
-  heldServer,
+  type ClientFilePort,
   type CredentialsPort,
+  type DirectReason,
+  type DownloadBounds,
   type DownloadPort,
   ensureAccepted,
-  installExtensions,
+  heldServer,
+  hostAlias,
   type HostLockLoop,
   installCli,
+  installExtensions,
   kill,
   type LicenceModal,
   type Plan,
   plan,
-  type ProbedHost,
   type PlanInput,
   probe,
+  type ProbedHost,
   type ScriptParameters,
   type ServerPolicyRecord,
   startCli,
   type StartFailure,
   startOrReuse,
   stopCli,
+  stopCliScript,
   templatePlatformOf,
   transfer,
   type TransferFailure,
   uninstall,
 } from 'lib-server';
 import {validateTarget} from 'lib-ssh';
-import {
-  hostAlias,
-  sshTargetOf,
-  type HostServerSettings,
-} from './host-settings.ts';
+import {sshTargetOf, type HostServerSettings} from './host-settings.ts';
 import {
   type ParameterInput,
   runtimeOptionsFor,
@@ -78,6 +79,8 @@ export interface ServerStepDependencies {
   useExecServer: boolean;
   /** The user's download override and where it came from, when one is set. */
   override: OverrideValue | undefined;
+  /** The user's own value of `remote.SSH.serverDownloadRedirectHosts`, as written. */
+  redirectHosts: unknown;
   overridePolicy: OverridePolicy;
   /**
    * Tells the user that the host's bind host entry is not valid and the loopback address is used; `configured` is the
@@ -178,7 +181,8 @@ type ServerStepNames =
   | 'maintain'
   | 'heldServer'
   | 'certainlyDirect'
-  | 'installExtensions';
+  | 'installExtensions'
+  | 'stopCliScript';
 
 /** The archive source the planner reads, from what the resolution found. */
 function sourceOf(resolution: ArchiveResolution): PlanInput['source'] {
@@ -307,6 +311,30 @@ export function createServerSteps(
     );
   }
 
+  /** The hosts the user adds in `remote.SSH.serverDownloadRedirectHosts`, read when a download needs them. */
+  function redirectSetting(): RedirectSetting {
+    return {
+      hosts: userRedirectHosts(dependencies.redirectHosts).hosts,
+      settingKey: settingIds.serverDownloadRedirectHosts.id,
+    };
+  }
+
+  /** Logs the hosts the user's list adds, and the entries it ignores. */
+  function logRedirectHosts(): void {
+    const {hosts, ignored} = userRedirectHosts(dependencies.redirectHosts);
+    const key = settingIds.serverDownloadRedirectHosts.id;
+    if (ignored.length > 0) {
+      dependencies.logger.warn(
+        `${key} ignores ${ignored.join(', ')}: not a host name`,
+      );
+    }
+    if (hosts.length > 0) {
+      dependencies.logger.info(
+        `server download: ${key} also allows redirects to ${hosts.join(', ')}`,
+      );
+    }
+  }
+
   /** The CLI archive's address, which a CLI plan always comes with: asking for it before such a plan is a defect. */
   function plannedCliAddress(): string {
     if (cliAddress === undefined) {
@@ -431,7 +459,9 @@ export function createServerSteps(
         platform,
         dependencies.overridePolicy,
         dependencies.override,
+        redirectSetting(),
       );
+      logRedirectHosts();
       const cliSource = cliAddressOf(profile, platform);
       if (cliSource.kind === 'unusable') {
         dependencies.logger.info(
@@ -634,7 +664,11 @@ export function createServerSteps(
         {
           plan: cliPlan,
           address: plannedCliAddress(),
-          redirect: cliRedirectRule(profile, plannedCliAddress()),
+          redirect: cliRedirectRule(
+            profile,
+            plannedCliAddress(),
+            redirectSetting(),
+          ),
           transfer: {
             clientFolder: dependencies.clientFolder,
             cache: dependencies.archiveCache,
@@ -679,6 +713,8 @@ export function createServerSteps(
         );
       }
     },
+    stopCliScript: (input, lease, host, cliPlan, processId) =>
+      stopCliScript(lease.channel, cliParametersFor(cliPlan, host), processId),
     installExtensions: async (input, lease, cancellation, dataFolder) => {
       await installExtensions(
         lease.channel,

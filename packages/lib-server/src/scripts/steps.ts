@@ -108,6 +108,16 @@ export interface ScriptParameters {
    * folder.
    */
   installTree: string;
+  /**
+   * Whether an install into `installTree` only puts the tree in place: it makes no data folder and no link, takes its
+   * lock in the temporary folder, and leaves every file of the tree the installing user's and writable by no other.
+   */
+  treeOnly?: boolean;
+  /**
+   * The SHA-256 the archive at `archivePath` has on the client, which a tree-only install checks right before it unpacks
+   * the archive; a tree-only install with none unpacks nothing.
+   */
+  archiveSha256?: string;
   proxy: ProxyVariables;
   downloader: {
     /** Whether `curl` and `wget` read their configuration files. */
@@ -260,6 +270,7 @@ export const STEP_OUTCOMES: Readonly<
       {key: 'server.prerequisitesHelper', only: POSIX_ONLY},
       {key: 'server.prerequisites.<line>', only: POSIX_ONLY},
       {key: 'host.note', only: POWERSHELL_ONLY},
+      {key: 'server.startDetached', only: POWERSHELL_ONLY},
     ],
   },
   installExtensions: {
@@ -276,6 +287,7 @@ export const STEP_OUTCOMES: Readonly<
       'cli.tokenMissing',
       'cli.tokenInvalid',
       {key: 'cli.parent', only: POWERSHELL_ONLY},
+      {key: 'cli.startDetached', only: POWERSHELL_ONLY},
     ],
   },
   stopCli: {statuses: ['Ok'], facts: ['cli.stopped']},

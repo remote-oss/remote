@@ -19,6 +19,10 @@ export const REGISTER_ANSWER_MILLISECONDS = 12_000;
 
 /** What the window uses of a lease. */
 export interface LeaseOnHelper {
+  /** The lease's number, as the helper's log names it. */
+  readonly leaseId: number;
+  /** Whether this window started the helper rather than joining one that ran. */
+  readonly startedByMe: boolean;
   request(body: PlainData, limitMilliseconds: number): Promise<RequestOutcome>;
   onEvent(listener: (event: HelperEvent) => void): () => void;
 }
@@ -31,6 +35,8 @@ export type LeaseAcquired =
 export interface WindowLeasePorts {
   /** Joins the helper of the instance, or starts it. */
   acquire(): Promise<LeaseAcquired>;
+  /** The helper's own log file, which the window's log names once it holds a lease. */
+  helperLog: string;
   logger: Logger;
 }
 
@@ -62,6 +68,9 @@ export function createWindowLease(ports: WindowLeasePorts): ShutdownMessenger {
       return undefined;
     }
     const acquired = outcome.lease;
+    logger.info(
+      `this window holds lease ${String(acquired.leaseId)} on the shutdown helper, which it ${acquired.startedByMe ? 'started' : 'joined'}; the helper logs to ${ports.helperLog}`,
+    );
     acquired.onEvent(event => {
       if (event.kind === 'helperGone') {
         gone(acquired);

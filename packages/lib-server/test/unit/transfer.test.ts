@@ -161,6 +161,8 @@ interface Setup {
   token?: string;
   /** Replaces the commit of the script parameters. */
   commit?: string;
+  /** Makes the install a tree-only one into a tree. */
+  treeOnly?: boolean;
   bounds?: DownloadBounds;
   /** Makes the download port take the request and never answer. */
   downloadNever?: boolean;
@@ -219,6 +221,9 @@ async function runTransfer(setup: Setup = {}): Promise<TransferRun> {
       parameters: {
         ...parametersFor(),
         ...(setup.commit === undefined ? {} : {commit: setup.commit}),
+        ...(setup.treeOnly === true
+          ? {installTree: '/v/bin/linux-x64/abc', treeOnly: true}
+          : {}),
       },
       clientFolder: CLIENT_FOLDER,
       downloadBounds: setup.bounds ?? BOUNDS,
@@ -740,6 +745,27 @@ describe('a download on the client (F-2405.BR-3, BR-5)', () => {
     deepStrictEqual(
       scriptsOf(channel).map(script => script.includes("ARCHIVE_PATH=''")),
       [false],
+    );
+  });
+
+  it('#3700: a tree-only install is given the client’s SHA-256 of the file it copied, and another install is given none', async () => {
+    const digest = 'd'.repeat(64);
+    const treeOnly = await runTransfer({
+      plan: CLIENT,
+      treeOnly: true,
+      digests: {[LOCAL_FILE]: digest},
+    });
+    const plain = await runTransfer({
+      plan: CLIENT,
+      digests: {[LOCAL_FILE]: digest},
+    });
+    deepStrictEqual(
+      [treeOnly.channel, plain.channel].map(channel =>
+        installsOf(channel).map(script =>
+          script.includes(`ARCHIVE_SHA256='${digest}'`),
+        ),
+      ),
+      [[true], [false]],
     );
   });
 

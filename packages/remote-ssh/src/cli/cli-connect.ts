@@ -13,6 +13,7 @@ import type {Logger} from 'lib-log';
 import {
   type CliControl,
   cliServerFolderOf,
+  insideSessionLine,
   openCliControl,
   type Plan,
   type ProbedHost,
@@ -31,6 +32,7 @@ import type {
   ConnectSteps,
   TunnelOpening,
 } from '../pipeline/steps.ts';
+import type {SharedCli, SharedCliStore} from 'lib-ssh';
 import type {CliBridgeLoss} from './cli-bridge.ts';
 
 /** The error a CLI that requires a token gives to a challenge with another token. */
@@ -76,6 +78,8 @@ export interface CliConnectContext {
   useExecServer: boolean;
   /** Builds the window's failure from a detail, as the connect does for its own failures. */
   failedOf: (detail: FailureDetail) => Failed;
+  /** How long a later window waits for the program its connection shares to take the shared token. */
+  takeUpMilliseconds: number;
   /** Shows a stage of the server's setup, or of the window's connection to it, in the connection's notification. */
   onServerPhase: (
     phase:
@@ -101,6 +105,7 @@ export type CliControlContext = Pick<
   | 'steps'
   | 'logger'
   | 'useExecServer'
+  | 'takeUpMilliseconds'
   | 'cancellation'
 >;
 
@@ -112,15 +117,139 @@ interface OpenedControl {
   tunnel: TunnelOpening;
   /** Hears the end of the control connection; the listener runs once. */
   onControlEnded: (listener: () => void) => void;
-  /** Closes the control connection and the tunnel, and stops the CLI. */
+  /** Closes the control connection and the tunnel, and stops the CLI this window started. */
   abandon: () => Promise<void>;
-  /** Stops the CLI. */
+  /** Stops the CLI this window started. */
   stop: () => Promise<void>;
+  /**
+   * What the window's release does to the CLI: nothing when the connection shares it, since the connection server stops
+   * it when it ends; the stop when this window started it and couldn't share it.
+   */
+  stopAtRelease: () => Promise<void>;
+}
+
+/** A control connection reached through a tunnel, before any token is given. */
+interface ReachedControl {
+  control: CliControl;
+  tunnel: TunnelOpening;
+  onControlEnded: (listener: () => void) => void;
+}
+
+/** Reaches the control port of the CLI that `server` names through a tunnel; the cause when it can't. */
+async function controlOf(
+  context: CliControlContext,
+  server: StartedServer,
+): Promise<ReachedControl | {cause: string}> {
+  const {input, lease, steps, cancellation} = context;
+  const tunnelResult = await steps.openTunnel(
+    input,
+    lease,
+    server,
+    () => undefined,
+    cancellation,
+  );
+  if (tunnelResult.kind === 'failed') {
+    return {cause: `no tunnel to the CLI: ${tunnelResult.failure.kind}`};
+  }
+  const tunnel: TunnelOpening = tunnelResult.value;
+  const stream = await steps.connectControl(tunnel.opened.address.port);
+  if (stream === undefined) {
+    tunnel.close();
+    return {cause: 'the CLI refused a control connection'};
+  }
+  let controlEnded: Array<() => void> = [];
+  stream.onClose(() => {
+    for (const listener of controlEnded) {
+      listener();
+    }
+    controlEnded = [];
+  });
+  return {
+    control: openCliControl(stream),
+    tunnel,
+    onControlEnded: listener => {
+      controlEnded.push(listener);
+    },
+  };
+}
+
+/** Nothing to do: the stop of a CLI another window or the connection server owns. */
+function noStop(): Promise<void> {
+  return Promise.resolve();
 }
 
 /**
- * Places the CLI, starts it with a control token, reaches its control port through a tunnel, checks that it requires
- * its token, and authenticates. A failure before the window resolves falls back to the direct install.
+ * The control of the CLI the connection already runs, which `shared` names: reached through a tunnel and given the
+ * token the record keeps, within the take-up bound. None when any of that fails, which the log line says, ending
+ * with what the window does `otherwise`.
+ */
+async function takenUp(
+  context: CliControlContext,
+  shared: SharedCli,
+  otherwise: string,
+): Promise<OpenedControl | undefined> {
+  const server: StartedServer = {
+    endpoint: {kind: 'port', port: shared.port},
+    processId: 0,
+    connectionToken: shared.connectionToken,
+    reused: true,
+  };
+  const reached = await controlOf(context, server);
+  if ('cause' in reached) {
+    context.logger.info(
+      `the CLI the connection shares can't be reached (${reached.cause}): ${otherwise}`,
+    );
+    return undefined;
+  }
+  const {control, tunnel} = reached;
+  const answer = await withinBound(
+    control.authenticate(shared.controlToken),
+    context.takeUpMilliseconds,
+  );
+  if (answer?.kind !== 'authenticated') {
+    control.close();
+    tunnel.close();
+    context.logger.info(
+      `the CLI the connection shares didn't take its token (${answer?.kind ?? 'no answer'}): ${otherwise}`,
+    );
+    return undefined;
+  }
+  function closeBoth(): Promise<void> {
+    control.close();
+    tunnel.close();
+    return noStop();
+  }
+  return {
+    kind: 'opened',
+    control,
+    server,
+    tunnel,
+    onControlEnded: reached.onControlEnded,
+    abandon: closeBoth,
+    stop: noStop,
+    stopAtRelease: noStop,
+  };
+}
+
+/** What `running` gives, or none when `milliseconds` pass first. */
+async function withinBound<Value>(
+  running: Promise<Value>,
+  milliseconds: number,
+): Promise<Value | undefined> {
+  let timer: NodeJS.Timeout | undefined;
+  const outlasted = new Promise<undefined>(resolve => {
+    timer = setTimeout(resolve, milliseconds, undefined);
+  });
+  const result = await Promise.race([running, outlasted]);
+  clearTimeout(timer);
+  return result;
+}
+
+/**
+ * The CLI's control for this connect: the one the connection already shares, when its record names one that takes the
+ * shared token; else a new one, placed, started with a control token, reached through a tunnel, checked to require its
+ * token, authenticated, and stored in the record for the connection's later windows. A failure before the window
+ * resolves falls back to the direct install.
  */
 async function openControl(
   context: CliControlContext,
@@ -130,6 +259,13 @@ async function openControl(
   | {kind: 'fallback'; cause: string}
 > {
   const {input, lease, host, plan, steps, logger, cancellation} = context;
+  const sharedCli = lease.storedRecord?.sharedCli;
+  if (sharedCli !== undefined) {
+    const shared = await takenUp(context, sharedCli, 'starting another');
+    if (shared !== undefined) {
+      return shared;
+    }
+  }
   const installed = await steps.installCli(
     input,
     lease,
@@ -161,39 +297,21 @@ async function openControl(
       ),
     };
   }
+  for (const notice of started.notices) {
+    if (notice.kind === 'startedInsideSession') {
+      logger.warn(insideSessionLine(notice));
+    }
+  }
   const processId = started.server.processId;
   function stop(): Promise<void> {
     return steps.stopCli(input, lease, host, plan, processId);
   }
-  const tunnelResult = await steps.openTunnel(
-    input,
-    lease,
-    started.server,
-    () => undefined,
-    cancellation,
-  );
-  if (tunnelResult.kind === 'failed') {
+  const reached = await controlOf(context, started.server);
+  if ('cause' in reached) {
     await stop();
-    return {
-      kind: 'fallback',
-      cause: `no tunnel to the CLI: ${tunnelResult.failure.kind}`,
-    };
+    return {kind: 'fallback', cause: reached.cause};
   }
-  const tunnel: TunnelOpening = tunnelResult.value;
-  let controlEnded: Array<() => void> = [];
-  const stream = await steps.connectControl(tunnel.opened.address.port);
-  if (stream === undefined) {
-    tunnel.close();
-    await stop();
-    return {kind: 'fallback', cause: 'the CLI refused a control connection'};
-  }
-  stream.onClose(() => {
-    for (const listener of controlEnded) {
-      listener();
-    }
-    controlEnded = [];
-  });
-  const control = openCliControl(stream);
+  const {control, tunnel} = reached;
 
   async function abandon(): Promise<void> {
     control.close();
@@ -218,18 +336,82 @@ async function openControl(
       cause: `the CLI refused its token: ${authenticated.kind}`,
     };
   }
+  const shared = await shareCli(context, started.server, controlToken);
+  if (shared.kind === 'kept') {
+    // Another window shared its program first: this one takes that up, before its first serve, and stops its own.
+    const other = await takenUp(
+      context,
+      shared.sharedCli,
+      'this window keeps its own',
+    );
+    if (other !== undefined) {
+      await abandon();
+      return other;
+    }
+  }
   return {
     kind: 'opened',
     control,
     server: started.server,
     tunnel,
-    onControlEnded: listener => {
-      controlEnded.push(listener);
-    },
+    onControlEnded: reached.onControlEnded,
     abandon,
     stop,
+    stopAtRelease: shared.kind === 'stored' ? noStop : stop,
   };
 }
+
+/**
+ * Offers the CLI this window started to the connection's record, in place of the one the window found there, for the
+ * connection's later windows and for the connection server, which stops it when it ends. What the connection did
+ * with it: a connection that shares another program by then keeps it and names it.
+ */
+async function shareCli(
+  context: CliControlContext,
+  server: StartedServer,
+  controlToken: string,
+): Promise<SharedCliStore> {
+  const {input, lease, host, plan, steps, logger} = context;
+  if (server.endpoint.kind !== 'port') {
+    return {kind: 'declined'};
+  }
+  // The record keeps what a direct window left in it: the program's part is added beside it.
+  const stored = await lease
+    .storeSharedCli(
+      {
+        ...(lease.storedRecord ?? {
+          remotePort: 0,
+          operatingSystem: host.operatingSystem,
+          architecture: host.architecture,
+          temporaryFolder: host.temporaryFolder,
+          connectionToken: '',
+        }),
+        sharedCli: {
+          port: server.endpoint.port,
+          controlToken,
+          connectionToken: server.connectionToken,
+          stopScript: steps.stopCliScript(
+            input,
+            lease,
+            host,
+            plan,
+            server.processId,
+          ),
+        },
+      },
+      lease.storedRecord?.sharedCli?.controlToken ?? null,
+    )
+    .catch((): SharedCliStore => ({kind: 'declined'}));
+  logger.info(SHARE_LINES[stored.kind]);
+  return stored;
+}
+
+/** The log line of each outcome of a window's offer of its CLI. */
+const SHARE_LINES: Readonly<Record<SharedCliStore['kind'], string>> = {
+  stored: 'the CLI is shared with the connection',
+  kept: 'another window shared its CLI first: this window takes that one up',
+  declined: "the connection didn't take the CLI: this window stops it",
+};
 
 /**
  * Shows the download stage when the CLI has no server folder for the window's commit: its first `serve` then fetches
@@ -272,7 +454,7 @@ export async function connectOverCli(
   if (opened.kind !== 'opened') {
     return opened;
   }
-  const {control, server, tunnel, abandon, stop} = opened;
+  const {control, server, tunnel, abandon, stopAtRelease} = opened;
   const serveParams = {
     commit: context.serve.commit,
     quality: context.serve.quality,
@@ -333,7 +515,7 @@ export async function connectOverCli(
       bridge.close();
       tunnel.close();
       // The lease goes back once the stop has settled, which the step bounds: the stop runs over the lease's channel.
-      void stop().then(giveBack, giveBack);
+      void stopAtRelease().then(giveBack, giveBack);
     },
     onTransport: listener => {
       let active = true;
@@ -417,7 +599,7 @@ export async function holdOverCli(
       opened.control.close();
       opened.tunnel.close();
       // The lease goes back once the stop has settled, which the step bounds: the stop runs over the lease's channel.
-      void opened.stop().then(giveBack, giveBack);
+      void opened.stopAtRelease().then(giveBack, giveBack);
     },
     onTransport: listener => {
       function wrapped(): void {

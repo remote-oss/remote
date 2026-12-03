@@ -288,7 +288,71 @@ describe('the server steps: plan', () => {
       'plan' in result && result.plan.kind === 'download'
         ? result.plan.redirect
         : result,
-      {kind: 'hosts', hosts: ['product.invalid', 'cdn.product.invalid']},
+      {
+        kind: 'hosts',
+        hosts: ['product.invalid', 'cdn.product.invalid'],
+        settingKey: 'remote.SSH.serverDownloadRedirectHosts',
+      },
+    );
+  });
+
+  it('card #3738: the user’s redirect hosts join the rule of a product template, the table and the override stays any', () => {
+    const templated = {
+      ...PROFILE,
+      serverDownloadUrlTemplate:
+        'https://product.invalid/${os}-${arch}-${commit}.tar.gz',
+    };
+    const redirects = [
+      dependencies({
+        override: undefined,
+        profile: templated,
+        redirectHosts: ['Mirror.Example.net', 'https://bad.example.net'],
+      }),
+      dependencies({redirectHosts: ['mirror.example.net']}),
+    ].map(each => {
+      const result = createServerSteps(each).plan(INPUT, HOST);
+      return 'plan' in result && result.plan.kind === 'download'
+        ? result.plan.redirect
+        : result;
+    });
+    deepStrictEqual(redirects, [
+      {
+        kind: 'hosts',
+        hosts: ['product.invalid', 'mirror.example.net'],
+        settingKey: 'remote.SSH.serverDownloadRedirectHosts',
+      },
+      {kind: 'any'},
+    ]);
+  });
+
+  it('card #3738: the plan logs the hosts the list adds and warns once of an entry that is no host name', () => {
+    const sink = new MemorySink();
+    createServerSteps(
+      dependencies({
+        override: undefined,
+        profile: {
+          ...PROFILE,
+          serverDownloadUrlTemplate:
+            'https://product.invalid/${os}-${arch}-${commit}.tar.gz',
+        },
+        redirectHosts: ['mirror.example.net', 'https://bad.example.net'],
+        logger: createLogger(sink, {minimumLevel: () => 'info'}),
+      }),
+    ).plan(INPUT, HOST);
+    deepStrictEqual(
+      sink.lines
+        .filter(line => line.message.includes('serverDownloadRedirectHosts'))
+        .map(line => [line.level, line.message]),
+      [
+        [
+          'warn',
+          'remote.SSH.serverDownloadRedirectHosts ignores https://bad.example.net: not a host name',
+        ],
+        [
+          'info',
+          'server download: remote.SSH.serverDownloadRedirectHosts also allows redirects to mirror.example.net',
+        ],
+      ],
     );
   });
 
@@ -621,7 +685,13 @@ describe("the server steps: the CLI's install and start", () => {
     );
     deepStrictEqual(
       requests.map(request => request.redirect),
-      [{kind: 'hosts', hosts: ['example.invalid', 'cdn.example.invalid']}],
+      [
+        {
+          kind: 'hosts',
+          hosts: ['example.invalid', 'cdn.example.invalid'],
+          settingKey: 'remote.SSH.serverDownloadRedirectHosts',
+        },
+      ],
     );
   });
 
@@ -774,8 +844,21 @@ describe("the server steps: the CLI's stop", () => {
       channel,
       bound: bound.signal,
       messages: sink.lines.map(line => line.message),
+      steps,
+      plan: result.plan,
     };
   }
+
+  it('ruling-3028-shared-cli: the stop script the connection server keeps is the one the stop runs', async () => {
+    const {channel, steps, plan} = await stopped(
+      lines('Ok', 'cli.stopped=yes'),
+    );
+    const [call] = channel.calls;
+    deepStrictEqual(
+      steps.stopCliScript(INPUT, leaseOn(channel), HOST, plan, 88),
+      call?.operation === 'runScript' ? call.request.script : '',
+    );
+  });
 
   it("themis on #458: the stop names the CLI's process", async () => {
     const {channel} = await stopped(lines('Ok', 'cli.stopped=yes'));

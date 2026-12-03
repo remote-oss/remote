@@ -2,6 +2,7 @@
 !package.json
 !package.nls*.json
 !LICENSE
+!CHANGELOG.md
 !l10n/bundle.l10n.*.json
 !dist/extension.js
 !dist/cli-preload.js
@@ -10,3 +11,4 @@
 !dist/devcontainers-cli/**
 !dist/cli-hashes.json
 !resources/**
+!icon.png

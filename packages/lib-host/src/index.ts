@@ -8,6 +8,8 @@ export {
   BoundedLines,
   JOINED_ERRORS,
   LONGEST_PENDING_LINE,
+  PROCESS_ID,
+  REPORT_PROCESS_ID,
   TREE_KILL_SCRIPT,
 } from './channel-rules.ts';
 export {
@@ -34,3 +36,9 @@ export {
   type SessionLock,
 } from './host-channel.ts';
 export {localChannel, type LocalChannelOptions} from './local-channel.ts';
+export {
+  endProcessGroup,
+  type GroupSystem,
+  NODE_GROUP_SYSTEM,
+  reapProcessGroup,
+} from './process-group.ts';

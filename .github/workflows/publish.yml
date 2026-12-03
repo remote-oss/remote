@@ -1,0 +1,126 @@
+# The release of one extension to Open VSX (#3365). A release tag's push (`<package folder>-v<semver>`, such as
+# `remote-ssh-v0.1.0`, which only the user can create) waits in the environment `publish` for the user's approval. It
+# then publishes the VSIX that the tag's own ci run packed and checked, once that run has passed, and makes the tag's
+# GitHub release from the notes and title that run cut (the CHANGELOG's section for the version, ruling-3366). No
+# other tag starts a run. A dispatch only checks the Open VSX token.
+#
+# The token: `OVSX_PAT`, a secret of the environment `publish`, which ovsx 1.4.0 reads from the step's env. This
+# workflow holds no `id-token`: Open VSX takes one trusted publisher per extension, and it names prerelease.yml and its
+# environment `publish-prerelease` (ADR-0017, option A). tools/check-workflow-tokens.ts keeps it so, and keeps every job
+# here that runs ovsx in the environment `publish`.
+#
+# The publisher is the interim one the user admitted (ADR-0002 decision 8, amended for #3385): ovsx 1.4.0 from
+# `tools/publish/`, whose lockfile pins every package by its integrity hash and forces `@vscode/vsce` to 2.26.0, so
+# `@vscode/vsce-sign` stays out (decision 5). The jobs check out only that folder, at the tagged commit and without
+# credentials, and install it with npm's install scripts off. ci.yml's checks job proves on every run that it uploads a
+# prebuilt VSIX as it is (`tools/publish-proof.ts`).
+name: publish
+
+on:
+  push:
+    tags: ['remote-*-v[0-9]*.[0-9]*.[0-9]*'] # ci.yml's release tags, the same pattern
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: publish
+    permissions:
+      contents: read
+      actions: read # the tag's ci run and its artifact
+    outputs:
+      run: ${{ steps.tagrun.outputs.run }}
+    steps:
+      - name: The tag's own ci run, which must have passed
+        id: tagrun
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          read -r run status conclusion < <(gh api \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=push&branch=$GITHUB_REF_NAME&head_sha=$GITHUB_SHA&per_page=1" \
+            --jq '.workflow_runs[0] | "\(.id) \(.status) \(.conclusion)"') || true
+          echo "the tag's ci run: ${run:-none}, ${status:-none}, ${conclusion:-none}"
+          if [ "$status" != completed ] || [ "$conclusion" != success ]; then
+            echo "publish waits for the tag's ci run to pass: re-run this job after it has" >&2
+            exit 1
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: tools/publish
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: tools/publish
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-vsix
+          run-id: ${{ steps.tagrun.outputs.run }}
+          github-token: ${{ github.token }}
+          path: release
+      - name: The one VSIX, with its checksum
+        run: |
+          set -- release/*.vsix
+          if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
+            echo "the tag's run holds $# VSIX files, not one" >&2
+            exit 1
+          fi
+          sha256sum "$1"
+      - run: tools/publish/node_modules/.bin/ovsx publish release/*.vsix
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+
+  # the tag's GitHub release, once its VSIX is on Open VSX: the title and notes the tag's ci run cut
+  release:
+    needs: publish
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # the release
+      actions: read # the tag's ci run's artifact
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-vsix
+          run-id: ${{ needs.publish.outputs.run }}
+          github-token: ${{ github.token }}
+          path: release
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "$(cat release/release-title.txt)" --notes-file release/release-notes.md
+
+  verify:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: publish
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: tools/publish
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: tools/publish
+      # with the secret deleted there is no token to check: ovsx's prompt finds no input and the step fails at once
+      - run: tools/publish/node_modules/.bin/ovsx verify-pat remote-oss
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}

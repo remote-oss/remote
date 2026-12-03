@@ -2,7 +2,12 @@
   "name": "remote-explorer",
   "displayName": "Remote Explorer",
   "description": "%description%",
-  "version": "0.1.0",
+  "version": "0.1.1",
+  "icon": "icon.png",
+  "galleryBanner": {
+    "color": "#C9357F",
+    "theme": "dark"
+  },
   "publisher": "remote-oss",
   "private": true,
   "license": "MIT",

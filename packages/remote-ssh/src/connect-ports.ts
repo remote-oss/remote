@@ -37,16 +37,17 @@ import {
   type ProductProfile,
 } from 'lib-product';
 import {
+  type AcceptanceStore,
+  CLIENT_DOWNLOAD_BOUNDS,
   type ClientFilePort,
   type Clock,
-  CLIENT_DOWNLOAD_BOUNDS,
-  DISCARD_DEADLINE_MILLISECONDS,
   type CredentialsPort,
+  DISCARD_DEADLINE_MILLISECONDS,
   type DownloadPort,
+  hostAlias,
   hostLockLoopOf,
   type LicenceModal,
   type LockFilePort,
-  type AcceptanceStore,
 } from 'lib-server';
 import {
   acquireConnection,
@@ -94,6 +95,7 @@ import {
   CLIENT_CHECK_MILLISECONDS,
   HOST_LOCK_ATTEMPTS,
   HOST_LOCK_INTERVAL_MILLISECONDS,
+  HELD_SERVER_CHECK_MILLISECONDS,
   PRECONNECT_MILLISECONDS,
   SERVER_BOUNDS,
   SESSION_RUN_LIMITS,
@@ -105,6 +107,7 @@ import {
   effectiveUseExecServer,
   localDownloadModeOf,
   overrideOf,
+  redirectHostsOf,
   listedSettings,
   serverSettingsOf,
   switchOf,
@@ -121,7 +124,6 @@ import type {LinkTerminals} from './pipeline/forwarding-step.ts';
 import {connectorOf, type SshConnector} from './pipeline/connector.ts';
 import {loggedChannel} from './pipeline/remote-log.ts';
 import type {PortChoice} from './pipeline/port-choice.ts';
-import {hostAlias} from './pipeline/host-settings.ts';
 import {
   type MaintenanceRun,
   maintenanceConnectionKey,
@@ -368,6 +370,7 @@ export function wiringPortsOf(
       server: () => serverSettingsOf(settings),
       connection: () => connectionSettingsOf(settings),
       override: () => overrideOf(settings),
+      redirectHosts: () => redirectHostsOf(settings),
       useExecServer: () => effectiveUseExecServer(settings),
       localDownloadMode: () => localDownloadModeOf(settings),
       agentForwarding: () => agentForwardingOf(settings),
@@ -637,6 +640,7 @@ export function connectAssemblyOf(
         return valueOf(surfaces.settings, 'maxReconnectionAttempts');
       },
       preconnectMilliseconds: PRECONNECT_MILLISECONDS,
+      cliTakeUpMilliseconds: HELD_SERVER_CHECK_MILLISECONDS,
       logger: watch.logger,
       serve: {commit: machine.profile.commit, quality: machine.profile.quality},
       get useExecServer() {

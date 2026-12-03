@@ -19,7 +19,7 @@ import type {Scheduler} from 'lib-helper';
 import type {HostChannel} from 'lib-host';
 import type {Logger} from 'lib-log';
 import type {OverrideValue} from 'lib-product';
-import {type LocalDownloadMode, sshPolicyFor} from 'lib-server';
+import {hostAlias, type LocalDownloadMode, sshPolicyFor} from 'lib-server';
 import {
   buildInvocation,
   ConnectWait,
@@ -59,11 +59,7 @@ import {
   installRequestOf,
 } from './connection-request.ts';
 import {type LoginLease, openConnectionStep} from './connection-step.ts';
-import {
-  hostAlias,
-  hostServerSettings,
-  type RawServerSettings,
-} from './host-settings.ts';
+import {hostServerSettings, type RawServerSettings} from './host-settings.ts';
 import {
   type ConnectState,
   type LocateStepDependencies,
@@ -113,6 +109,8 @@ interface WiringSettings {
   connection: () => ConnectionRequestSettings;
   /** The user's server download override and the layer it came from, when one is set. */
   override: () => OverrideValue | undefined;
+  /** The user's own value of `remote.SSH.serverDownloadRedirectHosts`, as written. */
+  redirectHosts: () => unknown;
   /** `remote.SSH.useExecServer`. */
   useExecServer: () => boolean;
   /** Where the connect may download the server archive, from `remote.SSH.localServerDownload`. */
@@ -204,6 +202,7 @@ export interface WiringPorts {
     | 'settings'
     | 'remoteUser'
     | 'override'
+    | 'redirectHosts'
     | 'useExecServer'
     | 'policy'
     | 'socketMode'
@@ -333,6 +332,7 @@ export function stepsOf(
         hostAlias(input.target),
       ),
       override: ports.settings.override(),
+      redirectHosts: ports.settings.redirectHosts(),
       useExecServer: ports.settings.useExecServer(),
       copyAvailable: () => scpStartable(),
       policy: sshPolicyFor(ports.settings.localDownloadMode()),
@@ -667,6 +667,8 @@ export function stepsOf(
       serverSteps(input).certainlyDirect(input, host),
     installExtensions: (input, ...rest) =>
       serverSteps(input).installExtensions(input, ...rest),
+    stopCliScript: (input, ...rest) =>
+      serverSteps(input).stopCliScript(input, ...rest),
     ...tunnelStep,
     serverAnswers: async (address, connectionToken, cancellation) => {
       const status = await ports.serverStatus(

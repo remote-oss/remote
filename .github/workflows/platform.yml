@@ -13,9 +13,10 @@
 # - macos-15-intel: the macOS client, with colima's Docker for linux/x86_64 (about 10 minutes to start).
 #
 # Each job runs `node tools/acceptance.ts --editor vscodium` for its launch list and leaves the run's summary in the job
-# summary. The run folder holds keys, so it is never uploaded. The Windows launches come in groups separated by `;`, and
-# each group is a job of its own (the schedule's containers launches each take hours there, and one job held all of them
-# past its 240 minutes: #2763).
+# summary. The run folder holds keys, so it is never uploaded. Each client's launches come in groups separated by `;`,
+# and each group is a job of its own; a group that is one launch longer than a job's share is a job per run of its
+# test files (`tools/acceptance-parts.ts --platform-groups`). The containers launches take hours on these clients, and
+# one job held them past its 240 minutes (#2763).
 name: platform
 
 on:
@@ -26,58 +27,72 @@ on:
       windows-launches:
         description: The launches of the Windows jobs, joined by commas, in groups separated by semicolons with one job per group; none skips them
         type: string
-        default: local,remote,wsl,windows-host;containers-a;containers-b;containers-trust;containers-wsl
+        default: local,remote,wsl,windows-host;containers-a;containers-b;containers-trust;containers-wsl;containers-desktop;containers-standdown,containers-no-proposals,containers-nodocker;containers-killed-35,containers-killed-43;containers-env-host,containers-env-ctx,containers-ssh-env-host;containers-ssh-noclient,containers-ssh-engine,ssh-containers;extensionpack,extensionpack-german,extensionpack-partial;containers-volume-trust,containers-config,containers-explorer;containers-context,containers-view;containers-volume;containers-ports,containers-features;containers-shutdown
       macos-launches:
-        description: The launches of the macOS job, joined by commas; none skips the job
+        description: The launches of the macOS jobs, joined by commas, in groups separated by semicolons with one job per group; none skips them
         type: string
-        default: containers-a,containers-b,containers-trust,local,remote
+        default: local,remote;containers-a;containers-b;containers-trust;containers-standdown,containers-no-proposals,containers-nodocker;containers-killed-23,containers-killed-35,containers-killed-43;containers-env-host,containers-env-ctx,containers-ssh-env-host;containers-ssh-noclient,containers-ssh-engine,ssh-containers;extensionpack,extensionpack-german,extensionpack-partial;containers-volume-trust,containers-config,containers-explorer;containers-context,containers-view;containers-volume;containers-ports,containers-features;containers-shutdown
+      platform-target:
+        description: The measured minutes a job's part of a long launch aims at, a whole number from 10 to 120; empty takes the default (40)
+        type: string
+        default: ''
 
 permissions:
   contents: read
 
 jobs:
-  # the Windows launch groups as a JSON list, one matrix job each
-  windows-groups:
-    if: github.event_name == 'schedule' || inputs.windows-launches != 'none'
+  # each client's launch groups as a JSON list of {name, launches}, one matrix job each
+  groups:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     outputs:
-      groups: ${{ steps.groups.outputs.groups }}
+      windows: ${{ steps.groups.outputs.windows }}
+      macos: ${{ steps.groups.outputs.macos }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-pnpm
+      - run: pnpm install --frozen-lockfile
       - id: groups
         env:
-          GROUPS_TEXT: ${{ inputs.windows-launches || 'local,remote,wsl,windows-host;containers-a;containers-b;containers-trust;containers-wsl;containers-desktop' }}
+          WINDOWS_TEXT: ${{ inputs.windows-launches || 'local,remote,wsl,windows-host;containers-a;containers-b;containers-trust;containers-wsl;containers-desktop;containers-standdown,containers-no-proposals,containers-nodocker;containers-killed-35,containers-killed-43;containers-env-host,containers-env-ctx,containers-ssh-env-host;containers-ssh-noclient,containers-ssh-engine,ssh-containers;extensionpack,extensionpack-german,extensionpack-partial;containers-volume-trust,containers-config,containers-explorer;containers-context,containers-view;containers-volume;containers-ports,containers-features;containers-shutdown' }}
+          MACOS_TEXT: ${{ inputs.macos-launches || 'local,remote;containers-a;containers-b;containers-trust;containers-standdown,containers-no-proposals,containers-nodocker;containers-killed-23,containers-killed-35,containers-killed-43;containers-env-host,containers-env-ctx,containers-ssh-env-host;containers-ssh-noclient,containers-ssh-engine,ssh-containers;extensionpack,extensionpack-german,extensionpack-partial;containers-volume-trust,containers-config,containers-explorer;containers-context,containers-view;containers-volume;containers-ports,containers-features;containers-shutdown' }}
+          PLATFORM_TARGET: ${{ inputs.platform-target }}
         run: |
-          groups=$(jq -cn --arg text "$GROUPS_TEXT" '$text | split(";") | map(gsub("\\s"; "")) | map(select(. != ""))')
+          groups_of() { if [ "$1" = none ]; then echo '[]'; else node tools/acceptance-parts.ts --platform-groups "$1" "$PLATFORM_TARGET"; fi; }
+          windows=$(groups_of "$WINDOWS_TEXT")
+          macos=$(groups_of "$MACOS_TEXT")
           # Docker Desktop's engine replaces the WSL distro's in the job of containers-desktop, so it is a group of its own
-          if printf '%s' "$groups" | jq -e 'any(.[]; contains("containers-desktop") and (split(",") | length) > 1)' > /dev/null; then
+          if printf '%s' "$windows" | jq -e 'any(.[]; .launches | contains("containers-desktop") and (split(",") | length) > 1)' > /dev/null; then
             echo "containers-desktop needs a group of its own: Docker Desktop's engine replaces the WSL distro's in its job"
             exit 1
           fi
-          echo "groups=$groups" >> "$GITHUB_OUTPUT"
+          echo "windows=$windows" >> "$GITHUB_OUTPUT"
+          echo "macos=$macos" >> "$GITHUB_OUTPUT"
 
   windows:
-    needs: windows-groups
+    needs: groups
+    if: needs.groups.outputs.windows != '[]'
+    name: windows (${{ matrix.group.name }})
     runs-on: windows-2025
     timeout-minutes: 240
     strategy:
       fail-fast: false
       matrix:
-        launches: ${{ fromJSON(needs.windows-groups.outputs.groups) }}
+        group: ${{ fromJSON(needs.groups.outputs.windows) }}
     concurrency:
-      group: platform-windows-${{ github.ref }}-${{ matrix.launches }}
+      group: platform-windows-${{ github.ref }}-${{ matrix.group.name }}
       cancel-in-progress: false
     defaults:
       run:
         shell: pwsh
     env:
-      LAUNCHES: ${{ matrix.launches }}
+      LAUNCHES: ${{ matrix.group.launches }}
       WSL_UTF8: '1'
     steps:
       # the host images and their scripts are built in the WSL engine from this checkout, so they keep the repository's
       # LF line ends: a CRLF shell script would end the host's entrypoint at once
       - run: git config --global core.autocrlf false
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
       - name: The Linux side, an Ubuntu distro in WSL2 with its own Docker engine
@@ -248,7 +263,7 @@ jobs:
           if ($env:LAUNCHES -like '*containers-desktop*') {
             $desktop = "$(docker context show), $(docker info --format '{{.OperatingSystem}}')"
             "Docker Desktop's engine: $desktop"
-            pnpm test:acceptance:vscodium --launches $env:LAUNCHES
+            pnpm test:acceptance:vscodium --launches "$env:LAUNCHES"
             $launched = $LASTEXITCODE
             "The Windows launches ended with exit code ${launched}, against Docker Desktop's own engine ($desktop).`n" >> $env:GITHUB_STEP_SUMMARY
             exit $launched
@@ -269,7 +284,7 @@ jobs:
           "the engine stand-in: $env:DOCKER_HOST, in front of $engine"
           docker version --format '{{.Server.Os}}/{{.Server.Arch}} {{.Server.Version}}'
           if ($LASTEXITCODE -ne 0) { Get-Content $standInLog, "$standInLog.err" -ErrorAction SilentlyContinue; exit 1 }
-          pnpm test:acceptance:vscodium --launches $env:LAUNCHES
+          pnpm test:acceptance:vscodium --launches "$env:LAUNCHES"
           $launched = $LASTEXITCODE
           Stop-Process -InputObject $standIn -ErrorAction SilentlyContinue
           "the engine stand-in's log, every bind source it rewrote among it:"
@@ -303,33 +318,43 @@ jobs:
           if ($left.Count -gt 0) { "the clean-up left WSL distros: $($left -join ', ')"; exit 1 }
 
   macos:
-    if: github.event_name == 'schedule' || inputs.macos-launches != 'none'
+    needs: groups
+    if: needs.groups.outputs.macos != '[]'
+    name: macos (${{ matrix.group.name }})
     runs-on: macos-15-intel
     timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.groups.outputs.macos) }}
     concurrency:
-      group: platform-macos-${{ github.ref }}
+      group: platform-macos-${{ github.ref }}-${{ matrix.group.name }}
       cancel-in-progress: false
     env:
-      LAUNCHES: ${{ inputs.macos-launches || 'containers-a,containers-b,containers-trust,local,remote' }}
+      LAUNCHES: ${{ matrix.group.launches }}
       # colima's VM shares the folders it mounts, and /tmp is not one of them: a bind mount from a run folder there is
       # empty in the container (#2763). /tmp/colima is mounted and stays short enough for the editor's socket path.
       HARNESS_RUN_BASE: /tmp/colima
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
       - name: Docker for linux/x86_64 through colima
         timeout-minutes: 25
         run: |
-          brew install colima docker docker-buildx >/dev/null
+          brew install colima docker docker-buildx docker-compose >/dev/null
           mkdir -p ~/.docker && printf '{"cliPluginsExtraDirs": ["%s/lib/docker/cli-plugins"]}\n' "$(brew --prefix)" > ~/.docker/config.json
           mkdir -p /tmp/colima
           colima start --cpu 3 --memory 8 --mount "$HOME:w" --mount /tmp/colima:w
-          # the launches that bring a Docker configuration of their own (containers-trust, containers-context) do not see
-          # colima's context and fall back to the default socket, which is colima's here as it is the engine's on Linux
+          # The default socket is colima's here, as it is the engine's on Linux. colima makes its own context current,
+          # and the product names a context that isn't the default in the window's indicator ("… @ colima"), so the
+          # job goes back to the default context, which reaches the same engine (#3119).
           sudo ln -sf "$HOME/.colima/default/docker.sock" /var/run/docker.sock
-          docker --context default version --format '{{.Server.Os}}/{{.Server.Arch}} {{.Server.Version}}'
+          docker context use default
+          docker version --format '{{.Server.Os}}/{{.Server.Arch}} {{.Server.Version}}'
           docker buildx version
+          docker compose version
+          docker-compose version
       - name: The launches
         run: pnpm test:acceptance:vscodium --launches "$LAUNCHES"
       - if: always()

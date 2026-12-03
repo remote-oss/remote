@@ -35,6 +35,7 @@ import {
   userDataFolderOf,
   writeStandIns,
 } from './acceptance-plain.ts';
+import {HARNESS_SUITE_VARIABLE} from './acceptance-display-reporter.ts';
 import {
   launchesOf,
   launchLabelled,
@@ -307,9 +308,31 @@ describe('the state folder of a launch (card tooling-79)', () => {
     deepStrictEqual(
       [
         stateFolderOf('/run', 'windows'),
-        editorLogsEnvironment('/run/windows/state', undefined),
-        editorLogsEnvironment('/run/windows/state', {}),
-        editorLogsEnvironment('/run/windows/state', {XDG_STATE_HOME: '/mine'}),
+        editorLogsEnvironment(
+          '/run/windows/state',
+          undefined,
+          '/run/ud',
+          'linux',
+        ),
+        editorLogsEnvironment('/run/windows/state', {}, '/run/ud', 'linux'),
+        editorLogsEnvironment(
+          '/run/windows/state',
+          {XDG_STATE_HOME: '/mine'},
+          '/run/ud',
+          'linux',
+        ),
+        editorLogsEnvironment(
+          '/run/windows/state',
+          undefined,
+          '/run/ud',
+          'win32',
+        ),
+        editorLogsEnvironment(
+          '/run/windows/state',
+          undefined,
+          '/run/ud',
+          'darwin',
+        ),
       ],
       [
         '/run/windows/state',
@@ -322,6 +345,14 @@ describe('the state folder of a launch (card tooling-79)', () => {
           HARNESS_EDITOR_LOGS: '/run/windows/state',
         },
         {XDG_STATE_HOME: '/mine', HARNESS_EDITOR_LOGS: '/mine'},
+        {
+          XDG_STATE_HOME: '/run/windows/state',
+          HARNESS_EDITOR_LOGS: path.join('/run/ud', 'logs'),
+        },
+        {
+          XDG_STATE_HOME: '/run/windows/state',
+          HARNESS_EDITOR_LOGS: path.join('/run/ud', 'logs'),
+        },
       ],
     );
   });
@@ -435,6 +466,49 @@ describe('the Node tests of a plain launch', () => {
     ]);
   });
 
+  it('#3534: a Dev Containers launch requires the root hooks that close a failed row’s windows, before its specs, and no other launch does', () => {
+    const hooks = path.join(
+      '/repo',
+      'tests',
+      'acceptance',
+      'windows',
+      'failed-row-hooks.ts',
+    );
+    deepStrictEqual(
+      [
+        plainTestsOf(
+          '/repo',
+          {...LAUNCH, suite: 'containers'},
+          {},
+        ).programArguments.slice(6),
+        plainTestsOf(
+          '/repo',
+          {...LAUNCH, suite: 'containers-trust'},
+          {},
+        ).programArguments.slice(6, 8),
+        plainTestsOf('/repo', LAUNCH, {}).programArguments.includes(
+          '--require',
+        ),
+        plainTestsOf(
+          '/repo',
+          {...LAUNCH, suite: 'ssh-core'},
+          {},
+        ).programArguments.includes('--require'),
+      ],
+      [
+        [
+          '--require',
+          hooks,
+          '--spec',
+          path.join('/repo', 'tests', 'acceptance', 'containers', '*.test.ts'),
+        ],
+        ['--require', hooks],
+        false,
+        false,
+      ],
+    );
+  });
+
   it('tooling-96: a launch that lists its files runs those of its suite folder, one spec each, in the list’s order', () => {
     const program = plainTestsOf(
       '/repo',
@@ -459,6 +533,24 @@ describe('the Node tests of a plain launch', () => {
       {
         EXTRA_VARIABLE: '1',
       },
+    );
+  });
+
+  it('card #3210: the ssh-core launch is reported by the display reporter, named to its own suite', () => {
+    const program = plainTestsOf(
+      '/repo',
+      {...LAUNCH, label: 'ssh-core', suite: 'ssh-core'},
+      {},
+    );
+    deepStrictEqual(
+      [program.programArguments.slice(4, 6), program.environment],
+      [
+        [
+          '--reporter',
+          path.join('/repo', 'tools', 'acceptance-display-reporter.ts'),
+        ],
+        {[HARNESS_SUITE_VARIABLE]: 'ssh-core'},
+      ],
     );
   });
 });

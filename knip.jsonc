@@ -46,6 +46,8 @@
         "suite-slow/*.test.ts",
         "slow-remote/src/extension.ts",
         "windows/*.test.ts",
+        // The mocha root hooks the Dev Containers launches require (tools/acceptance-plain.ts).
+        "windows/failed-row-hooks.ts",
         "login-shells/*.test.ts",
         "config-files/*.test.ts",
         "secrets/*.test.ts",
@@ -141,6 +143,10 @@
       "entry": ["src/main.ts!", "test/**/*.test.ts"],
       "project": ["src/**/*.ts!", "test/**/*.ts"],
     },
+    "packages/tunnel-proxy": {
+      "entry": ["src/main.ts!", "test/**/*.test.ts"],
+      "project": ["src/**/*.ts!", "test/**/*.ts"],
+    },
     "packages/tunnel-relay": {
       "entry": ["src/main.ts!", "test/**/*.test.ts"],
       "project": ["src/**/*.ts!", "test/**/*.ts"],
@@ -165,12 +171,17 @@
     "packages/*/src/web-extension.ts": ["exports"],
     // Mocha loads a reporter by its path and takes the module's value.
     "tools/acceptance-file-times.ts": ["exports"],
+    "tools/acceptance-display-reporter.ts": ["exports"],
   },
   // System tools the tests and checks run, which no package provides.
   "ignoreBinaries": [
+    // The harness display step installs them; display.ts runs them to say the display's windows.
+    "xdotool",
+    "xprop",
     "mkfifo",
     "pgrep",
     "pwsh",
+    "reg",
     "shellcheck",
     "ssh-add",
     "ssh-agent",
