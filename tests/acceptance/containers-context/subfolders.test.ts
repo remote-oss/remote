@@ -1,29 +1,35 @@
 /**
  * @fileoverview F-0901 AC-59 and BR-2 (card #3894): the folder rows of a bind-mount dev container after sub-folders
- * were opened in it, read from the connected window and from a local one.
+ * were opened in it, read from the connected window, after a reload and from a local one.
  */
 
 import {deepStrictEqual} from 'node:assert';
+import {execFile} from 'node:child_process';
 import {mkdirSync} from 'node:fs';
 import path from 'node:path';
+import {promisify} from 'node:util';
 import {
   closeWindow,
+  connectedToContainer,
   devContainerFolder,
-  reloadWindow,
+  devContainersOf,
   inWindow,
   isOpen,
-  waitFor,
-  connectedToContainer,
+  reloadWindow,
   reopenInContainer,
+  waitFor,
 } from '../windows/harness.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
 import {rowsWhen, VIEW, viewed} from '../windows/dev-containers-view.ts';
 import {
+  type RowDetails,
   type RowPosition,
   rowContextMenu,
   rowInlineActions,
   rowTooltip,
 } from '../windows/renderer.ts';
+
+const execFileAsync = promisify(execFile);
 
 /** The name of the folder the container is for. */
 const FOLDER = 'c3894-view';
@@ -36,20 +42,47 @@ const ROWS: ReadonlyArray<readonly [string, RowPosition | undefined]> = [
   ['sub', undefined],
 ];
 
-/** What window `name` shows of the container's row and its folder rows: the inline actions, menu and tooltip of each. */
+const OPEN_ACTIONS = [
+  'Open in Container in Current Window',
+  'Open in Container in New Window',
+];
+const SUB_ACTIONS = [...OPEN_ACTIONS, 'Remove Recent Folder'];
+
+/** The tooltip of a row, read again when the first hover drew none. */
+async function tooltipOf(
+  name: string,
+  label: string,
+  position: RowPosition | undefined,
+): Promise<string> {
+  let text = '';
+  for (let attempt = 0; attempt < 3 && text === ''; attempt += 1) {
+    text = await rowTooltip(name, VIEW, label, position);
+  }
+  return text;
+}
+
+/** What window `name` shows of the container's row and its folder rows: the rows, then the inline actions, menu and tooltip of each. */
 async function readFrom(name: string): Promise<unknown[]> {
-  const shown: unknown[] = [];
+  const rows: RowDetails[] = await rowsWhen(name, shown =>
+    ['sub', 'sub2'].every(label => shown.some(each => each.label === label)),
+  );
+  const details: unknown[] = [];
   for (const [label, position] of ROWS) {
-    shown.push([
+    details.push([
       label,
       await rowInlineActions(name, VIEW, label, position),
       (await rowContextMenu(name, VIEW, label, position)).filter(
         item => item !== '',
       ),
-      await rowTooltip(name, VIEW, label, position),
+      (await tooltipOf(name, label, position)).replace(/ \d+ \w+ ago$/, ''),
     ]);
   }
-  return shown;
+  return [
+    rows
+      .filter(each => [FOLDER, 'sub', 'sub2'].includes(each.label))
+      .map(each => [each.label, each.description, each.icon]),
+    details,
+  ];
 }
 
 describe('the sub-folders of a bind-mount dev container in the view (card #3894)', function () {
@@ -57,51 +90,109 @@ describe('the sub-folders of a bind-mount dev container in the view (card #3894)
 
   it('F-0901 AC-59 (c3894-view): after sub and sub2 are opened in the container, its row has the original folder, sub2 and sub as children, in the connected window and from a local one', async () => {
     const folder = devContainerFolder(FOLDER, {name: 'Sub'});
-    for (const sub of ['sub', 'sub2']) {
-      mkdirSync(path.join(folder, sub), {recursive: true});
+    for (const folderName of ['sub', 'sub2']) {
+      mkdirSync(path.join(folder, folderName), {recursive: true});
     }
     const window = await openFolderWindow(folder);
+    let current = window;
     try {
       await reopenInContainer(window);
+      const [containerId = ''] = await devContainersOf(folder);
+      const {stdout} = await execFileAsync('docker', [
+        'inspect',
+        '-f',
+        '{{.Name}}',
+        containerId,
+      ]);
+      const container = stdout.trim().replace(/^\//, '');
       // The window is named for its folder, so each folder opened here is a new name for the same window.
-      let current = window;
-      for (const sub of ['sub', 'sub2']) {
+      for (const nested of ['sub', 'sub2']) {
         await inWindow(
           current,
           'acceptance.agent.openHere',
-          `/workspaces/${FOLDER}/${sub}`,
+          `/workspaces/${FOLDER}/${nested}`,
         );
         await waitFor(
-          `window ${sub} to open`,
-          () => Promise.resolve(isOpen(sub)),
+          `window ${nested} to open`,
+          () => Promise.resolve(isOpen(nested)),
           120_000,
         );
-        await connectedToContainer(sub);
-        current = sub;
+        await connectedToContainer(nested);
+        current = nested;
       }
       await inWindow(current, 'workbench.view.remote');
-      async function readWhen(name: string): Promise<unknown[]> {
-        const rows = await rowsWhen(name, shown =>
-          ['sub', 'sub2'].every(label =>
-            shown.some(each => each.label === label),
-          ),
-        );
-        return [
-          rows.map(each => [each.label, each.description, each.icon]),
-          await readFrom(name),
-        ];
-      }
-      const connected = await readWhen(current);
+      const connected = await readFrom(current);
       await reloadWindow(current);
       await connectedToContainer(current);
       await inWindow(current, 'workbench.view.remote');
-      const reloaded = await readWhen(current);
+      const reloaded = await readFrom(current);
       await closeWindow(current);
       await viewed(FOLDER);
-      const local = await readWhen('local');
-      deepStrictEqual([connected, reloaded, local], []);
+      await rowsWhen('local', shown =>
+        shown.some(
+          each => each.description === container && each.icon === 'vm',
+        ),
+      );
+      const local = await readFrom('local');
+      const connectedRows = [
+        [
+          [FOLDER, container, 'vm-active.svg'],
+          [FOLDER, `/workspaces/${FOLDER}`, 'folder.svg'],
+          ['sub2', `/workspaces/${FOLDER}/sub2`, 'folder-active.svg'],
+          ['sub', `/workspaces/${FOLDER}/sub`, 'folder.svg'],
+        ],
+        [
+          [
+            FOLDER,
+            [],
+            [
+              'Show Details',
+              'Inspect',
+              'Show Container Log',
+              'Reopen Folder Locally',
+              'Rebuild Container',
+            ],
+            `${FOLDER} (${container}) Connected`,
+          ],
+          [FOLDER, OPEN_ACTIONS, OPEN_ACTIONS, FOLDER],
+          ['sub2', [], ['Close Workspace'], 'Active Folder sub2'],
+          ['sub', SUB_ACTIONS, SUB_ACTIONS, 'sub'],
+        ],
+      ];
+      deepStrictEqual(
+        [connected, reloaded, local],
+        [
+          connectedRows,
+          connectedRows,
+          [
+            [
+              [FOLDER, container, 'vm'],
+              [FOLDER, `/workspaces/${FOLDER}`, 'folder.svg'],
+              ['sub2', `/workspaces/${FOLDER}/sub2`, 'folder.svg'],
+              ['sub', `/workspaces/${FOLDER}/sub`, 'folder.svg'],
+            ],
+            [
+              [
+                FOLDER,
+                ['Remove Container'],
+                [
+                  'Start Container',
+                  'Show Details',
+                  'Inspect',
+                  'Show Container Log',
+                  'Remove Container',
+                ],
+                `${FOLDER} (${container}) Exited`,
+              ],
+              [FOLDER, OPEN_ACTIONS, OPEN_ACTIONS, FOLDER],
+              ['sub2', SUB_ACTIONS, SUB_ACTIONS, 'sub2'],
+              ['sub', SUB_ACTIONS, SUB_ACTIONS, 'sub'],
+            ],
+          ],
+        ],
+      );
     } finally {
-      await closeWindow(window).catch(() => undefined);
+      await closeWindow(current).catch(() => undefined);
       await removeContainers(folder);
     }
   });
