@@ -3,6 +3,7 @@ import {
   FOLDER_HISTORY_KEY,
   historyOf,
   listedFoldersOf,
+  recordableFoldersOf,
   storedHistoryOf,
   updateStoredHistory,
   withFolderClosed,
@@ -41,6 +42,38 @@ describe('the folder history of attached containers (card containers-165, F-0901
         '/web',
       ),
       ['/c', '/a', '/b'],
+    );
+  });
+
+  it('F-0901 AC-59 (c3894-original-kept): the original folder is stored beside the folders, survives a window closing, a folder opening and a folder being removed, and is dropped with the last folder', () => {
+    const opened = withWindowFolders({}, '/db', ['/work/sub'], '/work');
+    const closed = withWindowFolders(opened, '/db', [], '/work');
+    const more = withFolderOpened(closed, '/db', '/work/sub2');
+    const removed = withFolderRemoved(more, '/db', '/work/sub2');
+    deepStrictEqual(
+      [
+        opened['/db']?.original,
+        closed['/db']?.original,
+        more['/db']?.original,
+        removed['/db']?.original,
+        withFolderRemoved(removed, '/db', '/work/sub')['/db'],
+        historyOf(JSON.parse(JSON.stringify(opened)))['/db']?.original,
+        historyOf({'/db': {folders: ['/a'], original: 5}})['/db']?.original,
+      ],
+      ['/work', '/work', '/work', '/work', undefined, '/work', undefined],
+    );
+  });
+
+  it('F-0901 AC-18 (c3894-single-folder): only a window of one folder and no workspace file records, without the original folder', () => {
+    deepStrictEqual(
+      [
+        recordableFoldersOf(['/work/sub'], false, '/work'),
+        recordableFoldersOf(['/work'], false, '/work'),
+        recordableFoldersOf(['/work/sub'], true, '/work'),
+        recordableFoldersOf(['/work', '/work/sub'], false, '/work'),
+        recordableFoldersOf([], false, '/work'),
+      ],
+      [['/work/sub'], [], undefined, undefined, undefined],
     );
   });
 
