@@ -542,6 +542,28 @@ export async function pageOf(
   );
 }
 
+/** What core puts at the start of the title of an Extension Development Host window. */
+const DEVELOPMENT_HOST_MARK = '[Extension Development Host]';
+
+/**
+ * Remembers the page of window `name`, which a debug session opened as an Extension Development Host: the one page that
+ * carries core's mark in its title and that no window remembers. Such a window's title is not `[]`, which is where the
+ * lookup by a folder-less window's state looks, so without this the lookup takes the local window's page for it.
+ */
+export async function rememberDevelopmentHostPage(name: string): Promise<void> {
+  const taken = new Set(REMEMBERED_PAGES.values());
+  const hosts = (await pages()).filter(
+    page => page.title.includes(DEVELOPMENT_HOST_MARK) && !taken.has(page.id),
+  );
+  const [host] = hosts;
+  if (hosts.length !== 1 || host === undefined) {
+    throw new Error(
+      `one page of an Extension Development Host that no window remembers, found ${JSON.stringify(hosts.map(page => page.title))}`,
+    );
+  }
+  REMEMBERED_PAGES.set(name, host.id);
+}
+
 /**
  * Remembers the page window `name` has now, so that a later window with the same title, a further folder-less local
  * one, is told apart from it. A suite that opens such a window calls it for `local` before the first one opens.

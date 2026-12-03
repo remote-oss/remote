@@ -848,6 +848,8 @@ F-0507.AC-33	core	core: the editor holds the start while the initiating extensio
 F-0507.AC-34	core	core: a disconnected initiating window cannot start the session, which is the editor's; a reconnect of ours never starts or recreates a container
 F-0507.AC-35	core	core: the resolver ignores the folder of the address; the editor shows the folder-less window
 F-0507.AC-36	core	core: the attach of the debugger to the extension host is the editor's
+F-0507.AC-37	acceptance	
+F-0507.AC-38	acceptance	
 F-0601.AC-1	acceptance	
 F-0601.AC-2	acceptance	
 F-0601.AC-3	acceptance	

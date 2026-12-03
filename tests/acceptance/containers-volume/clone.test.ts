@@ -6,12 +6,18 @@ import {
   connectedToContainer,
   hexOf,
   inWindow,
+  launchConfigurationsIn,
   openEmptyWindows,
   startInWindow,
   waitFor,
   windowState,
 } from '../windows/harness.ts';
 import {openMemoryWindow} from '../windows/folder-windows.ts';
+import {
+  EXTENSION_HOST_CONFIGURATION,
+  extensionHostFiles,
+  startedDevelopmentHost,
+} from '../windows/extension-host.ts';
 import {
   ALPINE_OPTION,
   takeFeatureScreen,
@@ -109,6 +115,24 @@ async function folderOfVolume(volume: string, folder: string): Promise<string> {
     folder,
   ]);
   return stdout.trim();
+}
+
+/** Writes the files that give the clone's folder an Extension Development Host launch configuration into container `containerId`. */
+async function withExtensionHostLaunchIn(
+  containerId: string,
+  folder: string,
+): Promise<void> {
+  for (const [relative, text] of Object.entries(extensionHostFiles())) {
+    await execFileAsync('docker', [
+      'exec',
+      containerId,
+      'sh',
+      '-c',
+      'mkdir -p "$(dirname "$0")" && printf "%s" "$1" > "$0"',
+      `/workspaces/${folder}/${relative}`,
+      text,
+    ]);
+  }
 }
 
 describe('Clone Repository in Container Volume (card containers-151)', function () {
@@ -291,6 +315,52 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
       [volumesBefore, containersBefore],
     );
     await closeWindow(FOLDER);
+  });
+
+  it('F-0507 AC-37 (c507-clone): the new window of an Extension Development Host started from a clone in a volume resolves the same container, with no folder', async () => {
+    const volume = String((await clonedVolumes(REPOSITORY))[0]?.split(' ')[0]);
+    const label = `vsch.local.repository.volume=${volume}`;
+    await startClone(REPOSITORY);
+    await connectedToContainer(FOLDER, 600_000);
+    const containersBefore = await containersWith(label);
+    await withExtensionHostLaunchIn(String(containersBefore[0]), FOLDER);
+    await waitFor(
+      'the clone window to list the launch configuration',
+      async () =>
+        (await launchConfigurationsIn(FOLDER)).some(entry =>
+          entry.names.includes(EXTENSION_HOST_CONFIGURATION),
+        ),
+      60_000,
+    );
+    const host = await startedDevelopmentHost(FOLDER);
+    const containersAfter = await containersWith(label);
+    const volumes = await clonedVolumes(REPOSITORY);
+    await closeWindow(host.name);
+    await closeWindow(FOLDER);
+    deepStrictEqual(
+      {
+        started: host.started,
+        remoteName: host.remoteName,
+        indicator: host.indicator,
+        noFolder: host.page.includes('No Folder Opened'),
+        welcome:
+          host.page.includes('Connected to remote.') &&
+          host.page.includes('Open Folder'),
+        containers: containersBefore.length,
+        unchanged: containersAfter.join() === containersBefore.join(),
+        volumes: volumes.length,
+      },
+      {
+        started: true,
+        remoteName: 'dev-container',
+        indicator: 'Dev Container: Node.js',
+        noFolder: true,
+        welcome: true,
+        containers: 1,
+        unchanged: true,
+        volumes: 1,
+      },
+    );
   });
 
   /**
