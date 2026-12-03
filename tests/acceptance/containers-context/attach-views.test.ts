@@ -247,7 +247,14 @@ describe('The views of attached containers (card containers-165, #2032)', functi
           ['folder-active.svg', 'folder', ['Close Workspace']],
           undefined,
           false,
-          [],
+          [
+            ...ATTACH_ITEMS,
+            'Show Details',
+            'Inspect',
+            'Show Container Log',
+            'Stop Container',
+            'Remove Container',
+          ],
           true,
         ],
       );
