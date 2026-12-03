@@ -3,6 +3,8 @@ import {mkdirSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {
   closeWindow,
+  listedPagesNow,
+  rememberNewPage,
   reopenInContainer,
   variable,
   waitFor,
@@ -118,8 +120,10 @@ async function stillConnected(name: string): Promise<boolean> {
 
 /** Attaches a new window to the running container `containerId` from the window `local`, and gives its name once it is connected as an attached container. */
 async function attachedTo(containerId: string): Promise<string> {
-  // The attach window and `local` are both titled `[]`: the page of `local` is told first, so that the attach window's is the other.
+  // The attach window is titled `[]` as `local` is, and an earlier file may have left another page of that title: the
+  // attach window's page is the one the editor lists after the pick and did not before it.
   await rememberPage('local');
+  const pagesBefore = await listedPagesNow();
   const before = windowNames();
   const containerName = await dockerRun(
     'inspect',
@@ -150,6 +154,7 @@ async function attachedTo(containerId: string): Promise<string> {
     });
   }
   const attached = windowNames().find(name => !before.includes(name)) ?? '';
+  await rememberNewPage(attached, pagesBefore);
   await waitFor(
     'the attach window to connect as an attached container',
     async () =>
