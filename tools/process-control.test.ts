@@ -37,24 +37,27 @@ describe('the processes the killed-window rows look at (#3561)', () => {
 
   it('#3561: the commands list the table and kill one process, with or without its tree', () => {
     deepStrictEqual(
+      [processTableCommand(), killCommandOf(4321), killCommandOf(4321, true)],
       [
-        processTableCommand().program,
-        killCommandOf(4321),
-        killCommandOf(4321, true),
-      ],
-      [
-        'powershell.exe',
+        {
+          program: 'powershell.exe',
+          programArguments: [
+            '-NoProfile',
+            '-Command',
+            'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId)" }',
+          ],
+        },
         {program: 'taskkill', programArguments: ['/PID', '4321', '/F']},
         {program: 'taskkill', programArguments: ['/PID', '4321', '/T', '/F']},
       ],
     );
   });
 
-  it('#3561: the table of ids and parents makes a tree, and a line that is not two ids is left out', () => {
+  it('#3561: the table of ids and parents makes a tree, and a line that is not two ids (three numbers, text before or after two) is left out', () => {
     deepStrictEqual(
       [
         ...processTreeOfTable(
-          '4 0\r\n 100 4\n\nnot a row\n200 100 \n',
+          '4 0\r\n 100 4\n\nnot a row\n200 100 \n7 8 9\n10 11 text\ntext 12 13\n',
         ).values(),
       ],
       [
