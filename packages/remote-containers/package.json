@@ -461,6 +461,11 @@
           "command": "remote-containers.explorerDetailsRefresh",
           "group": "navigation@4",
           "when": "view == detailsContainers && !remote-containers:standingDown"
+        },
+        {
+          "command": "remote-containers.attachToContainerInNewWindow",
+          "group": "navigation@5",
+          "when": "view == detailsContainers && !remote-containers:standingDown"
         }
       ],
       "view/item/context": [

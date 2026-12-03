@@ -17,7 +17,7 @@ import {
   type AttachConfigFiles,
   workspaceFolderOf,
 } from './config-files.ts';
-import {type AttachItem, runningItemsOf} from './containers.ts';
+import {type AttachItem, type AttachRow, runningItemsOf} from './containers.ts';
 import {attachedSuffixOf} from './label.ts';
 import {attachPickKeyOf} from './pick-record.ts';
 import {type AttachedTarget, attachedPayloadOf} from './payload.ts';
@@ -178,15 +178,6 @@ async function attachTo(
   if (opened.kind === 'rejected') {
     logger.warn(`Attach to Running Container was refused: ${opened.reason}`);
   }
-}
-
-/** The container of a row of the Dev Containers view, as far as an attach needs it. */
-export interface AttachRow {
-  image: string;
-  name: string;
-  containerId: string;
-  /** Docker's state of the container: a container that is not running is started first. */
-  state: string;
 }
 
 /** What attaching from a row needs besides the command's: the start of a container. */

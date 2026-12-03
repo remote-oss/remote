@@ -9,7 +9,7 @@ import {
   attachToRunningContainer,
 } from '../../src/attach/attach-command.ts';
 import type {AttachItem} from '../../src/attach/containers.ts';
-import {runningItemsOf} from '../../src/attach/containers.ts';
+import {attachSourceOf, runningItemsOf} from '../../src/attach/containers.ts';
 import {
   ATTACH_TRUST_KEY,
   ATTACH_TRUST_PAGE,
@@ -166,6 +166,37 @@ describe('the running containers of the attach picker (card containers-162, brie
         {failed: 'docker ended with status 2'},
         {failed: 'docker inspect gave no containers'},
         {failed: 'killed'},
+      ],
+    );
+  });
+  it('F-0903 AC-19 (c165-source): a container by its id is its image, name and state as an attach needs them, and one that inspect does not find is none', async () => {
+    const found = engineOf(
+      [],
+      [inspected('web', 'nginx:1', fullId('1'), 'exited')],
+    );
+    const missing = engineOf([], [], {
+      inspection: {kind: 'ran', status: 1, stdout: '[]', stderr: 'no such'},
+    });
+    const unreachable = engineOf([], [], {
+      inspection: {kind: 'failed', detail: 'no daemon'},
+    });
+    deepStrictEqual(
+      [
+        await attachSourceOf(found.engine, fullId('1'), SIGNAL),
+        found.calls[0],
+        await attachSourceOf(missing.engine, fullId('2'), SIGNAL),
+        await attachSourceOf(unreachable.engine, fullId('3'), SIGNAL),
+      ],
+      [
+        {
+          image: 'nginx:1',
+          name: 'web',
+          containerId: fullId('1'),
+          state: 'exited',
+        },
+        ['inspect', '--type', 'container', fullId('1')],
+        undefined,
+        undefined,
       ],
     );
   });

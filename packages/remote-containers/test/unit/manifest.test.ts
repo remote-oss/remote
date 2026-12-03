@@ -1438,7 +1438,7 @@ describe('the manifest', () => {
         clauses.every(clause => clause.endsWith(` && ${STANDING_DOWN}`)),
         JSON.stringify(VIEW_PARTS.views).includes('standingDown'),
       ],
-      [34, true, false],
+      [35, true, false],
     );
   });
 
@@ -1519,7 +1519,7 @@ describe('the manifest', () => {
     );
   });
 
-  it('F-0903 3.3: the Details view is in the remote container with the reference group, clause and remote names and no stand-down clause, its Refresh is out of the palette, and the toolbar has Rebuild then Refresh with the stand-down clause', () => {
+  it('F-0903 3.3: the Details view is in the remote container with the reference group, clause and remote names and no stand-down clause, its Refresh is out of the palette, and the toolbar has Rebuild, Refresh and Attach in New Window with the stand-down clause', () => {
     deepStrictEqual(
       [
         views.detailsContainers,
@@ -1549,6 +1549,11 @@ describe('the manifest', () => {
           {
             command: 'remote-containers.explorerDetailsRefresh',
             group: 'navigation@4',
+            when: DETAILS_TITLE_WHEN,
+          },
+          {
+            command: 'remote-containers.attachToContainerInNewWindow',
+            group: 'navigation@5',
             when: DETAILS_TITLE_WHEN,
           },
         ],

@@ -400,6 +400,21 @@ describe('the Details view (card containers-33)', () => {
     );
   });
 
+  it("F-0903 AC-19 (c165-shown): the view says which container it shows: the window's own, then the chosen one, and none in a window that holds nothing", async () => {
+    const held = sceneOf();
+    const {view: ownView} = await shown(held);
+    const before = ownView.shownContainerId();
+    await ownView.showContainer(OTHER, 'My App');
+    const chosen = ownView.shownContainerId();
+    const empty = sceneOf();
+    empty.held = undefined;
+    const {view: emptyView} = await shown(empty);
+    deepStrictEqual(
+      [before, chosen, emptyView.shownContainerId()],
+      [held.held?.containerId, OTHER, undefined],
+    );
+  });
+
   it('F-0902 AC-28: Show Details again on the same row leaves the one tree, reads it again and focuses again', async () => {
     const scene = sceneOf();
     const {view, provider} = await shown(scene);

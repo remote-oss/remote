@@ -187,7 +187,11 @@ import {
   attachToContainerRow,
   attachToRunningContainer,
 } from './attach/attach-command.ts';
-import type {AttachItem} from './attach/containers.ts';
+import {
+  type AttachItem,
+  type AttachRow,
+  attachSourceOf,
+} from './attach/containers.ts';
 import {
   applicableConfigOf,
   attachConfigFilesOf,
@@ -2155,26 +2159,42 @@ export async function activate(
         target: AttachWindow,
       ): Promise<void> {
         const entry = containerRowOf(argument);
-        if (entry === undefined) {
+        // Called from the toolbar of the Details view, which hands no row: the container the view shows is the one.
+        const source: AttachRow | undefined =
+          entry === undefined
+            ? await shownAttachSource()
+            : {
+                image: entry.label,
+                name: entry.description,
+                containerId: entry.id,
+                state: entry.viewItem.split(' ').includes('running')
+                  ? 'running'
+                  : 'stopped',
+              };
+        if (source === undefined) {
           return;
         }
         await attachToContainerRow(
           {
             ...attachPorts(),
             startContainer: containerId =>
-              rowActions?.started({...entry, id: containerId}) ??
-              Promise.resolve(false),
+              rowActions?.started({
+                id: containerId,
+                label: source.image,
+                viewItem: 'container',
+              }) ?? Promise.resolve(false),
           },
-          {
-            image: entry.label,
-            name: entry.description,
-            containerId: entry.id,
-            state: entry.viewItem.split(' ').includes('running')
-              ? 'running'
-              : 'stopped',
-          },
+          source,
           target,
         );
+      }
+      /** The container the Details view shows, read from the engine of the window; none when it shows none. */
+      async function shownAttachSource(): Promise<AttachRow | undefined> {
+        const containerId = detailsView?.shownContainerId();
+        const engine = attachPorts().engine();
+        return containerId === undefined || engine === undefined
+          ? undefined
+          : attachSourceOf(engine, containerId, new AbortController().signal);
       }
       /** Opens a folder of the history in its attached container: Attach, with that folder. */
       async function attachRecordedFolder(
