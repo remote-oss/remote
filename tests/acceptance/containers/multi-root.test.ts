@@ -24,6 +24,7 @@ import {
   openWorkspaceWindow,
   removeContainers,
 } from '../windows/folder-windows.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 import {
   answerDialog,
   answerNotification,
@@ -659,7 +660,7 @@ describe('multi-root workspaces (card coverage-104)', function () {
     );
   });
 
-  it('F-0404 AC-6 (c104-ws-cancel): a saved workspace with a folder that resolves outside its root asks the S363 dialog with the S185 detail, and Cancel leaves the window unchanged, with no container', async () => {
+  it('F-0404 AC-28 (c104-ws-cancel-part): a saved workspace with a folder that resolves outside its root asks the S363 dialog with the S185 detail, and Cancel leaves the window unchanged, with no container', async () => {
     const label = 'c104-ws-cancel';
     const folder = path.join(variable('HARNESS_RUN_FOLDER'), label);
     rmSync(folder, {recursive: true, force: true});
@@ -688,13 +689,13 @@ describe('multi-root workspaces (card coverage-104)', function () {
     }
     deepStrictEqual(shown, [
       `The workspace could fail to open in a container: Folder '${path.join(variable('HARNESS_RUN_FOLDER'), `${label}-out`)}' is not a subfolder of shared root folder '${folder}'.`,
-      ['Cancel', 'Continue'],
+      coreButtons(['Cancel', 'Continue']),
       null,
       [],
     ]);
   });
 
-  it('F-0404 AC-7 (c104-ws-continue): the same dialog answered with Continue opens the container on the shared root alone: one bind mount of the root, the offending folder an empty, unmounted root', async () => {
+  it('F-0404 AC-28 (c104-ws-continue-part): the same dialog answered with Continue opens the container on the shared root alone: one bind mount of the root, the offending folder an empty, unmounted root', async () => {
     const label = 'c104-ws-continue';
     const folder = path.join(variable('HARNESS_RUN_FOLDER'), label);
     rmSync(folder, {recursive: true, force: true});
@@ -803,7 +804,7 @@ describe('multi-root workspaces (card coverage-104)', function () {
     }
     deepStrictEqual(shown, [
       "The workspace could fail to open in a container: Workspace contains an absolute folder path '/abs/elsewhere'.",
-      ['Cancel', 'Continue'],
+      coreButtons(['Cancel', 'Continue']),
       null,
       [],
     ]);
@@ -845,7 +846,7 @@ describe('multi-root workspaces (card coverage-104)', function () {
     }
     const shown: [string, string[], string | null] = [
       "The workspace could fail to open in a container: Workspace contains folder 'memfs:/' not on the local file system.",
-      ['Cancel', 'Continue'],
+      coreButtons(['Cancel', 'Continue']),
       null,
     ];
     deepStrictEqual(seen, [shown, shown]);

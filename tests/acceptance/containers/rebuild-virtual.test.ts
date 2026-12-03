@@ -23,6 +23,7 @@ import {
   removeContainers,
   writeMemoryFile,
 } from '../windows/folder-windows.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 import {containerOf} from './lifecycle-support.ts';
 import {dockerObjects} from './resolve-support.ts';
 
@@ -161,7 +162,7 @@ describe('F-0405 the rebuild commands in virtual workspaces (card coverage-67)',
       const dialog = [
         '',
         "The workspace could fail to open in a container: Workspace contains folder 'memfs:/' not on the local file system.",
-        ['Cancel', 'Continue'],
+        coreButtons(['Cancel', 'Continue']),
       ];
       deepStrictEqual(
         results,
