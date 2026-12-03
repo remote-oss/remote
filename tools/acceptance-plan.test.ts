@@ -3,7 +3,9 @@
  */
 
 import {deepStrictEqual, strictEqual} from 'node:assert';
+import {execFileSync, spawnSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
+import path from 'node:path';
 import {launchesOf} from './acceptance-launches.ts';
 import {
   PARTS_TABLE,
@@ -14,6 +16,7 @@ import {
 } from './acceptance-parts.ts';
 import {
   dispatchParts,
+  headSelection,
   namedParts,
   partsRequestOf,
   partsSummary,
@@ -60,6 +63,16 @@ async function dispatched(
     },
   );
   return {result, read};
+}
+
+/** The repository's own parts, as the head's table gives them. */
+function repositoryParts(): Part[] {
+  const table = JSON.parse(readFileSync(PARTS_TABLE, 'utf8')) as PartsTable;
+  return partsOfTable(
+    launchesOf(REPOSITORY_ROOT),
+    table,
+    suiteFilesIn(REPOSITORY_ROOT),
+  );
 }
 
 describe("acceptance-plan: a dispatch's parts input (#3879)", () => {
@@ -150,12 +163,7 @@ describe("acceptance-plan: a dispatch's parts input (#3879)", () => {
   });
 
   it("every part of the repository's table has a name of its own, so a name picks one part", () => {
-    const table = JSON.parse(readFileSync(PARTS_TABLE, 'utf8')) as PartsTable;
-    const parts = partsOfTable(
-      launchesOf(REPOSITORY_ROOT),
-      table,
-      suiteFilesIn(REPOSITORY_ROOT),
-    );
+    const parts = repositoryParts();
     const names = parts.map(part => part.name);
     deepStrictEqual(
       {
@@ -190,5 +198,92 @@ describe("acceptance-plan: the summary of a run's parts", () => {
 
   it('says none for a run of no part', () => {
     strictEqual(partsSummary([]), '**VSCodium parts:** none\n');
+  });
+});
+
+/** A run of the command line with `parameters` and `input` on stdin: its status, stdout and stderr. */
+function commandRun(
+  parameters: readonly string[],
+  input = '',
+): {status: number | null; stdout: string; stderr: string} {
+  const outcome = spawnSync(
+    process.execPath,
+    [path.join(REPOSITORY_ROOT, 'tools', 'acceptance-plan.ts'), ...parameters],
+    {cwd: REPOSITORY_ROOT, encoding: 'utf8', input},
+  );
+  return {
+    status: outcome.status,
+    stdout: outcome.stdout,
+    stderr: outcome.stderr,
+  };
+}
+
+describe("acceptance-plan: the head's selection and the command line", () => {
+  it("the head's selection since its merge base with a branch names that base, and a head with no change has no part", async () => {
+    const lines: string[] = [];
+    const head = execFileSync('git', ['rev-parse', 'HEAD'], {
+      cwd: REPOSITORY_ROOT,
+      encoding: 'utf8',
+    }).trim();
+    deepStrictEqual(
+      {
+        parts: await headSelection('HEAD', line => {
+          lines.push(line);
+        }),
+        lines,
+      },
+      {parts: [], lines: [`selected since ${head}, the merge base with HEAD`]},
+    );
+  });
+
+  it("names print the head's parts as JSON, in the table's order", () => {
+    const parts = repositoryParts();
+    const named = [parts.at(-1)?.name, parts[0]?.name].join(',');
+    deepStrictEqual(commandRun(['--parts', named, '--launches', 'all']), {
+      status: 0,
+      stdout: `${JSON.stringify([parts[0], parts.at(-1)])}\n`,
+      stderr: '',
+    });
+  });
+
+  it('a refusal and a blank parts exit 2 with their reason, and print no plan', () => {
+    deepStrictEqual(
+      [
+        commandRun(['--parts', 'ssh 1/35', '--launches', 'local']),
+        commandRun(['--parts', ' ', '--launches', 'all']),
+      ],
+      [
+        {
+          status: 2,
+          stdout: '',
+          stderr:
+            "acceptance-plan: parts and launches exclude each other: with parts 'ssh 1/35', leave launches at all, not 'local'\n",
+        },
+        {
+          status: 2,
+          stdout: '',
+          stderr:
+            'acceptance-plan: parts is blank, so the launches input decides\n',
+        },
+      ],
+    );
+  });
+
+  it('--summary prints the summary of the parts on stdin, and other arguments print the usage', () => {
+    deepStrictEqual(
+      [
+        commandRun(['--summary'], JSON.stringify(SELECTED)),
+        commandRun(['--parts', 'ssh 1/35']),
+      ],
+      [
+        {status: 0, stdout: partsSummary(SELECTED), stderr: ''},
+        {
+          status: 2,
+          stdout: '',
+          stderr:
+            'usage: node tools/acceptance-plan.ts --parts <selected | names> --launches <launches> | --summary < parts.json\n',
+        },
+      ],
+    );
   });
 });

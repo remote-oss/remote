@@ -308,7 +308,7 @@ export async function repositoryPlan(
   base: string,
   head: string,
   full: boolean,
-  report: (line: string) => void = () => undefined,
+  report: (line: string) => void,
 ): Promise<PullRequestPlan> {
   const launches = launchesOf(REPOSITORY_ROOT);
   const {changed, measured} = await measuredChange(base, head, launches);

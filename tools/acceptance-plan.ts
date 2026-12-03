@@ -142,17 +142,26 @@ function headTable(): Part[] {
   );
 }
 
-/** The parts acceptance-select plans for the head's change since its merge base with main, the selection's reasons to stderr. */
-async function headSelection(): Promise<Part[]> {
-  const base = execFileSync('git', ['merge-base', MAIN_BRANCH, 'HEAD'], {
+/**
+ * The parts acceptance-select plans for the head's change since its merge base with `mainBranch`, each line of the
+ * selection's reasons to `report`.
+ */
+export async function headSelection(
+  mainBranch: string,
+  report: (line: string) => void,
+): Promise<Part[]> {
+  const base = execFileSync('git', ['merge-base', mainBranch, 'HEAD'], {
     cwd: REPOSITORY_ROOT,
     encoding: 'utf8',
   }).trim();
-  console.error(`selected since ${base}, the merge base with ${MAIN_BRANCH}`);
-  const plan = await repositoryPlan(base, 'HEAD', false, line => {
-    console.error(line);
-  });
+  report(`selected since ${base}, the merge base with ${mainBranch}`);
+  const plan = await repositoryPlan(base, 'HEAD', false, report);
   return plan.parts;
+}
+
+/** Prints a line of the selection's reasons to stderr, beside the plan on stdout. */
+function reportLine(line: string): void {
+  console.error(line);
 }
 
 const USAGE =
@@ -173,7 +182,7 @@ if (isMainModule(import.meta.url)) {
       String(commandArguments[1]),
       String(commandArguments[3]),
       headTable,
-      headSelection,
+      async () => headSelection(MAIN_BRANCH, reportLine),
     );
     if (parts === undefined) {
       console.error(
