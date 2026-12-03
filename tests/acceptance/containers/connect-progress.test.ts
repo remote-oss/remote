@@ -41,7 +41,13 @@ import {
   sampling,
   slowBuildFolder,
 } from '../windows/sampling.ts';
-import {isPreReloadNotice} from '../windows/platform-forms.ts';
+import {
+  isPreReloadNotice,
+  preReloadNoticeFor,
+  largestGapOf,
+  preReloadNoticeSampled,
+  checksMillisecondsOf,
+} from '../windows/platform-forms.ts';
 
 const CONNECTING = 'Connecting to Dev Container (show log)';
 
@@ -64,6 +70,7 @@ async function flowOf(name: string, connect: () => Promise<void>) {
   const logMark = containersLog().length;
   const sampler = sampled(async () => [
     await statusBarText(name, 'status.host'),
+    await statusBarText(name, 'status.progress'),
     await windowTitle(name),
     ...(await toastDetails(name)).map(toast => toast.message),
     ...(await editorTabs(name)).map(editor => editor.label),
@@ -130,9 +137,14 @@ describe('F-0408 the connect progress (card containers-53)', function () {
     const folder = slowBuildFolder('c53-first', 'Progress One');
     const name = await openFolderWindow(folder);
     try {
+      const logMark = containersLog().length;
       const sampler = sampling(name);
       await reopenInContainer(name);
       const samples = await sampler.stop();
+      const checksMilliseconds = checksMillisecondsOf(
+        containersLogSince(logMark),
+      );
+      const largestGap = largestGapOf(samples.map(sample => sample.takenAt));
       const connecting = connectingOf(samples);
       const first = connecting[0];
       const lastToastAt = Math.max(
@@ -154,10 +166,24 @@ describe('F-0408 the connect progress (card containers-53)', function () {
           toast => !toast.message.startsWith('Folder contains'),
         ),
       );
+      console.log(
+        `F-0408 S283: the checks before the reload took ${String(checksMilliseconds)} ms, the sampler took ${String(samples.length)} readings with a largest gap of ${String(largestGap)} ms between them, and the notice was ${thisFeature.some(isPreReloadNotice) ? 'seen' : 'not seen'}`,
+      );
       const everything = samples.flatMap(sample => [
         sample.indicator,
+        sample.progress,
         ...sample.toasts.map(toast => toast.message),
       ]);
+      const configuring = samples.filter(sample =>
+        sample.progress.includes('Configuring Dev Container'),
+      );
+      const firstConfiguring = configuring[0];
+      // The span S085 was sampled, 0 when never sampled.
+      const configuringSpan =
+        firstConfiguring === undefined
+          ? 0
+          : (configuring[configuring.length - 1]?.takenAt ?? 0) -
+            firstConfiguring.takenAt;
       const centre = await notificationCentre(name);
       deepStrictEqual(
         {
@@ -185,10 +211,19 @@ describe('F-0408 the connect progress (card containers-53)', function () {
           plainDuringBuild:
             connecting.filter(toast => toast.message === CONNECTING).length >=
             10,
+          checksLogged: checksMilliseconds !== undefined,
+          noticeSeenWhenSampled:
+            checksMilliseconds === undefined ||
+            !preReloadNoticeSampled(checksMilliseconds, largestGap) ||
+            thisFeature.some(isPreReloadNotice),
           otherToasts: thisFeature.filter(
             toast =>
               !toast.message.startsWith('Connecting') &&
-              !isPreReloadNotice(toast),
+              !(
+                checksMilliseconds !== undefined &&
+                preReloadNoticeFor(checksMilliseconds) !== 'forbidden' &&
+                isPreReloadNotice(toast)
+              ),
           ),
           neverShown: everything.filter(text =>
             NEVER_SHOWN.some(shown => text.includes(shown)),
@@ -196,6 +231,15 @@ describe('F-0408 the connect progress (card containers-53)', function () {
           configuringToast: thisFeature.some(toast =>
             toast.message.includes('Configuring Dev Container'),
           ),
+          // S085 is status-bar progress only, never a notification (the toast half is configuringToast).
+          configuringProgressOnlyAfterToast: configuring.every(
+            sample =>
+              !sample.toasts.some(toast =>
+                toast.message.startsWith('Connecting'),
+              ),
+          ),
+          // S085 shows for no more than about 2 s; the samples are every 100 ms, so the measured span allows the bound plus the sampling margin.
+          configuringProgressBrief: configuringSpan <= 3000,
           quietGap: quiet.length >= 1,
           indicator: await statusBarText(name, 'status.host'),
           title: await windowTitle(name),
@@ -215,9 +259,13 @@ describe('F-0408 the connect progress (card containers-53)', function () {
           doubled: false,
           stagedBars: ['discrete'],
           plainDuringBuild: true,
+          checksLogged: true,
+          noticeSeenWhenSampled: true,
           otherToasts: [],
           neverShown: [],
           configuringToast: false,
+          configuringProgressOnlyAfterToast: true,
+          configuringProgressBrief: true,
           quietGap: true,
           indicator: 'Dev Container: Progress One',
           title: '[c53-first [Dev Container: Progress One]]',
@@ -424,7 +472,10 @@ describe('F-0408 the connect progress (card containers-53)', function () {
         {
           dialog: dialog.message,
           strings: samples
-            .flatMap(sample => sample.toasts.map(toast => toast.message))
+            .flatMap(sample => [
+              sample.progress,
+              ...sample.toasts.map(toast => toast.message),
+            ])
             .filter(text =>
               /Connecting|Reading Dev Container|Configuring Dev Container/.test(
                 text,

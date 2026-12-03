@@ -243,6 +243,7 @@ function portsOf(
         value: 'https://example.invalid/server-${os}-${arch}-${commit}.tar.gz',
         layer: 'defaultProfileUser',
       }),
+      redirectHosts: () => undefined,
       useExecServer: () => changes.useExecServer ?? false,
       localDownloadMode: () => changes.localDownloadMode ?? 'auto',
       agentForwarding: () => changes.agentForwarding ?? true,

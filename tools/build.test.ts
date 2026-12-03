@@ -3,7 +3,7 @@ import {spawnSync} from 'node:child_process';
 import {existsSync, readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import path from 'node:path';
-import {buildPackages, COPIED_FILES} from './build.ts';
+import {buildPackages, COPIED_FILES, SHIPPED_SERVICES} from './build.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
 import {TemporaryWorkspace} from './temporary-workspace.ts';
 
@@ -242,6 +242,159 @@ describe('build', () => {
         },
       );
     });
+  });
+});
+
+describe("build: a service's program shipped in a package", () => {
+  let workspace: TemporaryWorkspace;
+  const SERVICES = {
+    'remote-a': {
+      service: 'svc',
+      entry: 'src/main.ts',
+      bundle: 'dist/svc.js',
+      notices: 'dist/svc-notices.txt',
+    },
+  };
+
+  /** A dependency of the service: its manifest, its code, and the files given. */
+  function dependency(name: string, files: Readonly<Record<string, string>>) {
+    const folder = `packages/svc/node_modules/${name}`;
+    workspace.write(`${folder}/package.json`, {
+      name,
+      version: '1.2.3',
+      main: 'index.js',
+    });
+    workspace.write(`${folder}/index.js`, 'module.exports = 1;\n');
+    for (const [file, text] of Object.entries(files)) {
+      workspace.write(`${folder}/${file}`, text);
+    }
+  }
+
+  beforeEach(() => {
+    workspace = new TemporaryWorkspace('build-service');
+    workspace.writeManifest('remote-a');
+    workspace.writeManifest('svc');
+  });
+
+  afterEach(() => {
+    workspace.remove();
+  });
+
+  it("bundles the service into the package, with each npm package's licence and notice whole beside it, before the package's own entry", async () => {
+    dependency('dep-a', {LICENSE: 'MIT text a\n', NOTICE: 'notice a\n'});
+    workspace.write('packages/svc/src/main.ts', "import 'dep-a';\n");
+    const outcomes = await buildPackages(
+      workspace.root,
+      ['remote-a'],
+      {},
+      SERVICES,
+    );
+    deepStrictEqual(
+      [
+        outcomes,
+        existsSync(path.join(workspace.root, 'packages/remote-a/dist/svc.js')),
+        readFileSync(
+          path.join(workspace.root, 'packages/remote-a/dist/svc-notices.txt'),
+          'utf8',
+        ),
+      ],
+      [
+        [
+          'remote-a: dist/svc.js, dist/svc-notices.txt',
+          'remote-a: no src/extension.ts, skipped',
+        ],
+        true,
+        'dep-a 1.2.3\n\nMIT text a\n\nnotice a\n',
+      ],
+    );
+  });
+
+  it('takes the kept licence text of a named package that ships none, and fails for any other package without one', async () => {
+    dependency('@microsoft/dev-tunnels-ssh', {});
+    workspace.write('tools/licence-texts/dev-tunnels-ssh.txt', 'kept text\n');
+    workspace.write(
+      'packages/svc/src/main.ts',
+      "import '@microsoft/dev-tunnels-ssh';\n",
+    );
+    await buildPackages(workspace.root, ['remote-a'], {}, SERVICES);
+    const kept = readFileSync(
+      path.join(workspace.root, 'packages/remote-a/dist/svc-notices.txt'),
+      'utf8',
+    );
+    dependency('dep-bare', {});
+    workspace.write('packages/svc/src/main.ts', "import 'dep-bare';\n");
+    const refused = await buildPackages(
+      workspace.root,
+      ['remote-a'],
+      {},
+      SERVICES,
+    ).then(
+      () => 'built',
+      (error: unknown) => String(error),
+    );
+    deepStrictEqual(
+      [
+        kept,
+        refused.includes(
+          'packages/svc/node_modules/dep-bare: no licence file to carry',
+        ),
+      ],
+      ['@microsoft/dev-tunnels-ssh 1.2.3\n\nkept text\n', true],
+    );
+  });
+
+  it('refuses a bundle that would hold a native addon', async () => {
+    dependency('node-gyp-build', {LICENSE: 'MIT\n'});
+    workspace.write('packages/svc/src/main.ts', "import 'node-gyp-build';\n");
+    await rejects(
+      buildPackages(workspace.root, ['remote-a'], {}, SERVICES),
+      /remote-a: dist\/svc\.js would hold a native addon: .*node-gyp-build/,
+    );
+  });
+
+  it("ships the local proxy as remote-server's dist/proxy.js, with its notices", () => {
+    deepStrictEqual(SHIPPED_SERVICES, {
+      'remote-server': {
+        service: 'tunnel-proxy',
+        entry: 'src/main.ts',
+        bundle: 'dist/proxy.js',
+        notices: 'dist/proxy-notices.txt',
+      },
+    });
+  });
+});
+
+describe("the local proxy's bundle", function () {
+  this.timeout(60000);
+
+  it('starts from the package alone, as a VSIX holds it, and stops only for the start values it lacks', async () => {
+    await buildPackages(REPOSITORY_ROOT, ['remote-server']);
+    const installed = new TemporaryWorkspace('proxy-bundle');
+    try {
+      for (const file of ['package.json', 'dist/proxy.js']) {
+        installed.write(
+          file,
+          readFileSync(
+            path.join(REPOSITORY_ROOT, 'packages/remote-server', file),
+            'utf8',
+          ),
+        );
+      }
+      const started = spawnSync(
+        process.execPath,
+        [path.join(installed.root, 'dist/proxy.js')],
+        {cwd: installed.root, encoding: 'utf8', env: {PATH: process.env.PATH}},
+      );
+      deepStrictEqual(
+        [started.status, started.stderr],
+        [
+          1,
+          'the local proxy stopped: REMOTE_OSS_HELPER_PARAMETERS is not set\n',
+        ],
+      );
+    } finally {
+      installed.remove();
+    }
   });
 });
 

@@ -478,6 +478,26 @@ describe('the checks before a reload (card containers-24, ruling (c))', () => {
     );
   });
 
+  it('F-0408 AC-8: the checks’ time is logged when the progress closes, from the start of the progress to its close', async () => {
+    const scene = sceneOf();
+    scene.hold.resolve(undefined);
+    const before = await beforeReload(portsOf(scene), REQUEST);
+    const open = lines(scene);
+    before.progress.close();
+    before.progress.close();
+    deepStrictEqual(
+      [open, lines(scene)],
+      [
+        ['info: Reading configuration', 'info: Reading configuration: 5 ms'],
+        [
+          'info: Reading configuration',
+          'info: Reading configuration: 5 ms',
+          'info: the checks before the reload took 15 ms',
+        ],
+      ],
+    );
+  });
+
   it('F-0408 AC-8: a read that throws still logs the time it took, and the failure is the command’s', async () => {
     const scene = sceneOf();
     scene.read = Promise.reject(new Error('no disk'));
@@ -490,7 +510,11 @@ describe('the checks before a reload (card containers-24, ruling (c))', () => {
       [failure, lines(scene)],
       [
         'no disk',
-        ['info: Reading configuration', 'info: Reading configuration: 5 ms'],
+        [
+          'info: Reading configuration',
+          'info: the checks before the reload took 10 ms',
+          'info: Reading configuration: 10 ms',
+        ],
       ],
     );
   });

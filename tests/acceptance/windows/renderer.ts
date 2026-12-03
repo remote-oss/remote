@@ -37,6 +37,7 @@ import {
   type WindowInstant,
 } from './display.ts';
 import {explainedFailure} from './connect-failure.ts';
+import {commandListed, type Listing, settledListing} from './palette-wait.ts';
 import {indicatorAfterOpening} from './indicator.ts';
 import {
   dispatchAt,
@@ -2169,8 +2170,19 @@ export async function portRowAction(
   }
 }
 
-/** Opens the Command Palette of window `name` with F1, types `text`, and gives the labels of its rows once they stop changing. */
-async function openedPalette(name: string, text: string): Promise<string[]> {
+/** How long the palette is read for a command to be listed: 120 reads, a quarter of a second apart. */
+const PALETTE_LISTED_READS = 120;
+
+/**
+ * Opens the Command Palette of window `name` with F1, types `text`, and gives the labels of its rows once they stop
+ * changing and `listed` accepts them, with whether it did within `maxReads` reads.
+ */
+async function openedPalette(
+  name: string,
+  text: string,
+  listed: (listing: Listing) => boolean = () => true,
+  maxReads = 40,
+): Promise<{labels: readonly string[]; listed: boolean}> {
   await pressStroke(await pageOf(name), name, {
     key: 'F1',
     code: 'F1',
@@ -2179,15 +2191,21 @@ async function openedPalette(name: string, text: string): Promise<string[]> {
   });
   // The palette starts with `>`, which is what makes it list commands.
   await keyInFolderDialog(name, undefined, `>${text}`);
-  let labels: string[] = [];
-  let steady = 0;
-  for (let attempt = 0; attempt < 40 && steady < 3; attempt += 1) {
-    await new Promise(resolve => setTimeout(resolve, 250));
-    const now = (await quickPickRows(name)).map(each => each.label);
-    steady = JSON.stringify(now) === JSON.stringify(labels) ? steady + 1 : 0;
-    labels = now;
-  }
-  return labels;
+  return settledListing(
+    async () => {
+      const rows = await quickPickRows(name);
+      return {
+        labels: rows.map(each => each.label),
+        focused: rows.find(each => each.focused)?.label,
+      };
+    },
+    {
+      steadyReads: 3,
+      maxReads,
+      listed,
+      pause: () => new Promise(resolve => setTimeout(resolve, 250)),
+    },
+  );
 }
 
 /** The labels of the rows the Command Palette of window `name` lists for `text`; the palette is closed again with Escape. */
@@ -2195,14 +2213,29 @@ export async function paletteRows(
   name: string,
   text: string,
 ): Promise<string[]> {
-  const labels = await openedPalette(name, text);
+  const {labels} = await openedPalette(name, text);
   await pressEscape(name);
-  return labels;
+  return [...labels];
 }
 
-/** Runs the first command the Command Palette of window `name` lists for `text`, as Enter on it does. */
+/**
+ * Runs the first command the Command Palette of window `name` lists for `text`, as Enter on it does, once a row names
+ * it: a palette that has not listed it yet is waited for, and one that never does fails the call, so that Enter never
+ * reaches the focused terminal or a row of what the palette listed before.
+ */
 export async function paletteRun(name: string, text: string): Promise<void> {
-  await openedPalette(name, text);
+  const {labels, listed} = await openedPalette(
+    name,
+    text,
+    listing => commandListed(listing, text),
+    PALETTE_LISTED_READS,
+  );
+  if (!listed) {
+    await pressEscape(name);
+    throw new Error(
+      `the Command Palette of window ${name} did not list "${text}"; it listed ${JSON.stringify(labels)}`,
+    );
+  }
   await pressKey(await pageOf(name), name, 'Enter');
 }
 
