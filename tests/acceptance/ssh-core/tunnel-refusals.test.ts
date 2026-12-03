@@ -96,9 +96,17 @@ async function withPortHeld<Result>(
   }
 }
 
+/** How long a window's failure dialog is waited for, beyond the time a row asks for. */
+const DIALOG_MILLISECONDS = 120_000;
+
+/** How long the window gets, once its failure dialog is recorded, to show it in the indicator. */
+const DIALOG_SETTLE_MILLISECONDS = 2000;
+
 /**
  * Opens window `name` on `alias` under `settings` and leaves it to fail: its dialog is held, so that the indicator is
- * read while it is open, until `milliseconds` have passed; then the dialog is dismissed and the window closed.
+ * read while it is open, until `milliseconds` have passed and the dialog has come; then the dialog is dismissed and the
+ * window closed. The first connect of a launch installs the server, which a loaded runner lengthens, so the wait does not
+ * end before the dialog is there.
  */
 async function failing(
   name: string,
@@ -120,7 +128,16 @@ async function failing(
     },
   ]);
   await openWindow(alias, name);
-  await new Promise(resolve => setTimeout(resolve, milliseconds));
+  await waitFor(
+    `a failure dialog of window ${name}`,
+    () => recordLines('failureDialog', name).some(line => line.time >= start),
+    DIALOG_MILLISECONDS,
+  ).catch(() => undefined);
+  // The indicator follows the dialog by a moment.
+  await new Promise(resolve => setTimeout(resolve, DIALOG_SETTLE_MILLISECONDS));
+  await new Promise(resolve =>
+    setTimeout(resolve, Math.max(start + milliseconds - Date.now(), 0)),
+  );
   const failed: Failed = {
     lines: recordLines(undefined, name).map(line => ({
       surface: line.surface,
