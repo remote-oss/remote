@@ -10,6 +10,7 @@ import {
   labelledContainer,
   menuOf,
   rowOf,
+  rowsWhen,
   shownRows,
   underDevContainers,
 } from '../windows/dev-containers-view.ts';
@@ -107,6 +108,12 @@ describe('the attach rows of the Dev Containers view (card containers-165, #2032
     await plainContainer('c165-ac41-plain');
     await execFileAsync('docker', ['pause', 'c165-ac41-plain']);
     await shownRows([plainLabel()]);
+    // The row is first read while the container runs: its menu is the paused one only once its icon is.
+    await rowsWhen('local', rows =>
+      rows.some(
+        each => each.label === plainLabel() && each.icon === 'vm-outline',
+      ),
+    );
     deepStrictEqual(await menuOf(plainLabel()), PLAIN_MENU);
   });
 
