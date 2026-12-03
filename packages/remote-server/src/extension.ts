@@ -12,7 +12,7 @@ import {outputChannel} from './output.ts';
 
 /** The coexistence warning when the extension it stands down for is enabled in the window. */
 const STAND_DOWN_WARNING =
-  'Remote - Tunnels (ms-vscode.remote-server) is enabled in this window. This extension stays inactive while it is enabled because both use the same commands, settings and remote resolver. Disable one of the two extensions and reload the window.';
+  'Remote - Tunnels stays inactive in this window because another Remote - Tunnels extension is enabled. Both use the same commands, settings and remote connections. Disable one of the two and reload the window.';
 
 /** The button of the coexistence warning. */
 const STAND_DOWN_BUTTON = 'Show Remote - Tunnels Extension';
