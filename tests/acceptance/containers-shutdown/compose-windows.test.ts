@@ -30,6 +30,7 @@ import {
   serviceContainerOf,
 } from '../windows/compose-support.ts';
 import {
+  closeOtherWindows,
   COMPOSE_STOP_WINDOW,
   eventsSince,
   lifecycleEvents,
@@ -231,6 +232,9 @@ function outcomeAt(outcomes: readonly Outcome[], index: number): Outcome {
 
 describe('what closing one of two windows of a Compose project does (card containers-144)', function () {
   this.timeout(900_000);
+
+  // An earlier file's row may leave a window of its own, whose page is titled `[]` beside `local`'s (card #3741).
+  before(closeOtherWindows);
 
   afterEach(async () => {
     await removeComposeContainers();
