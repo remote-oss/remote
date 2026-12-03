@@ -1059,12 +1059,7 @@ describe('the engine checks of a rebuilt or switched container and of Compose fi
   }
 
   it('F-0201 AC-50 (e50-nocache): in a window connected to a container, with the program changed to a missing one, Rebuild Container Without Cache shows the three-button dialog of S339 in the reloaded window, with the container’s title and Opening Remote...', async function () {
-    // The spec observed S339 for a missing program in a connected window on Linux (a bare name) and in a Remote-WSL window
-    // (an absolute distro path), and S144 for a bare name on Windows (7.E14): no form of this setup is observed on a local
-    // Windows window, so there is no dialog for the row to assert there.
-    if (process.platform === 'win32') {
-      this.skip();
-    }
+    // No script runs here, so Windows runs it too: any failed spawn at the second check is S339 (BR-3), with Retry first there.
     const {name, folder} = await connectedWindow('e50-nocache');
     try {
       await setUserSetting(
