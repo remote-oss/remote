@@ -17,6 +17,7 @@ import {
   activeEditorOf,
   closeWindow,
   connectedToContainer,
+  containerConnectionHeld,
   containersLog,
   containersLogSince,
   devContainerFolder,
@@ -1349,7 +1350,7 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
     }
   });
 
-  it('containers-130 (c130-bad-cache): F-0503 AC-55, 5.0 step 5, a cached archive that holds the wrong server fails the connect at once with F-0410’s dialog, is removed, and Retry downloads the right one and connects', async () => {
+  it('F-0503 AC-55 (c130-bad-cache): 5.0 step 5, a cached archive that holds the wrong server fails the connect at once with F-0410’s dialog, is removed, and Retry downloads the right one and connects', async () => {
     await docker('volume', 'rm', '--force', 'vscode');
     const planted = cachedArchiveOf('linux-x64');
     mkdirSync(path.dirname(planted), {recursive: true});
@@ -1361,16 +1362,13 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
     try {
       const name = await openFolderWindow(folder);
       const started = Date.now();
-      const mark = containersLog().length;
       await reopenStarted(name);
       const dialog = await waitForDialog(name, 30_000);
       const shownAfter = Date.now() - started;
       const goneAtDialog = !existsSync(planted);
       const [containerAtDialog = ''] = await devContainersOf(folder);
       const atDialog = {
-        serverStarted: containersLogSince(mark).some(
-          line => line === 'Starting VS Code Server',
-        ),
+        connected: await containerConnectionHeld(name),
         container: (
           await docker('inspect', '-f', '{{.State.Status}}', containerAtDialog)
         ).trim(),
@@ -1406,7 +1404,7 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
           ],
           withinThirtySeconds: true,
           goneAtDialog: true,
-          atDialog: {serverStarted: false, container: 'running'},
+          atDialog: {connected: false, container: 'running'},
           nodeRuns: true,
           downloaded: 1,
           cacheRefilled: true,
