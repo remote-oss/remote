@@ -468,7 +468,8 @@ async function damagedCacheConnect(
     const before = downloadRequests().length;
     if (blocked) {
       await reopenStarted(name);
-      // The failed download ends the connect with this line, before the shutdown helper's grace stops the container.
+      // The container is read where the failed download ends the connect, since it stops about 10 s later, which is a
+      // product defect (#3779) and not the course this row expects.
       await waitFor(
         'the download to fail',
         () =>
@@ -1376,8 +1377,8 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
       const started = Date.now();
       const mark = containersLog().length;
       await reopenStarted(name);
-      // The server's failure is logged before the connect gives up its hold on the container, which the shutdown helper
-      // stops only after its grace: the container is read right after that line.
+      // The container is read right after the server's failure is logged, since it stops about 10 s later, which is a
+      // product defect (#3779) and not the course this row expects.
       await waitFor(
         'the server to fail',
         () =>
