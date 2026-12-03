@@ -336,6 +336,8 @@ describe('the process table listed by ps', () => {
         '  200  not-a-number   200',
         '  300   200',
         '  400 0.5     400',
+        '  500   100   500   7',
+        '  600   100   not-a-number',
       ].join('\n'),
     );
     deepStrictEqual([...table.keys()], [100]);
