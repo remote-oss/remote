@@ -115,6 +115,7 @@ describe('F-0409 a connected window whose container changes outside the editor (
         30_000,
       );
       await answerDialog(name, 'Reconnect Now');
+      const clickedAt = Date.now();
       const restarted = await eventually(
         'the countdown to restart, above where it had counted to',
         async () => {
@@ -124,6 +125,12 @@ describe('F-0409 a connected window whose container changes outside the editor (
             : undefined;
         },
         30_000,
+      );
+      // The cycle's own end brings a larger countdown too, but only after the seconds this one had left: a restart that
+      // the click made comes sooner.
+      const restartedAfter = Date.now() - clickedAt;
+      console.log(
+        `F-0409 AC-10 (r10): the countdown restarted ${String(restartedAfter)} ms after Reconnect Now, from ${String(counted.seconds)} seconds left`,
       );
       await answerDialog(name, 'Dismiss');
       const notice = await eventually(
@@ -153,7 +160,11 @@ describe('F-0409 a connected window whose container changes outside the editor (
             first.icon.includes('codicon-modifier-spin'),
           ],
           countedDown: counted.seconds < first.seconds,
-          restarted: [restarted.buttons, restarted.seconds > counted.seconds],
+          restarted: [
+            restarted.buttons,
+            restarted.seconds > counted.seconds,
+            restartedAfter < counted.seconds * 1000,
+          ],
           modalGone,
           notice: [notice.buttons, COUNTDOWN.test(notice.text)],
           returned: returned.buttons,
@@ -169,7 +180,7 @@ describe('F-0409 a connected window whose container changes outside the editor (
           reconnectingBetween: true,
           first: [buttons, 'Reconnect Now', true, true],
           countedDown: true,
-          restarted: [buttons, true],
+          restarted: [buttons, true, true],
           modalGone: true,
           notice: [['Reconnect Now', 'Reload Window'], true],
           returned: buttons,

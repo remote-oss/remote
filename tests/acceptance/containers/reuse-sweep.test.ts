@@ -480,6 +480,54 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
     }
   });
 
+  it('F-0409 AC-22 (c70-paused-reload-retry): Retry on the dialog that a reload of a paused container shows connects the window to the same container, running and not paused', async () => {
+    const {name, containerId, folder} =
+      await connectedWindow('c70-reload-retry');
+    try {
+      await docker('pause', containerId);
+      await eventually(
+        'the countdown dialog',
+        async () => {
+          const shown = await dialogOf(name);
+          return shown !== undefined && COUNTDOWN.test(shown.details)
+            ? shown
+            : undefined;
+        },
+        120_000,
+      );
+      await answerDialog(name, 'Reload Window');
+      const dialog = await waitForDialog(name, DIALOG_MILLISECONDS);
+      const before = [
+        dialog.message,
+        dialog.details,
+        [...dialog.buttons].sort(),
+      ];
+      const pausedBefore = await stateOf(containerId);
+      await answerDialog(name, 'Retry');
+      await connectedToContainer(name, DIALOG_MILLISECONDS);
+      const outcome = {
+        before,
+        pausedBefore,
+        containers: await devContainersOf(folder),
+        state: await stateOf(containerId),
+        paused: await docker('inspect', '-f', '{{.State.Paused}}', containerId),
+        dialog: await dialogOf(name),
+      };
+      await closeWindow(name);
+      deepStrictEqual(outcome, {
+        before: ['', S034, RECOVERY_BUTTONS],
+        pausedBefore: 'paused',
+        containers: [containerId],
+        state: 'running',
+        paused: 'false',
+        dialog: undefined,
+      });
+    } finally {
+      await unpaused(containerId);
+      await removeContainers(folder);
+    }
+  });
+
   it('F-0409 AC-13 (c70-paused-unknown): a paused container of a folder this profile never connected gives the same dialog, and More Actions... then Escape leaves the window with the unnamed title and indicator, no Dev Containers terminal and no notification', async () => {
     const folder = devContainerFolder('c70-unknown', {
       name: 'Unknown',
