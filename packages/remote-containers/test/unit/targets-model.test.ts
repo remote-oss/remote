@@ -247,7 +247,7 @@ describe('the targets model (card containers-29)', () => {
         [
           'vmOutline',
           'Paused',
-          'container other paused stop details inspect log',
+          'container other paused stop remove details inspect log',
         ],
         [
           'vmOutline',
@@ -760,12 +760,12 @@ describe('the targets model (card containers-29)', () => {
     );
   });
 
-  it('F-0902 3.1: remove is on running and exited rows and no other', () => {
+  it('F-0902 3.1, F-0901 AC-41: remove is on running, paused and exited rows and no other', () => {
     deepStrictEqual(
       ['running', 'exited', 'paused', 'created', 'restarting', 'dead'].map(
         state => actionsOf(container({state})).includes('remove'),
       ),
-      [true, true, false, false, false, false],
+      [true, true, true, false, false, false],
     );
   });
 
