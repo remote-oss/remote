@@ -4,7 +4,7 @@
  * touches `vscode`, and only for its types: the editor is a value it is given.
  */
 
-import {mkdtempSync, readFileSync, rmSync} from 'node:fs';
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname, join} from 'node:path';
 import type * as vscode from 'vscode';
@@ -14,6 +14,7 @@ import {
   type LoginTerminals,
   type TerminalEnd,
   TerminalStream,
+  windowsWrapperCommand,
 } from 'lib-ssh';
 
 /** The reason names the port tells, by the editor's exit reason. */
@@ -68,20 +69,11 @@ const NO_STATUS_FILES: StatusFiles = {
   }),
 };
 
-/** The editor's runtime and the bundled program that it runs as Node.js where there is no POSIX shell. */
-export interface NodeWrapper {
-  runtime: string;
-  program: string;
-}
-
 /**
  * Status files in private folders of the machine's temporary folder. The wrapper is a POSIX shell, and on Windows,
- * which has none that ssh's arguments could pass through unparsed, the bundled program on the editor's own runtime.
+ * which has none that ssh's arguments could pass through unparsed, PowerShell on a script that reads them from a file.
  */
-export function nodeStatusFiles(
-  platform: string,
-  wrapper: NodeWrapper,
-): StatusFiles {
+export function nodeStatusFiles(platform: string): StatusFiles {
   return {
     create: () =>
       join(mkdtempSync(join(tmpdir(), 'remote-oss-login-')), 'status'),
@@ -96,30 +88,29 @@ export function nodeStatusFiles(
       rmSync(dirname(file), {recursive: true, force: true});
       return status;
     },
-    wrap: (file, invocation) =>
-      platform === 'win32'
-        ? {
-            shellPath: wrapper.runtime,
-            shellArgs: [
-              wrapper.program,
-              file,
-              invocation.program,
-              ...invocation.arguments,
-            ],
-            environment: {ELECTRON_RUN_AS_NODE: '1'},
-          }
-        : {
-            shellPath: '/bin/sh',
-            shellArgs: [
-              '-c',
-              LOGIN_WRAPPER,
-              'sh',
-              file,
-              invocation.program,
-              ...invocation.arguments,
-            ],
-            environment: {},
-          },
+    wrap: (file, invocation) => {
+      if (platform === 'win32') {
+        const argvFile = join(dirname(file), 'argv.json');
+        writeFileSync(
+          argvFile,
+          JSON.stringify([invocation.program, ...invocation.arguments]),
+          'utf8',
+        );
+        return {...windowsWrapperCommand(argvFile, file), environment: {}};
+      }
+      return {
+        shellPath: '/bin/sh',
+        shellArgs: [
+          '-c',
+          LOGIN_WRAPPER,
+          'sh',
+          file,
+          invocation.program,
+          ...invocation.arguments,
+        ],
+        environment: {},
+      };
+    },
   };
 }
 

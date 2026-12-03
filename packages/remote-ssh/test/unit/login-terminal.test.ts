@@ -1,9 +1,10 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFileSync} from 'node:child_process';
-import {existsSync, writeFileSync} from 'node:fs';
+import {existsSync, readFileSync, writeFileSync} from 'node:fs';
+import {dirname, join} from 'node:path';
 import {idleGroupLeader} from 'lib-host/testing/idle-leader';
 import type * as vscode from 'vscode';
-import type {Invocation, TerminalEnd} from 'lib-ssh';
+import {type Invocation, type TerminalEnd, windowsWrapperScript} from 'lib-ssh';
 import {
   LOGIN_WRAPPER,
   loginTerminalsOf,
@@ -15,12 +16,6 @@ const INVOCATION: Invocation = {
   program: 'ssh',
   arguments: ['-T', 'host'],
   environment: {TERM: 'dumb'},
-};
-
-/** The runtime and the bundled wrapper program of a Windows editor. */
-const NODE_WRAPPER = {
-  runtime: 'C:\\editor\\code.exe',
-  program: 'C:\\ext\\dist\\login-wrapper.js',
 };
 
 const REASONS = {Unknown: 0, Shutdown: 1, Process: 2, User: 3, Extension: 4};
@@ -277,7 +272,7 @@ describe('the status of a login terminal’s ssh (card #3820: no exit alert)', (
         return written;
       },
       wrap: (file, invocation) =>
-        nodeStatusFiles('linux', NODE_WRAPPER).wrap(file, invocation),
+        nodeStatusFiles('linux').wrap(file, invocation),
     };
     return {files, taken};
   }
@@ -327,31 +322,31 @@ describe('the status of a login terminal’s ssh (card #3820: no exit alert)', (
     );
   });
 
-  it('runs the bundled program on the editor’s runtime as Node.js on Windows, where there is no shell to pass the arguments unparsed', () => {
+  it('runs PowerShell on an encoded script on Windows, with the arguments of ssh in a JSON file beside the status file and the environment as it was', () => {
     const fake = fakeEditor();
-    loginTerminalsOf(
-      fake.editor,
-      '/home/a',
-      nodeStatusFiles('win32', NODE_WRAPPER),
-    ).open(INVOCATION, 'install', false);
+    const files = nodeStatusFiles('win32');
+    const status = files.create() ?? '';
+    const command = files.wrap(status, INVOCATION);
+    const argvFile = join(dirname(status), 'argv.json');
     deepStrictEqual(
       [
-        fake.created[0]?.shellPath,
-        fake.created[0]?.shellArgs,
-        fake.created[0]?.env,
+        command.shellPath,
+        command.shellArgs.slice(0, 3),
+        Buffer.from(command.shellArgs[3] ?? '', 'base64').toString('utf16le'),
+        JSON.parse(readFileSync(argvFile, 'utf8')) as unknown,
+        command.environment,
+        fake.created,
       ],
       [
-        'C:\\editor\\code.exe',
-        [
-          'C:\\ext\\dist\\login-wrapper.js',
-          (fake.created[0]?.shellArgs as string[])[1],
-          'ssh',
-          '-T',
-          'host',
-        ],
-        {TERM: 'dumb', ELECTRON_RUN_AS_NODE: '1'},
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-EncodedCommand'],
+        windowsWrapperScript(argvFile, status),
+        ['ssh', '-T', 'host'],
+        {},
+        [],
       ],
     );
+    files.take(status);
   });
 
   it('runs ssh as the terminal’s own process where the editor gives no status files', () => {
@@ -359,7 +354,7 @@ describe('the status of a login terminal’s ssh (card #3820: no exit alert)', (
   });
 
   it('keeps the status in a private file of the temporary folder: written by the wrapper, read once and gone', () => {
-    const files = nodeStatusFiles('linux', NODE_WRAPPER);
+    const files = nodeStatusFiles('linux');
     const file = files.create() ?? '';
     writeFileSync(file, '255');
     deepStrictEqual(
@@ -369,7 +364,7 @@ describe('the status of a login terminal’s ssh (card #3820: no exit alert)', (
   });
 
   it('reads no status from a file that holds none or a text that is no number', () => {
-    const files = nodeStatusFiles('linux', NODE_WRAPPER);
+    const files = nodeStatusFiles('linux');
     const empty = files.create() ?? '';
     const garbled = files.create() ?? '';
     writeFileSync(garbled, 'x');
@@ -380,7 +375,7 @@ describe('the status of a login terminal’s ssh (card #3820: no exit alert)', (
   });
 
   it('runs the wrapper with the status of ssh: 255 for a failing command, 0 for a good one, the arguments unchanged', () => {
-    const files = nodeStatusFiles('linux', NODE_WRAPPER);
+    const files = nodeStatusFiles('linux');
     function statusOf(program: string, programArguments: string[]) {
       const file = files.create() ?? '';
       execFileSync('/bin/sh', [

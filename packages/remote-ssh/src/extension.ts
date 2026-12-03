@@ -225,7 +225,7 @@ export async function activate(
   const manifest = context.extension.packageJSON as Manifest;
   const host = identifierHost(vscode, manifest);
   // Made once, before the setup: the script is read once per window, and the setup's notices go through the same notice port.
-  const adapters = await surfaceAdapters(context.extensionPath);
+  const adapters = await surfaceAdapters();
   const extension = {
     id: context.extension.id,
     pack: manifest.extensionPack ?? [],
@@ -426,9 +426,7 @@ function translate(template: string): string {
 }
 
 /** The adapters of the editor's surfaces: the real ones, or the harness's scripted ones when its switch is on. */
-async function surfaceAdapters(
-  extensionFolder: string,
-): Promise<EditorAdapters> {
+async function surfaceAdapters(): Promise<EditorAdapters> {
   const windowName = await acceptanceWindowName();
   return adaptersFor(
     process.env,
@@ -437,10 +435,7 @@ async function surfaceAdapters(
       terminals: loginTerminalsOf(
         vscode,
         homedir(),
-        nodeStatusFiles(process.platform, {
-          runtime: process.execPath,
-          program: path.join(extensionFolder, 'dist', 'login-wrapper.js'),
-        }),
+        nodeStatusFiles(process.platform),
       ),
       linkTerminals: linkTerminalsOf(vscode),
       failureDialog: failureDialogOf(vscode),
