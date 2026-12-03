@@ -447,13 +447,14 @@ describe('check-workflow-tokens: no cache holds the CLI archives (card #3197)', 
     );
   });
 
-  it('each outside path on the list passes: the OpenSSH build and the pnpm store', () => {
+  it("each outside path on the list passes: the OpenSSH build, the pnpm store and the display's packages", () => {
     deepStrictEqual(
       cliArchivesCacheProblems(
         'w.yml',
         cacheWorkflow('actions/cache@v6', [
           '~/.cache/remote-oss',
           '${{ steps.store.outputs.path }}',
+          '${{ runner.temp }}/display-packages',
         ]),
       ),
       [],
