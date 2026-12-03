@@ -338,6 +338,11 @@ leave() {
   lock_release
   finish "$1"
 }
+archive_checked() {
+  [ "${ARCHIVE_CHECK:-}" = yes ] || return 0
+  [ -n "$ARCHIVE_SHA256" ] || return 1
+  [ "$(sha256sum <"$1" 2>/dev/null | cut -d " " -f 1)" = "$ARCHIVE_SHA256" ]
+}
 seal_tree() {
   chown -R -h "$(id -u):$(id -g)" "$1" || return 1
   find "$1" ! -type l -exec chmod go-w {} + || return 1
@@ -406,7 +411,7 @@ else
     fetch_archive "$ARCHIVE_URL" "$ARCHIVE" || leave ServerDownloadFailed
   fi
   DOWNLOADED_AT=$(now_seconds)
-  install_tree "$ARCHIVE" || UNPACK_FAILED=yes
+  archive_checked "$ARCHIVE" && install_tree "$ARCHIVE" || UNPACK_FAILED=yes
   [ -n "$ARCHIVE_PATH" ] || rm -f "$ARCHIVE"
   [ -z "${UNPACK_FAILED:-}" ] || leave_unpack_failed
   rewrite_identity "$INSTALL_TREE" || leave UnpackFailed
