@@ -64,6 +64,8 @@ export interface ShutdownRegistry {
   ): ShutdownReply;
   /** Ends the connection: the window left its container without the lease closing. */
   leave(request: Extract<ShutdownRequest, {type: 'leave'}>): ShutdownReply;
+  /** Records that the connection's connect failed before it named a container: it holds none and does not count. */
+  fail(request: Extract<ShutdownRequest, {type: 'failed'}>): ShutdownReply;
   /** Ends every live connection whose lease is not among `liveLeases`. */
   leasesChanged(liveLeases: readonly number[]): void;
   /** Resolves when no check or lookup is pending. */
@@ -94,6 +96,8 @@ interface Connection {
   action: 'stop' | 'none' | undefined;
   /** Whether the connection's end stops the container, unless it is in use. */
   owning: boolean;
+  /** Whether its connect failed before it named a container: it then holds nothing for any check. */
+  failed: boolean;
   live: boolean;
   /**
    * Whether the connection's window closed or reloaded and its own check, which may stop the container, has not run yet:
@@ -149,7 +153,25 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
 
   /** Whether `other` holds what it uses: it is live, or its window closed or reloaded and its own check is still to come. */
   function holds(other: Connection): boolean {
-    return other.live || other.ending;
+    return !other.failed && (other.live || other.ending);
+  }
+
+  /** Whether the container is paused, which a check leaves as it is; a failed read counts as not paused. */
+  async function isPaused(
+    connection: Connection,
+    containerId: string,
+  ): Promise<boolean> {
+    const result = await ports.runDocker(connection.engine, [
+      'inspect',
+      '-f',
+      '{{.State.Status}}',
+      containerId,
+    ]);
+    if (result.status !== 0 || result.stdout.trim() !== 'paused') {
+      return false;
+    }
+    ports.logLine(`container ${containerId} is paused and stays as it is`);
+    return true;
   }
 
   /** Another live connection that holds the container, by its id or by the identity it is for; none when none does. */
@@ -184,25 +206,31 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
       );
       return;
     }
-    ports.logDecision(
-      `the check of connection ${connection.connectionId} stops container ${containerId}`,
-    );
-    const done = ports
-      .runDocker(connection.engine, ['stop', containerId])
-      .then(result => {
-        if (result.status !== 0) {
-          ports.logLine(
-            `docker stop ${containerId} failed with status ${String(result.status)}`,
-          );
-        }
-      });
+    // The state read belongs to the stop, so a register for the identity that comes during it waits for its end.
+    const done = isPaused(connection, containerId).then(async paused => {
+      if (paused) {
+        return;
+      }
+      ports.logDecision(
+        `the check of connection ${connection.connectionId} stops container ${containerId}`,
+      );
+      const result = await ports.runDocker(connection.engine, [
+        'stop',
+        containerId,
+      ]);
+      if (result.status !== 0) {
+        ports.logLine(
+          `docker stop ${containerId} failed with status ${String(result.status)}`,
+        );
+      }
+      ports.logDecision(`the stop of container ${containerId} ended`);
+    });
     const stop = {identity: connection.identity, done};
     stopping.add(stop);
     try {
       await done;
     } finally {
       stopping.delete(stop);
-      ports.logDecision(`the stop of container ${containerId} ended`);
     }
   }
 
@@ -323,6 +351,9 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
           `container ${container.id} of ${container.service} is in use and stays running`,
         );
         remembered.add(container.service);
+        continue;
+      }
+      if (await isPaused(connection, container.id)) {
         continue;
       }
       const result = await ports.runDocker(connection.engine, [
@@ -475,6 +506,7 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
         containerId: undefined,
         action: undefined,
         owning: request.owning !== false,
+        failed: false,
         live: true,
         ending: false,
       });
@@ -520,6 +552,18 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
         return unknown;
       }
       end(connection, false);
+      return {accepted: true};
+    },
+    fail: request => {
+      const connection = connections.get(request.connectionId);
+      if (connection === undefined) {
+        return unknown;
+      }
+      connection.owning = false;
+      connection.failed = true;
+      ports.logDecision(
+        `connection ${request.connectionId} failed before it named a container; it holds none`,
+      );
       return {accepted: true};
     },
     leasesChanged: liveLeases => {
