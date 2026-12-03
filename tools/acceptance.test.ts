@@ -98,9 +98,10 @@ import {
   suiteFilesIn,
 } from './acceptance-parts.ts';
 import type {RunRegistry} from './acceptance-registry.ts';
+import type {RunCluster} from './acceptance-kubernetes.ts';
 import {runDistros, type RunWslDistros} from './acceptance-wsl.ts';
 import {STOP_PROGRAM} from './acceptance-helper-stop.ts';
-import {acceptanceRunId} from './acceptance-run.ts';
+import {acceptanceRunId, devContainerImageOf} from './acceptance-run.ts';
 import {processListingCommand} from './browser-stand-in.ts';
 import type {CommandRunner} from './command-runner.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
@@ -266,6 +267,22 @@ class FakeHarness implements HarnessDependencies {
       address: '127.0.0.1:5000',
       stop: () => {
         this.calls.push('registry stopped');
+        return Promise.resolve();
+      },
+    });
+  };
+
+  readonly startCluster = (
+    runId: string,
+    runFolder: string,
+    image: string | undefined,
+  ): Promise<RunCluster> => {
+    this.calls.push(
+      `cluster started ${runId} ${path.basename(runFolder)} ${String(image)}`,
+    );
+    return Promise.resolve({
+      stop: () => {
+        this.calls.push('cluster stopped');
         return Promise.resolve();
       },
     });
@@ -606,6 +623,7 @@ const LAUNCH_ORDER = [
   'containers-ssh-engine',
   'containers-ssh-env-host',
   'containers-ssh-noclient',
+  'containers-k8s',
   'extensionpack',
   'extensionpack-german',
   'extensionpack-partial',
@@ -1820,6 +1838,7 @@ describe('acceptance', () => {
             'containers-ssh-engine',
             'containers-ssh-env-host',
             'containers-ssh-noclient',
+            'containers-k8s',
           ].map(containersOnly),
           ...['extensionpack', 'extensionpack-german'].map(label => ({
             folder: path.join('/run', `extensions-${label}`),
@@ -2009,6 +2028,30 @@ describe('acceptance', () => {
             'registry stopped',
           ],
           '127.0.0.1:5000',
+        ],
+      );
+    });
+
+    it('#3773: a run whose chosen launches ask for no Kubernetes cluster starts none', async () => {
+      await runAcceptance(workspace.root, harness, 'vscodium', ['containers']);
+      deepStrictEqual(
+        harness.calls.filter(call => call.startsWith('cluster')),
+        [],
+      );
+    });
+
+    it("#3773: a run with containers-k8s starts the cluster once on the run's dev container image, and deletes it at the end", async () => {
+      await runAcceptance(workspace.root, harness, 'vscodium', [
+        'containers-k8s',
+      ]);
+      const runId = acceptanceRunId(process.env, process.pid);
+      deepStrictEqual(
+        harness.calls
+          .filter(call => call.startsWith('cluster'))
+          .map(call => call.replace(/ acceptance-\S+ /u, ' <run> ')),
+        [
+          `cluster started ${runId} <run> ${devContainerImageOf(runId)}`,
+          'cluster stopped',
         ],
       );
     });
@@ -2260,7 +2303,9 @@ describe('acceptance', () => {
           'bundle suite',
           `${processListingCommand(process.platform).program} ${processListingCommand(process.platform).programArguments[0] ?? ''}`,
           `docker rm`,
-          // the clean-up of what the run's label holds: containers, networks, volumes, editors, images, then the check
+          // the clean-up of what the run's label holds: containers, its cluster's nodes (#3773), networks, volumes, editors,
+          // images, then the check
+          'docker ps',
           'docker ps',
           'docker ps',
           'docker network',

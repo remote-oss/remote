@@ -4,8 +4,13 @@
  * line splitter that bounds a pending line.
  */
 
-/** The front of a POSIX shell's program that joins the script's standard error to its standard output, in order. */
-export const JOINED_ERRORS = 'exec 2>&1; ';
+/**
+ * The front of a POSIX shell's program that joins the script's standard error to its standard output, in order. The
+ * shell's own standard error stays open on descriptor 3 until it exits: `kubectl exec` ends a session's input once the
+ * process closes its standard error. A process a script leaves running closes descriptor 3 (`3>&-`), so that it doesn't
+ * hold the session open after the shell ends.
+ */
+export const JOINED_ERRORS = 'exec 3>&2 2>&1; ';
 
 /** A process id as a shell's first line reports it. */
 export const PROCESS_ID = /^[1-9][0-9]*$/;

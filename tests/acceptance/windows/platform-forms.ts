@@ -270,3 +270,15 @@ export function recentPlaceholder(platform: string = process.platform): string {
 export function userIdSyncs(platform: string = process.platform): boolean {
   return platform === 'linux';
 }
+
+/**
+ * Whether the dev container CLI reads an image's details from the registry without pulling it: it looks for the
+ * manifest of the host's own platform, which a Linux image's index holds only on a Linux host. On a darwin or
+ * win32 host the lookup finds no manifest of the host's platform, so the CLI pulls the image during the
+ * configuration read (F-0206 AC-37 / F-0408 AC-15 platform notes).
+ */
+export function cliReadsImageWithoutPull(
+  platform: string = process.platform,
+): boolean {
+  return platform === 'linux';
+}
