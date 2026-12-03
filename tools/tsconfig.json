@@ -37,6 +37,7 @@
     "../tests/acceptance/windows/host-logins.ts",
     "../tests/acceptance/windows/page-protocol.ts",
     "../tests/acceptance/windows/renderer.ts",
+    "../tests/acceptance/windows/workbench-settle.ts",
     "../tests/acceptance/windows/close-dismissal.ts",
     "../tests/acceptance/containers-cli/launch-record.ts",
     "../tests/acceptance/windows/command-text.ts",
