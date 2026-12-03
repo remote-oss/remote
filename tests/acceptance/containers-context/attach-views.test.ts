@@ -179,7 +179,7 @@ describe('The views of attached containers (card containers-165, #2032)', functi
     }
   });
 
-  it('F-0901 AC-12, AC-13, F-0902 AC-9, AC-10, AC-19, AC-20, AC-23 (c165-children): two recorded folders make a parent row with a child each, most recent first, a recent child offers Open in Container and Remove Recent Folder, and removing one asks nothing and leaves the one-folder row with the Attach actions (F-0902 AC-9’s configured dev container half is not asserted)', async () => {
+  it('F-0901 AC-12, AC-13, F-0902 AC-9, AC-10, AC-19, AC-20, AC-23 (c165-children): two recorded folders make a parent row with a child each, most recent first, a recent child offers Open in Container and Remove Recent Folder, and removing one asks nothing and leaves the one-folder row with the Attach actions (F-0902 AC-9’s configured dev container half is not asserted, and of AC-23 only the attached-parent Given is read, not the Givens of a single-folder configured dev container and of an F-0404 multi-root workspace in one container)', async () => {
     const name = 'c165-children';
     try {
       await listed(name, 'children');
