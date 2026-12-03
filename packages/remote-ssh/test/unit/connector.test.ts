@@ -307,44 +307,44 @@ describe('the connector over the connect pipeline', () => {
       deepStrictEqual(await orderOf({}), ['server started', 'label told']);
     });
 
+    /**
+     * The steps of a CLI-path connect whose window port opens and whose first serve gives `served`, noting the port's
+     * opening and the serve's end as `servedNote`.
+     */
+    function cliServing(
+      served: {kind: 'serving'} | {kind: 'controlClosed'},
+      servedNote: string,
+    ): (
+      given: SshConnector,
+      note: (step: string) => void,
+    ) => Partial<ConnectSteps> {
+      return (given, note) => ({
+        plan: () => ({plan: CLI_PLAN}),
+        openBridge: () => {
+          note('port open');
+          return Promise.resolve({
+            address: BRIDGE_ADDRESS,
+            onLost: () => undefined,
+            firstServe: () => {
+              note(servedNote);
+              return Promise.resolve(served);
+            },
+            close: () => undefined,
+          });
+        },
+      });
+    }
+
     it('a connect whose plan is the CLI path tells the label once the window’s port to the program is open, before the server is served', async () => {
       deepStrictEqual(
-        await orderOf((given, note) => ({
-          plan: () => ({plan: CLI_PLAN}),
-          openBridge: () => {
-            note('port open');
-            return Promise.resolve({
-              address: BRIDGE_ADDRESS,
-              onLost: () => undefined,
-              firstServe: () => {
-                note('server served');
-                return Promise.resolve({kind: 'serving'} as const);
-              },
-              close: () => undefined,
-            });
-          },
-        })),
+        await orderOf(cliServing({kind: 'serving'}, 'server served')),
         ['port open', 'label told', 'server served'],
       );
     });
 
     it('a connect whose plan is the CLI path and whose server fails after the port opened keeps the label: the resolve had completed', async () => {
       deepStrictEqual(
-        await orderOf((given, note) => ({
-          plan: () => ({plan: CLI_PLAN}),
-          openBridge: () => {
-            note('port open');
-            return Promise.resolve({
-              address: BRIDGE_ADDRESS,
-              onLost: () => undefined,
-              firstServe: () => {
-                note('serve failed');
-                return Promise.resolve({kind: 'controlClosed'} as const);
-              },
-              close: () => undefined,
-            });
-          },
-        })),
+        await orderOf(cliServing({kind: 'controlClosed'}, 'serve failed')),
         ['port open', 'label told', 'serve failed'],
       );
     });
