@@ -1050,6 +1050,17 @@ function scriptCleanRun(
   scripted.passes(leftVolumes); // docker volume ls, the second listing
 }
 
+/** The container and network removals among `calls`, each as its arguments joined. */
+function removalsOf(calls: readonly RecordedCall[]): string[] {
+  return calls
+    .filter(
+      call =>
+        call.argv[0] === 'rm' ||
+        (call.argv[0] === 'network' && call.argv[1] === 'rm'),
+    )
+    .map(call => call.argv.join(' '));
+}
+
 describe('cleanRun (card tooling-10)', () => {
   it("removes the run's containers by label and its image tag, then proves nothing is left", () => {
     const scripted = scriptedCommands();
@@ -1197,14 +1208,7 @@ describe('cleanRun (card tooling-10)', () => {
 
     cleanRun(scripted, RUN_ID);
 
-    deepStrictEqual(
-      scripted.calls.filter(
-        call =>
-          call.argv[0] === 'rm' ||
-          (call.argv[0] === 'network' && call.argv[1] === 'rm'),
-      ),
-      [],
-    );
+    deepStrictEqual(removalsOf(scripted.calls), []);
   });
 
   it("throws naming the container when one still carries the run's label", () => {
@@ -1378,20 +1382,11 @@ describe('cleanRun (card tooling-10)', () => {
 
     cleanRun(scripted, RUN_ID);
 
-    deepStrictEqual(
-      scripted.calls
-        .filter(
-          call =>
-            call.argv[0] === 'rm' ||
-            (call.argv[0] === 'network' && call.argv[1] === 'rm'),
-        )
-        .map(call => call.argv.join(' ')),
-      [
-        'rm --force --volumes c1',
-        'rm --force --volumes node1',
-        'network rm n1',
-      ],
-    );
+    deepStrictEqual(removalsOf(scripted.calls), [
+      'rm --force --volumes c1',
+      'rm --force --volumes node1',
+      'network rm n1',
+    ]);
   });
 
   it('does not throw when no editor of the run is running', () => {
@@ -1515,16 +1510,19 @@ describe('the dev container image and its sweep (card containers-09)', () => {
     );
   });
 
-  it("tooling-76: the sweep lists every container with a run label, a plain one too, the images by the dev container label, and every cluster's nodes (#3773)", () => {
+  /** The calls of a sweep of a daemon with no labelled container, image or cluster node. */
+  function emptySweep(): RecordedCall[] {
     const scripted = scriptedCommands();
     scripted.passes(''); // docker ps
     scripted.passes(''); // docker image ls
     scripted.passes(''); // docker ps, the clusters' nodes
-
     sweepStaleRunObjects(scripted, RUN_ID, NOW_SECONDS);
+    return scripted.calls;
+  }
 
+  it("tooling-76: the sweep lists every container with a run label, a plain one too, the images by the dev container label, and every cluster's nodes (#3773)", () => {
     deepStrictEqual(
-      scripted.calls.map(call => call.argv),
+      emptySweep().map(call => call.argv),
       [
         [
           'ps',
@@ -1547,15 +1545,8 @@ describe('the dev container image and its sweep (card containers-09)', () => {
   });
 
   it('containers-09: a sweep with no labelled container, image or cluster node inspects nothing', () => {
-    const scripted = scriptedCommands();
-    scripted.passes(''); // docker ps
-    scripted.passes(''); // docker image ls
-    scripted.passes(''); // docker ps, the clusters' nodes
-
-    sweepStaleRunObjects(scripted, RUN_ID, NOW_SECONDS);
-
     deepStrictEqual(
-      scripted.calls.map(call => call.argv.slice(0, 2)),
+      emptySweep().map(call => call.argv.slice(0, 2)),
       [
         ['ps', '--all'],
         ['image', 'ls'],

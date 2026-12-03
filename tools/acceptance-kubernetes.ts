@@ -30,7 +30,7 @@ export const NODE_IMAGE =
   'kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5';
 
 /** A machine's architecture as the downloads name it, and the sha256 of each pinned program for it. */
-export interface PinnedPlatform {
+interface PinnedPlatform {
   download: string;
   /** As kind's release gives it in `kind-linux-<arch>.sha256sum`. */
   kind: string;
