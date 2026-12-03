@@ -689,76 +689,104 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
     return name;
   }
 
-  it('F-0409 AC-15 (c70-other-configuration): a folder opened with a second configuration gets a container of its own and the first one is not started, stopped or removed; opened with the first again, its original container is used', async () => {
-    const folder = devContainerFolder('c70-other-config', {
-      name: 'Config A',
-      shutdownAction: 'none',
-    });
-    const other = path.join(
-      folder,
-      '.devcontainer',
-      'other',
-      'devcontainer.json',
-    );
-    mkdirSync(path.dirname(other), {recursive: true});
-    writeFileSync(
-      other,
-      JSON.stringify({
-        name: 'Config B',
-        image: variable('HARNESS_DEVCONTAINER_IMAGE'),
-        runArgs: runLabelArguments(),
+  it('F-0409 AC-15 (c70-other-configuration): a folder opened with a second configuration gets a container of its own and the first one is not started, stopped or removed, whether it was exited or running; opened with the first again, its original container is used', async () => {
+    const passes: Record<string, unknown> = {};
+    for (const firstRunning of [false, true]) {
+      const label = firstRunning ? 'running' : 'exited';
+      const folder = devContainerFolder(`c70-other-config-${label}`, {
+        name: 'Config A',
         shutdownAction: 'none',
-      }),
-    );
-    try {
-      const first = await connectedThrough(folder, 'Config A');
-      const [containerA = ''] = await devContainersOf(folder);
-      await closeWindow(first);
-      await docker('stop', '--time', '1', containerA);
-      const stoppedAt = await startedAtOf(containerA);
-      const second = await connectedThrough(folder, 'Config B');
-      const afterB = {
-        indicator: (await statusItem(second, 'status.host')).text,
-        first: await stateOf(containerA),
-        firstStartedAt: (await startedAtOf(containerA)) === stoppedAt,
-        containers: (await devContainersOf(folder)).length,
-      };
-      const [containerB = ''] = (await devContainersOf(folder)).filter(
-        each => !containerA.startsWith(each) && !each.startsWith(containerA),
+      });
+      const other = path.join(
+        folder,
+        '.devcontainer',
+        'other',
+        'devcontainer.json',
       );
-      await closeWindow(second);
-      if (containerB !== '') {
-        await docker('stop', '--time', '1', containerB);
-      }
-      const third = await connectedThrough(folder, 'Config A');
-      const afterAgain = {
-        indicator: (await statusItem(third, 'status.host')).text,
-        first: await stateOf(containerA),
-        second: await stateOf(containerB),
-        containers: (await devContainersOf(folder)).length,
-      };
-      await closeWindow(third);
-      deepStrictEqual(
-        {afterB, afterAgain, differentContainers: containerB !== ''},
-        {
-          afterB: {
-            indicator: 'Dev Container: Config B',
-            first: 'exited',
-            firstStartedAt: true,
-            containers: 2,
-          },
+      mkdirSync(path.dirname(other), {recursive: true});
+      writeFileSync(
+        other,
+        JSON.stringify({
+          name: 'Config B',
+          image: variable('HARNESS_DEVCONTAINER_IMAGE'),
+          runArgs: runLabelArguments(),
+          shutdownAction: 'none',
+        }),
+      );
+      try {
+        const first = await connectedThrough(folder, 'Config A');
+        const [containerA = ''] = await devContainersOf(folder);
+        await closeWindow(first);
+        if (!firstRunning) {
+          await docker('stop', '--time', '1', containerA);
+        }
+        const startedBefore = await startedAtOf(containerA);
+        const second = await connectedThrough(folder, 'Config B');
+        const afterB = {
+          indicator: (await statusItem(second, 'status.host')).text,
+          first: await stateOf(containerA),
+          firstStartedAt: (await startedAtOf(containerA)) === startedBefore,
+          containers: (await devContainersOf(folder)).length,
+        };
+        const [containerB = ''] = (await devContainersOf(folder)).filter(
+          each => !containerA.startsWith(each) && !each.startsWith(containerA),
+        );
+        await closeWindow(second);
+        if (containerB !== '') {
+          await docker('stop', '--time', '1', containerB);
+        }
+        const third = await connectedThrough(folder, 'Config A');
+        passes[label] = {
+          afterB,
           afterAgain: {
-            indicator: 'Dev Container: Config A',
-            first: 'running',
-            second: 'exited',
-            containers: 2,
+            indicator: (await statusItem(third, 'status.host')).text,
+            first: await stateOf(containerA),
+            firstStartedAtKept:
+              (await startedAtOf(containerA)) === startedBefore,
+            second: containerB === '' ? 'none' : await stateOf(containerB),
+            containers: (await devContainersOf(folder)).length,
           },
-          differentContainers: true,
-        },
-      );
-    } finally {
-      await removeContainers(folder);
+          differentContainers: containerB !== '',
+        };
+        await closeWindow(third);
+      } finally {
+        await removeContainers(folder);
+      }
     }
+    deepStrictEqual(passes, {
+      exited: {
+        afterB: {
+          indicator: 'Dev Container: Config B',
+          first: 'exited',
+          firstStartedAt: true,
+          containers: 2,
+        },
+        afterAgain: {
+          indicator: 'Dev Container: Config A',
+          first: 'running',
+          firstStartedAtKept: false,
+          second: 'exited',
+          containers: 2,
+        },
+        differentContainers: true,
+      },
+      running: {
+        afterB: {
+          indicator: 'Dev Container: Config B',
+          first: 'running',
+          firstStartedAt: true,
+          containers: 2,
+        },
+        afterAgain: {
+          indicator: 'Dev Container: Config A',
+          first: 'running',
+          firstStartedAtKept: true,
+          second: 'exited',
+          containers: 2,
+        },
+        differentContainers: true,
+      },
+    });
   });
 
   it('F-0409 AC-28 (c70-symlink): a folder opened through a symbolic link gets a new container labelled with the link path, and the container labelled with the real path stays exited', async () => {

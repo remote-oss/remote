@@ -3411,6 +3411,20 @@ export async function dialogKindOf(
   return (await dialogReadingOf(name))?.kind;
 }
 
+/**
+ * The classes of the icon of the dialog open in window `name`: `dialog-icon codicon codicon-loading codicon-modifier-spin`
+ * for the countdown of a connection that is being restored, an error or warning icon for the others; `undefined` when
+ * no dialog is open or it draws no icon.
+ */
+export async function dialogIconOf(name: string): Promise<string | undefined> {
+  return (
+    (await evaluate<string | null>(
+      name,
+      `document.querySelector('${DIALOG_BOX} .dialog-icon')?.className ?? null`,
+    )) ?? undefined
+  );
+}
+
 /** The whole text of the dialog open in window `name`, the markdown details included, or `undefined` when none is. */
 export async function dialogText(name: string): Promise<string | undefined> {
   return (

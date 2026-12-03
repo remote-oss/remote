@@ -9,12 +9,19 @@ import {
 } from './resolve-support.ts';
 import {
   answerDialog,
+  dialogIconOf,
   dialogOf,
+  primaryButtonOf,
   statusBarText,
   toastDetails,
   waitForDialogReading,
 } from '../windows/renderer.ts';
 import {coreButtons} from '../windows/platform-forms.ts';
+
+/** The number of seconds a countdown text names. */
+function secondsOf(text: string): number {
+  return Number(/(\d+) seconds/.exec(text)?.[1] ?? Number.NaN);
+}
 
 describe('F-0409 a connected window whose container changes outside the editor (card containers-61)', function () {
   this.timeout(600_000);
@@ -54,6 +61,30 @@ describe('F-0409 a connected window whose container changes outside the editor (
 
   it('F-0409 AC-10, AC-23 (r10): a paused container shows Reconnecting in the indicator, then the countdown dialog, which Reconnect Now restarts and Dismiss turns into a notification', async () => {
     const {name, containerId, folder} = await connectedWindow('c61-pause');
+    /** The countdown dialog of the window, with its icon, its buttons and its primary one, once it shows. */
+    async function countdownDialog() {
+      const shown = await dialogOf(name);
+      return shown !== undefined && COUNTDOWN.test(shown.details)
+        ? {
+            seconds: secondsOf(shown.details),
+            buttons: [...shown.buttons],
+            icon: (await dialogIconOf(name))?.split(' ') ?? [],
+            primary: await primaryButtonOf(name),
+          }
+        : undefined;
+    }
+    /**
+     * The notification that replaces the dialog, with its text and its buttons, once it shows. Its text does not count
+     * down: it read 10 seconds on each of nine reads a second apart, until the dialog came back.
+     */
+    async function countdownNotice() {
+      const notice = (await toastDetails(name)).find(toast =>
+        toast.message.startsWith('Attempting to reconnect in'),
+      );
+      return notice === undefined
+        ? undefined
+        : {text: notice.message, buttons: [...notice.buttons]};
+    }
     try {
       const began = Date.now();
       await docker('pause', containerId);
@@ -70,20 +101,25 @@ describe('F-0409 a connected window whose container changes outside the editor (
       const reconnectingAt = (Date.now() - began) / 1000;
       const first = await eventually(
         'the countdown dialog',
+        countdownDialog,
+        90_000,
+      );
+      const counted = await eventually(
+        'the countdown to count down',
         async () => {
-          const shown = await dialogOf(name);
-          return shown !== undefined && COUNTDOWN.test(shown.details)
+          const shown = await countdownDialog();
+          return shown !== undefined && shown.seconds < first.seconds
             ? shown
             : undefined;
         },
-        90_000,
+        30_000,
       );
       await answerDialog(name, 'Reconnect Now');
       const restarted = await eventually(
-        'the countdown to restart',
+        'the countdown to restart, above where it had counted to',
         async () => {
-          const shown = await dialogOf(name);
-          return shown !== undefined && COUNTDOWN.test(shown.details)
+          const shown = await countdownDialog();
+          return shown !== undefined && shown.seconds > counted.seconds
             ? shown
             : undefined;
         },
@@ -92,50 +128,52 @@ describe('F-0409 a connected window whose container changes outside the editor (
       await answerDialog(name, 'Dismiss');
       const notice = await eventually(
         'the countdown notification',
-        async () =>
-          (await toastDetails(name)).find(toast =>
-            toast.message.startsWith('Attempting to reconnect in'),
-          ),
+        countdownNotice,
         30_000,
       );
+      const modalGone = (await dialogOf(name)) === undefined;
       const returned = await eventually(
         'the dialog to return',
-        async () => {
-          const shown = await dialogOf(name);
-          return shown !== undefined && COUNTDOWN.test(shown.details)
-            ? shown
-            : undefined;
-        },
+        countdownDialog,
         90_000,
       );
+      const buttons = coreButtons([
+        'Reload Window',
+        'Dismiss',
+        'Reconnect Now',
+      ]);
       deepStrictEqual(
         {
           reconnecting,
           reconnectingBetween: reconnectingAt > 10 && reconnectingAt < 40,
-          first: [COUNTDOWN.test(first.details), [...first.buttons]],
-          restarted: [
-            COUNTDOWN.test(restarted.details),
-            [...restarted.buttons],
+          first: [
+            first.buttons,
+            first.primary,
+            first.icon.includes('codicon-loading'),
+            first.icon.includes('codicon-modifier-spin'),
           ],
-          notice: [COUNTDOWN.test(notice.message), [...notice.buttons]],
-          returned: [COUNTDOWN.test(returned.details), [...returned.buttons]],
+          countedDown: counted.seconds < first.seconds,
+          restarted: [restarted.buttons, restarted.seconds > counted.seconds],
+          modalGone,
+          notice: [notice.buttons, COUNTDOWN.test(notice.text)],
+          returned: returned.buttons,
+          pausedStill: await docker(
+            'inspect',
+            '-f',
+            '{{.State.Paused}}',
+            containerId,
+          ),
         },
         {
           reconnecting: 'Reconnecting to Dev Container: c61-pause...',
           reconnectingBetween: true,
-          first: [
-            true,
-            coreButtons(['Reload Window', 'Dismiss', 'Reconnect Now']),
-          ],
-          restarted: [
-            true,
-            coreButtons(['Reload Window', 'Dismiss', 'Reconnect Now']),
-          ],
-          notice: [true, ['Reconnect Now', 'Reload Window']],
-          returned: [
-            true,
-            coreButtons(['Reload Window', 'Dismiss', 'Reconnect Now']),
-          ],
+          first: [buttons, 'Reconnect Now', true, true],
+          countedDown: true,
+          restarted: [buttons, true],
+          modalGone: true,
+          notice: [['Reconnect Now', 'Reload Window'], true],
+          returned: buttons,
+          pausedStill: 'true',
         },
       );
     } finally {
