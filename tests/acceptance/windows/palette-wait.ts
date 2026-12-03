@@ -24,9 +24,12 @@ export interface ListingOptions {
   pause: () => Promise<void>;
 }
 
-/** Whether the focused row of `listing` names the command `text`, as a palette's own filter does: ignoring case. */
+/**
+ * Whether the focused row of `listing` is the command titled `text`, as the palette lists it, ignoring case: the row
+ * Enter runs. A row whose title only starts with `text` (`... in Editor Area` after `...`) is another command.
+ */
 export function commandListed(listing: Listing, text: string): boolean {
-  return listing.focused?.toLowerCase().includes(text.toLowerCase()) === true;
+  return listing.focused?.toLowerCase() === text.toLowerCase();
 }
 
 /**

@@ -48,7 +48,7 @@ function readsOf(reads: readonly Listing[]): {
 }
 
 describe('when the Command Palette has listed the command (card #3183)', () => {
-  it('#3183: the focused row names the command when its label holds the typed text, whatever the case', () => {
+  it('#3183, #3782: the focused row is the command when its title is the typed text, whatever the case, and not when it only starts with it or holds it', () => {
     deepStrictEqual(
       [
         commandListed(FILTERED, KILL),
@@ -57,12 +57,23 @@ describe('when the Command Palette has listed the command (card #3183)', () => {
             ['Remote Explorer: Open Web UI'],
             'Remote Explorer: Open Web UI',
           ),
-          'open web ui',
+          'remote explorer: open web ui',
+        ),
+        commandListed(
+          listing([`${KILL} in Editor Area`, KILL], `${KILL} in Editor Area`),
+          KILL,
+        ),
+        commandListed(
+          listing(
+            ['Remote Explorer: Open Web UI'],
+            'Remote Explorer: Open Web UI',
+          ),
+          'Open Web UI',
         ),
         commandListed(listing([KILL]), KILL),
         commandListed(listing([]), KILL),
       ],
-      [true, true, false, false],
+      [true, true, false, false, false, false],
     );
   });
 

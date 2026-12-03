@@ -39,7 +39,7 @@ describe('Open Web UI in Restricted Mode (card coverage-48)', function () {
     const opened = openedUrls().length;
     const trusted = await isTrusted('wt1');
     const rows = await paletteRows('wt1', 'Open Web UI');
-    await paletteRun('wt1', 'Open Web UI');
+    await paletteRun('wt1', 'Remote-SSH: Open Web UI');
     await new Promise(resolve => setTimeout(resolve, 3000));
     const urls = openedUrls().slice(opened);
     await closeWindow('wt1');

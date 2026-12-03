@@ -304,7 +304,7 @@ describe('Open Web UI (card coverage-48)', function () {
     await setWebAccess(true);
     const before = await surfaceOf('wu1');
     const opened = openedUrls().length;
-    await paletteRun('wu1', 'Open Web UI');
+    await paletteRun('wu1', COMMAND);
     await new Promise(resolve => setTimeout(resolve, 3000));
     deepStrictEqual(
       [openedUrls().slice(opened), await surfaceOf('wu1')],
@@ -317,7 +317,7 @@ describe('Open Web UI (card coverage-48)', function () {
     await setWebAccess(true);
     const before = await hostState();
     const lines = connectionLog().length;
-    await paletteRun('wu1', 'Open Web UI');
+    await paletteRun('wu1', COMMAND);
     await new Promise(resolve => setTimeout(resolve, 3000));
     deepStrictEqual(
       [await hostState(), connectionLog().slice(lines)],
@@ -329,9 +329,9 @@ describe('Open Web UI (card coverage-48)', function () {
     await setWebAccess(true);
     const before = await surfaceOf('wu1');
     const opened = openedUrls().length;
-    await paletteRun('wu1', 'Open Web UI');
+    await paletteRun('wu1', COMMAND);
     await new Promise(resolve => setTimeout(resolve, 1500));
-    await paletteRun('wu1', 'Open Web UI');
+    await paletteRun('wu1', COMMAND);
     await new Promise(resolve => setTimeout(resolve, 3000));
     deepStrictEqual(
       [openedUrls().slice(opened), await surfaceOf('wu1')],
@@ -402,7 +402,7 @@ describe('Open Web UI (card coverage-48)', function () {
     await connectedWindow('wu17');
     const opened = openedUrls().length;
     const rows = await listed('wu17');
-    await paletteRun('wu17', 'Open Web UI');
+    await paletteRun('wu17', COMMAND);
     await new Promise(resolve => setTimeout(resolve, 3000));
     const urls = openedUrls().slice(opened);
     await closeWindow('wu17');
@@ -417,7 +417,7 @@ describe('Open Web UI (card coverage-48)', function () {
       for (const name of ['wu18a', 'wu18b']) {
         await connectedWindow(name);
         const opened = openedUrls().length;
-        await paletteRun(name, 'Open Web UI');
+        await paletteRun(name, COMMAND);
         await new Promise(resolve => setTimeout(resolve, 3000));
         seen.push(openedUrls().slice(opened).join() === addressOf(name));
         await closeWindow(name);
@@ -438,7 +438,7 @@ describe('Open Web UI (card coverage-48)', function () {
       await setting('remote.SSH.remoteServerListenOnSocket', true);
       await connectedWindow('wu19');
       const opened = openedUrls().length;
-      await paletteRun('wu19', 'Open Web UI');
+      await paletteRun('wu19', COMMAND);
       await new Promise(resolve => setTimeout(resolve, 3000));
       urls.push(...openedUrls().slice(opened));
       await closeWindow('wu19');
@@ -452,7 +452,7 @@ describe('Open Web UI (card coverage-48)', function () {
   it('F-2509 AC-21 (nothing-written): running it changes no settings, keybindings, stored state or file of the client or the host', async () => {
     await setWebAccess(true);
     const before = await storedOf();
-    await paletteRun('wu1', 'Open Web UI');
+    await paletteRun('wu1', COMMAND);
     await new Promise(resolve => setTimeout(resolve, 3000));
     deepStrictEqual(storedDifferences(before, await storedOf()), {});
   });

@@ -137,7 +137,7 @@ describe('a reconnection that is refused its password (card #2663, F-2505 AC-12)
       rendererLines: () => rendererLines(name),
       timeline: () => timeline.lines(),
       probeDialog: async () => {
-        await paletteRun(name, 'File: Clear Recently Opened');
+        await paletteRun(name, 'File: Clear Recently Opened...');
         const shown = await waitForDialog(name, 5_000).then(
           each => `showed at once: ${JSON.stringify(each.message)}`,
           () => 'did not show within 5 s',
