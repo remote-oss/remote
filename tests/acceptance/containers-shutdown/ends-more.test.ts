@@ -393,6 +393,10 @@ describe('more of what ends a window decides when its container stops (card cont
   });
 
   it('F-0417 AC-72 (e72-paused-close): a container paused from outside while its window is connected is still paused 30 s after the window is closed, and nothing is shown', async () => {
+    // Another window, on a plain folder of its own, shows whatever the close would show; its page is found alone.
+    const watchFolder = inRun('c69-e72-watch');
+    mkdirSync(watchFolder, {recursive: true});
+    const watching = await openFolderWindow(watchFolder);
     const connected = await connectedWindow('c69-e72');
     try {
       await execFileAsync('docker', ['pause', connected.containerId]);
@@ -406,10 +410,10 @@ describe('more of what ends a window decides when its container stops (card cont
               ),
             ),
           ],
-          notifications: (await notificationCentre('local')).filter(text =>
+          notifications: (await notificationCentre(watching)).filter(text =>
             /stop|shut|container|paus/i.test(text),
           ),
-          dialog: await dialogOf('local'),
+          dialog: await dialogOf(watching),
         },
         {states: ['paused'], notifications: [], dialog: undefined},
       );
@@ -417,6 +421,7 @@ describe('more of what ends a window decides when its container stops (card cont
       await execFileAsync('docker', ['unpause', connected.containerId]).catch(
         () => undefined,
       );
+      await closeWindow(watching).catch(() => undefined);
       await removeContainersOf(connected.folder);
     }
   });
