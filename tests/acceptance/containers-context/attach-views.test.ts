@@ -168,6 +168,21 @@ describe('The views of attached containers (card containers-165, #2032)', functi
       const labels = rows.map(each => each.label);
       const newestFirst = labels.indexOf('var') < labels.indexOf('tmp');
       const inline = await rowInlineActions('local', VIEW, 'tmp');
+      const [, varWindow = ''] = windows;
+      await rowsOfOpenedView(varWindow, shown =>
+        shown.some(
+          each => each.label === imageLabel() && each.expanded !== undefined,
+        ),
+      );
+      await expandedRow(varWindow, VIEW, imageLabel());
+      const inVar = await rowsOfOpenedView(varWindow, shown =>
+        ['var', 'tmp'].every(label => shown.some(each => each.label === label)),
+      );
+      const activeInVar = [
+        inVar.find(each => each.label === 'var')?.icon,
+        inVar.find(each => each.label === 'tmp')?.icon,
+        await rowInlineActions(varWindow, VIEW, 'var'),
+      ];
       for (const window of windows.splice(0)) {
         await closeWindow(window);
       }
@@ -179,6 +194,7 @@ describe('The views of attached containers (card containers-165, #2032)', functi
         [
           newestFirst,
           inline,
+          activeInVar,
           await dialogOf('local'),
           afterRemoval.some(each => each.label === 'var'),
           (await menuOf(imageLabel())).slice(0, 2),
@@ -190,6 +206,7 @@ describe('The views of attached containers (card containers-165, #2032)', functi
             'Open in Container in New Window',
             'Remove Recent Folder',
           ],
+          ['folder-active.svg', 'folder.svg', ['Close Workspace']],
           undefined,
           false,
           ATTACH_ITEMS,
