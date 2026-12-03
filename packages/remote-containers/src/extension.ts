@@ -219,6 +219,7 @@ import {
   standDown,
   views,
 } from './identifiers.generated.ts';
+import {helpHandlersOf} from './help/help-commands.ts';
 import {cacheVolumeOf} from './lifecycle/cache-volume.ts';
 import {moveInstallIfLocal} from './extensions/install-if-local.ts';
 import {composeResolverOf} from './compose/resolver.ts';
@@ -2129,6 +2130,15 @@ export async function activate(
         logger: served.logger,
       });
       return {
+        ...helpHandlersOf({
+          openExternal: address =>
+            vscode.env.openExternal(vscode.Uri.parse(address)),
+          executeCommand: (command, ...commandArguments) =>
+            vscode.commands.executeCommand(command, ...commandArguments),
+          extensionId: context.extension.id,
+          logger: served.logger,
+          translate,
+        }),
         reopenInContainer: {execute: reopenHandler()},
         reopenLocally: {execute: reopenOrigin.reopenLocally},
         reopenInSSH: {execute: reopenOrigin.reopenInSSH},
