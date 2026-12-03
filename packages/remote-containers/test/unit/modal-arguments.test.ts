@@ -19,4 +19,8 @@ describe('the arguments of a modal dialog (conformance #3697)', () => {
   it('conformance #3697: an empty message and an empty detail stay as they are', () => {
     deepStrictEqual(modalArguments('', ''), ['', {modal: true, detail: ''}]);
   });
+
+  it('conformance #3697: an empty message with no detail stays empty, with no detail', () => {
+    deepStrictEqual(modalArguments('', undefined), ['', {modal: true}]);
+  });
 });
