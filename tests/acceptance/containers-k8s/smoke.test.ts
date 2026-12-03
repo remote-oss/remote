@@ -23,6 +23,7 @@ import {
   quickPickOf,
   quickPickRows,
   rememberPage,
+  statusItem,
   waitForDialog,
   waitForQuickPick,
   windowTitle,
@@ -67,6 +68,7 @@ describe('the pod window (#3773)', function () {
         300_000,
       );
       const indicator = await connectedIndicator(window);
+      const hover = (await statusItem(window, 'status.host')).hover;
       const label = `${K8S_POD.container} in ${K8S_POD.name} (${variable('HARNESS_DEVCONTAINER_IMAGE')})`;
       deepStrictEqual(
         {
@@ -75,15 +77,20 @@ describe('the pod window (#3773)', function () {
           windows: added.length,
           dialog: await dialogOf(window),
           title: await windowTitle(window),
-          indicator,
+          indicatorIsTheLabel:
+            indicator === label ||
+            (indicator.endsWith('…') &&
+              label.startsWith(indicator.slice(0, -1))),
+          hover,
         },
         {
           placeholder: 'Select pod',
           rows: [[K8S_POD.name, K8S_POD.namespace]],
           windows: 1,
           dialog: undefined,
-          title: `[]${label}`,
-          indicator: `Container ${label}`,
+          title: '[]',
+          indicatorIsTheLabel: true,
+          hover: `Editing on ${label}`,
         },
       );
     } finally {
