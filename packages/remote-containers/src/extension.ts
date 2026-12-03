@@ -575,11 +575,19 @@ const nodeHistoryFiles: HistoryFiles = {
  * Calls `changed` when the history file of the folder `folder` is written or replaced, whichever window does it, and gives
  * the way to stop watching. The folder is made first, since a watch needs it.
  */
-function watchHistory(folder: string, changed: () => void): {dispose(): void} {
+function watchHistory(
+  folder: string,
+  changed: () => void,
+  logger: Logger,
+): {dispose(): void} {
   let watcher: FSWatcher | undefined;
   let timer: NodeJS.Timeout | undefined;
   void mkdir(folder, {recursive: true}).then(() => {
+    logger.info(`watching the folder history in ${folder}`);
     watcher = watch(folder, (...found) => {
+      logger.info(
+        `the folder history watch saw ${String(found[0])} ${String(found[1])}`,
+      );
       if (found[1] === FOLDER_HISTORY_FILE) {
         clearTimeout(timer);
         timer = setTimeout(changed, 200);
@@ -3266,10 +3274,14 @@ export async function activate(
       logger,
     });
     context.subscriptions.push(
-      watchHistory(path.dirname(historyFile), () => {
-        logger.info('the folder history changed; the view reads it again');
-        void targetsView?.refresh();
-      }),
+      watchHistory(
+        path.dirname(historyFile),
+        () => {
+          logger.info('the folder history changed; the view reads it again');
+          void targetsView?.refresh();
+        },
+        logger,
+      ),
     );
     const rowActionsStop = new AbortController();
     rowActions = rowActionsOf({
