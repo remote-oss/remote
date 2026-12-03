@@ -8,6 +8,8 @@ import path from 'node:path';
 import {promisify} from 'node:util';
 import {dockerWrapper} from './dev-containers-view.ts';
 import {
+  containersLog,
+  containersLogSince,
   runLabelArguments,
   startInWindow,
   variable,
@@ -19,7 +21,6 @@ import {
   answerDialog,
   chooseQuickPickRow,
   quickPickRows,
-  statusBarText,
   waitForDialog,
   waitForQuickPick,
 } from './renderer.ts';
@@ -118,6 +119,7 @@ export function attachFileOf(name: string): string {
  */
 export async function attachedWindow(name: string): Promise<string> {
   const before = openWindowNames();
+  const mark = containersLog().length;
   await pickedContainer(`/${name}`);
   await waitFor(
     'a new window',
@@ -128,27 +130,20 @@ export async function attachedWindow(name: string): Promise<string> {
   const [attached = ''] = openWindowNames().filter(
     each => !before.includes(each),
   );
-  let indicator = 'not read';
+  // The window's remote name is known when it opens; its connection is made when the log says how long it took.
   try {
     await waitFor(
       'the new window to connect as an attached container',
-      async () => {
-        try {
-          indicator = await statusBarText(attached, 'status.host');
-          return (
-            (await windowState(attached)).remoteName === 'attached-container' &&
-            indicator.startsWith('Container')
-          );
-        } catch (caught) {
-          indicator = `unreadable: ${String(caught).slice(0, 200)}`;
-          return false;
-        }
-      },
+      async () =>
+        (await windowState(attached)).remoteName === 'attached-container' &&
+        containersLogSince(mark).some(line =>
+          /^Resolving Remote: \d+ ms$/.test(line),
+        ),
       240_000,
     );
   } catch (caught) {
     throw new Error(
-      `${caught instanceof Error ? caught.message : String(caught)}; window ${attached}, its indicator last read ${JSON.stringify(indicator)}, the open windows ${JSON.stringify(openWindowNames())}`,
+      `${caught instanceof Error ? caught.message : String(caught)}; window ${attached}, the open windows ${JSON.stringify(openWindowNames())}`,
       {cause: caught},
     );
   }
