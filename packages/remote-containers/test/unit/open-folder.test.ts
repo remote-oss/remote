@@ -298,7 +298,7 @@ describe('Open Folder in Container', () => {
     );
   });
 
-  it('F-0403 AC-23: a written configuration is read and the window reloads on it, with no notice shown, and no trust asked first (ruling 2)', async () => {
+  it('F-0403 AC-10, AC-17: a written configuration is read and the window reloads on it, with no notice shown, and no trust asked first (ruling 2)', async () => {
     const state = setup();
     state.existing = [];
     state.wizard = WRITTEN_IN_FOLDER;
