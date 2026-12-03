@@ -952,7 +952,7 @@ describe('the attached containers in the view (card containers-165)', () => {
         false,
         [
           ['b', 'folderActive', 'Active Folder b', 'folder own activeFolder'],
-          ['a', 'folder', 'a', 'folder openFolder removeFolder'],
+          ['a', 'folderRecent', 'a', 'folder openFolder removeFolder'],
         ],
       ],
     );
