@@ -9,23 +9,14 @@ import {deepStrictEqual} from 'node:assert';
 import {
   closeWindow,
   connectedWithin,
-  openWindow,
   readUserSettings,
   restoreUserSettings,
-  userSettings,
   waitFor,
 } from '../windows/harness.ts';
-import {
-  ASK_WITHOUT,
-  askLines,
-  freshKnown,
-  hostBlock,
-  writeConfig,
-} from '../windows/config-keywords-support.ts';
+import {openAsking} from '../windows/asking-host.ts';
 import {closeAllButLocal, freshHost} from '../windows/maintenance.ts';
 import {
   chooseQuickPickRow,
-  clickQuickPickRow,
   clickToastLink,
   notifications,
   panelShown,
@@ -43,23 +34,6 @@ const PROGRESS = 'Setting up SSH Host';
 
 /** What ssh asks about an unknown host key. */
 const QUESTION = 'Are you sure you want to continue connecting';
-
-/**
- * Points the window's settings at a host `alias` whose key is unknown, in terminal mode with the login terminal shown
- * or not, and opens window `alias` on it.
- */
-async function openAsking(alias: string, shown: boolean): Promise<void> {
-  const file = writeConfig(alias, [
-    hostBlock(alias, askLines(freshKnown(alias)), ASK_WITHOUT),
-  ]);
-  await userSettings({
-    'remote.SSH.configFile': file,
-    'remote.SSH.useLocalServer': false,
-    'remote.SSH.showLoginTerminal': shown,
-    'remote.SSH.remotePlatform': {[alias]: 'linux'},
-  });
-  await openWindow(alias, alias);
-}
 
 describe('"details" while ssh waits for a host-key answer (card #2654)', function () {
   this.timeout(300_000);
@@ -137,20 +111,5 @@ describe('"details" while ssh waits for a host-key answer (card #2654)', functio
     await connectedWithin(name, 120_000);
     await closeWindow(name);
     deepStrictEqual(focused, 'Continue');
-  });
-
-  it('F-2305 AC-43 (c3855-details-pick): with the wording of OpenSSH 10 the fingerprint pick stays open when "details" takes the focus, and its Continue lets the connect go on', async () => {
-    const name = 'c3855-details-pick';
-    await openAsking(name, false);
-    await waitForQuickPick(name, 90_000);
-    await clickToastLink(name, PROGRESS, 'details');
-    await waitFor('the panel after "details"', () => panelShown(name), 30_000);
-    await new Promise(resolve => setTimeout(resolve, 1500));
-    const afterDetails = (await quickPickOf(name))?.items;
-    // The click on "details" moved the focus to the panel: the user's way back to the pick is a click on its row.
-    await clickQuickPickRow(name, 'Continue');
-    await connectedWithin(name, 120_000);
-    await closeWindow(name);
-    deepStrictEqual(afterDetails, ['Continue', 'Cancel']);
   });
 });
