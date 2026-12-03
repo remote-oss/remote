@@ -12,6 +12,7 @@ import {
   variable,
   waitFor,
   windowNames,
+  windowState,
 } from '../windows/harness.ts';
 import {
   answerDialog,
@@ -20,8 +21,10 @@ import {
   centreNotifications,
   notifications,
   toastDetails,
+  quickPickOf,
   rowContextMenu,
   rowMenuAction,
+  statusItem,
   statusItemText,
   waitForDialog,
 } from '../windows/renderer.ts';
@@ -46,6 +49,12 @@ import {
   VIEW,
   viewed,
 } from '../windows/dev-containers-view.ts';
+import {
+  listingOnly,
+  pickedContainer,
+  removeGroup,
+  started,
+} from '../windows/attach-support.ts';
 
 /** The words of the Remove Container confirmation (F-0902 AC-1). */
 const REMOVE_MESSAGE = 'Remove this container?';
@@ -241,6 +250,67 @@ describe('the Dev Containers rows’ menus, and Start, Stop and Remove Container
     } finally {
       await closeWindow(connected).catch(() => undefined);
       await removeContainers(folder);
+    }
+  });
+
+  it('F-0902 AC-4 (plain-half): Stop Container from another window gives the window attached to a plain container the Cannot reconnect dialog and the status bar with the image reference', async () => {
+    const name = 'ra-plain-attach';
+    await started(name, name);
+    await setUserSetting('dev.containers.dockerPath', listingOnly(name, name));
+    const image = await docker('inspect', '-f', '{{.Config.Image}}', name);
+    const before = windowNames();
+    try {
+      await pickedContainer(`/${name}`);
+      await waitFor(
+        'the attached window',
+        () => Promise.resolve(windowNames().length > before.length),
+        120_000,
+      );
+      const attached = windowNames().find(each => !before.includes(each));
+      if (attached === undefined) {
+        throw new Error('the attach opened no window');
+      }
+      await waitFor(
+        'the window to attach to the container',
+        async () =>
+          (await windowState(attached)).remoteName === 'attached-container',
+        120_000,
+      );
+      await viewed(image);
+      await chosen(image, 'Stop Container');
+      await waitForDialog('local', 30_000);
+      await answerDialog('local', 'Stop Container');
+      const recovery = await shown(attached);
+      await answerDialog(attached, 'Cancel');
+      // The status bar truncates a long image reference with an ellipsis at the window's width, so the row asserts
+      // the item's form and the image's visible prefix, which the window shows in full or cut off alike.
+      const status = await statusItem(attached, 'status.host');
+      const visible = `Disconnected from Container ${image.slice(0, 25)}`;
+      deepStrictEqual(
+        [
+          recovery,
+          status.text.startsWith(visible),
+          status.ariaLabel.includes(visible),
+        ],
+        [
+          {
+            message: '',
+            details: 'Cannot reconnect. Please reload the window.',
+            buttons: ['Cancel', 'Reload Window'],
+            kind: 'error',
+          },
+          true,
+          true,
+        ],
+      );
+    } finally {
+      for (const each of windowNames()) {
+        if (!before.includes(each)) {
+          await closeWindow(each).catch(() => undefined);
+        }
+      }
+      await setUserSetting('dev.containers.dockerPath', undefined);
+      await removeGroup(name);
     }
   });
 
@@ -532,7 +602,7 @@ describe('the Dev Containers rows’ menus, and Start, Stop and Remove Container
     }
   });
 
-  it('F-0902 AC-56 (no-row): Start, Stop and Remove called with no row create, change and remove no container, image or volume, and show no dialog and no notification', async () => {
+  it('F-0902 AC-56 (no-row): every command of the release called with no row creates, changes and removes no container, image or volume, and leaves no dialog, notification or quick input open', async () => {
     await made('ra-none-exited', ['true']);
     await made('ra-none-running', ['sleep', '600']);
     await viewed('ra-none-running');
@@ -562,17 +632,27 @@ describe('the Dev Containers rows’ menus, and Start, Stop and Remove Container
       'remote-containers.startContainer',
       'remote-containers.stopContainer',
       'remote-containers.removeContainer',
+      'remote-containers.showDetails',
+      'remote-containers.inspectDockerResource',
+      'remote-containers.showContainerLog',
+      'remote-containers.openFolderInContainerInCurrentWindow',
+      'remote-containers.openFolderInContainerInNewWindow',
     ]) {
       await inWindow('local', command);
     }
     await new Promise(resolve => setTimeout(resolve, 3_000));
     deepStrictEqual(
-      [await held(), await dialogOf('local'), await notifications('local')],
-      [before, undefined, []],
+      [
+        await held(),
+        await dialogOf('local'),
+        await notifications('local'),
+        await quickPickOf('local'),
+      ],
+      [before, undefined, [], undefined],
     );
   });
 
-  it('F-0902 AC-26 (dev-row-half): after a confirmed Stop, the exited menu of a configured dev container row is Start, Show Details, Inspect, Show Container Log, the two Open in Container items and Remove', async () => {
+  it('F-0902 AC-26 (dev-row-half): after a confirmed Stop, the row shows the exited menu of the configured dev container row within 5 s of the exit, with no progress or notification', async () => {
     const base = 'ra-menu-dev';
     const folder = devContainerFolder(base, {name: 'Menu Dev'});
     const connected = await openFolderWindow(folder);
@@ -589,27 +669,41 @@ describe('the Dev Containers rows’ menus, and Start, Stop and Remove Container
         async () => (await stateOf(container)) === 'exited',
         30_000,
       );
-      await iconReaches('local', base, 'vm', FOLLOW_MILLISECONDS);
+      const exitedMenu = [
+        'Start Container',
+        'Show Details',
+        'Inspect',
+        'Show Container Log',
+        'Open in Container in Current Window',
+        'Open in Container in New Window',
+        'Remove Container',
+      ];
+      await waitFor(
+        'the exited menu within 5 s of the exit',
+        async () =>
+          (await iconOf('local', base)) === 'vm' &&
+          JSON.stringify(
+            (await rowContextMenu('local', VIEW, base)).filter(
+              label => label !== '',
+            ),
+          ) === JSON.stringify(exitedMenu),
+        FOLLOW_MILLISECONDS,
+      );
       deepStrictEqual(
-        (await rowContextMenu('local', VIEW, base)).filter(
-          label => label !== '',
-        ),
         [
-          'Start Container',
-          'Show Details',
-          'Inspect',
-          'Show Container Log',
-          'Open in Container in Current Window',
-          'Open in Container in New Window',
-          'Remove Container',
+          (await rowContextMenu('local', VIEW, base)).filter(
+            label => label !== '',
+          ),
+          await notifications('local'),
         ],
+        [exitedMenu, []],
       );
     } finally {
       await removeContainers(folder);
     }
   });
 
-  it('F-0902 AC-14 (own-row-half): the window’s own row offers no Stop, Start or Remove, and Show Details, Inspect and Show Container Log', async () => {
+  it('F-0902 AC-14 (own-row-half): the window’s own row offers no Stop, Start, Remove or Attach in Current/New Window, and Show Details, Inspect and Show Container Log', async () => {
     const base = 'ra-menu-own';
     const folder = devContainerFolder(base, {name: 'Menu Own'});
     const connected = await openFolderWindow(folder);
@@ -627,8 +721,12 @@ describe('the Dev Containers rows’ menus, and Start, Stop and Remove Container
           ['Show Details', 'Inspect', 'Show Container Log'].filter(item =>
             menu.includes(item),
           ),
+          // Attach in Current/New Window is offered only on container-shaped rows, never on this configured one.
+          ['Attach in Current Window', 'Attach in New Window'].filter(item =>
+            menu.includes(item),
+          ),
         ],
-        [[], ['Show Details', 'Inspect', 'Show Container Log']],
+        [[], ['Show Details', 'Inspect', 'Show Container Log'], []],
       );
     } finally {
       await closeWindow(connected).catch(() => undefined);
