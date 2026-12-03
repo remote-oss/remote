@@ -288,7 +288,11 @@ describe('Show Details, Inspect and Show Container Log from a row (card containe
       const menu = (await rowContextMenu('local', VIEW, base)).filter(
         item => item !== '',
       );
-      const tooltip = await rowTooltip('local', VIEW, base);
+      // The row of a container that keeps restarting is rebuilt by the events, which takes the hover away: it is asked again.
+      let tooltip = '';
+      for (let attempt = 0; attempt < 6 && tooltip === ''; attempt += 1) {
+        tooltip = await rowTooltip('local', VIEW, base);
+      }
       deepStrictEqual(
         [
           found?.icon,
