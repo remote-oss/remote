@@ -34,6 +34,7 @@ import {
   notificationCentre,
   notifications,
   pressEscape,
+  quickPickOf,
   rowDetails,
   primaryButtonOf,
   statusItem,
@@ -170,22 +171,49 @@ const STALE_TEXTS = [
   'Container no longer exists.',
 ];
 
+/** The warning Attach shows before it lists anything: read in every state, it shows that the reads of a trigger's dialog reach the check. */
+const ATTACH_WARNING = 'Attaching to a container may execute arbitrary code.';
+
 /** The states of the folder's container that the triggers are run in. */
 type ContainerState = 'exited' | 'paused' | 'removed';
 
+/** The texts the scan found, and the sources it could not read (a source that cannot be read finds nothing, so it is named). */
+interface ShownTexts {
+  texts: string[];
+  unread: string[];
+}
+
 /** Every text in window `name`, and in the local window's Dev Containers view, that the extension could have put there. */
-async function shownTexts(name: string): Promise<string[]> {
-  const dialog = await dialogOf(name).catch(() => undefined);
-  const rows = (await rowDetails('local', VIEW).catch(() => undefined)) ?? [];
-  return [
-    dialog?.message ?? '',
-    dialog?.details ?? '',
-    ...(await notifications(name).catch(() => [])),
-    ...(await notificationCentre(name).catch(() => [])),
-    ...rows.flatMap(entry => [entry.label, entry.description, entry.ariaLabel]),
-    ...(await terminalNames(name).catch(() => [])),
-    await terminalBuffer(name).catch(() => ''),
-  ];
+async function shownTexts(name: string): Promise<ShownTexts> {
+  const texts: string[] = [];
+  const unread: string[] = [];
+  async function read(source: string, reading: () => Promise<string[]>) {
+    try {
+      texts.push(...(await reading()));
+    } catch {
+      unread.push(source);
+    }
+  }
+  await read('dialog', async () => {
+    const dialog = await dialogOf(name);
+    return [dialog?.message ?? '', dialog?.details ?? ''];
+  });
+  await read('notifications', () => notifications(name));
+  await read('notification centre', () => notificationCentre(name));
+  await read('view rows', async () => {
+    const rows = await rowDetails('local', VIEW);
+    if (rows === undefined) {
+      throw new Error('the view is not drawn');
+    }
+    return rows.flatMap(entry => [
+      entry.label,
+      entry.description,
+      entry.ariaLabel,
+    ]);
+  });
+  await read('terminal names', () => terminalNames(name));
+  await read('terminal buffer', async () => [await terminalBuffer(name)]);
+  return {texts, unread};
 }
 
 /** Puts the container of `folder` in `state`. */
@@ -234,15 +262,31 @@ async function dismissed(name: string): Promise<void> {
  * Runs each trigger the release builds against a container in `state`, and gives the triggers it ran with the texts
  * (trigger, text) that said what the container's state is.
  */
-async function triggersIn(
-  state: ContainerState,
-): Promise<{triggers: string[]; found: string[]}> {
+async function triggersIn(state: ContainerState): Promise<{
+  triggers: string[];
+  found: string[];
+  unread: string[];
+  attachDialogRead: boolean;
+}> {
   const base = `c70-trig-${state}`;
   const triggers: string[] = [];
   const found: string[] = [];
-  async function scanned(trigger: string, name: string): Promise<void> {
+  const unread: string[] = [];
+  let attachDialogRead = false;
+  async function scanned(
+    trigger: string,
+    name: string,
+    shownBefore: readonly string[] = [],
+  ): Promise<void> {
     triggers.push(trigger);
-    for (const text of await shownTexts(name)) {
+    if (trigger === 'attach') {
+      attachDialogRead = shownBefore.some(text =>
+        text.includes(ATTACH_WARNING),
+      );
+    }
+    const shown = await shownTexts(name);
+    unread.push(...shown.unread.map(source => `${trigger}: ${source}`));
+    for (const text of [...shownBefore, ...shown.texts]) {
       if (STALE_TEXTS.some(stale => text.includes(stale))) {
         found.push(`${trigger}: ${text}`);
       }
@@ -260,9 +304,31 @@ async function triggersIn(
     await new Promise(resolve => setTimeout(resolve, 2000));
     await scanned('row action', 'local');
     await dismissed('local');
+    // The row's other actions, on the row the view drew before the container changed.
+    for (const label of ['Show Details', 'Inspect', 'Show Container Log']) {
+      await chosen(base, label).catch(() => undefined);
+      await new Promise(resolve => setTimeout(resolve, 2000));
+      await scanned(`row ${label}`, 'local');
+      await dismissed('local');
+    }
+    // The commands that list or clean the containers, run from the local window.
+    for (const [trigger, command] of [
+      ['attach', 'remote-containers.attachToRunningContainer'],
+      ['clean up', 'remote-containers.cleanUpDevContainers'],
+    ] as const) {
+      await ranAndClosed('local', command, shown =>
+        scanned(trigger, 'local', shown),
+      );
+      await dismissed('local');
+    }
     await inWindow('local', 'remote-containers.explorerTargetsRefresh');
     await new Promise(resolve => setTimeout(resolve, 3000));
     await scanned('fresh discovery', name);
+    // The connected window, whose container is no longer as it was: a new terminal and Rebuild Container in it.
+    await ranAndClosed(name, 'workbench.action.terminal.new', shown =>
+      scanned('new terminal', name, shown),
+    );
+    await dismissed(name);
     await inWindow(name, 'remote-containers.showContainerLog').catch(
       () => undefined,
     );
@@ -271,6 +337,12 @@ async function triggersIn(
     await reloadWindow(name);
     await settledAfter(name);
     await scanned('reload', name);
+    await dismissed(name);
+    // Rebuild Container in the window that lost its container reloads the window, so its command does not end.
+    const rebuilding = inWindow(name, 'remote-containers.rebuildContainer');
+    rebuilding.catch(() => undefined);
+    await settledAfter(name);
+    await scanned('rebuild in the window', name);
     await dismissed(name);
     await closeWindow(name);
     for (const [trigger, command] of [
@@ -290,7 +362,64 @@ async function triggersIn(
     await unpausedAll(folder);
     await removeContainers(folder);
   }
-  return {triggers, found};
+  return {triggers, found, unread, attachDialogRead};
+}
+
+/**
+ * Runs `command` in window `name`, waits until it shows a dialog or a pick or ends, lets `scan` read what is shown, and
+ * closes what the command opened with Escape until the command has ended: a pick closed before it opened leaves the
+ * command pending, and the window takes no other command until it ends.
+ */
+async function ranAndClosed(
+  name: string,
+  command: string,
+  scan: (shown: string[]) => Promise<void>,
+): Promise<void> {
+  const progress: {ended: boolean; failure: Error | undefined} = {
+    ended: false,
+    failure: undefined,
+  };
+  inWindow(name, command).then(
+    () => {
+      progress.ended = true;
+    },
+    (error: unknown) => {
+      progress.failure =
+        error instanceof Error ? error : new Error(String(error));
+      progress.ended = true;
+    },
+  );
+  await eventually(
+    'the command to show a dialog or a pick, or to end',
+    async () =>
+      progress.ended ||
+      (await dialogOf(name).catch(() => undefined)) !== undefined ||
+      (await quickPickOf(name).catch(() => undefined)) !== undefined
+        ? true
+        : undefined,
+    30_000,
+  ).catch(() => undefined);
+  await new Promise(resolve => setTimeout(resolve, 1000));
+  // A modal dialog holds up the reads of the rest of the window, so what the command shows is read first and the rest
+  // once the command has ended.
+  const dialog = await dialogOf(name).catch(() => undefined);
+  const pick = await quickPickOf(name).catch(() => undefined);
+  const shown = [
+    dialog?.message ?? '',
+    dialog?.details ?? '',
+    pick?.placeholder ?? '',
+    ...(pick?.items ?? []),
+  ];
+  for (let attempt = 0; attempt < 8 && !progress.ended; attempt += 1) {
+    await pressEscape(name).catch(() => undefined);
+    await new Promise(resolve => setTimeout(resolve, 1500));
+  }
+  if (!progress.ended || progress.failure !== undefined) {
+    throw new Error(
+      `${command} did not end when closed: ${progress.failure?.message ?? 'it stayed open'}`,
+    );
+  }
+  await scan(shown);
 }
 
 /** Unpauses every container of `folder`. */
@@ -940,23 +1069,47 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
     }
   });
 
-  it('F-0409 AC-14 (c70-no-state-text): fresh discovery, Show Container Log, a reload, Reopen and Rebuild and Reopen, each against an exited, a paused and a removed container, show none of the three container-state texts in a dialog, a notification, a view row, a row’s accessible label or a terminal', async () => {
-    const outcomes: Record<string, unknown> = {};
-    for (const state of ['exited', 'paused', 'removed'] as const) {
-      outcomes[state] = await triggersIn(state);
-    }
-    const triggers = [
-      'row action',
-      'fresh discovery',
-      'show container log',
-      'reload',
-      'reopen',
-      'rebuild',
-    ];
-    deepStrictEqual(outcomes, {
-      exited: {triggers, found: []},
-      paused: {triggers, found: []},
-      removed: {triggers, found: []},
+  /** The triggers every state of the container is run through, in the order they are run. */
+  const TRIGGERS = [
+    'row action',
+    'row Show Details',
+    'row Inspect',
+    'row Show Container Log',
+    'attach',
+    'clean up',
+    'fresh discovery',
+    'new terminal',
+    'show container log',
+    'reload',
+    'rebuild in the window',
+    'reopen',
+    'rebuild',
+  ];
+
+  async function everyTriggerShowsNoStateText(
+    state: ContainerState,
+  ): Promise<void> {
+    deepStrictEqual(await triggersIn(state), {
+      triggers: TRIGGERS,
+      found: [],
+      // A window reloaded onto a paused container has no extension host to ask for its terminals while it fails.
+      unread:
+        state === 'paused'
+          ? ['reload: terminal names', 'reload: terminal buffer']
+          : [],
+      attachDialogRead: true,
     });
+  }
+
+  it('F-0409 AC-14 (c70-no-state-text-exited): the row actions, Attach, Clean Up, fresh discovery, a new terminal, Rebuild Container, Show Container Log, a reload, Reopen and Rebuild and Reopen, each against a exited container, show none of the three container-state texts in a dialog, a notification, a view row, a row’s accessible label or a terminal, and every source was read', async () => {
+    await everyTriggerShowsNoStateText('exited');
+  });
+
+  it('F-0409 AC-14 (c70-no-state-text-paused): the row actions, Attach, Clean Up, fresh discovery, a new terminal, Rebuild Container, Show Container Log, a reload, Reopen and Rebuild and Reopen, each against a paused container, show none of the three container-state texts in a dialog, a notification, a view row, a row’s accessible label or a terminal, and every source was read', async () => {
+    await everyTriggerShowsNoStateText('paused');
+  });
+
+  it('F-0409 AC-14 (c70-no-state-text-removed): the row actions, Attach, Clean Up, fresh discovery, a new terminal, Rebuild Container, Show Container Log, a reload, Reopen and Rebuild and Reopen, each against a removed container, show none of the three container-state texts in a dialog, a notification, a view row, a row’s accessible label or a terminal, and every source was read', async () => {
+    await everyTriggerShowsNoStateText('removed');
   });
 });
