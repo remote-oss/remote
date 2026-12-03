@@ -223,7 +223,11 @@ export function rowActionsOf(ports: RowActionPorts): RowActions {
       if (!confirmed) {
         return;
       }
-      if (target.viewItem.split(' ').includes('running')) {
+      if (
+        target.viewItem
+          .split(' ')
+          .some(token => token === 'running' || token === 'paused')
+      ) {
         const stopping = ['stop', target.id];
         if ((await attempt(stopping)) !== undefined) {
           reportFailure(ACTION_TEMPLATES.S171, stopping);
