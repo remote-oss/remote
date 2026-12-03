@@ -5,6 +5,7 @@ import path from 'node:path';
 import {
   descendantRootOf,
   processStatOf,
+  psTableOf,
   processTreeOf,
   refusedTargets,
   treeOf,
@@ -299,5 +300,59 @@ describe('the victims a kill must refuse (tooling-67)', () => {
         'the process 10 is the harness itself or one of its ancestors',
       ],
     );
+  });
+});
+
+describe('the process table listed by ps', () => {
+  it('reads the id, the parent and the group of every line, in the spaces ps leaves between the columns', () => {
+    const table = psTableOf(
+      [
+        '    1     1     1',
+        '  100     1   100',
+        '  200   100   200',
+        '  300   200   200',
+      ].join('\n'),
+    );
+    deepStrictEqual(
+      [...table.values()].map(stat => [
+        stat.processId,
+        stat.parent,
+        stat.group,
+      ]),
+      [
+        [1, 1, 1],
+        [100, 1, 100],
+        [200, 100, 200],
+        [300, 200, 200],
+      ],
+    );
+  });
+
+  it('leaves out a line that is not exactly three whole numbers', () => {
+    const table = psTableOf(
+      [
+        '  100     1   100',
+        '',
+        '  200  not-a-number   200',
+        '  300   200',
+        '  400 0.5     400',
+        '  500   100   500   7',
+        '  600   100   not-a-number',
+      ].join('\n'),
+    );
+    deepStrictEqual([...table.keys()], [100]);
+  });
+
+  it('leaves out a pid that is not a positive whole number', () => {
+    const table = psTableOf(
+      ['     0     0     0', '   -5     1     5', '  1.5     1     1'].join(
+        '\n',
+      ),
+    );
+    deepStrictEqual([...table.keys()], []);
+  });
+
+  it('holds nothing for an empty listing', () => {
+    deepStrictEqual([...psTableOf('').keys()], []);
   });
 });

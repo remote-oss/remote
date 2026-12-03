@@ -416,7 +416,7 @@ export function ruleScriptOf(scenario: ContractScenario): string | undefined {
         'READY=/tmp/channel-contract-ready.$$',
         'export READY',
         'rm -f "$READY"',
-        `nohup sh -c 'echo ready >"$READY"; exec sleep 40' </dev/null >/dev/null 2>&1 &`,
+        `nohup sh -c 'echo ready >"$READY"; exec sleep 40' </dev/null >/dev/null 2>&1 3>&- &`,
         `printf '%s\\n' "$!"`,
         'waited=0',
         'while [ ! -e "$READY" ] && [ "$waited" -lt 50 ]; do sleep 0.1; waited=$((waited + 1)); done',
