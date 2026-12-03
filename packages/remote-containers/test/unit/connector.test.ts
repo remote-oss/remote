@@ -979,17 +979,64 @@ describe('the container connector: the connect (card containers-08)', () => {
     deepStrictEqual(actions, ['stop', 'none', 'stop']);
   });
 
-  it('F-0417 AC-60, BR-8, BR-5: a connect that fails after its container is ready has told the helper which container the window holds, and then that the connection ends, since a failed window holds nothing', async () => {
+  it('F-0417 AC-60, BR-8, BR-9 (#3779): a connect that fails after its container started has told the helper that container first, then that it failed, and does not leave, since a failure is not an ending', async () => {
     const scene = sceneOf();
     scene.server = failedServer();
     await scene.connector.connect(inputOf(PAYLOAD));
     deepStrictEqual(
       scene.shutdownSent.map(request => request.type),
-      ['register', 'container', 'leave'],
+      ['register', 'container', 'failed'],
     );
   });
 
-  it('F-0417 BR-8: a retry or a reconnection is the same connection and registers nothing again, and after a failed connect the next one is a new connection', async () => {
+  it('F-0409 AC-13, F-0417 BR-9 (#3779): a connect that fails before it named a container, a paused one, tells the helper it failed and does not leave', async () => {
+    const scene = sceneOf();
+    scene.outcome = {kind: 'unusable', containerId: 'p1', status: 'paused'};
+    await scene.connector.connect(inputOf(PAYLOAD));
+    deepStrictEqual(scene.shutdownSent.slice(1), [
+      {type: 'failed', connectionId: 'connection-1'},
+    ]);
+  });
+
+  it('F-0417 BR-4, BR-8 (#3779): a Compose connect that fails after its project was told says it failed after the project, and does not leave', async () => {
+    const scene = sceneOf();
+    scene.outcome = () => {
+      scene.prepared[0]?.composeIdentified?.({
+        project: 'proj',
+        service: 'app',
+        scope: ['app', 'db'],
+      });
+      return Promise.resolve({kind: 'buildFailed', message: 'db failed'});
+    };
+    await scene.connector.connect(inputOf(PAYLOAD));
+    deepStrictEqual(
+      scene.shutdownSent.map(request => request.type),
+      ['register', 'compose', 'failed'],
+    );
+  });
+
+  it('F-0417 BR-9 (#3779): only a connect’s own failure says failed: the window’s leave, a hand-over and its release after it send their own requests', async () => {
+    const scene = sceneOf();
+    scene.outcome = {kind: 'discoveryFailed', detail: 'no engine'};
+    await scene.connector.connect(inputOf(PAYLOAD));
+    await scene.connector.leaveShutdown();
+    await scene.connector.handOverShutdown(PAYLOAD);
+    await scene.connector.releaseHandOverShutdown();
+    deepStrictEqual(
+      scene.shutdownSent.map(
+        request => `${request.type} ${request.connectionId}`,
+      ),
+      [
+        'register connection-1',
+        'failed connection-1',
+        'leave connection-1',
+        'register connection-2',
+        'leave connection-2',
+      ],
+    );
+  });
+
+  it('F-0417 BR-8, 6.8 (#3779): a retry or a reconnection is the same connection and registers nothing again, and after a failed connect the next one, a Retry, ends the failed connection before it registers its own', async () => {
     const scene = sceneOf();
     await scene.connector.connect(inputOf(PAYLOAD));
     await scene.connector.connect(inputOf(PAYLOAD, {attempt: 2}));
@@ -1012,6 +1059,7 @@ describe('the container connector: the connect (card containers-08)', () => {
         ],
         [
           'register connection-1',
+          'failed connection-1',
           'leave connection-1',
           'register connection-2',
           'container connection-2',

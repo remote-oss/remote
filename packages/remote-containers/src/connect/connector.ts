@@ -803,6 +803,8 @@ export function containerConnectorOf(
   let attemptIdentity: WindowIdentity | undefined;
   /** The id the shutdown helper knows this window's connection by; nothing before the connect passed the trust gate. */
   let shutdownConnection: string | undefined;
+  /** Whether this window's latest connect failed, so that the next one, a Retry, ends that connection first. */
+  let lastConnectFailed = false;
   /** The hand-over this window made before reloading into a container, by its identity, until it reloads or takes it back. */
   let handedOver: {identity: string; connectionId: string} | undefined;
   /** The helper's answer to this window's register, which comes once any stop of its container already running ended. */
@@ -1120,6 +1122,18 @@ export function containerConnectorOf(
     shutdownConnection = undefined;
     if (connectionId !== undefined) {
       await dependencies.shutdown.send({type: 'leave', connectionId});
+    }
+  }
+
+  /**
+   * Tells the shutdown helper that this window's connect failed: the connection no longer counts, and keeps what its
+   * end owes until the window ends, since a failure is not an ending.
+   */
+  async function failShutdown(): Promise<void> {
+    lastConnectFailed = true;
+    const connectionId = shutdownConnection;
+    if (connectionId !== undefined) {
+      await dependencies.shutdown.send({type: 'failed', connectionId});
     }
   }
 
@@ -2728,6 +2742,11 @@ export function containerConnectorOf(
           return await reconnect(held, controller.signal);
         }
         releaseHeld();
+        if (lastConnectFailed) {
+          // A Retry is a new connection: the failed one ends here.
+          lastConnectFailed = false;
+          await leaveShutdown();
+        }
         if (target.outer !== undefined) {
           return remoteEngine();
         }
@@ -2742,7 +2761,7 @@ export function containerConnectorOf(
             input,
           );
           if (!('connectionToken' in result)) {
-            await leaveShutdown();
+            await failShutdown();
           }
           return result;
         }
@@ -2763,7 +2782,7 @@ export function containerConnectorOf(
             input,
           );
           if (!('connectionToken' in result)) {
-            await leaveShutdown();
+            await failShutdown();
           }
           return result;
         }
@@ -2796,8 +2815,7 @@ export function containerConnectorOf(
           input,
         );
         if (!('connectionToken' in result)) {
-          // A window that shows a failure does not hold its container: its connection ends here, and a retry is a new one.
-          await leaveShutdown();
+          await failShutdown();
         }
         return result;
       } finally {
