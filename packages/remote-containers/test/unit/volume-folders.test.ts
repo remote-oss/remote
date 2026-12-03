@@ -9,6 +9,7 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -88,6 +89,21 @@ function sealedTree(tree: string): void {
   writeFileSync(path.join(tree, 'product.json'), '{}', {mode: 0o644});
 }
 
+/** A sealed tree with an extension folder `demo` in its extensions folder, whose modification time is long ago. */
+function agedExtensions(volume: Volume): {
+  extensions: string;
+  demo: string;
+  longAgo: Date;
+} {
+  sealedTree(volume.tree);
+  const extensions = path.join(volume.tree, 'extensions');
+  const demo = path.join(extensions, 'demo');
+  mkdirSync(demo, {recursive: true});
+  const longAgo = new Date('2020-01-01T00:00:00Z');
+  utimesSync(extensions, longAgo, longAgo);
+  return {extensions, demo, longAgo};
+}
+
 /** Runs `script` in `/bin/sh` with `environment` and `path` and gives its result block's status and facts. */
 async function runShell(
   script: string,
@@ -145,6 +161,7 @@ interface Owners {
 function runScriptOn(
   volume: Volume,
   owners?: Owners,
+  firstInPath = '',
 ): Promise<{status: string; facts: Record<string, string>}> {
   const accounts = path.join(path.dirname(volume.volumeRoot), 'passwd');
   writeFileSync(
@@ -164,9 +181,10 @@ function runScriptOn(
       SHARED_LAUNCHER: LAUNCHER,
       ACCOUNTS_FILE: accounts,
     },
-    owners === undefined
-      ? machinePath
-      : `${statGiving(volume, owners.owner, owners.group)}:${machinePath}`,
+    firstInPath +
+      (owners === undefined
+        ? machinePath
+        : `${statGiving(volume, owners.owner, owners.group)}:${machinePath}`),
   );
 }
 
@@ -312,6 +330,120 @@ describe("C10's root step for the vscode volume (card containers-25)", () => {
     deepStrictEqual(
       [result.facts.movedAside, besides(volume.tree)],
       ['', ['abc123']],
+    );
+  });
+
+  it('ruling-3850-tree-readable: a sealed commit folder that an earlier version left with files only its owner can read is made readable in place, with a link and its target left alone', async () => {
+    const volume = volumeUnder(root);
+    sealedTree(volume.tree);
+    const manifest = path.join(
+      volume.tree,
+      'extensions',
+      'demo',
+      'package.json',
+    );
+    const closed = path.join(volume.tree, 'extensions', 'private');
+    const script = path.join(volume.tree, 'bin', 'helper');
+    const target = path.join(root, 'outside.json');
+    mkdirSync(path.dirname(manifest), {recursive: true});
+    mkdirSync(closed, {recursive: true});
+    writeFileSync(manifest, '{}', {mode: 0o600});
+    writeFileSync(path.join(closed, 'package.json'), '{}', {mode: 0o600});
+    chmodSync(closed, 0o700);
+    writeFileSync(script, '#!/bin/sh\n', {mode: 0o700});
+    writeFileSync(target, '{}', {mode: 0o600});
+    symlinkSync(target, path.join(volume.tree, 'link.json'));
+    const result = await runScriptOn(volume);
+    deepStrictEqual(
+      [
+        result.status,
+        result.facts.movedAside,
+        besides(volume.tree),
+        [manifest, closed, script, target].map(entry =>
+          (statSync(entry).mode & 0o777).toString(8),
+        ),
+      ],
+      ['Ok', '', ['abc123'], ['644', '755', '755', '600']],
+    );
+  });
+
+  it('ruling-3850-tree-readable: a repair that changes an entry gives the tree’s extensions folder a new modification time, which is what invalidates the server’s scan of its built-in extensions', async () => {
+    const volume = volumeUnder(root);
+    const {extensions, demo, longAgo} = agedExtensions(volume);
+    const manifest = path.join(demo, 'package.json');
+    writeFileSync(manifest, '{}', {mode: 0o600});
+    await runScriptOn(volume);
+    deepStrictEqual(
+      [
+        (statSync(manifest).mode & 0o777).toString(8),
+        statSync(extensions).mtimeMs > longAgo.getTime(),
+      ],
+      ['644', true],
+    );
+  });
+
+  it('ruling-3850-tree-readable: a tree whose only closed entry is a folder others can read but not search is repaired too, and its extensions folder is touched', async () => {
+    const volume = volumeUnder(root);
+    const {extensions, demo, longAgo} = agedExtensions(volume);
+    writeFileSync(path.join(demo, 'package.json'), '{}', {mode: 0o644});
+    chmodSync(demo, 0o744);
+    await runScriptOn(volume);
+    deepStrictEqual(
+      [
+        (statSync(demo).mode & 0o777).toString(8),
+        statSync(extensions).mtimeMs > longAgo.getTime(),
+      ],
+      ['755', true],
+    );
+  });
+
+  it('ruling-3850-tree-readable: a tree that is already readable keeps the modification time of its extensions folder, so the server’s scan stays valid', async () => {
+    const volume = volumeUnder(root);
+    const {extensions, demo, longAgo} = agedExtensions(volume);
+    writeFileSync(path.join(demo, 'package.json'), '{}', {mode: 0o644});
+    await runScriptOn(volume);
+    deepStrictEqual(statSync(extensions).mtimeMs, longAgo.getTime());
+  });
+
+  it('ruling-3850-tree-readable: a volume with no commit folder yet runs nothing on it and stays Ok', async () => {
+    const volume = volumeUnder(root);
+    const result = await runScriptOn(volume);
+    deepStrictEqual([result.status, existsSync(volume.tree)], ['Ok', false]);
+  });
+
+  it('ruling-3850-tree-readable: a commit folder that cannot be made readable is reported and the step is not Ok', async () => {
+    const volume = volumeUnder(root);
+    sealedTree(volume.tree);
+    const sealed = path.join(volume.tree, 'sealed');
+    mkdirSync(sealed, {mode: 0o000});
+    try {
+      const result = await runScriptOn(volume);
+      deepStrictEqual(
+        [result.status, result.facts.writeFailedPath],
+        ['CreateInstallDirFailed', volume.tree],
+      );
+    } finally {
+      chmodSync(sealed, 0o755);
+    }
+  });
+
+  it('ruling-3850-tree-readable: a commit folder that fails its check and cannot be moved aside is not repaired in place: the step is not Ok and no entry changes its mode', async () => {
+    const volume = volumeUnder(root);
+    sealedTree(volume.tree);
+    const manifest = path.join(volume.tree, 'package.json');
+    writeFileSync(manifest, '{}', {mode: 0o600});
+    chmodSync(path.join(volume.tree, 'product.json'), 0o666);
+    const tools = path.join(root, 'tools');
+    mkdirSync(tools);
+    writeFileSync(path.join(tools, 'mv'), '#!/bin/sh\nexit 1\n', {mode: 0o755});
+    const result = await runScriptOn(volume, undefined, `${tools}:`);
+    deepStrictEqual(
+      [
+        result.status,
+        result.facts.writeFailedPath,
+        (statSync(manifest).mode & 0o777).toString(8),
+      ],
+      ['CreateInstallDirFailed', volume.tree, '600'],
     );
   });
 
