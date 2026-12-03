@@ -1,5 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
-import {readFileSync, writeFileSync} from 'node:fs';
+import {existsSync, readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {
   closeWindow,
@@ -600,8 +600,18 @@ describe('F-0801 the command, its progress and its rows (card coverage-72)', fun
     for (const [name, contents] of cases) {
       await withWindow(name, contents, async (window, folder) => {
         const access = writeAccessOf(folder);
+        let probe: [boolean, boolean] | undefined;
         if (name === 'c72-no-readonly') {
           access.deny();
+          // The fold-in's own fact (athena-b on #3524): the denied folder refuses a write and leaves nothing behind.
+          const file = path.join(folder, 'c72-probe');
+          let code: string | undefined;
+          try {
+            writeFileSync(file, 'c72');
+          } catch (cause) {
+            code = (cause as NodeJS.ErrnoException).code;
+          }
+          probe = [code === 'EACCES' || code === 'EPERM', existsSync(file)];
         }
         try {
           await startCommand(window);
@@ -611,6 +621,9 @@ describe('F-0801 the command, its progress and its rows (card coverage-72)', fun
             await chooseQuickPickRow(window, WORKSPACE_ROW);
             await waitForPickAfterLocation(window);
             seen.push((await quickPickFacts(window))?.placeholder);
+          }
+          if (name === 'c72-no-readonly') {
+            seen.push(probe);
           }
           await closeScreen(window);
         } finally {
@@ -642,6 +655,7 @@ describe('F-0801 the command, its progress and its rows (card coverage-72)', fun
       undefined,
       rows,
       undefined,
+      [true, false],
     ]);
   });
 });
