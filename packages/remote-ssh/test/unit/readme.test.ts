@@ -76,13 +76,20 @@ describe('the README', () => {
     );
   });
 
-  it('F-3904 B-4: the One at a time section says only one ssh-remote extension may be enabled', () => {
+  it("F-3904 B-4 (#3676): the One at a time section says two ssh-remote extensions cannot run side by side, that another publisher's Remote - SSH makes this one step aside, and that an extension of another name is not detected", () => {
+    const text = section('One at a time').replace(/\s+/g, ' ');
     deepStrictEqual(
       [
-        section('One at a time').includes('Only one extension'),
-        section('One at a time').includes('ssh-remote'),
+        text.includes("can't run side by side"),
+        text.includes('ssh-remote'),
+        text.includes(
+          "When another publisher's Remote - SSH extension is enabled, this one steps aside",
+        ),
+        text.includes('An extension of another name'),
+        text.includes('is not detected'),
+        text.includes('Microsoft'),
       ],
-      [true, true],
+      [true, true, true, true, true, false],
     );
   });
 

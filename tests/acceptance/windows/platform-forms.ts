@@ -6,7 +6,21 @@
  * a row still fails on the wrong form.
  */
 
+import path from 'node:path';
+
+import {distroPathOf, longPath} from '../../../tools/engine-paths.ts';
 import {editorFolderOf} from './editor-folder.ts';
+
+/**
+ * `relative`, a path under a folder as the platform writes it, in the one form the rows write: segments joined by `/`,
+ * whatever the platform's separator is (`separator`).
+ */
+export function posixPath(
+  relative: string,
+  separator: string = path.sep,
+): string {
+  return relative.split(separator).join('/');
+}
 
 /**
  * The buttons of a core dialog in the order the platform lays them out. `linuxOrder` is the order observed on Linux, which
@@ -23,18 +37,127 @@ export function coreButtons(
     : [...linuxOrder];
 }
 
+/** After how long a read of the configuration the product shows its notice (S283, F-0408): half a second. */
+const PRE_RELOAD_NOTICE_MILLISECONDS = 500;
+
+/** How much earlier than the product's half second a read ends and still has no notice for a row to expect. */
+const PRE_RELOAD_NOTICE_SLACK_MILLISECONDS = 100;
+
+/** How long the notice must have been up for a row that samples every 100 ms plus a read to be sure to have seen it. */
+const PRE_RELOAD_NOTICE_SAMPLED_MILLISECONDS = 1000;
+
+/** What a read of the configuration of a given length says of the pre-reload notice (S283). */
+export type PreReloadNotice = 'forbidden' | 'allowed' | 'expected';
+
 /**
- * Whether `toast` is the notice of the checks before a reload (S283) as the product shows it: a Cancel and an endless
- * bar. The product shows it after half a second of those checks, which the engine of the Windows job takes and the
- * Linux one does not (gate.test.ts has the row that makes them slow on any platform); on every other platform, and for
- * any other toast, a row that expects no notice still sees it as extra.
+ * What a read of the configuration that took `readMilliseconds` (the product's own `Reading configuration: <n> ms`)
+ * says of the notice of the checks before a reload: shown after half a second of them on any platform, so a read of
+ * half a second or more expects it, one that ended well before has no notice to show and a notice then is early, and
+ * in between either is no fault.
  */
-export function isPreReloadNotice(
-  toast: {message: string; buttons: readonly string[]; progress?: string},
-  platform: string = process.platform,
+export function preReloadNoticeFor(readMilliseconds: number): PreReloadNotice {
+  if (
+    readMilliseconds <
+    PRE_RELOAD_NOTICE_MILLISECONDS - PRE_RELOAD_NOTICE_SLACK_MILLISECONDS
+  ) {
+    return 'forbidden';
+  }
+  return readMilliseconds >= PRE_RELOAD_NOTICE_MILLISECONDS
+    ? 'expected'
+    : 'allowed';
+}
+
+/**
+ * Whether a row that samples the notice must have seen it: the notice, shown after half a second of the read, has been
+ * up for longer than the sampler's largest gap between two readings, and for at least a second, which is the floor of
+ * that gap: a pause of 100 ms plus a read of the page, which a loaded runner lengthens.
+ */
+export function preReloadNoticeSampled(
+  readMilliseconds: number,
+  largestGapMilliseconds = 0,
 ): boolean {
   return (
-    platform === 'win32' &&
+    readMilliseconds - PRE_RELOAD_NOTICE_MILLISECONDS >=
+    Math.max(PRE_RELOAD_NOTICE_SAMPLED_MILLISECONDS, largestGapMilliseconds)
+  );
+}
+
+/** The largest gap between two consecutive times of `takenAt`, in milliseconds; none of a run with fewer than two. */
+export function largestGapOf(takenAt: readonly number[]): number {
+  return takenAt.reduce(
+    (largest, time, index) =>
+      index === 0
+        ? largest
+        : Math.max(largest, time - (takenAt[index - 1] ?? time)),
+    0,
+  );
+}
+
+/** The length of the last read of the configuration the log lines say (`Reading configuration: <n> ms`), or none. */
+export function readMillisecondsOf(
+  lines: readonly string[],
+): number | undefined {
+  const reads = lines.flatMap(line => {
+    const matched = /^Reading configuration: (\d+) ms$/u.exec(line);
+    return matched?.[1] === undefined ? [] : [Number(matched[1])];
+  });
+  return reads.at(-1);
+}
+
+/**
+ * The platform's Back keybinding of the quick input, as the pinned bundle registers `workbench.action.quickInputBack`
+ * (card #3484's decode against its KeyMod and KeyCode tables): Alt+LeftArrow on win32, Ctrl+- on macOS, and
+ * Ctrl+Alt+- on Linux. The label the title bar writes, and the chord's stroke in the protocol's terms.
+ */
+export function backKeybinding(platform: string = process.platform): {
+  label: string;
+  key: string;
+  code: string;
+  windowsVirtualKeyCode: number;
+  modifiers: 'ALT' | 'ALT_AND_CONTROL' | 'CONTROL';
+} {
+  if (platform === 'win32') {
+    return {
+      label: 'Back (Alt+LeftArrow)',
+      key: 'ArrowLeft',
+      code: 'ArrowLeft',
+      windowsVirtualKeyCode: 37,
+      modifiers: 'ALT',
+    };
+  }
+  if (platform === 'darwin') {
+    return {
+      label: 'Back (⌃-)',
+      key: '-',
+      code: 'Minus',
+      windowsVirtualKeyCode: 189,
+      modifiers: 'CONTROL',
+    };
+  }
+  return {
+    label: 'Back (Ctrl+Alt+-)',
+    key: '-',
+    code: 'Minus',
+    windowsVirtualKeyCode: 189,
+    modifiers: 'ALT_AND_CONTROL',
+  };
+}
+
+/** The label core writes on the quick input's Back button in the title bar: the platform's form of the keybinding. */
+export function backLabel(platform: string = process.platform): string {
+  return backKeybinding(platform).label;
+}
+
+/**
+ * Whether `toast` is the notice of the checks before a reload (S283) as the product shows it: a Cancel and an endless
+ * bar. Whether the notice is a fault is what {@link preReloadNoticeFor} says of the read.
+ */
+export function isPreReloadNotice(toast: {
+  message: string;
+  buttons: readonly string[];
+  progress?: string;
+}): boolean {
+  return (
     toast.message === 'Reading Dev Container Configuration (show log)' &&
     toast.buttons.length === 1 &&
     toast.buttons[0] === 'Cancel' &&
@@ -53,6 +176,20 @@ export function engineSuffix(
   return platform === 'win32' && address?.startsWith('tcp://') === true
     ? ` @ ${address}`
     : '';
+}
+
+/**
+ * The `Source` of a bind mount of `folder` as the run's engine reports it: on Windows the distro's `/mnt/<drive>/…`
+ * path of the folder's long form (what the engine stand-in rewrites it to), elsewhere the folder as written.
+ */
+export function engineMountSourceOf(
+  folder: string,
+  platform: string = process.platform,
+  longPathOf: (source: string) => string = longPath,
+): string {
+  return platform === 'win32'
+    ? (distroPathOf(folder, longPathOf) ?? folder)
+    : folder;
 }
 
 /**
@@ -101,4 +238,33 @@ export function folderUriOf(
   return platform === 'win32'
     ? `file:///${editorFolderOf(folder).replaceAll('\\', '/')}`
     : `file://${folder}`;
+}
+
+/** The rows the Details view adds under a bind mount on `platform`: the I/O performance hint where the Windows-side CLI runs the engine (F-0708), none elsewhere. */
+export function ioPerformanceRows(
+  platform: string = process.platform,
+): string[] {
+  return platform === 'win32'
+    ? ['3 I/O performance: reduced by bridging OSes']
+    : [];
+}
+
+/**
+ * The placeholder of core's Open Recent picker, as the platform's core writes it [oss]
+ * (src/vs/workbench/browser/actions/windowActions.ts, the openRecent pick): macOS names the Cmd-key and the
+ * Option-key, the other platforms the Ctrl-key and the Alt-key (card #3487).
+ */
+export function recentPlaceholder(platform: string = process.platform): string {
+  return platform === 'darwin'
+    ? 'Select to open (hold Cmd-key to force new window or Option-key for same window)'
+    : 'Select to open (hold Ctrl-key to force new window or Alt-key for same window)';
+}
+
+/**
+ * Whether the dev container CLI syncs the container account to the host's user and group ids on `platform`: it does on
+ * Linux only (CLI 0.89.0 returns no sync on any other platform but macOS with its option, which the suites do not set),
+ * so elsewhere the account keeps the ids the image gave it and no `-uid` image is made.
+ */
+export function userIdSyncs(platform: string = process.platform): boolean {
+  return platform === 'linux';
 }

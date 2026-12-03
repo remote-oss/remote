@@ -608,14 +608,39 @@ describe('Reopen in Container', () => {
         [
           `progress shown ${START}`,
           'handOver',
-          'leave',
           'progress closed',
+          'leave',
           'handOver',
           'open',
         ],
         [2000, 500],
       ],
     );
+  });
+
+  it('F-0408 5.0 step 2, BR-13, AC-6: the progress closes when the reading ends, while the engine has not answered yet and nothing has opened', async () => {
+    const state = setup();
+    const reading = pendingOf<undefined>();
+    const engine = pendingOf<undefined>();
+    state.waitOnRead = reading.promise;
+    state.waitOnEngine = engine.promise;
+    const {ports} = portsOf(state);
+    const running = handlerOf(ports)();
+    await settled();
+    state.timers[1]?.callback();
+    reading.resolve(undefined);
+    await settled();
+    const whileAsked = [
+      [...state.calls].includes('pinnedEngine'),
+      [...state.order],
+    ];
+    engine.resolve(undefined);
+    await running;
+    await settled();
+    deepStrictEqual(whileAsked, [
+      true,
+      [`progress shown ${START}`, 'handOver', 'progress closed'],
+    ]);
   });
 
   it('F-0408 AC-7: Cancel on the progress ends Reopen with no reload, no other notification and a line in the log', async () => {

@@ -25,6 +25,7 @@ import {
   withRunTokens,
   type Launch,
 } from './acceptance-launches.ts';
+import {withBrowserStandIn} from './browser-stand-in.ts';
 import {productFileOf} from './acceptance-cli-editor.ts';
 import {resolveBinary} from './repository.ts';
 import {windowNameOf} from '../tests/acceptance/window-agent/src/window-name.ts';
@@ -477,6 +478,19 @@ export function plainTestsOf(
       measuresDisplay
         ? path.join(root, 'tools', 'acceptance-display-reporter.ts')
         : path.join(root, 'tools', 'acceptance-file-times.ts'),
+      // A failed row of a Dev Containers launch closes the windows it opened, so that its failure cannot cascade.
+      ...(launch.suite.startsWith('containers')
+        ? [
+            '--require',
+            path.join(
+              root,
+              'tests',
+              'acceptance',
+              'windows',
+              'failed-row-hooks.ts',
+            ),
+          ]
+        : []),
       ...(launch.kind === 'plain' && launch.files !== undefined
         ? launch.files
         : ['*.test.ts']
@@ -754,8 +768,12 @@ export async function runPlainLaunch(
   steps: PlainSteps,
 ): Promise<{exitCode: number; output: string}> {
   const files = launchFiles(session.runFolder, launch.label);
-  const launchEnvironment = withRunTokens(
-    withHarnessBases(launch.environment, session.environment),
+  const launchEnvironment = withBrowserStandIn(
+    withRunTokens(
+      withHarnessBases(launch.environment, session.environment),
+      session.runFolder,
+      session.environment.PATH ?? '',
+    ),
     session.runFolder,
     session.environment.PATH ?? '',
   );

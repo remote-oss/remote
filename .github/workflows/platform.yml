@@ -27,11 +27,11 @@ on:
       windows-launches:
         description: The launches of the Windows jobs, joined by commas, in groups separated by semicolons with one job per group; none skips them
         type: string
-        default: local,remote,wsl,windows-host;containers-a;containers-b;containers-trust;containers-wsl
+        default: local,remote,wsl,windows-host;containers-a;containers-b;containers-trust;containers-wsl;containers-desktop;containers-standdown,containers-no-proposals,containers-nodocker;containers-killed-35,containers-killed-43;containers-env-host,containers-env-ctx,containers-ssh-env-host;containers-ssh-noclient,containers-ssh-engine,ssh-containers;extensionpack,extensionpack-german,extensionpack-partial;containers-volume-trust,containers-config,containers-explorer;containers-context,containers-view;containers-volume;containers-ports,containers-features;containers-shutdown
       macos-launches:
         description: The launches of the macOS jobs, joined by commas, in groups separated by semicolons with one job per group; none skips them
         type: string
-        default: local,remote;containers-a;containers-b;containers-trust
+        default: local,remote;containers-a;containers-b;containers-trust;containers-standdown,containers-no-proposals,containers-nodocker;containers-killed-23,containers-killed-35,containers-killed-43;containers-env-host,containers-env-ctx,containers-ssh-env-host;containers-ssh-noclient,containers-ssh-engine,ssh-containers;extensionpack,extensionpack-german,extensionpack-partial;containers-volume-trust,containers-config,containers-explorer;containers-context,containers-view;containers-volume;containers-ports,containers-features;containers-shutdown
       platform-target:
         description: The measured minutes a job's part of a long launch aims at, a whole number from 10 to 120; empty takes the default (40)
         type: string
@@ -54,8 +54,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - id: groups
         env:
-          WINDOWS_TEXT: ${{ inputs.windows-launches || 'local,remote,wsl,windows-host;containers-a;containers-b;containers-trust;containers-wsl;containers-desktop' }}
-          MACOS_TEXT: ${{ inputs.macos-launches || 'local,remote;containers-a;containers-b;containers-trust' }}
+          WINDOWS_TEXT: ${{ inputs.windows-launches || 'local,remote,wsl,windows-host;containers-a;containers-b;containers-trust;containers-wsl;containers-desktop;containers-standdown,containers-no-proposals,containers-nodocker;containers-killed-35,containers-killed-43;containers-env-host,containers-env-ctx,containers-ssh-env-host;containers-ssh-noclient,containers-ssh-engine,ssh-containers;extensionpack,extensionpack-german,extensionpack-partial;containers-volume-trust,containers-config,containers-explorer;containers-context,containers-view;containers-volume;containers-ports,containers-features;containers-shutdown' }}
+          MACOS_TEXT: ${{ inputs.macos-launches || 'local,remote;containers-a;containers-b;containers-trust;containers-standdown,containers-no-proposals,containers-nodocker;containers-killed-23,containers-killed-35,containers-killed-43;containers-env-host,containers-env-ctx,containers-ssh-env-host;containers-ssh-noclient,containers-ssh-engine,ssh-containers;extensionpack,extensionpack-german,extensionpack-partial;containers-volume-trust,containers-config,containers-explorer;containers-context,containers-view;containers-volume;containers-ports,containers-features;containers-shutdown' }}
           PLATFORM_TARGET: ${{ inputs.platform-target }}
         run: |
           groups_of() { if [ "$1" = none ]; then echo '[]'; else node tools/acceptance-parts.ts --platform-groups "$1" "$PLATFORM_TARGET"; fi; }
@@ -342,15 +342,19 @@ jobs:
       - name: Docker for linux/x86_64 through colima
         timeout-minutes: 25
         run: |
-          brew install colima docker docker-buildx >/dev/null
+          brew install colima docker docker-buildx docker-compose >/dev/null
           mkdir -p ~/.docker && printf '{"cliPluginsExtraDirs": ["%s/lib/docker/cli-plugins"]}\n' "$(brew --prefix)" > ~/.docker/config.json
           mkdir -p /tmp/colima
           colima start --cpu 3 --memory 8 --mount "$HOME:w" --mount /tmp/colima:w
-          # the launches that bring a Docker configuration of their own (containers-trust, containers-context) do not see
-          # colima's context and fall back to the default socket, which is colima's here as it is the engine's on Linux
+          # The default socket is colima's here, as it is the engine's on Linux. colima makes its own context current,
+          # and the product names a context that isn't the default in the window's indicator ("… @ colima"), so the
+          # job goes back to the default context, which reaches the same engine (#3119).
           sudo ln -sf "$HOME/.colima/default/docker.sock" /var/run/docker.sock
-          docker --context default version --format '{{.Server.Os}}/{{.Server.Arch}} {{.Server.Version}}'
+          docker context use default
+          docker version --format '{{.Server.Os}}/{{.Server.Arch}} {{.Server.Version}}'
           docker buildx version
+          docker compose version
+          docker-compose version
       - name: The launches
         run: pnpm test:acceptance:vscodium --launches "$LAUNCHES"
       - if: always()

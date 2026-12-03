@@ -1,5 +1,9 @@
 # Changelog
 
+## Next release
+
+- **New setting `remote.serverDownloadRedirectHosts`:** list extra hosts that a VS Code Server download may be redirected to, in your user settings, instead of editing the editor's `product.json`.
+
 ## 0.1.0
 
 ### What's in this release
@@ -57,3 +61,8 @@ stays on your machine; the files, terminals and extensions that need to run next
 - "Open Setting" in the dialog about the server's download source opens your user settings file at the setting.
 - In the container, the server keeps its connection token and log next to its `bin/` folder, as `.<commit>.token` and
   `.<commit>.log`. Only its owner can read the token file.
+- On the shared `vscode` volume, only root can change the server's folders, and a server runs only from an install that
+  root made and sealed. Anything else found there is moved aside and installed again. A container that can't run
+  commands as root installs the server in your own folder instead.
+- An extension package from the shared volume's cache is installed only after its copy matches the checksum the gallery
+  publishes. Otherwise the extension is installed from the gallery.

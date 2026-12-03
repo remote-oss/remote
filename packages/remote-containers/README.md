@@ -23,12 +23,43 @@ This extension is under development; its features arrive in coming releases.
 ## Get started
 
 1. Make sure Docker is installed and that the `docker` command works for your user.
-2. Install the extension, and add its id, `remote-oss.remote-containers`, to `enable-proposed-api` in the editor's
-   `argv.json`.
+2. Install the extension, and let the editor enable the proposed APIs it uses: add its id,
+   `remote-oss.remote-containers`, to `enable-proposed-api` in the editor's `argv.json` (see
+   [The proposed API](#the-proposed-api)), then quit the editor and start it again.
 3. Open a folder that has a `devcontainer.json` and run **Dev Containers: Reopen in Container** from the Command Palette.
 
 [The guide](../../docs/remote-containers/README.md) walks through each of these steps, with the editors it supports and
 where to get the extension.
+
+## The proposed API
+
+Dev Containers uses editor APIs that the editor enables only for the extensions you name. Until you name it, the editor
+starts without them and Dev Containers cannot open a window in a container: a notice says "Dev Containers needs proposed
+VS Code APIs that ... has not enabled for it", with a **Configure Runtime Arguments** button that opens the right
+`argv.json` and a **Not Now** button. Add the extension's id to `enable-proposed-api` there, keeping any entries that are
+already in the list:
+
+```json
+{
+  "enable-proposed-api": [
+    "remote-oss.remote-containers"
+  ]
+}
+```
+
+Then quit the editor completely and start it again: reloading a window is not enough, because the editor reads
+`argv.json` only when it starts. If you use [Remote - SSH](../remote-ssh#readme) too, its ids go in the same list; the
+notice names every extension of this family that still needs it.
+
+Each editor keeps its own `argv.json`, in its data folder under your home folder (`%USERPROFILE%` on Windows):
+
+| Editor | The file |
+|---|---|
+| VS Code | `~/.vscode/argv.json` |
+| VS Code Insiders | `~/.vscode-insiders/argv.json` |
+| VSCodium | `~/.vscode-oss/argv.json` |
+| VSCodium Insiders | `~/.vscodium-insiders/argv.json` |
+
 
 ## Requirements
 
@@ -58,8 +89,9 @@ this section.
 ## Good to know
 
 - Dev Containers collects no telemetry.
-- If another Dev Containers extension is enabled, this one steps aside and tells you so, because both use the same
-  commands, settings and remote connections. Disable one of the two and reload the window.
+- If another publisher's Dev Containers extension is enabled, this one steps aside and tells you so, because both use
+  the same commands, settings and remote connections. Disable the other one and reload the window. This extension does
+  not look for an extension of any other name.
 - A container runs the code it holds. Clone only repositories whose authors you trust, and attach only to containers
   whose image and contents you trust. The guide explains
   [what cloning runs](../../docs/remote-containers/README.md#only-clone-what-you-trust) and

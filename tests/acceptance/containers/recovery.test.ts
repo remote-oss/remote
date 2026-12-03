@@ -194,6 +194,29 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     );
   });
 
+  it('F-0410 AC-5 (named): a window whose container started before its onCreateCommand failed keeps the container’s name in the title and the disconnected indicator after More Actions...', async () => {
+    const folder = folderOf('recover-named', {
+      name: 'Named Fail',
+      onCreateCommand: 'exit 1',
+    });
+    const {name} = await failed(folder);
+    await answerDialog(name, 'More Actions...');
+    await waitForQuickPick(name, 30_000);
+    await pressEscape(name);
+    deepStrictEqual(
+      {
+        title: await windowTitle(name),
+        indicator: (await statusItem(name, 'status.host')).text,
+        containers: (await devContainersOf(folder)).length,
+      },
+      {
+        title: '[recover-named [Dev Container: Named Fail]]',
+        indicator: 'Disconnected from Dev Container: Named Fail',
+        containers: 1,
+      },
+    );
+  });
+
   it('F-0410 AC-11 (r2): a bind mount whose source is missing shows the mount detail, and leaves no container', async () => {
     const folder = folderOf('recover-mount', {
       mounts: [
