@@ -118,18 +118,31 @@ describe('The views of attached containers (card containers-165, #2032)', functi
     }
   });
 
-  it('F-0901 AC-33 (c165-folder): when a folder is opened in the attached window the row moves from Other Containers to Dev Containers in another window, with the same label and actions', async () => {
+  it('F-0901 AC-33 (c165-folder): when a folder is opened in the zero-folder attached window the row moves from Other Containers to Dev Containers in another window, with the same label, icon, tooltip, actions and menu', async () => {
     const name = 'c165-folder';
     try {
       await listed(name, 'folder');
-      await inWindow('local', 'workbench.view.remote');
+      const attached = await attachedWindow(name);
+      windows.push(attached);
+      async function appearance(): Promise<unknown[]> {
+        const shownRow = (
+          await rowsWhen('local', shown =>
+            shown.some(each => each.label === imageLabel()),
+          )
+        ).find(each => each.label === imageLabel());
+        return [
+          shownRow?.label,
+          shownRow?.icon,
+          shownRow?.ariaLabel,
+          await rowInlineActions('local', VIEW, imageLabel()),
+          await menuOf(imageLabel()),
+        ];
+      }
       const before = await rowsWhen('local', shown =>
         shown.some(each => each.label === imageLabel()),
       );
-      const beforeInline = await rowInlineActions('local', VIEW, imageLabel());
-      openingFolder(name, '/tmp');
-      files.push(attachFileOf(name));
-      windows.push(await attachedWindow(name));
+      const beforeAppearance = await appearance();
+      await inWindow(attached, 'acceptance.agent.addFolder', '/tmp');
       const after = await rowsWhen('local', shown =>
         underDevContainers(shown, imageLabel()),
       );
@@ -137,10 +150,9 @@ describe('The views of attached containers (card containers-165, #2032)', functi
         [
           underDevContainers(before, imageLabel()),
           underDevContainers(after, imageLabel()),
-          after.find(each => each.label === imageLabel())?.description,
-          await rowInlineActions('local', VIEW, imageLabel()),
+          await appearance(),
         ],
-        [false, true, name, beforeInline],
+        [false, true, beforeAppearance],
       );
     } finally {
       await removeGroup('folder');
