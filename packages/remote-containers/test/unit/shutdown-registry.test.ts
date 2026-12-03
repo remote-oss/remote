@@ -698,9 +698,9 @@ describe('the shutdown registry (card containers-68)', () => {
     deepStrictEqual(
       [reads, runs, logs],
       [
-        ['10s inspect -f {{.State.Status}} c0ffee'],
+        [`10s inspect -f {{.State.Status}} ${COFFEE_ID}`],
         [],
-        ['container c0ffee is paused and stays as it is'],
+        [`container ${COFFEE_ID} is paused and stays as it is`],
       ],
     );
   });
@@ -714,7 +714,10 @@ describe('the shutdown registry (card containers-68)', () => {
     await advance(CHECK_MILLISECONDS);
     deepStrictEqual(
       [reads, runs],
-      [['10s inspect -f {{.State.Status}} c0ffee'], ['10s stop c0ffee']],
+      [
+        [`10s inspect -f {{.State.Status}} ${COFFEE_ID}`],
+        [`10s stop ${COFFEE_ID}`],
+      ],
     );
   });
 
@@ -757,7 +760,7 @@ describe('the shutdown registry (card containers-68)', () => {
           '0s connection b failed; it no longer counts, and its end still owes its check',
         ),
       ],
-      [['10s stop c0ffee'], true],
+      [[`10s stop ${COFFEE_ID}`], true],
     );
   });
 
@@ -769,7 +772,7 @@ describe('the shutdown registry (card containers-68)', () => {
     const whileOpen = [...runs];
     registry.leasesChanged([]);
     await advance(CHECK_MILLISECONDS);
-    deepStrictEqual([whileOpen, runs], [[], ['50s stop c0ffee']]);
+    deepStrictEqual([whileOpen, runs], [[], [`50s stop ${COFFEE_ID}`]]);
   });
 
   it('F-0417 BR-5 (#3779): a connection whose connect failed does not hold the container for another connection’s check', async () => {
@@ -779,7 +782,7 @@ describe('the shutdown registry (card containers-68)', () => {
     registry.fail({type: 'failed', connectionId: 'b'});
     registry.leasesChanged([2]);
     await advance(CHECK_MILLISECONDS);
-    deepStrictEqual(runs, ['10s stop c0ffee']);
+    deepStrictEqual(runs, [`10s stop ${COFFEE_ID}`]);
   });
 
   it('F-0417 BR-3: drain resolves only when every pending check and lookup is done', async () => {
@@ -930,22 +933,22 @@ describe('the shutdown registry, the Compose stop (card containers-144)', () => 
   it('F-0417 BR-7a, AC-73 (#3779): of a project whose db is paused, the check kills app and leaves db paused', async () => {
     const world = project(APP_AND_DB);
     const {registry, advance, runs, reads, logs} = scene(argv =>
-      argv[0] === 'inspect' && argv[3] === 'd1'
+      argv[0] === 'inspect' && argv[3] === DB_ID
         ? {status: 0, stdout: 'paused\n'}
         : world.answer(argv),
     );
-    composeConnect(registry, 1, 'a', ['app', 'db'], {containerId: 'a1'});
+    composeConnect(registry, 1, 'a', ['app', 'db'], {containerId: APP_ID});
     registry.leasesChanged([]);
     await advance(CHECK_MILLISECONDS);
     deepStrictEqual(
       [runs.slice(1), reads, logs, world.running()],
       [
-        ['10s kill a1'],
+        [`10s kill ${APP_ID}`],
         [
-          '10s inspect -f {{.State.Status}} a1',
-          '10s inspect -f {{.State.Status}} d1',
+          `10s inspect -f {{.State.Status}} ${APP_ID}`,
+          `10s inspect -f {{.State.Status}} ${DB_ID}`,
         ],
-        ['container d1 is paused and stays as it is'],
+        [`container ${DB_ID} is paused and stays as it is`],
         ['db'],
       ],
     );
