@@ -92,11 +92,3 @@ New Dev Container..., Open Container Configuration File, Try a Dev Container Sam
 Container Volume..., Clone GitHub Pull Request in Container Volume..., running the Docker commands through WSL
 (`dev.containers.executeInWSL`), Wayland socket forwarding, Apple containers, and, in the Dev Containers view, Attach in
 Current/New Window with the attached folders' history and Remove Recent Folder.
-
-### How it was tested
-
-- 0.1.0 was built from `bcfa0916` and published before its Windows and macOS test runs were green.
-- **Linux:** the full acceptance suite passes.
-- **Windows and macOS:** both ran with known failures. Most are in the test harness, not in the extension.
-- **Not covered by the hosted test machines:** Docker Desktop (macOS was tested with colima), podman on Windows and
-  macOS, Apple's container tool, and the system's native folder pickers.
