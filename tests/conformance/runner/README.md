@@ -119,6 +119,19 @@ ENCODE_EXTENSION=/path/to/your-extension.vsix bin/conformance run --feature F-02
   record the editor keeps for `reimplementation.extension_id`) before the editor starts, and a result names their keys
   (`global_state`). A `wait` that sees a dialog holding the `dialog` text fails the case at once, as a setup error: the
   entries did not take. A missing or malformed file stops the run before any case, with exit status 2.
+- **A decision on one case.** `CASE_RULES` in the package's `rules.json` lists rules, each for one case and with a
+  `why` that points to something a reader can open: an acceptance criterion (`F-nnnn AC-n`), a ruling id (`R-n`), a
+  comment id (`issuecomment-n`, or `comment n`) or a decisions commit (`decisions <hex>`); a date alone names none. An
+  entry without one stops the run before any case, with exit status 2. An `equivalent` rule
+  (`{case, rule, path, reference, ours, why}`) applies before the comparison: where the case's expect holds exactly
+  `reference` at `path` (written as a difference line writes it, `/<observe id>/<key>...`) and your build showed
+  exactly `ours` there, the value is read as the reference's. An `alternative` rule
+  (`{case, rule, step, dialog, verdict, why}`) applies to a failure at `step` whose observation holds exactly one
+  dialog containing `dialog`, with the run's `${NAME}` values filled in. The case then passes with `alternative` set to
+  the verdict, and its later steps are not compared. A result names each rule applied to it (`case_rules`).
+  `summary.json` lists the equivalences and the alternatives apart from the plain passes, and lists the rules no case
+  applied (`unused_rules`). A rule whose `why` names nothing, or any other shape, stops the run before any case, with
+  exit status 2. The values are English texts, so a case with a `locale` other than `en` gets no rule.
 - **Command lines are not compared.** Any command line shown on screen is replaced by `<docker command>`
   (`redact.py`). A case asserts the message around it and that a command is named, never the command's construction.
 
