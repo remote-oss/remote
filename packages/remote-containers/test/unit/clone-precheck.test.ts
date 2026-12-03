@@ -11,6 +11,7 @@ import {classifyClonePrompt} from '../../src/volumes/git-prompts.ts';
 import {precheck} from '../../src/volumes/precheck.ts';
 
 const PLACES = {
+  platform: 'linux',
   endpoint: '/run/askpass.sock',
   runtimeFolder: '/run',
   runtime: '/editor/node',

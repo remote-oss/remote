@@ -1539,6 +1539,7 @@ export async function activate(
           files: nodeLauncherFiles,
           scheduler: {setTimer: nodeTimer},
           places: {
+            platform: process.platform,
             endpoint: askpassEndpointPath(
               process.platform,
               folder,

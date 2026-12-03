@@ -32,11 +32,18 @@ export function askpassEndpointPath(
     : path.posix.join(runtimeFolder, `${name}.sock`);
 }
 
-/** The launcher for a script text: 16 hex digits of its digest, so that equal launchers are one file. */
-export function launcherPath(runtimeFolder: string, text: string): string {
+/**
+ * The launcher for a script text: 16 hex digits of its digest, so that equal launchers are one file; on Windows with the
+ * extension that makes it a program the system can start.
+ */
+export function launcherPath(
+  platform: string,
+  runtimeFolder: string,
+  text: string,
+): string {
   return path.join(
     runtimeFolder,
     LAUNCHER_FOLDER,
-    `rh-askpass-${digestOf(text)}`,
+    `rh-askpass-${digestOf(text)}${platform === 'win32' ? '.cmd' : ''}`,
   );
 }
