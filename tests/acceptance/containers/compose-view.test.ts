@@ -136,7 +136,7 @@ describe('a Docker Compose dev container in the Dev Containers view (card contai
     );
   });
 
-  it('F-0901 AC-37 (c165-compose-actions): the running Compose parent offers Remove Container inline, and once its container is exited its menu and inline actions offer Start Container and never Open in Container or Close Workspace', async () => {
+  it('F-0901 AC-37 (c165-compose-actions): the running Compose parent offers Remove Container inline, and once its container is exited its menu offers Start Container first with the container actions only, never Open in Container or Close Workspace, and its inline action is Remove Container', async () => {
     const label = 'c165-compose-actions';
     const folder = composeFolder({
       name: label,
@@ -162,7 +162,20 @@ describe('a Docker Compose dev container in the Dev Containers view (card contai
     );
     const exitedMenu = await menuOf('local', VIEW, label, PARENT);
     const exitedInline = await rowInlineActions('local', VIEW, label, PARENT);
-    deepStrictEqual([runningInline, exitedMenu, exitedInline], []);
+    deepStrictEqual(
+      [runningInline, exitedMenu, exitedInline],
+      [
+        ['Remove Container'],
+        [
+          'Start Container',
+          'Show Details',
+          'Inspect',
+          'Show Container Log',
+          'Remove Container',
+        ],
+        ['Remove Container'],
+      ],
+    );
   });
 
   it('F-0902 AC-31 (c146-removal): Stop Container and Remove Container act on the primary container alone; their dialogs name no other service, and the other service keeps running', async () => {
