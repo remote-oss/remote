@@ -24,6 +24,7 @@ import {
   startRunRegistry,
   SYSTEM_CLOCK,
 } from './acceptance-registry.ts';
+import {type RunCluster, startRunCluster} from './acceptance-kubernetes.ts';
 import {
   MINIROOTFS,
   prepareRunDistros,
@@ -140,6 +141,12 @@ import {
   UNREACHABLE_GALLERY,
   withRunTokens,
 } from './acceptance-launches.ts';
+import {
+  browsersStartedIn,
+  processListingCommand,
+  withBrowserStandIn,
+  writeBrowserStandIn,
+} from './browser-stand-in.ts';
 import {
   editorArguments,
   editorLogsEnvironment,
@@ -414,6 +421,12 @@ export interface HarnessDependencies {
   startAgent: (socket: string) => Started;
   /** Starts the run's registry for a launch that asks for one; the VSCodium run only. */
   startRegistry: (runId: string) => Promise<RunRegistry>;
+  /** Starts the run's Kubernetes cluster for a launch that asks for one, its pod on the run's dev container image. */
+  startCluster: (
+    runId: string,
+    runFolder: string,
+    image: string | undefined,
+  ) => Promise<RunCluster>;
   /** Imports the run's own WSL distros for a launch that asks for them, on a Windows client only. */
   prepareWslDistros: (
     runId: string,
@@ -1340,6 +1353,9 @@ async function prepare(
       base,
     );
     started.push(baseHost.container);
+    for (const line of baseHost.aptFetchLines) {
+      console.log(`acceptance: host ${base}: ${line}`);
+    }
     baseHosts[base] = baseHost.container;
     const baseConfig = sshConfigOf(runFolder, base);
     writeFileSync(
@@ -1495,6 +1511,14 @@ async function prepare(
     : undefined;
   if (registry !== undefined) {
     stops.push(() => registry.stop());
+  }
+  const cluster = chosen.some(launch => launch.kubernetes === true)
+    ? await step('the Kubernetes cluster', () =>
+        dependencies.startCluster(runId, runFolder, devContainerImage),
+      )
+    : undefined;
+  if (cluster !== undefined) {
+    stops.push(() => cluster.stop());
   }
   const wslDistros = chosen.some(launch => launch.wslDistros === true)
     ? await step('the WSL distributions', () =>
@@ -1976,6 +2000,8 @@ export async function runAcceptance(
   const runFolder = mkdtempSync(
     path.join(runFolderBase(), `acceptance-${runId}-`),
   );
+  // No launch may reach the runner's real browser: its PATH starts with the recording one (#3545).
+  writeBrowserStandIn(runFolder);
   const started: string[] = [];
   const stops: Array<() => Promise<void>> = [];
   const startedSeconds = Date.now() / 1000;
@@ -2081,7 +2107,18 @@ export async function runAcceptance(
         knownRedsJudge(root, runFolder, process.env),
       )),
     );
-    exitCode = exitCodes.find(code => code !== 0) ?? 0;
+    const listing = processListingCommand(process.platform);
+    const browsers = browsersStartedIn(
+      dependencies.command(listing.program, listing.programArguments).stdout,
+      Date.now() / 1000 - startedSeconds,
+    );
+    if (browsers.length > 0) {
+      console.error(
+        `acceptance: a real browser started during the run, so a link reached it past the recording one: ${browsers.join(', ')}`,
+      );
+    }
+    exitCode =
+      exitCodes.find(code => code !== 0) ?? (browsers.length > 0 ? 1 : 0);
   } catch (error) {
     console.error(`acceptance: ${failureText(error)}`);
     exitCode = 1;
@@ -2187,7 +2224,11 @@ export function acceptanceConfiguration(
     launchArgs: editorArguments(runFolder),
     env: {
       ...environment,
-      ...editorLogsEnvironment(stateFolderOf(runFolder, 'runner'), undefined),
+      ...editorLogsEnvironment(
+        stateFolderOf(runFolder, 'runner'),
+        undefined,
+        userDataFolderOf(runFolder),
+      ),
       HARNESS_USER_DATA: userDataFolderOf(runFolder),
     },
     mocha: {ui: 'bdd', timeout: 60_000},
@@ -2205,8 +2246,8 @@ export function vscodiumConfiguration(
   const files = launchFiles(runFolder, launch.label);
   const acceptance = path.join(root, 'tests', 'acceptance');
   const runner = path.join(acceptance, launch.runner);
-  const launchEnvironment = withRunTokens(
-    launch.environment,
+  const launchEnvironment = withBrowserStandIn(
+    withRunTokens(launch.environment, runFolder, environment.PATH ?? ''),
     runFolder,
     environment.PATH ?? '',
   );
@@ -2215,6 +2256,7 @@ export function vscodiumConfiguration(
     ...editorLogsEnvironment(
       stateFolderOf(runFolder, launch.label),
       launchEnvironment,
+      userDataFolderOf(runFolder, launch),
     ),
     REMOTE_OSS_ACCEPTANCE_LOG: files.logFile,
     REMOTE_OSS_ACCEPTANCE_WINDOWS: path.join(
@@ -3172,6 +3214,19 @@ if (isMainModule(import.meta.url)) {
           ),
         startRegistry: runId =>
           startRunRegistry(runCommand, SYSTEM_CLOCK, runId),
+        startCluster: (runId, runFolder, image) =>
+          startRunCluster(runCommand, downloadWithRetry, {
+            runId,
+            runFolder,
+            cacheFolder: path.join(
+              REPOSITORY_ROOT,
+              '.vscode-test',
+              'downloads',
+              'kubernetes',
+            ),
+            image,
+            machine: `${process.platform}-${process.arch}`,
+          }),
         prepareTemplates: (root, runFolder, address, devContainerImage) =>
           prepareRunTemplates(
             runCommand,

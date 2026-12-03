@@ -335,7 +335,7 @@ describe('the pack’s package (card pack-01)', () => {
     );
   });
 
-  it('F-9002 AC-7 (words): the readme says by display name that one Remote Development pack is to be used, not two, that the family’s extensions stay inactive with one warning each next to extensions with the same identifiers, and that an extension pack or an extension that lists another publisher’s Remote Development extensions installs those; the readme, the description and the keywords hold no other publisher’s name or extension id, no word of the reference’s origin, no affiliation or trademark notice and no claim to copy or replace Microsoft’s extensions', () => {
+  it('F-9002 AC-7 (words): the readme says by display name that one Remote Development pack is to be used, not two, that Dev Containers, Remote - SSH and Remote Explorer stay inactive with one warning each next to another publisher’s extension of the same name and that no other name is detected, and that an extension pack or an extension that lists another publisher’s Remote Development extensions installs those; the readme, the description and the keywords hold no other publisher’s name or extension id, no word of the reference’s origin, no affiliation or trademark notice and no claim to copy or replace Microsoft’s extensions', () => {
     const everything = [
       readme(),
       tableOf().description,
@@ -347,7 +347,7 @@ describe('the pack’s package (card pack-01)', () => {
           'Install one Remote Development pack, not two.',
         ),
         flat(readme()).includes(
-          "Running Dev Containers, Remote - SSH, Remote Explorer or Remote - SSH: Editing Configuration Files next to another publisher's extensions with the same identifiers isn't supported: this family's extensions stand down there, staying inactive with one warning each.",
+          "Running Dev Containers, Remote - SSH, Remote Explorer or Remote - SSH: Editing Configuration Files next to another publisher's extensions with the same identifiers isn't supported. Dev Containers, Remote - SSH and Remote Explorer step aside, staying inactive with one warning each, when another publisher's extension of the same name is enabled; an extension of another name is not detected.",
         ),
         flat(readme()).includes(
           "An extension pack or an extension that lists another publisher's Remote Development extensions installs those, not this family's. Install this pack directly.",
@@ -421,13 +421,13 @@ describe('the pack’s package (card pack-01)', () => {
     );
   });
 
-  it('F-9002 AC-11, F-9901 AC-7, AC-13: the installation says what the pack installs, that running the family’s extensions next to another publisher’s with the same identifiers is unsupported and the family stands down there, that an extension pack or extension listing another publisher’s Remote Development extensions installs those and not the family’s, that a missing member is skipped, and that uninstalling removes the members; the readme says there is no telemetry and names no other publisher', () => {
+  it('F-9002 AC-11, F-9901 AC-7, AC-13: the installation says what the pack installs, that running the family’s extensions next to another publisher’s with the same identifiers is unsupported, that Dev Containers, Remote - SSH and Remote Explorer step aside for another publisher’s extension of the same name, that an extension pack or extension listing another publisher’s Remote Development extensions installs those and not the family’s, that a missing member is skipped, and that uninstalling removes the members; the readme says there is no telemetry and names no other publisher', () => {
     const installation = sectionOf('Installation');
     deepStrictEqual(
       [
         flat(installation).includes('Dev Containers and Remote - SSH'),
         flat(installation).includes(
-          "Running Dev Containers, Remote - SSH, Remote Explorer or Remote - SSH: Editing Configuration Files next to another publisher's extensions with the same identifiers isn't supported: this family's extensions stand down there, staying inactive with one warning each.",
+          "Running Dev Containers, Remote - SSH, Remote Explorer or Remote - SSH: Editing Configuration Files next to another publisher's extensions with the same identifiers isn't supported. Dev Containers, Remote - SSH and Remote Explorer step aside, staying inactive with one warning each, when another publisher's extension of the same name is enabled; an extension of another name is not detected.",
         ),
         flat(installation).includes(
           "An extension pack or an extension that lists another publisher's Remote Development extensions installs those, not this family's. Install this pack directly.",

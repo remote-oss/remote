@@ -102,6 +102,7 @@
         "containers-ssh-engine/*.test.ts",
         "containers-ssh-env-host/*.test.ts",
         "containers-ssh-noclient/*.test.ts",
+        "containers-k8s/*.test.ts",
         "containers-index/*.test.ts",
         "containers-volume/*.test.ts",
         "containers-config/*.test.ts",
@@ -143,6 +144,10 @@
       "entry": ["src/main.ts!", "test/**/*.test.ts"],
       "project": ["src/**/*.ts!", "test/**/*.ts"],
     },
+    "packages/tunnel-proxy": {
+      "entry": ["src/main.ts!", "test/**/*.test.ts"],
+      "project": ["src/**/*.ts!", "test/**/*.ts"],
+    },
     "packages/tunnel-relay": {
       "entry": ["src/main.ts!", "test/**/*.test.ts"],
       "project": ["src/**/*.ts!", "test/**/*.ts"],
@@ -175,6 +180,8 @@
     "xdotool",
     "xprop",
     "mkfifo",
+    // Windows' own program, which the write-access helper runs to deny a folder's writes.
+    "icacls",
     "pgrep",
     "pwsh",
     "reg",

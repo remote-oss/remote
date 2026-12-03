@@ -34,6 +34,7 @@ import {
   withRunTokens,
 } from './acceptance-launches.ts';
 import {chosenLaunches} from './acceptance.ts';
+import {browserFolderOf, withBrowserStandIn} from './browser-stand-in.ts';
 import {HOST_EPHEMERAL_RANGE} from './acceptance-run.ts';
 import {UPDATE_SERVICE_NAME} from './acceptance-downloads.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
@@ -215,6 +216,7 @@ const CONTAINERS_LAUNCHES = [
   'containers-ssh-engine',
   'containers-ssh-env-host',
   'containers-ssh-noclient',
+  'containers-k8s',
 ];
 
 describe('the launches of the VSCodium run', () => {
@@ -238,6 +240,75 @@ describe('the launches of the VSCodium run', () => {
         settingsOfLaunch(own)['terminal.integrated.gpuAcceleration'],
       ],
       [0, 'on'],
+    );
+  });
+
+  it('#3545: on macOS and Windows every launch has the recording browser named as the editor’s external browser, unless its own settings name another; on Linux none has the key', () => {
+    const launches = launchesOf(REPOSITORY_ROOT);
+    const first = launches[0];
+    if (first === undefined) {
+      throw new Error('the table has no launch');
+    }
+    const own: Launch = {
+      ...first,
+      settings: {'workbench.externalBrowser': 'chrome'},
+    };
+    deepStrictEqual(
+      [
+        launches.filter(
+          launch =>
+            settingsOfLaunch(launch, 'darwin')['workbench.externalBrowser'] !==
+              'acceptance-browser' &&
+            launch.settings?.['workbench.externalBrowser'] === undefined,
+        ).length,
+        settingsOfLaunch(own, 'darwin')['workbench.externalBrowser'],
+        launches.filter(
+          launch =>
+            settingsOfLaunch(launch, 'win32')['workbench.externalBrowser'] !==
+              'acceptance-browser' &&
+            launch.settings?.['workbench.externalBrowser'] === undefined,
+        ).length,
+        launches.filter(
+          launch =>
+            settingsOfLaunch(launch, 'linux')['workbench.externalBrowser'] !==
+            undefined,
+        ).length,
+      ],
+      [0, 'chrome', 0, 0],
+    );
+  });
+
+  it('#3545: a launch that puts folders of its own first on its PATH keeps them first, the recording browser after them and before the run’s search path', () => {
+    const search = '/usr/bin';
+    const folder = browserFolderOf('/run');
+    const launches = launchesOf(REPOSITORY_ROOT).filter(
+      launch => launch.environment?.PATH !== undefined,
+    );
+    const broken = launches.flatMap(launch => {
+      const own = withRunTokens(launch.environment, '/run', search)?.PATH ?? '';
+      const entries = own
+        .split(path.delimiter)
+        .filter(entry => entry !== search);
+      const made =
+        withBrowserStandIn(
+          withRunTokens(launch.environment, '/run', search),
+          '/run',
+          search,
+        ).PATH?.split(path.delimiter) ?? [];
+      const expected = entries.includes(folder)
+        ? entries
+        : [...entries, folder];
+      return made.slice(0, expected.length).join('|') === expected.join('|')
+        ? []
+        : [launch.label];
+    });
+    deepStrictEqual(
+      [
+        launches.length > 5,
+        launches.some(launch => launch.label === 'containers-ports'),
+        broken,
+      ],
+      [true, true, []],
     );
   });
 
@@ -654,6 +725,7 @@ describe('the launches of the VSCodium run', () => {
           'containers-ssh-engine',
           'containers-ssh-env-host',
           'containers-ssh-noclient',
+          'containers-k8s',
         ].map(label => [
           label,
           ['remote-oss.remote-containers'],
@@ -875,6 +947,7 @@ describe('the launches of the VSCodium run', () => {
           'containers-ssh-engine',
           'containers-ssh-env-host',
           'containers-ssh-noclient',
+          'containers-k8s',
         ].map(label => [label, label, shared, undefined, undefined]),
         [
           'containers-view',
@@ -968,6 +1041,15 @@ describe('the launches of the VSCodium run', () => {
         'genuine-accept-b',
         'containers-view',
       ],
+    );
+  });
+
+  it('#3773: only containers-k8s asks for the run’s Kubernetes cluster, and it needs the dev container image its pod runs', () => {
+    deepStrictEqual(
+      launches
+        .filter(launch => launch.kubernetes === true)
+        .map(launch => [launch.label, needsDevContainerImage(launch)]),
+      [['containers-k8s', true]],
     );
   });
 
@@ -2499,7 +2581,7 @@ describe('the platform cases (card coverage-12)', () => {
     );
   });
 
-  it('containers-72, containers-70, containers-80, tooling-92, #3172: containers-desktop puts Docker Desktop’s client directory first on the editor’s PATH, containers, containers-ports and containers-features put a recording xdg-open of the run’s folder first on the editor’s PATH, containers-features also trusts the run’s download host certificate, the two index launches name the catalogue address they fail on, the three killed launches name their cases, containers-context and containers-trust give the Docker configuration of their own, containers-config sets a host variable and an empty one for the references of coverage-112 and turns the harness’s echo relay on, containers-nodocker also a PATH with no docker, containers-ssh-engine also the run’s ssh first on its PATH, containers-ssh-env-host that and the SSH host’s address as DOCKER_HOST, and containers-ssh-noclient a PATH of docker alone, and no other containers launch sets an environment', () => {
+  it('containers-72, containers-70, containers-80, tooling-92, #3172: containers-desktop puts Docker Desktop’s client directory first on the editor’s PATH, containers, containers-ports and containers-features put a recording xdg-open of the run’s folder first on the editor’s PATH, containers-features also trusts the run’s download host certificate, the two index launches name the catalogue address they fail on, the three killed launches name their cases, containers-context and containers-trust give the Docker configuration of their own, containers-config sets a host variable and an empty one for the references of coverage-112 and turns the harness’s echo relay on, containers-nodocker also a PATH with no docker, containers-ssh-engine also the run’s ssh first on its PATH, containers-ssh-env-host that and the SSH host’s address as DOCKER_HOST, containers-ssh-noclient a PATH of docker alone, and containers-k8s (#3773) its cluster’s KUBECONFIG and the pinned kubectl first on its PATH, and no other containers launch sets an environment', () => {
     deepStrictEqual(
       launches
         .filter(launch => launch.label.startsWith('containers'))
@@ -2594,6 +2676,13 @@ describe('the platform cases (card coverage-12)', () => {
           {
             DOCKER_CONFIG: '<run>/docker-config',
             PATH: '<run>/docker-only-bin',
+          },
+        ],
+        [
+          'containers-k8s',
+          {
+            KUBECONFIG: '<run>/kubernetes/kubeconfig',
+            PATH: '<run>/kubernetes/bin:<path>',
           },
         ],
       ],
