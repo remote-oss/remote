@@ -287,7 +287,7 @@ function rowOf(container: ListedContainer, input: TargetsInput): TargetRow {
       ? ['activeFolder']
       : []),
     ...(configured ? ['configuration'] : []),
-    ...(devContainer || folderRows.length > 0 ? [] : ['attach']),
+    ...(devContainer ? [] : ['attach']),
     ...actionTokensOf(state, own, configured && !compose),
   ];
   return {
