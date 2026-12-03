@@ -1,5 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
-import {mkdirSync} from 'node:fs';
+import {mkdirSync, symlinkSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {
   closeWindow,
@@ -29,6 +29,7 @@ import {
 import {
   answerDialog,
   answerFolderDialog,
+  chooseQuickPickItem,
   dialogOf,
   notificationCentre,
   notifications,
@@ -70,14 +71,33 @@ function startedAtOf(container: string): Promise<string> {
   return docker('inspect', '-f', '{{.State.StartedAt}}', container);
 }
 
+/** The labels of the exact tier: the folder and its configuration file. */
+function exactLabels(folder: string): string[] {
+  return [
+    `devcontainer.local_folder=${folder}`,
+    `devcontainer.config_file=${path.join(folder, '.devcontainer', 'devcontainer.json')}`,
+  ];
+}
+
+/** The label of the folder alone, which the lowest tier carries. */
+function folderLabels(folder: string): string[] {
+  return [`devcontainer.local_folder=${folder}`];
+}
+
+/** The labels of a container made by a release before the `devcontainer.*` labels. */
+function legacyLabels(folder: string): string[] {
+  return [`vsch.local.folder=${folder}`, 'vsch.quality=stable'];
+}
+
 /**
- * Makes, with Docker itself, a container of the run that carries the folder and configuration labels of `folder`, and
- * gives its name. It is left running, or stopped when `running` is false.
+ * Makes, with Docker itself, a container of the run that carries `labels`, the folder and configuration labels of
+ * `folder` by default, and gives its name. It is left running, or stopped when `running` is false.
  */
 async function labelled(
   folder: string,
   base: string,
   running: boolean,
+  labels: readonly string[] = exactLabels(folder),
 ): Promise<string> {
   const container = runScopedName(base);
   await docker(
@@ -86,10 +106,7 @@ async function labelled(
     '--name',
     container,
     ...runLabelArguments(),
-    '--label',
-    `devcontainer.local_folder=${folder}`,
-    '--label',
-    `devcontainer.config_file=${path.join(folder, '.devcontainer', 'devcontainer.json')}`,
+    ...labels.flatMap(label => ['--label', label]),
     '--volume',
     `${folder}:/workspaces/${path.basename(folder)}`,
     variable('HARNESS_DEVCONTAINER_IMAGE'),
@@ -557,6 +574,218 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
       await removeContainers(folder);
     }
   });
+  it('F-0409 AC-37 (c70-tiers): of exited containers of different tiers the legacy labels win over the exact pair and the exact pair over the folder label alone, whether the winner is older or newer; the losers stay exited and nothing is created', async () => {
+    const cases = [
+      {
+        name: 'legacy-older',
+        older: legacyLabels,
+        newer: exactLabels,
+        wins: 'older',
+        counted: 1,
+      },
+      {
+        name: 'legacy-newer',
+        older: exactLabels,
+        newer: legacyLabels,
+        wins: 'newer',
+        counted: 1,
+      },
+      {
+        name: 'exact-older',
+        older: exactLabels,
+        newer: folderLabels,
+        wins: 'older',
+        counted: 2,
+      },
+      {
+        name: 'exact-newer',
+        older: folderLabels,
+        newer: exactLabels,
+        wins: 'newer',
+        counted: 2,
+      },
+    ] as const;
+    const outcomes: Record<string, unknown> = {};
+    for (const each of cases) {
+      const base = `c70-tier-${each.name}`;
+      const folder = devContainerFolder(base, {
+        name: 'Tiers',
+        shutdownAction: 'none',
+      });
+      try {
+        const older = await labelled(
+          folder,
+          `${base}-older`,
+          false,
+          each.older(folder),
+        );
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        const newer = await labelled(
+          folder,
+          `${base}-newer`,
+          false,
+          each.newer(folder),
+        );
+        const [winner, loser] =
+          each.wins === 'older' ? [older, newer] : [newer, older];
+        const loserStarted = await startedAtOf(loser);
+        const name = await openFolderWindow(folder);
+        await reopenInContainer(name);
+        outcomes[each.name] = {
+          winner: await stateOf(winner),
+          loser: await stateOf(loser),
+          loserUntouched: (await startedAtOf(loser)) === loserStarted,
+          countedForFolder: (await devContainersOf(folder)).length,
+        };
+        await closeWindow(name);
+      } finally {
+        await removeContainers(folder);
+      }
+    }
+    function expected(counted: number): Record<string, unknown> {
+      return {
+        winner: 'running',
+        loser: 'exited',
+        loserUntouched: true,
+        countedForFolder: counted,
+      };
+    }
+    deepStrictEqual(outcomes, {
+      'legacy-older': expected(1),
+      'legacy-newer': expected(1),
+      'exact-older': expected(2),
+      'exact-newer': expected(2),
+    });
+  });
+
+  /** Opens `folder` and reopens it in a container of the configuration the picker lists as `configuration`, and gives the window. */
+  async function connectedThrough(
+    folder: string,
+    configuration: string,
+  ): Promise<string> {
+    const name = await openFolderWindow(folder);
+    const running = inWindow(name, 'remote-containers.reopenInContainer');
+    await waitForQuickPick(name, 60_000);
+    await chooseQuickPickItem(name, configuration);
+    await running.catch(() => undefined);
+    await connectedToContainer(name, 300_000);
+    return name;
+  }
+
+  it('F-0409 AC-15 (c70-other-configuration): a folder opened with a second configuration gets a container of its own and the first one is not started, stopped or removed; opened with the first again, its original container is used', async () => {
+    const folder = devContainerFolder('c70-other-config', {
+      name: 'Config A',
+      shutdownAction: 'none',
+    });
+    const other = path.join(
+      folder,
+      '.devcontainer',
+      'other',
+      'devcontainer.json',
+    );
+    mkdirSync(path.dirname(other), {recursive: true});
+    writeFileSync(
+      other,
+      JSON.stringify({
+        name: 'Config B',
+        image: variable('HARNESS_DEVCONTAINER_IMAGE'),
+        runArgs: runLabelArguments(),
+        shutdownAction: 'none',
+      }),
+    );
+    try {
+      const first = await connectedThrough(folder, 'Config A');
+      const [containerA = ''] = await devContainersOf(folder);
+      await closeWindow(first);
+      await docker('stop', '--time', '1', containerA);
+      const stoppedAt = await startedAtOf(containerA);
+      const second = await connectedThrough(folder, 'Config B');
+      const afterB = {
+        indicator: (await statusItem(second, 'status.host')).text,
+        first: await stateOf(containerA),
+        firstStartedAt: (await startedAtOf(containerA)) === stoppedAt,
+        containers: (await devContainersOf(folder)).length,
+      };
+      const [containerB = ''] = (await devContainersOf(folder)).filter(
+        each => !containerA.startsWith(each) && !each.startsWith(containerA),
+      );
+      await closeWindow(second);
+      if (containerB !== '') {
+        await docker('stop', '--time', '1', containerB);
+      }
+      const third = await connectedThrough(folder, 'Config A');
+      const afterAgain = {
+        indicator: (await statusItem(third, 'status.host')).text,
+        first: await stateOf(containerA),
+        second: await stateOf(containerB),
+        containers: (await devContainersOf(folder)).length,
+      };
+      await closeWindow(third);
+      deepStrictEqual(
+        {afterB, afterAgain, differentContainers: containerB !== ''},
+        {
+          afterB: {
+            indicator: 'Dev Container: Config B',
+            first: 'exited',
+            firstStartedAt: true,
+            containers: 2,
+          },
+          afterAgain: {
+            indicator: 'Dev Container: Config A',
+            first: 'running',
+            second: 'exited',
+            containers: 2,
+          },
+          differentContainers: true,
+        },
+      );
+    } finally {
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0409 AC-28 (c70-symlink): a folder opened through a symbolic link gets a new container labelled with the link path, and the container labelled with the real path stays exited', async () => {
+    const folder = devContainerFolder('c70-real', {
+      name: 'Link',
+      shutdownAction: 'none',
+    });
+    const link = path.join(variable('HARNESS_RUN_FOLDER'), 'c70-link');
+    symlinkSync(folder, link);
+    try {
+      const real = await labelled(folder, 'c70-real', false);
+      const realStarted = await startedAtOf(real);
+      const name = await openFolderWindow(link);
+      await reopenInContainer(name);
+      const [made = ''] = await devContainersOf(link);
+      const outcome = {
+        madeLabel:
+          made === ''
+            ? ''
+            : await docker(
+                'inspect',
+                '-f',
+                '{{index .Config.Labels "devcontainer.local_folder"}}',
+                made,
+              ),
+        made: (await devContainersOf(link)).length,
+        real: await stateOf(real),
+        realUntouched: (await startedAtOf(real)) === realStarted,
+        realStillTheOnlyOfItsPath: (await devContainersOf(folder)).length,
+      };
+      await closeWindow(name);
+      deepStrictEqual(outcome, {
+        madeLabel: link,
+        made: 1,
+        real: 'exited',
+        realUntouched: true,
+        realStillTheOnlyOfItsPath: 1,
+      });
+    } finally {
+      await removeContainers(link);
+      await removeContainers(folder);
+    }
+  });
+
   it('F-0409 AC-14 (c70-no-state-text): fresh discovery, Show Container Log, a reload, Reopen and Rebuild and Reopen, each against an exited, a paused and a removed container, show none of the three container-state texts in a dialog, a notification, a view row, a row’s accessible label or a terminal', async () => {
     const outcomes: Record<string, unknown> = {};
     for (const state of ['exited', 'paused', 'removed'] as const) {
