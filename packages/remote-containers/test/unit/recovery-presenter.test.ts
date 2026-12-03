@@ -16,6 +16,7 @@ import {
   requirementsNotMet,
 } from '../../src/connect/failures.ts';
 import {inertRecoveryPorts} from './inert-recovery-ports.ts';
+import type {ErrorButton} from '../../src/surfaces/choose.ts';
 import {
   CONTAINERS_DOCUMENTATION,
   CONTAINERS_REQUIREMENTS,
@@ -564,9 +565,33 @@ describe('the failure presenter C8 (card containers-11)', () => {
       [
         'handled',
         [
-          "showError |remote-oss.remote-containers has no built-in VS Code Server download location for VSCodium. Set remote.serverDownloadBaseUrl to a URL template for this editor's own server builds.|Open Setting,Cancel",
+          "showError |remote-oss.remote-containers has no built-in VS Code Server download location for VSCodium. Set remote.serverDownloadBaseUrl to a URL template for this editor's own server builds.|Open Setting,Cancel (close)",
           'openSetting remote.serverDownloadBaseUrl',
         ],
+      ],
+    );
+  });
+
+  it("contracts §3.11: noServerSource's Cancel is the close affordance, so the editor adds no second Cancel", async () => {
+    let buttons: readonly ErrorButton[] = [];
+    const presenter = recoveryPresenterOf(
+      inertRecoveryPorts({
+        showError: (message, detail, given) => {
+          buttons = given;
+          return Promise.resolve('Cancel');
+        },
+      }),
+      () => TARGET,
+      () => undefined,
+      template => template,
+      () => false,
+    );
+    const outcome = await presenter.present(noServerSource('VSCodium'));
+    deepStrictEqual(
+      [outcome, buttons],
+      [
+        'handled',
+        [{title: 'Open Setting'}, {title: 'Cancel', isCloseAffordance: true}],
       ],
     );
   });
