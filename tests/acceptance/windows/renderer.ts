@@ -1149,6 +1149,7 @@ async function rowPoint(
   name: string,
   viewName: string,
   rowLabel: string | undefined,
+  position: RowPosition = {index: 0, count: 1},
 ): Promise<{x: number; y: number} | null> {
   return evaluate<{x: number; y: number} | null>(
     name,
@@ -1158,10 +1159,10 @@ async function rowPoint(
       }
       const pane = ${paneExpression(viewName)};
       const rows = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel ?? '')});
-      if (rows.length !== 1) {
+      if (rows.length !== ${String(position.count)}) {
         return null;
       }
-      const box = rows[0].getBoundingClientRect();
+      const box = rows[${String(position.index)}].getBoundingClientRect();
       return {x: box.x + box.width / 2, y: box.y + box.height / 2};
     })()`,
   );
@@ -1190,11 +1191,15 @@ export async function hoverRow(
   name: string,
   viewName: string,
   rowLabel: string | undefined,
+  position?: RowPosition,
 ): Promise<void> {
   const point = await settled(
     () =>
       `the one row labelled ${JSON.stringify(rowLabel)} of ${viewName} in window ${name}`,
-    () => rowPoint(name, viewName, rowLabel).then(point => point ?? undefined),
+    () =>
+      rowPoint(name, viewName, rowLabel, position).then(
+        found => found ?? undefined,
+      ),
   );
   await moveMouseTo(name, point);
 }
@@ -1309,8 +1314,9 @@ export async function rowTooltip(
   name: string,
   viewName: string,
   rowLabel: string,
+  position?: RowPosition,
 ): Promise<string> {
-  await hoverRow(name, viewName, rowLabel);
+  await hoverRow(name, viewName, rowLabel, position);
   await new Promise(resolve => setTimeout(resolve, 2_000));
   const text = await evaluate<string>(
     name,
