@@ -88,6 +88,7 @@ import {
   settingsOfLaunch,
   type Launch,
   type RunnerLaunch,
+  UNREACHABLE_GALLERY,
   WINDOW_PORT_RANGE,
 } from './acceptance-launches.ts';
 import {
@@ -100,6 +101,7 @@ import type {RunRegistry} from './acceptance-registry.ts';
 import {runDistros, type RunWslDistros} from './acceptance-wsl.ts';
 import {STOP_PROGRAM} from './acceptance-helper-stop.ts';
 import {acceptanceRunId} from './acceptance-run.ts';
+import {processListingCommand} from './browser-stand-in.ts';
 import type {CommandRunner} from './command-runner.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
 import {TemporaryWorkspace} from './temporary-workspace.ts';
@@ -161,6 +163,7 @@ class FakeHarness implements HarnessDependencies {
 
   /** The `XDG_STATE_HOME` in effect at each install of an extension. */
   readonly installState: Array<string | undefined> = [];
+  readonly installGallery: Array<string | undefined> = [];
 
   readonly command = (
     program: string,
@@ -169,6 +172,7 @@ class FakeHarness implements HarnessDependencies {
     this.calls.push([program, ...programArguments].join(' '));
     if (programArguments.includes('--install-extension')) {
       this.installState.push(process.env.XDG_STATE_HOME);
+      this.installGallery.push(process.env.VSCODE_GALLERY_SERVICE_URL);
     }
     const answer = this.answers.get(`${program} ${programArguments[0] ?? ''}`);
     if (answer !== undefined) {
@@ -545,6 +549,7 @@ const LAUNCH_ORDER = [
   'terminal-odd',
   'passphrase-late',
   'login-shells',
+  'login-shells-ubuntu',
   'preconnect',
   'config-files',
   'secrets',
@@ -1481,7 +1486,7 @@ describe('acceptance', () => {
         writeUserSettings(
           workspace.root,
           '/run/ssh_config',
-          settingsOfLaunch(launch) ?? {},
+          settingsOfLaunch(launch),
           launch,
           '32768\t60999',
         );
@@ -1494,7 +1499,7 @@ describe('acceptance', () => {
         failures,
         launches.some(
           launch =>
-            settingsOfLaunch(launch)?.['remote.SSH.preferredLocalPortRange'] ===
+            settingsOfLaunch(launch)['remote.SSH.preferredLocalPortRange'] ===
             '41060-41061',
         ),
       ],
@@ -2212,6 +2217,31 @@ describe('acceptance', () => {
       );
     });
 
+    it('#3545: a run in which a web browser started fails and names it, and a run with none does not', async () => {
+      const listing = processListingCommand(process.platform);
+      harness.answers.set(
+        `${listing.program} ${listing.programArguments[0] ?? ''}`,
+        {
+          status: 0,
+          stdout:
+            ' 4242       00:03 chrome\n 4300       00:03 codium-insiders\n',
+          stderr: '',
+        },
+      );
+      const {result, lines} = await withErrorLines(() =>
+        runAcceptance(workspace.root, harness),
+      );
+      deepStrictEqual(
+        [result, lines.filter(line => line.includes('real browser'))],
+        [
+          1,
+          [
+            'acceptance: a real browser started during the run, so a link reached it past the recording one: 4242 chrome',
+          ],
+        ],
+      );
+    });
+
     it('builds the host, starts it with the run key, waits for SSH, bundles and runs the tests', async () => {
       await runAcceptance(workspace.root, harness);
       deepStrictEqual(
@@ -2228,6 +2258,7 @@ describe('acceptance', () => {
           'docker inspect',
           'ssh -F',
           'bundle suite',
+          `${processListingCommand(process.platform).program} ${processListingCommand(process.platform).programArguments[0] ?? ''}`,
           `docker rm`,
           // the clean-up of what the run's label holds: containers, networks, volumes, editors, images, then the check
           'docker ps',
@@ -2587,6 +2618,7 @@ describe('acceptance', () => {
     const BASE = {
       'remote.SSH.configFile': '/run/ssh_config',
       'remote.SSH.preferredLocalPortRange': WINDOW_PORT_RANGE,
+      'terminal.integrated.gpuAcceleration': 'off',
     };
     const TERMINAL: Launch = {
       label: 'terminal',
@@ -4002,6 +4034,63 @@ describe('acceptance', () => {
       );
     });
 
+    it('#3444: no install of the harness reaches the network for an extension: every one runs with the gallery unreachable, and the variable is back to the value it had before', async () => {
+      workspace.write('dist/remote-ssh-0.0.0.vsix', '');
+      const saved = process.env.VSCODE_GALLERY_SERVICE_URL;
+      process.env.VSCODE_GALLERY_SERVICE_URL = 'http://gallery.example';
+      try {
+        await runAcceptance(workspace.root, harness, 'vscodium');
+        deepStrictEqual(
+          [
+            harness.installGallery.length ===
+              harness.calls.filter(call => call.includes('--install-extension'))
+                .length,
+            [...new Set(harness.installGallery)],
+            process.env.VSCODE_GALLERY_SERVICE_URL,
+          ],
+          [
+            true,
+            [UNREACHABLE_GALLERY.VSCODE_GALLERY_SERVICE_URL],
+            'http://gallery.example',
+          ],
+        );
+      } finally {
+        if (saved === undefined) {
+          Reflect.deleteProperty(process.env, 'VSCODE_GALLERY_SERVICE_URL');
+        } else {
+          process.env.VSCODE_GALLERY_SERVICE_URL = saved;
+        }
+      }
+    });
+
+    it("#3444: every VSCodium window launch's settings turn the extension update check off, unless the launch's own settings say otherwise, and a genuine launch's own settings are not changed", () => {
+      const windows = launchesOf(REPOSITORY_ROOT).filter(
+        launch => launch.kind === 'plain' && launch.client !== 'vscode',
+      );
+      deepStrictEqual(
+        [
+          windows.length > 0,
+          windows.filter(launch => {
+            const settings = settingsOfLaunch(launch);
+            return settings['extensions.autoCheckUpdates'] !== false;
+          }),
+          settingsOfLaunch({
+            kind: 'plain',
+            label: 'own',
+            suite: 'own',
+            settings: {'extensions.autoCheckUpdates': true},
+          })['extensions.autoCheckUpdates'],
+          settingsOfLaunch({
+            kind: 'plain',
+            label: 'genuine-own',
+            suite: 'own',
+            client: 'vscode',
+          }),
+        ],
+        [true, [], true, {'terminal.integrated.gpuAcceleration': 'off'}],
+      );
+    });
+
     it('#253 Q14: the VSIX files are installed with the command-line wrapper in the bin folder beside the executable', async () => {
       workspace.write('dist/remote-ssh-0.0.0.vsix', '');
       await runAcceptance(workspace.root, harness, 'vscodium');
@@ -4370,6 +4459,7 @@ describe('acceptance', () => {
           HARNESS_USER_DATA: path.join('/run', 'user-data'),
           XDG_STATE_HOME: path.join('/run', 'extra', 'state'),
           HARNESS_EDITOR_LOGS: path.join('/run', 'extra', 'state'),
+          PATH: path.join('/run', 'browser-bin'),
         },
       );
     });

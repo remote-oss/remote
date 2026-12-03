@@ -113,6 +113,7 @@ function sceneOf(
     },
   };
   scene.dependencies = {
+    platform: 'linux',
     engineFor: file => {
       scene.files.push(file);
       return engine;

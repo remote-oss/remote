@@ -138,6 +138,7 @@ export function dependencies(
     }),
     useExecServer: true,
     override: OVERRIDE,
+    redirectHosts: undefined,
     overridePolicy: {
       settingKey: 'remote.SSH.serverDownloadUrlTemplate',
       layers: ['defaultProfileUser'],

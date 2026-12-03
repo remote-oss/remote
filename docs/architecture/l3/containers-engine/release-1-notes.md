@@ -92,6 +92,13 @@ the rulings stays here.
     question on remote-oss/remote-containers#34). Rows: `ruling-1591-no-partials` (AC-21), `ruling-1591-no-leftovers`
     (AC-23).
 
+- **"Learn More" in the dialog that says the container doesn't meet the server's requirements opens our own
+  requirements page, and "Open Documentation" opens our own documentation page.**
+  - F-0503 AC-48 has "Learn More" open the reference's old-Linux FAQ and "Open Documentation" its resolve-failed page,
+    both `aka.ms` addresses; the pick and the disconnected status it leaves are the ones the row proves. Ours opens
+    the requirements section of our README and our documentation instead (athena on #892, rulings 2 and 3; R-31, ADR-0008).
+    Rows: `c163-requirements-learn-more`.
+
 - **Add Files..., Add Dev Container Configuration Files... and Open Container Configuration File name a virtual
   folder in a saved workspace as the problem.** In a saved workspace whose first folder is not on the local file
   system, the reference reads the workspace file through that folder and reports "Problems loading workspace file";
@@ -139,6 +146,32 @@ the rulings stays here.
   - F-0503 AC-9 and AC-43 name `data/Machine/.connection-token-{commit}` and `data/logs/…/remoteagent.log`; a script
     that reads those paths doesn't find ours. The token file is readable by its owner only, and every connection line of
     the log comes from 127.0.0.1 (daedalus on #1372, 2026-10-31; athena on #1609). Rows: `ruling-server-layout`.
+
+- **The operating system's own folder chooser on Windows and macOS is proved by the Linux row, through core, and no row drives it there.**
+  - With the editor's own folder dialog off, Open Folder in Container... asks core for the folder, and core opens the
+    operating system's chooser. The row that answers that chooser (F-0106 AC-50, `c123-native-dialog`) types into it
+    with `xdotool` on an X11 display, which only the Linux launches have, so the Windows and macOS runs skip it. What
+    the row proves is our code's part, which is the same on every system: the window switches and shows Opening
+    Remote... before core asks, and the product acts on the answer. The chooser itself is core's and the operating
+    system's. `reading-2831-native-dialog-linux` (athena on #2831), card #2831.
+
+- **The shared `vscode` volume's server folders are closed to every user but root, and a server never runs from a
+  folder that isn't root's sealed install.** Every commit folder is checked before a server runs from it. One that
+  isn't a complete install of root's, closed to writes by any other user, is moved aside and installed again. A
+  container that runs nothing as root installs the server in the user's own folder.
+  - F-0419 AC-37 has the server folders 0777 and BR-16 uses existing content as it is. On a volume that every container
+    of the daemon mounts, either lets one container's user plant the server another container runs. The volume root and
+    the server folders are root 0755, root installs each commit folder sealed, and a volume 0.1.0 laid out is repaired
+    on its first connect (athena on #3604, `ruling-3604-server-tree`). Rows: `v1`, `v2`, `v3`, `v4`, `s25`, and the root
+    step's unit rows.
+
+- **A cached extension package from the shared volume is checked before it is installed, and the container keeps its
+  own copy of it.**
+  - F-0419 AC-37 has the shared extensions cache 0777 and AC-5 has the container's entry link to the shared package. The
+    cache is 1777, and a shared package is copied into the container's own cache, its copy checked against the SHA-256
+    the gallery publishes for that version, and installed only when it matches; otherwise the extension comes from the
+    gallery (athena on #3604, `ruling-3604-extension-cache`). Rows: `c105-shared`, `c105-planted`, `glibc-then-alpine`,
+    and the cache's unit rows.
 
 ## Interim behaviour
 

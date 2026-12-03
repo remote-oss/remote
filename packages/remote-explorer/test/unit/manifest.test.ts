@@ -162,7 +162,7 @@ describe('the manifest of the Remote Explorer package', () => {
           'remote-explorer',
           'Remote Explorer',
           '%description%',
-          '0.1.0',
+          '0.1.1',
           'remote-oss',
           true,
           'MIT',
@@ -591,7 +591,7 @@ describe('the manifest of the Remote Explorer package', () => {
       .toLowerCase();
     const bullets = [
       '- Remote Explorer collects no telemetry.',
-      "- Running it beside another Remote Explorer extension isn't supported: when one is installed and enabled, this one stands down and shows a warning.",
+      "- Running it beside another publisher's Remote Explorer extension isn't supported: when that one is enabled, this one steps aside and shows a warning.",
       "- Extension packs that list another Remote Explorer extension don't install this one. Install it directly.",
     ];
     deepStrictEqual(

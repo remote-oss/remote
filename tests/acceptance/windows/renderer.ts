@@ -17,8 +17,18 @@ import {
 } from '../../../tools/view-rows.ts';
 import {existsSync, readFileSync} from 'node:fs';
 import path from 'node:path';
+import {
+  DIALOG_BOX,
+  DIALOG_BUTTONS,
+  DIALOG_READING_EXPRESSION,
+  readingOf,
+  type DialogKind,
+  type DialogReading,
+  type PageDialog,
+} from './dialog-reading.ts';
 import type {InputBoxFacts} from './settled-answer.ts';
 import {
+  connectDiagnosis,
   inWindow,
   isOpen,
   variable,
@@ -35,12 +45,17 @@ import {
   type WindowCandidate,
   type WindowInstant,
 } from './display.ts';
+import {explainedFailure} from './connect-failure.ts';
+import {commandListed, type Listing, settledListing} from './palette-wait.ts';
+import {indicatorAfterOpening} from './indicator.ts';
 import {
   dispatchAt,
   evaluateAt,
   LONG_READ_MILLISECONDS,
   unavailableWhenNoAnswer,
 } from './page-protocol.ts';
+import {dismissalOf} from './close-dismissal.ts';
+import {backKeybinding} from './platform-forms.ts';
 import {
   type AgentAnswer,
   agentDescription,
@@ -2164,8 +2179,19 @@ export async function portRowAction(
   }
 }
 
-/** Opens the Command Palette of window `name` with F1, types `text`, and gives the labels of its rows once they stop changing. */
-async function openedPalette(name: string, text: string): Promise<string[]> {
+/** How long the palette is read for a command to be listed: 120 reads, a quarter of a second apart. */
+const PALETTE_LISTED_READS = 120;
+
+/**
+ * Opens the Command Palette of window `name` with F1, types `text`, and gives the labels of its rows once they stop
+ * changing and `listed` accepts them, with whether it did within `maxReads` reads.
+ */
+async function openedPalette(
+  name: string,
+  text: string,
+  listed: (listing: Listing) => boolean = () => true,
+  maxReads = 40,
+): Promise<{labels: readonly string[]; listed: boolean}> {
   await pressStroke(await pageOf(name), name, {
     key: 'F1',
     code: 'F1',
@@ -2174,15 +2200,21 @@ async function openedPalette(name: string, text: string): Promise<string[]> {
   });
   // The palette starts with `>`, which is what makes it list commands.
   await keyInFolderDialog(name, undefined, `>${text}`);
-  let labels: string[] = [];
-  let steady = 0;
-  for (let attempt = 0; attempt < 40 && steady < 3; attempt += 1) {
-    await new Promise(resolve => setTimeout(resolve, 250));
-    const now = (await quickPickRows(name)).map(each => each.label);
-    steady = JSON.stringify(now) === JSON.stringify(labels) ? steady + 1 : 0;
-    labels = now;
-  }
-  return labels;
+  return settledListing(
+    async () => {
+      const rows = await quickPickRows(name);
+      return {
+        labels: rows.map(each => each.label),
+        focused: rows.find(each => each.focused)?.label,
+      };
+    },
+    {
+      steadyReads: 3,
+      maxReads,
+      listed,
+      pause: () => new Promise(resolve => setTimeout(resolve, 250)),
+    },
+  );
 }
 
 /** The labels of the rows the Command Palette of window `name` lists for `text`; the palette is closed again with Escape. */
@@ -2190,14 +2222,29 @@ export async function paletteRows(
   name: string,
   text: string,
 ): Promise<string[]> {
-  const labels = await openedPalette(name, text);
+  const {labels} = await openedPalette(name, text);
   await pressEscape(name);
-  return labels;
+  return [...labels];
 }
 
-/** Runs the first command the Command Palette of window `name` lists for `text`, as Enter on it does. */
+/**
+ * Runs the first command the Command Palette of window `name` lists for `text`, as Enter on it does, once a row names
+ * it: a palette that has not listed it yet is waited for, and one that never does fails the call, so that Enter never
+ * reaches the focused terminal or a row of what the palette listed before.
+ */
 export async function paletteRun(name: string, text: string): Promise<void> {
-  await openedPalette(name, text);
+  const {labels, listed} = await openedPalette(
+    name,
+    text,
+    listing => commandListed(listing, text),
+    PALETTE_LISTED_READS,
+  );
+  if (!listed) {
+    await pressEscape(name);
+    throw new Error(
+      `the Command Palette of window ${name} did not list "${text}"; it listed ${JSON.stringify(labels)}`,
+    );
+  }
   await pressKey(await pageOf(name), name, 'Enter');
 }
 
@@ -2511,22 +2558,10 @@ export async function selectRemote(
   }
 }
 
-/** The box of core's open dialog, and its buttons inside it ([oss] `src/vs/base/browser/ui/dialog/dialog.ts`). */
-const DIALOG_BOX = '.monaco-dialog-box';
-
-const DIALOG_BUTTONS = '.dialog-buttons .monaco-button';
-
-/** The page-side reading of the open dialog: `null` when none is open. */
+/** The page-side reading of the open dialog, as its message, its detail and its buttons: `null` when none is open. */
 const DIALOG_EXPRESSION = `(() => {
-  const box = document.querySelector('${DIALOG_BOX}');
-  if (box === null) {
-    return null;
-  }
-  return {
-    message: box.querySelector('.dialog-message-text')?.textContent ?? '',
-    details: box.querySelector('.dialog-message-detail')?.textContent ?? '',
-    buttons: [...box.querySelectorAll('${DIALOG_BUTTONS}')].map(button => button.textContent ?? ''),
-  };
+  const reading = ${DIALOG_READING_EXPRESSION};
+  return reading === null ? null : {message: reading.message, details: reading.details, buttons: reading.buttons};
 })()`;
 
 /**
@@ -2602,6 +2637,22 @@ export async function statusBarText(
     name,
     `(document.getElementById(${JSON.stringify(itemId)})?.textContent ?? '').trim()`,
   );
+}
+
+/**
+ * The remote indicator of window `name`, which has connected a moment ago, once it has left `Opening Remote...` (up to ten
+ * seconds): `connectedWithin` proves the remote file system works, not that core has painted the indicator.
+ */
+export async function connectedIndicator(name: string): Promise<string> {
+  try {
+    return await indicatorAfterOpening({
+      read: () => statusBarText(name, 'status.host'),
+      pause: () => new Promise(resolve => setTimeout(resolve, 50)),
+      now: () => Date.now(),
+    });
+  } catch (caught) {
+    throw await explainedFailure(caught, () => connectDiagnosis(name));
+  }
 }
 
 /**
@@ -3114,6 +3165,19 @@ export async function dialogOf(name: string): Promise<ShownDialog | undefined> {
   );
 }
 
+/**
+ * Answers the dialog that stops window `name` from closing: "Don't Save" where the dialog has that button (core's save
+ * prompt of a window with unsaved changes), Escape for any other.
+ */
+export async function dismissClosing(name: string): Promise<void> {
+  const dismissal = dismissalOf((await dialogOf(name))?.buttons ?? []);
+  if (dismissal === 'escape') {
+    await pressEscape(name);
+  } else {
+    await answerDialog(name, dismissal.button);
+  }
+}
+
 /** Clicks the status bar item `itemId` of window `name`, as a user's click on its label does. */
 export async function clickStatusItem(
   name: string,
@@ -3214,23 +3278,22 @@ export async function statusItemIcons(
   );
 }
 
-/** The kind of the open dialog, as its icon says ([oss] `src/vs/base/browser/ui/dialog/dialog.ts`): the icon element carries `codicon-dialog-<kind>`. */
-export type DialogKind = 'info' | 'warning' | 'error';
+export type {DialogKind};
+
+/** The dialog open in window `name`, read at one instant with its primary button and its kind, or `undefined` when none is. */
+async function dialogReadingOf(
+  name: string,
+): Promise<DialogReading | undefined> {
+  return readingOf(
+    await evaluate<PageDialog | null>(name, DIALOG_READING_EXPRESSION),
+  );
+}
 
 /** The kind of the dialog open in window `name`, or `undefined` when none is open or its icon names no kind. */
 export async function dialogKindOf(
   name: string,
 ): Promise<DialogKind | undefined> {
-  return (
-    (await evaluate<DialogKind | null>(
-      name,
-      `(() => {
-  const icon = document.querySelector('${DIALOG_BOX} .dialog-icon');
-  const kind = /codicon-dialog-(info|warning|error)/.exec(icon?.className ?? '');
-  return kind === null ? null : kind[1];
-})()`,
-    )) ?? undefined
-  );
+  return (await dialogReadingOf(name))?.kind;
 }
 
 /** The whole text of the dialog open in window `name`, the markdown details included, or `undefined` when none is. */
@@ -3273,6 +3336,18 @@ export async function waitForDialog(
       {cause: caught},
     );
   }
+}
+
+/** Waits until window `name` shows a dialog and returns it as one reading, its primary button and kind with it; it fails naming the window. */
+export async function waitForDialogReading(
+  name: string,
+  milliseconds = WAIT_MILLISECONDS,
+): Promise<DialogReading> {
+  return settled(
+    () => `a dialog in window ${name}`,
+    () => dialogReadingOf(name),
+    milliseconds,
+  );
 }
 
 /**
@@ -3454,16 +3529,7 @@ export async function dialogDetailLines(name: string): Promise<string[]> {
 export async function primaryButtonOf(
   name: string,
 ): Promise<string | undefined> {
-  return (
-    (await evaluate<string | null>(
-      name,
-      `(() => {
-  const box = document.querySelector('${DIALOG_BOX}');
-  const primary = [...(box?.querySelectorAll('${DIALOG_BUTTONS}') ?? [])].filter(button => !button.classList.contains('secondary'));
-  return primary.length === 1 ? (primary[0].textContent ?? '') : null;
-})()`,
-    )) ?? undefined
-  );
+  return (await dialogReadingOf(name))?.primary;
 }
 
 /** The quick pick the window shows ([oss] `src/vs/platform/quickinput/browser/`): its widget, its input and its rows. */
@@ -4655,6 +4721,7 @@ export async function typeInFocus(name: string, text: string): Promise<void> {
 }
 
 /** The modifier bits of the protocol's key events. */
+const ALT_BIT = 1;
 const ALT_AND_CONTROL = 3;
 
 /** The key events' fields of the characters that are not letters, which the keys press by their name. */
@@ -4898,6 +4965,34 @@ export async function pressQuickPickBack(name: string): Promise<void> {
       return null;
     })()`,
   );
+}
+
+/** The protocol modifier bit a keybinding's modifier name names, so a chord's data reads as its bits. */
+function backModifierBits(
+  modifiers: 'ALT' | 'ALT_AND_CONTROL' | 'CONTROL',
+): number {
+  if (modifiers === 'ALT') {
+    return ALT_BIT;
+  }
+  if (modifiers === 'ALT_AND_CONTROL') {
+    return ALT_AND_CONTROL;
+  }
+  return CONTROL;
+}
+
+/**
+ * Presses the platform's keybinding of the quick input's Back in window `name`, as the platform forms'
+ * `backKeybinding` gives it (card #3484's derivation).
+ */
+export async function pressQuickPickBackKey(name: string): Promise<void> {
+  const binding = backKeybinding();
+  await pressStroke(await pageOf(name), name, {
+    key: binding.key,
+    code: binding.code,
+    windowsVirtualKeyCode: binding.windowsVirtualKeyCode,
+    nativeVirtualKeyCode: binding.windowsVirtualKeyCode,
+    modifiers: backModifierBits(binding.modifiers),
+  });
 }
 
 /** The rows of the multi-select quick pick open in window `name` with the state of each one's checkbox. */

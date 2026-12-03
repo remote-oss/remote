@@ -501,7 +501,7 @@ describe('connection handler (contracts §4 S9)', () => {
     it('#1835: POSIX answers write the hand-over line, the prelude only once the shell has printed the hand-over, then POSIX runs', async () => {
       await authenticated();
       spawner.started[0]?.output(
-        'REMOTE-OSS-PROBE-m1-%OS%\nREMOTE-OSS-HOME-m1-/home/h\nREMOTE-OSS-PROBE-m1-DONE\n',
+        'REMOTE-OSS-PROBE-m1-START\nREMOTE-OSS-PROBE-m1-%OS%\nREMOTE-OSS-HOME-m1-/home/h\nREMOTE-OSS-PROBE-m1-DONE\n',
       );
       await settled();
       const handing = written();
@@ -530,7 +530,7 @@ describe('connection handler (contracts §4 S9)', () => {
     it('F-2408 BR-4: a run with a session lock reaches the session shell as the guarded open of descriptor 9, written before the run, and a release run as the release commands', async () => {
       await authenticated();
       spawner.started[0]?.output(
-        'REMOTE-OSS-PROBE-m1-%OS%\nREMOTE-OSS-HOME-m1-/home/h\nREMOTE-OSS-PROBE-m1-DONE\n',
+        'REMOTE-OSS-PROBE-m1-START\nREMOTE-OSS-PROBE-m1-%OS%\nREMOTE-OSS-HOME-m1-/home/h\nREMOTE-OSS-PROBE-m1-DONE\n',
       );
       await settled();
       spawner.started[0]?.output('REMOTE-OSS-PROBE-m1-EXEC\n');
@@ -554,7 +554,7 @@ describe('connection handler (contracts §4 S9)', () => {
     it("#1835: a hand-over line before the answers end writes no prelude, and the probe's lines are no LocalCommand's output", async () => {
       await authenticated();
       spawner.started[0]?.output(
-        'banner\nREMOTE-OSS-PROBE-m1-EXEC\nREMOTE-OSS-PROBE-m1-%OS%\nREMOTE-OSS-PROBE-m1-DONE\n',
+        'banner\nREMOTE-OSS-PROBE-m1-EXEC\nREMOTE-OSS-PROBE-m1-START\nREMOTE-OSS-PROBE-m1-%OS%\nREMOTE-OSS-PROBE-m1-DONE\n',
       );
       await settled();
       deepStrictEqual([written(), eventTypes()], [`${PROBE}${HAND_OVER}`, []]);
@@ -581,7 +581,7 @@ describe('connection handler (contracts §4 S9)', () => {
       spawner.started[0]?.output('out-marker-tail');
       spawner.started[0]?.error(SESSION_ENTERED);
       spawner.started[0]?.output(
-        'REMOTE-OSS-PROBE-m1-%OS%\nREMOTE-OSS-PROBE-m1-DONE\n',
+        'REMOTE-OSS-PROBE-m1-START\nREMOTE-OSS-PROBE-m1-%OS%\nREMOTE-OSS-PROBE-m1-DONE\n',
       );
       await settled();
       deepStrictEqual(
@@ -606,7 +606,7 @@ describe('connection handler (contracts §4 S9)', () => {
       await settled();
       const forged = written();
       spawner.started[0]?.output(
-        'REMOTE-OSS-PROBE-m1-%OS%\nREMOTE-OSS-PROBE-m1-DONE\n',
+        'REMOTE-OSS-PROBE-m1-START\nREMOTE-OSS-PROBE-m1-%OS%\nREMOTE-OSS-PROBE-m1-DONE\n',
       );
       await settled();
       deepStrictEqual([forged, written()], [PROBE, `${PROBE}${HAND_OVER}`]);
@@ -615,7 +615,7 @@ describe('connection handler (contracts §4 S9)', () => {
     it("#1835: an answer of this connection's nonce that comes before ssh's line of the session shows the session was entered, and the answers are read", async () => {
       deepStrictEqual(
         await outputFirst([
-          'REMOTE-OSS-PROBE-m1-%OS%\nREMOTE-OSS-PROBE-m1-DONE\n',
+          'REMOTE-OSS-PROBE-m1-START\nREMOTE-OSS-PROBE-m1-%OS%\nREMOTE-OSS-PROBE-m1-DONE\n',
         ]),
         [`${PROBE}${HAND_OVER}`, []],
       );
@@ -667,6 +667,46 @@ describe('connection handler (contracts §4 S9)', () => {
       deepStrictEqual(
         [(events[0] as {detail?: string}).detail, logged],
         [undefined, []],
+      );
+    });
+
+    it("F-2704 AC-11: a POSIX shell whose startup file read the probe's first line is told to exit with status 1, with no hand-over, and the cause is logged", async () => {
+      await authenticated();
+      spawner.started[0]?.output(
+        'REMOTE-OSS-PROBE-m1-%OS%\nREMOTE-OSS-HOME-m1-/home/h\nREMOTE-OSS-PROBE-m1-DONE\n',
+      );
+      await settled();
+      const told = written();
+      spawner.started[0]?.output('REMOTE-OSS-PROBE-m1-EXEC\nlater\n');
+      await settled();
+      deepStrictEqual(
+        [told, written(), logged, eventTypes()],
+        [
+          `${PROBE}exit 1\n`,
+          `${PROBE}exit 1\n`,
+          [
+            "the host's shell did not answer the first line of the platform check: its startup files may have read the connection's input",
+          ],
+          [],
+        ],
+      );
+    });
+
+    it("F-2704 AC-11, #2598 (F-2109 AC-12): a LocalCommand's last words joined to the first line's answer stay its own line, and the answer still counts", async () => {
+      deepStrictEqual(
+        await outputFirst([
+          'out-marker-tail',
+          'REMOTE-OSS-PROBE-m1-START\nREMOTE-OSS-PROBE-m1-%OS%\nREMOTE-OSS-PROBE-m1-DONE\n',
+        ]),
+        [
+          `${PROBE}${HAND_OVER}`,
+          [
+            {
+              type: 'localCommandLines',
+              lines: ['out-marker-tailREMOTE-OSS-PROBE-m1-START'],
+            },
+          ],
+        ],
       );
     });
 

@@ -5,11 +5,15 @@
  * release decision listed, nor a version its manifest doesn't hold. The workflows start a tag's run on `remote-*-v[0-9]*.[0-9]*.[0-9]*`
  * only. The notes are the `## <version>` section of the package's `CHANGELOG.md`, or of `docs/<folder>/CHANGELOG.md`
  * for a package that ships none (the pack), and the GitHub release's title is the display name and the version. The
- * tag's commit must be on main as the run fetched it (`refs/remotes/origin/main`).
+ * tag's commit must be on main as the run fetched it (`refs/remotes/origin/main`), or on the tag's own release branch
+ * `release/<folder>-<version>` (#3459), which the run fetches when it exists.
  *
  *   node tools/release-tag.ts <tag>   writes the notes and the title to dist/release-notes.md and
  *                                     dist/release-title.txt, and prints `folder=`, `vsix=`, `notes=` and `title=`
  *                                     for the step's outputs; or fails naming what the tag gets wrong
+ *   node tools/release-tag.ts --release-branch <tag>
+ *                                     prints the tag's release branch, `release/<folder>-<version>`, for the run to
+ *                                     fetch; or fails for a name of no release tag's shape
  */
 
 import {spawnSync} from 'node:child_process';
@@ -36,8 +40,11 @@ const RELEASES_FILE = 'tools/release-packages.json';
 const NOTES_FILE = 'dist/release-notes.md';
 const TITLE_FILE = 'dist/release-title.txt';
 
-/** Main as the tag's run fetches it: a release's commit must be on it, so that main's review saw what ships. */
+/** Main as the tag's run fetches it: a release's commit is on it, or on the tag's own release branch (#3459). */
 const MAIN_REF = 'refs/remotes/origin/main';
+
+/** Where the tag's run fetches a release branch `release/<folder>-<version>` to, when the branch exists. */
+const REMOTE_BRANCHES = 'refs/remotes/origin/';
 
 /** The fields of a manifest a tag is checked against. */
 interface Manifest {
@@ -126,22 +133,46 @@ export function releaseOf(root: string, releaseTag: string): Release | string {
   };
 }
 
-/** Why the commit checked out in `root` can't be released from: it is not on main, or git can't tell; none when it is. */
+/** The release branch of a tag, `release/<folder>-<version>`, or undefined for a name of no release tag's shape. */
+export function releaseBranchOf(releaseTag: string): string | undefined {
+  const parts = TAG_SHAPE.exec(releaseTag);
+  return parts === null
+    ? undefined
+    : `release/${String(parts[1])}-${String(parts[2])}`;
+}
+
+/** Whether HEAD in `root` is an ancestor of `ref`: 0 when it is, 1 when it isn't, else git couldn't tell. */
+function ancestryOf(root: string, ref: string) {
+  return spawnSync('git', ['merge-base', '--is-ancestor', 'HEAD', ref], {
+    cwd: root,
+    encoding: 'utf8',
+  });
+}
+
+/**
+ * Why the commit checked out in `root` can't be released from, or none when it can: it is on main, or on the tag's own
+ * release branch as the run fetched it; a commit on another release branch, or on neither, is refused, and so is one
+ * whose ancestry git can't tell from main.
+ */
 export function mainProblem(
   root: string,
   releaseTag: string,
 ): string | undefined {
-  const ancestry = spawnSync(
-    'git',
-    ['merge-base', '--is-ancestor', 'HEAD', MAIN_REF],
-    {cwd: root, encoding: 'utf8'},
-  );
-  if (ancestry.status === 0) {
+  const onMain = ancestryOf(root, MAIN_REF);
+  if (onMain.status === 0) {
     return undefined;
   }
-  return ancestry.status === 1
-    ? `${releaseTag}: its commit is not on main (${MAIN_REF})`
-    : `${releaseTag}: git can't tell whether its commit is on main: ${ancestry.stderr.trim()}`;
+  if (onMain.status !== 1) {
+    return `${releaseTag}: git can't tell whether its commit is on main: ${onMain.stderr.trim()}`;
+  }
+  const branch = releaseBranchOf(releaseTag);
+  if (branch === undefined) {
+    return `${releaseTag}: its commit is not on main (${MAIN_REF})`;
+  }
+  const branchRef = `${REMOTE_BRANCHES}${branch}`;
+  return ancestryOf(root, branchRef).status === 0
+    ? undefined
+    : `${releaseTag}: its commit is on neither main (${MAIN_REF}) nor its release branch (${branchRef})`;
 }
 
 /** The tag's step outputs, with its notes and title written beside its VSIX under `root`; or what is wrong with it. */
@@ -168,7 +199,15 @@ export function writeRelease(
   ];
 }
 
-if (isMainModule(import.meta.url)) {
+if (isMainModule(import.meta.url) && process.argv[2] === '--release-branch') {
+  const branch = releaseBranchOf(process.argv[3] ?? '');
+  if (branch === undefined) {
+    console.error(`release-tag: ${String(process.argv[3])} is no release tag`);
+    process.exitCode = 1;
+  } else {
+    console.log(branch);
+  }
+} else if (isMainModule(import.meta.url)) {
   const outputs = writeRelease(REPOSITORY_ROOT, process.argv[2] ?? '');
   if (typeof outputs === 'string') {
     console.error(`release-tag: ${outputs}`);

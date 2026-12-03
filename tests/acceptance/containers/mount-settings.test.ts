@@ -18,7 +18,9 @@ import {
   answerDialog,
   type ShownDialog,
   waitForDialog,
+  waitForDialogReading,
 } from '../windows/renderer.ts';
+import {recoveryDialog} from '../windows/dialog-reading.ts';
 import {
   openFolderWindow,
   removeContainers,
@@ -402,12 +404,15 @@ describe('F-0411 mount settings (card containers-28)', function () {
       await withSetting(CONSISTENCY_SETTING, 'fast', async () => {
         const name = await openFolderWindow(folder);
         await reopenStarted(name);
-        const dialog = await waitForDialog(name, DIALOG_MILLISECONDS);
+        const dialog = await waitForDialogReading(name, DIALOG_MILLISECONDS);
         const containers = await devContainersOf(folder);
         await closeWindow(name);
         deepStrictEqual(
-          {saying: sayingOf(dialog), containers},
-          {saying: {message: '', details: S034}, containers: []},
+          {dialog, containers},
+          {
+            dialog: recoveryDialog(S034),
+            containers: [],
+          },
         );
       });
     } finally {

@@ -7,6 +7,10 @@ import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {PASSKEY_VARIANTS, passkeyCopies} from './acceptance-keys.ts';
 import type {HostBase} from './host-variants.ts';
+import {
+  BROWSER_NAME,
+  BROWSER_SETTING,
+} from '../tests/acceptance/windows/external-browser.ts';
 
 /** The window the remote launches open: the harness host's home folder over `ssh-remote`. */
 const REMOTE_FOLDER_URI = 'vscode-remote://ssh-remote+harness/home/harness';
@@ -268,8 +272,12 @@ const EXPLORER_LAUNCH = {
   },
 } as const;
 
-/** The editor's gallery variables pointed at a closed port, so that the Extensions view has no gallery data. */
-const UNREACHABLE_GALLERY = {
+/**
+ * The editor's gallery variables pointed at a closed port, so that the Extensions view has no gallery data, and so that
+ * the install of a VSIX, which also installs the members its `extensionPack` names, finds them only among the files
+ * the run gives it and never in the public gallery (#3444).
+ */
+export const UNREACHABLE_GALLERY = {
   VSCODE_GALLERY_SERVICE_URL: 'http://127.0.0.1:1',
   VSCODE_GALLERY_ITEM_URL: 'http://127.0.0.1:1',
   VSCODE_GALLERY_CONTROL_URL: 'http://127.0.0.1:1',
@@ -435,6 +443,23 @@ const NO_RUNNING_SERVER: readonly HostSetupEntry[] = [
 
 /** The host setup of the agent-notmp launch: the ACL entry that keeps harness-notmp from creating links in /tmp, put back. */
 const AGENT_NOTMP_ACL = 'setfacl -m u:harness-notmp:r-x /tmp';
+
+/** The login-shells suite's test files that run on the Alpine host. */
+const LOGIN_SHELLS_ALPINE_FILES: readonly string[] = [
+  'accounts.test.ts',
+  'fish.test.ts',
+  'more-shells.test.ts',
+  'profile-environment.test.ts',
+  'startup-files.test.ts',
+  'window-modes.test.ts',
+  'zz-state.test.ts',
+];
+
+/** The login-shells suite's test files about what a startup file does to the connect, which run on the Ubuntu 26.04 host. */
+const LOGIN_SHELLS_UBUNTU_FILES: readonly string[] = [
+  'profile-handoff.test.ts',
+  'timeouts.test.ts',
+];
 
 /** The first part of the containers suite's test files: about half its time, from the start of the alphabet. */
 const CONTAINERS_A_FILES: readonly string[] = [
@@ -1183,11 +1208,26 @@ export function launchesOf(root: string): Launch[] {
         SSH_AUTH_SOCK: '<run>/late-agent.sock',
       },
     },
-    // Its rows read the window's title and remote indicator, as the renderer helpers do.
+    // Its rows read the window's title and remote indicator, as the renderer helpers do. The rows about what a startup
+    // file does to the connect run on the Ubuntu 26.04 host, whose login bash reads its startup files on a connect with
+    // no command; the rest run on Alpine's, whose bash reads none there.
     {
       ...RENDERER_LAUNCH,
       label: 'login-shells',
       suite: 'login-shells',
+      files: LOGIN_SHELLS_ALPINE_FILES,
+      partOf: 'login-shells',
+      settings: {
+        ...RENDERER_LAUNCH.settings,
+      },
+    },
+    {
+      ...RENDERER_LAUNCH,
+      label: 'login-shells-ubuntu',
+      suite: 'login-shells',
+      files: LOGIN_SHELLS_UBUNTU_FILES,
+      partOf: 'login-shells',
+      hostBase: 'ubuntu-26.04',
       settings: {
         ...RENDERER_LAUNCH.settings,
       },
@@ -2000,15 +2040,46 @@ export function launchGroupOf(launch: Launch): LaunchGroup {
     : 'ssh';
 }
 
-/** The user settings a launch gets: its own, the window port range of a launch of the `ssh` group that is not an exception, and the engine's `dev.containers.dockerPath` when it names one. */
+/**
+ * What every VSCodium window launch has by default (#3444): the editor makes no check for updates of the extensions it
+ * has installed, so a newer version published to the gallery is never installed during a run, and no request is made
+ * at all (an unreachable gallery would instead raise error notifications in windows whose rows expect none). Only this
+ * key: the editor keeps it as written, where it rewrites `extensions.autoUpdate: false` to `off` in the file the first
+ * time it reads it, which every row that compares the settings file before and after would see as a change.
+ */
+export const NO_UPDATE_CHECKS = {
+  'extensions.autoCheckUpdates': false,
+} as const;
+
+/**
+ * The setting that picks how a terminal is drawn. The harness sets it to `off` on every client, so that core draws the
+ * terminal with its DOM renderer, whose `.xterm-rows` the renderer helpers read: with the default (`auto`) the Windows
+ * runner draws it on canvases and has none (reading-2829-terminal-renderer; the probe of platform run 46274878617 found
+ * the terminal present, two canvases and no rows).
+ */
+const TERMINAL_RENDERER_SETTING = 'terminal.integrated.gpuAcceleration';
+
+/** The user settings a launch gets: the terminal's renderer, the editor's no update checks of a plain launch, its own, the window port range of a launch of the `ssh` group that is not an exception, and the engine's `dev.containers.dockerPath` of a launch that has one. */
 export function settingsOfLaunch(
   launch: Launch,
-): Readonly<Record<string, unknown>> | undefined {
-  const own = launch.settings;
+  platform: NodeJS.Platform = process.platform,
+): Readonly<Record<string, unknown>> {
+  const own: Record<string, unknown> = {
+    [TERMINAL_RENDERER_SETTING]: 'off',
+    // On macOS core opens a link through LaunchServices, and on Windows through the system's default browser, unless
+    // this names the recording browser (#3545).
+    ...(platform === 'darwin' || platform === 'win32'
+      ? {[BROWSER_SETTING]: BROWSER_NAME}
+      : {}),
+    ...(launch.kind === 'plain' && launch.client !== 'vscode'
+      ? NO_UPDATE_CHECKS
+      : {}),
+    ...launch.settings,
+  };
   const ranged =
     launchGroupOf(launch) === 'ssh' &&
     !(launch.label in WINDOW_PORT_DEFAULT_LAUNCHES) &&
-    own?.[WINDOW_PORT_RANGE_SETTING] === undefined
+    own[WINDOW_PORT_RANGE_SETTING] === undefined
       ? {...own, [WINDOW_PORT_RANGE_SETTING]: WINDOW_PORT_RANGE}
       : own;
   return launch.engine === undefined

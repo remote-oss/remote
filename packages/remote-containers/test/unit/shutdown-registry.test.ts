@@ -1,11 +1,13 @@
 import {deepStrictEqual} from 'node:assert';
-import type {
-  ContainerIdentity,
-  ShutdownReply,
+import {
+  type ContainerIdentity,
+  identityLabel,
+  type ShutdownReply,
 } from '../../src/shutdown/protocol.ts';
 import {
   CHECK_MILLISECONDS,
   createShutdownRegistry,
+  HANDOVER_MILLISECONDS,
   type DockerResult,
   LOOKUP_ATTEMPTS,
   type ShutdownRegistry,
@@ -33,6 +35,7 @@ function scene(
     [];
   const runs: string[] = [];
   const logs: string[] = [];
+  const decisions: string[] = [];
   const registry: ShutdownRegistry = createShutdownRegistry({
     runDocker: (engine, argv) => {
       runs.push(`${String(now / 1000)}s ${argv.join(' ')}`);
@@ -46,6 +49,7 @@ function scene(
       };
     },
     logLine: line => logs.push(line),
+    logDecision: line => decisions.push(`${String(now / 1000)}s ${line}`),
   });
   /** Moves the clock on by `milliseconds`, firing each timer at its time and letting what it starts finish. */
   async function advance(milliseconds: number): Promise<void> {
@@ -64,7 +68,7 @@ function scene(
     }
     now = target;
   }
-  return {registry, advance, runs, logs, now: () => now};
+  return {registry, advance, runs, logs, decisions, now: () => now};
 }
 
 /** Registers connection `connectionId` of lease `leaseId` for `identity`, and tells where its container is. */
@@ -187,6 +191,214 @@ describe('the shutdown registry (card containers-68)', () => {
     const {advance, runs} = await secondGoesAfterFirst();
     await advance(2 * CHECK_MILLISECONDS);
     deepStrictEqual(runs, ['19s stop c0ffee']);
+  });
+
+  it('#3440: the decisions are written with their times: each register, container and end, and a check that finds the container held, by whom', async () => {
+    const {registry, advance, decisions} = scene();
+    connect(registry, 1, 'a', IDENTITY, STOP);
+    connect(registry, 2, 'b', IDENTITY);
+    registry.leasesChanged([2]);
+    await advance(CHECK_MILLISECONDS);
+    const label = identityLabel(IDENTITY);
+    deepStrictEqual(decisions, [
+      `0s connection a registered for ${label} on lease 1`,
+      '0s connection a holds container c0ffee',
+      `0s connection b registered for ${label} on lease 2`,
+      '0s connection a ended (its window closed); its check runs in 10 s',
+      '10s the check of connection a: container c0ffee is held by connection b',
+    ]);
+  });
+
+  it('#3440: a check that stops the container writes the stop and its end, and a connection that leaves says so', async () => {
+    const {registry, advance, decisions} = scene();
+    connect(registry, 1, 'a', IDENTITY, STOP);
+    registry.leave({type: 'leave', connectionId: 'a'});
+    await advance(CHECK_MILLISECONDS);
+    deepStrictEqual(decisions.slice(2), [
+      '0s connection a ended (it left its container); its check runs in 10 s',
+      '10s the check of connection a stops container c0ffee',
+      '10s the stop of container c0ffee ended',
+    ]);
+  });
+
+  it('#3440: a connection whose end stops nothing says so, and no check follows', async () => {
+    const {registry, advance, decisions} = scene();
+    connect(registry, 1, 'a', IDENTITY, {
+      containerId: 'c0ffee',
+      action: 'none',
+    });
+    registry.leasesChanged([]);
+    await advance(CHECK_MILLISECONDS);
+    deepStrictEqual(decisions.slice(2), [
+      '0s connection a ended, and its end stops nothing',
+    ]);
+  });
+
+  /** Registers connection `connectionId` of lease `leaseId` as the hand-over of a window about to reload into IDENTITY's container. */
+  function handOver(
+    registry: ShutdownRegistry,
+    leaseId: number,
+    connectionId: string,
+  ): void {
+    void registry.register(leaseId, {
+      type: 'register',
+      connectionId,
+      identity: IDENTITY,
+      engine: ENGINE,
+      handover: true,
+    });
+  }
+
+  it('F-0417 BR-5, AC-61 (#3440): a hand-over registered before the check holds the container through the reload of its window, and the register of the reloaded window takes it over', async () => {
+    const {registry, advance, runs, decisions} = scene();
+    connect(registry, 1, 'a', IDENTITY, STOP);
+    registry.leasesChanged([]);
+    await advance(8000);
+    handOver(registry, 2, 'h');
+    registry.leasesChanged([]);
+    await advance(2000);
+    const atCheck = [...runs];
+    await advance(2000);
+    connect(registry, 3, 'b', IDENTITY, STOP);
+    await advance(HANDOVER_MILLISECONDS);
+    deepStrictEqual(
+      [atCheck, runs, decisions.slice(3)],
+      [
+        [],
+        [],
+        [
+          `8s connection h registered for ${identityLabel(IDENTITY)} on lease 2, as a hand-over`,
+          '8s the hand-over of connection h holds its container for 38 s, until the reloaded window registers',
+          '10s the check of connection a: container c0ffee is held by connection h',
+          '12s connection b takes over the hand-over of connection h',
+          `12s connection b registered for ${identityLabel(IDENTITY)} on lease 3`,
+          '12s connection b holds container c0ffee',
+        ],
+      ],
+    );
+  });
+
+  it('F-0417 BR-5 (#3440): a hand-over whose reloaded window never registers expires at its bound and stops nothing; a later check then stops the container', async () => {
+    const {registry, advance, runs, decisions} = scene();
+    handOver(registry, 1, 'h');
+    registry.leasesChanged([]);
+    await advance(HANDOVER_MILLISECONDS);
+    connect(registry, 2, 'a', IDENTITY, STOP);
+    registry.leasesChanged([]);
+    await advance(CHECK_MILLISECONDS);
+    deepStrictEqual(
+      [runs, decisions.filter(line => line.includes('hand-over'))],
+      [
+        ['48s stop c0ffee'],
+        [
+          `0s connection h registered for ${identityLabel(IDENTITY)} on lease 1, as a hand-over`,
+          '0s the hand-over of connection h holds its container for 38 s, until the reloaded window registers',
+          '38s the hand-over of connection h expired',
+        ],
+      ],
+    );
+  });
+
+  it('F-0417 BR-5 (#3440): a hand-over taken back is gone at once, so the check that follows stops the container', async () => {
+    const {registry, advance, runs, decisions} = scene();
+    connect(registry, 1, 'a', IDENTITY, STOP);
+    registry.leasesChanged([]);
+    handOver(registry, 2, 'h');
+    registry.leave({type: 'leave', connectionId: 'h'});
+    await advance(CHECK_MILLISECONDS);
+    deepStrictEqual(
+      [runs, decisions.filter(line => line.includes('taken back'))],
+      [
+        ['10s stop c0ffee'],
+        ['0s the hand-over of connection h was taken back'],
+      ],
+    );
+  });
+
+  it('F-0417 AC-27 (#3440): a hand-over whose window has gone keeps no work pending, so the helper ends at its drain and does not wait for the hand-over to expire', async () => {
+    const {registry} = scene();
+    handOver(registry, 1, 'h');
+    registry.leasesChanged([]);
+    let drained = false;
+    void registry.drain().then(() => {
+      drained = true;
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    deepStrictEqual(drained, true);
+  });
+
+  it('F-0417 BR-3, BR-5 (#3440): a check a hand-over held runs again when the hand-over is taken back, and stops the container then', async () => {
+    const {registry, advance, runs, decisions} = scene();
+    connect(registry, 1, 'a', IDENTITY, STOP);
+    handOver(registry, 2, 'h');
+    registry.leasesChanged([2]);
+    await advance(CHECK_MILLISECONDS);
+    const held = [...runs];
+    await advance(2000);
+    registry.leave({type: 'leave', connectionId: 'h'});
+    await advance(0);
+    deepStrictEqual(
+      [held, runs, decisions.filter(line => line.includes('runs again'))],
+      [
+        [],
+        ['12s stop c0ffee'],
+        [
+          '12s the check of connection a runs again: the hand-over of connection h that held it went',
+        ],
+      ],
+    );
+  });
+
+  it('F-0417 BR-3, BR-5 (#3440): a check a hand-over held runs again when the hand-over expires with no reloaded window registering, and stops the container then', async () => {
+    const {registry, advance, runs} = scene();
+    connect(registry, 1, 'a', IDENTITY, STOP);
+    handOver(registry, 2, 'h');
+    registry.leasesChanged([2]);
+    await advance(CHECK_MILLISECONDS);
+    registry.leasesChanged([]);
+    await advance(HANDOVER_MILLISECONDS);
+    deepStrictEqual(runs, ['48s stop c0ffee']);
+  });
+
+  it('F-0417 BR-5, AC-10 (#3440): the Compose check a hand-over held runs again when the hand-over is taken back, and kills the containers of its scope then', async () => {
+    const world = project(APP_AND_DB);
+    const {registry, advance, runs} = scene(world.answer);
+    composeConnect(registry, 1, 'a', ['app', 'db']);
+    void registry.register(2, {
+      type: 'register',
+      connectionId: 'h',
+      identity: {
+        hostPath: '/home/user/a',
+        configFile: '/home/user/a/devcontainer.json',
+      },
+      engine: ENGINE,
+      handover: true,
+    });
+    registry.leasesChanged([2]);
+    await advance(CHECK_MILLISECONDS);
+    const held = world.running();
+    registry.leave({type: 'leave', connectionId: 'h'});
+    await advance(0);
+    deepStrictEqual(
+      [held, world.running(), runs.filter(each => each.includes('kill'))],
+      [['app', 'db'], [], ['10s kill a1', '10s kill d1']],
+    );
+  });
+
+  it('F-0417 BR-5 (#3440): a hand-over owns no stop: its own end checks nothing, and a register of another identity does not take it over', async () => {
+    const {registry, advance, runs, decisions} = scene();
+    handOver(registry, 1, 'h');
+    connect(registry, 1, 'o', OTHER_IDENTITY);
+    registry.leasesChanged([]);
+    await advance(HANDOVER_MILLISECONDS + CHECK_MILLISECONDS);
+    deepStrictEqual(
+      [
+        runs.filter(each => each.includes('stop')),
+        decisions.filter(line => line.includes('takes over')),
+        decisions.some(line => line.includes('the check of connection h')),
+      ],
+      [[], [], false],
+    );
   });
 
   it('F-0417 BR-5: another live connection with the same container id keeps it running, and the check leaves a line in the log', async () => {
@@ -910,6 +1122,7 @@ describe('the shutdown registry, a register while a stop runs (card #2645)', () 
         return () => undefined;
       },
       logLine: () => undefined,
+      logDecision: () => undefined,
     });
     /** Ends connection `a` and fires its check, which starts the stop of c0ffee and holds it. */
     async function stopStarted(): Promise<void> {
