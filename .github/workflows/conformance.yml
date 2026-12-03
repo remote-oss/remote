@@ -229,7 +229,9 @@ jobs:
       - name: The editor's server, from a stand-in host on this runner
         run: |
           folder="$CONFORMANCE_WORK/server"
-          node tools/conformance-server.ts fetch "$folder"
+          # Node gives each address of a dual-stack name 250 ms before it drops it for the next; where IPv6 is unreachable, an
+          # IPv4 connect slower than that failed the fetch (connect ETIMEDOUT). The attempt gets 10 s here.
+          node --network-family-autoselection-attempt-timeout=10000 tools/conformance-server.ts fetch "$folder"
           nohup node tools/conformance-server.ts serve "$folder" "$CONFORMANCE_SERVER_PORT" "$RUNNER_TEMP/server-host.log" \
             > "$RUNNER_TEMP/server-host.out" 2>&1 &
           for attempt in $(seq 30); do
