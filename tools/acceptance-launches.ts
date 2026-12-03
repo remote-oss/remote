@@ -5,6 +5,7 @@
 
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
+import {type PathProbes, withoutDocker} from './docker-folder.ts';
 import {PASSKEY_VARIANTS, passkeyCopies} from './acceptance-keys.ts';
 import type {HostBase} from './host-variants.ts';
 import {
@@ -610,6 +611,10 @@ const RUN_FOLDER_TOKEN = '<run>';
 /** The token for the run's `PATH`. */
 const RUN_PATH_TOKEN = '<path>';
 
+/** The token for the run's `PATH` without the folder that holds docker, and the one for that folder. */
+const PATH_WITHOUT_DOCKER_TOKEN = '<path-without-docker>';
+const DOCKER_FOLDER_TOKEN = '<docker-folder>';
+
 /** A value with `replace` applied to each string in it, at any depth; every other value is kept. */
 function withStrings<Value>(
   value: Value,
@@ -633,17 +638,23 @@ function withStrings<Value>(
 }
 
 /**
- * A value with the run's tokens put in: each string in it, at any depth, with the run's folder in place of `<run>` and
- * the run's `PATH` in place of `<path>`.
+ * A value with the run's tokens put in: each string in it, at any depth, with the run's folder in place of `<run>`, the
+ * run's `PATH` in place of `<path>`, that `PATH` without the folder that holds docker in place of `<path-without-docker>`
+ * and that folder in place of `<docker-folder>` (none when the `PATH` holds no docker).
  */
 export function withRunTokens<Value>(
   value: Value,
   runFolder: string,
   searchPath: string,
+  platform: string = process.platform,
+  probes?: PathProbes,
 ): Value {
+  const without = withoutDocker(searchPath, platform, probes);
   return withStrings(value, text =>
     text
       .replaceAll(RUN_FOLDER_TOKEN, runFolder)
+      .replaceAll(PATH_WITHOUT_DOCKER_TOKEN, without.searchPath)
+      .replaceAll(DOCKER_FOLDER_TOKEN, without.folder)
       .replaceAll(RUN_PATH_TOKEN, searchPath),
   );
 }
@@ -1711,11 +1722,13 @@ export function launchesOf(root: string): Launch[] {
       label: 'containers-nodocker',
       suite: 'containers-nodocker',
       workspaceTrust: true,
-      // A Docker configuration of its own, and a PATH with no `docker` on it: a row proves that nothing a window does
-      // before its folder is trusted needs the default program.
+      // A Docker configuration of its own, and a PATH with no `docker` on it (the run's own, without the folder that holds
+      // docker, which the rows' own calls name as HARNESS_DOCKER_FOLDER): a row proves that nothing a window does before
+      // its folder is trusted needs the default program.
       environment: {
         DOCKER_CONFIG: `${RUN_FOLDER_TOKEN}/docker-config`,
-        PATH: `${RUN_FOLDER_TOKEN}/nodocker-bin`,
+        PATH: PATH_WITHOUT_DOCKER_TOKEN,
+        HARNESS_DOCKER_FOLDER: DOCKER_FOLDER_TOKEN,
       },
       settings: {
         ...CONTAINERS_LAUNCH.settings,

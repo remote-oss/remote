@@ -27,6 +27,7 @@ import {
   waitForDialog,
 } from '../windows/renderer.ts';
 import {coreButtons} from '../windows/platform-forms.ts';
+import {putDockerBack} from '../windows/docker-on-path.ts';
 
 /** The missing-Docker dialog's message (S146). */
 const MESSAGE = 'Docker version 17.12.0 or later required.';
@@ -38,8 +39,8 @@ describe('a window with no docker on its PATH and default settings (card #3644, 
     if (process.platform === 'win32') {
       this.skip();
     }
-    // The editor was started with an empty PATH; this process needs docker to read what Docker holds.
-    process.env.PATH = '/usr/bin:/bin';
+    // The editor was started without the folder that holds docker; this process needs it to read what Docker holds.
+    putDockerBack();
     await setUserSetting('dev.containers.dockerPath', undefined);
     const folder = devContainerFolder('e15-default-missing', {
       name: 'e15-default-missing',

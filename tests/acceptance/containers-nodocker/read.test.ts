@@ -4,7 +4,6 @@
  * comes before that still connects once the folder is trusted.
  */
 
-import {execFileSync} from 'node:child_process';
 import {deepStrictEqual} from 'node:assert';
 import path from 'node:path';
 import {
@@ -20,7 +19,17 @@ import {
   setUserSetting,
 } from '../windows/folder-windows.ts';
 import {answerDialog, waitForDialog} from '../windows/renderer.ts';
-import {folderWrapper, recordedCalls} from '../windows/folder-wrapper.ts';
+import {folderProgram, recordedCalls} from '../windows/folder-wrapper.ts';
+import {dockerFolder, putDockerBack} from '../windows/docker-on-path.ts';
+
+/**
+ * Whether the run's host can record the calls of the folder's program: Windows starts no script without a shell, so
+ * its program is a copy of docker.exe, which records nothing (reading-2828-dockerpath-windows).
+ */
+const RECORDS_CALLS = process.platform !== 'win32';
+
+/** What a row compares in place of the recorded calls on Windows: they are proved on Linux and macOS. */
+const NOT_RECORDED = 'recorded on Linux and macOS only';
 
 /** What a window on a folder whose `dockerPath` is `setting` (the folder's wrapper, relative or absolute) shows. */
 async function connectedWith(
@@ -29,20 +38,22 @@ async function connectedWith(
 ): Promise<{
   whileAsking: string[];
   remoteName: string | null;
-  wrapped: boolean;
+  wrapped: boolean | string;
 }> {
-  // The editor was started with an empty PATH; this process needs docker for its own clean-up and to find the program.
-  process.env.PATH = '/usr/bin:/bin';
+  // The editor was started with the run's PATH without the folder that holds docker; this process needs it for its own
+  // clean-up, and the folder's program is made from it.
+  putDockerBack();
   const calls = path.join(variable('HARNESS_RUN_FOLDER'), `${label}-calls`);
   const folder = devContainerFolder(label, {name: label});
-  folderWrapper(
+  const program = folderProgram(
     folder,
     calls,
-    execFileSync('/usr/bin/which', ['docker']).toString().trim(),
+    process.platform,
+    dockerFolder(),
   );
   await setUserSetting(
     'dev.containers.dockerPath',
-    setting === 'relative' ? 'tools/dk' : path.join(folder, 'tools', 'dk'),
+    setting === 'relative' ? program : path.join(folder, program),
   );
   const name = await openFolderWindow(folder);
   try {
@@ -54,7 +65,9 @@ async function connectedWith(
     return {
       whileAsking,
       remoteName: (await windowState(name)).remoteName,
-      wrapped: recordedCalls(calls).some(call => call.startsWith('version')),
+      wrapped: RECORDS_CALLS
+        ? recordedCalls(calls).some(call => call.startsWith('version'))
+        : NOT_RECORDED,
     };
   } finally {
     await closeWindow(name).catch(() => undefined);
@@ -69,12 +82,15 @@ describe('a window with no docker on its PATH (card containers-147, F-0201 AC-55
     deepStrictEqual(await connectedWith('c147-relative', 'relative'), {
       whileAsking: [],
       remoteName: 'dev-container',
-      wrapped: true,
+      wrapped: RECORDS_CALLS ? true : NOT_RECORDED,
     });
   });
 
   it('F-0201 AC-55 (c147-nodocker-absolute): the same with the absolute path of the program connects too, which is what the relative case is measured against', async () => {
     const seen = await connectedWith('c147-absolute', 'absolute');
-    deepStrictEqual([seen.remoteName, seen.wrapped], ['dev-container', true]);
+    deepStrictEqual(
+      [seen.remoteName, seen.wrapped],
+      ['dev-container', RECORDS_CALLS ? true : NOT_RECORDED],
+    );
   });
 });

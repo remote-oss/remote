@@ -218,6 +218,9 @@ const CONTAINERS_LAUNCHES = [
   'containers-ssh-noclient',
 ];
 
+/** A machine with no docker anywhere, so that a token that takes docker's folder off the PATH changes nothing. */
+const NO_DOCKER = {exists: () => false, realpath: (folder: string) => folder};
+
 describe('the launches of the VSCodium run', () => {
   it('#2829 (reading-2829-terminal-renderer): every launch has the terminal drawn by core’s DOM renderer, unless its own settings say another, which stays', () => {
     const launches = launchesOf(REPOSITORY_ROOT);
@@ -284,13 +287,15 @@ describe('the launches of the VSCodium run', () => {
       launch => launch.environment?.PATH !== undefined,
     );
     const broken = launches.flatMap(launch => {
-      const own = withRunTokens(launch.environment, '/run', search)?.PATH ?? '';
+      const own =
+        withRunTokens(launch.environment, '/run', search, 'linux', NO_DOCKER)
+          ?.PATH ?? '';
       const entries = own
         .split(path.delimiter)
         .filter(entry => entry !== search);
       const made =
         withBrowserStandIn(
-          withRunTokens(launch.environment, '/run', search),
+          withRunTokens(launch.environment, '/run', search, 'linux', NO_DOCKER),
           '/run',
           search,
         ).PATH?.split(path.delimiter) ?? [];
@@ -2329,6 +2334,59 @@ describe('the run tokens (card coverage-11)', () => {
     );
   });
 
+  it('#3611: <path-without-docker> is the run’s PATH without the folder that holds docker, and <docker-folder> that folder, per platform', () => {
+    const linux = {
+      exists: (file: string) => file === '/usr/bin/docker',
+      realpath: (folder: string) => (folder === '/bin' ? '/usr/bin' : folder),
+    };
+    deepStrictEqual(
+      [
+        withRunTokens(
+          {
+            PATH: '<path-without-docker>',
+            HARNESS_DOCKER_FOLDER: '<docker-folder>',
+          },
+          '/run',
+          '/home/u/bin:/usr/bin:/bin',
+          'linux',
+          linux,
+        ),
+        withRunTokens(
+          {
+            PATH: '<path-without-docker>',
+            HARNESS_DOCKER_FOLDER: '<docker-folder>',
+          },
+          'C:\\run',
+          'C:\\Windows;C:\\Docker\\bin',
+          'win32',
+          {
+            exists: file => file === 'C:\\Docker\\bin\\docker.exe',
+            realpath: folder => folder,
+          },
+        ),
+        withRunTokens('<path-without-docker>|<path>', '/run', '/bin', 'linux', {
+          exists: () => false,
+          realpath: folder => folder,
+        }),
+      ],
+      [
+        {PATH: '/home/u/bin', HARNESS_DOCKER_FOLDER: '/usr/bin'},
+        {PATH: 'C:\\Windows', HARNESS_DOCKER_FOLDER: 'C:\\Docker\\bin'},
+        '/bin|/bin',
+      ],
+    );
+  });
+
+  it('#3611: containers-nodocker runs on the run’s PATH without the folder that holds docker, and names that folder for the rows', () => {
+    const launch = launchesOf(REPOSITORY_ROOT).find(
+      each => each.label === 'containers-nodocker',
+    );
+    deepStrictEqual(
+      [launch?.environment?.PATH, launch?.environment?.HARNESS_DOCKER_FOLDER],
+      ['<path-without-docker>', '<docker-folder>'],
+    );
+  });
+
   it('coverage-11: a value without a token is unchanged, and so is null', () => {
     deepStrictEqual(
       [
@@ -2569,7 +2627,7 @@ describe('the platform cases (card coverage-12)', () => {
     );
   });
 
-  it('containers-72, containers-70, containers-80, tooling-92, #3172: containers-desktop puts Docker Desktop’s client directory first on the editor’s PATH, containers, containers-ports and containers-features put a recording xdg-open of the run’s folder first on the editor’s PATH, containers-features also trusts the run’s download host certificate, the two index launches name the catalogue address they fail on, the three killed launches name their cases, containers-context and containers-trust give the Docker configuration of their own, containers-config sets a host variable and an empty one for the references of coverage-112 and turns the harness’s echo relay on, containers-nodocker also a PATH with no docker, containers-ssh-engine also the run’s ssh first on its PATH, containers-ssh-env-host that and the SSH host’s address as DOCKER_HOST, and containers-ssh-noclient a PATH of docker alone, and no other containers launch sets an environment', () => {
+  it('containers-72, containers-70, containers-80, tooling-92, #3172: containers-desktop puts Docker Desktop’s client directory first on the editor’s PATH, containers, containers-ports and containers-features put a recording xdg-open of the run’s folder first on the editor’s PATH, containers-features also trusts the run’s download host certificate, the two index launches name the catalogue address they fail on, the three killed launches name their cases, containers-context and containers-trust give the Docker configuration of their own, containers-config sets a host variable and an empty one for the references of coverage-112 and turns the harness’s echo relay on, containers-nodocker also the run’s PATH with no docker (and the docker folder named for the rows), containers-ssh-engine also the run’s ssh first on its PATH, containers-ssh-env-host that and the SSH host’s address as DOCKER_HOST, and containers-ssh-noclient a PATH of docker alone, and no other containers launch sets an environment', () => {
     deepStrictEqual(
       launches
         .filter(launch => launch.label.startsWith('containers'))
@@ -2590,7 +2648,8 @@ describe('the platform cases (card coverage-12)', () => {
           'containers-nodocker',
           {
             DOCKER_CONFIG: '<run>/docker-config',
-            PATH: '<run>/nodocker-bin',
+            PATH: '<path-without-docker>',
+            HARNESS_DOCKER_FOLDER: '<docker-folder>',
           },
         ],
         [
