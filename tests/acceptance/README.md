@@ -874,3 +874,74 @@ launch gets `SSH_AUTH_SOCK` and `HARNESS_AGENT_SOCKET` naming it. It starts empt
 ## Relaunching the editor
 
 A row of a plain launch can restart the launch's editor with a changed environment: `relaunch(name, {environment})` in `windows/harness.ts`. The row writes a request to `request.json` in the folder `REMOTE_OSS_ACCEPTANCE_RELAUNCH` names (`<run>/<label>/relaunch/`); the harness, which started the editor, stops it (after the grace its group is killed), starts it again with the launch's own arguments and the environment merged with the request's, waits for the launch's own window to activate, and answers in `response.json`. The row then opens window `name` again from that window, on the folder or workspace file it showed, and waits for its agent to activate. A launch of the runner has no such variable, so `relaunch` fails there with `relaunch is for plain launches`. `environmentOf(name, variable)` reads a variable from a window's extension host.
+
+## A remote Windows target
+
+`node tools/remote-target.ts --target <name> --commit <sha> --launches <entry>[,<entry>...]` runs the VSCodium launches
+at a commit of the public repository on a Windows machine over SSH, in the desktop session of its account, and copies
+the run's logs back. **These runs are for iterating only: the evidence for a merge stays the hosted Actions runs.**
+
+The targets file is `REMOTE_TARGET_FILE`, else `~/.config/remote-target/targets.json`. It never lives in the
+repository, and nothing in the repository names a target's address or keys:
+
+```json
+{
+  "targets": {
+    "<name>": {
+      "host": "<address>",
+      "user": "<account>",
+      "hostKey": "ssh-ed25519 <base64>",
+      "identity": "<private key file>",
+      "bundle": "C:\\<folder>",
+      "imageVersionFile": "C:\\<file>",
+      "minutes": 90
+    }
+  }
+}
+```
+
+The bundle folder is on the target's image: `SHA256SUMS`, `ubuntu-24.04.rootfs.tar.gz`, `debs\` with Docker's engine
+and its dependencies, and `win\` with `docker.exe`, `docker-compose.exe` and the buildx release platform.yml pins.
+
+**Before any SSH,** the command refuses:
+- an environment with `GH_TOKEN`, `GITHUB_TOKEN` or any `*_TOKEN`;
+- a launch with a field a target does not set up yet: `needsDevContainerImage`, `runner-remote`, `wslDistros`,
+  `windowsHost`, `windowsClient`, `sshClient`, `engine` or `registry`;
+- a commit that is neither a tip on the public repository nor an ancestor of its main branch.
+
+**SSH** runs with a config file of the run's own: the target's pinned host key alone, batch mode, its key only, no agent,
+no forwarding and no environment sent. A changed host key, or an account with no Active console session (`query user`),
+is refused.
+
+**On the target** (`tools/remote-target/windows.ps1`):
+- **One run at a time:** `%USERPROFILE%\remote-target\run.lock` names the holding run's commit and start. A run whose
+  holder is gone is a crashed one, and the next run ends its process tree, scheduled task and distro first.
+- **The bundle's files** are checked against `SHA256SUMS`, and buildx against platform.yml's pin.
+- **The commit** is fetched into the account's clone with no credentials, and checked out detached.
+- **The launches run in the account's desktop session:**
+  - They run in a scheduled task of the run's own, made from an XML and read back: the account's interactive token with
+    no stored password, no power condition, the run's minutes as its limit, and one instance.
+  - The task imports a fresh WSL distro from the bundle, and installs its packages from the bundle's files with no apt
+    source.
+  - It starts the distro's engine on its private address (NAT mode only), and puts `tools/engine-stand-in.ts` in front
+    of it, as platform.yml does.
+  - It installs the repository's pnpm into the run's folder, prints the fidelity block, and runs
+    `pnpm test:acceptance:vscodium`.
+- **The run's end:** the task writes its exit code to a file, the run's SSH session streams its console until that file
+  appears, and the task and the distro are removed when the run ends, cancelled or not. Cancel and timeout end the
+  task's whole process tree, from the pid it writes.
+
+**The logs** come back into `<runs>/<target>/<sha8>-<UTC time>/` (`REMOTE_TARGET_RUNS`, else `~/remote-target/runs`):
+`remote-target.log`, and `target/` with the run's `console.log`, `engine.log`, `engine-stand-in.log` and `task.xml`.
+
+**Exit codes:** the launches' own exit code, else:
+
+| Code | When |
+| --- | --- |
+| 2 | refused before SSH, or for the host key or the session |
+| 65 | the target refused: its environment, its bundle, its clone or its task |
+| 75 | another run holds `run.lock` |
+| 124 | the run passed its minutes |
+| 125 | the SSH session was lost |
+| 126 | the task ended with no exit file |
+| 130 | cancelled here |
