@@ -7,7 +7,7 @@
 import type {LastResolve} from 'lib-authority';
 import {devContainerTargetOf} from '../authority/payload.ts';
 import {discoverConfigurations} from '../config/discovery.ts';
-import {checkedProgramOf} from './engine-program.ts';
+import {programOf} from './engine-program.ts';
 import {filled} from '../surfaces/filled.ts';
 import {openPathAllowed} from './open-gate.ts';
 import {commandBeforeReload} from './pre-reload.ts';
@@ -126,10 +126,10 @@ export function switchContainer(
       return;
     }
     const base = window.isTrusted() ? folder : undefined;
-    const dockerFile = await checkedProgramOf(ports, base);
-    if (dockerFile === undefined) {
-      return;
-    }
+    // No engine check before the pick: the picker comes first, and the reloaded window's own check shows what is wrong
+    // with the program.
+    const dockerFile = programOf(ports, base);
+    const windowFolder = window.folders()[0]?.fsPath;
     const current =
       'configFile' in target
         ? (target.configFile.fsPath ?? target.configFile.path)
@@ -142,7 +142,11 @@ export function switchContainer(
       undefined,
       current === undefined
         ? undefined
-        : {current, reconnectCurrent: window.folders().length === 0},
+        : {
+            current,
+            reconnectCurrent: window.folders().length === 0,
+            ...(windowFolder === undefined ? {} : {windowFolder}),
+          },
     );
     let reloaded = false;
     try {

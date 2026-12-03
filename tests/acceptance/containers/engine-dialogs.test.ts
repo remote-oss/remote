@@ -1123,16 +1123,19 @@ describe('the engine checks of a rebuilt or switched container and of Compose fi
       const asked = (await quickPickFacts(name))?.placeholder;
       await chooseQuickPickItem(name, 'Other');
       const dialog = await dialogFacts(name, 180_000);
+      // The title is not asserted: the reload opens another configuration's authority, and the spec says nothing of the
+      // title the window has meanwhile (only Rebuild's, which keeps the container's).
+      const expected = notSpawned('e50-switch');
       deepStrictEqual(
         {
           asked,
           dialog,
-          title: await windowTitle(name),
           indicator: (await statusItem(name, 'status.host')).text,
         },
         {
           asked: 'Select a devcontainer.json file.',
-          ...notSpawned('e50-switch', 'Main'),
+          dialog: expected.dialog,
+          indicator: expected.indicator,
         },
       );
     } finally {

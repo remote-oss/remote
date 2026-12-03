@@ -1761,6 +1761,15 @@ export async function activate(
           compare: collate,
           stored: folder => storedCandidate(storedLookup, folder),
           mirrored: mirroredFor(served.logger),
+          programSpawns: async (dockerPath, cancellation) => {
+            const started = await served.preflight
+              .engineFor(dockerPath)
+              .run(['--version'], {kind: 'none'}, {cancellation});
+            return !(
+              started.kind === 'failed' &&
+              /\b(?:ENOENT|EACCES)\b/.test(started.detail)
+            );
+          },
           useTemplate: folder =>
             addConfiguration(continuation, folder, windowRoots()),
           translate,

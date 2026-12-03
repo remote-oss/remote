@@ -47,6 +47,8 @@ function commandOf(
     authority?: string | undefined;
     resolve?: LastResolve;
     buttonPressed?: boolean;
+    /** Holds the picker open until this settles. */
+    holdPick?: Promise<void>;
   } = {},
 ) {
   const {ports} = portsOf(state);
@@ -64,7 +66,7 @@ function commandOf(
             descriptions: rows.map(each => each.description),
             title,
           });
-          return Promise.resolve(state.pick);
+          return (options.holdPick ?? Promise.resolve()).then(() => state.pick);
         },
       },
     },
@@ -264,25 +266,30 @@ describe('Switch Container (card containers-166, F-0407)', () => {
     ]);
   });
 
-  it('F-0407 AC-9: the engine check stops the command before the picker, and a second call while one runs returns at once', async () => {
-    const stopped = containerSetup();
-    stopped.check = 'stopped';
-    const first = commandOf(stopped);
+  it('F-0201 AC-50: Switch Container in a connected window asks no engine check before its picker, so a check that would stop it does not, and a second call while one runs returns at once', async () => {
+    const stopping = containerSetup();
+    stopping.check = 'stopped';
+    stopping.pick = {kind: 'dismissed'};
+    const first = commandOf(stopping);
     await first.handler();
     const running = containerSetup();
     const hold = pendingOf<undefined>();
-    running.waitOnCheck = hold.promise;
     running.pick = {kind: 'dismissed'};
-    const second = commandOf(running);
+    const second = commandOf(running, {holdPick: hold.promise});
     const pending = second.handler();
     await second.handler();
     await settled();
-    const callsWhileRunning = running.calls.length;
+    const picksWhileRunning = second.seen.picks.length;
     hold.resolve(undefined);
     await pending;
     deepStrictEqual(
-      [first.seen.picks.length, callsWhileRunning, second.seen.picks.length],
-      [0, 1, 1],
+      [
+        first.seen.picks.length,
+        stopping.calls.filter(call => call.startsWith('firstCheck')),
+        picksWhileRunning,
+        second.seen.picks.length,
+      ],
+      [1, [], 1, 1],
     );
   });
 
@@ -337,21 +344,19 @@ describe('Switch Container (card containers-166, F-0407)', () => {
     );
   });
 
-  it('F-0201 AC-55: the engine check gets the folder as its base only once the window is trusted, and a window with no authority does nothing', async () => {
+  it('F-0201 AC-55, AC-50: no engine check is asked in a trusted or an untrusted window (the reloaded window’s check follows the pick), and a window with no authority does nothing', async () => {
     const calls = [];
     for (const trust of ['trusted', 'declined'] as const) {
       const state = containerSetup();
       state.check = 'stopped';
       state.trust = trust;
+      state.pick = {kind: 'dismissed'};
       await commandOf(state).handler();
       calls.push(state.calls);
     }
     const none = containerSetup();
     const {handler, seen} = commandOf(none, {authority: undefined});
     await handler();
-    deepStrictEqual(
-      [calls, none.calls, seen.picks.length],
-      [[[`firstCheck ${FOLDER}`], ['firstCheck undefined']], [], 0],
-    );
+    deepStrictEqual([calls, none.calls, seen.picks.length], [[[], []], [], 0]);
   });
 });
