@@ -114,8 +114,8 @@ describe('F-0409 a connected window whose container changes outside the editor (
         },
         30_000,
       );
+      const countedAt = Date.now();
       await answerDialog(name, 'Reconnect Now');
-      const clickedAt = Date.now();
       const restarted = await eventually(
         'the countdown to restart, above where it had counted to',
         async () => {
@@ -126,11 +126,13 @@ describe('F-0409 a connected window whose container changes outside the editor (
         },
         30_000,
       );
-      // The cycle's own end brings a larger countdown too, but only after the seconds this one had left: a restart that
-      // the click made comes sooner.
-      const restartedAfter = Date.now() - clickedAt;
+      // The cycle's own end brings a larger countdown too, but only once the seconds this one had left have run out. The
+      // dialog draws the seconds as a once-a-second ceiling, so `counted.seconds` was read with between one and
+      // `counted.seconds` seconds left: a restart that comes before `counted.seconds - 2` seconds after that read is the
+      // click's, whatever the phase, with a second to spare on the cycle's side and several on the click's.
+      const restartedAfter = Date.now() - countedAt;
       console.log(
-        `F-0409 AC-10 (r10): the countdown restarted ${String(restartedAfter)} ms after Reconnect Now, from ${String(counted.seconds)} seconds left`,
+        `F-0409 AC-10 (r10): the countdown restarted ${String(restartedAfter)} ms after it was read at ${String(counted.seconds)} seconds, Reconnect Now clicked in between`,
       );
       await answerDialog(name, 'Dismiss');
       const notice = await eventually(
@@ -163,7 +165,7 @@ describe('F-0409 a connected window whose container changes outside the editor (
           restarted: [
             restarted.buttons,
             restarted.seconds > counted.seconds,
-            restartedAfter < counted.seconds * 1000,
+            restartedAfter < (counted.seconds - 2) * 1000,
           ],
           modalGone,
           notice: [notice.buttons, COUNTDOWN.test(notice.text)],
