@@ -34,6 +34,7 @@ import {
   toastDetails,
   waitForDialog,
   windowTitle,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
 import {
   connectingOf,
@@ -42,6 +43,8 @@ import {
   slowBuildFolder,
 } from '../windows/sampling.ts';
 import {
+  containerLabel,
+  engineSuffix,
   isPreReloadNotice,
   preReloadNoticeFor,
   largestGapOf,
@@ -242,7 +245,7 @@ describe('F-0408 the connect progress (card containers-53)', function () {
           configuringProgressBrief: configuringSpan <= 3000,
           quietGap: quiet.length >= 1,
           indicator: await statusBarText(name, 'status.host'),
-          title: await windowTitle(name),
+          title: withoutAdministratorMark(await windowTitle(name)),
           containers: (await devContainersOf(folder)).length,
           centreOfThisFeature: centre.filter(text =>
             /^(Connecting|Reading|Configuring) /.test(text),
@@ -267,8 +270,8 @@ describe('F-0408 the connect progress (card containers-53)', function () {
           configuringProgressOnlyAfterToast: true,
           configuringProgressBrief: true,
           quietGap: true,
-          indicator: 'Dev Container: Progress One',
-          title: '[c53-first [Dev Container: Progress One]]',
+          indicator: containerLabel('Progress One'),
+          title: `[c53-first [Dev Container: Progress One${engineSuffix()}]]`,
           containers: 1,
           centreOfThisFeature: [],
         },
@@ -447,7 +450,7 @@ describe('F-0408 the connect progress (card containers-53)', function () {
           restarted: true,
           again: true,
           containers: 1,
-          indicator: 'Dev Container: Progress Reload',
+          indicator: containerLabel('Progress Reload'),
         },
       );
       await closeWindow(name);

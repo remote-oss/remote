@@ -81,6 +81,40 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
     );
   });
 
+  it('F-0302 AC-16: the volume request carries the URI label and the former labels, and the labels the lifecycle chose stay on the up target', async () => {
+    const scene = volumeScene();
+    await scene.connector.connect(inputOf(VOLUME_PAYLOAD));
+    await new Promise(setImmediate);
+    const stage = scene.backgroundStages[0];
+    const chosen = ['vsch.local.repository.volume=old'];
+    const request = scene.prepared[0];
+    stage?.ended();
+    deepStrictEqual(
+      {
+        current: request?.idLabels?.at(-1),
+        former: request?.formerIdLabels?.at(-1),
+        kept: stage?.targetOf({
+          workspaceFolder: '/workspaces/r',
+          configFile: '/workspaces/r/.devcontainer/devcontainer.json',
+          dockerPath: 'docker',
+          idLabels: chosen,
+          mountWorkspaceGitRoot: true,
+          mountGitWorktreeCommonDir: false,
+          features: {defaultFeatures: {}, lockfile: true},
+          mounts: [],
+          logLevel: 'info',
+        }).idLabels,
+      },
+      {
+        current:
+          'devcontainer.config_file=file:///workspaces/r/.devcontainer/devcontainer.json',
+        former:
+          'devcontainer.config_file=/workspaces/r/.devcontainer/devcontainer.json',
+        kept: chosen,
+      },
+    );
+  });
+
   it('F-0701 5.0, ADR-0009: a typed source clones in the bootstrap, reads on the host CLI, connects trusted, registers its volume with the shutdown helper, and removes the bootstrap', async () => {
     const scene = volumeScene();
     const connected = await scene.connector.connect(inputOf(VOLUME_PAYLOAD));
