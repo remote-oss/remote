@@ -137,7 +137,11 @@ describe('The views of attached containers (card containers-165, #2032)', functi
       async function appearance(window: string): Promise<unknown[]> {
         const shownRow = (
           await rowsOfOpenedView(window, shown =>
-            shown.some(each => each.label === imageLabel()),
+            shown.some(
+              each =>
+                each.label === imageLabel() &&
+                (window === 'local' || each.icon === 'vm-active.svg'),
+            ),
           )
         ).find(each => each.label === imageLabel());
         return [
@@ -495,9 +499,7 @@ describe('The views of attached containers (card containers-165, #2032)', functi
       await listed(name, 'exited');
       await docker('stop', name);
       await rowsOfOpenedView('local', shown =>
-        shown.some(
-          each => each.label === imageLabel() && each.icon === 'vm-outline',
-        ),
+        shown.some(each => each.label === imageLabel() && each.icon === 'vm'),
       );
       const attached = await attachedAfter(async () => {
         await rowMenuAction(
