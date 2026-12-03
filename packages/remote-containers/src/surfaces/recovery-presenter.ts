@@ -163,7 +163,13 @@ export function recoveryPresenterOf(
     const chosen = await ports.showError(
       '',
       reasonText(failed.reason, translate),
-      [{title: open}, {title: translate(SERVER_SOURCE_BUTTONS.cancel)}],
+      [
+        {title: open},
+        {
+          title: translate(SERVER_SOURCE_BUTTONS.cancel),
+          isCloseAffordance: true,
+        },
+      ],
     );
     if (chosen === open) {
       await ports.openSetting(DOWNLOAD_SETTING);
