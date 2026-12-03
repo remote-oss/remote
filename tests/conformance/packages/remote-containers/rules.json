@@ -125,7 +125,7 @@
      }
     ]
    },
-   "why": "F-0903: remote-containers:showDetails is set as part of connecting (trigger (a)); the reference set it after this case's marker key, a race F-1406 has no criterion on. athena on #3697, 2026-12-03"
+   "why": "F-0903: remote-containers:showDetails is set as part of connecting (trigger (a)); the reference set it after this case's marker key, a race F-1406 has no criterion on. athena on #3697, comment 7371860173 (the whole /at-connect/quickpick)"
   }
  ]
 }
