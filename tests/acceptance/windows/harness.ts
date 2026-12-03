@@ -1193,6 +1193,26 @@ export function withLogTail(message: string, lines: readonly string[]): string {
 export const RESOLVING_INDICATOR = 'Opening Remote...';
 
 /**
+ * Whether window `name` holds its connection to its container now: it reads its workspace folder through the container's
+ * file system, and its remote indicator has left the resolving state, which it does after the folder is readable.
+ */
+export async function containerConnectionHeld(name: string): Promise<boolean> {
+  try {
+    await inWindow(name, 'acceptance.agent.statFolder');
+    if ((await windowState(name)).remoteName !== 'dev-container') {
+      return false;
+    }
+    // The renderer module imports this one, so it is loaded when it is needed.
+    const {statusBarText} = await import('./renderer.ts');
+    // An item that is not drawn yet reads as an empty text, which is no connection either.
+    const indicator = await statusBarText(name, 'status.host');
+    return indicator !== '' && indicator !== RESOLVING_INDICATOR;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Resolves once window `name` is connected to its container: it reads its workspace folder through the container's file
  * system, and its remote indicator has left the resolving state, which it does after the folder is readable. When the
  * wait times out, its error also carries the last lines of the Dev Containers log written since the wait
@@ -1206,21 +1226,7 @@ export async function connectedToContainer(
   try {
     await waitFor(
       `window ${name} to connect to its container`,
-      async () => {
-        try {
-          await inWindow(name, 'acceptance.agent.statFolder');
-          if ((await windowState(name)).remoteName !== 'dev-container') {
-            return false;
-          }
-          // The renderer module imports this one, so it is loaded when it is needed.
-          const {statusBarText} = await import('./renderer.ts');
-          // An item that is not drawn yet reads as an empty text, which is no connection either.
-          const indicator = await statusBarText(name, 'status.host');
-          return indicator !== '' && indicator !== RESOLVING_INDICATOR;
-        } catch {
-          return false;
-        }
-      },
+      () => containerConnectionHeld(name),
       milliseconds,
     );
   } catch (caught) {
