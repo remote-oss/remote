@@ -18,6 +18,9 @@ import {placed} from './cli-stand-in.fixture.ts';
 /** The most a script's pipes may stay open after it ended, in milliseconds; the stand-ins sleep for 20 s. */
 const RELEASE_MILLISECONDS = 2000;
 
+/** The row's own bound, above the 20 s the stand-ins hold a pipe, so that a leak fails the assertion and not the runner's timeout. */
+const LONGEST_MILLISECONDS = 30_000;
+
 /** What a run of a script under the wrapper gave: the time its pipes took to close and its output lines. */
 interface Closed {
   milliseconds: number;
@@ -91,15 +94,18 @@ describe('the POSIX start scripts and descriptor 3 (card #3810)', () => {
     const processId = Number(
       step === 'start' ? block?.serverFacts.pid : block?.cliFacts.pid,
     );
-    const remains = Number.isInteger(processId) && alive(processId);
-    ended(processId);
+    const usable = Number.isInteger(processId) && processId > 0;
+    const remains = usable && alive(processId);
+    if (usable) {
+      ended(processId);
+    }
     return [closed.milliseconds < RELEASE_MILLISECONDS, remains];
   }
 
   it('c3810-server: the server start line leaves the launcher running and every pipe closes within two seconds', async () => {
     runScript(host, single('install'), parametersFor());
     deepStrictEqual(await released('start', parametersFor(), {}), [true, true]);
-  });
+  }).timeout(LONGEST_MILLISECONDS);
 
   it('c3810-cli: the CLI start line leaves the CLI running and every pipe closes within two seconds', async () => {
     deepStrictEqual(
@@ -108,5 +114,5 @@ describe('the POSIX start scripts and descriptor 3 (card #3810)', () => {
       }),
       [true, true],
     );
-  });
+  }).timeout(LONGEST_MILLISECONDS);
 });
