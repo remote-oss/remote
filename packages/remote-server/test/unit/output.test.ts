@@ -12,9 +12,6 @@ describe('the output channel of Remote - Tunnels (tunnels.package)', () => {
     });
     const first = look();
     const second = look();
-    deepStrictEqual(
-      [created, first === second],
-      [['Remote - Tunnels'], [true]],
-    );
+    deepStrictEqual([created, first === second], [['Remote - Tunnels'], true]);
   });
 });

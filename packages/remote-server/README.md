@@ -48,8 +48,7 @@ machine.
 
 ## For administrators
 
-This extension is outside the Windows dev tunnels group policy set. Administrators control it by the relay's
-domain and by the editor's own extension policies.
+This extension is outside the Windows dev tunnels group policy set. Administrators control it by the relay's domain and by the editor's own extension policies.
 
 ## Help
 

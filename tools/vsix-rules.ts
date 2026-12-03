@@ -6,7 +6,7 @@
 
 import {EDITOR_ENGINE} from './editor-floor.ts';
 
-/** The extensions release 1 and 0.2 ship, and WSL and the tunnels client, by `${publisher}.${name}`. */
+/** The extensions release 1 and 0.2 ship, WSL and the tunnels client, by `${publisher}.${name}`. */
 export const SHIPPED_EXTENSION_IDS: readonly string[] = [
   'remote-oss.remote-containers',
   'remote-oss.remote-server',
