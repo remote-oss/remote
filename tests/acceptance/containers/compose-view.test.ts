@@ -5,6 +5,7 @@ import {
   answerDialog,
   rowContextMenu,
   rowDetails,
+  rowInlineActions,
   rowMenuAction,
   viewRows,
 } from '../windows/renderer.ts';
@@ -132,6 +133,46 @@ describe('a Docker Compose dev container in the Dev Containers view (card contai
         ],
         child: OPEN_ITEMS,
       },
+    );
+  });
+
+  it('F-0901 AC-37 (c165-compose-actions): the running Compose parent offers Remove Container inline, and once its container is exited its menu and inline actions offer Start Container and never Open in Container or Close Workspace', async () => {
+    const label = 'c165-compose-actions';
+    const folder = composeFolder({
+      name: label,
+      place: 'devcontainer',
+      configuration: {shutdownAction: 'none'},
+    });
+    const {name, project} = await openedCompose(folder);
+    await closeWindow(name);
+    await viewed(label);
+    const runningInline = await rowInlineActions('local', VIEW, label, PARENT);
+    const primary = await serviceContainerOf(project, 'app');
+    await dockerRun('stop', primary);
+    await waitFor(
+      'the primary container to be exited',
+      async () => (await stateOf(primary)) === 'exited',
+      60_000,
+    );
+    await rowsWhen(
+      'local',
+      rows =>
+        rows.filter(each => each.label === label).length === 2 &&
+        rows.some(each => each.label === label && each.icon === 'vm'),
+    );
+    const exitedMenu = await menuOf('local', VIEW, label, PARENT);
+    const exitedInline = await rowInlineActions('local', VIEW, label, PARENT);
+    deepStrictEqual(
+      [
+        runningInline,
+        exitedMenu.includes('Start Container'),
+        exitedInline.includes('Start Container'),
+        [...exitedMenu, ...exitedInline].some(
+          each =>
+            each.startsWith('Open in Container') || each === 'Close Workspace',
+        ),
+      ],
+      [['Remove Container'], true, true, false],
     );
   });
 

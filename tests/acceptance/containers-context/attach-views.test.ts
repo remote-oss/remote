@@ -92,7 +92,7 @@ describe('The views of attached containers (card containers-165, #2032)', functi
     await setUserSetting('dev.containers.dockerPath', listingOnly(name, group));
   }
 
-  it('F-0901 AC-28, F-0902 AC-14, AC-30 (c165-own): the row of the window’s own plain container is under Other Containers with the active icon and the Connected tooltip, offers only the Attach actions inline, and has no Stop, Start or Remove in its menu', async () => {
+  it('F-0901 AC-28, F-0902 AC-14, AC-30 (c165-own-part): the row of the window’s own plain container is under Other Containers with the active icon and the Connected tooltip, offers only the Attach actions inline, and has no Stop, Start or Remove in its menu (F-0902 AC-14’s own row that is not container-shaped, shown without Attach, is not asserted)', async () => {
     const name = 'c165-own';
     try {
       await listed(name, 'own');
@@ -107,8 +107,9 @@ describe('The views of attached containers (card containers-165, #2032)', functi
       deepStrictEqual(
         [
           underDevContainers(rows, imageLabel()),
-          rows.findIndex(each => each.label === 'Other Containers') <
-            rows.findIndex(each => each.label === imageLabel()),
+          rows.findIndex(each => each.label === 'Other Containers') >= 0 &&
+            rows.findIndex(each => each.label === 'Other Containers') <
+              rows.findIndex(each => each.label === imageLabel()),
           own?.description,
           await rowTooltip(attached, VIEW, imageLabel()),
           await rowInlineActions(attached, VIEW, imageLabel()),
@@ -128,7 +129,7 @@ describe('The views of attached containers (card containers-165, #2032)', functi
     }
   });
 
-  it('F-0901 AC-33 (c165-folder): when a folder is opened in the zero-folder attached window the row moves from Other Containers to Dev Containers in another window, with the same label, description, icon, tooltip, actions and menu (the attached window’s own row after the folder opens is not asserted: the window reloads its extension host)', async () => {
+  it('F-0901 AC-33 (c165-folder-part): when a folder is opened in the zero-folder attached window the row moves from Other Containers to Dev Containers in another window, with the same label, description, icon, tooltip, actions and menu (the attached window’s own row after the folder opens is not asserted: the window reloads its extension host)', async () => {
     const name = 'c165-folder';
     try {
       await listed(name, 'folder');
@@ -178,7 +179,7 @@ describe('The views of attached containers (card containers-165, #2032)', functi
     }
   });
 
-  it('F-0901 AC-12, AC-13, F-0902 AC-9, AC-10 (c165-children): two recorded folders make a parent row with a child each, most recent first, a recent child offers Open in Container and Remove Recent Folder, and removing one asks nothing and leaves the one-folder row with the Attach actions', async () => {
+  it('F-0901 AC-12, AC-13, F-0902 AC-9, AC-10 (c165-children): two recorded folders make a parent row with a child each, most recent first, a recent child offers Open in Container and Remove Recent Folder, and removing one asks nothing and leaves the one-folder row with the Attach actions (F-0902 AC-9’s configured dev container half is not asserted)', async () => {
     const name = 'c165-children';
     try {
       await listed(name, 'children');
@@ -386,7 +387,7 @@ describe('The views of attached containers (card containers-165, #2032)', functi
     }
   });
 
-  it('F-0901 AC-20, AC-58 (c165-closed-part): when both windows are closed the two folders stay in their order with none active, and the parent row stays expanded through a Refresh and collapsed through two more and a window that attaches again lists them in the same order and removing the container takes the row and its folders away (the Reload Window clause of AC-58 and the last-active clause of AC-20 are not asserted)', async () => {
+  it('F-0901 AC-20, AC-58 (c165-closed-part): when both windows are closed the two folders stay in their order with none active, and the parent row stays expanded through a Refresh and collapsed through two more and a window that attaches again lists them in the same order and removing the container takes the row and its folders away (AC-58’s Reload Window, new-container, stopped-container and header fold steps and the last-active clause of AC-20 are not asserted)', async () => {
     const name = 'c165-closed';
     try {
       await listed(name, 'closed');
