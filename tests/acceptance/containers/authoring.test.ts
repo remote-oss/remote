@@ -389,6 +389,25 @@ describe('the authoring wizard (card containers-80)', function () {
     deepStrictEqual(seen, expected);
   });
 
+  it('F-0802 AC-38 (a-custom-segments): an empty segment keeps the list in ordinary filtering, outer spaces are trimmed from the custom row and its id, and letter case is kept', async () => {
+    await withWindow('a-mode-segments', {}, async window => {
+      await screenOf(window);
+      const seen: unknown[] = [];
+      for (const input of ['a//', 'a/b/', '/a/b', ' a/b/c ', 'A/B/C']) {
+        const rows = await typed(window, input);
+        seen.push(rows.map(each => each.label).toSorted());
+      }
+      await closeScreen(window);
+      deepStrictEqual(seen, [
+        ['Learn More'],
+        ['Learn More'],
+        ['Learn More'],
+        ['Learn More', "Use 'a/b/c' as template..."],
+        ['Learn More', "Use 'A/B/C' as template..."],
+      ]);
+    });
+  });
+
   it('F-0801 AC-9 (a9-overwrite): an existing configuration file is asked about, and Overwrite leaves it replaced', async () => {
     await answeredOverwrite('Overwrite', 'replaced');
   });
