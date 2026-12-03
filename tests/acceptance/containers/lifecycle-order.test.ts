@@ -186,7 +186,7 @@ describe('F-0415 the order of the commands and waitFor (card containers-44)', fu
     }
   });
 
-  it('F-0415 AC-35 (o35-picker, #3618): the "Configuring..." terminal is listed by Terminal: Switch Active Terminal, as core lists every terminal it shows (Editor limitation #3618: no stable option keeps a shown terminal out of the picker)', async () => {
+  it('F-0415 AC-35 (o35-picker): the "Configuring..." terminal is listed by Terminal: Switch Active Terminal, as core lists every terminal it shows (Editor limitation #3618: no stable option keeps a shown terminal out of the picker)', async () => {
     const folder = devContainerFolder('c44-picker', {
       name: 'Picker',
       updateContentCommand: `sleep 8; ${mark('updateContent')}`,
