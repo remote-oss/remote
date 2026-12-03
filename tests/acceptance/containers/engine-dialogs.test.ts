@@ -1088,8 +1088,9 @@ describe('the engine checks of a rebuilt or switched container and of Compose fi
     }
   });
 
-  it('F-0201 AC-50 (e50-switch): in the same state, Switch Container in a folder with two configurations asks its pick first, and after a pick the reloaded window shows the same dialog of S339', async function () {
-    needsScripts(this);
+  it('F-0201 AC-50 (e50-switch): in the same state, Switch Container in a folder with two configurations asks its pick first, and after a pick the reloaded window shows the same dialog of S339', async () => {
+    // No script runs here, so Windows runs it too: the reload's own check shows S339 for any failed spawn (7.E14).
+
     const folder = devContainerFolder('e50-switch', {name: 'Main'});
     const other = path.join(
       folder,
