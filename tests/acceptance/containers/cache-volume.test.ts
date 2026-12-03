@@ -468,17 +468,29 @@ async function damagedCacheConnect(
     const before = downloadRequests().length;
     if (blocked) {
       await reopenStarted(name);
-      const dialog = await waitForDialog(name, 60_000);
+      // The failed download ends the connect with this line, before the shutdown helper's grace stops the container.
+      await waitFor(
+        'the download to fail',
+        () =>
+          Promise.resolve(
+            containersLogSince(mark).some(line =>
+              line.startsWith('the server was not installed'),
+            ),
+          ),
+        60_000,
+      );
       const [containerId = ''] = await devContainersOf(folder);
+      const statusAtFailure = (
+        await docker('inspect', '-f', '{{.State.Status}}', containerId)
+      ).trim();
+      const dialog = await waitForDialog(name, 60_000);
       deepStrictEqual(
         {
           dialog: [dialog.details, [...dialog.buttons].sort()],
           serverStarted: containersLogSince(mark).some(
             line => line === 'Starting VS Code Server',
           ),
-          status: (
-            await docker('inspect', '-f', '{{.State.Status}}', containerId)
-          ).trim(),
+          status: statusAtFailure,
         },
         {
           dialog: [
