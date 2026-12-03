@@ -46,7 +46,12 @@ import {
   type WindowInstant,
 } from './display.ts';
 import {explainedFailure} from './connect-failure.ts';
-import {commandListed, type Listing, settledListing} from './palette-wait.ts';
+import {
+  commandListed,
+  filteredBy,
+  type Listing,
+  settledListing,
+} from './palette-wait.ts';
 import {indicatorAfterOpening} from './indicator.ts';
 import {
   dispatchAt,
@@ -2205,47 +2210,117 @@ export async function portRowAction(
 const PALETTE_LISTED_READS = 120;
 
 /**
+ * The rows of the quick pick of window `name` and the one the list has focused; none while the quick input does not
+ * hold `typed` yet, so that rows left by a palette that is closing, or by the one typed before, are not read as this
+ * one's.
+ */
+async function listingOf(name: string, typed: string): Promise<Listing> {
+  if ((await inputBoxFacts(name)).value !== typed) {
+    return {labels: [], focused: undefined, inputHeld: false};
+  }
+  const rows = await quickPickRows(name);
+  return {
+    labels: rows.map(each => each.label),
+    focused: rows.find(each => each.focused)?.label,
+    inputHeld: true,
+  };
+}
+
+/** What the palette of window `name` lists, once its rows and focus stop changing, `maxReads` reads at most. */
+function steadyListing(
+  name: string,
+  typed: string,
+  listed: (listing: Listing) => boolean,
+  maxReads: number,
+): Promise<{labels: readonly string[]; listed: boolean}> {
+  return settledListing(() => listingOf(name, typed), {
+    steadyReads: 3,
+    maxReads,
+    listed,
+    pause: () => new Promise(resolve => setTimeout(resolve, 250)),
+  });
+}
+
+/**
  * Opens the Command Palette of window `name` with F1, types `text`, and gives the labels of its rows once they stop
- * changing and `listed` accepts them, with whether it did within `maxReads` reads.
+ * changing and `listed` accepts them, with whether it did within `maxReads` reads. `listed` is also given what the
+ * palette listed before the typing, which is read first when `withBaseline` is set.
  */
 async function openedPalette(
   name: string,
   text: string,
-  listed: (listing: Listing) => boolean = () => true,
+  listed: (listing: Listing, baseline: Listing) => boolean = () => true,
   maxReads = 40,
-): Promise<{labels: readonly string[]; listed: boolean}> {
+  withBaseline = false,
+): Promise<{
+  labels: readonly string[];
+  listed: boolean;
+  before: readonly string[];
+}> {
   await pressStroke(await pageOf(name), name, {
     key: 'F1',
     code: 'F1',
     windowsVirtualKeyCode: 112,
     nativeVirtualKeyCode: 112,
   });
+  if (withBaseline) {
+    // The palette may open with the text of the last time still in it, whose rows are not what it lists before a typing.
+    await keyInFolderDialog(name, undefined, '>');
+  }
+  const baseline = withBaseline
+    ? await steadyListing(
+        name,
+        '>',
+        listing => listing.labels.length > 0,
+        PALETTE_LISTED_READS,
+      )
+    : {labels: [], listed: true};
+  if (!baseline.listed) {
+    await pressEscape(name);
+    throw new Error(
+      `the Command Palette of window ${name} listed nothing before "${text}" was typed: ${JSON.stringify(baseline.labels)}`,
+    );
+  }
   // The palette starts with `>`, which is what makes it list commands.
   await keyInFolderDialog(name, undefined, `>${text}`);
-  return settledListing(
-    async () => {
-      const rows = await quickPickRows(name);
-      return {
-        labels: rows.map(each => each.label),
-        focused: rows.find(each => each.focused)?.label,
-      };
-    },
-    {
-      steadyReads: 3,
+  return {
+    ...(await steadyListing(
+      name,
+      `>${text}`,
+      listing =>
+        listed(listing, {
+          labels: baseline.labels,
+          focused: undefined,
+          inputHeld: true,
+        }),
       maxReads,
-      listed,
-      pause: () => new Promise(resolve => setTimeout(resolve, 250)),
-    },
-  );
+    )),
+    before: baseline.labels,
+  };
 }
 
-/** The labels of the rows the Command Palette of window `name` lists for `text`; the palette is closed again with Escape. */
+/**
+ * The labels of the rows the Command Palette of window `name` lists for `text`, once a row names `text` or the palette
+ * says nothing matches, so that a row's absence is read from a filtered palette; one that never filters fails the call.
+ * The palette is closed again with Escape.
+ */
 export async function paletteRows(
   name: string,
   text: string,
 ): Promise<string[]> {
-  const {labels} = await openedPalette(name, text);
+  const {labels, listed, before} = await openedPalette(
+    name,
+    text,
+    (listing, baseline) => filteredBy(listing, baseline),
+    PALETTE_LISTED_READS,
+    true,
+  );
   await pressEscape(name);
+  if (!listed) {
+    throw new Error(
+      `the Command Palette of window ${name} had not filtered by "${text}"; it listed ${JSON.stringify(labels)}, and before the typing ${JSON.stringify(before)}`,
+    );
+  }
   return [...labels];
 }
 
