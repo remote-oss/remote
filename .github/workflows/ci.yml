@@ -566,10 +566,38 @@ jobs:
       # the buildx plugin when the machine's Docker has none (the harness builds with `docker build --load`)
       - run: tools/install-buildx
       - run: tools/start-display
+      # proof/b-3773-1 only (#3773): the Kubernetes cluster's cold start on its own, the node image's pull, then kind
+      # create and delete, and a sampler of the runner's memory and disk for the part
+      - if: contains(matrix.part.launches, 'containers-k8s')
+        run: |
+          df -m / | awk 'NR==2 {print "proof: disk free before the cluster " $4 " MiB"}'
+          free -m | awk '/Mem:/ {print "proof: memory total " $2 " MiB, used " $3 " MiB before the cluster"}'
+          started=$(date +%s)
+          docker pull kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5 > /dev/null
+          echo "proof: node image pull $(( $(date +%s) - started )) s"
+          docker image ls kindest/node --format 'proof: node image {{.Size}}'
+          df -m / | awk 'NR==2 {print "proof: disk free after the pull " $4 " MiB"}'
+          curl -fsSL -o "$RUNNER_TEMP/kind" https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64
+          echo "aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d  $RUNNER_TEMP/kind" | sha256sum --check --quiet
+          chmod +x "$RUNNER_TEMP/kind"
+          started=$(date +%s)
+          "$RUNNER_TEMP/kind" create cluster --name proof-cold --image kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5 --kubeconfig "$RUNNER_TEMP/proof-kubeconfig" --wait 180s
+          echo "proof: kind create, the image pulled $(( $(date +%s) - started )) s"
+          free -m | awk '/Mem:/ {print "proof: memory used with the cluster " $3 " MiB"}'
+          df -m / | awk 'NR==2 {print "proof: disk free with the cluster " $4 " MiB"}'
+          started=$(date +%s)
+          "$RUNNER_TEMP/kind" delete cluster --name proof-cold --kubeconfig "$RUNNER_TEMP/proof-kubeconfig"
+          echo "proof: kind delete $(( $(date +%s) - started )) s"
+          nohup bash -c 'while :; do echo "$(date -u +%T) used $(free -m | awk "/Mem:/ {print \$3}") MiB, disk free $(df -m / | awk "NR==2 {print \$4}") MiB"; sleep 5; done' > "$RUNNER_TEMP/proof-sampler.log" 2>&1 &
       # the part's launches: whole launches and some files of launches, or the launches a dispatch names
       - run: pnpm test:acceptance:vscodium --launches "$LAUNCHES"
         env:
           LAUNCHES: ${{ matrix.part.launches }}
+      - if: always() && contains(matrix.part.launches, 'containers-k8s')
+        run: |
+          sort -t ' ' -k3 -n "$RUNNER_TEMP/proof-sampler.log" | tail -1 | sed 's/^/proof: most memory used /'
+          sort -t ' ' -k7 -n "$RUNNER_TEMP/proof-sampler.log" | head -1 | sed 's/^/proof: least disk free /'
+          awk 'NR % 6 == 1' "$RUNNER_TEMP/proof-sampler.log" | sed 's/^/proof: sample /'
       - if: always()
         run: pnpm acceptance:clean
 
