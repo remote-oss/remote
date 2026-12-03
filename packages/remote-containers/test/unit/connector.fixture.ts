@@ -755,6 +755,7 @@ export function sceneOf(
       dockerPath: scene.dockerPath,
       serverDownloadBaseUrl: undefined,
       serverDownloadFolder: undefined,
+      serverDownloadRedirectHosts: undefined,
       defaultFeatures: scene.defaultFeatures,
       lockfile: scene.lockfile,
       cacheVolume: () =>

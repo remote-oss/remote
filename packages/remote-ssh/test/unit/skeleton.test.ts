@@ -362,6 +362,31 @@ describe('manifest (card remote-ssh-01 table)', () => {
     );
   });
 
+  it('settings (card #3738): the redirect hosts are an application-scope list of host names under Remote-SSH’s own key, and Dev Containers’ key is not contributed', () => {
+    const properties = manifest().contributes?.configuration?.properties ?? {};
+    const own = properties['remote.SSH.serverDownloadRedirectHosts'] ?? {};
+    deepStrictEqual(
+      {
+        type: own.type,
+        scope: own.scope,
+        default: own.default,
+        items: own.items,
+        other: 'remote.serverDownloadRedirectHosts' in properties,
+      },
+      {
+        type: 'array',
+        scope: 'application',
+        default: [],
+        items: {
+          type: 'string',
+          pattern:
+            '^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$',
+        },
+        other: false,
+      },
+    );
+  });
+
   it('settings: every declared key is Remote-SSH’s and in the identifier table, the pruned key absent, the invented key a schema', () => {
     const configuration = manifest().contributes?.configuration;
     const properties = configuration?.properties ?? {};
