@@ -143,6 +143,20 @@ async function untilPrompt(name: string, prompt: string) {
 }
 
 /**
+ * Waits until window `name` is connected: the resolver's authority file, which `windowState` reads, exists before the
+ * connection does, so the wait is also for the connected host indicator of the host `alias`.
+ */
+async function untilConnected(name: string, alias = 'password'): Promise<void> {
+  await waitFor(
+    `the indicator of ${name} to read that the window is connected`,
+    async () =>
+      (await windowState(name)).remoteName === 'ssh-remote' &&
+      (await statusBarText(name, 'status.host')) === `SSH: ${alias}`,
+    120_000,
+  );
+}
+
+/**
  * Closes window `name` when it is still open, so that one that will not close cannot fail the rows after it: a close that
  * times out is tried again after Escape, and a second timeout ends the window's extension host. It says nothing of a
  * close that fails: a row's own close has usually done it.
@@ -218,11 +232,7 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
     const name = await openPasswordWindow('c82-password');
     await untilPrompt(name, PASSWORD_PROMPT);
     await typeInTerminal(name, `${hostPassword()}\n`);
-    await waitFor(
-      'the window to connect',
-      async () => (await windowState(name)).remoteName === 'ssh-remote',
-      120_000,
-    );
+    await untilConnected(name);
     const shown = {
       panel: await panelShown(name),
       focused: await terminalFocused(name),
@@ -369,11 +379,7 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
     const name = await openPasswordWindow('c82-reload');
     await untilPrompt(name, PASSWORD_PROMPT);
     await typeInTerminal(name, `${hostPassword()}\n`);
-    await waitFor(
-      'the window to connect',
-      async () => (await windowState(name)).remoteName === 'ssh-remote',
-      120_000,
-    );
+    await untilConnected(name);
     await reloadWindow(name);
     await untilInstallTab(name);
     const shown = {
@@ -401,11 +407,7 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
     );
     const asked = (await quickPickOf(name))?.placeholder;
     await answerInputBox(name, hostPassword());
-    await waitFor(
-      'the window to connect',
-      async () => (await windowState(name)).remoteName === 'ssh-remote',
-      120_000,
-    );
+    await untilConnected(name, 'proxy-ask-terminal');
     deepStrictEqual(asked, 'Enter password for harness-pw@127.0.0.1');
     await closeWindow(name);
   });
@@ -422,11 +424,7 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
     // The hidden terminal was laid out narrow, so its buffer holds the prompt wrapped; ssh's own line before it is whole.
     await untilPrompt(name, 'Next authentication method: password');
     await typeInTerminal(name, `${hostPassword()}\n`);
-    await waitFor(
-      'the window to connect',
-      async () => (await windowState(name)).remoteName === 'ssh-remote',
-      120_000,
-    );
+    await untilConnected(name);
     await new Promise(resolve => setTimeout(resolve, 2000));
     deepStrictEqual(
       {quick: await quickPickOf(name), dialog: await dialogOf(name)},
@@ -442,14 +440,7 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
       await openPasswordWindow(name);
       await untilPrompt(name, PASSWORD_PROMPT);
       await typeInTerminal(name, `${hostPassword()}\n`);
-      // The resolver's authority file exists before the connection does, so the wait is for the connected indicator.
-      await waitFor(
-        'the indicator to read that the window is connected',
-        async () =>
-          (await windowState(name)).remoteName === 'ssh-remote' &&
-          (await statusBarText(name, 'status.host')) === CONNECTED_INDICATOR,
-        120_000,
-      );
+      await untilConnected(name);
       const before = await terminalNames(name);
       const killedAt = Date.now();
       // The kill goes through the window's own command: the palette's Enter ran the command that kills the terminal of
@@ -462,14 +453,19 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
         30_000,
       );
       // Names cannot tell a new install terminal from the old one: a terminal listed after the kill that was not opened
-      // after it is the old one.
-      const openedAfter = windowEvents(name).filter(
-        event => event.event === 'terminalOpened' && event.time > killedAt,
-      ).length;
-      deepStrictEqual(
-        [before, Math.max(0, (await terminalNames(name)).length - openedAfter)],
-        [['install'], 0],
+      // after it is the old one, which the editor takes out of the list a moment after the indicator changes.
+      async function survivors(): Promise<number> {
+        const openedAfter = windowEvents(name).filter(
+          event => event.event === 'terminalOpened' && event.time > killedAt,
+        ).length;
+        return Math.max(0, (await terminalNames(name)).length - openedAfter);
+      }
+      await waitFor(
+        'the install terminal from before the kill to end',
+        async () => (await survivors()) === 0,
+        30_000,
       );
+      deepStrictEqual(before, ['install']);
     } finally {
       await closeIfOpen(name);
     }
@@ -532,11 +528,7 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
         () => resolvedConnects() > resolvedBefore,
         120_000,
       );
-      await waitFor(
-        'the window to connect',
-        async () => (await windowState(name)).remoteName === 'ssh-remote',
-        120_000,
-      );
+      await untilConnected(name);
       return name;
     } catch (caught) {
       await closeIfOpen(name);
@@ -784,11 +776,7 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
       prompt: (await screenOf(name)).includes(PASSWORD_PROMPT),
     };
     await typeInTerminal(name, `${hostPassword()}\n`);
-    await waitFor(
-      'the window to connect',
-      async () => (await windowState(name)).remoteName === 'ssh-remote',
-      120_000,
-    );
+    await untilConnected(name);
     deepStrictEqual(
       {
         shown,
