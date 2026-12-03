@@ -9,6 +9,7 @@ import {
   channelContractCases,
   LARGE_COPY_LENGTH,
   LONG_LINE_LENGTH,
+  ruleScriptOf,
   stagedInputOf,
   type ChannelHarness,
   type ContractScenario,
@@ -49,6 +50,9 @@ function localExecServer(): ChannelServer {
       const child = spawn(command, argumentList, {
         env: {...process.env, ...options?.env},
       });
+      // A script may end before it reads its input; the exec server drops what is written after the stream closed, and
+      // this pipe's EPIPE then is that drop.
+      child.stdin.on('error', () => undefined);
       return Promise.resolve({
         stdin: {
           write: data => {
@@ -157,8 +161,8 @@ function scriptOf(scenario: ContractScenario): string {
       return "sha256sum | cut -d ' ' -f 1";
     case 'backgroundsThenWaits':
       return `sleep 40 & printf '%s\\n' "$!"; wait`;
-    case 'detachesThenWaits':
-      return `(sleep 40 >/dev/null 2>&1 & printf '%s\\n' "$!"); sleep 30`;
+    case 'startsDetached':
+      return ruleScriptOf(scenario) ?? 'true';
     case 'printsBothStreams':
       return "printf 'out one\\n'; printf 'err one\\n' >&2; printf 'out two\\n'";
     case 'printsLongLine':
@@ -281,6 +285,24 @@ describe('host channel over an exec server', () => {
       }),
       [['hello there|sh'], {kind: 'exited', status: 0}],
     );
+  });
+
+  it('#3455: a script that ends before it reads its input ends the run as exited, with no error left behind by the input it never read', async () => {
+    const outcome = await execServerChannel(
+      localExecServer(),
+      'ssh-remote+host',
+      'linux',
+    ).runScript(
+      {
+        script: 'exit 0',
+        interpreter: 'posixShell',
+        environment: {},
+        input: {kind: 'text', text: 'x'.repeat(4 * 1024 * 1024)},
+        cancellation: new AbortController().signal,
+      },
+      () => undefined,
+    );
+    deepStrictEqual(outcome, {kind: 'exited', status: 0});
   });
 
   it('keeps every line of the output, a CR LF end read as a line end', async () => {

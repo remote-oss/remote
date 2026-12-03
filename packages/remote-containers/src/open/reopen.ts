@@ -133,6 +133,7 @@ export function reopenHandlersOf(
     const executable = executableOf(
       ports.settings.dockerPath(),
       folder,
+      ports.platform,
     ) as Extract<Executable, {kind: 'spawn'}>;
     const {choice, progress} = await chooseOrAuthor(
       ports,
@@ -156,11 +157,12 @@ export function reopenHandlersOf(
         },
       },
     );
+    let reloaded = false;
     try {
       if (choice.kind !== 'chosen') {
         return;
       }
-      await reloadIntoContainer(ports, {
+      reloaded = await reloadIntoContainer(ports, {
         title,
         target: 'current',
         folder,
@@ -178,6 +180,9 @@ export function reopenHandlersOf(
       });
     } finally {
       progress.close();
+      if (!reloaded) {
+        await ports.shutdown.releaseHandOver();
+      }
     }
   }
 

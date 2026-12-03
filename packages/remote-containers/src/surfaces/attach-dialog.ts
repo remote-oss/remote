@@ -80,7 +80,8 @@ export function attachDialogOf(
 
 /**
  * The quick pick of More Actions...: for a failure that has a primary action it comes first, as its dialog's button
- * does; the set-up failure has no Retry here and starts with Reload Window.
+ * does; the set-up failure has no Retry here and starts with Reload Window. The requirements failure's primary action,
+ * Learn More, is the dialog's button and not an item: its pick has exactly Open Recent... and Open Documentation.
  */
 export function attachPickOf(failed: Failed, translate: Translate): AttachPick {
   const first: AttachChoice =
@@ -90,7 +91,7 @@ export function attachPickOf(failed: Failed, translate: Translate): AttachPick {
   return {
     placeholder: failureText('S272', [], translate),
     items: [
-      first,
+      ...(failed.kind === 'requirementsNotMet' ? [] : [first]),
       {label: failureText('S260', [], translate), action: 'openRecent'},
       {label: failureText('S256', [], translate), action: 'openDocumentation'},
     ],

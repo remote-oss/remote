@@ -117,11 +117,6 @@ export {
   createNodeProcessSpawner,
   nodeProcessSpawner,
 } from './process/node-spawner.ts';
-export {
-  endProcessGroup,
-  type GroupSystem,
-  reapProcessGroup,
-} from './process/process-group.ts';
 export type {
   ProcessHandle,
   ProcessSpawner,
@@ -154,6 +149,7 @@ export {
   bootstrapEventOf,
   bootstrapLogLine,
   connectionStart,
+  loginShellStart,
   tunnelStart,
   sessionStart,
   sessionStartFor,
@@ -173,6 +169,7 @@ export {
   type ScriptFailureReason,
   readConnectionRequest,
   type SharedCli,
+  type SharedCliStore,
   SHARED_CLI_STOP_MILLISECONDS,
   type SharedRecord,
   STOP_SHARED_CLI,

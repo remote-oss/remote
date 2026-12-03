@@ -138,13 +138,16 @@ function checkPackageFolder(
         problems.push(`${where}/LICENSE differs from the repository's LICENSE`);
       }
       const ignore = path.join(directory, '.vscodeignore');
-      if (
-        existsSync(ignore) &&
-        !readFileSync(ignore, 'utf8').split('\n').includes('!LICENSE')
-      ) {
-        problems.push(
-          `${where}/.vscodeignore leaves LICENSE out of the package`,
-        );
+      if (existsSync(ignore)) {
+        const kept = readFileSync(ignore, 'utf8').split('\n');
+        const shipped = existsSync(path.join(directory, 'CHANGELOG.md'))
+          ? ['LICENSE', 'CHANGELOG.md']
+          : ['LICENSE'];
+        for (const file of shipped.filter(name => !kept.includes(`!${name}`))) {
+          problems.push(
+            `${where}/.vscodeignore leaves ${file} out of the package`,
+          );
+        }
       }
     }
   } else {

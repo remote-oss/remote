@@ -47,6 +47,7 @@ function inputOf(
     withConfiguration: new Set(),
     now: FIXED_NOW,
     translate: template => template,
+    platform: 'linux',
     ...changes,
   };
 }
@@ -617,6 +618,40 @@ describe('the targets model (card containers-29)', () => {
         ['a\\b', true],
         ['/', true],
         ['///', true],
+      ],
+    );
+  });
+
+  it('F-0901 AC-50, AC-52: the folder labels of a Windows UI, which separates at both backslash and slash', () => {
+    const values = [
+      '/home/u/posix',
+      '/tmp/trail/',
+      'C:\\Users\\u\\wintrail\\',
+      'c:\\Users\\u\\winproj',
+      'c:/Users/u/fwd',
+      '/tmp/back\\slash',
+      'c:\\Users\\u\\mix/sub',
+      '\\\\wsl.localhost\\Ubuntu\\home\\u\\proj',
+      '\\',
+    ];
+    deepStrictEqual(
+      values.map(value => {
+        const entry = rowOf(
+          container({labels: {'devcontainer.local_folder': value}}),
+          {platform: 'win32'},
+        );
+        return [entry.label, entry.tooltip.startsWith(`${entry.label} (`)];
+      }),
+      [
+        ['posix', true],
+        ['trail', true],
+        ['wintrail', true],
+        ['winproj', true],
+        ['fwd', true],
+        ['slash', true],
+        ['sub', true],
+        ['proj', true],
+        ['\\', true],
       ],
     );
   });

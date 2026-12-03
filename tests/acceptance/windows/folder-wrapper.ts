@@ -1,5 +1,6 @@
 import {
   chmodSync,
+  copyFileSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -23,6 +24,34 @@ export function folderWrapper(
     `#!/bin/sh\nprintf '%s\\n' "$*" >>"${calls}"\nexec ${docker} "$@"\n`,
   );
   chmodSync(wrapper, 0o755);
+}
+
+/**
+ * Puts the folder's own Docker program under `<folder>/tools` and gives the relative `dev.containers.dockerPath` that
+ * names it: the recording wrapper of {@link folderWrapper} on Linux and macOS, and on Windows a copy of the `docker.exe`
+ * on `searchPath`, which records nothing, since Windows starts no script without a shell (reading-2828-dockerpath-windows).
+ */
+export function folderProgram(
+  folder: string,
+  calls: string,
+  platform: string = process.platform,
+  searchPath: string = process.env.PATH ?? '',
+): string {
+  if (platform !== 'win32') {
+    folderWrapper(folder, calls);
+    return 'tools/dk';
+  }
+  const docker = searchPath
+    .split(';')
+    .map(entry => path.join(entry, 'docker.exe'))
+    .find(candidate => existsSync(candidate));
+  if (docker === undefined) {
+    throw new Error(`no docker.exe on the PATH: ${searchPath}`);
+  }
+  const program = path.join(folder, 'tools', 'dk.exe');
+  mkdirSync(path.dirname(program), {recursive: true});
+  copyFileSync(docker, program);
+  return 'tools\\dk.exe';
 }
 
 /** The calls the recording wrapper got, one per line; none when it was never run. */

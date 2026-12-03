@@ -47,7 +47,7 @@ const FACTS = {
   names: ['onCreateCommand', 'updateContentCommand'],
 };
 
-describe('the markers of the commands that already ran (card containers-219, F-0408 AC-14)', () => {
+describe('the markers of the commands that already ran (card containers-219)', () => {
   it('the markers needed are the entries of the commands up to waitFor, which is updateContentCommand by default', () => {
     deepStrictEqual(
       [

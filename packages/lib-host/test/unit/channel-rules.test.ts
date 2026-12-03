@@ -119,9 +119,12 @@ describe('the tree-kill script', function () {
   this.timeout(15000);
 
   it('ends a shell and the child it backgrounded, and leaves a process that left the tree', async () => {
+    // The sleeps carry a number of seconds of this test's own, so that the scan for what left the tree finds only them
+    // and never a process another test or another worker of this machine has left behind.
+    const seconds = String(1000 + Math.floor(Math.random() * 8000));
     const shell = spawn('sh', [
       '-c',
-      'sleep 40 & printf "%s\\n" "$!"; (sleep 40 >/dev/null 2>&1 &); sleep 40',
+      `sleep ${seconds} & printf "%s\\n" "$!"; (sleep ${seconds} >/dev/null 2>&1 &); sleep ${seconds}`,
     ]);
     const childId = await reportedIdOf(shell);
     await new Promise(resolve => setTimeout(resolve, 200));
@@ -139,7 +142,8 @@ describe('the tree-kill script', function () {
       .split('\n')
       .map(entry => entry.trim().split(/\s+/u))
       .filter(
-        entry => entry[1] === '1' && entry.slice(2).join(' ') === 'sleep 40',
+        entry =>
+          entry[1] === '1' && entry.slice(2).join(' ') === `sleep ${seconds}`,
       )
       .map(entry => Number(entry[0]));
     await treeKill(shellId);
