@@ -25,7 +25,7 @@ describe('the Windows login wrapper under Windows PowerShell (card #3820)', func
       results,
       WRAPPER_SHAPES.map(([label, shape]) => [
         label,
-        {received: shape, status: '7', exit: 0},
+        {received: shape, status: '7', error: null, exit: 0},
       ]),
     );
   });

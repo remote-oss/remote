@@ -39,7 +39,8 @@ function ToCommandLine([string[]]$items) {
 }
 $status = 127
 try {
-  $items = [string[]]@(Get-Content -LiteralPath $argvFile -Raw -Encoding UTF8 | ConvertFrom-Json)
+  $text = Get-Content -LiteralPath $argvFile -Raw -Encoding UTF8
+  $items = [string[]]@(ConvertFrom-Json -InputObject $text | ForEach-Object { $_ })
   $line = ToCommandLine ($items | Select-Object -Skip 1)
   if ($line.Length -eq 0) {
     $process = Start-Process -FilePath $items[0] -NoNewWindow -Wait -PassThru
@@ -50,6 +51,7 @@ try {
   $status = $process.ExitCode
 } catch {
   $status = 127
+  [IO.File]::WriteAllText($statusFile + '.error', [string]$_.Exception.Message)
 }
 [IO.File]::WriteAllText($statusFile, [string]$status)
 exit 0

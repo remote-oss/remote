@@ -14,6 +14,7 @@ describe('the Windows login wrapper script, run under pwsh (card #3820)', functi
       deepStrictEqual(runWrapper('pwsh', shape, 7), {
         received: shape,
         status: '7',
+        error: null,
         exit: 0,
       });
     });
@@ -23,6 +24,7 @@ describe('the Windows login wrapper script, run under pwsh (card #3820)', functi
     deepStrictEqual(runWrapper('pwsh', [], 0), {
       received: [],
       status: '0',
+      error: null,
       exit: 0,
     });
   });

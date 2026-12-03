@@ -66,7 +66,12 @@ export function runWrapper(
   shell: string,
   programArguments: string[],
   exitCode: number,
-): {received: string[] | null; status: string | null; exit: number | null} {
+): {
+  received: string[] | null;
+  status: string | null;
+  error: string | null;
+  exit: number | null;
+} {
   const folder = mkdtempSync(path.join(tmpdir(), 'wrapper-'));
   try {
     const probe = path.join(folder, 'probe.js');
@@ -88,6 +93,7 @@ export function runWrapper(
     return {
       received: received === null ? null : (JSON.parse(received) as string[]),
       status: contentOf(statusFile),
+      error: contentOf(`${statusFile}.error`),
       exit: finished.status,
     };
   } finally {
