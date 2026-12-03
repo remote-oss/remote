@@ -1317,7 +1317,8 @@ export async function rowTooltip(
     "document.querySelector('.monaco-hover .monaco-hover-content')?.textContent ?? ''",
   );
   await hoverRow(name, viewName, undefined);
-  return text;
+  // A markdown tooltip keeps its blanks as non-breaking spaces, which the words read as blanks.
+  return text.replaceAll('\u00a0', ' ');
 }
 
 /**
