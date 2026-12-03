@@ -50,20 +50,20 @@ function closedAfter(
   });
 }
 
-/** Whether the process `pid` is alive. */
-function alive(pid: number): boolean {
+/** Whether the process `processId` is alive. */
+function alive(processId: number): boolean {
   try {
-    process.kill(pid, 0);
+    process.kill(processId, 0);
     return true;
   } catch {
     return false;
   }
 }
 
-/** Ends the process `pid`, which the run left running. */
-function ended(pid: number): void {
+/** Ends the process `processId`, which the run left running. */
+function ended(processId: number): void {
   try {
-    process.kill(pid, 'SIGKILL');
+    process.kill(processId, 'SIGKILL');
   } catch {
     // It is gone already.
   }
@@ -88,20 +88,20 @@ describe('the POSIX start scripts and descriptor 3 (card #3810)', () => {
     );
     const parsed = parseResult(closed.lines);
     const block = 'block' in parsed ? parsed.block : undefined;
-    const pid = Number(
+    const processId = Number(
       step === 'start' ? block?.serverFacts.pid : block?.cliFacts.pid,
     );
-    const remains = Number.isInteger(pid) && alive(pid);
-    ended(pid);
+    const remains = Number.isInteger(processId) && alive(processId);
+    ended(processId);
     return [closed.milliseconds < RELEASE_MILLISECONDS, remains];
   }
 
-  it('F-0501 (c3810-server): the server start line leaves the launcher running and every pipe closes within two seconds', async () => {
+  it('c3810-server: the server start line leaves the launcher running and every pipe closes within two seconds', async () => {
     runScript(host, single('install'), parametersFor());
     deepStrictEqual(await released('start', parametersFor(), {}), [true, true]);
   });
 
-  it('F-0501 (c3810-cli): the CLI start line leaves the CLI running and every pipe closes within two seconds', async () => {
+  it('c3810-cli: the CLI start line leaves the CLI running and every pipe closes within two seconds', async () => {
     deepStrictEqual(
       await released('startCli', placed(host), {
         VSCODE_CLI_REQUIRE_TOKEN: 'tok-xyz',

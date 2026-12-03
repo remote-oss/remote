@@ -12,6 +12,7 @@ import {type FakeHost, parametersFor, runScript, single} from './fake-host.ts';
 /** The name of the CLI parameters' property, which the card fixes and is shorter than the identifier floor. */
 export const CLI_PROPERTY = 'cli';
 
+/** The CLI's name in the parameters, with the commit hash the log file's name carries. */
 export const CLI_NAME =
   'codium-insiders-abc1230000000000000000000000000000000000';
 
@@ -27,6 +28,7 @@ const STAND_IN_CLI = [
   'sleep 20',
 ].join('\n');
 
+/** The parameters of the CLI steps on `host`: the launcher's name, and the CLI's name and data folder. */
 export function cliParameters(host: FakeHost): ScriptParameters {
   const parameters = parametersFor();
   parameters.launcher = 'codium-insiders';
@@ -50,10 +52,12 @@ export function cliArchive(host: FakeHost, name = 'codium-insiders'): string {
   return archive;
 }
 
+/** The folder the bootstrap script keeps the CLI's data in on `host`. */
 export function dataFolder(host: FakeHost): string {
   return path.join(host.home, '.server-data');
 }
 
+/** Installs the stand-in CLI on `host` from `archive`, or from a new archive of the stand-in, and gives the parameters. */
 export function placed(host: FakeHost, archive?: string): ScriptParameters {
   const parameters = {
     ...cliParameters(host),
