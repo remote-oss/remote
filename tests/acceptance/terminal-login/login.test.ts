@@ -20,6 +20,7 @@ import {
   answerToast,
   answerInputBox,
   chooseQuickPickItem,
+  pressControlC,
   pressEscape,
   clickToastLink,
   connectSurface,
@@ -68,6 +69,20 @@ async function openAccountWindow(
     `vscode-remote://ssh-remote+${host}/home/${account}/${label}`,
   );
   return label;
+}
+
+/** Types the wrong password at each of the three prompts of the shown install terminal, as often as ssh allows. */
+async function typeWrongPasswords(name: string): Promise<void> {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    await untilPrompt(
+      name,
+      attempt === 0
+        ? PASSWORD_ONLY_PROMPT
+        : 'Permission denied, please try again.',
+    );
+    await typeInTerminal(name, `wrong-${String(attempt)}\n`);
+    await new Promise(resolve => setTimeout(resolve, 1500));
+  }
 }
 
 /** Opens a window on the password host's folder `label`. */
@@ -312,16 +327,7 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
       'c82-denied',
       'harness-pwonly',
     );
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      await untilPrompt(
-        name,
-        attempt === 0
-          ? PASSWORD_ONLY_PROMPT
-          : 'Permission denied, please try again.',
-      );
-      await typeInTerminal(name, `wrong-${String(attempt)}\n`);
-      await new Promise(resolve => setTimeout(resolve, 1500));
-    }
+    await typeWrongPasswords(name);
     const dialog = await waitForDialog(name, 120_000);
     await indicatorDisconnects(name);
     const failed = {
@@ -478,6 +484,42 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
     } finally {
       await closeIfOpen(name);
     }
+  });
+
+  it('F-2308 AC-25 (c82-no-alert): when ssh ends the attempt itself with exit status 255, the editor shows no exit alert for the terminal process, only the failure dialog (#3820)', async () => {
+    await setUserSetting(SHOW_TERMINAL, true);
+    const name = await openAccountWindow(
+      'password-retry',
+      'c82-no-alert',
+      'harness-pwonly',
+    );
+    await typeWrongPasswords(name);
+    await waitForDialog(name, 120_000);
+    await indicatorDisconnects(name);
+    await new Promise(resolve => setTimeout(resolve, 3000));
+    deepStrictEqual(
+      (await notifications(name)).filter(text =>
+        text.includes('terminated with exit code'),
+      ),
+      [],
+    );
+    await closeWindow(name);
+  });
+
+  it('F-2308 AC-12 (c82-no-alert-interrupt): Ctrl+C at the password prompt of the shown install terminal ends ssh with the failure dialog and without the editor\u2019s exit alert for the terminal process (#3820)', async () => {
+    await setUserSetting(SHOW_TERMINAL, true);
+    const name = await openPasswordWindow('c82-interrupt');
+    await untilPrompt(name, PASSWORD_PROMPT);
+    await pressControlC(name);
+    await waitForDialog(name, 60_000);
+    await new Promise(resolve => setTimeout(resolve, 3000));
+    deepStrictEqual(
+      (await notifications(name)).filter(text =>
+        text.includes('terminated with exit code'),
+      ),
+      [],
+    );
+    await closeWindow(name);
   });
 
   it('F-2308 AC-18 (c82-switch): switching the setting on during a hidden attempt changes nothing, and the next attempt reveals its terminal', async () => {
