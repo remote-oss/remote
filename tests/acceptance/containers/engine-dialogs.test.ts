@@ -48,7 +48,7 @@ import {
   waitForQuickPick,
   windowTitle,
 } from '../windows/renderer.ts';
-import {coreButtons} from '../windows/platform-forms.ts';
+import {coreButtons, engineSuffix} from '../windows/platform-forms.ts';
 import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 import {
   activations,
@@ -1033,7 +1033,7 @@ describe('the engine checks of a rebuilt or switched container and of Compose fi
     await removeComposeContainers();
   });
 
-  /** What the reloading window of a rebuild or a switch shows when the program cannot be spawned. */
+  /** What the reloading window of a rebuild or a switch shows when the program cannot be spawned (the window's name carries the run's engine where it is a named endpoint, as on the Windows job). */
   function notSpawned(
     label: string,
     container = label,
@@ -1050,7 +1050,7 @@ describe('the engine checks of a rebuilt or switched container and of Compose fi
         primary: 'Retry',
         kind: 'error',
       },
-      title: `[${label} [Dev Container: ${container}]]`,
+      title: `[${label} [Dev Container: ${container}${engineSuffix()}]]`,
       indicator: 'Opening Remote...',
     };
   }
