@@ -735,7 +735,7 @@ describe('multi-root workspaces (card coverage-104)', function () {
       `[${label} (Workspace) [Dev Container: Continue]]`,
       1,
       [folder],
-      [`/workspaces/${label}/${label}-a`, `/workspaces/${label}-out`],
+      [`/workspaces/${label}-out`, `/workspaces/${label}/${label}-a`],
     ]);
   });
 
@@ -827,7 +827,9 @@ describe('multi-root workspaces (card coverage-104)', function () {
           ],
         }),
       );
-      const window = await openMemoryWindow(file);
+      const window = virtualFirst
+        ? await openMemoryWindow(file)
+        : await openWorkspaceWindow(file);
       try {
         await startInWindow(window, 'remote-containers.reopenInContainer');
         const dialog = await waitForDialog(window, 60_000);
