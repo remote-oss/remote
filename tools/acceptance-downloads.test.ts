@@ -711,7 +711,7 @@ describe('startPinnedHost', () => {
     writeFileSync(path.join(folder, 'archive.tar.gz'), 'the archive');
     const logFile = path.join(folder, 'requests.log');
     const host = await startPinnedHost({
-      address: '127.0.0.1',
+      addresses: ['127.0.0.1'],
       port: 0,
       archives: {'/a/b': path.join(folder, 'archive.tar.gz')},
       logFile,
@@ -776,15 +776,51 @@ describe('startPinnedHost', () => {
     deepStrictEqual(logged, ['GET /a/b row', 'POST /x row']);
   });
 
-  it('#3767: an address it cannot listen on fails the start', async () => {
+  it('#3785: every address serves on the one port the first takes', async () => {
+    writeFileSync(path.join(folder, 'archive.tar.gz'), 'the archive');
+    const host = await startPinnedHost({
+      addresses: ['127.0.0.1', '127.0.0.2'],
+      port: 0,
+      archives: {'/a/b': path.join(folder, 'archive.tar.gz')},
+      logFile: path.join(folder, 'log'),
+    });
+    try {
+      const bodies: string[] = [];
+      for (const address of ['127.0.0.1', '127.0.0.2']) {
+        const response = await fetch(
+          `http://${address}:${String(host.port)}/a/b`,
+        );
+        bodies.push(await response.text());
+      }
+      deepStrictEqual(bodies, ['the archive', 'the archive']);
+    } finally {
+      await host.stop();
+    }
+  });
+
+  it('#3767, #3785: an address it cannot listen on fails the start and leaves the others closed', async () => {
+    const taken = await startPinnedHost({
+      addresses: ['127.0.0.1'],
+      port: 0,
+      archives: {},
+      logFile: path.join(folder, 'log'),
+    });
+    await taken.stop();
     await rejects(
       startPinnedHost({
-        address: '192.0.2.1',
-        port: 0,
+        addresses: ['127.0.0.1', '192.0.2.1'],
+        port: taken.port,
         archives: {},
         logFile: path.join(folder, 'log'),
       }),
     );
+    const again = await startPinnedHost({
+      addresses: ['127.0.0.1'],
+      port: taken.port,
+      archives: {},
+      logFile: path.join(folder, 'log'),
+    });
+    await again.stop();
   });
 });
 

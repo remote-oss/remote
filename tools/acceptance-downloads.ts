@@ -856,8 +856,9 @@ function logRequest(logFile: string, request: IncomingMessage): void {
 
 /** A stand-in host that serves fixed archives at fixed paths, over HTTP on one address, and answers nothing else. */
 export interface PinnedHostOptions {
-  address: string;
-  /** The port it listens on; 0 for any free one. */
+  /** The addresses it listens on, each with the same port. */
+  addresses: readonly string[];
+  /** The port it listens on; 0 for any free one, which the first address takes and the others share. */
   port: number;
   /** Each archive file by the exact path a request names it at; any other path, or a method but GET or HEAD, gets 404. */
   archives: Readonly<Record<string, string>>;
@@ -868,7 +869,7 @@ export interface PinnedHostOptions {
 /** A running pinned host. */
 export interface PinnedHost {
   port: number;
-  /** Closes its connections and its server. */
+  /** Closes its connections and its servers. */
   stop(): Promise<void>;
 }
 
@@ -885,13 +886,14 @@ function pinnedArchiveOf(
 }
 
 /**
- * Starts a pinned host: each archive of `options` whole at its own path, and 404 for anything else. It never fetches
- * anything: what it serves is on this machine before it starts.
+ * Starts a pinned host on every address of `options`: each archive whole at its own path, and 404 for anything else. It
+ * never fetches anything: what it serves is on this machine before it starts. An address it cannot listen on fails the
+ * start and leaves nothing listening.
  */
 export async function startPinnedHost(
   options: PinnedHostOptions,
 ): Promise<PinnedHost> {
-  const server = createHttpServer((request, response) => {
+  function handle(request: IncomingMessage, response: ServerResponse): void {
     logRequest(options.logFile, request);
     const archiveFile = pinnedArchiveOf(request, options.archives);
     if (archiveFile === undefined) {
@@ -899,9 +901,25 @@ export async function startPinnedHost(
     } else {
       answerWhole(response, readFileSync(archiveFile));
     }
-  });
-  const port = await listen(server, options.address, options.port);
-  return {port, stop: () => close(server)};
+  }
+  const servers: Server[] = [];
+  let port = options.port;
+  try {
+    for (const address of options.addresses) {
+      const server = createHttpServer(handle);
+      servers.push(server);
+      port = await listen(server, address, port);
+    }
+  } catch (caught) {
+    await Promise.all(servers.map(close));
+    throw caught;
+  }
+  return {
+    port,
+    stop: async () => {
+      await Promise.all(servers.map(close));
+    },
+  };
 }
 
 /** Starts the download host on every address of `options`, with one HTTP and one HTTPS port shared by them. */
