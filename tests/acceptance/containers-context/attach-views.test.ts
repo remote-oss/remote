@@ -469,7 +469,7 @@ describe('The views of attached containers (card containers-165, #2032)', functi
       await docker('rm', '-f', name);
       const removed = await rowsOfOpenedView(
         'local',
-        shown => shown.every(each => each.label !== imageLabel()),
+        shown => shown.every(each => each.description !== name),
         120_000,
         true,
       );
