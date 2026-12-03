@@ -435,40 +435,77 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
     await closeWindow(name);
   });
 
-  it('F-2308 AC-15 (c82-kill-part): killing the install terminal of a connected window drops the connection at once and ends that terminal', async () => {
+  /**
+   * Connects the password window `name` through its install terminal, waits for the connected host indicator, and kills
+   * the terminal through the window's own command: the palette's Enter ran the command that kills the terminal of the
+   * editor area, which killed nothing, and the prompt the old terminal's text still held let the row pass. Gives the
+   * time of the kill.
+   */
+  async function killedWhileConnected(name: string): Promise<number> {
     await setUserSetting(SHOW_TERMINAL, true);
+    await openPasswordWindow(name);
+    await untilPrompt(name, PASSWORD_PROMPT);
+    await typeInTerminal(name, `${hostPassword()}\n`);
+    // The resolver's authority file exists before the connection does, so the wait is for the connected indicator.
+    await waitFor(
+      'the indicator to read that the window is connected',
+      async () =>
+        (await windowState(name)).remoteName === 'ssh-remote' &&
+        (await statusBarText(name, 'status.host')) === CONNECTED_INDICATOR,
+      120_000,
+    );
+    deepStrictEqual(await terminalNames(name), ['install']);
+    const killedAt = Date.now();
+    await inWindow(name, 'workbench.action.terminal.kill');
+    return killedAt;
+  }
+
+  /** How many of the terminals listed now were not opened after `killedAt`: the old install terminal, if it is there. */
+  async function survivorsOf(name: string, killedAt: number): Promise<number> {
+    // Names cannot tell a new install terminal from the old one: a terminal listed after the kill that was not opened
+    // after it is the old one.
+    const openedAfter = windowEvents(name).filter(
+      event => event.event === 'terminalOpened' && event.time > killedAt,
+    ).length;
+    return Math.max(0, (await terminalNames(name)).length - openedAfter);
+  }
+
+  it('F-2308 AC-15 (c82-kill-part): killing the install terminal of a connected window drops the connection at once and ends that terminal', async () => {
     const name = 'c82-kill-part';
     try {
-      await openPasswordWindow(name);
-      await untilPrompt(name, PASSWORD_PROMPT);
-      await typeInTerminal(name, `${hostPassword()}\n`);
-      // The resolver's authority file exists before the connection does, so the wait is for the connected indicator.
-      await waitFor(
-        'the indicator to read that the window is connected',
-        async () =>
-          (await windowState(name)).remoteName === 'ssh-remote' &&
-          (await statusBarText(name, 'status.host')) === CONNECTED_INDICATOR,
-        120_000,
-      );
-      const before = await terminalNames(name);
-      const killedAt = Date.now();
-      // The kill goes through the window's own command: the palette's Enter ran the command that kills the terminal of
-      // the editor area, which killed nothing, and the prompt the old terminal's text still held let the row pass.
-      await inWindow(name, 'workbench.action.terminal.kill');
+      const killedAt = await killedWhileConnected(name);
       await waitFor(
         'the indicator to leave its connected form',
         async () =>
           (await statusBarText(name, 'status.host')) !== CONNECTED_INDICATOR,
         30_000,
       );
-      // Names cannot tell a new install terminal from the old one: a terminal listed after the kill that was not opened
-      // after it is the old one.
-      const openedAfter = windowEvents(name).filter(
-        event => event.event === 'terminalOpened' && event.time > killedAt,
-      ).length;
+      deepStrictEqual(await survivorsOf(name, killedAt), 0);
+    } finally {
+      await closeIfOpen(name);
+    }
+  });
+
+  it('F-2308 AC-15 (c82-kill): killing the install terminal of a connected window starts a reconnection with a new install terminal that shows the password prompt, and shows no dialog', async () => {
+    const name = 'c82-kill';
+    try {
+      const killedAt = await killedWhileConnected(name);
+      await waitFor(
+        'the indicator to read that the window is reconnecting',
+        async () =>
+          (await statusBarText(name, 'status.host')).startsWith(
+            'Reconnecting to SSH',
+          ),
+        30_000,
+      );
+      const facts = await untilPrompt(name, PASSWORD_PROMPT);
       deepStrictEqual(
-        [before, Math.max(0, (await terminalNames(name)).length - openedAfter)],
-        [['install'], 0],
+        {
+          survivors: await survivorsOf(name, killedAt),
+          terminals: facts?.terminals,
+          dialog: await dialogOf(name),
+        },
+        {survivors: 0, terminals: ['install'], dialog: undefined},
       );
     } finally {
       await closeIfOpen(name);
