@@ -23,7 +23,7 @@ const OTHER_IDENTITY = {
   configFile: '/home/user/other/.devcontainer/devcontainer.json',
 };
 
-/** The registry over a fake clock and a fake docker, with what it ran and what it logged. */
+/** The registry over a fake clock and a fake docker, with what it ran, the container states it read, and what it logged. */
 function scene(
   answer: (argv: readonly string[]) => DockerResult = () => ({
     status: 0,
@@ -34,11 +34,14 @@ function scene(
   const timers: Array<{dueAt: number; callback: () => void; live: boolean}> =
     [];
   const runs: string[] = [];
+  const reads: string[] = [];
   const logs: string[] = [];
   const decisions: string[] = [];
   const registry: ShutdownRegistry = createShutdownRegistry({
     runDocker: (engine, argv) => {
-      runs.push(`${String(now / 1000)}s ${argv.join(' ')}`);
+      (argv[0] === 'inspect' ? reads : runs).push(
+        `${String(now / 1000)}s ${argv.join(' ')}`,
+      );
       return Promise.resolve(answer(argv));
     },
     setTimer: (milliseconds, callback) => {
@@ -68,7 +71,7 @@ function scene(
     }
     now = target;
   }
-  return {registry, advance, runs, logs, decisions, now: () => now};
+  return {registry, advance, runs, reads, logs, decisions, now: () => now};
 }
 
 /** Registers connection `connectionId` of lease `leaseId` for `identity`, and tells where its container is. */
@@ -667,6 +670,7 @@ describe('the shutdown registry (card containers-68)', () => {
         ...STOP,
       }),
       registry.leave({type: 'leave', connectionId: 'nobody'}),
+      registry.fail({type: 'failed', connectionId: 'nobody'}),
       registry.register(1, {
         type: 'register',
         connectionId: 'a',
@@ -677,8 +681,78 @@ describe('the shutdown registry (card containers-68)', () => {
     deepStrictEqual(replies, [
       {accepted: false, problem: 'unknown connection'},
       {accepted: false, problem: 'unknown connection'},
+      {accepted: false, problem: 'unknown connection'},
       {accepted: false, problem: 'connection already registered'},
     ]);
+  });
+
+  it('F-0417 BR-7a (#3779): a check whose container is paused reads its state, stops nothing, says so, and is spent', async () => {
+    const {registry, advance, runs, reads, logs} = scene(argv =>
+      argv[0] === 'inspect'
+        ? {status: 0, stdout: 'paused\n'}
+        : {status: 0, stdout: ''},
+    );
+    connect(registry, 1, 'a', IDENTITY, STOP);
+    registry.leasesChanged([]);
+    await advance(20 * CHECK_MILLISECONDS);
+    deepStrictEqual(
+      [reads, runs, logs],
+      [
+        ['10s inspect -f {{.State.Status}} c0ffee'],
+        [],
+        ['container c0ffee is paused and stays as it is'],
+      ],
+    );
+  });
+
+  it('F-0417 BR-7a (#3779): a check reads the state right before its stop, and a state it cannot read stops as before', async () => {
+    const {registry, advance, runs, reads} = scene(argv =>
+      argv[0] === 'inspect'
+        ? {status: 1, stdout: ''}
+        : {status: 0, stdout: ''},
+    );
+    connect(registry, 1, 'a', IDENTITY, STOP);
+    registry.leasesChanged([]);
+    await advance(CHECK_MILLISECONDS);
+    deepStrictEqual(
+      [reads, runs],
+      [['10s inspect -f {{.State.Status}} c0ffee'], ['10s stop c0ffee']],
+    );
+  });
+
+  it('F-0417 BR-9 (#3779): a connection whose connect failed before it named a container looks nothing up at its end and stops nothing, though a container of its identity is listed', async () => {
+    const {registry, advance, runs, reads, decisions} = scene(argv =>
+      argv[0] === 'ps'
+        ? {status: 0, stdout: 'c0ffee\n'}
+        : {status: 0, stdout: 'paused\n'},
+    );
+    connect(registry, 1, 'a');
+    const reply = registry.fail({type: 'failed', connectionId: 'a'});
+    registry.leasesChanged([]);
+    await advance(20 * CHECK_MILLISECONDS);
+    deepStrictEqual(
+      [reply, runs, reads, decisions],
+      [
+        {accepted: true},
+        [],
+        [],
+        [
+          `0s connection a registered for ${identityLabel(IDENTITY)} on lease 1`,
+          '0s connection a failed before it named a container; it holds none',
+          '0s connection a ended, and its end stops nothing',
+        ],
+      ],
+    );
+  });
+
+  it('F-0417 BR-5 (#3779): a connection whose connect failed does not hold the container for another connection’s check', async () => {
+    const {registry, advance, runs} = scene();
+    connect(registry, 1, 'a', IDENTITY, STOP);
+    connect(registry, 2, 'b');
+    registry.fail({type: 'failed', connectionId: 'b'});
+    registry.leasesChanged([2]);
+    await advance(CHECK_MILLISECONDS);
+    deepStrictEqual(runs, ['10s stop c0ffee']);
   });
 
   it('F-0417 BR-3: drain resolves only when every pending check and lookup is done', async () => {
@@ -812,6 +886,30 @@ describe('the shutdown registry, the Compose stop (card containers-144)', () => 
           `10s kill ${DB_ID}`,
         ],
         [],
+      ],
+    );
+  });
+
+  it('F-0417 BR-7a, AC-73 (#3779): of a project whose db is paused, the check kills app and leaves db paused', async () => {
+    const world = project(APP_AND_DB);
+    const {registry, advance, runs, reads, logs} = scene(argv =>
+      argv[0] === 'inspect' && argv[3] === 'd1'
+        ? {status: 0, stdout: 'paused\n'}
+        : world.answer(argv),
+    );
+    composeConnect(registry, 1, 'a', ['app', 'db'], {containerId: 'a1'});
+    registry.leasesChanged([]);
+    await advance(CHECK_MILLISECONDS);
+    deepStrictEqual(
+      [runs.slice(1), reads, logs, world.running()],
+      [
+        ['10s kill a1'],
+        [
+          '10s inspect -f {{.State.Status}} a1',
+          '10s inspect -f {{.State.Status}} d1',
+        ],
+        ['container d1 is paused and stays as it is'],
+        ['db'],
       ],
     );
   });
@@ -1148,7 +1246,9 @@ describe('the shutdown registry, a register while a stop runs (card #2645)', () 
     const runs: string[] = [];
     const registry = createShutdownRegistry({
       runDocker: (engine, argv) => {
-        runs.push(argv.join(' '));
+        if (argv[0] !== 'inspect') {
+          runs.push(argv.join(' '));
+        }
         return argv[0] === 'stop'
           ? new Promise<DockerResult>(resolve => {
               stop.end = () => {

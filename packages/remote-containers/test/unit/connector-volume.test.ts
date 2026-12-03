@@ -575,7 +575,7 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
     );
   });
 
-  it('a container that isn’t ready fails as a folder’s does, and the bootstrap is removed', async () => {
+  it('F-0417 BR-9 (#3779): a container that isn’t ready fails as a folder’s does, the bootstrap is removed, and the connection, which named no container, says it failed', async () => {
     const scene = volumeScene();
     scene.outcome = {
       kind: 'setupFailed',
@@ -589,8 +589,9 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
         'reason' in failed ? failed.reason : undefined,
         linesOf(scene).includes('rm --force -- boot1'),
         scene.volumeCalls.at(-1),
+        scene.shutdownSent.map(request => request.type),
       ],
-      [{id: 'S034'}, true, 'standIn disposed'],
+      [{id: 'S034'}, true, 'standIn disposed', ['register', 'failed']],
     );
   });
 
