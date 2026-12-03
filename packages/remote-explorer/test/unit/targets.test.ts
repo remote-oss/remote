@@ -11,6 +11,7 @@ import {
   type Timers,
 } from 'lib-companion';
 import {createRecordingFake} from 'lib-companion/testing/recording-fake';
+import {CONNECTED_MARKER} from '../../src/model/connected-marker.ts';
 import {
   companionCallsOf,
   type CompanionCalls,
@@ -319,11 +320,12 @@ describe('the targets of the Remotes view (card explorer-04)', () => {
         node.connected,
         scenario.targets.itemOf(node).description,
         scenario.targets.itemOf(node).iconId,
+        scenario.targets.itemOf(node).iconColourId,
       ]),
       [
-        [false, undefined, 'vm'],
-        [true, 'connected', 'vm-active'],
-        [false, undefined, 'vm'],
+        [false, undefined, 'vm', undefined],
+        [true, 'connected', 'vm-active', CONNECTED_MARKER.colour],
+        [false, undefined, 'vm', undefined],
       ],
     );
   });
@@ -339,8 +341,11 @@ describe('the targets of the Remotes view (card explorer-04)', () => {
       await scenario.settleAll(answered(pull), answered(hostsOf('Alpha')));
       const nodes = await scenario.hosts();
       deepStrictEqual(
-        nodes.map(node => node.connected),
-        [false],
+        nodes.map(node => [
+          node.connected,
+          scenario.targets.itemOf(node).iconColourId,
+        ]),
+        [[false, undefined]],
       );
     });
   }
@@ -351,8 +356,12 @@ describe('the targets of the Remotes view (card explorer-04)', () => {
     await scenario.settleAll(UNAVAILABLE, answered(hostsOf('a')));
     const nodes = await scenario.hosts();
     deepStrictEqual(
-      nodes.map(node => [node.hostRow.alias, node.connected]),
-      [['a', false]],
+      nodes.map(node => [
+        node.hostRow.alias,
+        node.connected,
+        scenario.targets.itemOf(node).iconColourId,
+      ]),
+      [['a', false, undefined]],
     );
   });
 

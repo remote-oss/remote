@@ -1,20 +1,85 @@
 # Remote - SSH
 
+<img src="../../assets/icons/remote-ssh.png" width="96" align="right" alt="">
+
 Work on any machine you can reach over SSH as if the code were on your own disk.
+
+Open a folder on a server, a virtual machine or the computer under your desk, and your editor works on it the way it
+works on a local folder. The interface stays on your machine; the files, terminals, language servers and extensions that
+need to run next to the code run on the host.
+
+## What you get
+
+- A host list built from your SSH configuration, plus the ability to type any `user@host`.
+- One shared connection per host, so a password or a host key is asked once however many windows you open.
+- Prompts for host keys, passwords, passphrases and one-time codes, shown in the editor.
+- A progress notification while the window connects, and a clear dialog with a reason when it cannot.
+- The server that powers the remote window, downloaded and installed on the host for you, from a source you control.
+
+## Requirements
+
+- **On your machine:** an OpenSSH client and an editor built on Code - OSS, version 1.125.0 or later. Run `ssh -V` in a
+  terminal; if it prints a version that starts with `OpenSSH`, you are set.
+- **On the host:** Linux with glibc 2.28 or newer, or Alpine Linux, with `sh`, `tar`, and `wget` or `curl`. You install
+  nothing on the host yourself, and you need no administrator rights there.
+
+[What a Linux host needs](../../docs/remote-ssh/linux-prerequisites.md) lists the processors, versions and packages.
 
 ## Installing
 
-- From Open VSX, by the extension's id, `remote-oss.remote-ssh`.
-- In an editor whose gallery is not Open VSX, from a VSIX file on
-  [this repository's releases page](https://github.com/remote-oss/remote/releases). The two
-  companions, `remote-oss.remote-ssh-edit` and `remote-oss.remote-explorer`, are installed the
-  same way, from their VSIX files on the same page. The editor installs the companions together
-  with the extension only from Open VSX.
+- **From Open VSX:** install the extension by its id, `remote-oss.remote-ssh`.
+- **From a VSIX file,** in an editor whose gallery is not Open VSX: download the file from
+  [this repository's releases page](https://github.com/remote-oss/remote/releases) and install it from the Extensions
+  view. The two companions, `remote-oss.remote-ssh-edit` and `remote-oss.remote-explorer`, are installed the same way,
+  from their VSIX files on the same page. The editor installs the companions together with the extension
+  only from Open VSX.
+
+## The proposed API
+
+Remote - SSH uses editor APIs that the editor enables only for the extensions you name. Until you name it, Connect to
+Host... opens no window: a notice says "Remote - SSH needs proposed VS Code APIs that ... has not enabled for it", with a
+**Configure Runtime Arguments** button that opens the right `argv.json` and a **Not Now** button. Add the extension's id
+to `enable-proposed-api` there, keeping any entries that are already in the list, and add
+[Remote Explorer's](../remote-explorer#readme) id beside it if you use that view:
+
+```json
+{
+  "enable-proposed-api": [
+    "remote-oss.remote-ssh",
+    "remote-oss.remote-explorer"
+  ]
+}
+```
+
+Quit the editor completely before you restart it. Reloading a window is not enough, because the editor reads
+`argv.json` only when it starts. Use the ids exactly as written.
+
+Each editor keeps its own `argv.json`, in its data folder under your home folder (`%USERPROFILE%` on Windows):
+
+| Editor | The file |
+|---|---|
+| VS Code | `~/.vscode/argv.json` |
+| VS Code Insiders | `~/.vscode-insiders/argv.json` |
+| VSCodium | `~/.vscode-oss/argv.json` |
+| VSCodium Insiders | `~/.vscodium-insiders/argv.json` |
+
+Remote - SSH: Editing Configuration Files needs no proposed API.
+
+## Get started
+
+1. Run **Remote-SSH: Connect to Host...** from the Command Palette, or click the remote indicator at the left of the
+   status bar and choose it from the menu.
+2. Choose a host from your SSH configuration, or type `user@host`.
+3. When the status bar says `SSH: <host>`, use **File > Open Folder...** and choose a folder on the host.
+
+The first connection to a host takes the longest, because the server is downloaded and installed; later ones take
+seconds. [Getting started](../../docs/remote-ssh/getting-started.md) walks through each step and every question you may
+be asked on the way.
 
 ## Updates
 
-In an editor whose gallery is not Open VSX, a VSIX install gets no automatic updates and no
-pre-release channel. A newer version is installed by hand, the same way as the first one.
+In an editor whose gallery is not Open VSX, a VSIX install gets no automatic updates and no pre-release channel. A newer
+version is installed by hand, the same way as the first one.
 
 ## Uninstalling and disabling
 
@@ -22,23 +87,34 @@ Uninstalling the extension uninstalls both companions; disabling it disables bot
 
 ## One at a time
 
-Only one extension for the `ssh-remote` authority may be enabled at a time. If another one is
-enabled, it must be disabled.
+Two extensions for the `ssh-remote` authority, the kind of connection this extension provides, can't run side by side.
+When another publisher's Remote - SSH extension is enabled, this one steps aside and tells you so, rather than running
+twice: disable the other one and reload the window to use this one. An extension of another name for `ssh-remote` is
+not detected, so running one beside this extension isn't supported.
 
-## The proposed API
+## Documentation
 
-The extension needs the editor's proposed APIs enabled for it. Add the extension's id to
-`enable-proposed-api` in the editor's `argv.json`, then restart the editor:
+- [Getting started](../../docs/remote-ssh/getting-started.md): from the install to the first folder open on a host.
+- [The guide](../../docs/remote-ssh/README.md): the commands, the settings, the questions the editor asks, where the
+  server comes from, and what to do when a connection fails.
+- [SSH configuration files](../../docs/remote-ssh/ssh-config.md): which files are read, and what goes in an entry.
+- [What a Linux host needs](../../docs/remote-ssh/linux-prerequisites.md) and
+  [hosts older than the server supports](../../docs/remote-ssh/old-linux-hosts.md).
 
-```json
-{
-  "enable-proposed-api": [
-    "remote-oss.remote-ssh"
-  ]
-}
-```
+## What stays on your machine
 
-## Session hints
+Remote - SSH collects no telemetry. It keeps two small sets of records in its own storage folder, and nothing in them
+leaves your machine:
+
+- **Session hints** record what each connection attempt knew and what went wrong, for troubleshooting. The command
+  **Remote-SSH: Clear previous session metadata (used for enhanced error reporting)** removes them all.
+- **Folder history** remembers the folders and workspaces you opened on each host, so that Remote Explorer can list them
+  under the host, most recent first. **Remove from Recent List** on a row takes an entry off the list.
+
+The exact layout of both is documented below, for tools and tests that read them.
+
+<details>
+<summary>Session hints: the file format</summary>
 
 Every resolve keeps a record of what it knew and what went wrong, for troubleshooting. The records live in files of the
 extension's global storage folder, `connection-hints` (under the profile's `User/globalStorage/remote-oss.remote-ssh`),
@@ -99,7 +175,10 @@ The status numbers only grow: a new status takes the next unused number, and no 
 | `NoDownloaderAvailable` | 8 |
 | `InvalidProxyUrl` | 9 |
 
-## Folder history
+</details>
+
+<details>
+<summary>Folder history: the file format</summary>
 
 Remote Explorer lists, under each host, the folders and workspaces the user opened on it, most recent first. The history lives in
 files of the extension's global storage folder (`remote-oss.remote-ssh`), in the folder `folder-history`. Nothing in
@@ -136,12 +215,8 @@ A file that has not changed for a day is folded this way by the next window that
 do not pile up. An earlier version kept the whole history in one value of the extension's global state, under
 `folder.history.v1`. That value is read as the oldest layer, every entry at time 0 in its order, and is never written.
 
-## For maintainers
+</details>
 
-| | |
-|---|---|
-| Maintainers | remote-oss |
-| Features | the connect flow: connecting the current window, a new window or an empty window to a host, the login terminal, and port forwarding |
-| Components | the shared connection helper and the askpass program, two programs of their own in `src/programs/` that run outside the editor and ship as `dist/connection-helper.js` and `dist/askpass.js` |
-| Allowed imports | `lib-helper` and `lib-ssh` in `src/programs/`; `lib-authority`, `lib-helper`, `lib-host`, `lib-log`, `lib-product`, `lib-server` and `lib-ssh` in `src/pipeline/`; the entry point imports nothing; no program imports `vscode`; `lib-authority`, `lib-companion`, `lib-log` and `lib-ssh` in `src/companion/`; `lib-companion` in `src/extension.ts` |
-| Coverage exclusions | `src/extension.ts`: it loads the editor, which exists only in the extension host. `src/programs/connection-helper.ts` and `src/programs/askpass.ts`: each runs as a program of its own over real sockets, files and processes, which the acceptance run covers. `src/pipeline/steps.ts`: types only, no executable code |
+## License
+
+MIT. See [LICENSE](LICENSE).

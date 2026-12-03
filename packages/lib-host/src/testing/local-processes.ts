@@ -18,7 +18,13 @@ function isRunning(processId: number): boolean {
 export const localProcesses: HostProcesses = {
   alive: processId => Promise.resolve(isRunning(processId)),
   end: processId => {
-    process.kill(processId, 'SIGKILL');
+    try {
+      process.kill(processId, 'SIGKILL');
+    } catch (failure) {
+      if ((failure as NodeJS.ErrnoException).code !== 'ESRCH') {
+        throw failure;
+      }
+    }
     return Promise.resolve();
   },
 };

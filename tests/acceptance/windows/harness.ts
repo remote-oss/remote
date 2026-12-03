@@ -5,7 +5,7 @@
  * behind a signal, and read back what was held and what the host accepted.
  */
 
-import {execFile} from 'node:child_process';
+import {execFile, execFileSync} from 'node:child_process';
 import {
   appendFileSync,
   existsSync,
@@ -25,6 +25,7 @@ import {
   restoreRoute as restoreRouteOf,
   type RouteCut,
 } from '../../../tools/acceptance-network.ts';
+import {productFileOf} from '../../../tools/acceptance-cli-editor.ts';
 import {runCommand} from '../../../tools/command-runner.ts';
 import {oneTimeCode} from '../../../tools/one-time-code.ts';
 import {filesHolding} from '../../../tools/secret-search.ts';
@@ -32,11 +33,18 @@ import {processIdsOf} from '../../../tools/process-ids.ts';
 import {runWithinWait} from './state-database.ts';
 import {
   descendantRootOf,
+  type ProcessStat,
   processStatOf,
   processTreeOf,
+  processTreeOfTable,
   refusedTargets,
   treeOf,
 } from '../../../tools/process-tree.ts';
+import {
+  killCommandOf,
+  processIsGone,
+  processTableCommand,
+} from './process-control.ts';
 import {
   appendScriptTo,
   signalFile,
@@ -45,22 +53,39 @@ import {
 import {commandEventLines} from './agent-events.ts';
 import {
   holdingText,
+  stoppedBeforeAnswer,
   unfinishedCommands,
   windowFolderOf,
 } from './agent-standing.ts';
 import {explainedFailure, section} from './connect-failure.ts';
-import {editorFolderOf} from './editor-folder.ts';
+import {editorFolderOf, harnessFolderOf} from './editor-folder.ts';
 import {emptyProbe} from './empty-probe.ts';
 import {
   type CloseAttempt,
   closeUntilGone,
   type DebugTarget,
   listedPages,
+  listedTargets,
+  logTail,
   leftoverNote,
+  newPageAmong,
   pagesDescription,
+  portIn,
   REMEMBERED_PAGES,
   waitUntilPageLeft,
 } from './page-list.ts';
+import {
+  logLinesSince,
+  silentStateOf,
+  type WindowPartRead,
+} from './agent-silence.ts';
+import {
+  listedWindows,
+  nameHoldsName,
+  type ListedWindow,
+  windowsOf,
+} from './display.ts';
+import {readsSetting} from './user-settings.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -77,6 +102,8 @@ export interface AgentEvent {
     | 'failed'
     | 'state'
     | 'setting'
+    | 'launch'
+    | 'debugStarted'
     | 'forwarded'
     | 'commands'
     | 'extension'
@@ -103,6 +130,10 @@ export interface AgentEvent {
   remoteName?: string | null;
   remoteAuthority?: string | null;
   folders?: string[];
+  /** Whether the editor started the debug session a `debugStarted` event reports. */
+  started?: boolean;
+  /** The `launch` configurations each workspace folder holds, by name, as a `launch` event reports them. */
+  launchConfigurations?: Array<{folder: string; names: Array<string | null>}>;
   /** The window's workspace file, `untitled:` for an unsaved one, or null for a folder window, as `state` reports it. */
   workspaceFile?: string | null;
   /** Whether the window's workspace is trusted, as `state` reports it. */
@@ -276,6 +307,11 @@ export function windowNames(): string[] {
   return (existsSync(folder) ? readdirSync(folder) : [])
     .filter(file => file.endsWith('.events.jsonl'))
     .map(file => file.slice(0, -'.events.jsonl'.length));
+}
+
+/** The names of the windows that are open now: those whose agent has activated more often than it has deactivated. */
+export function openWindowNames(): string[] {
+  return windowNames().filter(isOpen);
 }
 
 /** The events the agent of window `name` has reported, in order. */
@@ -737,6 +773,9 @@ export async function startInWindow(
   );
 }
 
+/** A command the window's agent took and then could not answer, because its extension host ended first. */
+class AgentStoppedError extends Error {}
+
 /** Has window `name` run a command; resolves on `done` and fails, naming the window and the command, on `failed`. */
 export async function inWindow(
   name: string,
@@ -751,21 +790,43 @@ export async function inWindow(
   function concerning(): AgentEvent[] {
     return windowEvents(name).filter(each => each.id === commandId);
   }
-  await waitUntil(
-    () =>
-      `window ${name} to finish ${command} (${holdingText(
-        () =>
-          unfinishedCommands(
-            windowEvents(name),
-            linesOf<{id: string; command?: string}>(
-              agentFile(name, 'commands'),
+  try {
+    await waitUntil(
+      () =>
+        `window ${name} to finish ${command} (${holdingText(
+          () =>
+            unfinishedCommands(
+              windowEvents(name),
+              linesOf<{id: string; command?: string}>(
+                agentFile(name, 'commands'),
+              ),
+              Date.now(),
             ),
-            Date.now(),
-          ),
-        () => windowEvents(name).slice(-5),
-      )})`,
-    () => concerning().some(each => each.event !== 'accepted'),
-  );
+          () => windowEvents(name).slice(-5),
+        )})`,
+      () =>
+        concerning().some(each => each.event !== 'accepted') ||
+        stoppedBeforeAnswer(windowEvents(name), commandId),
+    );
+  } catch (caught) {
+    // A window whose agent finished and then accepted nothing shows its state at the timeout (#3734), so a
+    // window that closed, crashed or reloaded is told apart from an agent that stopped polling.
+    if (
+      caught instanceof Error &&
+      !concerning().some(each => each.event === 'accepted') &&
+      windowEvents(name).at(-1)?.event === 'done'
+    ) {
+      throw new Error(`${caught.message}; ${await silentWindowState(name)}`, {
+        cause: caught,
+      });
+    }
+    throw caught;
+  }
+  if (stoppedBeforeAnswer(windowEvents(name), commandId)) {
+    throw new AgentStoppedError(
+      `window ${name}'s agent stopped before it finished ${command}`,
+    );
+  }
   const failed = concerning().find(each => each.event === 'failed');
   if (failed !== undefined) {
     throw new Error(
@@ -813,8 +874,13 @@ export async function runShellTask(
 /** The names of window `name`'s terminals, in order, as a `terminalNames` event listed them. */
 export async function terminalNames(name: string): Promise<string[]> {
   return (
-    (await reported(name, 'terminalNames', 'acceptance.agent.terminalNames'))
-      ?.names ?? []
+    (
+      await readOnlyReport(
+        name,
+        'terminalNames',
+        'acceptance.agent.terminalNames',
+      )
+    )?.names ?? []
   );
 }
 
@@ -824,7 +890,7 @@ export async function untitledDocuments(
 ): Promise<UntitledDocument[]> {
   return (
     (
-      await reported(
+      await readOnlyReport(
         name,
         'untitledDocuments',
         'acceptance.agent.untitledDocuments',
@@ -1163,6 +1229,26 @@ export function withLogTail(message: string, lines: readonly string[]): string {
 export const RESOLVING_INDICATOR = 'Opening Remote...';
 
 /**
+ * Whether window `name` holds its connection to its container now: it reads its workspace folder through the container's
+ * file system, and its remote indicator has left the resolving state, which it does after the folder is readable.
+ */
+export async function containerConnectionHeld(name: string): Promise<boolean> {
+  try {
+    await inWindow(name, 'acceptance.agent.statFolder');
+    if ((await windowState(name)).remoteName !== 'dev-container') {
+      return false;
+    }
+    // The renderer module imports this one, so it is loaded when it is needed.
+    const {statusBarText} = await import('./renderer.ts');
+    // An item that is not drawn yet reads as an empty text, which is no connection either.
+    const indicator = await statusBarText(name, 'status.host');
+    return indicator !== '' && indicator !== RESOLVING_INDICATOR;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Resolves once window `name` is connected to its container: it reads its workspace folder through the container's file
  * system, and its remote indicator has left the resolving state, which it does after the folder is readable. When the
  * wait times out, its error also carries the last lines of the Dev Containers log written since the wait
@@ -1176,21 +1262,7 @@ export async function connectedToContainer(
   try {
     await waitFor(
       `window ${name} to connect to its container`,
-      async () => {
-        try {
-          await inWindow(name, 'acceptance.agent.statFolder');
-          if ((await windowState(name)).remoteName !== 'dev-container') {
-            return false;
-          }
-          // The renderer module imports this one, so it is loaded when it is needed.
-          const {statusBarText} = await import('./renderer.ts');
-          // An item that is not drawn yet reads as an empty text, which is no connection either.
-          const indicator = await statusBarText(name, 'status.host');
-          return indicator !== '' && indicator !== RESOLVING_INDICATOR;
-        } catch {
-          return false;
-        }
-      },
+      () => containerConnectionHeld(name),
       milliseconds,
     );
   } catch (caught) {
@@ -1322,15 +1394,7 @@ export interface EditorProduct {
 /** The facts of the launch's editor, read from its product.json. */
 export function editorProduct(): EditorProduct {
   return JSON.parse(
-    readFileSync(
-      path.join(
-        path.dirname(variable('HARNESS_EDITOR_EXECUTABLE')),
-        'resources',
-        'app',
-        'product.json',
-      ),
-      'utf8',
-    ),
+    readFileSync(productFileOf(variable('HARNESS_EDITOR_EXECUTABLE')), 'utf8'),
   ) as EditorProduct;
 }
 
@@ -1386,23 +1450,29 @@ function windowProcessId(name: string): number {
   throw new Error(`window ${name} has no live pid file`);
 }
 
-/** Has the process `processId` ended: its /proc folder is gone. */
-function processIsGone(processId: number): boolean {
-  try {
-    statSync(`/proc/${String(processId)}`);
-    return false;
-  } catch {
-    return true;
-  }
-}
-
 /** The process and process group of the harness itself, which no kill may reach (tooling-67). */
 function harnessProcess(): {processId: number; group: number} {
   return {
     processId: process.pid,
-    group: processStatOf(process.pid, readFileSync('/proc/self/stat', 'utf8'))
-      .group,
+    group:
+      process.platform === 'win32'
+        ? 0
+        : processStatOf(process.pid, readFileSync('/proc/self/stat', 'utf8'))
+            .group,
   };
+}
+
+/** The tree of the host's processes now: from `/proc`, and on Windows from its process table. */
+function processTreeNow(): Map<number, ProcessStat> {
+  if (process.platform !== 'win32') {
+    return processTreeOf('/proc');
+  }
+  const command = processTableCommand();
+  return processTreeOfTable(
+    execFileSync(command.program, command.programArguments, {
+      encoding: 'utf8',
+    }),
+  );
 }
 
 /**
@@ -1418,7 +1488,7 @@ export async function killWindow(
   reach: 'processGroup' | 'mainProcess' | 'tree',
 ): Promise<void> {
   const processId = windowProcessId(name);
-  const tree = processTreeOf('/proc');
+  const tree = processTreeNow();
   const own = harnessProcess();
   function refuse(
     target:
@@ -1432,6 +1502,11 @@ export async function killWindow(
   }
   let killed: number[];
   if (reach === 'processGroup') {
+    if (process.platform === 'win32') {
+      throw new Error(
+        `killWindow(${name}): Windows has no process groups to kill`,
+      );
+    }
     const line = readFileSync(`/proc/${String(processId)}/stat`, 'utf8');
     const group = processStatOf(processId, line).group;
     refuse({kind: 'group', group});
@@ -1441,11 +1516,22 @@ export async function killWindow(
     const main = descendantRootOf(tree, processId, process.ppid);
     const victims = reach === 'mainProcess' ? [main] : treeOf(tree, main);
     refuse({kind: 'processes', processIds: victims});
-    for (const victim of victims) {
+    if (process.platform === 'win32') {
       try {
-        process.kill(victim, 'SIGKILL');
+        const command = killCommandOf(main, reach === 'tree');
+        execFileSync(command.program, command.programArguments, {
+          stdio: 'ignore',
+        });
       } catch {
-        // The process ended between the read and the kill; nothing is left of it to kill.
+        // The processes ended between the read and the kill; nothing is left of them to kill.
+      }
+    } else {
+      for (const victim of victims) {
+        try {
+          process.kill(victim, 'SIGKILL');
+        } catch {
+          // The process ended between the read and the kill; nothing is left of it to kill.
+        }
       }
     }
     killed = victims;
@@ -1475,6 +1561,41 @@ async function pagesListedNow(): Promise<DebugTarget[] | undefined> {
   } catch {
     return undefined;
   }
+}
+
+/** The pages the editor lists now, for a caller that opens a window and remembers what it added; none when the list cannot be read. */
+export function listedPagesNow(): Promise<DebugTarget[] | undefined> {
+  return pagesListedNow();
+}
+
+/** How long a window's page is waited for in the editor's list after its agent activated. */
+const NEW_PAGE_MILLISECONDS = 5000;
+
+/**
+ * Remembers as window `name`'s page the one page that the editor lists now and `before` did not, so that a close of the
+ * window waits for that page to leave the list, as for a window whose page a row asked for: a window whose page nothing
+ * remembered was closed when its agent deactivated, and the next open of the same folder met the window that was still
+ * closing and focused it (#2471). Nothing is remembered when the list cannot be read or no single page is new within
+ * the wait.
+ */
+export async function rememberNewPage(
+  name: string,
+  before: readonly DebugTarget[] | undefined,
+): Promise<void> {
+  if (before === undefined) {
+    return;
+  }
+  const deadline = Date.now() + NEW_PAGE_MILLISECONDS;
+  do {
+    const listed = await pagesListedNow();
+    const added =
+      listed === undefined ? undefined : newPageAmong(before, listed);
+    if (added !== undefined) {
+      REMEMBERED_PAGES.set(name, added.id);
+      return;
+    }
+    await new Promise(resolve => setTimeout(resolve, 100));
+  } while (Date.now() < deadline);
 }
 
 /** The ids of the pages that the last `leftoverPagesNote` told, so that a page that stays is told once and not at every teardown. */
@@ -1657,6 +1778,174 @@ function closeStateOf(name: string, commandId: string): string {
   }
 }
 
+/** How long the read of the editor's list takes in the state of a silent window: a diagnostic on a path that already lost its own bound. */
+const SILENT_LIST_MILLISECONDS = 5000;
+
+/** The processes a window recorded in its pid files, each live or gone, in ascending order, or none when it recorded no process. */
+function recordedProcessesOf(
+  name: string,
+): Array<{processId: number; live: boolean}> | undefined {
+  const pids = variable('REMOTE_OSS_ACCEPTANCE_WINDOWS');
+  let files: string[];
+  try {
+    files = readdirSync(pids);
+  } catch {
+    // The folder exists from the first activation on: a window that never activated its agent recorded no process.
+    return undefined;
+  }
+  const recorded: Array<{processId: number; live: boolean}> = [];
+  for (const file of files) {
+    if (
+      !/^\d+$/.test(file) ||
+      readFileSync(path.join(pids, file), 'utf8') !== name
+    ) {
+      continue;
+    }
+    recorded.push({
+      processId: Number(file),
+      live: !processIsGone(Number(file)),
+    });
+  }
+  if (recorded.length === 0) {
+    return undefined;
+  }
+  return recorded.sort((first, second) => first.processId - second.processId);
+}
+
+/** The newest main-process log below the launch's state folder: one session folder per start of the editor. */
+function mainProcessLogFile(): string | undefined {
+  const state = editorLogsFolder();
+  let apps: string[];
+  try {
+    apps = readdirSync(state);
+  } catch {
+    return undefined;
+  }
+  let newest: string | undefined;
+  let newestChanged = -1;
+  for (const appName of apps) {
+    const appFolder = path.join(state, appName);
+    let sessions: string[];
+    try {
+      sessions = readdirSync(appFolder);
+    } catch {
+      continue;
+    }
+    for (const session of sessions) {
+      const file = path.join(appFolder, session, 'main.log');
+      if (!existsSync(file)) {
+        continue;
+      }
+      const changed = statSync(file).mtimeMs;
+      if (changed > newestChanged) {
+        newestChanged = changed;
+        newest = file;
+      }
+    }
+  }
+  return newest;
+}
+
+/** The extension host's log of the folder window `name`'s last `activated` reported, or none when it never activated its agent. */
+function extensionHostLogFile(name: string): string | undefined {
+  const logFolder = windowEvents(name)
+    .filter(each => each.event === 'activated')
+    .at(-1)?.logFolder;
+  return logFolder === undefined
+    ? undefined
+    : path.join(path.dirname(logFolder), 'exthost.log');
+}
+
+/** The tail of the log at `file` since `since`, redacted and bounded; none when the file cannot be read. */
+function logTailSince(
+  file: string | undefined,
+  since: number,
+): string | undefined {
+  if (file === undefined) {
+    return undefined;
+  }
+  try {
+    return logTail(logLinesSince(readFileSync(file, 'utf8'), since).join('\n'));
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * What window `name` shows of itself once its agent accepted nothing after its last event, at the timeout of a read
+ * the window did not answer (#3734): its page and title or the list's silence, whether its extension host still runs,
+ * and the last lines of its main-process and extension-host logs since its last event. A window that closed, crashed
+ * or reloaded reads apart from an agent that stopped polling. Nothing here throws: a part that cannot be read is told
+ * in its place.
+ */
+export async function silentWindowState(name: string): Promise<string> {
+  const events = windowEvents(name);
+  const last = events.at(-1);
+  const since = last === undefined ? 0 : last.time;
+  const port = portIn(
+    path.join(variable('HARNESS_USER_DATA'), 'DevToolsActivePort'),
+  );
+  let listed: DebugTarget[] | undefined;
+  if (port !== undefined) {
+    try {
+      listed = (await listedTargets(port, SILENT_LIST_MILLISECONDS)).filter(
+        target => target.type === 'page',
+      );
+    } catch {
+      listed = undefined;
+    }
+  }
+  let window: WindowPartRead;
+  if (listed !== undefined) {
+    const rememberedId = REMEMBERED_PAGES.get(name);
+    const page = listed.find(target => target.id === rememberedId);
+    window = {
+      source: 'page',
+      title: page === undefined ? undefined : page.title,
+      rememberedGone: rememberedId !== undefined && page === undefined,
+      pages:
+        rememberedId === undefined && page === undefined
+          ? listed.length
+          : undefined,
+      others: undefined,
+    };
+  } else {
+    let display: ListedWindow[] | undefined;
+    try {
+      display = listedWindows();
+    } catch {
+      display = undefined;
+    }
+    if (display === undefined) {
+      window = {
+        source: 'none',
+        title: undefined,
+        rememberedGone: false,
+        pages: undefined,
+        others: undefined,
+      };
+    } else {
+      const own = display.find(each => nameHoldsName(each.name, name));
+      window = {
+        source: 'display',
+        title: own === undefined ? undefined : own.name,
+        rememberedGone: false,
+        pages: undefined,
+        others: own === undefined ? windowsOf(display) : undefined,
+      };
+    }
+  }
+  return silentStateOf({
+    name,
+    last,
+    window,
+    processes: recordedProcessesOf(name),
+    mainLog: logTailSince(mainProcessLogFile(), since),
+    exthostLog: logTailSince(extensionHostLogFile(name), since),
+    now: Date.now(),
+  });
+}
+
 /** How `closeContained` ended: the first close worked, a dismissed dialog and a second close did, or the host was ended. */
 export type ContainedClose = 'closed' | 'dismissed' | 'killed';
 
@@ -1767,6 +2056,25 @@ async function reported(
     .at(-1);
 }
 
+/** As `reported`, for a command that only reports: asked again when the window's extension host ended under the ask. */
+async function readOnlyReport(
+  name: string,
+  event: AgentEvent['event'],
+  command: string,
+  ...parameters: unknown[]
+): Promise<AgentEvent | undefined> {
+  const deadline = Date.now() + WAIT_MILLISECONDS;
+  for (;;) {
+    try {
+      return await reported(name, event, command, ...parameters);
+    } catch (caught) {
+      if (!(caught instanceof AgentStoppedError) || Date.now() > deadline) {
+        throw caught;
+      }
+    }
+  }
+}
+
 /**
  * Has window `name` open the link `text`, as a link a user clicks does, `{scheme}` standing for the editor's own scheme,
  * and gives the link's whole text once it is handed to the editor, without waiting for the editor's own confirmation.
@@ -1839,7 +2147,7 @@ export async function environmentOf(
   variableName: string,
 ): Promise<string | null> {
   const value = (
-    await reported(
+    await readOnlyReport(
       name,
       'environment',
       'acceptance.agent.environment',
@@ -1873,7 +2181,7 @@ export async function callCommand(
 
 /** Has window `name` report its state once, and gives that report. */
 function reportedState(name: string): Promise<AgentEvent | undefined> {
-  return reported(name, 'state', 'acceptance.agent.state');
+  return readOnlyReport(name, 'state', 'acceptance.agent.state');
 }
 
 /** The commands window `name` has registered whose ids start with `prefix`, sorted. */
@@ -1882,8 +2190,14 @@ export async function commandsOf(
   prefix: string,
 ): Promise<string[]> {
   return (
-    (await reported(name, 'commands', 'acceptance.agent.commands', prefix))
-      ?.commandIds ?? []
+    (
+      await readOnlyReport(
+        name,
+        'commands',
+        'acceptance.agent.commands',
+        prefix,
+      )
+    )?.commandIds ?? []
   );
 }
 
@@ -1915,7 +2229,7 @@ function extensionReport(
   name: string,
   extensionId: string,
 ): Promise<AgentEvent | undefined> {
-  return reported(
+  return readOnlyReport(
     name,
     'extension',
     'acceptance.agent.extensionPresent',
@@ -1984,9 +2298,10 @@ export function withoutActivity(state: {
   };
 }
 
-/** The file of window `name`'s active text editor as it reports now, or `null` when it has none. */
+/** The file of window `name`'s active text editor as it reports now, in the form the harness writes a path, or `null` when it has none. */
 export async function activeEditorOf(name: string): Promise<string | null> {
-  return (await reportedState(name))?.activeEditor ?? null;
+  const file = (await reportedState(name))?.activeEditor;
+  return file === undefined || file === null ? null : harnessFolderOf(file);
 }
 
 /** Whether window `name`'s workspace is trusted, as it reports now; it does not wait for the window's connect. */
@@ -2430,7 +2745,7 @@ export interface TerminalFacts {
  * active terminal answers at once with no text, and a step that does not finish in 10 s is named.
  */
 export async function terminalFacts(name: string): Promise<TerminalFacts> {
-  const event = await reported(
+  const event = await readOnlyReport(
     name,
     'terminalBuffer',
     'acceptance.agent.terminalBuffer',
@@ -2451,8 +2766,13 @@ export async function terminalBuffer(name: string): Promise<string> {
 /** The folders and workspaces of the editor's Open Recent list, as window `name` reads them from the main process. */
 export async function recentlyOpenedIn(name: string): Promise<RecentEntry[]> {
   return (
-    (await reported(name, 'recentlyOpened', 'acceptance.agent.recentlyOpened'))
-      ?.recent ?? []
+    (
+      await readOnlyReport(
+        name,
+        'recentlyOpened',
+        'acceptance.agent.recentlyOpened',
+      )
+    )?.recent ?? []
   );
 }
 
@@ -2462,8 +2782,46 @@ export async function settingIn(
   settingId: string,
 ): Promise<unknown> {
   return (
-    await reported(name, 'setting', 'acceptance.agent.setting', settingId)
+    await readOnlyReport(name, 'setting', 'acceptance.agent.setting', settingId)
   )?.value;
+}
+
+/**
+ * Has window `name` start the launch configuration `configurationName` of its workspace folder number `folderIndex`, as
+ * the Run and Debug view does when the user picks it by name, and gives whether the editor started the session. The
+ * start is not asked again: a second session would be another start.
+ */
+export async function startDebuggingIn(
+  name: string,
+  folderIndex: number,
+  configurationName: string,
+): Promise<boolean> {
+  return (
+    (
+      await reported(
+        name,
+        'debugStarted',
+        'acceptance.agent.startDebugging',
+        folderIndex,
+        configurationName,
+      )
+    )?.started === true
+  );
+}
+
+/** The names of the `launch` configurations each workspace folder of window `name` holds, as the window's configuration has them now. */
+export async function launchConfigurationsIn(
+  name: string,
+): Promise<Array<{folder: string; names: Array<string | null>}>> {
+  return (
+    (
+      await readOnlyReport(
+        name,
+        'launch',
+        'acceptance.agent.launchConfigurations',
+      )
+    )?.launchConfigurations ?? []
+  );
 }
 
 /** The whole `inspect` of the setting `settingId` in window `name`: the value of every scope the window knows, null when it reports none. */
@@ -2472,8 +2830,14 @@ export async function inspectedIn(
   settingId: string,
 ): Promise<unknown> {
   return (
-    (await reported(name, 'setting', 'acceptance.agent.setting', settingId))
-      ?.inspected ?? null
+    (
+      await readOnlyReport(
+        name,
+        'setting',
+        'acceptance.agent.setting',
+        settingId,
+      )
+    )?.inspected ?? null
   );
 }
 
@@ -2483,16 +2847,59 @@ export async function userScopeHolds(
   settingId: string,
 ): Promise<boolean> {
   return (
-    (await reported(name, 'setting', 'acceptance.agent.setting', settingId))
-      ?.inUserScope === true
+    (
+      await readOnlyReport(
+        name,
+        'setting',
+        'acceptance.agent.setting',
+        settingId,
+      )
+    )?.inUserScope === true
   );
 }
 
 /** The value the user's settings hold for the setting `settingId`, as window `name` reads it: the user's own, not merged with the setting's default; null for none. */
 async function userValueIn(name: string, settingId: string): Promise<unknown> {
   return (
-    (await reported(name, 'setting', 'acceptance.agent.setting', settingId))
-      ?.userValue ?? null
+    (
+      await readOnlyReport(
+        name,
+        'setting',
+        'acceptance.agent.setting',
+        settingId,
+      )
+    )?.userValue ?? null
+  );
+}
+
+/**
+ * Sets the user setting from the local window, or removes it for `undefined`: the editor's command of the write, with
+ * no wait for a window's read.
+ */
+export async function writeSetting(
+  settingId: string,
+  value: unknown,
+): Promise<void> {
+  if (value === undefined) {
+    await inWindow('local', 'acceptance.agent.removeSetting', settingId);
+  } else {
+    await inWindow('local', 'acceptance.agent.updateSetting', settingId, value);
+  }
+}
+
+/**
+ * Whether window `name` reads the user setting `settingId` as the write of `value` left it, by the `readsSetting` form
+ * of what `settingIn` reports and what the user scope holds.
+ */
+async function windowReadsSetting(
+  name: string,
+  settingId: string,
+  value: unknown,
+): Promise<boolean> {
+  return readsSetting(
+    await settingIn(name, settingId),
+    await userScopeHolds(name, settingId),
+    value,
   );
 }
 
@@ -2507,22 +2914,12 @@ export async function writeUserSetting(
   milliseconds: number,
 ): Promise<void> {
   try {
-    if (value === undefined) {
-      await inWindow('local', 'acceptance.agent.removeSetting', settingId);
-      await waitFor(
-        `${window} to read ${settingId} removed`,
-        async () => !(await userScopeHolds(window, settingId)),
-        milliseconds,
-      );
-      return;
-    }
-    await inWindow('local', 'acceptance.agent.updateSetting', settingId, value);
+    await writeSetting(settingId, value);
     await waitFor(
-      `${window} to read ${settingId} as ${JSON.stringify(value)}`,
-      async () =>
-        JSON.stringify(await settingIn(window, settingId)) ===
-          JSON.stringify(value) &&
-        (value === null || (await userScopeHolds(window, settingId))),
+      `${window} to read ${settingId} ${
+        value === undefined ? 'removed' : `as ${JSON.stringify(value)}`
+      }`,
+      async () => windowReadsSetting(window, settingId, value),
       milliseconds,
     );
   } catch (caught) {
@@ -2534,7 +2931,7 @@ export async function writeUserSetting(
       () => 'unreadable',
     );
     throw new Error(
-      `${caught instanceof Error ? caught.message : String(caught)}; the window reads ${read}, in the user scope: ${String(inUserScope)}; the user settings file holds ${JSON.stringify(readUserSettings())}`,
+      `${caught instanceof Error ? caught.message : String(caught)}; ${window} reads ${read}, in the user scope: ${String(inUserScope)}; the user settings file holds ${JSON.stringify(readUserSettings())}`,
       {cause: caught},
     );
   }
@@ -2546,14 +2943,15 @@ export async function settingDefaultIn(
   settingId: string,
 ): Promise<unknown> {
   return (
-    await reported(name, 'setting', 'acceptance.agent.setting', settingId)
+    await readOnlyReport(name, 'setting', 'acceptance.agent.setting', settingId)
   )?.defaultValue;
 }
 
 /** The ports window `name` forwards, as the editor lists them; a forward of the SSH configuration is not among them. */
 export async function tunnelsOf(name: string): Promise<ForwardedTunnel[]> {
   return (
-    (await reported(name, 'tunnels', 'acceptance.agent.tunnels'))?.tunnels ?? []
+    (await readOnlyReport(name, 'tunnels', 'acceptance.agent.tunnels'))
+      ?.tunnels ?? []
   );
 }
 
@@ -2619,11 +3017,13 @@ export async function connectedWithin(
       milliseconds,
     );
   } catch (caught) {
-    throw await explainedFailure(
-      caught,
-      async () => `${await connectState()}\n${ownConnectOf(name)}`,
-    );
+    throw await explainedFailure(caught, () => connectDiagnosis(name));
   }
+}
+
+/** What the host and this machine hold, and what window `name` recorded of its own connect, for a failure to carry. */
+export async function connectDiagnosis(name: string): Promise<string> {
+  return `${await connectState()}\n${ownConnectOf(name)}`;
 }
 
 /**
@@ -2850,7 +3250,12 @@ export async function batchLogin(alias: string): Promise<boolean> {
 /** The text of the active text editor of window `name`, or null when it has none. */
 export async function activeEditorTextOf(name: string): Promise<string | null> {
   return (
-    (await reported(name, 'editorText', 'acceptance.agent.activeEditorText'))
-      ?.message ?? null
+    (
+      await readOnlyReport(
+        name,
+        'editorText',
+        'acceptance.agent.activeEditorText',
+      )
+    )?.message ?? null
   );
 }

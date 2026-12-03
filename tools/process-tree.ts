@@ -62,6 +62,22 @@ export function processTreeOf(folder: string): Map<number, ProcessStat> {
 }
 
 /**
+ * The tree over a table of `<id> <parent id>` lines, as Windows lists its processes: no process has a group there, so
+ * every group is 0. A line that is not two whole-number ids is left out.
+ */
+export function processTreeOfTable(table: string): Map<number, ProcessStat> {
+  const tree = new Map<number, ProcessStat>();
+  for (const line of table.split('\n')) {
+    const match = /^\s*(\d+)\s+(\d+)\s*$/.exec(line);
+    if (match !== null) {
+      const processId = Number(match[1]);
+      tree.set(processId, {processId, parent: Number(match[2]), group: 0});
+    }
+  }
+  return tree;
+}
+
+/**
  * The child of `root` that a process descends from: the walk of the parent field up from `start` stops at
  * the process whose parent is `root`. Fails when the start is not in the tree, or when the walk leaves it
  * before coming under `root`.
@@ -72,6 +88,8 @@ export function descendantRootOf(
   root: number,
 ): number {
   let current = start;
+  // Windows reuses process ids, so a table can hold a parent cycle, which the walk must not follow for ever.
+  const visited = new Set<number>();
   for (;;) {
     const stat = tree.get(current);
     if (stat === undefined) {
@@ -80,11 +98,12 @@ export function descendantRootOf(
     if (stat.parent === root) {
       return current;
     }
-    if (current === root || stat.parent === 0) {
+    if (current === root || stat.parent === 0 || visited.has(current)) {
       throw new Error(
         `the process ${String(start)} never comes under ${String(root)}`,
       );
     }
+    visited.add(current);
     current = stat.parent;
   }
 }
@@ -104,7 +123,7 @@ export function refusedTargets(
   }
   const ancestors = new Set<number>([own.processId]);
   let current = tree.get(own.processId)?.parent;
-  while (current !== undefined && current >= 1) {
+  while (current !== undefined && current >= 1 && !ancestors.has(current)) {
     ancestors.add(current);
     if (current === 1) {
       break;

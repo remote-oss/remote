@@ -1,5 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
-import {idleGroupLeader} from 'lib-ssh/testing/idle-leader';
+import {idleGroupLeader} from 'lib-host/testing/idle-leader';
 import type * as vscode from 'vscode';
 import type {Invocation, TerminalEnd} from 'lib-ssh';
 import {loginTerminalsOf} from '../../src/surfaces/login-terminal.ts';

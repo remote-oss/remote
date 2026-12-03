@@ -25,6 +25,7 @@ import {
   withRunTokens,
   type Launch,
 } from './acceptance-launches.ts';
+import {withBrowserStandIn} from './browser-stand-in.ts';
 import {productFileOf} from './acceptance-cli-editor.ts';
 import {resolveBinary} from './repository.ts';
 import {windowNameOf} from '../tests/acceptance/window-agent/src/window-name.ts';
@@ -63,14 +64,22 @@ export function stateFolderOf(runFolder: string, label: string): string {
 
 /**
  * The variables that put the logs of an editor in a folder of the run: `XDG_STATE_HOME`, the launch's own state folder
- * unless the launch's `environment` names one, and `HARNESS_EDITOR_LOGS`, the one in effect, which the rows read.
+ * unless the launch's `environment` names one, and `HARNESS_EDITOR_LOGS`, the folder the rows read the logs from. On
+ * Linux the editor writes its logs under the state folder; on Windows and macOS it ignores `XDG_STATE_HOME` and writes
+ * them under `logs` of its user-data folder (`userDataFolder`), where the platform runs of #2828 found them.
  */
 export function editorLogsEnvironment(
   stateFolder: string,
   launchEnvironment: Readonly<Record<string, string | undefined>> | undefined,
+  userDataFolder: string,
+  platform: string = process.platform,
 ): {XDG_STATE_HOME: string; HARNESS_EDITOR_LOGS: string} {
   const state = launchEnvironment?.XDG_STATE_HOME ?? stateFolder;
-  return {XDG_STATE_HOME: state, HARNESS_EDITOR_LOGS: state};
+  return {
+    XDG_STATE_HOME: state,
+    HARNESS_EDITOR_LOGS:
+      platform === 'linux' ? state : path.join(userDataFolder, 'logs'),
+  };
 }
 
 /** An entry of an extensions folder's `extensions.json`, as far as a stand-in's copy reads it. */
@@ -477,6 +486,19 @@ export function plainTestsOf(
       measuresDisplay
         ? path.join(root, 'tools', 'acceptance-display-reporter.ts')
         : path.join(root, 'tools', 'acceptance-file-times.ts'),
+      // A failed row of a Dev Containers launch closes the windows it opened, so that its failure cannot cascade.
+      ...(launch.suite.startsWith('containers')
+        ? [
+            '--require',
+            path.join(
+              root,
+              'tests',
+              'acceptance',
+              'windows',
+              'failed-row-hooks.ts',
+            ),
+          ]
+        : []),
       ...(launch.kind === 'plain' && launch.files !== undefined
         ? launch.files
         : ['*.test.ts']
@@ -754,14 +776,19 @@ export async function runPlainLaunch(
   steps: PlainSteps,
 ): Promise<{exitCode: number; output: string}> {
   const files = launchFiles(session.runFolder, launch.label);
-  const launchEnvironment = withRunTokens(
-    withHarnessBases(launch.environment, session.environment),
+  const launchEnvironment = withBrowserStandIn(
+    withRunTokens(
+      withHarnessBases(launch.environment, session.environment),
+      session.runFolder,
+      session.environment.PATH ?? '',
+    ),
     session.runFolder,
     session.environment.PATH ?? '',
   );
   const logs = editorLogsEnvironment(
     stateFolderOf(session.runFolder, launch.label),
     launchEnvironment,
+    userDataFolderOf(session.runFolder, launch),
   );
   const environment = {
     ...session.environment,

@@ -24,6 +24,7 @@ describe('public-surface', () => {
   });
 
   const FILES = [
+    'icon.svg',
     'README.md',
     'CHANGELOG.md',
     'package.nls.json',
@@ -170,6 +171,25 @@ describe('public-surface', () => {
     );
   });
 
+  it('checks the documentation assets under docs/, the hero images of #3369 among them', () => {
+    workspace.write('docs/assets/hero.svg', '<svg>the worker</svg>\n');
+    deepStrictEqual(
+      checkPublicSurface(workspace.root).map(problem =>
+        problem.slice(0, problem.indexOf(' is wording')),
+      ),
+      ["docs/assets/hero.svg:1: 'worker'"],
+    );
+  });
+
+  it('ruling-3361-icons: the repository icon sources and documentation assets hold no process wording and no foreign address', () => {
+    deepStrictEqual(
+      checkPublicSurface(REPOSITORY_ROOT).filter(problem =>
+        /icon\.svg$|docs\/assets\//.test(problem),
+      ),
+      [],
+    );
+  });
+
   it('leaves the working documents alone', () => {
     workspace.write(
       'docs/architecture/design.md',
@@ -200,6 +220,56 @@ describe('public-surface', () => {
       ),
       ["CONTRIBUTING.md:2: 'worker'"],
     );
+  });
+
+  it('reports process wording in the root README, image alt text included', () => {
+    workspace.write(
+      'README.md',
+      '# x\n\n<img src="assets/hero.png" alt="See the card.">\n',
+    );
+    deepStrictEqual(
+      checkPublicSurface(workspace.root).map(problem =>
+        problem.slice(0, problem.indexOf(' is wording')),
+      ),
+      ["README.md:3: 'card'"],
+    );
+  });
+
+  it('reports process wording in DEVELOPMENT.md', () => {
+    workspace.write('DEVELOPMENT.md', 'Line one.\nAsk the worker.\n');
+    deepStrictEqual(
+      checkPublicSurface(workspace.root).map(problem =>
+        problem.slice(0, problem.indexOf(' is wording')),
+      ),
+      ["DEVELOPMENT.md:2: 'worker'"],
+    );
+  });
+
+  it('reports process wording in the metadata of an SVG under assets/, at any depth, and leaves a PNG alone', () => {
+    workspace.write(
+      'assets/hero.svg',
+      '<svg xmlns="http://www.w3.org/2000/svg"><metadata>See the card.</metadata></svg>\n',
+    );
+    workspace.write(
+      'assets/icons/remote-x.svg',
+      '<svg xmlns="http://www.w3.org/2000/svg"><!-- the worker --></svg>\n',
+    );
+    workspace.write('assets/hero.png', 'the worker and the card');
+    deepStrictEqual(
+      checkPublicSurface(workspace.root).map(problem =>
+        problem.slice(0, problem.indexOf(' is wording')),
+      ),
+      ["assets/hero.svg:1: 'card'", "assets/icons/remote-x.svg:1: 'worker'"],
+    );
+  });
+
+  it('passes a root README and an SVG under assets/ that speak as a product', () => {
+    workspace.write('README.md', '# x\n\nWork anywhere.\n');
+    workspace.write(
+      'assets/hero.svg',
+      '<svg xmlns="http://www.w3.org/2000/svg"/>\n',
+    );
+    deepStrictEqual(checkPublicSurface(workspace.root), []);
   });
 
   it('passes a contributing guide and template that speak as a product', () => {

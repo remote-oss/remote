@@ -84,6 +84,7 @@ function dependenciesOf(seen: Seen): ServerStepDependencies {
     profile: PROFILE,
     override: undefined,
     downloadFolder: undefined,
+    redirectHosts: undefined,
     temporaryFolder: '/tmp',
     store: {isAccepted: () => false, accept: () => Promise.resolve()},
     modal: {askUser: () => Promise.resolve('accept')},

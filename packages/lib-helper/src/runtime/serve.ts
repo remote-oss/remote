@@ -68,6 +68,8 @@ export interface ServeOptions {
   /** How long a new connection may take to say hello before it is closed. */
   helloLimitMilliseconds: number;
   logLine: (line: string) => void;
+  /** Where the helper records its leases and its end, when its consumer keeps such a record. */
+  traceLine?: (line: string) => void;
 }
 
 /** Why the helper ended. */
@@ -84,6 +86,7 @@ function failureText(caught: unknown): string {
  */
 export async function serve(options: ServeOptions): Promise<ServeEnd> {
   const {handler, logLine} = options;
+  const traceLine = options.traceLine ?? ((): void => undefined);
   const table = new LeaseTable(options.clock);
   const connections = new Map<number, EndpointConnection>();
   const ending = new EventEmitter();
@@ -95,6 +98,11 @@ export async function serve(options: ServeOptions): Promise<ServeEnd> {
   const refused = new Set<EndpointConnection>();
   function finish(outcome: PolicyOutcome | 'stopped'): void {
     committed = true;
+    traceLine(
+      outcome === 'stopped'
+        ? 'the helper ends: a stop came'
+        : 'the helper ends: no lease opened within its end policy',
+    );
     ending.emit('end', outcome);
   }
   const runner = new EndPolicyRunner(
@@ -146,6 +154,9 @@ export async function serve(options: ServeOptions): Promise<ServeEnd> {
       if (lease !== undefined) {
         connections.delete(lease);
         table.close(lease);
+        traceLine(
+          `lease ${String(lease)} closed; ${String(table.live().length)} live`,
+        );
         leasesChanged();
       }
     });
@@ -159,6 +170,7 @@ export async function serve(options: ServeOptions): Promise<ServeEnd> {
         }
         cancelHello();
         if (committed) {
+          traceLine('a hello was refused: the helper is ending');
           refused.add(connection);
           // A client that does not name `ending` cannot read it: it gets a close and no message, as for no welcome.
           if (message.understands.includes('ending')) {
@@ -170,6 +182,9 @@ export async function serve(options: ServeOptions): Promise<ServeEnd> {
         }
         const granted = table.open().leaseId;
         lease = granted;
+        traceLine(
+          `lease ${String(granted)} opened; ${String(table.live().length)} live`,
+        );
         connections.set(granted, connection);
         connection.send({
           type: 'welcome',

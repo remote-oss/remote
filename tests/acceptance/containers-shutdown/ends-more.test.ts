@@ -374,4 +374,32 @@ describe('more of what ends a window decides when its container stops (card cont
       await removeContainersOf(first.folder);
     }
   });
+
+  it('F-0417 AC-61 (m61-late): a window closed and the same folder reopened from a second window 8 s later, reaching the container only after the delay, sees no kill, stop, die or start for 40 s', async () => {
+    const first = await connectedWindow('c69-m61-late');
+    try {
+      const since = Date.now();
+      // The second window opens on the folder as the first closes, and waits until 8 s after the close to reopen it, so
+      // its connect reaches the container only after the first window's 10 s check.
+      await Promise.all([
+        closeWindow(first.window),
+        openFolderWindow(first.folder),
+      ]);
+      await new Promise(resolve =>
+        setTimeout(resolve, Math.max(0, since + 8000 - Date.now())),
+      );
+      await reopenInContainer(first.window);
+      await new Promise(resolve => setTimeout(resolve, 40_000));
+      deepStrictEqual(
+        [
+          lifecycleEvents(await eventsSince(first.containerId, since)),
+          (await devContainersOf(first.folder))[0] === first.containerId,
+        ],
+        [[], true],
+      );
+    } finally {
+      await closeWindow(first.window).catch(() => undefined);
+      await removeContainersOf(first.folder);
+    }
+  });
 });
