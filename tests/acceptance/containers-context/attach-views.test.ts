@@ -37,9 +37,6 @@ import {
 
 const ATTACH_ITEMS = ['Attach in Current Window', 'Attach in New Window'];
 
-/** The name of the Details view. */
-const DETAILS_VIEW = 'Details (Containers)';
-
 /** A little more than the shutdown helper's grace after the last window closed (F-0417). */
 const SHUTDOWN_GRACE_MILLISECONDS = 15_000;
 
@@ -238,11 +235,11 @@ describe('The views of attached containers (card containers-165, #2032)', functi
       let sections: string[] = [];
       try {
         await waitFor(
-          'the Details section with its rows',
+          'the Details section, titled with the image, and its rows',
           async () => {
             await inWindow(attached, 'workbench.view.remote');
             sections = await remoteExplorerSections(attached);
-            rows = (await viewRows(attached, DETAILS_VIEW)) ?? [];
+            rows = (await viewRows(attached, imageLabel())) ?? [];
             return rows.length > 0;
           },
           120_000,
@@ -253,7 +250,7 @@ describe('The views of attached containers (card containers-165, #2032)', functi
           {cause: caught},
         );
       }
-      const toolbar = await titleActions(attached, DETAILS_VIEW);
+      const toolbar = await titleActions(attached, imageLabel());
       deepStrictEqual(
         [
           rows.map(each => [each.label, each.description, each.level]),
