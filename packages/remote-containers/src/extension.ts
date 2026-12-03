@@ -208,6 +208,12 @@ import {
   withFolderRemoved,
   withWindowFolders,
 } from './attach/folder-history.ts';
+import {
+  ATTACH_PICK_HANDOFFS_KEY,
+  isPickValue,
+  leaveAttachPick,
+  takeAttachPick,
+} from './attach/pick-handoff.ts';
 import {attachPicked, recordAttachPick} from './attach/pick-record.ts';
 import {
   k8sAttachCommandsOf,
@@ -943,6 +949,26 @@ export async function activate(
     isValue: isIntentValue,
     now: Date.now,
   });
+  const attachPickHandoffs = handoffKindOf({
+    storageFolder: context.globalStorageUri.fsPath,
+    name: 'attach-pick',
+    earlier: context.globalState,
+    earlierKey: ATTACH_PICK_HANDOFFS_KEY,
+    isValue: isPickValue,
+    now: Date.now,
+  });
+  /** Records a pick in the profile, and leaves it for the window that opens for it, which may read the profile first. */
+  async function recordPickForNewWindow(key: string): Promise<void> {
+    await recordAttachPick(context.globalState, key);
+    await leaveAttachPick(attachPickHandoffs, key);
+  }
+  /** Whether the target was picked: in the profile, or by a window that left the pick for this one. */
+  function pickedOrHandedOver(key: string): boolean {
+    return (
+      attachPicked(context.globalState, key) ||
+      takeAttachPick(attachPickHandoffs, key)
+    );
+  }
   const pendingEditHandoffs = handoffKindOf({
     storageFolder: context.globalStorageUri.fsPath,
     name: 'pending-edit',
@@ -2188,7 +2214,7 @@ export async function activate(
               registerAuthorityLabel(vscode.workspace, decoded, suffix),
             );
           },
-          recordPick: key => recordAttachPick(context.globalState, key),
+          recordPick: key => recordPickForNewWindow(key),
           openWindow: authority =>
             openRemote(
               {
@@ -2288,7 +2314,7 @@ export async function activate(
       function attachPorts(): AttachPorts {
         return {
           warning: () => attachWarningAsked(context.globalState),
-          recordPick: key => recordAttachPick(context.globalState, key),
+          recordPick: key => recordPickForNewWindow(key),
           engine: () =>
             engineOfWindow(windowEnginePortsOf(served.preflight), undefined),
           checks: cancellation =>
@@ -3045,7 +3071,7 @@ export async function activate(
       {
         chooseContainer: () =>
           vscode.commands.executeCommand(commands.attachToRunningContainer.id),
-        picked: key => attachPicked(context.globalState, key),
+        picked: key => pickedOrHandedOver(key),
         record: key => recordAttachPick(context.globalState, key),
         confirm: () =>
           attachWarningConfirmed(attachWarningPortsOf(context.globalState)),
@@ -3059,7 +3085,7 @@ export async function activate(
       {
         chooseContainer: () =>
           vscode.commands.executeCommand(commands.attachToK8sContainer.id),
-        picked: key => attachPicked(context.globalState, key),
+        picked: key => pickedOrHandedOver(key),
         record: key => recordAttachPick(context.globalState, key),
         confirm: () =>
           attachWarningConfirmed(attachWarningPortsOf(context.globalState)),
