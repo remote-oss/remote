@@ -60,6 +60,7 @@ import {
   downloadHostArguments,
   CLI_ARCHIVES,
   CLI_ARCHIVES_REPOSITORY,
+  cliArchivesFolderOf,
   EARLIER_SERVER_ARCHIVE,
   pinnedFileOf,
   type RunDownloads,
@@ -3254,6 +3255,7 @@ if (isMainModule(import.meta.url)) {
                       address,
                       process.env.REMOTE_OSS_CLI_ARCHIVES_TOKEN,
                     ),
+                  archivesFolder: cliArchivesFolderOf(process.env),
                 }
               : undefined,
             undefined,
