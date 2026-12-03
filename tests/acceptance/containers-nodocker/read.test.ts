@@ -38,7 +38,10 @@ async function connectedWith(
   folderWrapper(
     folder,
     calls,
-    execFileSync('/usr/bin/which', ['docker']).toString().trim(),
+    execFileSync(process.platform === 'win32' ? 'where' : 'which', ['docker'])
+      .toString()
+      .trim()
+      .split(/\r?\n/u)[0] ?? '',
   );
   await setUserSetting(
     'dev.containers.dockerPath',

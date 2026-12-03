@@ -51,6 +51,7 @@ import {
   target,
   writeConfig,
 } from '../windows/config-keywords-support.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -449,7 +450,7 @@ describe('jump hosts and proxy commands (card #2601)', function () {
     );
     deepStrictEqual(result, {
       dialog: `Could not establish connection to "${alias}": Permission denied (password,keyboard-interactive).`,
-      buttons: ['Close Remote', 'Retry', 'More Actions...'],
+      buttons: coreButtons(['Close Remote', 'Retry', 'More Actions...']),
       asked: 3,
     });
   });
