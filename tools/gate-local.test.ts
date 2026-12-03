@@ -43,7 +43,7 @@ const DIFF = [
   "+  it('F-1 AC-2 (one): a row', async () => {",
   " it('an old row', () => {",
   '+    it("a second row with a \\"quote\\"", () => {',
-  '+  // it( in a comment',
+  "+  // it('a commented row', () => {",
   "-  it('a removed row', () => {",
 ].join('\n');
 
