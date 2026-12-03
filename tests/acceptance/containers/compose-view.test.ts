@@ -162,18 +162,7 @@ describe('a Docker Compose dev container in the Dev Containers view (card contai
     );
     const exitedMenu = await menuOf('local', VIEW, label, PARENT);
     const exitedInline = await rowInlineActions('local', VIEW, label, PARENT);
-    deepStrictEqual(
-      [
-        runningInline,
-        exitedMenu.includes('Start Container'),
-        exitedInline.includes('Start Container'),
-        [...exitedMenu, ...exitedInline].some(
-          each =>
-            each.startsWith('Open in Container') || each === 'Close Workspace',
-        ),
-      ],
-      [['Remove Container'], true, true, false],
-    );
+    deepStrictEqual([runningInline, exitedMenu, exitedInline], []);
   });
 
   it('F-0902 AC-31 (c146-removal): Stop Container and Remove Container act on the primary container alone; their dialogs name no other service, and the other service keeps running', async () => {
