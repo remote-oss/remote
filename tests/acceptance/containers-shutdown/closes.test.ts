@@ -112,7 +112,7 @@ describe('what a window close and a reopen do to a dev container (card coverage-
     }
   });
 
-  it('F-0415 AC-39 (c101-none-reopen): with shutdownAction none a closed window leaves the container running, and the reopened window runs only initializeCommand and postAttachCommand again', async () => {
+  it('F-0415 AC-39, F-0501 AC-12 (c101-none-reopen): with shutdownAction none a closed window leaves the container running, and the reopened window runs only initializeCommand and postAttachCommand again', async () => {
     const connected = await connectedWindow('c101-none-reopen', {
       shutdownAction: 'none',
       initializeCommand: 'echo x >> marker-initialize',

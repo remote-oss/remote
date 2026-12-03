@@ -1295,11 +1295,18 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
     }
   });
 
-  it('F-0501 AC-15 (c74-manage): Manage on core’s dialog leaves the window local, untrusted and unchanged, with nothing run on the host', async () => {
+  /**
+   * Answers core's trust dialog of an untrusted folder, which `Reopen in Container` raises, with `button`, and gives what
+   * the window and the host hold after it: the answer leaves the window local, untrusted and unchanged, and nothing runs.
+   */
+  async function declinedWith(
+    label: 'c74-manage' | 'c74-cancel',
+    button: 'Manage' | 'Cancel',
+  ): Promise<void> {
     await setUserSetting('dev.containers.dockerPath', dockerRecorder());
     try {
-      const folder = devContainerFolder('c74-manage', {
-        name: 'C74 Manage',
+      const folder = devContainerFolder(label, {
+        name: `C74 ${button}`,
         initializeCommand: touchCommand(inRun('gate-trust-initialized')),
       });
       const name = await openFolderWindow(folder);
@@ -1312,7 +1319,7 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
       const running = inWindow(name, 'remote-containers.reopenInContainer');
       running.catch(() => undefined);
       const shown = await waitForDialog(name);
-      await answerDialog(name, 'Manage');
+      await answerDialog(name, button);
       await new Promise(resolve => setTimeout(resolve, 3000));
       const state = {
         shown: [shown.message, shown.buttons],
@@ -1342,6 +1349,55 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
       });
     } finally {
       await setUserSetting('dev.containers.dockerPath', undefined);
+    }
+  }
+
+  it('F-0501 AC-15 (c74-manage): Manage on core’s dialog leaves the window local, untrusted and unchanged, with nothing run on the host', async () => {
+    await declinedWith('c74-manage', 'Manage');
+  });
+
+  it('F-0501 AC-15 (c74-cancel): Cancel on core’s dialog leaves the window local, untrusted and unchanged, with nothing run on the host', async () => {
+    await declinedWith('c74-cancel', 'Cancel');
+  });
+
+  it('F-0501 AC-15 (c74-trust): Trust Folder & Continue proceeds to the connection, and the same folder, now trusted in this profile, skips the dialog', async () => {
+    const folder = devContainerFolder('c74-trust', {name: 'C74 Trust'});
+    try {
+      const first = await trustedContainerWindow(folder);
+      const connected = {
+        remoteName: (await windowState(first)).remoteName,
+        trusted: await trustSettled(first, true),
+      };
+      await closeWindow(first);
+      const second = await openFolderWindow(folder);
+      const reopened = reopenInContainer(second);
+      const skipped = await Promise.race([
+        waitForDialog(second, 20_000).then(
+          () => 'dialog shown',
+          () => 'no dialog',
+        ),
+        reopened.then(() => 'connected'),
+      ]);
+      await reopened;
+      const again = {
+        skipped,
+        remoteName: (await windowState(second)).remoteName,
+        dialog: await dialogOf(second),
+      };
+      await closeWindow(second);
+      deepStrictEqual(
+        [connected, again],
+        [
+          {remoteName: 'dev-container', trusted: true},
+          {
+            skipped: 'connected',
+            remoteName: 'dev-container',
+            dialog: undefined,
+          },
+        ],
+      );
+    } finally {
+      await removeContainers(folder);
     }
   });
 
