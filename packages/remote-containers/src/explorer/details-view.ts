@@ -7,6 +7,7 @@
 
 import type {Logger} from 'lib-log';
 import type {HeldConnection} from '../connect/connector.ts';
+import {dockerConnectionOf} from './docker-connection.ts';
 import type {EngineHost} from '../engine/engine-host.ts';
 import {contextKeys, views} from '../identifiers.generated.ts';
 import type {Translate} from '../surfaces/engine-dialogs.ts';
@@ -132,8 +133,6 @@ export async function showDetails(
   let generation = 0;
   /** Whether a Refresh asked for the next read, which then empties the tree when the container can't be read. */
   let refreshAsked = false;
-  /** Whether the log already says that a pod's container is not read. */
-  let podNoted = false;
 
   /** The container `containerId`, read through `engine`; none when it can't be read. */
   async function shownBy(engine: EngineHost, containerId: string) {
@@ -163,19 +162,9 @@ export async function showDetails(
     const emptying = refreshAsked;
     refreshAsked = false;
     readingRefresh = emptying;
-    const held = ports.held();
+    const held = dockerConnectionOf(ports.held());
     const choice = chosen;
-    const podTarget = choice === undefined && held?.podWindow === true;
-    if (podTarget && !podNoted) {
-      podNoted = true;
-      logger.info("the details of a pod's container are not read");
-    }
-    const engine =
-      choice !== undefined
-        ? ports.engine()
-        : podTarget
-          ? undefined
-          : held?.engine;
+    const engine = choice === undefined ? held?.engine : ports.engine();
     const containerId = choice?.containerId ?? held?.containerId;
     const shown =
       engine === undefined || containerId === undefined
@@ -300,7 +289,7 @@ export async function showDetails(
       stopChoiceTimer = undefined;
       chosen = {containerId, label};
       generation += 1;
-      if (ports.held() !== undefined) {
+      if (dockerConnectionOf(ports.held()) !== undefined) {
         stopChoiceTimer = ports.setTimer(CHOICE_MILLISECONDS, () => {
           endChoice();
           readLogged();

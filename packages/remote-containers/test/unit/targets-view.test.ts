@@ -1174,6 +1174,22 @@ describe('the Dev Containers view (card containers-30)', () => {
     );
   });
 
+  it('#3776, F-0903 AC-37: a pod window lists the local engine’s containers as an unconnected window does, with none marked as its own, even one whose id is the pod’s', async () => {
+    const scene = sceneOf();
+    scene.containers = [containerOf(OWN_ID), containerOf(OTHER)];
+    scene.held = {...connectionOf(scene, OWN_ID), podWindow: true};
+    const {provider} = await shown(scene);
+    const rows = await rowsOf(provider);
+    deepStrictEqual(
+      [
+        scene.runs[0],
+        rows.map(entry => entry.id).sort(),
+        rows.filter(entry => tokensOf(entry).includes('own')).length,
+      ],
+      ['setting ps', [OTHER, OWN_ID].sort(), 0],
+    );
+  });
+
   it('F-0901 AC-30, AC-31, AC-42, AC-43, BR-11: the configuration token of a dev container follows the file the label names, else the default files of its folder, and a repository one has no file to miss', async () => {
     const scene = sceneOf();
     scene.containers = [

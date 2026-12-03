@@ -349,24 +349,27 @@ describe('the Details view (card containers-33)', () => {
     };
   }
 
-  it('#3776: in a pod window the view reads nothing for the window’s own target, through no engine, and says so once in the log', async () => {
+  it('#3776, F-0903 AC-37: a pod window has no Details section: the key stays false, also after a Refresh, and nothing is read', async () => {
     const scene = sceneOf();
     const {held, kubectlRuns} = podConnectionOf(scene);
     scene.held = held;
     const {view, provider} = await shown(scene);
     await view.refresh();
     deepStrictEqual(
+      [scene.contexts, kubectlRuns, scene.runs, await labelsOf(provider)],
       [
-        kubectlRuns,
-        scene.runs,
-        await labelsOf(provider),
-        lines(scene).filter(line => line.includes('pod')),
+        [
+          [SHOW_KEY, false],
+          [SHOW_KEY, false],
+        ],
+        [],
+        [],
+        [],
       ],
-      [[], [], [], ["info: the details of a pod's container are not read"]],
     );
   });
 
-  it('#3776: in a pod window Show Details of a listed container reads it through the view’s own engine, never through kubectl', async () => {
+  it('#3776, F-0903 AC-37: in a pod window Show Details of a listed container reads it through the local engine, as in an unconnected window, never through kubectl', async () => {
     const scene = sceneOf();
     const {held, kubectlRuns} = podConnectionOf(scene);
     scene.held = held;
