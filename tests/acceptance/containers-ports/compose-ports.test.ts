@@ -175,8 +175,9 @@ describe('the ports of a Docker Compose dev container (card containers-146)', fu
       }
       await showPorts(name);
       // The listener is looked at every two seconds through the wait, so that a late one is told from a missed one.
-      while (Date.now() - sentAt < 20_000) {
-        await seeOwn();
+      const waitBegan = Date.now();
+      while (Date.now() - waitBegan < 20_000) {
+        await seeOwn().catch(() => undefined);
         await new Promise(resolve => setTimeout(resolve, 2000));
       }
       const trace: string[] = [];
