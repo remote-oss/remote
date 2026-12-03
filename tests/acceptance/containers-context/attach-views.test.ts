@@ -22,6 +22,7 @@ import {
   closeWindow,
   hexOf,
   inWindow,
+  reloadWindow,
   variable,
   waitFor,
 } from '../windows/harness.ts';
@@ -563,6 +564,50 @@ describe('The views of attached containers (card containers-165, #2032)', functi
       );
     } finally {
       await removeGroup('closed');
+    }
+  });
+
+  it('F-0901 AC-58 (c3848-reload): after Reload Window in an attached window the parent row that was collapsed is expanded with both child rows', async () => {
+    const name = 'c3848-reload';
+    try {
+      await listed(name, 'reload');
+      openingFolder(name, '/tmp');
+      files.push(attachFileOf(name));
+      windows.push(await attachedWindow(name));
+      openingFolder(name, '/var');
+      const second = await attachedWindow(name);
+      windows.push(second);
+      await rowsOfOpenedView(second, shown =>
+        shown.some(
+          each => each.label === imageLabel() && each.expanded !== undefined,
+        ),
+      );
+      await collapsedRow(second, VIEW, imageLabel());
+      const collapsed = await rowsOfOpenedView(second, shown =>
+        shown.some(
+          each => each.label === imageLabel() && each.expanded === false,
+        ),
+      );
+      await reloadWindow(second);
+      await rowsOfOpenedView(second, shown =>
+        ['var', 'tmp'].every(label => shown.some(each => each.label === label)),
+      );
+      const reloaded = await rowsOfOpenedView(second, shown =>
+        shown.some(each => each.label === imageLabel()),
+      );
+      deepStrictEqual(
+        [
+          collapsed.find(each => each.label === imageLabel())?.expanded,
+          collapsed.some(each => ['var', 'tmp'].includes(each.label)),
+          reloaded.find(each => each.label === imageLabel())?.expanded,
+          reloaded
+            .filter(each => ['var', 'tmp'].includes(each.label))
+            .map(each => each.label),
+        ],
+        [false, false, true, ['var', 'tmp']],
+      );
+    } finally {
+      await removeGroup('reload');
     }
   });
 
