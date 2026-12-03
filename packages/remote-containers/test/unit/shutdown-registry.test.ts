@@ -90,20 +90,40 @@ function connect(
   }
 }
 
-const STOP = {containerId: 'c0ffee', action: 'stop'} as const;
+/** A container id as Docker writes it whole: 64 hex characters. */
+const COFFEE_ID = 'c0ffee'.padEnd(64, '0');
+/** A container id as Docker writes it whole: 64 hex characters. */
+const APP_ID = 'a1'.padEnd(64, '0');
+/** A container id as Docker writes it whole: 64 hex characters. */
+const DB_ID = 'd1'.padEnd(64, '0');
+/** A container id as Docker writes it whole: 64 hex characters. */
+const NEW_DB_ID = 'd2'.padEnd(64, '0');
+/** A container id as Docker writes it whole: 64 hex characters. */
+const BEEF_ID = 'beef'.padEnd(64, '0');
+/** A container id as Docker writes it whole: 64 hex characters. */
+const FOOD_ID = 'f00d'.padEnd(64, '0');
 
-/** Every docker run answers that c0ffee runs. */
-function running(): DockerResult {
-  return {status: 0, stdout: 'c0ffee'};
+const STOP = {containerId: COFFEE_ID, action: 'stop'} as const;
+
+/** What `docker ps -q` prints for the containers `listed`: twelve characters each, or the whole ids when asked with `--no-trunc`. */
+function listedIds(argv: readonly string[], listed: readonly string[]): string {
+  return listed
+    .map(each => (argv.includes('--no-trunc') ? each : each.slice(0, 12)))
+    .join('\n');
 }
 
-/** A scene in which the only connection, to `identity`, has ended and the docker query has found c0ffee. */
+/** Every docker run answers that c0ffee runs. */
+function running(argv: readonly string[]): DockerResult {
+  return {status: 0, stdout: listedIds(argv, [COFFEE_ID])};
+}
+
+/** A scene in which the only connection, to `identity`, has ended and the docker query has found c0ffee0000000000000000000000000000000000000000000000000000000000. */
 async function lookedUp(
   identity: ContainerIdentity,
 ): Promise<ReturnType<typeof scene>> {
   const found = scene(argv =>
     argv[0] === 'ps'
-      ? {status: 0, stdout: 'c0ffee\n'}
+      ? {status: 0, stdout: `${listedIds(argv, [COFFEE_ID])}\n`}
       : {status: 0, stdout: ''},
   );
   connect(found.registry, 1, 'a', identity);
@@ -120,13 +140,13 @@ describe('the shutdown registry (card containers-68)', () => {
     await advance(CHECK_MILLISECONDS - 1);
     const before = [...runs];
     await advance(1);
-    deepStrictEqual([before, runs], [[], ['10s stop c0ffee']]);
+    deepStrictEqual([before, runs], [[], [`10s stop ${COFFEE_ID}`]]);
   });
 
   it('F-0417 AC-4, BR-12: an action of none issues no docker command at all', async () => {
     const {registry, advance, runs} = scene();
     connect(registry, 1, 'a', IDENTITY, {
-      containerId: 'c0ffee',
+      containerId: COFFEE_ID,
       action: 'none',
     });
     registry.leasesChanged([]);
@@ -145,7 +165,7 @@ describe('the shutdown registry (card containers-68)', () => {
     registry.setContainer({type: 'container', connectionId: 'after', ...STOP});
     registry.leasesChanged([]);
     await advance(CHECK_MILLISECONDS);
-    deepStrictEqual([whileReloaded, runs], [[], ['23s stop c0ffee']]);
+    deepStrictEqual([whileReloaded, runs], [[], [`23s stop ${COFFEE_ID}`]]);
   });
 
   it('F-0417 AC-60: a reload that registers only after the check does not stop it, and one that ends before the check leaves the stop to happen', async () => {
@@ -164,7 +184,7 @@ describe('the shutdown registry (card containers-68)', () => {
     await failing.advance(CHECK_MILLISECONDS);
     deepStrictEqual(
       [late.runs, failing.runs.slice(0, 1)],
-      [['10s stop c0ffee'], ['10s stop c0ffee']],
+      [[`10s stop ${COFFEE_ID}`], [`10s stop ${COFFEE_ID}`]],
     );
   });
 
@@ -190,7 +210,7 @@ describe('the shutdown registry (card containers-68)', () => {
   it("F-0417 AC-1, BR-5: when two windows close in turn, the container stops once, at the last close's check", async () => {
     const {advance, runs} = await secondGoesAfterFirst();
     await advance(2 * CHECK_MILLISECONDS);
-    deepStrictEqual(runs, ['19s stop c0ffee']);
+    deepStrictEqual(runs, [`19s stop ${COFFEE_ID}`]);
   });
 
   it('#3440: the decisions are written with their times: each register, container and end, and a check that finds the container held, by whom', async () => {
@@ -202,10 +222,10 @@ describe('the shutdown registry (card containers-68)', () => {
     const label = identityLabel(IDENTITY);
     deepStrictEqual(decisions, [
       `0s connection a registered for ${label} on lease 1`,
-      '0s connection a holds container c0ffee',
+      `0s connection a holds container ${COFFEE_ID}`,
       `0s connection b registered for ${label} on lease 2`,
       '0s connection a ended (its window closed); its check runs in 10 s',
-      '10s the check of connection a: container c0ffee is held by connection b',
+      `10s the check of connection a: container ${COFFEE_ID} is held by connection b`,
     ]);
   });
 
@@ -216,15 +236,15 @@ describe('the shutdown registry (card containers-68)', () => {
     await advance(CHECK_MILLISECONDS);
     deepStrictEqual(decisions.slice(2), [
       '0s connection a ended (it left its container); its check runs in 10 s',
-      '10s the check of connection a stops container c0ffee',
-      '10s the stop of container c0ffee ended',
+      `10s the check of connection a stops container ${COFFEE_ID}`,
+      `10s the stop of container ${COFFEE_ID} ended`,
     ]);
   });
 
   it('#3440: a connection whose end stops nothing says so, and no check follows', async () => {
     const {registry, advance, decisions} = scene();
     connect(registry, 1, 'a', IDENTITY, {
-      containerId: 'c0ffee',
+      containerId: COFFEE_ID,
       action: 'none',
     });
     registry.leasesChanged([]);
@@ -269,10 +289,10 @@ describe('the shutdown registry (card containers-68)', () => {
         [
           `8s connection h registered for ${identityLabel(IDENTITY)} on lease 2, as a hand-over`,
           '8s the hand-over of connection h holds its container for 38 s, until the reloaded window registers',
-          '10s the check of connection a: container c0ffee is held by connection h',
+          `10s the check of connection a: container ${COFFEE_ID} is held by connection h`,
           '12s connection b takes over the hand-over of connection h',
           `12s connection b registered for ${identityLabel(IDENTITY)} on lease 3`,
-          '12s connection b holds container c0ffee',
+          `12s connection b holds container ${COFFEE_ID}`,
         ],
       ],
     );
@@ -289,7 +309,7 @@ describe('the shutdown registry (card containers-68)', () => {
     deepStrictEqual(
       [runs, decisions.filter(line => line.includes('hand-over'))],
       [
-        ['48s stop c0ffee'],
+        [`48s stop ${COFFEE_ID}`],
         [
           `0s connection h registered for ${identityLabel(IDENTITY)} on lease 1, as a hand-over`,
           '0s the hand-over of connection h holds its container for 38 s, until the reloaded window registers',
@@ -309,7 +329,7 @@ describe('the shutdown registry (card containers-68)', () => {
     deepStrictEqual(
       [runs, decisions.filter(line => line.includes('taken back'))],
       [
-        ['10s stop c0ffee'],
+        [`10s stop ${COFFEE_ID}`],
         ['0s the hand-over of connection h was taken back'],
       ],
     );
@@ -341,7 +361,7 @@ describe('the shutdown registry (card containers-68)', () => {
       [held, runs, decisions.filter(line => line.includes('runs again'))],
       [
         [],
-        ['12s stop c0ffee'],
+        [`12s stop ${COFFEE_ID}`],
         [
           '12s the check of connection a runs again: the hand-over of connection h that held it went',
         ],
@@ -357,7 +377,7 @@ describe('the shutdown registry (card containers-68)', () => {
     await advance(CHECK_MILLISECONDS);
     registry.leasesChanged([]);
     await advance(HANDOVER_MILLISECONDS);
-    deepStrictEqual(runs, ['48s stop c0ffee']);
+    deepStrictEqual(runs, [`48s stop ${COFFEE_ID}`]);
   });
 
   it('F-0417 BR-5, AC-10 (#3440): the Compose check a hand-over held runs again when the hand-over is taken back, and kills the containers of its scope then', async () => {
@@ -381,7 +401,7 @@ describe('the shutdown registry (card containers-68)', () => {
     await advance(0);
     deepStrictEqual(
       [held, world.running(), runs.filter(each => each.includes('kill'))],
-      [['app', 'db'], [], ['10s kill a1', '10s kill d1']],
+      [['app', 'db'], [], [`10s kill ${APP_ID}`, `10s kill ${DB_ID}`]],
     );
   });
 
@@ -409,7 +429,7 @@ describe('the shutdown registry (card containers-68)', () => {
     await advance(CHECK_MILLISECONDS);
     deepStrictEqual(
       [runs, logs],
-      [[], ['container c0ffee is in use and stays running']],
+      [[], [`container ${COFFEE_ID} is in use and stays running`]],
     );
   });
 
@@ -425,10 +445,10 @@ describe('the shutdown registry (card containers-68)', () => {
     deepStrictEqual(
       [gone.runs, gone.logs, missing.runs, missing.logs],
       [
-        ['10s stop c0ffee'],
-        ['docker stop c0ffee failed with status 1'],
-        ['10s stop c0ffee'],
-        ['docker stop c0ffee failed with status undefined'],
+        [`10s stop ${COFFEE_ID}`],
+        [`docker stop ${COFFEE_ID} failed with status 1`],
+        [`10s stop ${COFFEE_ID}`],
+        [`docker stop ${COFFEE_ID} failed with status undefined`],
       ],
     );
   });
@@ -436,26 +456,26 @@ describe('the shutdown registry (card containers-68)', () => {
   it('F-0417 AC-46: a container that was stopped by hand during the delay costs one docker stop and no more', async () => {
     const {registry, advance, runs} = scene(() => ({
       status: 0,
-      stdout: 'c0ffee',
+      stdout: COFFEE_ID,
     }));
     connect(registry, 1, 'a', IDENTITY, STOP);
     registry.leasesChanged([]);
     await advance(10 * CHECK_MILLISECONDS);
-    deepStrictEqual(runs, ['10s stop c0ffee']);
+    deepStrictEqual(runs, [`10s stop ${COFFEE_ID}`]);
   });
 
   it('F-0417 AC-57: a connection that ends before its container is known looks it up by its labels after ten seconds, and stops what it finds', async () => {
     const {registry, advance, runs} = scene(argv =>
       argv[0] === 'ps'
-        ? {status: 0, stdout: 'c0ffee\n'}
+        ? {status: 0, stdout: `${listedIds(argv, [COFFEE_ID])}\n`}
         : {status: 0, stdout: ''},
     );
     connect(registry, 1, 'a');
     registry.leasesChanged([]);
     await advance(CHECK_MILLISECONDS);
     deepStrictEqual(runs, [
-      `10s ps -q --filter label=devcontainer.local_folder=${IDENTITY.hostPath} --filter label=devcontainer.config_file=${IDENTITY.configFile}`,
-      '10s stop c0ffee',
+      `10s ps -q --no-trunc --filter label=devcontainer.local_folder=${IDENTITY.hostPath} --filter label=devcontainer.config_file=${IDENTITY.configFile}`,
+      `10s stop ${COFFEE_ID}`,
     ]);
   });
 
@@ -464,7 +484,10 @@ describe('the shutdown registry (card containers-68)', () => {
     const found = scene(argv => {
       if (argv[0] === 'ps') {
         looks += 1;
-        return {status: 0, stdout: looks === 3 ? 'c0ffee\n' : ''};
+        return {
+          status: 0,
+          stdout: looks === 3 ? `${listedIds(argv, [COFFEE_ID])}\n` : '',
+        };
       }
       return {status: 0, stdout: ''};
     });
@@ -485,7 +508,7 @@ describe('the shutdown registry (card containers-68)', () => {
       ],
       [
         ['10s', '20s', '30s', '30s'],
-        '30s stop c0ffee',
+        `30s stop ${COFFEE_ID}`,
         LOOKUP_ATTEMPTS,
         '120s',
         [`no running container for ${IDENTITY.hostPath}; the lookup ends`],
@@ -498,7 +521,10 @@ describe('the shutdown registry (card containers-68)', () => {
     connect(failing.registry, 1, 'a');
     failing.registry.leasesChanged([]);
     await failing.advance(5 * CHECK_MILLISECONDS);
-    const held = scene(() => ({status: 0, stdout: 'c0ffee'}));
+    const held = scene(argv => ({
+      status: 0,
+      stdout: listedIds(argv, [COFFEE_ID]),
+    }));
     connect(held.registry, 1, 'a');
     connect(held.registry, 2, 'b');
     held.registry.leasesChanged([2]);
@@ -509,7 +535,7 @@ describe('the shutdown registry (card containers-68)', () => {
         1,
         ['docker ps failed with status 1; the lookup ends'],
         1,
-        ['container c0ffee is in use and stays running'],
+        [`container ${COFFEE_ID} is in use and stays running`],
       ],
     );
   });
@@ -541,11 +567,11 @@ describe('the shutdown registry (card containers-68)', () => {
       [found.runs, held.logs, await Promise.all(mixed), never.logs],
       [
         [
-          '10s ps -q --filter label=vsch.local.repository.volume=r-1 --filter label=vsch.local.repository.folder=r',
-          '10s stop c0ffee',
+          '10s ps -q --no-trunc --filter label=vsch.local.repository.volume=r-1 --filter label=vsch.local.repository.folder=r',
+          `10s stop ${COFFEE_ID}`,
         ],
-        ['container c0ffee is in use and stays running'],
-        ['10s stop c0ffee', '10s stop c0ffee'],
+        [`container ${COFFEE_ID} is in use and stays running`],
+        [`10s stop ${COFFEE_ID}`, `10s stop ${COFFEE_ID}`],
         ['no running container for the volume r-1; the lookup ends'],
       ],
     );
@@ -573,11 +599,11 @@ describe('the shutdown registry (card containers-68)', () => {
       [found.runs, same.logs, different.runs.at(-1), never.logs],
       [
         [
-          '10s ps -q --filter label=vsch.local.volume=data --filter label=devcontainer.config_file=/t/devcontainer.json',
-          '10s stop c0ffee',
+          '10s ps -q --no-trunc --filter label=vsch.local.volume=data --filter label=devcontainer.config_file=/t/devcontainer.json',
+          `10s stop ${COFFEE_ID}`,
         ],
-        ['container c0ffee is in use and stays running'],
-        '10s stop c0ffee',
+        [`container ${COFFEE_ID} is in use and stays running`],
+        `10s stop ${COFFEE_ID}`,
         ['no running container for the explored volume data; the lookup ends'],
       ],
     );
@@ -592,7 +618,7 @@ describe('the shutdown registry (card containers-68)', () => {
     await advance(10 * CHECK_MILLISECONDS);
     deepStrictEqual(
       [first, second, runs],
-      [{accepted: true}, {accepted: true}, ['10s stop c0ffee']],
+      [{accepted: true}, {accepted: true}, [`10s stop ${COFFEE_ID}`]],
     );
   });
 
@@ -600,7 +626,7 @@ describe('the shutdown registry (card containers-68)', () => {
     const {registry, advance, runs} = scene();
     connect(registry, 1, 'a', IDENTITY, STOP);
     connect(registry, 1, 'b', OTHER_IDENTITY, {
-      containerId: 'beef',
+      containerId: BEEF_ID,
       action: 'stop',
     });
     connect(
@@ -608,11 +634,14 @@ describe('the shutdown registry (card containers-68)', () => {
       2,
       'c',
       {hostPath: '/third', configFile: '/third/c.json'},
-      {containerId: 'f00d', action: 'stop'},
+      {containerId: FOOD_ID, action: 'stop'},
     );
     registry.leasesChanged([2]);
     await advance(CHECK_MILLISECONDS);
-    deepStrictEqual(runs.sort(), ['10s stop beef', '10s stop c0ffee']);
+    deepStrictEqual(runs.sort(), [
+      `10s stop ${BEEF_ID}`,
+      `10s stop ${COFFEE_ID}`,
+    ]);
   });
 
   it('F-0417 BR-8: a lease change that keeps every lease alive ends nothing', async () => {
@@ -672,7 +701,10 @@ function project(services: ReadonlyArray<readonly [string, string]>) {
         return {
           status: 0,
           stdout: [...running]
-            .map(([service, container]) => `${container}\t${service}`)
+            .map(
+              ([service, container]) =>
+                `${listedIds(argv, [container])}\t${service}`,
+            )
             .join('\n'),
         };
       }
@@ -725,10 +757,10 @@ function composeConnect(
   }
 }
 
-/** Services `app` and `db`, whose containers are `a1` and `d1`. */
+/** Services `app` and `db`, whose containers are `a100000000000000000000000000000000000000000000000000000000000000` and `d100000000000000000000000000000000000000000000000000000000000000`. */
 const APP_AND_DB = [
-  ['app', 'a1'],
-  ['db', 'd1'],
+  ['app', APP_ID],
+  ['db', DB_ID],
 ] as const;
 
 /**
@@ -763,16 +795,16 @@ describe('the shutdown registry, the Compose stop (card containers-144)', () => 
   it('F-0417 AC-10, AC-11: a Compose connection that ends kills the running containers of its scope at ten seconds, with docker kill and no Compose call', async () => {
     const world = project(APP_AND_DB);
     const {registry, advance, runs} = scene(world.answer);
-    composeConnect(registry, 1, 'a', ['app', 'db'], {containerId: 'a1'});
+    composeConnect(registry, 1, 'a', ['app', 'db'], {containerId: APP_ID});
     registry.leasesChanged([]);
     await advance(CHECK_MILLISECONDS);
     deepStrictEqual(
       [runs, world.running()],
       [
         [
-          '10s ps --filter label=com.docker.compose.project=proj --format {{.ID}}\t{{.Label "com.docker.compose.service"}}',
-          '10s kill a1',
-          '10s kill d1',
+          '10s ps --no-trunc --filter label=com.docker.compose.project=proj --format {{.ID}}\t{{.Label "com.docker.compose.service"}}',
+          `10s kill ${APP_ID}`,
+          `10s kill ${DB_ID}`,
         ],
         [],
       ],
@@ -780,10 +812,10 @@ describe('the shutdown registry, the Compose stop (card containers-144)', () => 
   });
 
   it('F-0417 AC-4, BR-12: a Compose connection whose action is none runs no docker command', async () => {
-    const world = project([['app', 'a1']]);
+    const world = project([['app', APP_ID]]);
     const {registry, advance, runs} = scene(world.answer);
     composeConnect(registry, 1, 'a', ['app'], {
-      containerId: 'a1',
+      containerId: APP_ID,
       action: 'none',
     });
     registry.leasesChanged([]);
@@ -795,8 +827,8 @@ describe('the shutdown registry, the Compose stop (card containers-144)', () => 
     deepStrictEqual(
       await runningAfter(
         [
-          ['app', 'a1'],
-          ['db', 'd1'],
+          ['app', APP_ID],
+          ['db', DB_ID],
           ['hand', 'h1'],
         ],
         [['app']],
@@ -833,7 +865,7 @@ describe('the shutdown registry, the Compose stop (card containers-144)', () => 
       [
         ['py', 'p1'],
         ['node', 'n1'],
-        ['db', 'd1'],
+        ['db', DB_ID],
       ],
       [
         ['py', 'node', 'db'],
@@ -853,15 +885,15 @@ describe('the shutdown registry, the Compose stop (card containers-144)', () => 
 
   it('F-0417 AC-53: a container an attach window holds stays up through both closes, and the last close stops it with the rest', async () => {
     const world = project([
-      ['app', 'a1'],
-      ['db', 'd1'],
+      ['app', APP_ID],
+      ['db', DB_ID],
       ['web', 'w1'],
     ]);
     const {registry, advance} = scene(world.answer);
     composeConnect(registry, 1, 'a', ['app', 'db']);
     composeConnect(registry, 2, 'b', ['web', 'app']);
     connect(registry, 3, 'attached', OTHER_IDENTITY, {
-      containerId: 'd1',
+      containerId: DB_ID,
       action: 'none',
     });
     const seen: string[][] = [];
@@ -892,30 +924,76 @@ describe('the shutdown registry, the Compose stop (card containers-144)', () => 
     return seen;
   }
 
-  it('F-0417 AC-15 (reading-1912-primary-in-use): an attach window on the primary container makes the close stop nothing, and the last close of the project stops what it skipped', async () => {
-    deepStrictEqual(await attachScene('a1'), [
-      ['app', 'db'],
-      ['app', 'db'],
-      [],
-    ]);
-  });
-
-  it('F-0417 AC-15: an attach window on a container that is not the primary keeps only that container up', async () => {
-    deepStrictEqual(await attachScene('d1'), [['db'], ['db'], []]);
-  });
-
-  it('F-0417 AC-15, AC-16 (reading-1912-primary-in-use): a second window on the same primary service makes the first close stop nothing, and the last close stops the whole scope', async () => {
-    const world = project(APP_AND_DB);
-    const {registry, advance} = scene(world.answer);
-    composeConnect(registry, 1, 'a', ['app', 'db'], {containerId: 'a1'});
-    composeConnect(registry, 2, 'b', ['app'], {containerId: 'a1'});
+  /** The services running after window 1's close, and after window 2's close that follows it. */
+  async function runningAfterEach(
+    world: ReturnType<typeof project>,
+    registry: ShutdownRegistry,
+    advance: (milliseconds: number) => Promise<void>,
+  ): Promise<string[][]> {
     const seen: string[][] = [];
     for (const live of [[2], []]) {
       registry.leasesChanged(live);
       await advance(CHECK_MILLISECONDS);
       seen.push(world.running());
     }
-    deepStrictEqual(seen, [['app', 'db'], []]);
+    return seen;
+  }
+
+  it('F-0417 AC-15, BR-7: an attach window on the primary and a window whose scope names db keep both up; the project’s last close stops what was left', async () => {
+    deepStrictEqual(await attachScene(APP_ID), [
+      ['app', 'db'],
+      ['app', 'db'],
+      [],
+    ]);
+  });
+
+  it('F-0417 AC-15, BR-7: an attach window on the primary keeps the primary up while the close kills every other container of the scope, and the attach window’s later close stops nothing', async () => {
+    const world = project(APP_AND_DB);
+    const {registry, advance} = scene(world.answer);
+    composeConnect(registry, 1, 'a', ['app', 'db'], {containerId: APP_ID});
+    connect(registry, 2, 'attached', OTHER_IDENTITY, {
+      containerId: APP_ID,
+      action: 'none',
+    });
+    deepStrictEqual(await runningAfterEach(world, registry, advance), [
+      ['app'],
+      ['app'],
+    ]);
+  });
+
+  it('F-0417 AC-15: the project’s containers are listed with their whole ids, as the windows tell them, so a window’s container is told from the rest', async () => {
+    const world = project(APP_AND_DB);
+    const asked: string[][] = [];
+    const {registry, advance} = scene(argv => {
+      asked.push([...argv]);
+      return world.answer(argv);
+    });
+    composeConnect(registry, 1, 'a', ['app', 'db']);
+    registry.leasesChanged([]);
+    await advance(CHECK_MILLISECONDS);
+    const listings = asked.filter(argv => argv[0] === 'ps');
+    deepStrictEqual(
+      [
+        listings.length > 0,
+        listings.every(argv => argv.includes('--no-trunc')),
+      ],
+      [true, true],
+    );
+  });
+
+  it('F-0417 AC-15: an attach window on a container that is not the primary keeps only that container up', async () => {
+    deepStrictEqual(await attachScene(DB_ID), [['db'], ['db'], []]);
+  });
+
+  it('F-0417 BR-7: a second window on the same primary service keeps the primary up while the first close kills db, and the last close kills the primary', async () => {
+    const world = project(APP_AND_DB);
+    const {registry, advance} = scene(world.answer);
+    composeConnect(registry, 1, 'a', ['app', 'db'], {containerId: APP_ID});
+    composeConnect(registry, 2, 'b', ['app'], {containerId: APP_ID});
+    deepStrictEqual(await runningAfterEach(world, registry, advance), [
+      ['app'],
+      [],
+    ]);
   });
 
   /** The services running after a window of `app` and `db` ends while a reloaded window of the same folder, on `engine`, has not yet said which project it holds. */
@@ -952,13 +1030,13 @@ describe('the shutdown registry, the Compose stop (card containers-144)', () => 
   });
 
   it('F-0417 AC-18: a connection whose action is none still counts as using its services', async () => {
-    const world = project([['app', 'a1']]);
+    const world = project([['app', APP_ID]]);
     const {registry, advance} = scene(world.answer);
     composeConnect(registry, 1, 'a', ['app'], {
-      containerId: 'a1',
+      containerId: APP_ID,
       action: 'none',
     });
-    composeConnect(registry, 2, 'b', ['app'], {containerId: 'a1'});
+    composeConnect(registry, 2, 'b', ['app'], {containerId: APP_ID});
     registry.leasesChanged([1]);
     await advance(3 * CHECK_MILLISECONDS);
     deepStrictEqual(world.running(), ['app']);
@@ -988,7 +1066,7 @@ describe('the shutdown registry, the Compose stop (card containers-144)', () => 
     registry.leasesChanged([1, 3]);
     await advance(CHECK_MILLISECONDS);
     const afterB = world.running();
-    world.recreate('db', 'd2');
+    world.recreate('db', NEW_DB_ID);
     registry.leasesChanged([1]);
     await advance(CHECK_MILLISECONDS);
     const afterC = world.running();
@@ -1006,7 +1084,7 @@ describe('the shutdown registry, the Compose stop (card containers-144)', () => 
     await failing.advance(10 * CHECK_MILLISECONDS);
     const killing = scene(argv =>
       argv[0] === 'ps'
-        ? {status: 0, stdout: 'a1\tapp'}
+        ? {status: 0, stdout: `${listedIds(argv, [APP_ID])}\tapp`}
         : {status: 125, stdout: ''},
     );
     composeConnect(killing.registry, 1, 'a', ['app']);
@@ -1017,7 +1095,7 @@ describe('the shutdown registry, the Compose stop (card containers-144)', () => 
       [
         ['docker ps for the project proj failed with status 1'],
         1,
-        ['docker kill a1 failed with status 125'],
+        [`docker kill ${APP_ID} failed with status 125`],
         2,
       ],
     );
@@ -1037,7 +1115,10 @@ describe('the shutdown registry, the Compose stop (card containers-144)', () => 
           compose: {project: 'proj', service: 'app', scope: ['app']},
         }),
       ],
-      [['10s stop c0ffee'], {accepted: false, problem: 'unknown connection'}],
+      [
+        [`10s stop ${COFFEE_ID}`],
+        {accepted: false, problem: 'unknown connection'},
+      ],
     );
   });
 
@@ -1053,7 +1134,7 @@ describe('the shutdown registry, the Compose stop (card containers-144)', () => 
     alone.registry.setContainer({
       type: 'container',
       connectionId: 'attached',
-      containerId: 'c0ffee',
+      containerId: COFFEE_ID,
       action: 'none',
     });
     alone.registry.leasesChanged([]);
@@ -1070,7 +1151,7 @@ describe('the shutdown registry, the Compose stop (card containers-144)', () => 
     shared.registry.setContainer({
       type: 'container',
       connectionId: 'attached',
-      containerId: 'c0ffee',
+      containerId: COFFEE_ID,
       action: 'none',
     });
     shared.registry.leasesChanged([2]);
@@ -1091,12 +1172,12 @@ describe('the shutdown registry, the Compose stop (card containers-144)', () => 
     registry.setContainer({
       type: 'container',
       connectionId: 'attached',
-      containerId: 'c0ffee',
+      containerId: COFFEE_ID,
       action: 'none',
     });
     registry.leasesChanged([]);
     await advance(CHECK_MILLISECONDS);
-    deepStrictEqual(runs, ['10s stop c0ffee']);
+    deepStrictEqual(runs, [`10s stop ${COFFEE_ID}`]);
   });
 });
 
@@ -1124,7 +1205,7 @@ describe('the shutdown registry, a register while a stop runs (card #2645)', () 
       logLine: () => undefined,
       logDecision: () => undefined,
     });
-    /** Ends connection `a` and fires its check, which starts the stop of c0ffee and holds it. */
+    /** Ends connection `a` and fires its check, which starts the stop of c0ffee0000000000000000000000000000000000000000000000000000000000 and holds it. */
     async function stopStarted(): Promise<void> {
       connect(registry, 1, 'a', IDENTITY, STOP);
       registry.leave({type: 'leave', connectionId: 'a'});
@@ -1163,7 +1244,7 @@ describe('the shutdown registry, a register while a stop runs (card #2645)', () 
     endStop();
     deepStrictEqual(
       [runs, beforeEnd, await reply],
-      [['stop c0ffee'], false, {accepted: true}],
+      [[`stop ${COFFEE_ID}`], false, {accepted: true}],
     );
   });
 

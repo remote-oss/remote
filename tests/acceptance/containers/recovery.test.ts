@@ -23,6 +23,7 @@ import {
 import {
   answerDialog,
   dialogDetailLines,
+  dialogHasMessageLine,
   dialogOf,
   editorGroups,
   pressEscape,
@@ -524,17 +525,20 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     await setUserSetting('dev.containers.dockerPath', wrapper);
     try {
       const before = await dockerObjects();
-      const states: Array<[string, string, string[], string, string, boolean]> =
-        [];
+      const states: Array<
+        [string, string, boolean, string[], string, string, boolean]
+      > = [];
       for (let attempt = 0; attempt < 2; attempt += 1) {
         const running = inWindow(name, 'remote-containers.reopenInContainer');
         running.catch(() => undefined);
         const dialog = await waitForDialog(name, 60_000);
+        const messageLine = await dialogHasMessageLine(name);
         await answerDialog(name, 'Cancel');
         await running.catch(() => undefined);
         states.push([
           dialog.message,
           dialog.details,
+          messageLine,
           [...dialog.buttons],
           String((await windowState(name)).remoteName),
           await windowTitle(name),
@@ -544,6 +548,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
       const expected: (typeof states)[number] = [
         "Current user does not have permission to run 'docker'.",
         "Try adding the user to the 'docker' group.",
+        true,
         ['Cancel', 'Documentation'],
         'null',
         `[${name}]`,
