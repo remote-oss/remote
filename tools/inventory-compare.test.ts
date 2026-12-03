@@ -144,41 +144,34 @@ describe('inventory-compare', () => {
     );
   });
 
-  it('an invented entry is compared by its type, default, scope and deprecation, so the inventory’s prose items pass against our schema', () => {
+  /** The fidelity of a manifest whose `x.size` has its own items schema, against an inventory that gives it prose items. */
+  function withProseItems(invented: boolean) {
     const contributes = matching();
     const schema = contributes.configuration?.properties?.['x.size'];
     if (schema !== undefined) {
       schema.items = {type: 'string', pattern: '^[a-z]+$'};
     }
-    const {actual, expected} = fidelity(contributes, {
+    return fidelity(contributes, {
       ...INVENTORY,
       settings: INVENTORY.settings.map(setting =>
         setting.key === 'x.size'
           ? {
               ...setting,
-              invented: true,
+              ...(invented ? {invented: true} : {}),
               items: 'string (a lower-case host name)',
             }
           : setting,
       ),
     });
+  }
+
+  it('an invented entry is compared by its type, default, scope and deprecation, so the inventory’s prose items pass against our schema', () => {
+    const {actual, expected} = withProseItems(true);
     deepStrictEqual(actual, expected);
   });
 
   it('an entry that is not invented is compared whole, so another items schema still differs', () => {
-    const contributes = matching();
-    const schema = contributes.configuration?.properties?.['x.size'];
-    if (schema !== undefined) {
-      schema.items = {type: 'string', pattern: '^[a-z]+$'};
-    }
-    const {actual, expected} = fidelity(contributes, {
-      ...INVENTORY,
-      settings: INVENTORY.settings.map(setting =>
-        setting.key === 'x.size'
-          ? {...setting, items: 'string (a lower-case host name)'}
-          : setting,
-      ),
-    });
+    const {actual, expected} = withProseItems(false);
     notDeepStrictEqual(actual, expected);
   });
 
