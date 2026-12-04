@@ -10,7 +10,9 @@ import {
   connectedWithin,
   onHostAs,
   openWindow,
+  recordLines,
   userSettings,
+  variable,
 } from '../windows/harness.ts';
 import {closeAllButLocal, DATA_FOLDER} from '../windows/maintenance.ts';
 import {
@@ -27,6 +29,9 @@ import {deepStrictEqual} from 'node:assert';
 const DOWNLOAD_NOTIFICATION = 'Downloading VS Code Server...';
 const SETUP_TOAST = 'Setting up SSH Host';
 
+/** The stage after the server is in place. */
+const TUNNEL_STAGE = 'Setting up SSH tunnel';
+
 /** The steps the setup toast shows that belong to the server's download and install. */
 const DOWNLOAD_STEPS = [
   'Downloading VS Code Server',
@@ -39,6 +44,8 @@ interface Sample {
   download: number | 'indeterminate' | 'none';
   /** The setup toast's messages. */
   setup: string[];
+  /** Whether the stage "Setting up SSH tunnel" has begun. */
+  tunnel: boolean;
 }
 
 /** One look at window `name`. */
@@ -53,6 +60,9 @@ async function lookAt(name: string): Promise<Sample> {
     download: toast === undefined ? 'none' : (percent ?? 'indeterminate'),
     setup: (await notifications(name).catch(() => [])).filter(text =>
       text.startsWith(SETUP_TOAST),
+    ),
+    tunnel: recordLines('progress', name).some(
+      line => line.question === TUNNEL_STAGE,
     ),
   };
 }
@@ -81,6 +91,11 @@ async function connectLooking(name: string) {
   return {samples, centre};
 }
 
+/** Whether a look shows the download notification. */
+function showsDownload(sample: Sample): boolean {
+  return sample.download !== 'none';
+}
+
 /** Whether a setup message names a step of the server's download or install. */
 function namesDownloadStep(message: string): boolean {
   return DOWNLOAD_STEPS.some(step => message.includes(step));
@@ -91,6 +106,7 @@ describe('the notification of the server download on the CLI-source editor (card
 
   let fresh: Awaited<ReturnType<typeof connectLooking>>;
   let cliOnly: Awaited<ReturnType<typeof connectLooking>>;
+  let otherCommit: Awaited<ReturnType<typeof connectLooking>>;
 
   before(async () => {
     await freshExecHost();
@@ -110,6 +126,21 @@ describe('the notification of the server download on the CLI-source editor (card
       `sleep 2; rm -rf '${DATA_FOLDER}/cli/servers' '${DATA_FOLDER}/bin'`,
     );
     cliOnly = await connectLooking('c4011-cli-only');
+    await closeAllButLocal();
+    await onHostAs(
+      'harness',
+      'sh',
+      '-c',
+      `pkill -f '${DATA_FOLDER.replace('/.', '/[.]')}/' || true`,
+    );
+    const earlier = `${DATA_FOLDER}/cli/servers/Insiders-${variable('HARNESS_EARLIER_SERVER_COMMIT')}`;
+    await onHostAs(
+      'harness',
+      'sh',
+      '-c',
+      `sleep 2; rm -rf '${DATA_FOLDER}/cli/servers'; mkdir -p '${earlier}' && wget -q -O - '${variable('HARNESS_EARLIER_SERVER_URL')}' | tar xz -C '${earlier}' --strip-components=1`,
+    );
+    otherCommit = await connectLooking('c4011-other-commit');
   });
 
   it('F-2403 AC-3 (c4011-percent): while the CLI path fetches the server on a fresh host, a notification "Downloading VS Code Server..." shows with a percentage below 100 at some look, and not as a step of the "Setting up SSH Host" toast', () => {
@@ -142,16 +173,37 @@ describe('the notification of the server download on the CLI-source editor (card
     );
   });
 
+  it('F-2403 AC-27 (c4011-other-commit): on a host whose CLI folder holds another commit\'s server, "Downloading VS Code Server..." shows before the tunnel stage begins and is gone once its percentages reach 100, not after a background download', () => {
+    const firstTunnel = otherCommit.samples.findIndex(sample => sample.tunnel);
+    const lastShown = otherCommit.samples.findLastIndex(showsDownload);
+    deepStrictEqual(
+      [
+        otherCommit.samples.some(
+          sample =>
+            typeof sample.download === 'number' && sample.download < 100,
+        ),
+        firstTunnel > lastShown && lastShown >= 0,
+        otherCommit.samples.slice(firstTunnel).some(showsDownload),
+      ],
+      [true, true, false],
+      JSON.stringify(
+        otherCommit.samples.filter(
+          sample => showsDownload(sample) || sample.tunnel,
+        ),
+      ),
+    );
+  });
+
   it('F-2403 AC-4 (c4011-closed): once the window has connected the download notification is closed and the notification centre holds no entry of it', () => {
     deepStrictEqual(
-      [fresh.centre, cliOnly.centre].map(centre =>
+      [fresh.centre, cliOnly.centre, otherCommit.centre].map(centre =>
         centre.filter(
           message =>
             message.startsWith(DOWNLOAD_NOTIFICATION) ||
             message.startsWith(SETUP_TOAST),
         ),
       ),
-      [[], []],
+      [[], [], []],
     );
   });
 });
