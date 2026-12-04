@@ -332,6 +332,70 @@ describe('Explore a Volume in a Dev Container (card containers-155)', function (
     );
   });
 
+  it('F-0705 AC-21 (c155-stale-pick): a volume removed while the picker was open and then picked connects the window with no error, and a volume of that name exists again, empty, with no labels, mounted at /volume of the running explore container', async () => {
+    const name = runScopedName('c155-stale');
+    volumes.push(name);
+    await docker('volume', 'create', name);
+    const folder = path.join(
+      variable('HARNESS_RUN_FOLDER'),
+      'c155-stale-trigger',
+    );
+    mkdirSync(folder, {recursive: true});
+    const trigger = await openFolderWindow(folder);
+    await openPicker(trigger);
+    await docker('volume', 'rm', name);
+    await chooseQuickPickRow(trigger, ` ${name}`);
+    await waitFor(
+      'the explore window',
+      () => Promise.resolve(isOpen(WINDOW)),
+      120_000,
+    );
+    await connectedToContainer(WINDOW, 900_000);
+    await new Promise(resolve => setTimeout(resolve, 8000));
+    const [container = ''] = await explorersOf(name);
+    const created = JSON.parse(
+      await docker('volume', 'inspect', name, '--format', '{{json .Labels}}'),
+    ) as Record<string, string> | null;
+    deepStrictEqual(
+      [
+        await windowTitle(WINDOW),
+        await statusBarText(WINDOW, 'status.host'),
+        await notifications(WINDOW),
+        await dialogOf(WINDOW),
+        (await volumeNames()).includes(name),
+        created === null ? 0 : Object.keys(created).length,
+        await docker(
+          'run',
+          '--rm',
+          '-v',
+          `${name}:/probe`,
+          variable('HARNESS_DEVCONTAINER_IMAGE'),
+          'sh',
+          '-c',
+          'ls -A /probe | wc -l',
+        ),
+        await stateOf(container),
+        await docker(
+          'inspect',
+          container,
+          '--format',
+          '{{range .Mounts}}{{if eq .Destination "/volume"}}{{.Name}}{{end}}{{end}}',
+        ),
+      ],
+      [
+        '[volume [Inspect Volume]]',
+        'Inspect Volume',
+        [],
+        undefined,
+        true,
+        0,
+        '0',
+        'running',
+        name,
+      ],
+    );
+  });
+
   it('F-0705 AC-13, AC-32 (c155-stop): when the window goes the container stops within about 30 s and is not removed', async () => {
     const name = runScopedName('c155-stop');
     volumes.push(name);
