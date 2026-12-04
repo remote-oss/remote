@@ -7,7 +7,7 @@
   "label": "spec:draft",
   "title": "Connect to Host... (new window): the host picker and user@host input",
   "epic": "E23",
-  "acCount": 34,
+  "acCount": 35,
   "surfaces": {
    "commands": [
     "opensshremotes.openEmptyWindow"

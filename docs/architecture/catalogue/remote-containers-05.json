@@ -206,7 +206,7 @@
   "label": "spec:draft",
   "title": "Server and extension cache volume",
   "epic": "E04",
-  "acCount": 43,
+  "acCount": 39,
   "surfaces": {
    "commands": [],
    "settings": [

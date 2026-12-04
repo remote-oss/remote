@@ -89,7 +89,7 @@
   "label": "spec:reviewed",
   "title": "Mitigation picker: More Actions..., settings fixes and resources",
   "epic": "E26",
-  "acCount": 24,
+  "acCount": 23,
   "referenceOnly": [
    "F-2602.AC-15"
   ],
@@ -786,7 +786,7 @@
   "label": "spec:reviewed",
   "title": "Login shells and profile scripts on the host",
   "epic": "E27",
-  "acCount": 31,
+  "acCount": 33,
   "referenceOnly": [
    "F-2704.AC-10"
   ],
