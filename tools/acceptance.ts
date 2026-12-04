@@ -451,6 +451,9 @@ const READY_ATTEMPTS = 40;
 
 const READY_INTERVAL = 500;
 
+/** How long one ssh attempt may take before it counts as failed. */
+const READY_ATTEMPT_MILLISECONDS = 12_000;
+
 /** The password account behind an OpenSSH ControlMaster of the given mode, its socket `socket` in `controlFolder`. */
 function masterAlias(
   name: string,
@@ -1196,17 +1199,20 @@ export function writeUserSettings(
   }
 }
 
-async function waitForHost(
+/**
+ * Waits until the host accepts SSH: each attempt is ended by its own timeout and counts as failed, and after the last
+ * attempt the host's own error is thrown.
+ */
+export async function waitForHost(
   dependencies: HarnessDependencies,
   configFile: string,
 ): Promise<void> {
   for (let attempt = 1; attempt <= READY_ATTEMPTS; attempt++) {
-    const result = dependencies.command('ssh', [
-      '-F',
-      configFile,
-      'harness',
-      'true',
-    ]);
+    const result = dependencies.command(
+      'ssh',
+      ['-F', configFile, 'harness', 'true'],
+      READY_ATTEMPT_MILLISECONDS,
+    );
     if (result.status === 0) {
       return;
     }
