@@ -10,8 +10,10 @@ import {openFolderWindow} from '../windows/folder-windows.ts';
 import {
   closeWindow,
   commandsOf,
+  connected,
   extensionPresent,
   inWindow,
+  openWindow,
   variable,
   waitFor,
 } from '../windows/harness.ts';
@@ -102,6 +104,23 @@ describe('Remote - SSH stands down beside the other extension that provides SSH 
       );
     } finally {
       await closeWindow(name).catch(() => undefined);
+    }
+  });
+
+  it('F-2001 AC-29 (c3869-standdown-resolver): with the other extension enabled, a window on ssh-remote+<host> finds no resolver of Remote - SSH: core says that no remote extension resolves ssh-remote, and the window stays disconnected', async () => {
+    await openWindow('harness', 'c3869-standdown-resolver');
+    try {
+      await waitFor(
+        'core’s notice of a missing resolver',
+        async () =>
+          (await notifications('c3869-standdown-resolver')).some(text =>
+            text.includes('No remote extension installed to resolve'),
+          ),
+        60_000,
+      );
+      deepStrictEqual(await connected('c3869-standdown-resolver'), false);
+    } finally {
+      await closeWindow('c3869-standdown-resolver').catch(() => undefined);
     }
   });
 });

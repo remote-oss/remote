@@ -11,6 +11,7 @@ import {
   appendScript,
   closeWindow,
   onHost,
+  onHostAs,
   openWindow,
   readUserSettings,
   recordLines,
@@ -98,6 +99,31 @@ describe('the host’s download tools on the Ubuntu 26.04 host (card #3868)', fu
     );
   });
 
+  it('F-2403 AC-23 (c3868-no-wget): on a host without wget, the host downloads the server with curl and connects', async () => {
+    const aside = '/usr/local/share/wget-aside';
+    await onHostAs(
+      'root',
+      'sh',
+      '-c',
+      `mkdir -p ${aside} && command -v wget > ${aside}/path && mv "$(cat ${aside}/path)" ${aside}/wget`,
+    );
+    try {
+      const seen = await connectedFrom('c3868-no-wget', 'ok');
+      deepStrictEqual(
+        [seen.outcome, seen.agents.length > 0, seen.agents.every(isCurl)],
+        ['connected', true, true],
+        `the user agents: ${JSON.stringify(seen.agents)}`,
+      );
+    } finally {
+      await onHostAs(
+        'root',
+        'sh',
+        '-c',
+        `mv ${aside}/wget "$(cat ${aside}/path)"; true`,
+      );
+    }
+  });
+
   it('F-2403 AC-23 (c3868-wget-fails): a failed wget download ends in the dialog of a failed download, and curl is not tried', async () => {
     const seen = await connectedFrom('c3868-wget-fails', 'busy');
     deepStrictEqual(
@@ -115,6 +141,11 @@ describe('the host’s download tools on the Ubuntu 26.04 host (card #3868)', fu
     deepStrictEqual([seen.outcome, seen.agents], [DOWNLOAD_FAILED, []]);
   });
 });
+
+/** Whether a user agent is curl's. */
+function isCurl(agent: string): boolean {
+  return agent.startsWith('curl/');
+}
 
 /** Whether a user agent is GNU wget's. */
 function isWget(agent: string): boolean {

@@ -111,7 +111,7 @@ describe('Retry in the failure dialog of an install (card #3868)', function () {
     });
   });
 
-  it('F-2403 AC-14 (c3868-retry-space): after Retry on the dialog of an install that ran out of room the window reloads and the connect, with its download and unpack, is made again: the dialog shows a second time and the source sees two requests', async () => {
+  it('F-2403 AC-12, AC-14 (c3868-retry-space): after Retry on the dialog of an install that ran out of room the window reloads and the connect, with its download and unpack, is made again: the dialog shows a second time and the source sees two requests', async () => {
     const question =
       'Could not establish connection to "harness": Failed to install the VS Code Server.';
     try {

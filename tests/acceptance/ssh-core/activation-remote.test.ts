@@ -222,7 +222,7 @@ describe('the activation of Remote - SSH by the remote authority, a link and the
     }
   });
 
-  it('F-2001 AC-20 (c3869-workspace-kind): with remote.extensionKind forcing the extension to workspace, a window on ssh-remote+<host> does not activate it, writes nothing under its name, and stays disconnected, with core’s own notice that no remote extension resolves ssh-remote', async () => {
+  it('F-2001 AC-20 (c3869-workspace-kind): with remote.extensionKind forcing the extension to workspace, a window on ssh-remote+<host> does not activate it, writes nothing under its name, and stays disconnected, with core’s own notice that no remote extension resolves ssh-remote (the clause about a product.json tip naming this extension is not reachable: VSCodium’s product.json has no remoteExtensionTips, and the tip of a genuine editor names the reference’s id)', async () => {
     const userData = variable('HARNESS_USER_DATA');
     const globalStorage = path.join(userData, 'User', 'globalStorage');
     const tracesBefore = [
