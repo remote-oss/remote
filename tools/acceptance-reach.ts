@@ -42,16 +42,17 @@ export const PARTS_TABLE_FILE = 'tools/acceptance-parts.json';
 export const KNOWN_REDS_FILE = 'tools/known-reds.json';
 
 /**
- * Paths no launch can reach: documentation, unit tests, and the selection's own two modules (acceptance-select.ts and
- * this one), which only the plan runs: no source of the harness imports them, as a row checks, so a run of the
- * launches cannot show a change to them right or wrong. A closed list: any other path runs more, never less.
+ * Paths no launch can reach: documentation, unit tests, and the selection's own three modules (acceptance-select.ts,
+ * acceptance-plan.ts, which picks a dispatch's parts, and this one), which only the plan runs: no source of the harness
+ * imports them, as a row checks, so a run of the launches cannot show a change to them right or wrong. A closed list:
+ * any other path runs more, never less.
  */
 export const NO_LAUNCH = [
   /^docs\//,
   /\.md$/,
   /^packages\/[^/]+\/test\/unit\//,
   /^tools\/.*\.test\.ts$/,
-  /^tools\/acceptance-(select|reach)\.ts$/,
+  /^tools\/acceptance-(select|reach|plan)\.ts$/,
 ];
 
 /** A suite's own test file, directly in its folder: `[suite, file]`. */
@@ -831,7 +832,7 @@ export const MAIN_ONLY_LAUNCH_JOBS: ReadonlySet<string> = new Set([
  * action only sets a job up (pnpm and Node), and a change to its own file reaches every launch by its path.
  */
 export const LAUNCH_MARKER =
-  /test:acceptance:vscodium|acceptance-select|acceptance-parts|"uses":"\.\/\.github\/workflows\//;
+  /test:acceptance:vscodium|acceptance-select|acceptance-parts|acceptance-plan|"uses":"\.\/\.github\/workflows\//;
 
 /** A workflow as the reach compares it: its jobs by name, and the text of everything else. */
 interface Workflow {
