@@ -30,7 +30,7 @@ async function closed(...names: readonly string[]): Promise<void> {
 describe('connection sharing at a host’s prompts (card #3867, F-2102)', function () {
   this.timeout(300_000);
 
-  it.skip('F-2102 AC-9, AC-10 (c3867-join-password): a window that starts connecting while another waits at the host’s password input shows the wait without a details link and a mirror of the input, and the password entered there connects both windows, neither asks again, and the host accepts one password (todo: waits for #4031: the second window waits on the client lock, so it never sees the input)', async () => {
+  it('F-2102 AC-9, AC-10 (c3867-join-password): a window that starts connecting while another waits at the host’s password input shows the wait without a details link and a mirror of the input, and the password entered there connects both windows, neither asks again, and the host accepts one password', async () => {
     const owner = 'c3867-join-owner';
     const joiner = 'c3867-join-joiner';
     const accepted = await acceptedPasswords();
@@ -61,9 +61,11 @@ describe('connection sharing at a host’s prompts (card #3867, F-2102)', functi
       await connectedWithin(joiner, 120_000);
       deepStrictEqual(
         {
+          // The notification's title is its first progress line, and each phase a line after it.
+          joinerTitle: recordLines('progress', joiner)[0]?.question,
           joinerWaits: recordLines('progress', joiner)
-            .filter(line => line.question.includes(WAITING))
-            .map(line => [line.question, line.details === true]),
+            .filter(line => line.question === WAITING)
+            .map(line => line.details === true),
           joinerInputs: recordLines('maskedInput', joiner).map(
             line => line.answer,
           ),
@@ -73,9 +75,8 @@ describe('connection sharing at a host’s prompts (card #3867, F-2102)', functi
           accepted: (await acceptedPasswords()) - accepted,
         },
         {
-          joinerWaits: [
-            [`Setting up SSH Host ${PASSWORD_HOST}: ${WAITING}`, false],
-          ],
+          joinerTitle: `Setting up SSH Host ${PASSWORD_HOST}`,
+          joinerWaits: [false],
           joinerInputs: ['<supplied>'],
           ownerInputs: ['held', 'withdrawn'],
           accepted: 1,
