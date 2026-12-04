@@ -224,6 +224,7 @@ describe('Connect to Host... opens a new window (audit #3861, F-2301)', function
     );
   });
 
+  // AC-23's fourth host, one with a space, reaches no failure dialog yet (#2328), so its row waits for that card.
   it('F-2301 AC-13 (c3861-refused): typed hosts that start with a dash or hold a percent sign or a backslash show no error in the pick and each open a new window, whose dialog says why', async () => {
     const before = await snapshot('local');
     const seen: Array<[string, string | undefined]> = [];
@@ -297,6 +298,7 @@ describe('Connect to Host... opens a new window (audit #3861, F-2301)', function
     );
   });
 
+  // AC-31's other host, a port over 65535, reaches no failure dialog yet (#3949), so only this half has a row.
   it('F-2301 AC-31 (c3861-bracket-part): a typed bracketed address with a user and a port opens a new window whose dialog names the address and gives no reason', async () => {
     const failed = await failingWindowOf('harness@[fe80::1]:22');
     deepStrictEqual(
