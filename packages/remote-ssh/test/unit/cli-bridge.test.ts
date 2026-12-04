@@ -556,34 +556,8 @@ describe('the first serve that fetches the server, and a download that makes no 
     peer.send({id: null, method: 'serverlog', params: {line, level: 2}});
   }
 
-  /** The serve's outcome once the bound passes, and whether it had come a millisecond before. */
-  async function bound(
-    clock: {advance(milliseconds: number): void},
-    served: Promise<unknown>,
-    early: () => boolean,
-  ): Promise<[unknown, boolean]> {
-    clock.advance(29_999);
-    await settled();
-    const beforeBound = early();
-    clock.advance(1);
-    return [await served, beforeBound];
-  }
-
-  it('F-3902 AC-25: a download that makes no progress for the bound is a download stall, only once the bound has passed', async () => {
-    const {bridge, clock} = await bridgeOver({answer: 'held'});
-    const served = bridge.firstServe({fetching: true});
-    let early = false;
-    void served.then(() => {
-      early = true;
-    });
-    await settled();
-    deepStrictEqual(await bound(clock, served, () => early), [
-      {kind: 'downloadStalled'},
-      false,
-    ]);
-  });
-
-  it('F-3902 AC-25: each line that shows or moves the download starts the bound again', async () => {
+  /** The fetching first serve's outcome once the bound passes after the lines, and whether it had come a millisecond before. */
+  async function stalledAfter(lines: string[]): Promise<[unknown, boolean]> {
     const {bridge, clock, peer} = await bridgeOver({answer: 'held'});
     const served = bridge.firstServe({fetching: true});
     let early = false;
@@ -591,16 +565,30 @@ describe('the first serve that fetches the server, and a download that makes no 
       early = true;
     });
     await settled();
-    clock.advance(10_000);
-    logged(peer, 'Downloading Insiders server -> /home/a/server.tar.gz');
+    for (const line of lines) {
+      clock.advance(10_000);
+      logged(peer, line);
+      await settled();
+    }
+    clock.advance(29_999);
     await settled();
-    clock.advance(10_000);
-    logged(peer, 'server download progress: 1/100 (1%)');
-    await settled();
-    deepStrictEqual(await bound(clock, served, () => early), [
-      {kind: 'downloadStalled'},
-      false,
-    ]);
+    const beforeBound = early;
+    clock.advance(1);
+    return [await served, beforeBound];
+  }
+
+  it('F-3902 AC-25: a download that makes no progress for the bound is a download stall, only once the bound has passed', async () => {
+    deepStrictEqual(await stalledAfter([]), [{kind: 'downloadStalled'}, false]);
+  });
+
+  it('F-3902 AC-25: each line that shows or moves the download starts the bound again', async () => {
+    deepStrictEqual(
+      await stalledAfter([
+        'Downloading Insiders server -> /home/a/server.tar.gz',
+        'server download progress: 1/100 (1%)',
+      ]),
+      [{kind: 'downloadStalled'}, false],
+    );
   });
 
   it('F-3902 AC-25: the line that holds the progress at 100 % ends the watch: the serve then has only its own bound', async () => {
