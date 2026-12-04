@@ -307,22 +307,22 @@ describe('the redirect hosts the user adds (card #3738)', () => {
   });
 
   it('#3938: on a Windows client the shared connection is never used, whatever remote.SSH.useLocalServer says, and on Linux and macOS it follows the setting', () => {
-    const set = hostWith({'remote.SSH.useLocalServer': true});
-    const off = hostWith({'remote.SSH.useLocalServer': false});
+    const enabled = hostWith({'remote.SSH.useLocalServer': true});
+    const disabled = hostWith({'remote.SSH.useLocalServer': false});
     deepStrictEqual(
       [
-        tunnelSettingsOf(set, 'windows').useLocalServer,
-        tunnelSettingsOf(set, 'linux').useLocalServer,
-        tunnelSettingsOf(set, 'macOS').useLocalServer,
-        tunnelSettingsOf(off, 'linux').useLocalServer,
-        terminalModeOf(set, 'windows'),
-        terminalModeOf(set, 'linux'),
+        tunnelSettingsOf(enabled, 'windows').useLocalServer,
+        tunnelSettingsOf(enabled, 'linux').useLocalServer,
+        tunnelSettingsOf(enabled, 'macOS').useLocalServer,
+        tunnelSettingsOf(disabled, 'linux').useLocalServer,
+        terminalModeOf(enabled, 'windows'),
+        terminalModeOf(enabled, 'linux'),
       ],
       [false, true, true, false, true, false],
     );
   });
 
-  it('#3938: the terms of a Windows client use no shared connection while the raw setting stays what the user set, for the host\'s remote command and the diagnostics', () => {
+  it("#3938: the terms of a Windows client use no shared connection while the raw setting stays what the user enabled, for the host's remote command and the diagnostics", () => {
     const terms = termsSettingsOf(
       hostWith({'remote.SSH.useLocalServer': true}),
       'windows',
