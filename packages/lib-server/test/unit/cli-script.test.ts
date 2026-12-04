@@ -28,59 +28,14 @@ import {
   runScript,
   single,
 } from './fake-host.ts';
-
-/** The name of the CLI parameters' property, which the card fixes and is shorter than the identifier floor. */
-const CLI_PROPERTY = 'cli';
-
-const CLI_NAME = 'codium-insiders-abc1230000000000000000000000000000000000';
-
-/** The CLI stand-in: it prints its ready line unless told to fail, records its environment, and stays up. */
-const STAND_IN_CLI = [
-  '#!/bin/sh',
-  'echo "$*" >"$CLI_ARGUMENTS"',
-  'echo "${VSCODE_CLI_REQUIRE_TOKEN:-}" >"$CLI_TOKEN"',
-  '[ -z "$CLI_PID_FILE" ] || echo $$ >"$CLI_PID_FILE"',
-  '[ -z "$CLI_EXIT" ] || exit "$CLI_EXIT"',
-  '[ -z "$CLI_NOISE" ] || echo "$CLI_NOISE"',
-  '[ "$CLI_SILENT" = yes ] || echo "Listening on 127.0.0.1:${CLI_PORT:-41234}"',
-  'sleep 20',
-].join('\n');
-
-function cliParameters(host: FakeHost): ScriptParameters {
-  const parameters = parametersFor();
-  parameters.launcher = 'codium-insiders';
-  return {
-    ...parameters,
-    [CLI_PROPERTY]: {
-      name: CLI_NAME,
-      dataFolder: path.join(host.home, '.server-data', 'cli'),
-    },
-  };
-}
-
-/** An archive that holds the stand-in CLI as its one file. */
-function cliArchive(host: FakeHost, name = 'codium-insiders'): string {
-  const folder = path.join(path.dirname(host.archive), 'cli-source');
-  mkdirSync(folder, {recursive: true});
-  writeFileSync(path.join(folder, name), `${STAND_IN_CLI}\n`);
-  chmodSync(path.join(folder, name), 0o644);
-  const archive = path.join(path.dirname(host.archive), 'cli.tar.gz');
-  spawnSync('tar', ['-czf', archive, '-C', folder, name]);
-  return archive;
-}
-
-function dataFolder(host: FakeHost): string {
-  return path.join(host.home, '.server-data');
-}
-
-function placed(host: FakeHost, archive?: string): ScriptParameters {
-  const parameters = {
-    ...cliParameters(host),
-    archivePath: archive ?? cliArchive(host),
-  };
-  runScript(host, single('installCli'), parameters);
-  return parameters;
-}
+import {
+  CLI_NAME,
+  CLI_PROPERTY,
+  cliArchive,
+  cliParameters,
+  dataFolder,
+  placed,
+} from './cli-stand-in.fixture.ts';
 
 describe('the CLI steps of the bootstrap script (card cli-03b, contracts V7a)', () => {
   let host: FakeHost;
