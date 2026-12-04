@@ -326,6 +326,14 @@ describe('the status of a login terminal’s ssh (card #3820: no exit alert)', (
     );
   });
 
+  it('gives no status file and reads no status where ssh is the terminal’s own process, as on Windows, whatever file it is asked for', () => {
+    const files = nodeStatusFiles('win32');
+    deepStrictEqual(
+      [files.create(), files.take('/no/such/status')],
+      [undefined, undefined],
+    );
+  });
+
   it('keeps the status in a private file of the temporary folder: written by the wrapper, read once and gone', () => {
     const files = nodeStatusFiles('linux');
     const file = files.create() ?? '';
