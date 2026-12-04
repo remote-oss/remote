@@ -1,4 +1,5 @@
 import {execFile} from 'node:child_process';
+import {networkInterfaces} from 'node:os';
 import {promisify} from 'node:util';
 
 const execFileAsync = promisify(execFile);
@@ -84,20 +85,37 @@ async function engineHostAddress(): Promise<string> {
   return stdout.trim().split(' ')[0] ?? '';
 }
 
+/** The first non-internal IPv4 address of this machine, which a macOS client and the containers of its engine both reach. */
+function clientAddress(): string {
+  return (
+    Object.values(networkInterfaces())
+      .flat()
+      .find(each => each?.family === 'IPv4' && !each.internal)?.address ?? ''
+  );
+}
+
+/** Whether the engine's bridge is out of the client's reach, so that the daemon is published on a port. */
+const PUBLISHED = process.platform === 'win32' || process.platform === 'darwin';
+
 /**
  * Where the repositories of the container `name` are served from, as the host's `git` and a container both reach it:
- * the bridge address of the container, and on a Windows client the engine host's address with the port the daemon is
- * published on.
+ * the bridge address of the container, and on a Windows or macOS client, whose engine runs in a virtual machine, an
+ * address of the client's side with the port the daemon is published on: the engine host's address on Windows, the
+ * client's own on macOS.
  */
 async function serverAddressOf(name: string): Promise<string> {
-  if (process.platform === 'win32') {
+  if (PUBLISHED) {
     const {stdout} = await execFileAsync('docker', [
       'port',
       name,
       `${DAEMON_PORT}/tcp`,
     ]);
     const port = stdout.trim().split('\n')[0]?.split(':').at(-1) ?? '';
-    return `${await engineHostAddress()}:${port}`;
+    const address =
+      process.platform === 'win32'
+        ? await engineHostAddress()
+        : clientAddress();
+    return `${address}:${port}`;
   }
   const {stdout} = await execFileAsync('docker', [
     'inspect',
@@ -118,7 +136,7 @@ export async function startBrokenRepository(): Promise<BrokenRepository> {
     '--name',
     name,
     '--read-only',
-    ...(process.platform === 'win32' ? ['--publish', DAEMON_PORT] : []),
+    ...(PUBLISHED ? ['--publish', DAEMON_PORT] : []),
     '--tmpfs',
     '/tmp',
     '--tmpfs',
