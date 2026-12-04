@@ -159,7 +159,7 @@ describe('Install Docker on a Linux client (card containers-201)', function () {
       await waitFor(
         'the welcome links',
         async () =>
-          (await welcomeLinks(name, VIEW).catch(() => [])).includes(
+          (await welcomeLinks(name, VIEW).catch((): string[] => [])).includes(
             'installing Docker',
           ),
         60_000,
