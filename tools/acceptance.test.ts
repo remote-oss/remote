@@ -5,6 +5,7 @@ import {
   strictEqual,
   throws,
 } from 'node:assert';
+import type {FixtureLicence} from './acceptance-cli-editor.ts';
 import {PASSKEY_VARIANTS, passkeyCopies} from './acceptance-keys.ts';
 import type {PortHolder} from './acceptance-occupy.ts';
 import {spawnSync} from 'node:child_process';
@@ -420,9 +421,18 @@ class FakeHarness implements HarnessDependencies {
     executable: string,
     runFolder: string,
     template: string,
+    licence?: FixtureLicence,
   ): string => {
-    this.calls.push(`cli editor of ${executable}: ${template}`);
-    return path.join(runFolder, 'cli-editor', executable);
+    this.calls.push(
+      licence === undefined
+        ? `cli editor of ${executable}: ${template}`
+        : `licence editor of ${executable}: ${template} (terms ${licence.url})`,
+    );
+    return path.join(
+      runFolder,
+      licence === undefined ? 'cli-editor' : 'licence-editor',
+      executable,
+    );
   };
 
   readonly vscodeExecutable = (version: string): Promise<string> => {
@@ -3776,6 +3786,37 @@ describe('acceptance', () => {
       );
     });
 
+    it('#3902 AC-23: only a run that chooses cli-licence makes the licence editor, with its template and its terms on the client’s loopback base, asks for no CLI archive and gives the launch the copy', async () => {
+      await runAcceptance(workspace.root, harness, 'vscodium');
+      const plainRun = harness.calls.filter(call => call.includes('editor of'));
+      harness.calls.length = 0;
+      await runAcceptance(workspace.root, harness, 'vscodium', ['cli-licence']);
+      deepStrictEqual(
+        [
+          plainRun,
+          harness.cliAsked,
+          harness.standInAsked,
+          harness.calls.filter(call => call.includes('editor of')),
+          harness.variables?.HARNESS_LICENCE_EDITOR_EXECUTABLE,
+          harness.variables?.HARNESS_CLI_EDITOR_EXECUTABLE,
+        ],
+        [
+          [],
+          [false, false],
+          [false, false],
+          [
+            'licence editor of codium-insiders: http://127.0.0.1:8080/cli/${os}-${arch}/${commit}/cli-${os}-${arch}.tar.gz (terms http://127.0.0.1:8080/licence/terms)',
+          ],
+          path.join(
+            harness.variables?.HARNESS_RUN_FOLDER ?? '',
+            'licence-editor',
+            'codium-insiders',
+          ),
+          undefined,
+        ],
+      );
+    });
+
     /** Makes the workspace's install cases one, `standin`, whose launch starts the CLI-source copy against a stand-in CLI. */
     function writeStandInCase(): void {
       workspace.write(
@@ -5393,15 +5434,16 @@ describe('acceptance', () => {
       );
     });
 
-    it('tooling-51, tooling-111: the executable of a launch is VS Code’s for a launch of that client, the CLI-source copy’s for cli-path and VSCodium’s for any other', () => {
+    it('tooling-51, tooling-111: the executable of a launch is VS Code’s for a launch of that client, the CLI-source copy’s for cli-path, the licence copy’s for cli-licence and VSCodium’s for any other', () => {
       const variables: Partial<HarnessVariables> = {
         HARNESS_VSCODE_EXECUTABLE: '/vscode/code',
         HARNESS_VSCODIUM_EXECUTABLE: '/vscodium/codium',
         HARNESS_CLI_EDITOR_EXECUTABLE: '/run/cli-editor/codium',
+        HARNESS_LICENCE_EDITOR_EXECUTABLE: '/run/licence-editor/codium',
       };
       const launches = launchesOf(REPOSITORY_ROOT);
       deepStrictEqual(
-        ['genuine', 'cli-path', 'windows', 'local'].map(label =>
+        ['genuine', 'cli-path', 'cli-licence', 'windows', 'local'].map(label =>
           editorExecutableOf(
             variables as HarnessVariables,
             launchLabelled(launches, label),
@@ -5410,6 +5452,7 @@ describe('acceptance', () => {
         [
           '/vscode/code',
           '/run/cli-editor/codium',
+          '/run/licence-editor/codium',
           '/vscodium/codium',
           '/vscodium/codium',
         ],

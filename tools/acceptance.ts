@@ -2860,7 +2860,7 @@ function startsStandInCliEditor(launch: Launch): boolean {
 }
 
 /** Whether a launch starts the run's licence copy of VSCodium, which lists licence lines of the run's own. */
-export function startsLicenceEditor(launch: Launch): boolean {
+function startsLicenceEditor(launch: Launch): boolean {
   return launch.kind === 'plain' && launch.fixtureLicence === true;
 }
 

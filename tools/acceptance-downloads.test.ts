@@ -19,6 +19,7 @@ import {
 import {request as httpRequest} from 'node:http';
 import {request as httpsRequest} from 'node:https';
 import {connect, createSecureContext} from 'node:tls';
+import {FIXTURE_LICENCE_LINES} from './acceptance-cli-editor.ts';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {
@@ -471,6 +472,14 @@ describe('the download host', function () {
         [200, false],
         [200, true],
       ],
+    );
+  });
+
+  it('#3902 AC-23: the licence page gives the run’s own placeholder terms as text, and says so', async () => {
+    const received = await get('http', host.httpPort, '/licence/terms');
+    deepStrictEqual(
+      [received.status, received.body.toString('utf8')],
+      [200, `${FIXTURE_LICENCE_LINES.join('\n')}\n`],
     );
   });
 
