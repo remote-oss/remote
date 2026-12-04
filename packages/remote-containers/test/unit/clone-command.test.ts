@@ -187,7 +187,7 @@ describe('Clone Repository in Container Volume, up to the reload (card container
   });
 
   it('F-0106 AC-9: the confirmation’s message, detail and both buttons go through the translation, and the answer is read from the translated buttons', async () => {
-    const shown: Array<[string, string, string[]]> = [];
+    const shown: Array<[string, string, readonly string[]]> = [];
     function answerTo(chosen: string | undefined): Promise<CloneTrustAnswer> {
       return cloneTrustAnswerOf({
         show: (message, detail, buttons) => {
