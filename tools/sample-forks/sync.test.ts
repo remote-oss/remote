@@ -1,7 +1,13 @@
 import {deepStrictEqual, rejects} from 'node:assert';
 import {spawnSync} from 'node:child_process';
 import {generateKeyPairSync, verify} from 'node:crypto';
-import {chmodSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {
+  chmodSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {forkReadme} from './readme.ts';
@@ -735,6 +741,31 @@ describe('sample-forks sync: a fork (#3971)', () => {
       {step: 'commit the merge', detail: 'fatal: the stand-in refuses commit'},
       {step: 'commit the README', detail: 'fatal: the stand-in refuses commit'},
     ]);
+  });
+
+  it("runs git in the environment it builds, so that the App's id and key in the step's own environment never reach it", async () => {
+    goSample();
+    const record = path.join(server.folder, 'git-environment');
+    process.env.SAMPLE_SYNC_APP_ID = APP_ID;
+    process.env.SAMPLE_SYNC_PRIVATE_KEY = PRIVATE_KEY;
+    try {
+      await withStandInGit(`env >>'${record}'`, () =>
+        syncFork(contextFor([200, {merge_type: 'none'}]), 'go'),
+      );
+    } finally {
+      delete process.env.SAMPLE_SYNC_APP_ID;
+      delete process.env.SAMPLE_SYNC_PRIVATE_KEY;
+    }
+    const recorded = readFileSync(record, 'utf8');
+    deepStrictEqual(
+      {
+        built: recorded.includes('GIT_CONFIG_NOSYSTEM=1\n'),
+        appId: recorded.includes('SAMPLE_SYNC_APP_ID'),
+        privateKey: recorded.includes('SAMPLE_SYNC_PRIVATE_KEY'),
+        keyLine: recorded.includes(PRIVATE_KEY.split('\n')[3] ?? ''),
+      },
+      {built: true, appId: false, privateKey: false, keyLine: false},
+    );
   });
 });
 
