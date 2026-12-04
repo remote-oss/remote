@@ -5,7 +5,7 @@
  *
  *     node tools/proxy-ask-relay.ts <port>
  *
- * The console is `CONOUT$` and `CONIN$`; `PROXY_ASK_OUTPUT` and `PROXY_ASK_INPUT` name other files for the rows that run
+ * The console is `\\.\CONOUT$` and `\\.\CONIN$` (Node opens the bare names as files of the working folder); `PROXY_ASK_OUTPUT` and `PROXY_ASK_INPUT` name other files for the rows that run
  * it where there is no console.
  */
 
@@ -33,8 +33,11 @@ export function askLine(input: number, output: number): string {
 
 /** Asks on the console, then relays the standard input and output of the process to `127.0.0.1:port`. */
 function relay(port: number): void {
-  const output = openSync(process.env.PROXY_ASK_OUTPUT ?? 'CONOUT$', 'w');
-  const input = openSync(process.env.PROXY_ASK_INPUT ?? 'CONIN$', 'r');
+  const output = openSync(
+    process.env.PROXY_ASK_OUTPUT ?? '\\\\.\\CONOUT$',
+    'w',
+  );
+  const input = openSync(process.env.PROXY_ASK_INPUT ?? '\\\\.\\CONIN$', 'r');
   askLine(input, output);
   closeSync(input);
   closeSync(output);
