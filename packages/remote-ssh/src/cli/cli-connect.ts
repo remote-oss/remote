@@ -486,7 +486,6 @@ export async function connectOverCli(
     await abandon();
     return {kind: 'fallback', cause: 'no local port for the bridge'};
   }
-  context.onWindowPortOpen();
   if (resolving) {
     await showDownload(context, control);
     const served = await bridge.firstServe();
@@ -497,6 +496,7 @@ export async function connectOverCli(
     }
     context.onServerPhase({kind: 'settingUpTunnel'});
   }
+  context.onWindowPortOpen();
   let released = false;
   function giveBack(): void {
     lease.release();
