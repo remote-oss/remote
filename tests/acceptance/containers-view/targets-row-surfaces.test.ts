@@ -31,6 +31,7 @@ import {
   rowMenuAction,
   terminalText,
   titleAction,
+  rowTooltip,
 } from '../windows/renderer.ts';
 import {VIEW} from '../windows/dev-containers-view.ts';
 import {
@@ -238,7 +239,12 @@ describe('Show Details, Inspect and Show Container Log from a row (card containe
       entry => entry.label === 'rs-menu-running',
     );
     deepStrictEqual(
-      [menus, running?.icon, running?.ariaLabel],
+      [
+        menus,
+        running?.icon,
+        running?.ariaLabel,
+        await rowTooltip('local', VIEW, 'rs-menu-running'),
+      ],
       [
         [
           [
@@ -261,7 +267,8 @@ describe('Show Details, Inspect and Show Container Log from a row (card containe
           ],
         ],
         'vm-running',
-        `rs-menu-running (${runScopedName('rs-menu-running')}) Running, has actions`,
+        `rs-menu-running ${runScopedName('rs-menu-running')}, has actions`,
+        `rs-menu-running (${runScopedName('rs-menu-running')}) Running`,
       ],
     );
   });
@@ -273,16 +280,19 @@ describe('Show Details, Inspect and Show Container Log from a row (card containe
     });
     try {
       await viewed(base);
-      const rows = await rowsWhen('local', each =>
-        (each.find(entry => entry.label === base)?.ariaLabel ?? '').includes(
-          ' Restarting ',
-        ),
+      const rows = await rowsWhen(
+        'local',
+        each => each.find(entry => entry.label === base)?.icon === 'vm-outline',
       );
       const found = rows.find(entry => entry.label === base);
       const menu = (await rowContextMenu('local', VIEW, base)).filter(
         item => item !== '',
       );
-      const tooltip = found?.ariaLabel ?? '';
+      // The row of a container that keeps restarting is rebuilt by the events, which takes the hover away: it is asked again.
+      let tooltip = '';
+      for (let attempt = 0; attempt < 6 && tooltip === ''; attempt += 1) {
+        tooltip = await rowTooltip('local', VIEW, base);
+      }
       deepStrictEqual(
         [
           found?.icon,
@@ -320,6 +330,7 @@ describe('Show Details, Inspect and Show Container Log from a row (card containe
       const before = (await rowDetails('local', VIEW))?.find(
         entry => entry.label === base,
       );
+      const beforeTooltip = await rowTooltip('local', VIEW, base);
       async function cleaned(label: string): Promise<string[]> {
         return (await rowContextMenu('local', VIEW, label)).filter(
           item => item !== '',
@@ -390,6 +401,7 @@ describe('Show Details, Inspect and Show Container Log from a row (card containe
       const withoutMenu = await cleaned(base);
       const rowsAfterMove = await rowDetails('local', VIEW);
       const afterMove = rowsAfterMove?.find(entry => entry.label === base);
+      const afterTooltip = await rowTooltip('local', VIEW, base);
       renameSync(away, folder);
       movedAway = false;
       await titleAction('local', VIEW, 'Refresh');
@@ -429,8 +441,7 @@ describe('Show Details, Inspect and Show Container Log from a row (card containe
             afterMove?.description === before?.description,
             afterMove?.icon,
             afterMove?.icon === before?.icon,
-            tooltipState(afterMove?.ariaLabel ?? '') ===
-              tooltipState(before?.ariaLabel ?? ''),
+            tooltipState(afterTooltip) === tooltipState(beforeTooltip),
           ],
           [
             groupOf(rowsAfterMove ?? [], base),

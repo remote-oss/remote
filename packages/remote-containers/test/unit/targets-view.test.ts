@@ -855,6 +855,16 @@ describe('the Dev Containers view (card containers-30)', () => {
     deepStrictEqual([subscribed, scene.pathSubscriptions], [1, 0]);
   });
 
+  it('F-0901 AC-6 (c3769-tooltip): a row’s tooltip is shown as a markdown text of the same words, and a header has none', () => {
+    deepStrictEqual(
+      [
+        specOf(rowOf({})).tooltipAsText,
+        specOf(groupOf('Group x')).tooltipAsText,
+      ],
+      [true, undefined],
+    );
+  });
+
   it('F-0901 3.3, BR-13: a header is expanded and bare, and a row carries its id, texts and token string, and is expanded only with children under it', () => {
     const child = rowOf({id: 'child'});
     deepStrictEqual(
@@ -878,6 +888,7 @@ describe('the Dev Containers view (card containers-30)', () => {
           label: 'Label',
           description: 'name',
           tooltip: 'Label (name) Running',
+          tooltipAsText: true,
           contextValue: 'container dev running',
           expanded: false,
           icon: {kind: 'theme', id: 'vm-running'},
