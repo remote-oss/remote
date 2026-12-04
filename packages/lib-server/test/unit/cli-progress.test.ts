@@ -2,7 +2,9 @@ import {deepStrictEqual} from 'node:assert';
 import {
   cliServerFolderOf,
   s045EventOf,
+  s045EventOfPhase,
 } from '../../src/cli-control/progress.ts';
+import type {TransferPhase} from '../../src/transfer/transfer.ts';
 
 describe('the install progress from the CLI serverlog lines', () => {
   it('F-2103 5.0 step 6: the download line shows the progress', () => {
@@ -127,5 +129,56 @@ describe("the CLI's server folder", () => {
         '/home/u/.vscodium-server/cli/servers/Insiders-c1',
       ],
     );
+  });
+});
+
+describe('the install progress from the stages of our own transfer (card #4013)', () => {
+  it('F-2403 AC-3: the host’s download shows the progress', () => {
+    deepStrictEqual(s045EventOfPhase({kind: 'downloading'}), {kind: 'show'});
+  });
+
+  it('F-2403 AC-25: the client’s download shows the progress', () => {
+    deepStrictEqual(s045EventOfPhase({kind: 'downloadingLocally'}), {
+      kind: 'show',
+    });
+  });
+
+  it('F-2403 AC-3: a download percentage moves the progress', () => {
+    deepStrictEqual(
+      s045EventOfPhase({kind: 'progress', step: 'download', percent: 42}),
+      {kind: 'percent', value: 42},
+    );
+  });
+
+  it('F-2403 AC-4: the copy of the client’s archive keeps the progress', () => {
+    deepStrictEqual(s045EventOfPhase({kind: 'copying'}), {kind: 'hold'});
+  });
+
+  it('F-2403 AC-4: the install keeps the progress', () => {
+    deepStrictEqual(s045EventOfPhase({kind: 'installing'}), {kind: 'hold'});
+  });
+
+  it('F-2403 AC-4: the unpack keeps the progress, whatever its percentage', () => {
+    deepStrictEqual(
+      s045EventOfPhase({kind: 'progress', step: 'unpack', percent: 40}),
+      {kind: 'hold'},
+    );
+  });
+
+  it('F-2403 AC-3, AC-4: the stages of a whole install of the host’s own download give show, the percentages, then hold', () => {
+    const phases: TransferPhase[] = [
+      {kind: 'downloading'},
+      {kind: 'progress', step: 'download', percent: 5},
+      {kind: 'progress', step: 'download', percent: 100},
+      {kind: 'installing'},
+      {kind: 'progress', step: 'unpack', percent: 50},
+    ];
+    deepStrictEqual(phases.map(s045EventOfPhase), [
+      {kind: 'show'},
+      {kind: 'percent', value: 5},
+      {kind: 'percent', value: 100},
+      {kind: 'hold'},
+      {kind: 'hold'},
+    ]);
   });
 });
