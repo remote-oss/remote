@@ -104,6 +104,30 @@ function gitStandIn(
   };
 }
 
+/**
+ * pwsh that loads windows.ps1's own codes and its Invoke-Launches from the parsed script ($env:PROBE_SCRIPT), with
+ * stand-ins for the console and for pnpm, whose code is each of $env:PROBE_COUNTS in turn, and prints the codes by name
+ * and the task's code for each count, as JSON.
+ */
+const SCRIPT_PROBE = [
+  'Set-StrictMode -Version 2.0',
+  '$tree = [Management.Automation.Language.Parser]::ParseFile($env:PROBE_SCRIPT, [ref]$null, [ref]$null)',
+  '$codes = [ordered]@{}',
+  'foreach ($statement in $tree.EndBlock.Statements) {',
+  "  if ($statement -is [Management.Automation.Language.AssignmentStatementAst] -and $statement.Left.ToString() -cmatch '^\\$([A-Z_]+)$') {",
+  '    $codes[$Matches[1]] = [int]$statement.Right.ToString()',
+  '    Set-Variable -Name $Matches[1] -Value $codes[$Matches[1]] -Scope Global',
+  '  }',
+  '}',
+  "$launches = $tree.Find({param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Invoke-Launches'}, $true)",
+  '. ([ScriptBlock]::Create($launches.Extent.Text))',
+  'function Add-Console([string]$Text) {}',
+  'function Invoke-Logged([string]$Program, [string[]]$Arguments) { $global:StandInCode }',
+  "$Launches = 'local'",
+  "$ends = @(foreach ($count in $env:PROBE_COUNTS -split ',') { $global:StandInCode = [int]$count; Invoke-Launches })",
+  'ConvertTo-Json -Compress -InputObject @{codes = $codes; ends = $ends}',
+].join('\n');
+
 /** A runner launch of the local suite with `fields` added. */
 function launchWith(fields: Partial<Launch>): Launch {
   return {label: 'probe', runner: 'runner', suite: 'suite-local', ...fields};
@@ -425,10 +449,13 @@ describe('remote-target (#3899)', () => {
       );
     });
 
-    it("gives the launches' exit code, and the target's own codes and a lost session each a line", () => {
+    it("passes 0 on, and gives the target's own codes and a lost session each a line", () => {
       deepStrictEqual([0, 1, 255, null, 65, 75, 124, 126].map(endOf), [
         {code: 0},
-        {code: 1},
+        {
+          code: 1,
+          line: "the launches failed, or the target's task failed before they ended",
+        },
         {
           code: EXIT_CODES.connectionLost,
           line: 'the SSH session was lost before the target ended the run',
@@ -442,6 +469,61 @@ describe('remote-target (#3899)', () => {
         {code: 124, line: 'the run passed its minutes'},
         {code: 126, line: "the target's task ended with no exit file"},
       ]);
+    });
+  });
+
+  describe("the target's script, in pwsh", function () {
+    this.timeout(60_000);
+
+    /** The launches' codes the probe gives the stand-in pnpm: a pass, then counts of failures. */
+    const COUNTS = [0, 1, 2, 3, ...Object.values(EXIT_CODES), 255, 256];
+    let probe: {codes: Record<string, number>; ends: number[]};
+
+    before(() => {
+      const outcome = spawnSync(
+        'pwsh',
+        ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', SCRIPT_PROBE],
+        {
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            PROBE_SCRIPT: path.join(
+              REPOSITORY_ROOT,
+              'tools',
+              'remote-target',
+              'windows.ps1',
+            ),
+            PROBE_COUNTS: COUNTS.join(','),
+          },
+        },
+      );
+      probe = JSON.parse(outcome.stdout) as typeof probe;
+    });
+
+    it("has the command's codes as its own", () => {
+      deepStrictEqual(probe.codes, {
+        LAUNCHES_FAILED: EXIT_CODES.launchesFailed,
+        REFUSED: EXIT_CODES.targetRefused,
+        BUSY: EXIT_CODES.busy,
+        TIMED_OUT: EXIT_CODES.timedOut,
+        NO_EXIT_FILE: EXIT_CODES.noExitFile,
+      });
+    });
+
+    it('ends the task with 0 when the launches passed', () => {
+      strictEqual(probe.ends[0], 0);
+    });
+
+    it("ends the task with one code for any count of failed launches, a code none of the command's others take", () => {
+      deepStrictEqual(
+        {
+          ends: [...new Set(probe.ends.slice(1))],
+          others: Object.entries(EXIT_CODES)
+            .filter(([name]) => name !== 'launchesFailed')
+            .filter(([, code]) => code === EXIT_CODES.launchesFailed),
+        },
+        {ends: [EXIT_CODES.launchesFailed], others: []},
+      );
     });
   });
 
@@ -493,12 +575,12 @@ describe('remote-target (#3899)', () => {
     // Each row starts the command itself, which loads the launch table, as a developer's run does.
     this.timeout(60_000);
 
-    it("runs the launches on the target: the script goes over scp, the run phase over SSH, its output into the run's log, and the run's folder comes back, with the launches' exit code", () => {
-      const outcome = commandRun({STAND_IN_STATUS: '3'});
+    it("runs the launches on the target: the script goes over scp, the run phase over SSH, its output into the run's log, and the run's folder comes back, with the target's code for failed launches", () => {
+      const outcome = commandRun({STAND_IN_STATUS: '1'});
       deepStrictEqual(
         [outcome.status, outcome.calls, outcome.logLines, outcome.copied],
         [
-          3,
+          EXIT_CODES.launchesFailed,
           [
             'ssh -F <config> remote-target (if not exist remote-target\\incoming mkdir remote-target\\incoming) & query user',
             'scp -F <config> -q <repository>/tools/remote-target/windows.ps1 remote-target:remote-target/incoming/<run>.ps1',
@@ -508,8 +590,9 @@ describe('remote-target (#3899)', () => {
           [
             `remote-target: run <run> of ${MAIN_TIP} on pilot: local`,
             'the launches ran',
+            "remote-target: the launches failed, or the target's task failed before they ended",
             "remote-target: the run's folder is copied back to <runs>/pilot/aaaaaaaa-<time>/target",
-            'remote-target: exit code 3',
+            'remote-target: exit code 1',
           ],
           ['console.log'],
         ],

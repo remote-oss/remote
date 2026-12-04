@@ -8,8 +8,10 @@
 #                  engine stand-in, pnpm, the fidelity block, and the acceptance launches; its exit code goes to a file
 #   -Phase cancel  ends a run: its process tree from its pid file, its task, its distro, and its hold on run.lock
 #
-# Exit codes of its own: 65 refused, 75 another run holds run.lock, 124 the run passed its minutes, 126 the task ended
-# with no exit file. Otherwise the run phase exits with the launches' own exit code.
+# The run phase exits with 0 when the launches passed, else with one of its own codes: 1 the launches failed, or the
+# task failed before they ended; 65 refused; 75 another run holds run.lock; 124 the run passed its minutes; 126 the task
+# ended with no exit file. The launches' own code, a count of failures, is never passed on, since it could read as one
+# of these.
 param(
   [Parameter(Mandatory = $true)][ValidateSet('run', 'task', 'cancel')][string]$Phase,
   [Parameter(Mandatory = $true)][ValidatePattern('^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$')][string]$RunId,
@@ -25,6 +27,7 @@ param(
 $ErrorActionPreference = 'Continue'
 Set-StrictMode -Version 2.0
 
+$LAUNCHES_FAILED = 1
 $REFUSED = 65
 $BUSY = 75
 $TIMED_OUT = 124
@@ -457,7 +460,12 @@ function Write-Fidelity([string]$Address) {
   $video = try { @(Get-CimInstance Win32_VideoController -ErrorAction Stop | ForEach-Object { "$($_.CurrentHorizontalResolution)x$($_.CurrentVerticalResolution)" }) -join ', ' } catch { "unread ($($_.Exception.Message.Trim()))" }
   $desktop = "$($screen.Bounds.Width)x$($screen.Bounds.Height), working area $($screen.WorkingArea.Width)x$($screen.WorkingArea.Height), system DPI $systemDpi"
   $hosted = if ($screen.Bounds.Width -eq 1024 -and $screen.Bounds.Height -eq 768 -and $systemDpi -eq 96) { 'as the hosted runner' } else { 'differs from the hosted runner, 1024x768 at 96 DPI' }
-  $image = if ($ImageVersionFile -ne '' -and (Test-Path $ImageVersionFile)) { Get-PublicText ((Get-Content $ImageVersionFile | Where-Object { $_.Trim() -ne '' } | ForEach-Object { $_.Trim() }) -join ' / ') } else { 'none (no image-version file)' }
+  # the lines that name a machine or a clone stay out; the file's digest names the version
+  $image = if ($ImageVersionFile -ne '' -and (Test-Path $ImageVersionFile)) {
+    $digest = (Get-FileHash -Algorithm SHA256 -LiteralPath $ImageVersionFile).Hash.Substring(0, 12).ToLowerInvariant()
+    $lines = Get-Content $ImageVersionFile | Where-Object { $_.Trim() -ne '' -and $_ -notmatch '^\s*(image|clone):' } | ForEach-Object { $_.Trim() }
+    Get-PublicText ("sha256 $digest; " + ($lines -join ' / '))
+  } else { 'none (no image-version file)' }
   $rootfs = Join-Path $Bundle $RootfsFile
   $release = (& wsl.exe -d $DistroName --exec cat /etc/lsb-release 2>$null | Where-Object { $_ -like 'DISTRIB_DESCRIPTION=*' }) -replace '^DISTRIB_DESCRIPTION=', '' -replace '"', ''
   $packages = (& wsl.exe -d $DistroName --exec dpkg-query -W -f '${Package} ${Version}, ' docker.io containerd runc docker-buildx 2>$null) -join ''
@@ -520,11 +528,20 @@ function Start-ContainerWatch([string]$Address) {
   Start-Process powershell.exe -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$watch`""
 }
 
+# Runs the acceptance launches, and returns the task's code for them: 0 when they passed, else $LAUNCHES_FAILED.
+function Invoke-Launches {
+  Add-Console "pnpm test:acceptance:vscodium --launches $Launches"
+  $code = Invoke-Logged pnpm.cmd @('test:acceptance:vscodium', '--launches', $Launches)
+  Add-Console "the launches ended with exit code $code"
+  if ($code -eq 0) { return 0 }
+  return $LAUNCHES_FAILED
+}
+
 function Invoke-TaskPhase {
   [Console]::OutputEncoding = [Text.Encoding]::UTF8
   $self = Get-Process -Id $PID
   [IO.File]::WriteAllText($PidFile, "$PID $($self.StartTime.ToUniversalTime().ToString('o'))", $Utf8)
-  $code = 1
+  $code = $LAUNCHES_FAILED
   $standIn = $null
   $watcher = $null
   try {
@@ -618,12 +635,10 @@ function Invoke-TaskPhase {
     # the target's account serves these runs alone, so the run may empty its agent service at its start and end
     $env:REMOTE_OSS_ACCEPTANCE_EMPTY_AGENT = '1'
     $watcher = Start-ContainerWatch $address
-    Add-Console "pnpm test:acceptance:vscodium --launches $Launches"
-    $code = Invoke-Logged pnpm.cmd @('test:acceptance:vscodium', '--launches', $Launches)
-    Add-Console "the launches ended with exit code $code"
+    $code = Invoke-Launches
   } catch {
     Add-Console "failed: $($_.Exception.Message)"
-    $code = 1
+    $code = $LAUNCHES_FAILED
   } finally {
     if ($null -ne $standIn -and -not $standIn.HasExited) { Stop-Process -InputObject $standIn -ErrorAction SilentlyContinue }
     if ($null -ne $watcher -and -not $watcher.HasExited) { & taskkill.exe /pid $watcher.Id /t /f 2>&1 | Out-Null }
