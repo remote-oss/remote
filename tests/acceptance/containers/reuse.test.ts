@@ -817,9 +817,8 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
       const name = await openFolderWindow(folder);
       try {
         await reopenStarted(name);
-        const first = await waitForDialog(name, DIALOG_MILLISECONDS);
-        await answerDialog(name, 'Retry');
-        const second = await waitForDialog(name, DIALOG_MILLISECONDS);
+        const first = await waitForDialogReading(name, DIALOG_MILLISECONDS);
+        const second = await nextDialogAfter(name, 'Retry');
         deepStrictEqual(
           {
             first: dialogText(first),
@@ -1146,6 +1145,91 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
       );
     } finally {
       await removeContainers(folder);
+    }
+  });
+
+  it('F-0409 AC-34 (p34-network): an exited container whose network is gone is started and Docker refuses, the dialog is the generic one with the same container and no new one, Developer: Reload Window after the network is taken out of the configuration shows it again, and Rebuild Container builds a new container from the edited configuration', async () => {
+    const network = `c47-network-${variable('HARNESS_RUN_ID')}`;
+    await execFileAsync('docker', ['network', 'create', network]);
+    const folder = devContainerFolder('c47-network', {
+      name: 'Networked',
+      runArgs: [...runLabelArguments(), '--network', network],
+    });
+    try {
+      const containerId = await containerLeftBy(folder);
+      await execFileAsync('docker', ['stop', containerId]);
+      await execFileAsync('docker', ['network', 'rm', network]);
+      const {name, dialog} = await failedWindowOf(folder);
+      async function kept(): Promise<{containers: string[]; status: string}> {
+        return {
+          containers: await devContainersOf(folder),
+          status: (await inspectOf(containerId)).status,
+        };
+      }
+      const afterOpen = await kept();
+      writeFileSync(
+        path.join(folder, '.devcontainer', 'devcontainer.json'),
+        JSON.stringify({
+          image: variable('HARNESS_DEVCONTAINER_IMAGE'),
+          runArgs: runLabelArguments(),
+          name: 'Networked',
+        }),
+      );
+      await reloadWindow(name);
+      const reloaded = await waitForDialogReading(name, DIALOG_MILLISECONDS);
+      const afterReload = await kept();
+      await answerDialog(name, 'More Actions...');
+      const pick = await waitForQuickPick(name, 30_000);
+      await chooseQuickPickItem(name, 'Rebuild Container');
+      await connectedToContainer(name, DIALOG_MILLISECONDS);
+      const rebuilt = await devContainersOf(folder);
+      const {stdout: mode} = await execFileAsync('docker', [
+        'inspect',
+        '-f',
+        '{{.HostConfig.NetworkMode}}',
+        rebuilt[0] ?? '',
+      ]);
+      const {stdout: leftover} = await execFileAsync('docker', [
+        'ps',
+        '--all',
+        '--quiet',
+        '--filter',
+        `id=${containerId}`,
+      ]);
+      await closeWindow(name);
+      deepStrictEqual(
+        {
+          first: dialog,
+          afterOpen,
+          reloaded,
+          afterReload,
+          items: pick.items,
+          rebuiltAnew: rebuilt.length === 1 && rebuilt[0] !== containerId,
+          onTheNetwork: mode.trim() === network,
+          oldGone: leftover.trim(),
+        },
+        {
+          first: recoveryDialog(S034),
+          afterOpen: {containers: [containerId], status: 'exited'},
+          reloaded: recoveryDialog(S034),
+          afterReload: {containers: [containerId], status: 'exited'},
+          items: [
+            'Reload Window',
+            'Rebuild Container',
+            'Edit devcontainer.json Locally',
+            'Open Recent...',
+            'Open Documentation',
+          ],
+          rebuiltAnew: true,
+          onTheNetwork: false,
+          oldGone: '',
+        },
+      );
+    } finally {
+      await removeContainers(folder);
+      await execFileAsync('docker', ['network', 'rm', network]).catch(
+        () => undefined,
+      );
     }
   });
 
