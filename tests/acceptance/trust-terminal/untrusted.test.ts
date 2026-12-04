@@ -137,7 +137,7 @@ describe('the terminal mode in an untrusted folder (card coverage-82)', function
   });
 
   // The launch presets the platform, so no platform pick starts the count: it runs from the moment the trust dialog is asked.
-  it('F-2304 AC-23, AC-32 (c3866-trust-wait): a trust dialog left open ends the progress about the connect timeout plus 2 seconds after it was asked, with the indicator Disconnected from SSH, and cancelling it leaves the dialog that the connect timed out', async () => {
+  it('F-2304 AC-23 (c3866-trust-wait): a trust dialog left open ends the progress about the connect timeout plus 2 seconds after it was asked, with the indicator Disconnected from SSH, and the failure dialog names the connect timeout', async () => {
     appendScript([dismissFailure('c3866-trust-wait')]);
     try {
       await openWindow('harness', 'c3866-trust-wait');
@@ -174,6 +174,7 @@ describe('the terminal mode in an untrusted folder (card coverage-82)', function
         ).replace(/: harness$/u, ''),
         asking: (await dialogOf('c3866-trust-wait'))?.message,
       };
+      // The cancel only ends the question: the failure dialog is already in the record from the timeout, so AC-32's order is not claimed here.
       await answerDialog('c3866-trust-wait', 'Cancel');
       const failed = await failureOf('c3866-trust-wait');
       deepStrictEqual(
