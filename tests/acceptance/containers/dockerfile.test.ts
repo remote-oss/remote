@@ -253,7 +253,7 @@ describe('Dev Containers: the Dockerfile path and the lifecycle (card containers
     });
     const name = await openFolderWindow(folder);
     const running = inWindow(name, 'remote-containers.reopenInContainer');
-    await waitForDialog(name);
+    const shown = await waitForDialog(name);
     await answerDialog(name, 'Cancel');
     await running;
     let imageMade = true;
@@ -265,6 +265,7 @@ describe('Dev Containers: the Dockerfile path and the lifecycle (card containers
     const state = await windowState(name);
     deepStrictEqual(
       {
+        detail: shown.details,
         dialogGone: (await dialogOf(name)) === undefined,
         remoteName: state.remoteName,
         activeTab: state.activeTab,
@@ -272,6 +273,7 @@ describe('Dev Containers: the Dockerfile path and the lifecycle (card containers
         imageMade,
       },
       {
+        detail: `"${path.join(folder, '.devcontainer', 'Missing')}" does not exist.`,
         dialogGone: true,
         remoteName: null,
         activeTab: null,
