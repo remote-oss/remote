@@ -1231,6 +1231,8 @@ export async function rowHoverText(
   rowLabel: string,
   position?: RowPosition,
 ): Promise<string> {
+  // A window the window manager left unfocused draws no hover.
+  await focusWindow(name);
   await hoverRow(name, viewName, rowLabel, position);
   await new Promise(resolve => setTimeout(resolve, 2_000));
   const text = await evaluate<string>(
