@@ -13,7 +13,9 @@ import {
 import {INSTALL_MILLISECONDS} from '../windows/maintenance.ts';
 import {
   answerDialog,
+  dialogOf,
   notifications,
+  statusItemText,
   waitForDialog,
 } from '../windows/renderer.ts';
 
@@ -131,6 +133,57 @@ describe('the terminal mode in an untrusted folder (card coverage-82)', function
       );
     } finally {
       await closeWindow('c82-trust-wait').catch(() => undefined);
+    }
+  });
+
+  it('F-2304 AC-23, AC-32 (c3866-trust-wait): a trust dialog left open ends the progress about the connect timeout plus 2 seconds after it was asked, with the indicator Disconnected from SSH, and cancelling it leaves the dialog that the connect timed out', async () => {
+    appendScript([dismissFailure('c3866-trust-wait')]);
+    try {
+      await openWindow('harness', 'c3866-trust-wait');
+      await waitForDialog('c3866-trust-wait');
+      const asked = Date.now();
+      await waitFor(
+        'the progress to end',
+        () => recordLines('progressEnd', 'c3866-trust-wait').length > 0,
+        60_000,
+      );
+      const ended = recordLines('progressEnd', 'c3866-trust-wait')[0]?.time;
+      const seconds = ((ended ?? asked) - asked) / 1000;
+      const before = {
+        progress: (await notifications('c3866-trust-wait')).filter(text =>
+          text.startsWith('Setting up SSH Host'),
+        ),
+        indicator: await statusItemText(
+          'c3866-trust-wait',
+          'status.host',
+          'Disconnected from SSH',
+          15_000,
+        ),
+        asking: (await dialogOf('c3866-trust-wait'))?.message,
+      };
+      await answerDialog('c3866-trust-wait', 'Cancel');
+      const failed = await failureOf('c3866-trust-wait');
+      deepStrictEqual(
+        {
+          // The host harness sets ConnectTimeout 10, which the extension's setting yields to (F-2105): 10 s and the margin.
+          about: seconds >= 11 && seconds <= 14,
+          before,
+          dialog: failed?.question,
+        },
+        {
+          about: true,
+          before: {
+            progress: [],
+            indicator: 'Disconnected from SSH',
+            asking: TRUST_QUESTION,
+          },
+          dialog:
+            'Could not establish connection to "harness": Connecting with SSH timed out.',
+        },
+        `the progress ended ${String(seconds)} s after the trust dialog`,
+      );
+    } finally {
+      await closeWindow('c3866-trust-wait').catch(() => undefined);
     }
   });
 });

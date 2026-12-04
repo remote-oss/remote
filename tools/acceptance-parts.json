@@ -436,6 +436,7 @@
       "reconnect-loop.test.ts": 23,
       "command-out-of-context.test.ts": 4.1,
       "command-catalogue.test.ts": 2.6,
+      "connect-progress.test.ts": 1,
       "activation.test.ts": 0.9,
       "agent-forwarding-live.test.ts": 1.4,
       "agent-forwarding.test.ts": 5.6,
@@ -504,7 +505,8 @@
       "chat-absence.test.ts": 0.7,
       "login.test.ts": 3.4,
       "preconnect-skip.test.ts": 1,
-      "progress-details.test.ts": 1.5
+      "progress-details.test.ts": 1.5,
+      "progress-prompts.test.ts": 0.3
     },
     "terminal-odd": {"ask.test.ts": 0.3},
     "terminal-pick": {

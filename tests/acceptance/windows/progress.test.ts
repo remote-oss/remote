@@ -9,6 +9,7 @@ import {
   userSettings,
   waitFor,
 } from './harness.ts';
+import {dismissals} from './maintenance.ts';
 
 const SETTING_UP = 'Setting up SSH Host noforward';
 
@@ -131,6 +132,90 @@ describe('the progress of a connect that a refused forward ends (card coverage-2
       );
     } finally {
       await closeWindow('pg2');
+      restoreUserSettings(saved);
+    }
+  });
+
+  it('F-2304 AC-15 (c3866-escape): Escape at the password prompt fails the connect with the permission dialog and asks for no further password', async () => {
+    const saved = readUserSettings();
+    try {
+      await userSettings({
+        'remote.SSH.remotePlatform': {'password-retry': 'linux'},
+      });
+      appendScript([
+        {
+          surface: 'maskedInput',
+          match: 'Enter password',
+          answer: 'dismiss',
+          window: 'pg3',
+        },
+        ...dismissals('pg3'),
+      ]);
+      await openWindow('password-retry', 'pg3', 'harness-pwonly');
+      await waitFor(
+        'the failure dialog',
+        () => recordLines('failureDialog', 'pg3').length > 0,
+        120_000,
+      );
+      await new Promise(resolve => setTimeout(resolve, 5000));
+      deepStrictEqual(
+        [
+          recordLines('failureDialog', 'pg3').map(line => line.question),
+          recordLines('maskedInput', 'pg3').length,
+        ],
+        [
+          [
+            'Could not establish connection to "password-retry": Permission denied (password).',
+          ],
+          1,
+        ],
+      );
+    } finally {
+      await closeWindow('pg3');
+      restoreUserSettings(saved);
+    }
+  });
+
+  it('F-2304 AC-21 (c3866-timeout): to an address that is never routed with a connect timeout of 15 s the progress runs about 15 s and the dialog ends with The connection timed out.', async () => {
+    const saved = readUserSettings();
+    try {
+      await userSettings({'remote.SSH.connectTimeout': 15});
+      appendScript(dismissals('pg4'));
+      await openWindow('blackhole', 'pg4');
+      await waitFor(
+        'the failure dialog',
+        () => recordLines('failureDialog', 'pg4').length > 0,
+        120_000,
+      );
+      const lines = recordLines(undefined, 'pg4');
+      const first = lines.find(line => line.surface === 'progress');
+      const end = lines.find(line => line.surface === 'progressEnd');
+      const lasted = ((end?.time ?? 0) - (first?.time ?? 0)) / 1000;
+      process.stdout.write(
+        `the progress ran ${String(lasted)} s; the lines: ${JSON.stringify(lines.map(line => [line.surface, line.question, line.time]))}\n`,
+      );
+      deepStrictEqual(
+        [
+          first?.question,
+          lines.some(
+            line =>
+              line.surface === 'progress' &&
+              line.question === 'Initializing VS Code Server',
+          ),
+          lasted >= 14 && lasted <= 18,
+          recordLines('failureDialog', 'pg4').map(line => line.question),
+        ],
+        [
+          'Setting up SSH Host blackhole',
+          true,
+          true,
+          [
+            'Could not establish connection to "blackhole": The connection timed out.',
+          ],
+        ],
+      );
+    } finally {
+      await closeWindow('pg4');
       restoreUserSettings(saved);
     }
   });

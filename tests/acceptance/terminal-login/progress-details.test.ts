@@ -74,19 +74,26 @@ describe('"details" while ssh waits for a host-key answer (card #2654)', functio
     await closeAllButLocal();
   });
 
-  it('F-2304 AC-33 (c2654-hidden): with the login terminal hidden, the panel stays hidden while the fingerprint pick waits, and "details" shows it', async () => {
+  it('F-2304 AC-33, AC-4 (c2654-hidden): with the login terminal hidden, the panel stays hidden and the progress still reads Initializing VS Code Server while the fingerprint pick waits, and "details" shows it', async () => {
     const name = 'c2654-hidden';
     await openAsking(name, false);
     await waitForQuickPick(name, 90_000);
     const waiting = {
       panel: await panelShown(name),
       pick: (await quickPickOf(name))?.items,
+      initializing: (await notifications(name)).some(text =>
+        text.includes('Initializing VS Code Server'),
+      ),
     };
     await clickToastLink(name, PROGRESS, 'details');
     await waitFor('the panel after "details"', () => panelShown(name), 30_000);
     await pressEscape(name);
     await closeWindow(name).catch(() => undefined);
-    deepStrictEqual(waiting, {panel: false, pick: ['Continue', 'Cancel']});
+    deepStrictEqual(waiting, {
+      panel: false,
+      pick: ['Continue', 'Cancel'],
+      initializing: true,
+    });
   });
 
   it('F-2304 AC-12 (c2654-terminal): with the login terminal shown, "details" reveals it focused with ssh’s question, and the answer typed there lets the connect go on to installing the server', async () => {
