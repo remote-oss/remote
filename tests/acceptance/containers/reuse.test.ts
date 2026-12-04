@@ -1268,7 +1268,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
           name: 'Networked',
         },
         detail: S034,
-        refusal: /network/i,
+        refusal: /network \S+ not found/i,
         rebuiltFact: async rebuilt => {
           const {stdout} = await execFileAsync('docker', [
             'inspect',
