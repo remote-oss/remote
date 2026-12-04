@@ -96,5 +96,8 @@
   "commands.attachToK8sContainerFromViewlet.title": "Attach Visual Studio Code",
   "commands.openRepositoryFromRemoteHubWithEditSession.title": "Clone Repository in a Container Volume",
   "commands.openRepositoryFromGitWithEditSession.title": "Clone Repository in a Container Volume",
-  "continueEditSession.qualifiedName": "Continue Working in Container Volume"
+  "continueEditSession.qualifiedName": "Continue Working in Container Volume",
+  "commands.attachToContainerInCurrentWindow.title": "Attach in Current Window",
+  "commands.attachToContainerInNewWindow.title": "Attach in New Window",
+  "commands.removeRecentFolder.title": "Remove Recent Folder"
 }

@@ -264,4 +264,18 @@ describe('the files a configuration is watched with (card containers-141)', () =
       ['sub/Df.dev', 'Df.app', '../Df.root'],
     );
   });
+
+  it('F-0303 AC-27: on Windows the service’s Dockerfile is still named with `/`, the way S083 shows it', () => {
+    const configFile = 'C:\\w\\.devcontainer\\devcontainer.json';
+    deepStrictEqual(
+      [
+        'C:\\w\\.devcontainer\\sub\\Df.dev',
+        'C:\\w\\.devcontainer\\Df.app',
+        'C:\\w\\Df.root',
+      ].map(
+        file => [...watchedFilesOf({}, configFile, file, path.win32).keys()][1],
+      ),
+      ['sub/Df.dev', 'Df.app', '../Df.root'],
+    );
+  });
 });

@@ -12,6 +12,7 @@ import subprocess
 import time
 
 import caselib
+import caserules
 import normalize
 import redact
 
@@ -187,6 +188,12 @@ class Session:
         self.user_settings = None  # the run's reader of its slot profile's settings.json (record sets it), else None
         self.client_listeners = None   # the run's reader of its window's listeners (record sets it), else None
         self.setup_dialog = None   # the text of the dialog the identity's global state keeps away (record sets it), else None
+        self.link_prompt = None    # the package's answer to the editor's link prompt (caserules.link_prompt; record sets it)
+        self.link_armed = False    # whether this wait may answer it: only the wait right after a button step (record)
+        self.url_handler_error = None   # why the window's URL handler is not the recording shim, else None (record sets it)
+        self.link_answers = []     # each link prompt answered: {url, answer, why} (answer_link_prompt)
+        self.host_key_prompt = None   # the package's host-key pick (caserules.host_key_prompt; record sets it), else None
+        self.host_key_answers = []    # each host-key answer: {step, said, answer, why} (answer_host_key)
         self.urls_start = 0        # how many URLs the slot's log held when the case began (mark_urls); older ones are not its
         self.window = None
         self.log = log or (lambda *_: None)
@@ -258,6 +265,13 @@ class Session:
             if self.setup_dialog and st and any(self.setup_dialog in dialog_text(d) for d in st.get("dialogs") or []):
                 return {"ok": False, "setup": True, "polls": polls, "state": st,
                         "error": f"a dialog shows {self.setup_dialog!r}: the identity's global state did not take"}
+            if self.link_armed and st:
+                answered = self.answer_link_prompt(st)
+                if answered and answered.get("setup"):
+                    return {"ok": False, "setup": True, "polls": polls, "state": st, "error": answered["error"]}
+                if answered:   # the prompt is gone: read the screen again at once
+                    last, since = None, time.time()
+                    continue
             snap = json.dumps(screen_only(st), sort_keys=True) if st else None
             if snap != last:
                 last, since = snap, time.time()
@@ -276,6 +290,47 @@ class Session:
                 return {"ok": False, "error": f"wait timed out after {timeout}s: " + json.dumps(conds)[:300],
                         "polls": polls, "conditions": detail, "state": st}
             time.sleep(1.0)
+
+    def answer_link_prompt(self, st):
+        """The package's answer to the editor's prompt before it opens one of the package's own links (LINK_PROMPT):
+        when the state's only dialog has exactly its message, one of its links as the detail and its answer among the
+        buttons, presses that button once and records it; anything else is left to the case. A window whose URL handler
+        is not the recording shim gets no answer: {setup, error}."""
+        p, dialogs = self.link_prompt, st.get("dialogs") or []
+        if len(dialogs) != 1 or not isinstance(dialogs[0], dict):
+            return None
+        d = dialogs[0]
+        if d.get("message") != p["message"] or d.get("detail") not in p["urls"] or p["answer"] not in (d.get("buttons") or []):
+            return None
+        self.link_armed = False
+        why = self.url_handler_error() if self.url_handler_error else "the run did not say which URL handler it has"
+        if why:
+            return {"setup": True, "error": f"the editor asks before opening {d['detail']}: not answered, as {why}"}
+        res = self.act("button", p["answer"])
+        self.link_answers.append({"url": d["detail"], "answer": p["answer"], "why": p["why"],
+                                  **({} if res.get("ok") else {"error": str(res.get("error"))[:300]})})
+        return {"answered": bool(res.get("ok"))}
+
+    def host_key_pick_shown(self):
+        """Whether the screen shows the package's host-key pick (HOST_KEY_PROMPT) for the run's own host and
+        fingerprint: its exact title with them filled in, its placeholder, and its two answers as the only items."""
+        p = self.host_key_prompt
+        q = (self.state() or {}).get("quickInput") or {}
+        if not p or not q.get("visible"):
+            return False
+        title = caselib.subst(p["pick"]["title"], self.ph)
+        if q.get("title") != title:   # before reading the items: most quick inputs are not the pick
+            return False
+        items = self.lab("items", "400", timeout=120)
+        return bool(items.get("ok")) and caserules.is_host_key_pick(p, dict(q, items=items.get("items")), title)
+
+    def answer_host_key(self, step, said, answer):
+        """Chooses `answer` on the host-key pick for what the case's step `said` to the reference's box, and records
+        it."""
+        res = self.act("pick", answer)
+        self.host_key_answers.append({"step": step, "said": said, "answer": answer, "why": self.host_key_prompt["why"],
+                                      **({} if res.get("ok") else {"error": str(res.get("error"))[:300]})})
+        return res
 
     def _lab_env(self):
         env = dict(BASE_ENV, LAB_SLOT=str(self.slot), LAB_JSON="1")

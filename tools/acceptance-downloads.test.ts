@@ -8,6 +8,7 @@ import {
 import {spawnSync} from 'node:child_process';
 import {createHash, X509Certificate} from 'node:crypto';
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -711,7 +712,7 @@ describe('startPinnedHost', () => {
     writeFileSync(path.join(folder, 'archive.tar.gz'), 'the archive');
     const logFile = path.join(folder, 'requests.log');
     const host = await startPinnedHost({
-      address: '127.0.0.1',
+      addresses: ['127.0.0.1'],
       port: 0,
       archives: {'/a/b': path.join(folder, 'archive.tar.gz')},
       logFile,
@@ -776,15 +777,51 @@ describe('startPinnedHost', () => {
     deepStrictEqual(logged, ['GET /a/b row', 'POST /x row']);
   });
 
-  it('#3767: an address it cannot listen on fails the start', async () => {
+  it('#3785: every address serves on the one port the first takes', async () => {
+    writeFileSync(path.join(folder, 'archive.tar.gz'), 'the archive');
+    const host = await startPinnedHost({
+      addresses: ['127.0.0.1', '127.0.0.2'],
+      port: 0,
+      archives: {'/a/b': path.join(folder, 'archive.tar.gz')},
+      logFile: path.join(folder, 'log'),
+    });
+    try {
+      const bodies: string[] = [];
+      for (const address of ['127.0.0.1', '127.0.0.2']) {
+        const response = await fetch(
+          `http://${address}:${String(host.port)}/a/b`,
+        );
+        bodies.push(await response.text());
+      }
+      deepStrictEqual(bodies, ['the archive', 'the archive']);
+    } finally {
+      await host.stop();
+    }
+  });
+
+  it('#3767, #3785: an address it cannot listen on fails the start and leaves the others closed', async () => {
+    const taken = await startPinnedHost({
+      addresses: ['127.0.0.1'],
+      port: 0,
+      archives: {},
+      logFile: path.join(folder, 'log'),
+    });
+    await taken.stop();
     await rejects(
       startPinnedHost({
-        address: '192.0.2.1',
-        port: 0,
+        addresses: ['127.0.0.1', '192.0.2.1'],
+        port: taken.port,
         archives: {},
         logFile: path.join(folder, 'log'),
       }),
     );
+    const again = await startPinnedHost({
+      addresses: ['127.0.0.1'],
+      port: taken.port,
+      archives: {},
+      logFile: path.join(folder, 'log'),
+    });
+    await again.stop();
   });
 });
 
@@ -1256,6 +1293,7 @@ function armServerArchives(): {
 async function servedCliOf(
   pins: Record<string, PinnedCliArchive> | undefined,
   platforms: readonly string[],
+  archivesFolder?: string,
 ): Promise<{served: string[]; cliAsked: string[]}> {
   const {root, runFolder} = temporaryRun();
   const cliAsked: string[] = [];
@@ -1281,6 +1319,7 @@ async function servedCliOf(
               cliAsked.push(address);
               return Promise.resolve(Buffer.from('cli'));
             },
+            archivesFolder,
           },
       process.platform,
       true,
@@ -1422,6 +1461,41 @@ describe('the download host in the run', () => {
         cliAsked: [
           'https://api.github.com/repos/remote-oss/cli-archives/releases/assets/42',
         ],
+      },
+    );
+  });
+
+  it('#3900: a run given a folder of pinned archives serves the platform its archive, copied from the folder, and asks for no download', function () {
+    if (process.platform === 'win32') {
+      this.skip();
+    }
+    const folder = mkdtempSync(path.join(tmpdir(), 'cli-archives-dir-'));
+    writeFileSync(path.join(folder, 'cli-linux-arm64.tar.gz'), 'cli', {
+      mode: 0o444,
+    });
+    chmodSync(folder, 0o555);
+    return servedCliOf(
+      {
+        'linux-arm64': {
+          assetId: 42,
+          sha256: createHash('sha256').update('cli').digest('hex'),
+        },
+      },
+      ['linux-arm64', 'alpine-arm64'],
+      folder,
+    ).then(
+      outcome => {
+        chmodSync(folder, 0o755);
+        rmSync(folder, {recursive: true, force: true});
+        deepStrictEqual(outcome, {
+          served: ['cli', STAND_IN_CLI_SCRIPT],
+          cliAsked: [],
+        });
+      },
+      (caught: unknown) => {
+        chmodSync(folder, 0o755);
+        rmSync(folder, {recursive: true, force: true});
+        throw caught;
       },
     );
   });
