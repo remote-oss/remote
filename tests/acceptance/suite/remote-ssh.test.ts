@@ -662,6 +662,54 @@ describe('Remote - SSH, activated in the editor', () => {
     }
   });
 
+  it('F-2203 AC-15 (c119-help): picking Help opens the documentation page about SSH configuration files, and no Microsoft address', async () => {
+    const userFile = path.join(homedir(), '.ssh', 'config');
+    rmSync(path.dirname(userFile), {recursive: true, force: true});
+    const script = scriptFor([
+      {
+        surface: 'filePick',
+        match: 'SSH configuration file',
+        answer: {label: 'Help'},
+      },
+    ]);
+    const opened: string[] = [];
+    const environment = vscode.env as unknown as {
+      openExternal(uri: vscode.Uri): Promise<boolean>;
+    };
+    function recordOpen(uri: vscode.Uri): Promise<boolean> {
+      opened.push(uri.toString());
+      return Promise.resolve(true);
+    }
+    const original = environment.openExternal.bind(environment);
+    environment.openExternal = recordOpen;
+    await configFileSetting('');
+    try {
+      await vscode.commands.executeCommand('opensshremotes.openConfigFile');
+      await waitUntil(
+        () => opened.length > 0,
+        'the Help row to open the documentation page',
+        10_000,
+      );
+      deepStrictEqual(
+        [
+          opened,
+          existsSync(userFile),
+          script.record().filter(line => line.surface === 'notice').length,
+        ],
+        [
+          [
+            'https://github.com/remote-oss/remote/blob/main/docs/remote-ssh/ssh-config.md',
+          ],
+          false,
+          0,
+        ],
+      );
+    } finally {
+      environment.openExternal = original;
+      await configFileSetting(HARNESS_CONFIG);
+    }
+  });
+
   it('F-2203 AC-16 (c119-escape): Escape in the picker creates nothing and opens nothing', async () => {
     const sshFolder = path.join(homedir(), '.ssh');
     const userFile = path.join(sshFolder, 'config');
@@ -1081,6 +1129,53 @@ describe('Remote - SSH, activated in the editor', () => {
       );
     } finally {
       await configFileSetting(HARNESS_CONFIG);
+    }
+  });
+
+  it('F-2203 AC-33 (c119-system-create): the missing system file is created 0644, opens with the template dirty, and stays 0 bytes on disk', async () => {
+    const systemFile = '/etc/ssh/ssh_config';
+    const hadFile = existsSync(systemFile);
+    const backup = hadFile ? readFileSync(systemFile) : undefined;
+    const mode = hadFile ? statSync(systemFile).mode : undefined;
+    if (hadFile) {
+      rmSync(systemFile);
+    }
+    scriptFor([
+      {
+        surface: 'filePick',
+        match: 'SSH configuration file',
+        answer: {label: systemFile},
+      },
+    ]);
+    await configFileSetting('');
+    try {
+      await vscode.commands.executeCommand('opensshremotes.openConfigFile');
+      const editor = vscode.window.activeTextEditor;
+      await waitUntil(
+        () => (editor?.document.getText() ?? '') === TEMPLATE,
+        'the template to be inserted',
+        30_000,
+      );
+      deepStrictEqual(
+        [
+          existsSync(systemFile),
+          statSync(systemFile).mode & 0o777,
+          statSync(systemFile).size,
+          editor?.document.uri.fsPath,
+          editor?.document.isDirty,
+          editor?.document.getText(),
+        ],
+        [true, 0o644, 0, systemFile, true, TEMPLATE],
+      );
+    } finally {
+      await configFileSetting(HARNESS_CONFIG);
+      rmSync(systemFile, {force: true});
+      if (backup !== undefined) {
+        writeFileSync(systemFile, backup);
+        if (mode !== undefined) {
+          chmodSync(systemFile, mode);
+        }
+      }
     }
   });
 
