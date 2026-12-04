@@ -1,5 +1,14 @@
 import {deepStrictEqual} from 'node:assert';
-import {completeLines, withLogTail} from './harness.ts';
+import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {
+  AgentStoppedError,
+  completeLines,
+  readUnlessStopped,
+  stoppedWindowLogs,
+  withLogTail,
+} from './harness.ts';
 
 describe('withLogTail', () => {
   it('tooling-90: a message with no log lines is the message', () => {
@@ -113,6 +122,102 @@ describe('completeLines (card #2650)', () => {
         completeLines(''),
       ],
       [[{event: 'state'}], [{event: 'state'}, {event: 'report'}], [], []],
+    );
+  });
+});
+
+describe('readUnlessStopped (card #4047)', () => {
+  /** What one read of a stand-in window gives: the outcome, and the lines said. */
+  async function asked(
+    readOnce: () => Promise<unknown>,
+    stopped: (over: () => boolean) => Promise<void>,
+  ): Promise<{outcome: {found: unknown} | undefined; said: string[]}> {
+    const said: string[] = [];
+    const outcome = await readUnlessStopped({
+      window: 'local',
+      key: 'remote.SSH.serverDownloadUrlTemplate',
+      lastWritten: 'remote.SSH.localServerDownload',
+      readOnce,
+      stopped,
+      logs: () => 'the logs',
+      report: line => said.push(line),
+    });
+    return {outcome, said};
+  }
+
+  it('#4047: a window that stopped under the ask gives no value and is said, with the window, the setting read and the last one written', async () => {
+    deepStrictEqual(
+      await asked(
+        () => Promise.reject(new AgentStoppedError('window local stopped')),
+        () => new Promise(() => undefined),
+      ),
+      {
+        outcome: undefined,
+        said: [
+          'window local stopped before it answered the read of remote.SSH.serverDownloadUrlTemplate; the last setting written before it: remote.SSH.localServerDownload; asking the window that is open next; the logs\n',
+        ],
+      },
+    );
+  });
+
+  it('#4047: a window that stops while its ask is never taken gives no value and is said once', async () => {
+    deepStrictEqual(
+      (
+        await asked(
+          () => new Promise(() => undefined),
+          () => Promise.resolve(),
+        )
+      ).said.length,
+      1,
+    );
+  });
+
+  it('#4047: a window that answers gives its value and says nothing', async () => {
+    deepStrictEqual(
+      await asked(
+        () => Promise.resolve('off'),
+        async over => {
+          while (!over()) {
+            await new Promise(resolve => setTimeout(resolve, 5));
+          }
+        },
+      ),
+      {outcome: {found: 'off'}, said: []},
+    );
+  });
+});
+
+describe('stoppedWindowLogs (card #4047)', () => {
+  let folder: string;
+  beforeEach(() => {
+    folder = mkdtempSync(path.join(tmpdir(), 'stopped-window-logs-'));
+  });
+  afterEach(() => {
+    rmSync(folder, {recursive: true, force: true});
+  });
+
+  it('#4047: the tails of the extension host log and the main log hold the lines since the write and no earlier one, a long unbroken run redacted', () => {
+    const exthost = path.join(folder, 'exthost.log');
+    const main = path.join(folder, 'main.log');
+    writeFileSync(
+      exthost,
+      '2026-12-04 05:48:40.000 [info] before the write\n2026-12-04 05:48:42.358 [info] deactivating extension abcdefghijklmnopqrstuvwxyz0123456789\n',
+    );
+    writeFileSync(main, '2026-12-04 05:48:43.000 [error] host exited\n');
+    deepStrictEqual(
+      stoppedWindowLogs(
+        exthost,
+        main,
+        new Date('2026-12-04 05:48:41.000').getTime(),
+      ),
+      'extension host log since the write: 2026-12-04 05:48:42.358 [info] deactivating extension [redacted]; main log since the write: 2026-12-04 05:48:43.000 [error] host exited',
+    );
+  });
+
+  it('#4047: a log that is not there is told as not readable', () => {
+    deepStrictEqual(
+      stoppedWindowLogs(path.join(folder, 'none.log'), undefined, 0),
+      'extension host log since the write: not readable; main log since the write: not readable',
     );
   });
 });
