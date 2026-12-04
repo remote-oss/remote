@@ -148,7 +148,12 @@ describe('the trust launch (card tooling-33)', function () {
     );
     const [next = ''] = openWindowNames().filter(each => !known.includes(each));
     await rememberPage(next);
-    await connectedEmpty(next, 'harness-bash', INSTALL_MILLISECONDS);
+    await connectedEmpty(
+      next,
+      'harness-bash',
+      INSTALL_MILLISECONDS,
+      'harness-bash',
+    );
     const indicator = await connectedIndicator(next);
     await new Promise(resolve => setTimeout(resolve, SETTLE_MILLISECONDS));
     deepStrictEqual(
