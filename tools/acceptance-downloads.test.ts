@@ -45,6 +45,7 @@ import {
   serverArchiveName,
   serverArchiveOf,
   startDownloadHost,
+  startPinnedHost,
   standInCliArchiveOf,
   startRunDownloads,
   updateServicePinCommand,
@@ -97,12 +98,13 @@ function getFrom(
   });
 }
 
-/** Gets `pathName` from the host over HTTP or HTTPS, trusting no certificate check. */
+/** Asks for `pathName` (by GET unless `method` says otherwise) over HTTP or HTTPS, trusting no certificate check. */
 function get(
   scheme: 'http' | 'https',
   port: number,
   pathName: string,
   agent = 'unit-row',
+  method = 'GET',
 ): Promise<Received> {
   return new Promise((resolve, reject) => {
     const send = scheme === 'http' ? httpRequest : httpsRequest;
@@ -111,6 +113,7 @@ function get(
         host: '127.0.0.1',
         port,
         path: pathName,
+        method,
         rejectUnauthorized: false,
         headers: {'user-agent': agent},
       },
@@ -687,6 +690,101 @@ describe('startDownloadHost', () => {
     } finally {
       rmSync(folder, {recursive: true, force: true});
     }
+  });
+});
+
+describe('startPinnedHost', () => {
+  let folder = '';
+
+  beforeEach(() => {
+    folder = mkdtempSync(path.join(tmpdir(), 'pinned-host-'));
+  });
+
+  afterEach(() => {
+    rmSync(folder, {recursive: true, force: true});
+  });
+
+  /** The answers of a pinned host serving `archive.tar.gz` at `/a/b` to each of `asked`, a method and a path, and its log. */
+  async function answers(
+    asked: ReadonlyArray<readonly [string, string]>,
+  ): Promise<{received: Received[]; logged: string[]}> {
+    writeFileSync(path.join(folder, 'archive.tar.gz'), 'the archive');
+    const logFile = path.join(folder, 'requests.log');
+    const host = await startPinnedHost({
+      address: '127.0.0.1',
+      port: 0,
+      archives: {'/a/b': path.join(folder, 'archive.tar.gz')},
+      logFile,
+    });
+    try {
+      const received: Received[] = [];
+      for (const [method, pathName] of asked) {
+        received.push(await get('http', host.port, pathName, 'row', method));
+      }
+      return {
+        received,
+        logged: readFileSync(logFile, 'utf8')
+          .trimEnd()
+          .split('\n')
+          .map(line => line.split(' ').slice(1).join(' ')),
+      };
+    } finally {
+      await host.stop();
+    }
+  }
+
+  it('#3767: an archive is served whole at its exact path, by GET and HEAD alike, its query ignored', async () => {
+    const {received} = await answers([
+      ['GET', '/a/b'],
+      ['HEAD', '/a/b'],
+      ['GET', '/a/b?x=1'],
+    ]);
+    deepStrictEqual(
+      received.map(answer => [
+        answer.status,
+        answer.length,
+        String(answer.body),
+      ]),
+      [
+        [200, 11, 'the archive'],
+        [200, 11, ''],
+        [200, 11, 'the archive'],
+      ],
+    );
+  });
+
+  it("#3767: any other path, a path below or above an archive's, and a method but GET or HEAD get an empty 404", async () => {
+    const {received} = await answers([
+      ['GET', '/a/c'],
+      ['GET', '/a'],
+      ['GET', '/a/b/c'],
+      ['GET', '/cut/a/b'],
+      ['GET', '/toString'],
+      ['POST', '/a/b'],
+    ]);
+    deepStrictEqual(
+      received.map(answer => [answer.status, answer.length]),
+      Array.from({length: 6}, () => [404, 0]),
+    );
+  });
+
+  it('#3767: each request gets a log line with its method, its path and its user agent', async () => {
+    const {logged} = await answers([
+      ['GET', '/a/b'],
+      ['POST', '/x'],
+    ]);
+    deepStrictEqual(logged, ['GET /a/b row', 'POST /x row']);
+  });
+
+  it('#3767: an address it cannot listen on fails the start', async () => {
+    await rejects(
+      startPinnedHost({
+        address: '192.0.2.1',
+        port: 0,
+        archives: {},
+        logFile: path.join(folder, 'log'),
+      }),
+    );
   });
 });
 

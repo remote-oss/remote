@@ -29,6 +29,7 @@ import time
 import traceback
 
 import caselib
+import caserules
 import driver
 import fixture
 import narrowing
@@ -173,6 +174,15 @@ def run_once(case, profile, slot, host, run_id, log=print, out_dir=None, counter
         return _run_once(case, profile, slot, host, run_id, log=log, out_dir=out_dir, counterparts=counterparts)
 
 
+def wait_step(sess, arg):
+    """A `wait` step. A dialog the identity's global state keeps away (remote#3767) ends it at once, as a setup error
+    of the slot: never the case's own failure."""
+    res = sess.wait(arg["until"], arg["timeout"])
+    if res.get("setup"):
+        raise provision.ProvisionError(res["error"])
+    return res
+
+
 def _run_once(case, profile, slot, host, run_id, log=print, out_dir=None, counterparts=False):
     """One provisioned run of a case. Returns the transcript, also written to <recordings>/<case-id>/ (or out_dir)."""
     t0 = time.time()
@@ -187,6 +197,7 @@ def _run_once(case, profile, slot, host, run_id, log=print, out_dir=None, counte
         sess = driver.Session(slot, host, run.ph, docker=run.docker, known_names=known, log=log, run_target=run.run_target())
         sess.user_settings = lambda keys: run.read_user_settings(keys)
         sess.client_listeners = lambda holder=None, address=None: run.client_listeners(holder, address)
+        sess.setup_dialog = (getattr(run, "global_state", None) or {}).get("dialog")
         sess.mark_urls()   # opened_urls counts from here: this case's URLs only
         run.start_window()
         run.ready(sess)
@@ -201,7 +212,7 @@ def _run_once(case, profile, slot, host, run_id, log=print, out_dir=None, counte
             if missing:
                 res = {"ok": False, "error": f"unbound {missing}: no earlier observe bound them"}
             elif verb == "wait":
-                res = sess.wait(arg["until"], arg["timeout"])
+                res = wait_step(sess, arg)
             elif verb == "observe":
                 obs = sess.observe(arg["what"])
                 tr["observations"][arg["id"]] = obs
@@ -501,6 +512,45 @@ def _renamed(case, v):
     return None
 
 
+def identity_keys_read(observations, keys):
+    """The keys of `keys` that a `user_settings` observation of `observations` (by observe id) reads, sorted."""
+    read = set()
+    for obs in observations.values():
+        seen = obs.get("user_settings") if isinstance(obs, dict) else None
+        if isinstance(seen, dict):
+            read |= set(keys) & (set(seen.get("values") or {}) | set(seen.get("absent") or []))
+    return sorted(read)
+
+
+def without_identity_keys(observations, keys):
+    """`observations` (by observe id) with `keys` taken out of every `user_settings` observation, in its values and its
+    absent list, so a run's identity settings never count as a difference; a copy, with the rest unchanged."""
+    if not keys:
+        return observations
+    out = {}
+    for oid, obs in observations.items():
+        seen = obs.get("user_settings") if isinstance(obs, dict) else None
+        if isinstance(seen, dict):
+            kept = {k: v for k, v in seen.items() if k not in ("values", "absent")}
+            if isinstance(seen.get("values"), dict):
+                kept["values"] = {k: v for k, v in seen["values"].items() if k not in keys}
+            absent = [k for k in seen.get("absent") or [] if k not in keys]
+            if absent:
+                kept["absent"] = absent
+            obs = dict(obs, user_settings=kept)
+        out[oid] = obs
+    return out
+
+
+def case_rules_refusal():
+    """Why the package's case rules stop a replay (caserules.py), or None."""
+    try:
+        caserules.load()
+    except ValueError as e:
+        return f"no comparison: case rules: {e}"[:600]
+    return None
+
+
 def replay_case(path, host, slot, result_path, log=print):
     """One run compared to the recorded expectation (suite.py)."""
     case = caselib.load_yaml(path)
@@ -526,17 +576,39 @@ def replay_case(path, host, slot, result_path, log=print):
         # a case counts only where it was recorded or confirmed: never silently on another platform
         res.update(result="not-applicable", reason=f"recorded for {', '.join(caselib.case_platforms(case)) or 'no platform'}, "
                                                    f"not {plat}")
+    elif profile and case_rules_refusal():
+        res.update(result="fail", reason=case_rules_refusal())
     elif profile:
+        rules = caserules.load()
         tr = run_once(case, profile, slot, host, new_run_id(host, slot, "p"), log=log,
                       out_dir=f"{os.path.dirname(os.path.abspath(result_path))}/transcripts",
                       counterparts=plat != (case.get("recorded") or {}).get("platform"))
         res["transcript"] = tr["_path"]
         res["observation"] = tr["normalized"]
-        if tr["failure"]:
+        # the identity's settings this run's slot got (remote#3767): recorded, and never compared
+        added = sorted((tr.get("provision") or {}).get("identity_settings") or {})
+        if added:
+            res["identity_settings"] = tr["provision"]["identity_settings"]
+            read = identity_keys_read(case.get("expect") or {}, added)
+            if read:
+                res["reads_identity_settings"] = read
+        if (tr.get("provision") or {}).get("global_state"):   # the identity's global state the slot got (remote#3767)
+            res["global_state"] = tr["provision"]["global_state"]
+        alternative = caserules.alternative(rules, case, tr["failure"], tr.get("placeholders"))
+        if alternative:   # the package's accepted alternative at the failing step: a pass, its later steps not compared
+            res.update(result="pass", alternative=alternative["verdict"], reason="alternative: " + alternative["verdict"],
+                       case_rules=[caserules.applied_record(alternative)],
+                       failed_step={k: tr["failure"].get(k) for k in ("step", "verb", "error")})
+        elif tr["failure"]:
             res.update(result="fail", reason="step failed: " + str(tr["failure"].get("error"))[:300])
         else:
             # through the case's narrowing, when it has a sound one (narrowing.py); the expect itself is never changed
-            mism = narrowing.mismatches(case, tr["normalized"], caselib.writer_digest(case), normalize.diff)
+            expect, observed = without_identity_keys(case.get("expect") or {}, added), \
+                without_identity_keys(tr["normalized"], added)
+            observed, applied = caserules.equivalences(rules, case, expect, observed)   # the package's, before comparing
+            if applied:
+                res["case_rules"] = applied
+            mism = narrowing.mismatches(dict(case, expect=expect), observed, caselib.writer_digest(case), normalize.diff)
             if case.get("flaky"):
                 res.update(result="flaky", mismatches=mism)
             else:
