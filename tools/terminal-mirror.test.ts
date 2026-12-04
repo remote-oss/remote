@@ -22,6 +22,51 @@ describe('the harness reader of the terminal mirror (card tooling-199, #2361)', 
     }
   });
 
+  it('an OSC title strips whether it ends by BEL or by ST', () => {
+    const folder = mkdtempSync(path.join(os.tmpdir(), 'mirror-'));
+    try {
+      const file = path.join(folder, 'osc.txt');
+      writeFileSync(
+        file,
+        '\u001b]0;first title\u0007refused\r\nplain \u001b]0;second title\u001b\\end\r\n',
+      );
+      deepStrictEqual(
+        [terminalMirrorText(file), terminalMirrorLines(file)],
+        ['refused\nplain end\n', ['refused', 'plain end']],
+      );
+    } finally {
+      rmSync(folder, {recursive: true, force: true});
+    }
+  });
+
+  it('an escape plus one character strips with the sequence', () => {
+    const folder = mkdtempSync(path.join(os.tmpdir(), 'mirror-'));
+    try {
+      const file = path.join(folder, 'escape.txt');
+      writeFileSync(file, '\u001bMrefused\r\n');
+      deepStrictEqual(
+        [terminalMirrorText(file), terminalMirrorLines(file)],
+        ['refused\n', ['refused']],
+      );
+    } finally {
+      rmSync(folder, {recursive: true, force: true});
+    }
+  });
+
+  it('a file ending with a newline reads without an empty last line', () => {
+    const folder = mkdtempSync(path.join(os.tmpdir(), 'mirror-'));
+    try {
+      const file = path.join(folder, 'ended.txt');
+      writeFileSync(file, 'refused\r\nplain\r\n');
+      deepStrictEqual(
+        [terminalMirrorText(file), terminalMirrorLines(file)],
+        ['refused\nplain\n', ['refused', 'plain']],
+      );
+    } finally {
+      rmSync(folder, {recursive: true, force: true});
+    }
+  });
+
   it('an empty file reads as empty text and no lines', () => {
     const folder = mkdtempSync(path.join(os.tmpdir(), 'mirror-'));
     try {
