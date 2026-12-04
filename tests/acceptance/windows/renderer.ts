@@ -1233,9 +1233,17 @@ export async function rowHoverText(
 ): Promise<string> {
   await hoverRow(name, viewName, rowLabel, position);
   await new Promise(resolve => setTimeout(resolve, 2_000));
+  // The editor keeps the hover widgets it drew before in the page, hidden and empty: the one that shows is the one read.
   const text = await evaluate<string>(
     name,
-    "document.querySelector('.monaco-hover .monaco-hover-content')?.textContent ?? ''",
+    `(() => {
+      const shown = [...document.querySelectorAll('.monaco-hover')].filter(hover => {
+        const box = hover.getBoundingClientRect();
+        const style = getComputedStyle(hover);
+        return box.width > 0 && box.height > 0 && style.visibility !== 'hidden' && style.display !== 'none';
+      });
+      return shown.at(-1)?.querySelector('.monaco-hover-content')?.textContent ?? '';
+    })()`,
   );
   await hoverRow(name, viewName, undefined);
   return text;
