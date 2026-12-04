@@ -7,7 +7,6 @@ import {
   mkdtempSync,
   readdirSync,
   rmSync,
-  existsSync,
   statSync,
   symlinkSync,
   utimesSync,
