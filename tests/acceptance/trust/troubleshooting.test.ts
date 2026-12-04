@@ -24,7 +24,10 @@ import {
   terminalText,
   waitForDialog,
 } from '../windows/renderer.ts';
-import {tableOf} from '../windows/troubleshooting-support.ts';
+import {
+  tableOf,
+  troubleshootingTabs,
+} from '../windows/troubleshooting-support.ts';
 
 /** The question of core's trust request. */
 const TRUST_QUESTION = 'Do you trust the authors of the files in this folder?';
@@ -59,6 +62,7 @@ describe('the troubleshooting terminal of an untrusted folder window (card #3869
       answer: string;
       question: string;
       buttons: string[];
+      tabs: number;
       before: string;
       table: boolean;
       dialog: unknown;
@@ -76,6 +80,7 @@ describe('the troubleshooting terminal of an untrusted folder window (card #3869
         );
         const asked = await waitForDialog(name);
         await new Promise(resolve => setTimeout(resolve, 2_000));
+        const tabs = (await troubleshootingTabs(name)).length;
         const before = (await terminalText(name)).trim();
         await answerDialog(name, answer);
         const table = await tableOf(name);
@@ -83,6 +88,7 @@ describe('the troubleshooting terminal of an untrusted folder window (card #3869
           answer,
           question: asked.message,
           buttons: [...asked.buttons].sort(),
+          tabs,
           before,
           table: table.some(line => line.includes('OfflineError')),
           dialog: await dialogOf(name),
@@ -98,6 +104,7 @@ describe('the troubleshooting terminal of an untrusted folder window (card #3869
         answer,
         question: TRUST_QUESTION,
         buttons: ['Cancel', 'Manage', 'Trust Folder & Continue'],
+        tabs: 1,
         before: '',
         table: true,
         dialog: undefined,

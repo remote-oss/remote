@@ -10,17 +10,21 @@ import {
   closeWindow,
   connectedWithin,
   connectionLog,
+  cutHostNetwork,
   inWindow,
   openWindow,
   readUserSettings,
   recordLines,
+  restoreHostNetwork,
   restoreUserSettings,
+  signal,
   terminalNames,
   userSettings,
   variable,
   waitFor,
 } from '../windows/harness.ts';
 import {hintRecords, waitForRecords} from '../windows/hint-store.ts';
+import {keepingSettings, PLATFORMS} from '../windows/tunnel-support.ts';
 import {
   closeAllButLocal,
   dismissals,
@@ -149,55 +153,65 @@ describe('the session troubleshooting terminal (card connect-136)', function () 
     }
   });
 
-  it('F-2605 AC-9 (c3869-retry): after Retry on the dialog of a failed attempt, which had its table, the new attempt fails again with a recognised issue, and exactly one troubleshooting terminal exists and it shows one table of one row', async () => {
+  it('F-2605 AC-9 (c3869-retry): after Retry on the dialog of an attempt that failed with its table, the new attempt fails again with another recognised issue, and exactly one troubleshooting terminal exists and it shows the new attempt’s table alone', async () => {
     const name = 'c3869-retry';
-    await inWindow('local', CLEAR);
-    await waitFor('an empty store', () => hintRecords().length === 0, 60_000);
-    appendScript([
-      {
-        surface: 'failureDialog',
-        match: 'Could not establish connection',
-        answer: {button: 'Retry'},
-        window: name,
-      },
-      ...dismissals(name),
-    ]);
-    await openWindow('nowhere', name);
-    try {
-      await waitFor(
-        'the failure dialog twice',
-        () => recordLines('failureDialog', name).length >= 2,
-        INSTALL_MILLISECONDS * 2,
-      );
-      const table = await tableOf(name);
-      await new Promise(resolve => setTimeout(resolve, 3_000));
-      const text = await terminalText(name);
-      await waitForRecords(
-        'both attempts with their error hints',
-        () =>
-          hintRecords().length === 2 &&
-          hintRecords().every(record =>
-            record.hints.some(hint => hint.kind === 'error'),
-          ),
-        60_000,
-      );
-      deepStrictEqual(
+    const release = 'c3869-retry-go';
+    await keepingSettings(async () => {
+      await userSettings({...PLATFORMS});
+      await inWindow('local', CLEAR);
+      await waitFor('an empty store', () => hintRecords().length === 0, 60_000);
+      // The first dialog is answered with Retry once the test lets it, so that the first table can be read and the host cut.
+      appendScript([
         {
-          tabs: (await troubleshootingTabs(name)).length,
-          headings: text
-            .split('\n')
-            .filter(line =>
-              line.includes(
-                'The following issues were detected in your most recent Remote - SSH session',
-              ),
-            ).length,
-          rows: table.filter(line => line.includes('OfflineError')).length,
+          surface: 'failureDialog',
+          match: 'Could not establish connection',
+          answer: {button: 'Retry'},
+          window: name,
+          after: release,
         },
-        {tabs: 1, headings: 1, rows: 1},
-      );
-    } finally {
-      await closeWindow(name).catch(() => undefined);
-    }
+        ...dismissals(name),
+      ]);
+      await openWindow('noforward', name);
+      try {
+        await waitFor(
+          'the first failure dialog',
+          () => recordLines('failureDialog', name).length >= 1,
+          INSTALL_MILLISECONDS,
+        );
+        const first = await tableOf(name);
+        // The second attempt cannot reach the host, so it fails with another recognised issue.
+        cutHostNetwork();
+        signal(release);
+        await waitFor(
+          'the second failure dialog',
+          () => recordLines('failureDialog', name).length >= 2,
+          INSTALL_MILLISECONDS * 2,
+        );
+        const second = await tableOf(name);
+        await new Promise(resolve => setTimeout(resolve, 3_000));
+        const text = await terminalText(name);
+        deepStrictEqual(
+          {
+            first: first.filter(line => line.includes('Disabled')).length,
+            tabs: (await troubleshootingTabs(name)).length,
+            headings: text
+              .split('\n')
+              .filter(line =>
+                line.includes(
+                  'The following issues were detected in your most recent Remote - SSH session',
+                ),
+              ).length,
+            offline: second.filter(line => line.includes('OfflineError'))
+              .length,
+            forwarding: second.filter(line => line.includes('Disabled')).length,
+          },
+          {first: 1, tabs: 1, headings: 1, offline: 1, forwarding: 0},
+        );
+      } finally {
+        restoreHostNetwork();
+        await closeWindow(name).catch(() => undefined);
+      }
+    });
   });
 
   it('F-2605 AC-15 (c136-kill): killing the terminal removes it and leaves the stored records as they were', async () => {
