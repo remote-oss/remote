@@ -56,7 +56,7 @@ describe('Explore a Volume in a window on an SSH host with Docker down (card #39
           message: '',
           details:
             'Docker returned an error. Make sure the Docker daemon is running and select an option how to proceed.',
-          buttons: ['Retry', 'Close Remote', 'More Actions...'],
+          buttons: ['Close Remote', 'Retry', 'More Actions...'],
         })),
       );
     } finally {

@@ -3,6 +3,7 @@
  * with Retry, Close Remote and More Actions..., in place of the local window's Show Log.
  */
 
+import type {ErrorButton} from '../surfaces/choose.ts';
 import type {Translate} from '../surfaces/engine-dialogs.ts';
 import {failureText} from '../surfaces/failure-strings.ts';
 import {CONTAINERS_DOCUMENTATION} from '../surfaces/recovery-presenter.ts';
@@ -14,6 +15,12 @@ type CheckEnd = 'proceed' | 'stopped';
 export interface RemoteWindowPorts {
   /** Whether the window that triggered the check has a remote, read at each check. */
   hasRemote(): boolean;
+  /** Shows the modal error; resolves with the chosen button's label, or undefined. */
+  showError(
+    message: string,
+    detail: string,
+    buttons: readonly ErrorButton[],
+  ): PromiseLike<string | undefined>;
   closeRemote(): PromiseLike<unknown>;
   openRecent(): PromiseLike<unknown>;
   /** Shows the quick pick; resolves with the chosen label, or undefined. */
@@ -27,11 +34,6 @@ export interface RemoteWindowPorts {
 interface RemoteDialogUses {
   ports: RemoteWindowPorts;
   translate: Translate;
-  showError(
-    message: string,
-    detail: string,
-    items: readonly string[],
-  ): Promise<string | undefined>;
   openExternal(address: string): Promise<unknown>;
   /** Checks the daemon again, and shows what that finds. */
   again(): Promise<CheckEnd>;
@@ -71,11 +73,11 @@ export async function remoteEngineErrorShown(
   const retry = failureText('S297', [], translate);
   const close = failureText('S076', [], translate);
   const more = failureText('S227', [], translate);
-  const chosen = await uses.showError('', failureText('S144', [], translate), [
-    retry,
-    close,
-    more,
-  ]);
+  const chosen = await uses.ports.showError(
+    '',
+    failureText('S144', [], translate),
+    [{title: retry}, {title: close}, {title: more, isCloseAffordance: true}],
+  );
   if (chosen === retry) {
     return uses.again();
   }

@@ -1268,6 +1268,13 @@ export async function activate(
         searchPath: () => process.env.PATH ?? '',
         remote: {
           hasRemote: () => vscode.env.remoteName !== undefined,
+          showError: async (message, detail, buttons) =>
+            (
+              await vscode.window.showErrorMessage(
+                ...modalArguments(message, detail),
+                ...buttons,
+              )
+            )?.title,
           closeRemote: () =>
             vscode.commands.executeCommand('workbench.action.remote.close'),
           openRecent: () =>

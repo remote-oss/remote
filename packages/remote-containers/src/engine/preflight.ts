@@ -282,7 +282,6 @@ export async function firstCheck(
     return remoteEngineErrorShown({
       ports: dependencies.remote,
       translate: dependencies.translate,
-      showError: dependencies.dialogs.showError.bind(dependencies.dialogs),
       openExternal: dependencies.dialogs.openExternal.bind(
         dependencies.dialogs,
       ),

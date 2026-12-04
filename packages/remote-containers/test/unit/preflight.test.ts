@@ -1307,14 +1307,32 @@ describe('the first check in a window that has a remote (F-0705 AC-16b, card #39
     hasRemote: boolean,
     choices: Array<string | undefined>,
     picks: Array<string | undefined> = [],
-  ): Scene & {calls: string[]; picked: Array<readonly string[]>} {
+  ): Scene & {
+    calls: string[];
+    picked: Array<readonly string[]>;
+    closeAffordances: string[][];
+  } {
     const scene = sceneOf(DOWN, {choices});
     const calls: string[] = [];
     const picked: Array<readonly string[]> = [];
+    const closeAffordances: string[][] = [];
     scene.dependencies = {
       ...scene.dependencies,
       remote: {
         hasRemote: () => hasRemote,
+        showError: (message, detail, buttons) => {
+          scene.dialogs.push([
+            message,
+            detail,
+            buttons.map(button => button.title),
+          ]);
+          closeAffordances.push(
+            buttons
+              .filter(button => button.isCloseAffordance)
+              .map(button => button.title),
+          );
+          return Promise.resolve(choices.shift());
+        },
         closeRemote: () => {
           calls.push('closeRemote');
           return Promise.resolve();
@@ -1329,7 +1347,7 @@ describe('the first check in a window that has a remote (F-0705 AC-16b, card #39
         },
       },
     };
-    return Object.assign(scene, {calls, picked});
+    return Object.assign(scene, {calls, picked, closeAffordances});
   }
 
   it('AC-16b: the daemon down shows the already-remote dialog with Retry, Close Remote and More Actions..., no Cancel, and Escape stops', async () => {
@@ -1338,8 +1356,9 @@ describe('the first check in a window that has a remote (F-0705 AC-16b, card #39
       [
         await firstCheck(scene.dependencies, undefined, NEVER_ABORTED),
         scene.dialogs,
+        scene.closeAffordances,
       ],
-      ['stopped', [REMOTE_DIALOG]],
+      ['stopped', [REMOTE_DIALOG], [['More Actions...']]],
     );
   });
 
