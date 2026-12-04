@@ -524,6 +524,7 @@
       "trust.test.ts": 0.4
     },
     "trust-terminal": 4.3,
+    "trust-terminal-drawn": {"drawn-order.test.ts": 0.6},
     "web-ui": {"web-ui.test.ts": 3.2},
     "web-ui-trust": {"web-ui-trust.test.ts": 0.2},
     "windows": {
