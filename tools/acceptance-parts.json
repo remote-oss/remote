@@ -356,6 +356,7 @@
     "install-nofetch-local": 0.3,
     "install-nofetch-restore": 0.3,
     "install-scp-missing": 0.2,
+    "install-default-source": 0.5,
     "install-template-placeholder": 0.2,
     "install-wgetrc-proxy": 0.3,
     "local": 0.1,

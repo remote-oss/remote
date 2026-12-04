@@ -785,6 +785,8 @@ export interface HostCase {
   settings: Record<string, unknown>;
   /** Text written after the last member of the settings file with no comma before it: a syntax error. */
   settingsTail?: string;
+  /** The base of the host the case's window connects to, when it is not the Alpine host the run starts with. */
+  hostBase?: Exclude<HostBase, 'alpine'>;
   /** The ports a non-product listener holds on the host before the connect. */
   holders?: number[];
   /** The port the case expects the server to listen on: a number, or `random` for any port outside the ranges. */
@@ -2000,6 +2002,9 @@ export function launchesOf(root: string): Launch[] {
             }
           : {}),
         ...(hostCase.cliStandIn === true ? {cliStandIn: true as const} : {}),
+        ...(hostCase.hostBase === undefined
+          ? {}
+          : {hostBase: hostCase.hostBase}),
         ownScript: true,
         hostSetup: hostSetupOf(hostCase, suite),
       })),
