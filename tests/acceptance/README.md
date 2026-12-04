@@ -955,10 +955,11 @@ root's at the login window).
     digest), and runs `pnpm test:acceptance:vscodium` with `HARNESS_RUN_BASE=/tmp/colima`.
   - It keeps the logs of each container the run starts, as on Windows.
 - **The run's end:** the job writes its exit code to a file, the run's SSH session streams its console until that file
-  appears, and the LaunchAgent and the engine are removed when the run ends, cancelled or not. Cancel and timeout end
-  the job's process tree from the pid and start time it writes, then the editor, node, docker and git processes of the
-  account that started after the run did and that launchd adopted; the login session's own processes are older. A
-  cancel first ends the run's own phase, as on Windows.
+  appears, and the LaunchAgent and the engine are removed when the run ends, cancelled or not. So is any job the editor
+  submitted to launchd from the clone, such as its updater's ShipIt, which launchd would start again after a kill, with
+  the update it would install. Cancel and timeout end the job's process tree from the pid and start time it writes, then
+  the editor, node, docker and git processes of the account that started after the run did and that launchd adopted;
+  the login session's own processes are older. A cancel first ends the run's own phase, as on Windows.
 
 **The logs** come back into `<runs>/<target>/<sha8>-<UTC time>/` (`REMOTE_TARGET_RUNS`, else `~/remote-target/runs`):
 `remote-target.log`, and `target/` with the run's `console.log`, `engine.log`, `engine-stand-in.log` and `task.xml`

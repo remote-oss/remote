@@ -108,8 +108,25 @@ run_processes() {
     }'
 }
 
+# The jobs the editor submitted to launchd, its updater's ShipIt among them, whose program lies in the account's clone:
+# launchd starts such a job again after a kill until it exits cleanly, so each is booted out. The updates they would
+# install go with them.
+end_editor_jobs() {
+  local label program
+  for label in $(launchctl print "$DOMAIN" 2>/dev/null | grep -o -i -E '[a-z0-9.-]*(shipit|vscodium)[a-z0-9.-]*' | sort -u); do
+    program=$(launchctl print "$DOMAIN/$label" 2>/dev/null | sed -n 's/^[[:space:]]*program = //p')
+    case "$program" in
+    "$CLONE"/*)
+      launchctl bootout "$DOMAIN/$label" 2>/dev/null
+      say "the job $label the editor submitted is booted out"
+      ;;
+    esac
+  done
+  rm -rf "$HOME"/Library/Caches/com.vscodium.*.ShipIt
+}
+
 # Ends what is left of run $1: its job's tree from the pid file (never a process that reused the pid), its LaunchAgent,
-# the processes it left reparented to launchd, its copy of this script, and with $2 = engine the engine, which only a
+# the jobs its editor submitted, the processes it left reparented to launchd, its copy of this script, and with $2 = engine the engine, which only a
 # holder of run.lock may delete.
 stop_run() {
   local id=$1 folder=$RUNS/$1 job_pid job_start leftovers since
@@ -121,6 +138,7 @@ stop_run() {
     launchctl bootout "$DOMAIN/remote-target.$id" 2>/dev/null
     say "run $id: its LaunchAgent remote-target.$id is booted out"
   fi
+  end_editor_jobs
   if [ -f "$folder/started" ]; then
     since=$(($(date +%s) - $(cat "$folder/started") + 5))
     leftovers=$(run_processes "$since" | tr '\n' ' ')
@@ -259,6 +277,7 @@ run_phase() {
     [ "$label" = "$LABEL" ] || stop_run "${label#remote-target.}" engine
   done
   find "$BASE/incoming" -name '*.sh' ! -name "$run_id.sh" -delete 2>/dev/null
+  end_editor_jobs
   mkdir -p "$RUN_FOLDER"
   date +%s >"$STARTED_FILE"
   problem=$(update_clone)
@@ -432,8 +451,8 @@ job_phase() {
   code=$?
   say "the launches ended with exit code $code"
   if [ -f "$RUN_FOLDER/watcher.pid" ]; then
-    end_tree "$(cat "$RUN_FOLDER/watcher.pid")" "$run_id" >/dev/null
-    # reaped here, so that bash prints no notice of the ended watcher into the console
+    # with no output, since bash reports the ended watcher on stderr when it reaps it
+    end_tree "$(cat "$RUN_FOLDER/watcher.pid")" "$run_id" >/dev/null 2>&1
     wait "$(cat "$RUN_FOLDER/watcher.pid")" 2>/dev/null
   fi
   colima delete -f >>"$RUN_FOLDER/engine.log" 2>&1
