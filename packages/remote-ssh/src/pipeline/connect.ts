@@ -203,7 +203,7 @@ type Purpose = 'window' | 'control';
 /** What a connect has made so far, to give back when it fails; the tunnel is last, and it is the window's to close. */
 interface Held {
   lease?: ConnectionLease | undefined;
-  /** The alias's client install lock, from the start of the window's setup until its install phase is over. */
+  /** The alias's client install lock, from the open of the window's connection until its install phase is over. */
   clientLock?: ClientLockHold | undefined;
 }
 
@@ -474,7 +474,7 @@ async function runSteps(
     }
     // The lock is taken once the connection is open, so that a window joining another's login answers its question
     // through the connection server; it still covers the probe, the CLI's take-up and the install.
-    if (purpose === 'window' && held.clientLock === undefined) {
+    if (purpose === 'window') {
       const clientLock = await steps.holdClientLock(
         input,
         () => {
