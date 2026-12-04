@@ -348,7 +348,11 @@ describe('Connect to Host... opens a new window (audit #3861, F-2301)', function
     );
   });
 
-  it('F-2301 AC-14, AC-15 (c3861-from-ssh): the pick of a window on a host lists the local client’s hosts, a host picked opens another new window while that window stays connected, and the same host picked again opens a further window and leaves the existing one unfocused', async () => {
+  it('F-2301 AC-14, AC-15 (c3861-from-ssh): the pick of a window on a host lists the local client’s hosts, a host picked opens another new window while that window stays connected, and the same host picked again opens a further window and leaves the existing one unfocused', async function () {
+    // The focused window is read with the X11 tools, which the Windows and macOS runs do not have.
+    if (process.platform !== 'linux') {
+      this.skip();
+    }
     await openWindow('harness', 'c3861-ssh');
     await connectedWithin('c3861-ssh', 120_000);
     const before = await snapshot('c3861-ssh');
