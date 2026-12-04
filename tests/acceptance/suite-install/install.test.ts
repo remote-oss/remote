@@ -48,6 +48,8 @@ interface InstallCase {
   cliIn?: string;
   /** File names, as `find -name` patterns, that nothing under the host's home and temporary folders may carry. */
   noHostFiles?: string[];
+  /** Whether no server process of the editor's data folder runs on the host once the connect has ended. */
+  noServerRunning?: true;
   /** Whether the case only makes the state of the case that needs it, so its only row is its own connect. */
   primer?: true;
 }
@@ -285,6 +287,22 @@ describe(`the install case "${installCase?.label ?? 'unknown'}" of the VSCodium 
   if (installCase?.noArchiveLeft === true) {
     it(`${cite}: the client kept no copy of the archive`, async () => {
       deepStrictEqual(archiveCopiesLeft(label, await archiveSize()), []);
+    });
+  }
+
+  if (installCase?.noServerRunning === true) {
+    it(`${cite}: no server of the editor runs on the host`, async () => {
+      // The bracket keeps the pattern from matching the shell that runs it.
+      deepStrictEqual(
+        (
+          await onHost(
+            'sh',
+            '-c',
+            "pgrep -f '[.]vscodium-server-insiders/' | wc -l",
+          )
+        ).trim(),
+        '0',
+      );
     });
   }
 

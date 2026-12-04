@@ -254,6 +254,22 @@
       "hostLacks": ["/home/harness/.vscodium-server-insiders"]
     },
     {
+      "label": "template-zip",
+      "cite": "F-3902 AC-26 (template-zip)",
+      "hostBase": "debian-12",
+      "settings": {
+        "remote.SSH.serverDownloadUrlTemplate": "${HARNESS_DOWNLOADS_HTTP}/ok/${os}-${arch}/${commit}.zip",
+        "remote.SSH.localServerDownload": "off"
+      },
+      "outcome": "dialog",
+      "dialog": "Could not establish connection to \"harness\": Failed to install the VS Code Server.",
+      "requests": {
+        "count": 1,
+        "path": "/ok/"
+      },
+      "noServerRunning": true
+    },
+    {
       "label": "install-path",
       "cite": "F-3902 AC-18 (install-path)",
       "settings": {

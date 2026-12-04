@@ -355,7 +355,7 @@ describe('the launches of the VSCodium run', () => {
 
   const launches = launchesOf(REPOSITORY_ROOT);
 
-  it('tooling-70, tooling-34: remote-ubuntu is the remote launch on the Ubuntu 26.04 host, and secrets and agent-notmp are the launches on another host with a host setup', () => {
+  it('tooling-70, tooling-34: remote-ubuntu is the remote launch on the Ubuntu 26.04 host, and secrets, agent-notmp and the host case install-template-zip (F-3902 AC-26, which names its host base) are the launches on another host with a host setup', () => {
     const remote = launches.find(launch => launch.label === 'remote');
     deepStrictEqual(
       [
@@ -369,8 +369,13 @@ describe('the launches of the VSCodium run', () => {
       ],
       [
         {...remote, label: 'remote-ubuntu', hostBase: 'ubuntu-26.04'},
-        ['secrets', 'agent-notmp'],
+        ['secrets', 'agent-notmp', 'install-template-zip'],
       ],
+    );
+    deepStrictEqual(
+      launches.find(launch => launch.label === 'install-template-zip')
+        ?.hostBase,
+      'debian-12',
     );
   });
 

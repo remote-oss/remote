@@ -357,6 +357,7 @@
     "install-nofetch-restore": 0.3,
     "install-scp-missing": 0.2,
     "install-template-placeholder": 0.2,
+    "install-template-zip": 0.3,
     "install-wgetrc-proxy": 0.3,
     "local": 0.1,
     "login-shells": {
