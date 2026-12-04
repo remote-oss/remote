@@ -852,8 +852,8 @@ with no progress. `serve`'s setup then finds `servers/<Quality>-<commit>` and lo
 - **The file:** `<--cli-data-dir>/agent-host-<quality>.log`, which with our `command-shell` arguments is
   `<server data folder>/cli/agent-host-<quality>.log` (`agent_host_log_file`, `cli/src/state.rs`). Its first line is
   `Agent host supervisor logging to <path>`. It is written at trace level whatever `--log` says
-  (`FileLogSink::new(Level::Trace, …)` in `run_supervisor`), and it persists and is appended to across connects and
-  supervisors.
+  (`FileLogSink::new(Level::Trace, …)` in `run_supervisor`), and it persists and is appended to across connects
+  (measured) and, by the same append, across supervisors (read from the code, not measured).
 - **The lines of a download, in order** (each `[<yyyy-mm-dd hh:mm:ss>] <level> <message>`, one-second timestamps):
 
 | Line (`level`) | S045 |
@@ -867,10 +867,12 @@ with no progress. `serve`'s setup then finds `servers/<Quality>-<commit>` and lo
 - **The read:** read-only, from the connect's own host session, starting at the file's size as it was when the first
   `serve` was sent (earlier connects' lines are ignored), only while that `serve` waits, and bounded by it: the read
   ends at `serve`'s reply or failure. Only a `Downloading server <commit>` line naming the connect's commit starts
-  S045. A progress line whose total is 0 (`<bytes>/0`, no percentage) keeps S045 indeterminate.
+  S045. A progress line whose total is 0 (`<bytes>/0`, no percentage) keeps S045 indeterminate: a design rule, as
+  every measured line gave a total.
 - **When it gives nothing:** a missing or unreadable file, or no matching line before `serve`'s reply, leaves the
   install without a percentage: S045 is indeterminate if shown at all, and the connect's log says why once. This is
-  a Tool limitation of this CLI, which the user is told about (athena on #4036).
+  a Tool limitation of this CLI (athena's term on #4036: the limit is the CLI's, not the editor's, so it is not an
+  Editor limitation): an in-repo issue naming the covering row, flagged to the user.
 - **The `serverlog` table above** still applies when `serve`'s own setup downloads, for example when the supervisor
   has fetched another commit.
 - **Tied to the pinned CLI:** this section holds for `cli-1.140.06829-insider-1` only. When the pin in
