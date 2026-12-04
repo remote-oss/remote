@@ -184,3 +184,20 @@ the rulings stays here.
 - **"show log" in the progress notification, and the log commands, open the Dev Containers log in the Output panel.**
   They do not open a terminal named "Dev Containers". The log terminal (F-0104) comes in a later release.
   - F-0408 AC-17 and F-0301 AC-53 describe the terminal and stay deferred (athena on #737, ruling 5 as amended).
+
+## How 0.1.0 was tested
+
+Kept here, in the repository, and not in the packaged CHANGELOG, whose text is the registry's Changelog tab (#3833).
+
+- 0.1.0 was built from `bcfa0916` and published before its Windows and macOS test runs were green (#3368).
+- **Linux:** the full acceptance suite passed.
+- **Windows and macOS:** both ran with known failures, most of them in the test harness rather than the extension.
+  The ones still being read could hide product issues (#3368).
+- **The conformance comparison** against the reference recordings (#3696, #3697) had no result yet at 0.1.0.
+- **Not covered by the hosted runners:**
+  - Docker Desktop: the Windows and macOS runners have none, so macOS was tested on colima (#3720, #3588).
+  - podman off Linux (#3560).
+  - Apple's container tool (#3589).
+  - The native folder choosers (#3482).
+- **Editor limitations:** #3618, #3547, #3703.
+- 0.1.1 (`release/remote-containers-0.1.1`, #3833) changes only the shutdown helper's two container listings (`--no-trunc`) and the CHANGELOG.
