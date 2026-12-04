@@ -34,6 +34,9 @@ if id harness-2fa >/dev/null 2>&1; then
   chmod 400 /home/harness-2fa/.google_authenticator
 fi
 unset HOST_PASSWORD HOST_TOTP_SECRET
+# A copy of curl stays where no account's PATH reaches, for the rows that put it back (a host without wget).
+install -d /opt/fetch-off
+if [ -x /usr/bin/curl ]; then cp -p /usr/bin/curl /opt/fetch-off/curl; fi
 case "${HOST_FETCH:-gnu-wget}" in
   gnu-wget) rm -f /usr/bin/curl ;;
   curl) rm -f /usr/bin/wget ;;
