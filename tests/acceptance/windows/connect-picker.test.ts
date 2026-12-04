@@ -85,18 +85,17 @@ describe('Connect to Host... on the run’s configuration file (card coverage-18
       () => recordLines('failureDialog', name).length > 0,
       60_000,
     );
+    const question = recordLines('failureDialog', name)[0]?.question;
+    const whileOpen = await snapshot('local');
+    await closeWindow(name);
     deepStrictEqual(
-      [
-        recordLines('failureDialog', name)[0]?.question,
-        await snapshot('local'),
-      ],
+      [question, whileOpen, await snapshot('local')],
       [
         'Could not establish connection to "nowhere": Could not resolve hostname.',
         before,
+        before,
       ],
     );
-    await closeWindow(name);
-    deepStrictEqual(await snapshot('local'), before);
   });
 
   it('F-2202 AC-22, F-2201 AC-17, F-2301 AC-26: a host added to the file while the picker is closed is in the next pick in its place, with no reload', async () => {

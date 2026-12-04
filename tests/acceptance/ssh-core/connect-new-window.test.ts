@@ -22,7 +22,6 @@ import {
   userSettings,
   waitFor,
   windowEvents,
-  windowNames,
   windowState,
   withoutActivity,
 } from '../windows/harness.ts';
@@ -33,7 +32,6 @@ import {
   FIXED_ROWS,
 } from '../windows/maintenance.ts';
 import {
-  allQuickPickRows,
   connectedIndicator,
   detailedQuickPickRows,
   dialogOf,
@@ -370,6 +368,7 @@ describe('Connect to Host... opens a new window (audit #3861, F-2301)', function
         new Set([other, again]).size,
         await snapshot('c3861-ssh'),
         await connectedWithin('c3861-ssh', 30_000).then(() => true),
+        active !== '[c3861-ssh]',
       ],
       [
         [...hostAliases(), ...FIXED_ROWS],
@@ -377,6 +376,7 @@ describe('Connect to Host... opens a new window (audit #3861, F-2301)', function
         'ssh-remote+harness',
         2,
         before,
+        true,
         true,
       ],
     );
