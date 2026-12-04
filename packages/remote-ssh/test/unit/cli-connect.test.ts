@@ -848,6 +848,29 @@ describe("the connect's CLI path: a first resolve shows the server's setup while
     deepStrictEqual(setupStages(recording.phases), ['settingUpTunnel']);
   });
 
+  it('F-3902 AC-25: a first serve whose download stalled fails the connect on the download, with the S043 reason and the stall in the log', async () => {
+    const {result, messages} = await connectOverCli(
+      MISSING,
+      firstServing([], {kind: 'downloadStalled'}),
+    );
+    deepStrictEqual(
+      'onTransport' in result
+        ? 'connected'
+        : [
+            result.kind,
+            result.reason,
+            messages().filter(line => line.includes('made no progress')),
+          ],
+      [
+        'serverDownload',
+        {id: 'S043'},
+        [
+          "the serverDownload failure: the CLI's download of the server made no progress for 120 s",
+        ],
+      ],
+    );
+  });
+
   it('a host whose server folder exists shows no Downloading, and still resolves after the first serve', async () => {
     const {recording, result} = await connectOverCli(
       statting(request => ({

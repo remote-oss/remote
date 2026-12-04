@@ -2004,6 +2004,71 @@ describe("the composition's CLI path", () => {
     );
   });
 
+  /** A CLI whose server folder is `present` or absent and whose first `serve` never answers. */
+  function holding(present: boolean): CliScript {
+    return request =>
+      request.method === 'fs_stat'
+        ? [{id: request.id, result: {exists: present}}]
+        : [];
+  }
+
+  /** Starts the first `serve` of a bridge over `script` and lets the watch begin. */
+  async function firstServing(script: CliScript) {
+    const made = await bridged({}, script);
+    if (made.bridge === undefined || !('firstServe' in made.bridge)) {
+      throw new Error('no bridge');
+    }
+    const outcome = made.bridge.firstServe();
+    let ended = false;
+    void outcome.then(() => {
+      ended = true;
+    });
+    await settled();
+    await settled();
+    return {...made, outcome, ended: () => ended};
+  }
+
+  it('F-3902 AC-25: a first serve on a host with no server folder is given up as a stalled download after two minutes without a line', async () => {
+    const {seen, outcome, ended} = await firstServing(holding(false));
+    seen.clock.advance(119_999);
+    await settled();
+    const before = ended();
+    seen.clock.advance(1);
+    deepStrictEqual(
+      [before, await outcome],
+      [false, {kind: 'downloadStalled'}],
+    );
+  });
+
+  it('F-3902 AC-25: a first serve on a host that has the server folder is never given up as a stalled download', async () => {
+    const {seen, ended} = await firstServing(holding(true));
+    seen.clock.advance(1_500_000);
+    await settled();
+    deepStrictEqual(ended(), false);
+  });
+
+  it('F-3902 AC-25: a download line of the CLI every 100 s keeps a first serve from stalling, and two minutes after the last one it does', async () => {
+    const {seen, peer, outcome, ended} = await firstServing(holding(false));
+    for (const percent of [1, 2, 3]) {
+      seen.clock.advance(100_000);
+      peer.send({
+        id: null,
+        method: 'serverlog',
+        params: {
+          line: `server download progress: ${String(percent)}/100 (${String(percent)}%)`,
+          level: 2,
+        },
+      });
+      await settled();
+    }
+    const before = ended();
+    seen.clock.advance(120_000);
+    deepStrictEqual(
+      [before, await outcome],
+      [false, {kind: 'downloadStalled'}],
+    );
+  });
+
   it("themis on #431: a later serve is bounded by the connect's wait (30 s + 2 s)", async () => {
     const {seen, peer} = await bridged({connectTimeout: 30});
     seen.cliLocal.accept(BRIDGE_PORT);
