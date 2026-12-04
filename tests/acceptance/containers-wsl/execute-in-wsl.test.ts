@@ -1,6 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
-import {realpathSync} from 'node:fs';
+import {readFileSync, realpathSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {
@@ -54,6 +54,25 @@ async function inDistro(...dockerArguments: string[]): Promise<string> {
   return stdout.trim();
 }
 
+/**
+ * The lines of the Windows-side engine stand-in (the platform workflow's `engine-stand-in.log`) that report a container
+ * create for `folderName`: a create the CLI made on Windows reaches the engine through the stand-in, which reports the
+ * drive path it rewrote; one made in the distro never passes it.
+ */
+function standInCreatesOf(folderName: string): string[] {
+  const temporary = process.env.RUNNER_TEMP;
+  if (temporary === undefined) {
+    throw new Error(
+      'RUNNER_TEMP is unset: the engine stand-in runs in the platform workflow only',
+    );
+  }
+  return readFileSync(path.join(temporary, 'engine-stand-in.log'), 'utf8')
+    .split('\n')
+    .filter(
+      line => line.includes('containers/create') && line.includes(folderName),
+    );
+}
+
 describe('Dev Containers with its engine in a WSL distro (F-0411, card #3022)', function () {
   this.timeout(900_000);
 
@@ -94,7 +113,7 @@ describe('Dev Containers with its engine in a WSL distro (F-0411, card #3022)', 
     }
   });
 
-  it('F-0411 AC-25 (c3022-execute-in-wsl): with executeInWSL true, a Windows folder’s window reopens in its container, bound from /mnt/<drive>, labelled with the Windows path, and with no consistency or S356', async () => {
+  it('F-0411 AC-25 (c3022-execute-in-wsl): with executeInWSL true, a Windows folder’s window reopens in its container made from the distro (no create through the Windows-side engine), bound from /mnt/<drive>, labelled with the Windows path, and with no consistency or S356', async () => {
     const folder = devContainerFolder('c3022-wsl', {name: 'c3022-wsl'});
     const label = labelOf(folder);
     await setUserSetting('dev.containers.executeInWSL', true);
@@ -155,6 +174,7 @@ describe('Dev Containers with its engine in a WSL distro (F-0411, card #3022)', 
             each.slice(-'/workspaces/c3022-wsl'.length),
           ),
           s356: [before, after],
+          throughStandIn: standInCreatesOf('c3022-wsl'),
         },
         {
           bind: ['bind', distroPathOf(realpathSync.native(folder))],
@@ -163,6 +183,7 @@ describe('Dev Containers with its engine in a WSL distro (F-0411, card #3022)', 
           labelled: label,
           openedAt: ['/workspaces/c3022-wsl'],
           s356: [false, false],
+          throughStandIn: [],
         },
       );
     } finally {
