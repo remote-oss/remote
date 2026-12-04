@@ -254,16 +254,16 @@ async function stillHeld(): Promise<boolean> {
     });
   });
   const processes = listing.split('\n').flatMap(line => {
-    const [, pid = '', parent = '', command = ''] =
+    const [, processId = '', parent = '', command = ''] =
       /^\s*(\d+)\s+(\d+)\s+(.*)$/u.exec(line) ?? [];
-    return pid === '' ? [] : [{pid, parent, command}];
+    return processId === '' ? [] : [{processId, parent, command}];
   });
   // The machine may run a `sleep 3600` of its own (the lab's housekeeping does): the held one is the child of an ssh.
   return processes.some(
     each =>
       each.command === 'sleep 3600' &&
       /^ssh( |$)/u.test(
-        processes.find(other => other.pid === each.parent)?.command ?? '',
+        processes.find(other => other.processId === each.parent)?.command ?? '',
       ),
   );
 }
