@@ -14,6 +14,7 @@ import {
   readUserSettings,
   recordLines,
   restoreUserSettings,
+  terminalNames,
   userSettings,
   waitFor,
 } from '../windows/harness.ts';
@@ -26,7 +27,7 @@ import {
 } from '../windows/renderer.ts';
 import {
   tableOf,
-  troubleshootingTabs,
+  TROUBLESHOOTING_NAME,
 } from '../windows/troubleshooting-support.ts';
 
 /** The question of core's trust request. */
@@ -62,7 +63,7 @@ describe('the troubleshooting terminal of an untrusted folder window (card #3869
       answer: string;
       question: string;
       buttons: string[];
-      tabs: number;
+      terminals: number;
       before: string;
       table: boolean;
       dialog: unknown;
@@ -80,7 +81,9 @@ describe('the troubleshooting terminal of an untrusted folder window (card #3869
         );
         const asked = await waitForDialog(name);
         await new Promise(resolve => setTimeout(resolve, 2_000));
-        const tabs = (await troubleshootingTabs(name)).length;
+        const terminals = (await terminalNames(name)).filter(each =>
+          each.includes(TROUBLESHOOTING_NAME),
+        ).length;
         const before = (await terminalText(name)).trim();
         await answerDialog(name, answer);
         const table = await tableOf(name);
@@ -88,7 +91,7 @@ describe('the troubleshooting terminal of an untrusted folder window (card #3869
           answer,
           question: asked.message,
           buttons: [...asked.buttons].sort(),
-          tabs,
+          terminals,
           before,
           table: table.some(line => line.includes('OfflineError')),
           dialog: await dialogOf(name),
@@ -104,7 +107,7 @@ describe('the troubleshooting terminal of an untrusted folder window (card #3869
         answer,
         question: TRUST_QUESTION,
         buttons: ['Cancel', 'Manage', 'Trust Folder & Continue'],
-        tabs: 1,
+        terminals: 1,
         before: '',
         table: true,
         dialog: undefined,

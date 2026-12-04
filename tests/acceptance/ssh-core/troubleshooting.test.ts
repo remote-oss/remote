@@ -157,7 +157,11 @@ describe('the session troubleshooting terminal (card connect-136)', function () 
     const name = 'c3869-retry';
     const release = 'c3869-retry-go';
     await keepingSettings(async () => {
-      await userSettings({...PLATFORMS});
+      // Core hides the tab list of a single terminal; the rows read what the panel lists.
+      await userSettings({
+        ...PLATFORMS,
+        'terminal.integrated.tabs.hideCondition': 'never',
+      });
       await inWindow('local', CLEAR);
       await waitFor('an empty store', () => hintRecords().length === 0, 60_000);
       // The first dialog is answered with Retry once the test lets it, so that the first table can be read and the host cut.
