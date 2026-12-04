@@ -806,6 +806,67 @@ describe("the connect's CLI path: a first resolve shows the server's setup while
     );
   });
 
+  /** A bridge that records what the first `serve` was told it is to do, then serves. */
+  function recordingFirstServe(told: boolean[]): Changes {
+    return recording => ({
+      openBridge: () => {
+        recording.calls.push('openBridge');
+        return Promise.resolve({
+          address: BRIDGE_ADDRESS,
+          onLost: () => undefined,
+          firstServe: (options?: {fetching: boolean}) => {
+            told.push(options?.fetching === true);
+            return Promise.resolve({kind: 'serving'} as const);
+          },
+          close: () => undefined,
+        });
+      },
+    });
+  }
+
+  it('F-3902 AC-25: the first serve is told to watch for a stalled download when the CLI has no server folder for the commit, and not when it has one or the folder cannot be checked', async () => {
+    const told: boolean[] = [];
+    await connectOverCli(MISSING, recordingFirstServe(told));
+    await connectOverCli(
+      statting(request => ({
+        id: request.id,
+        result: {exists: true, size: 0, type: 'dir'},
+      })),
+      recordingFirstServe(told),
+    );
+    await connectOverCli(
+      statting((request: Request) => ({
+        id: request.id,
+        error: {code: -1, message: 'no'},
+      })),
+      recordingFirstServe(told),
+    );
+    deepStrictEqual(told, [true, false, false]);
+  });
+
+  it('F-3902 AC-25: a first serve whose download stalled fails the connect on the download, with the S043 reason and the stall in the log', async () => {
+    const {result, messages} = await connectOverCli(
+      MISSING,
+      firstServing([], {kind: 'downloadStalled'}),
+    );
+    deepStrictEqual(
+      'onTransport' in result
+        ? 'connected'
+        : [
+            result.kind,
+            result.reason,
+            messages().filter(line => line.includes('made no progress')),
+          ],
+      [
+        'serverDownload',
+        {id: 'S043'},
+        [
+          "the serverDownload failure: the CLI's download of the server made no progress for 60 s",
+        ],
+      ],
+    );
+  });
+
   it('a host whose server folder exists shows no Downloading, and still resolves after the first serve', async () => {
     const {recording, result} = await connectOverCli(
       statting(request => ({

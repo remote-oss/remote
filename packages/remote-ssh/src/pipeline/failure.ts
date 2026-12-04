@@ -419,6 +419,15 @@ function ofLocalBootstrap(
   }
 }
 
+/** The failure of a first `serve` whose download of the server made no progress for `seconds`. */
+export function ofCliDownloadStalled(seconds: number): FailureDetail {
+  return logged(
+    'serverDownload',
+    `the CLI's download of the server made no progress for ${String(seconds)} s`,
+    DOWNLOAD_FAILED,
+  );
+}
+
 /**
  * The failure of the CLI's `serve`, after the window resolved: a download the CLI could not make, a server template it
  * could not use for its own release, or another fault of the install or the start. The CLI's words go to the log.

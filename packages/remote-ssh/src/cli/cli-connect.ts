@@ -7,6 +7,7 @@
  * a `serve` that fails fails the resolve; one after the resolve closes the window's transport and shows the failure.
  */
 
+import {SERVER_DOWNLOAD_STALL_MILLISECONDS} from '../pipeline/bounds.ts';
 import {busyRangeReason} from '../pipeline/port-choice.ts';
 import type {Connected, Failed} from 'lib-authority';
 import type {Logger} from 'lib-log';
@@ -22,6 +23,7 @@ import {
 } from 'lib-server';
 import {
   type FailureDetail,
+  ofCliDownloadStalled,
   ofCliServe,
   ofStart,
   ofTransfer,
@@ -420,7 +422,7 @@ const SHARE_LINES: Readonly<Record<SharedCliStore['kind'], string>> = {
 async function showDownload(
   context: CliConnectContext,
   control: CliControl,
-): Promise<void> {
+): Promise<boolean> {
   const folder = cliServerFolderOf(
     context.plan.cliDataFolder,
     context.serve.quality,
@@ -431,17 +433,21 @@ async function showDownload(
     context.logger.info(
       `the CLI's server folder ${folder} could not be checked (${checked.kind}): no download stage`,
     );
-    return;
+    return false;
   }
   if (!checked.stat.exists) {
     context.onServerPhase({kind: 'downloading'});
   }
+  return !checked.stat.exists;
 }
 
 /** The failure of a resolve whose first `serve` did not serve. */
 function ofFirstServe(loss: CliBridgeLoss): FailureDetail {
-  return loss.kind === 'serveFailed'
-    ? ofCliServe(loss.error, loss.errorLine)
+  if (loss.kind === 'serveFailed') {
+    return ofCliServe(loss.error, loss.errorLine);
+  }
+  return loss.kind === 'downloadStalled'
+    ? ofCliDownloadStalled(SERVER_DOWNLOAD_STALL_MILLISECONDS / 1000)
     : {kind: 'serverStart'};
 }
 
@@ -485,8 +491,8 @@ export async function connectOverCli(
     return {kind: 'fallback', cause: 'no local port for the bridge'};
   }
   if (resolving) {
-    await showDownload(context, control);
-    const served = await bridge.firstServe();
+    const fetching = await showDownload(context, control);
+    const served = await bridge.firstServe({fetching});
     resolving = false;
     if (served.kind !== 'serving') {
       await abandon();

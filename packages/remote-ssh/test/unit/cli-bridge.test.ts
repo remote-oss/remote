@@ -52,6 +52,7 @@ async function bridgeOver(
   const control = openCliControl(peer.stream);
   const local = new FakeLocalPort();
   const clock = new FakeClock();
+  const live = new Set<() => void>();
   const losses: CliBridgeLoss[] = [];
   const logLines: string[] = [];
   const firstLines: string[] = [];
@@ -71,8 +72,21 @@ async function bridgeOver(
     {
       local,
       port: PORT,
-      scheduler: clock.scheduler(),
+      scheduler: {
+        setTimer: (milliseconds, callback) => {
+          live.add(callback);
+          const stop = clock.scheduler().setTimer(milliseconds, () => {
+            live.delete(callback);
+            callback();
+          });
+          return () => {
+            live.delete(callback);
+            stop();
+          };
+        },
+      },
       firstServeMilliseconds: 60_000,
+      downloadStallMilliseconds: 30_000,
       laterServeMilliseconds: 5_000,
     },
   );
@@ -81,6 +95,7 @@ async function bridgeOver(
     peer,
     local,
     clock,
+    liveTimers: () => live.size,
     bridge,
     losses,
     logLines,
@@ -330,6 +345,7 @@ describe("the CLI path's local bridge", () => {
         port: PORT,
         scheduler: new FakeClock().scheduler(),
         firstServeMilliseconds: 60_000,
+        downloadStallMilliseconds: 30_000,
         laterServeMilliseconds: 5_000,
       },
     );
@@ -528,5 +544,89 @@ describe("the CLI path's local bridge: the first serve the connect asks for (rul
     await settled();
     clock.advance(60_000);
     deepStrictEqual(await served, {kind: 'controlClosed'});
+  });
+});
+
+describe('the first serve that fetches the server, and a download that makes no progress (card #4082)', () => {
+  /** What the CLI logs of its download: a `serverlog` line, as the bridge's client reads it. */
+  function logged(
+    peer: {send(...messages: unknown[]): void},
+    line: string,
+  ): void {
+    peer.send({id: null, method: 'serverlog', params: {line, level: 2}});
+  }
+
+  it('F-3902 AC-25: a download that makes no progress for the bound is a download stall, only once the bound has passed', async () => {
+    const {bridge, clock} = await bridgeOver({answer: 'held'});
+    const served = bridge.firstServe({fetching: true});
+    let early = false;
+    void served.then(() => {
+      early = true;
+    });
+    await settled();
+    clock.advance(29_999);
+    await settled();
+    const beforeBound = early;
+    clock.advance(1);
+    deepStrictEqual(
+      [await served, beforeBound],
+      [{kind: 'downloadStalled'}, false],
+    );
+  });
+
+  it('F-3902 AC-25: each line that shows or moves the download starts the bound again', async () => {
+    const {bridge, clock, peer} = await bridgeOver({answer: 'held'});
+    const served = bridge.firstServe({fetching: true});
+    let early = false;
+    void served.then(() => {
+      early = true;
+    });
+    await settled();
+    clock.advance(10_000);
+    logged(peer, 'Downloading Insiders server -> /home/a/server.tar.gz');
+    await settled();
+    clock.advance(10_000);
+    logged(peer, 'server download progress: 1/100 (1%)');
+    await settled();
+    clock.advance(29_999);
+    await settled();
+    const beforeBound = early;
+    clock.advance(1);
+    deepStrictEqual(
+      [await served, beforeBound],
+      [{kind: 'downloadStalled'}, false],
+    );
+  });
+
+  it('F-3902 AC-25: the line that holds the progress at 100 % ends the watch: the serve then has only its own bound', async () => {
+    const {bridge, clock, peer} = await bridgeOver({answer: 'held'});
+    const served = bridge.firstServe({fetching: true});
+    await settled();
+    clock.advance(10_000);
+    logged(peer, 'Starting server...');
+    await settled();
+    clock.advance(49_999);
+    await settled();
+    clock.advance(1);
+    deepStrictEqual(await served, {kind: 'controlClosed'});
+  });
+
+  it('F-3902 AC-25: a serve that is not to fetch the server is not given up for want of progress', async () => {
+    const {bridge, clock} = await bridgeOver({answer: 'held'});
+    const served = bridge.firstServe({fetching: false});
+    await settled();
+    clock.advance(59_999);
+    await settled();
+    clock.advance(1);
+    deepStrictEqual(await served, {kind: 'controlClosed'});
+  });
+
+  it('F-3902 AC-25: a serve that ends in time leaves no bound running', async () => {
+    const {bridge, clock, liveTimers} = await bridgeOver();
+    const served = await bridge.firstServe({fetching: true});
+    const left = liveTimers();
+    clock.advance(120_000);
+    await settled();
+    deepStrictEqual([served, left], [{kind: 'serving'}, 0]);
   });
 });

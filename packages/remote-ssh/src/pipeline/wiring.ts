@@ -46,6 +46,7 @@ import {
   connectWaitsFor,
   effectiveConnectTimeoutSeconds,
   FIRST_SERVE_MILLISECONDS,
+  SERVER_DOWNLOAD_STALL_MILLISECONDS,
   HELPER_REQUEST_MILLISECONDS,
   HOST_ZERO_TIMEOUT_SECONDS,
 } from './bounds.ts';
@@ -642,6 +643,7 @@ export function stepsOf(
           port,
           scheduler: ports.cliPath.scheduler,
           firstServeMilliseconds: FIRST_SERVE_MILLISECONDS,
+          downloadStallMilliseconds: SERVER_DOWNLOAD_STALL_MILLISECONDS,
           laterServeMilliseconds: connectWaitMilliseconds(
             terminalWaitOf(
               lookedUp(state).connectTimeout,

@@ -27,6 +27,13 @@ const LONGEST_STEP_MILLISECONDS =
 export const FIRST_SERVE_MILLISECONDS = LONGEST_STEP_MILLISECONDS;
 
 /**
+ * How long the CLI's first `serve` may fetch the server with no progress: a minute from its start, and from each line
+ * that shows or moves the download. A host with no network never gets to the fetch, and nothing in the CLI's lines says
+ * so; this is the bound after which the connect fails on the download.
+ */
+export const SERVER_DOWNLOAD_STALL_MILLISECONDS = 60 * 1000;
+
+/**
  * The limits of the shared session's runs: a run's own deadline, never shorter than the host download and the
  * server's ready wait together; a caller's whole wait, one run more; and the largest input carried through the shell.
  */
