@@ -1,14 +1,15 @@
 /**
- * @fileoverview remote-target: the acceptance launches at a commit of the public repository, run on a Windows target
- * over SSH, in the desktop session of the target's account, with the run's logs copied back. These runs are for
+ * @fileoverview remote-target: the acceptance launches at a commit of the public repository, run on a Windows or macOS
+ * target over SSH, in the desktop session of the target's account, with the run's logs copied back. These runs are for
  * iterating only; the evidence for a merge stays the hosted Actions runs.
  *
  *   node tools/remote-target.ts --target <name> --commit <sha> --launches <entry>[,<entry>...] [--minutes <n>]
  *
- * The targets file (REMOTE_TARGET_FILE, else ~/.config/remote-target/targets.json) names each target's address,
- * account, key, pinned host key and bundle folder; it never lives in the repository (tests/acceptance/README.md gives
- * its form). SSH runs with a config file of the run's own: the pinned key alone, batch mode, no agent, no forwarding
- * and no environment sent. The target's side is tools/remote-target/windows.ps1. The logs come back into
+ * The targets file (REMOTE_TARGET_FILE, else ~/.config/remote-target/targets.json) names each target's system, address,
+ * account, key, pinned host key and, for Windows, bundle folder; it never lives in the repository
+ * (tests/acceptance/README.md gives its form). SSH runs with a config file of the run's own: the pinned key alone, batch
+ * mode, no agent, no forwarding and no environment sent. The target's side is tools/remote-target/windows.ps1 or
+ * tools/remote-target/macos.sh. The logs come back into
  * <runs>/<target>/<sha8>-<UTC time>/ (REMOTE_TARGET_RUNS, else ~/remote-target/runs), and the command exits with the
  * launches' own exit code, or one of {@link EXIT_CODES}.
  */
@@ -65,6 +66,8 @@ const GRACE_MINUTES = 10;
 
 /** One target of the targets file. */
 export interface TargetEntry {
+  /** The target's system: `windows` when the file names none. */
+  system: 'windows' | 'macos';
   /** Its address or host name. */
   host: string;
   /** The account the runs log in as, whose desktop session runs the editor. */
@@ -73,13 +76,19 @@ export interface TargetEntry {
   hostKey: string;
   /** The private key file the runs log in with. */
   identity: string;
-  /** The folder of the target's bundle: SHA256SUMS, the distro's root file system, debs\ and win\. */
-  bundle: string;
+  /** On Windows, the folder of the target's bundle: SHA256SUMS, the distro's root file system, debs\ and win\. */
+  bundle?: string;
   /** The file of the target's image that holds its version, when it has one. */
   imageVersionFile?: string;
   /** The minutes a run may take. */
   minutes: number;
 }
+
+/** A Windows drive path, and an absolute macOS path. */
+const PATH_FORMS = {
+  windows: /^[A-Za-z]:\\[A-Za-z0-9 ._\\-]*$/u,
+  macos: /^\/[A-Za-z0-9 ._/-]*$/u,
+} as const;
 
 /** The fields of a launch that only a later setup of the target can serve, each with its test. */
 const UNSERVED_FIELDS: ReadonlyArray<
@@ -120,12 +129,17 @@ export function targetOf(text: string, name: string): TargetEntry | string {
   if (typeof entry !== 'object') {
     return `the targets file has no target '${name}'`;
   }
+  const system = (entry.system as unknown) ?? 'windows';
+  if (system !== 'windows' && system !== 'macos') {
+    return `target '${name}': system is windows or macos, not ${JSON.stringify(system)}`;
+  }
   const checks: ReadonlyArray<readonly [keyof TargetEntry, RegExp]> = [
     ['host', /^[A-Za-z0-9.:-]+$/u],
     ['user', /^[A-Za-z0-9._-]+$/u],
     ['hostKey', /^(ssh-ed25519|ecdsa-sha2-nistp256|ssh-rsa) [A-Za-z0-9+/=]+$/u],
     ['identity', /^\S+$/u],
-    ['bundle', /^[A-Za-z]:\\[A-Za-z0-9 ._\\-]*$/u],
+    // only a Windows target has a bundle
+    ...(system === 'windows' ? [['bundle', PATH_FORMS.windows] as const] : []),
   ];
   for (const [field, form] of checks) {
     const value = entry[field];
@@ -134,17 +148,14 @@ export function targetOf(text: string, name: string): TargetEntry | string {
     }
   }
   const versionFile = entry.imageVersionFile;
-  if (
-    versionFile !== undefined &&
-    !/^[A-Za-z]:\\[A-Za-z0-9 ._\\-]*$/u.test(versionFile)
-  ) {
-    return `target '${name}': imageVersionFile is not a drive path`;
+  if (versionFile !== undefined && !PATH_FORMS[system].test(versionFile)) {
+    return `target '${name}': imageVersionFile is not a ${system === 'windows' ? 'drive' : 'macOS'} path`;
   }
   const minutes = entry.minutes ?? DEFAULT_MINUTES;
   if (!Number.isInteger(minutes) || minutes < 1) {
     return `target '${name}': minutes is not a whole number above 0`;
   }
-  return {...(entry as TargetEntry), minutes};
+  return {...(entry as TargetEntry), system, minutes};
 }
 
 /** Why a target cannot run `launches` yet: the first launch with a field its setup does not serve. */
@@ -211,6 +222,34 @@ export function sessionRefusal(
     : `the account ${account}'s console session ${String(session.id)} is ${session.state}, not Active`;
 }
 
+/**
+ * Why a Mac's desktop cannot take a run: its console, as `stat -f%Su /dev/console` prints its owner, is not the
+ * account's (it is root's at the login window).
+ */
+export function consoleOwnerRefusal(
+  owner: string,
+  account: string,
+): string | undefined {
+  return owner.trim() === account
+    ? undefined
+    : `the console is ${owner.trim()}'s, not the account ${account}'s (root's at the login window), so there is no desktop for the editor`;
+}
+
+/** What this side does differently for each system: the target's script, the first command and its session check. */
+const SYSTEMS = {
+  windows: {
+    script: 'windows.ps1',
+    firstCommand:
+      '(if not exist remote-target\\incoming mkdir remote-target\\incoming) & query user',
+    sessionCheck: sessionRefusal,
+  },
+  macos: {
+    script: 'macos.sh',
+    firstCommand: 'mkdir -p remote-target/incoming && stat -f%Su /dev/console',
+    sessionCheck: consoleOwnerRefusal,
+  },
+} as const;
+
 /** A git command's outcome, as the commit check reads it. */
 export interface GitOutcome {
   status: number | null;
@@ -272,6 +311,20 @@ export function targetCommand(
     entry: TargetEntry;
   },
 ): string {
+  const versionFile = fields.entry.imageVersionFile ?? '';
+  if (fields.entry.system === 'macos') {
+    const common = `/bin/bash remote-target/incoming/${runId}.sh --phase ${phase} --run-id ${runId}`;
+    return phase === 'cancel'
+      ? common
+      : [
+          common,
+          `--commit ${fields.commit}`,
+          `--launches '${fields.launches}'`,
+          `--target ${fields.target}`,
+          `--image-version-file '${versionFile}'`,
+          `--minutes ${String(fields.entry.minutes)}`,
+        ].join(' ');
+  }
   const script = `remote-target\\incoming\\${runId}.ps1`;
   const common = `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ${script} -Phase ${phase} -RunId ${runId}`;
   if (phase === 'cancel') {
@@ -282,8 +335,8 @@ export function targetCommand(
     `-Commit ${fields.commit}`,
     `-Launches "${fields.launches}"`,
     `-Target ${fields.target}`,
-    `-Bundle "${fields.entry.bundle}"`,
-    `-ImageVersionFile "${fields.entry.imageVersionFile ?? ''}"`,
+    `-Bundle "${String(fields.entry.bundle)}"`,
+    `-ImageVersionFile "${versionFile}"`,
     `-Minutes ${String(fields.entry.minutes)}`,
   ].join(' ');
 }
@@ -437,9 +490,8 @@ async function main(commandArguments: readonly string[]): Promise<number> {
       logFile,
       `run ${runId} of ${parsed.commit} on ${parsed.target}: ${parsed.launches}`,
     );
-    const first = remote(
-      '(if not exist remote-target\\incoming mkdir remote-target\\incoming) & query user',
-    );
+    const system = SYSTEMS[entry.system];
+    const first = remote(system.firstCommand);
     if (
       /Host key verification failed|HOST IDENTIFICATION HAS CHANGED/u.test(
         first.stderr,
@@ -458,7 +510,7 @@ async function main(commandArguments: readonly string[]): Promise<number> {
       );
       return EXIT_CODES.connectionLost;
     }
-    const session = sessionRefusal(first.stdout, entry.user);
+    const session = system.sessionCheck(first.stdout, entry.user);
     if (session !== undefined) {
       report(logFile, `refused: ${session}`);
       return EXIT_CODES.refused;
@@ -469,8 +521,8 @@ async function main(commandArguments: readonly string[]): Promise<number> {
         '-F',
         config,
         '-q',
-        path.join(REPOSITORY_ROOT, 'tools', 'remote-target', 'windows.ps1'),
-        `${SSH_ALIAS}:remote-target/incoming/${runId}.ps1`,
+        path.join(REPOSITORY_ROOT, 'tools', 'remote-target', system.script),
+        `${SSH_ALIAS}:remote-target/incoming/${runId}${path.extname(system.script)}`,
       ],
       {encoding: 'utf8', env: sshEnvironment},
     );

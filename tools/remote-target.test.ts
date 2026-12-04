@@ -21,6 +21,7 @@ import {launchesOf, type Launch} from './acceptance-launches.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
 import {
   commitRefusal,
+  consoleOwnerRefusal,
   consoleSessionOf,
   endOf,
   EXIT_CODES,
@@ -39,11 +40,23 @@ import {
 
 /** A target as a targets file gives it, with placeholders for its address and keys. */
 const ENTRY: TargetEntry = {
+  system: 'windows',
   host: 'target.example',
   user: 'runner',
   hostKey: 'ssh-ed25519 AAAAPLACEHOLDER',
   identity: '/keys/id_target',
   bundle: 'C:\\bundle\\wsl',
+  minutes: 90,
+};
+
+/** A macOS target as a targets file gives it: no bundle, and its image's version file. */
+const MAC_ENTRY: TargetEntry = {
+  system: 'macos',
+  host: 'mac.example',
+  user: 'runner',
+  hostKey: 'ssh-ed25519 AAAAPLACEHOLDER',
+  identity: '/keys/id_target',
+  imageVersionFile: '/Library/lab/image-version.txt',
   minutes: 90,
 };
 
@@ -108,11 +121,22 @@ describe('remote-target (#3899)', () => {
   });
 
   describe('the targets file', () => {
-    it('gives the named target, with 90 minutes when it names none', () => {
-      const {minutes, ...named} = ENTRY;
+    it('gives the named target, a Windows one with 90 minutes when it names neither', () => {
+      const {minutes, system, ...named} = ENTRY;
       deepStrictEqual(
-        [minutes, targetOf(JSON.stringify({targets: {pilot: named}}), 'pilot')],
-        [90, ENTRY],
+        [
+          minutes,
+          system,
+          targetOf(JSON.stringify({targets: {pilot: named}}), 'pilot'),
+        ],
+        [90, 'windows', ENTRY],
+      );
+    });
+
+    it('gives a macOS target, which has no bundle and a macOS path to its version file', () => {
+      deepStrictEqual(
+        targetOf(JSON.stringify({targets: {pilot: MAC_ENTRY}}), 'pilot'),
+        MAC_ENTRY,
       );
     });
 
@@ -142,6 +166,16 @@ describe('remote-target (#3899)', () => {
             (targetOf('{', 'pilot') as string).startsWith(
               'the targets file is not JSON: ',
             ),
+          targetOf(
+            JSON.stringify({targets: {pilot: {...ENTRY, system: 'linux'}}}),
+            'pilot',
+          ),
+          targetOf(
+            JSON.stringify({
+              targets: {pilot: {...MAC_ENTRY, imageVersionFile: 'C:\\v.txt'}},
+            }),
+            'pilot',
+          ),
         ],
         [
           "the targets file has no target 'pilot'",
@@ -150,6 +184,8 @@ describe('remote-target (#3899)', () => {
           "target 'pilot': minutes is not a whole number above 0",
           "target 'pilot': imageVersionFile is not a drive path",
           true,
+          'target \'pilot\': system is windows or macos, not "linux"',
+          "target 'pilot': imageVersionFile is not a macOS path",
         ],
       );
     });
@@ -297,6 +333,19 @@ describe('remote-target (#3899)', () => {
         ],
       );
     });
+
+    it("takes a Mac whose console is the account's, and refuses one at the login window or another user's", () => {
+      deepStrictEqual(
+        [
+          consoleOwnerRefusal('runner\n', 'runner'),
+          consoleOwnerRefusal('root\n', 'runner'),
+        ],
+        [
+          undefined,
+          "the console is root's, not the account runner's (root's at the login window), so there is no desktop for the editor",
+        ],
+      );
+    });
   });
 
   describe('the target', () => {
@@ -317,6 +366,27 @@ describe('remote-target (#3899)', () => {
         [
           `${common} -Phase run -RunId 20261203T224945Z-aaaaaaaa -Commit ${MAIN_TIP} -Launches "local" -Target pilot -Bundle "C:\\bundle\\wsl" -ImageVersionFile "" -Minutes 90`,
           `${common} -Phase cancel -RunId 20261203T224945Z-aaaaaaaa`,
+        ],
+      );
+    });
+
+    it("runs a macOS target's phases with bash, its run phase with the commit, launches, version file and minutes", () => {
+      const fields = {
+        commit: MAIN_TIP,
+        launches: 'local',
+        target: 'mac',
+        entry: MAC_ENTRY,
+      };
+      const common =
+        '/bin/bash remote-target/incoming/20261203T224945Z-aaaaaaaa.sh';
+      deepStrictEqual(
+        [
+          targetCommand('run', '20261203T224945Z-aaaaaaaa', fields),
+          targetCommand('cancel', '20261203T224945Z-aaaaaaaa', fields),
+        ],
+        [
+          `${common} --phase run --run-id 20261203T224945Z-aaaaaaaa --commit ${MAIN_TIP} --launches 'local' --target mac --image-version-file '/Library/lab/image-version.txt' --minutes 90`,
+          `${common} --phase cancel --run-id 20261203T224945Z-aaaaaaaa`,
         ],
       );
     });
@@ -415,6 +485,35 @@ describe('remote-target (#3899)', () => {
             'remote-target: exit code 3',
           ],
           ['console.log'],
+        ],
+      );
+    });
+
+    it("runs the launches on a macOS target: its console's owner checked, bash's script copied, its run phase with bash", () => {
+      const outcome = commandRun({}, [], MAC_ENTRY);
+      deepStrictEqual(
+        [outcome.status, outcome.calls, outcome.logLines.at(-1)],
+        [
+          0,
+          [
+            'ssh -F <config> remote-target mkdir -p remote-target/incoming && stat -f%Su /dev/console',
+            'scp -F <config> -q <repository>/tools/remote-target/macos.sh remote-target:remote-target/incoming/<run>.sh',
+            `ssh -F <config> remote-target /bin/bash remote-target/incoming/<run>.sh --phase run --run-id <run> --commit ${MAIN_TIP} --launches 'local' --target pilot --image-version-file '/Library/lab/image-version.txt' --minutes 90`,
+            'scp -F <config> -q -r remote-target:remote-target/runs/<run> <runs>/pilot/aaaaaaaa-<time>/target',
+          ],
+          'remote-target: exit code 0',
+        ],
+      );
+    });
+
+    it('refuses a Mac at the login window, before anything is copied', () => {
+      const outcome = commandRun({STAND_IN_CONSOLE: 'root'}, [], MAC_ENTRY);
+      deepStrictEqual(
+        [outcome.status, outcome.calls.length, outcome.logLines.at(-1)],
+        [
+          EXIT_CODES.refused,
+          1,
+          "remote-target: refused: the console is root's, not the account runner's (root's at the login window), so there is no desktop for the editor",
         ],
       );
     });
@@ -636,8 +735,9 @@ const COMMAND_STAND_INS: Readonly<Record<string, string>> = Object.fromEntries([
       'if [ -n "$STAND_IN_UNREACHABLE" ]; then echo "ssh: connect to host remote-target port 22: Connection timed out" >&2; exit 255; fi',
       'case "$4" in',
       `  *"query user"*) printf ' USERNAME  SESSIONNAME  ID  STATE\\r\\n runner  console  1  %s  none\\r\\n' "\${STAND_IN_SESSION:-Active}";;`,
-      '  *"-Phase run"*) echo "the launches ran"; if [ -n "$STAND_IN_WAIT" ]; then echo waiting >"$STAND_IN_CALLS.waiting"; exec sleep 30; fi; exit "${STAND_IN_STATUS:-0}";;',
-      '  *"-Phase cancel"*) echo "remote-target: cancelled";;',
+      '  *"/dev/console"*) echo "${STAND_IN_CONSOLE:-runner}";;',
+      '  *"-Phase run"*|*"--phase run"*) echo "the launches ran"; if [ -n "$STAND_IN_WAIT" ]; then echo waiting >"$STAND_IN_CALLS.waiting"; exec sleep 30; fi; exit "${STAND_IN_STATUS:-0}";;',
+      '  *"-Phase cancel"*|*"--phase cancel"*) echo "remote-target: cancelled";;',
       'esac',
     ].join('\n'),
   ],
@@ -667,6 +767,7 @@ interface CommandFolders {
 function commandFolders(
   added: Readonly<Record<string, string | undefined>>,
   extra: readonly string[],
+  entry: TargetEntry = ENTRY,
 ): CommandFolders {
   const base = mkdtempSync(path.join(tmpdir(), 'remote-target-row-'));
   const standIns = path.join(base, 'bin');
@@ -679,7 +780,7 @@ function commandFolders(
     );
     chmodSync(path.join(standIns, name), 0o755);
   }
-  const {minutes, ...named} = ENTRY;
+  const {minutes, ...named} = entry;
   writeFileSync(
     path.join(base, 'targets.json'),
     JSON.stringify({targets: {pilot: {...named, minutes}}}),
@@ -791,8 +892,9 @@ function outcomeIn(
 function commandRun(
   added: Readonly<Record<string, string | undefined>>,
   extra: readonly string[] = [],
+  entry: TargetEntry = ENTRY,
 ): CommandOutcome {
-  const folders = commandFolders(added, extra);
+  const folders = commandFolders(added, extra, entry);
   const ended = spawnSync(process.execPath, folders.commandArguments, {
     env: folders.environment,
     encoding: 'utf8',
