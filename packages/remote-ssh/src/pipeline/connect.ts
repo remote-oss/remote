@@ -842,48 +842,62 @@ async function runSteps(
   const downloadProgress = options.useExecServer
     ? options.downloadProgress()
     : undefined;
-  if (planned.plan.kind === 'download') {
-    const transferred = await steps.transfer(
-      input,
-      lease,
-      host,
-      planned.plan,
-      phase => {
-        if (downloadProgress !== undefined) {
-          downloadProgress.onPhase(phase);
-          return;
+  const plan = planned;
+  const direct = await (async (): Promise<
+    {ended: Failed} | {started: Awaited<ReturnType<ConnectSteps['start']>>}
+  > => {
+    try {
+      if (plan.plan.kind === 'download') {
+        const transferred = await steps.transfer(
+          input,
+          lease,
+          host,
+          plan.plan,
+          phase => {
+            if (downloadProgress !== undefined) {
+              downloadProgress.onPhase(phase);
+              return;
+            }
+            const event = phaseOfTransfer(phase);
+            if (event !== undefined) {
+              options.onPhase(event);
+            }
+          },
+          cancellation,
+        );
+        if (transferred.kind === 'failed') {
+          return {
+            ended: failure(
+              ofTransfer(transferred.failure, {
+                step: plan.step,
+                architecture: host.architecture,
+                address: plan.plan.address,
+              }),
+            ),
+          };
         }
-        const event = phaseOfTransfer(phase);
-        if (event !== undefined) {
-          options.onPhase(event);
-        }
-      },
-      cancellation,
-    );
-    if (transferred.kind === 'failed') {
+      }
+      const interrupted = cancelled();
+      if (interrupted !== undefined) {
+        return {ended: interrupted};
+      }
+      return {
+        started: await steps.start(
+          input,
+          lease,
+          host,
+          gate.acceptanceFlag,
+          cancellation,
+        ),
+      };
+    } finally {
       downloadProgress?.end();
-      return failure(
-        ofTransfer(transferred.failure, {
-          step: planned.step,
-          architecture: host.architecture,
-          address: planned.plan.address,
-        }),
-      );
     }
+  })();
+  if ('ended' in direct) {
+    return direct.ended;
   }
-  const interrupted = cancelled();
-  if (interrupted !== undefined) {
-    downloadProgress?.end();
-    return interrupted;
-  }
-  const started = await steps.start(
-    input,
-    lease,
-    host,
-    gate.acceptanceFlag,
-    cancellation,
-  );
-  downloadProgress?.end();
+  const {started} = direct;
   if (started.kind === 'failed') {
     return failure(
       ofStart(started.failure, {useExecServer: options.useExecServer}),

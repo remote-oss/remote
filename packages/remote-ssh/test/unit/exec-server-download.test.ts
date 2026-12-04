@@ -143,4 +143,19 @@ describe('F-2403 AC-3, AC-4, AC-8, AC-25 (card #4014): the exec server mode show
       ],
     );
   });
+
+  it('the notification is closed when the transfer throws', async () => {
+    const {recording, options} = setup();
+    await connect(
+      INPUT,
+      steps(recording, {
+        transfer: (input, lease, host, plan, onPhase) => {
+          onPhase({kind: 'downloading'});
+          return Promise.reject(new Error('the channel broke'));
+        },
+      }),
+      options,
+    ).catch(() => undefined);
+    deepStrictEqual(recording.downloads, ['downloading', 'end']);
+  });
 });
