@@ -926,6 +926,54 @@ describe('the answers to the dialogs of the engine checks (card #3645, F-0201)',
     }
   });
 
+  it('F-0201 AC-36 (e36-rebuild): Rebuild Container in a window connected to a container, with a docker that fails the second check with the permission text, shows the three-button dialog in the reloaded window, whose title and indicator are still the container’s and whose container was not touched', async function () {
+    needsScripts(this);
+    const {name, folder} = await windowOf('e36-rebuild');
+    const program = scriptOf('e36-rebuild-docker', [
+      `if [ $# -eq 1 ] && [ "$1" = version ] && [ -f ${path.join(variable('HARNESS_RUN_FOLDER'), 'e36-rebuild-fails')} ]; then echo 'permission denied while trying to connect to the docker API at unix:///var/run/docker.sock' >&2; exit 1; fi`,
+      'exec docker "$@"',
+    ]);
+    try {
+      await setUserSetting(DOCKER_PATH, program);
+      await reopenInContainer(name);
+      const before = await devContainersOf(folder);
+      writeFileSync(
+        path.join(variable('HARNESS_RUN_FOLDER'), 'e36-rebuild-fails'),
+        '',
+      );
+      await reloadingCommand(name, 'remote-containers.rebuildContainer');
+      const dialog = await dialogFacts(name, 180_000);
+      deepStrictEqual(
+        {
+          dialog,
+          title: await windowTitle(name),
+          indicator: (await statusItem(name, 'status.host')).text,
+          containers: await devContainersOf(folder),
+          before: before.length,
+        },
+        {
+          dialog: {
+            message: '',
+            details:
+              "Current user does not have permission to run 'docker'. Try adding the user to the 'docker' group.",
+            buttons: SECOND_CHECK_BUTTONS,
+            primary: 'Retry',
+            kind: 'error',
+          },
+          title: `[e36-rebuild [Dev Container: e36-rebuild]]`,
+          indicator: 'Opening Remote...',
+          containers: before,
+          before: 1,
+        },
+      );
+    } finally {
+      rmSync(path.join(variable('HARNESS_RUN_FOLDER'), 'e36-rebuild-fails'), {
+        force: true,
+      });
+      await finish(name, folder);
+    }
+  });
+
   it('F-0201 AC-30 (e30-restart): after the no-Compose dialog, Compose made to work without changing the setting and the window restarted, Reopen in Container resolves Compose and the window connects', async function () {
     needsScripts(this);
     await setUserSetting(DOCKER_PATH, dockerWithoutPlugin());
