@@ -16,6 +16,11 @@ runs, when the global state the package's identity names (reimplementation.globa
 A result also names the settings the package's identity gave the slot (identity_settings, identity.yaml's
 reimplementation.settings): they are never compared, and a case whose expect reads one through user_settings is flagged
 (reads_identity_settings) in the result, the summary and the table.
+The package's case rules (rules.json's CASE_RULES, caserules.py) apply to their own case only: an equivalence before the
+comparison, an alternative to a failure at its step (a pass, its later steps not compared). The result, the summary
+(equivalences, alternatives) and the table name each rule applied, and the summary lists the rules no case applied
+(unused_rules). Malformed CASE_RULES, or an entry whose why names no acceptance criterion or ruling, stops the run before
+any case runs (exit 2).
 """
 import argparse
 import datetime
@@ -24,6 +29,7 @@ import os
 import sys
 
 import caselib
+import caserules
 import provision
 import record_batch
 import redact
@@ -40,6 +46,14 @@ def main():
     r.add_argument("--case", action="append", help="only these case ids (repeatable)")
     r.add_argument("--slots", default=os.environ.get("ENCODE_SLOTS") or "31-32")
     a = ap.parse_args()
+    # the identity's global state (remote#3767) and the package's case rules are read before anything else, outside
+    # the region, so that the public runner reads them too
+    try:
+        provision.reimplementation_global_state()
+        rules = caserules.load()
+    except (provision.ProvisionError, ValueError) as e:
+        print(f"suite: no case ran: {e}", file=sys.stderr)
+        sys.exit(2)
     workers = [("local", s) for s in record_batch.parse_slots(a.slots, "local")]
     hosts = {h for h, _ in workers}
     run_id = datetime.datetime.now().strftime("%Y%m%d-%H%M%S") + "-suite"
@@ -99,10 +113,11 @@ def main():
     summary = {"suite_run": run_id, "features": a.feature, "profile": a.profile, "hosts": sorted(hosts),
                "platforms": sorted({caselib.host_platform(h) for h in hosts}),
                "counts": counts, "cases": {cid: case_summary(res) for cid, res in sorted(results.items())}}
+    summary.update(rules_summary(rules, results))
     with open(f"{out_dir}/summary.json", "w") as f:
         json.dump(redact.redact_obj(summary), f, indent=1)
     print("summary: " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items())) + f"  ({os.path.relpath(out_dir, caselib.ROOT)}/summary.json)")
-    for line in table_lines(results):
+    for line in table_lines(results) + rules_lines(summary):
         print(line)
     stale = [cid for cid, r in results.items() if r["result"] == "not-comparable"]
     if stale:
@@ -112,11 +127,33 @@ def main():
 
 
 def case_summary(res):
-    """A case's entry in summary.json: its result, reason, time, transcript and platform, and its flag when it has one."""
+    """A case's entry in summary.json: its result, reason, time, transcript and platform, its flag when it has one, and
+    the case rules applied to it (the alternative's verdict among them)."""
     out = {k: res.get(k) for k in ("result", "reason", "seconds", "transcript", "platform")}
-    if res.get("reads_identity_settings"):
-        out["reads_identity_settings"] = res["reads_identity_settings"]
+    for k in ("reads_identity_settings", "alternative", "case_rules"):
+        if res.get(k):
+            out[k] = res[k]
     return out
+
+
+def rules_summary(rules, results):
+    """summary.json's case rules: the cases an equivalence applied to, the cases that passed by an alternative, and the
+    rules no case applied, with the case's result in this run."""
+    def applied(form):
+        return {cid: [a for a in res.get("case_rules") or [] if a["form"] == form]
+                for cid, res in sorted(results.items()) if any(a["form"] == form for a in res.get("case_rules") or [])}
+    return {"equivalences": applied("equivalent"), "alternatives": applied("alternative"),
+            "unused_rules": caserules.unused(rules, results)}
+
+
+def rules_lines(summary):
+    """The run's case-rule lines after the table: counts apart from the plain passes, then each unused rule."""
+    eq, alt, unused = summary["equivalences"], summary["alternatives"], summary["unused_rules"]
+    if not (eq or alt or unused):
+        return []
+    lines = [f"case rules: equivalences in {len(eq)} case(s), alternatives in {len(alt)} case(s), {len(unused)} unused"]
+    lines += [f"  unused: {u['rule']} (case {u['case_result']}): {u['why']}" for u in unused]
+    return lines
 
 
 def table_lines(results):
@@ -126,6 +163,7 @@ def table_lines(results):
         lines.append(f"  {cid:24} {res['result']:15} {res.get('reason') or ''}")
         if res.get("reads_identity_settings"):   # remote#3767: its expect reads a setting the identity gave the slot
             lines.append(f"      reads the identity's settings, not compared: {', '.join(res['reads_identity_settings'])}")
+        lines += [f"      case rule {a['rule']}: {a['why']}" for a in res.get("case_rules") or []]
         lines += [f"      {m}" for m in (res.get("mismatches") or [])[:10]]
     return lines
 

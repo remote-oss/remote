@@ -90,5 +90,53 @@
    "https://docs.docker.com/compose/install/"
   ],
   "why": "R-31: the engine dialogs' Install, License and Documentation buttons open our own help pages (engine-dialogs.ts ENGINE_LINKS), which the editor asks about before opening; the reference's open at once. athena on #3697 (comment 7367133699; Open, 2026-12-03); measured by daedalus on VS Code 1.139.1."
- }
+ },
+ "CASE_RULES": [
+  {
+   "case": "F-0201-AC56-1",
+   "rule": "alternative",
+   "step": 9,
+   "dialog": "Command not found: '${STATE_DIR}/bin/docker'.",
+   "verdict": "pass (alternative: F-0201 AC-56, preferred)",
+   "why": "F-0201 AC-56 accepts either outcome and prefers the 7.E1 dialog naming the new dockerPath value, shown before the picker; ours checks the new value before the picker (row c74-docker-removed). athena on #3697, 2026-12-03"
+  },
+  {
+   "case": "F-0409-AC15-7",
+   "rule": "equivalent",
+   "path": "/switch-picker/quickpick/title",
+   "reference": null,
+   "ours": "Select Configuration",
+   "why": "F-0407 AC-19: in the reimplementation the Switch Container quick pick's title reads S299 \"Select Configuration\"; the reference's has none. athena on #3697, 2026-12-03"
+  },
+  {
+   "case": "F-1406-AC5-12",
+   "rule": "equivalent",
+   "path": "/at-connect/quickpick",
+   "reference": {
+    "visible": false
+   },
+   "ours": {
+    "visible": true,
+    "title": null,
+    "placeholder": "Search files by name (append : to go to line or @ to go to symbol)",
+    "value": "encode-f1406-show-details",
+    "message": null,
+    "count": null,
+    "titleButtons": [],
+    "buttons": [],
+    "multiSelect": null,
+    "items": [
+     {
+      "label": "No matching results",
+      "description": null,
+      "detail": null,
+      "separator": null,
+      "checked": null,
+      "icons": []
+     }
+    ]
+   },
+   "why": "F-0903: remote-containers:showDetails is set as part of connecting (trigger (a)); the reference set it after this case's marker key, a race F-1406 has no criterion on. athena on #3697, comment 7371860173 (the whole /at-connect/quickpick)"
+  }
+ ]
 }
