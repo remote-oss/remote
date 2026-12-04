@@ -205,7 +205,7 @@ describe('Dev Containers with its engine in a WSL distro (F-0411, card #3022)', 
           throughStandIn: standInCreatesOf('c3022-wsl'),
         },
         {
-          bind: ['bind', distroPathOf(folder)],
+          bind: ['bind', distroPathOf(label)],
           target: '/workspaces/c3022-wsl',
           consistency: '',
           labelled: label,
