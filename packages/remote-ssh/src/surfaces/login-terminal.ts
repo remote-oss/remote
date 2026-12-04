@@ -119,7 +119,7 @@ export function loginTerminalsOf(
             }),
         // A folder URI of the file scheme makes the terminal a local one, also in a window that is still connecting.
         cwd: editor.Uri.file(homeFolder),
-        env: invocation.environment,
+        env: {...invocation.environment, SSH_ASKPASS_REQUIRE: 'force'},
         hideFromUser: !reveal,
       });
       target.terminal = created;
