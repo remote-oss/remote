@@ -499,29 +499,49 @@ describe('the registration of the container connector (card containers-08)', () 
     );
   });
 
-  it('F-0705 AC-7 (card #3988): a window that explores a volume is labelled Inspect Volume when its resolve begins, before the connect reports anything, and a folder’s is not', async () => {
+  /** The authority of a volume window; `inspectVolume` says whether it explores the volume. */
+  function volumeAuthorityOf(inspectVolume: boolean): string {
     const payload = volumePayloadOf({
       kind: 'volume',
       repositoryPath: '',
       volumeName: 'data',
       folder: 'volume',
-      inspectVolume: true,
+      inspectVolume,
     });
-    const explored = await registered();
-    await settledResolve(
-      explored,
-      1,
-      encodeAuthority({
-        family: 'dev-container',
-        target: {payload},
-        rawHostString: payload,
-      }),
-    );
+    return encodeAuthority({
+      family: 'dev-container',
+      target: {payload},
+      rawHostString: payload,
+    });
+  }
+
+  it('F-0705 AC-7 (card #3988): a window that explores a volume is labelled Inspect Volume when its resolve begins, before the connect reports anything', async () => {
+    const seen = await registered();
+    await settledResolve(seen, 1, volumeAuthorityOf(true));
+    deepStrictEqual(seen.suffixesAtConnect, [['Inspect Volume']]);
+  });
+
+  it('F-0705 AC-7 (card #3988): a volume window that does not explore, and a folder window, have no label when their resolve begins', async () => {
+    const clone = await registered();
+    await settledResolve(clone, 1, volumeAuthorityOf(false));
     const folder = await registered();
     await settledResolve(folder, 1, FOLDER_AUTHORITY);
     deepStrictEqual(
-      [explored.suffixesAtConnect, folder.suffixesAtConnect],
-      [[['Inspect Volume']], [[]]],
+      [clone.suffixesAtConnect, folder.suffixesAtConnect],
+      [[[]], [[]]],
+    );
+  });
+
+  it('F-0705 AC-7 (card #3988): a second resolve of an exploring window removes the label of the first before it registers its own', async () => {
+    const seen = await registered({failure: containerSetupFailed()});
+    await settledResolve(seen, 1, volumeAuthorityOf(true));
+    await settledResolve(seen, 2, volumeAuthorityOf(true));
+    deepStrictEqual(
+      [
+        seen.formatters.length,
+        seen.disposed.filter(each => each === 'label').length,
+      ],
+      [2, 1],
     );
   });
 

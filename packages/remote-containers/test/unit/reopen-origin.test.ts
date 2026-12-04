@@ -159,13 +159,21 @@ describe('the four Reopen Folder commands over the window origin (card container
     deepStrictEqual([calls, texts], [[], []]);
   });
 
-  it('F-0705 AC-28 (card #3988): Reopen Locally in a window that explores a volume says S009 and opens nothing, whatever origin and folder it has', async () => {
-    const {ports, calls, texts} = windowOf(LOCAL, true, true);
-    await reopenOriginHandlersOf(ports).reopenLocally();
+  it('F-0705 AC-28 (card #3988): Reopen Locally in a window that explores a volume says S009 and opens nothing, whatever origin and folder it has, none included', async () => {
+    const windows = [
+      windowOf(LOCAL, true, true),
+      windowOf(undefined, false, true),
+    ];
+    for (const {ports} of windows) {
+      await reopenOriginHandlersOf(ports).reopenLocally();
+    }
     await settled();
     deepStrictEqual(
-      [calls, texts],
-      [[], ["'Reopen Locally' not possible in current context."]],
+      windows.map(({calls, texts}) => [calls, texts]),
+      Array.from({length: 2}, () => [
+        [],
+        ["'Reopen Locally' not possible in current context."],
+      ]),
     );
   });
 });
