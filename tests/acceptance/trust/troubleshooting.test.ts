@@ -54,9 +54,18 @@ describe('the troubleshooting terminal of an untrusted folder window (card #3869
     restoreUserSettings(saved);
   });
 
-  for (const [answer, trusted] of ANSWERS) {
-    const name = `c3869-trust-${answer.split(' ')[0]?.toLowerCase() ?? ''}`;
-    it(`F-2605 AC-14 (${name}): in an untrusted window a failed attempt leaves the terminal empty until core's trust request is answered with ${answer}, and then it shows the table`, async () => {
+  it("F-2605 AC-14 (c3869-trust-answers): in an untrusted window a failed attempt leaves the terminal empty until core's trust request is answered, with each of Trust Folder & Continue, Cancel and Manage, and then it shows the table", async () => {
+    const seen: Array<{
+      answer: string;
+      question: string;
+      buttons: string[];
+      before: string;
+      table: boolean;
+      dialog: unknown;
+      trusted: boolean;
+    }> = [];
+    for (const [answer] of ANSWERS) {
+      const name = `c3869-trust-${answer.split(' ')[0]?.toLowerCase() ?? ''}`;
       appendScript(dismissals(name));
       await openWindow('nowhere', name);
       try {
@@ -70,27 +79,30 @@ describe('the troubleshooting terminal of an untrusted folder window (card #3869
         const before = (await terminalText(name)).trim();
         await answerDialog(name, answer);
         const table = await tableOf(name);
-        deepStrictEqual(
-          {
-            question: asked.message,
-            buttons: [...asked.buttons].sort(),
-            before,
-            table: table.some(line => line.includes('OfflineError')),
-            dialog: await dialogOf(name),
-            trusted: await isTrusted(name),
-          },
-          {
-            question: TRUST_QUESTION,
-            buttons: ['Cancel', 'Manage', 'Trust Folder & Continue'],
-            before: '',
-            table: true,
-            dialog: undefined,
-            trusted,
-          },
-        );
+        seen.push({
+          answer,
+          question: asked.message,
+          buttons: [...asked.buttons].sort(),
+          before,
+          table: table.some(line => line.includes('OfflineError')),
+          dialog: await dialogOf(name),
+          trusted: await isTrusted(name),
+        });
       } finally {
         await closeWindow(name).catch(() => undefined);
       }
-    });
-  }
+    }
+    deepStrictEqual(
+      seen,
+      ANSWERS.map(([answer, trusted]) => ({
+        answer,
+        question: TRUST_QUESTION,
+        buttons: ['Cancel', 'Manage', 'Trust Folder & Continue'],
+        before: '',
+        table: true,
+        dialog: undefined,
+        trusted,
+      })),
+    );
+  });
 });
