@@ -17,6 +17,7 @@ import {
 } from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {parse as parseYaml} from 'yaml';
 import {launchesOf, type Launch} from './acceptance-launches.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
 import {
@@ -289,6 +290,46 @@ describe('remote-target (#3899)', () => {
           '  LogLevel ERROR',
           '',
         ].join('\n'),
+      );
+    });
+  });
+
+  describe('the Windows bundle', () => {
+    it("pins the buildx release platform.yml installs for the Windows CLI, with platform.yml's sha256", () => {
+      const script = readFileSync(
+        path.join(REPOSITORY_ROOT, 'tools', 'remote-target', 'windows.ps1'),
+        'utf8',
+      );
+      const workflow = parseYaml(
+        readFileSync(
+          path.join(REPOSITORY_ROOT, '.github', 'workflows', 'platform.yml'),
+          'utf8',
+        ),
+      ) as {
+        jobs: Record<string, {steps?: Array<{name?: string; run?: string}>}>;
+      };
+      const install =
+        Object.values(workflow.jobs)
+          .flatMap(entry => entry.steps ?? [])
+          .find(
+            step => step.name === "Docker's buildx plugin for the Windows CLI",
+          )?.run ?? '';
+      deepStrictEqual(
+        {
+          file:
+            /^\$BuildxFile = 'win\/(.+)'$/mu.exec(script)?.[1] ??
+            'none in windows.ps1',
+          sha256:
+            /^\$BuildxPin = '(.+)'$/mu.exec(script)?.[1] ??
+            'none in windows.ps1',
+        },
+        {
+          file:
+            /\/(buildx-v[^/']+)'/u.exec(install)?.[1] ?? 'none in platform.yml',
+          sha256:
+            /\$hash -ne '([\da-f]{64})'/u.exec(install)?.[1] ??
+            'none in platform.yml',
+        },
       );
     });
   });

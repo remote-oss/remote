@@ -47,7 +47,8 @@ $PidFile = Join-Path $RunFolder 'task.pid'
 $Utf8 = New-Object System.Text.UTF8Encoding $false
 # The account as the scheduler names it; an SSH session has no USERDOMAIN.
 $Account = [Security.Principal.WindowsIdentity]::GetCurrent().Name
-# The buildx release platform.yml installs for the Windows CLI, and its pin there.
+# The buildx release platform.yml installs for the Windows CLI, and its pin there: a row of remote-target.test.ts
+# fails while the two differ.
 $BuildxFile = 'win/buildx-v0.38.0.windows-amd64.exe'
 $BuildxPin = 'b39784aed5b3f9b24d1971bbcbad8c8206033fa63ed4fea82c9141728fe0ea26'
 $RootfsFile = 'ubuntu-24.04.rootfs.tar.gz'
