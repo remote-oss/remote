@@ -17,11 +17,16 @@ import {
   inWindow,
   isOpen,
   isTrusted,
+  nextEmptyWindow,
+  openWindowNames,
+  reloadWindow,
+  reloadingCommand,
   runScopedName,
   startInWindow,
   variable,
   waitFor,
   windowNames,
+  windowState,
 } from '../windows/harness.ts';
 import {openFolderWindow, setUserSetting} from '../windows/folder-windows.ts';
 import {docker, stateOf} from '../windows/dev-containers-view.ts';
@@ -189,6 +194,162 @@ describe('Explore a Volume in a Dev Container (card containers-155)', function (
         await docker('rm', '-f', container).catch(() => undefined);
       }
     }
+  });
+
+  it('F-0705 AC-13 (c155-close): Close Remote Connection turns the window into a plain local one with no folder, no Restricted Mode and no other window, and within about 30 s the container is exited and not removed', async () => {
+    const name = runScopedName('c155-close');
+    volumes.push(name);
+    await docker('volume', 'create', name);
+    await explored(name);
+    const [container] = await explorersOf(name);
+    const windows = openWindowNames().filter(
+      each => each !== 'local' && each !== WINDOW,
+    );
+    const empty = await nextEmptyWindow(() =>
+      inWindow(WINDOW, 'workbench.action.remote.close'),
+    );
+    await waitFor(
+      'the explore container to exit',
+      async () => (await stateOf(container ?? '')) === 'exited',
+      60_000,
+    );
+    const state = await windowState(empty);
+    deepStrictEqual(
+      [
+        state.remoteName,
+        state.folders,
+        await isTrusted(empty),
+        openWindowNames().filter(each => each !== 'local' && each !== empty),
+        await stateOf(container ?? ''),
+      ],
+      [null, [], true, windows.filter(each => each !== WINDOW), 'exited'],
+    );
+    await closeWindow(empty);
+  });
+
+  it('F-0705 AC-32 (c155-reload): Reload Window keeps the container running and reconnects the window as the volume, and closing the window then leaves the container exited and not removed within about 30 s', async () => {
+    const name = runScopedName('c155-reload');
+    volumes.push(name);
+    await docker('volume', 'create', name);
+    await explored(name);
+    const [container] = await explorersOf(name);
+    await reloadWindow(WINDOW);
+    await connectedToContainer(WINDOW, 300_000);
+    const afterReload = {
+      state: await stateOf(container ?? ''),
+      title: await windowTitle(WINDOW),
+      containers: await explorersOf(name),
+    };
+    await closeWindow(WINDOW);
+    await waitFor(
+      'the explore container to exit',
+      async () => (await stateOf(container ?? '')) === 'exited',
+      60_000,
+    );
+    deepStrictEqual(
+      [afterReload, await stateOf(container ?? ''), await explorersOf(name)],
+      [
+        {
+          state: 'running',
+          title: '[volume [Inspect Volume]]',
+          containers: [container],
+        },
+        'exited',
+        [container],
+      ],
+    );
+  });
+
+  it('F-0705 AC-25 (c155-switch): from a window connected to a dev container the command and a picked volume connect the same window to the new volume, the container it left ends up stopped, and Close Remote Connection then gives a plain local window', async () => {
+    const first = runScopedName('c155-switch-a');
+    const second = runScopedName('c155-switch-b');
+    volumes.push(first, second);
+    await docker('volume', 'create', first);
+    await docker('volume', 'create', second);
+    await explored(first);
+    const [left] = await explorersOf(first);
+    await startInWindow(WINDOW, EXPLORE);
+    await waitForQuickPick(WINDOW, 60_000);
+    await chooseQuickPickRow(WINDOW, ` ${second}`);
+    await waitFor(
+      'the left container to stop',
+      async () => (await stateOf(left ?? '')) === 'exited',
+      120_000,
+    );
+    await connectedToContainer(WINDOW, 600_000);
+    const [entered] = await explorersOf(second);
+    const after = {
+      windows: openWindowNames().filter(each => each !== 'local'),
+      title: await windowTitle(WINDOW),
+      entered: await stateOf(entered ?? ''),
+    };
+    const empty = await nextEmptyWindow(() =>
+      inWindow(WINDOW, 'workbench.action.remote.close'),
+    );
+    deepStrictEqual(
+      [
+        after,
+        (await windowState(empty)).remoteName,
+        (await windowState(empty)).folders,
+      ],
+      [
+        {
+          windows: [WINDOW],
+          title: '[volume [Inspect Volume]]',
+          entered: 'running',
+        },
+        null,
+        [],
+      ],
+    );
+    await closeWindow(empty);
+  });
+
+  it('F-0705 AC-27 (c155-again): exploring a volume that is connected in a window from a second window creates no second container, and neither window changes', async () => {
+    const name = runScopedName('c155-again');
+    volumes.push(name);
+    await docker('volume', 'create', name);
+    await explored(name);
+    const [container] = await explorersOf(name);
+    const folder = path.join(variable('HARNESS_RUN_FOLDER'), 'c155-second');
+    mkdirSync(folder, {recursive: true});
+    const second = await openFolderWindow(folder);
+    const before = (await windowState(second)).folders;
+    await startInWindow(second, EXPLORE);
+    await waitForQuickPick(second, 60_000);
+    await chooseQuickPickRow(second, ` ${name}`);
+    await new Promise(resolve => setTimeout(resolve, 20_000));
+    deepStrictEqual(
+      [
+        await explorersOf(name),
+        (await windowState(WINDOW)).remoteName,
+        await stateOf(container ?? ''),
+        (await windowState(second)).remoteName,
+        (await windowState(second)).folders,
+      ],
+      [[container], 'dev-container', 'running', null, before],
+    );
+    await closeWindow(second);
+  });
+
+  it('F-0705 AC-28 (c155-rebuild-part): Rebuild Container reconnects the window as the volume to a new container, with the previous one gone', async () => {
+    const name = runScopedName('c155-rebuild');
+    volumes.push(name);
+    await docker('volume', 'create', name);
+    await explored(name);
+    const [previous] = await explorersOf(name);
+    await reloadingCommand(WINDOW, 'remote-containers.rebuildContainer');
+    await connectedToContainer(WINDOW, 900_000);
+    const [fresh] = await explorersOf(name);
+    deepStrictEqual(
+      [
+        fresh !== undefined && fresh !== previous,
+        await stateOf(previous ?? ''),
+        await explorersOf(name),
+        await windowTitle(WINDOW),
+      ],
+      [true, 'gone', [fresh], '[volume [Inspect Volume]]'],
+    );
   });
 });
 
