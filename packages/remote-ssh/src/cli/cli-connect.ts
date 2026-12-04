@@ -265,14 +265,23 @@ async function openControl(
       return shared;
     }
   }
+  // The step reports `downloading` before its script finds out whether the CLI is already on the host; only the first
+  // unpack tells that a CLI was placed, so the download is shown with the install.
+  let downloadReported = false;
   const installed = await steps.installCli(
     input,
     lease,
     host,
     plan,
     phase => {
-      if (phase.kind === 'downloading' || phase.kind === 'installing') {
-        context.onServerPhase?.({kind: phase.kind});
+      if (phase.kind === 'downloading') {
+        downloadReported = true;
+      } else if (phase.kind === 'installing') {
+        if (downloadReported) {
+          context.onServerPhase?.({kind: 'downloading'});
+          downloadReported = false;
+        }
+        context.onServerPhase?.({kind: 'installing'});
       }
     },
     cancellation,

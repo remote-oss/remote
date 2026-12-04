@@ -806,6 +806,35 @@ describe("the connect's CLI path: a first resolve shows the server's setup while
     ]);
   });
 
+  it('F-2103 AC-11: a host that has the CLI already shows no Downloading of its placement, though the step reports it first', async () => {
+    const {recording} = await connectOverCli(MISSING, () => ({
+      installCli: (input, lease, host, plan, onPhase) => {
+        onPhase({kind: 'downloading'});
+        return Promise.resolve({
+          kind: 'placed',
+          path: '/home/dev/.server/cli-c1',
+        });
+      },
+    }));
+    deepStrictEqual(setupStages(recording.phases), ['settingUpTunnel']);
+  });
+
+  it('F-2103 AC-22: an install the step reports with no download before it shows only the Installing', async () => {
+    const {recording} = await connectOverCli(MISSING, () => ({
+      installCli: (input, lease, host, plan, onPhase) => {
+        onPhase({kind: 'installing'});
+        return Promise.resolve({
+          kind: 'placed',
+          path: '/home/dev/.server/cli-c1',
+        });
+      },
+    }));
+    deepStrictEqual(setupStages(recording.phases), [
+      'installing',
+      'settingUpTunnel',
+    ]);
+  });
+
   it('F-2403 AC-8: the first serve’s own lines on a host with no server folder add no Downloading or Installing to the toast', async () => {
     const {recording} = await connectOverCli(
       MISSING,
