@@ -80,6 +80,24 @@ describe('acceptanceTerminalPortFor (card tooling-199, #2361)', () => {
     );
   });
 
+  it('a copy that throws loses its write, the real writer still gets it, and no call throws', () => {
+    const real = new FakeEditorPort();
+    const writer = acceptanceTerminalPortFor(
+      SWITCHED_ON,
+      VARIABLE,
+      real,
+      () => {
+        throw new Error('EBUSY: resource busy or locked');
+      },
+    ).createTerminalWriter('WSL');
+    writer.write('first\r\n');
+    writer.write('second\r\n');
+    deepStrictEqual(real.terminals.at(0)?.writtenText, [
+      'first\r\n',
+      'second\r\n',
+    ]);
+  });
+
   it('a second terminal of the same port appends to the same file', () => {
     const files = new AppendedText();
     const port = acceptanceTerminalPortFor(

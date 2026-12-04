@@ -6,7 +6,8 @@ import type {EditorLogPort} from './editor-port.ts';
  * every terminal also lands, as written, in the file the variable `variableName` names, when the
  * harness's switch is on and the variable names a file; the real one itself in every other case.
  * The writes are the ones the terminal gets: the escapes and the `\r\n` line ends, after lib-log's
- * masking and, once #2329 lands, after `escapeControls`.
+ * masking and, once #2329 lands, after `escapeControls`. The real writer gets each write first, and
+ * a copy that cannot be written drops it without a throw.
  */
 export function acceptanceTerminalPortFor(
   environment: Readonly<Record<string, string | undefined>>,
@@ -24,8 +25,13 @@ export function acceptanceTerminalPortFor(
       const writer = real.createTerminalWriter(name);
       return {
         write: text => {
-          append(logFile, text);
           writer.write(text);
+          try {
+            append(logFile, text);
+          } catch {
+            // The harness's copy is best effort: a file another process holds (a copier, an indexer) loses this write,
+            // and neither the real terminal nor the code that wrote it is touched by that.
+          }
         },
         onDidClose: listener => {
           writer.onDidClose(listener);
