@@ -432,11 +432,11 @@
         },
         {
           "command": "remote-containers.getStarted",
-          "when": "(remoteName == '' && !virtualWorkspace) || remoteName == wsl || remoteName == ssh-remote || remoteName == tunnel"
+          "when": "(remoteName == '' && !virtualWorkspace) && !remote-containers:standingDown || remoteName == wsl && !remote-containers:standingDown || remoteName == ssh-remote && !remote-containers:standingDown || remoteName == tunnel && !remote-containers:standingDown"
         },
         {
           "command": "remote-containers.provideFeedback",
-          "when": "remoteName == dev-container || remoteName == attached-container || remoteName == exec || remoteName == k8s-container || remoteName == apple-container"
+          "when": "remoteName == dev-container && !remote-containers:standingDown || remoteName == attached-container && !remote-containers:standingDown || remoteName == exec && !remote-containers:standingDown || remoteName == k8s-container && !remote-containers:standingDown || remoteName == apple-container && !remote-containers:standingDown"
         }
       ],
       "view/title": [

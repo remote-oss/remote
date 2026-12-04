@@ -186,8 +186,8 @@ describe('the remote help of the manifest', () => {
         whenOf('remote-containers.reportIssue'),
       ],
       [
-        "(remoteName == '' && !virtualWorkspace) || remoteName == wsl || remoteName == ssh-remote || remoteName == tunnel",
-        'remoteName == dev-container || remoteName == attached-container || remoteName == exec || remoteName == k8s-container || remoteName == apple-container',
+        "(remoteName == '' && !virtualWorkspace) && !remote-containers:standingDown || remoteName == wsl && !remote-containers:standingDown || remoteName == ssh-remote && !remote-containers:standingDown || remoteName == tunnel && !remote-containers:standingDown",
+        'remoteName == dev-container && !remote-containers:standingDown || remoteName == attached-container && !remote-containers:standingDown || remoteName == exec && !remote-containers:standingDown || remoteName == k8s-container && !remote-containers:standingDown || remoteName == apple-container && !remote-containers:standingDown',
         undefined,
         undefined,
       ],

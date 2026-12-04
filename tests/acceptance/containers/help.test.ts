@@ -80,7 +80,10 @@ function workspaceFile(label: string, folders: readonly object[]): string {
 
 /**
  * Waits for the link a command opens to reach the recording browser past `before` recorded addresses, answering
- * core's link-protection prompt when it shows: the prompt is core's, and the row reads the link it lets through.
+ * core's link-protection prompt when it shows: the prompt is core's, and the row reads the link it lets through. The
+ * palette that ran the command closes after the link it opened is recorded, so the window is waited on until its
+ * quick pick has closed: a pick mid-close is not a pick a command left open, and a row that reads the window's state
+ * right after this reads a settled window.
  */
 async function linkOpened(name: string, before: number): Promise<void> {
   await waitFor(
@@ -94,15 +97,28 @@ async function linkOpened(name: string, before: number): Promise<void> {
     },
     30_000,
   );
+  await waitFor(
+    `the quick pick of window ${name} to close`,
+    async () => (await quickPickOf(name)) === undefined,
+    30_000,
+  );
 }
 
-/** The keys the profile's global state holds, read between the editor's writes. */
+/**
+ * The keys of the profile's global state that name the extension, read between the editor's writes: the rows compare
+ * the extension's own keys, so a core key that core creates on its own — `editorOverrideService.cache` on a fresh
+ * profile — is not the extension's doing and cannot turn a row red.
+ */
 function globalStateKeys(): string[] {
   return readStateDatabase(
     path.join(variable('HARNESS_USER_DATA'), 'User/globalStorage/state.vscdb'),
     database =>
       (
-        database.prepare('SELECT key FROM ItemTable').all() as Array<{
+        database
+          .prepare(
+            "SELECT key FROM ItemTable WHERE key LIKE '%remote-containers%'",
+          )
+          .all() as Array<{
           key: string;
         }>
       )

@@ -20,6 +20,7 @@ import {emptyLocalWindow} from '../windows/window-states.ts';
 import {
   activateHelpPanelRow,
   answerDialog,
+  clickQuickPickRow,
   closeIssueReporter,
   dialogOf,
   focusWindow,
@@ -28,7 +29,6 @@ import {
   issueReporterWindows,
   paneExpanded,
   paletteRows,
-  pressEscape,
   quickPickRows,
   remoteExplorerSections,
   togglePane,
@@ -62,8 +62,9 @@ function requiredLink(
   return value;
 }
 
-/** The `remoteHelp` links a package contributes, read from its manifest under `packages`. */
+/** The display name a package contributes, and its `remoteHelp` links, read from its manifest under `packages`. */
 function helpLinksOf(packageName: string): {
+  displayName: string;
   getStarted: string;
   documentation: string;
   issues: string;
@@ -81,8 +82,12 @@ function helpLinksOf(packageName: string): {
       ),
       'utf8',
     ),
-  ) as {contributes: {remoteHelp: Record<string, string>}};
+  ) as {
+    displayName: string;
+    contributes: {remoteHelp: Record<string, string>};
+  };
   return {
+    displayName: manifest.displayName,
     getStarted: requiredLink(
       manifest.contributes.remoteHelp,
       'getStarted',
@@ -312,7 +317,7 @@ describe('the Help and feedback section (card containers-218)', function () {
     }
   });
 
-  it("F-0105 AC-18 (c218-virtual): in a window whose only root is virtual, Get Started is absent from the palette, while the section still holds its four rows and its Get Started row still leads to the reimplementation's link", async () => {
+  it("F-0105 AC-18 (c218-virtual): in a window whose only root is virtual, Get Started is absent from the palette, while the section still holds its four rows, and picking this extension's entry of its Get Started row's pick opens the reimplementation's link", async () => {
     const name = await openMemoryWindow();
     try {
       await focusWindow(name);
@@ -330,17 +335,32 @@ describe('the Help and feedback section (card containers-218)', function () {
       const descriptions = (await quickPickRows(name)).map(
         each => each.description,
       );
-      await pressEscape(name);
+      // Picking this extension's entry opens the reimplementation's link, and nothing of the other contributor's.
+      const pickedFrom = openedUrls().length;
+      await clickQuickPickRow(name, LINKS.displayName);
+      await waitFor(
+        `the pick's entry for ${LINKS.displayName} of window ${name} to open its link`,
+        async () => {
+          const prompt = await dialogOf(name);
+          if (prompt !== undefined) {
+            await answerDialog(name, 'Open');
+          }
+          return openedUrls().length > pickedFrom;
+        },
+        30_000,
+      );
       deepStrictEqual(
         {
           getStartedAbsent,
           rows,
           linkInPick: descriptions.includes(LINKS.getStarted),
+          pickedOpened: openedUrls().slice(pickedFrom),
         },
         {
           getStartedAbsent: true,
           rows: PANEL_ROWS,
           linkInPick: true,
+          pickedOpened: [LINKS.getStarted],
         },
       );
     } finally {

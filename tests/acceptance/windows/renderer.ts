@@ -1335,8 +1335,9 @@ async function helpRowSelected(
 }
 
 /**
- * Activates the one row labelled `rowLabel` of the "Help and feedback" pane of window `name`: a click only selects
- * the row, so the click is checked to have selected it before the Enter that opens it — the list drops a click that
+ * Activates the one row labelled `rowLabel` of the "Help and feedback" pane of window `name`: the click on the row
+ * selects it and activates it at once — the activation opens the row's pick, or the row's link — so no key follows the
+ * click, and an Enter there would be the pick's own accept of the row it has focused. The list drops a click that
  * lands while it is still settling after the pane's expansion, so a dropped click is repeated, up to five, with a
  * short pause between the attempts, until the row is the selected one.
  */
@@ -1357,7 +1358,6 @@ export async function activateHelpPanelRow(
       `the ${rowLabel} row of the Help and feedback pane of window ${name} never became its list's selected row`,
     );
   }
-  await pressEnter(name);
 }
 
 /**

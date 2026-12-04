@@ -1,11 +1,12 @@
 /**
  * @fileoverview The "Help and feedback" section with two installed extensions contributing (card containers-218, AC-24):
- * activating one of its rows shows VS Code core's own quick pick, one entry per contributing extension, and dismissing it
+ * activating one of its rows shows VS Code core's own quick pick, one entry per contributing extension with its link, and dismissing it
  * opens nothing. The pick is core's, not the reimplementation's: the row's entries and placeholder are read straight from
- * the window. Choosing an entry opens that extension's link ([oss] `src/vs/platform/remoteTunnel/...`'s
- * `takeAction` -> `openerService.open`), which the harness cannot trigger: opening the pick takes the window's focus away
- * to a walkthrough window, so the window can no longer hold the focus the pick needs to accept an entry (issue comment
- * notes the measured difference).
+ * the window. The row's own click is what activates it, so the click alone opens the pick, and no Enter follows it — an
+ * Enter there would be the pick's accept of the row it has focused. Choosing an entry opens that extension's link
+ * ([oss] `src/vs/platform/remoteTunnel/...`'s `takeAction` -> `openerService.open`), or for Report Issue the Issue
+ * Reporter preset to it, and the choice is the keys a user presses on the entry: the arrow keys from the pick's focused
+ * row to the entry's row, and an Enter.
  */
 
 import {deepStrictEqual} from 'node:assert';
@@ -15,7 +16,13 @@ import {closeWindow, inWindow, variable, waitFor} from '../windows/harness.ts';
 import {openFolderWindow} from '../windows/folder-windows.ts';
 import {
   activateHelpPanelRow,
+  answerDialog,
+  chooseQuickPickRow,
+  closeIssueReporter,
+  dialogOf,
   focusWindow,
+  issueReporterForm,
+  issueReporterWindows,
   paneExpanded,
   pressEscape,
   quickPickOf,
@@ -23,6 +30,7 @@ import {
   remoteExplorerSections,
   togglePane,
   waitForQuickPick,
+  type IssueReporterForm,
 } from '../windows/renderer.ts';
 import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 
@@ -78,7 +86,7 @@ function sortedRows(rows: Array<[string, string]>): Array<[string, string]> {
 describe('the Help and feedback section with two contributors (card containers-218)', function () {
   this.timeout(300_000);
 
-  it("F-0105 AC-24 (c218-picker): activating a row of the section shows core's pick, one entry per contributing extension with its link, and dismissing it opens nothing", async () => {
+  it("F-0105 AC-24 (c218-picker): activating a row of the section shows core's pick, one entry per contributing extension with its link, and dismissing it opens nothing; picking this extension's entry opens that row's own link, or for Report Issue the Issue Reporter preset to it with an empty description; and picking the other extension's entry opens its link, and nothing of ours", async () => {
     const name = await openFolderWindow(plainFolder('c218-picker'));
     try {
       await focusWindow(name);
@@ -114,6 +122,69 @@ describe('the Help and feedback section with two contributors (card containers-2
         10_000,
       );
       await new Promise(resolve => setTimeout(resolve, 3_000));
+      const dismissed = openedUrls();
+      // Picking this extension's entry opens that row's own link, and nothing else.
+      await activateHelpPanelRow(name, ROW_LABEL);
+      await waitForQuickPick(name, 30_000);
+      await chooseQuickPickRow(name, OURS.displayName);
+      await waitFor(
+        `the pick's entry for ${OURS.displayName} of window ${name} to open its link`,
+        async () => {
+          const prompt = await dialogOf(name);
+          if (prompt !== undefined) {
+            await answerDialog(name, 'Open');
+          }
+          return openedUrls().length > dismissed.length;
+        },
+        30_000,
+      );
+      const afterOurs = openedUrls().length;
+      // Picking it for Report Issue opens the Issue Reporter preset to this extension, with an empty description.
+      await activateHelpPanelRow(name, 'Report Issue');
+      await waitForQuickPick(name, 30_000);
+      await chooseQuickPickRow(name, OURS.displayName);
+      await waitFor(
+        'the Issue Reporter window',
+        async () => (await issueReporterWindows()) === 1,
+        60_000,
+      );
+      let reporterForm: IssueReporterForm | undefined;
+      await waitFor(
+        'the reporter form to name its extension',
+        async () => {
+          reporterForm = await issueReporterForm();
+          return reporterForm.extension !== undefined;
+        },
+        30_000,
+      );
+      const reporter = reporterForm;
+      if (reporter === undefined) {
+        throw new Error('the reporter form named no extension');
+      }
+      const reporterFacts = {
+        source: reporter.source,
+        extension: reporter.extension,
+        emptyDescription: reporter.body === undefined || reporter.body === '',
+      };
+      await closeIssueReporter();
+      // The Issue Reporter held the display's focus, so the window comes back to the front for its next row.
+      await focusWindow(name);
+      // Picking the other extension's entry opens its link, and nothing of ours.
+      const beforeOther = openedUrls().length;
+      await activateHelpPanelRow(name, ROW_LABEL);
+      await waitForQuickPick(name, 30_000);
+      await chooseQuickPickRow(name, OTHER.displayName);
+      await waitFor(
+        `the pick's entry for ${OTHER.displayName} of window ${name} to open its link`,
+        async () => {
+          const prompt = await dialogOf(name);
+          if (prompt !== undefined) {
+            await answerDialog(name, 'Open');
+          }
+          return openedUrls().length > beforeOther;
+        },
+        30_000,
+      );
       const expected = sortedRows([
         [OTHER.displayName, OTHER.getStarted],
         [OURS.displayName, OURS.getStarted],
@@ -122,15 +193,26 @@ describe('the Help and feedback section with two contributors (card containers-2
         {
           placeholder: pick.placeholder,
           rows,
-          nothingOpened: openedUrls(),
+          dismissed,
+          ours: openedUrls().slice(dismissed.length, afterOurs),
+          reporter: reporterFacts,
+          other: openedUrls().slice(beforeOther),
         },
         {
           placeholder: 'Select url to open',
           rows: expected,
-          nothingOpened: [],
+          dismissed: [],
+          ours: [OURS.getStarted],
+          reporter: {
+            source: 'A VSCodium extension',
+            extension: OURS.displayName,
+            emptyDescription: true,
+          },
+          other: [OTHER.getStarted],
         },
       );
     } finally {
+      await closeIssueReporter().catch(() => undefined);
       await closeWindow(name).catch(() => undefined);
     }
   });
