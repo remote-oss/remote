@@ -321,7 +321,7 @@ describe('the manifest', () => {
       name: 'remote-containers',
       displayName: 'Dev Containers',
       description: '%description%',
-      version: '0.1.1',
+      version: '0.1.2',
       publisher: 'remote-oss',
       private: true,
       license: 'MIT',
