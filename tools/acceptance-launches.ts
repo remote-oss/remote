@@ -470,6 +470,7 @@ const LOGIN_SHELLS_UBUNTU_FILES: readonly string[] = [
 /** The first part of the containers suite's test files: about half its time, from the start of the alphabet. */
 const CONTAINERS_A_FILES: readonly string[] = [
   'attach-command.test.ts',
+  'attach-rows.test.ts',
   'authoring-compose.test.ts',
   'authoring-container.test.ts',
   'authoring-feature-options.test.ts',

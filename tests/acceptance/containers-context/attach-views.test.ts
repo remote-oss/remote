@@ -1,0 +1,598 @@
+import {deepStrictEqual} from 'node:assert';
+import {mkdirSync, rmSync, writeFileSync} from 'node:fs';
+import path from 'node:path';
+import {
+  attachedAfter,
+  attachedWindow,
+  attachFileOf,
+  docker,
+  listingOnly,
+  removeGroup,
+  started,
+} from '../windows/attach-support.ts';
+import {
+  menuOf,
+  rowsOfOpenedView,
+  underDevContainers,
+  VIEW,
+} from '../windows/dev-containers-view.ts';
+import {setUserSetting} from '../windows/folder-windows.ts';
+import {shownLabel} from '../windows/platform-forms.ts';
+import {
+  closeWindow,
+  hexOf,
+  inWindow,
+  variable,
+  waitFor,
+} from '../windows/harness.ts';
+import {
+  dialogOf,
+  collapsedRow,
+  expandedRow,
+  pressEscape,
+  rememberPage,
+  rowInlineActions,
+  remoteExplorerSections,
+  rowMenuAction,
+  rowTooltip,
+  type RowDetails,
+  type ViewRow,
+  viewRows,
+  titleActions,
+  statusBarText,
+  waitForDialog,
+  answerDialog,
+} from '../windows/renderer.ts';
+
+const ATTACH_ITEMS = ['Attach in Current Window', 'Attach in New Window'];
+
+/** A little more than the shutdown helper's grace after the last window closed (F-0417). */
+const SHUTDOWN_GRACE_MILLISECONDS = 15_000;
+
+/** The label of the row of a plain container of the harness's image. */
+function imageLabel(): string {
+  return variable('HARNESS_DEVCONTAINER_IMAGE');
+}
+
+/** Writes the attach file of container `name` so that its windows open `folder`. */
+function openingFolder(name: string, folder: string): void {
+  mkdirSync(path.dirname(attachFileOf(name)), {recursive: true});
+  writeFileSync(attachFileOf(name), JSON.stringify({workspaceFolder: folder}));
+}
+
+describe('The views of attached containers (card containers-165, #2032)', function () {
+  this.timeout(900_000);
+  const windows: string[] = [];
+  const files: string[] = [];
+
+  before(() => rememberPage('local'));
+
+  afterEach(async () => {
+    await pressEscape('local').catch(() => undefined);
+    for (const name of windows.splice(0)) {
+      await closeWindow(name).catch(() => undefined);
+    }
+    // The shutdown helper of the closed windows ends after its grace; a window that joins one that is ending waits for it.
+    await new Promise(resolve =>
+      setTimeout(resolve, SHUTDOWN_GRACE_MILLISECONDS),
+    );
+    for (const file of files.splice(0)) {
+      rmSync(file, {force: true});
+    }
+    await setUserSetting('dev.containers.dockerPath', undefined);
+  });
+
+  /** Starts the container `name` of group `group` and lists only it, in the view and in the picker. */
+  async function listed(
+    name: string,
+    group: string,
+    extra: readonly string[] = [],
+  ): Promise<void> {
+    await started(name, group, variable('HARNESS_DEVCONTAINER_IMAGE'), extra);
+    await setUserSetting('dev.containers.dockerPath', listingOnly(name, group));
+  }
+
+  it('F-0901 AC-28, F-0902 AC-14, AC-30 (c165-own-part): the row of the window’s own plain container is under Other Containers with the active icon and the Connected tooltip, offers only the Attach actions inline, and has no Stop, Start or Remove in its menu (F-0902 AC-14’s own row that is not container-shaped, shown without Attach, is not asserted)', async () => {
+    const name = 'c165-own';
+    try {
+      await listed(name, 'own');
+      const attached = await attachedWindow(name);
+      windows.push(attached);
+      const rows = await rowsOfOpenedView(attached, shown =>
+        shown.some(
+          each => each.label === imageLabel() && each.icon === 'vm-active.svg',
+        ),
+      );
+      const own = rows.find(each => each.label === imageLabel());
+      deepStrictEqual(
+        [
+          underDevContainers(rows, imageLabel()),
+          rows.findIndex(each => each.label === 'Other Containers') >= 0 &&
+            rows.findIndex(each => each.label === 'Other Containers') <
+              rows.findIndex(each => each.label === imageLabel()),
+          own?.description,
+          await rowTooltip(attached, VIEW, imageLabel()),
+          await rowInlineActions(attached, VIEW, imageLabel()),
+          await menuOf(imageLabel(), attached),
+        ],
+        [
+          false,
+          true,
+          name,
+          `${imageLabel()} (${name}) Connected`,
+          ATTACH_ITEMS,
+          [...ATTACH_ITEMS, 'Show Details', 'Inspect', 'Show Container Log'],
+        ],
+      );
+    } finally {
+      await removeGroup('own');
+    }
+  });
+
+  it('F-0901 AC-33 (c165-folder-part): when a folder is opened in the zero-folder attached window the row moves from Other Containers to Dev Containers in another window, with the same label, description, icon, tooltip, actions and menu (the attached window’s own row after the folder opens is not asserted: the window reloads its extension host)', async () => {
+    const name = 'c165-folder';
+    try {
+      await listed(name, 'folder');
+      const attached = await attachedWindow(name);
+      windows.push(attached);
+      async function appearance(): Promise<unknown[]> {
+        const shownRow = (
+          await rowsOfOpenedView('local', shown =>
+            shown.some(each => each.label === imageLabel()),
+          )
+        ).find(each => each.label === imageLabel());
+        return [
+          shownRow?.label,
+          shownRow?.description,
+          shownRow?.icon,
+          await rowTooltip('local', VIEW, imageLabel()),
+          await rowInlineActions('local', VIEW, imageLabel()),
+          await menuOf(imageLabel()),
+        ];
+      }
+      const before = await rowsOfOpenedView('local', shown =>
+        shown.some(each => each.label === imageLabel()),
+      );
+      const beforeAppearance = await appearance();
+      await inWindow(
+        attached,
+        'acceptance.agent.updateWorkspaceFolders',
+        0,
+        0,
+        [
+          `vscode-remote://attached-container+${hexOf({containerName: `/${name}`})}/tmp`,
+        ],
+      );
+      const after = await rowsOfOpenedView('local', shown =>
+        underDevContainers(shown, imageLabel()),
+      );
+      deepStrictEqual(
+        [
+          underDevContainers(before, imageLabel()),
+          underDevContainers(after, imageLabel()),
+          await appearance(),
+        ],
+        [false, true, beforeAppearance],
+      );
+    } finally {
+      await removeGroup('folder');
+    }
+  });
+
+  it('F-0901 AC-12, AC-13, F-0902 AC-9, AC-10, AC-19, AC-20, AC-23 (c165-children): two recorded folders make a parent row with a child each, most recent first, a recent child offers Open in Container and Remove Recent Folder, and removing one asks nothing and leaves the one-folder row with the Attach actions (F-0902 AC-9’s configured dev container half is not asserted, and of AC-23 only the attached-parent Given is read, not the Givens of a single-folder configured dev container and of an F-0404 multi-root workspace in one container)', async () => {
+    const name = 'c165-children';
+    try {
+      await listed(name, 'children');
+      openingFolder(name, '/tmp');
+      files.push(attachFileOf(name));
+      windows.push(await attachedWindow(name));
+      openingFolder(name, '/var');
+      windows.push(await attachedWindow(name));
+      await rowsOfOpenedView('local', shown =>
+        shown.some(
+          each => each.label === imageLabel() && each.expanded !== undefined,
+        ),
+      );
+      await expandedRow('local', VIEW, imageLabel());
+      const rows = await rowsOfOpenedView('local', shown =>
+        ['var', 'tmp'].every(label => shown.some(each => each.label === label)),
+      );
+      const labels = rows.map(each => each.label);
+      const newestFirst = labels.indexOf('var') < labels.indexOf('tmp');
+      const inline = await rowInlineActions('local', VIEW, 'tmp');
+      const [, varWindow = ''] = windows;
+      await rowsOfOpenedView(varWindow, shown =>
+        shown.some(
+          each => each.label === imageLabel() && each.expanded !== undefined,
+        ),
+      );
+      await expandedRow(varWindow, VIEW, imageLabel());
+      const inVar = await rowsOfOpenedView(varWindow, shown =>
+        ['var', 'tmp'].every(label => shown.some(each => each.label === label)),
+      );
+      const [tmpWindow = ''] = windows;
+      await rowsOfOpenedView(tmpWindow, shown =>
+        shown.some(
+          each => each.label === imageLabel() && each.expanded !== undefined,
+        ),
+      );
+      const ownParents: unknown[] = [];
+      for (const window of [varWindow, tmpWindow]) {
+        ownParents.push(await menuOf(imageLabel(), window));
+      }
+      const unconnectedParent = await menuOf(imageLabel());
+      const activeInVar = [
+        inVar.find(each => each.label === 'var')?.icon,
+        inVar.find(each => each.label === 'tmp')?.icon,
+        await menuOf('var', varWindow),
+        await rowInlineActions(varWindow, VIEW, 'var'),
+        await rowTooltip(varWindow, VIEW, 'var'),
+        await rowTooltip('local', VIEW, 'tmp'),
+      ];
+      const containerBefore = await docker(
+        'inspect',
+        '-f',
+        '{{.Id}} {{.State.Running}}',
+        name,
+      );
+      for (const window of windows.splice(0)) {
+        await closeWindow(window);
+      }
+      await rowMenuAction('local', VIEW, 'tmp', 'Remove Recent Folder');
+      const afterRemoval = await rowsOfOpenedView('local', shown =>
+        shown.every(each => each.label !== 'tmp'),
+      );
+      deepStrictEqual(
+        [
+          newestFirst,
+          inline,
+          activeInVar,
+          ownParents,
+          unconnectedParent,
+          await dialogOf('local'),
+          afterRemoval.some(each => each.label === 'var'),
+          await menuOf(imageLabel()),
+          containerBefore ===
+            (await docker('inspect', '-f', '{{.Id}} {{.State.Running}}', name)),
+        ],
+        [
+          true,
+          [
+            'Open in Container in Current Window',
+            'Open in Container in New Window',
+            'Remove Recent Folder',
+          ],
+          [
+            'folder-active.svg',
+            'folder.svg',
+            ['Close Workspace'],
+            [],
+            'Active Folder var',
+            'tmp',
+          ],
+          [
+            [...ATTACH_ITEMS, 'Show Details', 'Inspect', 'Show Container Log'],
+            [...ATTACH_ITEMS, 'Show Details', 'Inspect', 'Show Container Log'],
+          ],
+          [
+            ...ATTACH_ITEMS,
+            'Show Details',
+            'Inspect',
+            'Show Container Log',
+            'Stop Container',
+            'Remove Container',
+          ],
+          undefined,
+          false,
+          [
+            ...ATTACH_ITEMS,
+            'Show Details',
+            'Inspect',
+            'Show Container Log',
+            'Stop Container',
+            'Remove Container',
+          ],
+          true,
+        ],
+      );
+    } finally {
+      await removeGroup('children');
+    }
+  });
+
+  it('F-0901 AC-13 (c165-order): three folders opened in sequence are listed newest first', async () => {
+    const name = 'c165-order';
+    try {
+      await listed(name, 'order');
+      files.push(attachFileOf(name));
+      for (const folder of ['/tmp', '/var', '/usr']) {
+        openingFolder(name, folder);
+        windows.push(await attachedWindow(name));
+      }
+      await rowsOfOpenedView('local', shown =>
+        shown.some(
+          each => each.label === imageLabel() && each.expanded !== undefined,
+        ),
+      );
+      await expandedRow('local', VIEW, imageLabel());
+      const rows = await rowsOfOpenedView('local', shown =>
+        ['usr', 'var', 'tmp'].every(label =>
+          shown.some(each => each.label === label),
+        ),
+      );
+      deepStrictEqual(
+        rows
+          .map(each => each.label)
+          .filter(label => ['usr', 'var', 'tmp'].includes(label)),
+        ['usr', 'var', 'tmp'],
+      );
+    } finally {
+      await removeGroup('order');
+    }
+  });
+
+  it('F-0902 AC-4 (c165-disconnected): when another window stops the container, the attached window gets core’s modal that it cannot reconnect, and its status bar reads Disconnected from Container and the image', async () => {
+    const name = 'c165-stop';
+    try {
+      await listed(name, 'stop');
+      const attached = await attachedWindow(name);
+      windows.push(attached);
+      await rowsOfOpenedView('local', shown =>
+        shown.some(each => each.label === imageLabel()),
+      );
+      await rowMenuAction('local', VIEW, imageLabel(), 'Stop Container');
+      await waitForDialog('local', 30_000);
+      await answerDialog('local', 'Stop Container');
+      const dialog = await waitForDialog(attached, 180_000);
+      const indicator = await statusBarText(attached, 'status.host');
+      deepStrictEqual(
+        [dialog.details, [...dialog.buttons].sort(), indicator],
+        [
+          'Cannot reconnect. Please reload the window.',
+          ['Cancel', 'Reload Window'],
+          `Disconnected from ${shownLabel(`Container ${imageLabel()} (${name})`)}`,
+        ],
+      );
+    } finally {
+      await removeGroup('stop');
+    }
+  });
+
+  it('F-0903 AC-4 (c165-details): the Details view of an attached container with no configuration lists only its name and image as attributes, its own mounts, and a toolbar without Rebuild Container', async () => {
+    const name = 'c165-details';
+    try {
+      await listed(name, 'details', ['--volume', 'c165-details-data:/data']);
+      const attached = await attachedWindow(name);
+      windows.push(attached);
+      let rows: ViewRow[] = [];
+      let sections: string[] = [];
+      try {
+        await waitFor(
+          'the Details section, titled with the image, and its rows',
+          async () => {
+            await inWindow(attached, 'workbench.view.remote');
+            sections = await remoteExplorerSections(attached);
+            rows = (await viewRows(attached, imageLabel())) ?? [];
+            return rows.length > 0;
+          },
+          120_000,
+        );
+      } catch (caught) {
+        throw new Error(
+          `${caught instanceof Error ? caught.message : String(caught)}; the sections read: ${JSON.stringify(sections)}`,
+          {cause: caught},
+        );
+      }
+      const toolbar = await titleActions(attached, imageLabel());
+      deepStrictEqual(
+        [
+          rows.map(each => [each.label, each.description, each.level]),
+          toolbar.includes('Rebuild Container'),
+          toolbar.includes('Attach in New Window'),
+        ],
+        [
+          [
+            ['Attributes', '', 1],
+            ['Name', `/${name}`, 2],
+            ['Image', variable('HARNESS_DEVCONTAINER_IMAGE'), 2],
+            ['Mounts', '', 1],
+            ['Volume mount', '', 2],
+            ['Volume', 'c165-details-data', 3],
+            ['Destination', '/data', 3],
+          ],
+          false,
+          true,
+        ],
+      );
+    } finally {
+      await removeGroup('details');
+      await docker('volume', 'rm', '--force', 'c165-details-data').catch(
+        () => undefined,
+      );
+    }
+  });
+
+  it('F-0901 AC-20, AC-58 (c165-closed-part): when both windows are closed the two folders stay in their order with none active, and the parent row stays expanded through a Refresh and collapsed through two more, a new and a stopped container, a fold of the header, and a window that attaches again lists them in the same order and removing the container takes the row and its folders away (AC-58’s Reload Window step, which the harness cannot do to the local window, and the last-active clause of AC-20 are not asserted)', async () => {
+    const name = 'c165-closed';
+    try {
+      await listed(name, 'closed');
+      openingFolder(name, '/tmp');
+      files.push(attachFileOf(name));
+      windows.push(await attachedWindow(name));
+      openingFolder(name, '/var');
+      windows.push(await attachedWindow(name));
+      for (const window of windows.splice(0)) {
+        await closeWindow(window);
+      }
+      await rowsOfOpenedView('local', shown =>
+        shown.some(
+          each => each.label === imageLabel() && each.expanded !== undefined,
+        ),
+      );
+      await expandedRow('local', VIEW, imageLabel());
+      function folders(shown: readonly RowDetails[]): boolean {
+        return ['var', 'tmp'].every(label =>
+          shown.some(each => each.label === label),
+        );
+      }
+      const before = await rowsOfOpenedView('local', folders);
+      await inWindow('local', 'remote-containers.explorerTargetsRefresh');
+      const after = await rowsOfOpenedView('local', folders, 120_000, true);
+      function summary(shown: readonly RowDetails[]): unknown[] {
+        return [
+          shown.find(
+            each => each.label === imageLabel() && each.description === name,
+          )?.expanded,
+          shown
+            .filter(each => ['var', 'tmp'].includes(each.label))
+            .map(each => [each.label, each.icon === 'folder-active.svg']),
+        ];
+      }
+      await collapsedRow('local', VIEW, imageLabel());
+      for (let refresh = 0; refresh < 2; refresh += 1) {
+        await inWindow('local', 'remote-containers.explorerTargetsRefresh');
+        await rowsOfOpenedView(
+          'local',
+          shown => shown.some(each => each.label === imageLabel()),
+          120_000,
+          true,
+        );
+      }
+      const collapsed = await rowsOfOpenedView('local', shown =>
+        shown.some(each => each.label === imageLabel()),
+      );
+      const stillCollapsed: unknown[] = [];
+      /** The parent's summary once the row of `other` shows with `icon`, after a Refresh. */
+      async function collapsedWhen(icon: string): Promise<unknown> {
+        await inWindow('local', 'remote-containers.explorerTargetsRefresh');
+        const shown = await rowsOfOpenedView(
+          'local',
+          rows =>
+            rows.some(
+              each =>
+                each.description === 'c165-closed-new' && each.icon === icon,
+            ) && rows.some(each => each.description === name),
+          120_000,
+          true,
+        );
+        return summary(shown);
+      }
+      await started('c165-closed-new', 'closed');
+      stillCollapsed.push(await collapsedWhen('vm-running'));
+      await docker('stop', 'c165-closed-new');
+      stillCollapsed.push(await collapsedWhen('vm'));
+      const beforeFold = await rowsOfOpenedView('local', shown =>
+        shown.some(each => each.description === name),
+      );
+      const parentAt = beforeFold.findIndex(each => each.description === name);
+      const headerAt = beforeFold.findIndex(each => each.label === VIEW);
+      const otherAt = beforeFold.findIndex(
+        each => each.label === 'Other Containers',
+      );
+      const parentUnderDevContainers =
+        headerAt >= 0 &&
+        headerAt < parentAt &&
+        (otherAt === -1 || parentAt < otherAt);
+      await collapsedRow('local', VIEW, VIEW);
+      await expandedRow('local', VIEW, VIEW);
+      stillCollapsed.push(
+        summary(
+          await rowsOfOpenedView(
+            'local',
+            shown => shown.some(each => each.description === name),
+            120_000,
+            true,
+          ),
+        ),
+      );
+      await expandedRow('local', VIEW, imageLabel());
+      const reattached = await attachedWindow(name);
+      windows.push(reattached);
+      await rowsOfOpenedView(reattached, shown =>
+        shown.some(
+          each => each.label === imageLabel() && each.expanded !== undefined,
+        ),
+      );
+      await expandedRow(reattached, VIEW, imageLabel());
+      const again = (await rowsOfOpenedView(reattached, folders))
+        .map(each => each.label)
+        .filter(label => ['var', 'tmp'].includes(label));
+      await closeWindow(windows.pop() ?? reattached);
+      await docker('rm', '-f', name);
+      const removed = await rowsOfOpenedView(
+        'local',
+        shown => shown.every(each => each.description !== name),
+        120_000,
+        true,
+      );
+      deepStrictEqual(
+        [
+          summary(before),
+          summary(after),
+          summary(collapsed),
+          parentUnderDevContainers,
+          stillCollapsed,
+          again,
+          removed.some(each => ['var', 'tmp'].includes(each.label)),
+        ],
+        [
+          [
+            true,
+            [
+              ['var', false],
+              ['tmp', false],
+            ],
+          ],
+          [
+            true,
+            [
+              ['var', false],
+              ['tmp', false],
+            ],
+          ],
+          [false, []],
+          true,
+          [
+            [false, []],
+            [false, []],
+            [false, []],
+          ],
+          ['var', 'tmp'],
+          false,
+        ],
+      );
+    } finally {
+      await removeGroup('closed');
+    }
+  });
+
+  it('F-0902 AC-33 (c165-exited-part): Attach in New Window on the row of an exited container starts it first and opens the attached window (the absence of the warning after a first attach and the Attach in Current Window variant are not asserted)', async () => {
+    const name = 'c165-exited';
+    try {
+      await listed(name, 'exited');
+      await docker('stop', name);
+      await rowsOfOpenedView('local', shown =>
+        shown.some(each => each.label === imageLabel() && each.icon === 'vm'),
+      );
+      const attached = await attachedAfter(async () => {
+        await rowMenuAction(
+          'local',
+          VIEW,
+          imageLabel(),
+          'Attach in New Window',
+        );
+        await waitForDialog('local', 60_000).then(
+          () => answerDialog('local', 'Got It'),
+          () => undefined,
+        );
+      });
+      windows.push(attached);
+      deepStrictEqual(
+        await docker('inspect', '-f', '{{.State.Running}}', name),
+        'true',
+      );
+    } finally {
+      await removeGroup('exited');
+    }
+  });
+});
