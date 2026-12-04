@@ -448,6 +448,7 @@ describe('the launches of the VSCodium run', () => {
         'ssh-downloaders',
         'ssh-containers',
         'no-proposals',
+        'ssh-standdown',
         'cli-path',
         ...labelsFromExplorer(),
       ],
@@ -557,6 +558,7 @@ describe('the launches of the VSCodium run', () => {
         ['ssh-locks', undefined, true, undefined],
         ['ssh-downloaders', undefined, true, undefined],
         ['ssh-containers', ['remote-oss.remote-containers'], true, undefined],
+        ['ssh-standdown', ['remote-oss.remote-ssh'], true, undefined],
         ['cli-path', undefined, true, undefined],
         ['wsl-linux', ['remote-oss.remote-wsl'], true, undefined],
         ['wsl-linux-web', ['remote-oss.remote-wsl'], true, undefined],
@@ -1589,6 +1591,7 @@ describe('the launches of the VSCodium run', () => {
         'ssh-locks',
         'ssh-downloaders',
         'ssh-containers',
+        'ssh-standdown',
         'cli-path',
         ...labelsFromExplorer(),
       ],
@@ -1983,7 +1986,7 @@ describe('the install cases (card coverage-17)', () => {
     "pgrep -f '/home/harness/[.]vscodium-server-insiders/bin/' >/dev/null || exit 0; " +
     'sleep 0.5; done; exit 1';
   const REMOVE =
-    'rm -rf /home/harness/.vscodium-server-insiders /tmp/srv /home/harness/inst';
+    'rm -rf /home/harness/.vscodium-server-insiders /mnt/small/data /tmp/srv /home/harness/inst';
 
   /** An install case of `fields`, with the label and cite every case has. */
   function installCase(fields: Partial<HostCase>): HostCase {
@@ -2419,7 +2422,11 @@ describe('the launch with no runner', () => {
           label: 'login-shells-ubuntu',
           kind: 'plain',
           suite: 'login-shells',
-          files: ['profile-handoff.test.ts', 'timeouts.test.ts'],
+          files: [
+            'install-tools.test.ts',
+            'profile-handoff.test.ts',
+            'timeouts.test.ts',
+          ],
           partOf: 'login-shells',
           hostBase: 'ubuntu-26.04',
           debuggingPort: true,

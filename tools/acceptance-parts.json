@@ -369,11 +369,12 @@
       "zz-state.test.ts": 0
     },
     "login-shells-ubuntu": {
-      "install-tools.test.ts": 0.7,
+      "install-tools.test.ts": 0.2,
       "profile-handoff.test.ts": 1,
       "timeouts.test.ts": 3.1
     },
     "no-proposals": {"commands.test.ts": 0.1},
+    "ssh-standdown": {"activation-standdown.test.ts": 0.2},
     "passphrase-input": {
       "passphrase.test.ts": 3.7
     },

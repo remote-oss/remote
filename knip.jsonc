@@ -53,6 +53,7 @@
         "secrets/*.test.ts",
         "agent-notmp/*.test.ts",
         "no-proposals/*.test.ts",
+        "ssh-standdown/*.test.ts",
         "default-ports/*.test.ts",
         "ssh-core/*.test.ts",
         "ssh-newclient/*.test.ts",

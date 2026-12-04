@@ -176,6 +176,9 @@
       "path": "tests/acceptance/no-proposals"
     },
     {
+      "path": "tests/acceptance/ssh-standdown"
+    },
+    {
       "path": "tests/acceptance/default-ports"
     },
     {

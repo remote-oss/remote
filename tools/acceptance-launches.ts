@@ -1449,6 +1449,14 @@ export function launchesOf(root: string): Launch[] {
       suite: 'no-proposals',
       proposedApi: false,
     },
+    // Remote - SSH beside a stand-in carrying the other SSH extension's id, in a local window the renderer helpers read.
+    {
+      ...RENDERER_LAUNCH,
+      label: 'ssh-standdown',
+      suite: 'ssh-standdown',
+      withExtensions: ['remote-oss.remote-ssh'],
+      standIns: ['ms-vscode-remote.remote-ssh'],
+    },
     // The CLI path: the editor's copy names a CLI source. Named only, so a run that names no launch needs no CLI archives'
     // token; CI's parts make it (tools/acceptance-parts.ts), in the job whose fetch step holds that token.
     {

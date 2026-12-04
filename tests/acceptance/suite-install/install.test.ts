@@ -164,9 +164,9 @@ describe(`the install case "${installCase?.label ?? 'unknown'}" of the VSCodium 
   if (installCase?.logIncludes !== undefined) {
     const {logIncludes} = installCase;
     it(`${cite}: the connection log holds the case's texts`, () => {
-      const log = connectionLog().join('\n');
+      const logged = connectionLog().join('\n');
       deepStrictEqual(
-        logIncludes.filter(text => !log.includes(text)),
+        logIncludes.filter(text => !logged.includes(text)),
         [],
       );
     });
