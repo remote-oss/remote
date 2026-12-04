@@ -218,6 +218,7 @@ describe('the notification of the server download on the CLI-source editor (card
           `debug Using commit ${client} instead of the latest release`,
         ),
         foldersAfter.includes(`Insiders-${client}`),
+        serveLog.includes('info Server started'),
         serveLog.includes('Downloading server'),
         otherCommit.samples.some(
           sample =>
@@ -226,7 +227,17 @@ describe('the notification of the server download on the CLI-source editor (card
         firstTunnel > lastShown && lastShown >= 0,
         otherCommit.samples.slice(firstTunnel).some(showsDownload),
       ],
-      [[`Insiders-${earlier}`], [client], true, true, false, true, true, false],
+      [
+        [`Insiders-${earlier}`],
+        [client],
+        true,
+        true,
+        true,
+        false,
+        true,
+        true,
+        false,
+      ],
       JSON.stringify([
         givenFolders,
         supervisorLog,
