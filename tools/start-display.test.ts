@@ -48,8 +48,8 @@ const MACHINE_PROGRAMS = [
 ];
 
 /**
- * The stand-ins, each a bash script that writes its arguments as one line of the call log. apt-get fails the first
- * $STAND_IN_FAILED_UPDATES updates, prints $STAND_IN_INSTALL_LOG and fails the first $STAND_IN_FAILED_INSTALLS
+ * The stand-ins, each a bash script that writes its arguments as one line of the call log. apt-get prints
+ * $STAND_IN_UPDATE_LOG on each update when it is set, fails the first $STAND_IN_FAILED_UPDATES updates, prints $STAND_IN_INSTALL_LOG and fails the first $STAND_IN_FAILED_INSTALLS
  * installs, or prints it and never returns from the first $STAND_IN_HANGING_INSTALLS, refuses an install with no
  * source when $STAND_IN_KEPT_REFUSED is set, and an install that keeps its files in a folder leaves there a fetched
  * file, apt's lock and its partial folder; sleep returns at once.
@@ -61,6 +61,7 @@ const STAND_INS: Readonly<Record<string, string>> = {
     'if [[ " $* " == *" update "* ]]; then',
     '  count=$(($(cat "$STAND_IN_CALLS.updates" 2>/dev/null || echo 0) + 1))',
     '  echo "$count" >"$STAND_IN_CALLS.updates"',
+    '  [ -z "${STAND_IN_UPDATE_LOG:-}" ] || echo "$STAND_IN_UPDATE_LOG"',
     '  [ "$count" -gt "${STAND_IN_FAILED_UPDATES:-0}" ] || { echo "E: Failed to fetch"; exit 100; }',
     'fi',
     'if [[ " $* " == *" -y xdotool "* ]]; then',
@@ -540,6 +541,10 @@ const MIRRORS = [
 const FIRST_ORDER =
   'http://azure.archive.ubuntu.com/ubuntu/ priority:1, https://archive.ubuntu.com/ubuntu/ priority:2, https://security.ubuntu.com/ubuntu/ priority:3';
 
+/** The order in which MIRRORS are read once the azure mirror was moved last. */
+const AZURE_LAST_ORDER =
+  'https://archive.ubuntu.com/ubuntu/ priority:1, https://security.ubuntu.com/ubuntu/ priority:2, http://azure.archive.ubuntu.com/ubuntu/ priority:3';
+
 /** The log a failed install leaves: a file fetched from the security mirror, one given up on each of the other two. */
 const STOPPED_LOG = [
   'Get:5 https://security.ubuntu.com/ubuntu noble-security/main amd64 libxau6 amd64 1:1.0.9-1build6 [7160 B]',
@@ -585,29 +590,45 @@ describe('start-display: the mirrors a failed call stopped on (#3970)', () => {
       .map(line => line.replace(/^.* in this order: /, ''));
   }
 
-  /** The install's own copy of the machine's mirror list. */
-  function mirrorCopy(built: Machine): string {
+  /** The install's own copy of the machine's mirror list `name`. */
+  function mirrorCopy(built: Machine, name = 'apt-mirrors.txt'): string {
     return path.join(
       built.logs,
       'start-display-apt',
       'mirror-lists',
       built.base,
-      'apt-mirrors.txt',
+      name,
+    );
+  }
+
+  /** The install's own copy of the image's source, which reads the mirror lists. */
+  function ownSource(built: Machine): string {
+    return readFileSync(
+      path.join(
+        built.logs,
+        'start-display-apt',
+        'sources.list.d',
+        'ubuntu.sources',
+      ),
+      'utf8',
     );
   }
 
   /**
-   * A run on a machine whose mirror list is `mirrors`, where the first install fails and leaves `installLog`: its
-   * status, the order each attempt read the mirrors in, and the install's copy of the list after it.
+   * A run on a machine whose mirror list is `mirrors`, where the first install fails and leaves `installLog`, with
+   * `environment` added: its status, the order each attempt read the mirrors in, and the install's copy of the list
+   * after it.
    */
   async function stoppedRun(
     mirrors: string,
     installLog: string,
+    environment: Readonly<Record<string, string>> = {},
   ): Promise<{status: number | null; orders: string[]; copy: string}> {
     machine = mirrorMachine(mirrors);
     const outcome = await displayRun(machine, 0, {
       STAND_IN_FAILED_INSTALLS: '1',
       STAND_IN_INSTALL_LOG: installLog,
+      ...environment,
     });
     return {
       status: outcome.status,
@@ -618,16 +639,19 @@ describe('start-display: the mirrors a failed call stopped on (#3970)', () => {
 
   /**
    * A run on a machine whose mirror list is MIRRORS, where the first install leaves `installLog` and never returns, so
-   * that it is ended at a limit of 1 s: its status and the order each attempt read the mirrors in.
+   * that it is ended at a limit of 1 s, with `environment` added: its status and the order each attempt read the
+   * mirrors in.
    */
   async function endedRun(
     installLog: string,
+    environment: Readonly<Record<string, string>> = {},
   ): Promise<{status: number | null; orders: string[]}> {
     machine = mirrorMachine(MIRRORS);
     const outcome = await displayRun(machine, 0, {
       APT_CALL_SECONDS: '1',
       STAND_IN_HANGING_INSTALLS: '1',
       STAND_IN_INSTALL_LOG: installLog,
+      ...environment,
     });
     return {status: outcome.status, orders: orders(outcome)};
   }
@@ -677,10 +701,7 @@ describe('start-display: the mirrors a failed call stopped on (#3970)', () => {
       ),
       {
         status: 0,
-        orders: [
-          FIRST_ORDER,
-          'https://archive.ubuntu.com/ubuntu/ priority:1, https://security.ubuntu.com/ubuntu/ priority:2, http://azure.archive.ubuntu.com/ubuntu/ priority:3',
-        ],
+        orders: [FIRST_ORDER, AZURE_LAST_ORDER],
       },
     );
   });
@@ -741,17 +762,115 @@ describe('start-display: the mirrors a failed call stopped on (#3970)', () => {
           path.join(machine.base, 'apt-mirrors.txt'),
           'utf8',
         ),
-        ownSource: readFileSync(
-          path.join(
-            machine.logs,
-            'start-display-apt',
-            'sources.list.d',
-            'ubuntu.sources',
-          ),
-          'utf8',
-        ).includes(`URIs: mirror+file:${mirrorCopy(machine)}\n`),
+        ownSource: ownSource(machine).includes(
+          `URIs: mirror+file:${mirrorCopy(machine)}\n`,
+        ),
       },
       {aptFiles: before, mirrors: MIRRORS, ownSource: true},
+    );
+  });
+
+  it("#4007: after a failed attempt whose update succeeded, the mirror its update's Ign: lines gave files up on is read last, though the install's log names no mirror", async () => {
+    deepStrictEqual(
+      await stoppedRun(MIRRORS, 'E: Unable to locate package xdotool', {
+        STAND_IN_UPDATE_LOG:
+          'Ign:1 http://azure.archive.ubuntu.com/ubuntu noble InRelease',
+      }),
+      {
+        status: 0,
+        orders: [FIRST_ORDER, AZURE_LAST_ORDER],
+        copy: [
+          'https://archive.ubuntu.com/ubuntu/\tpriority:1',
+          'https://security.ubuntu.com/ubuntu/\tpriority:2',
+          'http://azure.archive.ubuntu.com/ubuntu/\tpriority:3',
+          '',
+        ].join('\n'),
+      },
+    );
+  });
+
+  it("#4007: after an attempt whose install was ended at its limit with no Get: line, the mirror of its update's last Get: line keeps its place", async () => {
+    deepStrictEqual(
+      await endedRun('', {
+        STAND_IN_UPDATE_LOG:
+          'Get:1 http://azure.archive.ubuntu.com/ubuntu noble InRelease [256 kB]',
+      }),
+      {status: 0, orders: [FIRST_ORDER, FIRST_ORDER]},
+    );
+  });
+
+  it("#4007: a URIs: line that names two mirror lists, the path of the second the start of the first's, reads each through the install's own copy, and a failed call moves the mirror it stopped on last in each copy", async () => {
+    const second = [
+      'http://mirror.example/ubuntu/\tpriority:1',
+      'https://security.ubuntu.com/ubuntu/\tpriority:2',
+      '',
+    ].join('\n');
+    machine = machineWith({
+      'sources.list.d/ubuntu.sources': MIRROR_SOURCE.replace(
+        'mirror+file:<base>/apt-mirrors.txt',
+        'mirror+file:<base>/apt-mirrors.txt2 mirror+file:<base>/apt-mirrors.txt',
+      ),
+    });
+    writeFileSync(path.join(machine.base, 'apt-mirrors.txt'), MIRRORS);
+    writeFileSync(path.join(machine.base, 'apt-mirrors.txt2'), second);
+    await displayRun(machine, 0, {
+      STAND_IN_FAILED_INSTALLS: '1',
+      STAND_IN_INSTALL_LOG: [
+        'Ign:6 http://azure.archive.ubuntu.com/ubuntu noble/main amd64 xdotool amd64 1:3.20160805.1-5build1',
+        'Ign:7 http://mirror.example/ubuntu noble/main amd64 wmctrl amd64 1.07-7build1',
+      ].join('\n'),
+    });
+    deepStrictEqual(
+      {
+        uris: ownSource(machine)
+          .split('\n')
+          .filter(line => line.startsWith('URIs:')),
+        copies: [
+          readFileSync(mirrorCopy(machine, 'apt-mirrors.txt2'), 'utf8'),
+          readFileSync(mirrorCopy(machine), 'utf8'),
+        ],
+      },
+      {
+        uris: [
+          `URIs: mirror+file:${mirrorCopy(machine, 'apt-mirrors.txt2')} mirror+file:${mirrorCopy(machine)}`,
+        ],
+        copies: [
+          [
+            'https://security.ubuntu.com/ubuntu/\tpriority:1',
+            'http://mirror.example/ubuntu/\tpriority:2',
+            '',
+          ].join('\n'),
+          [
+            'https://archive.ubuntu.com/ubuntu/\tpriority:1',
+            'https://security.ubuntu.com/ubuntu/\tpriority:2',
+            'http://azure.archive.ubuntu.com/ubuntu/\tpriority:3',
+            '',
+          ].join('\n'),
+        ],
+      },
+    );
+  });
+
+  it("#4007: a source whose two stanzas name two mirror lists, the path of the first the start of the second's, reads each through the install's own copy of that list", async () => {
+    const second = 'https://security.ubuntu.com/ubuntu/\n';
+    machine = machineWith({
+      'sources.list.d/ubuntu.sources': `${MIRROR_SOURCE}\n\n${MIRROR_SOURCE.replace('apt-mirrors.txt', 'apt-mirrors.txt2')}`,
+    });
+    writeFileSync(path.join(machine.base, 'apt-mirrors.txt'), MIRRORS);
+    writeFileSync(path.join(machine.base, 'apt-mirrors.txt2'), second);
+    await displayRun(machine);
+    deepStrictEqual(
+      {
+        ownSource: ownSource(machine),
+        copies: [
+          readFileSync(mirrorCopy(machine), 'utf8'),
+          readFileSync(mirrorCopy(machine, 'apt-mirrors.txt2'), 'utf8'),
+        ],
+      },
+      {
+        ownSource: `${MIRROR_SOURCE.replace('<base>/apt-mirrors.txt', mirrorCopy(machine))}\n\n${MIRROR_SOURCE.replace('<base>/apt-mirrors.txt', mirrorCopy(machine, 'apt-mirrors.txt2'))}\n`,
+        copies: [MIRRORS, second],
+      },
     );
   });
 });
