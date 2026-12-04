@@ -132,7 +132,7 @@ describe('install-podman (the hardening of release train 130’s gate)', () => {
     }
   });
 
-  it('installs the build packages from the runner’s Ubuntu source alone, each download tried three times, before it fetches the source', () => {
+  it('installs the build packages from the runner’s Ubuntu source alone, each file given up on a mirror that sends nothing for 15 s and not tried there again, before it fetches the source', () => {
     machine = ubuntuMachine();
     const outcome = podmanRun(machine);
     deepStrictEqual(

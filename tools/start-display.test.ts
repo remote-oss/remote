@@ -645,16 +645,22 @@ describe('start-display: the mirrors a failed call stopped on (#3970)', () => {
     );
   });
 
-  it("#3970: after a failed call, the mirrors of its Ign: and Err: lines are read last by the next attempts, retagged in their new order, and its last Get: line's mirror keeps its place", async () => {
-    deepStrictEqual(await stoppedRun(MIRRORS, STOPPED_LOG), {
+  it("#3970: after a failed call, the mirror of its Ign: and Err: lines is read last by the next attempts, retagged in the new order, and the first mirror, its last Get: line's, keeps its place", async () => {
+    const failedLog = [
+      'Ign:6 https://archive.ubuntu.com/ubuntu noble/main amd64 xdotool amd64 1:3.20160805.1-5build1',
+      'Err:7 https://archive.ubuntu.com/ubuntu noble/main amd64 wmctrl amd64 1.07-7build1',
+      '  Connection timed out',
+      'Get:8 http://azure.archive.ubuntu.com/ubuntu noble/main amd64 libxau6 amd64 1:1.0.9-1build6 [7160 B]',
+    ].join('\n');
+    deepStrictEqual(await stoppedRun(MIRRORS, failedLog), {
       status: 0,
       orders: [
         FIRST_ORDER,
-        'https://security.ubuntu.com/ubuntu/ priority:1, http://azure.archive.ubuntu.com/ubuntu/ priority:2, https://archive.ubuntu.com/ubuntu/ priority:3',
+        'http://azure.archive.ubuntu.com/ubuntu/ priority:1, https://security.ubuntu.com/ubuntu/ priority:2, https://archive.ubuntu.com/ubuntu/ priority:3',
       ],
       copy: [
-        'https://security.ubuntu.com/ubuntu/\tpriority:1',
-        'http://azure.archive.ubuntu.com/ubuntu/\tpriority:2',
+        'http://azure.archive.ubuntu.com/ubuntu/\tpriority:1',
+        'https://security.ubuntu.com/ubuntu/\tpriority:2',
         'https://archive.ubuntu.com/ubuntu/\tpriority:3',
         '',
       ].join('\n'),
