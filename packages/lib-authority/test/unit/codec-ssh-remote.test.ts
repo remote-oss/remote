@@ -24,6 +24,11 @@ const HEX_EMPTY_HOST = hexOf('{"hostName":""}');
 const HEX_PORT_2X = hexOf('{"hostName":"h","port":"2x"}');
 const HEX_PORT_70000 = hexOf('{"hostName":"h","port":70000}');
 const HEX_PORT_0 = hexOf('{"hostName":"h","port":0}');
+const HEX_PORT_99999 = hexOf('{"hostName":"h","port":99999}');
+const HEX_PORT_99999_DIGITS = hexOf('{"hostName":"h","port":"99999"}');
+const HEX_PORT_NEGATIVE = hexOf('{"hostName":"h","port":-1}');
+const HEX_PORT_HUGE = hexOf('{"hostName":"h","port":"99999999999999999999"}');
+const HEX_PORT_HUGE_NUMBER = hexOf('{"hostName":"h","port":1e300}');
 const HEX_PORT_22_DIGITS = hexOf('{"hostName":"h","port":"22"}');
 const HEX_IPV6_PORT = hexOf('{"hostName":"::1","port":22}');
 const HEX_PORT_2_5 = hexOf('{"hostName":"h","port":2.5}');
@@ -142,13 +147,31 @@ describe('ssh-remote codec (card authority-01 table)', () => {
     });
   });
 
-  it('hex JSON with port "2x", 70000 and 0 -> malformed badPort', () => {
+  it('hex JSON with port "2x", -1, a digit string past the safe integers and 1e300 -> malformed badPort', () => {
     deepStrictEqual(
-      [HEX_PORT_2X, HEX_PORT_70000, HEX_PORT_0].map(payload => {
-        const outcome = decodeAuthority(`ssh-remote+${payload}`);
-        return 'malformed' in outcome ? outcome.malformed.reason : undefined;
-      }),
-      ['badPort', 'badPort', 'badPort'],
+      [HEX_PORT_2X, HEX_PORT_NEGATIVE, HEX_PORT_HUGE, HEX_PORT_HUGE_NUMBER].map(
+        payload => {
+          const outcome = decodeAuthority(`ssh-remote+${payload}`);
+          return 'malformed' in outcome ? outcome.malformed.reason : undefined;
+        },
+      ),
+      ['badPort', 'badPort', 'badPort', 'badPort'],
+    );
+  });
+
+  it('hex JSON with port 0, 70000, 99999 and "99999" -> host with that port: whether ssh can use it is ssh’s to say (F-2301 AC-31)', () => {
+    deepStrictEqual(
+      [HEX_PORT_0, HEX_PORT_70000, HEX_PORT_99999, HEX_PORT_99999_DIGITS].map(
+        payload => {
+          const outcome = decodeAuthority(`ssh-remote+${payload}`);
+          return 'malformed' in outcome
+            ? outcome.malformed.reason
+            : 'port' in outcome.target
+              ? outcome.target.port
+              : undefined;
+        },
+      ),
+      [0, 70000, 99999, 99999],
     );
   });
 
