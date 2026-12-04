@@ -16,6 +16,8 @@ import {
   windowState,
 } from '../windows/harness.ts';
 import {
+  activeTerminalTab,
+  clickTerminalTab,
   answerDialog,
   answerToast,
   answerInputBox,
@@ -638,6 +640,81 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
     return screenOf(name);
   }
 
+  /**
+   * Makes the Uninstall VS Code Server terminal of window `name` the active one and waits until it shows `text`, for the
+   * row to type into it, after it has read what the product revealed (the panel and the focus) without a click of its own: the kill
+   * on the host the window is connected to ends the window's own connection, so its reconnection opens an `install`
+   * terminal a moment after the uninstall one, takes the focus and asks for a password as well, and typing into the active
+   * terminal could answer the wrong one.
+   */
+  async function uninstallTerminalShowing(
+    name: string,
+    text: string,
+  ): Promise<string[]> {
+    const began = Date.now();
+    const steps: string[] = [];
+    function note(entry: string): void {
+      steps.push(`${String(Date.now() - began)} ms ${entry}`);
+    }
+    await waitFor(
+      `the Uninstall VS Code Server terminal of ${name} to be active and show ${text}`,
+      async () => {
+        const active = await activeTerminalTab(name);
+        if (active?.startsWith('Uninstall VS Code Server') !== true) {
+          const clicked = await clickTerminalTab(
+            name,
+            'Uninstall VS Code Server',
+          ).then(
+            () => 'clicked',
+            (caught: unknown) => `click failed: ${String(caught)}`,
+          );
+          note(`active ${JSON.stringify(active)}: ${clicked}`);
+          return false;
+        }
+        const screen = await screenOf(name);
+        note(
+          `active ${JSON.stringify(active)}, screen ends ${JSON.stringify(screen.slice(-80))}`,
+        );
+        return screen.includes(text);
+      },
+      90_000,
+    ).catch((caught: unknown) => {
+      throw new Error(
+        `${String(caught)}; its reads: ${JSON.stringify(steps.slice(-12))}`,
+        {cause: caught},
+      );
+    });
+    return steps;
+  }
+
+  /**
+   * The tab names of window `name` once they read `wanted`, or as they were after 20 s, with what the panel listed (listed
+   * labels) at each change: the reconnection that the kill makes opens its own login terminal while the uninstall ends,
+   * so the tabs the row reads right after the uninstall tab is gone may still be changing.
+   */
+  async function tabsSettled(
+    name: string,
+    wanted: readonly string[],
+  ): Promise<{left: string[]; timeline: string[]}> {
+    const began = Date.now();
+    const timeline: string[] = [];
+    let left = await tabNames(name);
+    let shown = '';
+    while (JSON.stringify(left) !== JSON.stringify(wanted)) {
+      const listed = JSON.stringify(await terminalTabsOf(name));
+      if (listed !== shown) {
+        shown = listed;
+        timeline.push(`${String(Date.now() - began)} ms ${listed}`);
+      }
+      if (Date.now() - began > 20_000) {
+        break;
+      }
+      await new Promise(resolve => setTimeout(resolve, 250));
+      left = await tabNames(name);
+    }
+    return {left, timeline};
+  }
+
   it('F-2308 AC-19 (c82-uninstall-shown): with the setting on the Uninstall VS Code Server terminal is revealed with ssh’s prompt and closes by itself when done', async () => {
     const name = await connectedByTerminal('c82-uninstall-shown');
     const mark = connectionLog().length;
@@ -650,17 +727,27 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
           panel: await panelShown(name),
           focused: await terminalFocused(name),
         };
+        const selected = await uninstallTerminalShowing(name, PASSWORD_PROMPT);
         await typeInTerminal(name, `${hostPassword()}\n`);
         await untilKillTab(name, false);
-        const found = {shown, left: await tabNames(name)};
+        const settled = await tabsSettled(name, ['install']);
+        const found = {shown, left: settled.left};
         try {
           deepStrictEqual(found, {
             shown: {panel: true, focused: true},
             left: ['install'],
           });
         } catch (caught) {
+          const terminals = await Promise.race([
+            terminalNames(name),
+            new Promise<string>(resolve => {
+              setTimeout(() => {
+                resolve('unread: the window is still in its command');
+              }, 5000);
+            }),
+          ]);
           throw new Error(
-            `${String(caught)}; the terminals of ${name}: ${JSON.stringify(await terminalNames(name))}`,
+            `${String(caught)}; the terminals of ${name}: ${JSON.stringify(terminals)}; the reads before typing: ${JSON.stringify(selected.slice(-6))}; the tabs after it, as read for up to 20 s: ${JSON.stringify(settled.timeline.slice(-10))}`,
             {cause: caught},
           );
         }
