@@ -97,9 +97,16 @@ export function volumeWindowUriOf(target: DevContainerVolume): string {
   return `${AUTHORITY_PREFIX}${volumePayloadOf(target)}/workspaces/${encodeURIComponent(target.folder)}`;
 }
 
-/** Whether the confirmation lets the clone go on, asking it the first time in the profile. */
-export async function cloneConsented(trust: CloneTrustPorts): Promise<boolean> {
-  if (trust.accepted()) {
+/**
+ * Whether the confirmation lets the clone go on, asking it the first time in the profile. A clone whose source the
+ * command took from the user (typed, or a sample picked from our table) was asked before its reload, or needs no
+ * confirmation, and passes `taken`.
+ */
+export async function cloneConsented(
+  trust: CloneTrustPorts,
+  taken = false,
+): Promise<boolean> {
+  if (taken || trust.accepted()) {
     return true;
   }
   const answer = await trust.confirm();
@@ -204,8 +211,9 @@ export async function cloneFromLink(
 
 /**
  * Clones the sample repository at `address`, which the extension's own table names, up to the reload: it is read as a
- * link, and nothing is asked for it, neither the trust confirmation nor the access check. A window that is the clone of
- * this repository already is left as it is.
+ * link, and nothing is asked for it, neither the trust confirmation nor the access check. The source is recorded as
+ * taken from the user, so that the window's resolve asks no confirmation either. A window that is the clone of this
+ * repository already is left as it is.
  */
 export async function cloneSample(
   ports: CloneCommandPorts,
@@ -220,7 +228,7 @@ export async function cloneSample(
     ports.logger.info('the window is the clone of this sample already');
     return;
   }
-  await ports.reload(
-    volumeWindowUriOf(uniqueVolumeTargetOf(source, ports.engine())),
-  );
+  const target = uniqueVolumeTargetOf(source, ports.engine());
+  await ports.recordTyped(volumePayloadOf(target));
+  await ports.reload(volumeWindowUriOf(target));
 }

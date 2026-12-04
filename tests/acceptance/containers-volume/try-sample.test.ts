@@ -7,9 +7,14 @@
 import {deepStrictEqual} from 'node:assert';
 import {mkdirSync} from 'node:fs';
 import path from 'node:path';
+import {createHash} from 'node:crypto';
 import {openFolderWindow} from '../windows/folder-windows.ts';
-import {docker} from '../windows/dev-containers-view.ts';
+import {clonedVolumes, containersWith, removeClone} from './volume-clones.ts';
+import {docker, stateOf} from '../windows/dev-containers-view.ts';
 import {
+  closeWindow,
+  connectedToContainer,
+  inWindow,
   isTrusted,
   windowNames,
   startInWindow,
@@ -21,15 +26,21 @@ import {paletteItems} from '../windows/palette.ts';
 import {
   answerDialog,
   chooseQuickPickRow,
+  clickButton,
   detailedQuickPickRows,
   dialogOf,
   inputBoxOf,
+  notificationLinks,
+  notificationProgress,
   notifications,
+  pageText,
   pressEscape,
   quickPickFacts,
   quickPickOf,
   waitForDialog,
+  statusBarText,
   waitForQuickPick,
+  windowTitle,
 } from '../windows/renderer.ts';
 
 const COMMAND = 'remote-containers.trySample';
@@ -73,8 +84,148 @@ async function restrictedWindow(label: string): Promise<string> {
   return openFolderWindow(folder);
 }
 
+/** The Node sample's address and its folder: the volume, the window and the title carry them. */
+const NODE_URL = 'https://github.com/remote-oss/vscode-remote-try-node';
+const NODE_FOLDER = 'vscode-remote-try-node';
+
+/** Gives a window in Restricted Mode its trust through the trust editor, which a trusted window is asked nothing in. */
+async function trusted(name: string): Promise<void> {
+  await inWindow(name, 'workbench.trust.manage');
+  await waitFor(
+    'the Trust button of the trust editor',
+    async () =>
+      clickButton(name, 'Trust').then(
+        () => true,
+        () => false,
+      ),
+    30_000,
+  );
+  await waitFor(
+    'the window to be trusted',
+    async () => (await isTrusted(name)) === true,
+    30_000,
+  );
+}
+
+/** What a window shows while it reloads and connects: its titles, indicators, connecting messages, link and dialogs. */
+interface Sampled {
+  titles: string[];
+  hosts: string[];
+  messages: string[];
+  links: string[];
+  dialogs: string[];
+}
+
+/** Samples window `name` every 80 ms until the returned function is called, which gives what it saw, each kind sorted. */
+function sampledWindow(name: string): () => Promise<Sampled> {
+  const titles = new Set<string>();
+  const hosts = new Set<string>();
+  const messages = new Set<string>();
+  const links = new Set<string>();
+  const dialogs = new Set<string>();
+  const watch = {done: false};
+  const sampling = (async () => {
+    while (!watch.done) {
+      titles.add(await windowTitle(name).catch(() => ''));
+      hosts.add(await statusBarText(name, 'status.host').catch(() => ''));
+      const toast = await notificationProgress(
+        name,
+        'Connecting to Dev Container',
+      ).catch(() => undefined);
+      if (toast !== undefined) {
+        messages.add(toast.message);
+        if (toast.message.endsWith(': Cloning Repository')) {
+          links.add(
+            JSON.stringify(
+              await notificationLinks(
+                name,
+                'Connecting to Dev Container',
+              ).catch(() => []),
+            ),
+          );
+        }
+      }
+      const dialog = await dialogOf(name).catch(() => undefined);
+      if (dialog !== undefined) {
+        dialogs.add(dialog.message);
+      }
+      await new Promise(resolve => setTimeout(resolve, 80));
+    }
+  })();
+  return async () => {
+    watch.done = true;
+    await sampling;
+    titles.delete('');
+    hosts.delete('');
+    return {
+      titles: [...titles].sort(),
+      hosts: [...hosts].sort(),
+      messages: [...messages].sort(),
+      links: [...links],
+      dialogs: [...dialogs],
+    };
+  };
+}
+
+/** The modification times of the files a clone writes first and last in `volume`'s sample folder: a clone again would renew them. */
+function filesOf(volume: string): Promise<string> {
+  return docker(
+    'run',
+    '--rm',
+    '--volume',
+    `${volume}:/w`,
+    'alpine:3.20',
+    'stat',
+    '-c',
+    '%Y %n',
+    `/w/${NODE_FOLDER}/.git/HEAD`,
+    `/w/${NODE_FOLDER}/.git/config`,
+    `/w/${NODE_FOLDER}/package.json`,
+  );
+}
+
+/** The link of the connecting notification to the log terminal, as the sampler records it. */
+const LOG_LINK = JSON.stringify([
+  {
+    text: 'Connecting to Dev Container (show log)',
+    href: 'command:remote-containers.revealLogTerminal',
+  },
+]);
+
+/** The title and the indicator of the connected Node sample. */
+const NODE_TITLE = `[${NODE_FOLDER} [Dev Container: Node.js]]`;
+const NODE_HOST = 'Dev Container: Node.js';
+
+/** Opens a trusted window, picks the Node sample in it and gives what the sampled window showed until it connected. */
+async function pickedNode(label: string): Promise<{
+  trigger: string;
+  before: string[];
+  seen: Sampled;
+}> {
+  const trigger = await restrictedWindow(label);
+  await trusted(trigger);
+  const before = windowNames();
+  await startInWindow(trigger, COMMAND);
+  await waitForQuickPick(trigger, 60_000);
+  const stop = sampledWindow(NODE_FOLDER);
+  await chooseQuickPickRow(trigger, 'Node');
+  let failure: Error | undefined;
+  await connectedToContainer(NODE_FOLDER, 600_000).catch((caught: unknown) => {
+    failure = caught instanceof Error ? caught : new Error(String(caught));
+  });
+  const seen = await stop();
+  if (failure !== undefined) {
+    throw failure;
+  }
+  return {trigger, before, seen};
+}
+
 describe('Try a Dev Container Sample (card containers-158)', function () {
   this.timeout(600_000);
+
+  before(async () => {
+    await removeClone(NODE_URL);
+  });
 
   it('F-0808 AC-1, AC-10 (c158-picker): the palette lists the command, the picker has the placeholder and no title, the eight samples in order each with its address beneath its label and nothing at the right or before it, the first focused, and Escape closes it with no volume, container or window made', async () => {
     const volumes = await volumeNames();
@@ -175,5 +326,110 @@ describe('Try a Dev Container Sample (card containers-158)', function () {
     } finally {
       await pressEscape(name).catch(() => undefined);
     }
+  });
+  it('F-0808 AC-2, AC-12, AC-14 (c158-connect): picking a sample in a trusted window asks no question and reloads that same window, which shows Opening Remote... and the Cloning Repository stage, the only stage it names, under its link to the log, then connects under the sample’s name in a volume named by the hash of its address and labelled with it, with one dev container', async () => {
+    const {before, seen} = await pickedNode('c158-connect');
+    await new Promise(resolve => setTimeout(resolve, 3000));
+    const volumes = await clonedVolumes(NODE_URL);
+    const volume = String(volumes[0]?.split(' ')[0]);
+    const hash = createHash('sha256').update(NODE_URL).digest('hex');
+    deepStrictEqual(
+      {
+        seen,
+        windows: windowNames().filter(each => !before.includes(each)),
+        volumes,
+        containers: (
+          await containersWith(`vsch.local.repository.volume=${volume}`)
+        ).length,
+        title: await windowTitle(NODE_FOLDER),
+        notices: await notifications(NODE_FOLDER),
+        header: (await pageText(NODE_FOLDER))
+          .split('\n')
+          .includes(`${NODE_FOLDER} [Dev Container: Node.js]`),
+      },
+      {
+        seen: {
+          titles: [NODE_TITLE, `[${NODE_FOLDER}]`],
+          hosts: [NODE_HOST, 'Opening Remote...'],
+          messages: [
+            'Connecting to Dev Container (show log): Cloning Repository',
+          ],
+          links: [LOG_LINK],
+          dialogs: [],
+        },
+        windows: [NODE_FOLDER],
+        volumes: [`${NODE_FOLDER}-${hash} true`],
+        containers: 1,
+        title: NODE_TITLE,
+        notices: [],
+        header: true,
+      },
+    );
+    await closeWindow(NODE_FOLDER);
+  });
+
+  it('F-0808 AC-6, AC-22 (c158-again): picking the sample again from a fresh window, with its container stopped, asks nothing, creates no volume and clones nothing, restarts the same container, and the window shows the sample’s full title from its first moment', async () => {
+    const volumes = await clonedVolumes(NODE_URL);
+    const volume = String(volumes[0]?.split(' ')[0]);
+    const [container = ''] = await containersWith(
+      `vsch.local.repository.volume=${volume}`,
+    );
+    await waitFor(
+      'the container to stop',
+      async () => (await stateOf(container)) !== 'running',
+      60_000,
+    );
+    const volumesBefore = await volumeNames();
+    const files = await filesOf(volume);
+    function imageOf(): Promise<string> {
+      return docker('inspect', '-f', '{{.Image}} {{.Config.Image}}', container);
+    }
+    const image = await imageOf();
+    const {before, seen} = await pickedNode('c158-again');
+    deepStrictEqual(
+      {
+        seen: {
+          titles: seen.titles,
+          hosts: seen.hosts,
+          dialogs: seen.dialogs,
+        },
+        windows: windowNames().filter(each => !before.includes(each)),
+        volumes: await clonedVolumes(NODE_URL),
+        files: await filesOf(volume),
+        allVolumes: await volumeNames(),
+        containers: await containersWith(
+          `vsch.local.repository.volume=${volume}`,
+        ),
+        image: await imageOf(),
+        state: await stateOf(container),
+        bootstraps: await docker(
+          'ps',
+          '-a',
+          '-q',
+          '--filter',
+          'ancestor=vsc-volume-bootstrap:latest',
+        ),
+      },
+      {
+        seen: {
+          titles: [NODE_TITLE],
+          hosts: [NODE_HOST, 'Opening Remote...'],
+          dialogs: [],
+        },
+        windows: [],
+        volumes,
+        files,
+        allVolumes: volumesBefore,
+        containers: [container],
+        image,
+        state: 'running',
+        bootstraps: '',
+      },
+    );
+    await closeWindow(NODE_FOLDER);
+  });
+
+  after(async () => {
+    await removeClone(NODE_URL);
   });
 });

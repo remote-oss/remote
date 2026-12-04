@@ -4,6 +4,8 @@ import {MemorySink} from 'lib-log/testing/memory-sink';
 import {
   type CloneCommandPorts,
   type CloneTrustAnswer,
+  type CloneTrustPorts,
+  cloneConsented,
   cloneFromLink,
   cloneInUniqueVolume,
   cloneSample,
@@ -333,17 +335,19 @@ describe('an "Open in Dev Containers" link, up to the reload (card containers-15
 describe('Clone a sample, up to the reload (card containers-158)', () => {
   const SAMPLE = 'https://github.com/remote-oss/vscode-remote-try-go';
 
-  it('F-0808 AC-2, BR-3: a sample reloads the window into the unique volume’s payload with the engine pinned, and asks nothing: no trust confirmation, no engine check, no access check', async () => {
+  it('F-0808 AC-2, BR-3: a sample is recorded as taken from the user, then reloads the window into the unique volume’s payload with the engine pinned, and asks nothing: no trust confirmation, no engine check, no access check', async () => {
+    const payload = {
+      kind: 'volume',
+      repositoryPath: SAMPLE,
+      volumeName: '__UNIQUE__',
+      folder: 'vscode-remote-try-go',
+      cloneInfo: {urlToClone: SAMPLE},
+      inspectVolume: false,
+      context: 'ctx1',
+    };
     deepStrictEqual(await runWith({accepted: false}, SAMPLE, 'sample'), [
-      `reload vscode-remote-try-go ${JSON.stringify({
-        kind: 'volume',
-        repositoryPath: SAMPLE,
-        volumeName: '__UNIQUE__',
-        folder: 'vscode-remote-try-go',
-        cloneInfo: {urlToClone: SAMPLE},
-        inspectVolume: false,
-        context: 'ctx1',
-      })}`,
+      `typed ${JSON.stringify(payload)}`,
+      `reload vscode-remote-try-go ${JSON.stringify(payload)}`,
     ]);
   });
 
@@ -359,5 +363,24 @@ describe('Clone a sample, up to the reload (card containers-158)', () => {
       await runWith({}, 'ext::sh -c touch% /tmp/x', 'sample'),
       [],
     );
+  });
+
+  it('F-0808 AC-2: the resolve of a source taken from the user asks no confirmation in a profile that never gave it', async () => {
+    const asked: string[] = [];
+    const trust: CloneTrustPorts = {
+      accepted: () => false,
+      confirm: () => {
+        asked.push('confirm');
+        return Promise.resolve('gotIt');
+      },
+      remember: () => {
+        asked.push('remember');
+        return Promise.resolve();
+      },
+      learnMore: () => {
+        asked.push('learnMore');
+      },
+    };
+    deepStrictEqual([await cloneConsented(trust, true), asked], [true, []]);
   });
 });

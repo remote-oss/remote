@@ -2514,8 +2514,11 @@ export async function activate(
             dispose: () => rm(folder, {recursive: true, force: true}),
           };
         },
-        consent: async () => {
-          const given = await cloneConsented(cloneTrustPorts());
+        consent: async payload => {
+          const given = await cloneConsented(
+            cloneTrustPorts(),
+            typedSourceRecorded(context.globalState, payload, Date.now()),
+          );
           if (!given) {
             closeRemoteAfterResolve();
           }

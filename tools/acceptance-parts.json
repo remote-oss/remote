@@ -232,7 +232,7 @@
     },
     "containers-volume-trust": {
       "explore-volume.test.ts": 3.0,
-      "try-sample.test.ts": 0.4
+      "try-sample.test.ts": 1.5
     },
     "default-ports": {
       "forward-entries.test.ts": 3,
