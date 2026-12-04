@@ -198,11 +198,16 @@ async function shownTexts(name: string): Promise<ShownTexts> {
   const texts: string[] = [];
   const unread: string[] = [];
   async function read(source: string, reading: () => Promise<string[]>) {
-    try {
-      texts.push(...(await reading()));
-    } catch {
-      unread.push(source);
+    // A window that is still opening or reloading answers a read a moment later.
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      try {
+        texts.push(...(await reading()));
+        return;
+      } catch {
+        await new Promise(resolve => setTimeout(resolve, 3000));
+      }
     }
+    unread.push(source);
   }
   await read('dialog', async () => {
     const dialog = await dialogOf(name);
@@ -279,6 +284,8 @@ interface TriggerOutcome {
   hoverNamedState: boolean | undefined;
   /** Whether the row's accessible label, which reads the same tooltip text, named the state at the first read of it. */
   labelNamedState: boolean | undefined;
+  /** Which branch the stale Stop took: whether the confirmation of F-0902 was asked; none where no stale Stop runs. */
+  staleStopConfirmation: 'asked' | 'not asked' | undefined;
   attachDialogRead: boolean;
 }
 
@@ -308,6 +315,7 @@ async function triggersIn(
     rowTriggers: [],
     hoverNamedState: undefined,
     labelNamedState: undefined,
+    staleStopConfirmation: undefined,
     attachDialogRead: false,
   };
   /** Where the container's row is among the rows with its label: a Compose project draws its folder row under it. */
@@ -393,17 +401,19 @@ async function triggersIn(
     await inWindow('local', 'workbench.view.remote');
     await rowsWhen('local', rows => rows.some(entry => entry.label === base));
     if (state === 'exited') {
-      // The stale Stop of 7.E3: the row's menu is opened while the container runs, the container is stopped outside, then
-      // Stop is clicked, and the confirmation it asks first is answered.
+      // The stale Stop of 7.E3: the row's menu is opened while the container runs, the container is killed outside, then
+      // Stop is clicked at once, before the view has learnt of it: the confirmation is asked, and it is answered.
       await onRow('row stale Stop', async () => {
+        const [container = ''] = await devContainersOf(folder);
         await rowMenuActionAfter('local', VIEW, base, 'Stop Container', () =>
-          putIn(folder, state),
+          docker('kill', container).then(() => undefined),
         );
-        // The view may learn of the stop before the click, and then there is nothing to confirm; whether the
-        // confirmation is asked or not, nothing may say what the container's state is.
-        const asked = await waitForDialog('local', 10_000).catch(
+        const asked = await waitForDialog('local', 30_000).then(
+          dialog => dialog,
           () => undefined,
         );
+        outcome.staleStopConfirmation =
+          asked === undefined ? 'not asked' : 'asked';
         if (asked !== undefined) {
           const stop = asked.buttons.find(label => label !== 'Cancel') ?? '';
           await answerDialog('local', stop);
@@ -1262,10 +1272,13 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
           compose && outcome.hoverNamedState !== false
             ? undefined
             : outcome.hoverNamedState,
-        // A window opened or reloaded onto a paused container may have no extension host to ask for its terminals while it fails.
+        // A window reloaded onto a paused container has no extension host to ask for its terminals while it fails.
         unread: outcome.unread.filter(
           source =>
-            state !== 'paused' || !/: terminal (names|buffer)$/.test(source),
+            state !== 'paused' ||
+            !['reload: terminal names', 'reload: terminal buffer'].includes(
+              source,
+            ),
         ),
         // A removed container's row may already have left the view (R-59): it ran, or it was gone, and is told.
         rowTriggers: outcome.rowTriggers.map(([trigger, result]) => [
@@ -1287,6 +1300,7 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
         hoverNamedState:
           state === 'removed' ? undefined : compose ? undefined : true,
         labelNamedState: state === 'removed' ? undefined : true,
+        staleStopConfirmation: state === 'exited' ? 'asked' : undefined,
         attachDialogRead: true,
       },
     );
