@@ -21,6 +21,7 @@ import {
 import {homedir, tmpdir} from 'node:os';
 import path from 'node:path';
 import * as vscode from 'vscode';
+import {guardRunHome} from '../../../tools/run-home-guard.ts';
 import {scriptFor} from '../suite-local/script.ts';
 import {
   commandsAfterActivation,
@@ -172,6 +173,10 @@ async function clearDocumentOf(file: string): Promise<void> {
 
 describe('The SSH configuration file rows that write the home (card coverage-119, F-2203)', function () {
   this.timeout(300_000);
+
+  before(() => {
+    guardRunHome(homedir(), process.env.HARNESS_RUN_FOLDER ?? '');
+  });
 
   it('F-2203 AC-3 (c119-open): an existing user file opens at Ln 1 Col 1, not dirty, and nothing is written', async () => {
     const sshFolder = path.join(homedir(), '.ssh');
