@@ -5,6 +5,7 @@
  * after. It asserts nothing and prints one line per fact.
  */
 
+import {readFileSync} from 'node:fs';
 import {
   closeWindow,
   connectedWithin,
@@ -30,10 +31,33 @@ async function hostHolds(): Promise<string> {
   return listed.replace(/\n/gu, ' | ');
 }
 
+/** The download host's requests so far, one line each: the time, the path and the user agent. */
+function downloadsLogged(): string[] {
+  const file = process.env.HARNESS_DOWNLOADS_LOG ?? '';
+  try {
+    return readFileSync(file, 'utf8')
+      .split('\n')
+      .filter(line => line !== '');
+  } catch {
+    return [];
+  }
+}
+
+/** The files over 5 MB on the host, by size, outside the proc and sys trees. */
+function bigFilesOnHost(): Promise<string> {
+  return onHostAs(
+    'harness',
+    'sh',
+    '-c',
+    "find /home /tmp /var/tmp -xdev -type f -size +5M -exec ls -l {} + 2>/dev/null | awk '{print $5, $9}' | head -20; true",
+  );
+}
+
 /** Connects a window named `name`, sampling its notifications every 200 ms, and prints what it saw. */
 async function measured(state: string, name: string): Promise<void> {
   const started = Date.now();
   const mark = connectionLog().length;
+  const requestsBefore = downloadsLogged().length;
   const samples: string[] = [];
   const sampling = {active: true};
   const sampler = (async () => {
@@ -73,6 +97,11 @@ async function measured(state: string, name: string): Promise<void> {
           .slice(mark)
           .filter(line => /S045RAW|unpack|server result|Progress:/iu.test(line))
           .map(line => line.slice(0, 220)),
+        `S045-MEASURE ${state}: download host requests`,
+        ...downloadsLogged()
+          .slice(requestsBefore)
+          .map(line => line.slice(0, 200)),
+        `S045-MEASURE ${state}: files over 5 MB on the host: ${(await bigFilesOnHost()).replace(/\n/gu, ' | ')}`,
         `S045-MEASURE ${state}: host after: ${await hostHolds()}`,
       ].join('\n'),
     );
@@ -99,7 +128,7 @@ describe('what a window shows while the CLI fetches the server (card #4011, meas
       'harness',
       'sh',
       '-c',
-      `sleep 2; rm -rf '${DATA_FOLDER}/cli/servers' '${DATA_FOLDER}/bin'`,
+      `sleep 2; rm -rf '${DATA_FOLDER}/cli/servers' '${DATA_FOLDER}/cli/lru.json' '${DATA_FOLDER}/bin'`,
     );
     console.log(`S045-MEASURE cli-only: host before: ${await hostHolds()}`);
     await measured('cli-only', 's045-measure-cli-only');
