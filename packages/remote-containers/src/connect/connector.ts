@@ -1261,7 +1261,10 @@ export function containerConnectorOf(
   }
 
   /** The settings, the program, the engine and the CLI a connect or a read of `folder` uses, made the same way for both. */
-  function toolsOf(folder: DevContainerFolder): Tools {
+  /** What the shutdown helper is told of `folder`: its settings, the Docker program it runs and the configuration file. */
+  function shutdownToolsOf(
+    folder: DevContainerFolder,
+  ): Pick<Tools, 'settings' | 'dockerPath' | 'configFile'> {
     const settings = dependencies.settings();
     // With the folder as base, the setting always names a program: a relative value is the folder's file.
     const executable = executableOf(
@@ -1269,17 +1272,27 @@ export function containerConnectorOf(
       folder.hostPath,
       dependencies.clientPlatform,
     ) as Extract<Executable, {kind: 'spawn'}>;
-    const unwrapped = dependencies.engineFor(executable.file);
     return {
       settings,
       dockerPath: executable.file,
       configFile: folder.configFile.fsPath ?? folder.configFile.path,
+    };
+  }
+
+  /** The tools a command uses for `folder`: its engine and its CLI. */
+  function toolsOf(folder: DevContainerFolder): Promise<Tools> {
+    const {settings, dockerPath, configFile} = shutdownToolsOf(folder);
+    const unwrapped = dependencies.engineFor(dockerPath);
+    return Promise.resolve({
+      settings,
+      dockerPath,
+      configFile,
       engine: withEnvironment(unwrapped, () => environmentOfPinned(folder)),
       bridge: dependencies.cliFor({
         ...dependencies.editorEnvironment,
         ...environmentOfPinned(folder),
       }),
-    };
+    });
   }
 
   /**
@@ -1331,23 +1344,23 @@ export function containerConnectorOf(
     if (kept !== undefined) {
       return kept;
     }
-    const readTools = readToolsOf(tools ?? toolsOf(folder), folder);
-    const reading = readTools.bridge
-      .readConfiguration(
+    const reading = (async () => {
+      const readTools = readToolsOf(tools ?? (await toolsOf(folder)), folder);
+      return readTools.bridge.readConfiguration(
         cliTargetOf(folder, readTools),
         undefined,
         () => undefined,
         new AbortController().signal,
-      )
-      .then(result => {
-        if (result.kind !== 'configuration') {
-          reads.delete(payload);
-          logger.warn(
-            `the configuration of ${folder.hostPath} could not be read: ${cliFailureText(result)}`,
-          );
-        }
-        return result;
-      });
+      );
+    })().then(result => {
+      if (result.kind !== 'configuration') {
+        reads.delete(payload);
+        logger.warn(
+          `the configuration of ${folder.hostPath} could not be read: ${cliFailureText(result)}`,
+        );
+      }
+      return result;
+    });
     reads.set(payload, reading);
     return reading;
   }
@@ -1509,7 +1522,7 @@ export function containerConnectorOf(
       logger.info(`the folder ${folder.hostPath} doesn't exist`);
       return containerSetupFailed();
     }
-    const tools = toolsOf(folder);
+    const tools = await toolsOf(folder);
     const {settings, dockerPath, configFile, engine, bridge} = tools;
     // A folder that is trusted already counts as connecting from the start; one that is not waits for its answer.
     const trustedAtStart = dependencies.trust.isTrusted();
@@ -2890,7 +2903,7 @@ export function containerConnectorOf(
         decoded.kind !== 'legacy' &&
         dependencies.trust.isTrusted()
       ) {
-        registerWithShutdown(decoded, toolsOf(decoded));
+        registerWithShutdown(decoded, shutdownToolsOf(decoded));
       }
     },
     leaveShutdown,
@@ -2903,7 +2916,7 @@ export function containerConnectorOf(
       ) {
         return;
       }
-      const tools = toolsOf(decoded);
+      const tools = shutdownToolsOf(decoded);
       const identity = {
         hostPath: decoded.hostPath,
         configFile: tools.configFile,
