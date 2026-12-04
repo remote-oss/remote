@@ -119,7 +119,7 @@ function aptCall(machine: Machine, command: string): string {
   const folder = path.join(machine.logs, 'install-podman-apt');
   const packages =
     command === 'install' ? ' -y libseccomp-dev libgpgme-dev pkg-config' : '';
-  return `apt-get ${command} -o DPkg::Lock::Timeout=300 -o Acquire::Retries=3 -o Dpkg::Use-Pty=0 -o Dir::Etc::sourcelist=${folder}/sources.list -o Dir::Etc::sourceparts=${folder}/sources.list.d${packages}`;
+  return `apt-get ${command} -o DPkg::Lock::Timeout=300 -o Acquire::Retries=0 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Dpkg::Use-Pty=0 -o Dir::Etc::sourcelist=${folder}/sources.list -o Dir::Etc::sourceparts=${folder}/sources.list.d${packages}`;
 }
 
 describe('install-podman (the hardening of release train 130’s gate)', () => {
