@@ -37,6 +37,8 @@ interface InstallCase {
   stages?: string[];
   noStages?: string[];
   noRecordText?: string[];
+  /** Texts that the connection log holds, as the host's own error output the connect reports. */
+  logIncludes?: string[];
   noDownloadProgress?: boolean;
   installedIn?: string;
   hostLacks?: string[];
@@ -155,6 +157,17 @@ describe(`the install case "${installCase?.label ?? 'unknown'}" of the VSCodium 
         ],
         [true, [], 0],
         `progress: ${JSON.stringify(texts)}`,
+      );
+    });
+  }
+
+  if (installCase?.logIncludes !== undefined) {
+    const {logIncludes} = installCase;
+    it(`${cite}: the connection log holds the case's texts`, () => {
+      const logged = connectionLog().join('\n');
+      deepStrictEqual(
+        logIncludes.filter(text => !logged.includes(text)),
+        [],
       );
     });
   }
