@@ -66,5 +66,10 @@
     "../tests/acceptance/windows/write-access.ts",
     "../tests/acceptance/extensionpack/obsolete-folders.ts"
   ],
-  "exclude": ["**/fixtures", "**/node_modules"]
+  "exclude": ["**/fixtures", "**/node_modules"],
+  // tools/conformance-licence.ts reads the build's own licence gate and store (#3767)
+  "references": [
+    {"path": "../packages/lib-server"},
+    {"path": "../packages/lib-product"}
+  ]
 }

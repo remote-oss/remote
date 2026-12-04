@@ -387,6 +387,8 @@ export interface ContainerConnectorDependencies {
   volumes?: VolumeConnectDependencies;
   /** Whether a file or a folder exists on this machine. */
   pathExists(place: string): Promise<boolean>;
+  /** The path of the window's own root folder when it is a folder of this extension's authority; none otherwise. */
+  windowRoot(): string | undefined;
   /** The program a read before the trust answer is given (see `noEngineProgramOf`). */
   noEngineProgram: string;
   /** The client's platform, as `process.platform` names it. */
@@ -500,17 +502,28 @@ function subscribers<Arguments extends unknown[]>(): {
   };
 }
 
-/** The local path of `path` when it is `root` or under it, `root` standing for `hostPath`; nothing otherwise. */
+/** `path` without the slashes at its end, except a path that is only slashes, which stays the root `/`. */
+function withoutTrailingSlashes(path: string): string {
+  const trimmed = path.replace(/\/+$/, '');
+  return trimmed === '' ? '/' : trimmed;
+}
+
+/**
+ * The local path of `path` when it is `root` or under it, `root` standing for `hostPath`; nothing otherwise. A slash at
+ * the end of either does not matter: a `workspaceFolder` may be written `/srv/app/`.
+ */
 function mappedPath(
   root: string,
   hostPath: string,
   path: string,
 ): string | undefined {
-  if (path === root) {
+  const base = withoutTrailingSlashes(root);
+  const inside = withoutTrailingSlashes(path);
+  if (inside === base) {
     return hostPath;
   }
-  return path.startsWith(`${root}/`)
-    ? hostPath + path.slice(root.length)
+  return inside.startsWith(base === '/' ? '/' : `${base}/`)
+    ? hostPath + inside.slice(base === '/' ? 0 : base.length)
     : undefined;
 }
 
@@ -803,6 +816,8 @@ export function containerConnectorOf(
   let attemptIdentity: WindowIdentity | undefined;
   /** The id the shutdown helper knows this window's connection by; nothing before the connect passed the trust gate. */
   let shutdownConnection: string | undefined;
+  /** Whether this window's latest connect failed, so that the next one, a Retry, ends that connection first. */
+  let lastConnectFailed = false;
   /** The hand-over this window made before reloading into a container, by its identity, until it reloads or takes it back. */
   let handedOver: {identity: string; connectionId: string} | undefined;
   /** The helper's answer to this window's register, which comes once any stop of its container already running ended. */
@@ -1123,6 +1138,18 @@ export function containerConnectorOf(
     }
   }
 
+  /**
+   * Tells the shutdown helper that this window's connect failed: the connection no longer counts, and keeps what its
+   * end owes until the window ends, since a failure is not an ending.
+   */
+  async function failShutdown(): Promise<void> {
+    lastConnectFailed = true;
+    const connectionId = shutdownConnection;
+    if (connectionId !== undefined) {
+      await dependencies.shutdown.send({type: 'failed', connectionId});
+    }
+  }
+
   /** The engine of `tools`, as the shutdown helper must reach it: the program and the variables that pick the engine. */
   function engineCoordinatesOf(
     folder: DevContainerFolder,
@@ -1399,14 +1426,18 @@ export function containerConnectorOf(
       connection === undefined
         ? await readWithinCap(payload, decoded)
         : undefined;
+    // A configuration that cannot be read leaves the window's own root folder to stand for the `workspaceFolder`: it maps
+    // to the host path, and what the window shows under it to the folder's files. Nothing is guessed.
     const root =
       connection?.remoteWorkspaceFolder ??
-      (read?.kind === 'configuration' ? read.workspaceFolder : undefined);
+      (read?.kind === 'configuration'
+        ? read.workspaceFolder
+        : dependencies.windowRoot());
     const local =
       root === undefined ? undefined : mappedPath(root, decoded.hostPath, path);
     if (local !== undefined) {
       logger.debug(
-        `the canonical path of ${path} is ${local} (from ${connection === undefined ? 'the configuration read' : 'the connection'})`,
+        `the canonical path of ${path} is ${local} (from ${connection === undefined ? (read?.kind === 'configuration' ? 'the configuration read' : "the window's root folder") : 'the connection'})`,
       );
     }
     return local;
@@ -2728,6 +2759,11 @@ export function containerConnectorOf(
           return await reconnect(held, controller.signal);
         }
         releaseHeld();
+        if (lastConnectFailed) {
+          // A Retry is a new connection: the failed one ends here.
+          lastConnectFailed = false;
+          await leaveShutdown();
+        }
         if (target.outer !== undefined) {
           return remoteEngine();
         }
@@ -2742,7 +2778,7 @@ export function containerConnectorOf(
             input,
           );
           if (!('connectionToken' in result)) {
-            await leaveShutdown();
+            await failShutdown();
           }
           return result;
         }
@@ -2763,7 +2799,7 @@ export function containerConnectorOf(
             input,
           );
           if (!('connectionToken' in result)) {
-            await leaveShutdown();
+            await failShutdown();
           }
           return result;
         }
@@ -2796,8 +2832,7 @@ export function containerConnectorOf(
           input,
         );
         if (!('connectionToken' in result)) {
-          // A window that shows a failure does not hold its container: its connection ends here, and a retry is a new one.
-          await leaveShutdown();
+          await failShutdown();
         }
         return result;
       } finally {
