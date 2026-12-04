@@ -519,7 +519,7 @@
   "label": "spec:reviewed",
   "title": "Explore a Volume in a Dev Container",
   "epic": "E07",
-  "acCount": 37,
+  "acCount": 40,
   "surfaces": {
    "commands": [
     "remote-containers.inspectVolume",

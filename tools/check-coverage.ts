@@ -10,8 +10,8 @@
  * criteria its name starts with (feature ids, each with its `AC-` numbers, after a space or a dot, in a `, `-separated list, then a colon). The check fails when a line is malformed, when a tag asks for a
  * kind of row that does not cite the criterion, when a row cites a criterion the file does not have, or when an
  * acceptance row names a feature of a file and no criterion. The catalogue's `acCount` of a feature the files hold must
- * equal the count of its distinct criteria, in the table and in the feature's JSON entry: an id's letter shares its
- * number's count, `AC-17b` with `AC-17`; a feature without a line is skipped, a set not seeded yet keeping its count. It
+ * equal the count of its distinct criterion ids, in the table and in the feature's JSON entry: a lettered id counts
+ * on its own, `AC-17b` apart from `AC-17`; a feature without a line is skipped, a set not seeded yet keeping its count. It
  * prints how many criteria each tag holds, per file. A `todo` line a row already cites gets a note, which never changes the exit code. Exit 0
  * when it passes, 1 with problems, 2 when a file cannot be read.
  *
@@ -523,8 +523,8 @@ interface CatalogueEntry {
 
 /**
  * The problems of the catalogue's `acCount` against the coverage files: every feature the files hold must have a
- * catalogue row and a JSON entry whose `acCount` equals the count of the feature's distinct criteria, the criteria its
- * lines hold by their number, so `AC-17b` shares `AC-17`'s count. A feature without a line is skipped: a set that is
+ * catalogue row and a JSON entry whose `acCount` equals the count of the feature's distinct criterion ids, the ids its
+ * lines hold with their letters, so `AC-17b` counts apart from `AC-17`. A feature without a line is skipped: a set that is
  * not seeded yet keeps its count. Every set lies in the catalogue folder, so the table one level above it and the
  * entries beside it are read once; without the table there is nothing to check, and the check skips it whole.
  */
@@ -538,12 +538,12 @@ function acCountProblems(
   if (!existsSync(catalogueFile)) {
     return;
   }
-  const counts = new Map<string, Set<number>>();
+  const counts = new Map<string, Set<string>>();
   for (const {lines} of read) {
     for (const line of lines) {
-      const numbers = counts.get(line.feature) ?? new Set<number>();
-      numbers.add(line.index);
-      counts.set(line.feature, numbers);
+      const criterionIds = counts.get(line.feature) ?? new Set<string>();
+      criterionIds.add(line.id);
+      counts.set(line.feature, criterionIds);
     }
   }
   const [header = '', ...rows] = readFileSync(catalogueFile, 'utf8').split(
@@ -574,8 +574,8 @@ function acCountProblems(
       entries.set(item.id, item.acCount);
     }
   }
-  for (const [feature, numbers] of counts) {
-    const count = numbers.size;
+  for (const [feature, criterionIds] of counts) {
+    const count = criterionIds.size;
     const acCount = acCounts.get(feature);
     if (acCount === undefined) {
       problems.push(

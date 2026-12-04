@@ -994,6 +994,19 @@ describe('check-coverage', () => {
       catalogueJson({id: 'F-2601', acCount: 99});
       deepStrictEqual(problems(), []);
     });
+
+    it('#4049 11: a lettered id counts on its own, apart from its number', () => {
+      tagged(
+        'F-2601.AC-1\ttodo\t',
+        'F-2601.AC-1b\ttodo\t',
+        'F-2601.AC-2\ttodo\t',
+      );
+      catalogue(['F-2601', 2]);
+      catalogueJson({id: 'F-2601', acCount: 3});
+      deepStrictEqual(problems(), [
+        "F-2601: the catalogue's acCount is 2, but the coverage files hold 3 criteria",
+      ]);
+    });
   });
 
   describe('citedBy', () => {

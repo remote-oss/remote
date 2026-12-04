@@ -194,7 +194,7 @@
   "label": "spec:reviewed",
   "title": "Try a Dev Container Sample",
   "epic": "E08",
-  "acCount": 24,
+  "acCount": 25,
   "surfaces": {
    "commands": [
     "remote-containers.trySample"

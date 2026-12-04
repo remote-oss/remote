@@ -263,7 +263,7 @@
   "label": "spec:reviewed",
   "title": "Configuration change detection and rebuild prompt",
   "epic": "E03",
-  "acCount": 28,
+  "acCount": 31,
   "surfaces": {
    "commands": [
     "remote-containers.rebuildContainer (owned by F-0405, invoked by prompt)"

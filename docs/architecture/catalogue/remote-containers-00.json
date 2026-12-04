@@ -7,7 +7,7 @@
   "label": "spec:reviewed",
   "title": "Extension manifest, activation and capability declarations",
   "epic": "E01",
-  "acCount": 20,
+  "acCount": 22,
   "surfaces": {
    "commands": [
     "remote-containers.revealLogTerminal",
@@ -112,7 +112,7 @@
   "label": "spec:reviewed",
   "title": "Logging, the log terminal and log files",
   "epic": "E01",
-  "acCount": 27,
+  "acCount": 33,
   "surfaces": {
    "commands": [
     "remote-containers.revealLogTerminal",
@@ -202,7 +202,7 @@
   "label": "spec:reviewed",
   "title": "Workspace trust integration",
   "epic": "E01",
-  "acCount": 51,
+  "acCount": 55,
   "surfaces": {
    "commands": [
     "remote-containers.reopenInContainer",
@@ -290,7 +290,7 @@
   "label": "spec:reviewed",
   "title": "Shared UI conventions and vocabulary",
   "epic": "E01",
-  "acCount": 25,
+  "acCount": 26,
   "surfaces": {
    "commands": [
     "remote-containers.attachToAppleContainer"

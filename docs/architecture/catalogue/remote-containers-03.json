@@ -608,7 +608,7 @@
   "label": "spec:reviewed",
   "title": "Failure handling and the recovery container",
   "epic": "E04",
-  "acCount": 32,
+  "acCount": 39,
   "surfaces": {
    "commands": [
     "remote-containers.showRecoveryContainerNotificationReset",
