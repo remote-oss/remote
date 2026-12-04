@@ -84,7 +84,9 @@ describe('the host lock for the whole session (card #2820, F-2408)', function ()
             identifiers.join(' '),
           ),
           local: [local.remoteName, local.folders],
-          shown: recordLines(undefined, name)
+          // The closed window and the empty window that replaces it: nothing is shown in either.
+          shown: [name, empty]
+            .flatMap(window => recordLines(undefined, window))
             .filter(line => line.time >= closedAt)
             .map(line => line.surface),
         },
