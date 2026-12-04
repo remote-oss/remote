@@ -1,10 +1,16 @@
 import {deepStrictEqual} from 'node:assert';
 import type {Connected, Failed} from 'lib-authority';
-import {createWslRunner} from 'lib-wsl';
-import {type FakeRun, fakeWsl, utf16Output} from 'lib-wsl/testing/fake-wsl';
+import {createPathMapper, createWslRunner} from 'lib-wsl';
+import {
+  type FakeRun,
+  fakeWsl,
+  utf8Output,
+  utf16Output,
+} from 'lib-wsl/testing/fake-wsl';
 import type {PathMapper, WslProcessSpecification} from 'lib-wsl';
 import type {EngineWslSettings} from '../../src/engine/engine-host-of.ts';
 import {devContainerPayloadOf} from '../../src/authority/payload.ts';
+import {withLongPaths} from '../../src/engine/distro-paths.ts';
 import {
   FOLDER,
   inputOf,
@@ -162,6 +168,60 @@ describe('the connector’s engine host per command (card containers-203, F-0207
         ],
         true,
       ],
+    );
+  });
+
+  it('F-0207 BR-15, F-0411 AC-25: a Windows folder named by its 8.3 short form reaches the CLI in the distro, for its read and for its up, only as the distro path wslpath gives its long form, and the CLI keeps no data in a Windows folder', async () => {
+    const shortFolder =
+      'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\run\\c3022-wsl';
+    const shortFile = `${shortFolder}\\.devcontainer\\devcontainer.json`;
+    const linuxFolder =
+      '/mnt/c/Users/runneradmin/AppData/Local/Temp/run/c3022-wsl';
+    const linuxFile = `${linuxFolder}/.devcontainer/devcontainer.json`;
+    const printed = new Map([
+      [shortFolder.replace('RUNNER~1', 'runneradmin'), linuxFolder],
+      [shortFile.replace('RUNNER~1', 'runneradmin'), linuxFile],
+    ]);
+    const wslpath = fakeWsl(specification => {
+      const linuxPath = printed.get(
+        specification.programArguments.at(-1) ?? '',
+      );
+      return linuxPath === undefined
+        ? {kind: 'exits', status: 1}
+        : {kind: 'exits', stdout: utf8Output(`${linuxPath}\n`), status: 0};
+    });
+    const {scene} = wslScene(
+      {executeInWSL: true, executeInWSLDistro: 'Debian'},
+      'win32',
+      listing,
+      withLongPaths(createPathMapper(createWslRunner(wslpath)), windowsPath =>
+        Promise.resolve(windowsPath.replace('RUNNER~1', 'runneradmin')),
+      ),
+    );
+    const payload = devContainerPayloadOf({
+      ...FOLDER,
+      hostPath: shortFolder,
+      configFile: {
+        $mid: 1,
+        scheme: 'file',
+        fsPath: shortFile,
+        external:
+          'file:///c%3A/Users/RUNNER~1/AppData/Local/Temp/run/c3022-wsl/.devcontainer/devcontainer.json',
+        path: '/c:/Users/RUNNER~1/AppData/Local/Temp/run/c3022-wsl/.devcontainer/devcontainer.json',
+      },
+    });
+    await scene.connector.connect(inputOf(payload));
+    const [read] = scene.configurationReads;
+    const [prepared] = scene.prepared;
+    deepStrictEqual(
+      [
+        read?.target.workspaceFolder,
+        read?.target.configFile,
+        prepared?.distroFolder,
+        prepared?.folder,
+        prepared?.configFile,
+      ],
+      [linuxFolder, linuxFile, linuxFolder, shortFolder, linuxFile],
     );
   });
 

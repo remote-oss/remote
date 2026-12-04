@@ -1038,6 +1038,24 @@ export function containerConnectorOf(
     );
   }
 
+  /**
+   * The folder and configuration file a connect prepares the container of: in a distro, the pair the container's labels
+   * name, and the folder as the CLI there reads it.
+   */
+  function preparedPathsOf(
+    folder: DevContainerFolder,
+    tools: Pick<Tools, 'configFile' | 'distroPaths'>,
+  ): Pick<ContainerRequest, 'folder' | 'configFile' | 'distroFolder'> {
+    const {distroPaths} = tools;
+    return distroPaths === undefined
+      ? {folder: folder.hostPath, configFile: tools.configFile}
+      : {
+          folder: distroPaths.labelFolder,
+          configFile: distroPaths.configFile,
+          distroFolder: distroPaths.workspaceFolder,
+        };
+  }
+
   /** What the CLI is told to read the configuration of the container's folder. */
   function cliTargetOf(
     folder: DevContainerFolder,
@@ -1761,8 +1779,7 @@ export function containerConnectorOf(
     );
     const prepared = await lifecycle.prepare(
       {
-        folder: folder.hostPath,
-        configFile,
+        ...preparedPathsOf(folder, tools),
         dockerPath,
         logLevel: 'info',
         cacheVolume: settings.cacheVolume(),
