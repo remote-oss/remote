@@ -186,7 +186,7 @@ import {
   recoveryConfigFileOf,
   recoveryTargetOf,
 } from './volumes/recovery-container.ts';
-import {volumeTargetOf} from './volumes/volume-payload.ts';
+import {volumeTargetOf, windowExplores} from './volumes/volume-payload.ts';
 import {
   type AttachPicker,
   type AttachPorts,
@@ -1965,6 +1965,7 @@ export async function activate(
                 vscode.workspace.workspaceFile?.path,
               ),
         folderOpen: () => (vscode.workspace.workspaceFolders ?? []).length > 0,
+        explores: () => windowExplores(vscode.env.remoteAuthority),
         opener: reopenPorts.opener,
         inform: text => {
           void vscode.window.showInformationMessage(text);
