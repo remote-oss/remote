@@ -434,6 +434,7 @@
     "ssh-containers": {"configure-features.test.ts": 0.5},
     "ssh-core": {
       "reconnect-loop.test.ts": 23,
+      "sharing-prompts.test.ts": 3,
       "command-out-of-context.test.ts": 4.1,
       "command-catalogue.test.ts": 2.6,
       "activation.test.ts": 0.9,
