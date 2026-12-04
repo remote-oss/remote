@@ -21,12 +21,6 @@
 - **No stray `.postStartCommandMarker`** appears in `~/.devcontainer/` when `devcontainer.json` sets neither
   `postStartCommand` nor `postAttachCommand`.
 
-### Known issues
-
-- **On Windows and macOS, a repository cloned into a container volume whose `devcontainer.json` sets
-  `updateRemoteUserUID` to `true` doesn't connect.** Leave the property out, since it's off for a volume clone, or set
-  it to `false`.
-
 ### Known limits
 
 - **Help buttons ask before opening a website.** Install, License and Documentation open Docker's own pages, and the
