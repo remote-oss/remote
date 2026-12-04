@@ -429,7 +429,7 @@ describe('the tunnel of a window that its host or its configuration refuses (car
     });
   });
 
-  it('F-2104 AC-25 (c79-exit-busy): with ExitOnForwardFailure and a LocalForward busy on both loopbacks the dialog comes within a second of the start, with no reason', async () => {
+  it('F-2104 AC-25, F-2507 AC-26 (c79-exit-busy): with ExitOnForwardFailure and a LocalForward busy on both loopbacks the dialog comes within a second of the start, with no reason', async () => {
     await keepingSettings(async () => {
       await withPortHeld([13020], ['127.0.0.1', '::1'], async () => {
         const failed = await failing(
