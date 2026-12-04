@@ -7,7 +7,7 @@
   "label": "spec:draft",
   "title": "Host prerequisites: glibc, libstdc++, architecture and legacy servers",
   "epic": "E24",
-  "acCount": 19,
+  "acCount": 23,
   "surfaces": {
    "commands": [],
    "settings": [],
@@ -169,7 +169,7 @@
   "label": "spec:draft",
   "title": "Server download and install on the host",
   "epic": "E24",
-  "acCount": 27,
+  "acCount": 26,
   "surfaces": {
    "commands": [],
    "settings": [
@@ -260,7 +260,7 @@
   "label": "spec:draft",
   "title": "HTTP(S) proxy for the server install and launch",
   "epic": "E24",
-  "acCount": 40,
+  "acCount": 39,
   "surfaces": {
    "commands": [],
    "settings": [
@@ -514,7 +514,7 @@
   "label": "spec:draft",
   "title": "Server install location: remote.SSH.serverInstallPath",
   "epic": "E24",
-  "acCount": 22,
+  "acCount": 23,
   "surfaces": {
    "commands": [],
    "settings": [

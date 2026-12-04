@@ -361,7 +361,7 @@
   "label": "spec:reviewed",
   "title": "Shutdown behavior when windows close",
   "epic": "E04",
-  "acCount": 71,
+  "acCount": 73,
   "surfaces": {
    "commands": [
     "Dev Containers: Reopen Folder Locally"
@@ -544,7 +544,7 @@
   "label": "spec:reviewed",
   "title": "Reopen folder locally, in WSL, over SSH or in a tunnel",
   "epic": "E04",
-  "acCount": 37,
+  "acCount": 36,
   "surfaces": {
    "commands": [
     "remote-containers.reopenLocally",
@@ -635,7 +635,7 @@
   "label": "spec:reviewed",
   "title": "Docker Compose configurations",
   "epic": "E04",
-  "acCount": 71,
+  "acCount": 70,
   "surfaces": {
    "commands": [
     "Dev Containers: Add Dev Container Configuration Files..."

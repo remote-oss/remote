@@ -171,7 +171,7 @@
   "label": "spec:reviewed",
   "title": "Remotes (Tunnels/SSH) view: registration, groups, refresh and empty states",
   "epic": "E51",
-  "acCount": 44,
+  "acCount": 37,
   "surfaces": {
    "commands": [
     "remote-explorer.refresh"
@@ -260,7 +260,7 @@
   "label": "spec:reviewed",
   "title": "SSH group: hosts from the SSH configuration, Open SSH Config File and New Remote",
   "epic": "E51",
-  "acCount": 54,
+  "acCount": 53,
   "surfaces": {
    "commands": [
     "remote-explorer.configureSsh",
@@ -423,7 +423,7 @@
   "label": "spec:reviewed",
   "title": "Recent folders under a target: list, sort, collapse, open, remove",
   "epic": "E51",
-  "acCount": 52,
+  "acCount": 53,
   "surfaces": {
    "commands": [
     "remote-explorer.connectToFolderInCurrentWindow",
@@ -509,7 +509,7 @@
   "label": "spec:reviewed",
   "title": "Tunnels group signed out: GitHub and Microsoft sign-in rows",
   "epic": "E52",
-  "acCount": 39,
+  "acCount": 38,
   "surfaces": {
    "commands": [
     "remote-explorer.signIntoTunnelGithub",

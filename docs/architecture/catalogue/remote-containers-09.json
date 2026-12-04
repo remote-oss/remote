@@ -84,7 +84,7 @@
   "label": "spec:reviewed",
   "title": "Add Dev Container Configuration Files",
   "epic": "E08",
-  "acCount": 43,
+  "acCount": 42,
   "surfaces": {
    "commands": [
     "remote-containers.createDevContainerFile",
@@ -249,7 +249,7 @@
   "label": "spec:reviewed",
   "title": "New Dev Container",
   "epic": "E08",
-  "acCount": 38,
+  "acCount": 37,
   "surfaces": {
    "commands": [
     "remote-containers.createDevContainer",
