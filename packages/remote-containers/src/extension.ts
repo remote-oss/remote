@@ -1391,12 +1391,18 @@ export async function activate(
           },
           fail: async (message, buttons) =>
             vscode.window.showErrorMessage(message, ...buttons),
+          // The last button is the close affordance, so that core adds no Cancel of its own beside ours.
           question: async (message, buttons) =>
-            vscode.window.showWarningMessage(
-              message,
-              {modal: true},
-              ...buttons,
-            ),
+            (
+              await vscode.window.showWarningMessage(
+                message,
+                {modal: true},
+                ...buttons.map((title, index) => ({
+                  title,
+                  isCloseAffordance: index === buttons.length - 1,
+                })),
+              )
+            )?.title,
           download: async (address, destination) => {
             await mkdir(path.dirname(destination), {recursive: true});
             await downloadInstaller(nodeDownloadHost(), address, destination);
