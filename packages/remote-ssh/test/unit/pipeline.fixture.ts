@@ -129,6 +129,8 @@ export interface Recording {
   /** What each offer of a started program named as the program it replaces, in order. */
   replacing: Array<string | null>;
   phases: PhaseEvent[];
+  /** What the notification of the server download was told, in order: a stage's kind, or `end`. */
+  downloads: string[];
   /** The fake CLI the last control connection reached. */
   program?: FakeCli;
   /** The listener the bridge's `onLost` was given last, for a test to end the bridge through. */
@@ -443,6 +445,7 @@ export function emptyRecording(): Recording {
     records: [],
     replacing: [],
     phases: [],
+    downloads: [],
     presented: [],
     secrets: 0,
     links: [],
@@ -471,6 +474,15 @@ export function setup(level: Level = 'info'): {
       cliTakeUpMilliseconds: 50,
       logger: createLogger(logSink, {minimumLevel: () => level}),
       serve: {commit: 'c1', quality: 'insider'},
+      downloadProgress: () => ({
+        onLine: () => undefined,
+        onPhase: phase => {
+          recording.downloads.push(phase.kind);
+        },
+        end: () => {
+          recording.downloads.push('end');
+        },
+      }),
       useExecServer: true,
       manualBootstrap: false,
       settingLines: [],

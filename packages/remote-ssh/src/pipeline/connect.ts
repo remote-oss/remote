@@ -32,6 +32,7 @@ import {
   ofTransfer,
 } from './failure.ts';
 import {connectOverCli, holdOverCli} from '../cli/cli-connect.ts';
+import type {ServerDownloadProgress} from '../cli/server-download-progress.ts';
 import type {ForwardingPlans} from '../environment/forwarding.ts';
 import {
   hostPlatformLine,
@@ -89,6 +90,8 @@ export interface ConnectOptions {
   logger: Logger;
   /** The editor's commit and quality, which the CLI path's `serve` names. */
   serve: {commit: string; quality: string};
+  /** Makes the notification of one server download, which the exec server mode shows in place of the toast's steps. */
+  downloadProgress: () => ServerDownloadProgress;
   /** The effective value of `remote.SSH.useExecServer`, read when the connect starts: false in the manual bootstrap. */
   useExecServer: boolean;
   /** Whether `remote.SSH.localServerDownload` turns the manual bootstrap on, read when the connect starts. */
@@ -836,6 +839,9 @@ async function runSteps(
       return failure(ofPlan(planned.failure));
     }
   }
+  const downloadProgress = options.useExecServer
+    ? options.downloadProgress()
+    : undefined;
   if (planned.plan.kind === 'download') {
     const transferred = await steps.transfer(
       input,
@@ -843,6 +849,10 @@ async function runSteps(
       host,
       planned.plan,
       phase => {
+        if (downloadProgress !== undefined) {
+          downloadProgress.onPhase(phase);
+          return;
+        }
         const event = phaseOfTransfer(phase);
         if (event !== undefined) {
           options.onPhase(event);
@@ -851,6 +861,7 @@ async function runSteps(
       cancellation,
     );
     if (transferred.kind === 'failed') {
+      downloadProgress?.end();
       return failure(
         ofTransfer(transferred.failure, {
           step: planned.step,
@@ -862,6 +873,7 @@ async function runSteps(
   }
   const interrupted = cancelled();
   if (interrupted !== undefined) {
+    downloadProgress?.end();
     return interrupted;
   }
   const started = await steps.start(
@@ -871,6 +883,7 @@ async function runSteps(
     gate.acceptanceFlag,
     cancellation,
   );
+  downloadProgress?.end();
   if (started.kind === 'failed') {
     return failure(
       ofStart(started.failure, {useExecServer: options.useExecServer}),

@@ -35,6 +35,7 @@ function connectorOptions(
     cliTakeUpMilliseconds: 50,
     logger: options.logger,
     serve: options.serve,
+    downloadProgress: options.downloadProgress,
     useExecServer: options.useExecServer,
     manualBootstrap: false,
     settingLines: options.settingLines,
@@ -70,6 +71,7 @@ function connectorFor(
     outcome: ResolveOutcome,
   ) => void,
   level: Level = 'info',
+  useExecServer = true,
 ): {
   connector: SshConnector;
   recording: Recording;
@@ -84,7 +86,7 @@ function connectorFor(
     connector: connectorOf({
       stepsFor: () => steps(recording, changes),
       terminalMode,
-      options: connectorOptions(options),
+      options: connectorOptions({...options, useExecServer}),
       revealLog: () => {
         revealed.push('log');
       },
@@ -203,16 +205,22 @@ describe('the connector over the connect pipeline', () => {
 
   /** What the phase listeners hear for a connect whose transfer reports `phase`. */
   async function phasesHeard(phase: TransferPhase): Promise<ConnectPhase[]> {
-    const {connector} = connectorFor({
-      transfer: (...given) => {
-        const onPhase = given[4];
-        onPhase(phase);
-        return Promise.resolve({
-          kind: 'transferred',
-          installFolder: '/home/dev/.server/bin/abc',
-        });
+    const {connector} = connectorFor(
+      {
+        transfer: (...given) => {
+          const onPhase = given[4];
+          onPhase(phase);
+          return Promise.resolve({
+            kind: 'transferred',
+            installFolder: '/home/dev/.server/bin/abc',
+          });
+        },
       },
-    });
+      () => false,
+      undefined,
+      'info',
+      false,
+    );
     const heard: ConnectPhase[] = [];
     connector.onPhase(given => {
       heard.push(given);
