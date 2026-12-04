@@ -313,6 +313,10 @@ export function endOf(sshStatus: number | null): {code: number; line?: string} {
   }
 }
 
+/** The command's usage line. */
+const USAGE =
+  'usage: node tools/remote-target.ts --target <name> --commit <sha> --launches <entry>[,<entry>...]';
+
 /** The command line's values, or the usage error. */
 export function parsedArguments(
   commandArguments: readonly string[],
@@ -325,19 +329,23 @@ export function parsedArguments(
       !['--target', '--commit', '--launches'].includes(flag) ||
       value === undefined
     ) {
-      return 'usage: node tools/remote-target.ts --target <name> --commit <sha> --launches <entry>[,<entry>...]';
+      return USAGE;
     }
     values.set(flag, value);
   }
-  const launches = values.get('--launches') ?? '';
+  // only the three flags are taken, so three values are all of them
+  if (values.size !== 3) {
+    return USAGE;
+  }
+  const launches = String(values.get('--launches'));
   if (!/^[A-Za-z0-9:,.+@!_/-]+$/u.test(launches)) {
     return `--launches takes the harness's entries (letters, digits and :,.+@!_/-), not '${launches}'`;
   }
-  const target = values.get('--target') ?? '';
+  const target = String(values.get('--target'));
   if (!/^[a-z0-9-]+$/u.test(target)) {
     return `--target takes a target's name (a-z, 0-9 and -), not '${target}'`;
   }
-  return {target, commit: values.get('--commit') ?? '', launches};
+  return {target, commit: String(values.get('--commit')), launches};
 }
 
 /** Prints a line of the command's own, and keeps it in the run's log file. */
@@ -346,14 +354,19 @@ function report(logFile: string, line: string): void {
   appendFileSync(logFile, `remote-target: ${line}\n`);
 }
 
+/** Prints a refusal made before any SSH, and returns the refused exit code. */
+function refusedWith(reason: string): number {
+  console.error(`remote-target: refused: ${reason}`);
+  return EXIT_CODES.refused;
+}
+
 /** Runs the command, and returns its exit code. */
 async function main(commandArguments: readonly string[]): Promise<number> {
   const tokens = tokenNames(process.env);
   if (tokens.length > 0) {
-    console.error(
-      `remote-target: refused: the environment has ${tokens.join(', ')}; no token goes to a target`,
+    return refusedWith(
+      `the environment has ${tokens.join(', ')}; no token goes to a target`,
     );
-    return EXIT_CODES.refused;
   }
   const parsed = parsedArguments(commandArguments);
   if (typeof parsed === 'string') {
@@ -363,31 +376,36 @@ async function main(commandArguments: readonly string[]): Promise<number> {
   const targetsFile =
     process.env.REMOTE_TARGET_FILE ??
     path.join(homedir(), '.config', 'remote-target', 'targets.json');
-  const entry = existsSync(targetsFile)
-    ? targetOf(readFileSync(targetsFile, 'utf8'), parsed.target)
-    : `there is no targets file at ${targetsFile}`;
+  if (!existsSync(targetsFile)) {
+    return refusedWith(`there is no targets file at ${targetsFile}`);
+  }
+  const entry = targetOf(readFileSync(targetsFile, 'utf8'), parsed.target);
+  if (typeof entry === 'string') {
+    return refusedWith(entry);
+  }
   const chosen = chosenLaunches(
     launchesOf(REPOSITORY_ROOT),
     parsed.launches.split(','),
   );
-  const refusal =
-    (typeof entry === 'string' ? entry : undefined) ??
-    (typeof chosen === 'string' ? chosen : launchRefusal(chosen)) ??
-    commitRefusal(parsed.commit, parameters => {
-      const outcome = spawnSync(
-        'git',
-        ['-c', 'credential.helper=', ...parameters],
-        {
-          cwd: REPOSITORY_ROOT,
-          encoding: 'utf8',
-          env: {...process.env, GIT_TERMINAL_PROMPT: '0'},
-        },
-      );
-      return {status: outcome.status, stdout: outcome.stdout};
-    });
-  if (refusal !== undefined || typeof entry === 'string') {
-    console.error(`remote-target: refused: ${refusal ?? ''}`);
-    return EXIT_CODES.refused;
+  const launchProblem =
+    typeof chosen === 'string' ? chosen : launchRefusal(chosen);
+  if (launchProblem !== undefined) {
+    return refusedWith(launchProblem);
+  }
+  const commitProblem = commitRefusal(parsed.commit, parameters => {
+    const outcome = spawnSync(
+      'git',
+      ['-c', 'credential.helper=', ...parameters],
+      {
+        cwd: REPOSITORY_ROOT,
+        encoding: 'utf8',
+        env: {...process.env, GIT_TERMINAL_PROMPT: '0'},
+      },
+    );
+    return {status: outcome.status, stdout: outcome.stdout};
+  });
+  if (commitProblem !== undefined) {
+    return refusedWith(commitProblem);
   }
   const started = new Date();
   const runId = runIdOf(parsed.commit, started);
@@ -405,7 +423,10 @@ async function main(commandArguments: readonly string[]): Promise<number> {
     writeFileSync(knownHosts, `${SSH_ALIAS} ${entry.hostKey}\n`);
     const config = path.join(sshFolder, 'config');
     writeFileSync(config, sshConfigText(entry, knownHosts));
-    const sshEnvironment = {PATH: process.env.PATH ?? '', HOME: homedir()};
+    const sshEnvironment: NodeJS.ProcessEnv = {
+      PATH: process.env.PATH,
+      HOME: homedir(),
+    };
     function remote(command: string) {
       return spawnSync('ssh', ['-F', config, SSH_ALIAS, command], {
         encoding: 'utf8',

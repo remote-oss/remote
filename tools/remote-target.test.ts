@@ -350,6 +350,8 @@ describe('remote-target (#3899)', () => {
 
   describe('the command line', () => {
     it('takes the target, the commit and the launches, and refuses anything else', () => {
+      const usage =
+        'usage: node tools/remote-target.ts --target <name> --commit <sha> --launches <entry>[,<entry>...]';
       deepStrictEqual(
         [
           parsedArguments([
@@ -361,12 +363,28 @@ describe('remote-target (#3899)', () => {
             'local',
           ]),
           parsedArguments(['--target', 'pilot', '--other', 'x']),
-          parsedArguments(['--target', 'pilot', '--launches', 'a&b']),
-          parsedArguments(['--target', 'Pilot', '--launches', 'local']),
+          parsedArguments(['--target', 'pilot', '--launches', 'local']),
+          parsedArguments([
+            '--target',
+            'pilot',
+            '--commit',
+            MAIN_TIP,
+            '--launches',
+            'a&b',
+          ]),
+          parsedArguments([
+            '--target',
+            'Pilot',
+            '--commit',
+            MAIN_TIP,
+            '--launches',
+            'local',
+          ]),
         ],
         [
           {target: 'pilot', commit: MAIN_TIP, launches: 'local'},
-          'usage: node tools/remote-target.ts --target <name> --commit <sha> --launches <entry>[,<entry>...]',
+          usage,
+          usage,
           "--launches takes the harness's entries (letters, digits and :,.+@!_/-), not 'a&b'",
           "--target takes a target's name (a-z, 0-9 and -), not 'Pilot'",
         ],
@@ -465,6 +483,117 @@ describe('remote-target (#3899)', () => {
       );
     });
 
+    it('refuses a command line without its three values, before any git or SSH', () => {
+      const outcome = commandRun({}, ['--target']);
+      deepStrictEqual(
+        [outcome.status, outcome.calls, outcome.stderr],
+        [
+          EXIT_CODES.refused,
+          [],
+          'remote-target: usage: node tools/remote-target.ts --target <name> --commit <sha> --launches <entry>[,<entry>...]\n',
+        ],
+      );
+    });
+
+    it('refuses with no targets file, naming the default one in the home folder, before any git or SSH', () => {
+      const outcome = commandRun({REMOTE_TARGET_FILE: undefined});
+      deepStrictEqual(
+        [outcome.status, outcome.calls, outcome.stderr],
+        [
+          EXIT_CODES.refused,
+          [],
+          'remote-target: refused: there is no targets file at <home>/.config/remote-target/targets.json\n',
+        ],
+      );
+    });
+
+    it('refuses a target the targets file does not have, before any git or SSH', () => {
+      const outcome = commandRun({}, ['--target', 'other']);
+      deepStrictEqual(
+        [outcome.status, outcome.calls, outcome.stderr],
+        [
+          EXIT_CODES.refused,
+          [],
+          "remote-target: refused: the targets file has no target 'other'\n",
+        ],
+      );
+    });
+
+    it('refuses a launch the harness does not know, with its own text, before any git or SSH', () => {
+      const outcome = commandRun({}, ['--launches', 'nosuch']);
+      deepStrictEqual(
+        [
+          outcome.status,
+          outcome.calls,
+          outcome.stderr.startsWith(
+            'remote-target: refused: unknown launch label(s): nosuch; the known ones: local, ',
+          ),
+        ],
+        [EXIT_CODES.refused, [], true],
+      );
+    });
+
+    it('refuses a commit that is not a full sha, before any SSH', () => {
+      const outcome = commandRun({}, ['--commit', 'main']);
+      deepStrictEqual(
+        [outcome.status, outcome.calls, outcome.stderr],
+        [
+          EXIT_CODES.refused,
+          [],
+          "remote-target: refused: --commit takes a full sha, not 'main'\n",
+        ],
+      );
+    });
+
+    it("gives an unreachable target the lost session's code with ssh's line, and keeps the run's log in the home folder by default", () => {
+      const outcome = commandRun({
+        STAND_IN_UNREACHABLE: '1',
+        REMOTE_TARGET_RUNS: undefined,
+      });
+      deepStrictEqual(
+        [outcome.status, outcome.calls.length, outcome.logLines],
+        [
+          EXIT_CODES.connectionLost,
+          1,
+          [
+            `remote-target: run <run> of ${MAIN_TIP} on pilot: local`,
+            'remote-target: could not reach pilot: ssh: connect to host remote-target port 22: Connection timed out',
+          ],
+        ],
+      );
+    });
+
+    it("gives a failed copy of the target's script the lost session's code, before the run phase", () => {
+      const outcome = commandRun({STAND_IN_UPLOAD: 'refused'});
+      deepStrictEqual(
+        [outcome.status, outcome.calls.length, outcome.logLines.at(-1)],
+        [
+          EXIT_CODES.connectionLost,
+          2,
+          "remote-target: could not copy the target's script: scp: dest open: Permission denied",
+        ],
+      );
+    });
+
+    it("gives a busy target its code and line, and says when the run's folder is not there to copy back", () => {
+      const outcome = commandRun({
+        STAND_IN_STATUS: '75',
+        STAND_IN_NO_FOLDER: '1',
+      });
+      deepStrictEqual(
+        [outcome.status, outcome.logLines.slice(-3), outcome.copied],
+        [
+          EXIT_CODES.busy,
+          [
+            'remote-target: the target is busy with another run',
+            "remote-target: the run's folder could not be copied back: scp: remote-target/runs: No such file or directory",
+            'remote-target: exit code 75',
+          ],
+          [],
+        ],
+      );
+    });
+
     it("cancels on SIGTERM: the run phase's session ends, the target's cancel phase ends the run, and the code is 130", async () => {
       const outcome = await cancelledRun();
       deepStrictEqual(
@@ -504,6 +633,7 @@ const COMMAND_STAND_INS: Readonly<Record<string, string>> = Object.fromEntries([
     [
       'echo "ssh $*" >>"$STAND_IN_CALLS"',
       'if [ -n "$STAND_IN_HOST_KEY" ]; then echo "Host key verification failed." >&2; exit 255; fi',
+      'if [ -n "$STAND_IN_UNREACHABLE" ]; then echo "ssh: connect to host remote-target port 22: Connection timed out" >&2; exit 255; fi',
       'case "$4" in',
       `  *"query user"*) printf ' USERNAME  SESSIONNAME  ID  STATE\\r\\n runner  console  1  %s  none\\r\\n' "\${STAND_IN_SESSION:-Active}";;`,
       '  *"-Phase run"*) echo "the launches ran"; if [ -n "$STAND_IN_WAIT" ]; then echo waiting >"$STAND_IN_CALLS.waiting"; exec sleep 30; fi; exit "${STAND_IN_STATUS:-0}";;',
@@ -515,7 +645,10 @@ const COMMAND_STAND_INS: Readonly<Record<string, string>> = Object.fromEntries([
     'scp',
     [
       'echo "scp $*" >>"$STAND_IN_CALLS"',
-      'case "$*" in *" -r "*) for last; do :; done; mkdir -p "$last"; echo console >"$last/console.log";; esac',
+      'case "$*" in',
+      '  *incoming*) if [ -n "$STAND_IN_UPLOAD" ]; then echo "scp: dest open: Permission denied" >&2; exit 1; fi;;',
+      '  *" -r "*) if [ -n "$STAND_IN_NO_FOLDER" ]; then echo "scp: remote-target/runs: No such file or directory" >&2; exit 1; fi; for last; do :; done; mkdir -p "$last"; echo console >"$last/console.log";;',
+      'esac',
     ].join('\n'),
   ],
 ]);
@@ -527,9 +660,12 @@ interface CommandFolders {
   commandArguments: string[];
 }
 
-/** The folders and environment for a row, with `added` over the environment and `extra` after the arguments. */
+/**
+ * The folders and environment for a row, with `added` over the environment (an undefined value removes the variable)
+ * and `extra` after the arguments. The row's folder is the command's home.
+ */
 function commandFolders(
-  added: Readonly<Record<string, string>>,
+  added: Readonly<Record<string, string | undefined>>,
   extra: readonly string[],
 ): CommandFolders {
   const base = mkdtempSync(path.join(tmpdir(), 'remote-target-row-'));
@@ -552,7 +688,9 @@ function commandFolders(
   const settings = {
     STAND_IN_CALLS: path.join(base, 'calls'),
     ...Object.fromEntries(
-      Object.entries(added).filter(([name]) => name.startsWith('STAND_IN_')),
+      Object.entries(added).filter(
+        ([name, value]) => name.startsWith('STAND_IN_') && value !== undefined,
+      ),
     ),
   };
   writeFileSync(
@@ -564,17 +702,23 @@ function commandFolders(
   const inherited = Object.fromEntries(
     Object.entries(process.env).filter(([name]) => !name.endsWith('_TOKEN')),
   );
+  const environment: NodeJS.ProcessEnv = {
+    ...inherited,
+    PATH: `${standIns}:${path.dirname(process.execPath)}:/usr/bin:/bin`,
+    HOME: base,
+    REMOTE_TARGET_FILE: path.join(base, 'targets.json'),
+    REMOTE_TARGET_RUNS: path.join(base, 'runs'),
+  };
+  for (const [name, value] of Object.entries(added)) {
+    if (value === undefined) {
+      Reflect.deleteProperty(environment, name);
+    } else if (!name.startsWith('STAND_IN_')) {
+      environment[name] = value;
+    }
+  }
   return {
     base,
-    environment: {
-      ...inherited,
-      PATH: `${standIns}:${path.dirname(process.execPath)}:/usr/bin:/bin`,
-      REMOTE_TARGET_FILE: path.join(base, 'targets.json'),
-      REMOTE_TARGET_RUNS: path.join(base, 'runs'),
-      ...Object.fromEntries(
-        Object.entries(added).filter(([name]) => !name.startsWith('STAND_IN_')),
-      ),
-    },
+    environment,
     commandArguments: [
       COMMAND,
       '--target',
@@ -607,6 +751,7 @@ function outcomeIn(
     return text
       .replaceAll(REPOSITORY_ROOT, '<repository>')
       .replaceAll(path.join(folders.base, 'runs'), '<runs>')
+      .replaceAll(folders.base, '<home>')
       .replace(/(?:\/[\w.-]+)*\/remote-target-\w+\/config/gu, '<config>')
       .replace(/\d{8}T\d{6}Z-aaaaaaaa/gu, '<run>')
       .replace(/aaaaaaaa-\d{8}T\d{6}Z/gu, 'aaaaaaaa-<time>');
@@ -619,13 +764,17 @@ function outcomeIn(
           .filter(Boolean)
       : [];
   }
-  const pilotRuns = path.join(folders.base, 'runs', 'pilot');
+  const pilotRuns = path.join(
+    folders.environment.REMOTE_TARGET_RUNS ??
+      path.join(folders.base, 'remote-target', 'runs'),
+    'pilot',
+  );
   const runFolder = existsSync(pilotRuns)
     ? path.join(pilotRuns, String(readdirSync(pilotRuns)[0]))
     : folders.base;
   const outcome = {
     status,
-    stderr,
+    stderr: placeholders(stderr),
     calls: lines(path.join(folders.base, 'calls')).filter(
       line => !line.startsWith('git '),
     ),
@@ -640,7 +789,7 @@ function outcomeIn(
 
 /** Runs the command to its end on the stand-ins, with `added` over its environment and `extra` arguments. */
 function commandRun(
-  added: Readonly<Record<string, string>>,
+  added: Readonly<Record<string, string | undefined>>,
   extra: readonly string[] = [],
 ): CommandOutcome {
   const folders = commandFolders(added, extra);
