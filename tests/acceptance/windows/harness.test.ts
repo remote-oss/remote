@@ -172,6 +172,21 @@ describe('readUnlessStopped (card #4047)', () => {
     );
   });
 
+  it("#4047: an ask that fails with another error ends the poll of the window's state and rejects with it", async () => {
+    let polling = true;
+    const outcome = await asked(
+      () => Promise.reject(new Error('the ask failed')),
+      async over => {
+        while (!over()) {
+          await new Promise(resolve => setTimeout(resolve, 5));
+        }
+        polling = false;
+      },
+    ).catch((caught: unknown) => String(caught));
+    await new Promise(resolve => setTimeout(resolve, 50));
+    deepStrictEqual([outcome, polling], ['Error: the ask failed', false]);
+  });
+
   it('#4047: a window that answers gives its value and says nothing', async () => {
     deepStrictEqual(
       await asked(

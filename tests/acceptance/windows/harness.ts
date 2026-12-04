@@ -2659,11 +2659,16 @@ export async function readUnlessStopped(
       throw caught;
     },
   );
-  const outcome = await Promise.race([
-    reading,
-    request.stopped(() => answered).then(() => undefined),
-  ]);
-  answered = true;
+  let outcome: {found: unknown} | undefined;
+  try {
+    outcome = await Promise.race([
+      reading,
+      request.stopped(() => answered).then(() => undefined),
+    ]);
+  } finally {
+    // Whatever ended the wait, the poll of the window's state ends with it.
+    answered = true;
+  }
   if (outcome === undefined) {
     let logs: string;
     try {
