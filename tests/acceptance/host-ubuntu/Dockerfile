@@ -65,6 +65,7 @@ RUN apt-fetch \
   && sed -i 's/^@include common-auth$/@include harness-auth/' /etc/pam.d/sshd \
   && grep -qx '@include harness-auth' /etc/pam.d/sshd \
   && sed -i 's/^session\s\+required\s\+pam_loginuid\.so/session optional pam_loginuid.so/' /etc/pam.d/sshd \
+  && grep -qx 'session optional pam_loginuid.so' /etc/pam.d/sshd \
   && printf '%s\n' 'JBSWY3DPEHPK3PXP' '" TOTP_AUTH' > /etc/ssh/harness-odd.question \
   && chmod 400 /etc/ssh/harness-odd.question \
   && useradd -m -s /bin/sh harness-2fa \

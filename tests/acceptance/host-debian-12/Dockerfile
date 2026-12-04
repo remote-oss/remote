@@ -26,7 +26,8 @@ RUN apt-fetch \
     'AllowTcpForwarding yes' \
     'AllowAgentForwarding yes' \
     > /etc/ssh/sshd_config.d/harness.conf \
-  && sed -i 's/^session\s\+required\s\+pam_loginuid\.so/session optional pam_loginuid.so/' /etc/pam.d/sshd
+  && sed -i 's/^session\s\+required\s\+pam_loginuid\.so/session optional pam_loginuid.so/' /etc/pam.d/sshd \
+  && grep -qx 'session optional pam_loginuid.so' /etc/pam.d/sshd
 
 COPY --from=alpine-host mute-shell /usr/local/bin/mute-shell
 RUN chmod 755 /usr/local/bin/mute-shell \
