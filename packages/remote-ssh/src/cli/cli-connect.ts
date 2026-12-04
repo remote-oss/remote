@@ -12,12 +12,10 @@ import type {Connected, Failed} from 'lib-authority';
 import type {Logger} from 'lib-log';
 import {
   type CliControl,
-  cliServerFolderOf,
   insideSessionLine,
   openCliControl,
   type Plan,
   type ProbedHost,
-  s045EventOf,
   type StartedServer,
 } from 'lib-server';
 import {
@@ -107,7 +105,8 @@ export type CliControlContext = Pick<
   | 'useExecServer'
   | 'takeUpMilliseconds'
   | 'cancellation'
->;
+> &
+  Partial<Pick<CliConnectContext, 'onServerPhase'>>;
 
 /** The CLI started, reached and authenticated: its control connection, and what gives everything back. */
 interface OpenedControl {
@@ -271,7 +270,11 @@ async function openControl(
     lease,
     host,
     plan,
-    () => undefined,
+    phase => {
+      if (phase.kind === 'downloading' || phase.kind === 'installing') {
+        context.onServerPhase?.({kind: phase.kind});
+      }
+    },
     cancellation,
   );
   if (installed.kind === 'failed') {
@@ -413,31 +416,6 @@ const SHARE_LINES: Readonly<Record<SharedCliStore['kind'], string>> = {
   declined: "the connection didn't take the CLI: this window stops it",
 };
 
-/**
- * Shows the download stage when the CLI has no server folder for the window's commit: its first `serve` then fetches
- * the server, and logs that only to its own files. A folder it can't check shows nothing, with one log line.
- */
-async function showDownload(
-  context: CliConnectContext,
-  control: CliControl,
-): Promise<void> {
-  const folder = cliServerFolderOf(
-    context.plan.cliDataFolder,
-    context.serve.quality,
-    context.serve.commit,
-  );
-  const checked = await control.fsStat(folder);
-  if (checked.kind !== 'stat') {
-    context.logger.info(
-      `the CLI's server folder ${folder} could not be checked (${checked.kind}): no download stage`,
-    );
-    return;
-  }
-  if (!checked.stat.exists) {
-    context.onServerPhase({kind: 'downloading'});
-  }
-}
-
 /** The failure of a resolve whose first `serve` did not serve. */
 function ofFirstServe(loss: CliBridgeLoss): FailureDetail {
   return loss.kind === 'serveFailed'
@@ -461,18 +439,18 @@ export async function connectOverCli(
     connectionToken: server.connectionToken,
     useLocalDownload: false,
   };
-  let resolving = !context.input.isReconnection;
-  let installing = false;
-  const bridge = await steps.openBridge(control, serveParams, {
-    onServeLog: line => {
-      logger[LOG_LEVELS[line.level] ?? 'info'](line.text);
-      if (resolving && !installing && s045EventOf(line)?.kind === 'hold') {
-        installing = true;
-        context.onServerPhase({kind: 'installing'});
-      }
+  const resolving = !context.input.isReconnection;
+  const bridge = await steps.openBridge(
+    control,
+    serveParams,
+    {
+      onServeLog: line => {
+        logger[LOG_LEVELS[line.level] ?? 'info'](line.text);
+      },
+      onControlEnded: opened.onControlEnded,
     },
-    onControlEnded: opened.onControlEnded,
-  });
+    context.plan.cliDataFolder,
+  );
   if (bridge !== undefined && 'busyRange' in bridge) {
     await abandon();
     return {
@@ -485,9 +463,7 @@ export async function connectOverCli(
     return {kind: 'fallback', cause: 'no local port for the bridge'};
   }
   if (resolving) {
-    await showDownload(context, control);
     const served = await bridge.firstServe();
-    resolving = false;
     if (served.kind !== 'serving') {
       await abandon();
       return {kind: 'failed', failure: ofFirstServe(served)};

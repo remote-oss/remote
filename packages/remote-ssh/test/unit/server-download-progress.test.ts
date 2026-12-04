@@ -119,14 +119,4 @@ describe('the server download notification of the CLI path', () => {
     progress.end();
     deepStrictEqual(events, [`show ${TITLE}`, 'report 2', 'close']);
   });
-
-  it('F-2403 AC-3, AC-25: the stages of our own install show it at the download, report the percent and hold through the copy', () => {
-    const {port, events} = recordingPort();
-    const progress = serverDownloadProgress(port, TITLE);
-    progress.onPhase({kind: 'downloadingLocally'});
-    progress.onPhase({kind: 'progress', step: 'download', percent: 60});
-    progress.onPhase({kind: 'copying'});
-    progress.end();
-    deepStrictEqual(events, [`show ${TITLE}`, 'report 60', 'close']);
-  });
 });

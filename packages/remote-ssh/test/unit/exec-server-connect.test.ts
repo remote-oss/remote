@@ -337,7 +337,6 @@ function connectorOverCli(
       cliTakeUpMilliseconds: 50,
       logger: settings.logger,
       serve: settings.serve,
-      downloadProgress: settings.downloadProgress,
       useExecServer: settings.useExecServer,
       manualBootstrap: settings.manualBootstrap,
       settingLines: settings.settingLines,

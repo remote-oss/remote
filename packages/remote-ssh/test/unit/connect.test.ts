@@ -400,8 +400,7 @@ describe('the connect pipeline, when it works', () => {
   });
 
   it('tells the window the phases in order: initializing, the transfer stages, the tunnel', async () => {
-    const {recording, options: execOptions} = setup();
-    const options = {...execOptions, useExecServer: false};
+    const {recording, options} = setup();
     const stages: TransferPhase[] = [
       {kind: 'downloading'},
       {kind: 'progress', step: 'download', percent: 40},

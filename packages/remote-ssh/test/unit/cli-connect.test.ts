@@ -770,6 +770,20 @@ function firstServing(
   });
 }
 
+/** Changes whose `installCli` places the CLI by a download and an install, as a fresh host's does. */
+function placingTheCli(): ReturnType<Changes> {
+  return {
+    installCli: (input, lease, host, plan, onPhase) => {
+      onPhase({kind: 'downloading'});
+      onPhase({kind: 'installing'});
+      return Promise.resolve({
+        kind: 'placed',
+        path: '/home/dev/.server/cli-c1',
+      });
+    },
+  };
+}
+
 /** The stages of the server's setup the window saw, in order. */
 function setupStages(phases: ReadonlyArray<{kind: string}>): string[] {
   return phases
@@ -780,15 +794,11 @@ function setupStages(phases: ReadonlyArray<{kind: string}>): string[] {
 }
 
 describe("the connect's CLI path: a first resolve shows the server's setup while it lasts (ruling-3028-exec-download)", () => {
-  it('F-2103 AC-22: a host with no server folder for the commit shows Downloading, then Installing at the first install line, then the tunnel once the first serve answered', async () => {
-    const {recording} = await connectOverCli(
-      MISSING,
-      firstServing([
-        'server download progress: 10/20 (50%)',
-        'server inflate progress: 5/10 (50%)',
-        'Starting server...',
-      ]),
-    );
+  it('F-2103 AC-22: a fresh host shows the Downloading and the Installing of the CLI’s own placement, then the tunnel once the first serve answered', async () => {
+    const {recording} = await connectOverCli(MISSING, recording => ({
+      ...firstServing(['Starting server...'])(recording),
+      ...placingTheCli(),
+    }));
     deepStrictEqual(setupStages(recording.phases), [
       'downloading',
       'installing',
@@ -796,14 +806,17 @@ describe("the connect's CLI path: a first resolve shows the server's setup while
     ]);
   });
 
-  it("F-2103 AC-22: the folder checked is the CLI's own for the editor's quality and commit", async () => {
-    const {recording} = await connectOverCli(MISSING);
-    deepStrictEqual(
-      recording.program?.requests
-        .filter(request => request.method === 'fs_stat')
-        .map(request => request.params),
-      [{path: '/home/dev/.server/servers/Insiders-c1'}],
+  it('F-2403 AC-8: the first serve’s own lines on a host with no server folder add no Downloading or Installing to the toast', async () => {
+    const {recording} = await connectOverCli(
+      MISSING,
+      firstServing([
+        'Installing and setting up VSCodium Server...',
+        'server inflate progress: 5/10 (50%)',
+        'Server setup complete',
+        'Starting server...',
+      ]),
     );
+    deepStrictEqual(setupStages(recording.phases), ['settingUpTunnel']);
   });
 
   it('a host whose server folder exists shows no Downloading, and still resolves after the first serve', async () => {
@@ -821,37 +834,6 @@ describe("the connect's CLI path: a first resolve shows the server's setup while
       ],
       [['settingUpTunnel'], true, 'connected'],
     );
-  });
-
-  it('an fs_stat the CLI refuses, or answers in a shape it has no stat for, shows no Downloading and logs the folder once', async () => {
-    const seen: unknown[] = [];
-    for (const answer of [
-      (request: Request) => ({
-        id: request.id,
-        error: {code: -1, message: 'denied'},
-      }),
-      (request: Request) => ({id: request.id, result: {exists: 'yes'}}),
-    ]) {
-      const {recording, messages} = await connectOverCli(statting(answer));
-      seen.push([
-        setupStages(recording.phases),
-        messages().filter(line => line.includes('could not be checked')),
-      ]);
-    }
-    deepStrictEqual(seen, [
-      [
-        ['settingUpTunnel'],
-        [
-          "the CLI's server folder /home/dev/.server/servers/Insiders-c1 could not be checked (callFailed): no download stage",
-        ],
-      ],
-      [
-        ['settingUpTunnel'],
-        [
-          "the CLI's server folder /home/dev/.server/servers/Insiders-c1 could not be checked (malformedReply): no download stage",
-        ],
-      ],
-    ]);
   });
 
   it('a first serve that fails fails the resolve as a late failure maps it, and gives the CLI back', async () => {

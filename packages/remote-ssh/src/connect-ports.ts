@@ -643,11 +643,6 @@ export function connectAssemblyOf(
       cliTakeUpMilliseconds: HELD_SERVER_CHECK_MILLISECONDS,
       logger: watch.logger,
       serve: {commit: machine.profile.commit, quality: machine.profile.quality},
-      downloadProgress: () =>
-        serverDownloadProgress(
-          surfaces.downloadProgress,
-          textOfId('S045', surfaces.translate),
-        ),
       get useExecServer() {
         return effectiveUseExecServer(surfaces.settings);
       },

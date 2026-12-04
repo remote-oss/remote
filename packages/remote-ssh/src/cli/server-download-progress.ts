@@ -4,12 +4,7 @@
  * closed when the `serve` that made it ends.
  */
 
-import {
-  s045EventOf,
-  s045EventOfPhase,
-  type S045Event,
-  type TransferPhase,
-} from 'lib-server';
+import {type S045Event, s045EventOf} from 'lib-server';
 
 /** One notification with a percentage, as the editor shows it. */
 interface DownloadNotification {
@@ -27,9 +22,9 @@ export interface DownloadProgressPort {
 export interface ServerDownloadProgress {
   /** Reads one line the CLI logged. */
   onLine(line: {text: string; level: number}): void;
-  /** Reads one stage of our own install of the server. */
-  onPhase(phase: TransferPhase): void;
-  /** The `serve` or the install ended, however it ended. */
+  /** Applies one event of a source other than the `serve`'s own lines. */
+  onEvent(event: S045Event): void;
+  /** The `serve` ended, however it ended. */
   end(): void;
 }
 
@@ -54,9 +49,7 @@ export function serverDownloadProgress(
     onLine: line => {
       apply(s045EventOf(line));
     },
-    onPhase: phase => {
-      apply(s045EventOfPhase(phase));
-    },
+    onEvent: apply,
     end: () => {
       ended = true;
       shown?.close();

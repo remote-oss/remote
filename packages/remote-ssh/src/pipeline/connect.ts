@@ -32,7 +32,6 @@ import {
   ofTransfer,
 } from './failure.ts';
 import {connectOverCli, holdOverCli} from '../cli/cli-connect.ts';
-import type {ServerDownloadProgress} from '../cli/server-download-progress.ts';
 import type {ForwardingPlans} from '../environment/forwarding.ts';
 import {
   hostPlatformLine,
@@ -90,8 +89,6 @@ export interface ConnectOptions {
   logger: Logger;
   /** The editor's commit and quality, which the CLI path's `serve` names. */
   serve: {commit: string; quality: string};
-  /** Makes the notification of one server download, which the exec server mode shows in place of the toast's steps. */
-  downloadProgress: () => ServerDownloadProgress;
   /** The effective value of `remote.SSH.useExecServer`, read when the connect starts: false in the manual bootstrap. */
   useExecServer: boolean;
   /** Whether `remote.SSH.localServerDownload` turns the manual bootstrap on, read when the connect starts. */
@@ -839,65 +836,41 @@ async function runSteps(
       return failure(ofPlan(planned.failure));
     }
   }
-  const downloadProgress = options.useExecServer
-    ? options.downloadProgress()
-    : undefined;
-  const plan = planned;
-  const direct = await (async (): Promise<
-    {ended: Failed} | {started: Awaited<ReturnType<ConnectSteps['start']>>}
-  > => {
-    try {
-      if (plan.plan.kind === 'download') {
-        const transferred = await steps.transfer(
-          input,
-          lease,
-          host,
-          plan.plan,
-          phase => {
-            if (downloadProgress !== undefined) {
-              downloadProgress.onPhase(phase);
-              return;
-            }
-            const event = phaseOfTransfer(phase);
-            if (event !== undefined) {
-              options.onPhase(event);
-            }
-          },
-          cancellation,
-        );
-        if (transferred.kind === 'failed') {
-          return {
-            ended: failure(
-              ofTransfer(transferred.failure, {
-                step: plan.step,
-                architecture: host.architecture,
-                address: plan.plan.address,
-              }),
-            ),
-          };
+  if (planned.plan.kind === 'download') {
+    const transferred = await steps.transfer(
+      input,
+      lease,
+      host,
+      planned.plan,
+      phase => {
+        const event = phaseOfTransfer(phase);
+        if (event !== undefined) {
+          options.onPhase(event);
         }
-      }
-      const interrupted = cancelled();
-      if (interrupted !== undefined) {
-        return {ended: interrupted};
-      }
-      return {
-        started: await steps.start(
-          input,
-          lease,
-          host,
-          gate.acceptanceFlag,
-          cancellation,
-        ),
-      };
-    } finally {
-      downloadProgress?.end();
+      },
+      cancellation,
+    );
+    if (transferred.kind === 'failed') {
+      return failure(
+        ofTransfer(transferred.failure, {
+          step: planned.step,
+          architecture: host.architecture,
+          address: planned.plan.address,
+        }),
+      );
     }
-  })();
-  if ('ended' in direct) {
-    return direct.ended;
   }
-  const {started} = direct;
+  const interrupted = cancelled();
+  if (interrupted !== undefined) {
+    return interrupted;
+  }
+  const started = await steps.start(
+    input,
+    lease,
+    host,
+    gate.acceptanceFlag,
+    cancellation,
+  );
   if (started.kind === 'failed') {
     return failure(
       ofStart(started.failure, {useExecServer: options.useExecServer}),
