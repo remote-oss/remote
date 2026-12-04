@@ -32,32 +32,38 @@ describe('the layers’ settings and their merge (card #3990, F-0506 BR-5)', () 
     );
   });
 
-  it('F-0506 BR-5: objects merge key by key at every depth, a later layer’s value winning, and keys keep their first place', () => {
+  it('F-0506 BR-5, AC-8: each key takes the last layer’s value whole, an array, an object, a language block or null, a key one layer sets passes through, and keys keep their first place', () => {
     deepStrictEqual(
       JSON.stringify(
         layeredSettings([
-          {'editor.fontSize': 12, '[python]': {alpha: 1, nested: {xray: 1}}},
-          {'[python]': {beta: 2, nested: {yank: 2}}, 'editor.fontSize': 14},
+          {
+            'editor.rulers': [80],
+            'files.exclude': {'**/feature': true},
+            '[python]': {'editor.insertSpaces': true},
+            'editor.wordWrap': 'on',
+            'editor.fontSize': 12,
+          },
+          {
+            'editor.rulers': [100],
+            'files.exclude': {'**/own': true},
+            '[python]': {'editor.tabSize': 4},
+            'editor.wordWrap': null,
+            'files.eol': '\n',
+          },
         ]),
       ),
       JSON.stringify({
-        'editor.fontSize': 14,
-        '[python]': {alpha: 1, nested: {xray: 1, yank: 2}, beta: 2},
+        'editor.rulers': [100],
+        'files.exclude': {'**/own': true},
+        '[python]': {'editor.tabSize': 4},
+        'editor.wordWrap': null,
+        'editor.fontSize': 12,
+        'files.eol': '\n',
       }),
     );
   });
 
-  it('F-0506 BR-5 (arrays replaced until remote-containers#60 says): an array, a scalar or an object of a later layer replaces any other kind whole', () => {
-    deepStrictEqual(
-      layeredSettings([
-        {list: [1, 2], swap: {alpha: 1}, back: 'text'},
-        {list: [3], swap: [1], back: {alpha: 1}},
-      ]),
-      {list: [3], swap: [1], back: {alpha: 1}},
-    );
-  });
-
-  it('F-0506 BR-7 (the Copilot instructions add up until remote-containers#60 says): every layer’s entries are kept in order, and a value that is not an array replaces', () => {
+  it('F-0506 BR-5, BR-7: the Copilot instructions of every layer are kept in order, a value that is not an array replaces, and the key inside an object is replaced with it', () => {
     deepStrictEqual(
       [
         layeredSettings([
@@ -97,7 +103,7 @@ describe('the layers’ settings and their merge (card #3990, F-0506 BR-5)', () 
         (merged as {polluted?: unknown}).polluted,
         Object.getOwnPropertyDescriptor(merged, '__proto__')?.value,
       ],
-      [['__proto__', 'alpha'], true, undefined, {polluted: 1, more: 2}],
+      [['__proto__', 'alpha'], true, undefined, {more: 2}],
     );
   });
 });

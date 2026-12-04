@@ -20,6 +20,9 @@ import {
 } from '../windows/renderer.ts';
 import {docker} from './resolve-support.ts';
 
+/** The setting whose entries every layer adds to. */
+const COPILOT = 'github.copilot.chat.codeGeneration.instructions';
+
 /** The detail of the connect's dialog for a setup that failed. */
 const S034 = 'An error occurred setting up the container.';
 
@@ -93,6 +96,31 @@ function localFeature(
   return './settings-feature';
 }
 
+/**
+ * An image of the run's own whose `devcontainer.metadata` label sets `settings`, built from a Dockerfile in the
+ * folder, as a base image that bakes in a layer of its own; its tag comes back.
+ */
+async function labelledImage(
+  folder: string,
+  settings: Readonly<Record<string, unknown>>,
+): Promise<string> {
+  const context = path.join(folder, 'labelled-image');
+  mkdirSync(context, {recursive: true});
+  writeFileSync(
+    path.join(context, 'Dockerfile'),
+    [
+      `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}`,
+      `LABEL devcontainer.metadata='${JSON.stringify([
+        {customizations: {vscode: {settings}}},
+      ])}'`,
+      '',
+    ].join('\n'),
+  );
+  const imageTag = `${variable('HARNESS_DEVCONTAINER_IMAGE')}-${path.basename(folder)}`;
+  await docker('build', '--quiet', '--tag', imageTag, context);
+  return imageTag;
+}
+
 /** The modification time of `file` in container `containerId`, in seconds. */
 async function modifiedAt(containerId: string, file: string): Promise<string> {
   return inContainer(containerId, `stat -c %Y '${file}'`);
@@ -101,16 +129,33 @@ async function modifiedAt(containerId: string, file: string): Promise<string> {
 describe('the machine settings of a new container (card #3990, F-0506)', function () {
   this.timeout(900_000);
 
-  it('F-0506 AC-1, AC-8 (c3990-first-part): a first connect writes the Feature’s settings and then the configuration’s own, merged, and makes the marker', async () => {
+  it('F-0506 AC-1, AC-8 (c3990-first-part): a first connect writes, for each key, the last of the image’s, the Feature’s and the configuration’s values whole, with the Copilot instructions of all three in that order, and makes the marker', async () => {
     const folder = devContainerFolder('c3990-first', {name: 'c3990-first'});
+    const image = await labelledImage(folder, {
+      [COPILOT]: [{text: 'image'}],
+    });
     const feature = localFeature(folder, {
-      'editor.fontSize': 12,
+      [COPILOT]: [{text: 'feature'}],
+      'editor.rulers': [80],
+      'files.exclude': {'**/feature': true},
+      '[python]': {'editor.insertSpaces': true},
+      'editor.wordWrap': 'on',
       'editor.tabSize': 3,
     });
     edited(folder, {
+      image,
       features: {[feature]: {}},
       customizations: {
-        vscode: {settings: {'editor.fontSize': 17, 'files.eol': '\n'}},
+        vscode: {
+          settings: {
+            [COPILOT]: [{text: 'own'}],
+            'editor.rulers': [100],
+            'files.exclude': {'**/own': true},
+            '[python]': {'editor.tabSize': 4},
+            'editor.wordWrap': null,
+            'editor.fontSize': 17,
+          },
+        },
       },
     });
     const name = await openFolderWindow(folder);
@@ -127,9 +172,13 @@ describe('the machine settings of a new container (card #3990, F-0506)', functio
         ],
         [
           JSON.stringify({
-            'editor.fontSize': 17,
+            [COPILOT]: [{text: 'image'}, {text: 'feature'}, {text: 'own'}],
+            'editor.rulers': [100],
+            'files.exclude': {'**/own': true},
+            '[python]': {'editor.tabSize': 4},
+            'editor.wordWrap': null,
             'editor.tabSize': 3,
-            'files.eol': '\n',
+            'editor.fontSize': 17,
           }),
           'made',
         ],
@@ -137,6 +186,7 @@ describe('the machine settings of a new container (card #3990, F-0506)', functio
     } finally {
       await closeWindow(name);
       await removeContainers(folder);
+      await docker('image', 'rm', '--force', image).catch(() => undefined);
     }
   });
 
