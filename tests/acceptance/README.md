@@ -915,7 +915,8 @@ is refused.
 
 **On the target** (`tools/remote-target/windows.ps1`):
 - **One run at a time:** `%USERPROFILE%\remote-target\run.lock` names the holding run's commit and start. A run whose
-  holder is gone is a crashed one, and the next run ends its process tree, scheduled task and distro first.
+  holder is gone is a crashed one, and the next run ends its process tree, scheduled task and distro first. A run also
+  removes every other run's leftover task, distro and copy of the script before it starts.
 - **The bundle's files** are checked against `SHA256SUMS`, and buildx against platform.yml's pin.
 - **The commit** is fetched into the account's clone with no credentials, and checked out detached. A file whose
   working copy has CRLF where the repository has LF is checked out again, since a CRLF entrypoint ends the host

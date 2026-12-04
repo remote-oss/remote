@@ -80,7 +80,8 @@ function Get-TaskField([string]$Name, [string]$Field) {
   ($line -replace "^${Field}:\s*", '').Trim()
 }
 
-# Ends a run's process tree from its pid file, then its task and its distro; each part that is already gone is skipped.
+# Ends a run's process tree from its pid file, then its task, its distro and its copy of this script; each part that is
+# already gone is skipped.
 function Stop-Run([string]$Id) {
   $folder = Join-Path $Runs $Id
   $pidPath = Join-Path $folder 'task.pid'
@@ -104,6 +105,7 @@ function Stop-Run([string]$Id) {
     Write-Line "run $Id`: its distro $name is unregistered"
   }
   Remove-Item (Join-Path $Distros $Id) -Recurse -Force -ErrorAction SilentlyContinue
+  Remove-Item (Join-Path $Base "incoming\$Id.ps1") -Force -ErrorAction SilentlyContinue
 }
 
 # Whether the process the lock names is still the one that took it.
@@ -340,6 +342,8 @@ function Invoke-RunPhase {
   try {
     foreach ($name in Get-RunTaskName) { Stop-Run ($name -replace '^remote-target-', '') }
     foreach ($name in Get-RunDistroName) { Stop-Run ($name -replace '^remote-target-', '') }
+    Get-ChildItem (Join-Path $Base 'incoming') -Filter '*.ps1' -File -ErrorAction SilentlyContinue |
+      Where-Object { $_.BaseName -ne $RunId } | Remove-Item -Force -ErrorAction SilentlyContinue
     New-Item -ItemType Directory -Force $RunFolder | Out-Null
     $problem = Test-Bundle
     if ($null -eq $problem) { $problem = Update-Clone }
@@ -650,7 +654,6 @@ switch ($Phase) {
       & taskkill.exe /pid $held.holder /t /f 2>&1 | ForEach-Object { Write-Line "run $RunId`: $_" }
     }
     Stop-Run $RunId
-    Remove-Item $PSCommandPath -Force -ErrorAction SilentlyContinue
     Remove-Lock
     Write-Line "run $RunId is cancelled"
     exit 0
