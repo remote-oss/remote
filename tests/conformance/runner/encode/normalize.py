@@ -298,9 +298,24 @@ def _fingerprints(ctx):
     return [(k, v) for k in FINGERPRINT_KEYS for v in str(ctx.get(k) or "").split() if v]
 
 
+def reimplementation_equivalents(ident):
+    """identity.yaml's reimplementation.equivalents (athena on remote#3767): [{ours, reference, why}], a text the build
+    under test shows where the reference shows another by a standing rule, longest first. A replaying runner reads each
+    `ours` in an observed string as its `reference` before any other rule; the kit reads none."""
+    entries = (ident.get("reimplementation") or {}).get("equivalents") or []
+    if not isinstance(entries, list) or not all(
+            isinstance(e, dict) and all(isinstance(e.get(k), str) and e[k] for k in ("ours", "reference", "why"))
+            for e in entries):
+        raise ValueError("identity.yaml: reimplementation.equivalents wants a list of {ours, reference, why}, each a text")
+    return sorted(((e["ours"], e["reference"]) for e in entries), key=lambda pair: -len(pair[0]))
+
+
 def norm_str(s, ctx, key=None):
     if key == COMPOSE_LABEL:   # v17: a container's labels mapping
         return COMPOSE_PLACEHOLDER
+    ident = ctx.get("_identity") or identity_config()
+    for ours, reference in reimplementation_equivalents(ident):   # before every rule, as the reference's own text
+        s = s.replace(ours, reference)
     s = redact.redact_captured(s)   # R-34: command lines first, so replays compare redacted to redacted
     for name, value in _fingerprints(ctx):   # first: exact values, before any pattern can cut into one
         s = re.sub(r"(?<![A-Za-z0-9+/:=])" + re.escape(value) + r"(?![A-Za-z0-9+/:=])", "${" + name + "}", s)
@@ -309,7 +324,6 @@ def norm_str(s, ctx, key=None):
     # The extension id before the bound values (remote-oss/remote#72, F-4003-AC14-1): a bound publisher name can lie
     # inside the id ("remote-oss" in "remote-oss.remote-ssh-edit") and would split it. Bound values are matched with
     # the id already replaced in them too, so a value that contains the id still matches.
-    ident = ctx.get("_identity") or identity_config()
     eids = [e for e in ((ident.get(side) or {}).get("extension_id") for side in ("reference", "reimplementation")) if e]
     for eid in eids:
         s = s.replace(eid, "${EXT_ID}")

@@ -116,6 +116,19 @@ def save_data_root(volume, tarball):
        f"-C /src . && chown {os.getuid()}:{os.getgid()} /out/{os.path.basename(tarball)}", check=True)
 
 
+# How long the relay keeps a connection after one side has ended its input (socat's -t, 0.5 s by default). A Docker
+# client ends its side of an exec when its stdin ends, or at once without -i, while the command may still be writing
+# its output and has yet to give its exit status. The relay keeps that connection until the daemon ends it, as the
+# daemon's own socket does, so the wait is longer than any run.
+RELAY_SECONDS = 86400
+
+
+def relay_command(sock, port):
+    """The socat command that serves the unix socket `sock` from the private daemon on 127.0.0.1:`port`."""
+    return ["socat", "-t", str(RELAY_SECONDS), f"UNIX-LISTEN:{sock},fork,unlink-early,mode=600",
+            f"TCP:127.0.0.1:{port}"]
+
+
 def docker_up(fid, slot, data_root=None, daemon_args=(), seed=None):
     name, port = f"labdind-{fid}", 23750 + int(slot)
     pool, bip = address_pool(slot)
@@ -147,7 +160,7 @@ def docker_up(fid, slot, data_root=None, daemon_args=(), seed=None):
         raise RuntimeError(f"private Docker daemon for {fid} did not start")
     os.makedirs(f"{ISO}/{fid}", exist_ok=True)
     sock = f"{ISO}/{fid}/docker.sock"
-    relay = ["socat", f"UNIX-LISTEN:{sock},fork,unlink-early,mode=600", f"TCP:127.0.0.1:{port}"]
+    relay = relay_command(sock, port)
     if os.environ.get("ENCODE_NO_SYSTEMD") and not _units():  # the standalone runner (no kit units module there)
         pid = subprocess.Popen(relay, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).pid
         open(f"{ISO}/{fid}/relay.pid", "w").write(str(pid))
