@@ -5,10 +5,10 @@ import {
   type CloneCommandPorts,
   type CloneTrustAnswer,
   type CloneTrustPorts,
-  cloneConsented,
   cloneFromLink,
   cloneInUniqueVolume,
   cloneSample,
+  resolveConsented,
 } from '../../src/volumes/clone-command.ts';
 import type {PrecheckOutcome} from '../../src/volumes/precheck.ts';
 import type {PickedRepository} from '../../src/volumes/source-pick.ts';
@@ -55,6 +55,7 @@ async function runWith(
       learnMore: () => {
         calls.push('learnMore');
       },
+      takeSample: () => Promise.resolve(false),
     },
     engineReady: () => {
       calls.push('engine');
@@ -90,6 +91,10 @@ async function runWith(
     engine: () => ({context: 'ctx1'}),
     recordTyped: payload => {
       calls.push(`typed ${JSON.stringify(volumeTargetOf(payload))}`);
+      return Promise.resolve();
+    },
+    recordSample: url => {
+      calls.push(`sample ${url}`);
       return Promise.resolve();
     },
     reload: uri => {
@@ -335,19 +340,18 @@ describe('an "Open in Dev Containers" link, up to the reload (card containers-15
 describe('Clone a sample, up to the reload (card containers-158)', () => {
   const SAMPLE = 'https://github.com/remote-oss/vscode-remote-try-go';
 
-  it('F-0808 AC-2, BR-3: a sample is recorded as taken from the user, then reloads the window into the unique volume’s payload with the engine pinned, and asks nothing: no trust confirmation, no engine check, no access check', async () => {
-    const payload = {
-      kind: 'volume',
-      repositoryPath: SAMPLE,
-      volumeName: '__UNIQUE__',
-      folder: 'vscode-remote-try-go',
-      cloneInfo: {urlToClone: SAMPLE},
-      inspectVolume: false,
-      context: 'ctx1',
-    };
+  it('F-0808 AC-2, BR-3: the sample’s address is recorded as picked from the table, then the window reloads into the unique volume’s payload with the engine pinned, and nothing is asked: no trust confirmation, no engine check, no access check', async () => {
     deepStrictEqual(await runWith({accepted: false}, SAMPLE, 'sample'), [
-      `typed ${JSON.stringify(payload)}`,
-      `reload vscode-remote-try-go ${JSON.stringify(payload)}`,
+      `sample ${SAMPLE}`,
+      `reload vscode-remote-try-go ${JSON.stringify({
+        kind: 'volume',
+        repositoryPath: SAMPLE,
+        volumeName: '__UNIQUE__',
+        folder: 'vscode-remote-try-go',
+        cloneInfo: {urlToClone: SAMPLE},
+        inspectVolume: false,
+        context: 'ctx1',
+      })}`,
     ]);
   });
 
@@ -365,22 +369,60 @@ describe('Clone a sample, up to the reload (card containers-158)', () => {
     );
   });
 
-  it('F-0808 AC-2: the resolve of a source taken from the user asks no confirmation in a profile that never gave it', async () => {
+  /** The trust ports of a profile that never gave the confirmation, with the samples recorded as picked, and what they were asked. */
+  function resolveScene(recorded: string[]): {
+    trust: CloneTrustPorts;
+    asked: string[];
+  } {
     const asked: string[] = [];
-    const trust: CloneTrustPorts = {
-      accepted: () => false,
-      confirm: () => {
-        asked.push('confirm');
-        return Promise.resolve('gotIt');
-      },
-      remember: () => {
-        asked.push('remember');
-        return Promise.resolve();
-      },
-      learnMore: () => {
-        asked.push('learnMore');
+    return {
+      asked,
+      trust: {
+        accepted: () => false,
+        confirm: () => {
+          asked.push('confirm');
+          return Promise.resolve('gotIt');
+        },
+        remember: () => {
+          asked.push('remember');
+          return Promise.resolve();
+        },
+        learnMore: () => {
+          asked.push('learnMore');
+        },
+        takeSample: url => {
+          const index = recorded.indexOf(url);
+          if (index >= 0) {
+            recorded.splice(index, 1);
+          }
+          return Promise.resolve(index >= 0);
+        },
       },
     };
-    deepStrictEqual([await cloneConsented(trust, true), asked], [true, []]);
+  }
+
+  it('F-0808 AC-2: the resolve of the address picked from the table asks no confirmation in a profile that never gave it, once', async () => {
+    const {trust, asked} = resolveScene([SAMPLE]);
+    const first = await resolveConsented(trust, SAMPLE);
+    const second = await resolveConsented(trust, SAMPLE);
+    deepStrictEqual(
+      [first, second, asked],
+      [true, true, ['confirm', 'remember']],
+    );
+  });
+
+  it('F-0808 AC-2: the resolve of any other address asks the confirmation as the profile’s record says, a recorded sample or not', async () => {
+    const {trust, asked} = resolveScene([SAMPLE]);
+    const answers = [
+      await resolveConsented(trust, `${SAMPLE}-other`),
+      await resolveConsented(trust, 'ext::sh -c touch% /tmp/x'),
+    ];
+    deepStrictEqual(
+      [answers, asked],
+      [
+        [true, true],
+        ['confirm', 'remember', 'confirm', 'remember'],
+      ],
+    );
   });
 });

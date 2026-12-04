@@ -148,10 +148,10 @@ import {
   CLONE_TRUST_KEY,
   CLONE_TRUST_PAGE,
   type CloneCommandPorts,
-  cloneConsented,
   cloneFromLink,
   cloneInUniqueVolume,
   cloneSample,
+  resolveConsented,
   type CloneTrustPorts,
   volumeWindowUriOf,
 } from './volumes/clone-command.ts';
@@ -160,6 +160,7 @@ import {
   storeTypedSource,
   typedSourceRecorded,
 } from './volumes/typed-source.ts';
+import {storeSampleSource, takeSampleSource} from './volumes/sample-source.ts';
 import {bootstrapSettingsOf} from './volumes/bootstrap.ts';
 import {
   bootstrapFilesOf,
@@ -998,6 +999,7 @@ export async function activate(
       learnMore: () => {
         void vscode.env.openExternal(vscode.Uri.parse(CLONE_TRUST_PAGE));
       },
+      takeSample: url => takeSampleSource(context.globalState, url, Date.now()),
     };
   }
   /** The wizard's ports over `authoringFiles`, with its log lines to `logger`. */
@@ -1358,6 +1360,8 @@ export async function activate(
           engine,
           recordTyped: payload =>
             storeTypedSource(context.globalState, payload, Date.now()),
+          recordSample: url =>
+            storeSampleSource(context.globalState, url, Date.now()),
           reload: async uri => {
             await vscode.commands.executeCommand(
               'vscode.openFolder',
@@ -2514,10 +2518,10 @@ export async function activate(
             dispose: () => rm(folder, {recursive: true, force: true}),
           };
         },
-        consent: async payload => {
-          const given = await cloneConsented(
+        consent: async repositoryPath => {
+          const given = await resolveConsented(
             cloneTrustPorts(),
-            typedSourceRecorded(context.globalState, payload, Date.now()),
+            repositoryPath,
           );
           if (!given) {
             closeRemoteAfterResolve();
