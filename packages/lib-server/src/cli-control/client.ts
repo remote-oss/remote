@@ -7,7 +7,14 @@
 import {createHash} from 'node:crypto';
 import {encode} from '@msgpack/msgpack';
 import {parseCliServeError} from '../cli-path/cli-output.ts';
+import {REFUSED_STATUS, type RelaySink} from '../transfer/http-download.ts';
 import type {ByteStream, CliControlFailure} from './control-types.ts';
+import {
+  delegatedRequestOf,
+  delegationVerdict,
+  httpBodyMessage,
+  httpHeadersMessage,
+} from './delegated-http.ts';
 import {
   methodsOf,
   type CliMethods,
@@ -33,12 +40,21 @@ export interface ServerLogLine {
   level: number;
 }
 
+/** The one download a connect lets the program delegate to the client: its archive's address, and its relay. */
+export interface DelegatedDownload {
+  address: string;
+  /** Relays the archive to `sink`; the client ends the answer when the promise settles. */
+  relay(sink: RelaySink): Promise<unknown>;
+}
+
 /** The parameters of `serve` the caller chooses. */
 export interface CliServeParams {
   commit: string;
   quality: string;
   connectionToken: string;
   useLocalDownload: boolean;
+  /** The download the first `serve` may delegate to the client; without it, the client refuses every delegation. */
+  delegatedDownload?: DelegatedDownload;
 }
 
 /** One server socket of the connection, for one editor connection. */
@@ -79,6 +95,9 @@ export interface CliControl extends CliMethods {
 /** The level of a `serverlog` line that reports an error. */
 const ERROR_LEVEL = 4;
 
+/** The body of an answer's last `httpbody`, which only says that it is complete. */
+const NO_BYTES = new Uint8Array();
+
 /** The response to a challenge: base64url, without padding, of the SHA-256 of its text. */
 function responseTo(challenge: string): string {
   return createHash('sha256').update(challenge, 'utf8').digest('base64url');
@@ -115,6 +134,8 @@ export function openCliControl(stream: ByteStream): CliControl {
   let succeeded = false;
   let nextSocketId = 0;
   let running: Promise<unknown> = Promise.resolve();
+  let firstServeWaiting = false;
+  let delegationAnswered = false;
 
   function finish(): void {
     if (ended) {
@@ -180,6 +201,54 @@ export function openCliControl(stream: ByteStream): CliControl {
     }
   }
 
+  /** Sends `message` unless the connection has ended. */
+  function sendUnlessEnded(message: Uint8Array): void {
+    if (!ended) {
+      stream.send(message);
+    }
+  }
+
+  /**
+   * Answers a request the program delegates: the first `serve`'s download of the connect's own archive is relayed,
+   * once; every other request is refused at once, so the program's wait ends.
+   */
+  function handleDelegatedRequest(
+    params: Readonly<Record<string, unknown>>,
+  ): void {
+    const delegated = delegatedRequestOf(params);
+    if (delegated === undefined) {
+      return;
+    }
+    const {requestId} = delegated;
+    const download = firstParams?.delegatedDownload;
+    function complete(): void {
+      sendUnlessEnded(httpBodyMessage(requestId, NO_BYTES, true));
+    }
+    if (
+      download === undefined ||
+      delegationVerdict(delegated, {
+        expectedAddress: download.address,
+        firstServeWaiting,
+        answered: delegationAnswered,
+      }).kind !== 'answer'
+    ) {
+      sendUnlessEnded(httpHeadersMessage(requestId, REFUSED_STATUS, []));
+      complete();
+      return;
+    }
+    delegationAnswered = true;
+    void download
+      .relay({
+        start: (status, headers) => {
+          sendUnlessEnded(httpHeadersMessage(requestId, status, headers));
+        },
+        write: segment => {
+          sendUnlessEnded(httpBodyMessage(requestId, segment, false));
+        },
+      })
+      .then(complete, complete);
+  }
+
   function handleNotification(
     method: string,
     params: Readonly<Record<string, unknown>>,
@@ -206,6 +275,8 @@ export function openCliControl(stream: ByteStream): CliControl {
       handleStreamsStarted(params);
     } else if (method === 'stream_data') {
       handleStreamData(params);
+    } else if (method === 'makehttpreq') {
+      handleDelegatedRequest(params);
     } else if (method === 'stream_ended') {
       const ended = streamEndedOf(params);
       const state = ended === undefined ? undefined : streams.get(ended);
@@ -435,7 +506,9 @@ export function openCliControl(stream: ByteStream): CliControl {
       firstParams = params;
       nextSocketId = 1;
       return oneAtATime(async () => {
+        firstServeWaiting = true;
         const outcome = await serveSocket(0, params, onLog);
+        firstServeWaiting = false;
         succeeded = outcome.kind === 'serving';
         return outcome;
       });
