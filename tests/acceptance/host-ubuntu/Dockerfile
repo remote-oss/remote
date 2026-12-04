@@ -22,6 +22,10 @@
 # by key and may not create anything in /tmp: start-sshd gives it an ACL entry there without write (acl gives setfacl),
 # which a row removes with `setfacl -x u:harness-notmp /tmp` and puts back. This host's OpenSSH (10.2) keeps a
 # forwarded agent's socket under ~/.ssh/agent, so the agent still reaches the account (F-2311 AC-23, AC-26).
+# The build makes pam_loginuid optional in sshd's PAM stack: Docker drops CAP_AUDIT_CONTROL, so a process
+# that already carries a login uid — as a lab room's processes do — cannot set its own, and the required
+# module would end every session; optional is the usual setting for sshd in a container, as the
+# conformance sshlab images do.
 # ubuntu:26.04, pinned by the digest of its multi-platform index so that every run builds the same host.
 FROM ubuntu:26.04@sha256:6a06111c3b0a8600feadb270aec771dc239bf407b25625f93f44ab00e11f4d3c
 
@@ -60,6 +64,7 @@ RUN apt-fetch \
     > /etc/pam.d/harness-auth \
   && sed -i 's/^@include common-auth$/@include harness-auth/' /etc/pam.d/sshd \
   && grep -qx '@include harness-auth' /etc/pam.d/sshd \
+  && sed -i 's/^session\s\+required\s\+pam_loginuid\.so/session optional pam_loginuid.so/' /etc/pam.d/sshd \
   && printf '%s\n' 'JBSWY3DPEHPK3PXP' '" TOTP_AUTH' > /etc/ssh/harness-odd.question \
   && chmod 400 /etc/ssh/harness-odd.question \
   && useradd -m -s /bin/sh harness-2fa \

@@ -4,6 +4,10 @@
 # that start-sshd, the Ubuntu 26.04 host's (build context apt-host), can leave the one download tool a run asks for.
 # OpenSSH 7.6 reads no sshd_config.d and doesn't know KbdInteractiveAuthentication, so the settings are appended to
 # sshd_config, its ChallengeResponseAuthentication standing for the keyboard-interactive switch.
+# The build makes pam_loginuid optional in sshd's PAM stack: Docker drops CAP_AUDIT_CONTROL, so a process
+# that already carries a login uid — as a lab room's processes do — cannot set its own, and the required
+# module would end every session; optional is the usual setting for sshd in a container, as the
+# conformance sshlab images do.
 # ubuntu:18.04, pinned by the digest of its multi-platform index so that every run builds the same host.
 FROM ubuntu:18.04@sha256:152dc042452c496007f07ca9127571cb9c29697f42acbfad72324b2bb2e43c98
 
@@ -27,7 +31,8 @@ RUN apt-fetch \
     'PermitRootLogin no' \
     'AllowTcpForwarding yes' \
     'AllowAgentForwarding yes' \
-    >> /etc/ssh/sshd_config
+    >> /etc/ssh/sshd_config \
+  && sed -i 's/^session\s\+required\s\+pam_loginuid\.so/session optional pam_loginuid.so/' /etc/pam.d/sshd
 
 COPY --from=alpine-host mute-shell /usr/local/bin/mute-shell
 RUN chmod 755 /usr/local/bin/mute-shell \
