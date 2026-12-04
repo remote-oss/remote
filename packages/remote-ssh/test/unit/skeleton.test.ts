@@ -8,6 +8,11 @@ import {readFileSync, readdirSync} from 'node:fs';
 import path from 'node:path';
 import {SSH_HAND_OVERS} from 'lib-companion';
 import {
+  type InventoryFixture,
+  inventoryFidelity,
+  nlsKey,
+} from '../../../../tools/inventory-compare.ts';
+import {
   authorities,
   commands,
   contextKeys,
@@ -102,11 +107,6 @@ function englishTable(): Record<string, unknown> {
   return read('package.nls.json') as Record<string, unknown>;
 }
 
-/** The name inside a `%name%` reference, or null when the value is not a key. */
-function nlsKey(value: unknown): string | null {
-  return /^%[\w.]+%$/.test(String(value)) ? String(value).slice(1, -1) : null;
-}
-
 function manifest(): Manifest {
   return read('package.json') as Manifest;
 }
@@ -140,89 +140,12 @@ const INVENTORY_FIXTURE = path.join(
   'identity-inventory.json',
 );
 
-/** A setting of the inventory fixture, the fields the fidelity row compares. */
-interface InventorySetting {
-  key: string;
-  declared?: boolean;
-  type: string | string[];
-  default?: unknown;
-  scope?: string;
-  descriptionForm?: string;
-  enum?: unknown[];
-  enumDescriptions?: string[];
-  minimum?: number;
-  maximum?: number;
-  pattern?: string;
-  tags?: string[];
-  items?: Record<string, unknown>;
-  additionalProperties?: Record<string, unknown>;
-  deprecationMessage?: string;
-  markdownDeprecationMessage?: string;
-  description: string;
-}
-
-/** A command of the inventory fixture. */
-interface InventoryCommand {
-  id: string;
-  title: string;
-  category: string;
-  enablement?: string | null;
-  icon?: string;
-}
-
-interface InventoryFixture {
-  settings: InventorySetting[];
-  commands: InventoryCommand[];
-  menus: Array<{menu: string; command: string; group?: string; when: string}>;
-  remoteHelp: Record<string, unknown>;
-}
-
 /** The inventory fixture, read once. */
 function inventory(): InventoryFixture {
   const fixture = JSON.parse(
     readFileSync(INVENTORY_FIXTURE, 'utf8'),
   ) as InventoryFixture;
   return fixture;
-}
-
-/** The English text of a manifest string: the table's text of a `%key%` reference, or the string itself. */
-function englishText(value: unknown): unknown {
-  const key = nlsKey(value);
-  return key === null ? value : englishTable()[key];
-}
-
-/** The fields of a setting schema the fidelity row compares, with a single-element type array unwrapped. */
-function settingFields(
-  value: Record<string, unknown>,
-  typeArray?: string[],
-): Record<string, unknown> {
-  return {
-    type:
-      typeArray !== undefined
-        ? typeArray.length === 1
-          ? typeArray[0]
-          : typeArray
-        : value.type,
-    default: value.default,
-    scope: value.scope,
-    enum: value.enum,
-    enumDescriptions: value.enumDescriptions,
-    minimum: value.minimum,
-    maximum: value.maximum,
-    pattern: value.pattern,
-    tags: value.tags,
-    items: value.items,
-    additionalProperties: value.additionalProperties,
-    deprecationMessage: englishText(value.deprecationMessage),
-    markdownDeprecationMessage: englishText(value.markdownDeprecationMessage),
-  };
-}
-
-/** Which field holds a setting's description text. */
-function descriptionForm(schema: Record<string, unknown>): string {
-  return schema.markdownDescription !== undefined
-    ? 'markdownDescription'
-    : 'description';
 }
 
 describe('manifest (card remote-ssh-01 table)', () => {
@@ -384,6 +307,21 @@ describe('manifest (card remote-ssh-01 table)', () => {
         },
         other: false,
       },
+    );
+  });
+
+  it('settings (card #3738): the redirect hosts’ pattern takes a lower-case host name and refuses an upper-case one and one that starts with "-"', () => {
+    const properties = manifest().contributes?.configuration?.properties ?? {};
+    const items = (properties['remote.SSH.serverDownloadRedirectHosts']
+      ?.items ?? {}) as {pattern?: string};
+    const pattern = new RegExp(items.pattern ?? '(?!)', 'u');
+    deepStrictEqual(
+      [
+        'downloads.example.com',
+        'Downloads.example.com',
+        '-cdn.example.com',
+      ].map(host => pattern.test(host)),
+      [true, false, false],
     );
   });
 
@@ -698,89 +636,12 @@ describe('manifest (card remote-ssh-01 table)', () => {
   });
 
   it('inventory fidelity: every setting, command, menu and remoteHelp matches the inventory', () => {
-    const {settings, commands, menus, remoteHelp} = inventory();
-    const nlsTable = nlsTables().get('package.nls.json') ?? {};
-    const properties = manifest().contributes?.configuration?.properties ?? {};
-    const menuEntries = Object.entries(
-      manifest().contributes?.menus ?? {},
-    ).flatMap(([menu, entries]) =>
-      entries.map(entry => ({
-        menu,
-        command: String(entry.command),
-        entry,
-      })),
-    );
-    deepStrictEqual(
-      {
-        settings: settings
-          .filter(settingRow => settingRow.declared !== false)
-          .map(settingRow => {
-            const schema = properties[settingRow.key] ?? {};
-            const descriptionKey = nlsKey(schema[descriptionForm(schema)]);
-            return {
-              key: settingRow.key,
-              fields: settingFields(schema, settingRow.type as string[]),
-              form: descriptionForm(schema),
-              formIsKey: descriptionKey !== null,
-              nlsValue:
-                descriptionKey === null ? null : englishTable()[descriptionKey],
-            };
-          }),
-        commands: commands.map(commandRow => {
-          const entry = (manifest().contributes?.commands ?? []).find(
-            command => String(command.command) === commandRow.id,
-          );
-          const titleKey = String(entry?.title).replace(/^%|%/g, '');
-          const title =
-            typeof nlsTable[titleKey] === 'string' ? nlsTable[titleKey] : '';
-          return {
-            id: commandRow.id,
-            title,
-            category: String(entry?.category),
-            enablement: entry?.enablement ?? null,
-            icon: entry?.icon ?? null,
-          };
-        }),
-        menus: menuEntries.map(menuRow => ({
-          menu: menuRow.menu,
-          command: menuRow.command,
-          group: menuRow.entry.group,
-          when: menuRow.entry.when,
-        })),
-        remoteHelp: manifest().contributes?.remoteHelp,
-      },
-      {
-        settings: settings
-          .filter(settingRow => settingRow.declared !== false)
-          .map(settingRow => ({
-            key: settingRow.key,
-            fields: settingFields(
-              settingRow as unknown as Record<string, unknown>,
-              settingRow.type as string[],
-            ),
-            form:
-              settingRow.descriptionForm === 'markdownDescription'
-                ? 'markdownDescription'
-                : 'description',
-            formIsKey: true,
-            nlsValue: settingRow.description,
-          })),
-        commands: commands.map(commandRow => ({
-          id: commandRow.id,
-          title: commandRow.title,
-          category: commandRow.category,
-          enablement: commandRow.enablement ?? null,
-          icon: commandRow.icon ?? null,
-        })),
-        menus: menus.map(menuRow => ({
-          menu: menuRow.menu,
-          command: menuRow.command,
-          group: menuRow.group,
-          when: menuRow.when,
-        })),
-        remoteHelp,
-      },
-    );
+    const {actual, expected} = inventoryFidelity({
+      contributes: manifest().contributes ?? {},
+      strings: englishTable(),
+      inventory: inventory(),
+    });
+    deepStrictEqual(actual, expected);
   });
 
   it('the generated table: the ids of the manifest, the keys, the authority and the stand-down', () => {

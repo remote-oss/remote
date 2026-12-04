@@ -6,7 +6,7 @@ SOCKET_PATH_MAX = 107   # a unix socket's path: sun_path holds 108 bytes on Linu
 
 
 def socket_path_refusal(path):
-    """None when a unix socket can be bound at `path`, else why not (dirty-side, 2026-10-12: a deep clone made the
+    """None when a unix socket can be bound at `path`, else why not (a deep clone made the
     slot's socket path too long, and bind() failed with a bare EINVAL)."""
     n = len(os.fsencode(path))
     if n <= SOCKET_PATH_MAX:
@@ -116,6 +116,19 @@ def save_data_root(volume, tarball):
        f"-C /src . && chown {os.getuid()}:{os.getgid()} /out/{os.path.basename(tarball)}", check=True)
 
 
+# How long the relay keeps a connection after one side has ended its input (socat's -t, 0.5 s by default). A Docker
+# client ends its side of an exec when its stdin ends, or at once without -i, while the command may still be writing
+# its output and has yet to give its exit status. The relay keeps that connection until the daemon ends it, as the
+# daemon's own socket does, so the wait is longer than any run.
+RELAY_SECONDS = 86400
+
+
+def relay_command(sock, port):
+    """The socat command that serves the unix socket `sock` from the private daemon on 127.0.0.1:`port`."""
+    return ["socat", "-t", str(RELAY_SECONDS), f"UNIX-LISTEN:{sock},fork,unlink-early,mode=600",
+            f"TCP:127.0.0.1:{port}"]
+
+
 def docker_up(fid, slot, data_root=None, daemon_args=(), seed=None):
     name, port = f"labdind-{fid}", 23750 + int(slot)
     pool, bip = address_pool(slot)
@@ -131,7 +144,7 @@ def docker_up(fid, slot, data_root=None, daemon_args=(), seed=None):
     elif LABEL:   # R-51: the data volume exists, labelled, before the run that mounts it
         sh("docker", "volume", "create", *labels(), name, check=True)
     # the mounted folder exists, ours, before the daemon mounts it: Docker would create a missing bind source as root,
-    # and the recorder could not write its own workspaces (dirty-side, 2026-10-12)
+    # and the recorder could not write its own workspaces
     os.makedirs(WS, exist_ok=True)
     sh("docker", "run", "-d", *labels(), "--privileged", "--name", name, "--label", f"lab.isolation={fid}",
        "-e", "DOCKER_TLS_CERTDIR=", "-p", f"127.0.0.1:{port}:2375",
@@ -147,7 +160,7 @@ def docker_up(fid, slot, data_root=None, daemon_args=(), seed=None):
         raise RuntimeError(f"private Docker daemon for {fid} did not start")
     os.makedirs(f"{ISO}/{fid}", exist_ok=True)
     sock = f"{ISO}/{fid}/docker.sock"
-    relay = ["socat", f"UNIX-LISTEN:{sock},fork,unlink-early,mode=600", f"TCP:127.0.0.1:{port}"]
+    relay = relay_command(sock, port)
     if os.environ.get("ENCODE_NO_SYSTEMD") and not _units():  # the standalone runner (no kit units module there)
         pid = subprocess.Popen(relay, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).pid
         open(f"{ISO}/{fid}/relay.pid", "w").write(str(pid))

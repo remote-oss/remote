@@ -115,6 +115,10 @@ export {
   type ModalAnswer,
 } from './gate/licence-gate.ts';
 export {
+  type AcceptanceState,
+  acceptanceStoreOf,
+} from './gate/acceptance-store.ts';
+export {
   type Clock,
   type ClientLockOptions,
   clientLockPath,
