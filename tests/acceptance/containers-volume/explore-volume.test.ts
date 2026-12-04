@@ -6,7 +6,7 @@
 
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
-import {chmodSync, mkdirSync, writeFileSync} from 'node:fs';
+import {chmodSync, existsSync, mkdirSync, writeFileSync} from 'node:fs';
 import {promisify} from 'node:util';
 import path from 'node:path';
 import {
@@ -35,6 +35,8 @@ import {
   chooseQuickPickRow,
   clickButton,
   detailedQuickPickRows,
+  folderDialogFacts,
+  folderDialogOpen,
   dialogOf,
   hasStatusItem,
   notificationProgress,
@@ -43,6 +45,7 @@ import {
   windowTitle,
   inputBoxOf,
   notifications,
+  pressEnter,
   pressEscape,
   quickPickFacts,
   quickPickOf,
@@ -392,6 +395,107 @@ describe('Explore a Volume in a Dev Container (card containers-155)', function (
         '0',
         'running',
         name,
+      ],
+    );
+  });
+
+  it('F-0705 AC-19 (c155-multi-root): from an untitled multi-root workspace the picked volume first asks core’s question about saving the workspace: Cancel leaves the window as it was with no container, Don’t Save connects, and Save asks for the file and then connects', async () => {
+    const name = runScopedName('c155-multi');
+    volumes.push(name);
+    await docker('volume', 'create', name);
+    const first = path.join(variable('HARNESS_RUN_FOLDER'), 'c155-multi-a');
+    const second = path.join(variable('HARNESS_RUN_FOLDER'), 'c155-multi-b');
+    mkdirSync(first, {recursive: true});
+    mkdirSync(second, {recursive: true});
+    /** A new untitled multi-root window. */
+    async function untitledWindow(): Promise<string> {
+      const trigger = await openFolderWindow(first);
+      await inWindow(trigger, 'acceptance.agent.addFolder', second);
+      await waitFor(
+        'the window to become an untitled workspace',
+        async () =>
+          (
+            await windowState(trigger).catch(() => undefined)
+          )?.workspaceFile?.startsWith('untitled:') === true,
+        60_000,
+      );
+      return trigger;
+    }
+    /** Picks the volume in `trigger` and gives what core asks. */
+    async function pickedIn(trigger: string) {
+      await openPicker(trigger);
+      await chooseQuickPickRow(trigger, ` ${name}`);
+      return waitForDialog(trigger, 60_000);
+    }
+    const trigger = await untitledWindow();
+    const asked = await pickedIn(trigger);
+    await answerDialog(trigger, 'Cancel');
+    await new Promise(resolve => setTimeout(resolve, 8000));
+    const afterCancel = {
+      windows: openWindowNames().sort(),
+      containers: (await explorersOf(name)).length,
+      dialog: await dialogOf(trigger),
+      folders: (await windowState(trigger)).folders.length,
+    };
+    await pickedIn(trigger);
+    await answerDialog(trigger, "Don't Save");
+    await waitFor(
+      'the explore window',
+      () => Promise.resolve(isOpen(WINDOW)),
+      120_000,
+    );
+    await connectedToContainer(WINDOW, 900_000);
+    const afterDecline = await explorersOf(name);
+    await closeWindow(WINDOW);
+    const saving = await untitledWindow();
+    await pickedIn(saving);
+    await answerDialog(saving, 'Save');
+    await waitFor(
+      'the Save Workspace dialog',
+      () => folderDialogOpen(saving),
+      30_000,
+    );
+    await waitFor(
+      'the dialog to propose the workspace file',
+      async () =>
+        (await folderDialogFacts(saving)).value.endsWith('.code-workspace'),
+      15_000,
+    );
+    const saveDialog = await folderDialogFacts(saving);
+    await pressEnter(saving);
+    await waitFor(
+      'the explore window',
+      () => Promise.resolve(isOpen(WINDOW)),
+      120_000,
+    );
+    await connectedToContainer(WINDOW, 900_000);
+    deepStrictEqual(
+      [
+        [asked.message, asked.details, asked.buttons],
+        [
+          afterCancel.windows.includes(trigger),
+          afterCancel.containers,
+          afterCancel.dialog,
+          afterCancel.folders,
+        ],
+        afterDecline.length,
+        saveDialog.placeholder,
+        saveDialog.value.endsWith('.code-workspace'),
+        existsSync(saveDialog.value),
+        (await explorersOf(name)).length,
+      ],
+      [
+        [
+          'Do you want to save your workspace configuration as a file?',
+          'Save your workspace if you plan to open it again.',
+          ["Don't Save", 'Cancel', 'Save'],
+        ],
+        [true, 0, undefined, 2],
+        1,
+        'Folder path',
+        true,
+        true,
+        1,
       ],
     );
   });
