@@ -11,6 +11,7 @@ import {
   connectedWithin,
   connectionLog,
   cutHostNetwork,
+  hostConnections,
   inWindow,
   openWindow,
   readUserSettings,
@@ -42,6 +43,7 @@ import {
   firstRowOf,
   tableOf,
   TERMINAL_MILLISECONDS,
+  TROUBLESHOOTING_NAME,
   troubleshootingTabs,
 } from '../windows/troubleshooting-support.ts';
 
@@ -182,15 +184,35 @@ describe('the session troubleshooting terminal (card connect-136)', function () 
           () => recordLines('failureDialog', name).length >= 1,
           INSTALL_MILLISECONDS,
         );
-        // The terminal is made behind the dialog, which is held; the panel is brought up to read it.
-        await inWindow(name, 'workbench.action.terminal.focus');
-        const first = await tableOf(name);
-        // The second attempt cannot reach the host, so it fails with another recognised issue.
+        // The first attempt's terminal is made behind the dialog, which is held: it is among the window's terminals, and
+        // the store holds the attempt's error.
+        await waitFor(
+          'the first terminal among the window’s terminals',
+          async () =>
+            (await terminalNames(name)).some(each =>
+              each.includes(TROUBLESHOOTING_NAME),
+            ),
+          TERMINAL_MILLISECONDS,
+        );
+        const first = hintRecords()
+          .flatMap(record => record.hints)
+          .filter(hint => hint.kind === 'error')
+          .map(hint => hint.status);
+        // The second attempt cannot reach the host, so it fails with another recognised issue: the network is cut, and
+        // the connection the local server holds is ended, so that the attempt opens a new one.
         cutHostNetwork();
+        for (const connection of await hostConnections()) {
+          if (connection.program === 'ssh') {
+            process.kill(connection.processId);
+          }
+        }
         signal(release);
         await waitFor(
-          'the second failure dialog',
-          () => recordLines('failureDialog', name).length >= 2,
+          'the second failure dialog, of another issue',
+          () =>
+            recordLines('failureDialog', name).some(
+              line => !line.question.includes('TCP port forwarding'),
+            ),
           INSTALL_MILLISECONDS * 2,
         );
         const second = await tableOf(name);
@@ -198,7 +220,7 @@ describe('the session troubleshooting terminal (card connect-136)', function () 
         const text = await terminalText(name);
         deepStrictEqual(
           {
-            first: first.filter(line => line.includes('Disabled')).length,
+            first,
             tabs: (await troubleshootingTabs(name)).length,
             headings: text
               .split('\n')
@@ -211,7 +233,13 @@ describe('the session troubleshooting terminal (card connect-136)', function () 
               .length,
             forwarding: second.filter(line => line.includes('Disabled')).length,
           },
-          {first: 1, tabs: 1, headings: 1, offline: 1, forwarding: 0},
+          {
+            first: ['AllowTcpForwardingDisabled'],
+            tabs: 1,
+            headings: 1,
+            offline: 1,
+            forwarding: 0,
+          },
         );
       } finally {
         restoreHostNetwork();
