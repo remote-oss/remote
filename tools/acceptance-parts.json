@@ -369,6 +369,7 @@
       "zz-state.test.ts": 0
     },
     "login-shells-ubuntu": {
+      "install-tools.test.ts": 0.7,
       "profile-handoff.test.ts": 1,
       "timeouts.test.ts": 3.1
     },

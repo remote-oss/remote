@@ -11,14 +11,14 @@ F-2001.AC-9	acceptance
 F-2001.AC-10	acceptance	
 F-2001.AC-11	acceptance	
 F-2001.AC-12	core	core: the trust grant's handling (no reload, no extension host restart)
-F-2001.AC-13	todo	
+F-2001.AC-13	acceptance	
 F-2001.AC-14	acceptance	
-F-2001.AC-15	todo	
+F-2001.AC-15	acceptance	
 F-2001.AC-16	acceptance	
-F-2001.AC-17	todo	
+F-2001.AC-17	acceptance	
 F-2001.AC-18	todo	
 F-2001.AC-19	unit	
-F-2001.AC-20	todo	
+F-2001.AC-20	acceptance	
 F-2001.AC-21	core	core: hiding commands and the menu group by extensions.supportUntrustedWorkspaces
 F-2001.AC-22	acceptance	
 F-2001.AC-23	todo	

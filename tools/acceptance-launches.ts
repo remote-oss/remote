@@ -463,6 +463,7 @@ const LOGIN_SHELLS_ALPINE_FILES: readonly string[] = [
 
 /** The login-shells suite's test files about what a startup file does to the connect, which run on the Ubuntu 26.04 host. */
 const LOGIN_SHELLS_UBUNTU_FILES: readonly string[] = [
+  'install-tools.test.ts',
   'profile-handoff.test.ts',
   'timeouts.test.ts',
 ];
