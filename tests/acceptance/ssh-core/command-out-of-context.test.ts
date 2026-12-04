@@ -370,6 +370,45 @@ describe('Remote-SSH commands run where they do not apply (F-2006, card #2817)',
     );
   });
 
+  it('F-2001 AC-23 (c3869-command-events): each of New Window on Active Host, Provide Feedback, Kill Current VS Code Server and Open Web UI, run by keybinding in a fresh empty local window, activates the extension with the event of its own command and leaves the R-46 contract whole: no window, file, picker, dialog or connection changes, no notice but the optional one, and the window stays usable', async () => {
+    const results: Array<{
+      command: string;
+      events: string[];
+      changed: string[];
+      unexpected: string[];
+      connecting: string[];
+      usable: boolean;
+    }> = [];
+    for (const command of [NEW_WINDOW, FEEDBACK, KILL_CURRENT, WEB_UI]) {
+      const {name, logFile} = await freshWindow();
+      await bindingsAreLive(name);
+      const logBefore = connectionLog().length;
+      const {before, after} = await pressed(name, command);
+      results.push({
+        command: command.title,
+        events: sshActivations(logFile),
+        changed: changes(before, after),
+        unexpected: unexpectedToasts(before, after, [outOfContext(command)]),
+        connecting: connectionLog()
+          .slice(logBefore)
+          .filter(line => CONNECTION_LINE.test(line)),
+        usable: await usable(name),
+      });
+      await closeAllButLocal();
+    }
+    deepStrictEqual(
+      results,
+      [NEW_WINDOW, FEEDBACK, KILL_CURRENT, WEB_UI].map(command => ({
+        command: command.title,
+        events: [`onCommand:${command.id}`],
+        changed: [],
+        unexpected: [],
+        connecting: [],
+        usable: true,
+      })),
+    );
+  });
+
   it('F-2006 AC-15 (c2817-connected): in a connected SSH window, Get Started with SSH and Open Web UI without enableWebAccess run by keybinding leave the connection up, write nothing, and show at most R-46’s notice', async () => {
     await openConnected('c2817-connected');
     await bindingsAreLive('c2817-connected');

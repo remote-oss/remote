@@ -21,7 +21,7 @@ F-2001.AC-19	unit
 F-2001.AC-20	acceptance	
 F-2001.AC-21	core	core: hiding commands and the menu group by extensions.supportUntrustedWorkspaces
 F-2001.AC-22	acceptance	
-F-2001.AC-23	todo	
+F-2001.AC-23	acceptance	
 F-2001.AC-24	core	core: the "OK to enable?" notification, "Enable and Reload" and the reload
 F-2001.AC-25	core	core: the "Do you want to install the extension?" notification and "Install and Reload"
 F-2001.AC-26	core	core: the URI consent dialog's Cancel and the dialog shown again
