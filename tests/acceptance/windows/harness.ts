@@ -118,6 +118,7 @@ export interface AgentEvent {
     | 'environment'
     | 'called'
     | 'editorText'
+    | 'remoteHelp'
     | 'linkOpened'
     | 'terminalOpened'
     | 'activeTerminalChanged';
@@ -189,6 +190,8 @@ export interface AgentEvent {
   documents?: UntitledDocument[];
   /** The window's forwarded ports, as a `tunnels` event listed them: environment tunnels are not among them. */
   tunnels?: ForwardedTunnel[];
+  /** The extensions a window's `remoteHelp` event counts as accepted contributors of the Help menu: their ids, sorted. */
+  contributors?: string[];
 }
 
 /** One untitled document of a window: its address, its language, its whole text and whether it has unsaved changes. */
@@ -2247,6 +2250,17 @@ export async function extensionActive(
 export async function editorVersionOf(name: string): Promise<string> {
   return (
     (await extensionReport(name, 'remote-oss.remote-ssh'))?.editorVersion ?? ''
+  );
+}
+
+/**
+ * The ids the editor of window `name` accepts as contributors of the Help and feedback section: the extensions it
+ * holds that both contribute `remoteHelp` and enable the proposal that hands it to core, sorted.
+ */
+export async function remoteHelpContributors(name: string): Promise<string[]> {
+  return (
+    (await readOnlyReport(name, 'remoteHelp', 'acceptance.agent.remoteHelp'))
+      ?.contributors ?? []
   );
 }
 
