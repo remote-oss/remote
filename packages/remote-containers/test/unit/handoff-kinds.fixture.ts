@@ -11,6 +11,11 @@ import {
   type RebuildHandoffs,
 } from '../../src/open/rebuild-intent.ts';
 import {
+  ATTACH_PICK_HANDOFFS_KEY,
+  type AttachPickHandoffs,
+  isPickValue,
+} from '../../src/attach/pick-handoff.ts';
+import {
   isPendingEdit,
   PENDING_EDITS_KEY,
   type PendingEditHandoffs,
@@ -23,7 +28,7 @@ const STORAGE = '/profile/globalStorage/remote-oss.remote-containers';
 
 /** The folder of the handoffs named `name`. */
 export function handoffFolderOf(
-  name: 'pending-edit' | 'rebuild-intent',
+  name: 'attach-pick' | 'pending-edit' | 'rebuild-intent',
 ): string {
   return `${STORAGE}/handoffs/${name}`;
 }
@@ -45,6 +50,19 @@ export function rebuildHandoffsOn(
     earlier,
     earlierKey: REBUILD_INTENTS_KEY,
     isValue: isIntentValue,
+    now: () => files.clock,
+    files,
+  });
+}
+
+/** The attach picks in `files`. */
+export function attachPickHandoffsOn(files: MemoryFiles): AttachPickHandoffs {
+  return handoffKindOf({
+    storageFolder: STORAGE,
+    name: 'attach-pick',
+    earlier: EMPTY,
+    earlierKey: ATTACH_PICK_HANDOFFS_KEY,
+    isValue: isPickValue,
     now: () => files.clock,
     files,
   });

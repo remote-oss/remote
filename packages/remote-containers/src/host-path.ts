@@ -11,6 +11,8 @@ import path from 'node:path';
 export interface HostPath {
   /** The parts joined with the host's separator and normalised as the host does. */
   join(...parts: string[]): string;
+  /** The folder that holds `value`, as the host writes it; `value` itself at the root. */
+  dirname(value: string): string;
   /** The last segment of `value` with its trailing separators dropped; the value when nothing is left (BR-3). */
   nameOf(value: string): string;
   /** Whether `left` and `right` name the same place on the host. */
@@ -41,6 +43,7 @@ function windowsKey(value: string): string {
 /** The paths of a Windows host. */
 export const WINDOWS_PATHS: HostPath = {
   join: (...parts) => path.win32.join(...parts),
+  dirname: value => path.win32.dirname(value),
   nameOf: value => lastSegment(value, /[\\/]/),
   equal: (left, right) => windowsKey(left) === windowsKey(right),
   holdsSeparator: value => /[\\/]/.test(value),
@@ -51,6 +54,7 @@ export const WINDOWS_PATHS: HostPath = {
 /** The paths of a POSIX host. */
 export const POSIX_PATHS: HostPath = {
   join: (...parts) => path.posix.join(...parts),
+  dirname: value => path.posix.dirname(value),
   nameOf: value => lastSegment(value, /\//),
   equal: (left, right) => left === right,
   holdsSeparator: value => value.includes('/'),

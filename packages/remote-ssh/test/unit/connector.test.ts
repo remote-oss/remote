@@ -973,6 +973,22 @@ describe('the connector over the connect pipeline', () => {
     );
   });
 
+  it('F-2304 AC-34: a connect is in progress from its start to its end, and not before or after', async () => {
+    const seen: boolean[] = [];
+    const {connector, recording} = connectorFor({
+      decideTerms: (...given) => {
+        seen.push(connector.connecting());
+        return steps(recording).decideTerms(...given);
+      },
+    });
+    const before = connector.connecting();
+    await connector.connect(HOST_INPUT);
+    deepStrictEqual(
+      [before, seen, connector.connecting()],
+      [false, [true], false],
+    );
+  });
+
   it('F-2304 BR-12: the details reveal the log', () => {
     const {connector, revealed} = connectorFor();
     connector.revealDetails();

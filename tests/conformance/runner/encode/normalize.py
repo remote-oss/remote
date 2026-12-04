@@ -24,14 +24,14 @@ NORM_VERSION = 18  # 2: ${FIXTURES_WS}; 3: ${bind.<name>}; 4: R-34 command lines
 #                 13: ${SSH_TARGET_FINGERPRINT} and ${SSH_TARGET_FINGERPRINT_NEW}, the per-case target's own host key
 #                     fingerprints, bound per run (athena on #198: a pattern would let a wrong fingerprint pass)
 #                 14: ${SSH_HOST}, ${SSH_HOST_UPPER} and ${SSH_TARGET_ADDR} also before a sentence's full stop ("... on
-#                     <alias>."): a '.' ends the token unless a name character follows it (dirty-side, F-2601 AC-23/29)
+#                     <alias>."): a '.' ends the token unless a name character follows it (F-2601 AC-23/29)
 #                 15: the remote indicator's label cut by core ("SSH: " + the alias's first 35 characters + "…", F-2502
 #                     BR-9) is "SSH: ${SSH_HOST}", the uncut form; any other cut stays literal (athena on #229)
 #                 16: a notification's determinate progress is `determinate: true`, not its run-dependent `percent`
 #                     (athena on kit #241: F-2403 AC3-1/AC4-2 recorded 1 and 4 where runs read 1, 6 and 18)
 #                 17: Docker Compose's own container label com.docker.compose.version is <COMPOSE_VERSION>, not the
-#                     engine fixture's Compose plugin version (dirty-side, 2026-10-14: 5.5.1 in the arm64 captures, 5.6.0
-#                     in the pinned x86_64 one; the reference extension never sets it)
+#                     engine fixture's Compose plugin version (the engine fixtures of the two architectures carry
+#                     different ones; the reference extension never sets it)
 #                 18: ${PORT_<NAME>}, a client port the case's fixture.client_ports made (kit #289, K1): a whole number,
 #                     never part of a longer one (only runs with client ports; nothing an older expect holds changes)
 # athena on kit #236: the versions whose rules RENAME a placeholder an older expect already holds, so "an older version
@@ -193,7 +193,7 @@ ENV_NOISE_BUTTONS = [
     ("env-noise-core-recommendation", ("Install", "Show Recommendations"),
      "VS Code core's extension-recommendation prompt: the editor's own default, not the extension under test"),
 ]
-# Cases whose subject IS such a prompt keep it (R-106 guard a; dirty-side's scan): exempt from the button rule only.
+# Cases whose subject IS such a prompt keep it (R-106 guard a): exempt from the button rule only.
 R106_EXEMPT = frozenset({
     "F-1406-AC3-2",   # Dev Containers, reference-only: core recommends the extension for the folder and devcontainer.json
 })
