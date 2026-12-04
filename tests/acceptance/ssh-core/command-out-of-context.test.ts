@@ -414,11 +414,13 @@ describe('Remote-SSH commands run where they do not apply (F-2006, card #2817)',
         }
         const logBefore = connectionLog().length;
         const {before, after} = await pressed(name, command);
-        if (after.picker) {
+        // Only the host pick of Kill Local Connection Server is sanctioned (F-2006 AC-17); a picker of any other is a change.
+        let done = after;
+        if (command === KILL_LOCAL && after.picker) {
           await pressEscape(name);
           await settle(1000);
+          done = await effectsOf(name);
         }
-        const done = await effectsOf(name);
         results.push({
           command: command.title,
           events: sshActivations(logFile),
