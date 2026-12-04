@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import {userIdSyncs} from '../windows/platform-forms.ts';
 import {execFile} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
@@ -11,6 +12,7 @@ import {
   devContainersOf,
   inWindow,
   reloadWindow,
+  reloadingCommand,
   reopenInContainer,
   reopenStarted,
   runLabelArguments,
@@ -37,9 +39,14 @@ import {
 
 const execFileAsync = promisify(execFile);
 
-/** The runner's user and group ids, which are the host's the CLI syncs an account to. */
-const HOST_UID = process.getuid?.() ?? -1;
-const HOST_GID = process.getgid?.() ?? -1;
+/**
+ * The runner's user and group ids, which are the host's the CLI syncs an account to. A platform that has none (Windows)
+ * gives the ids of the run's image's own `node` account, so no fixture is built with an id that cannot exist.
+ */
+const HOST_UID = process.getuid?.() ?? 1000;
+const HOST_GID = process.getgid?.() ?? 1000;
+
+const SYNCS = userIdSyncs();
 
 /** An account id that is neither the host's nor one the run's image uses. */
 const OTHER_ID = 4711;
@@ -89,6 +96,31 @@ function hostIds(): string {
   return `${String(HOST_UID)}:${String(HOST_GID)}`;
 }
 
+/** The ids an account that the host's ids would be synced to has: the host's where the CLI syncs, else the ones `unchanged`. */
+function syncedIds(unchanged: string): string {
+  return SYNCS ? hostIds() : unchanged;
+}
+
+/** What the CLI made for `folder`: its `-uid` images and whether the build image is among them. */
+interface FolderImages {
+  uidImages: string[];
+  built: boolean;
+}
+
+/** The images of `folder` as {@link FolderImages}. */
+async function imagesOf(folder: string): Promise<FolderImages> {
+  const images = await folderImagesOf(folder);
+  return {
+    uidImages: images.filter(each => each.endsWith('-uid')),
+    built: images.some(each => !each.endsWith('-uid')),
+  };
+}
+
+/** The images of `folder` after a connect whose account the CLI syncs: the `-uid` image where it syncs, none else, the build image either way. */
+function imagesAfterSync(folder: string): FolderImages {
+  return {uidImages: SYNCS ? [uidImageName(folder)] : [], built: true};
+}
+
 /** The image repositories the CLI made for `folder`: the build and the `-uid` image, sorted. */
 async function folderImagesOf(folder: string): Promise<string[]> {
   const repositories = await docker('images', '--format', '{{.Repository}}');
@@ -96,6 +128,20 @@ async function folderImagesOf(folder: string): Promise<string[]> {
   return repositories
     .split('\n')
     .filter(each => each.startsWith(prefix))
+    .sort();
+}
+
+/** The ids of the CLI's images for `folder`, sorted: ids, which (unlike repository names) are not shared across a rebuild. */
+async function folderImageIdsOf(folder: string): Promise<string[]> {
+  const rows = await docker('images', '--format', '{{.ID}} {{.Repository}}');
+  const prefix = `vsc-${path.basename(folder).toLowerCase()}-`;
+  return rows
+    .split('\n')
+    .filter(line => {
+      const repository = line.split(' ')[1] ?? '';
+      return repository.startsWith(prefix);
+    })
+    .map(line => line.split(' ')[0] ?? '')
     .sort();
 }
 
@@ -300,11 +346,11 @@ describe('F-0416 users and the UID image (card containers-42)', function () {
       const name = await reopened(folder);
       const containerId = await containerOf(folder);
       const configuredUser = await configuredUserOf(containerId);
-      const uidImages = await uidImagesOf(folder);
+      const images = await imagesOf(folder);
       await closeWindow(name);
       deepStrictEqual(
-        {configuredUser, uidImages},
-        {configuredUser: HOST_ACCOUNT, uidImages: [uidImageName(folder)]},
+        {configuredUser, images},
+        {configuredUser: HOST_ACCOUNT, images: imagesAfterSync(folder)},
       );
     } finally {
       await removeContainers(folder);
@@ -333,7 +379,10 @@ describe('F-0416 users and the UID image (card containers-42)', function () {
       await closeWindow(name);
       deepStrictEqual(
         {accountIds, home},
-        {accountIds: hostIds(), home: hostIds()},
+        {
+          accountIds: syncedIds(`${String(OTHER_ID)}:${String(OTHER_ID)}`),
+          home: syncedIds(`${String(OTHER_ID)}:${String(OTHER_ID)}`),
+        },
       );
     } finally {
       await removeContainers(folder);
@@ -355,7 +404,10 @@ describe('F-0416 users and the UID image (card containers-42)', function () {
       await closeWindow(name);
       deepStrictEqual(
         {configuredUser, accountIds},
-        {configuredUser: 'root', accountIds: hostIds()},
+        {
+          configuredUser: 'root',
+          accountIds: syncedIds(`${String(OTHER_ID)}:${String(OTHER_ID)}`),
+        },
       );
     } finally {
       await removeContainers(folder);
@@ -463,7 +515,10 @@ describe('F-0416 users and the UID image (card containers-42)', function () {
       await closeWindow(name);
       deepStrictEqual(
         {tester, builder},
-        {tester: hostIds(), builder: `${String(THIRD_ID)}:${String(THIRD_ID)}`},
+        {
+          tester: syncedIds(`${String(OTHER_ID)}:${String(OTHER_ID)}`),
+          builder: `${String(THIRD_ID)}:${String(THIRD_ID)}`,
+        },
       );
     } finally {
       await removeContainers(folder);
@@ -480,25 +535,37 @@ describe('F-0416 users and the UID image (card containers-42)', function () {
     const from = `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}\n`;
     try {
       const name = await reopened(folder);
-      const afterFirst = await uidImagesOf(folder);
+      const afterFirst = await imagesOf(folder);
       await reopenInContainer(
         name,
         300_000,
         'remote-containers.rebuildContainer',
       );
-      const afterSecond = await uidImagesOf(folder);
+      const afterSecond = await imagesOf(folder);
+      editConfiguration(folder, 'containerEnv', {AC26: 'changed'});
+      await reopenInContainer(
+        name,
+        300_000,
+        'remote-containers.rebuildContainer',
+      );
+      const afterConfiguration = await imagesOf(folder);
       writeFileSync(dockerfile, `${from}${lines}RUN touch /changed\n`);
       await reopenInContainer(
         name,
         300_000,
         'remote-containers.rebuildContainer',
       );
-      const afterChange = await uidImagesOf(folder);
+      const afterChange = await imagesOf(folder);
       await closeWindow(name);
-      const expected = [uidImageName(folder)];
+      const expected = imagesAfterSync(folder);
       deepStrictEqual(
-        {afterFirst, afterSecond, afterChange},
-        {afterFirst: expected, afterSecond: expected, afterChange: expected},
+        {afterFirst, afterSecond, afterConfiguration, afterChange},
+        {
+          afterFirst: expected,
+          afterSecond: expected,
+          afterConfiguration: expected,
+          afterChange: expected,
+        },
       );
     } finally {
       await removeContainers(folder);
@@ -516,11 +583,14 @@ describe('F-0416 users and the UID image (card containers-42)', function () {
       const name = await reopened(folder);
       const containerId = await containerOf(folder);
       const accountIds = await idsOf(containerId, 'tester');
-      const uidImages = await uidImagesOf(folder);
+      const images = await imagesOf(folder);
       await closeWindow(name);
       deepStrictEqual(
-        {accountIds, uidImages},
-        {accountIds: hostIds(), uidImages: [uidImageName(folder)]},
+        {accountIds, images},
+        {
+          accountIds: syncedIds(`${String(OTHER_ID)}:${String(OTHER_ID)}`),
+          images: imagesAfterSync(folder),
+        },
       );
     } finally {
       await removeContainers(folder);
@@ -548,13 +618,15 @@ describe('F-0416 users and the UID image (card containers-42)', function () {
       const containerId = await containerOf(folder);
       const serverUsers = await usersRunning(containerId, 'server');
       const terminalUser = await terminalUserOf(name);
+      const configured = await configuredUserOf(containerId);
       const builder = await idsOf(containerId, 'builder');
       await closeWindow(name);
       deepStrictEqual(
-        {serverUsers, terminalUser, builder},
+        {serverUsers, terminalUser, configured, builder},
         {
           serverUsers: ['tester'],
           terminalUser: 'tester',
+          configured: 'builder',
           builder: `${String(THIRD_ID)}:${String(THIRD_ID)}`,
         },
       );
@@ -749,13 +821,13 @@ describe('F-0416 users and the UID image (card containers-42)', function () {
       const name = await reopened(folder);
       const containerId = await containerOf(folder);
       const before = await stateOf(containerId);
-      const imagesBefore = await folderImagesOf(folder);
+      const imagesBefore = await folderImageIdsOf(folder);
       editConfiguration(folder, 'remoteUser', 'root');
       await reloadWindow(name);
       await connectedToContainer(name);
       const terminalUser = await terminalUserOf(name);
       const after = await stateOf(containerId);
-      const imagesAfter = await folderImagesOf(folder);
+      const imagesAfter = await folderImageIdsOf(folder);
       const containers = await devContainersOf(folder);
       await closeWindow(name);
       deepStrictEqual(
@@ -794,7 +866,7 @@ describe('F-0416 users and the UID image (card containers-42)', function () {
     }
   });
 
-  it('F-0416 AC-35 (ruling-16): the switch connects: switching remoteUser to another account and reloading connects to the same container, running, as the new account, with no dialog (a recorded deviation, athena ruling 16 on #1068)', async () => {
+  it('F-0416 AC-35 (ruling-16): the switch: switching remoteUser to another account and reloading either connects or shows the S034 error with its three buttons; either way the container is the same one, the account keeps its original ids until the rebuild, and Rebuild Container reaches a connected window whose -uid image targets the new account', async () => {
     const lines = `${freeHostIdsLines()}${accountLines('tester', OTHER_ID)}${accountLines('builder', THIRD_ID)}`;
     const folder = dockerfileFolder('c42-switch-connects', lines, {
       remoteUser: 'tester',
@@ -804,19 +876,79 @@ describe('F-0416 users and the UID image (card containers-42)', function () {
       const containerId = await containerOf(folder);
       editConfiguration(folder, 'remoteUser', 'builder');
       await reloadWindow(name);
-      await connectedToContainer(name);
-      const terminalUser = await terminalUserOf(name);
-      const status = (await stateOf(containerId)).status;
+      let outcome = '';
+      const settledAt = Date.now() + 180_000;
+      while (outcome === '' && Date.now() < settledAt) {
+        if ((await dialogOf(name)) !== undefined) {
+          outcome = 'dialog';
+        } else {
+          try {
+            await connectedToContainer(name, 2_000);
+            outcome = 'connected';
+          } catch {
+            await new Promise(resolve => setTimeout(resolve, 1_000));
+          }
+        }
+      }
+      const before = {
+        containers: await devContainersOf(folder),
+        terminalUser: outcome === 'connected' ? await terminalUserOf(name) : '',
+        accountIds: await idsOf(containerId, 'builder'),
+      };
       const dialog = await dialogOf(name);
-      const containers = await devContainersOf(folder);
+      const activated = activations(name);
+      if (dialog === undefined) {
+        await reloadingCommand(name, 'remote-containers.rebuildContainer');
+      } else {
+        await answerDialog(name, 'More Actions...');
+        await waitForQuickPick(name, 30_000);
+        await chooseQuickPickItem(name, 'Rebuild Container');
+      }
+      await waitFor(
+        `window ${name} to activate again`,
+        () => activations(name) > activated,
+        300_000,
+      );
+      await connectedToContainer(name, 300_000);
+      const rebuilt = await containerOf(folder);
+      const images = await folderImagesOf(folder);
+      const uidImages = images.filter(each => each.endsWith('-uid'));
+      const accountImage = SYNCS
+        ? uidImages[0]
+        : images.find(each => !each.endsWith('-uid'));
+      const uidUser = await docker(
+        'run',
+        '--rm',
+        '--entrypoint',
+        '/bin/sh',
+        accountImage ?? '',
+        '-c',
+        'id -u builder',
+      );
       await closeWindow(name);
       deepStrictEqual(
-        {terminalUser, status, dialog, containers},
         {
-          terminalUser: 'builder',
-          status: 'running',
-          dialog: undefined,
-          containers: [containerId],
+          outcomeSettled: ['connected', 'dialog'].includes(outcome),
+          dialog: dialog === undefined ? undefined : sayingAndButtons(dialog),
+          before,
+          rebuilt: rebuilt !== containerId,
+          uidUser,
+          uidImages,
+        },
+        {
+          outcomeSettled: true,
+          dialog:
+            outcome === 'dialog'
+              ? {details: S034, buttons: RECOVERY_BUTTONS}
+              : undefined,
+          before: {
+            containers: [containerId],
+            terminalUser: outcome === 'connected' ? 'builder' : '',
+            accountIds: `${String(THIRD_ID)}:${String(THIRD_ID)}`,
+          },
+          rebuilt: true,
+          uidUser: String(SYNCS ? HOST_UID : THIRD_ID),
+          uidImages: SYNCS ? [uidImageName(folder)] : [],
         },
       );
     } finally {

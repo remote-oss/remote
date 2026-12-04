@@ -26,78 +26,9 @@ const PACKAGE_FOLDER = path.join(import.meta.dirname, '..', '..');
 const ENGLISH_DESCRIPTION =
   'An extension pack from the remote-oss project that installs the Dev Containers and Remote - SSH extensions together.';
 
-/** The 14 language bundles, each with the display name of F-9001 3.3's first table. */
+/** The one language bundle, the pseudo-locale's, with its display name; English is package.nls.json. */
 const DISPLAY_NAMES = new Map<string, string>([
-  ['cs', 'Vzdálený vývoj'],
-  ['de', 'Remoteentwicklung'],
-  ['es', 'Desarrollo remoto'],
-  ['fr', 'Développement à distance'],
-  ['it', 'Sviluppo remoto'],
-  ['ja', 'リモート開発'],
-  ['ko', '원격 개발'],
-  ['pl', 'Programowanie zdalne'],
-  ['pt-br', 'Desenvolvimento Remoto'],
   ['qps-ploc', 'Rëmøtë Ðëvëløpmëñt'],
-  ['ru', 'Удаленная разработка'],
-  ['tr', 'Uzak Geliştirme'],
-  ['zh-cn', '远程开发'],
-  ['zh-tw', '遠端開發'],
-]);
-
-/** The reference's description of each language, F-9001 3.3's second table; the pack's own must differ from them. */
-const REFERENCE_DESCRIPTIONS = new Map<string, string>([
-  [
-    'cs',
-    'Sada rozšíření, která umožňuje otevřít libovolnou složku v kontejneru, na vzdáleném počítači nebo ve WSL a využívat úplnou sadu funkcí VS Code',
-  ],
-  [
-    'de',
-    'Ein Erweiterungspaket, mit dem Sie einen beliebigen Ordner in einem Container, auf einem Remotecomputer oder in WSL öffnen und den vollständigen Featuresatz VS Code nutzen können.',
-  ],
-  [
-    'es',
-    'Paquete de extensiones que permite abrir cualquier carpeta en un contenedor, en un equipo remoto o en WSL y aprovechar el conjunto de características completo de VS Code.',
-  ],
-  [
-    'fr',
-    'Un pack d’extensions qui vous permet d’ouvrir n’importe quel dossier dans un conteneur, sur un ordinateur distant ou dans WSL et de tirer parti de l’ensemble complet de fonctionnalités de VS Code.',
-  ],
-  [
-    'it',
-    'Un pacchetto di estensioni che consente di aprire qualsiasi cartella in un contenitore, in un computer remoto o in WSL e sfruttare i vantaggi del set di funzionalità completo di VS Code.',
-  ],
-  [
-    'ja',
-    'コンテナー、リモート マシン、または WSL の中で任意のフォルダーを開くことを可能にし、VS Code の完全な機能セットを利用できるにする拡張機能パック。',
-  ],
-  [
-    'ko',
-    '컨테이너, 원격 머신 또는 WSL에서 폴더를 열고 VS Code 전체 기능 집합을 활용할 수 있는 확장 팩입니다.',
-  ],
-  [
-    'pl',
-    'Pakiet rozszerzeń, który umożliwia otwieranie dowolnego folderu w kontenerze, na maszynie zdalnej lub w języku WSL i korzystanie z pełnego zestawu funkcji programu VS Code.',
-  ],
-  [
-    'pt-br',
-    'Um pacote de extensão que permite abrir qualquer pasta em um contêiner, em um computador remoto ou em WSL e aproveitar o conjunto completo de recursos do VS Code.',
-  ],
-  [
-    'qps-ploc',
-    "Æñ ëxtëñsïøñ pæçk thæt lëts ÿøµ øpëñ æñÿ følðër ïñ æ çøñtæïñër, øñ æ rëmøtë mæçhïñë, ør ïñ W§£ æñð tækë æðvæñtægë øf V§ Çøðë's fµll fëætµrë sët.",
-  ],
-  [
-    'ru',
-    'Пакет расширений, который позволяет открывать все папки в контейнере, на удаленном компьютере или в WSL и использовать полный набор функций VS Code.',
-  ],
-  [
-    'tr',
-    "Bir kapsayıcıdaki, uzak bir makinedeki veya WSL'deki herhangi bir klasörü açmanıza ve VS Code'un tüm özellik setinden yararlanmanıza olanak tanıyan bir uzantı paketi.",
-  ],
-  [
-    'zh-cn',
-    '一个扩展包，可用于打开容器内、远程计算机上或 WSL 中的任何文件夹，并利用 VS Code 的完整功能集。',
-  ],
 ]);
 
 /** The reference's eight keywords, which the pack's list must not equal. */
@@ -263,7 +194,7 @@ describe('the pack’s package (card pack-01)', () => {
     );
   });
 
-  it('F-9001 AC-4, F-9901 AC-10 (ruling-d56-english): the package holds package.nls.json and the 14 bundles and no l10n folder, with the reference’s display names, and in every bundle the English description, which is not the reference’s', () => {
+  it('F-9001 AC-4, F-9901 AC-10 (ruling-d56-english): the package holds package.nls.json and the pseudo-locale’s bundle and no l10n folder, with the pseudo-locale’s display name, and in the bundle the English description', () => {
     const bundles = packageFiles()
       .filter(file => /^package\.nls\..+\.json$/.test(file))
       .map(file => file.slice('package.nls.'.length, -'.json'.length))
@@ -281,10 +212,7 @@ describe('the pack’s package (card pack-01)', () => {
         ),
         descriptions: [...DISPLAY_NAMES.keys()].map(language => {
           const {description} = tableOf(language);
-          return (
-            description === ENGLISH_DESCRIPTION &&
-            description !== REFERENCE_DESCRIPTIONS.get(language)
-          );
+          return description === ENGLISH_DESCRIPTION;
         }),
       },
       {
@@ -362,7 +290,14 @@ describe('the pack’s package (card pack-01)', () => {
         ),
       ],
       [
-        ['**', '!package.json', '!package.nls*.json', '!README.md', '!LICENSE'],
+        [
+          '**',
+          '!package.json',
+          '!package.nls*.json',
+          '!README.md',
+          '!LICENSE',
+          '!icon.png',
+        ],
         true,
         true,
         [],
@@ -383,7 +318,7 @@ describe('the pack’s package (card pack-01)', () => {
     );
   });
 
-  it('F-9002 AC-6, AC-7 (ruling-d56-affiliation): the title names Remote Development and remote-oss, not Visual Studio Code or Microsoft, the introduction names only a container and a remote machine over SSH, and the readme says that a pack that lists another publisher’s extension ids installs those, not the family’s', () => {
+  it('F-9002 AC-6, AC-7 (ruling-d56-affiliation): the title names Remote Development and remote-oss, not Visual Studio Code or Microsoft, the introduction names only a container and a remote machine over SSH, and the Installation says that an extension pack or an extension that lists another publisher’s Remote Development extensions installs those, not the family’s', () => {
     const [title = ''] = readme().split('\n');
     const introduction = readme().split('\n## ')[0] ?? '';
     deepStrictEqual(
@@ -392,11 +327,39 @@ describe('the pack’s package (card pack-01)', () => {
         /Visual Studio Code|Microsoft/.test(title),
         introduction.includes('container') && introduction.includes('SSH'),
         /WSL|tunnel/i.test(introduction),
-        flat(introduction).includes(
-          "A pack installs the extensions it lists by id, so a pack that lists another publisher's extension ids installs those, not this family's.",
+        flat(sectionOf('Installation')).includes(
+          "An extension pack or an extension that lists another publisher's Remote Development extensions installs those, not this family's.",
         ),
       ],
       [true, false, true, false, true],
+    );
+  });
+
+  it('F-9002 AC-7 (words): the readme says by display name that one Remote Development pack is to be used, not two, that Dev Containers, Remote - SSH and Remote Explorer stay inactive with one warning each next to another publisher’s extension of the same name and that no other name is detected, and that an extension pack or an extension that lists another publisher’s Remote Development extensions installs those; the readme, the description and the keywords hold no other publisher’s name or extension id, no word of the reference’s origin, no affiliation or trademark notice and no claim to copy or replace Microsoft’s extensions', () => {
+    const everything = [
+      readme(),
+      tableOf().description,
+      manifestOf().keywords.join(' '),
+    ].join('\n');
+    deepStrictEqual(
+      [
+        flat(readme()).includes(
+          'Install one Remote Development pack, not two.',
+        ),
+        flat(readme()).includes(
+          "Running Dev Containers, Remote - SSH, Remote Explorer or Remote - SSH: Editing Configuration Files next to another publisher's extensions with the same identifiers isn't supported. Dev Containers, Remote - SSH and Remote Explorer step aside, staying inactive with one warning each, when another publisher's extension of the same name is enabled; an extension of another name is not detected.",
+        ),
+        flat(readme()).includes(
+          "An extension pack or an extension that lists another publisher's Remote Development extensions installs those, not this family's. Install this pack directly.",
+        ),
+        /Microsoft|ms-vscode|ms-azuretools|Visual Studio/i.test(everything),
+        /reimplementation|clean[- ]room/i.test(everything),
+        /trademark|®|™|affiliated|endorsed|official/i.test(everything),
+        /\b(copy|clone|replacement|substitute|fork) (of|for)\b/i.test(
+          everything,
+        ),
+      ],
+      [true, true, true, false, false, false, false],
     );
   });
 
@@ -458,28 +421,25 @@ describe('the pack’s package (card pack-01)', () => {
     );
   });
 
-  it('F-9002 AC-11, F-9901 AC-7, AC-13: the installation says what the pack installs, that two packs are unsupported and the family stands down, that a missing member is skipped, and that uninstalling removes the members; the readme says there is no telemetry', () => {
+  it('F-9002 AC-11, F-9901 AC-7, AC-13: the installation says what the pack installs, that running the family’s extensions next to another publisher’s with the same identifiers is unsupported, that Dev Containers, Remote - SSH and Remote Explorer step aside for another publisher’s extension of the same name, that an extension pack or extension listing another publisher’s Remote Development extensions installs those and not the family’s, that a missing member is skipped, and that uninstalling removes the members; the readme says there is no telemetry and names no other publisher', () => {
     const installation = sectionOf('Installation');
     deepStrictEqual(
       [
         flat(installation).includes('Dev Containers and Remote - SSH'),
         flat(installation).includes(
-          'Install one Remote Development pack, not two.',
+          "Running Dev Containers, Remote - SSH, Remote Explorer or Remote - SSH: Editing Configuration Files next to another publisher's extensions with the same identifiers isn't supported. Dev Containers, Remote - SSH and Remote Explorer step aside, staying inactive with one warning each, when another publisher's extension of the same name is enabled; an extension of another name is not detected.",
         ),
-        flat(installation).includes('unsupported'),
         flat(installation).includes(
-          "this family's extensions stand down next to extensions with those identifiers",
+          "An extension pack or an extension that lists another publisher's Remote Development extensions installs those, not this family's. Install this pack directly.",
         ),
         flat(installation).includes('installs without it and says nothing'),
         flat(installation).includes('uninstalls the members it installed'),
         sectionOf('Telemetry').includes(
           'Neither this pack nor its members collect or send telemetry.',
         ),
-        flat(readme()).includes(
-          "so a pack that lists another publisher's extension ids installs those",
-        ),
+        /ms-vscode-remote|Microsoft|Visual Studio Code/.test(readme()),
       ],
-      [true, true, true, true, true, true, true, true],
+      [true, true, true, true, true, true, false],
     );
   });
 

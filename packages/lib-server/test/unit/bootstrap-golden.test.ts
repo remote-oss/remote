@@ -1,4 +1,4 @@
-import {strictEqual} from 'node:assert';
+import {deepStrictEqual, strictEqual} from 'node:assert';
 import {readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import type {Interpreter} from 'lib-host';
@@ -30,6 +30,7 @@ const SINGLE_SCRIPT_STEPS = [
   'kill',
   'uninstall',
   'cleanup',
+  'heldServer',
 ] as const;
 
 const STEPWISE_ACTIONS = ['prepare', 'unpack', 'activate'] as const;
@@ -112,6 +113,35 @@ describe('the POSIX bootstrap script, as rendered', () => {
       );
     }
   }
+});
+
+describe('the processes the POSIX bootstrap scripts leave running', () => {
+  it('#3776: every line that leaves a process running closes descriptor 3, the shell’s own standard error, so it never holds a kubectl exec session open', () => {
+    const unclosed: string[] = [];
+    for (const [label, parameters] of PARAMETER_SETS) {
+      const requests: Array<[string, BootstrapRequest]> = [
+        ...SINGLE_SCRIPT_STEPS.map((step): [string, BootstrapRequest] => [
+          step,
+          {installMode: 'singleScript', step},
+        ]),
+        ...STEPWISE_ACTIONS.map((step): [string, BootstrapRequest] => [
+          `stepwise-${step}`,
+          {installMode: 'stepwise', step},
+        ]),
+      ];
+      for (const [name, request] of requests) {
+        const lines = scriptFor(request, 'posixShell', parameters()).split(
+          '\n',
+        );
+        for (const line of lines) {
+          if (/[^&]&\s*$/.test(line) && !line.includes('3>&-')) {
+            unclosed.push(`${label}-${name}: ${line.trim()}`);
+          }
+        }
+      }
+    }
+    deepStrictEqual(unclosed, []);
+  });
 });
 
 describe('the PowerShell bootstrap script, as rendered', () => {

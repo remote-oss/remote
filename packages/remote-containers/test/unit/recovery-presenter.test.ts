@@ -16,6 +16,7 @@ import {
   requirementsNotMet,
 } from '../../src/connect/failures.ts';
 import {inertRecoveryPorts} from './inert-recovery-ports.ts';
+import type {ErrorButton} from '../../src/surfaces/choose.ts';
 import {
   CONTAINERS_DOCUMENTATION,
   CONTAINERS_REQUIREMENTS,
@@ -564,9 +565,33 @@ describe('the failure presenter C8 (card containers-11)', () => {
       [
         'handled',
         [
-          "showError |remote-oss.remote-containers has no built-in VS Code Server download location for VSCodium. Set remote.serverDownloadBaseUrl to a URL template for this editor's own server builds.|Open Setting,Cancel",
+          "showError |remote-oss.remote-containers has no built-in VS Code Server download location for VSCodium. Set remote.serverDownloadBaseUrl to a URL template for this editor's own server builds.|Open Setting,Cancel (close)",
           'openSetting remote.serverDownloadBaseUrl',
         ],
+      ],
+    );
+  });
+
+  it("contracts §3.11: noServerSource's Cancel is the close affordance, so the editor adds no second Cancel", async () => {
+    let buttons: readonly ErrorButton[] = [];
+    const presenter = recoveryPresenterOf(
+      inertRecoveryPorts({
+        showError: (message, detail, given) => {
+          buttons = given;
+          return Promise.resolve('Cancel');
+        },
+      }),
+      () => TARGET,
+      () => undefined,
+      template => template,
+      () => false,
+    );
+    const outcome = await presenter.present(noServerSource('VSCodium'));
+    deepStrictEqual(
+      [outcome, buttons],
+      [
+        'handled',
+        [{title: 'Open Setting'}, {title: 'Cancel', isCloseAffordance: true}],
       ],
     );
   });
@@ -693,7 +718,7 @@ describe('the failure presenter C8 (card containers-11)', () => {
   });
 
   describe('a clone in a volume (card containers-151)', () => {
-    it('F-0701 7.E2, AC-33: the dialog offers Close Remote in Edit Locally’s place, and Close Remote closes the remote', async () => {
+    it('F-0701 7.E2, AC-10, AC-33: the dialog offers Close Remote and the recovery container in Edit Locally’s place, in the order the editor shows as Close Remote, then the recovery container, and Close Remote closes the remote', async () => {
       const scene = await present(cloneFailed('fatal: no'), {
         target: undefined,
         volume: true,
@@ -703,7 +728,7 @@ describe('the failure presenter C8 (card containers-11)', () => {
         [scene.calls, scene.outcome],
         [
           [
-            'showError |Git clone failed. fatal: no|Retry,Close Remote,Edit devcontainer.json in Recovery Container,More Actions... (close)',
+            'showError |Git clone failed. fatal: no|Retry,Edit devcontainer.json in Recovery Container,Close Remote,More Actions... (close)',
             'closeRemote',
           ],
           'handled',

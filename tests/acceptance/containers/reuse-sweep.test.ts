@@ -4,6 +4,8 @@ import path from 'node:path';
 import {
   closeWindow,
   connectedToContainer,
+  containersLog,
+  containersLogSince,
   devContainerFolder,
   devContainersOf,
   reopenInContainer,
@@ -267,16 +269,28 @@ async function unpausedAll(folder: string): Promise<void> {
 describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', function () {
   this.timeout(900_000);
 
-  it('F-0409 AC-24 (c70-duplicates): of two containers with the same labels the newer one is started and used, both when both are exited and when the older one runs; the other is left as it was', async () => {
+  it('F-0409 AC-24 (c70-duplicates): of two containers with the same labels the newer one is started and used, when both are exited, when the older one runs and when the older one is paused; the other is left as it was, and the container the extension chose is the one the CLI used', async () => {
+    // The newer one wins whatever the older one's run state (BR-3), so a paused older one is no paused error.
     const outcomes: unknown[] = [];
-    for (const olderRunning of [false, true]) {
-      const base = `c70-dup-${olderRunning ? 'running' : 'exited'}`;
-      const folder = devContainerFolder(base, {name: 'Duplicates'});
+    for (const olderState of ['exited', 'running', 'paused'] as const) {
+      const base = `c70-dup-${olderState}`;
+      const folder = devContainerFolder(base, {
+        name: 'Duplicates',
+        shutdownAction: 'none',
+      });
       try {
-        const older = await labelled(folder, `${base}-older`, olderRunning);
+        const older = await labelled(
+          folder,
+          `${base}-older`,
+          olderState !== 'exited',
+        );
+        if (olderState === 'paused') {
+          await docker('pause', older);
+        }
         await new Promise(resolve => setTimeout(resolve, 1500));
         const newer = await labelled(folder, `${base}-newer`, false);
         const olderStarted = await startedAtOf(older);
+        const mark = containersLog().length;
         const name = await openFolderWindow(folder);
         await reopenInContainer(name);
         outcomes.push({
@@ -284,26 +298,26 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
           older: await stateOf(older),
           olderUntouched: (await startedAtOf(older)) === olderStarted,
           title: await windowTitle(name),
+          otherChosen: containersLogSince(mark).filter(line =>
+            / where \S+ was chosen$/u.test(line),
+          ),
         });
         await closeWindow(name);
       } finally {
+        await unpaused(runScopedName(`${base}-older`));
         await removeContainers(folder);
       }
     }
-    deepStrictEqual(outcomes, [
-      {
+    deepStrictEqual(
+      outcomes,
+      (['exited', 'running', 'paused'] as const).map(olderState => ({
         newer: 'running',
-        older: 'exited',
+        older: olderState,
         olderUntouched: true,
-        title: '[c70-dup-exited [Dev Container: Duplicates]]',
-      },
-      {
-        newer: 'running',
-        older: 'running',
-        olderUntouched: true,
-        title: '[c70-dup-running [Dev Container: Duplicates]]',
-      },
-    ]);
+        title: `[c70-dup-${olderState} [Dev Container: Duplicates]]`,
+        otherChosen: [],
+      })),
+    );
   });
 
   it('F-0409 AC-39 (c70-no-docker): with Docker unreachable and the folder’s container exited, connecting shows F-0202’s dialog with Show Log primary, creates no container and leaves the existing one exited', async () => {
@@ -346,7 +360,10 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
     }
   });
   it('F-0409 AC-36 (c70-paused-settles): a paused container after a Reopen in a profile that connected the folder shows F-0410’s dialog under the named title and Opening Remote..., and More Actions... then Escape leaves Disconnected from Dev Container: <name>, the title unchanged and the container paused', async () => {
-    const folder = devContainerFolder('c70-paused', {name: 'Paused'});
+    const folder = devContainerFolder('c70-paused', {
+      name: 'Paused',
+      shutdownAction: 'none',
+    });
     let container: string | undefined;
     try {
       const first = await openFolderWindow(folder);
@@ -388,7 +405,7 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
     }
   });
 
-  it('F-0409 AC-11 (c70-countdown-reload): Reload Window on the countdown dialog of a paused container shows F-0410’s dialog under the same title, and More Actions... then Escape leaves Disconnected from Dev Container: <name> with the container still paused', async () => {
+  it('F-0409 AC-11 (c70-countdown-reload): Reload Window on the countdown dialog of a paused container shows F-0410’s dialog under the same title, and More Actions... then Escape leaves Disconnected from Dev Container: <name> with the container still paused, and still paused 15 s later', async () => {
     const {name, containerId, folder} = await connectedWindow('c70-countdown');
     try {
       await docker('pause', containerId);
@@ -410,8 +427,10 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
         title: await windowTitle(name),
       };
       const settled = await settledByEscape(name);
+      const state = await stateOf(containerId);
+      await new Promise(resolve => setTimeout(resolve, 15_000));
       deepStrictEqual(
-        {shown, settled, state: await stateOf(containerId)},
+        {shown, settled, state, later: await stateOf(containerId)},
         {
           shown: {
             countdown: true,
@@ -420,6 +439,7 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
           },
           settled: 'Disconnected from Dev Container: c70-countdown',
           state: 'paused',
+          later: 'paused',
         },
       );
       await closeWindow(name);
@@ -429,8 +449,11 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
     }
   });
 
-  it('F-0409 AC-13 (c70-paused-unknown): a paused container of a folder this profile never connected gives the same dialog, and More Actions... then Escape leaves the window with the unnamed title and indicator, no Dev Containers terminal and no notification', async () => {
-    const folder = devContainerFolder('c70-unknown', {name: 'Unknown'});
+  it('F-0409 AC-13 (c70-paused-unknown): a paused container of a folder this profile never connected gives the same dialog, and More Actions... then Escape leaves the window with the unnamed title and indicator, no Dev Containers terminal and no notification, and the container paused, then and 15 s later', async () => {
+    const folder = devContainerFolder('c70-unknown', {
+      name: 'Unknown',
+      shutdownAction: 'none',
+    });
     try {
       const container = await labelled(folder, 'c70-unknown', true);
       await docker('pause', container);
@@ -438,6 +461,8 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
       await reopenStarted(name);
       const dialog = await waitForDialog(name, DIALOG_MILLISECONDS);
       const settled = await settledByEscape(name);
+      const state = await stateOf(container);
+      await new Promise(resolve => setTimeout(resolve, 15_000));
       deepStrictEqual(
         {
           dialog: [dialog.message, dialog.details, [...dialog.buttons].sort()],
@@ -445,6 +470,8 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
           title: await windowTitle(name),
           terminals: await terminalNames(name),
           notifications: await notifications(name),
+          state,
+          later: await stateOf(container),
         },
         {
           dialog: ['', S034, RECOVERY_BUTTONS],
@@ -452,6 +479,8 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
           title: '[c70-unknown [Dev Container]]',
           terminals: [],
           notifications: [],
+          state: 'paused',
+          later: 'paused',
         },
       );
       await closeWindow(name);
@@ -493,6 +522,9 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
       );
       await closeWindow(name);
     } finally {
+      // The folder dialog the empty window's command opened stays open when the row stops before it answers it, and its
+      // command waits on it for as long as the window lives.
+      await pressEscape('local').catch(() => undefined);
       await removeContainers(folder);
     }
   });

@@ -3,6 +3,11 @@ import {execFile} from 'node:child_process';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {openFolderWindow} from '../windows/folder-windows.ts';
+import {editorFolderOf} from '../windows/editor-folder.ts';
+import {
+  engineMountSourceOf,
+  ioPerformanceRows,
+} from '../windows/platform-forms.ts';
 import {
   closeWindow,
   containersLog,
@@ -81,10 +86,10 @@ describe('the Details (Containers) view (card containers-33)', function () {
       [
         [
           '1 Attributes: ',
-          `2 Workspace: ${folder}`,
+          `2 Workspace: ${editorFolderOf(folder)}`,
           `2 Name: ${containerName.trim()}`,
           `2 Image: ${variable('HARNESS_DEVCONTAINER_IMAGE')}`,
-          `2 Configuration: ${path.join(folder, '.devcontainer', 'devcontainer.json')}`,
+          `2 Configuration: ${editorFolderOf(path.join(folder, '.devcontainer', 'devcontainer.json'))}`,
           '1 Mounts: ',
         ],
         [
@@ -92,8 +97,9 @@ describe('the Details (Containers) view (card containers-33)', function () {
           '1 Mounts: ',
           '2 Volume mount: ',
           '2 Bind mount: ',
-          `3 Source: ${folder}`,
+          `3 Source: ${engineMountSourceOf(folder)}`,
           `3 Destination: /workspaces/${title}`,
+          ...ioPerformanceRows(),
         ],
         mounts,
         [],

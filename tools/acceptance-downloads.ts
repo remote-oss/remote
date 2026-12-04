@@ -31,6 +31,10 @@ import {
   servedControlFolder,
   servedTemplatesFolder,
 } from './acceptance-templates.ts';
+import {
+  STAND_IN_CLI_NAME,
+  STAND_IN_CLI_SCRIPT,
+} from './acceptance-cli-editor.ts';
 import {type CommandRunner, checked} from './command-runner.ts';
 
 /**
@@ -200,7 +204,7 @@ export type Download = (address: string) => Promise<Uint8Array>;
  * The pinned file `file`: kept when its bytes match `expected`, else downloaded from `address`, checked and written.
  * Throws `mismatch` when the download does not match either.
  */
-async function pinnedFileOf(
+export async function pinnedFileOf(
   file: string,
   address: string,
   expected: string,
@@ -637,8 +641,7 @@ function answerArchive(
   held: Set<Socket>,
 ): void {
   if (archiveFile === undefined) {
-    response.writeHead(404, {'Content-Length': 0});
-    response.end();
+    answerMissing(response);
     return;
   }
   const body = readFileSync(archiveFile);
@@ -662,9 +665,20 @@ function answerArchive(
       sendSlowly(response, body);
       return;
     default:
-      response.writeHead(200, {'Content-Length': body.length});
-      response.end(body);
+      answerWhole(response, body);
   }
+}
+
+/** An empty 404. */
+function answerMissing(response: ServerResponse): void {
+  response.writeHead(404, {'Content-Length': 0});
+  response.end();
+}
+
+/** `body` whole, with its length. */
+function answerWhole(response: ServerResponse, body: Buffer): void {
+  response.writeHead(200, {'Content-Length': body.length});
+  response.end(body);
 }
 
 /**
@@ -832,16 +846,89 @@ function close(server: Server): Promise<void> {
   });
 }
 
+/** Appends one line for `request` to `logFile`: the time, the method, the path and the user agent. */
+function logRequest(logFile: string, request: IncomingMessage): void {
+  appendFileSync(
+    logFile,
+    `${new Date().toISOString()} ${String(request.method)} ${String(request.url)} ${request.headers['user-agent'] ?? ''}\n`,
+  );
+}
+
+/** A stand-in host that serves fixed archives at fixed paths, over HTTP on one address, and answers nothing else. */
+export interface PinnedHostOptions {
+  /** The addresses it listens on, each with the same port. */
+  addresses: readonly string[];
+  /** The port it listens on; 0 for any free one, which the first address takes and the others share. */
+  port: number;
+  /** Each archive file by the exact path a request names it at; any other path, or a method but GET or HEAD, gets 404. */
+  archives: Readonly<Record<string, string>>;
+  /** One line per request is appended here. */
+  logFile: string;
+}
+
+/** A running pinned host. */
+export interface PinnedHost {
+  port: number;
+  /** Closes its connections and its servers. */
+  stop(): Promise<void>;
+}
+
+/** The archive a pinned host answers `request` with: the one its path names exactly, for GET or HEAD only. */
+function pinnedArchiveOf(
+  request: IncomingMessage,
+  archives: Readonly<Record<string, string>>,
+): string | undefined {
+  const requested = String(request.url).split('?')[0] ?? '';
+  return (request.method === 'GET' || request.method === 'HEAD') &&
+    Object.hasOwn(archives, requested)
+    ? archives[requested]
+    : undefined;
+}
+
+/**
+ * Starts a pinned host on every address of `options`: each archive whole at its own path, and 404 for anything else. It
+ * never fetches anything: what it serves is on this machine before it starts. An address it cannot listen on fails the
+ * start and leaves nothing listening.
+ */
+export async function startPinnedHost(
+  options: PinnedHostOptions,
+): Promise<PinnedHost> {
+  function handle(request: IncomingMessage, response: ServerResponse): void {
+    logRequest(options.logFile, request);
+    const archiveFile = pinnedArchiveOf(request, options.archives);
+    if (archiveFile === undefined) {
+      answerMissing(response);
+    } else {
+      answerWhole(response, readFileSync(archiveFile));
+    }
+  }
+  const servers: Server[] = [];
+  let port = options.port;
+  try {
+    for (const address of options.addresses) {
+      const server = createHttpServer(handle);
+      servers.push(server);
+      port = await listen(server, address, port);
+    }
+  } catch (caught) {
+    await Promise.all(servers.map(close));
+    throw caught;
+  }
+  return {
+    port,
+    stop: async () => {
+      await Promise.all(servers.map(close));
+    },
+  };
+}
+
 /** Starts the download host on every address of `options`, with one HTTP and one HTTPS port shared by them. */
 export async function startDownloadHost(
   options: DownloadHostOptions,
 ): Promise<DownloadHost> {
   const held = new Set<Socket>();
   function handle(request: IncomingMessage, response: ServerResponse): void {
-    appendFileSync(
-      options.logFile,
-      `${new Date().toISOString()} ${String(request.method)} ${String(request.url)} ${request.headers['user-agent'] ?? ''}\n`,
-    );
+    logRequest(options.logFile, request);
     if (request.url === DROP_HUNG_PATH) {
       for (const socket of held) {
         socket.destroy();
@@ -934,9 +1021,36 @@ function packFeatureTarball(
 }
 
 /**
+ * The stand-in archive of the editor's CLI for `platform`, made by the run in `runFolder` for a launch whose case only
+ * needs the client to fetch it and the host to receive it: a gzipped tar of one script that does nothing, with no pin and
+ * no token. It is not a CLI, so a step that runs it fails; the file is its path.
+ */
+export function standInCliArchiveOf(
+  command: CommandRunner,
+  runFolder: string,
+  platform: string,
+): string {
+  const folder = path.join(runFolder, 'downloads', 'cli-stand-in', platform);
+  mkdirSync(folder, {recursive: true});
+  writeFileSync(path.join(folder, STAND_IN_CLI_NAME), STAND_IN_CLI_SCRIPT, {
+    mode: 0o755,
+  });
+  const archive = path.join(folder, `cli-${platform}.tar.gz`);
+  checked(command, 'tar', ['-czf', archive, '-C', folder, STAND_IN_CLI_NAME]);
+  return archive;
+}
+
+/** `file` with forward slashes, as the variables carry a path on every client, Windows included. */
+export function forwardSlashes(file: string): string {
+  return file.replaceAll('\\', '/');
+}
+
+/**
  * The harness variables of a download host: its bases as the harness host and as the editor reach it, its log, the
  * certificate file the CLI of a launch can trust, and the address of the fixture Feature's tarball on the runner's own
- * `localhost`.
+ * `localhost`. With `distroAddress`, the Windows side's address a WSL 2 distro reaches the host at, its HTTP base. There is no
+ * HTTPS base: the run's certificate holds DNS names and no IP address, so a client in the distro would refuse it. A row in a WSL 1 distro uses `HARNESS_DOWNLOADS_LOCAL` (the loopback, over HTTP) instead, since WSL 1
+ * shares Windows' network stack.
  */
 export function downloadVariables(
   host: Pick<DownloadHost, 'httpPort' | 'httpsPort'>,
@@ -947,8 +1061,14 @@ export function downloadVariables(
     platform: string;
     release: Pick<ServerRelease, 'tagName' | 'commit'>;
   },
+  distroAddress?: string,
 ): Record<string, string> {
   return {
+    ...(distroAddress === undefined
+      ? {}
+      : {
+          HARNESS_DOWNLOADS_DISTRO_BASE: `http://${distroAddress}:${String(host.httpPort)}`,
+        }),
     ...(earlier === undefined
       ? {}
       : {
@@ -1021,6 +1141,8 @@ export interface ClientReach {
   listen: string[];
   /** The value `--add-host` gives the download host's names inside a container. */
   containerAddress: string;
+  /** The Windows side's address a WSL 2 distro reaches the host at, with the engine in that distro. */
+  distroAddress?: string;
 }
 
 /** The harness host's own base image, by its digest, where the name lima gives the client is resolved. */
@@ -1030,12 +1152,22 @@ const LIMA_LOOKUP_IMAGE =
 /** An IPv4 address, as a lookup or a route prints it. */
 const IPV4_ADDRESS = /^\d{1,3}(?:\.\d{1,3}){3}$/u;
 
+/** The `docker info` format of the engine's operating system, which Docker Desktop's engine gives as its own name. */
+export const ENGINE_SYSTEM_FORMAT = '{{.OperatingSystem}}';
+
+/** Whether the client's engine is Docker Desktop's, by the operating system it reports; an engine that doesn't answer isn't. */
+function isDockerDesktop(command: CommandRunner): boolean {
+  const info = command('docker', ['info', '--format', ENGINE_SYSTEM_FORMAT]);
+  return info.status === 0 && info.stdout.trim() === 'Docker Desktop';
+}
+
 /**
  * How the download host and the engine's containers reach each other on the client's `platform`.
  * On Linux the engine runs on the client, so the host also listens on Docker's bridge gateway, which `host-gateway`
  * names. With colima on macOS the engine is in a lima VM, which names the client `host.lima.internal` and forwards it to
- * the client's loopback. With the engine in WSL2 on Windows, the distro's default route goes to the Windows side's WSL
- * adapter, so the host also listens there.
+ * the client's loopback. Docker Desktop's engine on Windows forwards `host-gateway` to the client's loopback, as on
+ * Linux but with nothing else to listen on. With the engine in a WSL2 distro of its own, the distro's default route goes
+ * to the Windows side's WSL adapter, so the host also listens there.
  */
 export function clientReachOf(
   platform: NodeJS.Platform,
@@ -1059,6 +1191,9 @@ export function clientReachOf(
     return {listen: ['127.0.0.1'], containerAddress: address};
   }
   if (platform === 'win32') {
+    if (isDockerDesktop(command)) {
+      return {listen: ['127.0.0.1'], containerAddress: 'host-gateway'};
+    }
     const route = checked(command, 'wsl.exe', [
       '-e',
       'ip',
@@ -1073,7 +1208,11 @@ export function clientReachOf(
         `the WSL distro has no IPv4 default route to the Windows host (got ${JSON.stringify(route.trim())})`,
       );
     }
-    return {listen: ['127.0.0.1', gateway], containerAddress: gateway};
+    return {
+      listen: ['127.0.0.1', gateway],
+      containerAddress: gateway,
+      distroAddress: gateway,
+    };
   }
   return {
     listen: ['127.0.0.1', bridgeGateway(command)],
@@ -1094,7 +1233,8 @@ export interface RunDownloads {
  * architecture from the cache under `root`, the run's certificate, and the two ports on the client addresses
  * `clientReachOf` gives for `clientPlatform`. With `earlier`, the archives of that release too, served under `/earlier/<platform>/`; with
  * `cliSource`, the editor CLI's archives its pins name for those platforms, fetched with its own download and served under
- * `/cli/<platform>/`.
+ * `/cli/<platform>/`; with `cliStandIn`, a stand-in archive of the CLI (`standInCliArchiveOf`) there for each platform
+ * the pins give none.
  */
 export async function startRunDownloads(
   command: CommandRunner,
@@ -1109,6 +1249,7 @@ export async function startRunDownloads(
     download: Download;
   },
   clientPlatform: NodeJS.Platform = process.platform,
+  cliStandIn = false,
 ): Promise<RunDownloads> {
   const platforms = servedPlatforms(architecture);
   const archiveFiles: Record<string, string> = {};
@@ -1144,6 +1285,12 @@ export async function startRunDownloads(
           );
     if (cliFile !== undefined) {
       cliArchiveFiles[platform] = cliFile;
+    } else if (cliStandIn) {
+      cliArchiveFiles[platform] = standInCliArchiveOf(
+        command,
+        runFolder,
+        platform,
+      );
     }
   }
   for (const file of removeStaleClientArchives(
@@ -1177,12 +1324,13 @@ export async function startRunDownloads(
   return {
     variables: downloadVariables(
       host,
-      logFile,
-      tlsLogFile,
-      certificate.certificateFile,
+      forwardSlashes(logFile),
+      forwardSlashes(tlsLogFile),
+      forwardSlashes(certificate.certificateFile),
       earlier === undefined
         ? undefined
         : {platform: platforms[0], release: earlier},
+      reach.distroAddress,
     ),
     containerAddress: reach.containerAddress,
     stop: () => host.stop(),

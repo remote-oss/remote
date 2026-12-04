@@ -18,6 +18,7 @@ import path from 'node:path';
 import {promisify} from 'node:util';
 import {SECOND_ENGINE_IMAGE} from '../../../tools/acceptance-second-engine.ts';
 import {rowsWhen, VIEW} from './dev-containers-view.ts';
+import {pulledWithRetries, retryablePull} from './image-pull.ts';
 import {
   inWindow,
   restoreUserSettings,
@@ -70,9 +71,66 @@ export async function dockerWith(
   return stdout.trim();
 }
 
-/** The output of `docker` run with `parameters` on this machine's own daemon, whatever context the launch has made current. */
-function localDocker(...parameters: string[]): Promise<string> {
-  return dockerWith({}, '--context', 'default', ...parameters);
+/**
+ * The variable that points the `docker` CLI at the run's own engine: the `DOCKER_HOST` the run itself started with, which
+ * is the engine stand-in on a Windows runner, where the CLI's default is Docker Desktop's pipe and nothing listens
+ * there. None where the run has none: on Linux the default is the run's socket.
+ */
+function ownEngineEnvironment(): Record<string, string> {
+  const host = process.env.HARNESS_ENGINE_HOST;
+  return host === undefined || host === '' ? {} : {DOCKER_HOST: host};
+}
+
+/** The output of `docker` run with `parameters` on the run's own engine, whatever context or `DOCKER_HOST` the launch gave its editor. */
+export function ownEngineDocker(...parameters: string[]): Promise<string> {
+  return dockerWith(
+    ownEngineEnvironment(),
+    '--context',
+    'default',
+    ...parameters,
+  );
+}
+
+/** How many times the second engine's image is pulled before its rows fail, and the wait between two tries. */
+const ENGINE_PULL_ATTEMPTS = 3;
+const ENGINE_PULL_PAUSE_MILLISECONDS = 10_000;
+
+/** This process's pull of the second engine's image, made once. */
+let enginePulled: Promise<number> | undefined;
+
+/**
+ * The second engine's image on this machine's own daemon: an image the daemon holds is used as it is, and otherwise it
+ * is pulled by its digest, with three tries when the registry fails in passing, so that a registry's 5xx fails no row
+ * (#2525). A pull that fails is forgotten, so the next row tries again (#2530).
+ */
+function engineImageHeld(): Promise<number> {
+  enginePulled ??= (async () => {
+    try {
+      return await ownEngineDocker(
+        'image',
+        'inspect',
+        SECOND_ENGINE_IMAGE,
+      ).then(
+        () => 0,
+        () =>
+          pulledWithRetries(
+            async () => {
+              await ownEngineDocker('pull', '--quiet', SECOND_ENGINE_IMAGE);
+            },
+            ENGINE_PULL_ATTEMPTS,
+            () =>
+              new Promise(resolve =>
+                setTimeout(resolve, ENGINE_PULL_PAUSE_MILLISECONDS),
+              ),
+            retryablePull,
+          ),
+      );
+    } catch (error) {
+      enginePulled = undefined;
+      throw error;
+    }
+  })();
+  return enginePulled;
 }
 
 /** A second Docker daemon of the run, in a container of its own, and the one container only it holds. */
@@ -113,9 +171,14 @@ async function holdMarker(
   const target = Object.entries(client)
     .map(([key, value]) => `${key}='${value}'`)
     .join(' ');
+  // The image is in the run's own engine: where the run has a DOCKER_HOST that is the one to read it from, and where it
+  // has none the launch's own must not be.
+  const ownHost = ownEngineEnvironment().DOCKER_HOST;
+  const source =
+    ownHost === undefined ? '-u DOCKER_HOST' : `DOCKER_HOST='${ownHost}'`;
   await execFileAsync('sh', [
     '-c',
-    `env -u DOCKER_HOST -u DOCKER_CONTEXT docker save '${image}' | env ${target} docker load >/dev/null`,
+    `env -u DOCKER_CONTEXT ${source} docker save '${image}' | env ${target} docker load >/dev/null`,
   ]);
   await dockerWith(client, 'tag', image, `${marker}:only`);
   await dockerWith(
@@ -149,7 +212,8 @@ export async function secondEngine(
   const name = runScopedName(`c133-${kind}`);
   const marker = runScopedName(`c133${kind}only`);
   const port = withTls ? '2376' : '2375';
-  await localDocker(
+  await engineImageHeld();
+  await ownEngineDocker(
     'run',
     '-d',
     '--rm',
@@ -165,7 +229,7 @@ export async function secondEngine(
     SECOND_ENGINE_IMAGE,
   );
   const hostPort =
-    ((await localDocker('port', name, `${port}/tcp`)).split('\n')[0] ?? '')
+    ((await ownEngineDocker('port', name, `${port}/tcp`)).split('\n')[0] ?? '')
       .split(':')
       .pop() ?? '';
   const certificates = withTls
@@ -173,7 +237,7 @@ export async function secondEngine(
     : undefined;
   const engine = {address: `tcp://127.0.0.1:${hostPort}`, certificates};
   async function stop(): Promise<void> {
-    await localDocker('rm', '-f', name).catch(() => undefined);
+    await ownEngineDocker('rm', '-f', name).catch(() => undefined);
     if (certificates !== undefined) {
       rmSync(certificates, {recursive: true, force: true});
     }
@@ -185,7 +249,11 @@ export async function secondEngine(
         try {
           if (certificates !== undefined) {
             mkdirSync(certificates, {recursive: true});
-            await localDocker('cp', `${name}:/certs/client/.`, certificates);
+            await ownEngineDocker(
+              'cp',
+              `${name}:/certs/client/.`,
+              certificates,
+            );
           }
           await dockerWith(clientOf(engine), 'info');
           return true;
@@ -383,7 +451,8 @@ export async function sshEngine(
   } = {},
 ): Promise<SshEngine> {
   await writeSshClient();
-  imageBuilt ??= localDocker(
+  await engineImageHeld();
+  imageBuilt ??= ownEngineDocker(
     'build',
     '--quiet',
     '--build-arg',
@@ -401,7 +470,7 @@ export async function sshEngine(
   function keyOf(file: string): string {
     return readFileSync(path.join(runFolder, `${file}.pub`), 'utf8').trim();
   }
-  await localDocker(
+  await ownEngineDocker(
     'run',
     '-d',
     '--rm',
@@ -427,11 +496,11 @@ export async function sshEngine(
     SSH_ENGINE_IMAGE,
   );
   async function stop(): Promise<void> {
-    await localDocker('rm', '-f', name).catch(() => undefined);
+    await ownEngineDocker('rm', '-f', name).catch(() => undefined);
   }
   try {
     const port =
-      ((await localDocker('port', name, '22/tcp')).split('\n')[0] ?? '')
+      ((await ownEngineDocker('port', name, '22/tcp')).split('\n')[0] ?? '')
         .split(':')
         .pop() ?? '';
     /** The `ssh://` address of the daemon for `account`. */
@@ -442,7 +511,7 @@ export async function sshEngine(
     await waitFor(
       `sshd in ${name}`,
       async () => {
-        const key = await localDocker(
+        const key = await ownEngineDocker(
           'exec',
           name,
           'cat',
@@ -507,16 +576,35 @@ export async function refresh(window = 'local'): Promise<void> {
   );
 }
 
-/** Whether the view of window `window`, refreshed, lists a container whose row is labelled with `marker`. */
+/** How long one refresh of the view is given to show its rows before the view is refreshed again. */
+const REFRESH_READ_MILLISECONDS = 3000;
+
+/**
+ * Whether the view of window `window`, refreshed, lists a container whose row is labelled with `marker` within 20 s. The
+ * view is refreshed again every few seconds: a change of a settings file is used at the next refresh after the editor
+ * has taken it, and a refresh sent right after the file was written can come before that, so a single refresh could
+ * leave the view on the old settings for the whole wait (#3441).
+ */
 export async function lists(
   marker: string,
   window = 'local',
 ): Promise<boolean> {
   try {
-    await refresh(window);
-    await rowsWhen(
-      window,
-      rows => rows.some(each => each.label.startsWith(marker)),
+    await waitFor(
+      `the view of window ${window} to list ${marker}`,
+      async () => {
+        await refresh(window);
+        try {
+          await rowsWhen(
+            window,
+            rows => rows.some(each => each.label.startsWith(marker)),
+            REFRESH_READ_MILLISECONDS,
+          );
+          return true;
+        } catch {
+          return false;
+        }
+      },
       20_000,
     );
     return true;

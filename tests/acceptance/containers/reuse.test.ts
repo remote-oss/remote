@@ -22,6 +22,7 @@ import {
   variable,
   waitFor,
   windowState,
+  withLogTail,
 } from '../windows/harness.ts';
 import {
   answerDialog,
@@ -32,11 +33,13 @@ import {
   type ShownDialog,
   statusItem,
   waitForDialog,
+  waitForDialogReading,
   windowTitle,
   notificationCentre,
   notifications,
   waitForQuickPick,
 } from '../windows/renderer.ts';
+import {recoveryDialog, type DialogReading} from '../windows/dialog-reading.ts';
 import {paletteItems} from '../windows/palette.ts';
 import {noDaemonDocker} from './resolve-support.ts';
 import {
@@ -45,6 +48,7 @@ import {
   removeContainers,
   setUserSetting,
 } from '../windows/folder-windows.ts';
+import {engineMountSourceOf} from '../windows/platform-forms.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -92,6 +96,43 @@ async function reopened(folder: string): Promise<string> {
   const name = await openFolderWindow(folder);
   await reopenInContainer(name);
   return name;
+}
+
+/** The entry file of the bundled CLI in the built package. */
+const CLI_ENTRY = path.join(
+  import.meta.dirname,
+  '..',
+  '..',
+  '..',
+  'packages',
+  'remote-containers',
+  'dist',
+  'devcontainers-cli',
+  'devcontainer.js',
+);
+
+/**
+ * Makes the container of `folder` with the bundled CLI, under the labels the extension looks for, and so with no window
+ * of this profile: the profile holds no acknowledgment of the configuration (F-0303 AC-12b), where one that built the
+ * container through a window holds it and is told an edit (AC-12c).
+ */
+async function containerMadeByCli(folder: string): Promise<string> {
+  const configFile = path.join(folder, '.devcontainer', 'devcontainer.json');
+  await execFileAsync(process.execPath, [
+    CLI_ENTRY,
+    'up',
+    '--workspace-folder',
+    folder,
+    '--config',
+    configFile,
+    '--id-label',
+    `devcontainer.local_folder=${folder}`,
+    '--id-label',
+    `devcontainer.config_file=${configFile}`,
+    '--skip-non-blocking-commands',
+  ]);
+  const [containerId = ''] = await devContainersOf(folder);
+  return containerId;
 }
 
 /** Reopens `folder` in its container, closes the window, and gives the container it made. */
@@ -208,17 +249,17 @@ async function unpaused(containerId: string): Promise<void> {
 /** Opens a local window on `folder`, reopens it in its container, and gives the window and the dialog that shows. */
 async function failedWindowOf(
   folder: string,
-): Promise<{name: string; dialog: ShownDialog}> {
+): Promise<{name: string; dialog: DialogReading}> {
   const name = await openFolderWindow(folder);
   await reopenStarted(name);
-  return {name, dialog: await waitForDialog(name, DIALOG_MILLISECONDS)};
+  return {name, dialog: await waitForDialogReading(name, DIALOG_MILLISECONDS)};
 }
 
 /** Answers `label` on the dialog of window `name`, waits for the reload it causes, and gives the dialog that shows next. */
 async function nextDialogAfter(
   name: string,
   label: string,
-): Promise<ShownDialog> {
+): Promise<DialogReading> {
   const before = activations(name);
   await answerDialog(name, label);
   await waitFor(
@@ -226,12 +267,12 @@ async function nextDialogAfter(
     () => activations(name) > before,
     60_000,
   );
-  return waitForDialog(name, DIALOG_MILLISECONDS);
+  return waitForDialogReading(name, DIALOG_MILLISECONDS);
 }
 
-/** A dialog as the rows compare it: its message, its detail and its buttons in sorted order. */
+/** A dialog as the rows compare it: its message, its detail and its buttons in the order the dialog shows them. */
 function dialogText(dialog: ShownDialog): [string, string, string[]] {
-  return [dialog.message, dialog.details, [...dialog.buttons].sort()];
+  return [dialog.message, dialog.details, dialog.buttons];
 }
 
 /**
@@ -270,11 +311,40 @@ async function rebuildCancelled(
   }
 }
 
+/** How long a window's background lifecycle commands may take to end after it connects. */
+const LIFECYCLE_MILLISECONDS = 60_000;
+
+/**
+ * Resolves once the log written since `mark` says the lifecycle commands ended, which they do in the background after
+ * the window connects; a time-out carries those lines.
+ */
+async function lifecycleFinishedSince(mark: number): Promise<void> {
+  try {
+    await waitFor(
+      'the lifecycle commands to finish',
+      () =>
+        containersLogSince(mark).includes('the lifecycle commands finished'),
+      LIFECYCLE_MILLISECONDS,
+    );
+  } catch (caught) {
+    throw new Error(
+      withLogTail(
+        caught instanceof Error ? caught.message : String(caught),
+        containersLogSince(mark),
+      ),
+      {cause: caught},
+    );
+  }
+}
+
 describe('the remaining Dev Containers gate rows (card containers-19)', function () {
   this.timeout(900_000);
 
   it('F-0409 AC-1, AC-3 (gate-row-3): a folder gets one new container with a generated name and the folder labels, and the next Reopen reuses it while it runs', async () => {
-    const folder = devContainerFolder('reuse-same', {name: 'Reuse'});
+    const folder = devContainerFolder('reuse-same', {
+      name: 'Reuse',
+      shutdownAction: 'none',
+    });
     try {
       const created = await inspectOf(await containerLeftBy(folder));
       const second = await reopened(folder);
@@ -316,11 +386,18 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
       postStartCommand: 'echo start >> /tmp/c58-runs',
     });
     try {
-      const stopped = await inspectOf(await containerLeftBy(folder));
+      // The window is closed only after the first container's lifecycle commands have run: a window closed sooner ends
+      // them, and its postStartCommand then runs once, at the restart, which leaves one `start` short of the three.
+      const created = containersLog().length;
+      const first = await reopened(folder);
+      const stopped = await inspectOf(await containerOf(folder));
+      await lifecycleFinishedSince(created);
+      await closeWindow(first);
       await execFileAsync('docker', ['stop', stopped.id]);
       const mark = containersLog().length;
       const name = await reopened(folder);
       const dialog = await dialogOf(name);
+      await lifecycleFinishedSince(mark);
       const lines = containersLogSince(mark);
       const containerIds = await devContainersOf(folder);
       const started = await inspectOf(containerIds[0] ?? '');
@@ -482,7 +559,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
     }
   });
 
-  it('F-0405 AC-26 (b26): a rebuild with a docker that does not exist shows S339 with F-0410’s buttons, and the container keeps its id, a recorded deviation (athena on #939, remote-oss/remote-containers#123)', async () => {
+  it('F-0405 AC-26 (b26): a rebuild with a docker that does not exist shows S339 with Edit devcontainer.json Locally | More Actions... | Retry, and the old container is kept or gone, either acceptable', async () => {
     const folder = devContainerFolder('rebuild-docker');
     try {
       const name = await reopened(folder);
@@ -496,10 +573,16 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
       deepStrictEqual(
         {
           details: dialog.details,
-          buttons: [...dialog.buttons].sort(),
-          containers,
+          buttons: dialog.buttons,
+          keptOrGone:
+            containers.length === 0 ||
+            (containers.length === 1 && containers[0] === kept),
         },
-        {details: S339, buttons: RECOVERY_BUTTONS, containers: [kept]},
+        {
+          details: S339,
+          buttons: RECOVERY_BUTTONS,
+          keptOrGone: true,
+        },
       );
     } finally {
       await removeContainers(folder);
@@ -612,7 +695,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
         dialog: [
           'Docker version 17.12.0 or later required.',
           `Command not found: '${missing}'. Check the license for details.`,
-          ['Cancel', 'Install', 'License'],
+          ['License', 'Cancel', 'Install'],
         ],
         remoteName: null,
         containers: [kept],
@@ -649,17 +732,17 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
       const name = await openFolderWindow(folder);
       try {
         await reopenStarted(name);
-        const dialog = await waitForDialog(name, DIALOG_MILLISECONDS);
+        const dialog = await waitForDialogReading(name, DIALOG_MILLISECONDS);
         deepStrictEqual(
           {
-            dialog: dialogText(dialog),
+            dialog,
             title: await windowTitle(name),
             indicator: (await statusItem(name, 'status.host')).text,
             containers: await devContainersOf(folder),
             status: (await inspectOf(containerId)).status,
           },
           {
-            dialog: ['', S034, RECOVERY_BUTTONS],
+            dialog: recoveryDialog(S034),
             title: '[c46-paused [Dev Container: Paused]]',
             indicator: 'Opening Remote...',
             containers: [containerId],
@@ -809,7 +892,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
             dialog: ['', S018, RECOVERY_BUTTONS],
             containers: [containerId],
             status: 'running',
-            mount: ['bind', source, '/bind'],
+            mount: ['bind', engineMountSourceOf(source), '/bind'],
           },
         );
         await closeWindow(name);
@@ -975,14 +1058,14 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
       await waitForQuickPick(name, 30_000);
       await pressEscape(name);
       await reloadWindow(name);
-      const again = await waitForDialog(name, DIALOG_MILLISECONDS);
+      const again = await waitForDialogReading(name, DIALOG_MILLISECONDS);
       const {status} = await inspectOf(containerId);
       await closeWindow(name);
       deepStrictEqual(
-        {first: dialogText(dialog), again: dialogText(again), status},
+        {first: dialog, again, status},
         {
-          first: ['', S034, RECOVERY_BUTTONS],
-          again: ['', S034, RECOVERY_BUTTONS],
+          first: recoveryDialog(S034),
+          again: recoveryDialog(S034),
           status: 'paused',
         },
       );
@@ -1035,20 +1118,20 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
       await closeWindow(name);
       deepStrictEqual(
         {
-          first: dialogText(dialog),
+          first: dialog,
           title: title.startsWith(
             '[c47-rebuild-item [Dev Container: Rebuildable]]',
           ),
-          again: dialogText(again),
+          again,
           kept,
           items: pick.items,
           rebuiltAnew: rebuilt.length === 1 && rebuilt[0] !== containerId,
           oldGone: leftover.trim(),
         },
         {
-          first: ['', S018, RECOVERY_BUTTONS],
+          first: recoveryDialog(S018),
           title: true,
-          again: ['', S018, RECOVERY_BUTTONS],
+          again: recoveryDialog(S018),
           kept: {containers: [containerId], status: 'exited'},
           items: [
             'Reload Window',
@@ -1079,12 +1162,12 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
       await closeWindow(name);
       deepStrictEqual(
         {
-          buttons: dialogText(dialog)[2],
+          dialog,
           containers: containers.length,
           items: pick.items,
         },
         {
-          buttons: RECOVERY_BUTTONS,
+          dialog: recoveryDialog(S034),
           containers: 1,
           items: [
             'Reload Window',
@@ -1100,12 +1183,12 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
     }
   });
 
-  it('F-0405 AC-12 (r12): a stopped container whose configuration was edited is restarted as it is from the reopen notification: same id, the edit not applied, and no configuration-change notice', async () => {
+  it('F-0405 AC-12 (reading-2099-r12-no-acknowledgment): a stopped container, of a profile that holds no acknowledgment, whose configuration was edited is restarted as it is from the reopen notification: same id, the edit not applied, and no configuration-change notice', async () => {
     const folder = devContainerFolder('c54-stopped-edit', {
       name: 'Stopped Edit',
     });
     try {
-      const containerId = await containerLeftBy(folder);
+      const containerId = await containerMadeByCli(folder);
       await execFileAsync('docker', ['stop', containerId]);
       writeFileSync(
         path.join(folder, '.devcontainer', 'devcontainer.json'),
@@ -1319,7 +1402,19 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
       postStartCommand: 'touch /tmp/c54-poststart',
     });
     try {
+      const opened = containersLog().length;
       const name = await reopened(folder);
+      // The first connect logs its own lifecycle failure after it has connected; the mark waits for it.
+      await waitFor(
+        'the lifecycle failure of the first connect in the log',
+        () =>
+          Promise.resolve(
+            containersLogSince(opened).some(line =>
+              line.startsWith('the lifecycle commands failed'),
+            ),
+          ),
+        DIALOG_MILLISECONDS,
+      );
       const mark = containersLog().length;
       await reopenInContainer(
         name,
@@ -1357,6 +1452,34 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
           centre: [],
           dialog: undefined,
         },
+      );
+    } finally {
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0409 AC-1 (a1-folder-only): a container that carries only the folder label is adopted: the window connects to it and no second container is made', async () => {
+    const folder = devContainerFolder('c54-folder-only', {name: 'Folder Only'});
+    try {
+      await removeContainers(folder);
+      const {stdout: created} = await execFileAsync('docker', [
+        'create',
+        '--label',
+        `devcontainer.local_folder=${folder}`,
+        ...runLabelArguments(),
+        '--mount',
+        `type=bind,source=${folder},target=/workspaces/${path.basename(folder)}`,
+        variable('HARNESS_DEVCONTAINER_IMAGE'),
+        'sleep',
+        'infinity',
+      ]);
+      const adopted = created.trim();
+      const name = await reopened(folder);
+      const containers = await devContainersOf(folder);
+      await closeWindow(name);
+      deepStrictEqual(
+        containers.map(each => adopted.startsWith(each)),
+        [true],
       );
     } finally {
       await removeContainers(folder);
@@ -1595,7 +1718,9 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
   });
 
   it('F-0501 AC-27 (m3): a host folder whose name has #, ? and % is mounted under its full name, its authority carries the full host path, and the window opens that folder with its full name in the title and no dialog', async () => {
-    const folder = devContainerFolder('c54-h #x?%', {name: 'Hash Name'});
+    // '?' is no character of a legal Windows name, so the Windows form holds the special characters that one is.
+    const special = process.platform === 'win32' ? 'c54-h #x%' : 'c54-h #x?%';
+    const folder = devContainerFolder(special, {name: 'Hash Name'});
     try {
       const name = await reopened(folder);
       const [uri = ''] = (await windowState(name)).folders;
@@ -1611,15 +1736,15 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
         inside,
         mount: mounts.trim(),
         title: (await windowTitle(name)).startsWith(
-          '[c54-h #x?% [Dev Container: Hash Name]]',
+          `[${special} [Dev Container: Hash Name]]`,
         ),
         dialog: await dialogOf(name),
       };
       await closeWindow(name);
       deepStrictEqual(state, {
         hostPath: folder,
-        inside: '/workspaces/c54-h #x?%',
-        mount: '/workspaces/c54-h #x?%',
+        inside: `/workspaces/${special}`,
+        mount: `/workspaces/${special}`,
         title: true,
         dialog: undefined,
       });

@@ -44,6 +44,7 @@ describe('D3: the path mapper’s process half', () => {
       '--exec',
       'wslpath',
       '-u',
+      '--',
       'C:\\Users\\me',
     ]);
   });
@@ -83,6 +84,26 @@ describe('D3: the path mapper’s process half', () => {
     deepStrictEqual(mapped.kind, 'notTranslatable');
   });
 
+  it('F-6204 (reading-2348-share-host): a path that is neither a drive path nor on a share is not translatable and starts no process', async () => {
+    const {fake, mapper} = mapperOver({kind: 'exits', status: 0});
+    const mapped = await mapper.toDistro(
+      '\\\\localhost\\C$\\x',
+      'Ubuntu',
+      NEVER,
+    );
+    deepStrictEqual([mapped.kind, fake.started.length], ['notTranslatable', 0]);
+  });
+
+  it('F-6204: a wslpath output that does not start with / is not translatable', async () => {
+    const {mapper} = mapperOver({
+      kind: 'exits',
+      stdout: utf8Output('C:Users\n'),
+      status: 0,
+    });
+    const mapped = await mapper.toDistro('C:\\Users', 'Ubuntu', NEVER);
+    deepStrictEqual(mapped.kind, 'notTranslatable');
+  });
+
   it('cw01 toDistro: a wslpath that fails is not translatable, with its status named', async () => {
     const {mapper} = mapperOver({
       kind: 'exits',
@@ -109,6 +130,131 @@ describe('D3: the path mapper’s process half', () => {
   });
 });
 
+describe('D3: toWindows', () => {
+  async function windowsOf(
+    behaviour: FakeRun,
+    linuxPath = '/home/me',
+    host: 'wsl$' | 'wsl.localhost' = 'wsl.localhost',
+  ) {
+    const {fake, mapper} = mapperOver(behaviour);
+    const result = await mapper.toWindows('Ubuntu', linuxPath, host, NEVER);
+    return {fake, result};
+  }
+
+  it('F-6204: a relative path is not translatable and starts no process', async () => {
+    const {fake, result} = await windowsOf(
+      {kind: 'exits', status: 0},
+      'home/me',
+    );
+    deepStrictEqual([result.kind, fake.started.length], ['notTranslatable', 0]);
+  });
+
+  it('F-6204: wslpath -w is asked in the distro with -- before the path', async () => {
+    const {fake} = await windowsOf({
+      kind: 'exits',
+      stdout: utf8Output('C:\\Users\n'),
+      status: 0,
+    });
+    deepStrictEqual(fake.started[0]?.programArguments, [
+      '-d',
+      'Ubuntu',
+      '--cd',
+      '~',
+      '--exec',
+      'wslpath',
+      '-w',
+      '--',
+      '/home/me',
+    ]);
+  });
+
+  it('F-6204: a drive form is the result as printed', async () => {
+    const {result} = await windowsOf({
+      kind: 'exits',
+      stdout: utf8Output('C:\\Users\\me\n'),
+      status: 0,
+    });
+    deepStrictEqual(result, {kind: 'mapped', windowsPath: 'C:\\Users\\me'});
+  });
+
+  it('F-6203 (reading-2348-share-host): a share form is rebuilt from the call’s inputs, whatever distro, host or folder it names', async () => {
+    const {result} = await windowsOf(
+      {
+        kind: 'exits',
+        stdout: utf8Output('\\\\WSL$\\Other\\elsewhere\n'),
+        status: 0,
+      },
+      '/home/me',
+      'wsl$',
+    );
+    deepStrictEqual(result, {
+      kind: 'mapped',
+      windowsPath: '\\\\wsl$\\Ubuntu\\home\\me',
+    });
+  });
+
+  const dotted = [
+    [
+      'a .. segment is resolved before the path is put on the share',
+      '/home/me/../you',
+      '\\\\wsl.localhost\\Ubuntu\\home\\you',
+    ],
+    [
+      'a . segment and a doubled slash are dropped',
+      '/home/./me//docs',
+      '\\\\wsl.localhost\\Ubuntu\\home\\me\\docs',
+    ],
+    [
+      '.. above the root stays at the root, so no other distro can be named',
+      '/../../Other/x',
+      '\\\\wsl.localhost\\Ubuntu\\Other\\x',
+    ],
+    ['the root alone is the share root', '/..', '\\\\wsl.localhost\\Ubuntu\\'],
+  ] as const;
+  for (const [label, linuxPath, share] of dotted) {
+    it(`#2515: ${label}`, async () => {
+      const {result} = await windowsOf(
+        {
+          kind: 'exits',
+          stdout: utf8Output('\\\\wsl.localhost\\Other\\anything\n'),
+          status: 0,
+        },
+        linuxPath,
+      );
+      deepStrictEqual(result, {kind: 'mapped', windowsPath: share});
+    });
+  }
+
+  const unusable = [
+    ['another UNC host', '\\\\server\\share\n', 0],
+    ['a control character', 'C:\\a\u0007b\n', 0],
+    ['two lines', 'C:\\a\nC:\\b\n', 0],
+    ['no line', '', 0],
+    ['a non-zero status', 'C:\\a\n', 1],
+  ] as const;
+  for (const [label, printed, status] of unusable) {
+    it(`F-6204: ${label} is not translatable`, async () => {
+      const {result} = await windowsOf({
+        kind: 'exits',
+        stdout: utf8Output(printed),
+        status,
+      });
+      deepStrictEqual(result.kind, 'notTranslatable');
+    });
+  }
+
+  it('F-6204: a failure of the runner is passed on', async () => {
+    const {result} = await windowsOf({
+      kind: 'failsToStart',
+      error: {code: 'EMFILE', message: 'too many open files'},
+    });
+    deepStrictEqual(
+      result.kind === 'failed' ? result.failure.kind : result.kind,
+      'spawnFailed',
+    );
+  });
+});
+
 describe('D1: -u appears only on the root install’s path', () => {
   it('cw01 -u: a script, a copy and two path questions give wsl.exe no user option (the -u after --exec is wslpath’s own)', async () => {
     const {fake, runner, mapper} = mapperOver({
@@ -117,7 +263,12 @@ describe('D1: -u appears only on the root install’s path', () => {
       status: 0,
     });
     fake.local.set('C:\\x', new Uint8Array(1));
-    const channel = createWslHostChannel({runner, mapper, distro: 'Ubuntu'});
+    const channel = createWslHostChannel({
+      runner,
+      mapper,
+      distro: 'Ubuntu',
+      logLine: () => undefined,
+    });
     await channel.runScript(
       {
         script: 'true',
@@ -152,7 +303,12 @@ describe('D4: the channel’s own rules', () => {
     const {fake, runner, mapper} = mapperOver(behaviour);
     return {
       fake,
-      channel: createWslHostChannel({runner, mapper, distro: 'Ubuntu'}),
+      channel: createWslHostChannel({
+        runner,
+        mapper,
+        distro: 'Ubuntu',
+        logLine: () => undefined,
+      }),
     };
   }
 
@@ -300,6 +456,7 @@ describe('D4: the channel’s own rules', () => {
       runner,
       mapper: createPathMapper(runner),
       distro: 'Ubuntu',
+      logLine: () => undefined,
     });
     deepStrictEqual(
       [await channel.clientPathOnHost?.('C:\\x'), fake.started.length],
@@ -361,6 +518,7 @@ describe('D4: the channel’s own rules', () => {
       runner,
       mapper: createPathMapper(runner),
       distro: 'Ubuntu',
+      logLine: () => undefined,
     });
     const outcome = await channel.runScript(
       {

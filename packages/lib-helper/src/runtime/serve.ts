@@ -1,6 +1,6 @@
 /**
  * @fileoverview The helper side: listens on the endpoint, grants a lease to each client that says hello with the
- * record's nonce, answers requests through the consumer's handler, and ends by its policy or on a stop.
+ * record's nonce, until it has committed to ending, when it answers `ending`, answers requests through the consumer's handler, and ends by its policy or on a stop.
  */
 
 import {EventEmitter, once} from 'node:events';
@@ -68,6 +68,8 @@ export interface ServeOptions {
   /** How long a new connection may take to say hello before it is closed. */
   helloLimitMilliseconds: number;
   logLine: (line: string) => void;
+  /** Where the helper records its leases and its end, when its consumer keeps such a record. */
+  traceLine?: (line: string) => void;
 }
 
 /** Why the helper ended. */
@@ -84,12 +86,23 @@ function failureText(caught: unknown): string {
  */
 export async function serve(options: ServeOptions): Promise<ServeEnd> {
   const {handler, logLine} = options;
+  const traceLine = options.traceLine ?? ((): void => undefined);
   const table = new LeaseTable(options.clock);
   const connections = new Map<number, EndpointConnection>();
   const ending = new EventEmitter();
   // The one 'end' event carries the outcome as its only argument.
   const ended = once(ending, 'end') as Promise<[PolicyOutcome | 'stopped']>;
+  // Set in the turn the policy fires or a stop arrives, with no await between: a hello is answered before it, with a lease
+  // that the policy would have seen, or after it, with `ending`.
+  let committed = false;
+  const refused = new Set<EndpointConnection>();
   function finish(outcome: PolicyOutcome | 'stopped'): void {
+    committed = true;
+    traceLine(
+      outcome === 'stopped'
+        ? 'the helper ends: a stop came'
+        : 'the helper ends: no lease opened within its end policy',
+    );
     ending.emit('end', outcome);
   }
   const runner = new EndPolicyRunner(
@@ -137,9 +150,13 @@ export async function serve(options: ServeOptions): Promise<ServeEnd> {
     );
     connection.onClose(() => {
       cancelHello();
+      refused.delete(connection);
       if (lease !== undefined) {
         connections.delete(lease);
         table.close(lease);
+        traceLine(
+          `lease ${String(lease)} closed; ${String(table.live().length)} live`,
+        );
         leasesChanged();
       }
     });
@@ -152,8 +169,22 @@ export async function serve(options: ServeOptions): Promise<ServeEnd> {
           return;
         }
         cancelHello();
+        if (committed) {
+          traceLine('a hello was refused: the helper is ending');
+          refused.add(connection);
+          // A client that does not name `ending` cannot read it: it gets a close and no message, as for no welcome.
+          if (message.understands.includes('ending')) {
+            connection.send({type: 'ending'} satisfies HelperMessage);
+          } else {
+            connection.close();
+          }
+          return;
+        }
         const granted = table.open().leaseId;
         lease = granted;
+        traceLine(
+          `lease ${String(granted)} opened; ${String(table.live().length)} live`,
+        );
         connections.set(granted, connection);
         connection.send({
           type: 'welcome',
@@ -214,7 +245,7 @@ export async function serve(options: ServeOptions): Promise<ServeEnd> {
       logLine(`the helper's record was not removed: ${failureText(caught)}`);
     },
   );
-  for (const connection of [...connections.values()]) {
+  for (const connection of [...connections.values(), ...refused]) {
     connection.close();
   }
   await server.close();

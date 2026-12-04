@@ -115,7 +115,7 @@ REBUILT = f"{FIXTURES}/CATALOG.rebuilt.json"
 def put_entry(entry, replace_pin=None):
     """Add a built fixture to the catalogue. An entry of the same kind, name, version and platform with ANOTHER sha256 is
     a pin cases are bound to: it is kept, the new build goes to CATALOG.rebuilt.json beside it, and the build fails
-    with both hashes (2026-10-12, dirty side: an editor fixture is a capture of a live profile and an engine fixture
+    with both hashes (an editor fixture is a capture of a live profile and an engine fixture
     carries data-root metadata, so a rebuild from the definition does not reproduce them byte for byte; the cases need
     the archived tarball). replace_pin (fixture.py build --replace-pin, or KIT_REPLACE_PIN=1) overwrites it on purpose."""
     if replace_pin is None:
@@ -551,6 +551,48 @@ def under_test_ids():
     return [os.environ["ENCODE_EXTENSION"]]
 
 
+def without_property_line(text, key):
+    """`text`, JSON with comments, without the line of the property `key`. When that property was the last one, the
+    comma the property before it ends with goes too, so the last property has none, as the editor writes the file: the
+    editor's argv.json ends with "enable-crash-reporter", then "crash-reporter-id" ([oss]
+    src/vs/code/electron-main/app.ts), and a state that edits the last property (argv-proposed-api-halfwritten) needs
+    it without a trailing comma (remote#3765)."""
+    lines = text.splitlines()
+    kept = [line for line in lines if f'"{key}"' not in line]
+    if len(kept) < len(lines):
+        closing = max((i for i, line in enumerate(kept) if line.strip() == "}"), default=0)
+        for i in range(closing - 1, -1, -1):   # the last line before the closing brace that is not blank or a comment
+            line = kept[i].rstrip()
+            if line.strip() and not line.strip().startswith("//"):
+                if line.endswith(","):
+                    kept[i] = line[:-1]
+                break
+    return "\n".join(kept) + "\n"
+
+
+def scrub_machine_ids(slot_dir, members):
+    """The editor fixture's members without this machine's identifiers, for a fixture that crosses: no machineid, no
+    telemetry.* key in storage.json, no crash-reporter-id in argv.json (JSON with comments: its line goes). The two
+    files are rewritten in `slot_dir`."""
+    members = [m for m in members if m != "user-data/machineid"]
+    for rel, keys in (("user-data/User/globalStorage/storage.json", lambda k: k.startswith("telemetry.")),
+                      ("dot-vscode/argv.json", lambda k: k == "crash-reporter-id")):
+        fp = os.path.join(slot_dir, rel)
+        if rel in members and os.path.exists(fp):
+            with open(fp) as fh:
+                text = fh.read()
+            try:
+                data = json.loads(text)
+            except ValueError:   # argv.json is JSON with comments: drop the line instead
+                data = None
+            with open(fp, "w") as fh:
+                if isinstance(data, dict):
+                    fh.write(json.dumps({k: v for k, v in data.items() if not keys(k)}, indent=1))
+                else:
+                    fh.write(without_property_line(text, "crash-reporter-id"))
+    return members
+
+
 def build_editor(name):
     path, d = definition("editor", name)
     slot = build_slot()
@@ -601,21 +643,7 @@ def build_editor(name):
         time.sleep(2)
     members = editor_members(slot_dir, d)
     if "machine-ids" in (d.get("scrub") or []):   # a fixture that crosses must not carry this machine's identifiers
-        members = [m for m in members if m != "user-data/machineid"]
-        for rel, keys in (("user-data/User/globalStorage/storage.json", lambda k: k.startswith("telemetry.")),
-                          ("dot-vscode/argv.json", lambda k: k == "crash-reporter-id")):
-            fp = os.path.join(slot_dir, rel)
-            if rel in members and os.path.exists(fp):
-                text = open(fp).read()
-                try:
-                    data = json.loads(text)
-                except ValueError:   # argv.json is JSON with comments: drop the line instead
-                    data = None
-                if isinstance(data, dict):
-                    data = {k: v for k, v in data.items() if not keys(k)}
-                    open(fp, "w").write(json.dumps(data, indent=1))
-                else:
-                    open(fp, "w").write("\n".join(l for l in text.splitlines() if '"crash-reporter-id"' not in l) + "\n")
+        members = scrub_machine_ids(slot_dir, members)
     os.makedirs(f"{FIXTURES}/editor/{name}", exist_ok=True)
     tmp = f"{FIXTURES}/editor/{name}/.build.tar.gz"
     with tarfile.open(tmp, "w:gz", format=tarfile.PAX_FORMAT) as tf:

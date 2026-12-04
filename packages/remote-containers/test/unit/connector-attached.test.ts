@@ -258,6 +258,7 @@ describe('the connector of an attached container (card containers-163, #2030)', 
         [
           `adopt ${CONTAINER_ID}`,
           'server files',
+          'relay host',
           'blocking {}',
           'server start',
           'background {}',
@@ -281,7 +282,7 @@ describe('the connector of an attached container (card containers-163, #2030)', 
     );
   });
 
-  it('F-0602 AC-11, F-0417 AC-14 (c163-connector-hook-failed): a blocking command that fails ends the connect without a server, and the window’s connection leaves the shutdown helper', async () => {
+  it('F-0602 AC-11, F-0417 AC-14, BR-9 (c163-connector-hook-failed): a blocking command that fails ends the connect without a server, and the window’s connection, which told its container, says it failed and does not leave', async () => {
     const scene = attachedScene('running');
     scene.blockingResult = {
       kind: 'lifecycleFailed',
@@ -298,7 +299,22 @@ describe('the connector of an attached container (card containers-163, #2030)', 
         scene.lifecycleRuns.includes('server start'),
         scene.shutdownSent.map(request => request.type),
       ],
-      [false, false, ['register', 'container', 'leave']],
+      [false, false, ['register', 'container', 'failed']],
+    );
+  });
+
+  it('F-0415 AC-28 (c163-connector-post-start): the attached path adopts with the post-start stage its merged configuration sets, so neither command is no stage and a postStartCommands is one', async () => {
+    const none = attachedScene('running');
+    await none.connector.connect(inputOf(PAYLOAD));
+    const some = attachedScene('running');
+    some.setUpResult = {
+      kind: 'setUp',
+      mergedConfiguration: {postStartCommands: ['x']},
+    };
+    await some.connector.connect(inputOf(PAYLOAD));
+    deepStrictEqual(
+      [none.adoptedStages, some.adoptedStages],
+      [[false], [true]],
     );
   });
 });

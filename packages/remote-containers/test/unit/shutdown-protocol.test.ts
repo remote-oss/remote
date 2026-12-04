@@ -84,6 +84,19 @@ describe('the shutdown helper’s messages (card containers-68)', () => {
     );
   });
 
+  it('F-0417 BR-9 (#3779): a failed message carries its connection, and one without a connection gives its problem', () => {
+    deepStrictEqual(
+      [
+        readShutdownRequest({type: 'failed', connectionId: 'c1'}),
+        readShutdownRequest({type: 'failed'}),
+      ],
+      [
+        {kind: 'request', request: {type: 'failed', connectionId: 'c1'}},
+        {kind: 'malformed', problem: 'the message has no connectionId'},
+      ],
+    );
+  });
+
   it('F-0417 BR-4: a compose message carries the project, the primary service and the scope', () => {
     deepStrictEqual(
       readShutdownRequest({
@@ -231,6 +244,36 @@ describe('the shutdown helper’s messages (card containers-68)', () => {
           problem:
             'register needs the identity with a hostPath and a configFile, a volumeName and a folder, or a volumeName and a configFile',
         },
+      ],
+    );
+  });
+
+  it('F-0417 BR-5 (#3440): a register says it is a hand-over with handover true; false or none is a plain register, and another value is malformed', () => {
+    function register(handover?: unknown): unknown {
+      return readShutdownRequest({
+        type: 'register',
+        connectionId: 'c1',
+        identity: {hostPath: '/w', configFile: '/w/.devcontainer.json'},
+        engine: {dockerPath: 'docker', environment: {}},
+        ...(handover === undefined ? {} : {handover}),
+      });
+    }
+    const plain = {
+      kind: 'request',
+      request: {
+        type: 'register',
+        connectionId: 'c1',
+        identity: {hostPath: '/w', configFile: '/w/.devcontainer.json'},
+        engine: {dockerPath: 'docker', environment: {}},
+      },
+    };
+    deepStrictEqual(
+      [register(), register(false), register(true), register('yes')],
+      [
+        plain,
+        plain,
+        {...plain, request: {...plain.request, handover: true}},
+        {kind: 'malformed', problem: 'register needs handover to be a boolean'},
       ],
     );
   });

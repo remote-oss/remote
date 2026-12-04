@@ -4,6 +4,7 @@ import {mkdirSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {
+  closeWindow,
   connectedToContainer,
   devContainerFolder,
   devContainersOf,
@@ -15,15 +16,19 @@ import {
   waitFor,
 } from '../windows/harness.ts';
 import {openFolderWindow} from '../windows/folder-windows.ts';
+import {dialogOf} from '../windows/renderer.ts';
 import {
   closedAndWatched,
   connectedWindow,
+  engineNow,
   removeContainersOf,
   stateOf,
   stayedRunning,
   stoppedWithin,
+  timedEventsSince,
   watched,
 } from './support.ts';
+import {stoppedThenStartedOnce} from './stop-order.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -47,11 +52,18 @@ function dockerfileFolder(
   return folder;
 }
 
+/** The status Docker gives `containerId`, or `gone`. */
+async function statusOf(containerId: string): Promise<string> {
+  const state = await stateOf(containerId);
+  return state === 'gone' ? state : state.status;
+}
+
 describe('what ends a window decides when its container stops (card containers-69)', function () {
   this.timeout(900_000);
 
   it('F-0417 AC-12 (e12): a command that exits 3 four seconds after the signal shows Exited (3) about 15 s after the close, and one that ignores it Exited (137) about 21 s after', async () => {
     const results = [];
+    const outcomes: string[] = [];
     for (const [label, trap, exitCode, window] of [
       ['exits', "trap 'sleep 4; exit 3' TERM", 3, {from: 13, until: 18}],
       ['ignores', "trap '' TERM", 137, {from: 19, until: 24}],
@@ -67,17 +79,62 @@ describe('what ends a window decides when its container stops (card containers-6
       try {
         const outcome = await closedAndWatched(
           {window: window2, folder, containerId},
-          label === 'exits' ? 22 : 28,
+          // The wait is long for the signal-ignoring command so that a stop that comes late shows when it came.
+          label === 'exits' ? 22 : 40,
         );
         results.push([label, stoppedWithin(outcome, exitCode, window)]);
+        outcomes.push(`${label}: ${JSON.stringify(outcome)}`);
       } finally {
         await removeContainersOf(folder);
       }
     }
-    deepStrictEqual(results, [
-      ['exits', true],
-      ['ignores', true],
-    ]);
+    deepStrictEqual(
+      results,
+      [
+        ['exits', true],
+        ['ignores', true],
+      ],
+      outcomes.join('; '),
+    );
+  });
+
+  it("card #2645 (c2645-reopen-during-stop): a folder reopened while the closed window's stop of a container that ignores the signal still runs waits for that stop, then starts the container and connects", async () => {
+    const folder = dockerfileFolder(
+      'c2645-reopen-stop',
+      `CMD ["sh", "-c", "trap '' TERM; while :; do sleep 1; done"]\n`,
+      {overrideCommand: false},
+    );
+    const window = await openFolderWindow(folder);
+    await reopenInContainer(window, 300_000);
+    const [containerId = ''] = await devContainersOf(folder);
+    let again: string | undefined;
+    try {
+      const closedAt = await engineNow();
+      await closeWindow(window);
+      // The check runs 10 s after the close, and docker stop then waits its full 10 s for a command that ignores the signal.
+      await new Promise(resolve => setTimeout(resolve, 12_000));
+      const stoppingAtReopen = await statusOf(containerId);
+      again = await openFolderWindow(folder);
+      await reopenInContainer(again, 300_000);
+      // The wait for the stop is the reopen's wherever it is spent, so the row reads the container's own order in the
+      // engine's clock: the stop's die, then one start, and the window connected to that same running container.
+      const timeline = await timedEventsSince(containerId, closedAt);
+      deepStrictEqual(
+        [
+          stoppingAtReopen,
+          stoppedThenStartedOnce(timeline, closedAt),
+          await devContainersOf(folder),
+          await statusOf(containerId),
+        ],
+        ['running', true, [containerId], 'running'],
+        `the container's events since the close at ${String(closedAt)} of the engine's clock: ${JSON.stringify(timeline)}`,
+      );
+    } finally {
+      if (again !== undefined) {
+        await closeWindow(again).catch(() => undefined);
+      }
+      await removeContainersOf(folder);
+    }
   });
 
   it('F-0417 AC-22 (e22): a process started in the container from the host with docker exec does not keep it running', async () => {
@@ -254,6 +311,33 @@ describe('what ends a window decides when its container stops (card containers-6
         JSON.stringify([during, outcome]),
       );
     } finally {
+      await removeContainersOf(connected.folder);
+    }
+  });
+
+  it('F-0417 AC-24 (e24-late-failure): a reload whose setup fails only after the check has run shows the failure dialog, and the container stays running for 40 s from the reload', async () => {
+    const connected = await connectedWindow('c69-e24-late');
+    try {
+      writeFileSync(
+        path.join(connected.folder, '.devcontainer', 'devcontainer.json'),
+        JSON.stringify({
+          image: variable('HARNESS_DEVCONTAINER_IMAGE'),
+          name: 'Shutdown',
+          initializeCommand: 'sleep 15',
+          remoteUser: 'no-such-account',
+        }),
+      );
+      const began = Date.now();
+      await reloadWindow(connected.window);
+      const during = await watched(connected.containerId, 40, began);
+      const shown = await dialogOf(connected.window);
+      deepStrictEqual(
+        [shown?.details, stayedRunning(during)],
+        ['An error occurred setting up the container.', true],
+        JSON.stringify(during),
+      );
+    } finally {
+      await closeWindow(connected.window).catch(() => undefined);
       await removeContainersOf(connected.folder);
     }
   });

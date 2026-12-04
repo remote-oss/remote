@@ -98,6 +98,14 @@ export interface ConfigurationPorts {
   stored?(folder: string): Promise<Candidate | undefined>;
   /** The configurations the folder's remotes map to under the user's roots; none while the folder is untrusted. */
   mirrored?(folder: string): Promise<Candidate[]>;
+  /**
+   * Whether the engine program `dockerPath` can be started (it exists and may be run); asked where a read of a switch
+   * has failed, to tell a program that cannot be spawned from a read that failed for its own reasons.
+   */
+  programSpawns?(
+    dockerPath: string,
+    cancellation: AbortSignal,
+  ): Promise<boolean>;
   /** Adds a configuration to the folder with the wizard, and shows what the command that adds one shows after it. */
   useTemplate(folder: string): PromiseLike<unknown>;
   translate: Translate;
@@ -143,9 +151,15 @@ export interface ConfigurationRequest {
   /**
    * Set by Switch Container: the picker has the title S299, the description of the configuration `current` (absolute)
    * is followed by S001, and choosing `current` ends the choice with nothing read, unless `reconnectCurrent` is set (a
-   * window with no folder open, where every pick reconnects).
+   * window with no folder open, where every pick reconnects). With `windowFolder`, the folder the connected window has
+   * open in its container, a read that fails only because the engine program cannot be spawned ends in the choice of
+   * the picked file with that folder: the reloaded window's own check says what is wrong with the program.
    */
-  switching?: {current: string; reconnectCurrent: boolean};
+  switching?: {
+    current: string;
+    reconnectCurrent: boolean;
+    windowFolder?: string;
+  };
   /** Whether the read asks for the merged configuration, which the choice then reports the host requirements of. */
   mergedRead?: boolean;
 }
@@ -447,6 +461,24 @@ export async function chooseConfiguration(
   }
   if (read.kind !== 'configuration') {
     logger.warn(`the configuration could not be read: ${cliFailureText(read)}`);
+    const windowFolder = request.switching?.windowFolder;
+    if (
+      windowFolder !== undefined &&
+      (await ports.programSpawns?.(
+        request.dockerPath,
+        request.cancellation,
+      )) === false
+    ) {
+      logger.info(
+        `the engine program ${request.dockerPath} cannot be spawned: the switch goes on to the reload, whose check says so`,
+      );
+      return {
+        kind: 'chosen',
+        configFile: candidate.file,
+        workspaceFolder: windowFolder,
+        features: requestedFeaturesOf(parsed.features, undefined),
+      };
+    }
     const opening = surfaces.openPreview(candidate.file);
     await refuse(
       '',

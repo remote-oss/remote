@@ -27,19 +27,16 @@ import {
   statusItemText,
   typeInQuickPick,
   waitForDialog,
+  waitForDialogReading,
   windowTitle,
 } from '../windows/renderer.ts';
+import {recoveryDialog, type DialogReading} from '../windows/dialog-reading.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
 
 const execFileAsync = promisify(execFile);
 
-/** The string of the editor's table that the failed-setup dialog shows, and F-0410's three buttons, sorted. */
+/** The string of the editor's table that the failed-setup dialog shows. */
 const S034 = 'An error occurred setting up the container.';
-const RECOVERY_BUTTONS = [
-  'Edit devcontainer.json Locally',
-  'More Actions...',
-  'Retry',
-];
 
 /** How long a connect that ends in a dialog takes. */
 const DIALOG_MILLISECONDS = 180_000;
@@ -111,9 +108,33 @@ function argumentsOf(
   return Object.fromEntries([['args', values]]);
 }
 
+/** The title of the connect's progress notice (S087), and of the one while the configuration is read (S283). */
+const CONNECTING = 'Connecting to Dev Container (show log)';
+const READING = 'Reading Dev Container Configuration (show log)';
+
+/** The stages the editor shows after the connecting title and a colon. */
+const STAGES = ['Cloning Repository', 'Installing server', 'Starting server'];
+
+/** The first sentence of the reopen prompt of a folder that holds a configuration (S186). */
+const REOPEN_PROMPT = 'Folder contains a Dev Container configuration file.';
+
+/**
+ * Whether `text` is a notice that the connect, or the folder's reopen prompt, shows of itself and that no row about a
+ * cache is about: a title of the connect's progress in full, with or without one of its stages, or the reopen prompt. A
+ * text that only begins with a title, such as one that names a cache after it, is not one.
+ */
+function isConnectNotice(text: string): boolean {
+  return (
+    text === CONNECTING ||
+    text === READING ||
+    STAGES.some(stage => text === `${CONNECTING}: ${stage}`) ||
+    text.startsWith(REOPEN_PROMPT)
+  );
+}
+
 /**
  * Samples the notifications and the dialog of window `name` while `connect` goes on, and gives what they showed besides the
- * connecting toast of the connect itself.
+ * connect's own notices (`isConnectNotice`).
  */
 async function shownDuring(
   name: string,
@@ -125,10 +146,7 @@ async function shownDuring(
     while (!gate.done) {
       try {
         for (const text of await notifications(name)) {
-          if (
-            !text.startsWith('Connecting to Dev Container') &&
-            !text.startsWith('Folder contains')
-          ) {
+          if (!isConnectNotice(text)) {
             shown.add(text);
           }
         }
@@ -479,13 +497,23 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
           lines.some(line =>
             line.endsWith('importing cache manifest from c52-never-pushed:1'),
           ),
-          lines.some(line =>
-            line.includes(
-              'failed to configure registry cache importer: docker.io/library/c52-never-pushed:1: not found',
-            ),
-          ),
+          [
+            READING,
+            `${CONNECTING}: Installing server`,
+            `${CONNECTING}: importing cache manifest from c52-never-pushed:1 failed`,
+            `${READING}: could not import the cache`,
+            'importing cache manifest from c52-never-pushed:1 failed',
+            'Error: could not import the cache',
+          ].map(isConnectNotice),
         ],
-        ['built', undefined, [], [], true, true],
+        [
+          'built',
+          undefined,
+          [],
+          [],
+          true,
+          [true, true, false, false, false, false],
+        ],
       );
       await closeWindow(name);
     } finally {
@@ -639,12 +667,9 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
     try {
       const name = await openFolderWindow(folder);
       await reopenStarted(name);
-      const shown = await waitForDialog(name, DIALOG_MILLISECONDS);
+      const shown = await waitForDialogReading(name, DIALOG_MILLISECONDS);
       await closeWindow(name);
-      deepStrictEqual(
-        [shown.message, shown.details, [...shown.buttons].sort()],
-        ['', S034, RECOVERY_BUTTONS],
-      );
+      deepStrictEqual(shown, recoveryDialog(S034));
     } finally {
       await cleanUp(folder);
     }
@@ -855,8 +880,7 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
         },
       ],
     ];
-    const seen: Array<[string, string, string[], string[], string[], Facts]> =
-      [];
+    const seen: Array<[string, DialogReading, string[], string[], Facts]> = [];
     for (const [folderName, configuration, dockerfile] of cases) {
       const folder = devContainerFolder(folderName, {
         name: 'Fails',
@@ -870,13 +894,12 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
         const name = await openFolderWindow(folder);
         await reopenStarted(name);
         const started = Date.now();
-        const shown = await waitForDialog(name, DIALOG_MILLISECONDS);
+        const shown = await waitForDialogReading(name, DIALOG_MILLISECONDS);
         const elapsed = Date.now() - started;
         const lines = containersLogSince(mark);
         seen.push([
           folderName,
-          shown.details,
-          [...shown.buttons].sort(),
+          shown,
           await devContainersOf(folder),
           await repositoriesStarting(`vsc-${nameOf(folder)}-`),
           {
@@ -909,8 +932,7 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
       seen,
       cases.map(([folderName, , , facts]) => [
         folderName,
-        S034,
-        RECOVERY_BUTTONS,
+        recoveryDialog(S034),
         [],
         [],
         facts,
@@ -962,13 +984,13 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
       const mark = containersLog().length;
       const name = await openFolderWindow(folder);
       await reopenStarted(name);
-      const dialog = await waitForDialog(name, DIALOG_MILLISECONDS);
+      const dialog = await waitForDialogReading(name, DIALOG_MILLISECONDS);
       const lines = containersLogSince(mark);
       deepStrictEqual(
         {
           nameLength: nameOf(folder).length,
           tagLength: tagOf(folder).length > 255,
-          dialog: [dialog.details, [...dialog.buttons].sort()],
+          dialog,
           engineError: lines.some(line =>
             line.includes(
               'repository name must not be more than 255 characters',
@@ -985,7 +1007,7 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
         {
           nameLength: 200,
           tagLength: true,
-          dialog: [S034, RECOVERY_BUTTONS],
+          dialog: recoveryDialog(S034),
           engineError: true,
           fullHash: true,
           containers: [],

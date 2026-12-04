@@ -58,6 +58,37 @@ describe('the output of the dev container CLI (card containers-04)', () => {
     );
   });
 
+  it('C3: an up success that includes the configuration gives it and its merge with the container, and a value that is no object is left out', () => {
+    deepStrictEqual(
+      [
+        readUpResult(
+          '{"outcome":"success","containerId":"c","remoteUser":"r","remoteWorkspaceFolder":"/w","configuration":{"name":"N"},"mergedConfiguration":{"remoteEnv":{"FIRST":"1"}}}',
+          0,
+        ),
+        readUpResult(
+          '{"outcome":"success","containerId":"c","remoteUser":"r","remoteWorkspaceFolder":"/w","configuration":"x","mergedConfiguration":[]}',
+          0,
+        ),
+      ],
+      [
+        {
+          kind: 'up',
+          containerId: 'c',
+          remoteUser: 'r',
+          remoteWorkspaceFolder: '/w',
+          configuration: {name: 'N'},
+          mergedConfiguration: {remoteEnv: {FIRST: '1'}},
+        },
+        {
+          kind: 'up',
+          containerId: 'c',
+          remoteUser: 'r',
+          remoteWorkspaceFolder: '/w',
+        },
+      ],
+    );
+  });
+
   it('C3: a field of an up success that is missing or not a string is malformed, naming the field', () => {
     deepStrictEqual(
       [
@@ -480,23 +511,29 @@ describe('the daemon refusal (card containers-11)', () => {
   const PORT_TAKEN =
     'docker: Error response from daemon: failed to set up container networking: driver failed programming external connectivity on endpoint laughing_pare (da74): Bind for 0.0.0.0:47321 failed: port is already allocated';
 
-  it('F-0410 7.E1, AC-11: a refused bind mount, with or without the docker prefix, is invalidMount', () => {
+  it('F-0410 7.E1, AC-11: a bind mount Docker refuses, for any reason and with or without the docker prefix, is invalidMount', () => {
     deepStrictEqual(
-      [MOUNT_MISSING, MOUNT_EMPTY, MOUNT_RESTART].map(daemonRefusalOf),
-      ['invalidMount', 'invalidMount', 'invalidMount'],
+      [
+        MOUNT_MISSING,
+        MOUNT_EMPTY,
+        MOUNT_RESTART,
+        'Error response from daemon: invalid mount config for type "bind": invalid mount path: \'rel\' mount path must be absolute',
+      ].map(daemonRefusalOf),
+      ['invalidMount', 'invalidMount', 'invalidMount', 'invalidMount'],
     );
   });
 
-  it('F-0306 7.E5, AC-30: a mount path that is undefined or relative is no refusal, with or without the docker prefix', () => {
-    const undefinedPath =
-      'Error response from daemon: invalid mount config for type "bind": invalid mount path: \'undefined\' mount path must be absolute';
+  it('F-0306 7.E5, AC-30, F-0410 7.E3: a volume mount Docker refuses, or a mount of an unknown type, is no refusal', () => {
+    const volumeUndefined =
+      'Error response from daemon: invalid mount config for type "volume": invalid mount path: \'undefined\' mount path must be absolute';
     deepStrictEqual(
       [
-        undefinedPath,
-        `docker: ${undefinedPath}`,
-        'Error response from daemon: invalid mount config for type "bind": invalid mount path: \'rel\' mount path must be absolute',
+        volumeUndefined,
+        `docker: ${volumeUndefined}`,
+        'Error response from daemon: invalid mount config for type "tmpfs": invalid mount path: \'rel\' mount path must be absolute',
+        'Error response from daemon: invalid mount config for type "cluster": mount type unknown',
       ].map(daemonRefusalOf),
-      [undefined, undefined, undefined],
+      [undefined, undefined, undefined, undefined],
     );
   });
 

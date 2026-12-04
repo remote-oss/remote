@@ -1,8 +1,9 @@
-# The VSCodium acceptance launches a pull request's change selects (main's push selection), as one part on one of
-# GitHub's ubuntu-24.04 runners. Called by ci.yml's pull request job, which runs at most six of them; with `full` (the
-# acceptance-full label, ci.yml or acceptance-full.yml) it runs the whole selection. Either has 360 minutes, the plan's
-# time limit, the most a job may run on GitHub's runners. A larger selection without `full` runs nothing and gets a
-# notice naming its launches. The run's steps are those of ci.yml's VSCodium job.
+# The VSCodium acceptance launches a pull request's change selects, as the parts of the select job's plan, each a job of
+# its own with its own time limit, run side by side. A change to test files only runs each changed file alone in the
+# launches that run it, and a smoke part beside them. Any other change, or `full` (the acceptance-full label, ci.yml or
+# acceptance-full.yml), runs every part of the VSCodium suite's table that makes a launch it reaches, about fifteen
+# minutes of rows each. The parts with a containers launch run on GitHub's runners, eight at once at most; the others
+# on the pool when it is set. The run's steps are those of ci.yml's VSCodium job.
 name: acceptance-launches
 
 on:
@@ -12,6 +13,10 @@ on:
         description: Whether the pull request carries the acceptance-full label
         type: boolean
         required: true
+    secrets:
+      REMOTE_OSS_CLI_ARCHIVES_TOKEN:
+        description: The token that reads the CLI archives' repository, for a part that starts the CLI-source editor
+        required: false
 
 permissions:
   contents: read
@@ -24,17 +29,14 @@ jobs:
       fromJSON(format('["{0}","X64","ephemeral"]', vars.CI_POOL_RUNS_ON)) || 'ubuntu-24.04' }}
     timeout-minutes: 10
     outputs:
-      launches: ${{ steps.select.outputs.launches }}
-      minutes: ${{ steps.select.outputs.minutes }}
+      parts: ${{ steps.select.outputs.parts }}
+      containers-parts: ${{ steps.select.outputs.containers-parts }}
+      cli-parts: ${{ steps.select.outputs.cli-parts }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .node-version
-          cache: pnpm
+      - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
       - id: select
         env:
@@ -44,50 +46,156 @@ jobs:
         run: |
           plan=$(node tools/acceptance-select.ts --base "$BASE" --head "$HEAD" --pull-request $([ "$FULL" = true ] && echo --full))
           echo "plan: $plan"
-          notice=$(printf '%s' "$plan" | jq -r '.notice // empty')
-          if [ -n "$notice" ]; then
-            echo "::notice title=VSCodium launches::$notice"
-            printf '%s\n' "**VSCodium launches:** $notice" >> "$GITHUB_STEP_SUMMARY"
-          fi
-          echo "launches=$(printf '%s' "$plan" | jq -r '.launches')" >> "$GITHUB_OUTPUT"
-          echo "minutes=$(printf '%s' "$plan" | jq -r '.minutes')" >> "$GITHUB_OUTPUT"
+          printf '%s\n' "**VSCodium parts:** $(printf '%s' "$plan" | jq -r '[.parts[].name] | join(", ") | if . == "" then "none" else . end')" >> "$GITHUB_STEP_SUMMARY"
+          # a part that starts the CLI-source editor goes to run-cli, which never takes the pool
+          parts=$(printf '%s' "$plan" | jq -c '.parts' | node tools/fetch-cli-archives.ts --mark-parts)
+          echo "parts=$(printf '%s' "$parts" | jq -c '[.[] | select((.cliArchives | not) and (.launches | contains("containers") | not)) | del(.cliArchives)]')" >> "$GITHUB_OUTPUT"
+          echo "containers-parts=$(printf '%s' "$parts" | jq -c '[.[] | select((.cliArchives | not) and (.launches | contains("containers"))) | del(.cliArchives)]')" >> "$GITHUB_OUTPUT"
+          echo "cli-parts=$(printf '%s' "$parts" | jq -c '[.[] | select(.cliArchives) | del(.cliArchives)]')" >> "$GITHUB_OUTPUT"
 
   run:
-    name: acceptance (vscodium, ${{ needs.select.outputs.launches }})
+    name: acceptance (vscodium, ${{ matrix.part.name }})
     needs: select
-    if: needs.select.outputs.launches != ''
-    # a selection with no containers launch runs on the organisation's pool when the repository variable CI_POOL_RUNS_ON
-    # names its label (with X64 and ephemeral, as ci.yml's VSCodium parts); otherwise on GitHub's ubuntu-24.04
+    if: needs.select.outputs.parts != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.select.outputs.parts) }}
+    # the parts with no containers launch, on the organisation's pool when the repository variable CI_POOL_RUNS_ON names
+    # its label (with X64 and ephemeral, as ci.yml's VSCodium parts); otherwise on GitHub's ubuntu-24.04
     runs-on: >-
-      ${{ vars.CI_POOL_RUNS_ON && !contains(needs.select.outputs.launches, 'containers') &&
-      !contains(needs.select.outputs.launches, 'explorer-folders') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
+      ${{ vars.CI_POOL_RUNS_ON && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
       fromJSON(format('["{0}","X64","ephemeral"]', vars.CI_POOL_RUNS_ON)) || 'ubuntu-24.04' }}
-    timeout-minutes: ${{ fromJSON(needs.select.outputs.minutes) }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .node-version
-          cache: pnpm
+    timeout-minutes: ${{ matrix.part.minutes }}
+    steps: &launch-steps
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
+      # the pinned VSCodium archives, the editor's and the servers', in the run's download cache, cached under a digest of
+      # their pins (tools/vscodium-pins-key.ts): a pin change misses, every other run finds them there and checks their
+      # sha256 as it would a download's. Only these two names: the CLI archives in the same folder are a private
+      # repository's, and a fork's pull request can restore a cache (tools/check-workflow-tokens.ts)
+      - id: vscodium-pins
+        run: node tools/vscodium-pins-key.ts >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .vscode-test/downloads/VSCodium-*
+            .vscode-test/downloads/vscodium-reh-*
+          key: vscodium-archives-${{ runner.os }}-${{ runner.arch }}-${{ steps.vscodium-pins.outputs.key }}
+      # the containerd image store, the one Docker 29 uses by default and the image-build rows are written against, and a
+      # registry mirror for Docker Hub's images
+      - run: tools/docker-containerd-store
       - run: pnpm acceptance:clean
       - run: |
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
             sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
           fi
-      - if: contains(needs.select.outputs.launches, 'containers')
+      - if: contains(matrix.part.launches, 'containers')
         run: |
           df -h / | tail -1
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
           df -h / | tail -1
-      - if: contains(needs.select.outputs.launches, 'containers-podman')
+      - if: contains(matrix.part.launches, 'containers-podman')
         run: tools/install-podman
+      # the pinned OpenSSH client of the ssh-newclient launch (tools/install-openssh), cached under its version and digest;
+      # the harness finds it built, and builds it itself when this step did not run
+      - if: contains(matrix.part.launches, 'ssh-newclient') || contains(matrix.part.launches, '@ssh')
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/remote-oss
+          key: openssh-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/install-openssh') }}
+      - if: contains(matrix.part.launches, 'ssh-newclient') || contains(matrix.part.launches, '@ssh')
+        run: tools/install-openssh
       # the buildx plugin when the machine's Docker has none (the harness builds with `docker build --load`)
       - run: tools/install-buildx
       - run: tools/start-display
       - run: pnpm test:acceptance:vscodium --launches "$LAUNCHES"
         env:
-          LAUNCHES: ${{ needs.select.outputs.launches }}
+          LAUNCHES: ${{ matrix.part.launches }}
+      - if: always()
+        run: pnpm acceptance:clean
+
+  # the parts with a containers launch, on GitHub's ubuntu-24.04, at most 24 at once: the Team plan's 60 hosted jobs bound
+  # a full gate's first wave, and 24 lets the containers parts take the slots the other parts free as they end, rather
+  # than waiting in eights
+  run-containers:
+    name: acceptance (vscodium, ${{ matrix.part.name }})
+    needs: select
+    if: needs.select.outputs.containers-parts != '[]'
+    strategy:
+      fail-fast: false
+      max-parallel: 24
+      matrix:
+        part: ${{ fromJSON(needs.select.outputs.containers-parts) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ matrix.part.minutes }}
+    steps: *launch-steps
+
+  # The parts with a launch that starts the CLI-source editor, on GitHub's runners only: run's steps with the CLI
+  # archives' fetch before the acceptance step, which alone holds the token that reads the CLI archives' repository
+  # (no job that can take the pool reads a secret: athena on #2219). A unit row keeps its steps run's but for the fetch.
+  run-cli:
+    name: acceptance (vscodium, ${{ matrix.part.name }})
+    needs: select
+    if: needs.select.outputs.cli-parts != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.select.outputs.cli-parts) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ matrix.part.minutes }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-pnpm
+      - run: pnpm install --frozen-lockfile
+      # the pinned VSCodium archives, the editor's and the servers', in the run's download cache, cached under a digest of
+      # their pins (tools/vscodium-pins-key.ts): a pin change misses, every other run finds them there and checks their
+      # sha256 as it would a download's. Only these two names: the CLI archives in the same folder are a private
+      # repository's, and a fork's pull request can restore a cache (tools/check-workflow-tokens.ts)
+      - id: vscodium-pins
+        run: node tools/vscodium-pins-key.ts >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .vscode-test/downloads/VSCodium-*
+            .vscode-test/downloads/vscodium-reh-*
+          key: vscodium-archives-${{ runner.os }}-${{ runner.arch }}-${{ steps.vscodium-pins.outputs.key }}
+      # the containerd image store, the one Docker 29 uses by default and the image-build rows are written against, and a
+      # registry mirror for Docker Hub's images
+      - run: tools/docker-containerd-store
+      - run: pnpm acceptance:clean
+      - run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+      - if: contains(matrix.part.launches, 'containers')
+        run: |
+          df -h / | tail -1
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h / | tail -1
+      - if: contains(matrix.part.launches, 'containers-podman')
+        run: tools/install-podman
+      # the pinned OpenSSH client of the ssh-newclient launch (tools/install-openssh), cached under its version and digest;
+      # the harness finds it built, and builds it itself when this step did not run
+      - if: contains(matrix.part.launches, 'ssh-newclient') || contains(matrix.part.launches, '@ssh')
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/remote-oss
+          key: openssh-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/install-openssh') }}
+      - if: contains(matrix.part.launches, 'ssh-newclient') || contains(matrix.part.launches, '@ssh')
+        run: tools/install-openssh
+      # the buildx plugin when the machine's Docker has none (the harness builds with `docker build --load`)
+      - run: tools/install-buildx
+      - run: tools/start-display
+      # the pinned CLI archives into the run's download cache: this job's parts start the CLI-source editor, and only
+      # this step holds the token that reads the CLI archives' repository; the acceptance step finds them cached
+      - run: node tools/fetch-cli-archives.ts --launches "$LAUNCHES"
+        env:
+          LAUNCHES: ${{ matrix.part.launches }}
+          REMOTE_OSS_CLI_ARCHIVES_TOKEN: ${{ secrets.REMOTE_OSS_CLI_ARCHIVES_TOKEN }}
+      - run: pnpm test:acceptance:vscodium --launches "$LAUNCHES"
+        env:
+          LAUNCHES: ${{ matrix.part.launches }}
       - if: always()
         run: pnpm acceptance:clean

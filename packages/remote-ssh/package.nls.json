@@ -18,6 +18,7 @@
   "commands.Settings.title": "Settings",
   "commands.Showlog.title": "Show Log",
   "setting.Allowlocalserverdownload.description": "If downloading the VS Code server fails on the host, this allows the extension to fall back to downloading on the client and transferring it to the host with scp.",
+  "setting.allowLocalServerDownload.deprecationMessage": "Deprecated, please use `#remote.SSH.localServerDownload#`",
   "setting.Bindhost.description": "Configures the host the VS Code server will bind to on the remote server. It defaults to IPv4 localhost and should only need modification in advanced cases.",
   "setting.Configfile.description": "The absolute file path to a custom SSH config file.",
   "setting.Connecttimeout.description": "Specifies the timeout in seconds used for the SSH command that connects to the remote.",
@@ -43,6 +44,7 @@
   "setting.Remoteplatform.description": "A map of the remote hostname to the platform for that remote. The hostname may include a star '*' to wildcard match. Valid values: `linux`, `macOS`, `windows`. Note - this setting will soon be required when `#remote.SSH.useLocalServer#` is disabled, so it is currently being autopopulated for successful connections, but is not currently used.",
   "setting.Remoteserverlistenonsocket.description": "When true, the remote VS Code server will listen on a socket path instead of opening a port. Only valid for Linux and macOS remotes. After toggling this setting, run the command \"Kill VS Code Server on Host...\" for it to take effect. Requires OpenSSH 6.7+. Disables the \"local server\" connection multiplexing mode. Requires `AllowStreamLocalForwarding` to be enabled for the SSH server.",
   "setting.Serverdownloadurltemplate.description": "URL template from which the VS Code Server is downloaded for SSH hosts when the editor does not name its own server builds. Leave empty to use the editor's own template or built-in source. Placeholders: `${os}`, `${arch}` (from the host), `${version}`, `${commit}`, `${quality}`, `${release}` (from the editor).",
+  "setting.ServerDownloadRedirectHosts.description": "Host names that a VS Code Server download may also be redirected to, besides the hosts the editor's product allows. Each entry is an exact host name in lower case, such as `downloads.example.com`, with no scheme, port, path or wildcard. A download from `#remote.SSH.serverDownloadUrlTemplate#` may already be redirected to any host.",
   "setting.Serverinstallpath.description": "A map of remote host to absolute path where the VS Code server will be installed. By default the server is installed in the home directory of every remote. **Note**: By changing this setting you may need to clean up other installations of `.vscode-server` on your remote that isn't in the path you've configured.",
   "setting.Serverpickportsfromrange.description": "A map of the remote hostname to a range of ports you'd prefer the server to connect to on launch on the **remote** machine. If no free port is found in range, an error will be thrown. Valid ranges of the form `number-number` such as `4000-5000`; it's expected the first number will be lower than the next.",
   "setting.Showloginterminal.description": "Always reveal the SSH login terminal.",
@@ -51,5 +53,6 @@
   "setting.Useexecserver.description": "Uses the a new bootstrapping mode when connecting to a server. Can be toggled off in the event of connection issues.",
   "setting.Useflock.description": "Whether to use `flock` for creating lockfiles on Linux remotes instead of `ln`. By default, we use `flock` on Linux remotes and `ln` on macOS.",
   "setting.Uselocalserver.description": "Enables a mode for connecting using a single connection shared between windows and across window reloads. This makes it faster to open new windows and reduces the number of times a password needs to be entered.",
-  "setting.Windowsremotes.description": "**Deprecated**: Enables experimental support for connecting to Windows remotes. Add the names of windows remotes to this list."
+  "setting.Windowsremotes.description": "**Deprecated**: Enables experimental support for connecting to Windows remotes. Add the names of windows remotes to this list.",
+  "setting.windowsRemotes.deprecationMessage": "Deprecated: Please use `#remote.SSH.remotePlatorm#` instead"
 }

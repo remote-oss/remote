@@ -16,7 +16,9 @@ import {
   type ProductProfile,
   resolveServerArchive,
   serverDataFolderNameOrDefault,
+  userRedirectHosts,
 } from 'lib-product';
+import {settings} from '../identifiers.generated.ts';
 import {
   type AcceptanceStore,
   addressForLog,
@@ -39,8 +41,10 @@ import {
   plan,
   probe,
   type ScriptParameters,
+  serverDataFolderOf,
   startOrReuse,
   templatePlatformOf,
+  type ProbedHost,
   transfer,
   type TransferFailure,
 } from 'lib-server';
@@ -84,6 +88,9 @@ const LOCK_INTERVAL_MILLISECONDS = 1000;
 /** The folder under the system's temporary folder that holds the archives the client downloads. */
 const DEFAULT_CACHE_FOLDER = 'vscode-remote-containers';
 
+/** The setting where the user adds the hosts a download may be redirected to. */
+const REDIRECT_HOSTS_KEY = settings.serverDownloadRedirectHosts.id;
+
 /** What the steps of one connect are made from. */
 export interface ServerStepDependencies {
   profile: ProductProfile;
@@ -91,6 +98,8 @@ export interface ServerStepDependencies {
   override: OverrideValue | undefined;
   /** The value of `remote.serverDownloadFolder`, whatever it is. */
   downloadFolder: unknown;
+  /** The user's own value of `remote.serverDownloadRedirectHosts`, whatever it is. */
+  redirectHosts: unknown;
   /** The system's temporary folder on the client. */
   temporaryFolder: string;
   store: AcceptanceStore;
@@ -108,11 +117,19 @@ export interface ServerStepDependencies {
   translate: Translate;
 }
 
+/** Where the server's files are, once installed: its own `node` and its data folder. */
+export interface ServerFiles {
+  nodePath: string;
+  dataFolder: string;
+}
+
 /** What one connect asks of the steps. */
 export interface ServerRequest {
   channel: HostChannel;
   /** The container's channel as root, for the volume's shared folders (contracts §5.2). */
   rootChannel: HostChannel;
+  /** The container's channel as `user`, a `uid:gid`, for the owner of a tree moved aside on the volume (contracts §5.2). */
+  channelAs: (user: string) => HostChannel;
   remoteUser: string;
   /** Whether the container mounts the `vscode` volume, so that the server installs into its shared tree. */
   volumeMounted: boolean;
@@ -138,7 +155,7 @@ export interface ServerRequest {
    * Runs once the server's files are in place and before it starts: the early personalization and the blocking
    * lifecycle commands. A failure it gives ends the steps with it.
    */
-  beforeStart?: () => Promise<Failed | undefined>;
+  beforeStart?: (server: ServerFiles) => Promise<Failed | undefined>;
   cancellation: AbortSignal;
 }
 
@@ -159,11 +176,16 @@ export interface StartedContainerServer {
   afterReady?: (lifetime: AbortSignal) => Promise<void>;
 }
 
-/** How the steps ended. */
-export type ServerResult =
-  StartedContainerServer | {kind: 'failed'; failure: Failed};
+/** The steps that ended in a failure. */
+interface FailedResult {
+  kind: 'failed';
+  failure: Failed;
+}
 
-function failedWith(failure: Failed): ServerResult {
+/** How the steps ended. */
+export type ServerResult = StartedContainerServer | FailedResult;
+
+function failedWith(failure: Failed): FailedResult {
   return {kind: 'failed', failure};
 }
 
@@ -235,13 +257,13 @@ function archiveNameOf(
 /** The parameters of every script of one connect; the tree is the same in all of them but the discovery probe. */
 function parametersOf(
   dependencies: ServerStepDependencies,
-  request: ServerRequest,
+  request: Pick<InstallRequest, 'remoteUser' | 'installRoot'>,
   installTree: string,
   archiveUrl: string,
 ): ScriptParameters {
   const {profile} = dependencies;
   return {
-    installRoot: '',
+    installRoot: request.installRoot ?? '',
     dataFolderName: serverDataFolderNameOrDefault(profile),
     launcher: `bin/${profile.serverApplicationName}`,
     commit: profile.commit,
@@ -387,9 +409,6 @@ function probeFailure(
         failure.libc === 'musl' ? 'S031' : 'S359',
         failure.reported,
       );
-    case 'prerequisiteMissing':
-      logger.info(`the container lacks: ${failure.missing.join(', ')}`);
-      return serverFailed();
     case 'channelFailed':
       return failure.failure.kind === 'cancelled'
         ? cancelled()
@@ -424,11 +443,32 @@ function retryLine(
 }
 
 /**
+ * The user's own value of `remote.serverDownloadRedirectHosts`: the global one only, so a value of the workspace, a
+ * folder or the default is never read.
+ */
+export function redirectHostsOf(configuration: {
+  inspect(key: string): {globalValue?: unknown} | undefined;
+}): unknown {
+  return configuration.inspect(REDIRECT_HOSTS_KEY)?.globalValue;
+}
+
+/**
  * Logs each server-download setting that has a value, at every connect: the base URL as its scheme, host and path, and
  * the download folder as written.
  */
 function logDownloadSettings(dependencies: ServerStepDependencies): void {
   const {override, downloadFolder, logger} = dependencies;
+  const {hosts, ignored} = userRedirectHosts(dependencies.redirectHosts);
+  if (ignored.length > 0) {
+    logger.warn(
+      `${REDIRECT_HOSTS_KEY} ignores ${ignored.join(', ')}: not a host name`,
+    );
+  }
+  if (hosts.length > 0) {
+    logger.info(
+      `server download: ${REDIRECT_HOSTS_KEY} also allows redirects to ${hosts.join(', ')}`,
+    );
+  }
   if (override !== undefined) {
     logger.info(
       `remote.serverDownloadBaseUrl = ${addressForLog(override.value)}`,
@@ -439,84 +479,66 @@ function logDownloadSettings(dependencies: ServerStepDependencies): void {
   }
 }
 
-/** Runs the steps of one connect. */
-export async function runServerSteps(
+/**
+ * What the install of the server's files asks of a connect: the host's channel, the user, the phases and the signal,
+ * and the folder the host's own server is installed under, empty or absent for the default.
+ */
+type InstallRequest = Pick<
+  ServerRequest,
+  'channel' | 'remoteUser' | 'cancellation' | 'onPhase' | 'onDownloadPercent'
+> & {installRoot?: string};
+
+/** What the probes found of the host, which the install of the server's files starts from. */
+interface FoundHost {
+  platform: ReturnType<typeof templatePlatformOf>;
+  host: ProbedHost;
+  /** The tree the server installs into and links to; empty for an install in the data folder. */
+  installTree: string;
+  /**
+   * The channel as root that installs the tree alone, which the server's start then links to; none when the tree is
+   * installed and linked over the request's channel.
+   */
+  treeChannel?: HostChannel;
+  dataFolder: string;
+}
+
+/** The server's files in place on the host. */
+interface InstalledServerFiles {
+  kind: 'installed';
+  /** The flag the start gives the server for the licence the user accepted. */
+  acceptanceFlag: boolean;
+  /** The folder of the server's own `node`. */
+  nodeFolder: string;
+  /** The archive's place in the client's cache; none for a server that was reused. */
+  archivePath: string | undefined;
+  /** The home's entry of the server. */
+  homeEntry: string;
+  /** Whether this connect fetched the archive now, and did not find it in the cache. */
+  freshlyDownloaded: boolean;
+}
+
+/**
+ * Plans where the server's files come from, has the licence accepted, and installs them with no start: a server already
+ * on the host is found and nothing is transferred.
+ */
+async function installServerFiles(
   dependencies: ServerStepDependencies,
-  request: ServerRequest,
-): Promise<ServerResult> {
+  request: InstallRequest,
+  found: FoundHost,
+): Promise<InstalledServerFiles | FailedResult> {
   const {profile, logger} = dependencies;
-  logDownloadSettings(dependencies);
-  const {channel, cancellation} = request;
-  const discovered = await probe(
-    channel,
-    parametersOf(dependencies, request, '', ''),
-    cancellation,
-  );
-  if (discovered.kind === 'failed') {
-    return failedWith(probeFailure(discovered, logger));
-  }
-  const platform = templatePlatformOf(discovered.host);
-  const previewNote = previewNoteOf(platform);
-  if (
-    (request.created || request.previewNoteAlways === true) &&
-    previewNote !== undefined
-  ) {
-    logger.info(
-      filled(dependencies.translate, PREVIEW_TEMPLATES.previewNote, [
-        previewNote,
-      ]),
-    );
-  }
-  const platformName = `${platform.operatingSystem}-${platform.architecture}`;
-  const installTree =
-    cacheFolders(profile, profile.commit, platformName, request.volumeMounted)
-      .serverTree ?? '';
-  let host = discovered.host;
-  if (installTree !== '') {
-    await prepareVolumeFolders(
-      request.rootChannel,
-      profile,
-      platformName,
-      logger,
-      cancellation,
-    );
-    const withTree = await probe(
-      channel,
-      parametersOf(dependencies, request, installTree, ''),
-      cancellation,
-    );
-    if (withTree.kind === 'failed') {
-      return failedWith(probeFailure(withTree, logger));
-    }
-    host = withTree.host;
-  }
-  const dataFolder = `${host.home}/${serverDataFolderNameOrDefault(profile)}`;
-  const firstForUser =
-    request.extensionsOncePerUser !== true ||
-    !(await folderExistsOver(channel, dataFolder, cancellation));
-  const wantedExtensions = firstForUser ? request.defaultExtensions : [];
-  const installed = await installRelayScript(channel, dataFolder, cancellation);
-  if (installed.kind === 'failed') {
-    logger.info(`the relay script was not installed: ${installed.detail}`);
-    return failedWith(serverFailed());
-  }
-  const settingsWrite = await writeMachineSettings(
-    channel,
-    dataFolder,
-    request.machineSettings,
-    cancellation,
-  );
-  if (settingsWrite.kind === 'failed') {
-    logger.info(
-      `the machine settings were not written: ${settingsWrite.detail}`,
-    );
-  }
+  const {cancellation} = request;
+  const {platform, host, installTree, treeChannel, dataFolder} = found;
   const policy = containersOverridePolicy();
   const resolution = resolveServerArchive(
     profile,
     platform,
     policy,
     dependencies.override,
+    {
+      hosts: userRedirectHosts(dependencies.redirectHosts).hosts,
+      settingKey: REDIRECT_HOSTS_KEY,
+    },
   );
   const planned = plan({
     facts: {
@@ -597,18 +619,33 @@ export async function runServerSteps(
       return transfer(
         {
           plan: downloading,
-          parameters: parametersOf(dependencies, request, installTree, address),
+          parameters:
+            treeChannel === undefined
+              ? parametersOf(dependencies, request, installTree, address)
+              : {
+                  ...parametersOf(
+                    dependencies,
+                    {...request, remoteUser: 'root'},
+                    installTree,
+                    address,
+                  ),
+                  treeOnly: true,
+                },
           clientFolder: dependencies.temporaryFolder,
           cache: {kind: 'kept', archivePath: keptArchive},
           downloadBounds: CLIENT_DOWNLOAD_BOUNDS,
           temporaryToken: dependencies.newTemporaryToken(),
           verification: CONTAINERS_POLICY.verification,
-          hostFolder: host.temporaryFolder,
+          // Root stages its archive in the settled platform folder, which no other user can write, never in the user's.
+          hostFolder:
+            treeChannel === undefined
+              ? host.temporaryFolder
+              : installTree.slice(0, installTree.lastIndexOf('/')),
           cancellation,
           discardDeadlineMilliseconds: DISCARD_DEADLINE_MILLISECONDS,
         },
         {
-          channel,
+          channel: treeChannel ?? request.channel,
           download: dependencies.download,
           credentials: dependencies.credentials,
           files: dependencies.files,
@@ -653,6 +690,153 @@ export async function runServerSteps(
     }
     freshlyDownloaded = transferred.fromCache !== true;
   }
+  return {
+    kind: 'installed',
+    acceptanceFlag: licence.acceptanceFlag,
+    nodeFolder,
+    archivePath,
+    homeEntry,
+    freshlyDownloaded,
+  };
+}
+
+/** The server on a remote host, found or installed with no start. */
+export interface ServerOnHost {
+  kind: 'installed';
+  /** The folder of the server's own `node`. */
+  nodeFolder: string;
+  /** The server's data folder on the host. */
+  dataFolder: string;
+}
+
+/**
+ * The editor's server on the host of `request.channel`, in the host's own data folder: found by the probe when a window
+ * already installed it, else installed, and in neither case started.
+ */
+export async function installedServerOnHost(
+  dependencies: ServerStepDependencies,
+  request: InstallRequest,
+): Promise<ServerOnHost | FailedResult> {
+  const {profile, logger} = dependencies;
+  const discovered = await probe(
+    request.channel,
+    parametersOf(dependencies, request, '', ''),
+    request.cancellation,
+  );
+  if (discovered.kind === 'failed') {
+    return failedWith(probeFailure(discovered, logger));
+  }
+  const {host} = discovered;
+  const dataFolder = serverDataFolderOf(
+    request.installRoot ?? '',
+    host.home,
+    serverDataFolderNameOrDefault(profile),
+  );
+  const files = await installServerFiles(dependencies, request, {
+    platform: templatePlatformOf(host),
+    host,
+    installTree: '',
+    dataFolder,
+  });
+  return files.kind === 'failed'
+    ? files
+    : {kind: 'installed', nodeFolder: files.nodeFolder, dataFolder};
+}
+
+/** Runs the steps of one connect. */
+export async function runServerSteps(
+  dependencies: ServerStepDependencies,
+  request: ServerRequest,
+): Promise<ServerResult> {
+  const {profile, logger} = dependencies;
+  logDownloadSettings(dependencies);
+  const {channel, cancellation} = request;
+  const discovered = await probe(
+    channel,
+    parametersOf(dependencies, request, '', ''),
+    cancellation,
+  );
+  if (discovered.kind === 'failed') {
+    return failedWith(probeFailure(discovered, logger));
+  }
+  const platform = templatePlatformOf(discovered.host);
+  const previewNote = previewNoteOf(platform);
+  if (
+    (request.created || request.previewNoteAlways === true) &&
+    previewNote !== undefined
+  ) {
+    logger.info(
+      filled(dependencies.translate, PREVIEW_TEMPLATES.previewNote, [
+        previewNote,
+      ]),
+    );
+  }
+  const platformName = `${platform.operatingSystem}-${platform.architecture}`;
+  const volumeTree =
+    cacheFolders(profile, profile.commit, platformName, request.volumeMounted)
+      .serverTree ?? '';
+  const unusable =
+    volumeTree === ''
+      ? undefined
+      : await prepareVolumeFolders(
+          request.rootChannel,
+          request.channelAs,
+          profile,
+          platformName,
+          logger,
+          cancellation,
+        );
+  if (unusable !== undefined) {
+    logger.info(
+      `the server is installed in ${request.remoteUser}'s own folder, not the volume's shared tree, since ${unusable}`,
+    );
+  }
+  // Only a volume root settled by root holds a tree a server may run from, and only root installs it.
+  const installTree = unusable === undefined ? volumeTree : '';
+  let host = discovered.host;
+  if (installTree !== '') {
+    const withTree = await probe(
+      channel,
+      parametersOf(dependencies, request, installTree, ''),
+      cancellation,
+    );
+    if (withTree.kind === 'failed') {
+      return failedWith(probeFailure(withTree, logger));
+    }
+    host = withTree.host;
+  }
+  const dataFolder = `${host.home}/${serverDataFolderNameOrDefault(profile)}`;
+  const firstForUser =
+    request.extensionsOncePerUser !== true ||
+    !(await folderExistsOver(channel, dataFolder, cancellation));
+  const wantedExtensions = firstForUser ? request.defaultExtensions : [];
+  const installed = await installRelayScript(channel, dataFolder, cancellation);
+  if (installed.kind === 'failed') {
+    logger.info(`the relay script was not installed: ${installed.detail}`);
+    return failedWith(serverFailed());
+  }
+  const settingsWrite = await writeMachineSettings(
+    channel,
+    dataFolder,
+    request.machineSettings,
+    cancellation,
+  );
+  if (settingsWrite.kind === 'failed') {
+    logger.info(
+      `the machine settings were not written: ${settingsWrite.detail}`,
+    );
+  }
+  const files = await installServerFiles(dependencies, request, {
+    platform,
+    host,
+    installTree,
+    ...(installTree === '' ? {} : {treeChannel: request.rootChannel}),
+    dataFolder,
+  });
+  if (files.kind === 'failed') {
+    return files;
+  }
+  const {nodeFolder, archivePath, homeEntry, freshlyDownloaded} = files;
   const serviceUrl = profile.gallery?.serviceUrl;
   const cachePorts = {
     queryGallery: dependencies.queryGallery,
@@ -681,7 +865,10 @@ export async function runServerSteps(
       ? {installs: [...wantedExtensions], pending: []}
       : await planExtensions(cachePorts, {...cacheRequest, cancellation});
   const defaultExtensions = extensionPlan.installs;
-  const beforeStart = await request.beforeStart?.();
+  const beforeStart = await request.beforeStart?.({
+    nodePath: `${nodeFolder}/node`,
+    dataFolder,
+  });
   if (beforeStart !== undefined) {
     return failedWith(beforeStart);
   }
@@ -691,7 +878,7 @@ export async function runServerSteps(
     {
       bindHost: '127.0.0.1',
       portRange: request.devPort,
-      licenceAccepted: licence.acceptanceFlag,
+      licenceAccepted: files.acceptanceFlag,
       graceSeconds: 0,
       defaultExtensions,
       fileWatcherPollingMilliseconds: 0,

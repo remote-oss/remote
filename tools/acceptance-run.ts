@@ -4,20 +4,29 @@
  *
  *     node tools/acceptance-run.ts --clean
  *
- * Every Docker object of a run carries the run's label, so the clean-up removes only what one run made: its
- * containers, forced, its network and its image tag. What is already gone is not an error, and the shared machine is
- * never pruned.
+ * Every Docker object of a run carries the run's label, but for the node containers of its Kubernetes cluster, which
+ * carry the cluster's name, itself named after the run; so the clean-up removes only what one run made: its containers,
+ * forced, its cluster's nodes, its network and its image tag. What is already gone is not an error, and the shared
+ * machine is never pruned. On a Windows client it also unregisters the WSL distros the run imported, which are named
+ * after it.
  */
 
-import {randomBytes, randomInt} from 'node:crypto';
+import {createHash, randomBytes, randomInt} from 'node:crypto';
 import {existsSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {stopRunHelpers} from './acceptance-helper-stop.ts';
+import {sweepRunDistros} from './acceptance-wsl.ts';
 import {base32Of} from './one-time-code.ts';
-import {checked, type CommandRunner, runCommand} from './command-runner.ts';
+import {
+  checked,
+  checkedResult,
+  type CommandRunner,
+  runCommand,
+} from './command-runner.ts';
 import {HOST_BASE_VARIANTS, type HostBase} from './host-variants.ts';
 import {isMainModule, messageOf} from './repository.ts';
+import {runnerUbuntuMirror} from './ubuntu-mirror.ts';
 
 /** The label every Docker object of an acceptance run carries; its value is the run's id. */
 export const RUN_LABEL = 'remote-oss.acceptance.run';
@@ -62,6 +71,25 @@ export function acceptanceRunId(
   return `local-${String(processId)}`;
 }
 
+/**
+ * The folder the run's own folder is made in: `HARNESS_RUN_BASE` when it is set, else the machine's temporary folder,
+ * except on macOS, where the per-user one (`/var/folders/…/T`) is so long that the editor's main socket in the run's
+ * user data folder passes the 104 bytes of a Unix socket path (`listen EINVAL`), so `/tmp` there. A Docker engine in a
+ * VM that shares other folders than Docker Desktop's (colima shares the home folder and `/tmp/colima`, not `/tmp`)
+ * needs the variable, or every bind mount from the run's folder is empty in the container. The clean-up looks in the
+ * same folder.
+ */
+export function runFolderBase(
+  platform: NodeJS.Platform = process.platform,
+  environment: NodeJS.ProcessEnv = process.env,
+): string {
+  const chosen = environment.HARNESS_RUN_BASE;
+  if (chosen !== undefined && chosen !== '') {
+    return chosen;
+  }
+  return platform === 'darwin' ? '/tmp' : tmpdir();
+}
+
 /** The folder under tests/acceptance that each base of the SSH host builds from. */
 const HOST_FOLDERS: Readonly<Record<HostBase, string>> = {
   alpine: 'host',
@@ -83,6 +111,30 @@ function hostBuildContexts(root: string, base: HostBase): string[] {
         '--build-context',
         `apt-host=${hostFolderOf(root, 'ubuntu-26.04')}`,
       ];
+}
+
+/**
+ * The `docker build` arguments that give an Ubuntu base's Dockerfile the runner's own official Ubuntu mirror as
+ * UBUNTU_MIRROR (#3406), or none, which keeps the image's own sources.
+ */
+export function hostMirrorArguments(
+  base: HostBase,
+  mirror: string | undefined = runnerUbuntuMirror(),
+): string[] {
+  return base.startsWith('ubuntu-') && mirror !== undefined
+    ? ['--build-arg', `UBUNTU_MIRROR=${mirror}`]
+    : [];
+}
+
+/**
+ * The `apt-fetch:` lines of a host image's build output (#3536): the official mirror its apt step took and the
+ * attempts that failed before one passed. BuildKit's plain progress prints a step's line as `#<step> <seconds> <line>`.
+ */
+export function aptFetchLinesOf(buildOutput: string): string[] {
+  return buildOutput.split('\n').flatMap(line => {
+    const matched = /^#\d+ \d+(?:\.\d+)? (apt-fetch: .*)/u.exec(line);
+    return matched?.[1] === undefined ? [] : [matched[1]];
+  });
 }
 
 /** The folder under tests/acceptance that holds the Dockerfile of a base's host. */
@@ -137,15 +189,34 @@ function idsOf(quiet: string): string[] {
     .filter(line => line !== '');
 }
 
-/** One Docker object of an `inspect` line: its id, the run it carries and its creation time. */
+/** One Docker object of an `inspect` line: its id, its owner (the run it carries, or its cluster) and its creation time. */
 interface LabelledObject {
   objectId: string;
-  runId: string;
+  owner: string;
   createdSeconds: number;
 }
 
-/** The format of an `inspect` line: the id, the run label's value and the creation time, separated by spaces. */
-const LABELLED_FORMAT = `{{.Id}} {{index .Config.Labels "${RUN_LABEL}"}} {{.Created}}`;
+/** The format of an `inspect` line: the id, the value of the label `label` and the creation time, separated by spaces. */
+function labelledFormatOf(label: string): string {
+  return `{{.Id}} {{index .Config.Labels "${label}"}} {{.Created}}`;
+}
+
+/** The format of an `inspect` line that names the run an object carries. */
+const LABELLED_FORMAT = labelledFormatOf(RUN_LABEL);
+
+/** The label `kind` gives the node containers of a Kubernetes cluster: the cluster's name. */
+export const CLUSTER_LABEL = 'io.x-k8s.kind.cluster';
+
+/** How the names of the runs' Kubernetes clusters begin. */
+const CLUSTER_PREFIX = 'remote-oss-';
+
+/**
+ * The name of the run's Kubernetes cluster: `remote-oss-` and the first 12 hexadecimal digits of the run id's sha256. A
+ * cluster's name takes lower-case letters, digits and hyphens, and a run id may hold upper-case letters and underscores.
+ */
+export function clusterNameOf(runId: string): string {
+  return `${CLUSTER_PREFIX}${createHash('sha256').update(runId).digest('hex').slice(0, 12)}`;
+}
 
 /** The objects of `inspect` lines in `LABELLED_FORMAT`. */
 function labelledObjects(lines: string): LabelledObject[] {
@@ -153,16 +224,17 @@ function labelledObjects(lines: string): LabelledObject[] {
     .split('\n')
     .map(line => line.trim().split(' '))
     .filter(fields => fields.length === 3)
-    .map(([objectId = '', runId = '', created = '']) => ({
+    .map(([objectId = '', owner = '', created = '']) => ({
       objectId,
-      runId,
+      owner,
       createdSeconds: Date.parse(created) / 1000,
     }));
 }
 
 /**
- * Removes the containers of any other run, and the dev container images, each older than two hours: a container with
- * another run's label, whatever else it carries, and an image with the dev container label and another run's label,
+ * Removes the containers of any other run, the dev container images and the node containers of another run's Kubernetes
+ * cluster, each older than two hours: a container with another run's label, whatever else it carries, an image with the
+ * dev container label and another run's label, and a node of a cluster named as the runs name theirs but not this run's,
  * each created more than two hours before `nowSeconds`. Age is the key, not another run's id alone, because two jobs
  * may share a runner's daemon and a younger object belongs to a run that may still be going.
  */
@@ -171,12 +243,13 @@ export function sweepStaleRunObjects(
   runId: string,
   nowSeconds: number,
 ): void {
-  function isStale(object: LabelledObject): boolean {
-    return (
-      object.runId !== runId &&
-      nowSeconds - object.createdSeconds > STALE_RUN_SECONDS
-    );
+  /** Whether an object of another owner than `own` is older than two hours. */
+  function staleBesides(own: string): (object: LabelledObject) => boolean {
+    return object =>
+      object.owner !== own &&
+      nowSeconds - object.createdSeconds > STALE_RUN_SECONDS;
   }
+  const isStale = staleBesides(runId);
   const containers = idsOf(
     checked(command, 'docker', [
       'ps',
@@ -227,6 +300,37 @@ export function sweepStaleRunObjects(
     ).filter(isStale)) {
       // An image another stale container still used is gone with it, or still in use by a live one: no error.
       command('docker', ['image', 'rm', '--force', stale.objectId]);
+    }
+  }
+  const nodes = idsOf(
+    checked(command, 'docker', [
+      'ps',
+      '--all',
+      '--quiet',
+      '--filter',
+      `label=${CLUSTER_LABEL}`,
+    ]),
+  );
+  if (nodes.length > 0) {
+    const isStaleNode = staleBesides(clusterNameOf(runId));
+    for (const stale of labelledObjects(
+      checked(command, 'docker', [
+        'inspect',
+        '--type',
+        'container',
+        '--format',
+        labelledFormatOf(CLUSTER_LABEL),
+        ...nodes,
+      ]),
+    ).filter(
+      node => node.owner.startsWith(CLUSTER_PREFIX) && isStaleNode(node),
+    )) {
+      checked(command, 'docker', [
+        'rm',
+        '--force',
+        '--volumes',
+        stale.objectId,
+      ]);
     }
   }
 }
@@ -354,6 +458,8 @@ export interface HostContainer {
   passwordFile: string;
   /** The file holding the one-time-code secret of the user `harness-2fa`, in base32, mode 600. */
   totpFile: string;
+  /** The `apt-fetch:` lines of its image's build: none for the Alpine base, a cached step or a quiet first attempt. */
+  aptFetchLines: string[];
 }
 
 /** The host port Docker maps to the container's port 22, from `docker port` output such as `127.0.0.1:49153`. */
@@ -363,6 +469,32 @@ export function mappedPort(dockerPortOutput: string): number {
     throw new Error(`no mapped port in '${dockerPortOutput.trim()}'`);
   }
   return Number(match[1]);
+}
+
+/**
+ * The range of ports the host's own outgoing connections take their local port from: above every port a row names on the
+ * host (the ports a ports case holds are 45000 to 45004, and its largest range ends at 46010), so that no client socket of the
+ * host can hold a port a server or a holder is about to bind (#2563, #2683). The kernel's default, 32768 to 60999, has
+ * all of them inside it.
+ */
+export const HOST_EPHEMERAL_RANGE = '47000 60999';
+
+/** The file where Linux keeps the range of the ports it gives to outgoing connections. */
+const EPHEMERAL_RANGE_FILE = '/proc/sys/net/ipv4/ip_local_port_range';
+
+/**
+ * Whether `dockerArguments` put the container on the host's own network. The host's range is a setting of the
+ * container's network namespace: on the host's network it would be the runner's own, so no host container uses it.
+ */
+export function usesHostNetworking(
+  dockerArguments: readonly string[],
+): boolean {
+  return dockerArguments.some(
+    (argument, index) =>
+      /^--(?:network|net)=host$/u.test(argument) ||
+      (/^--(?:network|net)$/u.test(argument) &&
+        dockerArguments[index + 1] === 'host'),
+  );
 }
 
 /**
@@ -379,13 +511,19 @@ export function startHostContainer(
   extraArguments: readonly string[] = [],
   base: HostBase = 'alpine',
 ): HostContainer {
-  checked(command, 'docker', [
+  if (usesHostNetworking(extraArguments)) {
+    throw new Error(
+      `the host container's arguments ask for the host's network, where its ephemeral port range would be the runner's own: ${extraArguments.join(' ')}`,
+    );
+  }
+  const build = checkedResult(command, 'docker', [
     'build',
     '--load',
     '--progress=plain', // as the dev container image's build: a failed step's error reaches the thrown message
     '--tag',
     hostImageOf(runId, base),
     ...hostBuildContexts(root, base),
+    ...hostMirrorArguments(base),
     hostFolderOf(root, base),
   ]);
   const keyFile = path.join(runFolder, 'id_ed25519');
@@ -432,23 +570,47 @@ export function startHostContainer(
     environmentFile,
     '--cap-add',
     'NET_ADMIN',
+    '--sysctl',
+    `net.ipv4.ip_local_port_range=${HOST_EPHEMERAL_RANGE}`,
     '--publish',
     '127.0.0.1::22',
     ...extraArguments,
     hostImageOf(runId, base),
   ]).trim();
+  const rangeInside = checked(command, 'docker', [
+    'exec',
+    container,
+    'cat',
+    EPHEMERAL_RANGE_FILE,
+  ])
+    .trim()
+    .split(/\s+/u)
+    .join(' ');
+  if (rangeInside !== HOST_EPHEMERAL_RANGE) {
+    throw new Error(
+      `the host container's ephemeral port range is "${rangeInside}", not "${HOST_EPHEMERAL_RANGE}": the setting did not take, and a client socket of the host can hold a port a ports case needs`,
+    );
+  }
   const port = mappedPort(
     checked(command, 'docker', ['port', container, '22']),
   );
-  return {container, port, keyFile, passwordFile, totpFile};
+  return {
+    container,
+    port,
+    keyFile,
+    passwordFile,
+    totpFile,
+    aptFetchLines: aptFetchLinesOf(build.stderr),
+  };
 }
 
 /**
- * Removes the run's containers (by the run's label, forced), its networks and its named volumes (a Compose fixture
- * labels each of its services, networks and volumes), ends an editor still on one of the run's user-data folders, and
- * removes its image tags and its dev containers' images; what is already gone is not an error. A container, a network
- * or a volume that still carries the run's label afterwards makes it throw, naming the ids, so a failed removal fails
- * the run instead of keeping the run's state on the shared machine.
+ * Removes the run's containers (by the run's label, forced), the node containers of its Kubernetes cluster (by kind's
+ * label), its networks and its named volumes (a Compose fixture labels each of its services, networks and volumes), ends
+ * an editor still on one of the run's user-data folders, and removes its image tags and its dev containers' images;
+ * what is already gone is not an error. A container, a network or a volume that still carries the run's label afterwards
+ * makes it throw, naming the ids, so a failed removal fails the run instead of keeping the run's state on the shared
+ * machine.
  */
 export function cleanRun(command: CommandRunner, runId: string): void {
   const filter = `label=${RUN_LABEL}=${runId}`;
@@ -469,6 +631,18 @@ export function cleanRun(command: CommandRunner, runId: string): void {
     checked(command, 'docker', ['ps', '--all', '--quiet', '--filter', filter]),
   )) {
     checked(command, 'docker', ['rm', '--force', '--volumes', containerId]);
+  }
+  // The node containers of the run's Kubernetes cluster, which kind labels with the cluster's name, not the run's.
+  for (const node of idsOf(
+    checked(command, 'docker', [
+      'ps',
+      '--all',
+      '--quiet',
+      '--filter',
+      `label=${CLUSTER_LABEL}=${clusterNameOf(runId)}`,
+    ]),
+  )) {
+    checked(command, 'docker', ['rm', '--force', '--volumes', node]);
   }
   for (const networkId of idsOf(
     checked(command, 'docker', [
@@ -659,12 +833,24 @@ if (isMainModule(import.meta.url)) {
   const runId = acceptanceRunId(process.env, process.pid);
   try {
     // A helper that left a killed run's editor still runs: it is stopped before the editors and containers go.
-    stopRunHelpers(tmpdir(), runId);
+    stopRunHelpers(runFolderBase(), runId);
     cleanRun(runCommand, runId);
     // The Podman a `containers-podman` run drove, when the machine has a working one; its `vscode` volume stays.
     if (runCommand('podman', ['ps', '--quiet']).status === 0) {
       cleanPodmanRun(runCommand, runId, Number.POSITIVE_INFINITY);
     }
+  } catch (error) {
+    console.error(`acceptance: ${messageOf(error)}`);
+    process.exitCode = 1;
+  }
+  // The WSL distros a killed `wsl` run imported hold none of its Docker objects, so they go even when those did not.
+  try {
+    sweepRunDistros(
+      runCommand,
+      process.platform,
+      runId,
+      console.log.bind(console),
+    );
   } catch (error) {
     console.error(`acceptance: ${messageOf(error)}`);
     process.exitCode = 1;

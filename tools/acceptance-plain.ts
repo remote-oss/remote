@@ -5,12 +5,15 @@
  * agent's events and the host's state.
  */
 
+import {HARNESS_SUITE_VARIABLE} from './acceptance-display-reporter.ts';
+import {OUTCOME_VARIABLE, outcomeFileOf} from './known-reds.ts';
 import {spawn, spawnSync} from 'node:child_process';
 import {
   cpSync,
   existsSync,
   mkdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -22,6 +25,8 @@ import {
   withRunTokens,
   type Launch,
 } from './acceptance-launches.ts';
+import {withBrowserStandIn} from './browser-stand-in.ts';
+import {productFileOf} from './acceptance-cli-editor.ts';
 import {resolveBinary} from './repository.ts';
 import {windowNameOf} from '../tests/acceptance/window-agent/src/window-name.ts';
 
@@ -59,14 +64,22 @@ export function stateFolderOf(runFolder: string, label: string): string {
 
 /**
  * The variables that put the logs of an editor in a folder of the run: `XDG_STATE_HOME`, the launch's own state folder
- * unless the launch's `environment` names one, and `HARNESS_EDITOR_LOGS`, the one in effect, which the rows read.
+ * unless the launch's `environment` names one, and `HARNESS_EDITOR_LOGS`, the folder the rows read the logs from. On
+ * Linux the editor writes its logs under the state folder; on Windows and macOS it ignores `XDG_STATE_HOME` and writes
+ * them under `logs` of its user-data folder (`userDataFolder`), where the platform runs of #2828 found them.
  */
 export function editorLogsEnvironment(
   stateFolder: string,
   launchEnvironment: Readonly<Record<string, string | undefined>> | undefined,
+  userDataFolder: string,
+  platform: string = process.platform,
 ): {XDG_STATE_HOME: string; HARNESS_EDITOR_LOGS: string} {
   const state = launchEnvironment?.XDG_STATE_HOME ?? stateFolder;
-  return {XDG_STATE_HOME: state, HARNESS_EDITOR_LOGS: state};
+  return {
+    XDG_STATE_HOME: state,
+    HARNESS_EDITOR_LOGS:
+      platform === 'linux' ? state : path.join(userDataFolder, 'logs'),
+  };
 }
 
 /** An entry of an extensions folder's `extensions.json`, as far as a stand-in's copy reads it. */
@@ -340,6 +353,57 @@ export function registerLanguagePack(
 }
 
 /**
+ * The launch's own argv.json, stood before its editor starts: the editor creates the file on its first run and
+ * rewrites it, neither atomically, when the crash-reporter keys are missing, and a launch that starts on a user-data
+ * folder its earlier, stopped editor left reads the file as it stands, which a write still in flight leaves invalid,
+ * and the launch's window shows the runtime-arguments notice for it. The keys stand in the file, written by temp and
+ * rename, so the editor finds them and rewrites nothing, and the file the launch starts on parses whatever it met. A
+ * row that edits the file of its own and relaunches the editor stands the seed back over its edit.
+ */
+export function preSeedArgv(runFolder: string, launch: Launch): void {
+  const folder = userDataFolderOf(runFolder, launch);
+  mkdirSync(folder, {recursive: true});
+  const target = path.join(folder, 'argv.json');
+  const pending = `${target}.${String(process.pid)}.tmp`;
+  writeFileSync(pending, ARGV_JSON);
+  renameSync(pending, target);
+}
+
+/**
+ * The pre-seeded argv.json: the crash-reporter keys the editor reads, the enable one at the value the editor itself
+ * holds, so its rewrite is a no-op, and nothing else the editor parses there.
+ */
+const ARGV_JSON =
+  '{\n\t"enable-crash-reporter": false,\n\t"crash-reporter-id": ""\n}\n';
+
+/**
+ * The argv.json file the editor of a launch reads in the home of the launch's own, which the launch's `HOME` is
+ * `home`: `$home/<dataFolderName>/argv.json`, the `dataFolderName` the editor at `executable` names in its
+ * `product.json`.
+ */
+export function homeArgvFileOf(executable: string, home: string): string {
+  const product = JSON.parse(
+    readFileSync(productFileOf(executable), 'utf8'),
+  ) as {dataFolderName: string};
+  return path.join(home, product.dataFolderName, 'argv.json');
+}
+
+/**
+ * Stands `ARGV_JSON` in the home-based argv.json file of a launch, before its editor starts and before each of its
+ * relaunches: the editor creates the file on its first run and rewrites it, neither atomically, when the
+ * crash-reporter keys are missing, and a read of the file in flight shows the runtime-arguments notice in the
+ * launch's window. With the keys standing in the file, the editor's rewrite is a no-op, and the file the launch
+ * starts on parses whatever it met.
+ */
+export function preSeedHomeArgv(executable: string, home: string): void {
+  const target = homeArgvFileOf(executable, home);
+  mkdirSync(path.dirname(target), {recursive: true});
+  const pending = `${target}.${String(process.pid)}.tmp`;
+  writeFileSync(pending, ARGV_JSON);
+  renameSync(pending, target);
+}
+
+/**
  * Packages the fixture language pack for `language`, which carries no translation, from the language suite's fixtures
  * into a VSIX file in the run's folder. Returns the file.
  */
@@ -399,12 +463,18 @@ export function plainEditorOf(
   };
 }
 
-/** The Node mocha run of a launch with no runner: the test files of its suite folder it lists, else every one, without the repository's config. */
+/**
+ * The Node mocha run of a launch with no runner: the test files of its suite folder it lists, else every one, without the
+ * repository's config, reported by the file-times reporter that prints each file's time (tools/acceptance-file-times.ts) —
+ * for the ssh-core launch, the display reporter beside it (#3210), which also says the display's windows at each file's end.
+ */
 export function plainTestsOf(
   root: string,
   launch: Launch,
   environment: Readonly<Record<string, string | undefined>>,
 ): Program {
+  // The ssh-core launch's log says the display's windows after each of its files (#3210).
+  const measuresDisplay = launch.label === 'ssh-core';
   return {
     file: process.execPath,
     programArguments: [
@@ -412,6 +482,23 @@ export function plainTestsOf(
       '--no-config',
       '--extension',
       'ts',
+      '--reporter',
+      measuresDisplay
+        ? path.join(root, 'tools', 'acceptance-display-reporter.ts')
+        : path.join(root, 'tools', 'acceptance-file-times.ts'),
+      // A failed row of a Dev Containers launch closes the windows it opened, so that its failure cannot cascade.
+      ...(launch.suite.startsWith('containers')
+        ? [
+            '--require',
+            path.join(
+              root,
+              'tests',
+              'acceptance',
+              'windows',
+              'failed-row-hooks.ts',
+            ),
+          ]
+        : []),
       ...(launch.kind === 'plain' && launch.files !== undefined
         ? launch.files
         : ['*.test.ts']
@@ -420,7 +507,10 @@ export function plainTestsOf(
         path.join(root, 'tests', 'acceptance', launch.suite, file),
       ]),
     ],
-    environment: {...environment},
+    environment: {
+      ...environment,
+      ...(measuresDisplay ? {[HARNESS_SUITE_VARIABLE]: launch.suite} : {}),
+    },
   };
 }
 
@@ -686,14 +776,19 @@ export async function runPlainLaunch(
   steps: PlainSteps,
 ): Promise<{exitCode: number; output: string}> {
   const files = launchFiles(session.runFolder, launch.label);
-  const launchEnvironment = withRunTokens(
-    withHarnessBases(launch.environment, session.environment),
+  const launchEnvironment = withBrowserStandIn(
+    withRunTokens(
+      withHarnessBases(launch.environment, session.environment),
+      session.runFolder,
+      session.environment.PATH ?? '',
+    ),
     session.runFolder,
     session.environment.PATH ?? '',
   );
   const logs = editorLogsEnvironment(
     stateFolderOf(session.runFolder, launch.label),
     launchEnvironment,
+    userDataFolderOf(session.runFolder, launch),
   );
   const environment = {
     ...session.environment,
@@ -718,6 +813,8 @@ export async function runPlainLaunch(
       ? {HARNESS_EDITOR_VERSION: session.environment.HARNESS_GENUINE_VERSION}
       : {}),
     HARNESS_USER_DATA: userDataFolderOf(session.runFolder, launch),
+    // The file the launch's mocha writes its outcome to, which the pull request gate reads (tools/known-reds.ts).
+    [OUTCOME_VARIABLE]: outcomeFileOf(session.runFolder, launch.label),
     // The extensions folder the editor runs with, which a row reads by this name rather than by the launch's label.
     HARNESS_EXTENSIONS_FOLDER: extensionsFolderOf(session.runFolder, launch),
     REMOTE_OSS_ACCEPTANCE_RELAUNCH: relaunchFolderOf(
@@ -726,12 +823,26 @@ export async function runPlainLaunch(
     ),
     ...launchEnvironment,
   };
-  // A port file an earlier attempt left would name a port nobody listens on.
+  // A port file an earlier attempt left would name a port nobody listens on, and its outcome would be that attempt's.
   rmSync(debuggingPortFile(session.runFolder, launch), {force: true});
+  rmSync(outcomeFileOf(session.runFolder, launch.label), {force: true});
   const relaunchFolder = relaunchFolderOf(session.runFolder, launch.label);
   // A request an earlier attempt left would restart the editor for a row that is gone, so it counts as answered. The
   // folder itself is the row's to make and is not touched here: the run folder may be a path the harness cannot write.
   const handled = new Set<string>(staleRequestIds(relaunchFolder));
+  // The launch's own user-data folder, and, for a launch whose home is in the run's folder, the argv.json file the
+  // editor reads in that home: the editor's first run creates and rewrites that file, so it is stood before the
+  // start and before each relaunch, as the user-data one is.
+  function seedArgv(
+    environment: Readonly<Record<string, string | undefined>> | undefined,
+  ): void {
+    preSeedArgv(session.runFolder, launch);
+    const home = environment?.HOME;
+    if (home?.startsWith(session.runFolder + path.sep)) {
+      preSeedHomeArgv(session.executable, home);
+    }
+  }
+  seedArgv(launchEnvironment);
   const current = {
     editor: steps.start(
       plainEditorOf(session.executable, session.runFolder, launch, environment),
@@ -753,7 +864,7 @@ export async function runPlainLaunch(
           recursive: true,
           force: true,
         });
-        return plainEditorOf(session.executable, session.runFolder, launch, {
+        const relaunchEnvironment = {
           ...environment,
           ...Object.fromEntries(
             Object.entries(request.environment).map(([key, value]) => [
@@ -761,7 +872,14 @@ export async function runPlainLaunch(
               value ?? undefined,
             ]),
           ),
-        });
+        };
+        seedArgv(relaunchEnvironment);
+        return plainEditorOf(
+          session.executable,
+          session.runFolder,
+          launch,
+          relaunchEnvironment,
+        );
       },
       {
         start: steps.start,

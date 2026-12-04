@@ -3,7 +3,7 @@
  * helper that holds it, replacing a stale one once), and stop a helper.
  */
 
-import {endpointPath} from '../endpoint/path.ts';
+import {endpointPath, isEndpointPrefix} from '../endpoint/path.ts';
 import type {
   EndpointConnection,
   EndpointPort,
@@ -79,12 +79,19 @@ interface AcquireRequestFields<Refusal> {
   helperKey: string;
   /** The bundled helper script and its own start values. */
   script: string;
+  /** What the helper's endpoint name starts with, when it isn't lib-helper's own: lower-case, ending in a dash. */
+  endpointPrefix?: string;
   policy: EndPolicy;
   /**
    * Called once, and only by the window that claims the key, after the claim and before the helper starts: it makes the
    * helper's start values and payload. A window that joins a running helper never calls it.
    */
   prepare: () => Promise<PreparedStart<Refusal>>;
+  /**
+   * Called once when the acquire replaces a stale record: after the replacement is claimed, before the new helper
+   * starts. A join and a fresh claim call nothing.
+   */
+  onStaleReplaced?: () => void;
   cancellation: AbortSignal;
 }
 
@@ -117,12 +124,22 @@ function waitFor(timer: Timer, milliseconds: number): Promise<void> {
   });
 }
 
-/** Connects and says hello with the nonce; undefined when the helper does not welcome within the limit. */
+/** The longest the end action of `policy` may take, which is 0 for a policy with none. */
+function actionBoundOf(policy: EndPolicy): number {
+  return policy.kind === 'delayedCheckAfterLastLease' ? policy.actionBound : 0;
+}
+
+/**
+ * Connects and says hello with the nonce; undefined when the helper does not welcome within the limit, and 'ending' when
+ * it answers that it has committed to ending, after its endpoint has closed, which the hello limit plus the policy's
+ * action bound bounds.
+ */
 async function hello(
   environment: ClientEnvironment,
   record: HelperRecord,
   startedByMe: boolean,
-): Promise<HelperLease | undefined> {
+  policy: EndPolicy,
+): Promise<HelperLease | 'ending' | undefined> {
   const started = environment.clock();
   const connection = await environment.endpoints
     .connect(record.endpoint)
@@ -131,22 +148,42 @@ async function hello(
     return undefined;
   }
   const welcome = await new Promise<
-    Extract<HelperMessage, {type: 'welcome'}> | undefined
+    Extract<HelperMessage, {type: 'welcome'}> | 'ending' | undefined
   >(resolve => {
-    const cancel = environment.timer(environment.helloLimitMilliseconds, () => {
+    let refused = false;
+    let cancel = environment.timer(environment.helloLimitMilliseconds, () => {
       resolve(undefined);
     });
     connection.onMessage(message => {
+      // The first message of a helper of this library is its welcome, or its refusal.
       cancel();
-      // The first message of a helper of this library is its welcome.
+      if ((message as HelperMessage).type === 'ending') {
+        refused = true;
+        // The helper is running its end action: its endpoint closes when that is done.
+        cancel = environment.timer(
+          environment.helloLimitMilliseconds + actionBoundOf(policy),
+          () => {
+            resolve('ending');
+          },
+        );
+        return;
+      }
       resolve(message as Extract<HelperMessage, {type: 'welcome'}>);
     });
     connection.onClose(() => {
       cancel();
-      resolve(undefined);
+      resolve(refused ? 'ending' : undefined);
     });
-    connection.send({type: 'hello', nonce: record.nonce});
+    connection.send({
+      type: 'hello',
+      nonce: record.nonce,
+      understands: ['ending'],
+    });
   });
+  if (welcome === 'ending') {
+    connection.close();
+    return 'ending';
+  }
   const answered = welcome !== undefined;
   if (
     !answered ||
@@ -173,15 +210,18 @@ async function hello(
  */
 async function join(
   environment: ClientEnvironment,
-  request: {cancellation: AbortSignal},
+  request: {cancellation: AbortSignal; policy: EndPolicy},
   record: HelperRecord,
-): Promise<HelperLease | 'cancelled' | undefined> {
+): Promise<HelperLease | 'cancelled' | 'ending' | undefined> {
   const deadline = record.startedAt + environment.startLimitMilliseconds;
   for (;;) {
     if (request.cancellation.aborted) {
       return 'cancelled';
     }
-    const lease = await hello(environment, record, false);
+    const lease = await hello(environment, record, false, request.policy);
+    if (lease === 'ending') {
+      return lease;
+    }
     if (lease !== undefined || environment.clock() >= deadline) {
       return lease;
     }
@@ -227,8 +267,8 @@ async function start<Refusal>(
   }
   const deadline = environment.clock() + environment.startLimitMilliseconds;
   while (!isAborted(request.cancellation)) {
-    const lease = await hello(environment, record, true);
-    if (lease !== undefined) {
+    const lease = await hello(environment, record, true, request.policy);
+    if (lease instanceof HelperLease) {
       return {kind: 'acquired', lease};
     }
     if (environment.clock() >= deadline) {
@@ -239,17 +279,23 @@ async function start<Refusal>(
   return {kind: 'failed', failure: 'cancelled'};
 }
 
-/** The lease of a join, or the end of the acquire when the join was cancelled; none when the record is stale. */
+/**
+ * The lease of a join, or the end of the acquire when the join was cancelled; none when the record is stale, and
+ * 'ending' when the helper had committed to ending, whose endpoint has closed and whose record is gone.
+ */
 async function joined<Refusal>(
   environment: ClientEnvironment,
   request: AcquireRequest<Refusal>,
   record: HelperRecord,
-): Promise<AcquireOutcome<Refusal> | undefined> {
+): Promise<AcquireOutcome<Refusal> | 'ending' | undefined> {
   const lease = await join(environment, request, record);
   if (lease === 'cancelled') {
     return {kind: 'failed', failure: 'cancelled'};
   }
-  return lease === undefined ? undefined : {kind: 'acquired', lease};
+  if (lease === 'ending' || lease === undefined) {
+    return lease;
+  }
+  return {kind: 'acquired', lease};
 }
 
 /**
@@ -266,6 +312,12 @@ export async function acquire<Refusal = never>(
   environment: ClientEnvironment,
   request: AcquireRequest<Refusal>,
 ): Promise<AcquireOutcome<Refusal>> {
+  if (
+    request.endpointPrefix !== undefined &&
+    !isEndpointPrefix(request.endpointPrefix)
+  ) {
+    throw new Error(`not an endpoint prefix: ${request.endpointPrefix}`);
+  }
   if (isAborted(request.cancellation)) {
     return {kind: 'failed', failure: 'cancelled'};
   }
@@ -274,11 +326,14 @@ export async function acquire<Refusal = never>(
     return {kind: 'failed', failure: 'registryUnresolved'};
   }
   const file = recordPath(folder, request.namespace, request.helperKey);
-  const text = await environment.files.read(file);
+  let text = await environment.files.read(file);
   const present = text === undefined ? undefined : parseRecord(text);
   if (present !== undefined) {
     const lease = await joined(environment, request, present);
-    if (lease !== undefined) {
+    if (lease === 'ending') {
+      // The ending helper removed its record before it closed its endpoint: the key is free, as for a missing record.
+      text = undefined;
+    } else if (lease !== undefined) {
       return lease;
     }
   }
@@ -301,6 +356,7 @@ export async function acquire<Refusal = never>(
       request.namespace,
       request.helperKey,
       nonce,
+      request.endpointPrefix,
     ),
     nonce,
     startedByProcessId: environment.processId,
@@ -321,7 +377,7 @@ export async function acquire<Refusal = never>(
     }
     if (claimed.outcome === 'existing') {
       const lease = await joined(environment, request, claimed.record);
-      if (lease !== undefined) {
+      if (lease !== undefined && lease !== 'ending') {
         return lease;
       }
       staleText = serializeRecord(claimed.record);
@@ -339,13 +395,16 @@ export async function acquire<Refusal = never>(
     staleText,
   );
   if (replaced.outcome === 'claimed') {
+    request.onStaleReplaced?.();
     return start(environment, request, folder, record, prepared);
   }
   const lease =
     replaced.outcome === 'existing'
       ? await joined(environment, request, replaced.record)
       : undefined;
-  return lease ?? {kind: 'failed', failure: 'endpointUnreachable'};
+  return lease === undefined || lease === 'ending'
+    ? {kind: 'failed', failure: 'endpointUnreachable'}
+    : lease;
 }
 
 /** Sends hello and stop; whether the connection closes, as it does once the helper has ended, within the limit. */
@@ -372,23 +431,24 @@ function closesAfterStop(
  * Tells the helper that holds the key to end and waits for it to close, which means it has removed its own record.
  * A helper that does not answer or does not close within the limit is gone or hung: its record is removed then, if it
  * still carries the nonce read here. Done also when no helper runs, and at once for an instance's folder that can't
- * be found, where no helper can have been registered.
+ * be found, where no helper can have been registered. Reports the record it looked up: `found` when one was there,
+ * `none` when there was none.
  */
 export async function stop(
   environment: ClientEnvironment,
   folder: RegistryFolder,
   namespace: string,
   helperKey: string,
-): Promise<void> {
+): Promise<'found' | 'none'> {
   const resolved = folderPath(folder);
   if (resolved === undefined) {
-    return;
+    return 'none';
   }
   const recordFile = recordPath(resolved, namespace, helperKey);
   const text = await environment.files.read(recordFile);
   const record = text === undefined ? undefined : parseRecord(text);
   if (record === undefined) {
-    return;
+    return 'none';
   }
   const connection = await environment.endpoints
     .connect(record.endpoint)
@@ -401,4 +461,5 @@ export async function stop(
       () => undefined,
     );
   }
+  return 'found';
 }

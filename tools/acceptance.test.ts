@@ -29,6 +29,7 @@ import {
   type Sleeper,
   downloadWithRetry,
   privateAssetDownload,
+  retriedGhcrLayer,
   editorChoiceOf,
   chosenLaunches,
   selectionLine,
@@ -40,6 +41,9 @@ import {
   hostBaseVariables,
   runArgumentsOf,
   type CommandResult,
+  FAILURE_LOG_LINES,
+  HOST_STATE_COMMAND,
+  failureReport,
   failureText,
   FORWARD_ALIASES,
   harnessSshConfig,
@@ -50,11 +54,11 @@ import {
   installsOf,
   packagedExtensions,
   removeBundles,
-  RETRY_PAUSE_MILLISECONDS,
   runAcceptance,
   runCommand,
   runLaunches,
   runTestCli,
+  engineHostVariable,
   standInEngines,
   archiveKindOf,
   releaseAssetUrlOf,
@@ -65,8 +69,9 @@ import {
   VSCODIUM_RELEASE,
   vscodiumConfiguration,
   vscodiumConfigurations,
+  vscodiumCliOf,
   vscodiumExecutableOf,
-  withOneRetry,
+  withRetries,
   markDownloadRequests,
   writeUserSettings,
 } from './acceptance.ts';
@@ -80,13 +85,24 @@ import {
   launchesOf,
   launchGroupOf,
   launchLabelled,
+  settingsOfLaunch,
   type Launch,
   type RunnerLaunch,
+  UNREACHABLE_GALLERY,
+  WINDOW_PORT_RANGE,
 } from './acceptance-launches.ts';
-import {workflowParts as partsOfWorkflow} from './acceptance-select.ts';
+import {
+  PARTS_TABLE,
+  type PartsTable,
+  partsOfTable,
+  suiteFilesIn,
+} from './acceptance-parts.ts';
 import type {RunRegistry} from './acceptance-registry.ts';
+import type {RunCluster} from './acceptance-kubernetes.ts';
+import {runDistros, type RunWslDistros} from './acceptance-wsl.ts';
 import {STOP_PROGRAM} from './acceptance-helper-stop.ts';
-import {acceptanceRunId} from './acceptance-run.ts';
+import {acceptanceRunId, devContainerImageOf} from './acceptance-run.ts';
+import {processListingCommand} from './browser-stand-in.ts';
 import type {CommandRunner} from './command-runner.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
 import {TemporaryWorkspace} from './temporary-workspace.ts';
@@ -95,6 +111,16 @@ const CONTAINER = 'c0ffee';
 
 /** The host's address on the run network, which the `routed` alias names. */
 const ROUTED_ADDRESS = '172.18.0.2';
+
+/** The macOS build's command-line wrapper in its archive (`unzip -Z1` of the pinned darwin release asset). */
+const MACOS_CLI = path.join(
+  'VSCodium - Insiders.app',
+  'Contents',
+  'Resources',
+  'app',
+  'bin',
+  'codium-insiders',
+);
 
 /** Runs `body` with what it prints on `console.error` collected, and gives what it returned and those lines. */
 async function withErrorLines<Result>(
@@ -138,6 +164,7 @@ class FakeHarness implements HarnessDependencies {
 
   /** The `XDG_STATE_HOME` in effect at each install of an extension. */
   readonly installState: Array<string | undefined> = [];
+  readonly installGallery: Array<string | undefined> = [];
 
   readonly command = (
     program: string,
@@ -146,6 +173,7 @@ class FakeHarness implements HarnessDependencies {
     this.calls.push([program, ...programArguments].join(' '));
     if (programArguments.includes('--install-extension')) {
       this.installState.push(process.env.XDG_STATE_HOME);
+      this.installGallery.push(process.env.VSCODE_GALLERY_SERVICE_URL);
     }
     const answer = this.answers.get(`${program} ${programArguments[0] ?? ''}`);
     if (answer !== undefined) {
@@ -194,10 +222,17 @@ class FakeHarness implements HarnessDependencies {
         ? `${CONTAINER}\n`
         : programArguments[0] === 'port'
           ? '127.0.0.1:49153\n'
-          : programArguments[0] === 'inspect' &&
-              programArguments.some(argument => argument.includes('IPAddress'))
-            ? `${ROUTED_ADDRESS}\n`
-            : '';
+          : programArguments[0] === 'exec' &&
+              programArguments.includes(
+                '/proc/sys/net/ipv4/ip_local_port_range',
+              )
+            ? '47000\t60999\n'
+            : programArguments[0] === 'inspect' &&
+                programArguments.some(argument =>
+                  argument.includes('IPAddress'),
+                )
+              ? `${ROUTED_ADDRESS}\n`
+              : '';
     return {status: 0, stdout, stderr: ''};
   };
 
@@ -237,6 +272,48 @@ class FakeHarness implements HarnessDependencies {
     });
   };
 
+  readonly startCluster = (
+    runId: string,
+    runFolder: string,
+    image: string | undefined,
+  ): Promise<RunCluster> => {
+    this.calls.push(
+      `cluster started ${runId} ${path.basename(runFolder)} ${String(image)}`,
+    );
+    return Promise.resolve({
+      stop: () => {
+        this.calls.push('cluster stopped');
+        return Promise.resolve();
+      },
+    });
+  };
+
+  readonly prepareWslDistros = (
+    runId: string,
+    runFolder: string,
+  ): Promise<RunWslDistros> => {
+    this.calls.push(
+      `wsl distros prepared ${runId} ${path.basename(runFolder)}`,
+    );
+    return Promise.resolve({
+      distros: runDistros(runId),
+      unregister: () => {
+        this.calls.push('wsl distros unregistered');
+        return Promise.resolve();
+      },
+    });
+  };
+
+  readonly windowsHostBlock = (runFolder: string): Promise<string> => {
+    this.calls.push(`windows host block ${path.basename(runFolder)}`);
+    return Promise.resolve('\nHost winhost\n  HostName 127.0.0.1\n');
+  };
+
+  readonly pinnedSshClient = (): string => {
+    this.calls.push('pinned ssh client built');
+    return '/cache/remote-oss/openssh-10.6p2-9ae44872090c/bin/ssh';
+  };
+
   readonly prepareTemplates = (
     root: string,
     runFolder: string,
@@ -256,16 +333,21 @@ class FakeHarness implements HarnessDependencies {
   /** Whether each start of the download host was asked for the CLI archives. */
   readonly cliAsked: boolean[] = [];
 
+  /** Whether each start of the download host was asked for a stand-in CLI archive. */
+  readonly standInAsked: boolean[] = [];
+
   readonly startDownloads = (
     ...asked: [
       root?: string,
       runFolder?: string,
       earlier?: boolean,
       cli?: boolean,
+      standIn?: boolean,
     ]
   ): Promise<RunDownloads> => {
     this.earlierAsked.push(asked[2] ?? false);
     this.cliAsked.push(asked[3] ?? false);
+    this.standInAsked.push(asked[4] ?? false);
     this.calls.push('downloads started');
     return Promise.resolve({
       variables: {
@@ -441,6 +523,27 @@ const FAILURE = {
   dialog: 'Could not establish connection to "refused".',
 };
 
+/** The labels of the run's configurations, in order: every runner launch of the fixture's table. */
+const CONFIGURATION_LABELS = [
+  'local',
+  'remote',
+  'reconnect',
+  'agent',
+  'agent-off',
+  'x11',
+  'x11-noxauth',
+  'failure-refused',
+  'terminal',
+  'socket-prime',
+  'socket',
+  'slow',
+  'remote-ubuntu',
+  'client-unset',
+  'ports-probe',
+  'install-probe',
+  'platform-probe',
+];
+
 /** The labels a run launches with the fixture's cases, in order: the ports cases, then containers-view last. */
 const LAUNCH_ORDER = [
   'local',
@@ -463,14 +566,29 @@ const LAUNCH_ORDER = [
   'terminal-odd',
   'passphrase-late',
   'login-shells',
+  'login-shells-ubuntu',
   'preconnect',
   'config-files',
   'secrets',
   'agent-notmp',
   'default-ports',
   'ssh-core',
+  'ssh-newclient',
+  'ssh-newclient-pickers',
+  'ssh-agents',
+  'ssh-askpass',
+  'ssh-askpass-env',
+  'ssh-askpass-space',
+  'ssh-killed-12',
+  'ssh-killed-13',
+  'ssh-killed-14',
+  'ssh-locks',
+  'ssh-downloaders',
   'ssh-containers',
   'no-proposals',
+  'wsl-linux',
+  'wsl-linux-web',
+  'wsl-linux-standdown',
   'explorer',
   'explorer-alone',
   'explorer-trust',
@@ -492,6 +610,7 @@ const LAUNCH_ORDER = [
     'containers-trust',
     'containers-nodocker',
     'containers-volume',
+    'containers-volume-trust',
     'containers-config',
   ],
   'containers-explorer',
@@ -504,6 +623,7 @@ const LAUNCH_ORDER = [
   'containers-ssh-engine',
   'containers-ssh-env-host',
   'containers-ssh-noclient',
+  'containers-k8s',
   'extensionpack',
   'extensionpack-german',
   'extensionpack-partial',
@@ -524,13 +644,21 @@ const CLIENT_CASE = {
 };
 
 /** The labels of the launches `selected` chooses from `launches`, or the error text alone when it names an unknown one. */
-/** The repository's `ci.yml`, and the launch selections of its scheduled VSCodium split. */
+/** The repository's `ci.yml`, and the launch selections of the VSCodium suite's parts. */
 function workflowParts(): {workflow: string; parts: string[]} {
   const workflow = readFileSync(
     path.join(REPOSITORY_ROOT, '.github', 'workflows', 'ci.yml'),
     'utf8',
   );
-  return {workflow, parts: partsOfWorkflow(workflow)};
+  const table = JSON.parse(readFileSync(PARTS_TABLE, 'utf8')) as PartsTable;
+  return {
+    workflow,
+    parts: partsOfTable(
+      launchesOf(REPOSITORY_ROOT),
+      table,
+      suiteFilesIn(REPOSITORY_ROOT),
+    ).map(part => part.launches),
+  };
 }
 
 function chosenLabels(
@@ -556,6 +684,10 @@ describe('acceptance', () => {
     workspace.write(
       'packages/remote-explorer/package.json',
       JSON.stringify({engines: {vscode: '^1.139.0'}}),
+    );
+    workspace.write(
+      'packages/remote-wsl/package.json',
+      JSON.stringify({engines: {vscode: '^1.125.0'}}),
     );
     workspace.write(
       'tests/acceptance/fixtures/stand-ins/remote-oss.remote-ssh/package.json',
@@ -1024,6 +1156,17 @@ describe('acceptance', () => {
     );
   });
 
+  it('card #3016: Host held is the harness account by key behind a ProxyCommand that never connects', () => {
+    deepStrictEqual(
+      [
+        accountBlock('held').startsWith('Host held\n'),
+        accountBlock('held').includes('\n  User harness\n'),
+        accountBlock('held').endsWith('\n  ProxyCommand sleep 3600'),
+      ],
+      [true, true, true],
+    );
+  });
+
   it('D-85: Host password-ask is the password account whose host key is asked, against its own known hosts', () => {
     strictEqual(
       accountBlock('password-ask'),
@@ -1234,6 +1377,15 @@ describe('acceptance', () => {
     );
   });
 
+  it('#2854: Host nofetch logs in to harness-nofetch with the run key', () => {
+    strictEqual(
+      accountBlock('nofetch'),
+      [...sharedLines('nofetch', 'harness-nofetch'), ...KEY_ALIAS_LINES].join(
+        '\n',
+      ),
+    );
+  });
+
   it('#670: Host i686 logs in to harness-i686 with the run key', () => {
     strictEqual(
       accountBlock('i686'),
@@ -1331,6 +1483,47 @@ describe('acceptance', () => {
       );
     });
   }
+
+  it('#2639: the settings of a launch whose window port range overlaps the machine’s ephemeral range are refused, with the launch named', () => {
+    throws(() => {
+      writeUserSettings(
+        workspace.root,
+        '/run/ssh_config',
+        {'remote.SSH.preferredLocalPortRange': '20000-20999'},
+        launchLabelled(launchesOf(REPOSITORY_ROOT), 'windows'),
+        '15000 60999',
+      );
+    }, /^Error: windows: the window port range 20000-20999 overlaps this machine's ephemeral port range 15000-60999/u);
+  });
+
+  it('#2639: the settings of every launch are written on a machine whose ephemeral range is the Linux default, those that keep a range of their own included', () => {
+    const failures: string[] = [];
+    const launches = launchesOf(REPOSITORY_ROOT);
+    for (const launch of launches) {
+      try {
+        writeUserSettings(
+          workspace.root,
+          '/run/ssh_config',
+          settingsOfLaunch(launch),
+          launch,
+          '32768\t60999',
+        );
+      } catch (caught) {
+        failures.push(String(caught));
+      }
+    }
+    deepStrictEqual(
+      [
+        failures,
+        launches.some(
+          launch =>
+            settingsOfLaunch(launch)['remote.SSH.preferredLocalPortRange'] ===
+            '41060-41061',
+        ),
+      ],
+      [[], true],
+    );
+  });
 
   it("gives the editor's user settings the harness ssh_config as remote.SSH.configFile", () => {
     writeUserSettings(workspace.root, '/run/ssh_config');
@@ -1472,11 +1665,23 @@ describe('acceptance', () => {
   });
 
   describe('installsOf (card tooling-30)', () => {
-    it('tooling-30, containers-09, connect-84: the run installs once into its folder, once into each explorer and containers launch’s folder with its own extension, and once into each genuine launch’s folder', () => {
+    it('tooling-30, containers-09, connect-84: the run installs once into its folder, once into each WSL, explorer and containers launch’s folder with its own extension, and once into each genuine launch’s folder', () => {
       workspace.write('dist/remote-explorer-0.0.0.vsix', '');
+      workspace.write('dist/remote-wsl-0.0.0.vsix', '');
       workspace.write('dist/remote-containers-0.1.0.vsix', '');
       workspace.write('dist/vscode-remote-extensionpack-0.1.0.vsix', '');
       /** The install of a launch that has the containers extension and nothing else beside the run's. */
+      function wslOnly(label: string) {
+        return {
+          folder: path.join('/run', `extensions-${label}`),
+          files: [
+            '/dist/remote-ssh.vsix',
+            '/run/window-agent.vsix',
+            path.join(workspace.root, 'dist', 'remote-wsl-0.0.0.vsix'),
+          ],
+          client: 'vscodium',
+        };
+      }
       function containersOnly(label: string) {
         return {
           folder: path.join('/run', `extensions-${label}`),
@@ -1502,6 +1707,10 @@ describe('acceptance', () => {
             client: 'vscodium',
           },
           containersOnly('ssh-containers'),
+          ...['wsl-linux', 'wsl-linux-web', 'wsl'].map(wslOnly),
+          containersOnly('containers-wsl'),
+          containersOnly('containers-desktop'),
+          wslOnly('wsl-linux-standdown'),
           ...[
             'explorer',
             'explorer-alone',
@@ -1531,6 +1740,7 @@ describe('acceptance', () => {
             'containers-trust',
             'containers-nodocker',
             'containers-volume',
+            'containers-volume-trust',
             'containers-config',
           ].map(containersOnly),
           {
@@ -1628,6 +1838,7 @@ describe('acceptance', () => {
             'containers-ssh-engine',
             'containers-ssh-env-host',
             'containers-ssh-noclient',
+            'containers-k8s',
           ].map(containersOnly),
           ...['extensionpack', 'extensionpack-german'].map(label => ({
             folder: path.join('/run', `extensions-${label}`),
@@ -1746,6 +1957,53 @@ describe('acceptance', () => {
       deepStrictEqual(harness.launched, ['local', 'remote']);
     });
 
+    it('#2652: a run with windows-host asks for the winhost block once, for its ssh_config, and a run without asks for none', async () => {
+      await runAcceptance(workspace.root, harness, 'vscodium', ['local']);
+      const without = harness.calls.filter(call =>
+        call.startsWith('windows host block'),
+      );
+      await runAcceptance(workspace.root, harness, 'vscodium', [
+        'windows-host',
+      ]);
+      deepStrictEqual(
+        [
+          without,
+          harness.calls.filter(call => call.startsWith('windows host block')),
+        ],
+        [[], [`windows host block ${path.basename(harness.runFolder)}`]],
+      );
+    });
+
+    it('#2600: a run whose chosen launches ask for no pinned OpenSSH client builds none and passes no HARNESS_SSH_CLIENT', async () => {
+      await runAcceptance(workspace.root, harness, 'vscodium', ['ssh-core']);
+      deepStrictEqual(
+        [
+          harness.calls.filter(call => call === 'pinned ssh client built'),
+          harness.variables?.HARNESS_SSH_CLIENT,
+        ],
+        [[], undefined],
+      );
+    });
+
+    it('#2600: a run with ssh-newclient builds the pinned OpenSSH client once and passes its path as HARNESS_SSH_CLIENT', async () => {
+      await runAcceptance(workspace.root, harness, 'vscodium', [
+        'ssh-core',
+        'ssh-newclient',
+      ]);
+      deepStrictEqual(
+        [
+          harness.calls.filter(call => call === 'pinned ssh client built'),
+          harness.variables?.HARNESS_SSH_CLIENT,
+          harness.launched,
+        ],
+        [
+          ['pinned ssh client built'],
+          '/cache/remote-oss/openssh-10.6p2-9ae44872090c/bin/ssh',
+          ['ssh-core', 'ssh-newclient'],
+        ],
+      );
+    });
+
     it('containers-59: a run whose chosen launches ask for no registry starts none', async () => {
       await runAcceptance(workspace.root, harness, 'vscodium', ['local']);
       deepStrictEqual(
@@ -1770,6 +2028,30 @@ describe('acceptance', () => {
             'registry stopped',
           ],
           '127.0.0.1:5000',
+        ],
+      );
+    });
+
+    it('#3773: a run whose chosen launches ask for no Kubernetes cluster starts none', async () => {
+      await runAcceptance(workspace.root, harness, 'vscodium', ['containers']);
+      deepStrictEqual(
+        harness.calls.filter(call => call.startsWith('cluster')),
+        [],
+      );
+    });
+
+    it("#3773: a run with containers-k8s starts the cluster once on the run's dev container image, and deletes it at the end", async () => {
+      await runAcceptance(workspace.root, harness, 'vscodium', [
+        'containers-k8s',
+      ]);
+      const runId = acceptanceRunId(process.env, process.pid);
+      deepStrictEqual(
+        harness.calls
+          .filter(call => call.startsWith('cluster'))
+          .map(call => call.replace(/ acceptance-\S+ /u, ' <run> ')),
+        [
+          `cluster started ${runId} <run> ${devContainerImageOf(runId)}`,
+          'cluster stopped',
         ],
       );
     });
@@ -1978,6 +2260,31 @@ describe('acceptance', () => {
       );
     });
 
+    it('#3545: a run in which a web browser started fails and names it, and a run with none does not', async () => {
+      const listing = processListingCommand(process.platform);
+      harness.answers.set(
+        `${listing.program} ${listing.programArguments[0] ?? ''}`,
+        {
+          status: 0,
+          stdout:
+            ' 4242       00:03 chrome\n 4300       00:03 codium-insiders\n',
+          stderr: '',
+        },
+      );
+      const {result, lines} = await withErrorLines(() =>
+        runAcceptance(workspace.root, harness),
+      );
+      deepStrictEqual(
+        [result, lines.filter(line => line.includes('real browser'))],
+        [
+          1,
+          [
+            'acceptance: a real browser started during the run, so a link reached it past the recording one: 4242 chrome',
+          ],
+        ],
+      );
+    });
+
     it('builds the host, starts it with the run key, waits for SSH, bundles and runs the tests', async () => {
       await runAcceptance(workspace.root, harness);
       deepStrictEqual(
@@ -1986,6 +2293,7 @@ describe('acceptance', () => {
           'docker build',
           'ssh-keygen -q',
           'docker run',
+          'docker exec',
           'docker port',
           'docker network',
           'docker network',
@@ -1993,8 +2301,11 @@ describe('acceptance', () => {
           'docker inspect',
           'ssh -F',
           'bundle suite',
+          `${processListingCommand(process.platform).program} ${processListingCommand(process.platform).programArguments[0] ?? ''}`,
           `docker rm`,
-          // the clean-up of what the run's label holds: containers, networks, volumes, editors, images, then the check
+          // the clean-up of what the run's label holds: containers, its cluster's nodes (#3773), networks, volumes, editors,
+          // images, then the check
+          'docker ps',
           'docker ps',
           'docker ps',
           'docker network',
@@ -2349,7 +2660,11 @@ describe('acceptance', () => {
   });
 
   describe('runLaunches', () => {
-    const BASE = {'remote.SSH.configFile': '/run/ssh_config'};
+    const BASE = {
+      'remote.SSH.configFile': '/run/ssh_config',
+      'remote.SSH.preferredLocalPortRange': WINDOW_PORT_RANGE,
+      'terminal.integrated.gpuAcceleration': 'off',
+    };
     const TERMINAL: Launch = {
       label: 'terminal',
       runner: 'runner-remote',
@@ -2395,6 +2710,37 @@ describe('acceptance', () => {
       return {waits, sleep};
     }
 
+    /**
+     * Runs `launches` over `container` with `runLaunch` for each attempt and no host setup, base hosts or held ports,
+     * and adds each line the run reports to `reported`.
+     */
+    async function runReporting(
+      reported: string[],
+      launches: Array<Launch | undefined>,
+      container: string,
+      command: CommandRunner,
+      runLaunch: (
+        launch?: Launch,
+      ) => Promise<{exitCode: number; output: string}>,
+    ): Promise<void> {
+      const {sleep} = recordingSleeper();
+      await runLaunches(
+        workspace.root,
+        '/run/ssh_config',
+        launches,
+        command,
+        container,
+        sleep,
+        runLaunch,
+        () => Promise.resolve(),
+        {},
+        () => Promise.resolve({release: () => Promise.resolve()}),
+        line => {
+          reported.push(line);
+        },
+      );
+    }
+
     /** The user settings each launch found when it started, by label. */
     async function settingsSeen(
       ...launches: Launch[]
@@ -2420,23 +2766,14 @@ describe('acceptance', () => {
     it('qa-01: each launch is announced with its label before it runs, so a log splits at it', async () => {
       const reported: string[] = [];
       const {command} = recordingCommand();
-      const {sleep} = recordingSleeper();
-      await runLaunches(
-        workspace.root,
-        '/run/ssh_config',
+      await runReporting(
+        reported,
         [TERMINAL, REMOTE, undefined],
-        command,
         '',
-        sleep,
+        command,
         launch => {
           reported.push(`ran ${launch?.label ?? 'the one configuration'}`);
           return Promise.resolve({exitCode: 0, output: ''});
-        },
-        () => Promise.resolve(),
-        {},
-        () => Promise.resolve({release: () => Promise.resolve()}),
-        line => {
-          reported.push(line);
         },
       );
       deepStrictEqual(reported, [
@@ -2446,6 +2783,84 @@ describe('acceptance', () => {
         'ran remote',
         'ran the one configuration',
       ]);
+    });
+
+    it("tooling-190: a launch whose rows fail is followed by the tail of its extensions' log and its host's state; one that passes by nothing", async () => {
+      const reported: string[] = [];
+      const {calls, command} = recordingCommand();
+      writeFileSync(
+        path.join(workspace.root, 'remote-log.txt'),
+        'resolve: ssh exited 255\n',
+      );
+      await runReporting(
+        reported,
+        [TERMINAL, REMOTE],
+        'host-1',
+        command,
+        launch =>
+          Promise.resolve({
+            exitCode: launch?.label === 'remote' ? 1 : 0,
+            output: '',
+          }),
+      );
+      deepStrictEqual(
+        [
+          reported,
+          calls.filter(call => call.startsWith('docker exec host-1 sh')),
+        ],
+        [
+          [
+            'acceptance: launch terminal',
+            'acceptance: launch remote',
+            'acceptance: remote failed: the last 1 of the 1 lines of remote-log.txt',
+            '  resolve: ssh exited 255',
+            "acceptance: remote failed: its host's listeners, processes and server install folders",
+            "acceptance: remote failed: the last lines of its host's sshd log",
+          ],
+          [`docker exec host-1 sh -c ${HOST_STATE_COMMAND}`],
+        ],
+      );
+    });
+
+    it('tooling-190: the report keeps the last lines of a long log, says when no log was written or no host is known, and notes a host command that failed', () => {
+      writeFileSync(
+        path.join(workspace.root, 'long-log.txt'),
+        [...Array(FAILURE_LOG_LINES + 5).keys()]
+          .map(index => `line ${String(index)}`)
+          .join('\n'),
+      );
+      writeFileSync(
+        path.join(workspace.root, 'long-containers-log.txt'),
+        'built\n',
+      );
+      /** A host command that fails as a container that went away does. */
+      function failing(): ReturnType<CommandRunner> {
+        return {status: 1, stdout: '', stderr: 'no such container'};
+      }
+      const long = failureReport(workspace.root, 'long', 'gone', failing);
+      deepStrictEqual(
+        [
+          long[0],
+          long[1],
+          long.slice(FAILURE_LOG_LINES + 1, FAILURE_LOG_LINES + 6),
+          failureReport(workspace.root, 'none', undefined, failing),
+        ],
+        [
+          `acceptance: long failed: the last ${String(FAILURE_LOG_LINES)} of the ${String(FAILURE_LOG_LINES + 5)} lines of long-log.txt`,
+          '  line 5',
+          [
+            'acceptance: long failed: the last 1 of the 1 lines of long-containers-log.txt',
+            '  built',
+            "acceptance: long failed: its host's listeners, processes and server install folders",
+            '  (exit 1)',
+            '  no such container',
+          ],
+          [
+            'acceptance: none failed: its extensions wrote no log',
+            'acceptance: none failed: no host container to read',
+          ],
+        ],
+      );
     });
 
     const CONTAINERS: Launch = {
@@ -2620,6 +3035,7 @@ describe('acceptance', () => {
         settings: {'remote.SSH.configFile': '/elsewhere'},
       });
       deepStrictEqual(seen.get('remote'), {
+        ...BASE,
         'remote.SSH.configFile': '/elsewhere',
       });
     });
@@ -2966,24 +3382,44 @@ describe('acceptance', () => {
       deepStrictEqual(waits, [FRESH_RESOLVE_WAIT_MILLISECONDS]);
     });
 
-    it('coverage-13: a failing host setup fails the attempt with its command and its output', async () => {
+    /** Runs the ports launch on a host whose docker commands fail with `failure`, and gives the error of its setup. */
+    async function setupFailing(
+      failure: Pick<CommandResult, 'stdout' | 'stderr'>,
+    ): Promise<unknown> {
       function command(program: string): CommandResult {
         return program === 'docker'
-          ? {status: 1, stdout: '', stderr: 'setup broke'}
+          ? {status: 1, ...failure}
           : {status: 0, stdout: '', stderr: ''};
       }
       const {sleep} = recordingSleeper();
-      await rejects(
-        runLaunches(
-          workspace.root,
-          '/run/ssh_config',
-          [PORTS],
-          command,
-          'c0ffee',
-          sleep,
-          () => Promise.resolve({exitCode: 0, output: ''}),
-        ),
-        /host setup failed: pkill -f 'n\[c\] -lk -p'; true\nsetup broke/,
+      return runLaunches(
+        workspace.root,
+        '/run/ssh_config',
+        [PORTS],
+        command,
+        'c0ffee',
+        sleep,
+        () => Promise.resolve({exitCode: 0, output: ''}),
+      ).then(
+        () => undefined,
+        (caught: unknown) => (caught as Error).message,
+      );
+    }
+
+    it('coverage-13: a failing host setup fails the attempt with its command and its output', async () => {
+      deepStrictEqual(
+        await setupFailing({stdout: '', stderr: 'setup broke'}),
+        "host setup failed: pkill -f 'n[c] -lk -p'; true\nsetup broke",
+      );
+    });
+
+    it('#2683: a host setup that fails names what it printed on its standard output too, before its standard error', async () => {
+      deepStrictEqual(
+        await setupFailing({
+          stdout: 'port 45002 is still in use',
+          stderr: 'netstat broke',
+        }),
+        "host setup failed: pkill -f 'n[c] -lk -p'; true\nport 45002 is still in use\nnetstat broke",
       );
     });
 
@@ -3066,62 +3502,75 @@ describe('acceptance', () => {
     });
   });
 
-  describe('withOneRetry', () => {
+  describe('withRetries (card tooling-179)', () => {
     it('returns the step result without sleeping or reporting when the step resolves', async () => {
       const recorder = new RetryRecorder();
       const {step} = scriptedStep(['ok']);
-      const result = await withOneRetry(step, recorder.sleep, recorder.report);
+      const result = await withRetries(step, recorder.sleep, recorder.report);
       deepStrictEqual(
         [result, recorder.sleeps, recorder.lines],
         ['ok', [], []],
       );
     });
 
-    it('returns the retry result when the first attempt rejects', async () => {
+    it('tooling-179, #3197: after three failures the fourth try returns, each retry after its pause of 5, 15 and 180 s, each failure reported', async () => {
       const recorder = new RetryRecorder();
-      const {step} = scriptedStep([new Error('busy'), 'ok']);
-      const result = await withOneRetry(step, recorder.sleep, recorder.report);
-      strictEqual(result, 'ok');
-    });
-
-    it('sleeps the retry pause before the one retry', async () => {
-      const recorder = new RetryRecorder();
-      const {step} = scriptedStep([new Error('busy'), 'ok']);
-      await withOneRetry(step, recorder.sleep, recorder.report);
-      deepStrictEqual(recorder.sleeps, [RETRY_PAUSE_MILLISECONDS]);
-    });
-
-    it('reports the failure and the pause in seconds before the one retry', async () => {
-      const recorder = new RetryRecorder();
-      const {step} = scriptedStep([new Error('busy'), 'ok']);
-      await withOneRetry(step, recorder.sleep, recorder.report);
-      deepStrictEqual(recorder.lines, [
-        'acceptance: busy; retrying once in 5 s',
+      const {step, called} = scriptedStep([
+        new Error('504'),
+        new Error('504'),
+        new Error('busy'),
+        'ok',
       ]);
-    });
-
-    it('rejects with the second error when the retry rejects too', async () => {
-      const recorder = new RetryRecorder();
-      const {step} = scriptedStep([new Error('busy'), new Error('down')]);
-      await rejects(
-        withOneRetry(step, recorder.sleep, recorder.report),
-        /down/,
+      const result = await withRetries(step, recorder.sleep, recorder.report);
+      deepStrictEqual(
+        [result, called(), recorder.sleeps, recorder.lines],
+        [
+          'ok',
+          4,
+          [5000, 15_000, 180_000],
+          [
+            'acceptance: 504; try 2 in 5 s',
+            'acceptance: 504; try 3 in 15 s',
+            'acceptance: busy; try 4 in 180 s',
+          ],
+        ],
       );
     });
 
-    it('runs the step once more after a rejection, and no more', async () => {
+    it("tooling-179: when every try fails it rejects with every try's error, and tries no more", async () => {
       const recorder = new RetryRecorder();
       const {step, called} = scriptedStep([
-        new Error('busy'),
-        new Error('busy'),
+        new Error('504'),
+        new Error('504'),
+        new Error('504'),
+        new Error('down'),
+        'never',
       ]);
-      let rejected = false;
+      let message = '';
       try {
-        await withOneRetry(step, recorder.sleep, recorder.report);
-      } catch {
-        rejected = true;
+        await withRetries(step, recorder.sleep, recorder.report);
+      } catch (error) {
+        message = error instanceof Error ? error.message : '';
       }
-      deepStrictEqual([called(), rejected], [2, true]);
+      deepStrictEqual(
+        [message, called()],
+        ['try 1: 504; try 2: 504; try 3: 504; try 4: down', 4],
+      );
+    });
+
+    it('takes its pauses from the caller: none is one try', async () => {
+      const recorder = new RetryRecorder();
+      const {step, called} = scriptedStep([new Error('busy'), 'ok']);
+      let message = '';
+      try {
+        await withRetries(step, recorder.sleep, recorder.report, []);
+      } catch (error) {
+        message = error instanceof Error ? error.message : '';
+      }
+      deepStrictEqual(
+        [message, called(), recorder.sleeps],
+        ['try 1: busy', 1, []],
+      );
     });
   });
 
@@ -3321,9 +3770,88 @@ describe('acceptance', () => {
           [false, true],
           [],
           [
-            'cli editor of codium-insiders: http://downloads:8080/cli/${os}-${arch}/cli-${os}-${arch}.tar.gz',
+            'cli editor of codium-insiders: http://downloads:8080/cli/${os}-${arch}/${commit}/cli-${os}-${arch}.tar.gz',
           ],
         ],
+      );
+    });
+
+    /** Makes the workspace's install cases one, `standin`, whose launch starts the CLI-source copy against a stand-in CLI. */
+    function writeStandInCase(): void {
+      workspace.write(
+        'tests/acceptance/suite-install/cases.json',
+        JSON.stringify({
+          cases: [
+            {
+              label: 'standin',
+              cite: 'F-2405 AC-8 (standin)',
+              cliStandIn: true,
+              settings: {},
+              outcome: 'any',
+            },
+          ],
+        }),
+      );
+    }
+
+    it('#2735: a run that chooses an install case with a stand-in CLI asks for the stand-in archives, not the pinned ones, and makes the CLI-source editor with the client’s loopback base, which the client can resolve', async () => {
+      writeStandInCase();
+      await runAcceptance(workspace.root, harness, 'vscodium', [
+        'install-standin',
+      ]);
+      deepStrictEqual(
+        [
+          harness.cliAsked,
+          harness.standInAsked,
+          harness.calls.filter(call => call.startsWith('cli editor')),
+        ],
+        [
+          [false],
+          [true],
+          [
+            'cli editor of codium-insiders: http://127.0.0.1:8080/cli/${os}-${arch}/${commit}/cli-${os}-${arch}.tar.gz',
+          ],
+        ],
+      );
+    });
+
+    it('#2735: a run that names cli-path and an install case with a stand-in CLI fails before anything starts, naming both', async () => {
+      writeStandInCase();
+      const {result, lines} = await withErrorLines(() =>
+        runAcceptance(workspace.root, harness, 'vscodium', [
+          'cli-path',
+          'install-standin',
+        ]),
+      );
+      deepStrictEqual(
+        [result, lines, harness.calls],
+        [
+          2,
+          [
+            'acceptance: the run names a launch with real CLI archives (cli-path) and one with a stand-in CLI (install-standin): the CLI-source copy has one template, so name them in separate runs',
+          ],
+          [],
+        ],
+      );
+    });
+
+    it('#2735: a run that chooses no stand-in case asks for no stand-in archive, and the launch of a stand-in case starts the CLI-source copy where the run made one', () => {
+      writeStandInCase();
+      function started(environment: Record<string, string>): string[] {
+        return vscodiumConfigurations(
+          workspace.root,
+          {...CONFIGURATION_ENVIRONMENT, ...environment},
+          EXECUTABLE,
+        )
+          .filter(configuration => configuration.label === 'install-standin')
+          .map(configuration => configuration.useInstallation.fromPath);
+      }
+      deepStrictEqual(
+        [
+          started({HARNESS_CLI_EDITOR_EXECUTABLE: '/run/cli-editor/codium'}),
+          started({}),
+        ],
+        [['/run/cli-editor/codium'], [EXECUTABLE]],
       );
     });
 
@@ -3551,6 +4079,63 @@ describe('acceptance', () => {
       );
     });
 
+    it('#3444: no install of the harness reaches the network for an extension: every one runs with the gallery unreachable, and the variable is back to the value it had before', async () => {
+      workspace.write('dist/remote-ssh-0.0.0.vsix', '');
+      const saved = process.env.VSCODE_GALLERY_SERVICE_URL;
+      process.env.VSCODE_GALLERY_SERVICE_URL = 'http://gallery.example';
+      try {
+        await runAcceptance(workspace.root, harness, 'vscodium');
+        deepStrictEqual(
+          [
+            harness.installGallery.length ===
+              harness.calls.filter(call => call.includes('--install-extension'))
+                .length,
+            [...new Set(harness.installGallery)],
+            process.env.VSCODE_GALLERY_SERVICE_URL,
+          ],
+          [
+            true,
+            [UNREACHABLE_GALLERY.VSCODE_GALLERY_SERVICE_URL],
+            'http://gallery.example',
+          ],
+        );
+      } finally {
+        if (saved === undefined) {
+          Reflect.deleteProperty(process.env, 'VSCODE_GALLERY_SERVICE_URL');
+        } else {
+          process.env.VSCODE_GALLERY_SERVICE_URL = saved;
+        }
+      }
+    });
+
+    it("#3444: every VSCodium window launch's settings turn the extension update check off, unless the launch's own settings say otherwise, and a genuine launch's own settings are not changed", () => {
+      const windows = launchesOf(REPOSITORY_ROOT).filter(
+        launch => launch.kind === 'plain' && launch.client !== 'vscode',
+      );
+      deepStrictEqual(
+        [
+          windows.length > 0,
+          windows.filter(launch => {
+            const settings = settingsOfLaunch(launch);
+            return settings['extensions.autoCheckUpdates'] !== false;
+          }),
+          settingsOfLaunch({
+            kind: 'plain',
+            label: 'own',
+            suite: 'own',
+            settings: {'extensions.autoCheckUpdates': true},
+          })['extensions.autoCheckUpdates'],
+          settingsOfLaunch({
+            kind: 'plain',
+            label: 'genuine-own',
+            suite: 'own',
+            client: 'vscode',
+          }),
+        ],
+        [true, [], true, {'terminal.integrated.gpuAcceleration': 'off'}],
+      );
+    });
+
     it('#253 Q14: the VSIX files are installed with the command-line wrapper in the bin folder beside the executable', async () => {
       workspace.write('dist/remote-ssh-0.0.0.vsix', '');
       await runAcceptance(workspace.root, harness, 'vscodium');
@@ -3692,11 +4277,11 @@ describe('acceptance', () => {
       );
     });
 
-    it('coverage-11, tooling-34: the run waits for the helper of the launch before to end: the grace before the slow launch, the secrets and agent-notmp launches and each host-case launch, 5 s before a client-search launch', async () => {
+    it('coverage-11, tooling-34: the run waits for the helper of the launch before to end: the grace before the agent-off and slow launches, the secrets and agent-notmp launches and each host-case launch, 5 s before a client-search launch', async () => {
       await runAcceptance(workspace.root, harness, 'vscodium');
       deepStrictEqual(
         harness.sleeps,
-        [3000, 5000, 3000, 3000, 3000, 3000, 3000],
+        [3000, 3000, 5000, 3000, 3000, 3000, 3000, 3000],
       );
     });
 
@@ -3768,7 +4353,7 @@ describe('acceptance', () => {
         configurations().map(
           configuration => configuration.useInstallation.fromPath,
         ),
-        Array.from({length: 16}, () => EXECUTABLE),
+        Array.from({length: 17}, () => EXECUTABLE),
       );
     });
 
@@ -3779,7 +4364,7 @@ describe('acceptance', () => {
             '--enable-proposed-api=remote-oss.remote-ssh',
           ),
         ),
-        Array.from({length: 16}, () => true),
+        Array.from({length: 17}, () => true),
       );
     });
 
@@ -3799,6 +4384,7 @@ describe('acceptance', () => {
           ['x11-noxauth', 'dist-forwarding/**/*.test.cjs'],
           ['failure-refused', 'dist-failure/**/*.test.cjs'],
           ['terminal', 'dist-terminal/**/*.test.cjs'],
+          ['socket-prime', 'dist-socket-prime/**/*.test.cjs'],
           ['socket', 'dist-socket/**/*.test.cjs'],
           ['slow', 'dist-slow/**/*.test.cjs'],
           ['remote-ubuntu', 'dist-remote/**/*.test.cjs'],
@@ -3918,6 +4504,7 @@ describe('acceptance', () => {
           HARNESS_USER_DATA: path.join('/run', 'user-data'),
           XDG_STATE_HOME: path.join('/run', 'extra', 'state'),
           HARNESS_EDITOR_LOGS: path.join('/run', 'extra', 'state'),
+          PATH: path.join('/run', 'browser-bin'),
         },
       );
     });
@@ -4017,7 +4604,7 @@ describe('acceptance', () => {
 
     it('D-85: the slow launch loads the slow extension from the host, by its remote address', () => {
       deepStrictEqual(
-        configurations()[10]?.launchArgs.filter(argument =>
+        configurations()[11]?.launchArgs.filter(argument =>
           argument.startsWith('--extensionDevelopmentPath='),
         ),
         [
@@ -4059,24 +4646,9 @@ describe('acceptance', () => {
         configurations().map(
           configuration => configuration.env.REMOTE_OSS_ACCEPTANCE_LOG,
         ),
-        [
-          'local',
-          'remote',
-          'reconnect',
-          'agent',
-          'agent-off',
-          'x11',
-          'x11-noxauth',
-          'failure-refused',
-          'terminal',
-          'socket',
-          'slow',
-          'remote-ubuntu',
-          'client-unset',
-          'ports-probe',
-          'install-probe',
-          'platform-probe',
-        ].map(label => path.join('/run', `${label}-log.txt`)),
+        CONFIGURATION_LABELS.map(label =>
+          path.join('/run', `${label}-log.txt`),
+        ),
       );
     });
 
@@ -4085,24 +4657,9 @@ describe('acceptance', () => {
         configurations().map(
           configuration => configuration.env.REMOTE_OSS_ACCEPTANCE_WINDOWS,
         ),
-        [
-          'local',
-          'remote',
-          'reconnect',
-          'agent',
-          'agent-off',
-          'x11',
-          'x11-noxauth',
-          'failure-refused',
-          'terminal',
-          'socket',
-          'slow',
-          'remote-ubuntu',
-          'client-unset',
-          'ports-probe',
-          'install-probe',
-          'platform-probe',
-        ].map(label => path.join('/run', label, 'agent', 'pids')),
+        CONFIGURATION_LABELS.map(label =>
+          path.join('/run', label, 'agent', 'pids'),
+        ),
       );
     });
 
@@ -4113,7 +4670,7 @@ describe('acceptance', () => {
           .map(
             configuration => [configuration.extensionDevelopmentPath].flat()[0],
           ),
-        Array.from({length: 15}, () =>
+        Array.from({length: 16}, () =>
           path.join(workspace.root, 'tests', 'acceptance', 'runner-remote'),
         ),
       );
@@ -4161,6 +4718,7 @@ describe('acceptance', () => {
       await rejects(
         vscodiumExecutableOf(workspace.root, 'linux', 'x64', {
           download: () => Promise.resolve(new Uint8Array([1, 2, 3])),
+          writeFile: writeFileSync,
           unpack: () => undefined,
         }),
         {message: 'the VSCodium download does not match its checksum'},
@@ -4180,6 +4738,7 @@ describe('acceptance', () => {
         'x64',
         {
           download: () => Promise.resolve(archive),
+          writeFile: writeFileSync,
           unpack: (bytes, folder) => {
             unpacked.push(folder);
           },
@@ -4219,9 +4778,91 @@ describe('acceptance', () => {
           downloads += 1;
           return Promise.resolve(new Uint8Array());
         },
+        writeFile: writeFileSync,
         unpack: () => undefined,
       });
       strictEqual(downloads, 0);
+    });
+
+    /** The pinned linux-x64 asset's path in the run's download cache. */
+    function cachedAsset(): string {
+      return path.join(
+        workspace.root,
+        '.vscode-test',
+        'downloads',
+        VSCODIUM_PLATFORMS['linux-x64']?.asset ?? '',
+      );
+    }
+
+    /**
+     * The linux-x64 build from a download cache holding `cached`, with the pinned sha256 that of [1, 2, 3]: the
+     * addresses downloaded, the bytes unpacked and the cache's asset after.
+     */
+    async function fromCache(cached: Uint8Array): Promise<unknown[]> {
+      mkdirSync(path.dirname(cachedAsset()), {recursive: true});
+      writeFileSync(cachedAsset(), cached);
+      const pinned = new Uint8Array([1, 2, 3]);
+      const downloaded: string[] = [];
+      const unpacked: number[][] = [];
+      await vscodiumExecutableOf(
+        workspace.root,
+        'linux',
+        'x64',
+        {
+          download: url => {
+            downloaded.push(url);
+            return Promise.resolve(pinned);
+          },
+          writeFile: writeFileSync,
+          unpack: bytes => {
+            unpacked.push([...bytes]);
+          },
+        },
+        {'linux-x64': createHash('sha256').update(pinned).digest('hex')},
+      );
+      return [downloaded, unpacked, [...readFileSync(cachedAsset())]];
+    }
+
+    it('#3197: a release asset in the download cache with the pinned sha256 is unpacked with no download', async () => {
+      deepStrictEqual(await fromCache(new Uint8Array([1, 2, 3])), [
+        [],
+        [[1, 2, 3]],
+        [1, 2, 3],
+      ]);
+    });
+
+    it('#3197: an asset in the download cache with other bytes is downloaded again, replaced, and the download unpacked', async () => {
+      deepStrictEqual(await fromCache(new Uint8Array([9])), [
+        [releaseAssetUrlOf(VSCODIUM_PLATFORMS['linux-x64']?.asset ?? '')],
+        [[1, 2, 3]],
+        [1, 2, 3],
+      ]);
+    });
+
+    it('#3197: a checked download is kept in the download cache under its asset name, where CI caches it', async () => {
+      await fetchedForLinuxX64();
+      deepStrictEqual([...readFileSync(cachedAsset())], [1, 2, 3]);
+    });
+
+    it('#3197: a download that does not match leaves nothing in the download cache', async () => {
+      const failure = await vscodiumExecutableOf(
+        workspace.root,
+        'linux',
+        'x64',
+        {
+          download: () => Promise.resolve(new Uint8Array([4])),
+          writeFile: writeFileSync,
+          unpack: () => undefined,
+        },
+      ).then(
+        () => 'resolved',
+        (caught: unknown) =>
+          caught instanceof Error ? caught.message : String(caught),
+      );
+      deepStrictEqual(
+        [failure, existsSync(cachedAsset())],
+        ['the VSCodium download does not match its checksum', false],
+      );
     });
 
     it('#657: a build of another architecture is not taken for this one', async () => {
@@ -4238,10 +4879,36 @@ describe('acceptance', () => {
       ]);
     });
 
+    it("#2350: each pinned build's command-line wrapper is where its release archive puts it", () => {
+      const folder = path.join(workspace.root, 'unpacked');
+      deepStrictEqual(
+        Object.fromEntries(
+          Object.entries(VSCODIUM_PLATFORMS).map(([key, build]) => [
+            key,
+            path.relative(
+              folder,
+              vscodiumCliOf(
+                path.join(folder, build.executable),
+                key.slice(0, key.lastIndexOf('-')) as NodeJS.Platform,
+              ),
+            ),
+          ]),
+        ),
+        {
+          'linux-x64': path.join('bin', 'codium-insiders'),
+          'linux-arm64': path.join('bin', 'codium-insiders'),
+          'darwin-x64': MACOS_CLI,
+          'darwin-arm64': MACOS_CLI,
+          'win32-x64': path.join('bin', 'codium-insiders.cmd'),
+        },
+      );
+    });
+
     it('#253 Q14: a platform with no pinned build throws', async () => {
       await rejects(
         vscodiumExecutableOf(workspace.root, 'win32', 'arm64', {
           download: () => Promise.resolve(new Uint8Array()),
+          writeFile: writeFileSync,
           unpack: () => undefined,
         }),
         {message: 'no VSCodium build is pinned for win32-arm64'},
@@ -4265,6 +4932,7 @@ describe('acceptance', () => {
               url = target;
               return Promise.resolve(archive);
             },
+            writeFile: writeFileSync,
             unpack: () => {
               unpacks += 1;
             },
@@ -4313,26 +4981,105 @@ describe('acceptance', () => {
       );
     });
 
-    it('#253 Q14: a download that answers with an error status throws after its one retry', async () => {
+    it('#253 Q14, tooling-179: a download that answers with an error status throws after its four tries, with each one', async () => {
+      const failure = 'https://example.invalid/a: 404';
       await rejects(
         downloadWithRetry(
           'https://example.invalid/a',
           () => Promise.resolve(new Response('', {status: 404})),
           () => Promise.resolve(),
         ),
-        {message: 'https://example.invalid/a: 404'},
+        {
+          message: `try 1: ${failure}; try 2: ${failure}; try 3: ${failure}; try 4: ${failure}`,
+        },
       );
     });
 
-    it('#253 Q14: a download returns the bytes the server sent', async () => {
+    it('#2927: a template layer whose token request is dropped once is read on the next try, after the first pause', async () => {
+      const pauses: number[] = [];
+      let calls = 0;
+      function fakeFetch(): Promise<Response> {
+        calls += 1;
+        // The first token request is dropped; the second answers with a token and the layer request with the layer.
+        if (calls === 1) {
+          return Promise.reject(
+            new TypeError('fetch failed', {
+              cause: new Error('read ECONNRESET'),
+            }),
+          );
+        }
+        return Promise.resolve(
+          calls === 2
+            ? Response.json({token: 'pull-token'})
+            : new Response(new Uint8Array([5, 6])),
+        );
+      }
+      const layer = await retriedGhcrLayer(fakeFetch, milliseconds => {
+        pauses.push(milliseconds);
+        return Promise.resolve();
+      })({name: 'tiny', version: '1.2.3', layerDigest: 'sha256:00'});
       deepStrictEqual(
-        await downloadWithRetry(
-          'https://example.invalid/a',
-          () => Promise.resolve(new Response(new Uint8Array([7, 8]))),
-          () => Promise.resolve(),
-        ),
-        new Uint8Array([7, 8]),
+        [layer, pauses, calls],
+        [new Uint8Array([5, 6]), [5000], 3],
       );
+    });
+
+    it('#2927: a template layer that ghcr.io never gives fails after its four tries, each naming the address and the reason', async () => {
+      const failure =
+        'https://ghcr.io/token?scope=repository:devcontainers/templates/tiny:pull: fetch failed (read ECONNRESET)';
+      await rejects(
+        retriedGhcrLayer(
+          () =>
+            Promise.reject(
+              new TypeError('fetch failed', {
+                cause: new Error('read ECONNRESET'),
+              }),
+            ),
+          () => Promise.resolve(),
+        )({name: 'tiny', version: '1.2.3', layerDigest: 'sha256:00'}),
+        {
+          message: `try 1: ${failure}; try 2: ${failure}; try 3: ${failure}; try 4: ${failure}`,
+        },
+      );
+    });
+
+    it('#253 Q14, #3197: a download returns the bytes the server sent, and reports its address once, before its first try', async () => {
+      const lines: string[] = [];
+      const bytes = await downloadWithRetry(
+        'https://example.invalid/a',
+        () => Promise.resolve(new Response(new Uint8Array([7, 8]))),
+        () => Promise.resolve(),
+        line => lines.push(line),
+      );
+      deepStrictEqual(
+        [bytes, lines],
+        [
+          new Uint8Array([7, 8]),
+          ['acceptance: downloading https://example.invalid/a'],
+        ],
+      );
+    });
+
+    it('#3197: a download that fails once reports its address, then the retry, through the same report', async () => {
+      const lines: string[] = [];
+      let calls = 0;
+      await downloadWithRetry(
+        'https://example.invalid/a',
+        () => {
+          calls += 1;
+          return Promise.resolve(
+            calls === 1
+              ? new Response('', {status: 403})
+              : new Response(new Uint8Array([7])),
+          );
+        },
+        () => Promise.resolve(),
+        line => lines.push(line),
+      );
+      deepStrictEqual(lines, [
+        'acceptance: downloading https://example.invalid/a',
+        'acceptance: https://example.invalid/a: 403; try 2 in 5 s',
+      ]);
     });
 
     /** How a private asset download with `token` over `fetcher` ends: its failure's message, or `resolved`. */
@@ -4351,6 +5098,48 @@ describe('acceptance', () => {
           caught instanceof Error ? caught.message : String(caught),
       );
     }
+
+    /** A rejection as undici's `fetch` gives it for a request with no answer. */
+    function droppedRequest(): Promise<Response> {
+      return Promise.reject(
+        new TypeError('fetch failed', {cause: new Error('read ECONNRESET')}),
+      );
+    }
+
+    it('#2927: a download whose requests get no answer fails after its four tries, each naming the address and the reason', async () => {
+      const failure =
+        'https://example.invalid/a: fetch failed (read ECONNRESET)';
+      await rejects(
+        downloadWithRetry('https://example.invalid/a', droppedRequest, () =>
+          Promise.resolve(),
+        ),
+        {
+          message: `try 1: ${failure}; try 2: ${failure}; try 3: ${failure}; try 4: ${failure}`,
+        },
+      );
+    });
+
+    it("#2927: a private asset whose signed address gets no answer names the asset's address, never the signed one", async () => {
+      const failure = await assetFailureOf('secret', (address, init) =>
+        init === undefined
+          ? droppedRequest()
+          : Promise.resolve(
+              new Response(null, {
+                status: 302,
+                headers: {location: 'https://signed.example.invalid/x?sig=1'},
+              }),
+            ),
+      );
+      const each =
+        'https://api.example.invalid/assets/41 (its signed address): fetch failed (read ECONNRESET)';
+      deepStrictEqual(
+        [failure, failure.includes('signed.example.invalid')],
+        [
+          `try 1: ${each}; try 2: ${each}; try 3: ${each}; try 4: ${each}`,
+          false,
+        ],
+      );
+    });
 
     it('tooling-111: a private asset is asked for with the token, and its signed address is fetched without it', async () => {
       const asked: unknown[] = [];
@@ -4405,7 +5194,7 @@ describe('acceptance', () => {
       );
     });
 
-    it('tooling-111: an asset the token may not read throws after its one retry, and a redirect with no address is an error', async () => {
+    it('tooling-111, tooling-179: an asset the token may not read throws after its four tries, and a redirect with no address is an error', async () => {
       const outcomes = await Promise.all(
         [
           new Response(null, {status: 404}),
@@ -4414,10 +5203,17 @@ describe('acceptance', () => {
           assetFailureOf('secret', () => Promise.resolve(answer.clone())),
         ),
       );
-      deepStrictEqual(outcomes, [
-        'https://api.example.invalid/assets/41: 404',
-        'https://api.example.invalid/assets/41: 302',
-      ]);
+      deepStrictEqual(
+        outcomes,
+        ['404', '302'].map(status =>
+          [1, 2, 3, 4]
+            .map(
+              tries =>
+                `try ${String(tries)}: https://api.example.invalid/assets/41: ${status}`,
+            )
+            .join('; '),
+        ),
+      );
     });
 
     it('tooling-111: with no token the download fails at once and names the variable', async () => {
@@ -4556,7 +5352,7 @@ describe('acceptance', () => {
       );
     });
 
-    it('#1430: the scheduled split’s parts make every launch of `all` but the genuine group’s, and no launch in two parts', () => {
+    it('#1430, tooling-159: the parts make every launch of `all` but the genuine group’s', () => {
       const launches = launchesOf(REPOSITORY_ROOT);
       const {parts} = workflowParts();
       const made = parts.flatMap(part =>
@@ -4564,12 +5360,10 @@ describe('acceptance', () => {
       );
       const wanted = chosenLabels(launches, ['all', '!@genuine']);
       // a group also makes its named-only launches (containers-podman), which `all` leaves out
+      // a launch run as parts by its files is in each of them; acceptance-parts.test.ts checks each file once
       deepStrictEqual(
-        [
-          wanted.filter(label => !made.includes(label)),
-          made.length === new Set(made).size,
-        ],
-        [[], true],
+        wanted.filter(label => !made.includes(label)),
+        [],
       );
     });
 
@@ -4728,6 +5522,102 @@ describe('acceptance', () => {
       );
     });
 
+    it('tooling-168: socket makes its primer right before it, the default selection makes neither primer nor the primer alone, and !socket takes both out', () => {
+      const launches = launchesOf(REPOSITORY_ROOT);
+      /** The labels a selection makes from the repository's table. */
+      function labels(selected: string[]): string[] {
+        return chosenLabels(launches, selected);
+      }
+      deepStrictEqual(
+        [
+          labels(['socket']),
+          labels(['socket-prime']),
+          labels(['terminal', 'socket']),
+          labels(['terminal', 'socket', '!socket']),
+          chosenLabels(launches, undefined).includes('socket-prime'),
+        ],
+        [
+          ['socket-prime', 'socket'],
+          ['socket-prime'],
+          ['terminal', 'socket-prime', 'socket'],
+          ['terminal'],
+          false,
+        ],
+      );
+    });
+
+    it('tooling-159: <label>:<file>+… makes the plain launch that runs those files with only them, in its own order', () => {
+      /** A suite run in two parts by its files, a suite run whole, and a runner launch. */
+      const table: Launch[] = [
+        {label: 'local', runner: 'runner', suite: 'suite-local'},
+        {
+          label: 'wide-a',
+          kind: 'plain',
+          suite: 'wide',
+          files: ['a.test.ts', 'b.test.ts'],
+          partOf: 'wide',
+        },
+        {
+          label: 'wide-b',
+          kind: 'plain',
+          suite: 'wide',
+          files: ['c.test.ts'],
+          partOf: 'wide',
+        },
+        {label: 'entire', kind: 'plain', suite: 'entire'},
+      ];
+      /** The label and files of each launch a selection makes, or its error text. */
+      function made(...selected: string[]): unknown {
+        const chosen = chosenLaunches(table, selected);
+        return typeof chosen === 'string'
+          ? chosen
+          : chosen.map(launch => [
+              launch.label,
+              launch.kind === 'plain' ? launch.files : undefined,
+            ]);
+      }
+      deepStrictEqual(
+        [
+          made('wide:c.test.ts+a.test.ts'),
+          made('wide-a:b.test.ts', 'wide-a:a.test.ts'),
+          made('entire:y.test.ts+x.test.ts', 'local'),
+          made('wide-a:a.test.ts', 'wide-a'),
+          made('wide-b:a.test.ts'),
+          made('local:one.test.ts'),
+          made('entire:../x.test.ts'),
+        ],
+        [
+          [
+            ['wide-a', ['a.test.ts']],
+            ['wide-b', ['c.test.ts']],
+          ],
+          [['wide-a', ['a.test.ts', 'b.test.ts']]],
+          [
+            ['local', undefined],
+            ['entire', ['x.test.ts', 'y.test.ts']],
+          ],
+          [['wide-a', ['a.test.ts', 'b.test.ts']]],
+          'unknown launch label(s): wide-b:a.test.ts; the known ones: local, wide-a, wide-b, entire; the groups: @ssh, @hosts, @explorer, @containers, @genuine',
+          'unknown launch label(s): local:one.test.ts; the known ones: local, wide-a, wide-b, entire; the groups: @ssh, @hosts, @explorer, @containers, @genuine',
+          'unknown launch label(s): entire:../x.test.ts; the known ones: local, wide-a, wide-b, entire; the groups: @ssh, @hosts, @explorer, @containers, @genuine',
+        ],
+      );
+    });
+
+    it("tooling-159: a part of the repository's containers launch is named by a file it lists", () => {
+      const launches = launchesOf(REPOSITORY_ROOT);
+      const chosen = chosenLaunches(launches, ['containers:reuse.test.ts']);
+      deepStrictEqual(
+        typeof chosen === 'string'
+          ? chosen
+          : chosen.map(launch => [
+              launch.label,
+              launch.kind === 'plain' ? launch.files : undefined,
+            ]),
+        [['containers-b', ['reuse.test.ts']]],
+      );
+    });
+
     it('tooling-53: an unknown group fails like an unknown label, listing the groups', () => {
       deepStrictEqual(
         [
@@ -4797,6 +5687,7 @@ describe('acceptance', () => {
       workspace.write('tests/acceptance/suite-failure/window.test.ts', '');
       workspace.write('tests/acceptance/suite-terminal/window.test.ts', '');
       workspace.write('tests/acceptance/suite-socket/window.test.ts', '');
+      workspace.write('tests/acceptance/suite-socket-prime/window.test.ts', '');
       workspace.write('tests/acceptance/suite-slow/window.test.ts', '');
       workspace.write('tests/acceptance/suite-ports/window.test.ts', '');
       workspace.write('tests/acceptance/suite-platform/window.test.ts', '');
@@ -4901,6 +5792,7 @@ describe('acceptance', () => {
           'dist-reconnect',
           'dist-failure',
           'dist-terminal',
+          'dist-socket-prime',
           'dist-socket',
           'dist-slow',
           'dist-ports',
@@ -4908,7 +5800,19 @@ describe('acceptance', () => {
         ].map(folder =>
           existsSync(path.join(workspace.root, 'tests/acceptance', folder)),
         ),
-        [false, false, false, false, false, false, false, false, false, false],
+        [
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+        ],
       );
     });
 
@@ -4948,6 +5852,7 @@ describe('acceptance', () => {
           'dist-reconnect',
           'dist-failure',
           'dist-terminal',
+          'dist-socket-prime',
           'dist-socket',
           'dist-slow',
           'dist-ports',
@@ -4962,7 +5867,7 @@ describe('acceptance', () => {
             ),
           ),
         ),
-        [true, true, true, true, true, true, true, true, true],
+        [true, true, true, true, true, true, true, true, true, true],
       );
     });
   });
@@ -5025,5 +5930,18 @@ describe('the harness of the windows suites, bundled for the editor', () => {
     } finally {
       rmSync(folder, {recursive: true, force: true});
     }
+  });
+});
+
+describe('the run’s own engine (card #2830)', () => {
+  it('#2830: the run names the DOCKER_HOST it started with, which a launch may replace for its editor, and none when it has none', () => {
+    deepStrictEqual(
+      [
+        engineHostVariable({DOCKER_HOST: 'tcp://127.0.0.1:2375'}),
+        engineHostVariable({DOCKER_HOST: ''}),
+        engineHostVariable({}),
+      ],
+      [{HARNESS_ENGINE_HOST: 'tcp://127.0.0.1:2375'}, {}, {}],
+    );
   });
 });

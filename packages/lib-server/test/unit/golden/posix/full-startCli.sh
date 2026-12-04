@@ -8,6 +8,7 @@ COMMIT='abc1230000000000000000000000000000000000'
 ARCHIVE_URL='https://example.invalid/server.tar.gz'
 ARCHIVE_PATH='/tmp/a b.tar.gz'
 ARCHIVE_REMOVE='yes'
+ARCHIVE_INTO_INSTALL='no'
 ARCHIVE_FORMAT='tar.gz'
 STAGING_SUFFIX='1700000000000'
 INSTALL_TREE='/srv/tree'
@@ -66,7 +67,7 @@ esac
 DATA_ROOT=${INSTALL_ROOT:-$HOME}
 DATA_DIR=$DATA_ROOT/$DATA_FOLDER
 INSTALL_DIR=$DATA_DIR/bin/$COMMIT
-CLI_STAGING=$DATA_DIR/cli-bin/$COMMIT
+CLI_STAGING=$DATA_DIR/cli-bin/$COMMIT.$STAGING_SUFFIX.$$
 CLI_FILE=$DATA_DIR/$CLI_NAME
 BOOT_PREFIX=$DATA_DIR/.$COMMIT
 [ -z "$INSTALL_TREE" ] || LOCK_IN_TEMPORARY=yes
@@ -96,7 +97,7 @@ connection_token_usable "$TOKEN_FILE" || { fact cli.tokenInvalid yes; finish Ser
 fact cli.connectionToken "$(cat "$TOKEN_FILE")"
 LOG_FILE=$DATA_DIR/.cli.$COMMIT.log
 (umask 077; printf '' >"$LOG_FILE") || finish ServerFailedToStart
-nohup "$CLI_FILE" command-shell --on-host 127.0.0.1 --on-port 0 --cli-data-dir "$CLI_DATA" --parent-process-id "$PPID" </dev/null >"$LOG_FILE" 2>&1 9>&- &
+nohup "$CLI_FILE" command-shell --on-host 127.0.0.1 --on-port 0 --cli-data-dir "$CLI_DATA" --parent-process-id "$PPID" </dev/null >"$LOG_FILE" 2>&1 3>&- 9>&- &
 CLI_PID=$!
 if sleep 0.2 2>/dev/null; then TICK=0.2; TICKS=$((READY_SECONDS * 5)); else TICK=1; TICKS=$READY_SECONDS; fi
 WAITED=0

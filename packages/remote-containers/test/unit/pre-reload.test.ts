@@ -478,6 +478,26 @@ describe('the checks before a reload (card containers-24, ruling (c))', () => {
     );
   });
 
+  it('F-0408 AC-8: the checks’ time is logged when the progress closes, from the start of the progress to its close', async () => {
+    const scene = sceneOf();
+    scene.hold.resolve(undefined);
+    const before = await beforeReload(portsOf(scene), REQUEST);
+    const open = lines(scene);
+    before.progress.close();
+    before.progress.close();
+    deepStrictEqual(
+      [open, lines(scene)],
+      [
+        ['info: Reading configuration', 'info: Reading configuration: 5 ms'],
+        [
+          'info: Reading configuration',
+          'info: Reading configuration: 5 ms',
+          'info: the checks before the reload took 15 ms',
+        ],
+      ],
+    );
+  });
+
   it('F-0408 AC-8: a read that throws still logs the time it took, and the failure is the command’s', async () => {
     const scene = sceneOf();
     scene.read = Promise.reject(new Error('no disk'));
@@ -490,7 +510,11 @@ describe('the checks before a reload (card containers-24, ruling (c))', () => {
       [failure, lines(scene)],
       [
         'no disk',
-        ['info: Reading configuration', 'info: Reading configuration: 5 ms'],
+        [
+          'info: Reading configuration',
+          'info: the checks before the reload took 10 ms',
+          'info: Reading configuration: 10 ms',
+        ],
       ],
     );
   });
@@ -573,7 +597,7 @@ describe('the checks an open command runs before its reload (card coverage-117)'
   }
 
   /** The command over its scene, whose chosen configuration asks for `FEATURE`. */
-  function commandOf(): {
+  function commandOf(handedOver?: string[]): {
     scene: CommandScene;
     start: () => Promise<BeforeReload>;
   } {
@@ -652,6 +676,14 @@ describe('the checks an open command runs before its reload (card coverage-117)'
             translate: identity,
           },
           clock: () => 0,
+          ...(handedOver === undefined
+            ? {}
+            : {
+                handOverChosen: (folder: string, configFile: string) => {
+                  handedOver.push(`${folder} ${configFile}`);
+                  return Promise.resolve();
+                },
+              }),
           problematic: {
             manifest: {
               environment: {},
@@ -675,6 +707,22 @@ describe('the checks an open command runs before its reload (card coverage-117)'
     }
     return {scene, start};
   }
+
+  it('F-0417 BR-5 (#3440): the chosen configuration is handed over as soon as it is chosen, while the Feature check after the choice still waits on its warning', async () => {
+    const handedOver: string[] = [];
+    const {scene, start} = commandOf(handedOver);
+    const running = start();
+    await settled();
+    scene.timers[1]?.();
+    await settled();
+    const whileWarning = [...handedOver];
+    scene.warn.resolve('cancel');
+    const outcome = await running;
+    deepStrictEqual(
+      [whileWarning, outcome.choice.kind],
+      [[`${FOLDER} ${FOLDER}/.devcontainer/devcontainer.json`], 'rejected'],
+    );
+  });
 
   it('coverage-117: a refusal warning that fails while the checks are not cancelled rethrows', async () => {
     const {scene, start} = commandOf();

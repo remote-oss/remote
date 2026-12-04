@@ -15,43 +15,49 @@ import {
   type LicenceFacts,
   type OverrideValue,
   type ProductProfile,
+  type RedirectSetting,
   resolveServerArchive,
+  userRedirectHosts,
 } from 'lib-product';
+import {settings as settingIds} from '../identifiers.generated.ts';
 import {
   type AcceptanceStore,
+  addressForLog,
   type ArchiveCache,
-  type ClientFilePort,
   classifyServerLicence,
-  type DownloadBounds,
-  type DirectReason,
+  cleanup,
+  type ClientFilePort,
   type CredentialsPort,
+  type DirectReason,
+  type DownloadBounds,
   type DownloadPort,
   ensureAccepted,
-  installExtensions,
+  heldServer,
+  hostAlias,
   type HostLockLoop,
   installCli,
+  installExtensions,
   kill,
   type LicenceModal,
   type Plan,
   plan,
-  type ProbedHost,
   type PlanInput,
   probe,
+  type ProbedHost,
   type ScriptParameters,
   type ServerPolicyRecord,
   startCli,
+  type StartFailure,
   startOrReuse,
   stopCli,
+  stopCliScript,
   templatePlatformOf,
   transfer,
+  type TransferFailure,
   uninstall,
 } from 'lib-server';
 import {validateTarget} from 'lib-ssh';
-import {
-  hostAlias,
-  sshTargetOf,
-  type HostServerSettings,
-} from './host-settings.ts';
+import {sshTargetOf, type HostServerSettings} from './host-settings.ts';
 import {
   type ParameterInput,
   runtimeOptionsFor,
@@ -59,18 +65,22 @@ import {
   type ServerBounds,
   serverNamesOf,
 } from './parameters.ts';
+import {english, textOfId} from '../surfaces/failure-strings.ts';
 import type {ConnectSteps} from './steps.ts';
 import {proxyProblem, type ProxyProblem} from './proxy-check.ts';
+import {localDownloadValue} from './failure.ts';
 
 /** What the server steps of one connect are made from. */
 export interface ServerStepDependencies {
   profile: ProductProfile;
   policy: ServerPolicyRecord;
   settings: HostServerSettings;
-  /** `remote.SSH.useExecServer`: the plan notes it and never applies it. */
+  /** `remote.SSH.useExecServer`: off, the plan takes the direct install; on, it takes the CLI path where the editor names a CLI source. */
   useExecServer: boolean;
   /** The user's download override and where it came from, when one is set. */
   override: OverrideValue | undefined;
+  /** The user's own value of `remote.SSH.serverDownloadRedirectHosts`, as written. */
+  redirectHosts: unknown;
   overridePolicy: OverridePolicy;
   /**
    * Tells the user that the host's bind host entry is not valid and the loopback address is used; `configured` is the
@@ -94,6 +104,23 @@ export interface ServerStepDependencies {
   files: ClientFilePort;
   /** Tells that the host could not download the archive while the client may not: `downloadFailed`, or `noDownloader`. */
   onHostDownloadRefused: (cause: 'downloadFailed' | 'noDownloader') => void;
+  /** Keeps the hint of an install folder setting the check rejected, `value` being the setting as written. */
+  onInstallFolderInvalid: (value: string) => void;
+  /** Keeps the hint of an install folder the host could not create, for the troubleshooting view. */
+  onInstallFolderRefused: () => void;
+  /** Keeps the hint of a host the server's requirements check refused, for the troubleshooting view. */
+  onPrerequisitesMissing: () => void;
+  /** Keeps the hint of an install that stopped for a program the host does not have, `program` being `tar` or `gzip`. */
+  onCommandMissing: (program: string) => void;
+  /** Keeps the hint of a download the client could not make, `value` being the reason the dialog gives. */
+  onLocalDownloadFailed: (value: string) => void;
+  /** Where a manual bootstrap reads the user's server archive on the client. */
+  bootstrapArchive: string;
+  /** Keeps the hint of a manual bootstrap that could not start on the client: no archive at its path, or one it cannot read. */
+  onLocalBootstrapFailed: (
+    failure:
+      {cause: 'missing'; path: string} | {cause: 'unreadable'; detail: string},
+  ) => void;
   /** Whether the program the client's archive is copied to the host with can be started. */
   copyAvailable: () => Promise<boolean>;
   lockLoop: HostLockLoop;
@@ -117,6 +144,28 @@ type BoundedStop = (
   ]
 ) => Promise<void>;
 
+/** The maintenance of a host's server that each action of the `maintain` step runs. */
+const MAINTENANCE = {kill, uninstall, cleanup} as const;
+
+/**
+ * The parameters with `dataFolder`, a data folder a shared record names, in place of the settings' own: its parent as
+ * the install root and its last name as the data folder's name. None given keeps the parameters as they are.
+ */
+function inDataFolder(
+  parameters: ScriptParameters,
+  dataFolder: string | undefined,
+): ScriptParameters {
+  if (dataFolder === undefined) {
+    return parameters;
+  }
+  const split = dataFolder.lastIndexOf('/');
+  return {
+    ...parameters,
+    installRoot: dataFolder.slice(0, split),
+    dataFolderName: dataFolder.slice(split + 1),
+  };
+}
+
 type ServerStepNames =
   | 'checkStartSettings'
   | 'validate'
@@ -130,7 +179,10 @@ type ServerStepNames =
   | 'installCli'
   | 'startCli'
   | 'maintain'
-  | 'installExtensions';
+  | 'heldServer'
+  | 'certainlyDirect'
+  | 'installExtensions'
+  | 'stopCliScript';
 
 /** The archive source the planner reads, from what the resolution found. */
 function sourceOf(resolution: ArchiveResolution): PlanInput['source'] {
@@ -227,6 +279,62 @@ export function createServerSteps(
     });
   }
 
+  /**
+   * Keeps the hint of a failure that has one: an install folder the host could not create, a program the host lacks
+   * for the unpack, a host the server's requirements check refused, or a download the client could not make.
+   */
+  function recordFailureHint(failure: TransferFailure | StartFailure): void {
+    if (
+      failure.kind === 'scriptFailed' &&
+      failure.status === 'CreateInstallDirFailed'
+    ) {
+      dependencies.onInstallFolderRefused();
+    } else if (failure.kind === 'unpack' && failure.missing !== undefined) {
+      dependencies.onCommandMissing(failure.missing);
+    } else if (failure.kind === 'prerequisitesMissing') {
+      dependencies.onPrerequisitesMissing();
+    } else if (failure.kind === 'localDownload') {
+      dependencies.onLocalDownloadFailed(localDownloadValue(failure));
+    } else if (
+      failure.kind === 'localBootstrap' &&
+      failure.cause !== 'windowsHost'
+    ) {
+      dependencies.onLocalBootstrapFailed(failure);
+    }
+  }
+
+  /** Whether this connect runs a manual bootstrap: `remote.SSH.localServerDownload` is `manual-bootstrap`. */
+  function manualBootstrap(): boolean {
+    const placement = dependencies.policy.downloadPlacement;
+    return (
+      placement.kind === 'hostFirst' && placement.mode === 'manualBootstrap'
+    );
+  }
+
+  /** The hosts the user adds in `remote.SSH.serverDownloadRedirectHosts`, read when a download needs them. */
+  function redirectSetting(): RedirectSetting {
+    return {
+      hosts: userRedirectHosts(dependencies.redirectHosts).hosts,
+      settingKey: settingIds.serverDownloadRedirectHosts.id,
+    };
+  }
+
+  /** Logs the hosts the user's list adds, and the entries it ignores. */
+  function logRedirectHosts(): void {
+    const {hosts, ignored} = userRedirectHosts(dependencies.redirectHosts);
+    const key = settingIds.serverDownloadRedirectHosts.id;
+    if (ignored.length > 0) {
+      dependencies.logger.warn(
+        `${key} ignores ${ignored.join(', ')}: not a host name`,
+      );
+    }
+    if (hosts.length > 0) {
+      dependencies.logger.info(
+        `server download: ${key} also allows redirects to ${hosts.join(', ')}`,
+      );
+    }
+  }
+
   /** The CLI archive's address, which a CLI plan always comes with: asking for it before such a plan is a defect. */
   function plannedCliAddress(): string {
     if (cliAddress === undefined) {
@@ -282,24 +390,28 @@ export function createServerSteps(
           failure: {
             kind: 'invalidSetting',
             reason: {id: problem.reason, values: [problem.character]},
+            logDetail: textOfId(problem.reason, english, [problem.character]),
           },
         };
       }
       return {kind: 'done', value: undefined};
     },
-    checkInstallFolder: () =>
-      settings.installFolder.kind === 'invalid'
-        ? {
-            kind: 'failed',
-            failure: {
-              kind: 'invalidSetting',
-              reason: {
-                id: 'installPathProvided',
-                values: [settings.installFolder.value],
-              },
-            },
-          }
-        : {kind: 'done', value: undefined},
+    checkInstallFolder: () => {
+      if (settings.installFolder.kind !== 'invalid') {
+        return {kind: 'done', value: undefined};
+      }
+      dependencies.onInstallFolderInvalid(settings.installFolder.value);
+      return {
+        kind: 'failed',
+        failure: {
+          kind: 'invalidSetting',
+          reason: {
+            id: 'installPathProvided',
+            values: [settings.installFolder.value],
+          },
+        },
+      };
+    },
     checkProxy: () => {
       const problem = proxyProblem(settings, dependencies.parseUri);
       if (problem === undefined) {
@@ -317,12 +429,29 @@ export function createServerSteps(
     },
     probe: (input, lease, cancellation) =>
       probe(lease.channel, parametersFor({}), cancellation),
-    maintain: (input, lease, action, cancellation) =>
-      (action === 'kill' ? kill : uninstall)(
+    maintain: (input, lease, action, cancellation, host, dataFolder) =>
+      MAINTENANCE[action](
         lease.channel,
-        parametersFor({}),
+        inDataFolder(
+          parametersFor({hostOperatingSystem: host?.operatingSystem}),
+          dataFolder,
+        ),
         cancellation,
       ),
+    heldServer: (input, lease, host, dataFolder, cancellation) =>
+      heldServer(
+        lease.channel,
+        inDataFolder(
+          parametersFor({hostOperatingSystem: host.operatingSystem}),
+          dataFolder,
+        ),
+        cancellation,
+      ),
+    certainlyDirect: (input, host) =>
+      !dependencies.useExecServer ||
+      dependencies.socketMode() ||
+      manualBootstrap() ||
+      cliAddressOf(profile, templatePlatformOf(host)).kind !== 'address',
     plan: (input, host, options) => {
       const platform = templatePlatformOf(host);
       const resolution = resolveServerArchive(
@@ -330,7 +459,9 @@ export function createServerSteps(
         platform,
         dependencies.overridePolicy,
         dependencies.override,
+        redirectSetting(),
       );
+      logRedirectHosts();
       const cliSource = cliAddressOf(profile, platform);
       if (cliSource.kind === 'unusable') {
         dependencies.logger.info(
@@ -380,8 +511,7 @@ export function createServerSteps(
           : {
               cliMode: {
                 useExecServerSetting: dependencies.useExecServer,
-                // `localServerDownload` has no manual bootstrap value in this extension.
-                manualBootstrap: false,
+                manualBootstrap: manualBootstrap(),
                 socketMode: dependencies.socketMode(),
                 cliTemplate: profile.cliDownloadUrlTemplate,
                 sourcesFree: serverFree && cliFree,
@@ -432,6 +562,13 @@ export function createServerSteps(
       onPhase,
       cancellation,
     ) => {
+      const bootstrap = manualBootstrap();
+      if (bootstrap && host.operatingSystem === 'win32') {
+        return {
+          kind: 'failed',
+          failure: {kind: 'localBootstrap', cause: 'windowsHost'},
+        };
+      }
       const outcome = await transfer(
         {
           plan: downloadPlan,
@@ -454,6 +591,9 @@ export function createServerSteps(
           temporaryToken: dependencies.newTemporaryToken(),
           verification: dependencies.policy.verification,
           hostFolder: host.temporaryFolder,
+          ...(bootstrap
+            ? {bootstrapArchive: dependencies.bootstrapArchive}
+            : {}),
           cancellation,
           discardDeadlineMilliseconds: dependencies.discardDeadlineMilliseconds,
         },
@@ -466,6 +606,7 @@ export function createServerSteps(
           lockLoop: dependencies.lockLoop,
           logger: dependencies.logger,
           onPhase,
+          sessionLock: true,
         },
       );
       const placement = dependencies.policy.downloadPlacement;
@@ -479,10 +620,23 @@ export function createServerSteps(
       ) {
         dependencies.onHostDownloadRefused(outcome.failure.cause);
       }
+      if (
+        outcome.kind === 'failed' &&
+        outcome.failure.kind === 'localBootstrap' &&
+        outcome.failure.cause === 'missing'
+      ) {
+        dependencies.logger.warn(
+          `To stage the server, download ${addressForLog(downloadPlan.address)}`,
+        );
+        dependencies.logger.warn(`and save it as ${outcome.failure.path}`);
+      }
+      if (outcome.kind === 'failed') {
+        recordFailureHint(outcome.failure);
+      }
       return outcome;
     },
-    start: (input, lease, host, licenceAccepted, cancellation) =>
-      startOrReuse(
+    start: async (input, lease, host, licenceAccepted, cancellation) => {
+      const outcome = await startOrReuse(
         lease.channel,
         parametersFor({hostOperatingSystem: host.operatingSystem}),
         runtimeOptionsFor(
@@ -492,16 +646,29 @@ export function createServerSteps(
           dependencies.socketMode(),
         ),
         dependencies.policy,
-        {lockLoop: dependencies.lockLoop, logger: dependencies.logger},
+        {
+          lockLoop: dependencies.lockLoop,
+          logger: dependencies.logger,
+          sessionLock: true,
+        },
         cancellation,
-      ),
+      );
+      if (outcome.kind === 'failed') {
+        recordFailureHint(outcome.failure);
+      }
+      return outcome;
+    },
     installCli: async (input, lease, host, cliPlan, onPhase, cancellation) =>
       installCli(
         cliParametersFor(cliPlan, host),
         {
           plan: cliPlan,
           address: plannedCliAddress(),
-          redirect: cliRedirectRule(profile, plannedCliAddress()),
+          redirect: cliRedirectRule(
+            profile,
+            plannedCliAddress(),
+            redirectSetting(),
+          ),
           transfer: {
             clientFolder: dependencies.clientFolder,
             cache: dependencies.archiveCache,
@@ -521,7 +688,6 @@ export function createServerSteps(
           download: dependencies.download,
           credentials: dependencies.credentials,
           files: dependencies.files,
-          lockLoop: dependencies.lockLoop,
           logger: dependencies.logger,
           onPhase,
         },
@@ -532,7 +698,6 @@ export function createServerSteps(
         lease.channel,
         cliParametersFor(cliPlan, host),
         controlToken,
-        {lockLoop: dependencies.lockLoop},
         cancellation,
       ),
     stopCli: async (input, lease, host, cliPlan, processId, cancellation) => {
@@ -548,10 +713,12 @@ export function createServerSteps(
         );
       }
     },
-    installExtensions: async (input, lease, cancellation) => {
+    stopCliScript: (input, lease, host, cliPlan, processId) =>
+      stopCliScript(lease.channel, cliParametersFor(cliPlan, host), processId),
+    installExtensions: async (input, lease, cancellation, dataFolder) => {
       await installExtensions(
         lease.channel,
-        parametersFor({}),
+        inDataFolder(parametersFor({}), dataFolder),
         settings.defaultExtensions,
         dependencies.logger,
         cancellation,

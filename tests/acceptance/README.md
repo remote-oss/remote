@@ -90,7 +90,7 @@ own executable, which test-cli starts. test-cli runs once per label, in order:
   harness writes before the launch. The tests check the record.
 
 - `terminal`: the same window with `remote.SSH.useLocalServer` off, which is terminal mode, with `suite-terminal/`.
-- `socket`: the same window with `remote.SSH.remoteServerListenOnSocket` on, so the server listens on a socket, with `suite-socket/`.
+- `socket`: the same window with `remote.SSH.remoteServerListenOnSocket` on, so the server listens on a socket, with `suite-socket/`. A selection that names it makes `socket-prime` right before it (a part of `socket`, named only): a terminal-mode connect, with `suite-socket-prime/`, that leaves the port-kind server the AC-9 row needs running.
 
 - `slow`: the same window with `suite-slow/` and a development extension of the workspace kind that takes 15 s to
   activate in the remote extension host (`slow-remote/`, which writes `/tmp/acceptance-slow-started` and
@@ -122,6 +122,17 @@ own executable, which test-cli starts. test-cli runs once per label, in order:
 - `default-ports`: a plain launch with the renderer helpers, whose settings forward one default port; `default-ports/*.test.ts` opens windows and reads the local end of a port, the window's tunnels (`tunnelsOf`, the agent's `acceptance.agent.tunnels` over `workspace.tunnels`), a setting's default in the window (`settingDefaultIn`) and core's notifications.
 
 - `ssh-core`: a plain launch with the renderer helpers and no setting of its own; `ssh-core/*.test.ts` opens windows on the SSH host and reads the core features of the editor in them (terminals first) through the renderer, F-2508's rows.
+- `ssh-killed-12`, `ssh-killed-13` and `ssh-killed-14`: the launch of `ssh-core` for the rows about the server's lifetime after the client's editor ended without closing the connection (F-2413 AC-12, 13, 14); they run the one suite `ssh-killed` and each names its case in `HARNESS_KILLED_CASE`, so that a launch runs one row, which kills the launch's editor tree after connecting a window and goes on against the host alone, as `containers-killed-*` do. The row of case 14 asks the harness for a new editor (`relaunchEditor`) to open the second window.
+- `ssh-locks`: the launch of `ssh-core` for the rows about the host's lock files while a window installs from the run's slow download source (F-2408 card B); each row is a window of its own on a fresh host, and the host is looked at once a second until the window has connected.
+- `ssh-downloaders`: the launch of `ssh-core` for the rows about a host whose login PATH has neither curl nor wget (F-2402): the account `harness-nofetch`, alias `nofetch`, has a login PATH of its own (`/opt/nofetch/bin`: every program of the host but `curl` and `wget`), and a copy of curl lies in `/opt/fetch-off`, on no account's PATH, for the rows that put it back.
+- `ssh-newclient`: the same as `ssh-core` with `remote.SSH.path` naming the pinned OpenSSH client, which `tools/install-openssh` builds once per runner (OpenSSH 10.6p2, checked against its sha256) and the run passes as HARNESS_SSH_CLIENT; `ssh-newclient/*.test.ts` holds F-2109's rows for keywords newer than the runners' own client, and each runs plain `ssh` through the same path. A run that cannot build the client refuses the launch.
+- `ssh-newclient-pickers`: the same as `ssh-newclient` (the pinned OpenSSH client through `remote.SSH.path`) with the empty script, which makes Remote - SSH show its real quick picks; `ssh-newclient-pickers/*.test.ts` read their items and the focused one through the renderer: the host-key question of a maintenance command in the wording of OpenSSH 10.2 (F-2412 AC-10).
+- `windows-host`: a plain launch with the renderer helpers on a Windows client only, in the platform workflow's Windows job, which starts Windows' OpenSSH Server on 127.0.0.1 with key authentication for the job's account and Windows PowerShell as its shell, and passes its port, user and key as HARNESS_WINHOST_*; the run's ssh_config gets the alias `winhost` for it and `remote.SSH.remotePlatform` names it `windows`; `windows-host/*.test.ts` reaches that host, by plain `ssh` through the run's ssh_config for now and by windows once the product bootstraps a Windows host. A run on another client, or without the server, refuses the launch.
+- `containers-wsl`: the containers launch on a Windows client only, in the platform workflow's Windows job, whose Docker Engine runs in the WSL distro `Ubuntu-24.04`; `containers-wsl/*.test.ts` shows, with `dev.containers.dockerPath` naming a missing program, that a local window without `dev.containers.executeInWSL` gets the dialog of a machine without Docker, and, with `executeInWSL` true, that a Windows folder reopens in its container from `/mnt/<drive>/...` (F-0411 AC-24, AC-25). The parts leave it out; a run names it.
+- `containers-desktop`: the containers launch on a Windows client only, in the platform workflow's Windows job, whose Docker is Docker Desktop with its WSL 2 engine (its `resources\bin` first on the editor's `PATH`, since the image's own `docker.exe` drives Windows containers); `containers-desktop/*.test.ts` reads the container's `HostConfig.Mounts` for what the product asked of the engine (F-0411 AC-15, AC-31, AC-32, AC-33). The parts leave it out; a run names it.
+- `ssh-agents`: a plain launch with the renderer helpers, AI features off, core's four agent-host keys at their defaults and a home of the run's own (`<run>/home-agents`); `ssh-agents/*.test.ts` writes the SSH files of that home and shows Remote - SSH beside core's own SSH agent hosts from outside, F-2008's rows. It may set `remote.SSH.configFile` itself.
+
+- `ssh-askpass`: a plain launch with the renderer helpers, `SSH_ASKPASS` naming the run's own program (`<run>/askpass-bin/answer`, which answers from rules a row writes and records its calls) and the run's `ssh` stand-in first on `PATH`; `ssh-askpass/*.test.ts` opens windows on the password hosts and shows what the extension does with the user's askpass program, F-2309's rows. It may set `remote.SSH.configFile` itself.
 
 - `ssh-containers`: a plain launch with the renderer helpers, Dev Containers installed beside Remote - SSH, and the run's registry and templates; `ssh-containers/*.test.ts` opens windows on the SSH host and runs Dev Containers' commands in them, which edit a configuration where it lives (F-0807's rows). It is in the `containers` group.
 
@@ -375,6 +386,25 @@ with junk and any other client with the archive. Before each launch the run note
 `<run>/<label>-requests-start`, so `downloadRequests()` of `suite-install/install.ts` reads only the case's own. The
 host's downloaders send a `Wget` or `curl` user agent, and the editor's download doesn't.
 
+A case with `cliStandIn: true` (`local-exec-cli`, F-2405 AC-8's exec half) starts the run's CLI-source copy of VSCodium, whose
+`product.json` names `cliDownloadUrlTemplate` on the download host (`tools/acceptance-cli-editor.ts`), and the download host
+serves under `/cli/<os>-<arch>/<commit>/` a stand-in archive of the editor's CLI that the run makes: a gzipped tar of one
+script that fails, with no pin and no token, so the case runs in the gate. The copy's template names the client's loopback
+(`HARNESS_DOWNLOADS_LOCAL`) there, which the client resolves and the host's downloader cannot reach, and the case sets
+`remote.SSH.localServerDownload` to `always`, so the client itself fetches the archive. The case's rows check that the
+client asked once for the CLI of the host's platform and of the copy's commit (`HARNESS_CLIENT_COMMIT`), and that the
+archive's file was run from the server folder under its commit-keyed name: the stand-in writes the path it was run as to
+`/tmp/stand-in-cli-ran`, since the install removes the file of a CLI that fails; the file in the archive is named by the product's `applicationName`, which the install unpacks the CLI by, and a run whose editor names another is refused. The stand-in is no CLI, so
+the case's outcome is `any`. Where a run also
+names the `cli-path` launch, whose pins give real CLI archives for the host's downloader, the copy's template names the host's own base (`downloads`) and the host serves those archives for the platforms they cover.
+
+A case that keeps what an earlier connect left (`keepServer`, `keepFiles`) names a primer in `needs`: the case listed right
+before it with `primer: true`, whose connect makes that state. The primer's launch is `named only` and a part of the
+case's launch, so a selection that names the case runs the primer right before it, and none runs the primer alone; the
+primer's one row is its own connect, tagged with no criterion. The three pairs are `install-present`,
+`install-present-stopped` (a primer that installs and connects) and `install-repaired` (a primer whose install fails and
+leaves its files). Each pair passes on a fresh host, whatever ran before.
+
 A launch with host setup also waits the helper's grace before it starts: the helper of the previous launch outlives
 its window by `HELPER_GRACE_MILLISECONDS` of the extension, and a live one would be reused by the resolve without any
 check. The run's `FRESH_RESOLVE_WAIT_MILLISECONDS` is that grace, and a unit row keeps the two equal. The cases need
@@ -535,8 +565,9 @@ runs once on the default host, in `pnpm test:acceptance:server`.
 
 `pnpm test:acceptance:variants` also runs the login-shell files once per shell (`HARNESS_HOST_SHELL` picks the shell; unset,
 all eight), each in its own mocha run on its own host: `server/login-shell-variant.test.ts` pins the shell the host
-reports, and `server/login-shells.test.ts`, `server/start.test.ts` and `server/shared-session.test.ts` prove that every
-session hands its commands to POSIX `sh` whatever the login shell is.
+reports, `server/login-shells.test.ts`, `server/start.test.ts` and `server/shared-session.test.ts` prove that every
+session hands its commands to POSIX `sh` whatever the login shell is, and `server/startup-runs.test.ts` counts how many
+times each of the shell's startup files runs on a connect, in the default mode and with the platform known.
 
 ### The Ubuntu 26.04 host
 
@@ -547,6 +578,11 @@ not BusyBox's, as on a user's Ubuntu 26.04 machine.
   which the build takes from `host/` (the build context `alpine-host`). It also has GNU `wget` and `curl`
   (`HOST_FETCH`: `gnu-wget`, the default, `curl` or `none`), `iptables`, `xauth`, `procps`, the OpenBSD `nc`, `busybox`
   (not as `/bin/sh`) and `libstdc++6`.
+- **`harness-bash`** has login shell `/bin/bash`. sshd starts it as a login shell that reads `~/.bash_profile` or
+  `~/.profile` on a connect with no command, which the Alpine host's bash doesn't. So the `login-shells` suite runs in
+  two parts: `login-shells-ubuntu` runs `timeouts.test.ts` and `profile-handoff.test.ts`, the rows about what a startup
+  file does to the connect, on this host. `login-shells` runs the rest on Alpine's, with a row that pins its bash
+  reading no startup file on the connect.
 - **What it doesn't have:** the twelve other accounts of the Alpine host (`password`, `readonly`, `i686` and the rest),
   so rows that use them stay Alpine's. Nor does it have BusyBox's `wget`.
 - **Its `start-sshd`** is its own: the Alpine one sets up the thirteen accounts and links BusyBox's `wget`.
@@ -671,6 +707,21 @@ literal `docker`. At its end the run removes its Podman containers (by the run's
 volume made after the run began; `pnpm acceptance:clean` removes the containers and the image of a run on a machine
 with a working Podman, and leaves the volume.
 
+## Kubernetes launch
+
+`containers-k8s` is the `containers` launch with a Kubernetes cluster of the run's own (`kubernetes: true`), for the
+rows of a pod window (F-0501). Before the launches, a run that makes it starts a kind cluster in the run's Docker
+(`tools/acceptance-kubernetes.ts`): kind and kubectl at pinned versions, downloaded into
+`.vscode-test/downloads/kubernetes/` and checked against their sha256, the node image by digest, and the cluster named
+`remote-oss-` and 12 hexadecimal digits of the run id's sha256. The run loads its dev container image into the node and
+applies the pod of `K8S_POD` (`tools/acceptance-launches.ts`): the pod `pod-window` in the namespace `acceptance`,
+which the kubeconfig's context has as its current one, whose one container `main` runs the dev container image doing
+nothing. The launch's editor has `KUBECONFIG` set to `<run>/kubernetes/kubeconfig` and `<run>/kubernetes/bin`, which
+holds the pinned `kubectl`, first on its `PATH`. kind and kubectl are pinned for Linux on x64 and arm64, and a run on
+another machine refuses the launch. The run deletes the cluster at its end; kind labels the cluster's node containers
+with the cluster's name, not the run's label, so `pnpm acceptance:clean` removes the run's nodes by that name, and the
+opening sweep removes another run's nodes older than two hours.
+
 ## Genuine VS Code launch
 
 The `genuine` launch starts VS Code at the recorded version of ADR-0007 as amended (`EDITOR_VERSION`, 1.139.1, downloaded under `.vscode-test/` on
@@ -770,7 +821,7 @@ Besides `harness`, the host image has fifteen users, and the run's `ssh_config` 
 | `readonly` | `harness-ro` | the run's key; its `.vscodium-server-insiders` and `bin` folders exist, are owned by root and cannot be written by the user |
 | `mute` | `harness-mute` | the run's key; the login shell `/usr/local/bin/mute-shell` runs a command given with `-c` and otherwise never answers |
 | `harness-fish` | `harness-fish` | the run's key; its login shell is `/usr/bin/fish` |
-| `harness-bash` | `harness-bash` | the run's key; its login shell is `/bin/bash` |
+| `harness-bash` | `harness-bash` | the run's key; its login shell is `/bin/bash`, on the Alpine host and the Ubuntu 26.04 host |
 | `harness-zsh` | `harness-zsh` | the run's key; its login shell is `/bin/zsh` |
 | `harness-dash` | `harness-dash` | the run's key; its login shell is `/usr/local/bin/sh`, a link to dash |
 | `harness-ksh` | `harness-ksh` | the run's key; its login shell is `/bin/ksh` |

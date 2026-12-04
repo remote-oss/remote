@@ -76,16 +76,29 @@ export async function showPorts(window: string): Promise<void> {
   await inWindow(window, FOCUS_PORTS);
 }
 
-/** The rows of the Ports view of window `window` once `ready` holds for them, or whatever they are after 30 s. */
+/**
+ * The rows of the Ports view of window `window` once `ready` holds for them, or whatever they are after 30 s. Each read
+ * is told to `trace` with the seconds since the call and the rows' ports, origins and processes, and with what
+ * `alsoRead` gives at that read, so that a failure carries what the view showed.
+ */
 export async function rowsWhen(
   window: string,
   ready: (rows: PortsRow[]) => boolean,
+  trace: string[] = [],
+  alsoRead: () => Promise<string> = () => Promise.resolve(''),
 ): Promise<PortsRow[]> {
   let rows: PortsRow[] = [];
+  const began = Date.now();
   await waitFor(
     'the Ports rows',
     async () => {
       rows = await portsRows(window).catch(() => []);
+      const extra = await alsoRead().catch(() => 'unread');
+      trace.push(
+        `${String(Math.round((Date.now() - began) / 1000))} s: ${JSON.stringify(
+          rows.map(shown => [shown.port, shown.origin, shown.runningProcess]),
+        )}${extra === '' ? '' : ` ${extra}`}`,
+      );
       return ready(rows);
     },
     30_000,

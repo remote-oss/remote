@@ -21,11 +21,15 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {
   acceptanceRunId,
+  aptFetchLinesOf,
   buildDevContainerImage,
   cleanPodmanRun,
   cleanRun,
+  CLUSTER_LABEL,
+  clusterNameOf,
   connectRunNetwork,
   createdSecondsOf,
+  HOST_EPHEMERAL_RANGE,
   hostImageOf,
   type HostContainer,
   loadImageIntoPodman,
@@ -33,12 +37,15 @@ import {
   newPassword,
   requirePodman,
   RUN_LABEL,
+  runFolderBase,
   runNetworkOf,
   startHostContainer,
   sweepStaleRunObjects,
+  usesHostNetworking,
 } from './acceptance-run.ts';
 import {
   checked,
+  checkedResult,
   type CommandResult,
   type CommandRunner,
   runCommand,
@@ -56,8 +63,8 @@ interface RecordedCall {
 /** A scripted CommandRunner: it records each call and answers from a list of results, one per call. */
 interface ScriptedCommands {
   readonly calls: RecordedCall[];
-  /** Queues a successful answer with the given standard output. */
-  passes(stdout?: string): void;
+  /** Queues a successful answer with the given standard output and error. */
+  passes(stdout?: string, stderr?: string): void;
   /** Queues a failed answer with the given status and standard error. */
   fails(status: number, stderr: string): void;
   /** The arguments of the calls made to one program, in order. */
@@ -87,8 +94,8 @@ function scriptedCommands(): ScriptedCommands & CommandRunner {
     return answer;
   }
 
-  function passes(stdout = ''): void {
-    script.push({status: 0, stdout, stderr: ''});
+  function passes(stdout = '', stderr = ''): void {
+    script.push({status: 0, stdout, stderr});
   }
 
   function fails(status: number, stderr: string): void {
@@ -103,6 +110,29 @@ function scriptedCommands(): ScriptedCommands & CommandRunner {
 
   return Object.assign(command, {calls, passes, fails, callsOf});
 }
+
+describe('runFolderBase (card tooling-195)', () => {
+  it("#2350: the run's folder is made in /tmp on macOS, whose own temporary folder is too long for the editor's socket, and in the temporary folder elsewhere", () => {
+    deepStrictEqual(
+      (['darwin', 'linux', 'win32'] as const).map(platform =>
+        runFolderBase(platform, {}),
+      ),
+      ['/tmp', tmpdir(), tmpdir()],
+    );
+  });
+
+  it('#2763: HARNESS_RUN_BASE chooses the folder on every platform, and an empty value counts as unset', () => {
+    deepStrictEqual(
+      [
+        ...(['darwin', 'linux', 'win32'] as const).map(platform =>
+          runFolderBase(platform, {HARNESS_RUN_BASE: '/tmp/colima'}),
+        ),
+        runFolderBase('darwin', {HARNESS_RUN_BASE: ''}),
+      ],
+      ['/tmp/colima', '/tmp/colima', '/tmp/colima', '/tmp'],
+    );
+  });
+});
 
 describe('acceptanceRunId (card tooling-10)', () => {
   it('gives the run id, the attempt and the job in CI', () => {
@@ -206,12 +236,61 @@ describe('checked (card tooling-10)', () => {
   });
 });
 
-/** The scripted commands of a successful start: build, key, run, port. */
+describe('checkedResult (#3536)', () => {
+  it('gives the standard output and error of a command that succeeded', () => {
+    const scripted = scriptedCommands();
+    scripted.passes('out\n', 'progress\n');
+    deepStrictEqual(checkedResult(scripted, 'docker', ['build']), {
+      status: 0,
+      stdout: 'out\n',
+      stderr: 'progress\n',
+    });
+  });
+});
+
+/** A host build's plain progress on standard error, its apt step on the runner's mirror after two failed attempts. */
+const APT_FETCH_BUILD = [
+  '#1 [internal] load build definition from Dockerfile',
+  '#8 [stage-0 3/6] RUN apt-fetch openssh-server openssh-client',
+  '#8 0.214 apt-fetch: the Ubuntu sources point at http://azure.archive.ubuntu.com/ubuntu',
+  '#8 0.402 Hit:1 http://azure.archive.ubuntu.com/ubuntu resolute InRelease',
+  '#8 20.13 apt-fetch: attempt 1 failed; the next in 15 s\r',
+  '#8 95.7 apt-fetch: attempt 2 failed; the next in 60 s',
+  '#8 DONE 158.3s',
+  '',
+].join('\n');
+
+describe('aptFetchLinesOf (#3536)', () => {
+  it('takes the apt-fetch lines of a plain-progress build, the mirror and the failed attempts, in order', () => {
+    deepStrictEqual(aptFetchLinesOf(APT_FETCH_BUILD), [
+      'apt-fetch: the Ubuntu sources point at http://azure.archive.ubuntu.com/ubuntu',
+      'apt-fetch: attempt 1 failed; the next in 15 s',
+      'apt-fetch: attempt 2 failed; the next in 60 s',
+    ]);
+  });
+
+  it('takes none from a cached step, the step that names the command, or a line without the step prefix at its start', () => {
+    deepStrictEqual(
+      aptFetchLinesOf(
+        [
+          '#8 [stage-0 3/6] RUN apt-fetch openssh-server',
+          '#8 CACHED',
+          'apt-fetch: the Ubuntu sources point at http://azure.archive.ubuntu.com/ubuntu',
+          'echo #8 0.214 apt-fetch: the Ubuntu sources point at http://azure.archive.ubuntu.com/ubuntu',
+        ].join('\n'),
+      ),
+      [],
+    );
+  });
+});
+
+/** The scripted commands of a successful start: build, key, run, the range inside, port. */
 function startingCommands(): ScriptedCommands & CommandRunner {
   const scripted = scriptedCommands();
   scripted.passes(); // docker build
   scripted.passes(); // ssh-keygen
   scripted.passes('c123\n'); // docker run
+  scripted.passes('47000\t60999\n'); // docker exec: the range inside
   scripted.passes('127.0.0.1:49153\n'); // docker port
   return scripted;
 }
@@ -267,6 +346,7 @@ describe('startHostContainer (card tooling-10)', () => {
             keyFile: path.join(runFolder, 'id_ed25519'),
             passwordFile: path.join(runFolder, 'password'),
             totpFile: path.join(runFolder, 'totp-secret'),
+            aptFetchLines: [],
           },
           build: [
             [
@@ -291,6 +371,8 @@ describe('startHostContainer (card tooling-10)', () => {
               path.join(runFolder, 'host.env'),
               '--cap-add',
               'NET_ADMIN',
+              '--sysctl',
+              'net.ipv4.ip_local_port_range=47000 60999',
               '--publish',
               '127.0.0.1::22',
               'remote-oss-acceptance-host:77-2',
@@ -301,6 +383,80 @@ describe('startHostContainer (card tooling-10)', () => {
     } finally {
       rmSync(runFolder, {recursive: true, force: true});
     }
+  });
+});
+
+/** The message of the error `start` throws, or undefined when it does not. */
+function failureOf(start: () => unknown): string | undefined {
+  try {
+    start();
+    return undefined;
+  } catch (caught) {
+    return (caught as Error).message;
+  }
+}
+
+describe("the host container's ephemeral port range (card #2683)", () => {
+  it("is read inside the container after it starts, and a range other than the run's ends the start", () => {
+    const runFolder = mkdtempSync(path.join(tmpdir(), 'acceptance-run-'));
+    try {
+      const scripted = scriptedCommands();
+      scripted.passes(); // docker build
+      scripted.passes(); // ssh-keygen
+      scripted.passes('c123\n'); // docker run
+      scripted.passes('32768\t60999\n'); // docker exec: the kernel's default
+      deepStrictEqual(
+        [
+          failureOf(() =>
+            startHostContainer(scripted, '/root', RUN_ID, runFolder),
+          )?.split(': the setting')[0],
+          scripted.callsOf('docker').filter(argv => argv[0] === 'exec'),
+        ],
+        [
+          `the host container's ephemeral port range is "32768 60999", not "47000 60999"`,
+          [['exec', 'c123', 'cat', '/proc/sys/net/ipv4/ip_local_port_range']],
+        ],
+      );
+    } finally {
+      rmSync(runFolder, {recursive: true, force: true});
+    }
+  });
+
+  it('is never a setting of the host network: both spellings of host networking end the start before anything runs', () => {
+    const scripted = scriptedCommands();
+    deepStrictEqual(
+      [
+        [
+          ['--network=host'],
+          ['--net=host'],
+          ['--network', 'host'],
+          ['--net', 'host'],
+          ['--network', 'bridge'],
+          ['--env', 'HOST=host'],
+        ].map(usesHostNetworking),
+        failureOf(() =>
+          startHostContainer(scripted, '/root', RUN_ID, tmpdir(), [
+            '--network',
+            'host',
+          ]),
+        )?.includes("ask for the host's network"),
+        scripted.callsOf('docker'),
+      ],
+      [[true, true, true, true, false, false], true, []],
+    );
+  });
+
+  it("is not combined with host networking by any caller: the files that build a host container's arguments name no network", () => {
+    const named = [
+      'acceptance.ts',
+      'acceptance-keys.ts',
+      'acceptance-downloads.ts',
+    ].filter(file =>
+      /'--(?:network|net)(?:=host)?'/u.test(
+        readFileSync(path.join(import.meta.dirname, file), 'utf8'),
+      ),
+    );
+    deepStrictEqual([named, HOST_EPHEMERAL_RANGE], [[], '47000 60999']);
   });
 });
 
@@ -318,6 +474,7 @@ describe('the Ubuntu host (card tooling-70)', () => {
       const second = scriptedCommands();
       second.passes(); // docker build
       second.passes('c456\n'); // docker run
+      second.passes('47000\t60999\n'); // docker exec: the range inside
       second.passes('127.0.0.1:49154\n'); // docker port
       const ubuntu = startHostContainer(
         second,
@@ -370,6 +527,29 @@ describe('the Ubuntu host (card tooling-70)', () => {
       ],
     );
   });
+
+  it("gives the apt-fetch lines its image's build printed on standard error (#3536)", () => {
+    const runFolder = mkdtempSync(path.join(tmpdir(), 'acceptance-run-'));
+    try {
+      const scripted = scriptedCommands();
+      scripted.passes('', APT_FETCH_BUILD); // docker build
+      scripted.passes(); // ssh-keygen
+      scripted.passes('c456\n'); // docker run
+      scripted.passes('47000\t60999\n'); // docker exec: the range inside
+      scripted.passes('127.0.0.1:49154\n'); // docker port
+      const ubuntu = startHostContainer(
+        scripted,
+        '/root',
+        RUN_ID,
+        runFolder,
+        [],
+        'ubuntu-26.04',
+      );
+      deepStrictEqual(ubuntu.aptFetchLines, aptFetchLinesOf(APT_FETCH_BUILD));
+    } finally {
+      rmSync(runFolder, {recursive: true, force: true});
+    }
+  });
 });
 
 describe('newPassword (card tooling-17)', () => {
@@ -410,6 +590,7 @@ describe('the one-time-code secret of the start (card tooling-34)', () => {
       const again = scriptedCommands();
       again.passes(); // docker build
       again.passes('c456\n'); // docker run, the run's key kept
+      again.passes('47000\t60999\n'); // docker exec: the range inside
       again.passes('127.0.0.1:49154\n'); // docker port
       const second = startHostContainer(again, '/root', RUN_ID, runFolder);
       deepStrictEqual(
@@ -819,6 +1000,7 @@ function scriptCleanRun(
   scripted: ReturnType<typeof scriptedCommands>,
   state: {
     containers?: string[];
+    nodes?: string[];
     networks?: string[];
     volumes?: string[];
     leftContainers?: string;
@@ -829,6 +1011,7 @@ function scriptCleanRun(
 ): void {
   const {
     containers = [],
+    nodes = [],
     networks = [],
     volumes = [],
     leftContainers = '',
@@ -840,6 +1023,10 @@ function scriptCleanRun(
   containers.forEach(() => {
     scripted.passes();
   }); // docker rm --force
+  scripted.passes(nodes.map(name => `${name}\n`).join('')); // docker ps, the nodes of the run's cluster
+  nodes.forEach(() => {
+    scripted.passes();
+  }); // docker rm --force, a node
   scripted.passes(networks.map(name => `${name}\n`).join('')); // docker network ls, the run's networks
   networks.forEach(() => {
     scripted.passes();
@@ -861,6 +1048,17 @@ function scriptCleanRun(
   scripted.passes(leftContainers); // docker ps, the second listing
   scripted.passes(leftNetworks); // docker network ls, the second listing
   scripted.passes(leftVolumes); // docker volume ls, the second listing
+}
+
+/** The container and network removals among `calls`, each as its arguments joined. */
+function removalsOf(calls: readonly RecordedCall[]): string[] {
+  return calls
+    .filter(
+      call =>
+        call.argv[0] === 'rm' ||
+        (call.argv[0] === 'network' && call.argv[1] === 'rm'),
+    )
+    .map(call => call.argv.join(' '));
 }
 
 describe('cleanRun (card tooling-10)', () => {
@@ -896,6 +1094,16 @@ describe('cleanRun (card tooling-10)', () => {
       },
       {program: 'docker', argv: ['rm', '--force', '--volumes', 'c1']},
       {program: 'docker', argv: ['rm', '--force', '--volumes', 'c2']},
+      {
+        program: 'docker',
+        argv: [
+          'ps',
+          '--all',
+          '--quiet',
+          '--filter',
+          `label=io.x-k8s.kind.cluster=${clusterNameOf(RUN_ID)}`,
+        ],
+      },
       {
         program: 'docker',
         argv: [
@@ -991,7 +1199,7 @@ describe('cleanRun (card tooling-10)', () => {
 
     cleanRun(scripted, RUN_ID);
 
-    strictEqual(scripted.calls.length, 14);
+    strictEqual(scripted.calls.length, 15);
   });
 
   it('tooling-74: a daemon the rows emptied, with no host, registry, network or image left, is clean and nothing is removed', () => {
@@ -1000,14 +1208,7 @@ describe('cleanRun (card tooling-10)', () => {
 
     cleanRun(scripted, RUN_ID);
 
-    deepStrictEqual(
-      scripted.calls.filter(
-        call =>
-          call.argv[0] === 'rm' ||
-          (call.argv[0] === 'network' && call.argv[1] === 'rm'),
-      ),
-      [],
-    );
+    deepStrictEqual(removalsOf(scripted.calls), []);
   });
 
   it("throws naming the container when one still carries the run's label", () => {
@@ -1120,7 +1321,7 @@ describe('cleanRun (card tooling-10)', () => {
     );
   });
 
-  it("prunes nothing and filters every container listing by the run's label alone", () => {
+  it("prunes nothing and filters every container listing by the run's label or its cluster's name alone", () => {
     const scripted = scriptedCommands();
     scriptCleanRun(scripted, {containers: ['c1']});
 
@@ -1157,11 +1358,35 @@ describe('cleanRun (card tooling-10)', () => {
             '--all',
             '--quiet',
             '--filter',
+            `label=${CLUSTER_LABEL}=${clusterNameOf(RUN_ID)}`,
+          ],
+          [
+            'ps',
+            '--all',
+            '--quiet',
+            '--filter',
             `label=${RUN_LABEL}=${RUN_ID}`,
           ],
         ],
       },
     );
+  });
+
+  it("#3773: removes the nodes of the run's Kubernetes cluster, which carry the cluster's name and not the run's label, after the run's containers and before its networks", () => {
+    const scripted = scriptedCommands();
+    scriptCleanRun(scripted, {
+      containers: ['c1'],
+      nodes: ['node1'],
+      networks: ['n1'],
+    });
+
+    cleanRun(scripted, RUN_ID);
+
+    deepStrictEqual(removalsOf(scripted.calls), [
+      'rm --force --volumes c1',
+      'rm --force --volumes node1',
+      'network rm n1',
+    ]);
   });
 
   it('does not throw when no editor of the run is running', () => {
@@ -1170,7 +1395,7 @@ describe('cleanRun (card tooling-10)', () => {
 
     cleanRun(scripted, RUN_ID);
 
-    strictEqual(scripted.calls.length, 14);
+    strictEqual(scripted.calls.length, 15);
   });
 
   it("containers-09: notes the run's dev containers' images before removing the containers, then removes them and the run's dev container tag", () => {
@@ -1181,6 +1406,7 @@ describe('cleanRun (card tooling-10)', () => {
     scripted.passes('d1\nc1\n'); // docker ps, the run's containers
     scripted.passes(); // docker rm --force d1
     scripted.passes(); // docker rm --force c1
+    scripted.passes(''); // docker ps, the nodes of the run's cluster
     scripted.passes(''); // docker network ls, the run's networks
     scripted.passes(''); // docker volume ls, the run's volumes
     scripted.passes(); // pkill
@@ -1269,6 +1495,7 @@ describe('the dev container image and its sweep (card containers-09)', () => {
       ].join('\n'),
     ); // docker image inspect
     scripted.fails(1, 'image is being used'); // docker image rm --force sha256:a
+    scripted.passes(''); // docker ps, the clusters' nodes
 
     sweepStaleRunObjects(scripted, RUN_ID, NOW_SECONDS);
 
@@ -1283,15 +1510,19 @@ describe('the dev container image and its sweep (card containers-09)', () => {
     );
   });
 
-  it('tooling-76: the sweep lists every container with a run label, a plain one too, and the images by the dev container label', () => {
+  /** The calls of a sweep of a daemon with no labelled container, image or cluster node. */
+  function emptySweep(): RecordedCall[] {
     const scripted = scriptedCommands();
     scripted.passes(''); // docker ps
     scripted.passes(''); // docker image ls
-
+    scripted.passes(''); // docker ps, the clusters' nodes
     sweepStaleRunObjects(scripted, RUN_ID, NOW_SECONDS);
+    return scripted.calls;
+  }
 
+  it("tooling-76: the sweep lists every container with a run label, a plain one too, the images by the dev container label, and every cluster's nodes (#3773)", () => {
     deepStrictEqual(
-      scripted.calls.map(call => call.argv),
+      emptySweep().map(call => call.argv),
       [
         [
           'ps',
@@ -1308,23 +1539,66 @@ describe('the dev container image and its sweep (card containers-09)', () => {
           '--filter',
           'label=remote-oss.acceptance.devcontainer=1',
         ],
+        ['ps', '--all', '--quiet', '--filter', 'label=io.x-k8s.kind.cluster'],
       ],
     );
   });
 
-  it('containers-09: a sweep with no labelled container or image inspects nothing', () => {
-    const scripted = scriptedCommands();
-    scripted.passes(''); // docker ps
-    scripted.passes(''); // docker image ls
-
-    sweepStaleRunObjects(scripted, RUN_ID, NOW_SECONDS);
-
+  it('containers-09: a sweep with no labelled container, image or cluster node inspects nothing', () => {
     deepStrictEqual(
-      scripted.calls.map(call => call.argv.slice(0, 2)),
+      emptySweep().map(call => call.argv.slice(0, 2)),
       [
         ['ps', '--all'],
         ['image', 'ls'],
+        ['ps', '--all'],
       ],
+    );
+  });
+
+  it("#3773: the sweep removes the nodes of another run's cluster older than two hours, and keeps a younger one, the run's own and a cluster the runs did not make", () => {
+    const scripted = scriptedCommands();
+    scripted.passes(''); // docker ps
+    scripted.passes(''); // docker image ls
+    scripted.passes('own\nold\nyoung\nforeign\n'); // docker ps, the clusters' nodes
+    scripted.passes(
+      [
+        `own ${clusterNameOf(RUN_ID)} 2026-10-14T08:00:00Z`,
+        `old ${clusterNameOf('12-1-build')} 2026-10-14T09:00:00.123456789Z`,
+        `young ${clusterNameOf('12-2-build')} 2026-10-14T11:50:00Z`,
+        'foreign kind 2026-10-14T08:00:00Z',
+      ].join('\n'),
+    ); // docker inspect
+    scripted.passes(); // docker rm --force old
+
+    sweepStaleRunObjects(scripted, RUN_ID, NOW_SECONDS);
+
+    deepStrictEqual(scripted.calls.slice(3), [
+      {
+        program: 'docker',
+        argv: [
+          'inspect',
+          '--type',
+          'container',
+          '--format',
+          '{{.Id}} {{index .Config.Labels "io.x-k8s.kind.cluster"}} {{.Created}}',
+          'own',
+          'old',
+          'young',
+          'foreign',
+        ],
+      },
+      {program: 'docker', argv: ['rm', '--force', '--volumes', 'old']},
+    ]);
+  });
+
+  it('#3773: a cluster is named for its run in the letters a cluster name takes, the same for one run and apart for two', () => {
+    deepStrictEqual(
+      [
+        clusterNameOf('77-2'),
+        clusterNameOf('local-4242_Build'),
+        clusterNameOf('77-2') === clusterNameOf('77-3'),
+      ],
+      ['remote-oss-4dbb8a0c849f', 'remote-oss-6753e7620d2a', false],
     );
   });
 });

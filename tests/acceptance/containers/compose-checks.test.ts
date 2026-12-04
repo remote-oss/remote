@@ -13,9 +13,12 @@ import {
 import {openFolderWindow} from '../windows/folder-windows.ts';
 import {
   answerDialog,
+  dialogHasMessageLine,
   dialogOf,
+  editorTabs,
   pressEscape,
   notifications,
+  primaryButtonOf,
   statusBarText,
   waitForDialog,
   windowTitle,
@@ -28,6 +31,7 @@ import {
   type ComposeFolderOptions,
   removeComposeContainers,
 } from '../windows/compose-support.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 
 /** The generic dialog of a setup that fails (F-0410's). */
 const GENERIC_DIALOG = 'An error occurred setting up the container.';
@@ -42,12 +46,14 @@ const S412 = 'Workspace folder not specified in devcontainer.json.';
 async function placeOf(name: string): Promise<{
   remote: string | null | undefined;
   editor: string | null | undefined;
+  preview: boolean | undefined;
   indicator: string;
 }> {
   const state = await windowState(name).catch(() => undefined);
   return {
     remote: state?.remoteName,
     editor: state?.activeTab?.uri,
+    preview: state?.activeTab?.preview,
     indicator: await statusBarText(name, 'status.host').catch(() => ''),
   };
 }
@@ -59,7 +65,7 @@ describe('the checks of a Compose configuration before and while it connects (ca
     await removeComposeContainers();
   });
 
-  it('F-0301 AC-20, AC-63, F-0411 AC-17, AC-39 (c143-workspace-folder): a Compose configuration with no workspaceFolder, or an empty one, shows S412 with Open devcontainer.json before anything is created; Cancel leaves the window as it was and the button opens the file as a preview', async () => {
+  it('F-0301 AC-20, AC-63, F-0411 AC-17, AC-39 (c143-workspace-folder): a Compose configuration with no workspaceFolder, or an empty one, shows S412 with its buttons, Open devcontainer.json primary, before anything is created and no connecting notification; Open opens the file as a preview with the window local, and on the second run Cancel opens no editor and leaves the window local with its ordinary title and no Disconnected status', async () => {
     const results: unknown[] = [];
     for (const [label, configuration] of [
       ['absent', {workspaceFolder: undefined}],
@@ -71,11 +77,11 @@ describe('the checks of a Compose configuration before and while it connects (ca
         configuration,
       });
       const name = await openFolderWindow(folder);
-      const before = await placeOf(name);
       const titleBefore = await windowTitle(name);
       const running = inWindow(name, 'remote-containers.reopenInContainer');
       running.catch(() => undefined);
       const dialog = await waitForDialog(name, 60_000);
+      const primary = await primaryButtonOf(name);
       const shown = [dialog.message, dialog.details].filter(
         line => line !== '',
       );
@@ -83,24 +89,32 @@ describe('the checks of a Compose configuration before and while it connects (ca
         text.includes('Connecting'),
       );
       const titleOpen = await windowTitle(name);
-      await answerDialog(name, 'Cancel');
+      await answerDialog(name, 'Open devcontainer.json');
       await running.catch(() => undefined);
-      const afterCancel = await placeOf(name);
+      const afterOpen = await placeOf(name);
+      const tabsOpen = await editorTabs(name);
       const again = inWindow(name, 'remote-containers.reopenInContainer');
       again.catch(() => undefined);
       await waitForDialog(name, 60_000);
-      await answerDialog(name, 'Open devcontainer.json');
+      await answerDialog(name, 'Cancel');
       await again.catch(() => undefined);
-      const afterOpen = await placeOf(name);
+      const afterCancel = await placeOf(name);
+      const tabsCancel = await editorTabs(name);
+      const titleAfterCancel = await windowTitle(name);
       results.push({
         label,
         shown,
         buttons: dialog.buttons,
+        primary,
         quiet: connecting,
-        titled: titleOpen === titleBefore,
-        unchanged: JSON.stringify(afterCancel) === JSON.stringify(before),
-        opened: afterOpen.editor?.endsWith('.devcontainer/devcontainer.json'),
+        titled: titleOpen === titleBefore && titleAfterCancel === titleBefore,
+        opened: tabsOpen,
+        unchanged: JSON.stringify(tabsCancel) === JSON.stringify(tabsOpen),
         remote: afterOpen.remote,
+        cancelledRemote: afterCancel.remote,
+        detached: afterCancel.indicator.includes(
+          'Disconnected from Dev Container',
+        ),
         containers: await composeContainersOfRun(),
       });
       await closeWindow(name);
@@ -110,12 +124,22 @@ describe('the checks of a Compose configuration before and while it connects (ca
       ['absent', 'empty'].map(label => ({
         label,
         shown: [S412],
-        buttons: ['Cancel', 'Open devcontainer.json'],
+        buttons: coreButtons(['Cancel', 'Open devcontainer.json']),
+        primary: 'Open devcontainer.json',
         quiet: [],
         titled: true,
+        opened: [
+          {
+            label: 'devcontainer',
+            active: true,
+            preview: true,
+            dirty: false,
+          },
+        ],
         unchanged: true,
-        opened: true,
         remote: null,
+        cancelledRemote: null,
+        detached: false,
         containers: [],
       })),
     );
@@ -139,7 +163,7 @@ describe('the checks of a Compose configuration before and while it connects (ca
     deepStrictEqual(after, before);
   });
 
-  it('F-0301 AC-12, F-0413 AC-2, AC-11, AC-13, AC-14, AC-15, AC-53 (c143-failures): a missing compose file, a YAML error, a model Compose rejects, a service the model lacks and no service at all each give the generic dialog, with no container and no text of Compose’s own', async () => {
+  it('F-0301 AC-12, F-0410 AC-13, F-0413 AC-2, AC-11, AC-13, AC-14, AC-15, AC-53 (c143-failures): a missing compose file, a YAML error, a model Compose rejects, a service the model lacks and no service at all each give the generic dialog, with no container and no text of Compose’s own', async () => {
     const cases: Array<[string, Partial<ComposeFolderOptions>]> = [
       ['missing-file', {configuration: {dockerComposeFile: 'missing.yml'}}],
       ['yaml-error', {composeText: 'services: [unclosed\n'}],
@@ -148,7 +172,9 @@ describe('the checks of a Compose configuration before and while it connects (ca
       ['no-such-service', {configuration: {service: 'nowhere'}}],
       ['no-service', {configuration: {service: undefined}}],
     ];
-    const results: Array<[string, string, string[], string[]]> = [];
+    const results: Array<
+      [string, {text: string; messageLine: boolean}, string[], string[]]
+    > = [];
     const started = containersLog().length;
     const slow: string[] = [];
     for (const [label, options] of cases) {
@@ -167,9 +193,12 @@ describe('the checks of a Compose configuration before and while it connects (ca
         }
         results.push([
           label,
-          [dialog.message, dialog.details]
-            .filter(line => line !== '')
-            .join(' | '),
+          {
+            text: [dialog.message, dialog.details]
+              .filter(line => line !== '')
+              .join(' | '),
+            messageLine: await dialogHasMessageLine(name),
+          },
           [...dialog.buttons].sort(),
           [
             ...(await devContainersOf(folder)),
@@ -193,7 +222,7 @@ describe('the checks of a Compose configuration before and while it connects (ca
       [
         cases.map(([label]) => [
           label,
-          GENERIC_DIALOG,
+          {text: GENERIC_DIALOG, messageLine: false},
           ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
           [],
         ]),

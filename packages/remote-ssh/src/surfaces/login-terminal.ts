@@ -4,7 +4,11 @@
  * touches `vscode`, and only for its types: the editor is a value it is given.
  */
 
+import {mkdtempSync, readFileSync, rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {dirname, join} from 'node:path';
 import type * as vscode from 'vscode';
+import {reapProcessGroup} from 'lib-host';
 import {type LoginTerminals, type TerminalEnd, TerminalStream} from 'lib-ssh';
 
 /** The reason names the port tells, by the editor's exit reason. */
@@ -21,14 +25,61 @@ function reasonOf(
   return reasons.get(reason) ?? 'unknown';
 }
 
+/**
+ * What the POSIX shell runs for a login terminal: ssh with the arguments after the file, then its exit status written
+ * to the file, and an exit of 0. A terminal whose own process exits with a status other than 0 makes the editor show
+ * "The terminal process … terminated with exit code" (its `terminal.integrated.showExitAlert`), which an ssh that
+ * fails or is cancelled would raise at every connect that ends so; the status reaches us through the file instead.
+ */
+export const LOGIN_WRAPPER =
+  'file="$1"; shift; "$@"; code=$?; printf "%s" "$code" > "$file"; exit 0';
+
+/** Where the status of a login terminal's ssh is left, where a shell can run `LOGIN_WRAPPER`. */
+export interface StatusFiles {
+  /** A new file's path in a folder that only this user can reach; none where ssh runs as the terminal's own process. */
+  create(): string | undefined;
+  /** The status written to `file`, none when nothing was; the file is gone after. */
+  take(file: string): number | undefined;
+}
+
+/** No status files: ssh is the terminal's own process, as on Windows, whose shell has no such wrapper. */
+const NO_STATUS_FILES: StatusFiles = {
+  create: () => undefined,
+  take: () => undefined,
+};
+
+/** Status files in private folders of the machine's temporary folder, on a platform with a POSIX shell. */
+export function nodeStatusFiles(platform: string): StatusFiles {
+  if (platform === 'win32') {
+    return NO_STATUS_FILES;
+  }
+  return {
+    create: () =>
+      join(mkdtempSync(join(tmpdir(), 'remote-oss-login-')), 'status'),
+    take: file => {
+      let status: number | undefined;
+      try {
+        const written = Number.parseInt(readFileSync(file, 'utf8'), 10);
+        status = Number.isNaN(written) ? undefined : written;
+      } catch {
+        status = undefined;
+      }
+      rmSync(dirname(file), {recursive: true, force: true});
+      return status;
+    },
+  };
+}
+
 /** Login terminals in the editor: one terminal per open, its output read through the terminal data event. */
 export function loginTerminalsOf(
   editor: Pick<typeof vscode, 'window' | 'TerminalExitReason' | 'Uri'>,
   homeFolder: string,
+  statusFiles: StatusFiles = NO_STATUS_FILES,
 ): LoginTerminals {
   return {
     open: (invocation, name, reveal) => {
       const stream = new TerminalStream();
+      const statusFile = statusFiles.create();
       const target: {terminal: vscode.Terminal | undefined} = {
         terminal: undefined,
       };
@@ -42,8 +93,10 @@ export function loginTerminalsOf(
           return;
         }
         const status = closed.exitStatus;
+        const written =
+          statusFile === undefined ? undefined : statusFiles.take(statusFile);
         stream.end(
-          status?.code,
+          written ?? status?.code,
           status === undefined ? 'unknown' : reasonOf(editor, status.reason),
         );
         dataSubscription.dispose();
@@ -51,8 +104,19 @@ export function loginTerminalsOf(
       });
       const created = editor.window.createTerminal({
         name,
-        shellPath: invocation.program,
-        shellArgs: invocation.arguments,
+        ...(statusFile === undefined
+          ? {shellPath: invocation.program, shellArgs: invocation.arguments}
+          : {
+              shellPath: '/bin/sh',
+              shellArgs: [
+                '-c',
+                LOGIN_WRAPPER,
+                'sh',
+                statusFile,
+                invocation.program,
+                ...invocation.arguments,
+              ],
+            }),
         // A folder URI of the file scheme makes the terminal a local one, also in a window that is still connecting.
         cwd: editor.Uri.file(homeFolder),
         env: invocation.environment,
@@ -79,7 +143,13 @@ export function loginTerminalsOf(
         dispose: () => {
           if (!disposed) {
             disposed = true;
+            // The terminal's process leads its own group on POSIX; the group ends with the terminal, so a ProxyJump's
+            // recursion leaves no ssh process behind.
+            const leader = Promise.resolve(created.processId);
             created.dispose();
+            void leader.then(processId => {
+              reapProcessGroup(processId);
+            });
           }
         },
       };

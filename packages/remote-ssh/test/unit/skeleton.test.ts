@@ -8,6 +8,11 @@ import {readFileSync, readdirSync} from 'node:fs';
 import path from 'node:path';
 import {SSH_HAND_OVERS} from 'lib-companion';
 import {
+  type InventoryFixture,
+  inventoryFidelity,
+  nlsKey,
+} from '../../../../tools/inventory-compare.ts';
+import {
   authorities,
   commands,
   contextKeys,
@@ -102,11 +107,6 @@ function englishTable(): Record<string, unknown> {
   return read('package.nls.json') as Record<string, unknown>;
 }
 
-/** The name inside a `%name%` reference, or null when the value is not a key. */
-function nlsKey(value: unknown): string | null {
-  return /^%[\w.]+%$/.test(String(value)) ? String(value).slice(1, -1) : null;
-}
-
 function manifest(): Manifest {
   return read('package.json') as Manifest;
 }
@@ -140,83 +140,12 @@ const INVENTORY_FIXTURE = path.join(
   'identity-inventory.json',
 );
 
-/** A setting of the inventory fixture, the fields the fidelity row compares. */
-interface InventorySetting {
-  key: string;
-  declared?: boolean;
-  type: string | string[];
-  default?: unknown;
-  scope?: string;
-  descriptionForm?: string;
-  enum?: unknown[];
-  enumDescriptions?: string[];
-  minimum?: number;
-  maximum?: number;
-  pattern?: string;
-  tags?: string[];
-  items?: Record<string, unknown>;
-  additionalProperties?: Record<string, unknown>;
-  deprecationMessage?: string;
-  markdownDeprecationMessage?: string;
-  description: string;
-}
-
-/** A command of the inventory fixture. */
-interface InventoryCommand {
-  id: string;
-  title: string;
-  category: string;
-  enablement?: string | null;
-  icon?: string;
-}
-
-interface InventoryFixture {
-  settings: InventorySetting[];
-  commands: InventoryCommand[];
-  menus: Array<{menu: string; command: string; group?: string; when: string}>;
-  remoteHelp: Record<string, unknown>;
-}
-
 /** The inventory fixture, read once. */
 function inventory(): InventoryFixture {
   const fixture = JSON.parse(
     readFileSync(INVENTORY_FIXTURE, 'utf8'),
   ) as InventoryFixture;
   return fixture;
-}
-
-/** The fields of a setting schema the fidelity row compares, with a single-element type array unwrapped. */
-function settingFields(
-  value: Record<string, unknown>,
-  typeArray?: string[],
-): Record<string, unknown> {
-  return {
-    type:
-      typeArray !== undefined
-        ? typeArray.length === 1
-          ? typeArray[0]
-          : typeArray
-        : value.type,
-    default: value.default,
-    scope: value.scope,
-    enum: value.enum,
-    enumDescriptions: value.enumDescriptions,
-    minimum: value.minimum,
-    maximum: value.maximum,
-    pattern: value.pattern,
-    tags: value.tags,
-    items: value.items,
-    additionalProperties: value.additionalProperties,
-    deprecationMessage: value.deprecationMessage,
-    markdownDeprecationMessage: value.markdownDeprecationMessage,
-  };
-}
-
-/** Which field holds a setting's description text. */
-function descriptionForm(schema: Record<string, unknown>): string {
-  return schema.markdownDescription !== undefined
-    ? 'markdownDescription'
-    : 'description';
 }
 
 describe('manifest (card remote-ssh-01 table)', () => {
@@ -353,6 +282,46 @@ describe('manifest (card remote-ssh-01 table)', () => {
           .map(entry => entry.id)
           .sort(),
       },
+    );
+  });
+
+  it('settings (card #3738): the redirect hosts are an application-scope list of host names under Remote-SSH’s own key, and Dev Containers’ key is not contributed', () => {
+    const properties = manifest().contributes?.configuration?.properties ?? {};
+    const own = properties['remote.SSH.serverDownloadRedirectHosts'] ?? {};
+    deepStrictEqual(
+      {
+        type: own.type,
+        scope: own.scope,
+        default: own.default,
+        items: own.items,
+        other: 'remote.serverDownloadRedirectHosts' in properties,
+      },
+      {
+        type: 'array',
+        scope: 'application',
+        default: [],
+        items: {
+          type: 'string',
+          pattern:
+            '^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$',
+        },
+        other: false,
+      },
+    );
+  });
+
+  it('settings (card #3738): the redirect hosts’ pattern takes a lower-case host name and refuses an upper-case one and one that starts with "-"', () => {
+    const properties = manifest().contributes?.configuration?.properties ?? {};
+    const items = (properties['remote.SSH.serverDownloadRedirectHosts']
+      ?.items ?? {}) as {pattern?: string};
+    const pattern = new RegExp(items.pattern ?? '(?!)', 'u');
+    deepStrictEqual(
+      [
+        'downloads.example.com',
+        'Downloads.example.com',
+        '-cdn.example.com',
+      ].map(host => pattern.test(host)),
+      [true, false, false],
     );
   });
 
@@ -667,89 +636,12 @@ describe('manifest (card remote-ssh-01 table)', () => {
   });
 
   it('inventory fidelity: every setting, command, menu and remoteHelp matches the inventory', () => {
-    const {settings, commands, menus, remoteHelp} = inventory();
-    const nlsTable = nlsTables().get('package.nls.json') ?? {};
-    const properties = manifest().contributes?.configuration?.properties ?? {};
-    const menuEntries = Object.entries(
-      manifest().contributes?.menus ?? {},
-    ).flatMap(([menu, entries]) =>
-      entries.map(entry => ({
-        menu,
-        command: String(entry.command),
-        entry,
-      })),
-    );
-    deepStrictEqual(
-      {
-        settings: settings
-          .filter(settingRow => settingRow.declared !== false)
-          .map(settingRow => {
-            const schema = properties[settingRow.key] ?? {};
-            const descriptionKey = nlsKey(schema[descriptionForm(schema)]);
-            return {
-              key: settingRow.key,
-              fields: settingFields(schema, settingRow.type as string[]),
-              form: descriptionForm(schema),
-              formIsKey: descriptionKey !== null,
-              nlsValue:
-                descriptionKey === null ? null : englishTable()[descriptionKey],
-            };
-          }),
-        commands: commands.map(commandRow => {
-          const entry = (manifest().contributes?.commands ?? []).find(
-            command => String(command.command) === commandRow.id,
-          );
-          const titleKey = String(entry?.title).replace(/^%|%/g, '');
-          const title =
-            typeof nlsTable[titleKey] === 'string' ? nlsTable[titleKey] : '';
-          return {
-            id: commandRow.id,
-            title,
-            category: String(entry?.category),
-            enablement: entry?.enablement ?? null,
-            icon: entry?.icon ?? null,
-          };
-        }),
-        menus: menuEntries.map(menuRow => ({
-          menu: menuRow.menu,
-          command: menuRow.command,
-          group: menuRow.entry.group,
-          when: menuRow.entry.when,
-        })),
-        remoteHelp: manifest().contributes?.remoteHelp,
-      },
-      {
-        settings: settings
-          .filter(settingRow => settingRow.declared !== false)
-          .map(settingRow => ({
-            key: settingRow.key,
-            fields: settingFields(
-              settingRow as unknown as Record<string, unknown>,
-              settingRow.type as string[],
-            ),
-            form:
-              settingRow.descriptionForm === 'markdownDescription'
-                ? 'markdownDescription'
-                : 'description',
-            formIsKey: true,
-            nlsValue: settingRow.description,
-          })),
-        commands: commands.map(commandRow => ({
-          id: commandRow.id,
-          title: commandRow.title,
-          category: commandRow.category,
-          enablement: commandRow.enablement ?? null,
-          icon: commandRow.icon ?? null,
-        })),
-        menus: menus.map(menuRow => ({
-          menu: menuRow.menu,
-          command: menuRow.command,
-          group: menuRow.group,
-          when: menuRow.when,
-        })),
-        remoteHelp,
-      },
-    );
+    const {actual, expected} = inventoryFidelity({
+      contributes: manifest().contributes ?? {},
+      strings: englishTable(),
+      inventory: inventory(),
+    });
+    deepStrictEqual(actual, expected);
   });
 
   it('the generated table: the ids of the manifest, the keys, the authority and the stand-down', () => {
@@ -912,7 +804,7 @@ describe('the manifest rows of slices 1 and 2', () => {
         resolved(platform?.markdownDescription),
         (platform?.additionalProperties as {enum?: string[]} | undefined)?.enum,
         resolved(windows?.markdownDescription),
-        windows?.deprecationMessage,
+        resolved(windows?.deprecationMessage),
       ],
       [
         "A map of the remote hostname to the platform for that remote. The hostname may include a star '*' to wildcard match. Valid values: `linux`, `macOS`, `windows`. Note - this setting will soon be required when `#remote.SSH.useLocalServer#` is disabled, so it is currently being autopopulated for successful connections, but is not currently used.",
@@ -920,6 +812,61 @@ describe('the manifest rows of slices 1 and 2', () => {
         '**Deprecated**: Enables experimental support for connecting to Windows remotes. Add the names of windows remotes to this list.',
         'Deprecated: Please use `#remote.SSH.remotePlatorm#` instead',
       ],
+    );
+  });
+
+  /** The two deprecation messages: where each is in the manifest, and its English text, as the reference spells it. */
+  const DEPRECATION_MESSAGES = [
+    {
+      setting: 'remote.SSH.windowsRemotes',
+      field: 'deprecationMessage',
+      key: 'setting.windowsRemotes.deprecationMessage',
+      text: 'Deprecated: Please use `#remote.SSH.remotePlatorm#` instead',
+    },
+    {
+      setting: 'remote.SSH.allowLocalServerDownload',
+      field: 'markdownDeprecationMessage',
+      key: 'setting.allowLocalServerDownload.deprecationMessage',
+      text: 'Deprecated, please use `#remote.SSH.localServerDownload#`',
+    },
+  ] as const;
+
+  it('F-2002 AC-14 (card #2961, ruling-2880-windowsremotes-deprecation): the deprecation message of windowsRemotes is a key of the string table whose English text keeps the reference’s own misspelling remotePlatorm, letter for letter', () => {
+    const message = properties['remote.SSH.windowsRemotes']?.deprecationMessage;
+    deepStrictEqual(
+      [
+        message,
+        resolved(message),
+        strings['setting.windowsRemotes.deprecationMessage'],
+      ],
+      [
+        '%setting.windowsRemotes.deprecationMessage%',
+        'Deprecated: Please use `#remote.SSH.remotePlatorm#` instead',
+        'Deprecated: Please use `#remote.SSH.remotePlatorm#` instead',
+      ],
+    );
+  });
+
+  it('F-2002 AC-14, AC-6 (card #2961): each deprecation message is a key of the string table, and a non-English table gives no other text than the English, so the message falls back to it in every language', () => {
+    const rows = DEPRECATION_MESSAGES.map(each => {
+      const schema: Record<string, unknown> = properties[each.setting] ?? {};
+      const fallbacks = [...nlsTables()]
+        .filter(([file]) => file !== 'package.nls.json')
+        .map(([file, table]) => [
+          file,
+          (table[each.key] as string | undefined) ?? strings[each.key],
+        ]);
+      return [
+        schema[each.field],
+        strings[each.key],
+        fallbacks
+          .filter(([, text]) => text !== each.text)
+          .map(([file]) => file),
+      ];
+    });
+    deepStrictEqual(
+      rows,
+      DEPRECATION_MESSAGES.map(each => [`%${each.key}%`, each.text, []]),
     );
   });
 
@@ -1372,8 +1319,10 @@ describe('the manifest rows of slices 1 and 2', () => {
         // The value texts are literal in the manifest, not keys of the string table.
         values.map((value, index) => [value, texts[index]]),
         [...values].sort(),
-        properties['remote.SSH.allowLocalServerDownload']
-          ?.markdownDeprecationMessage,
+        resolved(
+          properties['remote.SSH.allowLocalServerDownload']
+            ?.markdownDeprecationMessage,
+        ),
       ],
       [
         'string',
@@ -1438,6 +1387,86 @@ describe('the manifest rows of slices 1 and 2', () => {
         ['remotePort'],
         'A list of ports to forward when the connection is established.',
       ],
+    );
+  });
+});
+
+describe('the manifest beside core’s agent hosts (card #2500, F-2008 AC-11, BR-1)', () => {
+  const CORE_COMMANDS =
+    /^(workbench\.action\.sessions\.|workbench\.action\.chat\.forgetSSHHostKey$|sessions\.remoteAgentHost\.add$)/;
+  const CORE_SETTINGS =
+    /^(chat\.remoteAgentHost|chat\.sshRemoteAgentHostCommand|chat\.agentHost\.)/;
+
+  it('F-2008 AC-11 (c2500-ids): no contributed command id is one of core’s agent-host ids and no configuration key is under core’s agent-host settings', () => {
+    const contributes = manifest().contributes;
+    deepStrictEqual(
+      {
+        commands: (contributes?.commands ?? [])
+          .map(entry => String(entry.command))
+          .filter(identifier => CORE_COMMANDS.test(identifier)),
+        settings: Object.keys(
+          contributes?.configuration?.properties ?? {},
+        ).filter(key => CORE_SETTINGS.test(key)),
+      },
+      {commands: [], settings: []},
+    );
+  });
+});
+
+describe('the setting of the external askpass (card #2596, F-2309 AC-1)', () => {
+  it('F-2309 AC-1 (c2596-setting): remote.SSH.externalSSH_ASKPASS is a boolean, false by default, of application scope with no tags, and its markdown description is the exact text of the specification', () => {
+    const property =
+      manifest().contributes?.configuration?.properties?.[
+        'remote.SSH.externalSSH_ASKPASS'
+      ];
+    const key = nlsKey(property?.markdownDescription);
+    deepStrictEqual(
+      {
+        type: property?.type,
+        default: property?.default,
+        scope: property?.scope,
+        tags: property?.tags,
+        plainDescription: property?.description,
+        markdown: key === null ? undefined : englishTable()[key],
+      },
+      {
+        type: 'boolean',
+        default: false,
+        scope: 'application',
+        tags: undefined,
+        plainDescription: undefined,
+        markdown:
+          "**Experimental:** In local server mode (enabled with `#remote.SSH.useLocalServer#`) Remote - SSH uses SSH_ASKPASS to set VS Code as the application to handle authentication requests; this makes prompts for input show up inside VS Code. However, if you have an external application to handle authentication, such as an YubiKey, you may want to set SSH_ASKPASS to your application instead. If you enable this setting then Remote - SSH won't override your existing SSH_ASKPASS value if one exists.",
+      },
+    );
+  });
+});
+
+describe('the setting of the reconnection grace time (card #2651, F-2413 AC-1)', () => {
+  it('F-2413 AC-1 (c2651-setting): remote.SSH.reconnectionGraceTime is a number or null, null by default, of application scope with a minimum of 1, and its markdown description is the exact text of the specification', () => {
+    const property = manifest().contributes?.configuration?.properties?.[
+      'remote.SSH.reconnectionGraceTime'
+    ] as
+      (Record<string, unknown> & {markdownDescription?: unknown}) | undefined;
+    const key = nlsKey(property?.markdownDescription);
+    deepStrictEqual(
+      {
+        type: property?.type,
+        default: property?.default,
+        scope: property?.scope,
+        minimum: property?.minimum,
+        plainDescription: property?.description,
+        markdown: key === null ? undefined : englishTable()[key],
+      },
+      {
+        type: ['number', 'null'],
+        default: null,
+        scope: 'application',
+        minimum: 1,
+        plainDescription: undefined,
+        markdown:
+          'The grace time in **seconds** to wait before terminating the remote server when the client disconnects. Leave empty to use VS Code defaults. The remote VS Code server must be restarted for this setting to take effect.  _Currently supports only linux remotes._',
+      },
     );
   });
 });

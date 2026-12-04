@@ -1,26 +1,22 @@
 /**
- * @fileoverview The `clearAllSessionHints` command: it deletes the hint store's key from the extension's global
- * state and writes one line to the log. It shows nothing, and it touches no other key, so an empty store behaves
- * the same.
+ * @fileoverview The `clearAllSessionHints` command: it writes a clearing event, with the time of the clear, into the
+ * hint events of this window, and one line to the log. The event hides every record that started before it, in every
+ * window, so no other window's file is written. It shows nothing and touches no state of the extension.
  */
 
 import type {CommandHandler} from 'lib-identifiers';
 import type {Logger} from 'lib-log';
-import {HINT_STORE_KEY} from './hint-store.ts';
+import type {HintEvents} from './hint-store.ts';
 
-/** The global-state port the command writes through: `update` with `undefined` deletes the key. */
-export interface HintStoreState {
-  update(key: string, value: undefined): PromiseLike<void>;
-}
-
-/** The clear command over `state`, logging through `logger`. */
+/** The clear command over the hint `events`, with the time of `now`, logging through `logger`. */
 export function clearHintsHandler(
-  state: HintStoreState,
+  events: HintEvents,
+  now: () => Date,
   logger: Logger,
 ): CommandHandler {
   return {
     execute: async () => {
-      await state.update(HINT_STORE_KEY, undefined);
+      await events.clear(now().toISOString());
       logger.info('Cleared all session hints');
     },
   };

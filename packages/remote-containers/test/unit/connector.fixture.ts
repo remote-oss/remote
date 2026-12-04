@@ -12,6 +12,7 @@ import {
 } from '../../src/authority/payload.ts';
 import type {CliTarget} from '../../src/cli/cli-arguments.ts';
 import type {CliBridge} from '../../src/cli/cli-bridge.ts';
+import {markerInspectArguments} from '../../src/cli/cli-markers.ts';
 import type {BackgroundStage} from '../../src/lifecycle/container-lifecycle.ts';
 import type {CliEvent, SetUpResult} from '../../src/cli/cli-lines.ts';
 import {
@@ -40,7 +41,14 @@ import type {
   ContainerRequest,
   ContainerStep,
 } from '../../src/lifecycle/container-lifecycle.ts';
+import {MemoryFiles} from 'lib-state/testing/memory-files';
 import {storeRebuildIntent} from '../../src/open/rebuild-intent.ts';
+import {rebuildHandoffsOn} from './handoff-kinds.fixture.ts';
+import type {
+  RelayHostRequest,
+  RelayHostStart,
+  RelayKind,
+} from '../../src/relays/relay-host.ts';
 import {fakeEngine, type ProcessScript, type SpawnPlan} from './fake-engine.ts';
 
 /** The extension's global storage folder of the fixture: nothing is ever created in it. */
@@ -122,6 +130,8 @@ interface EngineCall {
 
 /** What a test steers and reads: the fakes, their answers and what they recorded. */
 export interface Scene {
+  /** The path of the window's own root folder, or none. */
+  windowRoot: string | undefined;
   /** Whether the folder the payload names exists on the machine. */
   folderExists: boolean;
   /** Whether the configuration file exists on this machine. */
@@ -138,9 +148,12 @@ export interface Scene {
   /** What the version query answers: its status and stderr. */
   version: {status: number; stderr: string};
   prepared: ContainerRequest[];
-  /** What the extension's store holds under the rebuild key, and the error its reading throws, if any. */
-  intentStore: unknown;
+  /** The rebuild intents the extension's storage holds, and the error taking one throws, if any. */
+  files: MemoryFiles;
   intentError: Error | undefined;
+  /** What the global state holds of the paused retries, and the error its reading throws, if any. */
+  retryStore: unknown;
+  retryError: Error | undefined;
   configurationReads: Array<{
     target: CliTarget;
     containerId: string | undefined;
@@ -155,11 +168,30 @@ export interface Scene {
   stopped: number;
   /** The lifecycle's runs after `prepare`, in order: `blocking`, then `background`. */
   lifecycleRuns: string[];
+  /** The `postStartStage` flags `adopt` was called with, in order. */
+  adoptedStages: boolean[];
   /** What the blocking run gives; done by default. */
   blockingResult: Awaited<ReturnType<ContainerLifecycle['runBlocking']>>;
+  /** What the engine answers the inspect that reads the container's creation time and environment; `fails` for an error. */
+  markerInspect: string;
+  /** Whether the markers' root step finds every marker holding the creation time. */
+  markersRan: boolean;
+  /** The scripts the markers' root step was run with. */
+  markerScripts: string[];
+  /** The relay kinds the connector sets up; none by default. */
+  relayKinds: RelayKind[];
+  /** The relay host requests, and how starting one ends: started with no variables by default. */
+  relayHostRequests: RelayHostRequest[];
+  relayHostStart: RelayHostStart;
+  /** How many times a started relay host was ended. */
+  relayHostsEnded: number;
   revealed: number;
   /** What the shutdown helper was told, in order, and how many configuration reads had started at each message. */
   shutdownSent: ShutdownRequest[];
+  /** When the helper answers a register: at once, unless a row holds it. */
+  registerAnswer: () => Promise<void>;
+  /** What the connector's clock reads, in milliseconds. */
+  clockNow: number;
   readsAtShutdown: number[];
   /** What `docker inspect` prints of the container's metadata label; `fails` for an engine that does not answer. */
   metadata: string;
@@ -283,6 +315,7 @@ function volumeDependenciesOf(
   bridge: CliBridge,
 ): VolumeConnectDependencies {
   return {
+    fileUriText: posixPath => `file://${posixPath}`,
     bootstrapSettings: () => ({
       image: '',
       pull: false,
@@ -374,17 +407,32 @@ export function sceneOf(
     inspect: {answer: {status: 'running', startedAt: '2026-10-14T10:00:00Z'}},
     version: {status: 0, stderr: ''},
     prepared: [],
-    intentStore: undefined,
+    files: new MemoryFiles(),
     intentError: undefined,
+    retryStore: undefined,
+    retryError: undefined,
     configurationReads: [],
     serverRequests: [],
     relayRequests: [],
     relays: [],
     stopped: 0,
     lifecycleRuns: [],
+    adoptedStages: [],
     blockingResult: {kind: 'done'},
+    markerInspect: '"2026-11-12T00:00:00.5Z"\n["PATH=/bin"]',
+    markersRan: false,
+    markerScripts: [],
+    relayKinds: [],
+    relayHostRequests: [],
+    relayHostStart: {
+      kind: 'started',
+      host: {variables: {}, dispose: () => undefined},
+    },
+    relayHostsEnded: 0,
     revealed: 0,
     shutdownSent: [],
+    registerAnswer: () => Promise.resolve(),
+    clockNow: 0,
     readsAtShutdown: [],
     metadata: '',
     published: 'null',
@@ -392,6 +440,7 @@ export function sceneOf(
     outcome: READY,
     steps: [],
     cliEvents: [],
+    windowRoot: undefined,
     configuration: {
       kind: 'configuration',
       configuration: {name: 'Proj'},
@@ -453,6 +502,14 @@ export function sceneOf(
         await scene.probe(process);
         return;
       }
+      if (script.includes('markers:ran')) {
+        scene.markerScripts.push(script);
+        if (scene.markersRan) {
+          process.print('markers:ran\n');
+        }
+        process.exit(0);
+        return;
+      }
       scene.killScripts.push(script);
       process.exit(scene.killStatuses.shift() ?? 0);
     }),
@@ -461,6 +518,19 @@ export function sceneOf(
     const bootstrapAnswer = scene.bootstrapAnswer(argv);
     if (bootstrapAnswer !== undefined) {
       return bootstrapAnswer;
+    }
+    if (
+      argv[0] === 'inspect' &&
+      argv.includes(markerInspectArguments('')[4] ?? '')
+    ) {
+      return scene.markerInspect === 'fails'
+        ? {
+            kind: 'ran',
+            status: 1,
+            stdout: '',
+            stderr: 'Error: No such container',
+          }
+        : {kind: 'ran', status: 0, stdout: scene.markerInspect, stderr: ''};
     }
     if (argv[0] === 'version') {
       return {
@@ -590,8 +660,9 @@ export function sceneOf(
         ? scene.outcome()
         : scene.outcome;
     },
-    adopt: containerId => {
+    adopt: (containerId, target, onCliEvent, postStartStage) => {
       scene.lifecycleRuns.push(`adopt ${containerId}`);
+      scene.adoptedStages.push(postStartStage);
     },
     runBlocking: remoteEnvironment => {
       scene.lifecycleRuns.push(`blocking ${JSON.stringify(remoteEnvironment)}`);
@@ -624,6 +695,7 @@ export function sceneOf(
   const dependencies: ContainerConnectorDependencies = {
     noEngineProgram: noEngineProgramOf(FIXTURE_STORAGE),
     clientPlatform: 'linux',
+    windowRoot: () => scene.windowRoot,
     pathExists: place =>
       Promise.resolve(
         place.endsWith('.json')
@@ -635,7 +707,9 @@ export function sceneOf(
       send: request => {
         scene.shutdownSent.push(request);
         scene.readsAtShutdown.push(scene.configurationReads.length);
-        return Promise.resolve();
+        return request.type === 'register'
+          ? scene.registerAnswer()
+          : Promise.resolve();
       },
     },
     newConnectionId: () => {
@@ -686,6 +760,7 @@ export function sceneOf(
       dockerPath: scene.dockerPath,
       serverDownloadBaseUrl: undefined,
       serverDownloadFolder: undefined,
+      serverDownloadRedirectHosts: undefined,
       defaultFeatures: scene.defaultFeatures,
       lockfile: scene.lockfile,
       cacheVolume: () =>
@@ -701,9 +776,10 @@ export function sceneOf(
       deprecatedDefaultExtensions: scene.deprecatedDefaultExtensions,
     }),
     preflight: {
+      platform: 'linux',
       logger: createLogger(sink, {minimumLevel: () => 'debug'}),
       searchPath: () => '/usr/bin',
-      clock: () => 0,
+      clock: () => scene.clockNow,
       setTimer: (milliseconds, callback) => {
         scene.timerDelays.push(milliseconds);
         scene.timers.push(callback);
@@ -721,14 +797,26 @@ export function sceneOf(
       };
     },
     intents: {
+      ...rebuildHandoffsOn(scene.files),
+      store: {
+        ...rebuildHandoffsOn(scene.files).store,
+        take: key => {
+          if (scene.intentError !== undefined) {
+            throw scene.intentError;
+          }
+          return rebuildHandoffsOn(scene.files).store.take(key);
+        },
+      },
+    },
+    pausedRetries: {
       get: () => {
-        if (scene.intentError !== undefined) {
-          throw scene.intentError;
+        if (scene.retryError !== undefined) {
+          throw scene.retryError;
         }
-        return scene.intentStore;
+        return scene.retryStore;
       },
       update: (key, value) => {
-        scene.intentStore = value;
+        scene.retryStore = value;
         return Promise.resolve();
       },
     },
@@ -776,6 +864,25 @@ export function sceneOf(
       scene.trustCalls.push(`reopenLocally ${hostPath}`);
       return Promise.resolve();
     },
+    relayKinds: () => scene.relayKinds,
+    startRelayHost: request => {
+      scene.relayHostRequests.push(request);
+      scene.lifecycleRuns.push('relay host');
+      const start = scene.relayHostStart;
+      return Promise.resolve(
+        start.kind === 'failed'
+          ? start
+          : {
+              kind: 'started',
+              host: {
+                variables: start.host.variables,
+                dispose: () => {
+                  scene.relayHostsEnded += 1;
+                },
+              },
+            },
+      );
+    },
     runServer: async request => {
       scene.serverRequests.push(request);
       // As the steps do: the install phase before the files, the start's phase only when the server is launched.
@@ -786,7 +893,10 @@ export function sceneOf(
         request.onDownloadPercent(percent);
       }
       scene.lifecycleRuns.push('server files');
-      const beforeStart = await request.beforeStart?.();
+      const beforeStart = await request.beforeStart?.({
+        nodePath: '/home/node/.server/bin/abc/node',
+        dataFolder: '/home/node/.server',
+      });
       if (beforeStart !== undefined) {
         return {kind: 'failed', failure: beforeStart};
       }
@@ -844,16 +954,32 @@ export async function leaveRebuildIntent(
   scene: Scene,
   payload: string,
 ): Promise<void> {
-  await storeRebuildIntent(
-    {
-      get: () => scene.intentStore,
-      update: (key, value) => {
-        scene.intentStore = value;
-        return Promise.resolve();
-      },
-    },
-    payload,
-    {buildNoCache: true},
-    0,
-  );
+  await storeRebuildIntent(rebuildHandoffsOn(scene.files), payload, {
+    buildNoCache: true,
+  });
+}
+
+/**
+ * Connects `scene` to `payload` with the helper's answer to its register held, runs `beforeAnswer`, gives the answer,
+ * and gives how many containers were prepared before the answer came and once the connect was over.
+ */
+export async function preparedAroundRegister(
+  scene: Scene,
+  payload: string,
+  beforeAnswer: () => void = () => undefined,
+): Promise<[number, number]> {
+  const answer = {give: (): void => undefined};
+  scene.registerAnswer = () =>
+    new Promise<void>(resolve => {
+      answer.give = resolve;
+    });
+  const connecting = scene.connector.connect(inputOf(payload));
+  for (let turn = 0; turn < 20; turn += 1) {
+    await new Promise(setImmediate);
+  }
+  const before = scene.prepared.length;
+  beforeAnswer();
+  answer.give();
+  await connecting;
+  return [before, scene.prepared.length];
 }

@@ -1,6 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
-import {execFile} from 'node:child_process';
-import {promisify} from 'node:util';
+import {mkdirSync, readdirSync, rmSync, statSync, writeFileSync} from 'node:fs';
+import path from 'node:path';
 import {
   closeWindow,
   connectedToContainer,
@@ -11,6 +11,7 @@ import {
 } from '../windows/harness.ts';
 import {removeContainers, setUserSetting} from '../windows/folder-windows.ts';
 import {notificationCentre} from '../windows/renderer.ts';
+import {hostListeningAddresses} from '../windows/host-listeners.ts';
 import {
   connectedWindow,
   docker,
@@ -19,21 +20,15 @@ import {
   SETTLE_MILLISECONDS,
 } from './resolve-support.ts';
 
-const execFileAsync = promisify(execFile);
-
-/** The path of every non-empty file named `fileName` below `folder` on this machine. */
-async function nonEmptyFiles(
-  folder: string,
-  fileName: string,
-): Promise<string[]> {
-  const {stdout} = await execFileAsync('find', [
-    folder,
-    '-name',
-    fileName,
-    '-size',
-    '+0',
-  ]);
-  return stdout.split('\n').filter(line => line !== '');
+/** The path of every non-empty file named `fileName` below `folder` on this machine, walked by the harness's own file tools, which every platform has. */
+function nonEmptyFiles(folder: string, fileName: string): string[] {
+  return readdirSync(folder, {recursive: true, encoding: 'utf8'})
+    .filter(file => path.basename(file) === fileName)
+    .map(file => path.join(folder, file))
+    .filter(file => {
+      const state = statSync(file);
+      return state.isFile() && state.size > 0;
+    });
 }
 
 /** The path of every non-empty file named `fileName` in container `containerId`. */
@@ -54,13 +49,29 @@ async function nonEmptyFilesIn(
 /** The non-empty telemetry logs of the editor on this machine and of the server in container `containerId`. */
 async function telemetryLogs(containerId: string): Promise<string[]> {
   return [
-    ...(await nonEmptyFiles(variable('HARNESS_USER_DATA'), 'telemetry.log')),
+    ...nonEmptyFiles(variable('HARNESS_USER_DATA'), 'telemetry.log'),
     ...(await nonEmptyFilesIn(containerId, 'remoteTelemetry.log')),
   ];
 }
 
 describe('F-0502 the transport, the token and the log (card containers-43)', function () {
   this.timeout(900_000);
+
+  it('positive control: an empty telemetry.log the row plants in the walk’s folder is not a log, and a non-empty one it plants there is the one the host-side walk returns', () => {
+    const walk = variable('HARNESS_USER_DATA');
+    const control = path.join(walk, 'ruling-11-control');
+    mkdirSync(path.join(control, 'filled'), {recursive: true});
+    try {
+      // The walk's `size > 0` (dike's note on #3467): the empty file pins the strictness, where a walk that counts it (`>= 0`) fails here.
+      writeFileSync(path.join(control, 'telemetry.log'), '');
+      writeFileSync(path.join(control, 'filled', 'telemetry.log'), 'a byte');
+      deepStrictEqual(nonEmptyFiles(walk, 'telemetry.log'), [
+        path.join(control, 'filled', 'telemetry.log'),
+      ]);
+    } finally {
+      rmSync(control, {recursive: true, force: true});
+    }
+  });
 
   it('F-0502 AC-15 (ruling-11): with telemetry.telemetryLevel all, the server starts with --telemetry-level off (R-28), and neither telemetry log gets a byte through connect, disconnect and recovery', async () => {
     await setUserSetting('telemetry.telemetryLevel', 'all');
@@ -125,7 +136,7 @@ describe('F-0502 the transport, the token and the log (card containers-43)', fun
     });
   });
 
-  it('F-0502 AC-42 (c43-forward): one forward listens on 127.0.0.1 on the server’s port number, nothing else listens on it, the container publishes no port, and the window stays connected', async () => {
+  it('F-0502 AC-42 (c43-forward): one forward listens on 127.0.0.1 on the local port the log reports for the server’s port, nothing else listens on it, the container publishes no port, and the window stays connected', async () => {
     const mark = containersLog().length;
     const {name, containerId, folder} = await connectedWindow('c43-forward');
     try {
@@ -136,24 +147,25 @@ describe('F-0502 the transport, the token and the log (card containers-43)', fun
         return match === null ? [] : [[Number(match[1]), Number(match[2])]];
       });
       const [hostPort = 0, containerPort = 0] = forwards[0] ?? [];
-      const {stdout} = await execFileAsync('ss', ['-ltn']);
-      const listeners = stdout
-        .split('\n')
-        .map(line => line.trim().split(/\s+/)[3] ?? '')
-        .filter(address => address.endsWith(`:${String(hostPort)}`));
+      const listeners = (await hostListeningAddresses()).filter(address =>
+        address.endsWith(`:${String(hostPort)}`),
+      );
       const published = await docker('port', containerId);
       await connectedToContainer(name);
       await closeWindow(name);
+      // The forward takes the server's port number when it is free on the host, and another free port when it is
+      // not, the log naming both; which one a run gets depends on the host's other sockets, so the row checks the
+      // port the log reports.
       deepStrictEqual(
         {
           forwards: forwards.length,
-          samePort: hostPort === containerPort,
+          reported: containerPort > 0 && hostPort > 0,
           listeners,
           published,
         },
         {
           forwards: 1,
-          samePort: true,
+          reported: true,
           listeners: [`127.0.0.1:${String(hostPort)}`],
           published: '',
         },

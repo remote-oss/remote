@@ -41,10 +41,13 @@
         "suite-install/*.test.ts",
         "suite-terminal/*.test.ts",
         "suite-socket/*.test.ts",
+        "suite-socket-prime/*.test.ts",
         "suite-client/*.test.ts",
         "suite-slow/*.test.ts",
         "slow-remote/src/extension.ts",
         "windows/*.test.ts",
+        // The mocha root hooks the Dev Containers launches require (tools/acceptance-plain.ts).
+        "windows/failed-row-hooks.ts",
         "login-shells/*.test.ts",
         "config-files/*.test.ts",
         "secrets/*.test.ts",
@@ -52,11 +55,24 @@
         "no-proposals/*.test.ts",
         "default-ports/*.test.ts",
         "ssh-core/*.test.ts",
+        "ssh-newclient/*.test.ts",
+        "ssh-newclient-pickers/*.test.ts",
+        "ssh-agents/*.test.ts",
+        "ssh-askpass/*.test.ts",
+        "ssh-askpass-env/*.test.ts",
+        "ssh-askpass-space/*.test.ts",
+        "ssh-killed/*.test.ts",
+        "ssh-locks/*.test.ts",
+        "ssh-downloaders/*.test.ts",
         "ssh-containers/*.test.ts",
         "terminal-pick/*.test.ts",
         "preconnect/*.test.ts",
         "explorer/*.test.ts",
         "explorer-alone/*.test.ts",
+        "wsl/*.test.ts",
+        "windows-host/*.test.ts",
+        "containers-wsl/*.test.ts",
+        "containers-desktop/*.test.ts",
         "explorer-trust/*.test.ts",
         "explorer-trust-pickers/*.test.ts",
         "explorer-home/*.test.ts",
@@ -86,6 +102,7 @@
         "containers-ssh-engine/*.test.ts",
         "containers-ssh-env-host/*.test.ts",
         "containers-ssh-noclient/*.test.ts",
+        "containers-k8s/*.test.ts",
         "containers-index/*.test.ts",
         "containers-volume/*.test.ts",
         "containers-config/*.test.ts",
@@ -122,6 +139,19 @@
       "includeEntryExports": false,
     },
     // Each package's entry points are the ones tools/build.ts bundles; its tests are entries of their own.
+    // A service, not an extension: its entry starts it (layout.md, the service kind).
+    "packages/tunnel-agent": {
+      "entry": ["src/main.ts!", "test/**/*.test.ts"],
+      "project": ["src/**/*.ts!", "test/**/*.ts"],
+    },
+    "packages/tunnel-proxy": {
+      "entry": ["src/main.ts!", "test/**/*.test.ts"],
+      "project": ["src/**/*.ts!", "test/**/*.ts"],
+    },
+    "packages/tunnel-relay": {
+      "entry": ["src/main.ts!", "test/**/*.test.ts"],
+      "project": ["src/**/*.ts!", "test/**/*.ts"],
+    },
     "packages/*": {
       "entry": [
         "src/extension.ts!",
@@ -140,9 +170,28 @@
     // The editor calls an extension's activate().
     "packages/*/src/extension.ts": ["exports"],
     "packages/*/src/web-extension.ts": ["exports"],
+    // Mocha loads a reporter by its path and takes the module's value.
+    "tools/acceptance-file-times.ts": ["exports"],
+    "tools/acceptance-display-reporter.ts": ["exports"],
   },
   // System tools the tests and checks run, which no package provides.
-  "ignoreBinaries": ["pwsh", "shellcheck", "ssh-add", "ssh-agent", "ss"],
+  "ignoreBinaries": [
+    // The harness display step installs them; display.ts runs them to say the display's windows.
+    "xdotool",
+    "xprop",
+    "mkfifo",
+    // Windows' own program, which the write-access helper runs to deny a folder's writes.
+    "icacls",
+    "pgrep",
+    "pwsh",
+    "reg",
+    "shellcheck",
+    "ssh-add",
+    "ssh-agent",
+    "ssh-keygen",
+    "ssh-keyscan",
+    "ss",
+  ],
   "ignoreDependencies": [
     // The editor provides it to the acceptance tests at run time; @types/vscode types it.
     "vscode",

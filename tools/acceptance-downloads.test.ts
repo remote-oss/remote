@@ -32,6 +32,8 @@ import {
   type DownloadHost,
   downloadHostArguments,
   downloadVariables,
+  ENGINE_SYSTEM_FORMAT,
+  forwardSlashes,
   EARLIER_SERVER_ARCHIVE,
   DROP_HUNG_PATH,
   makeCertificate,
@@ -43,10 +45,16 @@ import {
   serverArchiveName,
   serverArchiveOf,
   startDownloadHost,
+  startPinnedHost,
+  standInCliArchiveOf,
   startRunDownloads,
   updateServicePinCommand,
 } from './acceptance-downloads.ts';
-import {type CommandResult} from './command-runner.ts';
+import {
+  STAND_IN_CLI_NAME,
+  STAND_IN_CLI_SCRIPT,
+} from './acceptance-cli-editor.ts';
+import {type CommandResult, runCommand} from './command-runner.ts';
 
 /** What a request got: the status, the declared length, the body received, and whether the connection broke. */
 interface Received {
@@ -90,12 +98,13 @@ function getFrom(
   });
 }
 
-/** Gets `pathName` from the host over HTTP or HTTPS, trusting no certificate check. */
+/** Asks for `pathName` (by GET unless `method` says otherwise) over HTTP or HTTPS, trusting no certificate check. */
 function get(
   scheme: 'http' | 'https',
   port: number,
   pathName: string,
   agent = 'unit-row',
+  method = 'GET',
 ): Promise<Received> {
   return new Promise((resolve, reject) => {
     const send = scheme === 'http' ? httpRequest : httpsRequest;
@@ -104,6 +113,7 @@ function get(
         host: '127.0.0.1',
         port,
         path: pathName,
+        method,
         rejectUnauthorized: false,
         headers: {'user-agent': agent},
       },
@@ -683,6 +693,137 @@ describe('startDownloadHost', () => {
   });
 });
 
+describe('startPinnedHost', () => {
+  let folder = '';
+
+  beforeEach(() => {
+    folder = mkdtempSync(path.join(tmpdir(), 'pinned-host-'));
+  });
+
+  afterEach(() => {
+    rmSync(folder, {recursive: true, force: true});
+  });
+
+  /** The answers of a pinned host serving `archive.tar.gz` at `/a/b` to each of `asked`, a method and a path, and its log. */
+  async function answers(
+    asked: ReadonlyArray<readonly [string, string]>,
+  ): Promise<{received: Received[]; logged: string[]}> {
+    writeFileSync(path.join(folder, 'archive.tar.gz'), 'the archive');
+    const logFile = path.join(folder, 'requests.log');
+    const host = await startPinnedHost({
+      addresses: ['127.0.0.1'],
+      port: 0,
+      archives: {'/a/b': path.join(folder, 'archive.tar.gz')},
+      logFile,
+    });
+    try {
+      const received: Received[] = [];
+      for (const [method, pathName] of asked) {
+        received.push(await get('http', host.port, pathName, 'row', method));
+      }
+      return {
+        received,
+        logged: readFileSync(logFile, 'utf8')
+          .trimEnd()
+          .split('\n')
+          .map(line => line.split(' ').slice(1).join(' ')),
+      };
+    } finally {
+      await host.stop();
+    }
+  }
+
+  it('#3767: an archive is served whole at its exact path, by GET and HEAD alike, its query ignored', async () => {
+    const {received} = await answers([
+      ['GET', '/a/b'],
+      ['HEAD', '/a/b'],
+      ['GET', '/a/b?x=1'],
+    ]);
+    deepStrictEqual(
+      received.map(answer => [
+        answer.status,
+        answer.length,
+        String(answer.body),
+      ]),
+      [
+        [200, 11, 'the archive'],
+        [200, 11, ''],
+        [200, 11, 'the archive'],
+      ],
+    );
+  });
+
+  it("#3767: any other path, a path below or above an archive's, and a method but GET or HEAD get an empty 404", async () => {
+    const {received} = await answers([
+      ['GET', '/a/c'],
+      ['GET', '/a'],
+      ['GET', '/a/b/c'],
+      ['GET', '/cut/a/b'],
+      ['GET', '/toString'],
+      ['POST', '/a/b'],
+    ]);
+    deepStrictEqual(
+      received.map(answer => [answer.status, answer.length]),
+      Array.from({length: 6}, () => [404, 0]),
+    );
+  });
+
+  it('#3767: each request gets a log line with its method, its path and its user agent', async () => {
+    const {logged} = await answers([
+      ['GET', '/a/b'],
+      ['POST', '/x'],
+    ]);
+    deepStrictEqual(logged, ['GET /a/b row', 'POST /x row']);
+  });
+
+  it('#3785: every address serves on the one port the first takes', async () => {
+    writeFileSync(path.join(folder, 'archive.tar.gz'), 'the archive');
+    const host = await startPinnedHost({
+      addresses: ['127.0.0.1', '127.0.0.2'],
+      port: 0,
+      archives: {'/a/b': path.join(folder, 'archive.tar.gz')},
+      logFile: path.join(folder, 'log'),
+    });
+    try {
+      const bodies: string[] = [];
+      for (const address of ['127.0.0.1', '127.0.0.2']) {
+        const response = await fetch(
+          `http://${address}:${String(host.port)}/a/b`,
+        );
+        bodies.push(await response.text());
+      }
+      deepStrictEqual(bodies, ['the archive', 'the archive']);
+    } finally {
+      await host.stop();
+    }
+  });
+
+  it('#3767, #3785: an address it cannot listen on fails the start and leaves the others closed', async () => {
+    const taken = await startPinnedHost({
+      addresses: ['127.0.0.1'],
+      port: 0,
+      archives: {},
+      logFile: path.join(folder, 'log'),
+    });
+    await taken.stop();
+    await rejects(
+      startPinnedHost({
+        addresses: ['127.0.0.1', '192.0.2.1'],
+        port: taken.port,
+        archives: {},
+        logFile: path.join(folder, 'log'),
+      }),
+    );
+    const again = await startPinnedHost({
+      addresses: ['127.0.0.1'],
+      port: taken.port,
+      archives: {},
+      logFile: path.join(folder, 'log'),
+    });
+    await again.stop();
+  });
+});
+
 describe('serverArchiveOf', () => {
   let folder = '';
 
@@ -1115,18 +1256,111 @@ function temporaryRun(): {root: string; runFolder: string; cache: string} {
   return {root: path.join(base, 'root'), runFolder: base, cache};
 }
 
+/** Puts an x64 run's two server archives in its download `cache`, and gives the checksums the run pins for them. */
+function cachedX64ServerArchives(cache: string): Record<string, string> {
+  writeFileSync(path.join(cache, serverArchiveName('alpine-x64')), 'musl');
+  writeFileSync(path.join(cache, serverArchiveName('linux-x64')), 'glibc');
+  return {
+    'alpine-x64': createHash('sha256').update('musl').digest('hex'),
+    'linux-x64': createHash('sha256').update('glibc').digest('hex'),
+  };
+}
+
+/** The checksums an arm64 run pins for its two server archives, and the bytes the fake download answers for each. */
+function armServerArchives(): {
+  pinned: Record<string, string>;
+  answers: Record<string, string>;
+} {
+  return {
+    pinned: {
+      'alpine-arm64': createHash('sha256').update('alpine').digest('hex'),
+      'linux-arm64': createHash('sha256').update('glibc').digest('hex'),
+    },
+    answers: {
+      [serverArchiveName('alpine-arm64')]: 'alpine',
+      [serverArchiveName('linux-arm64')]: 'glibc',
+    },
+  };
+}
+
+/**
+ * What the host of an arm64 run given stand-in CLI archives, and `cliSource` for the pinned ones, serves under /cli/ for
+ * each of `platforms`: the text of the `code` file of a served tar, the body itself when it is no tar (a pinned archive,
+ * or a 404's); and the addresses the CLI download was asked for. The stand-in is made with the real tar; every other
+ * command answers as the gateway does.
+ */
+async function servedCliOf(
+  pins: Record<string, PinnedCliArchive> | undefined,
+  platforms: readonly string[],
+): Promise<{served: string[]; cliAsked: string[]}> {
+  const {root, runFolder} = temporaryRun();
+  const cliAsked: string[] = [];
+  try {
+    const {pinned, answers} = armServerArchives();
+    const downloads = await startRunDownloads(
+      (program, programArguments) =>
+        program === 'tar' && programArguments.includes(STAND_IN_CLI_NAME)
+          ? runCommand(program, programArguments)
+          : gateway(),
+      address =>
+        Promise.resolve(Buffer.from(answers[path.basename(address)] ?? '')),
+      root,
+      runFolder,
+      'arm64',
+      pinned,
+      undefined,
+      pins === undefined
+        ? undefined
+        : {
+            pins,
+            download: address => {
+              cliAsked.push(address);
+              return Promise.resolve(Buffer.from('cli'));
+            },
+          },
+      process.platform,
+      true,
+    );
+    const port = Number(
+      /:(\d+)$/.exec(downloads.variables.HARNESS_DOWNLOADS_LOCAL ?? '')?.[1],
+    );
+    const served = await Promise.all(
+      platforms.map(async platform => {
+        const body = await getFrom(
+          '127.0.0.1',
+          port,
+          `/cli/${platform}/0123/cli-${platform}.tar.gz`,
+        );
+        const unpacked = mkdtempSync(path.join(tmpdir(), 'stand-in-'));
+        try {
+          writeFileSync(path.join(unpacked, 'served.tar.gz'), body);
+          runCommand('tar', [
+            '-xzf',
+            path.join(unpacked, 'served.tar.gz'),
+            '-C',
+            unpacked,
+          ]);
+          return existsSync(path.join(unpacked, STAND_IN_CLI_NAME))
+            ? readFileSync(path.join(unpacked, STAND_IN_CLI_NAME), 'utf8')
+            : body.toString();
+        } finally {
+          rmSync(unpacked, {recursive: true, force: true});
+        }
+      }),
+    );
+    await downloads.stop();
+    return {served, cliAsked};
+  } finally {
+    rmSync(root, {recursive: true, force: true});
+    rmSync(runFolder, {recursive: true, force: true});
+  }
+}
+
 describe('the download host in the run', () => {
   it('tooling-111: a run given CLI pins serves the pinned platform under /cli/, and one given none downloads no CLI', async () => {
     const {root, runFolder} = temporaryRun();
     try {
-      const pinned = {
-        'alpine-arm64': createHash('sha256').update('alpine').digest('hex'),
-        'linux-arm64': createHash('sha256').update('glibc').digest('hex'),
-      };
-      const answers: Record<string, string> = {
-        [serverArchiveName('alpine-arm64')]: 'alpine',
-        [serverArchiveName('linux-arm64')]: 'glibc',
-      };
+      const {pinned, answers} = armServerArchives();
       const asked: string[] = [];
       function download(address: string): Promise<Uint8Array> {
         asked.push(path.basename(address));
@@ -1190,6 +1424,149 @@ describe('the download host in the run', () => {
           ],
           [],
         ],
+      );
+    } finally {
+      rmSync(root, {recursive: true, force: true});
+      rmSync(runFolder, {recursive: true, force: true});
+    }
+  });
+
+  it('#2735: a run given a stand-in CLI serves, under /cli/, a tar of the stand-in script for each platform with no pin, with no pin and no token asked for', async () => {
+    deepStrictEqual(
+      await servedCliOf(undefined, [
+        'linux-arm64',
+        'alpine-arm64',
+        'darwin-arm64',
+      ]),
+      {served: [STAND_IN_CLI_SCRIPT, STAND_IN_CLI_SCRIPT, ''], cliAsked: []},
+    );
+  });
+
+  it('#2735: a run given a stand-in CLI and the pin of one platform serves that platform the pinned archive and the others the stand-in', async () => {
+    deepStrictEqual(
+      await servedCliOf(
+        {
+          'linux-arm64': {
+            assetId: 42,
+            sha256: createHash('sha256').update('cli').digest('hex'),
+          },
+        },
+        ['linux-arm64', 'alpine-arm64'],
+      ),
+      {
+        served: ['cli', STAND_IN_CLI_SCRIPT],
+        cliAsked: [
+          'https://api.github.com/repos/remote-oss/cli-archives/releases/assets/42',
+        ],
+      },
+    );
+  });
+
+  it('#2735: the stand-in CLI archive of a platform is a gzipped tar of one executable script named after the product’s application, in the run folder', () => {
+    const {runFolder} = temporaryRun();
+    try {
+      const archive = standInCliArchiveOf(runCommand, runFolder, 'linux-x64');
+      const listed = runCommand('tar', ['-tzvf', archive]).stdout.trim();
+      deepStrictEqual(
+        [
+          archive.startsWith(runFolder),
+          path.basename(archive),
+          listed.split('\n').length,
+          listed.startsWith('-rwx'),
+          listed.endsWith(` ${STAND_IN_CLI_NAME}`),
+        ],
+        [true, 'cli-linux-x64.tar.gz', 1, true, true],
+      );
+    } finally {
+      rmSync(runFolder, {recursive: true, force: true});
+    }
+  });
+
+  it("tooling-200: on a Windows run the host also listens on the distro's gateway and names it in the distro bases; the x64 Alpine and glibc archives are served; a Linux run has no distro base", async () => {
+    const {root, runFolder, cache} = temporaryRun();
+    try {
+      const checksums = cachedX64ServerArchives(cache);
+      const windows = await startRunDownloads(
+        (): CommandResult => ({
+          status: 0,
+          stdout: 'default via 127.0.0.2 dev eth0\n',
+          stderr: '',
+        }),
+        () => Promise.reject(new Error('no download expected')),
+        root,
+        runFolder,
+        'x64',
+        checksums,
+        undefined,
+        undefined,
+        'win32',
+      );
+      const base = windows.variables.HARNESS_DOWNLOADS_DISTRO_BASE ?? '';
+      const port = Number(/:(\d+)$/.exec(base)?.[1]);
+      const bodies = await Promise.all(
+        ['/ok/linux-x64/abc', '/ok/alpine-x64/abc'].map(async pathName =>
+          (await getFrom('127.0.0.2', port, pathName)).toString(),
+        ),
+      );
+      await windows.stop();
+      const linux = await startRunDownloads(
+        (): CommandResult => ({status: 0, stdout: '127.0.0.2\n', stderr: ''}),
+        () => Promise.reject(new Error('no download expected')),
+        root,
+        runFolder,
+        'x64',
+        checksums,
+        undefined,
+        undefined,
+        'linux',
+      );
+      await linux.stop();
+      deepStrictEqual(
+        [
+          base === `http://127.0.0.2:${String(port)}`,
+          Object.keys(windows.variables).filter(name =>
+            name.includes('DISTRO'),
+          ),
+          bodies,
+          Object.keys(linux.variables).filter(name => name.includes('DISTRO')),
+        ],
+        [true, ['HARNESS_DOWNLOADS_DISTRO_BASE'], ['glibc', 'musl'], []],
+      );
+    } finally {
+      rmSync(root, {recursive: true, force: true});
+      rmSync(runFolder, {recursive: true, force: true});
+    }
+  });
+
+  it("#3172: a Windows run on Docker Desktop's engine has no distro base and asks WSL nothing", async () => {
+    const {root, runFolder, cache} = temporaryRun();
+    try {
+      const checksums = cachedX64ServerArchives(cache);
+      const asked: string[] = [];
+      const desktop = await startRunDownloads(
+        (program): CommandResult => {
+          asked.push(program);
+          return {status: 0, stdout: 'Docker Desktop\n', stderr: ''};
+        },
+        () => Promise.reject(new Error('no download expected')),
+        root,
+        runFolder,
+        'x64',
+        checksums,
+        undefined,
+        undefined,
+        'win32',
+      );
+      await desktop.stop();
+      deepStrictEqual(
+        [
+          desktop.containerAddress,
+          Object.keys(desktop.variables).filter(name =>
+            name.includes('DISTRO'),
+          ),
+          asked.includes('wsl.exe'),
+        ],
+        ['host-gateway', [], false],
       );
     } finally {
       rmSync(root, {recursive: true, force: true});
@@ -1377,6 +1754,37 @@ describe('the download host in the run', () => {
     );
   });
 
+  it('tooling-200: a distro address adds the HTTP and HTTPS bases a WSL distro reaches the host at, and no other variable changes', () => {
+    const without = downloadVariables(
+      {httpPort: 8080, httpsPort: 8443},
+      '/run/requests.log',
+      '/run/downloads-tls.log',
+      '/run/downloads/downloads-certificate.pem',
+    );
+    const withDistro = downloadVariables(
+      {httpPort: 8080, httpsPort: 8443},
+      '/run/requests.log',
+      '/run/downloads-tls.log',
+      '/run/downloads/downloads-certificate.pem',
+      undefined,
+      '172.29.32.1',
+    );
+    deepStrictEqual(withDistro, {
+      ...without,
+      HARNESS_DOWNLOADS_DISTRO_BASE: 'http://172.29.32.1:8080',
+    });
+  });
+
+  it('tooling-200: a Windows path is carried with forward slashes, and a path that has none is unchanged', () => {
+    deepStrictEqual(
+      [
+        forwardSlashes('D:\\a\\run\\downloads\\requests.log'),
+        forwardSlashes('/run/requests.log'),
+      ],
+      ['D:/a/run/downloads/requests.log', '/run/requests.log'],
+    );
+  });
+
   it('tooling-27: the harness host gets both names at the bridge gateway', () => {
     deepStrictEqual(downloadHostArguments(), [
       '--add-host',
@@ -1453,7 +1861,7 @@ describe('the download host in the run', () => {
     );
   });
 
-  it("tooling-116: with Docker in WSL2 it listens on the loopback and the distro's gateway, the Windows side's WSL adapter, reached there", () => {
+  it("tooling-116, #3172: with Docker in WSL2 it listens on the loopback and the distro's gateway, the Windows side's WSL adapter, reached there, and names it as the distro's address", () => {
     const asked: string[][] = [];
     deepStrictEqual(
       [
@@ -1461,6 +1869,7 @@ describe('the download host in the run', () => {
           'win32',
           answering(
             {
+              docker: {status: 0, stdout: 'Ubuntu 24.04.3 LTS\n', stderr: ''},
               'wsl.exe': {
                 status: 0,
                 stdout: 'default via 172.29.32.1 dev eth0 proto kernel\n',
@@ -1476,9 +1885,50 @@ describe('the download host in the run', () => {
         {
           listen: ['127.0.0.1', '172.29.32.1'],
           containerAddress: '172.29.32.1',
+          distroAddress: '172.29.32.1',
         },
-        [['wsl.exe', '-e', 'ip', '-4', 'route', 'show', 'default']],
+        [
+          ['docker', 'info', '--format', '{{.OperatingSystem}}'],
+          ['wsl.exe', '-e', 'ip', '-4', 'route', 'show', 'default'],
+        ],
       ],
+    );
+  });
+
+  it("#3172: with Docker Desktop's engine on Windows it listens on the loopback only, reached as host-gateway, and asks WSL nothing", () => {
+    const asked: string[][] = [];
+    deepStrictEqual(
+      [
+        clientReachOf(
+          'win32',
+          answering(
+            {docker: {status: 0, stdout: 'Docker Desktop\n', stderr: ''}},
+            asked,
+          ),
+        ),
+        asked,
+      ],
+      [
+        {listen: ['127.0.0.1'], containerAddress: 'host-gateway'},
+        [['docker', 'info', '--format', '{{.OperatingSystem}}']],
+      ],
+    );
+  });
+
+  it('#3172: a real engine reports its operating system in the format the Desktop check reads', function () {
+    // A real daemon's first calls can take seconds on a busy hosted runner, past mocha's 10 s.
+    this.timeout(60_000);
+    const system = runCommand('docker', [
+      'info',
+      '--format',
+      ENGINE_SYSTEM_FORMAT,
+    ]);
+    if (system.status !== 0) {
+      this.skip();
+    }
+    deepStrictEqual(
+      [system.stdout.trim() !== '', system.stdout.includes('{{')],
+      [true, false],
     );
   });
 
