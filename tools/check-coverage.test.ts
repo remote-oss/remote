@@ -988,6 +988,12 @@ describe('check-coverage', () => {
         'the catalogue table has no acCount column',
       ]);
     });
+
+    it('#4049 10: without the catalogue table, the acCount check skips the set whole, reporting nothing', () => {
+      tagged('F-2601.AC-1\ttodo\t', 'F-2601.AC-2\ttodo\t');
+      catalogueJson({id: 'F-2601', acCount: 99});
+      deepStrictEqual(problems(), []);
+    });
   });
 
   describe('citedBy', () => {
