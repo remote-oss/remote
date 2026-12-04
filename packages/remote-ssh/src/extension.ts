@@ -612,7 +612,10 @@ async function registerConnectOf(
         resolverEditorOf(vscode, {
           detailsCommand: runtimeCommands.showDetails,
           detailsTitle: stage => {
-            const title = detailsTitleOf(stage, terminalModeOf(host));
+            const title = detailsTitleOf(
+              stage,
+              terminalModeOf(host, clientPlatformOf(process.platform)),
+            );
             return title === undefined ? undefined : ownText(title, translate);
           },
           candidatePortSource: 'output',
