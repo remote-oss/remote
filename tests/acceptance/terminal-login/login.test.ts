@@ -614,29 +614,41 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
   async function uninstallTerminalShowing(
     name: string,
     text: string,
-  ): Promise<void> {
-    let held: {active: string | undefined; screen: string} | undefined;
+  ): Promise<string[]> {
+    const began = Date.now();
+    const steps: string[] = [];
+    function note(entry: string): void {
+      steps.push(`${String(Date.now() - began)} ms ${entry}`);
+    }
     await waitFor(
       `the Uninstall VS Code Server terminal of ${name} to be active and show ${text}`,
       async () => {
         const active = await activeTerminalTab(name);
         if (active?.startsWith('Uninstall VS Code Server') !== true) {
-          held = {active, screen: ''};
-          await clickTerminalTab(name, 'Uninstall VS Code Server').catch(
-            () => undefined,
+          const clicked = await clickTerminalTab(
+            name,
+            'Uninstall VS Code Server',
+          ).then(
+            () => 'clicked',
+            (caught: unknown) => `click failed: ${String(caught)}`,
           );
+          note(`active ${JSON.stringify(active)}: ${clicked}`);
           return false;
         }
         const screen = await screenOf(name);
-        held = {active, screen: screen.slice(-120)};
+        note(
+          `active ${JSON.stringify(active)}, screen ends ${JSON.stringify(screen.slice(-80))}`,
+        );
         return screen.includes(text);
       },
       90_000,
     ).catch((caught: unknown) => {
-      throw new Error(`${String(caught)}; it held ${JSON.stringify(held)}`, {
-        cause: caught,
-      });
+      throw new Error(
+        `${String(caught)}; its reads: ${JSON.stringify(steps.slice(-12))}`,
+        {cause: caught},
+      );
     });
+    return steps;
   }
 
   it('F-2308 AC-19 (c82-uninstall-shown): with the setting on the Uninstall VS Code Server terminal is revealed with ssh’s prompt and closes by itself when done', async () => {
@@ -651,7 +663,7 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
           panel: await panelShown(name),
           focused: await terminalFocused(name),
         };
-        await uninstallTerminalShowing(name, PASSWORD_PROMPT);
+        const selected = await uninstallTerminalShowing(name, PASSWORD_PROMPT);
         await typeInTerminal(name, `${hostPassword()}\n`);
         await untilKillTab(name, false);
         const found = {shown, left: await tabNames(name)};
@@ -661,8 +673,16 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
             left: ['install'],
           });
         } catch (caught) {
+          const terminals = await Promise.race([
+            terminalNames(name),
+            new Promise<string>(resolve => {
+              setTimeout(() => {
+                resolve('unread: the window is still in its command');
+              }, 5000);
+            }),
+          ]);
           throw new Error(
-            `${String(caught)}; the terminals of ${name}: ${JSON.stringify(await terminalNames(name))}`,
+            `${String(caught)}; the terminals of ${name}: ${JSON.stringify(terminals)}; the reads before typing: ${JSON.stringify(selected.slice(-6))}; the tabs: ${JSON.stringify(found.left)}`,
             {cause: caught},
           );
         }
