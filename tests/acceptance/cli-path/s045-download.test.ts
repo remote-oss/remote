@@ -149,9 +149,14 @@ describe('the notification of the server download on the CLI-source editor (card
       `sleep 2; rm -rf '${DATA_FOLDER}/cli/servers'; mkdir -p '${earlier}' && wget -q -O - '${variable('HARNESS_EARLIER_SERVER_URL')}' | tar xz -C '${earlier}' --strip-components=1`,
     );
     givenFolders = await hostOutput(`ls '${DATA_FOLDER}/cli/servers'`);
+    const logBytes = Number(
+      (
+        await hostOutput(`cat '${DATA_FOLDER}'/cli/agent-host-*.log | wc -c`)
+      ).trim(),
+    );
     otherCommit = await connectLooking('c4011-other-commit');
     supervisorLog = await hostOutput(
-      `cat '${DATA_FOLDER}'/cli/agent-host-*.log`,
+      `cat '${DATA_FOLDER}'/cli/agent-host-*.log | tail -c +${String(logBytes + 1)}`,
     );
     foldersAfter = await hostOutput(`ls '${DATA_FOLDER}/cli/servers'`);
   });
