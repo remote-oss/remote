@@ -242,23 +242,30 @@ async function rowClean(
   }
 }
 
-/** Whether the held window's ProxyCommand still runs on the runner: true while its `sleep 3600` runs, false when it is gone, and an error when pgrep says neither. */
+/** Whether the held window's ProxyCommand still runs on the runner: true while its `sleep 3600`, the child of an ssh, runs, and false when it is gone; a machine's own `sleep 3600` is not it. */
 async function stillHeld(): Promise<boolean> {
-  const status = await new Promise<number>(resolve => {
-    execFile('pgrep', ['-f', '^sleep 3600$'], error => {
+  const listing = await new Promise<string>((resolve, reject) => {
+    execFile('ps', ['-axo', 'pid=,ppid=,args='], (error, stdout) => {
       if (error === null) {
-        resolve(0);
-      } else if (typeof error.code === 'number') {
-        resolve(error.code);
+        resolve(stdout);
       } else {
-        resolve(-1);
+        reject(error);
       }
     });
   });
-  if (status !== 0 && status !== 1) {
-    throw new Error(`the held check's pgrep exited ${String(status)}`);
-  }
-  return status === 0;
+  const processes = listing.split('\n').flatMap(line => {
+    const [, pid = '', parent = '', command = ''] =
+      /^\s*(\d+)\s+(\d+)\s+(.*)$/u.exec(line) ?? [];
+    return pid === '' ? [] : [{pid, parent, command}];
+  });
+  // The machine may run a `sleep 3600` of its own (the lab's housekeeping does): the held one is the child of an ssh.
+  return processes.some(
+    each =>
+      each.command === 'sleep 3600' &&
+      /^ssh( |$)/u.test(
+        processes.find(other => other.pid === each.parent)?.command ?? '',
+      ),
+  );
 }
 
 /**
