@@ -194,12 +194,12 @@ interface ShownTexts {
 }
 
 /** Every text in window `name`, and in the local window's Dev Containers view, that the extension could have put there. */
-async function shownTexts(name: string): Promise<ShownTexts> {
+async function shownTexts(name: string, attempts = 1): Promise<ShownTexts> {
   const texts: string[] = [];
   const unread: string[] = [];
   async function read(source: string, reading: () => Promise<string[]>) {
     // A window that is still opening or reloading answers a read a moment later.
-    for (let attempt = 1; attempt <= 3; attempt += 1) {
+    for (let attempt = 1; attempt <= attempts; attempt += 1) {
       try {
         texts.push(...(await reading()));
         return;
@@ -358,7 +358,11 @@ async function triggersIn(
         text.includes(ATTACH_WARNING),
       );
     }
-    const shown = await shownTexts(name);
+    // A window opened onto the container answers its terminal reads a moment later.
+    const shown = await shownTexts(
+      name,
+      trigger === 'row Open in Container in Current Window' ? 3 : 1,
+    );
     outcome.unread.push(...shown.unread.map(source => `${trigger}: ${source}`));
     // The hover is drawn after the mouse rests on the row: until one names the state, an empty read is read again.
     let hover = '';
