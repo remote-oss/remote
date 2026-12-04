@@ -2,6 +2,10 @@
 
 ## 0.1.2
 
+- **Security: the VS Code Server on the shared `vscode` volume comes only from a copy no other account can change.**
+  The download is kept in a folder only root can write and checked against its hash before root installs it, so a
+  process running as another user in the container can't replace it. Folders an earlier version set aside are
+  cleaned up.
 - **New setting `remote.serverDownloadRedirectHosts`:** list extra hosts that a VS Code Server download may be
   redirected to, in your user settings, instead of editing the editor's `product.json`.
 - **Clone Repository in Container Volume... connects on Windows and macOS.** A repository cloned into a volume keeps
