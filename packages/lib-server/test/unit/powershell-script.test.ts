@@ -915,21 +915,19 @@ describe('the PowerShell install, run under pwsh', function () {
     }
   });
 
-  it('#4011 A: a download reports its progress from 0 to 100', async () => {
+  it('#4012: a CLI download reports its progress from 0 to 100', async () => {
     const host = powershellHost();
     const archive = readFileSync(
-      serverArchive(host, 'bin/launcher', undefined, 20000),
+      serverArchive(host, 'codium', undefined, 20000),
     );
     const {server, address} = await servingProgress(archive);
     try {
-      const parameters = {
-        ...parametersFor(),
-        archiveFormat: 'zip' as const,
+      const parameters = cliParameters(host, {
         archiveUrl: `${address}parts.zip`,
-      };
+      });
       const lines = await outputWhileServing(
         host,
-        single('install'),
+        single('installCli'),
         parameters,
       );
       const percents = downloadPercents(lines);
@@ -942,19 +940,17 @@ describe('the PowerShell install, run under pwsh', function () {
     }
   });
 
-  it('#4011 A: a download with no Content-Length header reports only 0 and 100', async () => {
+  it('#4012: a CLI download with no Content-Length header reports only 0 and 100', async () => {
     const host = powershellHost();
-    const archive = readFileSync(serverArchive(host, 'bin/launcher'));
+    const archive = readFileSync(serverArchive(host, 'codium'));
     const {server, address} = await servingProgress(archive);
     try {
-      const parameters = {
-        ...parametersFor(),
-        archiveFormat: 'zip' as const,
+      const parameters = cliParameters(host, {
         archiveUrl: `${address}plain.zip`,
-      };
+      });
       const lines = await outputWhileServing(
         host,
-        single('install'),
+        single('installCli'),
         parameters,
       );
       deepStrictEqual(downloadPercents(lines), [0, 100]);
@@ -963,18 +959,16 @@ describe('the PowerShell install, run under pwsh', function () {
     }
   });
 
-  it('#4011 A: a download that answers 404 reports 0 and no 100, and still fails with the fact', async () => {
+  it('#4012: a CLI download that answers 404 reports 0 and no 100, and still fails with the fact', async () => {
     const host = powershellHost();
     const {server, address} = await servingProgress(Buffer.from('missing'));
     try {
-      const parameters = {
-        ...parametersFor(),
-        archiveFormat: 'zip' as const,
+      const parameters = cliParameters(host, {
         archiveUrl: `${address}404.zip`,
-      };
+      });
       const lines = await outputWhileServing(
         host,
-        single('install'),
+        single('installCli'),
         parameters,
       );
       deepStrictEqual(

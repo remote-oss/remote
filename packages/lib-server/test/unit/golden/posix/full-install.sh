@@ -234,24 +234,26 @@ fetch_archive() {
     return 127
   fi
   FETCH_PID=$!
-  progress download 0
-  FETCH_LAST=0
-  while kill -0 "$FETCH_PID" 2>/dev/null; do
-    sleep 1
-    FETCH_TOTAL=$(grep -i 'content-length:' "$2.response" 2>/dev/null | tail -n 1 | tr -dc '0-9')
-    FETCH_BYTES=$(wc -c <"$2" 2>/dev/null | tr -d " ")
-    if [ -n "$FETCH_TOTAL" ] && [ "$FETCH_TOTAL" -gt 0 ]; then
-      FETCH_PERCENT=$(( ${FETCH_BYTES:-0} * 100 / FETCH_TOTAL ))
-      if [ "$FETCH_PERCENT" -lt 100 ] && [ $((FETCH_PERCENT - FETCH_LAST)) -ge 5 ]; then
-        progress download "$FETCH_PERCENT"
-        FETCH_LAST=$FETCH_PERCENT
+  if [ -n "${FETCH_PROGRESS:-}" ]; then
+    progress download 0
+    FETCH_LAST=0
+    while kill -0 "$FETCH_PID" 2>/dev/null; do
+      sleep 1
+      FETCH_TOTAL=$(grep -i 'content-length:' "$2.response" 2>/dev/null | tail -n 1 | tr -dc '0-9')
+      FETCH_BYTES=$(wc -c <"$2" 2>/dev/null | tr -d " ")
+      if [ -n "$FETCH_TOTAL" ] && [ "$FETCH_TOTAL" -gt 0 ]; then
+        FETCH_PERCENT=$(( ${FETCH_BYTES:-0} * 100 / FETCH_TOTAL ))
+        if [ "$FETCH_PERCENT" -lt 100 ] && [ $((FETCH_PERCENT - FETCH_LAST)) -ge 5 ]; then
+          progress download "$FETCH_PERCENT"
+          FETCH_LAST=$FETCH_PERCENT
+        fi
       fi
-    fi
-  done
+    done
+  fi
   wait "$FETCH_PID" || FETCH_STATUS=$?
   FETCH_ERROR=$(cat "$2.response" 2>/dev/null)
   rm -f "$2.response"
-  if [ "$FETCH_STATUS" = 0 ]; then
+  if [ "$FETCH_STATUS" = 0 ] && [ -n "${FETCH_PROGRESS:-}" ]; then
     progress download 100
   fi
   [ "$FETCH_STATUS" = 0 ] && return 0
