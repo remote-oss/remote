@@ -30,18 +30,22 @@ import {
   reloadingCommand,
   reopenInContainer,
   reopenStarted,
+  runLabelArguments,
   variable,
   waitFor,
   windowState,
 } from '../windows/harness.ts';
 import {
   answerDialog,
+  chooseQuickPickItem,
   type DialogKind,
   dialogKindOf,
   dialogOf,
   primaryButtonOf,
+  quickPickFacts,
   statusItem,
   waitForDialog,
+  waitForQuickPick,
   windowTitle,
 } from '../windows/renderer.ts';
 import {coreButtons, engineSuffix} from '../windows/platform-forms.ts';
@@ -1030,7 +1034,10 @@ describe('the engine checks of a rebuilt or switched container and of Compose fi
   });
 
   /** What the reloading window of a rebuild or a switch shows when the program cannot be spawned (the window's name carries the run's engine where it is a named endpoint, as on the Windows job). */
-  function notSpawned(label: string): {
+  function notSpawned(
+    label: string,
+    container = label,
+  ): {
     dialog: DialogFacts;
     title: string;
     indicator: string;
@@ -1043,7 +1050,7 @@ describe('the engine checks of a rebuilt or switched container and of Compose fi
         primary: 'Retry',
         kind: 'error',
       },
-      title: `[${label} [Dev Container: ${label}${engineSuffix()}]]`,
+      title: `[${label} [Dev Container: ${container}${engineSuffix()}]]`,
       indicator: 'Opening Remote...',
     };
   }
@@ -1075,6 +1082,62 @@ describe('the engine checks of a rebuilt or switched container and of Compose fi
           indicator: (await statusItem(name, 'status.host')).text,
         },
         notSpawned('e50-nocache'),
+      );
+    } finally {
+      await finish(name, folder);
+    }
+  });
+
+  it('F-0201 AC-50 (e50-switch): in the same state, Switch Container in a folder with two configurations asks its pick first, and after a pick the reloaded window shows the same dialog of S339', async () => {
+    // No script runs here, so Windows runs it too: the reload's own check shows S339 for any failed spawn (7.E14).
+
+    const folder = devContainerFolder('e50-switch', {name: 'Main'});
+    const other = path.join(
+      folder,
+      '.devcontainer',
+      'other',
+      'devcontainer.json',
+    );
+    mkdirSync(path.dirname(other), {recursive: true});
+    writeFileSync(
+      other,
+      JSON.stringify({
+        name: 'Other',
+        image: variable('HARNESS_DEVCONTAINER_IMAGE'),
+        runArgs: runLabelArguments(),
+      }),
+    );
+    const name = await openFolderWindow(folder);
+    try {
+      const connecting = inWindow(name, 'remote-containers.reopenInContainer');
+      await waitForQuickPick(name, 60_000);
+      await chooseQuickPickItem(name, 'Main');
+      await connecting.catch(() => undefined);
+      await connectedToContainer(name, 300_000);
+      await setUserSetting(
+        DOCKER_PATH,
+        path.join(variable('HARNESS_RUN_FOLDER'), 'e50-no-such-docker'),
+      );
+      const switching = inWindow(name, 'remote-containers.switchContainer');
+      switching.catch(() => undefined);
+      await waitForQuickPick(name, 60_000);
+      const asked = (await quickPickFacts(name))?.placeholder;
+      await chooseQuickPickItem(name, 'Other');
+      const dialog = await dialogFacts(name, 180_000);
+      // The title is not asserted: the reload opens another configuration's authority, and the spec says nothing of the
+      // title the window has meanwhile (only Rebuild's, which keeps the container's).
+      const expected = notSpawned('e50-switch');
+      deepStrictEqual(
+        {
+          asked,
+          dialog,
+          indicator: (await statusItem(name, 'status.host')).text,
+        },
+        {
+          asked: 'Select a devcontainer.json file.',
+          dialog: expected.dialog,
+          indicator: expected.indicator,
+        },
       );
     } finally {
       await finish(name, folder);
