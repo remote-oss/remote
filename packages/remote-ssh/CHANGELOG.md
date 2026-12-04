@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+- **Fixed on Windows:** a password, passphrase or host-key question no longer ends the connect at once with "Permission denied". On a Windows client the extension now connects each window through its own `ssh`, whatever `remote.SSH.useLocalServer` says, and asks those questions in the editor; the setting still applies on Linux and macOS.
+
 ## 0.1.0
 
 ### What's in this release
