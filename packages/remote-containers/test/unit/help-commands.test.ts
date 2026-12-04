@@ -14,13 +14,13 @@ const EXTENSION_ID = 'remote-oss.remote-containers';
 /** What a recording port recorded. */
 interface Asked {
   external: string[];
-  commands: Array<[string, unknown]>;
-  log: string[];
+  commands: Array<[string, ...unknown[]]>;
+  logLines: string[];
 }
 
 /** A fresh recording port, what it recorded, and the way to make the issue reporter reject. */
 function portsOf(failReporter = false): {ports: HelpPorts; asked: Asked} {
-  const asked: Asked = {external: [], commands: [], log: []};
+  const asked: Asked = {external: [], commands: [], logLines: []};
   const ports: HelpPorts = {
     openExternal: address => {
       asked.external.push(address);
@@ -33,14 +33,14 @@ function portsOf(failReporter = false): {ports: HelpPorts; asked: Asked} {
         : Promise.resolve();
     },
     extensionId: EXTENSION_ID,
-    logger: {error: message => asked.log.push(message)},
+    logger: {error: message => asked.logLines.push(message)},
     translate: template => template,
   };
   return {ports, asked};
 }
 
 /** Runs one handler of a fresh set and returns the recording, settled. */
-function ran(
+function runHandler(
   name: 'getHelp' | 'getStarted' | 'reportIssue' | 'provideFeedback',
   failReporter = false,
 ): Promise<{ports: HelpPorts; asked: Asked}> {
@@ -51,22 +51,22 @@ function ran(
 
 describe('the help commands', () => {
   it('Help opens the documentation address', async () => {
-    const {asked} = await ran('getHelp');
+    const {asked} = await runHandler('getHelp');
     deepStrictEqual(asked.external, [HELP_ADDRESSES.documentation]);
   });
 
   it('Get Started opens the getting-started address', async () => {
-    const {asked} = await ran('getStarted');
+    const {asked} = await runHandler('getStarted');
     deepStrictEqual(asked.external, [HELP_ADDRESSES.getStarted]);
   });
 
   it('Provide Feedback opens the feedback address', async () => {
-    const {asked} = await ran('provideFeedback');
+    const {asked} = await runHandler('provideFeedback');
     deepStrictEqual(asked.external, [HELP_ADDRESSES.feedback]);
   });
 
   it('Report Issue opens the issue reporter for the extension, with the issue body it names', async () => {
-    const {asked} = await ran('reportIssue');
+    const {asked} = await runHandler('reportIssue');
     deepStrictEqual(asked.commands, [
       [
         'workbench.action.openIssueReporter',
@@ -81,24 +81,25 @@ describe('the help commands', () => {
   it('opens the address again each time it runs, and asks nothing else', async () => {
     const {ports, asked} = portsOf();
     const handlers = helpHandlersOf(ports);
-    void handlers.getHelp.execute();
-    void handlers.getHelp.execute();
+    await handlers.getHelp.execute();
+    await handlers.getHelp.execute();
     deepStrictEqual(
-      [asked.external, asked.commands, asked.log],
-      [
-        [HELP_ADDRESSES.documentation, HELP_ADDRESSES.documentation],
-        [],
-        [],
-      ],
+      [asked.external, asked.commands, asked.logLines],
+      [[HELP_ADDRESSES.documentation, HELP_ADDRESSES.documentation], [], []],
     );
   });
 
-  it('the issue reporter\'s rejection is logged once, and nothing is shown', async () => {
-    const {asked} = await ran('reportIssue', true);
-    deepStrictEqual([asked.external, asked.log], [
-      [],
-      ['the editor cannot open the issue reporter, so the issue body went nowhere'],
-    ]);
+  it("the issue reporter's rejection is logged once, and nothing is shown", async () => {
+    const {asked} = await runHandler('reportIssue', true);
+    deepStrictEqual(
+      [asked.external, asked.logLines],
+      [
+        [],
+        [
+          'the editor cannot open the issue reporter, so the issue body went nowhere',
+        ],
+      ],
+    );
   });
 });
 
@@ -106,7 +107,9 @@ describe('the help commands', () => {
 interface HelpContribution {
   readonly contributes: {
     readonly commands: Array<{command: string}>;
-    readonly menus: {readonly commandPalette: Array<{command: string; when?: string}>};
+    readonly menus: {
+      readonly commandPalette: Array<{command: string; when?: string}>;
+    };
     readonly remoteHelp: Record<string, unknown>;
   };
   readonly enabledApiProposals: string[];
@@ -129,22 +132,18 @@ function pageOf(address: string): string {
 }
 
 describe('the remote help of the manifest', () => {
-  it('F-0105 AC-26: the three fields are absolute https URLs of this repository\'s own, no reportIssue or feedback field, and contribRemoteHelp is declared', () => {
+  it("F-0105 AC-26: the three fields are absolute https URLs of this repository's own, no reportIssue or feedback field, and contribRemoteHelp is declared", () => {
     const manifest = manifestOf();
     const help = manifest.contributes.remoteHelp;
-    const addresses = [
-      help['documentation'],
-      help['getStarted'],
-      help['issues'],
-    ];
+    const addresses = [help.documentation, help.getStarted, help.issues];
     deepStrictEqual(
       [
         Object.keys(help).sort(),
-        help['remoteName'],
+        help.remoteName,
         addresses.every(
           address =>
             typeof address === 'string' &&
-            /^https:\/\/github\.com\/remote-oss\/remote/.test(address),
+            address.startsWith('https://github.com/remote-oss/remote'),
         ),
         manifest.enabledApiProposals.includes('contribRemoteHelp'),
       ],
@@ -167,8 +166,8 @@ describe('the remote help of the manifest', () => {
     const help = manifestOf().contributes.remoteHelp;
     deepStrictEqual(
       [
-        existsSync(path.join(pageOf(String(help['documentation'])), 'README.md')),
-        existsSync(pageOf(String(help['getStarted']))),
+        existsSync(path.join(pageOf(String(help.documentation)), 'README.md')),
+        existsSync(pageOf(String(help.getStarted))),
       ],
       [true, true],
     );
@@ -176,8 +175,9 @@ describe('the remote help of the manifest', () => {
 
   it('the palette offers Get Started and Provide Feedback where the clauses say, and lists neither Help nor Report Issue', () => {
     const palette = manifestOf().contributes.menus.commandPalette;
-    const whenOf = (command: string) =>
-      palette.find(entry => entry.command === command)?.when;
+    function whenOf(command: string): string | undefined {
+      return palette.find(entry => entry.command === command)?.when;
+    }
     deepStrictEqual(
       [
         whenOf('remote-containers.getStarted'),
