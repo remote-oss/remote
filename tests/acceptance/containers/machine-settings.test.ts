@@ -209,7 +209,7 @@ describe('the machine settings of a new container (card #3990, F-0506)', functio
     }
   });
 
-  it('F-0506 AC-3, AC-4 (c3990-rebuild): a reconnect to the same container writes nothing, so a configured key keeps its first value and one changed in the file since keeps that change, and a rebuild writes the current values', async () => {
+  it('F-0506 AC-3, AC-4 (c3990-rebuild-part): a reconnect to the same container writes nothing, so a configured key keeps its first value and one changed in the file since keeps that change, and a rebuild writes the current values', async () => {
     const folder = devContainerFolder('c3990-rebuild', {
       name: 'c3990-rebuild',
       customizations: {
