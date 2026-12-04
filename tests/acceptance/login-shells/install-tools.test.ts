@@ -1,7 +1,8 @@
 /**
  * @fileoverview The host's download tools in an install with the host's download on (F-2403 AC-16, AC-23): on the Ubuntu
- * 26.04 host, which has both GNU wget and curl, the tool the install uses, and what a `~/.wgetrc` naming a proxy that
- * does not answer does when the configuration files are used. The windows connect to the harness account and read the
+ * 26.04 host, which starts with GNU wget alone (its curl stays in `/opt/fetch-off`), the tool the install uses when the
+ * host has both, when it has curl alone, and what a `~/.wgetrc` naming a proxy that does not answer does when the
+ * configuration files are used. The windows connect to the harness account and read the
  * request log of the download host from outside, so a Retry or a reload could not take the reader away.
  */
 
@@ -83,6 +84,46 @@ async function connectedFrom(
   }
 }
 
+/** Where the host keeps the wget it sets aside, and the file that says where wget was. */
+const ASIDE = '/usr/local/share/wget-aside';
+
+/**
+ * Runs `steps` on a host that has the download tools `tools` names, and puts the host back after. The host starts with
+ * wget alone: curl goes back from its copy outside every PATH, and wget goes aside when it is to be missing. The tools
+ * are read from the host as the harness account before `steps` run, so a row never runs on another host than it says.
+ */
+async function withTools(
+  tools: {curl: boolean; wget: boolean},
+  steps: () => Promise<void>,
+): Promise<void> {
+  await onHostAs(
+    'root',
+    'sh',
+    '-c',
+    `mkdir -p ${ASIDE} && command -v wget > ${ASIDE}/path && ${tools.curl ? 'cp -p /opt/fetch-off/curl /usr/bin/curl' : 'true'} && ${tools.wget ? 'true' : `mv "$(cat ${ASIDE}/path)" ${ASIDE}/wget`}`,
+  );
+  try {
+    deepStrictEqual(
+      await onHost(
+        'sh',
+        '-c',
+        'for tool in curl wget; do if command -v $tool >/dev/null; then echo $tool; fi; done',
+      ),
+      [...(tools.curl ? ['curl'] : []), ...(tools.wget ? ['wget'] : [])]
+        .map(tool => `${tool}\n`)
+        .join(''),
+    );
+    await steps();
+  } finally {
+    await onHostAs(
+      'root',
+      'sh',
+      '-c',
+      `if [ -e ${ASIDE}/wget ]; then mv ${ASIDE}/wget "$(cat ${ASIDE}/path)"; fi; rm -f /usr/bin/curl; true`,
+    );
+  }
+}
+
 describe('the host’s download tools on the Ubuntu 26.04 host (card #3868)', function () {
   this.timeout(600_000);
 
@@ -91,47 +132,36 @@ describe('the host’s download tools on the Ubuntu 26.04 host (card #3868)', fu
   });
 
   it('F-2403 AC-23 (c3868-wget-first): on a host where wget and curl both run, the host downloads the server with wget and never with curl', async () => {
-    const seen = await connectedFrom('c3868-wget-first', 'ok');
-    deepStrictEqual(
-      [seen.outcome, seen.agents.length > 0, seen.agents.every(isWget)],
-      ['connected', true, true],
-      `the user agents: ${JSON.stringify(seen.agents)}`,
-    );
+    await withTools({curl: true, wget: true}, async () => {
+      const seen = await connectedFrom('c3868-wget-first', 'ok');
+      deepStrictEqual(
+        [seen.outcome, seen.agents.length > 0, seen.agents.every(isWget)],
+        ['connected', true, true],
+        `the user agents: ${JSON.stringify(seen.agents)}`,
+      );
+    });
   });
 
   it('F-2403 AC-23 (c3868-no-wget): on a host without wget, the host downloads the server with curl and connects', async () => {
-    const aside = '/usr/local/share/wget-aside';
-    // The host keeps one download tool and a copy of curl outside every PATH: curl goes back and wget goes aside.
-    await onHostAs(
-      'root',
-      'sh',
-      '-c',
-      `mkdir -p ${aside} && cp -p /opt/fetch-off/curl /usr/bin/curl && command -v wget > ${aside}/path && mv "$(cat ${aside}/path)" ${aside}/wget`,
-    );
-    try {
+    await withTools({curl: true, wget: false}, async () => {
       const seen = await connectedFrom('c3868-no-wget', 'ok');
       deepStrictEqual(
         [seen.outcome, seen.agents.length > 0, seen.agents.every(isCurl)],
         ['connected', true, true],
         `the user agents: ${JSON.stringify(seen.agents)}`,
       );
-    } finally {
-      await onHostAs(
-        'root',
-        'sh',
-        '-c',
-        `mv ${aside}/wget "$(cat ${aside}/path)"; rm -f /usr/bin/curl; true`,
-      );
-    }
+    });
   });
 
-  it('F-2403 AC-23 (c3868-wget-fails): a failed wget download ends in the dialog of a failed download, and curl is not tried', async () => {
-    const seen = await connectedFrom('c3868-wget-fails', 'busy');
-    deepStrictEqual(
-      [seen.outcome, seen.agents.length > 0, seen.agents.every(isWget)],
-      [DOWNLOAD_FAILED, true, true],
-      `the user agents: ${JSON.stringify(seen.agents)}`,
-    );
+  it('F-2403 AC-23 (c3868-wget-fails): on a host where wget and curl both run, a failed wget download ends in the dialog of a failed download, and curl is not tried', async () => {
+    await withTools({curl: true, wget: true}, async () => {
+      const seen = await connectedFrom('c3868-wget-fails', 'busy');
+      deepStrictEqual(
+        [seen.outcome, seen.agents.length > 0, seen.agents.every(isWget)],
+        [DOWNLOAD_FAILED, true, true],
+        `the user agents: ${JSON.stringify(seen.agents)}`,
+      );
+    });
   });
 
   it('F-2403 AC-16 (c3868-wgetrc-used): with a ~/.wgetrc naming a proxy that does not answer and the configuration files used, the download goes through the proxy and fails with the dialog of a failed download: the download host sees no request', async () => {
