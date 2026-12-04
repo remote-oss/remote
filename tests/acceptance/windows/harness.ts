@@ -2587,6 +2587,13 @@ function canonicalJson(value: unknown): string {
   return value === undefined ? 'undefined' : JSON.stringify(value);
 }
 
+/** Resolves once window `name` is no longer open, or as soon as `over` says the wait is no longer needed; checked every 100 ms. */
+async function untilStopped(name: string, over: () => boolean): Promise<void> {
+  while (!over() && isOpen(name)) {
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+}
+
 /**
  * Waits, up to 30 s, until the local window reads the user setting `key` as written. With `window` (the default) that
  * is its own value (as none for `undefined`), in canonical JSON; with `file`, for a key shown to be unreadable that way,
@@ -2610,7 +2617,32 @@ async function readBackOfSetting(
           );
         }
         // The user's own value, not `get`'s: for an object setting with defaults the merged value never equals what was written.
-        read = await userValueIn(settingsWindow(), key);
+        const asked = settingsWindow();
+        if (!isOpen(asked)) {
+          return false;
+        }
+        let answered = false;
+        const reading = userValueOnce(asked, key).then(
+          found => ({found}),
+          (caught: unknown) => {
+            // The window's extension host ended under the ask: the next check asks again.
+            if (caught instanceof AgentStoppedError) {
+              return undefined;
+            }
+            throw caught;
+          },
+        );
+        const outcome = await Promise.race([
+          reading,
+          untilStopped(asked, () => answered),
+        ]);
+        answered = true;
+        if (outcome === undefined) {
+          // The window that was asked stopped before it answered: the next check asks the window that is open then.
+          reading.catch(() => undefined);
+          return false;
+        }
+        read = outcome.found;
         return canonicalJson(read) === canonicalJson(value);
       },
       30_000,
@@ -2881,6 +2913,17 @@ export async function userScopeHolds(
         settingId,
       )
     )?.inUserScope === true
+  );
+}
+
+/** As `userValueIn`, for one ask: a window that stopped under it fails the ask, for the caller to ask another. */
+async function userValueOnce(
+  name: string,
+  settingId: string,
+): Promise<unknown> {
+  return (
+    (await reported(name, 'setting', 'acceptance.agent.setting', settingId))
+      ?.userValue ?? null
   );
 }
 
