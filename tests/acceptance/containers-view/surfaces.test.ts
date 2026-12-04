@@ -150,7 +150,7 @@ describe('the Remote Explorer view’s own surfaces (card coverage-57)', functio
     );
   });
 
-  it('F-0901 AC-16, F-0203 AC-22 (release-1-words): with the extension’s Docker connection unreachable the view has no title actions and shows the welcome text, whose links are installing Docker and Refresh, with no cloning paragraph', async () => {
+  it('F-0901 AC-16, F-0203 AC-22 (release-1-words): with the extension’s Docker connection unreachable the view has no title actions and shows the welcome text, whose links are installing Docker, help view and Refresh, with no cloning paragraph', async () => {
     await setUserSetting('dev.containers.dockerPath', '/nonexistent/docker');
     try {
       const name = await openFolderWindow(
@@ -182,7 +182,7 @@ describe('the Remote Explorer view’s own surfaces (card coverage-57)', functio
           [
             [],
             'Get started with containers by installing Docker or by visiting the help view. Refresh after installation and startup.',
-            ['installing Docker', 'Refresh'],
+            ['installing Docker', 'help view', 'Refresh'],
             false,
           ],
         );

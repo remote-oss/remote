@@ -247,42 +247,42 @@ F-0202.AC-61	todo
 F-0202.AC-62	todo	
 F-0202.AC-63	todo	
 F-0203.AC-1	acceptance	
-F-0203.AC-2	deferred	host: windows (Docker Desktop's installer on a Windows client; unit rows now; card #3959)
-F-0203.AC-3	deferred	host: windows (Docker Desktop's installer on a Windows client; unit rows now; card #3959)
-F-0203.AC-4	deferred	host: windows (Docker Desktop's installer on a Windows client; unit rows now; card #3959)
-F-0203.AC-5	deferred	host: windows (Docker Desktop's installer on a Windows client; unit rows now; card #3959)
-F-0203.AC-6	deferred	host: windows (Docker Desktop's installer on a Windows client; unit rows now; card #3959)
+F-0203.AC-2	todo	
+F-0203.AC-3	todo	
+F-0203.AC-4	todo	
+F-0203.AC-5	todo	
+F-0203.AC-6	todo	
 F-0203.AC-7	acceptance	
 F-0203.AC-8	core	core: the Command Palette's recently used list is the editor's own
 F-0203.AC-9	acceptance	
 F-0203.AC-10	acceptance	
-F-0203.AC-11	deferred	host: macOS (Docker Desktop's disk image on a macOS client; unit rows now; card #3959)
-F-0203.AC-12	deferred	host: macOS (Docker Desktop's disk image on a macOS client; unit rows now; card #3959)
-F-0203.AC-13	deferred	host: windows (Docker Desktop's installer on a Windows client; unit rows now; card #3959)
+F-0203.AC-11	todo	
+F-0203.AC-12	todo	
+F-0203.AC-13	todo	
 F-0203.AC-15	todo	
-F-0203.AC-16	deferred	host: windows (Docker Desktop's installer on a Windows client; unit rows now; card #3959)
+F-0203.AC-16	todo	
 F-0203.AC-17	acceptance	
 F-0203.AC-18	acceptance	
 F-0203.AC-21	todo	
 F-0203.AC-22	acceptance	
 F-0203.AC-23	acceptance	
 F-0203.AC-24	acceptance	
-F-0203.AC-25	deferred	host: windows (Docker Desktop's installer on a Windows client; unit rows now; card #3959)
-F-0203.AC-26	deferred	host: macOS (Docker Desktop's disk image on a macOS client; unit rows now; card #3959)
+F-0203.AC-25	todo	
+F-0203.AC-26	todo	
 F-0203.AC-27	acceptance	
-F-0203.AC-28	deferred	host: macOS (Docker Desktop's disk image on a macOS client; unit rows now; card #3959)
-F-0203.AC-29	deferred	host: windows (Docker Desktop's installer on a Windows client; unit rows now; card #3959)
-F-0203.AC-30	deferred	host: windows (Docker Desktop's installer on a Windows client; unit rows now; card #3959)
-F-0203.AC-31	deferred	host: windows (Docker Desktop's installer on a Windows client; unit rows now; card #3959)
-F-0203.AC-32	deferred	host: windows (Docker Desktop's installer on a Windows client; unit rows now; card #3959)
-F-0203.AC-33	deferred	host: windows (Docker Desktop's installer on a Windows client; unit rows now; card #3959)
-F-0203.AC-34	deferred	host: windows (Docker Desktop's installer on a Windows client; unit rows now; card #3959)
+F-0203.AC-28	todo	
+F-0203.AC-29	todo	
+F-0203.AC-30	todo	
+F-0203.AC-31	todo	
+F-0203.AC-32	todo	
+F-0203.AC-33	todo	
+F-0203.AC-34	todo	
 F-0203.AC-35	todo	
 F-0203.AC-36	todo	
 F-0203.AC-37	todo	
-F-0203.AC-38	deferred	host: macOS (Docker Desktop's disk image on a macOS client; unit rows now; card #3959)
-F-0203.AC-39	deferred	host: windows (Docker Desktop's installer on a Windows client; unit rows now; card #3959)
-F-0203.AC-40	deferred	host: windows (Docker Desktop's installer on a Windows client; unit rows now; card #3959)
+F-0203.AC-38	todo	
+F-0203.AC-39	todo	
+F-0203.AC-40	todo	
 F-0204.AC-1	todo	
 F-0204.AC-2	todo	
 F-0204.AC-3	todo	

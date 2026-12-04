@@ -58,9 +58,10 @@
   "setting.MountGitWorktreeCommonDir.description": "Mount the Git worktree common dir for Git operations to work in the container. This requires the worktree to be created with relative paths (`git worktree add --relative-paths`).",
   "views.targetsContainers.name": "Dev Containers",
   "viewsWelcome.targetsContainers.needsDockerStartOrInstall": {
-    "message": "Get started with containers by [installing Docker](command:remote-containers.installDocker) or by visiting the help view. [Refresh](command:remote-containers.explorerTargetsRefresh) after installation and startup.",
+    "message": "Get started with containers by [installing Docker](command:remote-containers.installDocker) or by visiting the [help view](command:~remote.helpPanel.focus). [Refresh](command:remote-containers.explorerTargetsRefresh) after installation and startup.",
     "comment": [
       "{Locked='](command:remote-containers.installDocker)'}",
+      "{Locked='](command:~remote.helpPanel.focus)'}",
       "{Locked='](command:remote-containers.explorerTargetsRefresh)'}"
     ]
   },

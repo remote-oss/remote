@@ -41,6 +41,9 @@ const DESKTOP_PAGES = {
   darwin: 'https://docs.docker.com/desktop/setup/install/mac-install/',
 } as const;
 
+/** The page a failed download offers on macOS: Docker Desktop's own product page, as the criterion quotes it. */
+const MAC_DOWNLOAD_PAGE = 'https://www.docker.com/products/docker-desktop';
+
 /** The four installers, by platform and CPU as Docker names them: data, from Docker's documentation. */
 const INSTALLER_URLS = {
   win32: {
@@ -72,7 +75,8 @@ export function installerOf(
   return {
     url: INSTALLER_URLS[platform][architecture === 'arm64' ? 'arm64' : 'amd64'],
     fileName: INSTALLER_FILES[platform],
-    manualLink: DESKTOP_PAGES[platform],
+    manualLink:
+      platform === 'darwin' ? MAC_DOWNLOAD_PAGE : DESKTOP_PAGES[platform],
     instructionLink: DESKTOP_PAGES[platform],
   };
 }

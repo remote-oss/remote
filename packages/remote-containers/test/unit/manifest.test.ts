@@ -75,9 +75,10 @@ const STANDING_DOWN = '!remote-containers:standingDown';
 const WELCOME_TEXTS = {
   'viewsWelcome.targetsContainers.needsDockerStartOrInstall': {
     message:
-      'Get started with containers by [installing Docker](command:remote-containers.installDocker) or by visiting the help view. [Refresh](command:remote-containers.explorerTargetsRefresh) after installation and startup.',
+      'Get started with containers by [installing Docker](command:remote-containers.installDocker) or by visiting the [help view](command:~remote.helpPanel.focus). [Refresh](command:remote-containers.explorerTargetsRefresh) after installation and startup.',
     comment: [
       "{Locked='](command:remote-containers.installDocker)'}",
+      "{Locked='](command:~remote.helpPanel.focus)'}",
       "{Locked='](command:remote-containers.explorerTargetsRefresh)'}",
     ],
   },
@@ -1428,7 +1429,11 @@ describe('the manifest', () => {
   });
 
   it('#960 link rule: every link of a welcome text names a command the package registers, and the words of the links to others stay as plain words', () => {
-    const registered = VIEW_PARTS.commands.map(entry => entry.command);
+    // The help view's focus command is the editor's own, whose view is the Remote Explorer's help panel.
+    const registered = [
+      ...VIEW_PARTS.commands.map(entry => entry.command),
+      '~remote.helpPanel.focus',
+    ];
     const linked = VIEW_PARTS.viewsWelcome.flatMap(welcome =>
       [
         ...englishEntry(
@@ -1451,6 +1456,7 @@ describe('the manifest', () => {
           'remote-containers.openFolder',
           'remote-containers.openFolder',
           'remote-containers.reopenInContainer',
+          '~remote.helpPanel.focus',
         ],
         [
           'targetsContainers',

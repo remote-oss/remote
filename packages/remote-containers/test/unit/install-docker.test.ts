@@ -103,6 +103,7 @@ const MAC_FILE = path.join('storage', 'docker', 'Docker.dmg');
 const WINDOWS_PAGE =
   'https://docs.docker.com/desktop/setup/install/windows-install/';
 const MAC_PAGE = 'https://docs.docker.com/desktop/setup/install/mac-install/';
+const MAC_DOWNLOAD_PAGE = 'https://www.docker.com/products/docker-desktop';
 
 describe('the installers of Install Docker (card containers-201)', () => {
   it('F-0203 AC-2: each platform and CPU has its installer from Docker, with a fixed file name', () => {
@@ -147,7 +148,7 @@ describe('the installers of Install Docker (card containers-201)', () => {
       ),
       [
         [WINDOWS_PAGE, WINDOWS_PAGE],
-        [MAC_PAGE, MAC_PAGE],
+        [MAC_DOWNLOAD_PAGE, MAC_PAGE],
       ],
     );
   });
@@ -458,7 +459,7 @@ describe('Install Docker on Windows (card containers-201)', () => {
     deepStrictEqual(opened, [
       [false, [['open', WINDOWS_PAGE]]],
       [false, []],
-      [false, [['open', MAC_PAGE]]],
+      [false, [['open', MAC_DOWNLOAD_PAGE]]],
     ]);
   });
 
