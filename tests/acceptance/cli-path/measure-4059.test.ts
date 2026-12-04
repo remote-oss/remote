@@ -164,7 +164,7 @@ describe('measure 4059', function () {
         'block',
         await host(
           'root',
-          `iptables -I OUTPUT -p tcp --syn ! -d 172.16.0.0/12 -j REJECT; iptables -L OUTPUT -n | head -5`,
+          `iptables -I OUTPUT -p tcp --syn ! -o lo ! -d 172.16.0.0/12 -j REJECT; iptables -L OUTPUT -n | head -5`,
         ),
       );
       say(
@@ -181,7 +181,7 @@ describe('measure 4059', function () {
     } finally {
       await host(
         'root',
-        `iptables -D OUTPUT -p tcp --syn ! -d 172.16.0.0/12 -j REJECT`,
+        `iptables -D OUTPUT -p tcp --syn ! -o lo ! -d 172.16.0.0/12 -j REJECT`,
       );
     }
   });
