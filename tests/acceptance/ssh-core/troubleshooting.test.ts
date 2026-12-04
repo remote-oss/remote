@@ -149,6 +149,57 @@ describe('the session troubleshooting terminal (card connect-136)', function () 
     }
   });
 
+  it('F-2605 AC-9 (c3869-retry): after Retry on the dialog of a failed attempt, which had its table, the new attempt fails again with a recognised issue, and exactly one troubleshooting terminal exists and it shows one table of one row', async () => {
+    const name = 'c3869-retry';
+    await inWindow('local', CLEAR);
+    await waitFor('an empty store', () => hintRecords().length === 0, 60_000);
+    appendScript([
+      {
+        surface: 'failureDialog',
+        match: 'Could not establish connection',
+        answer: {button: 'Retry'},
+        window: name,
+      },
+      ...dismissals(name),
+    ]);
+    await openWindow('nowhere', name);
+    try {
+      await waitFor(
+        'the failure dialog twice',
+        () => recordLines('failureDialog', name).length >= 2,
+        INSTALL_MILLISECONDS * 2,
+      );
+      const table = await tableOf(name);
+      await new Promise(resolve => setTimeout(resolve, 3_000));
+      const text = await terminalText(name);
+      await waitForRecords(
+        'both attempts with their error hints',
+        () =>
+          hintRecords().length === 2 &&
+          hintRecords().every(record =>
+            record.hints.some(hint => hint.kind === 'error'),
+          ),
+        60_000,
+      );
+      deepStrictEqual(
+        {
+          tabs: (await troubleshootingTabs(name)).length,
+          headings: text
+            .split('\n')
+            .filter(line =>
+              line.includes(
+                'The following issues were detected in your most recent Remote - SSH session',
+              ),
+            ).length,
+          rows: table.filter(line => line.includes('OfflineError')).length,
+        },
+        {tabs: 1, headings: 1, rows: 1},
+      );
+    } finally {
+      await closeWindow(name).catch(() => undefined);
+    }
+  });
+
   it('F-2605 AC-15 (c136-kill): killing the terminal removes it and leaves the stored records as they were', async () => {
     await inWindow('local', CLEAR);
     await waitFor('an empty store', () => hintRecords().length === 0, 60_000);
