@@ -225,6 +225,113 @@ describe('Explore a Volume in a Dev Container (card containers-155)', function (
     );
   });
 
+  it('F-0705 AC-14 (c155-mounted-elsewhere): a volume that another, unrelated running container mounts is explored with no warning or conflict, and that container keeps running', async () => {
+    const name = runScopedName('c155-shared');
+    const other = runScopedName('c155-other');
+    volumes.push(name);
+    await docker('volume', 'create', name);
+    await docker(
+      'run',
+      '-d',
+      '--name',
+      other,
+      '-v',
+      `${name}:/elsewhere`,
+      variable('HARNESS_DEVCONTAINER_IMAGE'),
+      'sleep',
+      '3600',
+    );
+    try {
+      await explored(name);
+      await new Promise(resolve => setTimeout(resolve, 8000));
+      deepStrictEqual(
+        [
+          await notifications(WINDOW),
+          await dialogOf(WINDOW),
+          await windowTitle(WINDOW),
+          await stateOf(other),
+          (await explorersOf(name)).length,
+        ],
+        [[], undefined, '[volume [Inspect Volume]]', 'running', 1],
+      );
+    } finally {
+      await closeWindow(WINDOW).catch(() => undefined);
+      await docker('rm', '-f', other).catch(() => undefined);
+    }
+  });
+
+  it('F-0705 AC-15 (c155-bootstrap-part): with the bootstrap image, its pull and the Docker socket path set to other values, the explore container mounts no socket and the configured bootstrap image is never pulled (the vsc- image name of AC-15 is not met: see #1977)', async () => {
+    const name = runScopedName('c155-bootstrap');
+    volumes.push(name);
+    await docker('volume', 'create', name);
+    await setUserSetting(
+      'dev.containers.bootstrapImage',
+      'example.invalid/c155-bootstrap:1',
+    );
+    await setUserSetting('dev.containers.bootstrapImagePull', true);
+    await setUserSetting(
+      'dev.containers.dockerSocketPath',
+      '/tmp/c155-other.sock',
+    );
+    try {
+      await explored(name);
+      const [container = ''] = await explorersOf(name);
+      const inspected = JSON.parse(
+        await docker('inspect', container, '--format', '{{json .}}'),
+      ) as {
+        Mounts: Array<{Source: string; Destination: string}>;
+      };
+      deepStrictEqual(
+        [
+          inspected.Mounts.filter(
+            mount =>
+              mount.Destination.includes('docker.sock') ||
+              mount.Source.includes('c155-other'),
+          ),
+          await docker('images', '-q', 'example.invalid/c155-bootstrap:1'),
+        ],
+        [[], ''],
+      );
+    } finally {
+      await closeWindow(WINDOW).catch(() => undefined);
+      await setUserSetting('dev.containers.bootstrapImage', undefined);
+      await setUserSetting('dev.containers.bootstrapImagePull', undefined);
+      await setUserSetting('dev.containers.dockerSocketPath', undefined);
+    }
+  });
+
+  it('F-0705 AC-18 (c155-same-image-part): rightContainer volumes each explored once from the same window run from the same image, and no image is removed (the vsc- name of AC-18 is not met: see #1977)', async () => {
+    const first = runScopedName('c155-image-a');
+    const second = runScopedName('c155-image-b');
+    volumes.push(first, second);
+    await docker('volume', 'create', first);
+    await docker('volume', 'create', second);
+    const before = (await docker('images', '-aq', '--no-trunc')).split('\n');
+    await explored(first);
+    const [leftContainer = ''] = await explorersOf(first);
+    await startInWindow(WINDOW, EXPLORE);
+    await waitForQuickPick(WINDOW, 60_000);
+    await chooseQuickPickRow(WINDOW, ` ${second}`);
+    await waitFor(
+      'the first container to stop',
+      async () => (await stateOf(leftContainer)) === 'exited',
+      120_000,
+    );
+    await connectedToContainer(WINDOW, 900_000);
+    const [rightContainer = ''] = await explorersOf(second);
+    const images = [
+      await docker('inspect', leftContainer, '--format', '{{.Config.Image}}'),
+      await docker('inspect', rightContainer, '--format', '{{.Config.Image}}'),
+    ];
+    const after = new Set(
+      (await docker('images', '-aq', '--no-trunc')).split('\n'),
+    );
+    deepStrictEqual(
+      [images[0] === images[1], before.filter(image => !after.has(image))],
+      [true, []],
+    );
+  });
+
   it('F-0705 AC-13, AC-32 (c155-stop): when the window goes the container stops within about 30 s and is not removed', async () => {
     const name = runScopedName('c155-stop');
     volumes.push(name);
