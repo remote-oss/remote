@@ -5,7 +5,6 @@
 
 import {deepStrictEqual} from 'node:assert';
 import {
-  inWindow,
   isOpen,
   nextEmptyWindow,
   onHost,
@@ -32,6 +31,7 @@ import {
   HOME,
   openAddress,
   ownPathsOf,
+  showRemoteView,
   viewWindow,
   visit,
 } from '../windows/explorer-folders.ts';
@@ -142,7 +142,7 @@ describe('the host rows of the view (card coverage-102, part 3d)', function () {
     await visit(HOST, 'c5103-f3');
     const name = await openFolder('c5103enter');
     try {
-      await inWindow(name, 'workbench.view.remote');
+      await showRemoteView(name);
       async function expanded(): Promise<boolean> {
         const rows = (await viewRows(name, VIEW)) ?? [];
         return rows.find(each => each.label === HOST)?.expanded === true;

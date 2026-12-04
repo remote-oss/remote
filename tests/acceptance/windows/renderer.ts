@@ -1603,6 +1603,19 @@ export async function rowMenuActionAfter(
   return offered;
 }
 
+/** The text in the Extensions view's search box of window `name`; none when the view is not drawn. */
+export async function extensionsSearchText(
+  name: string,
+): Promise<string | undefined> {
+  return evaluate<string | null>(
+    name,
+    `(() => {
+  const box = document.querySelector('.extensions-viewlet .suggest-input-container .monaco-editor .view-lines');
+  return box === null ? null : (box.textContent ?? '').replaceAll('\\u00a0', ' ');
+})()`,
+  ).then(text => text ?? undefined);
+}
+
 /** One section of the Extensions view: its title and the display names of its entries. */
 export interface ExtensionsSection {
   title: string;
