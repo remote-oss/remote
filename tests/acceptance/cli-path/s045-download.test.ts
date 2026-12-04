@@ -165,10 +165,10 @@ describe('the notification of the server download on the CLI-source editor (card
     );
     givenFolders = await hostOutput(`ls '${DATA_FOLDER}/cli/servers'`);
     const supervisorBytes = await bytesOf('cli/agent-host-*.log');
-    const serveBytes = await bytesOf('.cli.*.log');
     otherCommit = await connectLooking('c4011-other-commit');
     supervisorLog = await logSince('cli/agent-host-*.log', supervisorBytes);
-    serveLog = await logSince('.cli.*.log', serveBytes);
+    // Each start of the CLI's serve rewrites its log, so what it holds is the run of this connect.
+    serveLog = await hostOutput(`cat '${DATA_FOLDER}'/.cli.*.log`);
     foldersAfter = await hostOutput(`ls '${DATA_FOLDER}/cli/servers'`);
   });
 
