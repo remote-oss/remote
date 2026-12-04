@@ -776,7 +776,7 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
-  it('containers-09, containers-12: the containers launches draw dialogs in the window and download the server from the run’s host; containers and containers-standdown have the other extension’s stand-in, only containers-no-proposals turns the proposed API off, containers-volume has neither, containers-explorer adds the explorer, and only containers-trust silences core’s startup trust prompt', () => {
+  it('containers-09, containers-12: the containers launches draw dialogs in the window and download the server from the run’s host; containers and containers-standdown have the other extension’s stand-in, only containers-no-proposals turns the proposed API off, containers-volume has neither, containers-explorer adds the explorer, and containers-trust, containers-nodocker, containers-volume-trust and containers-single silence core’s startup trust prompt', () => {
     const shared = {
       'window.title': '[${rootName}]',
       'window.dialogStyle': 'custom',
@@ -869,7 +869,7 @@ describe('the launches of the VSCodium run', () => {
         [
           'containers-single',
           'containers-single',
-          shared,
+          {...shared, 'security.workspace.trust.startupPrompt': 'never'},
           undefined,
           undefined,
         ],
@@ -1067,7 +1067,7 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
-  it('tooling-33, containers-12, coverage-25c: explorer-trust, the two trust launches, web-ui-trust, containers-trust, containers-nodocker and containers-volume-trust are the only ones with workspace trust on; explorer-trust keeps the explorer’s title, trust turns core’s startup prompt on, trust-terminal keeps core’s defaults with the terminal mode, and web-ui-trust and containers-trust turn the prompt off', () => {
+  it('tooling-33, containers-12, coverage-25c: explorer-trust, the two trust launches, web-ui-trust, containers-trust, containers-nodocker, containers-volume-trust and containers-single are the only ones with workspace trust on; explorer-trust keeps the explorer’s title, trust turns core’s startup prompt on, trust-terminal keeps core’s defaults with the terminal mode, and web-ui-trust, containers-trust, containers-nodocker, containers-volume-trust and containers-single turn the prompt off', () => {
     deepStrictEqual(
       launches.flatMap(launch =>
         launch.kind === 'plain' && launch.workspaceTrust !== undefined
@@ -1141,6 +1141,18 @@ describe('the launches of the VSCodium run', () => {
         ],
         [
           'containers-volume-trust',
+          true,
+          {
+            'window.title': '[${rootName}]',
+            'window.dialogStyle': 'custom',
+            'files.simpleDialog.enable': true,
+            'remote.serverDownloadBaseUrl': '${HARNESS_DOWNLOADS_LOCAL}/ok',
+            'workbench.startupEditor': 'none',
+            'security.workspace.trust.startupPrompt': 'never',
+          },
+        ],
+        [
+          'containers-single',
           true,
           {
             'window.title': '[${rootName}]',

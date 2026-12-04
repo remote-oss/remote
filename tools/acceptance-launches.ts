@@ -1797,6 +1797,13 @@ export function launchesOf(root: string): Launch[] {
       // The SSH companion is a stand-in carrying Remote - SSH's id but contributing no remoteHelp, so this extension is
       // the only contributor: the section's rows open its own links directly, as in a dev-container window (AC-15).
       codeStandIns: ['remote-oss.remote-ssh'],
+      // The criterion's folder window is in Restricted Mode: workspace trust on and core's startup prompt off, as the
+      // other trust launches do, so the folder opens untrusted and silent.
+      workspaceTrust: true,
+      settings: {
+        ...CONTAINERS_LAUNCH.settings,
+        'security.workspace.trust.startupPrompt': 'never',
+      },
     },
     {
       ...CONTAINERS_LAUNCH,
