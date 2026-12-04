@@ -902,7 +902,8 @@ repository, and nothing in the repository names a target's address or keys:
 ```
 
 `system` is `windows` (the default) or `macos`; a macOS target has no `bundle`, and its `imageVersionFile` is an
-absolute path. The bundle folder is on the Windows target's image: `SHA256SUMS`, `ubuntu-24.04.rootfs.tar.gz`, `debs\` with Docker's engine
+absolute path. A macOS target may name `engineImageSums`, the absolute path of its image's `SHA256SUMS` file, whose line
+for colima's cache pins the engine's disk image. The bundle folder is on the Windows target's image: `SHA256SUMS`, `ubuntu-24.04.rootfs.tar.gz`, `debs\` with Docker's engine
 and its dependencies, and `win\` with `docker.exe`, `docker-compose.exe` and the buildx release platform.yml pins.
 
 **Before any SSH,** the command refuses:
@@ -948,11 +949,15 @@ root's at the login window).
   - They run in a LaunchAgent of the run's own, written into the run's folder (never `~/Library/LaunchAgents`, which
     loads again at login), bootstrapped into the account's `gui/<uid>` domain and read back: the Aqua session, started
     at load and never again, no stored credential.
+  - With `engineImageSums`, the engine's disk image is checked against its pin twice, by the command before it copies
+    anything and by the job before colima starts, and the run is refused on a mismatch. After the start, the run is
+    refused if colima took any other disk image.
   - The job starts colima's default engine afresh with the hosted macOS job's mounts (the home folder and `/tmp/colima`,
     writable), and refuses the run when the engine does not see a file written under `/tmp/colima`, the harness's run
     base.
   - It installs the repository's pnpm into the run's folder, prints the fidelity block (with the engine's disk image's
-    digest), and runs `pnpm test:acceptance:vscodium` with `HARNESS_RUN_BASE=/tmp/colima`.
+    digest, and its pin or `unpinned (downloaded)`), and runs `pnpm test:acceptance:vscodium` with
+    `HARNESS_RUN_BASE=/tmp/colima`.
   - It keeps the logs of each container the run starts, as on Windows.
 - **The run's end:** the job writes its exit code to a file, the run's SSH session streams its console until that file
   appears, and the LaunchAgent and the engine are removed when the run ends, cancelled or not. So is any job the editor
@@ -971,7 +976,7 @@ code, and `watch.log` each one started).
 | Code | When |
 | --- | --- |
 | 2 | refused before SSH, or for the host key or the session |
-| 65 | the target refused: its environment, its bundle, its clone, its task or job, or its engine's mounts |
+| 65 | the target refused: its environment, its bundle, its clone, its task or job, its engine's disk image or its mounts |
 | 75 | another run holds `run.lock` |
 | 124 | the run passed its minutes |
 | 125 | the SSH session was lost |

@@ -60,6 +60,12 @@ const MAC_ENTRY: TargetEntry = {
   minutes: 90,
 };
 
+/** The macOS target with the file that pins its engine's disk image. */
+const PINNED_MAC_ENTRY: TargetEntry = {
+  ...MAC_ENTRY,
+  engineImageSums: '/Library/lab/SHA256SUMS',
+};
+
 /** `query user` on a target whose account `runner` is logged on at the console, and another user disconnected. */
 const LISTING = [
   ' USERNAME              SESSIONNAME        ID  STATE   IDLE TIME  LOGON TIME',
@@ -140,6 +146,13 @@ describe('remote-target (#3899)', () => {
       );
     });
 
+    it("gives a macOS target with the file that pins its engine's disk image", () => {
+      deepStrictEqual(
+        targetOf(JSON.stringify({targets: {pilot: PINNED_MAC_ENTRY}}), 'pilot'),
+        PINNED_MAC_ENTRY,
+      );
+    });
+
     it('refuses a missing target, a field of the wrong form, bad minutes, a bad version file and text that is not JSON', () => {
       deepStrictEqual(
         [
@@ -176,6 +189,18 @@ describe('remote-target (#3899)', () => {
             }),
             'pilot',
           ),
+          targetOf(
+            JSON.stringify({
+              targets: {pilot: {...ENTRY, engineImageSums: '/SHA256SUMS'}},
+            }),
+            'pilot',
+          ),
+          targetOf(
+            JSON.stringify({
+              targets: {pilot: {...MAC_ENTRY, engineImageSums: 'SHA256SUMS'}},
+            }),
+            'pilot',
+          ),
         ],
         [
           "the targets file has no target 'pilot'",
@@ -186,6 +211,8 @@ describe('remote-target (#3899)', () => {
           true,
           'target \'pilot\': system is windows or macos, not "linux"',
           "target 'pilot': imageVersionFile is not a macOS path",
+          "target 'pilot': engineImageSums is the absolute path of a file on a macOS target",
+          "target 'pilot': engineImageSums is the absolute path of a file on a macOS target",
         ],
       );
     });
@@ -385,7 +412,7 @@ describe('remote-target (#3899)', () => {
           targetCommand('cancel', '20261203T224945Z-aaaaaaaa', fields),
         ],
         [
-          `${common} --phase run --run-id 20261203T224945Z-aaaaaaaa --commit ${MAIN_TIP} --launches 'local' --target mac --image-version-file '/Library/lab/image-version.txt' --minutes 90`,
+          `${common} --phase run --run-id 20261203T224945Z-aaaaaaaa --commit ${MAIN_TIP} --launches 'local' --target mac --image-version-file '/Library/lab/image-version.txt' --engine-image-sums '' --minutes 90`,
           `${common} --phase cancel --run-id 20261203T224945Z-aaaaaaaa`,
         ],
       );
@@ -498,10 +525,42 @@ describe('remote-target (#3899)', () => {
           [
             'ssh -F <config> remote-target mkdir -p remote-target/incoming && stat -f%Su /dev/console',
             'scp -F <config> -q <repository>/tools/remote-target/macos.sh remote-target:remote-target/incoming/<run>.sh',
-            `ssh -F <config> remote-target /bin/bash remote-target/incoming/<run>.sh --phase run --run-id <run> --commit ${MAIN_TIP} --launches 'local' --target pilot --image-version-file '/Library/lab/image-version.txt' --minutes 90`,
+            `ssh -F <config> remote-target /bin/bash remote-target/incoming/<run>.sh --phase run --run-id <run> --commit ${MAIN_TIP} --launches 'local' --target pilot --image-version-file '/Library/lab/image-version.txt' --engine-image-sums '' --minutes 90`,
             'scp -F <config> -q -r remote-target:remote-target/runs/<run> <runs>/pilot/aaaaaaaa-<time>/target',
           ],
           'remote-target: exit code 0',
+        ],
+      );
+    });
+
+    it("checks a pinned Mac's engine disk image against its pin before anything is copied, and passes the pin to the run", () => {
+      const outcome = commandRun({}, [], PINNED_MAC_ENTRY);
+      deepStrictEqual(
+        [outcome.status, outcome.calls.slice(1, 4), outcome.logLines[1]],
+        [
+          0,
+          [
+            "ssh -F <config> remote-target shasum -a 256 -c '/Library/lab/SHA256SUMS'",
+            'scp -F <config> -q <repository>/tools/remote-target/macos.sh remote-target:remote-target/incoming/<run>.sh',
+            `ssh -F <config> remote-target /bin/bash remote-target/incoming/<run>.sh --phase run --run-id <run> --commit ${MAIN_TIP} --launches 'local' --target pilot --image-version-file '/Library/lab/image-version.txt' --engine-image-sums '/Library/lab/SHA256SUMS' --minutes 90`,
+          ],
+          "remote-target: the engine's disk image matches its pin in /Library/lab/SHA256SUMS",
+        ],
+      );
+    });
+
+    it('refuses a Mac whose engine disk image does not match its pin, before anything is copied', () => {
+      const outcome = commandRun(
+        {STAND_IN_PIN: 'FAILED'},
+        [],
+        PINNED_MAC_ENTRY,
+      );
+      deepStrictEqual(
+        [outcome.status, outcome.calls.length, outcome.logLines.at(-1)],
+        [
+          EXIT_CODES.targetRefused,
+          2,
+          "remote-target: refused: the engine's disk image does not match its pin in /Library/lab/SHA256SUMS: /cache/image: FAILED",
         ],
       );
     });
@@ -736,6 +795,7 @@ const COMMAND_STAND_INS: Readonly<Record<string, string>> = Object.fromEntries([
       'case "$4" in',
       `  *"query user"*) printf ' USERNAME  SESSIONNAME  ID  STATE\\r\\n runner  console  1  %s  none\\r\\n' "\${STAND_IN_SESSION:-Active}";;`,
       '  *"/dev/console"*) echo "${STAND_IN_CONSOLE:-runner}";;',
+      '  *"shasum -a 256 -c"*) echo "/cache/image: ${STAND_IN_PIN:-OK}"; [ -z "$STAND_IN_PIN" ];;',
       '  *"-Phase run"*|*"--phase run"*) echo "the launches ran"; if [ -n "$STAND_IN_WAIT" ]; then echo waiting >"$STAND_IN_CALLS.waiting"; exec sleep 30; fi; exit "${STAND_IN_STATUS:-0}";;',
       '  *"-Phase cancel"*|*"--phase cancel"*) echo "remote-target: cancelled";;',
       'esac',

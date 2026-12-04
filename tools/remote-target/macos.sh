@@ -3,12 +3,13 @@
 # the account's desktop (Aqua) session as a LaunchAgent of the run's own, and the cancel phase.
 #
 #   macos.sh --phase run --run-id <id> --commit <sha> --launches <entries> --target <name>
-#            [--image-version-file <file>] [--minutes <n>]
+#            [--image-version-file <file>] [--engine-image-sums <file>] [--minutes <n>]
 #   macos.sh --phase cancel --run-id <id>
 #
 # One run at a time holds ~/remote-target/run.lock. The run's LaunchAgent is written into the run's folder from a plist,
 # bootstrapped into the account's own GUI domain, read back, and booted out when the run ends, cancelled or not. Its job
-# starts colima's default engine afresh with the hosted macOS job's mounts, checks that the engine sees the run base,
+# checks the engine's disk image against its pin when the target has one, starts colima's default engine afresh with the
+# hosted macOS job's mounts, checks that the engine sees the run base,
 # prints the fidelity block and runs the launches; its exit code reaches the run phase through a file.
 set -u
 
@@ -16,7 +17,7 @@ readonly REFUSED=65 BUSY=75 TIMED_OUT=124 NO_EXIT_FILE=126
 readonly RUN_BASE_MOUNT=/tmp/colima
 readonly PLUGINS=/usr/local/lib/docker/cli-plugins
 
-phase='' run_id='' commit='' launches='' target='' image_version_file='' minutes=90
+phase='' run_id='' commit='' launches='' target='' image_version_file='' engine_image_sums='' minutes=90
 while [ $# -gt 1 ]; do
   case "$1" in
   --phase) phase=$2 ;;
@@ -25,6 +26,7 @@ while [ $# -gt 1 ]; do
   --launches) launches=$2 ;;
   --target) target=$2 ;;
   --image-version-file) image_version_file=$2 ;;
+  --engine-image-sums) engine_image_sums=$2 ;;
   --minutes) minutes=$2 ;;
   *) break ;;
   esac
@@ -213,7 +215,8 @@ update_clone() {
 write_plist() {
   local argument arguments=''
   for argument in /bin/bash "$RUN_FOLDER/macos.sh" --phase job --run-id "$run_id" --commit "$commit" \
-    --launches "$launches" --target "$target" --image-version-file "$image_version_file" --minutes "$minutes"; do
+    --launches "$launches" --target "$target" --image-version-file "$image_version_file" \
+    --engine-image-sums "$engine_image_sums" --minutes "$minutes"; do
     arguments="$arguments<string>$argument</string>"
   done
   cat >"$PLIST" <<PLIST
@@ -258,12 +261,38 @@ send_console() {
 
 # Whether this run holds run.lock, so that its end may clean up.
 holding=0
+# The engine's disk image the target pins, once the job has checked it.
+pinned=''
+
+# The disk images in colima's and lima's caches.
+engine_images() { find "$HOME/Library/Caches/colima" "$HOME/Library/Caches/lima" -type f -size +50M 2>/dev/null; }
+
+# The disk image in colima's cache that the pin file names, checked against its sha256: prints its path, or prints the
+# problem and fails.
+pinned_engine_image() {
+  local line
+  if [ ! -f "$engine_image_sums" ]; then
+    echo "there is no pin file $engine_image_sums"
+    return 1
+  fi
+  line=$(grep -F "  $HOME/Library/Caches/colima/" "$engine_image_sums" | head -1)
+  if [ -z "$line" ]; then
+    echo "$engine_image_sums pins no disk image in colima's cache"
+    return 1
+  fi
+  if ! shasum -a 256 -c <<<"$line" >/dev/null 2>&1; then
+    echo "${line#*  } does not match its sha256 in $engine_image_sums"
+    return 1
+  fi
+  echo "${line#*  }"
+}
 
 run_phase() {
   local tokens problem differences deadline offset gone_since status code label
   if ! [[ "$commit" =~ ^[0-9a-f]{40}$ && "$launches" =~ ^[A-Za-z0-9:,.+@!_/-]+$ && "$target" =~ ^[a-z0-9-]+$ &&
-    "$minutes" =~ ^[1-9][0-9]*$ && "$image_version_file" =~ ^(/[A-Za-z0-9\ ._/-]*)?$ ]]; then
-    say 'refused: the run phase takes a full sha, the harness entries, a target name, whole minutes and an absolute path'
+    "$minutes" =~ ^[1-9][0-9]*$ && "$image_version_file" =~ ^(/[A-Za-z0-9\ ._/-]*)?$ &&
+    "$engine_image_sums" =~ ^(/[A-Za-z0-9\ ._/-]*)?$ ]]; then
+    say 'refused: the run phase takes a full sha, the harness entries, a target name, whole minutes and absolute paths'
     return $REFUSED
   fi
   tokens=$(token_names)
@@ -343,15 +372,16 @@ public_text() {
 }
 
 write_fidelity() {
-  local display image='none' disk agent='not set' digest='none found'
+  local display image='none' disk agent='not set' digest='none found' origin='unpinned (downloaded)'
   display=$(system_profiler SPDisplaysDataType 2>/dev/null | sed -n 's/^ *UI Looks like: //p;s/^ *Resolution: //p' | tr '\n' ' ')
   if [ -n "$image_version_file" ] && [ -f "$image_version_file" ]; then
     # the lines that name a machine or a clone stay out; the file's digest names the version
     image="sha256 $(shasum -a 256 "$image_version_file" | cut -c1-12); $(grep -v -E '^(image|clone):' "$image_version_file" |
       sed 's/^ *//' | tr '\n' ' ')"
   fi
-  disk=$(find "$HOME/Library/Caches/colima" "$HOME/Library/Caches/lima" -type f -size +50M 2>/dev/null | head -1)
+  disk=${pinned:-$(engine_images | head -1)}
   [ -z "$disk" ] || digest="sha256 $(shasum -a 256 "$disk" | cut -d' ' -f1)"
+  [ -z "$pinned" ] || origin="pinned by $engine_image_sums"
   [ -z "${SSH_AUTH_SOCK:-}" ] || agent='set'
   say "fidelity:"
   say "  target: $target"
@@ -364,7 +394,7 @@ write_fidelity() {
   say "  colima: $(colima version 2>/dev/null | head -1 | sed 's/colima version //'); lima: $(limactl --version 2>/dev/null | sed 's/limactl version //'); qemu: $(qemu-system-x86_64 --version 2>/dev/null | head -1 | sed 's/.*version //')"
   say "  engine: $(docker version --format '{{.Server.Version}} {{.Server.Os}}/{{.Server.Arch}}' 2>&1), client $(docker version --format '{{.Client.Version}}' 2>&1); context $(docker context show 2>&1)"
   say "  docker cli plugins: $(docker buildx version 2>&1 | head -1); $(docker compose version 2>&1 | head -1)"
-  say "  engine disk image: $digest, downloaded by colima for this run (an (a) run: the image caches none yet)"
+  say "  engine disk image: $digest, $origin"
   say "  engine mounts: $(colima ssh -- sh -c "mount | grep -E ' on ($HOME|$RUN_BASE_MOUNT) ' | cut -d' ' -f3,5 | tr '\n' ' '" 2>/dev/null)(the hosted runner's colima uses vz)"
   say "  commit: $commit"
   say "  started: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -392,7 +422,7 @@ watch_containers() {
 }
 
 job_body() {
-  local tokens owner manager marker pnpm_version
+  local tokens owner manager marker pnpm_version others
   tokens=$(token_names)
   if [ -n "$tokens" ]; then
     say "refused: the job's environment has $tokens"
@@ -404,6 +434,14 @@ job_body() {
     say "refused: the job runs in a $manager session, and the console is $owner's, not this account's Aqua session"
     return $REFUSED
   fi
+  if [ -n "$engine_image_sums" ]; then
+    if ! pinned=$(pinned_engine_image); then
+      say "refused: $pinned"
+      pinned=''
+      return $REFUSED
+    fi
+    say "the engine's disk image matches its pin in $engine_image_sums"
+  fi
   say "the engine: colima's default profile, started afresh with the hosted job's mounts"
   colima delete -f >>"$RUN_FOLDER/engine.log" 2>&1
   mkdir -p "$RUN_BASE_MOUNT"
@@ -411,6 +449,11 @@ job_body() {
     tail -20 "$RUN_FOLDER/engine.log"
     say 'failed: colima did not start'
     return 1
+  fi
+  others=$(engine_images | grep -v -x -F "$pinned" | tr '\n' ' ')
+  if [ -n "$pinned" ] && [ -n "$others" ]; then
+    say "refused: colima took a disk image its pin in $engine_image_sums does not name: $others"
+    return $REFUSED
   fi
   mkdir -p "$HOME/.docker"
   printf '{"cliPluginsExtraDirs": ["%s"]}\n' "$PLUGINS" >"$HOME/.docker/config.json"

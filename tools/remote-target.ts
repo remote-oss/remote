@@ -41,7 +41,7 @@ export const PUBLIC_REPOSITORY = 'https://github.com/remote-oss/remote.git';
 export const EXIT_CODES = {
   /** Refused before the launches ran: the environment, the target, the launches, the commit or the session. */
   refused: 2,
-  /** The target refused: its environment, its bundle, its clone or its task. */
+  /** The target refused: its environment, its bundle, its clone, its task or job, or its engine's disk image. */
   targetRefused: 65,
   /** Another run holds the target's run.lock. */
   busy: 75,
@@ -80,6 +80,8 @@ export interface TargetEntry {
   bundle?: string;
   /** The file of the target's image that holds its version, when it has one. */
   imageVersionFile?: string;
+  /** On macOS, the SHA256SUMS file of the target's image that pins the engine's disk image in colima's cache. */
+  engineImageSums?: string;
   /** The minutes a run may take. */
   minutes: number;
 }
@@ -150,6 +152,13 @@ export function targetOf(text: string, name: string): TargetEntry | string {
   const versionFile = entry.imageVersionFile;
   if (versionFile !== undefined && !PATH_FORMS[system].test(versionFile)) {
     return `target '${name}': imageVersionFile is not a ${system === 'windows' ? 'drive' : 'macOS'} path`;
+  }
+  const sums = entry.engineImageSums;
+  if (
+    sums !== undefined &&
+    (system !== 'macos' || !PATH_FORMS.macos.test(sums))
+  ) {
+    return `target '${name}': engineImageSums is the absolute path of a file on a macOS target`;
   }
   const minutes = entry.minutes ?? DEFAULT_MINUTES;
   if (!Number.isInteger(minutes) || minutes < 1) {
@@ -322,6 +331,7 @@ export function targetCommand(
           `--launches '${fields.launches}'`,
           `--target ${fields.target}`,
           `--image-version-file '${versionFile}'`,
+          `--engine-image-sums '${fields.entry.engineImageSums ?? ''}'`,
           `--minutes ${String(fields.entry.minutes)}`,
         ].join(' ');
   }
@@ -514,6 +524,18 @@ async function main(commandArguments: readonly string[]): Promise<number> {
     if (session !== undefined) {
       report(logFile, `refused: ${session}`);
       return EXIT_CODES.refused;
+    }
+    const sums = entry.engineImageSums;
+    if (sums !== undefined) {
+      const pinCheck = remote(`shasum -a 256 -c '${sums}'`);
+      if (pinCheck.status !== 0) {
+        report(
+          logFile,
+          `refused: the engine's disk image does not match its pin in ${sums}: ${`${pinCheck.stdout}${pinCheck.stderr}`.trim()}`,
+        );
+        return EXIT_CODES.targetRefused;
+      }
+      report(logFile, `the engine's disk image matches its pin in ${sums}`);
     }
     const upload = spawnSync(
       'scp',
