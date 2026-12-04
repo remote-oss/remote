@@ -182,6 +182,8 @@ describe('the session troubleshooting terminal (card connect-136)', function () 
           () => recordLines('failureDialog', name).length >= 1,
           INSTALL_MILLISECONDS,
         );
+        // The terminal is made behind the dialog, which is held; the panel is brought up to read it.
+        await inWindow(name, 'workbench.action.terminal.focus');
         const first = await tableOf(name);
         // The second attempt cannot reach the host, so it fails with another recognised issue.
         cutHostNetwork();
