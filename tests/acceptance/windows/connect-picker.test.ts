@@ -133,6 +133,39 @@ describe('Connect to Host... on the run’s configuration file (card coverage-18
     await closeWindow(name);
   });
 
+  it('F-2301 AC-23 (c2328-space): the typed host that holds a space opens a window whose dialog says the hostname contains invalid characters, and the picking window is unchanged', async () => {
+    const before = await snapshot('local');
+    const next = nextEmptyName();
+    appendScript([
+      {
+        surface: 'hostPick',
+        match: HOST_QUESTION,
+        answer: {typed: 'a b.invalid'},
+        window: 'local',
+      },
+      ...failureEntries(next),
+    ]);
+    const name = await nextEmptyWindow(() =>
+      inWindow('local', 'opensshremotes.openEmptyWindow'),
+    );
+    await waitFor(
+      'the dialog of the new window',
+      () => recordLines('failureDialog', name).length > 0,
+      60_000,
+    );
+    deepStrictEqual(
+      [
+        recordLines('failureDialog', name)[0]?.question,
+        await snapshot('local'),
+      ],
+      [
+        'Could not establish connection to "a b.invalid": Hostname contains invalid characters.',
+        before,
+      ],
+    );
+    await closeWindow(name);
+  });
+
   it('F-2202 AC-22, F-2201 AC-17: a host added to the file while the picker is closed is in the next pick in its place, with no reload', async () => {
     const before = await snapshot('local');
     writeFileSync(
