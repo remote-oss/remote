@@ -526,7 +526,7 @@
   "id": "F-0506",
   "issue": 60,
   "title": "Machine settings and MCP servers in the container",
-  "acCount": 15,
+  "acCount": 17,
   "surfaces": {
    "commands": [],
    "settings": [

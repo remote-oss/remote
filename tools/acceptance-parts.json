@@ -93,6 +93,7 @@
       "lifecycle-markers.test.ts": 0.7,
       "lifecycle-more.test.ts": 1.7,
       "lifecycle-order.test.ts": 2.6,
+      "machine-settings.test.ts": 6,
       "mount-settings.test.ts": 1.5,
       "multi-root.test.ts": 12.2,
       "open-folder-dialog.test.ts": 0.1,

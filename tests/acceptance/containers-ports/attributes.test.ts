@@ -3,6 +3,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {
   devContainersOf,
+  editorProduct,
   listenIn,
   readUserSettings,
   reopenInContainer,
@@ -295,6 +296,44 @@ describe('the port attributes of the configuration (card containers-73)', functi
     deepStrictEqual(
       [afterReload, afterRebuild],
       [[`Before (${String(port)})`], [`After (${String(port)})`]],
+    );
+  });
+
+  it('F-0506 AC-14 (c3990-ports): the first connect writes both port keys, and a label edited before a reload stays the first one in the file and in the Ports view', async () => {
+    const port = await freePort();
+    const declared = {
+      forwardPorts: [port],
+      otherPortsAttributes: {onAutoForward: 'silent'},
+    };
+    const window = await connectedWith('c3990-ports', {
+      ...declared,
+      portsAttributes: {[String(port)]: {label: 'FirstLabel'}},
+    });
+    const [containerId = ''] = await devContainersOf(folderOf('c3990-ports'));
+    /** The port keys of the container's machine settings file. */
+    async function portKeys(): Promise<unknown> {
+      const {stdout} = await execFileAsync('docker', [
+        'exec',
+        containerId,
+        'sh',
+        '-c',
+        `cat /root/${editorProduct().serverDataFolderName}/data/Machine/settings.json`,
+      ]);
+      return JSON.parse(stdout) as unknown;
+    }
+    const written = await portKeys();
+    editConfiguration(folderOf('c3990-ports'), {
+      ...declared,
+      portsAttributes: {[String(port)]: {label: 'Edited'}},
+    });
+    await reloaded(window);
+    const expected = {
+      'remote.portsAttributes': {[String(port)]: {label: 'FirstLabel'}},
+      'remote.otherPortsAttributes': {onAutoForward: 'silent'},
+    };
+    deepStrictEqual(
+      [written, await portKeys(), await portColumn(window, 1)],
+      [expected, expected, [`FirstLabel (${String(port)})`]],
     );
   });
 

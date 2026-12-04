@@ -8,6 +8,9 @@
 - **A paused container stays paused:** closing or reloading a window never stops, and so never unpauses, a container
   that was paused.
 - **Compose:** a paused service is left paused while the window's other services stop.
+- **Settings from `customizations.vscode.settings` now apply in the container.** A container created by an earlier
+  version gets them on its next connect. They are written once for each container, so an edit applies at the next
+  Rebuild Container, and a failed write now ends the connect with an error instead of passing silently.
 
 ## 0.1.1
 

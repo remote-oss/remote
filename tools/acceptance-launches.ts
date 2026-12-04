@@ -523,6 +523,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'lifecycle-markers.test.ts',
   'lifecycle-more.test.ts',
   'lifecycle-order.test.ts',
+  'machine-settings.test.ts',
   'mount-settings.test.ts',
   'multi-root.test.ts',
   'open-folder-dialog.test.ts',

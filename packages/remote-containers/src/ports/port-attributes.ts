@@ -4,27 +4,14 @@
  */
 
 import {isRecord} from '../extensions/extension-list.ts';
+import {layerSettings} from '../settings/layer-settings.ts';
 import type {MachineSettings} from '../settings/machine-settings.ts';
 
 /** The setting that holds the attributes of each declared port. */
-const PORTS_SETTING = 'remote.portsAttributes';
+export const PORTS_SETTING = 'remote.portsAttributes';
 
 /** The setting that holds the attributes of every other port. */
-const OTHER_PORTS_SETTING = 'remote.otherPortsAttributes';
-
-/** The `settings` of each `customizations.vscode` layer, in the merged order. */
-function layerSettings(
-  merged: Record<string, unknown>,
-): Array<Record<string, unknown>> {
-  const customizations = merged.customizations;
-  const layers = isRecord(customizations) ? customizations.vscode : undefined;
-  if (!Array.isArray(layers)) {
-    return [];
-  }
-  return layers.flatMap(layer =>
-    isRecord(layer) && isRecord(layer.settings) ? [layer.settings] : [],
-  );
-}
+export const OTHER_PORTS_SETTING = 'remote.otherPortsAttributes';
 
 /** The entries of `attributes` whose key does not start with a dash, which marks a port that is not forwarded. */
 function forwardedEntries(

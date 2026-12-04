@@ -1,0 +1,319 @@
+import {deepStrictEqual} from 'node:assert';
+import {mkdirSync, writeFileSync} from 'node:fs';
+import path from 'node:path';
+import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
+import {
+  closeWindow,
+  devContainerFolder,
+  devContainersOf,
+  editorProduct,
+  reloadWindow,
+  connectedToContainer,
+  reopenInContainer,
+  reopenStarted,
+  variable,
+} from '../windows/harness.ts';
+import {
+  notificationCentre,
+  statusItem,
+  waitForDialog,
+} from '../windows/renderer.ts';
+import {docker} from './resolve-support.ts';
+
+/** The detail of the connect's dialog for a setup that failed. */
+const S034 = 'An error occurred setting up the container.';
+
+/** The server-data folder of the container's root user. */
+function dataFolder(): string {
+  return `/root/${editorProduct().serverDataFolderName}`;
+}
+
+/** The machine settings file, in the server-data folder. */
+function settingsFile(): string {
+  return `${dataFolder()}/data/Machine/settings.json`;
+}
+
+/** The marker that says the machine settings were written, beside the file. */
+function settingsMarker(): string {
+  return `${dataFolder()}/data/Machine/.writeMachineSettingsMarker`;
+}
+
+/** The output of `script` run by `sh` in container `containerId` as root, trimmed. */
+async function inContainer(
+  containerId: string,
+  script: string,
+): Promise<string> {
+  return docker('exec', containerId, 'sh', '-c', script);
+}
+
+/** The machine settings file of container `containerId`, as its keys and values in the file's order. */
+async function machineSettingsOf(containerId: string): Promise<unknown> {
+  return JSON.parse(
+    await inContainer(containerId, `cat '${settingsFile()}'`),
+  ) as unknown;
+}
+
+/** The container of `folder`, which there must be exactly one of. */
+async function onlyContainerOf(folder: string): Promise<string> {
+  const containers = await devContainersOf(folder);
+  deepStrictEqual(containers.length, 1, `the containers of ${folder}`);
+  return containers[0] ?? '';
+}
+
+/** Writes `configuration` over the folder's devcontainer.json, keeping the name, the image and the run arguments. */
+function edited(
+  folder: string,
+  configuration: Readonly<Record<string, unknown>>,
+): void {
+  devContainerFolder(path.basename(folder), {
+    name: path.basename(folder),
+    ...configuration,
+  });
+}
+
+/** A Feature in the folder's `.devcontainer` that contributes `settings`, referenced by its relative path. */
+function localFeature(
+  folder: string,
+  settings: Readonly<Record<string, unknown>>,
+): string {
+  const feature = path.join(folder, '.devcontainer', 'settings-feature');
+  mkdirSync(feature, {recursive: true});
+  writeFileSync(
+    path.join(feature, 'devcontainer-feature.json'),
+    JSON.stringify({
+      id: 'settings-feature',
+      version: '1.0.0',
+      name: 'Settings Feature',
+      customizations: {vscode: {settings}},
+    }),
+  );
+  writeFileSync(path.join(feature, 'install.sh'), '#!/bin/sh\ntrue\n', {
+    mode: 0o755,
+  });
+  return './settings-feature';
+}
+
+/** The modification time of `file` in container `containerId`, in seconds. */
+async function modifiedAt(containerId: string, file: string): Promise<string> {
+  return inContainer(containerId, `stat -c %Y '${file}'`);
+}
+
+describe('the machine settings of a new container (card #3990, F-0506)', function () {
+  this.timeout(900_000);
+
+  it('F-0506 AC-1, AC-8 (c3990-first-part): a first connect writes the Feature’s settings and then the configuration’s own, merged, and makes the marker', async () => {
+    const folder = devContainerFolder('c3990-first', {name: 'c3990-first'});
+    const feature = localFeature(folder, {
+      'editor.fontSize': 12,
+      'editor.tabSize': 3,
+    });
+    edited(folder, {
+      features: {[feature]: {}},
+      customizations: {
+        vscode: {settings: {'editor.fontSize': 17, 'files.eol': '\n'}},
+      },
+    });
+    const name = await openFolderWindow(folder);
+    try {
+      await reopenInContainer(name);
+      const containerId = await onlyContainerOf(folder);
+      deepStrictEqual(
+        [
+          JSON.stringify(await machineSettingsOf(containerId)),
+          await inContainer(
+            containerId,
+            `test -f '${settingsMarker()}' && echo made`,
+          ),
+        ],
+        [
+          JSON.stringify({
+            'editor.fontSize': 17,
+            'editor.tabSize': 3,
+            'files.eol': '\n',
+          }),
+          'made',
+        ],
+      );
+    } finally {
+      await closeWindow(name);
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0506 AC-2, AC-13 (c3990-legacy): the deprecated settings property merges in, and customizations.vscode.settings wins a key both set', async () => {
+    const folder = devContainerFolder('c3990-legacy', {
+      name: 'c3990-legacy',
+      settings: {'editor.fontSize': 22, 'editor.wordWrap': 'on'},
+      customizations: {vscode: {settings: {'editor.fontSize': 30}}},
+    });
+    const name = await openFolderWindow(folder);
+    try {
+      await reopenInContainer(name);
+      deepStrictEqual(await machineSettingsOf(await onlyContainerOf(folder)), {
+        'editor.fontSize': 30,
+        'editor.wordWrap': 'on',
+      });
+    } finally {
+      await closeWindow(name);
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0506 AC-3, AC-4 (c3990-rebuild): an edit is not written by a reconnect to the same container, and is by a rebuild', async () => {
+    const folder = devContainerFolder('c3990-rebuild', {
+      name: 'c3990-rebuild',
+      customizations: {vscode: {settings: {'editor.fontSize': 21}}},
+    });
+    const name = await openFolderWindow(folder);
+    try {
+      await reopenInContainer(name);
+      const first = await onlyContainerOf(folder);
+      edited(folder, {
+        customizations: {vscode: {settings: {'editor.fontSize': 99}}},
+      });
+      await reloadWindow(name);
+      await connectedToContainer(name);
+      const afterReconnect = await machineSettingsOf(first);
+      await reopenInContainer(
+        name,
+        300_000,
+        'remote-containers.rebuildContainer',
+      );
+      const rebuilt = await onlyContainerOf(folder);
+      deepStrictEqual(
+        [afterReconnect, rebuilt !== first, await machineSettingsOf(rebuilt)],
+        [{'editor.fontSize': 21}, true, {'editor.fontSize': 99}],
+      );
+    } finally {
+      await closeWindow(name);
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0506 AC-15 (c3990-home-volume-part): with the home on a named volume a rebuild writes nothing new and the marker keeps its time, and with an anonymous volume on the server folder too it writes the current value', async () => {
+    const volume = 'c3990-home';
+    await docker('volume', 'rm', '--force', volume).catch(() => undefined);
+    const homeOnVolume = {
+      remoteUser: 'root',
+      mounts: [`source=${volume},target=/root,type=volume`],
+    };
+    const folder = devContainerFolder('c3990-home', {
+      name: 'c3990-home',
+      ...homeOnVolume,
+      customizations: {vscode: {settings: {'editor.fontSize': 17}}},
+    });
+    const name = await openFolderWindow(folder);
+    try {
+      await reopenInContainer(name);
+      const first = await onlyContainerOf(folder);
+      const markedAt = await modifiedAt(first, settingsMarker());
+      edited(folder, {
+        ...homeOnVolume,
+        customizations: {vscode: {settings: {'editor.fontSize': 19}}},
+      });
+      await reopenInContainer(
+        name,
+        300_000,
+        'remote-containers.rebuildContainer',
+      );
+      const kept = await onlyContainerOf(folder);
+      const keptSettings = await machineSettingsOf(kept);
+      const keptMarkedAt = await modifiedAt(kept, settingsMarker());
+      const notices = await notificationCentre(name);
+      edited(folder, {
+        remoteUser: 'root',
+        mounts: [...homeOnVolume.mounts, `target=${dataFolder()},type=volume`],
+        customizations: {vscode: {settings: {'editor.fontSize': 19}}},
+      });
+      await reopenInContainer(
+        name,
+        300_000,
+        'remote-containers.rebuildContainer',
+      );
+      const fresh = await onlyContainerOf(folder);
+      deepStrictEqual(
+        [
+          kept !== first,
+          keptSettings,
+          keptMarkedAt === markedAt,
+          notices,
+          fresh !== kept,
+          await machineSettingsOf(fresh),
+        ],
+        [
+          true,
+          {'editor.fontSize': 17},
+          true,
+          [],
+          true,
+          {'editor.fontSize': 19},
+        ],
+      );
+    } finally {
+      await closeWindow(name);
+      await removeContainers(folder);
+      await docker('volume', 'rm', '--force', volume).catch(() => undefined);
+    }
+  });
+
+  it('F-0506 AC-16 (c3990-not-a-file-part): a folder where the machine settings file belongs ends the connect with the setup failure dialog, the window stays opening, the container keeps running, and no notification shows', async () => {
+    const volume = 'c3990-blocked';
+    await docker('volume', 'rm', '--force', volume).catch(() => undefined);
+    await docker(
+      'run',
+      '--rm',
+      '-v',
+      `${volume}:/root`,
+      variable('HARNESS_DEVCONTAINER_IMAGE'),
+      'mkdir',
+      '-p',
+      `${dataFolder()}/data/Machine/settings.json`,
+      `${dataFolder()}/data/User/mcp.json`,
+    );
+    const folder = devContainerFolder('c3990-blocked', {
+      name: 'c3990-blocked',
+      remoteUser: 'root',
+      mounts: [`source=${volume},target=/root,type=volume`],
+    });
+    const name = await openFolderWindow(folder);
+    try {
+      await reopenStarted(name);
+      const dialog = await waitForDialog(name, 300_000);
+      const containerId = await onlyContainerOf(folder);
+      deepStrictEqual(
+        {
+          details: dialog.details,
+          buttons: dialog.buttons,
+          indicator: (await statusItem(name, 'status.host')).text,
+          running: await docker(
+            'inspect',
+            '--format',
+            '{{.State.Running}}',
+            containerId,
+          ),
+          notices: await notificationCentre(name),
+          marker: await inContainer(
+            containerId,
+            `test -e '${settingsMarker()}' && echo made || echo none`,
+          ),
+        },
+        {
+          details: S034,
+          buttons: [
+            'Edit devcontainer.json Locally',
+            'More Actions...',
+            'Retry',
+          ],
+          indicator: 'Opening Remote...',
+          running: 'true',
+          notices: [],
+          marker: 'none',
+        },
+      );
+    } finally {
+      await closeWindow(name);
+      await removeContainers(folder);
+      await docker('volume', 'rm', '--force', volume).catch(() => undefined);
+    }
+  });
+});
