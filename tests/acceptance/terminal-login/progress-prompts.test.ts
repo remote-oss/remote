@@ -21,7 +21,7 @@ import {
 } from '../windows/renderer.ts';
 
 /** The question of the platform pick. */
-const PLATFORM_PLACEHOLDER = 'Select the platform of the remote host';
+const PLATFORM_PLACEHOLDER = 'Select the platform of the remote host "harness"';
 
 describe('the platform pick of the terminal mode during a connect (audit #3866, F-2304)', function () {
   this.timeout(300_000);
@@ -37,7 +37,7 @@ describe('the platform pick of the terminal mode during a connect (audit #3866, 
     await closeWindow(name).catch(() => undefined);
     deepStrictEqual(
       [
-        pick.placeholder.includes('platform'),
+        pick.placeholder === PLATFORM_PLACEHOLDER,
         toasts.some(text => text.includes('Initializing VS Code Server')),
       ],
       [true, true],

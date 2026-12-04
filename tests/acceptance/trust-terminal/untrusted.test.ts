@@ -136,6 +136,7 @@ describe('the terminal mode in an untrusted folder (card coverage-82)', function
     }
   });
 
+  // The launch presets the platform, so no platform pick starts the count: it runs from the moment the trust dialog is asked.
   it('F-2304 AC-23, AC-32 (c3866-trust-wait): a trust dialog left open ends the progress about the connect timeout plus 2 seconds after it was asked, with the indicator Disconnected from SSH, and cancelling it leaves the dialog that the connect timed out', async () => {
     appendScript([dismissFailure('c3866-trust-wait')]);
     try {

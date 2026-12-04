@@ -135,6 +135,10 @@ describe('the progress of a connect that a refused forward ends (card coverage-2
       restoreUserSettings(saved);
     }
   });
+});
+
+describe('the progress of a connect that is refused or never answered (audit #3866, F-2304)', function () {
+  this.timeout(180000);
 
   it('F-2304 AC-15 (c3866-escape): Escape at the password prompt fails the connect with the permission dialog and asks for no further password', async () => {
     const saved = readUserSettings();
