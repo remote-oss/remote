@@ -849,6 +849,9 @@ stops it). With no server cached, the supervisor downloads the connect's commit 
 with no progress. `serve`'s setup then finds `servers/<Quality>-<commit>` and logs only `Installing and setting up`,
 `Server setup complete`, `Starting server...` and `Server started`. S045 reads the supervisor's log file:
 
+- **When S045 shows:** at the first `serve`, if the connect's `servers/<Quality>-<commit>` folder is absent, S045 is
+  shown at once, indeterminate, since a download follows whether the supervisor or `serve`'s setup makes it (athena on
+  #4036). With the folder present, S045 is never shown (above).
 - **The file:** `<--cli-data-dir>/agent-host-<quality>.log`, which with our `command-shell` arguments is
   `<server data folder>/cli/agent-host-<quality>.log` (`agent_host_log_file`, `cli/src/state.rs`). Its first line is
   `Agent host supervisor logging to <path>`. It is written at trace level whatever `--log` says
@@ -859,20 +862,20 @@ with no progress. `serve`'s setup then finds `servers/<Quality>-<commit>` and lo
 | Line (`level`) | S045 |
 |---|---|
 | `Using commit <commit> instead of the latest release` (debug), `Resolved server version: … (commit <commit>)` (debug) | — |
-| `Downloading server <commit>` (info), for the connect's commit | shown, indeterminate |
+| `Downloading server <commit>` (info), for the connect's commit | — (already shown, indeterminate) |
 | `Downloading server: <bytes>/<total> (<pct>%)` (trace): the first at 0 % with the total, then one about every 2.1 MB (2.3 % of a 90.7 MB server), the last `<total>/<total> (100%)` | the percentage, from `<bytes>/<total>` |
 | no further line: the unpack and `serve`'s setup follow (about 3 s in the measured run) | stays at 100 % |
 | `serve`'s reply | closed |
 
 - **The read:** read-only, from the connect's own host session, starting at the file's size as it was when the first
   `serve` was sent (earlier connects' lines are ignored), only while that `serve` waits, and bounded by it: the read
-  ends at `serve`'s reply or failure. Only a `Downloading server <commit>` line naming the connect's commit starts
-  S045. A progress line whose total is 0 (`<bytes>/0`, no percentage) keeps S045 indeterminate: a design rule, as
-  every measured line gave a total.
+  ends at `serve`'s reply or failure. Only the progress lines after a `Downloading server <commit>` line naming the
+  connect's commit give S045 its percentage. A progress line whose total is 0 (`<bytes>/0`, no percentage) keeps
+  S045 indeterminate: a design rule, as every measured line gave a total.
 - **When it gives nothing:** a missing or unreadable file, or no matching line before `serve`'s reply, leaves the
-  install without a percentage: S045 is indeterminate if shown at all, and the connect's log says why once. This is
-  a Tool limitation of this CLI (athena's term on #4036: the limit is the CLI's, not the editor's, so it is not an
-  Editor limitation): an in-repo issue naming the covering row, flagged to the user.
+  install without a percentage: S045 stays indeterminate until `serve`'s reply, and the connect's log says why once.
+  This is a Tool limitation of this CLI (athena's term on #4036: the limit is the CLI's, not the editor's, so it is not
+  an Editor limitation): an in-repo issue naming the covering row, flagged to the user.
 - **The `serverlog` table above** still applies when `serve`'s own setup downloads, for example when the supervisor
   has fetched another commit.
 - **Tied to the pinned CLI:** this section holds for `cli-1.140.06829-insider-1` only. When the pin in
