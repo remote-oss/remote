@@ -36,6 +36,13 @@ import {
   type Stub,
 } from './fake-host.ts';
 import {
+  downloadPercents,
+  downloadShape,
+  downloadsBeforeUnpack,
+  failureOf,
+  unpackPercents,
+} from './progress-rows.ts';
+import {
   holdLinkLock,
   installHostHooks,
   lockInTemporaryFolder,
@@ -51,12 +58,11 @@ function downloadersCalled(host: FakeHost): string[] {
     .map(call => call.split(' ')[0] ?? '');
 }
 
-/** The unpack percents a run printed, in order. */
-function unpackPercents(lines: readonly string[]): number[] {
-  return lines.flatMap(line => {
-    const match = /^remote-oss-server-progress unpack (\d+)$/.exec(line);
-    return match?.[1] === undefined ? [] : [Number(match[1])];
-  });
+/** The `.response` files the fetch left in the install folder. */
+function leftoverResponses(host: FakeHost): string[] {
+  return readdirSync(installFolder(host)).filter(file =>
+    file.endsWith('.response'),
+  );
 }
 
 /** The smallest step between consecutive percents, ignoring the closing 100. */
@@ -523,6 +529,69 @@ describe('the POSIX bootstrap script', () => {
               block.cliFacts,
             ]).includes('SECRET123'),
         false,
+      );
+    });
+
+    const PROGRESS_DOWNLOADERS: Array<
+      [string, readonly Stub[], Record<string, string>]
+    > = [
+      ['GNU wget', ['wget'], {}],
+      ['BusyBox wget', ['wget'], {STUB_WGET_HELP: 'BusyBox v1.36'}],
+      ['curl', ['curl'], {}],
+    ];
+    for (const [name, stubs, extra] of PROGRESS_DOWNLOADERS) {
+      it(`#4011 A: a ${name} download reports its progress from 0 to 100`, () => {
+        useHost(stubs);
+        const lines = runScript(host, single('install'), parametersFor(), {
+          environment: {
+            ...extra,
+            STUB_CONTENT_LENGTH: String(statSync(host.archive).size),
+            STUB_FETCH_STEPS: '4',
+          },
+        });
+        const percents = downloadPercents(lines);
+        deepStrictEqual(
+          [
+            ...downloadShape(percents),
+            downloadsBeforeUnpack(lines),
+            leftoverResponses(host),
+          ],
+          [0, 100, true, true, true, true, []],
+        );
+      });
+    }
+
+    it('#4011 A: a download with no Content-Length header reports only 0 and 100', () => {
+      const lines = runScript(host, single('install'), parametersFor(), {
+        environment: {STUB_FETCH_STEPS: '4'},
+      });
+      deepStrictEqual(downloadPercents(lines), [0, 100]);
+    });
+
+    it('#4011 A: the download percents stay five apart on a download that advances under five points a second', function () {
+      this.timeout(60000);
+      const lines = runScript(host, single('install'), parametersFor(), {
+        environment: {
+          STUB_CONTENT_LENGTH: String(statSync(host.archive).size),
+          STUB_FETCH_STEPS: '25',
+        },
+      });
+      deepStrictEqual(downloadShape(downloadPercents(lines)), [
+        0,
+        100,
+        true,
+        true,
+        true,
+      ]);
+    });
+
+    it('#4011 A: a download that answers 404 reports 0 and no 100, and still fails with the fact', () => {
+      const lines = runScript(host, single('install'), parametersFor(), {
+        environment: {STUB_FETCH_ERROR: '  HTTP/1.1 404 Not Found'},
+      });
+      deepStrictEqual(
+        [downloadPercents(lines), ...failureOf(lines), leftoverResponses(host)],
+        [[0], 'ServerDownloadFailed', '404', []],
       );
     });
 
