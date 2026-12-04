@@ -37,18 +37,28 @@ import {
   quickPickOf,
   rowDetails,
   primaryButtonOf,
+  rowHoverText,
+  rowMenuAction,
+  rowMenuActionAfter,
   statusItem,
   waitForDialog,
   waitForQuickPick,
   windowTitle,
 } from '../windows/renderer.ts';
 import {
-  chosen,
   docker,
   idOf,
+  iconReaches,
+  rowsWhen,
   stateOf,
   VIEW,
+  viewed,
 } from '../windows/dev-containers-view.ts';
+import {
+  composeFolder,
+  openedCompose,
+  removeComposeContainers,
+} from '../windows/compose-support.ts';
 import {
   connectedWindow,
   COUNTDOWN,
@@ -184,15 +194,20 @@ interface ShownTexts {
 }
 
 /** Every text in window `name`, and in the local window's Dev Containers view, that the extension could have put there. */
-async function shownTexts(name: string): Promise<ShownTexts> {
+async function shownTexts(name: string, attempts = 1): Promise<ShownTexts> {
   const texts: string[] = [];
   const unread: string[] = [];
   async function read(source: string, reading: () => Promise<string[]>) {
-    try {
-      texts.push(...(await reading()));
-    } catch {
-      unread.push(source);
+    // A window that is still opening or reloading answers a read a moment later.
+    for (let attempt = 1; attempt <= attempts; attempt += 1) {
+      try {
+        texts.push(...(await reading()));
+        return;
+      } catch {
+        await new Promise(resolve => setTimeout(resolve, 3000));
+      }
     }
+    unread.push(source);
   }
   await read('dialog', async () => {
     const dialog = await dialogOf(name);
@@ -258,55 +273,170 @@ async function dismissed(name: string): Promise<void> {
   }
 }
 
-/**
- * Runs each trigger the release builds against a container in `state`, and gives the triggers it ran with the texts
- * (trigger, text) that said what the container's state is.
- */
-async function triggersIn(state: ContainerState): Promise<{
+/** What a run of the triggers against one container tells. */
+interface TriggerOutcome {
   triggers: string[];
   found: string[];
   unread: string[];
+  /** Each trigger of the row: whether it ran, or the row it needs had already left the view. */
+  rowTriggers: Array<[string, 'ran' | 'row gone']>;
+  /** Whether the hover of the container's row held the state's own word at the first read of it. */
+  hoverNamedState: boolean | undefined;
+  /** Whether the row's accessible label, which reads the same tooltip text, named the state at the first read of it. */
+  labelNamedState: boolean | undefined;
+  /** Which branch the stale Stop took: whether the confirmation of F-0902 was asked; none where no stale Stop runs. */
+  staleStopConfirmation: 'asked' | 'not asked' | undefined;
   attachDialogRead: boolean;
-}> {
-  const base = `c70-trig-${state}`;
-  const triggers: string[] = [];
-  const found: string[] = [];
-  const unread: string[] = [];
-  let attachDialogRead = false;
+}
+
+/** The word of the row's hover that names each state: the state as the tooltip words it. */
+const HOVER_WORD: Record<ContainerState, string | undefined> = {
+  exited: 'Exited',
+  paused: 'Paused',
+  removed: undefined,
+};
+
+/**
+ * Runs each trigger the release builds against the container of a folder in `state`, and tells the triggers it ran,
+ * the texts that said what the container's state is, the sources it could not read and the hover of the container's
+ * row. A row trigger whose menu item or command is missing fails the run, unless the container is removed and the row
+ * has left the view (R-59), which is recorded. With `compose`, the folder is a Compose project whose primary service
+ * is the container.
+ */
+async function triggersIn(
+  state: ContainerState,
+  compose = false,
+): Promise<TriggerOutcome> {
+  const base = `c70-trig-${compose ? 'compose-' : ''}${state}`;
+  const outcome: TriggerOutcome = {
+    triggers: [],
+    found: [],
+    unread: [],
+    rowTriggers: [],
+    hoverNamedState: undefined,
+    labelNamedState: undefined,
+    staleStopConfirmation: undefined,
+    attachDialogRead: false,
+  };
+  /** Where the container's row is among the rows with its label: a Compose project draws its folder row under it. */
+  const rowPlace = compose ? {index: 0, count: 2} : undefined;
+  /** Whether the container's row is in the Dev Containers view of window `window` now. */
+  async function rowIsDrawn(window = 'local'): Promise<boolean> {
+    return ((await rowDetails(window, VIEW)) ?? []).some(
+      entry => entry.label === base,
+    );
+  }
+  /** Picks the context menu item `item` of the container's row in window `window`. */
+  function pick(
+    item: string,
+    window = 'local',
+    place = rowPlace,
+  ): Promise<void> {
+    return rowMenuAction(window, VIEW, base, item, place);
+  }
+  /** Runs `action` on the container's row, or records that the row has left the view when the container is removed. */
+  async function onRow(
+    trigger: string,
+    action: () => Promise<void>,
+    window = 'local',
+  ): Promise<void> {
+    if (state === 'removed' && !(await rowIsDrawn(window))) {
+      outcome.rowTriggers.push([trigger, 'row gone']);
+      return;
+    }
+    await action();
+    outcome.rowTriggers.push([trigger, 'ran']);
+  }
   async function scanned(
     trigger: string,
     name: string,
     shownBefore: readonly string[] = [],
   ): Promise<void> {
-    triggers.push(trigger);
+    outcome.triggers.push(trigger);
     if (trigger === 'attach') {
-      attachDialogRead = shownBefore.some(text =>
+      outcome.attachDialogRead = shownBefore.some(text =>
         text.includes(ATTACH_WARNING),
       );
     }
-    const shown = await shownTexts(name);
-    unread.push(...shown.unread.map(source => `${trigger}: ${source}`));
-    for (const text of [...shownBefore, ...shown.texts]) {
+    // A window opened onto the container answers its terminal reads a moment later.
+    const shown = await shownTexts(
+      name,
+      trigger === 'row Open in Container in Current Window' ? 3 : 1,
+    );
+    outcome.unread.push(...shown.unread.map(source => `${trigger}: ${source}`));
+    // The hover is drawn after the mouse rests on the row: until one names the state, an empty read is read again. The
+    // Compose row's hover is not read: a window that the display does not cover draws none in most runs (issue #3979).
+    let hover = '';
+    for (
+      let attempt = 0;
+      attempt < 3 && hover === '' && !compose;
+      attempt += 1
+    ) {
+      hover = (await rowIsDrawn())
+        ? await rowHoverText('local', VIEW, base, rowPlace)
+        : '';
+      if (outcome.hoverNamedState !== undefined) {
+        break;
+      }
+    }
+    const label = (await rowDetails('local', VIEW))?.find(
+      entry => entry.label === base,
+    )?.ariaLabel;
+    if (
+      outcome.labelNamedState === undefined &&
+      label !== undefined &&
+      HOVER_WORD[state] !== undefined
+    ) {
+      outcome.labelNamedState = label.includes(HOVER_WORD[state]);
+    }
+    if (
+      outcome.hoverNamedState === undefined &&
+      hover !== '' &&
+      HOVER_WORD[state] !== undefined
+    ) {
+      outcome.hoverNamedState = hover.includes(HOVER_WORD[state]);
+    }
+    for (const text of [...shownBefore, ...shown.texts, hover]) {
       if (STALE_TEXTS.some(stale => text.includes(stale))) {
-        found.push(`${trigger}: ${text}`);
+        outcome.found.push(`${trigger}: ${text}`);
       }
     }
   }
-  const {name, folder} = await connectedWindow(base);
+  const scene = compose
+    ? await composeScene(base)
+    : await connectedWindow(base);
+  const {name, folder} = scene;
   try {
     await inWindow('local', 'workbench.view.remote');
-    await putIn(folder, state);
-    // The row is still the one the view drew before the container changed: the action is a stale Start or Stop.
-    await chosen(
-      base,
-      state === 'exited' ? 'Start Container' : 'Stop Container',
-    ).catch(() => undefined);
-    await new Promise(resolve => setTimeout(resolve, 2000));
-    await scanned('row action', 'local');
-    await dismissed('local');
-    // The row's other actions, on the row the view drew before the container changed.
+    await rowsWhen('local', rows => rows.some(entry => entry.label === base));
+    if (state === 'exited') {
+      // The stale Stop of 7.E3: the row's menu is opened while the container runs, the container is killed outside, then
+      // Stop is clicked at once, before the view has learnt of it: the confirmation is asked, and it is answered.
+      await onRow('row stale Stop', async () => {
+        const [container = ''] = await devContainersOf(folder);
+        await rowMenuActionAfter('local', VIEW, base, 'Stop Container', () =>
+          docker('kill', container).then(() => undefined),
+        );
+        const asked = await waitForDialog('local', 30_000).then(
+          dialog => dialog,
+          () => undefined,
+        );
+        outcome.staleStopConfirmation =
+          asked === undefined ? 'not asked' : 'asked';
+        if (asked !== undefined) {
+          const stop = asked.buttons.find(label => label !== 'Cancel') ?? '';
+          await answerDialog('local', stop);
+        }
+      });
+      await new Promise(resolve => setTimeout(resolve, 2000));
+      await scanned('row stale Stop', 'local');
+      await dismissed('local');
+    } else {
+      await putIn(folder, state);
+    }
+    // The row's other actions.
     for (const label of ['Show Details', 'Inspect', 'Show Container Log']) {
-      await chosen(base, label).catch(() => undefined);
+      await onRow(`row ${label}`, () => pick(label));
       await new Promise(resolve => setTimeout(resolve, 2000));
       await scanned(`row ${label}`, 'local');
       await dismissed('local');
@@ -329,9 +459,7 @@ async function triggersIn(state: ContainerState): Promise<{
       scanned('new terminal', name, shown),
     );
     await dismissed(name);
-    await inWindow(name, 'remote-containers.showContainerLog').catch(
-      () => undefined,
-    );
+    await inWindow(name, 'remote-containers.showContainerLog');
     await new Promise(resolve => setTimeout(resolve, 2000));
     await scanned('show container log', name);
     await reloadWindow(name);
@@ -358,11 +486,56 @@ async function triggersIn(state: ContainerState): Promise<{
       await dismissed(local);
       await closeWindow(local);
     }
+    // Open in Container from the container's row, in a window opened on the folder: the last, since it may start it.
+    const opener = await openFolderWindow(folder);
+    await putIn(folder, state).catch(() => undefined);
+    await inWindow(opener, 'workbench.view.remote');
+    // The view draws the container as it ran first: its row is used once it shows the state it is in now. A removed
+    // container's row may never come back, so that run waits only for the view to have drawn.
+    await rowsWhen(opener, rows =>
+      state === 'removed'
+        ? rows.length > 0
+        : rows.some(
+            entry => entry.label === base && entry.icon !== 'vm-running',
+          ),
+    ).catch((caught: unknown) => {
+      if (state !== 'removed') {
+        throw caught;
+      }
+      return [];
+    });
+    await onRow(
+      'row Open in Container in Current Window',
+      // A Compose project draws the folder to open as a row of its own under the container's.
+      () =>
+        pick(
+          'Open in Container in Current Window',
+          opener,
+          compose ? {index: 1, count: 2} : undefined,
+        ),
+      opener,
+    );
+    await settledAfter(opener).catch(() => undefined);
+    await scanned('row Open in Container in Current Window', opener);
+    await dismissed(opener);
+    await closeWindow(opener).catch(() => undefined);
   } finally {
     await unpausedAll(folder);
     await removeContainers(folder);
+    if (compose) {
+      await removeComposeContainers();
+    }
   }
-  return {triggers, found, unread, attachDialogRead};
+  return outcome;
+}
+
+/** A Compose project on `base`'s folder, opened in a container window. */
+async function composeScene(
+  base: string,
+): Promise<{name: string; folder: string}> {
+  const folder = composeFolder({name: base, place: 'devcontainer'});
+  const {name} = await openedCompose(folder);
+  return {name, folder};
 }
 
 /**
@@ -1071,7 +1244,6 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
 
   /** The triggers every state of the container is run through, in the order they are run. */
   const TRIGGERS = [
-    'row action',
     'row Show Details',
     'row Inspect',
     'row Show Container Log',
@@ -1084,32 +1256,118 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
     'rebuild in the window',
     'reopen',
     'rebuild',
+    'row Open in Container in Current Window',
+  ];
+
+  /** The triggers that act on the container's row, in the order they are run. */
+  const ROW_TRIGGERS = [
+    'row Show Details',
+    'row Inspect',
+    'row Show Container Log',
+    'row Open in Container in Current Window',
   ];
 
   async function everyTriggerShowsNoStateText(
     state: ContainerState,
+    compose = false,
   ): Promise<void> {
-    deepStrictEqual(await triggersIn(state), {
-      triggers: TRIGGERS,
-      found: [],
-      // A window reloaded onto a paused container has no extension host to ask for its terminals while it fails.
-      unread:
-        state === 'paused'
-          ? ['reload: terminal names', 'reload: terminal buffer']
-          : [],
-      attachDialogRead: true,
-    });
+    const outcome = await triggersIn(state, compose);
+    // The exited run starts with the stale Stop of 7.E3: Stop on a row drawn while the container ran.
+    const stale = state === 'exited' ? ['row stale Stop'] : [];
+    deepStrictEqual(
+      {
+        ...outcome,
+        // A window reloaded onto a paused container has no extension host to ask for its terminals while it fails.
+        unread: outcome.unread.filter(
+          source =>
+            state !== 'paused' ||
+            !['reload: terminal names', 'reload: terminal buffer'].includes(
+              source,
+            ),
+        ),
+        // A removed container's row may already have left the view (R-59): it ran, or it was gone, and is told.
+        rowTriggers: outcome.rowTriggers.map(([trigger, result]) => [
+          trigger,
+          state === 'removed' ? 'ran or row gone' : result,
+        ]),
+      },
+      {
+        triggers: [...stale, ...TRIGGERS],
+        found: [],
+        unread: [],
+        rowTriggers: [...stale, ...ROW_TRIGGERS].map(trigger => [
+          trigger,
+          state === 'removed' ? 'ran or row gone' : 'ran',
+        ]),
+        // Where the row is drawn, its hover names the state: the first hover read says Exited or Paused.
+        // The hover of the single container's rows is the positive control; the Compose row's label names the state too.
+        hoverNamedState:
+          state === 'removed' ? undefined : compose ? undefined : true,
+        labelNamedState: state === 'removed' ? undefined : true,
+        staleStopConfirmation: state === 'exited' ? 'asked' : undefined,
+        attachDialogRead: true,
+      },
+    );
   }
 
-  it('F-0409 AC-14 (c70-no-state-text-exited): the row actions, Attach, Clean Up, fresh discovery, a new terminal, Rebuild Container, Show Container Log, a reload, Reopen and Rebuild and Reopen, each against a exited container, show none of the three container-state texts in a dialog, a notification, a view row, a row’s accessible label or a terminal, and every source was read', async () => {
+  it('F-0409 AC-14 (c70-no-state-text-exited): the row’s actions (the stale Stop, Show Details, Inspect, Show Container Log, Open in Container), Attach, Clean Up, fresh discovery, a new terminal, Rebuild Container, Show Container Log, a reload, Reopen and Rebuild and Reopen, each against an exited container, show none of the three container-state texts in a dialog, a notification, a view row, its drawn hover or a terminal, and every source was read', async () => {
     await everyTriggerShowsNoStateText('exited');
   });
 
-  it('F-0409 AC-14 (c70-no-state-text-paused): the row actions, Attach, Clean Up, fresh discovery, a new terminal, Rebuild Container, Show Container Log, a reload, Reopen and Rebuild and Reopen, each against a paused container, show none of the three container-state texts in a dialog, a notification, a view row, a row’s accessible label or a terminal, and every source was read', async () => {
+  it('F-0409 AC-14 (c70-no-state-text-paused): the row’s actions (the stale Stop, Show Details, Inspect, Show Container Log, Open in Container), Attach, Clean Up, fresh discovery, a new terminal, Rebuild Container, Show Container Log, a reload, Reopen and Rebuild and Reopen, each against a paused container, show none of the three container-state texts in a dialog, a notification, a view row, its drawn hover or a terminal, and every source was read', async () => {
     await everyTriggerShowsNoStateText('paused');
   });
 
-  it('F-0409 AC-14 (c70-no-state-text-removed): the row actions, Attach, Clean Up, fresh discovery, a new terminal, Rebuild Container, Show Container Log, a reload, Reopen and Rebuild and Reopen, each against a removed container, show none of the three container-state texts in a dialog, a notification, a view row, a row’s accessible label or a terminal, and every source was read', async () => {
+  it('F-0409 AC-14 (c70-no-state-text-removed): the row’s actions (the stale Stop, Show Details, Inspect, Show Container Log, Open in Container), Attach, Clean Up, fresh discovery, a new terminal, Rebuild Container, Show Container Log, a reload, Reopen and Rebuild and Reopen, each against a removed container, show none of the three container-state texts in a dialog, a notification, a view row, its drawn hover or a terminal, and every source was read', async () => {
     await everyTriggerShowsNoStateText('removed');
+  });
+
+  it('F-0409 AC-16 (c70-stale-start): Start Container on a row drawn while its container was exited, after the container was started outside, finishes with no dialog and no message, and the row’s icon then matches Docker’s state', async () => {
+    const base = 'c70-stale-start';
+    const {name, folder} = await connectedWindow(base, {
+      shutdownAction: 'none',
+    });
+    try {
+      const [container = ''] = await devContainersOf(folder);
+      await closeWindow(name);
+      await docker('stop', '--time', '1', container);
+      await viewed(base);
+      await iconReaches('local', base, 'vm');
+      // The menu is opened while the container is exited; the container is started outside; then Start is clicked.
+      const offered = await rowMenuActionAfter(
+        'local',
+        VIEW,
+        base,
+        'Start Container',
+        async () => {
+          await docker('start', container);
+        },
+      );
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      await iconReaches('local', base, 'vm-running');
+      deepStrictEqual(
+        {
+          dialog: await dialogOf('local'),
+          notices: [
+            ...(await notifications('local')),
+            ...(await notificationCentre('local')),
+          ],
+          state: await stateOf(container),
+          offeredStart: offered.includes('Start Container'),
+        },
+        {
+          dialog: undefined,
+          notices: [],
+          state: 'running',
+          offeredStart: true,
+        },
+      );
+    } finally {
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0409 AC-14 (c70-no-state-text-compose-paused): the same triggers against a Compose dev container whose primary service is paused show none of the three container-state texts in a dialog, a notification, a view row or a terminal, and the label of its row names the state', async () => {
+    await everyTriggerShowsNoStateText('paused', true);
   });
 });
