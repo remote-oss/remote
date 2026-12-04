@@ -1003,18 +1003,61 @@ describe("the assembled ports' window port", () => {
     );
   });
 
-  it('F-2104 7.E1: with no range and no free random port there is no port', async () => {
+  it('#3945: with no range the window port is the system’s own, which no probe by connecting is asked about', async () => {
+    const prober = new FakeProber({});
+    const {surfaces, machine, recorded} = assemblyInputs({}, {prober});
+    const choice = await wiringPortsOf(
+      surfaces,
+      {...machine, freeSocksPort: () => Promise.resolve(43210)},
+      loggerOf(recorded),
+    ).tunnel.chooseLocalPort();
+    deepStrictEqual([choice, prober.probed], [{port: 43210}, []]);
+  });
+
+  it('#3945: with no range, a system port that this connect already failed to listen on is never chosen again: another is asked for, and five of the same give no port', async () => {
+    const {surfaces, machine, recorded} = assemblyInputs();
+    const given = [43210, 43211];
+    const ports = wiringPortsOf(
+      surfaces,
+      {
+        ...machine,
+        freeSocksPort: () => Promise.resolve(given.shift() ?? 43211),
+      },
+      loggerOf(recorded),
+    );
+    const another = await ports.tunnel.chooseLocalPort(new Set([43210]));
+    const none = await ports.tunnel.chooseLocalPort(new Set([43211]));
+    deepStrictEqual([another, none], [{port: 43211}, {noPort: true}]);
+  });
+
+  it('F-2104 7.E1: with no range and no port to be had from the system there is no port', async () => {
+    const {surfaces, machine, recorded} = assemblyInputs();
+    deepStrictEqual(
+      await wiringPortsOf(
+        surfaces,
+        {
+          ...machine,
+          freeSocksPort: () => Promise.reject(new Error('listen EACCES')),
+        },
+        loggerOf(recorded),
+      ).tunnel.chooseLocalPort(),
+      {noPort: true},
+    );
+  });
+
+  it('#3945: with a range a port is still found by connecting, and one of the skipped is taken as busy: the range keeps BR-7’s search', async () => {
+    const prober = new FakeProber({40000: 'refused', 40001: 'refused'});
     const {surfaces, machine, recorded} = assemblyInputs(
-      {},
-      {prober: new FakeProber({})},
+      {'remote.SSH.preferredLocalPortRange': '40000-40001'},
+      {prober},
     );
     deepStrictEqual(
       await wiringPortsOf(
         surfaces,
         machine,
         loggerOf(recorded),
-      ).tunnel.chooseLocalPort(),
-      {noPort: true},
+      ).tunnel.chooseLocalPort(new Set([40000])),
+      {port: 40001},
     );
   });
 
@@ -1038,7 +1081,7 @@ describe("the assembled ports' window port", () => {
     );
   });
 
-  it('F-2104 BR-6: no range searches any port, and logs nothing about the setting', async () => {
+  it('F-2104 BR-6: no range logs nothing about the setting', async () => {
     const prober = new FakeProber({});
     const {surfaces, machine, recorded} = assemblyInputs({}, {prober});
     await wiringPortsOf(

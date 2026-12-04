@@ -215,7 +215,7 @@ export interface ConnectMachine {
   spawner: ProcessSpawner;
   /** The window's client of the helpers, with the extension's waits. */
   helpers: ConnectionClientEnvironment['helper'];
-  /** A free loopback port for a helper's SOCKS forward; bound and released. */
+  /** A free loopback port, the system's own: bound on the loopback with port 0 and released. The helper's SOCKS forward takes one, and so does a window with no preferred port range. */
   freeSocksPort: () => Promise<number>;
   /** The extension's bundled helper script and askpass program, and the runtime that runs them. */
   bundles: {helperScript: string; askpassProgram: string; runtime: string};
@@ -276,11 +276,21 @@ export function skipping(
   };
 }
 
-/** The window's local port: the first free one in the preferred range, else any free one; or why there is none. */
+/** How many times the system's own port may be one this connect already failed to listen on before there is none. */
+const SYSTEM_PORT_TRIES = 5;
+
+/**
+ * The window's local port. With a preferred range, the first free one in it, found by connecting (a port that refuses the
+ * connection is free; the search never binds one). With none, the system's own: a port bound on the loopback with port 0
+ * and released, which the system never gives from a range it reserves (a random port of 49152-65535 can fall in a range
+ * Windows excludes, where a connect is refused and a bind fails with EACCES). Never one of `skipped`; or why there is none.
+ */
 async function chooseLocalPort(
   prober: PortProber,
   settingValue: unknown,
   logger: Logger,
+  systemPort: () => Promise<number>,
+  skipped: ReadonlySet<number>,
 ): Promise<PortChoice> {
   const parsed = parseRange(settingValue);
   if ('none' in parsed && parsed.reason !== 'empty') {
@@ -288,12 +298,20 @@ async function chooseLocalPort(
       `remote.SSH.preferredLocalPortRange is ignored: ${parsed.reason}`,
     );
   }
-  const range = 'range' in parsed ? parsed.range : undefined;
-  const found = await findFreePort(prober, range);
-  if ('port' in found) {
-    return {port: found.port};
+  if ('range' in parsed) {
+    const found = await findFreePort(skipping(prober, skipped), parsed.range);
+    return 'port' in found ? {port: found.port} : {busyRange: parsed.range};
   }
-  return range === undefined ? {noPort: true} : {busyRange: range};
+  for (let tries = 0; tries < SYSTEM_PORT_TRIES; tries++) {
+    const port = await systemPort().catch(() => undefined);
+    if (port === undefined) {
+      break;
+    }
+    if (!skipped.has(port)) {
+      return {port};
+    }
+  }
+  return {noPort: true};
 }
 
 /** The download override's policy of Remote - SSH in `policies`; a table without one is a defect. */
@@ -322,16 +340,18 @@ export function wiringPortsOf(
     revealLoginTerminals: () => switchOf(settings, 'showLoginTerminal'),
   };
   /**
-   * A loopback port for the window, the tunnel's or the CLI bridge's, in the preferred range when one is free, never one
-   * of `skipped`: the ports this connect already failed to listen on, which the search takes as busy without probing.
+   * A loopback port for the window, the tunnel's or the CLI bridge's, in the preferred range when one is set and free, else the
+   * system's own, never one of `skipped`: the ports this connect already failed to listen on.
    */
   function chooseWindowPort(
     skipped: ReadonlySet<number> = new Set(),
   ): Promise<PortChoice> {
     return chooseLocalPort(
-      skipping(machine.prober, skipped),
+      machine.prober,
       valueOf(settings, 'preferredLocalPortRange'),
       logger,
+      machine.freeSocksPort,
+      skipped,
     );
   }
   const processEnvironment = definedEnvironment(machine.processEnvironment);
