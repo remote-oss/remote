@@ -126,6 +126,12 @@ const ROW_ACTION_ENTRIES = [
   ['openFolderInContainerInCurrentWindow', 'inline@1', 'openFolder', false],
   ['openFolderInContainerInNewWindow', 'inline@2', 'openFolder', false],
   ['removeContainer', 'inline@3', 'remove', false],
+  ['attachToContainerInCurrentWindow', '1_container@1', 'attach', false],
+  ['attachToContainerInCurrentWindow', 'inline@1', 'attach', false],
+  ['attachToContainerInNewWindow', '1_container@2', 'attach', false],
+  ['attachToContainerInNewWindow', 'inline@2', 'attach', false],
+  ['removeRecentFolder', '1_folder@3', 'removeFolder', false],
+  ['removeRecentFolder', 'inline@3', 'removeFolder', false],
 ].map(([command, group, token, later]) => ({
   command: `remote-containers.${String(command)}`,
   group: String(group),
@@ -1471,7 +1477,7 @@ describe('the manifest', () => {
         clauses.every(clause => clause.endsWith(` && ${STANDING_DOWN}`)),
         JSON.stringify(VIEW_PARTS.views).includes('standingDown'),
       ],
-      [28, true, false],
+      [35, true, false],
     );
   });
 
@@ -1552,7 +1558,7 @@ describe('the manifest', () => {
     );
   });
 
-  it('F-0903 3.3: the Details view is in the remote container with the reference group, clause and remote names and no stand-down clause, its Refresh is out of the palette, and the toolbar has Rebuild then Refresh with the stand-down clause', () => {
+  it('F-0903 3.3: the Details view is in the remote container with the reference group, clause and remote names and no stand-down clause, its Refresh is out of the palette, and the toolbar has Rebuild, Refresh and Attach in New Window with the stand-down clause', () => {
     deepStrictEqual(
       [
         views.detailsContainers,
@@ -1582,6 +1588,11 @@ describe('the manifest', () => {
           {
             command: 'remote-containers.explorerDetailsRefresh',
             group: 'navigation@4',
+            when: DETAILS_TITLE_WHEN,
+          },
+          {
+            command: 'remote-containers.attachToContainerInNewWindow',
+            group: 'navigation@5',
             when: DETAILS_TITLE_WHEN,
           },
         ],
@@ -1835,6 +1846,12 @@ describe('the manifest', () => {
           kind: 'contextKeys',
           spec: 'F-1406',
           date: '2026-10-14',
+        },
+        {
+          id: 'remote.serverDownloadRedirectHosts',
+          kind: 'settings',
+          spec: 'F-1406',
+          date: '2026-12-03',
         },
       ],
       settingPairs: [

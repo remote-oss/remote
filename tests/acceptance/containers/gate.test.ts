@@ -441,7 +441,11 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
         const recorded = recordedCalls(calls);
         connectedWith.push([
           (await windowState(name)).remoteName ?? '',
-          recorded.some(call => call.startsWith('version')),
+          // Both checks went through the wrapper: the client and structured version queries of the first, the plain version
+          // query of the second.
+          ['--version', 'version --format {{json .}}', 'version'].every(call =>
+            recorded.includes(call),
+          ),
           recorded.some(call => call.startsWith('run ')),
           (await dialogOf(name))?.message,
         ]);

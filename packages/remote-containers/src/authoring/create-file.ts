@@ -5,6 +5,7 @@
  */
 
 import path from 'node:path';
+import {hostPathOfFolder} from '../host-path.ts';
 import type {Logger} from 'lib-log';
 import type {Translate} from '../surfaces/engine-dialogs.ts';
 import type {NotificationVariant} from '../open/reopen-notification.ts';
@@ -101,7 +102,9 @@ export async function addConfiguration(
   if (outcome.kind === 'written') {
     const written = outcome.files.find(file => CONFIGURATION_PATH.test(file));
     if (written !== undefined) {
-      await ports.openPreview(path.join(outcome.target, written));
+      await ports.openPreview(
+        hostPathOfFolder(outcome.target).join(outcome.target, written),
+      );
     }
     ports.offerReopen(outcome.place === 'userData' ? 'userData' : 'folder');
   }
