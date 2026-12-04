@@ -10,7 +10,8 @@ import {
   isDevContainer,
   localFolderOf,
 } from '../lifecycle/labels.ts';
-import {hostPathOf} from '../host-path.ts';
+import {type FolderHistory, listedFoldersOf} from '../attach/folder-history.ts';
+import {hostPathOf, POSIX_PATHS} from '../host-path.ts';
 import {filled} from '../surfaces/filled.ts';
 import type {Translate} from '../surfaces/engine-dialogs.ts';
 import type {ListedContainer} from './listed-containers.ts';
@@ -33,6 +34,10 @@ export interface TargetRow {
   id: string;
   /** The container a folder row belongs to; none for a container row, whose id it is. */
   containerId?: string;
+  /** The name of the container of a folder row recorded in the folder history; none for any other row. */
+  containerName?: string;
+  /** The image and the Docker state of the container of a recorded folder row, which opening the folder attaches to. */
+  container?: {image: string; state: string};
   label: string;
   description: string;
   tooltip: string;
@@ -74,6 +79,8 @@ export interface TargetsInput {
       | {containerId: string; hostPath: string; remoteWorkspaceFolder: string}
       | undefined;
   };
+  /** The folders opened in attached containers, by container name. */
+  folderHistory: FolderHistory;
   /** The ids of the dev containers whose configuration exists on the host. */
   withConfiguration: ReadonlySet<string>;
   /** The time the tree is built, in epoch milliseconds. */
@@ -210,6 +217,42 @@ function folderRowOf(
   };
 }
 
+/**
+ * The rows of the folders recorded for an attached container with two or more: the active one has the active icon and
+ * only the actions of a folder that is open, the recent ones open in a window and are removed from the history
+ * without asking. The folders are the container's own, so their names are split
+ * at slashes.
+ */
+function attachedFolderRowsOf(
+  container: ListedContainer,
+  folders: readonly string[],
+  input: TargetsInput,
+): TargetRow[] {
+  const own = input.window.connection?.containerId === container.id;
+  const active = input.folderHistory[container.name]?.active;
+  return folders.map(folder => {
+    const label = POSIX_PATHS.nameOf(folder);
+    const isActive = own && folder === active;
+    return {
+      id: `${container.id}/folder/${folder}`,
+      containerId: container.id,
+      containerName: container.name,
+      container: {image: container.image, state: container.state},
+      label,
+      description: folder,
+      tooltip: isActive
+        ? filled(input.translate, EXPLORER_TEMPLATES.S022, [label])
+        : label,
+      icon: isActive ? 'folderActive' : 'folder',
+      viewItem: (isActive
+        ? ['folder', 'own', 'activeFolder']
+        : ['folder', 'openFolder', 'removeFolder']
+      ).join(' '),
+      children: [],
+    };
+  });
+}
+
 /** The row of one container. */
 function rowOf(container: ListedContainer, input: TargetsInput): TargetRow {
   const {labels, id: containerId, name, image, state} = container;
@@ -228,6 +271,13 @@ function rowOf(container: ListedContainer, input: TargetsInput): TargetRow {
       ? workspaceFolderOf(container)
       : undefined;
   const compose = devContainer && isComposeContainer(labels);
+  const attachedFolders = devContainer
+    ? []
+    : listedFoldersOf(input.folderHistory, name);
+  const folderRows =
+    attachedFolders.length > 1
+      ? attachedFolderRowsOf(container, attachedFolders, input)
+      : [];
   const tokens = [
     'container',
     devContainer ? 'dev' : 'other',
@@ -237,6 +287,7 @@ function rowOf(container: ListedContainer, input: TargetsInput): TargetRow {
       ? ['activeFolder']
       : []),
     ...(configured ? ['configuration'] : []),
+    ...(devContainer ? [] : ['attach']),
     ...actionTokensOf(state, own, configured && !compose),
   ];
   return {
@@ -248,9 +299,20 @@ function rowOf(container: ListedContainer, input: TargetsInput): TargetRow {
     viewItem: tokens.join(' '),
     children:
       workspace === undefined
-        ? []
+        ? folderRows
         : [folderRowOf(container, workspace, input, configured)],
   };
+}
+
+/** Whether the row of `container` is in the group of dev containers: one with a configuration, or an attached one that has opened a folder. */
+function inDevContainers(
+  container: ListedContainer,
+  input: TargetsInput,
+): boolean {
+  return (
+    isDevContainer(container.labels) ||
+    listedFoldersOf(input.folderHistory, container.name).length > 0
+  );
 }
 
 /** The rows of `containers` in order: by label, then the most recently created first. */
@@ -291,7 +353,7 @@ export function targetsTreeOf(input: TargetsInput): TargetsTree {
       id: 'devContainers',
       label: translate(EXPLORER_TEMPLATES.viewName),
       rows: sortedRows(
-        containers.filter(container => isDevContainer(container.labels)),
+        containers.filter(container => inDevContainers(container, input)),
         input,
       ),
     },
@@ -299,7 +361,7 @@ export function targetsTreeOf(input: TargetsInput): TargetsTree {
       id: 'otherContainers',
       label: translate(EXPLORER_TEMPLATES.S267),
       rows: sortedRows(
-        containers.filter(container => !isDevContainer(container.labels)),
+        containers.filter(container => !inDevContainers(container, input)),
         input,
       ),
     },
@@ -308,4 +370,35 @@ export function targetsTreeOf(input: TargetsInput): TargetsTree {
     welcome: undefined,
     groups: groups.filter(group => group.rows.length > 0),
   };
+}
+
+/** A folder of the history as a command was given it: the folder, and the container it was opened in. */
+export interface RecordedFolder {
+  folder: string;
+  containerName: string;
+  containerId: string;
+  image: string;
+  state: string;
+}
+
+/** The recorded folder a command was given a row of; none for any other argument. */
+export function recordedFolderOf(
+  argument: unknown,
+): RecordedFolder | undefined {
+  const entry = argument as Partial<TargetRow> | undefined;
+  return typeof entry?.containerName === 'string' &&
+    typeof entry.containerId === 'string' &&
+    typeof entry.container?.image === 'string' &&
+    typeof entry.container.state === 'string' &&
+    typeof entry.description === 'string' &&
+    typeof entry.viewItem === 'string' &&
+    entry.viewItem.split(' ').includes('folder')
+    ? {
+        folder: entry.description,
+        containerName: entry.containerName,
+        containerId: entry.containerId,
+        image: entry.container.image,
+        state: entry.container.state,
+      }
+    : undefined;
 }

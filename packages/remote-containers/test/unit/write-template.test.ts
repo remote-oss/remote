@@ -23,6 +23,8 @@ const REQUEST: WriteRequest = {
 class Scene {
   /** The files of the target, by absolute path. */
   target = new Map<string, string>();
+  /** The folder the template is written to. */
+  targetFolder = TARGET;
   /** The folders of the target that exist. */
   folders = new Set<string>([TARGET]);
   /** What the CLI gives and the files it leaves in the scratch folder. */
@@ -134,6 +136,7 @@ class Scene {
     return writeTemplate(
       {
         ...REQUEST,
+        targetFolder: this.targetFolder,
         ...(adjust === undefined ? {} : {adjust}),
         ...(displayPath === undefined ? {} : {displayPath}),
       },
@@ -189,6 +192,37 @@ describe('the write of a template (card containers-78)', () => {
             omitPaths: [],
           },
         ],
+      ],
+    );
+  });
+
+  it('F-0801 AC-4: a Windows folder is written with the separators of its own form, folders first, whatever the host running the write', async () => {
+    const scene = new Scene();
+    scene.targetFolder = 'C:\\work\\ws';
+    scene.folders = new Set([scene.targetFolder]);
+    scene.leaves('.devcontainer/devcontainer.json');
+    const outcome = await scene.execute();
+    deepStrictEqual(
+      [outcome.kind, [...scene.target.keys()], [...scene.folders]],
+      [
+        'written',
+        ['C:\\work\\ws\\.devcontainer\\devcontainer.json'],
+        ['C:\\work\\ws', 'C:\\work\\ws\\.devcontainer'],
+      ],
+    );
+  });
+
+  it('F-0801 AC-4: a folder of a container is written with slashes, so that the files go where the folder is', async () => {
+    const scene = new Scene();
+    scene.targetFolder = '/workspaces/Hello-World';
+    scene.folders = new Set([scene.targetFolder]);
+    scene.leaves('.devcontainer/devcontainer.json');
+    await scene.execute();
+    deepStrictEqual(
+      [[...scene.target.keys()], [...scene.folders]],
+      [
+        ['/workspaces/Hello-World/.devcontainer/devcontainer.json'],
+        ['/workspaces/Hello-World', '/workspaces/Hello-World/.devcontainer'],
       ],
     );
   });

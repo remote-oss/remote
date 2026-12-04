@@ -164,6 +164,21 @@ export async function registerContainerResolver(
     ...connector,
     connect: input => {
       const {payload} = input.target as ContainerTarget;
+      if (volumeTargetOf(payload)?.inspectVolume === true) {
+        label?.dispose();
+        label = registerAuthorityLabel(
+          host.labels,
+          {
+            family: 'dev-container',
+            rawHostString: input.rawHostString,
+            target: input.target,
+          },
+          workspaceSuffixOf(
+            {name: undefined, context: undefined, explored: true},
+            translate,
+          ),
+        );
+      }
       return 'malformed' in attachedTargetOf(payload) && !podShaped(payload)
         ? connector.connect(input)
         : Promise.resolve(malformedAuthority());

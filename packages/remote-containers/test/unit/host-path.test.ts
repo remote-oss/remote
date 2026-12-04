@@ -68,6 +68,8 @@ describe("a host's paths", () => {
         ]),
         WINDOWS_PATHS.resolve('c:\\w\\p', 'tools/dk.exe'),
         POSIX_PATHS.resolve('/w/p', 'tools/../dk'),
+        [WINDOWS_PATHS.dirname('C:\\w\\p\\f'), WINDOWS_PATHS.dirname('C:\\')],
+        [POSIX_PATHS.dirname('/w/p/f'), POSIX_PATHS.dirname('/')],
       ],
       [
         [
@@ -84,6 +86,8 @@ describe("a host's paths", () => {
         ],
         'c:\\w\\p\\tools\\dk.exe',
         '/w/p/dk',
+        ['C:\\w\\p', 'C:\\'],
+        ['/w/p', '/'],
       ],
     );
   });
@@ -104,6 +108,17 @@ describe("a host's paths", () => {
         [WINDOWS_PATHS, POSIX_PATHS, POSIX_PATHS],
         [WINDOWS_PATHS, WINDOWS_PATHS, WINDOWS_PATHS, POSIX_PATHS, POSIX_PATHS],
       ],
+    );
+  });
+
+  it('F-0801 AC-4 (c3709-dirname-posix): a POSIX host takes a backslash for a letter of a name, and a Windows host for a separator', () => {
+    deepStrictEqual(
+      [
+        POSIX_PATHS.dirname('/w/a\\b'),
+        WINDOWS_PATHS.dirname('/w/a\\b'),
+        POSIX_PATHS.dirname('/'),
+      ],
+      ['/w', '/w/a', '/'],
     );
   });
 });

@@ -214,7 +214,7 @@ def workspace_of(case_id):
     return f"{WS_BASE}/{case_id}"
 
 
-# a run value is upper-case letters, digits and _ from a letter on: K1's ${PORT_F3} too (the dirty side, 2026-10-20)
+# a run value is upper-case letters, digits and _ from a letter on: K1's ${PORT_F3} too
 PLACEHOLDER = re.compile(r"\$\{([A-Z][A-Z0-9_]*|bind\.[a-z][a-z0-9_]*)\}")
 
 
@@ -367,8 +367,11 @@ def topology(profile):
         if st.get("fixture"):
             raise NotProvisionable("an sshtarget environment names no catalogue fixture: its per-run target is a "
                                    "`variant` (kit #170), or none for the recording host's own SSH host")
-        if st.get("variant"):   # the plugin's images do not cross: never a pass, never a fail (kit #170 (b))
-            raise NotProvisionable("a per-run SSH target (sshtarget variant) is not provisionable by this runner")
+        # the runner builds the plugin's images from their definitions (remote-oss/remote#3785), except a `preinstalled`
+        # one, which a connect from the build under test makes before the batch: not yet here, so never a pass
+        if "preinstalled" in str(st.get("variant") or "").split("+"):
+            raise NotProvisionable("a preinstalled SSH target is made by the build under test before the batch, which "
+                                   "this runner does not do yet (remote-oss/remote#3792)")
         return ed, None
     if kinds != ["editor", "engine"] or len(links) != 1:
         raise NotProvisionable(f"topology not provisionable yet: environments {kinds}, links "

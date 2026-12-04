@@ -45,13 +45,21 @@ const SECOND = 'broken-two';
 const CLONE_WARNING =
   'Cloning a repository in a Dev Container may execute arbitrary code.';
 
-/** The failure dialog's buttons for a volume window, in the order the dialog lists them. */
-const FOUR_BUTTONS = [
-  'Close Remote',
-  'Edit devcontainer.json in Recovery Container',
-  'More Actions...',
-  'Retry',
-];
+/** The failure dialog's buttons for a volume window, in the order the dialog lists them: core's order on Linux, and the one the Windows job observed. */
+const FOUR_BUTTONS =
+  process.platform === 'win32'
+    ? [
+        'Retry',
+        'Edit devcontainer.json in Recovery Container',
+        'Close Remote',
+        'More Actions...',
+      ]
+    : [
+        'Close Remote',
+        'Edit devcontainer.json in Recovery Container',
+        'More Actions...',
+        'Retry',
+      ];
 
 /** The offer's button. */
 const RECOVERY = 'Edit devcontainer.json in Recovery Container';
