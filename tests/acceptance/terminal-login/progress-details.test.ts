@@ -98,7 +98,12 @@ describe('"details" while ssh waits for a host-key answer (card #2654)', functio
       'ssh’s question in the login terminal',
       async () => (await terminalText(name).catch(() => '')).includes(QUESTION),
       90_000,
-    );
+    ).catch(async (caught: unknown) => {
+      throw new Error(
+        `${String(caught)}; the login terminal held ${JSON.stringify(await terminalText(name).catch(() => 'unreadable'))}`,
+        {cause: caught},
+      );
+    });
     await clickToastLink(name, PROGRESS, 'details');
     const revealed = {
       panel: await panelShown(name),
