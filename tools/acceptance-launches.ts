@@ -1788,6 +1788,18 @@ export function launchesOf(root: string): Launch[] {
     },
     {
       ...CONTAINERS_LAUNCH,
+      label: 'containers-single',
+      suite: 'containers-single',
+      withExtensions: [
+        'remote-oss.remote-containers',
+        'remote-oss.remote-explorer',
+      ],
+      // The SSH companion is a stand-in carrying Remote - SSH's id but contributing no remoteHelp, so this extension is
+      // the only contributor: the section's rows open its own links directly, as in a dev-container window (AC-15).
+      codeStandIns: ['remote-oss.remote-ssh'],
+    },
+    {
+      ...CONTAINERS_LAUNCH,
       label: 'containers-ports',
       suite: 'containers-ports',
       registry: true,

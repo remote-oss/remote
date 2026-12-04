@@ -201,6 +201,7 @@ const CONTAINERS_LAUNCHES = [
   'containers-volume-trust',
   'containers-config',
   'containers-explorer',
+  'containers-single',
   'containers-ports',
   'containers-features',
   'containers-shutdown',
@@ -650,6 +651,12 @@ describe('the launches of the VSCodium run', () => {
           undefined,
         ],
         [
+          'containers-single',
+          ['remote-oss.remote-containers', 'remote-oss.remote-explorer'],
+          true,
+          undefined,
+        ],
+        [
           'containers-ports',
           ['remote-oss.remote-containers'],
           true,
@@ -860,6 +867,13 @@ describe('the launches of the VSCodium run', () => {
           undefined,
         ],
         [
+          'containers-single',
+          'containers-single',
+          shared,
+          undefined,
+          undefined,
+        ],
+        [
           'containers-ports',
           'containers-ports',
           shared,
@@ -989,7 +1003,7 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
-  it('tooling-121: the explorer-stand-in launch carries the code stand-in of Remote - SSH, names the mode file in the run, and draws core’s dialogs in the window; no other launch has a code stand-in', () => {
+  it('tooling-121: the explorer-stand-in launch carries the code stand-in of Remote - SSH, names the mode file in the run, and draws core’s dialogs in the window; containers-single is the only other launch with a code stand-in', () => {
     const launch = launchesOf(REPOSITORY_ROOT).find(
       each => each.label === 'explorer-stand-in',
     );
@@ -1008,7 +1022,7 @@ describe('the launches of the VSCodium run', () => {
         ['remote-oss.remote-ssh'],
         '<run>/stand-in-mode.json',
         'custom',
-        ['explorer-stand-in'],
+        ['explorer-stand-in', 'containers-single'],
       ],
     );
   });
