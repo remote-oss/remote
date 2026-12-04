@@ -202,7 +202,7 @@ take_start_lock_or_finish() {
 }
 lock_release() {
   [ -n "${LOCK_HELD:-}" ] || return 0
-  kill "$FETCH_PID" 2>/dev/null
+  [ -z "${FETCH_PID:-}" ] || kill "$FETCH_PID" 2>/dev/null
   if [ "$(lock_method)" = flock ]; then
     exec 9>&-
   else
@@ -251,6 +251,7 @@ fetch_archive() {
     done
   fi
   wait "$FETCH_PID" || FETCH_STATUS=$?
+  FETCH_PID=
   FETCH_ERROR=$(cat "$2.response" 2>/dev/null)
   rm -f "$2.response"
   if [ "$FETCH_STATUS" = 0 ] && [ -n "${FETCH_PROGRESS:-}" ]; then

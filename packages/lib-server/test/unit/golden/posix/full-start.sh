@@ -202,7 +202,7 @@ take_start_lock_or_finish() {
 }
 lock_release() {
   [ -n "${LOCK_HELD:-}" ] || return 0
-  kill "$FETCH_PID" 2>/dev/null
+  [ -z "${FETCH_PID:-}" ] || kill "$FETCH_PID" 2>/dev/null
   if [ "$(lock_method)" = flock ]; then
     exec 9>&-
   else

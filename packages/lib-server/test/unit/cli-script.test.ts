@@ -4,6 +4,7 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -12,6 +13,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import {NOISE_LINES} from 'lib-host/testing/noise';
 import {
@@ -20,6 +22,7 @@ import {
   scriptFor,
   type ScriptParameters,
 } from '../../src/index.ts';
+import {POSIX_FUNCTIONS} from '../../src/scripts/posix-functions.ts';
 import {
   blockOf,
   fakeHost,
@@ -730,6 +733,36 @@ describe('the CLI steps of the bootstrap script (card cli-03b, contracts V7a)', 
           existsSync(path.join(dataFolder(host), 'cli-bin')),
         ],
         ['ServerDownloadFailed', false],
+      );
+    });
+
+    /** What `sh` prints after it runs `fetch_archive` over the script's own functions, with a stub `wget` that ends `status`. */
+    function fetchLeftovers(status: number): string {
+      const folder = mkdtempSync(path.join(os.tmpdir(), 'fetch-pid-'));
+      const stub = path.join(folder, 'wget');
+      writeFileSync(stub, `#!/bin/sh\nexit ${String(status)}\n`);
+      chmodSync(stub, 0o755);
+      const text = [
+        ...POSIX_FUNCTIONS.common,
+        ...POSIX_FUNCTIONS.busybox,
+        ...POSIX_FUNCTIONS.fetch,
+        `PATH='${folder}:$PATH'`,
+        'DOWNLOAD_SECONDS=30',
+        'USE_CONFIGURATION_FILES=no',
+        'FETCH_PROGRESS=',
+        `fetch_archive 'https://example.invalid/cli.tar.gz' '${path.join(folder, 'out.tar.gz')}'; rc=$?`,
+        'echo "rc=$rc"',
+        'echo "pid=[${FETCH_PID:-}]"',
+      ].join('\n');
+      return spawnSync('/bin/sh', ['-c', text], {
+        encoding: 'utf8',
+      }).stdout.trim();
+    }
+
+    it('#4012, proteus on #4097: fetch_archive leaves no fetch pid behind, a good download and a failed one alike', () => {
+      deepStrictEqual(
+        [fetchLeftovers(0), fetchLeftovers(1)],
+        ['rc=0\npid=[]', 'rc=1\npid=[]'],
       );
     });
 
