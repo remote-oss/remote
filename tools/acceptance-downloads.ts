@@ -166,6 +166,26 @@ const SLOW_TICK_MILLISECONDS = 100;
 /** The path that closes every connection `hang` holds. */
 export const DROP_HUNG_PATH = '/control/drop-hung';
 
+/**
+ * What `/cli/` answers: the run's archive (`run`), an empty 404 as a platform with no CLI build gets (`missing`), or an
+ * archive whose executable is no program (`broken`). A request to `/control/cli/<mode>` sets it for the requests after it,
+ * from a host-case launch's setup; `run` is the mode of a host that starts, and a case that sets another puts `run` back.
+ */
+type CliMode = 'run' | 'missing' | 'broken';
+
+/** The prefix of the control path that sets the `/cli/` mode. */
+export const CLI_MODE_PATH = '/control/cli/';
+
+/** The mode a request to `path` sets, or none for any other path. */
+function cliModeOf(path: string): CliMode | undefined {
+  const mode = path.startsWith(CLI_MODE_PATH)
+    ? path.slice(CLI_MODE_PATH.length)
+    : undefined;
+  return mode === 'run' || mode === 'missing' || mode === 'broken'
+    ? mode
+    : undefined;
+}
+
 /** The file name of the server archive for a platform (`alpine-x64`, `linux-x64`, …). */
 export function serverArchiveName(
   platform: string,
@@ -579,6 +599,8 @@ export interface DownloadHostOptions {
   earlierArchiveFiles?: Readonly<Record<string, string>>;
   /** The editor CLI's archives by platform, served under `/cli/<platform>/`; none when no launch asks or none is pinned. */
   cliArchiveFiles?: Readonly<Record<string, string>>;
+  /** The archive `/cli/` serves while its mode is `broken`: one executable that is no program; none when no launch asks for it. */
+  brokenCliArchiveFile?: string;
   defaultPlatform: string;
   certificateFile: string;
   keyFile: string;
@@ -823,12 +845,14 @@ function answer(
     | 'archiveFiles'
     | 'earlierArchiveFiles'
     | 'cliArchiveFiles'
+    | 'brokenCliArchiveFile'
     | 'defaultPlatform'
     | 'templatesFolder'
     | 'controlFolder'
     | 'featuresFolder'
   >,
   held: Set<Socket>,
+  cliMode: CliMode,
 ): void {
   switch (String(request.url).split('/')[1]) {
     case 'templates':
@@ -872,7 +896,11 @@ function answer(
       answerArchive(
         request,
         response,
-        namedArchiveOf(String(request.url), options.cliArchiveFiles),
+        cliMode === 'broken'
+          ? options.brokenCliArchiveFile
+          : cliMode === 'missing'
+            ? undefined
+            : namedArchiveOf(String(request.url), options.cliArchiveFiles),
         held,
       );
       return;
@@ -1037,8 +1065,16 @@ export async function startDownloadHost(
   options: DownloadHostOptions,
 ): Promise<DownloadHost> {
   const held = new Set<Socket>();
+  let cliMode: CliMode = 'run';
   function handle(request: IncomingMessage, response: ServerResponse): void {
     logRequest(options.logFile, request);
+    const setMode = cliModeOf(String(request.url));
+    if (setMode !== undefined) {
+      cliMode = setMode;
+      response.writeHead(204);
+      response.end();
+      return;
+    }
     if (request.url === DROP_HUNG_PATH) {
       for (const socket of held) {
         socket.destroy();
@@ -1048,7 +1084,7 @@ export async function startDownloadHost(
       response.end();
       return;
     }
-    answer(request, response, options, held);
+    answer(request, response, options, held, cliMode);
   }
   const secureOptions = {
     cert: readFileSync(options.certificateFile),
@@ -1146,6 +1182,26 @@ export function standInCliArchiveOf(
     mode: 0o755,
   });
   const archive = path.join(folder, `cli-${platform}.tar.gz`);
+  checked(command, 'tar', ['-czf', archive, '-C', folder, STAND_IN_CLI_NAME]);
+  return archive;
+}
+
+/**
+ * The archive of the editor's CLI that no host can run, for the `broken` mode of `/cli/`: a gzipped tar of one file under
+ * the CLI's name whose bytes are no program for any platform (every byte value, so a shell refuses it as a binary).
+ */
+export function brokenCliArchiveOf(
+  command: CommandRunner,
+  runFolder: string,
+): string {
+  const folder = path.join(runFolder, 'downloads', 'cli-broken');
+  mkdirSync(folder, {recursive: true});
+  writeFileSync(
+    path.join(folder, STAND_IN_CLI_NAME),
+    Buffer.from([...Array.from({length: 256}).keys()]),
+    {mode: 0o755},
+  );
+  const archive = path.join(folder, 'cli-broken.tar.gz');
   checked(command, 'tar', ['-czf', archive, '-C', folder, STAND_IN_CLI_NAME]);
   return archive;
 }
@@ -1426,6 +1482,9 @@ export async function startRunDownloads(
     archiveFiles,
     earlierArchiveFiles,
     cliArchiveFiles,
+    ...(cliSource === undefined && !cliStandIn
+      ? {}
+      : {brokenCliArchiveFile: brokenCliArchiveOf(command, runFolder)}),
     defaultPlatform: platforms[0],
     ...certificate,
     logFile,
