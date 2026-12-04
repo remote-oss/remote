@@ -223,7 +223,7 @@ describe('the session record of every resolve (card connect-135)', function () {
         ],
         tail: [
           `VS Code version: ${editorVersion}`,
-          'Remote-SSH version: remote-ssh@0.1.0',
+          'Remote-SSH version: remote-ssh@0.1.1',
           `${process.platform} ${process.arch}`,
         ],
         error: [['OfflineError', 3]],
