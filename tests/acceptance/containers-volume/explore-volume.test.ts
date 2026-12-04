@@ -89,6 +89,19 @@ async function explored(volumeName: string): Promise<void> {
   await connectedToContainer(WINDOW, 900_000);
 }
 
+/** Explores `next` from the window that explores another volume in `previous`: the first container stops, and the window connects to the second. */
+async function exploreNext(previous: string, next: string): Promise<void> {
+  await startInWindow(WINDOW, EXPLORE);
+  await waitForQuickPick(WINDOW, 60_000);
+  await chooseQuickPickRow(WINDOW, ` ${next}`);
+  await waitFor(
+    'the first container to stop',
+    async () => (await stateOf(previous)) === 'exited',
+    120_000,
+  );
+  await connectedToContainer(WINDOW, 900_000);
+}
+
 describe('Explore a Volume in a Dev Container (card containers-155)', function () {
   this.timeout(1_800_000);
   const volumes: string[] = [];
@@ -263,7 +276,7 @@ describe('Explore a Volume in a Dev Container (card containers-155)', function (
     }
   });
 
-  it('F-0705 AC-15 (c155-bootstrap-part): with the bootstrap image, its pull and the Docker socket path set to other values, the explore container mounts no socket and the configured bootstrap image is never pulled (the vsc- image name of AC-15 is not met: see #1977)', async () => {
+  it('F-0705 AC-15 (c155-bootstrap): with the bootstrap image, its pull and the Docker socket path set to other values, the explore container mounts no socket, runs from the same inspect image as an Explore with default settings, and the configured bootstrap image is never pulled', async () => {
     const name = runScopedName('c155-bootstrap');
     volumes.push(name);
     await docker('volume', 'create', name);
@@ -279,11 +292,31 @@ describe('Explore a Volume in a Dev Container (card containers-155)', function (
     try {
       await explored(name);
       const [container = ''] = await explorersOf(name);
+      const configuredImage = await docker(
+        'inspect',
+        container,
+        '--format',
+        '{{.Config.Image}}',
+      );
       const inspected = JSON.parse(
         await docker('inspect', container, '--format', '{{json .}}'),
       ) as {
         Mounts: Array<{Source: string; Destination: string}>;
       };
+      await setUserSetting('dev.containers.bootstrapImage', undefined);
+      await setUserSetting('dev.containers.bootstrapImagePull', undefined);
+      await setUserSetting('dev.containers.dockerSocketPath', undefined);
+      const defaults = runScopedName('c155-bootstrap-default');
+      volumes.push(defaults);
+      await docker('volume', 'create', defaults);
+      await exploreNext(container, defaults);
+      const [defaultContainer = ''] = await explorersOf(defaults);
+      const defaultImage = await docker(
+        'inspect',
+        defaultContainer,
+        '--format',
+        '{{.Config.Image}}',
+      );
       deepStrictEqual(
         [
           inspected.Mounts.filter(
@@ -292,8 +325,9 @@ describe('Explore a Volume in a Dev Container (card containers-155)', function (
               mount.Source.includes('c155-other'),
           ),
           await docker('images', '-q', 'example.invalid/c155-bootstrap:1'),
+          configuredImage === defaultImage,
         ],
-        [[], ''],
+        [[], '', true],
       );
     } finally {
       await closeWindow(WINDOW).catch(() => undefined);
@@ -303,7 +337,7 @@ describe('Explore a Volume in a Dev Container (card containers-155)', function (
     }
   });
 
-  it('F-0705 AC-18 (c155-same-image-part): rightContainer volumes each explored once from the same window run from the same image, and no image is removed (the vsc- name of AC-18 is not met: see #1977)', async () => {
+  it('F-0705 AC-18 (c155-same-image): two volumes each explored once from the same window run from the same image, and no image is removed', async () => {
     const first = runScopedName('c155-image-a');
     const second = runScopedName('c155-image-b');
     volumes.push(first, second);
@@ -312,15 +346,7 @@ describe('Explore a Volume in a Dev Container (card containers-155)', function (
     const before = (await docker('images', '-aq', '--no-trunc')).split('\n');
     await explored(first);
     const [leftContainer = ''] = await explorersOf(first);
-    await startInWindow(WINDOW, EXPLORE);
-    await waitForQuickPick(WINDOW, 60_000);
-    await chooseQuickPickRow(WINDOW, ` ${second}`);
-    await waitFor(
-      'the first container to stop',
-      async () => (await stateOf(leftContainer)) === 'exited',
-      120_000,
-    );
-    await connectedToContainer(WINDOW, 900_000);
+    await exploreNext(leftContainer, second);
     const [rightContainer = ''] = await explorersOf(second);
     const images = [
       await docker('inspect', leftContainer, '--format', '{{.Config.Image}}'),
