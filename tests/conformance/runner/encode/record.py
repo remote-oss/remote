@@ -198,10 +198,15 @@ def _run_once(case, profile, slot, host, run_id, log=print, out_dir=None, counte
         sess.user_settings = lambda keys: run.read_user_settings(keys)
         sess.client_listeners = lambda holder=None, address=None: run.client_listeners(holder, address)
         sess.setup_dialog = (getattr(run, "global_state", None) or {}).get("dialog")
+        # the package's answer to the editor's link prompt (caserules.py): English texts, so not in another language
+        sess.link_prompt = caserules.link_prompt() if caserules.in_display_language(case) else None
+        if sess.link_prompt:
+            sess.url_handler_error = run.url_handler_error
         sess.mark_urls()   # opened_urls counts from here: this case's URLs only
         run.start_window()
         run.ready(sess)
         uses_seen = "notification_seen" in json.dumps(case["steps"])
+        after_button = False
         for i, step in enumerate(case["steps"]):
             (verb, arg), = step.items()
             if uses_seen:
@@ -212,7 +217,16 @@ def _run_once(case, profile, slot, host, run_id, log=print, out_dir=None, counte
             if missing:
                 res = {"ok": False, "error": f"unbound {missing}: no earlier observe bound them"}
             elif verb == "wait":
-                res = wait_step(sess, arg)
+                # only the wait right after a button step may answer the editor's link prompt (driver.answer_link_prompt)
+                armed = bool(sess.link_prompt) and after_button
+                sess.link_armed, answered = armed, len(sess.link_answers) if armed else 0
+                try:
+                    res = wait_step(sess, arg)
+                finally:
+                    sess.link_armed = False
+                    if armed and len(sess.link_answers) > answered:
+                        rec["link_prompts"] = sess.link_answers[answered:]
+                        tr.setdefault("link_prompts", []).extend(dict(a, step=i) for a in sess.link_answers[answered:])
             elif verb == "observe":
                 obs = sess.observe(arg["what"])
                 tr["observations"][arg["id"]] = obs
@@ -302,6 +316,7 @@ def _run_once(case, profile, slot, host, run_id, log=print, out_dir=None, counte
                 res = sess.act(*lab_args(verb, caselib.subst(arg, run.ph)))
             rec.update(seconds=round(time.time() - s0, 1), ok=bool(res.get("ok")), error=res.get("error"), output=res)
             tr["steps"].append(rec)
+            after_button = verb == "button"
             log(f"  [{run_id}] step {i} {verb}: {'ok' if rec['ok'] else 'FAILED ' + str(rec['error'])[:160]}")
             if not rec["ok"]:
                 raise StepFailure(i, step, rec["error"])
@@ -543,9 +558,9 @@ def without_identity_keys(observations, keys):
 
 
 def case_rules_refusal():
-    """Why the package's case rules stop a replay (caserules.py), or None."""
+    """Why the package's case rules or link prompt stop a replay (caserules.py), or None."""
     try:
-        caserules.load()
+        caserules.check()
     except ValueError as e:
         return f"no comparison: case rules: {e}"[:600]
     return None
@@ -594,6 +609,8 @@ def replay_case(path, host, slot, result_path, log=print):
                 res["reads_identity_settings"] = read
         if (tr.get("provision") or {}).get("global_state"):   # the identity's global state the slot got (remote#3767)
             res["global_state"] = tr["provision"]["global_state"]
+        if tr.get("link_prompts"):   # each link prompt the run answered (caserules.py's LINK_PROMPT)
+            res["link_prompts"] = tr["link_prompts"]
         alternative = caserules.alternative(rules, case, tr["failure"], tr.get("placeholders"))
         if alternative:   # the package's accepted alternative at the failing step: a pass, its later steps not compared
             res.update(result="pass", alternative=alternative["verdict"], reason="alternative: " + alternative["verdict"],
