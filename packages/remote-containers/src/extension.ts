@@ -151,6 +151,7 @@ import {
   cloneConsented,
   cloneFromLink,
   cloneInUniqueVolume,
+  cloneTrustAnswerOf,
   type CloneTrustPorts,
   volumeWindowUriOf,
 } from './volumes/clone-command.ts';
@@ -188,9 +189,16 @@ import {
 import {volumeTargetOf} from './volumes/volume-payload.ts';
 import {
   type AttachPicker,
+  type AttachPorts,
+  type AttachWindow,
+  attachToContainerRow,
   attachToRunningContainer,
 } from './attach/attach-command.ts';
-import type {AttachItem} from './attach/containers.ts';
+import {
+  type AttachItem,
+  type AttachRow,
+  attachSourceOf,
+} from './attach/containers.ts';
 import {
   applicableConfigOf,
   attachConfigFilesOf,
@@ -200,6 +208,18 @@ import {
   attachWarningAccepted,
   attachWarningConfirmed,
 } from './attach/warning.ts';
+import {
+  storedHistoryOf,
+  updateStoredHistory,
+  withFolderRemoved,
+  withWindowFolders,
+} from './attach/folder-history.ts';
+import {
+  ATTACH_PICK_HANDOFFS_KEY,
+  isPickValue,
+  leaveAttachPickLogged,
+  takeAttachPick,
+} from './attach/pick-handoff.ts';
 import {attachPicked, recordAttachPick} from './attach/pick-record.ts';
 import {
   k8sAttachCommandsOf,
@@ -214,6 +234,7 @@ import type {Translate} from './surfaces/engine-dialogs.ts';
 import {filled} from './surfaces/filled.ts';
 import {composeRouteOf} from './engine/compose-route.ts';
 import {effectiveEngineKey, endpointInEffect} from './engine/engine-key.ts';
+import {programSpawns} from './engine/program-spawns.ts';
 import {dashHostOf} from './engine/ssh-endpoint.ts';
 import {engineWatchOf} from './engine/engine-watch.ts';
 import {
@@ -282,6 +303,10 @@ import {
   type RowActions,
   rowActionsOf,
 } from './explorer/row-actions.ts';
+import {
+  type RecordedFolder,
+  recordedFolderOf,
+} from './explorer/targets-model.ts';
 import {rowOpenOf} from './explorer/row-open.ts';
 import {sharedContainerEvents} from './explorer/targets-events.ts';
 import {registeredNameOf} from './explorer/view-name.ts';
@@ -882,6 +907,26 @@ export async function activate(
     isValue: isIntentValue,
     now: Date.now,
   });
+  const attachPickHandoffs = handoffKindOf({
+    storageFolder: context.globalStorageUri.fsPath,
+    name: 'attach-pick',
+    earlier: context.globalState,
+    earlierKey: ATTACH_PICK_HANDOFFS_KEY,
+    isValue: isPickValue,
+    now: Date.now,
+  });
+  /** Whether the target was picked: in the profile, or by a window that left the pick for this one. */
+  function pickedOrHandedOver(key: string): boolean {
+    if (attachPicked(context.globalState, key)) {
+      return true;
+    }
+    if (!takeAttachPick(attachPickHandoffs, key)) {
+      return false;
+    }
+    // The connector asks the profile again after the resolver's gate, and a handoff is taken only once.
+    recordAttachPick(context.globalState, key).catch(() => undefined);
+    return true;
+  }
   const pendingEditHandoffs = handoffKindOf({
     storageFolder: context.globalStorageUri.fsPath,
     name: 'pending-edit',
@@ -974,22 +1019,15 @@ export async function activate(
   function cloneTrustPorts(): CloneTrustPorts {
     return {
       accepted: () => context.globalState.get(CLONE_TRUST_KEY) === true,
-      confirm: async () => {
-        const learnMore = cloneText('learnMore', translate);
-        const gotIt = cloneText('gotIt', translate);
-        const answer = await vscode.window.showWarningMessage(
-          ...modalArguments(
-            cloneText('S075', translate),
-            cloneText('S252', translate),
-          ),
-          learnMore,
-          gotIt,
-        );
-        if (answer === gotIt) {
-          return 'gotIt';
-        }
-        return answer === learnMore ? 'learnMore' : 'cancel';
-      },
+      confirm: () =>
+        cloneTrustAnswerOf({
+          show: (message, detail, buttons) =>
+            vscode.window.showWarningMessage(
+              ...modalArguments(message, detail),
+              ...buttons,
+            ),
+          translate,
+        }),
       remember: async () => {
         await context.globalState.update(CLONE_TRUST_KEY, true);
       },
@@ -1763,6 +1801,18 @@ export async function activate(
           compare: collate,
           stored: folder => storedCandidate(storedLookup, folder),
           mirrored: mirroredFor(served.logger),
+          programSpawns: (dockerPath, cancellation) =>
+            programSpawns(
+              file => served.preflight.engineFor(file),
+              dockerPath,
+              cancellation,
+              (milliseconds, callback) => {
+                const timer = setTimeout(callback, milliseconds);
+                return () => {
+                  clearTimeout(timer);
+                };
+              },
+            ),
           useTemplate: folder =>
             addConfiguration(continuation, folder, windowRoots()),
           translate,
@@ -1892,6 +1942,7 @@ export async function activate(
         ...reopenPorts,
         window: {
           ...reopenPorts.window,
+          folders: windowFolders,
           remoteAuthority: () => vscode.env.remoteAuthority,
           isTrusted: () => vscode.workspace.isTrusted,
         },
@@ -2116,7 +2167,7 @@ export async function activate(
               registerAuthorityLabel(vscode.workspace, decoded, suffix),
             );
           },
-          recordPick: key => recordAttachPick(context.globalState, key),
+          recordPick: key => recordPickForNewWindow(key),
           openWindow: authority =>
             openRemote(
               {
@@ -2133,6 +2184,147 @@ export async function activate(
         translate,
         logger: served.logger,
       });
+      /** Attaches to the container of a entry of the view, in a new window or the window that runs the command. */
+      async function attachFromRow(
+        argument: unknown,
+        target: AttachWindow,
+      ): Promise<void> {
+        const entry = containerRowOf(argument);
+        // Called from the toolbar of the Details view, which hands no row: the container the view shows is the one.
+        const source: AttachRow | undefined =
+          entry === undefined
+            ? await shownAttachSource()
+            : {
+                image: entry.label,
+                name: entry.description,
+                containerId: entry.id,
+                state: entry.viewItem.split(' ').includes('running')
+                  ? 'running'
+                  : 'stopped',
+              };
+        if (source === undefined) {
+          return;
+        }
+        await attachToContainerRow(
+          {
+            ...attachPorts(),
+            startContainer: containerId =>
+              rowActions?.started({
+                id: containerId,
+                label: source.image,
+                viewItem: 'container',
+              }) ?? Promise.resolve(false),
+          },
+          source,
+          target,
+        );
+      }
+      /** The container the Details view shows, read from the engine of the window; none when it shows none. */
+      async function shownAttachSource(): Promise<AttachRow | undefined> {
+        const containerId = detailsView?.shownContainerId();
+        const engine = attachPorts().engine();
+        return containerId === undefined || engine === undefined
+          ? undefined
+          : attachSourceOf(engine, containerId, new AbortController().signal);
+      }
+      /** Opens a folder of the history in its attached container: Attach, with that folder. */
+      async function attachRecordedFolder(
+        recorded: RecordedFolder,
+        target: AttachWindow,
+      ): Promise<void> {
+        await attachToContainerRow(
+          {
+            ...attachPorts(),
+            startContainer: containerId =>
+              rowActions?.started({
+                id: containerId,
+                label: recorded.image,
+                viewItem: 'container',
+              }) ?? Promise.resolve(false),
+          },
+          {
+            image: recorded.image,
+            name: recorded.containerName,
+            containerId: recorded.containerId,
+            state: recorded.state,
+          },
+          target,
+          recorded.folder,
+        );
+      }
+      /** Records a pick in the profile, and leaves it for the window that opens for it, which may read the profile first. */
+      async function recordPickForNewWindow(key: string): Promise<void> {
+        await recordAttachPick(context.globalState, key);
+        await leaveAttachPickLogged(attachPickHandoffs, key, served.logger);
+      }
+      /** Removes a folder from the history of its attached container, without asking. */
+      async function removeRecentFolder(argument: unknown): Promise<void> {
+        const recorded = recordedFolderOf(argument);
+        if (recorded === undefined) {
+          return;
+        }
+        await updateStoredHistory(context.globalState, history =>
+          withFolderRemoved(history, recorded.containerName, recorded.folder),
+        );
+        await targetsView?.changed();
+      }
+      /** The ports of an attach: the engine and the editor of this window. */
+      function attachPorts(): AttachPorts {
+        return {
+          warning: () => attachWarningAsked(context.globalState),
+          recordPick: key => recordPickForNewWindow(key),
+          engine: () =>
+            engineOfWindow(windowEnginePortsOf(served.preflight), undefined),
+          checks: cancellation =>
+            firstCheck(
+              served.preflight,
+              engineBaseOf({
+                folder: firstFolder(),
+                trusted: vscode.workspace.isTrusted,
+              }),
+              cancellation,
+            ),
+          openPicker: () => attachPickerOf(translate),
+          showModal: (message, detail, button) =>
+            vscode.window.showErrorMessage(...modalArguments(message, detail), {
+              title: button,
+              isCloseAffordance: true,
+            }),
+          configFiles: (image, name) =>
+            attachConfigFilesOf(context.globalStorageUri.fsPath, image, name),
+          exists: file =>
+            stat(file).then(
+              () => true,
+              () => false,
+            ),
+          readText: file => readFile(file, 'utf8'),
+          pinnedEngine: () => windowPinnedEngine(),
+          wslRoot: () => wslRootOf(vscode.env.remoteAuthority),
+          registerLabel: (decoded, suffix) => {
+            context.subscriptions.push(
+              registerAuthorityLabel(vscode.workspace, decoded, suffix),
+            );
+          },
+          openWindow: (authority, folder, target) =>
+            openRemote(
+              {
+                executeCommand: (command, ...parameters) =>
+                  vscode.commands.executeCommand(command, ...parameters),
+                addressOf: parts => vscode.Uri.from(parts),
+              },
+              authority,
+              {
+                ...(folder === undefined ? {} : {path: folder}),
+                pathKind: 'folder',
+                target,
+              },
+            ),
+          translate,
+          logger: served.logger,
+          cancellation: new AbortController().signal,
+        };
+      }
+
       return {
         reopenInContainer: {execute: reopenHandler()},
         reopenLocally: {execute: reopenOrigin.reopenLocally},
@@ -2191,67 +2383,16 @@ export async function activate(
           },
         },
         attachToRunningContainer: {
-          execute: () =>
-            attachToRunningContainer({
-              warning: () => attachWarningAsked(context.globalState),
-              recordPick: key => recordAttachPick(context.globalState, key),
-              engine: () =>
-                engineOfWindow(
-                  windowEnginePortsOf(served.preflight),
-                  undefined,
-                ),
-              checks: cancellation =>
-                firstCheck(
-                  served.preflight,
-                  engineBaseOf({
-                    folder: firstFolder(),
-                    trusted: vscode.workspace.isTrusted,
-                  }),
-                  cancellation,
-                ),
-              openPicker: () => attachPickerOf(translate),
-              showModal: (message, detail, button) =>
-                vscode.window.showErrorMessage(
-                  ...modalArguments(message, detail),
-                  {title: button, isCloseAffordance: true},
-                ),
-              configFiles: (image, name) =>
-                attachConfigFilesOf(
-                  context.globalStorageUri.fsPath,
-                  image,
-                  name,
-                ),
-              exists: file =>
-                stat(file).then(
-                  () => true,
-                  () => false,
-                ),
-              readText: file => readFile(file, 'utf8'),
-              pinnedEngine: () => windowPinnedEngine(),
-              wslRoot: () => wslRootOf(vscode.env.remoteAuthority),
-              registerLabel: (decoded, suffix) => {
-                context.subscriptions.push(
-                  registerAuthorityLabel(vscode.workspace, decoded, suffix),
-                );
-              },
-              openWindow: (authority, folder) =>
-                openRemote(
-                  {
-                    executeCommand: (command, ...parameters) =>
-                      vscode.commands.executeCommand(command, ...parameters),
-                    addressOf: parts => vscode.Uri.from(parts),
-                  },
-                  authority,
-                  {
-                    ...(folder === undefined ? {} : {path: folder}),
-                    pathKind: 'folder',
-                    target: 'new',
-                  },
-                ),
-              translate,
-              logger: served.logger,
-              cancellation: new AbortController().signal,
-            }),
+          execute: () => attachToRunningContainer(attachPorts()),
+        },
+        attachToContainerInCurrentWindow: {
+          execute: argument => attachFromRow(argument, 'current'),
+        },
+        attachToContainerInNewWindow: {
+          execute: argument => attachFromRow(argument, 'new'),
+        },
+        removeRecentFolder: {
+          execute: argument => removeRecentFolder(argument),
         },
         attachToK8sContainer: {execute: () => kubernetes.fromPalette()},
         attachToK8sContainerFromViewlet: {
@@ -2286,10 +2427,20 @@ export async function activate(
         inspectDockerResource: {execute: argument => inspectRow?.(argument)},
         showContainerLog: {execute: argument => showContainerLog?.(argument)},
         openFolderInContainerInCurrentWindow: {
-          execute: argument => rowOpen.current(argument),
+          execute: argument => {
+            const recorded = recordedFolderOf(argument);
+            return recorded === undefined
+              ? rowOpen.current(argument)
+              : attachRecordedFolder(recorded, 'current');
+          },
         },
         openFolderInContainerInNewWindow: {
-          execute: argument => rowOpen.inNewWindow(argument),
+          execute: argument => {
+            const recorded = recordedFolderOf(argument);
+            return recorded === undefined
+              ? rowOpen.inNewWindow(argument)
+              : attachRecordedFolder(recorded, 'new');
+          },
         },
         openRepositoryInUniqueVolume: cloneCommand(),
         showReopenInContainerNotificationReset: {
@@ -2362,7 +2513,7 @@ export async function activate(
     );
     const gate = {
       picks: {
-        includes: (key: string) => attachPicked(context.globalState, key),
+        includes: (key: string) => pickedOrHandedOver(key),
         record: (key: string) => recordAttachPick(context.globalState, key),
       },
       confirm: () =>
@@ -2876,7 +3027,7 @@ export async function activate(
       {
         chooseContainer: () =>
           vscode.commands.executeCommand(commands.attachToRunningContainer.id),
-        picked: key => attachPicked(context.globalState, key),
+        picked: key => pickedOrHandedOver(key),
         record: key => recordAttachPick(context.globalState, key),
         confirm: () =>
           attachWarningConfirmed(attachWarningPortsOf(context.globalState)),
@@ -2890,7 +3041,7 @@ export async function activate(
       {
         chooseContainer: () =>
           vscode.commands.executeCommand(commands.attachToK8sContainer.id),
-        picked: key => attachPicked(context.globalState, key),
+        picked: key => pickedOrHandedOver(key),
         record: key => recordAttachPick(context.globalState, key),
         confirm: () =>
           attachWarningConfirmed(attachWarningPortsOf(context.globalState)),
@@ -2956,6 +3107,40 @@ export async function activate(
             logger,
           })
         : undefined;
+    /** Records the folders of this window in the history of its attached container, and shows them in the view. */
+    async function recordAttachedFolders(): Promise<void> {
+      const attached = windowTarget.attached();
+      if (attached === undefined) {
+        return;
+      }
+      const folders = (vscode.workspace.workspaceFolders ?? []).map(
+        folder => folder.uri.path,
+      );
+      await updateStoredHistory(context.globalState, history =>
+        withWindowFolders(history, attached.name, folders),
+      );
+      await targetsView?.changed();
+    }
+    /** Records the folders; a failure is one log line. */
+    function recordAttachedFoldersLogged(): void {
+      recordAttachedFolders().catch((caught: unknown) => {
+        logger.warn(
+          `the folders of the window could not be recorded: ${caught instanceof Error ? caught.message : String(caught)}`,
+        );
+      });
+    }
+    context.subscriptions.push(
+      {
+        dispose: connector.onHeldChanged(() => {
+          recordAttachedFoldersLogged();
+        }),
+      },
+      vscode.workspace.onDidChangeWorkspaceFolders(() => {
+        recordAttachedFoldersLogged();
+      }),
+    );
+    // A connection made before these listeners were registered gave no change to hear.
+    recordAttachedFoldersLogged();
     if (configWatch !== undefined) {
       const stopListening = connector.onHeldChanged(() => {
         const held = connector.heldConnection();
@@ -3047,6 +3232,8 @@ export async function activate(
         result.registerDeferred();
       },
       held: () => connector.heldConnection(),
+      folderHistory: () =>
+        Promise.resolve(storedHistoryOf(context.globalState)),
       ...windowEngine,
       events: containerEvents,
       exists: file =>
