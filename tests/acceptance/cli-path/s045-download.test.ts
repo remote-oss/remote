@@ -96,6 +96,20 @@ async function hostOutput(script: string): Promise<string> {
   return onHostAs('harness', 'sh', '-c', script);
 }
 
+/** The size in bytes of the host's logs under the data folder that match `pattern`, together. */
+async function bytesOf(pattern: string): Promise<number> {
+  return Number(
+    (await hostOutput(`cat '${DATA_FOLDER}'/${pattern} | wc -c`)).trim(),
+  );
+}
+
+/** What the host's logs matching `pattern` gained after their first `bytes` bytes. */
+async function logSince(pattern: string, bytes: number): Promise<string> {
+  return hostOutput(
+    `cat '${DATA_FOLDER}'/${pattern} | tail -c +${String(bytes + 1)}`,
+  );
+}
+
 /** Whether a look shows the download notification. */
 function showsDownload(sample: Sample): boolean {
   return sample.download !== 'none';
@@ -114,6 +128,7 @@ describe('the notification of the server download on the CLI-source editor (card
   let otherCommit: Awaited<ReturnType<typeof connectLooking>>;
   let givenFolders: string;
   let supervisorLog: string;
+  let serveLog: string;
   let foldersAfter: string;
 
   before(async () => {
@@ -149,15 +164,11 @@ describe('the notification of the server download on the CLI-source editor (card
       `sleep 2; rm -rf '${DATA_FOLDER}/cli/servers'; mkdir -p '${earlier}' && wget -q -O - '${variable('HARNESS_EARLIER_SERVER_URL')}' | tar xz -C '${earlier}' --strip-components=1`,
     );
     givenFolders = await hostOutput(`ls '${DATA_FOLDER}/cli/servers'`);
-    const logBytes = Number(
-      (
-        await hostOutput(`cat '${DATA_FOLDER}'/cli/agent-host-*.log | wc -c`)
-      ).trim(),
-    );
+    const supervisorBytes = await bytesOf('cli/agent-host-*.log');
+    const serveBytes = await bytesOf('.cli.*.log');
     otherCommit = await connectLooking('c4011-other-commit');
-    supervisorLog = await hostOutput(
-      `cat '${DATA_FOLDER}'/cli/agent-host-*.log | tail -c +${String(logBytes + 1)}`,
-    );
+    supervisorLog = await logSince('cli/agent-host-*.log', supervisorBytes);
+    serveLog = await logSince('.cli.*.log', serveBytes);
     foldersAfter = await hostOutput(`ls '${DATA_FOLDER}/cli/servers'`);
   });
 
@@ -193,6 +204,7 @@ describe('the notification of the server download on the CLI-source editor (card
 
   it('F-2403 AC-27 (c4011-other-commit): on a host whose CLI folder holds another commit\'s server, "Downloading VS Code Server..." shows, before the window has connected and before the tunnel stage begins, for the download of the client commit that the supervisor log names, and is gone once its percentages reach 100, not after a background download', () => {
     const earlier = variable('HARNESS_EARLIER_SERVER_COMMIT');
+    const client = variable('HARNESS_CLIENT_COMMIT');
     const downloaded = [
       ...supervisorLog.matchAll(/info Downloading server ([0-9a-f]{40})/gu),
     ].map(match => match[1]);
@@ -201,8 +213,12 @@ describe('the notification of the server download on the CLI-source editor (card
     deepStrictEqual(
       [
         givenFolders.split('\n').filter(name => name.startsWith('Insiders-')),
-        downloaded.length === 1 && downloaded[0] !== earlier,
-        foldersAfter.includes(`Insiders-${downloaded[0] ?? ''}`),
+        downloaded,
+        supervisorLog.includes(
+          `debug Using commit ${client} instead of the latest release`,
+        ),
+        foldersAfter.includes(`Insiders-${client}`),
+        serveLog.includes('Downloading server'),
         otherCommit.samples.some(
           sample =>
             typeof sample.download === 'number' && sample.download < 100,
@@ -210,10 +226,11 @@ describe('the notification of the server download on the CLI-source editor (card
         firstTunnel > lastShown && lastShown >= 0,
         otherCommit.samples.slice(firstTunnel).some(showsDownload),
       ],
-      [[`Insiders-${earlier}`], true, true, true, true, false],
+      [[`Insiders-${earlier}`], [client], true, true, false, true, true, false],
       JSON.stringify([
         givenFolders,
         supervisorLog,
+        serveLog,
         otherCommit.samples.filter(
           sample => showsDownload(sample) || sample.tunnel,
         ),
