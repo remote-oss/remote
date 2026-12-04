@@ -519,6 +519,18 @@ export function hostBaseVariables(
       };
 }
 
+/**
+ * The ProxyCommand of `proxy-ask-terminal`, which asks `Proceed? ` on the terminal ssh runs in before the handshake and
+ * then relays to the host's port: a `bash` over `/dev/tty` and `/dev/tcp`; on a Windows client, which has none of them,
+ * the Node program of the harness on the console.
+ */
+function askingProxy(port: number, platform: NodeJS.Platform): string {
+  if (platform === 'win32') {
+    return `"${sshConfigPath(process.execPath, platform)}" "${sshConfigPath(path.join(import.meta.dirname, 'proxy-ask-relay.ts'), platform)}" ${String(port)}`;
+  }
+  return `bash -c 'printf "Proceed? " >/dev/tty && read answer </dev/tty && exec 3<>/dev/tcp/127.0.0.1/${String(port)} && { cat <&3 & exec cat >&3; }'`;
+}
+
 /** The ssh_config of the run's host of `base`: the run's own for Alpine's host, `ssh_config-<base>` beside it otherwise. */
 export function sshConfigOf(
   runFolder: string,
@@ -663,7 +675,7 @@ export function harnessSshConfig(
     '  StrictHostKeyChecking accept-new',
     `  UserKnownHostsFile ${path.posix.join(folder, 'known_hosts_proxy-ask-terminal')}`,
     ...PASSWORD_LINES.map(line => `  ${line}`),
-    `  ProxyCommand bash -c 'printf "Proceed? " >/dev/tty && read answer </dev/tty && exec 3<>/dev/tcp/127.0.0.1/${String(port)} && { cat <&3 & exec cat >&3; }'`,
+    `  ProxyCommand ${askingProxy(port, platform)}`,
     '',
     // The password account behind a ProxyCommand that asks on the terminal, which a window without one cannot answer.
     ...accountAlias('proxy-ask', 'harness-pw', port, folder, [

@@ -750,7 +750,7 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
         phase,
         hidden,
         revealed: (await terminalTabsOf(name)).map(label =>
-          label.replace(/Local - .*$/, ''),
+          label.replace(/Local(?: - .*)?$/, ''),
         ),
         quick: (await quickPickOf(name))?.placeholder,
       },
