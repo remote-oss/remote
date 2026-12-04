@@ -38,7 +38,15 @@ export function folderProgram(
   searchPath: string = process.env.PATH ?? '',
 ): string {
   if (platform !== 'win32') {
-    folderWrapper(folder, calls);
+    // The docker found on the search path by its full path: a launch whose PATH has none passes the one folder of it.
+    const docker = searchPath
+      .split(path.delimiter)
+      .map(entry => path.join(entry, 'docker'))
+      .find(candidate => existsSync(candidate));
+    if (docker === undefined) {
+      throw new Error(`no docker program on the search path: ${searchPath}`);
+    }
+    folderWrapper(folder, calls, docker);
     return 'tools/dk';
   }
   const docker = searchPath

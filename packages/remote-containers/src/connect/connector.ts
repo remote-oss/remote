@@ -66,7 +66,18 @@ import {
   withoutControlSequences,
 } from '../cli/cli-lines.ts';
 import {featureFailureOf, requestedFeaturesOf} from '../cli/failing-feature.ts';
+import type {WslRunner} from 'lib-wsl';
 import type {EngineHost} from '../engine/engine-host.ts';
+import {
+  type EngineWindow,
+  type EngineWslSettings,
+  engineHostOf,
+} from '../engine/engine-host-of.ts';
+import type {RegisteredDistro} from '../engine/wsl-distro-check.ts';
+import {
+  type ResolvedEngineHost,
+  resolvedHostOf,
+} from '../engine/wsl-host-resolve.ts';
 import {
   environmentOfPinned,
   engineLabelOf,
@@ -377,8 +388,24 @@ interface PodConnectDependencies extends PickGate {
   kubectl: EngineHost;
 }
 
+/** What a command needs to run its engine and CLI in a WSL distro. */
+export interface WslConnectDependencies {
+  runner: WslRunner;
+  /** The window's remote and the distro a `wsl` window names. */
+  window(): EngineWindow;
+  /** `executeInWSL` and `executeInWSLDistro`, each read through its legacy twin. */
+  settings(): EngineWslSettings;
+  /** The CLI bridge in `distro`, for the environment its processes get. */
+  cliFor(
+    distro: RegisteredDistro,
+    environment: Readonly<Record<string, string | undefined>>,
+  ): CliBridge;
+}
+
 /** What the connector is made from. */
 export interface ContainerConnectorDependencies {
+  /** The WSL engine hosts; without them every command runs on the local host. */
+  wslHosts?: WslConnectDependencies;
   /** What an attach to a running container needs; without it, an attached payload is no authority the connector reads. */
   attached?: AttachedConnectDependencies;
   /** What an attach to a Kubernetes pod needs; without it, a pod payload is no authority the connector reads. */
@@ -387,6 +414,8 @@ export interface ContainerConnectorDependencies {
   volumes?: VolumeConnectDependencies;
   /** Whether a file or a folder exists on this machine. */
   pathExists(place: string): Promise<boolean>;
+  /** The path of the window's own root folder when it is a folder of this extension's authority; none otherwise. */
+  windowRoot(): string | undefined;
   /** The program a read before the trust answer is given (see `noEngineProgramOf`). */
   noEngineProgram: string;
   /** The client's platform, as `process.platform` names it. */
@@ -500,17 +529,28 @@ function subscribers<Arguments extends unknown[]>(): {
   };
 }
 
-/** The local path of `path` when it is `root` or under it, `root` standing for `hostPath`; nothing otherwise. */
+/** `path` without the slashes at its end, except a path that is only slashes, which stays the root `/`. */
+function withoutTrailingSlashes(path: string): string {
+  const trimmed = path.replace(/\/+$/, '');
+  return trimmed === '' ? '/' : trimmed;
+}
+
+/**
+ * The local path of `path` when it is `root` or under it, `root` standing for `hostPath`; nothing otherwise. A slash at
+ * the end of either does not matter: a `workspaceFolder` may be written `/srv/app/`.
+ */
 function mappedPath(
   root: string,
   hostPath: string,
   path: string,
 ): string | undefined {
-  if (path === root) {
+  const base = withoutTrailingSlashes(root);
+  const inside = withoutTrailingSlashes(path);
+  if (inside === base) {
     return hostPath;
   }
-  return path.startsWith(`${root}/`)
-    ? hostPath + path.slice(root.length)
+  return inside.startsWith(base === '/' ? '/' : `${base}/`)
+    ? hostPath + inside.slice(base === '/' ? 0 : base.length)
     : undefined;
 }
 
@@ -532,6 +572,25 @@ interface Tools {
   engine: EngineHost;
   bridge: CliBridge;
 }
+
+/** The host a command's engine and CLI run on: the local one, or a registered distro's. */
+type ChosenHost =
+  | {kind: 'local'}
+  | {
+      kind: 'distro';
+      engine: EngineHost;
+      cliFor(
+        environment: Readonly<Record<string, string | undefined>>,
+      ): CliBridge;
+    };
+
+/** Why a command got no tools: its distro was refused before anything ran, or the command was cancelled meanwhile. */
+type ToolsWithheld =
+  | {
+      withheld: 'refused';
+      refusal: Extract<ResolvedEngineHost, {kind: 'refused'}>;
+    }
+  | {withheld: 'cancelled'};
 
 /** What the last part of a connect needs once there is a channel into the target, whatever kind of target it is. */
 interface ChannelTarget {
@@ -803,6 +862,8 @@ export function containerConnectorOf(
   let attemptIdentity: WindowIdentity | undefined;
   /** The id the shutdown helper knows this window's connection by; nothing before the connect passed the trust gate. */
   let shutdownConnection: string | undefined;
+  /** Whether this window's latest connect failed, so that the next one, a Retry, ends that connection first. */
+  let lastConnectFailed = false;
   /** The hand-over this window made before reloading into a container, by its identity, until it reloads or takes it back. */
   let handedOver: {identity: string; connectionId: string} | undefined;
   /** The helper's answer to this window's register, which comes once any stop of its container already running ended. */
@@ -811,7 +872,10 @@ export function containerConnectorOf(
   /** The reconnection attempts of core that this connector, one per window session, has answered (S286). */
   let reconnectionAttempts = 0;
   /** Each payload's configuration as read without a container, read once per payload for the canonical requests and the connect's check (windows contracts §3.2). */
-  const reads = new Map<string, Promise<ConfigurationResult | CliFailure>>();
+  const reads = new Map<
+    string,
+    Promise<ConfigurationResult | CliFailure | undefined>
+  >();
 
   /** Gives back the connection the window holds, and stops hearing its relay. */
   function releaseHeld(): void {
@@ -1123,6 +1187,18 @@ export function containerConnectorOf(
     }
   }
 
+  /**
+   * Tells the shutdown helper that this window's connect failed: the connection no longer counts, and keeps what its
+   * end owes until the window ends, since a failure is not an ending.
+   */
+  async function failShutdown(): Promise<void> {
+    lastConnectFailed = true;
+    const connectionId = shutdownConnection;
+    if (connectionId !== undefined) {
+      await dependencies.shutdown.send({type: 'failed', connectionId});
+    }
+  }
+
   /** The engine of `tools`, as the shutdown helper must reach it: the program and the variables that pick the engine. */
   function engineCoordinatesOf(
     folder: DevContainerFolder,
@@ -1233,8 +1309,10 @@ export function containerConnectorOf(
     });
   }
 
-  /** The settings, the program, the engine and the CLI a connect or a read of `folder` uses, made the same way for both. */
-  function toolsOf(folder: DevContainerFolder): Tools {
+  /** What the shutdown helper is told of `folder`: its settings, the Docker program it runs and the configuration file. */
+  function shutdownToolsOf(
+    folder: DevContainerFolder,
+  ): Pick<Tools, 'settings' | 'dockerPath' | 'configFile'> {
     const settings = dependencies.settings();
     // With the folder as base, the setting always names a program: a relative value is the folder's file.
     const executable = executableOf(
@@ -1242,17 +1320,105 @@ export function containerConnectorOf(
       folder.hostPath,
       dependencies.clientPlatform,
     ) as Extract<Executable, {kind: 'spawn'}>;
-    const unwrapped = dependencies.engineFor(executable.file);
     return {
       settings,
       dockerPath: executable.file,
       configFile: folder.configFile.fsPath ?? folder.configFile.path,
-      engine: withEnvironment(unwrapped, () => environmentOfPinned(folder)),
-      bridge: dependencies.cliFor({
-        ...dependencies.editorEnvironment,
-        ...environmentOfPinned(folder),
-      }),
     };
+  }
+
+  /**
+   * The host of `folder`'s engine and CLI for this command: the local one unless the WSL settings or the window choose
+   * a distro, whose name WSL's list is asked for once, before anything runs in it.
+   */
+  async function hostOf(
+    folder: DevContainerFolder,
+    cancellation: AbortSignal,
+  ): Promise<ChosenHost | ToolsWithheld> {
+    const {wslHosts} = dependencies;
+    if (wslHosts === undefined) {
+      return {kind: 'local'};
+    }
+    const resolved = await resolvedHostOf(
+      engineHostOf(
+        wslHosts.window(),
+        folder.hostPath,
+        wslHosts.settings(),
+        dependencies.clientPlatform,
+      ),
+      wslHosts.runner,
+      cancellation,
+    );
+    if (isAborted(cancellation)) {
+      return {withheld: 'cancelled'};
+    }
+    if (resolved.kind === 'refused') {
+      return {withheld: 'refused', refusal: resolved};
+    }
+    return resolved.kind === 'local'
+      ? {kind: 'local'}
+      : {
+          kind: 'distro',
+          engine: resolved.engine,
+          cliFor: environment => wslHosts.cliFor(resolved.distro, environment),
+        };
+  }
+
+  /**
+   * The settings, the program, the engine and the CLI a connect or a read of `folder` uses, made the same way for both:
+   * the engine and the CLI both on the host chosen for this command.
+   */
+  async function toolsOf(
+    folder: DevContainerFolder,
+    cancellation: AbortSignal,
+  ): Promise<Tools | ToolsWithheld> {
+    const host = await hostOf(folder, cancellation);
+    if ('withheld' in host) {
+      return host;
+    }
+    const {settings, dockerPath, configFile} = shutdownToolsOf(folder);
+    const environment = {
+      ...dependencies.editorEnvironment,
+      ...environmentOfPinned(folder),
+    };
+    return {
+      settings,
+      dockerPath,
+      configFile,
+      engine: withEnvironment(
+        host.kind === 'local'
+          ? dependencies.engineFor(dockerPath)
+          : host.engine,
+        () => environmentOfPinned(folder),
+      ),
+      bridge:
+        host.kind === 'local'
+          ? dependencies.cliFor(environment)
+          : host.cliFor(environment),
+    };
+  }
+
+  /** The log line for a command whose tools were withheld. */
+  function logWithheld(
+    folder: DevContainerFolder,
+    withheld: ToolsWithheld,
+  ): void {
+    if (withheld.withheld === 'cancelled') {
+      logger.info(
+        `the command for ${folder.hostPath} was cancelled while its distro was looked up`,
+      );
+      return;
+    }
+    const {refusal} = withheld;
+    logger.error(
+      `the WSL distro for ${folder.hostPath} was refused: ${
+        refusal.reason === 'unknown'
+          ? `no distro is named ${refusal.typed}`
+          : refusal.reason === 'noDistro'
+            ? 'WSL has no default distro'
+            : refusal.detail
+      }`,
+    );
   }
 
   /**
@@ -1299,28 +1465,36 @@ export function containerConnectorOf(
     payload: string,
     folder: DevContainerFolder,
     tools?: Tools,
-  ): Promise<ConfigurationResult | CliFailure> {
+  ): Promise<ConfigurationResult | CliFailure | undefined> {
     const kept = reads.get(payload);
     if (kept !== undefined) {
       return kept;
     }
-    const readTools = readToolsOf(tools ?? toolsOf(folder), folder);
-    const reading = readTools.bridge
-      .readConfiguration(
+    const reading = (async () => {
+      const cancellation = new AbortController().signal;
+      const given = tools ?? (await toolsOf(folder, cancellation));
+      if ('withheld' in given) {
+        logWithheld(folder, given);
+        return undefined;
+      }
+      const readTools = readToolsOf(given, folder);
+      return readTools.bridge.readConfiguration(
         cliTargetOf(folder, readTools),
         undefined,
         () => undefined,
-        new AbortController().signal,
-      )
-      .then(result => {
-        if (result.kind !== 'configuration') {
-          reads.delete(payload);
-          logger.warn(
-            `the configuration of ${folder.hostPath} could not be read: ${cliFailureText(result)}`,
-          );
-        }
-        return result;
-      });
+        cancellation,
+      );
+    })().then(result => {
+      if (result?.kind !== 'configuration') {
+        reads.delete(payload);
+      }
+      if (result !== undefined && result.kind !== 'configuration') {
+        logger.warn(
+          `the configuration of ${folder.hostPath} could not be read: ${cliFailureText(result)}`,
+        );
+      }
+      return result;
+    });
     reads.set(payload, reading);
     return reading;
   }
@@ -1399,14 +1573,18 @@ export function containerConnectorOf(
       connection === undefined
         ? await readWithinCap(payload, decoded)
         : undefined;
+    // A configuration that cannot be read leaves the window's own root folder to stand for the `workspaceFolder`: it maps
+    // to the host path, and what the window shows under it to the folder's files. Nothing is guessed.
     const root =
       connection?.remoteWorkspaceFolder ??
-      (read?.kind === 'configuration' ? read.workspaceFolder : undefined);
+      (read?.kind === 'configuration'
+        ? read.workspaceFolder
+        : dependencies.windowRoot());
     const local =
       root === undefined ? undefined : mappedPath(root, decoded.hostPath, path);
     if (local !== undefined) {
       logger.debug(
-        `the canonical path of ${path} is ${local} (from ${connection === undefined ? 'the configuration read' : 'the connection'})`,
+        `the canonical path of ${path} is ${local} (from ${connection === undefined ? (read?.kind === 'configuration' ? 'the configuration read' : "the window's root folder") : 'the connection'})`,
       );
     }
     return local;
@@ -1478,7 +1656,14 @@ export function containerConnectorOf(
       logger.info(`the folder ${folder.hostPath} doesn't exist`);
       return containerSetupFailed();
     }
-    const tools = toolsOf(folder);
+    const given = await toolsOf(folder, cancellation);
+    if ('withheld' in given) {
+      logWithheld(folder, given);
+      return given.withheld === 'cancelled'
+        ? cancelled()
+        : containerSetupFailed();
+    }
+    const tools = given;
     const {settings, dockerPath, configFile, engine, bridge} = tools;
     // A folder that is trusted already counts as connecting from the start; one that is not waits for its answer.
     const trustedAtStart = dependencies.trust.isTrusted();
@@ -2728,6 +2913,11 @@ export function containerConnectorOf(
           return await reconnect(held, controller.signal);
         }
         releaseHeld();
+        if (lastConnectFailed) {
+          // A Retry is a new connection: the failed one ends here.
+          lastConnectFailed = false;
+          await leaveShutdown();
+        }
         if (target.outer !== undefined) {
           return remoteEngine();
         }
@@ -2742,7 +2932,7 @@ export function containerConnectorOf(
             input,
           );
           if (!('connectionToken' in result)) {
-            await leaveShutdown();
+            await failShutdown();
           }
           return result;
         }
@@ -2763,7 +2953,7 @@ export function containerConnectorOf(
             input,
           );
           if (!('connectionToken' in result)) {
-            await leaveShutdown();
+            await failShutdown();
           }
           return result;
         }
@@ -2796,8 +2986,7 @@ export function containerConnectorOf(
           input,
         );
         if (!('connectionToken' in result)) {
-          // A window that shows a failure does not hold its container: its connection ends here, and a retry is a new one.
-          await leaveShutdown();
+          await failShutdown();
         }
         return result;
       } finally {
@@ -2855,7 +3044,7 @@ export function containerConnectorOf(
         decoded.kind !== 'legacy' &&
         dependencies.trust.isTrusted()
       ) {
-        registerWithShutdown(decoded, toolsOf(decoded));
+        registerWithShutdown(decoded, shutdownToolsOf(decoded));
       }
     },
     leaveShutdown,
@@ -2868,7 +3057,7 @@ export function containerConnectorOf(
       ) {
         return;
       }
-      const tools = toolsOf(decoded);
+      const tools = shutdownToolsOf(decoded);
       const identity = {
         hostPath: decoded.hostPath,
         configFile: tools.configFile,

@@ -115,6 +115,10 @@ export {
   type ModalAnswer,
 } from './gate/licence-gate.ts';
 export {
+  type AcceptanceState,
+  acceptanceStoreOf,
+} from './gate/acceptance-store.ts';
+export {
   type Clock,
   type ClientLockOptions,
   clientLockPath,
@@ -229,4 +233,5 @@ export {
   cliServerFolderOf,
   type S045Event,
   s045EventOf,
+  s045EventOfPhase,
 } from './cli-control/progress.ts';

@@ -569,3 +569,16 @@ export interface DisplayStep {
    */
   liveTitles(): Promise<string[] | undefined>;
 }
+
+/**
+ * The step of a platform with no X display for the key driver to read, as Windows is: it sees no window, so that a
+ * leftover close reaches only the windows whose agents are open and never asks a driver that is not there.
+ */
+export const INERT_DISPLAY_STEP: DisplayStep = {
+  windows: () => Promise.resolve([]),
+  pidOf: () => Promise.resolve(undefined),
+  editorPid: () => Promise.resolve(undefined),
+  mayClose: () => Promise.resolve(false),
+  close: () => Promise.resolve(),
+  liveTitles: () => Promise.resolve([]),
+};
