@@ -1,7 +1,9 @@
 /**
  * @fileoverview The CLI-source editor of a run: a copy of the run's VSCodium whose `product.json` names a
  * `cliDownloadUrlTemplate` on the run's download host, the synthetic profile of ADR-0006 decision 8. Only the copy's
- * `product.json` differs from the editor; no other launch starts the copy.
+ * `product.json` differs from the editor; no other launch starts the copy. A second copy, the licence copy, also lists
+ * licence lines of the run's own and names their terms on the same host, so that a server the copy is told to download
+ * is one the user must accept the terms of, without any publisher's host or terms in the run.
  */
 
 import {readFileSync, rmSync, unlinkSync, writeFileSync} from 'node:fs';
@@ -16,6 +18,17 @@ import {checked, type CommandRunner} from './command-runner.ts';
  */
 export const CLI_TEMPLATE_PATH =
   '/cli/${os}-${arch}/${commit}/cli-${os}-${arch}.tar.gz';
+
+/**
+ * The path, after the download host's base, of the placeholder terms the licence copy's `serverLicenseUrl` names. The
+ * page is the run's own text, never a publisher's.
+ */
+export const FIXTURE_LICENCE_PATH = '/licence/terms';
+
+/** The licence lines of the licence copy: the run's own placeholder, which says so, and no publisher's text. */
+export const FIXTURE_LICENCE_LINES: readonly string[] = [
+  "The acceptance run's placeholder server licence: a fixture of the run's own, not any publisher's terms.",
+];
 
 /** The file where the stand-in CLI writes the path it was run as, on the host. */
 export const STAND_IN_CLI_TRACE = '/tmp/stand-in-cli-ran';
@@ -58,13 +71,56 @@ export function standInNameProblem(executable: string): string | undefined {
     : `the editor's applicationName is ${name}, and the stand-in CLI's file is named ${STAND_IN_CLI_NAME}: the install unpacks the CLI by the product's name`;
 }
 
-/** The folder of the copy in the run's folder. */
+/** The folder of the CLI-source copy in the run's folder. */
 export const CLI_EDITOR_FOLDER = 'cli-editor';
 
-/** The text of a `product.json` with `cliDownloadUrlTemplate` set to `template`, and every other field as it was. */
-export function withCliTemplate(productText: string, template: string): string {
+/** The folder of the licence copy in the run's folder. */
+export const LICENCE_EDITOR_FOLDER = 'licence-editor';
+
+/** The licence a copy lists: the lines it shows, and the address of their terms. */
+export interface FixtureLicence {
+  lines: readonly string[];
+  url: string;
+}
+
+/**
+ * The text of a `product.json` with `cliDownloadUrlTemplate` set to `template`, and every other field as it was; with a
+ * `licence`, `serverLicense` and `serverLicenseUrl` set to it as well.
+ */
+export function withCliTemplate(
+  productText: string,
+  template: string,
+  licence?: FixtureLicence,
+): string {
   const product = JSON.parse(productText) as Record<string, unknown>;
-  return `${JSON.stringify({...product, cliDownloadUrlTemplate: template}, null, '\t')}\n`;
+  return `${JSON.stringify(
+    {
+      ...product,
+      cliDownloadUrlTemplate: template,
+      ...(licence === undefined
+        ? {}
+        : {serverLicense: licence.lines, serverLicenseUrl: licence.url}),
+    },
+    null,
+    '\t',
+  )}\n`;
+}
+
+/**
+ * Why the licence `url` is not the run's own: a licence copy whose terms are not on the download host at `base` would
+ * send a user, and a run, to another host. Nothing when the address is on the host.
+ */
+export function licenceUrlProblem(
+  url: string,
+  base: string,
+): string | undefined {
+  try {
+    return new URL(url).origin === new URL(base).origin
+      ? undefined
+      : `the licence terms ${url} are not on the download host ${base}`;
+  } catch {
+    return `the licence terms ${url} or the download host ${base} is no address`;
+  }
 }
 
 /**
@@ -99,15 +155,20 @@ export function commitOfEditor(executable: string): string | undefined {
 /**
  * Makes the CLI-source copy of the editor at `executable` in `<runFolder>/cli-editor` and gives the copy's executable:
  * the editor's folder linked file by file (`cp -al`), or copied where a link can't reach the run's folder, then the
- * copy's `product.json` unlinked and written anew, so the editor's own file is never written through a link.
+ * copy's `product.json` unlinked and written anew, so the editor's own file is never written through a link. With a
+ * `licence` the copy is the licence copy, in a folder of its own, and lists that licence.
  */
 export function cliSourceEditorOf(
   command: CommandRunner,
   executable: string,
   runFolder: string,
   template: string,
+  licence?: FixtureLicence,
 ): string {
-  const folder = path.join(runFolder, CLI_EDITOR_FOLDER);
+  const folder = path.join(
+    runFolder,
+    licence === undefined ? CLI_EDITOR_FOLDER : LICENCE_EDITOR_FOLDER,
+  );
   rmSync(folder, {recursive: true, force: true});
   const source = path.dirname(executable);
   if (command('cp', ['-al', source, folder]).status !== 0) {
@@ -118,6 +179,6 @@ export function cliSourceEditorOf(
   const productFile = productFileOf(copy);
   const productText = readFileSync(productFile, 'utf8');
   unlinkSync(productFile);
-  writeFileSync(productFile, withCliTemplate(productText, template));
+  writeFileSync(productFile, withCliTemplate(productText, template, licence));
   return copy;
 }

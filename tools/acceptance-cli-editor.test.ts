@@ -15,6 +15,10 @@ import {
   CLI_TEMPLATE_PATH,
   cliSourceEditorOf,
   commitOfEditor,
+  FIXTURE_LICENCE_LINES,
+  FIXTURE_LICENCE_PATH,
+  LICENCE_EDITOR_FOLDER,
+  licenceUrlProblem,
   productFileOf,
   applicationNameOf,
   standInNameProblem,
@@ -186,6 +190,87 @@ describe('the CLI-source editor', () => {
         {...PRODUCT, cliDownloadUrlTemplate: TEMPLATE},
         PRODUCT,
         true,
+      ],
+    );
+  });
+
+  const LICENCE = {
+    lines: FIXTURE_LICENCE_LINES,
+    url: `http://127.0.0.1:8080${FIXTURE_LICENCE_PATH}`,
+  };
+
+  it('#3902 AC-23: the licence copy’s product lists the run’s own licence lines and their terms on the download host beside the template, and a copy without a licence lists none', () => {
+    deepStrictEqual(
+      [
+        JSON.parse(withCliTemplate(JSON.stringify(PRODUCT), TEMPLATE, LICENCE)),
+        JSON.parse(withCliTemplate(JSON.stringify(PRODUCT), TEMPLATE)),
+      ],
+      [
+        {
+          ...PRODUCT,
+          cliDownloadUrlTemplate: TEMPLATE,
+          serverLicense: FIXTURE_LICENCE_LINES,
+          serverLicenseUrl: LICENCE.url,
+        },
+        {...PRODUCT, cliDownloadUrlTemplate: TEMPLATE},
+      ],
+    );
+  });
+
+  it('#3902 AC-23: the licence copy is made in a folder of its own, beside the CLI-source copy, which stays without a licence', () => {
+    const cliCopy = cliSourceEditorOf(
+      runCommand,
+      executable,
+      runFolder,
+      TEMPLATE,
+    );
+    const licenceCopy = cliSourceEditorOf(
+      runCommand,
+      executable,
+      runFolder,
+      TEMPLATE,
+      LICENCE,
+    );
+    deepStrictEqual(
+      [
+        licenceCopy,
+        JSON.parse(readFileSync(productFileOf(licenceCopy), 'utf8')),
+        JSON.parse(readFileSync(productFileOf(cliCopy), 'utf8')),
+        JSON.parse(readFileSync(productFileOf(executable), 'utf8')),
+      ],
+      [
+        path.join(runFolder, LICENCE_EDITOR_FOLDER, 'codium-insiders'),
+        {
+          ...PRODUCT,
+          cliDownloadUrlTemplate: TEMPLATE,
+          serverLicense: FIXTURE_LICENCE_LINES,
+          serverLicenseUrl: LICENCE.url,
+        },
+        {...PRODUCT, cliDownloadUrlTemplate: TEMPLATE},
+        PRODUCT,
+      ],
+    );
+  });
+
+  it('#3902 AC-23: terms on another host or port than the download host’s are a problem, and the host’s own are none', () => {
+    deepStrictEqual(
+      [
+        licenceUrlProblem(LICENCE.url, 'http://127.0.0.1:8080'),
+        licenceUrlProblem(
+          'https://update.code.visualstudio.com/terms',
+          'http://127.0.0.1:8080',
+        ),
+        licenceUrlProblem(
+          'http://127.0.0.1:9090/licence/terms',
+          'http://127.0.0.1:8080',
+        ),
+        licenceUrlProblem('not an address', 'http://127.0.0.1:8080'),
+      ],
+      [
+        undefined,
+        'the licence terms https://update.code.visualstudio.com/terms are not on the download host http://127.0.0.1:8080',
+        'the licence terms http://127.0.0.1:9090/licence/terms are not on the download host http://127.0.0.1:8080',
+        'the licence terms not an address or the download host http://127.0.0.1:8080 is no address',
       ],
     );
   });
