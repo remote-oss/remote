@@ -460,6 +460,21 @@ describe('the Details view (card containers-33)', () => {
     );
   });
 
+  it('F-0903 AC-19 (c165-shown-registered): the view that waits for core says nothing is shown before it is registered, and which container it shows once it is', async () => {
+    const scene = sceneOf();
+    scene.commands = [];
+    const view = showDetailsWhenRegistered(portsOf(scene));
+    await settled();
+    const before = view.shownContainerId();
+    scene.commands = [`${views.detailsContainers}.focus`];
+    scene.timers[0]?.callback();
+    await settled();
+    await view.showContainer(OTHER, 'My App');
+    const after = view.shownContainerId();
+    view.dispose();
+    deepStrictEqual([before, after], [undefined, OTHER]);
+  });
+
   it("F-0903 AC-19 (c165-shown): the view says which container it shows: the window's own, then the chosen one, and none in a window that holds nothing", async () => {
     const held = sceneOf();
     const {view: ownView} = await shown(held);
