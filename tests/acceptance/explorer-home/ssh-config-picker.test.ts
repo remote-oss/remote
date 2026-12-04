@@ -27,6 +27,7 @@ import {
   activeEditorOf,
   activeEditorTextOf,
   closeWindow,
+  harnessBlock,
   inWindow,
   isOpen,
   nextEmptyWindow,
@@ -274,7 +275,9 @@ describe('The SSH configuration file pick and its hand-overs (card coverage-119,
 
   it("F-2203 AC-20 (c119-client-paths): in a window connected to the run's host the file pick lists the client's paths and the client file it picks opens in that window", async () => {
     const setup = await openRowWindow('c119-client-paths');
-    const userFile = sshFile('config', ['Host existing']);
+    // The setting is cleared, so the file must also define the run's host for the window below to connect.
+    const lines = ['Host existing', ...harnessBlock()];
+    const userFile = sshFile('config', lines);
     const sshWindow = 'c119-client-paths-window';
     let opened = false;
     try {
@@ -299,7 +302,7 @@ describe('The SSH configuration file pick and its hand-overs (card coverage-119,
         [
           [userFile, SYSTEM_FILE, SETTINGS_ITEM, HELP_ITEM],
           userFile,
-          'Host existing\n',
+          `${lines.join('\n')}\n`,
         ],
       );
     } finally {

@@ -612,6 +612,16 @@ export function hostPort(): number {
   return Number(match[1]);
 }
 
+/** The lines of the run's `Host harness` block in its ssh_config, for a row whose own config file must reach the host. */
+export function harnessBlock(): string[] {
+  const text = readFileSync(variable('HARNESS_SSH_CONFIG'), 'utf8');
+  const match = /^Host harness\n(?:[ ]+\S[^\n]*\n)*/m.exec(text);
+  if (match === null) {
+    throw new Error('the ssh_config of the run has no Host harness block');
+  }
+  return match[0].split('\n').slice(0, -1);
+}
+
 /** The lines of the host container's log since `since` (an RFC 3339 time), from both of its streams. */
 export async function sshdLog(since: string): Promise<string[]> {
   const {stdout, stderr} = await execFileAsync(
