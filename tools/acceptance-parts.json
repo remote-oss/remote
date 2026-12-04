@@ -234,7 +234,7 @@
       "explore-volume.test.ts": 3.0
     },
     "default-ports": {
-      "forward-entries.test.ts": 3,
+      "forward-entries.test.ts": 4,
       "forward.test.ts": 0.1,
       "port-source.test.ts": 7.8,
       "ports-input.test.ts": 1.2,
@@ -369,10 +369,12 @@
       "zz-state.test.ts": 0
     },
     "login-shells-ubuntu": {
+      "install-tools.test.ts": 0.2,
       "profile-handoff.test.ts": 1,
       "timeouts.test.ts": 3.1
     },
     "no-proposals": {"commands.test.ts": 0.1},
+    "ssh-standdown": {"activation-standdown.test.ts": 0.2},
     "passphrase-input": {
       "passphrase.test.ts": 3.7
     },
@@ -431,7 +433,10 @@
     "slow": 0.6,
     "socket": 0.3,
     "ssh-askpass": {"failures.test.ts": 2.1, "login.test.ts": 9.4},
-    "ssh-containers": {"configure-features.test.ts": 0.5},
+    "ssh-containers": {
+      "configure-features.test.ts": 0.5,
+      "engine-down.test.ts": 0.5
+    },
     "ssh-core": {
       "reconnect-loop.test.ts": 23,
       "command-out-of-context.test.ts": 4.1,
@@ -449,6 +454,9 @@
       "debug-tasks.test.ts": 0.1,
       "download-hints.test.ts": 0.3,
       "download-stalls.test.ts": 1.5,
+      "download-hang.test.ts": 2.2,
+      "install-retry.test.ts": 0.6,
+      "activation-remote.test.ts": 2.4,
       "exec-server.test.ts": 0.2,
       "forwarding-disabled.test.ts": 3.6,
       "kill-unsaved.test.ts": 0.6,
@@ -467,7 +475,7 @@
       "troubleshooting-mitigations.test.ts": 1,
       "troubleshooting.test.ts": 0.9,
       "tunnel-ranges.test.ts": 2.4,
-      "tunnel-reconnect.test.ts": 1.5,
+      "tunnel-reconnect.test.ts": 2.5,
       "tunnel-refusals.test.ts": 6.8,
       "unparsable.test.ts": 0.1,
       "x11.test.ts": 10.2,
@@ -514,6 +522,7 @@
     "trust": {
       "agent-link.test.ts": 1.9,
       "current-window-restricted.test.ts": 1.3,
+      "default-ports.test.ts": 0.1,
       "new-window.test.ts": 0.2,
       "preconnect-restricted.test.ts": 0.3,
       "restricted-activation.test.ts": 0.3,
@@ -521,6 +530,7 @@
       "trust.test.ts": 0.4
     },
     "trust-terminal": 4.3,
+    "trust-terminal-drawn": {"drawn-order.test.ts": 0.6},
     "web-ui": {"web-ui.test.ts": 3.2},
     "web-ui-trust": {"web-ui-trust.test.ts": 0.2},
     "windows": {

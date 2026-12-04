@@ -4,6 +4,8 @@
  * which tells before a `serve` whether it has one to fetch.
  */
 
+import type {TransferPhase} from '../transfer/transfer.ts';
+
 /** What a `serverlog` line changes in the install progress. */
 export type S045Event =
   {kind: 'show'} | {kind: 'percent'; value: number} | {kind: 'hold'};
@@ -33,6 +35,29 @@ export function s045EventOf(line: {
   return HOLD_LINES.some(pattern => pattern.test(text))
     ? {kind: 'hold'}
     : undefined;
+}
+
+/** The event of each stage of our own transfer that has no percentage of its own. */
+const PHASE_EVENTS: Readonly<
+  Record<Exclude<TransferPhase['kind'], 'progress'>, S045Event>
+> = {
+  downloading: {kind: 'show'},
+  downloadingLocally: {kind: 'show'},
+  copying: {kind: 'hold'},
+  installing: {kind: 'hold'},
+};
+
+/**
+ * The event of one stage of our own transfer: the download shows the progress, its percentage moves it, and the copy,
+ * the install and the unpack keep it at 100 %. Every stage of the transfer has an event.
+ */
+export function s045EventOfPhase(phase: TransferPhase): S045Event {
+  if (phase.kind !== 'progress') {
+    return PHASE_EVENTS[phase.kind];
+  }
+  return phase.step === 'download'
+    ? {kind: 'percent', value: phase.percent}
+    : {kind: 'hold'};
 }
 
 /** The folder name of each quality the program reads from a `serve` by name; it reads any other as insiders. */

@@ -67,7 +67,7 @@ export interface Setup {
   shown: string[];
   contents: Record<string, string>;
   remoteName: string | undefined;
-  folders: Array<{scheme: string; fsPath: string}>;
+  folders: Array<{scheme: string; fsPath: string; path?: string}>;
   /** The window's workspace file; none for a folder window. */
   workspaceFile: {scheme: string; fsPath: string} | undefined;
   /** The details of the modal information dialogs the command showed. */

@@ -5,6 +5,7 @@
 
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
+import {type PathProbes, withoutDocker} from './docker-folder.ts';
 import {PASSKEY_VARIANTS, passkeyCopies} from './acceptance-keys.ts';
 import type {HostBase} from './host-variants.ts';
 import {
@@ -463,6 +464,7 @@ const LOGIN_SHELLS_ALPINE_FILES: readonly string[] = [
 
 /** The login-shells suite's test files about what a startup file does to the connect, which run on the Ubuntu 26.04 host. */
 const LOGIN_SHELLS_UBUNTU_FILES: readonly string[] = [
+  'install-tools.test.ts',
   'profile-handoff.test.ts',
   'timeouts.test.ts',
 ];
@@ -627,6 +629,10 @@ export const K8S_POD = {
 /** The token for the run's `PATH`. */
 const RUN_PATH_TOKEN = '<path>';
 
+/** The token for the run's `PATH` without the folder that holds docker, and the one for that folder. */
+const PATH_WITHOUT_DOCKER_TOKEN = '<path-without-docker>';
+const DOCKER_FOLDER_TOKEN = '<docker-folder>';
+
 /** A value with `replace` applied to each string in it, at any depth; every other value is kept. */
 function withStrings<Value>(
   value: Value,
@@ -650,17 +656,23 @@ function withStrings<Value>(
 }
 
 /**
- * A value with the run's tokens put in: each string in it, at any depth, with the run's folder in place of `<run>` and
- * the run's `PATH` in place of `<path>`.
+ * A value with the run's tokens put in: each string in it, at any depth, with the run's folder in place of `<run>`, the
+ * run's `PATH` in place of `<path>`, that `PATH` without the folder that holds docker in place of `<path-without-docker>`
+ * and that folder in place of `<docker-folder>` (none when the `PATH` holds no docker).
  */
 export function withRunTokens<Value>(
   value: Value,
   runFolder: string,
   searchPath: string,
+  platform: string = process.platform,
+  probes?: PathProbes,
 ): Value {
+  const without = withoutDocker(searchPath, platform, probes);
   return withStrings(value, text =>
     text
       .replaceAll(RUN_FOLDER_TOKEN, runFolder)
+      .replaceAll(PATH_WITHOUT_DOCKER_TOKEN, without.searchPath)
+      .replaceAll(DOCKER_FOLDER_TOKEN, without.folder)
       .replaceAll(RUN_PATH_TOKEN, searchPath),
   );
 }
@@ -844,6 +856,7 @@ export const HOST_CASE_SUITES: readonly HostCaseSuite[] = [
     caseVariable: 'HARNESS_INSTALL_CASE',
     removed: [
       '/home/harness/.vscodium-server-insiders',
+      '/mnt/small/data',
       '/tmp/srv',
       '/home/harness/inst',
     ],
@@ -1449,6 +1462,14 @@ export function launchesOf(root: string): Launch[] {
       suite: 'no-proposals',
       proposedApi: false,
     },
+    // Remote - SSH beside a stand-in carrying the other SSH extension's id, in a local window the renderer helpers read.
+    {
+      ...RENDERER_LAUNCH,
+      label: 'ssh-standdown',
+      suite: 'ssh-standdown',
+      withExtensions: ['remote-oss.remote-ssh'],
+      standIns: ['ms-vscode-remote.remote-ssh'],
+    },
     // The CLI path: the editor's copy names a CLI source. Named only, so a run that names no launch needs no CLI archives'
     // token; CI's parts make it (tools/acceptance-parts.ts), in the job whose fetch step holds that token.
     {
@@ -1655,6 +1676,20 @@ export function launchesOf(root: string): Launch[] {
         'remote.SSH.remotePlatform': {harness: 'linux', agentfwd: 'linux'},
       },
     },
+    // The terminal mode in an untrusted folder with core's dialogs drawn in the window and no script, so the failure dialog is
+    // the one the editor draws, in the order it draws it after core's trust dialog.
+    {
+      ...TRUST_LAUNCH,
+      label: 'trust-terminal-drawn',
+      suite: 'trust-terminal-drawn',
+      settings: {
+        ...TRUST_LAUNCH.settings,
+        'window.dialogStyle': 'custom',
+        'remote.SSH.useLocalServer': false,
+        'remote.SSH.remotePlatform': {harness: 'linux', agentfwd: 'linux'},
+      },
+      environment: {REMOTE_OSS_ACCEPTANCE_SCRIPT: ''},
+    },
     {
       ...RENDERER_LAUNCH,
       label: 'web-ui',
@@ -1729,11 +1764,16 @@ export function launchesOf(root: string): Launch[] {
       label: 'containers-nodocker',
       suite: 'containers-nodocker',
       workspaceTrust: true,
-      // A Docker configuration of its own, and a PATH with no `docker` on it: a row proves that nothing a window does
-      // before its folder is trusted needs the default program.
+      // A Docker configuration of its own, and a PATH with no `docker` on it (the run's own, without the folder that holds
+      // docker, which the rows' own calls name as HARNESS_DOCKER_FOLDER): a row proves that nothing a window does before
+      // its folder is trusted needs the default program. The editor is told it was started from a command line, so that
+      // it does not resolve the user's login shell on macOS and Linux and put the folders of the shell's PATH (a
+      // Homebrew prefix, with docker in it) back: it keeps the PATH given here, as on a Windows host, which never resolves.
       environment: {
         DOCKER_CONFIG: `${RUN_FOLDER_TOKEN}/docker-config`,
-        PATH: `${RUN_FOLDER_TOKEN}/nodocker-bin`,
+        PATH: PATH_WITHOUT_DOCKER_TOKEN,
+        HARNESS_DOCKER_FOLDER: DOCKER_FOLDER_TOKEN,
+        VSCODE_CLI: '1',
       },
       settings: {
         ...CONTAINERS_LAUNCH.settings,
@@ -2098,12 +2138,15 @@ export function launchGroupOf(launch: Launch): LaunchGroup {
 /**
  * What every VSCodium window launch has by default (#3444): the editor makes no check for updates of the extensions it
  * has installed, so a newer version published to the gallery is never installed during a run, and no request is made
- * at all (an unreachable gallery would instead raise error notifications in windows whose rows expect none). Only this
- * key: the editor keeps it as written, where it rewrites `extensions.autoUpdate: false` to `off` in the file the first
- * time it reads it, which every row that compares the settings file before and after would see as a change.
+ * at all (an unreachable gallery would instead raise error notifications in windows whose rows expect none). Nor does
+ * it check for updates of itself (#3961): on macOS its updater downloads a newer editor during a launch and replaces the
+ * run's pinned editor with it once the launch quits, so a later launch of the job would run another version. Not
+ * `extensions.autoUpdate`: the editor rewrites `false` to `off` in the file the first time it reads it, which every row
+ * that compares the settings file before and after would see as a change.
  */
 export const NO_UPDATE_CHECKS = {
   'extensions.autoCheckUpdates': false,
+  'update.mode': 'none',
 } as const;
 
 /**

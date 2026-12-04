@@ -98,5 +98,8 @@
   "commands.getStarted.title": "Get Started with Dev Containers",
   "commands.reportIssue.title": "Report Issue...",
   "commands.provideFeedback.title": "Provide Feedback",
-  "continueEditSession.qualifiedName": "Continue Working in Container Volume"
+  "continueEditSession.qualifiedName": "Continue Working in Container Volume",
+  "commands.attachToContainerInCurrentWindow.title": "Attach in Current Window",
+  "commands.attachToContainerInNewWindow.title": "Attach in New Window",
+  "commands.removeRecentFolder.title": "Remove Recent Folder"
 }
