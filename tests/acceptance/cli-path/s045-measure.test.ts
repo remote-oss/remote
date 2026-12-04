@@ -59,6 +59,8 @@ async function measured(state: string, name: string): Promise<void> {
   const mark = connectionLog().length;
   const requestsBefore = downloadsLogged().length;
   const samples: string[] = [];
+  const agentLines: string[] = [];
+  let agentSeen = 0;
   const sampling = {active: true};
   const sampler = (async () => {
     while (sampling.active) {
@@ -67,8 +69,21 @@ async function measured(state: string, name: string): Promise<void> {
       if (samples.at(-1)?.slice(10) !== line) {
         samples.push(`${String(Date.now() - started).padStart(6)} ms ${line}`);
       }
+      const agentLog = await onHostAs(
+        'harness',
+        'sh',
+        '-c',
+        `cat '${DATA_FOLDER}'/cli/agent-host-*.log 2>/dev/null; true`,
+      ).catch(() => '');
+      const lines = agentLog.split('\n').filter(line => line !== '');
+      for (const line of lines.slice(agentSeen)) {
+        agentLines.push(
+          `${String(Date.now() - started).padStart(6)} ms ${line.slice(0, 200)}`,
+        );
+      }
+      agentSeen = lines.length;
       await new Promise(resolve => {
-        setTimeout(resolve, 200);
+        setTimeout(resolve, 100);
       });
     }
   })();
@@ -92,6 +107,8 @@ async function measured(state: string, name: string): Promise<void> {
         ...samples,
         `S045-MEASURE ${state}: record lines`,
         ...lines,
+        `S045-MEASURE ${state}: agent-host log (path ${DATA_FOLDER}/cli/agent-host-*.log), each line with the time it was first seen`,
+        ...agentLines,
         `S045-MEASURE ${state}: connection log`,
         ...connectionLog()
           .slice(mark)
