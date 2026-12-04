@@ -465,6 +465,7 @@ export async function connectOverCli(
   let installing = false;
   const bridge = await steps.openBridge(control, serveParams, {
     onServeLog: line => {
+      logger.warn(`S045RAW level=${String(line.level)} ${line.text}`);
       logger[LOG_LEVELS[line.level] ?? 'info'](line.text);
       if (resolving && !installing && s045EventOf(line)?.kind === 'hold') {
         installing = true;

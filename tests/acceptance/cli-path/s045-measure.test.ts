@@ -71,11 +71,7 @@ async function measured(state: string, name: string): Promise<void> {
         `S045-MEASURE ${state}: connection log`,
         ...connectionLog()
           .slice(mark)
-          .filter(line =>
-            /download|inflate|unpack|server result|Installing|Starting server|progress/iu.test(
-              line,
-            ),
-          )
+          .filter(line => /S045RAW|unpack|server result|Progress:/iu.test(line))
           .map(line => line.slice(0, 220)),
         `S045-MEASURE ${state}: host after: ${await hostHolds()}`,
       ].join('\n'),
