@@ -2534,6 +2534,9 @@ export function readUserSettings(): string | undefined {
 /** The user settings keys a row has written or restored over, which a settle waits on the window to read as the file holds them now. */
 const touchedKeys = new Set<string>();
 
+/** The last key `userSettings` wrote, which a read-back that finds its window stopped names, so a window that keeps stopping after a write shows. */
+let lastSettingWritten: string | undefined;
+
 /** Puts the launch's user settings file back to the bytes `readUserSettings` gave, or removes it when it had none. */
 export function restoreUserSettings(bytes: string | undefined): void {
   const before = readUserSettings();
@@ -2638,7 +2641,11 @@ async function readBackOfSetting(
         ]);
         answered = true;
         if (outcome === undefined) {
-          // The window that was asked stopped before it answered: the next check asks the window that is open then.
+          // The window that was asked stopped before it answered: the next check asks the window that is open then. The
+          // line is how a deactivation that recurs shows in a row that passes.
+          process.stderr.write(
+            `window ${asked} stopped before it answered the read of ${key}; the last setting written before it: ${lastSettingWritten ?? 'none'}; asking the window that is open next\n`,
+          );
           reading.catch(() => undefined);
           return false;
         }
@@ -2772,6 +2779,7 @@ export async function userSettings(
   writeFileSync(file, JSON.stringify({...current, ...change}, null, 2));
   for (const key of Object.keys(change)) {
     touchedKeys.add(key);
+    lastSettingWritten = key;
   }
   await waitUntil('window local to activate its agent', () =>
     windowEvents('local').some(each => each.event === 'activated'),
