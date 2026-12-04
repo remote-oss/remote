@@ -144,8 +144,8 @@ describe('how the server gets onto the host on the CLI-source editor (card #3869
     );
   });
 
-  // Skipped: the log of a connect that forces exec mode off says nothing of the CLI (measured on the cli-path launch:
-  // no line names the CLI), where rule 5 (iii) has the log state once that it was not used and why.
+  // Skipped, product gap #4039: the log of a connect that forces exec mode off says nothing of the CLI (measured on the
+  // cli-path launch: no line names the CLI), where rule 5 (iii) has the log state once that it was not used and why.
   it.skip('F-3902 AC-20 (c3902-off-log): with remote.SSH.useExecServer false, or remote.SSH.localServerDownload manual-bootstrap, no request for the CLI is made, the host gets bin/<commit> and no CLI file, and the log states once that the CLI was not used and why', async () => {
     const setOff = await directConnect('c3902-off-log', {
       'remote.SSH.useExecServer': false,
@@ -186,7 +186,7 @@ describe('how the server gets onto the host on the CLI-source editor (card #3869
     );
   });
 
-  // Skipped: the connect that met the 404 logs "the CLI path failed (serverDownload: fetch failed); installing the server
+  // Skipped, product gap #4040: the connect that met the 404 logs "the CLI path failed (serverDownload: fetch failed); installing the server
   // directly" (measured on the cli-path launch), where rule 5 (iii), (iv) have the log state once that the CLI was not
   // used because no CLI build exists for the host.
   it.skip('F-3902 AC-21 (c3902-404-log): with the CLI template answered by 404 the server is installed into bin/<commit>, the window connects, no CLI file is left, and the log states once that the CLI was not used because no CLI build exists for the host', async () => {
