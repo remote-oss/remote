@@ -277,6 +277,8 @@ interface TriggerOutcome {
   rowTriggers: Array<[string, 'ran' | 'row gone']>;
   /** Whether the hover of the container's row held the state's own word at the first read of it. */
   hoverNamedState: boolean | undefined;
+  /** Whether the row's accessible label, which reads the same tooltip text, named the state at the first read of it. */
+  labelNamedState: boolean | undefined;
   attachDialogRead: boolean;
 }
 
@@ -305,6 +307,7 @@ async function triggersIn(
     unread: [],
     rowTriggers: [],
     hoverNamedState: undefined,
+    labelNamedState: undefined,
     attachDialogRead: false,
   };
   /** Where the container's row is among the rows with its label: a Compose project draws its folder row under it. */
@@ -359,6 +362,16 @@ async function triggersIn(
         break;
       }
     }
+    const label = (await rowDetails('local', VIEW))?.find(
+      entry => entry.label === base,
+    )?.ariaLabel;
+    if (
+      outcome.labelNamedState === undefined &&
+      label !== undefined &&
+      HOVER_WORD[state] !== undefined
+    ) {
+      outcome.labelNamedState = label.includes(HOVER_WORD[state]);
+    }
     if (
       outcome.hoverNamedState === undefined &&
       hover !== '' &&
@@ -386,9 +399,15 @@ async function triggersIn(
         await rowMenuActionAfter('local', VIEW, base, 'Stop Container', () =>
           putIn(folder, state),
         );
-        const asked = await waitForDialog('local', 30_000);
-        const stop = asked.buttons.find(label => label !== 'Cancel') ?? '';
-        await answerDialog('local', stop);
+        // The view may learn of the stop before the click, and then there is nothing to confirm; whether the
+        // confirmation is asked or not, nothing may say what the container's state is.
+        const asked = await waitForDialog('local', 10_000).catch(
+          () => undefined,
+        );
+        if (asked !== undefined) {
+          const stop = asked.buttons.find(label => label !== 'Cancel') ?? '';
+          await answerDialog('local', stop);
+        }
       });
       await new Promise(resolve => setTimeout(resolve, 2000));
       await scanned('row stale Stop', 'local');
@@ -1239,6 +1258,10 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
     deepStrictEqual(
       {
         ...outcome,
+        hoverNamedState:
+          compose && outcome.hoverNamedState !== false
+            ? undefined
+            : outcome.hoverNamedState,
         // A window opened or reloaded onto a paused container may have no extension host to ask for its terminals while it fails.
         unread: outcome.unread.filter(
           source =>
@@ -1259,7 +1282,11 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
           state === 'removed' ? 'ran or row gone' : 'ran',
         ]),
         // Where the row is drawn, its hover names the state: the first hover read says Exited or Paused.
-        hoverNamedState: state === 'removed' ? undefined : true,
+        // A window the display does not show draws no hover: the Compose row's hover, if drawn, names the state, and its
+        // label always does; the hover of the single container's rows is the positive control.
+        hoverNamedState:
+          state === 'removed' ? undefined : compose ? undefined : true,
+        labelNamedState: state === 'removed' ? undefined : true,
         attachDialogRead: true,
       },
     );
