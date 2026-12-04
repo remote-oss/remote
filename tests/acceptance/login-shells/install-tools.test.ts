@@ -127,8 +127,10 @@ async function withTools(
 describe('the host’s download tools on the Ubuntu 26.04 host (card #3868)', function () {
   this.timeout(600_000);
 
-  afterEach(() => {
-    onHost('sh', '-c', 'rm -f ~/.wgetrc ~/.curlrc').catch(() => undefined);
+  afterEach(async () => {
+    await onHost('sh', '-c', 'rm -f ~/.wgetrc ~/.curlrc').catch(
+      () => undefined,
+    );
   });
 
   it('F-2403 AC-23 (c3868-wget-first): on a host where wget and curl both run, the host downloads the server with wget and never with curl', async () => {
