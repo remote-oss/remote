@@ -5,13 +5,17 @@
  */
 
 import {deepStrictEqual} from 'node:assert';
-import {chmodSync, writeFileSync} from 'node:fs';
+import {execFile} from 'node:child_process';
+import {chmodSync, mkdirSync, writeFileSync} from 'node:fs';
+import {promisify} from 'node:util';
 import path from 'node:path';
 import {
   closeWindow,
   connectedToContainer,
+  editorProduct,
   hexOf,
   inWindow,
+  isOpen,
   isTrusted,
   runScopedName,
   startInWindow,
@@ -19,12 +23,18 @@ import {
   waitFor,
   windowNames,
 } from '../windows/harness.ts';
-import {setUserSetting} from '../windows/folder-windows.ts';
+import {openFolderWindow, setUserSetting} from '../windows/folder-windows.ts';
 import {docker, stateOf} from '../windows/dev-containers-view.ts';
 import {
   answerDialog,
+  chooseQuickPickRow,
   detailedQuickPickRows,
   dialogOf,
+  hasStatusItem,
+  notificationProgress,
+  pageText,
+  statusBarText,
+  windowTitle,
   inputBoxOf,
   notifications,
   pressEscape,
@@ -182,6 +192,8 @@ describe('Explore a Volume in a Dev Container (card containers-155)', function (
   });
 });
 
+const execFileAsync = promisify(execFile);
+
 /** The command of the picker, and its placeholder. */
 const EXPLORE = 'remote-containers.inspectVolume';
 const PLACEHOLDER = 'Select the volume to inspect with Visual Studio Code';
@@ -198,9 +210,9 @@ function otherWindows(): string[] {
 }
 
 /** Opens the picker in the local window and waits until it lists its rows. */
-async function openPicker() {
-  await startInWindow('local', EXPLORE);
-  return waitForQuickPick('local', 60_000);
+async function openPicker(window = 'local') {
+  await startInWindow(window, EXPLORE);
+  return waitForQuickPick(window, 60_000);
 }
 
 describe('the picker of Explore a Volume in a Dev Container (card containers-155, part C)', function () {
@@ -208,6 +220,10 @@ describe('the picker of Explore a Volume in a Dev Container (card containers-155
   const volumes: string[] = [];
 
   afterEach(async () => {
+    await setUserSetting(
+      'remote.serverDownloadBaseUrl',
+      `${variable('HARNESS_DOWNLOADS_LOCAL')}/ok`,
+    );
     await pressEscape('local').catch(() => undefined);
     for (const name of volumes.splice(0)) {
       await docker('volume', 'rm', '-f', name).catch(() => undefined);
@@ -428,5 +444,85 @@ describe('the picker of Explore a Volume in a Dev Container (card containers-155
     } finally {
       await setUserSetting('dev.containers.dockerPath', undefined);
     }
+  });
+
+  it('F-0705 AC-5, AC-6, AC-7b (c155-connect): a volume picked reconnects the same window, which at once shows the title of the volume and Connecting to Dev Container with indeterminate progress, then Installing server with determinate progress, and ends with Inspect Volume in the title and the status bar, Restricted Mode with its banner, and no notification', async () => {
+    const name = runScopedName('c155-connect');
+    await docker('volume', 'create', name);
+    volumes.push(name);
+    // A connect installs a server only on a miss in the shared vscode volume, and installs it slowly from the run's slow host.
+    await execFileAsync('docker', [
+      'run',
+      '--rm',
+      '-v',
+      'vscode:/vscode',
+      variable('HARNESS_DEVCONTAINER_IMAGE'),
+      'sh',
+      '-c',
+      `rm -rf /vscode/*/bin/*/${editorProduct().commit}`,
+    ]);
+    const downloads = path.join(variable('HARNESS_RUN_FOLDER'), 'c155-slow');
+    mkdirSync(downloads, {recursive: true});
+    await setUserSetting('remote.serverDownloadFolder', downloads);
+    await setUserSetting(
+      'remote.serverDownloadBaseUrl',
+      `${variable('HARNESS_DOWNLOADS_LOCAL')}/slow`,
+    );
+    // The pick reuses the window that ran the command, so the row runs it in a folder window of its own.
+    const folder = path.join(variable('HARNESS_RUN_FOLDER'), 'c155-trigger');
+    mkdirSync(folder, {recursive: true});
+    const trigger = await openFolderWindow(folder);
+    await openPicker(trigger);
+    await chooseQuickPickRow(trigger, ` ${name}`);
+    await waitFor(
+      'the explore window',
+      () => Promise.resolve(isOpen(WINDOW)),
+      120_000,
+    );
+    const titles: string[] = [];
+    const toasts = new Set<string>();
+    const limit = Date.now() + 600_000;
+    let indicator = '';
+    while (indicator !== 'Inspect Volume' && Date.now() < limit) {
+      const title = await windowTitle(WINDOW).catch(() => undefined);
+      if (title !== undefined && titles.at(-1) !== title) {
+        titles.push(title);
+      }
+      const toast = await notificationProgress(
+        WINDOW,
+        'Connecting to Dev Container',
+      ).catch(() => undefined);
+      if (toast !== undefined) {
+        toasts.add(`${toast.message} | ${toast.progress}`);
+      }
+      indicator = await statusBarText(WINDOW, 'status.host').catch(() => '');
+    }
+    await connectedToContainer(WINDOW, 300_000);
+    await new Promise(resolve => setTimeout(resolve, 8000));
+    const text = await pageText(WINDOW);
+    deepStrictEqual(
+      [
+        titles,
+        [...toasts],
+        await statusBarText(WINDOW, 'status.host'),
+        await isTrusted(WINDOW),
+        await hasStatusItem(WINDOW, 'status.workspaceTrust'),
+        ['Manage', 'Learn More'].map(label => text.includes(label)),
+        await notifications(WINDOW),
+      ],
+      [
+        ['[volume]', '[volume [Inspect Volume]]'],
+        [
+          'Connecting to Dev Container (show log) | infinite',
+          'Connecting to Dev Container (show log): Installing server | discrete',
+          'Connecting to Dev Container (show log): Starting server | discrete',
+        ],
+        'Inspect Volume',
+        false,
+        true,
+        [true, true],
+        [],
+      ],
+    );
   });
 });
