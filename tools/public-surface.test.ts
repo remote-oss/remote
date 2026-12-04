@@ -1,6 +1,13 @@
 import {deepStrictEqual} from 'node:assert';
-import {chatUsages, checkPublicSurface} from './public-surface.ts';
-import {REPOSITORY_ROOT} from './repository.ts';
+import {existsSync} from 'node:fs';
+import path from 'node:path';
+import {
+  chatUsages,
+  checkPublicSurface,
+  marketplaceTestWording,
+  marketplaceTexts,
+} from './public-surface.ts';
+import {EXTENSION_FOLDERS, REPOSITORY_ROOT} from './repository.ts';
 import {TemporaryWorkspace} from './temporary-workspace.ts';
 
 describe('public-surface', () => {
@@ -280,6 +287,139 @@ describe('public-surface', () => {
 
   it('passes a tree without a docs folder', () => {
     deepStrictEqual(checkPublicSurface(workspace.root), []);
+  });
+
+  describe('#3834: an extension’s README and CHANGELOG carry no heading about testing and no word of the testing', () => {
+    /** The findings of `marketplaceTestWording`, each up to its reason. */
+    function findings(): string[] {
+      return marketplaceTestWording(workspace.root).map(problem =>
+        problem.slice(0, problem.indexOf(' is a ')),
+      );
+    }
+
+    const WORDS = [
+      {word: 'harness', line: 'A harness drives the editor.'},
+      {word: 'harnesses', line: 'Two harnesses drive the editor.'},
+      {word: 'acceptance suite', line: 'The acceptance suite covers it.'},
+      {word: 'acceptance suites', line: 'Both acceptance suites cover it.'},
+      {word: 'conformance', line: 'Checked for conformance.'},
+      {word: 'test run', line: 'Each test run starts a host.'},
+      {word: 'test runs', line: 'The test runs start a host.'},
+      {word: 'hosted runner', line: 'It ran on a hosted runner.'},
+      {word: 'hosted runners', line: 'It ran on hosted runners.'},
+      {word: 'test machine', line: 'It ran on a test machine.'},
+      {word: 'test machines', line: 'It ran on the test machines.'},
+    ];
+    const HEADINGS = [
+      '## Tested platforms',
+      '### Test coverage',
+      '#### How we test it',
+      '### How it was tested',
+    ];
+
+    for (const file of ['README.md', 'CHANGELOG.md']) {
+      for (const {word, line} of WORDS) {
+        it(`'${word}' in packages/remote-x/${file} fails, naming the file, the line and the word`, () => {
+          workspace.write(
+            `packages/remote-x/${file}`,
+            `# remote-x\n\n${line}\n`,
+          );
+          deepStrictEqual(findings(), [
+            `packages/remote-x/${file}:3: '${word}'`,
+          ]);
+        });
+      }
+
+      for (const heading of HEADINGS) {
+        it(`the heading '${heading}' in packages/remote-x/${file} fails, naming the file, the line and the heading`, () => {
+          workspace.write(
+            `packages/remote-x/${file}`,
+            `# remote-x\n\n${heading}\n\nWindows, macOS and Linux.\n`,
+          );
+          deepStrictEqual(findings(), [
+            `packages/remote-x/${file}:3: '${heading}'`,
+          ]);
+        });
+      }
+    }
+
+    it('finds a word whatever its case, and a word that wraps over a line end at the line where it starts', () => {
+      workspace.write(
+        'packages/remote-x/README.md',
+        '# remote-x\n\nConformance and a\nHosted\nRunner.\n',
+      );
+      deepStrictEqual(findings(), [
+        "packages/remote-x/README.md:3: 'Conformance'",
+        "packages/remote-x/README.md:4: 'Hosted Runner'",
+      ]);
+    });
+
+    it('reports the findings of a file in the order they appear, a localised README among the texts', () => {
+      workspace.write(
+        'packages/remote-x/README.de.md',
+        '# remote-x\n\nKein test machine.\n\n## Tested\n\nKein harness.\n',
+      );
+      deepStrictEqual(findings(), [
+        "packages/remote-x/README.de.md:3: 'test machine'",
+        "packages/remote-x/README.de.md:5: '## Tested'",
+        "packages/remote-x/README.de.md:7: 'harness'",
+      ]);
+    });
+
+    it('checkPublicSurface reports the findings with the rest', () => {
+      workspace.write(
+        'packages/remote-x/CHANGELOG.md',
+        '# Changelog\n\n## 0.1.0\n\n- Conformance.\n',
+      );
+      deepStrictEqual(checkPublicSurface(workspace.root), [
+        "packages/remote-x/CHANGELOG.md:5: 'Conformance' is a word of the testing; the marketplace page and its Changelog tab describe the product",
+      ]);
+    });
+
+    it('passes the word tested in a line that is no heading, and a heading about something else', () => {
+      workspace.write(
+        'packages/remote-x/README.md',
+        '# remote-x\n\n## Requirements\n\nTested with OpenSSH 9 and later.\n',
+      );
+      deepStrictEqual(findings(), []);
+    });
+
+    it('leaves the other files of an extension, its documentation, and the texts of a library and a service alone', () => {
+      const text =
+        '# Tested\n\nThe harness, conformance and the test machines.\n';
+      workspace.write('packages/remote-x/package.nls.json', {
+        description: 'The harness, conformance and the test machines.',
+      });
+      workspace.write('packages/remote-x/NOTES.md', text);
+      workspace.write('docs/remote-x/connect.md', text);
+      workspace.writeManifest('lib-x');
+      workspace.write('packages/lib-x/README.md', text);
+      workspace.write('packages/lib-x/CHANGELOG.md', text);
+      workspace.write('packages/tunnel-relay/README.md', text);
+      deepStrictEqual(
+        {
+          texts: marketplaceTexts(workspace.root),
+          problems: checkPublicSurface(workspace.root),
+        },
+        {texts: [], problems: []},
+      );
+    });
+
+    it('reads every README and CHANGELOG of the repository’s extensions', () => {
+      const expected = EXTENSION_FOLDERS.flatMap(folder =>
+        ['CHANGELOG.md', 'README.md']
+          .map(name => path.join('packages', folder, name))
+          .filter(file => existsSync(path.join(REPOSITORY_ROOT, file))),
+      );
+      deepStrictEqual(
+        marketplaceTexts(REPOSITORY_ROOT).sort(),
+        expected.sort(),
+      );
+    });
+
+    it('the repository’s extensions carry no heading about testing and no word of the testing in their README and CHANGELOG', () => {
+      deepStrictEqual(marketplaceTestWording(REPOSITORY_ROOT), []);
+    });
   });
 
   describe('F-3907: no chat or language-model use in remote-ssh or lib-ssh', () => {
