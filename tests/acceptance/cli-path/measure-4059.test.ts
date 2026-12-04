@@ -119,6 +119,15 @@ async function round(label: string, setting: string | undefined) {
     `${label} centre`,
     (await centreNotifications(name).catch(() => [])).map(each => each.message),
   );
+  say(`${label} connections`, [...seen]);
+  say(`${label} hosts`, await host('root', 'cat /etc/hosts'));
+  say(
+    `${label} supervisor-head`,
+    await host(
+      'harness',
+      `cat '${DATA_FOLDER}'/cli/agent-host-*.log | head -n 12`,
+    ),
+  );
   say(
     `${label} supervisor`,
     await host(
