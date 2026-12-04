@@ -7,6 +7,7 @@
 
 import {deepStrictEqual} from 'node:assert';
 import {
+  callCommand,
   closeWindow,
   connectedWithin,
   openWindow,
@@ -136,5 +137,20 @@ describe('"details" while ssh waits for a host-key answer (card #2654)', functio
     await connectedWithin(name, 120_000);
     await closeWindow(name);
     deepStrictEqual(focused, 'Continue');
+  });
+
+  it('F-2304 AC-34 (c2654-connected): the details command in a connected window reveals nothing: the panel stays as it was', async () => {
+    const name = 'c2654-connected';
+    await openAsking(name, false);
+    await waitForQuickPick(name, 90_000);
+    await chooseQuickPickRow(name, 'Continue');
+    await connectedWithin(name, 120_000);
+    await new Promise(resolve => setTimeout(resolve, 3000));
+    const before = await panelShown(name);
+    await callCommand(name, 'opensshremotes.showDetails');
+    await new Promise(resolve => setTimeout(resolve, 2000));
+    const after = await panelShown(name);
+    await closeWindow(name);
+    deepStrictEqual([before, after], [false, false]);
   });
 });

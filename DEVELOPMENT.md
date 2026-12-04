@@ -34,6 +34,12 @@ the default tables and the hand-written `translations/<locale>.json`. The script
 `test:unit`, `build`, `dead`, `coverage`) run it first, and `package` runs `build` first, so every script works on a
 cold tree. CI runs the same scripts. Run `pnpm identifiers` once before `npx mocha <file>` on a fresh clone.
 
+Before asking for review, run `pnpm gate:local`: the steps of CI's `checks` job as `ci.yml` lists them, the unit suite,
+coverage, and the acceptance launches the change reaches (`--no-acceptance` leaves those out). It runs every step even
+after one fails, exits non-zero if any did, and prints a digest to paste into the pull request, ending with the rows the
+change adds, each to be given the mutation that turns it red. A local run is not evidence for a merge: the release
+train is.
+
 `pnpm check-consumed` fails on a contributed setting, command or view that no production source consumes: it reads
 the generated identifier tables, decides a reference with the TypeScript checker, finds the modules only tests
 import with a production-mode knip run, and reports them against the one allowlist `tools/unconsumed-allowlist.json`,

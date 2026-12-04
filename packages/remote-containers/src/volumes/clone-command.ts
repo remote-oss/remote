@@ -6,6 +6,8 @@
 
 import type {Logger} from 'lib-log';
 import type {PinnedEngine} from '../engine/effective-engine.ts';
+import type {Translate} from '../surfaces/engine-dialogs.ts';
+import {cloneText} from './clone-strings.ts';
 import {
   type CloneOrigin,
   cloneSourceOf,
@@ -31,8 +33,8 @@ export interface CloneTrustPorts {
   remember(): Promise<void>;
   /** Opens our page about cloning what you trust. */
   learnMore(): void;
-  /** Takes the record that `url` was picked from the table of samples, once: whether there was one. */
-  takeSample(url: string): Promise<boolean>;
+  /** Takes the record that the exact address `address` was picked from the table of samples, once: whether there was one. */
+  takeSample(address: string): Promise<boolean>;
 }
 
 /** What the command needs of the editor and the engine. */
@@ -59,8 +61,8 @@ export interface CloneCommandPorts {
   engine(): PinnedEngine;
   /** Records that the source of `payload` was typed, for the resolve after the reload. */
   recordTyped(payload: string): Promise<void>;
-  /** Records that the address `url` was picked from the table of samples, for the resolve after the reload. */
-  recordSample(url: string): Promise<void>;
+  /** Records that the exact address `address` was picked from the table of samples, for the resolve after the reload. */
+  recordSample(address: string): Promise<void>;
   /** Reloads this window on `uri`; core asks to save an untitled workspace first, and its Cancel drops the clone. */
   reload(uri: string): Promise<void>;
   logger: Logger;
@@ -101,11 +103,43 @@ export function volumeWindowUriOf(target: DevContainerVolume): string {
   return `${AUTHORITY_PREFIX}${volumePayloadOf(target)}/workspaces/${encodeURIComponent(target.folder)}`;
 }
 
+/** What the confirmation's dialog needs of the editor. */
+export interface CloneConfirmationPorts {
+  /** Shows the modal warning with its detail and the buttons; the one chosen, or none for core's Cancel or Escape. */
+  show(
+    message: string,
+    detail: string,
+    buttons: readonly string[],
+  ): PromiseLike<string | undefined>;
+  translate: Translate;
+}
+
+/**
+ * Shows the confirmation and gives the answer. The buttons are registered Got It first: on Linux and macOS core puts the
+ * first one last and primary, beside its own Cancel, and on Windows first, so the dialog reads "Learn More | Cancel |
+ * Got It" with Got It primary on the first two and "Got It | Learn More | Cancel" on Windows.
+ */
+export async function cloneTrustAnswerOf(
+  ports: CloneConfirmationPorts,
+): Promise<CloneTrustAnswer> {
+  const gotIt = cloneText('gotIt', ports.translate);
+  const learnMore = cloneText('learnMore', ports.translate);
+  const answer = await ports.show(
+    cloneText('S075', ports.translate),
+    cloneText('S252', ports.translate),
+    [gotIt, learnMore],
+  );
+  if (answer === gotIt) {
+    return 'gotIt';
+  }
+  return answer === learnMore ? 'learnMore' : 'cancel';
+}
+
 /**
  * Whether the confirmation lets the clone go on, asking it the first time in the profile. A clone whose source the
  * command took from the user, typed, was asked before its reload.
  */
-async function cloneConsented(trust: CloneTrustPorts): Promise<boolean> {
+export async function cloneConsented(trust: CloneTrustPorts): Promise<boolean> {
   if (trust.accepted()) {
     return true;
   }
@@ -130,7 +164,10 @@ export async function resolveConsented(
   repositoryPath: string,
 ): Promise<boolean> {
   const source = cloneSourceOf(repositoryPath, 'link');
-  if ('urlToClone' in source && (await trust.takeSample(source.urlToClone))) {
+  if (
+    'repositoryPath' in source &&
+    (await trust.takeSample(source.repositoryPath))
+  ) {
     return true;
   }
   return cloneConsented(trust);
@@ -244,7 +281,7 @@ export async function cloneSample(
     ports.logger.info('the window is the clone of this sample already');
     return;
   }
-  await ports.recordSample(source.urlToClone);
+  await ports.recordSample(source.repositoryPath);
   await ports.reload(
     volumeWindowUriOf(uniqueVolumeTargetOf(source, ports.engine())),
   );

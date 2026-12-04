@@ -9,6 +9,7 @@ import {
   cloneInUniqueVolume,
   cloneSample,
   resolveConsented,
+  cloneTrustAnswerOf,
 } from '../../src/volumes/clone-command.ts';
 import type {PrecheckOutcome} from '../../src/volumes/precheck.ts';
 import type {PickedRepository} from '../../src/volumes/source-pick.ts';
@@ -161,6 +162,67 @@ describe('Clone Repository in Container Volume, up to the reload (card container
         await runWith({accepted: false, trust: 'learnMore'}),
       ],
       [['trust'], ['trust', 'learnMore']],
+    );
+  });
+
+  it('F-0106 AC-11: the confirmation registers Got It before Learn More, so that core shows it as Learn More | Cancel | Got It with Got It primary, and each answer maps', async () => {
+    const shown: Array<[string, string, readonly string[]]> = [];
+    async function answerTo(
+      chosen: string | undefined,
+    ): Promise<CloneTrustAnswer> {
+      return cloneTrustAnswerOf({
+        show: (message, detail, buttons) => {
+          shown.push([message, detail, buttons]);
+          return Promise.resolve(chosen);
+        },
+        translate: template => template,
+      });
+    }
+    const answers = [
+      await answerTo('Got It'),
+      await answerTo('Learn More'),
+      await answerTo(undefined),
+    ];
+    deepStrictEqual(
+      [shown[0], answers],
+      [
+        [
+          'Cloning a repository in a Dev Container may execute arbitrary code.',
+          'Only clone a repository in a Dev Container if you trust its authors.',
+          ['Got It', 'Learn More'],
+        ],
+        ['gotIt', 'learnMore', 'cancel'],
+      ],
+    );
+  });
+
+  it('F-0106 AC-9: the confirmation’s message, detail and both buttons go through the translation, and the answer is read from the translated buttons', async () => {
+    const shown: Array<[string, string, readonly string[]]> = [];
+    function answerTo(chosen: string | undefined): Promise<CloneTrustAnswer> {
+      return cloneTrustAnswerOf({
+        show: (message, detail, buttons) => {
+          shown.push([message, detail, buttons]);
+          return Promise.resolve(chosen);
+        },
+        translate: template => `[${template}]`,
+      });
+    }
+    const answers = [
+      await answerTo('[Got It]'),
+      await answerTo('[Learn More]'),
+      await answerTo('Got It'),
+      await answerTo(undefined),
+    ];
+    deepStrictEqual(
+      [shown[0], answers],
+      [
+        [
+          '[Cloning a repository in a Dev Container may execute arbitrary code.]',
+          '[Only clone a repository in a Dev Container if you trust its authors.]',
+          ['[Got It]', '[Learn More]'],
+        ],
+        ['gotIt', 'learnMore', 'cancel', 'cancel'],
+      ],
     );
   });
 
@@ -408,6 +470,31 @@ describe('Clone a sample, up to the reload (card containers-158)', () => {
     deepStrictEqual(
       [first, second, asked],
       [true, true, ['confirm', 'remember']],
+    );
+  });
+
+  it('F-0808 AC-2: the record is of the exact address: a branch, a commit or a pull request of the same repository still asks the confirmation, and the recorded one is not used up by them', async () => {
+    const {trust, asked} = resolveScene([SAMPLE]);
+    const answers = [
+      await resolveConsented(trust, `${SAMPLE}/tree/main`),
+      await resolveConsented(trust, `${SAMPLE}/pull/7`),
+      await resolveConsented(trust, `${SAMPLE}/commit/0123abc`),
+    ];
+    const recorded = await resolveConsented(trust, SAMPLE);
+    deepStrictEqual(
+      [answers, recorded, asked],
+      [
+        [true, true, true],
+        true,
+        [
+          'confirm',
+          'remember',
+          'confirm',
+          'remember',
+          'confirm',
+          'remember',
+        ],
+      ],
     );
   });
 

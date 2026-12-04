@@ -210,7 +210,8 @@ export async function registerConnect(
   const details = host.commands.registerCommand(
     runtimeCommands.showDetails,
     () => {
-      if (resolver !== undefined) {
+      // The command reveals the details of a connect; with none in progress, as in a connected window, nothing.
+      if (resolver !== undefined && assembly.connector.connecting()) {
         assembly.connector.revealDetails();
       }
     },

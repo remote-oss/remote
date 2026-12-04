@@ -137,15 +137,22 @@ describe('conformance-licence: the licence acceptance a replay gives each slot (
     }
   });
 
-  it("#3767: the identity file's global state is the variable the replay job sets from this tool's output", () => {
+  it("#3767, #3785: each package's identity file names as its global state the variable the replay job sets from this tool's output", () => {
     const workflow = replayWorkflow();
-    const identity = packageIdentity('remote-containers') as {
-      reimplementation: {global_state: string};
-    };
     const written =
       /node tools\/conformance-licence\.ts "[^"]+" > "\$file"\n\s+cat "\$file"\n\s+echo "(?<variable>[A-Z_]+)=\$file" >> "\$GITHUB_ENV"/u.exec(
         workflow,
       )?.groups?.variable;
-    deepStrictEqual(identity.reimplementation.global_state, written);
+    deepStrictEqual(
+      ['remote-containers', 'remote-ssh'].map(
+        name =>
+          (
+            packageIdentity(name) as {
+              reimplementation: {global_state: string};
+            }
+          ).reimplementation.global_state,
+      ),
+      [written, written],
+    );
   });
 });

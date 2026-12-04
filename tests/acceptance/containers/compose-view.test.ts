@@ -121,7 +121,7 @@ describe('a Docker Compose dev container in the Dev Containers view (card contai
         ],
         rows: [
           [await nameOf(containerId), 'vm-running'],
-          [`/workspaces/${label}`, 'folder'],
+          [`/workspaces/${label}`, 'folder.svg'],
         ],
         parent: [
           'Show Details',
