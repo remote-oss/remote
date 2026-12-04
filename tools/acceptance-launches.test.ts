@@ -170,6 +170,7 @@ function labelsFromExplorer(): string[] {
     'explorer-stand-in',
     'trust',
     'trust-terminal',
+    'trust-terminal-drawn',
     'web-ui',
     'web-ui-trust',
     ...CONTAINERS_LAUNCHES,
@@ -408,7 +409,7 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
-  it('D-85: the labels are local, remote, reconnect, agent, agent-off, x11, x11-noxauth, the failing connects in the order of the cases file, then terminal, socket, slow, the client searches, terminal-pick, windows, terminal-login, passphrase-input, terminal-odd, passphrase-late, login-shells and its Ubuntu part, preconnect, default-ports, no-proposals, cli-path, the two wsl-linux launches, wsl, wsl-linux-standdown, the nine explorer launches, the two trust launches, the five containers launches, containers-podman, the ports cases in the order of theirs and the six genuine launches last, and containers-view last, because its rows empty the run’s daemon', () => {
+  it('D-85: the labels are local, remote, reconnect, agent, agent-off, x11, x11-noxauth, the failing connects in the order of the cases file, then terminal, socket, slow, the client searches, terminal-pick, windows, terminal-login, passphrase-input, terminal-odd, passphrase-late, login-shells and its Ubuntu part, preconnect, default-ports, no-proposals, cli-path, the two wsl-linux launches, wsl, wsl-linux-standdown, the nine explorer launches, the three trust launches, the five containers launches, containers-podman, the ports cases in the order of theirs and the six genuine launches last, and containers-view last, because its rows empty the run’s daemon', () => {
     deepStrictEqual(
       launches.map(launch => launch.label),
       [
@@ -454,6 +455,7 @@ describe('the launches of the VSCodium run', () => {
         'ssh-downloaders',
         'ssh-containers',
         'no-proposals',
+        'ssh-standdown',
         'cli-path',
         ...labelsFromExplorer(),
       ],
@@ -573,6 +575,7 @@ describe('the launches of the VSCodium run', () => {
         ['ssh-locks', undefined, true, undefined],
         ['ssh-downloaders', undefined, true, undefined],
         ['ssh-containers', ['remote-oss.remote-containers'], true, undefined],
+        ['ssh-standdown', ['remote-oss.remote-ssh'], true, undefined],
         ['cli-path', undefined, true, undefined],
         ['wsl-linux', ['remote-oss.remote-wsl'], true, undefined],
         ['wsl-linux-web', ['remote-oss.remote-wsl'], true, undefined],
@@ -614,6 +617,7 @@ describe('the launches of the VSCodium run', () => {
         ['explorer-stand-in', ['remote-oss.remote-explorer'], true, undefined],
         ['trust', undefined, true, undefined],
         ['trust-terminal', undefined, true, undefined],
+        ['trust-terminal-drawn', undefined, true, undefined],
         ['web-ui', undefined, true, undefined],
         ['web-ui-trust', undefined, true, undefined],
         ...['containers-a', 'containers-b'].map(label => [
@@ -1069,7 +1073,7 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
-  it('tooling-33, containers-12, coverage-25c: explorer-trust, the two trust launches, web-ui-trust, containers-trust, containers-nodocker and containers-volume-trust are the only ones with workspace trust on; explorer-trust keeps the explorer’s title, trust turns core’s startup prompt on, trust-terminal keeps core’s defaults with the terminal mode, and web-ui-trust and containers-trust turn the prompt off', () => {
+  it('tooling-33, containers-12, coverage-25c: explorer-trust, the three trust launches, web-ui-trust, containers-trust, containers-nodocker and containers-volume-trust are the only ones with workspace trust on; explorer-trust keeps the explorer’s title, trust turns core’s startup prompt on, trust-terminal keeps core’s defaults with the terminal mode, and web-ui-trust and containers-trust turn the prompt off', () => {
     deepStrictEqual(
       launches.flatMap(launch =>
         launch.kind === 'plain' && launch.workspaceTrust !== undefined
@@ -1104,6 +1108,16 @@ describe('the launches of the VSCodium run', () => {
           true,
           {
             'window.title': '[${rootName}]',
+            'remote.SSH.useLocalServer': false,
+            'remote.SSH.remotePlatform': {harness: 'linux', agentfwd: 'linux'},
+          },
+        ],
+        [
+          'trust-terminal-drawn',
+          true,
+          {
+            'window.title': '[${rootName}]',
+            'window.dialogStyle': 'custom',
             'remote.SSH.useLocalServer': false,
             'remote.SSH.remotePlatform': {harness: 'linux', agentfwd: 'linux'},
           },
@@ -1605,6 +1619,7 @@ describe('the launches of the VSCodium run', () => {
         'ssh-locks',
         'ssh-downloaders',
         'ssh-containers',
+        'ssh-standdown',
         'cli-path',
         ...labelsFromExplorer(),
       ],
@@ -1999,7 +2014,7 @@ describe('the install cases (card coverage-17)', () => {
     "pgrep -f '/home/harness/[.]vscodium-server-insiders/bin/' >/dev/null || exit 0; " +
     'sleep 0.5; done; exit 1';
   const REMOVE =
-    'rm -rf /home/harness/.vscodium-server-insiders /tmp/srv /home/harness/inst';
+    'rm -rf /home/harness/.vscodium-server-insiders /mnt/small/data /tmp/srv /home/harness/inst';
 
   /** An install case of `fields`, with the label and cite every case has. */
   function installCase(fields: Partial<HostCase>): HostCase {
@@ -2488,7 +2503,11 @@ describe('the launch with no runner', () => {
           label: 'login-shells-ubuntu',
           kind: 'plain',
           suite: 'login-shells',
-          files: ['profile-handoff.test.ts', 'timeouts.test.ts'],
+          files: [
+            'install-tools.test.ts',
+            'profile-handoff.test.ts',
+            'timeouts.test.ts',
+          ],
           partOf: 'login-shells',
           hostBase: 'ubuntu-26.04',
           debuggingPort: true,
