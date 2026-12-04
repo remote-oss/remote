@@ -139,7 +139,7 @@ export async function cloneTrustAnswerOf(
  * Whether the confirmation lets the clone go on, asking it the first time in the profile. A clone whose source the
  * command took from the user, typed, was asked before its reload.
  */
-export async function cloneConsented(trust: CloneTrustPorts): Promise<boolean> {
+async function cloneConsented(trust: CloneTrustPorts): Promise<boolean> {
   if (trust.accepted()) {
     return true;
   }

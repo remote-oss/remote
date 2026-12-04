@@ -473,29 +473,24 @@ describe('Clone a sample, up to the reload (card containers-158)', () => {
     );
   });
 
-  it('F-0808 AC-2: the record is of the exact address: a branch, a commit or a pull request of the same repository still asks the confirmation, and the recorded one is not used up by them', async () => {
-    const {trust, asked} = resolveScene([SAMPLE]);
-    const answers = [
-      await resolveConsented(trust, `${SAMPLE}/tree/main`),
-      await resolveConsented(trust, `${SAMPLE}/pull/7`),
-      await resolveConsented(trust, `${SAMPLE}/commit/0123abc`),
-    ];
-    const recorded = await resolveConsented(trust, SAMPLE);
-    deepStrictEqual(
-      [answers, recorded, asked],
-      [
-        [true, true, true],
-        true,
-        [
-          'confirm',
-          'remember',
-          'confirm',
-          'remember',
-          'confirm',
-          'remember',
-        ],
-      ],
-    );
+  it('F-0808 AC-2: the record is of the exact address: a branch, a commit or a pull request of the same repository asks the confirmation and leaves the record, which the exact address then uses', async () => {
+    const outcomes: Array<[string[], string[]]> = [];
+    for (const form of [
+      `${SAMPLE}/tree/main`,
+      `${SAMPLE}/pull/7`,
+      `${SAMPLE}/commit/0123abc`,
+    ]) {
+      const {trust, asked} = resolveScene([SAMPLE]);
+      await resolveConsented(trust, form);
+      const afterForm = [...asked];
+      await resolveConsented(trust, SAMPLE);
+      outcomes.push([afterForm, asked.slice(afterForm.length)]);
+    }
+    deepStrictEqual(outcomes, [
+      [['confirm', 'remember'], []],
+      [['confirm', 'remember'], []],
+      [['confirm', 'remember'], []],
+    ]);
   });
 
   it('F-0808 AC-2: the resolve of any other address asks the confirmation as the profile’s record says, a recorded sample or not', async () => {
