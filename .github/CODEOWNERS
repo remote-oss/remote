@@ -8,3 +8,5 @@ tools/prerelease*.ts @bot-athena @bot-proteus
 tools/package-extensions.ts @bot-athena @bot-proteus
 tools/check-workflow-tokens.ts @bot-athena @bot-proteus
 tools/repository.ts @bot-athena @bot-proteus
+# The sample forks' sync (#3971): its tools, which hold the App's key, are reviewed as its workflow is.
+tools/sample-forks/** @bot-athena @bot-proteus

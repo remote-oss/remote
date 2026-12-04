@@ -464,6 +464,7 @@ const LOGIN_SHELLS_ALPINE_FILES: readonly string[] = [
 
 /** The login-shells suite's test files about what a startup file does to the connect, which run on the Ubuntu 26.04 host. */
 const LOGIN_SHELLS_UBUNTU_FILES: readonly string[] = [
+  'install-tools.test.ts',
   'profile-handoff.test.ts',
   'timeouts.test.ts',
 ];
@@ -859,6 +860,7 @@ export const HOST_CASE_SUITES: readonly HostCaseSuite[] = [
     caseVariable: 'HARNESS_INSTALL_CASE',
     removed: [
       '/home/harness/.vscodium-server-insiders',
+      '/mnt/small/data',
       '/tmp/srv',
       '/home/harness/inst',
     ],
@@ -1463,6 +1465,14 @@ export function launchesOf(root: string): Launch[] {
       suite: 'no-proposals',
       proposedApi: false,
     },
+    // Remote - SSH beside a stand-in carrying the other SSH extension's id, in a local window the renderer helpers read.
+    {
+      ...RENDERER_LAUNCH,
+      label: 'ssh-standdown',
+      suite: 'ssh-standdown',
+      withExtensions: ['remote-oss.remote-ssh'],
+      standIns: ['ms-vscode-remote.remote-ssh'],
+    },
     // The CLI path: the editor's copy names a CLI source. Named only, so a run that names no launch needs no CLI archives'
     // token; CI's parts make it (tools/acceptance-parts.ts), in the job whose fetch step holds that token.
     {
@@ -1668,6 +1678,20 @@ export function launchesOf(root: string): Launch[] {
         'remote.SSH.useLocalServer': false,
         'remote.SSH.remotePlatform': {harness: 'linux', agentfwd: 'linux'},
       },
+    },
+    // The terminal mode in an untrusted folder with core's dialogs drawn in the window and no script, so the failure dialog is
+    // the one the editor draws, in the order it draws it after core's trust dialog.
+    {
+      ...TRUST_LAUNCH,
+      label: 'trust-terminal-drawn',
+      suite: 'trust-terminal-drawn',
+      settings: {
+        ...TRUST_LAUNCH.settings,
+        'window.dialogStyle': 'custom',
+        'remote.SSH.useLocalServer': false,
+        'remote.SSH.remotePlatform': {harness: 'linux', agentfwd: 'linux'},
+      },
+      environment: {REMOTE_OSS_ACCEPTANCE_SCRIPT: ''},
     },
     {
       ...RENDERER_LAUNCH,
@@ -2099,12 +2123,15 @@ export function launchGroupOf(launch: Launch): LaunchGroup {
 /**
  * What every VSCodium window launch has by default (#3444): the editor makes no check for updates of the extensions it
  * has installed, so a newer version published to the gallery is never installed during a run, and no request is made
- * at all (an unreachable gallery would instead raise error notifications in windows whose rows expect none). Only this
- * key: the editor keeps it as written, where it rewrites `extensions.autoUpdate: false` to `off` in the file the first
- * time it reads it, which every row that compares the settings file before and after would see as a change.
+ * at all (an unreachable gallery would instead raise error notifications in windows whose rows expect none). Nor does
+ * it check for updates of itself (#3961): on macOS its updater downloads a newer editor during a launch and replaces the
+ * run's pinned editor with it once the launch quits, so a later launch of the job would run another version. Not
+ * `extensions.autoUpdate`: the editor rewrites `false` to `off` in the file the first time it reads it, which every row
+ * that compares the settings file before and after would see as a change.
  */
 export const NO_UPDATE_CHECKS = {
   'extensions.autoCheckUpdates': false,
+  'update.mode': 'none',
 } as const;
 
 /**

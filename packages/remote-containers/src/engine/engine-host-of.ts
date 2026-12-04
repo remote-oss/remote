@@ -50,7 +50,7 @@ export function engineHostOf(
   window: EngineWindow,
   folder: string,
   settings: EngineWslSettings,
-  platform: NodeJS.Platform,
+  platform: string,
 ): EngineHostChoice {
   const local: EngineHostChoice = {kind: 'local', folder};
   if (platform !== 'win32') {

@@ -8,6 +8,7 @@ import {
 import {spawnSync} from 'node:child_process';
 import {createHash, X509Certificate} from 'node:crypto';
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -1347,6 +1348,7 @@ function armServerArchives(): {
 async function servedCliOf(
   pins: Record<string, PinnedCliArchive> | undefined,
   platforms: readonly string[],
+  archivesFolder?: string,
 ): Promise<{served: string[]; cliAsked: string[]}> {
   const {root, runFolder} = temporaryRun();
   const cliAsked: string[] = [];
@@ -1372,6 +1374,7 @@ async function servedCliOf(
               cliAsked.push(address);
               return Promise.resolve(Buffer.from('cli'));
             },
+            archivesFolder,
           },
       process.platform,
       true,
@@ -1513,6 +1516,41 @@ describe('the download host in the run', () => {
         cliAsked: [
           'https://api.github.com/repos/remote-oss/cli-archives/releases/assets/42',
         ],
+      },
+    );
+  });
+
+  it('#3900: a run given a folder of pinned archives serves the platform its archive, copied from the folder, and asks for no download', function () {
+    if (process.platform === 'win32') {
+      this.skip();
+    }
+    const folder = mkdtempSync(path.join(tmpdir(), 'cli-archives-dir-'));
+    writeFileSync(path.join(folder, 'cli-linux-arm64.tar.gz'), 'cli', {
+      mode: 0o444,
+    });
+    chmodSync(folder, 0o555);
+    return servedCliOf(
+      {
+        'linux-arm64': {
+          assetId: 42,
+          sha256: createHash('sha256').update('cli').digest('hex'),
+        },
+      },
+      ['linux-arm64', 'alpine-arm64'],
+      folder,
+    ).then(
+      outcome => {
+        chmodSync(folder, 0o755);
+        rmSync(folder, {recursive: true, force: true});
+        deepStrictEqual(outcome, {
+          served: ['cli', STAND_IN_CLI_SCRIPT],
+          cliAsked: [],
+        });
+      },
+      (caught: unknown) => {
+        chmodSync(folder, 0o755);
+        rmSync(folder, {recursive: true, force: true});
+        throw caught;
       },
     );
   });
