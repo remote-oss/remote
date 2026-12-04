@@ -809,7 +809,7 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
     await closeWindow(name);
   });
 
-  it('F-2308 AC-5 (c82-hidden): with the setting off the panel stays hidden, the install terminal has no tab in it, and the password comes as the quick input', async () => {
+  it('F-2308 AC-5, F-2304 AC-4 (c82-hidden): with the setting off the panel stays hidden, the install terminal has no tab in it, the progress still reads Initializing VS Code Server, and the password comes as the quick input', async () => {
     await setUserSetting(SHOW_TERMINAL, false);
     const name = await openPasswordWindow('c82-hidden');
     await waitFor(
@@ -822,11 +822,15 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
         panel: await panelShown(name),
         tabs: await terminalTabsOf(name),
         quick: (await quickPickOf(name))?.placeholder,
+        initializing: (await notifications(name)).some(text =>
+          text.includes('Initializing VS Code Server'),
+        ),
       },
       {
         panel: false,
         tabs: [],
         quick: 'Enter password for harness-pw@127.0.0.1',
+        initializing: true,
       },
     );
     await closeWindow(name);
