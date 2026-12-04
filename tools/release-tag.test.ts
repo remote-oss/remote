@@ -2,7 +2,12 @@ import {deepStrictEqual} from 'node:assert';
 import {spawnSync} from 'node:child_process';
 import {existsSync, readFileSync} from 'node:fs';
 import path from 'node:path';
-import {mainProblem, releaseOf, writeRelease} from './release-tag.ts';
+import {
+  mainProblem,
+  releaseBranchOf,
+  releaseOf,
+  writeRelease,
+} from './release-tag.ts';
 import {packageFolders, REPOSITORY_ROOT} from './repository.ts';
 import {SHIPPED_EXTENSION_IDS} from './vsix-rules.ts';
 import {TemporaryWorkspace} from './temporary-workspace.ts';
@@ -289,8 +294,78 @@ describe('release-tag (card #3365)', () => {
       [
         true,
         undefined,
-        'remote-ssh-v0.1.0: its commit is not on main (refs/remotes/origin/main)',
+        'remote-ssh-v0.1.0: its commit is on neither main (refs/remotes/origin/main) nor its release branch (refs/remotes/origin/release/remote-ssh-0.1.0)',
         false,
+      ],
+    );
+  });
+
+  it("#3459: names a tag's release branch release/<folder>-<version>, and none for a name of no release shape", () => {
+    deepStrictEqual(
+      [
+        'remote-ssh-v0.1.0',
+        'remote-ssh-edit-v0.1.1',
+        'remote-explorer-v0.2.0-rc.1',
+        'remote-ssh',
+        'v0.1.0',
+      ].map(releaseBranchOf),
+      [
+        'release/remote-ssh-0.1.0',
+        'release/remote-ssh-edit-0.1.1',
+        'release/remote-explorer-0.2.0-rc.1',
+        undefined,
+        undefined,
+      ],
+    );
+  });
+
+  it("#3459: takes a commit on the tag's own release branch, and refuses one on another version's or package's branch only", () => {
+    commitOnMain();
+    runGit('commit', '-q', '--allow-empty', '-m', 'two, on release branches');
+    for (const branch of [
+      'release/remote-ssh-0.1.0',
+      'release/remote-ssh-0.2.0',
+      'release/remote-ssh-edit-0.1.0',
+    ]) {
+      runGit('update-ref', `refs/remotes/origin/${branch}`, 'HEAD');
+    }
+    deepStrictEqual(
+      [
+        mainProblem(workspace.root, 'remote-ssh-v0.1.0'),
+        mainProblem(workspace.root, 'remote-ssh-v0.2.0'),
+        mainProblem(workspace.root, 'remote-ssh-edit-v0.1.0'),
+        mainProblem(workspace.root, 'remote-ssh-v0.3.0'),
+        mainProblem(workspace.root, 'remote-explorer-v0.1.0'),
+        mainProblem(workspace.root, 'no-release-shape'),
+      ],
+      [
+        undefined,
+        undefined,
+        undefined,
+        'remote-ssh-v0.3.0: its commit is on neither main (refs/remotes/origin/main) nor its release branch (refs/remotes/origin/release/remote-ssh-0.3.0)',
+        'remote-explorer-v0.1.0: its commit is on neither main (refs/remotes/origin/main) nor its release branch (refs/remotes/origin/release/remote-explorer-0.1.0)',
+        'no-release-shape: its commit is not on main (refs/remotes/origin/main)',
+      ],
+    );
+  });
+
+  it('#3459: prints the release branch for the run to fetch, and fails for a name of no release shape', () => {
+    function runTool(...toolArguments: string[]) {
+      return spawnSync(
+        process.execPath,
+        [path.join(REPOSITORY_ROOT, 'tools/release-tag.ts'), ...toolArguments],
+        {cwd: REPOSITORY_ROOT, encoding: 'utf8'},
+      );
+    }
+    const named = runTool('--release-branch', 'remote-ssh-edit-v0.1.1');
+    const refused = runTool('--release-branch', 'remote-ssh');
+    deepStrictEqual(
+      [named.status, named.stdout, refused.status, refused.stderr],
+      [
+        0,
+        'release/remote-ssh-edit-0.1.1\n',
+        1,
+        'release-tag: remote-ssh is no release tag\n',
       ],
     );
   });

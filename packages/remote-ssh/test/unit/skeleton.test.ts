@@ -251,7 +251,7 @@ describe('manifest (card remote-ssh-01 table)', () => {
         publisher: 'remote-oss',
         displayName: 'Remote - SSH',
         description: '%description%',
-        version: '0.1.0',
+        version: '0.1.1',
         private: true,
         keywords: ['remote development', 'remote', 'ssh'],
         repository: {

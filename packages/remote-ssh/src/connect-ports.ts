@@ -144,6 +144,10 @@ import type {Translate} from './surfaces/strings.ts';
 import {LoginTerminalTracker} from './surfaces/login-terminal-tracker.ts';
 import {attachTerminalQuestions} from './surfaces/terminal-questions.ts';
 
+/** The line the log gets on a Windows client whose `remote.SSH.useLocalServer` is true, which is not used there. */
+const WINDOWS_OWN_SSH_LINE =
+  'remote.SSH.useLocalServer is not used on a Windows client: each window runs its own ssh and its questions are asked in the editor';
+
 /** The editor's surfaces a connect shows, each over the editor. */
 export interface ConnectSurfaces {
   settings: SettingHost;
@@ -314,6 +318,14 @@ export function wiringPortsOf(
   refusal?: Pick<RefusalWatch, 'warned' | 'prohibited'>,
 ): WiringPorts {
   const {settings} = surfaces;
+  /** The settings that choose the tunnel's path and whether the shared connection is used, on this machine's platform. */
+  function tunnelSettings(): ReturnType<typeof tunnelSettingsOf> {
+    return tunnelSettingsOf(settings, machine.platform);
+  }
+  /** Whether a connect runs in terminal mode on this machine's platform. */
+  function terminalMode(): boolean {
+    return terminalModeOf(settings, machine.platform);
+  }
   /** What every login terminal shares: its questions, and whether it is shown. */
   const loginSurfaces = {
     attachQuestions: (login: TerminalLogin, input: ConnectInput) =>
@@ -386,7 +398,7 @@ export function wiringPortsOf(
     defaultRead: () =>
       waitForDefaultRead(surfaces.defaultReadEvents, machine.scheduler),
     terms: {
-      settings: () => termsSettingsOf(settings),
+      settings: () => termsSettingsOf(settings, machine.platform),
       pickPlatform: surfaces.pickPlatform,
       writePlatform: surfaces.writePlatform,
       logger,
@@ -406,7 +418,7 @@ export function wiringPortsOf(
     locate: {
       settingValue: () => textOf(settings, 'path'),
       ptySetting: () => valueOf(settings, 'permitPtyAllocation'),
-      mode: () => (terminalModeOf(settings) ? 'terminal' : 'shared'),
+      mode: () => (terminalMode() ? 'terminal' : 'shared'),
       environment: machine.clientSearch,
       platform: machine.platform,
       homeFolder: machine.homeFolder,
@@ -465,8 +477,7 @@ export function wiringPortsOf(
     trust: surfaces.defaultReadEvents,
     terminal: {
       terminals: surfaces.terminals,
-      dynamicForwarding: () =>
-        selectTunnelPath(tunnelSettingsOf(settings)) === 'socks',
+      dynamicForwarding: () => selectTunnelPath(tunnelSettings()) === 'socks',
       freePort: machine.freeSocksPort,
       scheduler: machine.scheduler,
       newMarker: machine.helpers.newNonce,
@@ -565,7 +576,7 @@ export function wiringPortsOf(
         surfaces.hints.record(hint);
       },
       ...loginSurfaces,
-      settings: () => tunnelSettingsOf(settings),
+      settings: tunnelSettings,
       local: machine.local,
       scheduler: machine.scheduler,
       limits: TUNNEL_WAIT_LIMITS,
@@ -612,6 +623,10 @@ export function connectAssemblyOf(
   connectorFrom: typeof connectorOf = connectorOf,
 ): ConnectAssembly {
   const tracker = new LoginTerminalTracker(surfaces.terminals);
+  /** Whether a connect runs in terminal mode on this machine's platform. */
+  function terminalMode(): boolean {
+    return terminalModeOf(surfaces.settings, machine.platform);
+  }
   const watch = refusalWatchOf(logger, surfaces.hints, surfaces.translate);
   const ports = wiringPortsOf(
     {...surfaces, terminals: tracker},
@@ -648,17 +663,18 @@ export function connectAssemblyOf(
         return localDownloadModeOf(surfaces.settings) === 'manualBootstrap';
       },
       get settingLines() {
-        return settingLines(listedSettings(surfaces.settings));
+        const lines = settingLines(listedSettings(surfaces.settings));
+        return machine.platform === 'windows' &&
+          switchOf(surfaces.settings, 'useLocalServer')
+          ? [...lines, WINDOWS_OWN_SSH_LINE]
+          : lines;
       },
       writeWindowStart: surfaces.writeWindowStart,
     },
     revealLog: () => {
-      tracker.revealDetails(
-        terminalModeOf(surfaces.settings),
-        surfaces.revealLog,
-      );
+      tracker.revealDetails(terminalMode(), surfaces.revealLog);
     },
-    terminalMode: () => terminalModeOf(surfaces.settings),
+    terminalMode,
     applyTerminalEnvironment: surfaces.applyTerminalEnvironment,
     resolveEnded: (hints, outcome) => {
       hints.forEach(hint => {

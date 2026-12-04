@@ -3,7 +3,7 @@
   "displayName": "Remote - SSH",
   "publisher": "remote-oss",
   "description": "%description%",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "icon": "icon.png",
   "galleryBanner": {
     "color": "#CF8A00",
