@@ -1,13 +1,15 @@
 /**
- * @fileoverview F-2605 AC-14 (card #3869): the troubleshooting terminal of an untrusted remote folder window. The
- * terminal's tab appears at once and stays empty until the user answers core's trust request; after any of its three
- * answers the table is shown.
+ * @fileoverview F-2605 AC-14 (card #3869, #4035): the troubleshooting terminal of an untrusted remote folder window,
+ * as the reference had it: a window that opens in Restricted Mode with no startup trust question. The terminal stays
+ * empty while F-2601's dialog is open; once it is closed core asks for trust before it starts the terminal, and the
+ * table appears when that request is answered with any of its three buttons.
  */
 
 import {deepStrictEqual} from 'node:assert';
 import {
   appendScript,
   closeWindow,
+  isTrusted,
   openWindow,
   readUserSettings,
   recordLines,
@@ -22,13 +24,17 @@ import {
   terminalText,
   waitForDialog,
 } from '../windows/renderer.ts';
-import {
-  tableOf,
-  troubleshootingTabs,
-} from '../windows/troubleshooting-support.ts';
+import {tableOf} from '../windows/troubleshooting-support.ts';
 
 /** The question of core's trust request. */
 const TRUST_QUESTION = 'Do you trust the authors of the files in this folder?';
+
+/** The answers of the request, and whether the folder is trusted after each. */
+const ANSWERS = [
+  ['Trust Folder & Continue', true],
+  ['Cancel', false],
+  ['Manage', false],
+] as const;
 
 describe('the troubleshooting terminal of an untrusted folder window (card #3869)', function () {
   this.timeout(300_000);
@@ -36,34 +42,28 @@ describe('the troubleshooting terminal of an untrusted folder window (card #3869
 
   before(async () => {
     saved = readUserSettings();
-    // Core hides the tab list of a single terminal; the rows read what the panel lists.
-    await userSettings({'terminal.integrated.tabs.hideCondition': 'never'});
+    await userSettings({
+      // Core hides the tab list of a single terminal; the rows read what the panel lists.
+      'terminal.integrated.tabs.hideCondition': 'never',
+      // The reference's windows opened in Restricted Mode with no startup trust question.
+      'security.workspace.trust.startupPrompt': 'never',
+    });
   });
 
   after(() => {
     restoreUserSettings(saved);
   });
 
-  // Skipped: the table shows at once in an untrusted window, with no trust request, where AC-14 and 6.8 say the terminal
-  // stays empty until core's request is answered; measured on #3869, carded as CARD_PENDING. AC-14 stays todo.
-  for (const answer of ['Trust Folder & Continue', 'Cancel', 'Manage']) {
-    it.skip(`F-2605 AC-14 (c3869-trust-${answer.split(' ')[0]?.toLowerCase() ?? ''}): after a failed attempt in an untrusted window the terminal is empty until core's trust request is answered with ${answer}, and then shows the table`, async () => {
-      const name = `c3869-trust-${answer.split(' ')[0]?.toLowerCase() ?? ''}`;
+  for (const [answer, trusted] of ANSWERS) {
+    const name = `c3869-trust-${answer.split(' ')[0]?.toLowerCase() ?? ''}`;
+    it(`F-2605 AC-14 (${name}): in an untrusted window a failed attempt leaves the terminal empty until core's trust request is answered with ${answer}, and then it shows the table`, async () => {
       appendScript(dismissals(name));
       await openWindow('nowhere', name);
       try {
-        // Core's startup question comes first and is refused, which leaves the folder untrusted.
-        await waitForDialog(name);
-        await answerDialog(name, "No, I don't trust the authors");
         await waitFor(
           'the failure dialog',
           () => recordLines('failureDialog', name).length > 0,
           120_000,
-        );
-        await waitFor(
-          'the troubleshooting terminal',
-          async () => (await troubleshootingTabs(name)).length > 0,
-          30_000,
         );
         const asked = await waitForDialog(name);
         await new Promise(resolve => setTimeout(resolve, 2_000));
@@ -73,15 +73,19 @@ describe('the troubleshooting terminal of an untrusted folder window (card #3869
         deepStrictEqual(
           {
             question: asked.message,
+            buttons: [...asked.buttons].sort(),
             before,
             table: table.some(line => line.includes('OfflineError')),
             dialog: await dialogOf(name),
+            trusted: await isTrusted(name),
           },
           {
             question: TRUST_QUESTION,
+            buttons: ['Cancel', 'Manage', 'Trust Folder & Continue'],
             before: '',
             table: true,
             dialog: undefined,
+            trusted,
           },
         );
       } finally {

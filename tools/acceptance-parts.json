@@ -518,7 +518,7 @@
       "preconnect-restricted.test.ts": 0.3,
       "restricted-activation.test.ts": 0.3,
       "restricted.test.ts": 0.2,
-      "troubleshooting.test.ts": 0.1,
+      "troubleshooting.test.ts": 0.3,
       "trust.test.ts": 0.4
     },
     "trust-terminal": 4.3,
