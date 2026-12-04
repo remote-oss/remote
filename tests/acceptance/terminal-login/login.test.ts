@@ -1023,16 +1023,19 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
 
   /** The AC-14 row's assertion for the setting `shown`. */
   async function proxyAskAsserted(shown: boolean, label: string) {
-    const {shown: dialog, seconds} = await proxyAskFails(shown, label);
-    deepStrictEqual(
-      {...dialog, withinTwoSeconds: seconds <= 2, seconds},
-      {
-        details: 'Could not establish connection to "proxy-ask".',
-        buttons: ['Close Remote', 'More Actions...', 'Retry'],
-        withinTwoSeconds: true,
-        seconds,
-      },
-    );
+    const mark = connectionLog().length;
+    await withConnectionLog(mark, async () => {
+      const {shown: dialog, seconds} = await proxyAskFails(shown, label);
+      deepStrictEqual(
+        {...dialog, withinTwoSeconds: seconds <= 2, seconds},
+        {
+          details: 'Could not establish connection to "proxy-ask".',
+          buttons: ['Close Remote', 'More Actions...', 'Retry'],
+          withinTwoSeconds: true,
+          seconds,
+        },
+      );
+    });
   }
 
   it('F-2308 AC-14 (c82-proxy-true): in the local server mode a ProxyCommand that asks on the terminal fails the connect at once with the dialog, with the setting true', function () {
