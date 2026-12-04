@@ -106,42 +106,15 @@ async function readSettingsFile(
       };
 }
 
-/** Creates the marker beside the file, empty. */
-async function markFolder(
-  channel: HostChannel,
-  marker: string,
-  cancellation: AbortSignal,
-): Promise<MachineSettingsWrite> {
-  const outcome = await channel.runScript(
-    {
-      script: [
-        'umask 022',
-        `mkdir -p ${posixQuote(marker.slice(0, marker.lastIndexOf('/')))}`,
-        `: > ${posixQuote(marker)}`,
-      ].join(' && '),
-      interpreter: 'posixShell',
-      environment: {},
-      input: {kind: 'text', text: ''},
-      cancellation,
-    },
-    () => undefined,
-  );
-  if (outcome.kind === 'failed') {
-    return {kind: 'failed', detail: outcome.failure.detail};
-  }
-  return outcome.status === 0
-    ? {kind: 'written'}
-    : {
-        kind: 'failed',
-        detail: `settings marker not created (exit ${String(outcome.status)})`,
-      };
-}
-
-/** Writes the text beside the file and moves it over, as the channel's user. */
-async function writeSettingsFile(
+/**
+ * Writes `text` to `file` beside it and moves it over, as the channel's user, with the editor's mode; `refusal` names
+ * what failed when the script ends with a failing status.
+ */
+async function writeFileOver(
   channel: HostChannel,
   file: string,
   text: string,
+  refusal: string,
   cancellation: AbortSignal,
 ): Promise<MachineSettingsWrite> {
   const written = await writeHostFile(
@@ -151,13 +124,9 @@ async function writeSettingsFile(
     SETTINGS_FILE_MODE,
     cancellation,
   );
-  if (written.kind !== 'refused') {
-    return written;
-  }
-  return {
-    kind: 'failed',
-    detail: `settings file not written (exit ${String(written.status)})`,
-  };
+  return written.kind === 'refused'
+    ? {kind: 'failed', detail: `${refusal} (exit ${String(written.status)})`}
+    : written;
 }
 
 /**
@@ -179,12 +148,24 @@ export async function writeMachineSettings(
   }
   const text = machineSettingsText(current.text, settings);
   if (text !== current.text) {
-    const written = await writeSettingsFile(channel, file, text, cancellation);
+    const written = await writeFileOver(
+      channel,
+      file,
+      text,
+      'settings file not written',
+      cancellation,
+    );
     if (written.kind === 'failed') {
       return written;
     }
   }
-  const marked = await markFolder(channel, marker, cancellation);
+  const marked = await writeFileOver(
+    channel,
+    marker,
+    '',
+    'settings marker not created',
+    cancellation,
+  );
   return marked.kind === 'failed' || text !== current.text
     ? marked
     : {kind: 'unchanged'};
