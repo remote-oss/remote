@@ -122,9 +122,7 @@ export function wslConnectDependenciesOf(
         runner,
         mapper,
         distro,
-        logLine: line => {
-          logger.info(line);
-        },
+        logLine: logger.info.bind(logger),
       });
       const host: CliHost = {
         // eslint-disable-next-line id-length -- the port's method is named run

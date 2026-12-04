@@ -72,6 +72,7 @@ function composed(options: {
   const fake = fakeWsl(deciding(options.user));
   const placements: PlaceRequest[] = [];
   const read: string[] = [];
+  const tokens: string[] = [];
   const sink = new MemorySink();
   const dependencies = wslConnectDependenciesOf({
     runner: createWslRunner(fake),
@@ -80,6 +81,10 @@ function composed(options: {
     settings: () => ({executeInWSL: true, executeInWSLDistro: ''}),
     place: request => {
       placements.push(request);
+      // A placement reports its install and asks for a name, as placeCli does.
+      request.onPhase('installing');
+      request.onDownloadPercent(50);
+      tokens.push(request.newToken());
       return Promise.resolve(
         options.placement ?? {kind: 'placed', placed: PLACED},
       );
@@ -93,7 +98,7 @@ function composed(options: {
     },
     logger: createLogger(sink, {minimumLevel: () => 'debug'}),
   });
-  return {dependencies, fake, placements, read, sink};
+  return {dependencies, fake, placements, read, sink, tokens};
 }
 
 /** The messages of the log. */
@@ -103,7 +108,7 @@ function messagesOf(sink: MemorySink): string[] {
 
 describe('the WSL side of the connector, put together (card containers-203, #2156)', () => {
   it('F-0207 BR-15, ADR-0009: a read places the CLI for the distro’s default user with the packaged hashes, runs the placed CLI there, and reads the configuration through the distro’s share', async () => {
-    const {dependencies, fake, placements, read} = composed({
+    const {dependencies, fake, placements, read, tokens} = composed({
       user: 'ubuntu',
       client: CLIENT,
     });
@@ -122,6 +127,7 @@ describe('the WSL side of the connector, put together (card containers-203, #215
         ]),
         read,
         fake.started.some(each => each.programArguments.includes(PLACED.entry)),
+        tokens,
       ],
       [
         'configuration',
@@ -130,6 +136,7 @@ describe('the WSL side of the connector, put together (card containers-203, #215
           '\\\\wsl.localhost\\Ubuntu\\mnt\\c\\work\\proj\\.devcontainer\\devcontainer.json',
         ],
         true,
+        ['token'],
       ],
     );
   });

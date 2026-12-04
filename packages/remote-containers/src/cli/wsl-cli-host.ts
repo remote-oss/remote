@@ -8,6 +8,7 @@
 import {PassThrough} from 'node:stream';
 import type {WslRunner} from 'lib-wsl';
 import type {RegisteredDistro} from '../engine/wsl-distro-check.ts';
+import {definedEntries} from '../engine/engine-host.ts';
 import {liveProcessOf} from '../engine/wsl-engine-host.ts';
 import type {CliHost} from './cli-host.ts';
 import type {PlacedCli} from './cli-paths.ts';
@@ -16,17 +17,6 @@ import type {NodeCliPorts} from './node-cli-ports.ts';
 
 /** Prints the shell's process id, which `setsid` made the id of a new group, then becomes the program. */
 const GROUP_LEADER_SCRIPT = 'echo "$$"; exec "$@"';
-
-/** The run's variables that have a value: `WSLENV` carries values, never an unset one. */
-function definedOf(
-  environment: Readonly<Record<string, string | undefined>>,
-): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(environment).filter(
-      (entry): entry is [string, string] => entry[1] !== undefined,
-    ),
-  );
-}
 
 /**
  * The first line of `stream`, and a stream of everything after it; the line is undefined when the stream ends before
@@ -91,7 +81,7 @@ export function wslCliHost(
           program,
           ...programArguments,
         ],
-        environment: definedOf(options.env),
+        environment: definedEntries(options.env),
         cancellation: new AbortController().signal,
       });
       if (started.kind === 'failed') {

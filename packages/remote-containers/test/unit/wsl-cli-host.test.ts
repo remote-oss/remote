@@ -96,7 +96,10 @@ describe('the CLI host in a WSL distro (card containers-203, #2156, F-0207 BR-15
   });
 
   it('F-0207 BR-15: a cancel signals the leader’s whole group in the distro, TERM then KILL, and the last signal also ends wsl.exe so the run ends', async () => {
-    const {fake, host} = hostOver({kind: 'printsUntilKilled', lines: ['4242']});
+    const {fake, host} = hostOver({
+      kind: 'printsUntilKilled',
+      lines: ['4242', 'building'],
+    });
     const controller = new AbortController();
     const running = host.run(['up'], () => undefined, controller.signal);
     await new Promise(resolve => setTimeout(resolve, 20));
@@ -127,6 +130,55 @@ describe('the CLI host in a WSL distro (card containers-203, #2156, F-0207 BR-15
         (await refused.host.run(['up'], () => undefined, NEVER)).kind,
       ],
       [{kind: 'ran', result: undefined, status: 0}, false, 'spawnFailed'],
+    );
+  });
+
+  it('F-0207 BR-15: output that comes in pieces after the leader’s line reaches the CLI’s lines whole', async () => {
+    const encoder = new TextEncoder();
+    const host = wslCliHost(
+      {
+        ...createWslRunner(fakeWsl(() => ({kind: 'exits', status: 0}))),
+        start: () => {
+          const listeners: Array<(chunk: Uint8Array) => void> = [];
+          return Promise.resolve({
+            kind: 'started' as const,
+            process: {
+              onOutput: listener => {
+                listeners.push(listener);
+              },
+              onError: () => undefined,
+              write: () => Promise.resolve(),
+              endInput: () => undefined,
+              kill: () => undefined,
+              exited: (async () => {
+                await new Promise(resolve => setImmediate(resolve));
+                for (const piece of [
+                  '4242\n{"outcome"',
+                  ':"success"}\n',
+                  'last\n',
+                ]) {
+                  for (const listener of listeners) {
+                    listener(encoder.encode(piece));
+                  }
+                  await new Promise(resolve => setImmediate(resolve));
+                }
+                return {kind: 'exited' as const, status: 0};
+              })(),
+            },
+          });
+        },
+      },
+      UBUNTU,
+      PLACED,
+    );
+    const lines: CliLine[] = [];
+    const outcome = await host.run(['up'], line => lines.push(line), NEVER);
+    deepStrictEqual(
+      [outcome, lines.map(line => line.line)],
+      [
+        {kind: 'ran', result: '{"outcome":"success"}', status: 0},
+        ['{"outcome":"success"}', 'last'],
+      ],
     );
   });
 });
