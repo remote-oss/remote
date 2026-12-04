@@ -115,7 +115,7 @@ REBUILT = f"{FIXTURES}/CATALOG.rebuilt.json"
 def put_entry(entry, replace_pin=None):
     """Add a built fixture to the catalogue. An entry of the same kind, name, version and platform with ANOTHER sha256 is
     a pin cases are bound to: it is kept, the new build goes to CATALOG.rebuilt.json beside it, and the build fails
-    with both hashes (2026-10-12, dirty side: an editor fixture is a capture of a live profile and an engine fixture
+    with both hashes (an editor fixture is a capture of a live profile and an engine fixture
     carries data-root metadata, so a rebuild from the definition does not reproduce them byte for byte; the cases need
     the archived tarball). replace_pin (fixture.py build --replace-pin, or KIT_REPLACE_PIN=1) overwrites it on purpose."""
     if replace_pin is None:

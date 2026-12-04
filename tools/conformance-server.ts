@@ -1,15 +1,15 @@
 /**
  * @fileoverview The conformance replay's server source. Our build has no built-in download location for the editor's
  * server on the recorded editor, so the replay job serves the recorded commit's own server archives from a stand-in
- * host on its runner, and the package's identity file points `remote.serverDownloadBaseUrl` at it. Each archive is
+ * host on its runner, and the package's identity file points its server download setting at it. Each archive is
  * fetched once from the editor's update service and checked against its pinned sha256. The host answers those
  * archives' paths only: any other commit, platform or path gets 404, and it never fetches anything itself.
  *
  * usage: node tools/conformance-server.ts fetch <folder>
  *          the pinned archives into <folder>, each checked against its sha256; a file already there that matches is kept
- *        node tools/conformance-server.ts serve <folder> <port> <log file>
- *          the stand-in host on 127.0.0.1:<port> until the process ends, once the archives in <folder> match their pins;
- *          prints `serving <base URL>` when it listens
+ *        node tools/conformance-server.ts serve <folder> <port> <log file> [--targets]
+ *          the stand-in host on 127.0.0.1:<port> until the process ends, once the archives in <folder> match their pins,
+ *          and with --targets on the SSH targets' address too; prints `serving <base URL>` for each address it listens on
  */
 import {writeFileSync} from 'node:fs';
 import path from 'node:path';
@@ -39,6 +39,13 @@ export const BASE_PATH = '/server';
 
 /** The address the host listens on: the replay's editor runs on the same machine. */
 export const HOST_ADDRESS = '127.0.0.1';
+
+/**
+ * The runner's own address on the network of a run's SSH targets, the first of the runner's targets block
+ * (tests/conformance/runner/encode/sshtarget.py, #3785): a target reaches the host there, since its own 127.0.0.1 is
+ * the target itself. It exists only while a run's targets are up, so the replay job lets the host bind it before.
+ */
+export const TARGETS_ADDRESS = '10.64.0.1';
 
 /** An archive's path below a base URL, as our build asks for it: `/commit:<commit>/server-<platform>/<quality>`. */
 export function archivePath(platform: string): string {
@@ -99,10 +106,11 @@ export async function serveArchives(
   port: number,
   logFile: string,
   pins: ServerPins,
+  addresses: readonly string[] = [HOST_ADDRESS],
 ): Promise<PinnedHost> {
   await fetchArchives(folder, notFetched, pins);
   return startPinnedHost({
-    address: HOST_ADDRESS,
+    addresses,
     port,
     archives: Object.fromEntries(
       Object.keys(pins).map(platform => [
@@ -114,14 +122,16 @@ export async function serveArchives(
   });
 }
 
-/** The command line; gives the running host for `serve`. */
+/** The command line; gives the running host for `serve`. `--targets` serves on `targetsAddress` too. */
 export async function main(
   argv: readonly string[],
   write: (text: string) => void,
   download: Download = fetchBytes,
   pins: ServerPins = PINNED_SERVER.sha256,
+  targetsAddress: string = TARGETS_ADDRESS,
 ): Promise<PinnedHost | undefined> {
-  const [command, folder, port, logFile] = argv;
+  const [command, folder, port, logFile, ...flags] = argv;
+  const targets = flags.length === 1 && flags[0] === '--targets';
   if (command === 'fetch' && folder !== undefined) {
     for (const file of await fetchArchives(folder, download, pins)) {
       write(`fetched ${file}\n`);
@@ -132,14 +142,24 @@ export async function main(
     command === 'serve' &&
     folder !== undefined &&
     port !== undefined &&
-    logFile !== undefined
+    logFile !== undefined &&
+    (flags.length === 0 || targets)
   ) {
-    const host = await serveArchives(folder, Number(port), logFile, pins);
-    write(`serving http://${HOST_ADDRESS}:${String(host.port)}${BASE_PATH}\n`);
+    const addresses = targets ? [HOST_ADDRESS, targetsAddress] : [HOST_ADDRESS];
+    const host = await serveArchives(
+      folder,
+      Number(port),
+      logFile,
+      pins,
+      addresses,
+    );
+    for (const address of addresses) {
+      write(`serving http://${address}:${String(host.port)}${BASE_PATH}\n`);
+    }
     return host;
   }
   throw new Error(
-    'usage: conformance-server.ts fetch <folder> | serve <folder> <port> <log file>',
+    'usage: conformance-server.ts fetch <folder> | serve <folder> <port> <log file> [--targets]',
   );
 }
 
