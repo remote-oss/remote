@@ -635,7 +635,7 @@ describe('Clean Up Dev Containers and Dev Volumes (card containers-168)', functi
     deepStrictEqual(shown, [expected, expected]);
   });
 
-  it('F-0905 AC-19, 7.E2 (c4114-linux-missing): a program that is missing, a bare name or a path, gives Clean Up Dev Containers the system error as the detail of core’s dialog', async () => {
+  it('F-0905 AC-19 (c4114-linux-missing): a program that is missing, a bare name or a path, gives Clean Up Dev Containers the system error as the detail of core’s dialog', async () => {
     const details: unknown[] = [];
     const programs = ['docker-c4114-missing', '/nonexistent/docker-c4114'];
     try {
