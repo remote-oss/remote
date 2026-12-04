@@ -1309,7 +1309,6 @@ export function containerConnectorOf(
     });
   }
 
-  /** The settings, the program, the engine and the CLI a connect or a read of `folder` uses, made the same way for both. */
   /** What the shutdown helper is told of `folder`: its settings, the Docker program it runs and the configuration file. */
   function shutdownToolsOf(
     folder: DevContainerFolder,
@@ -1365,7 +1364,10 @@ export function containerConnectorOf(
         };
   }
 
-  /** The tools a command uses for `folder`: its engine and its CLI, both on the host chosen for this command. */
+  /**
+   * The settings, the program, the engine and the CLI a connect or a read of `folder` uses, made the same way for both:
+   * the engine and the CLI both on the host chosen for this command.
+   */
   async function toolsOf(
     folder: DevContainerFolder,
     cancellation: AbortSignal,

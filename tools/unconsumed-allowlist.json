@@ -74,6 +74,14 @@
     },
     {
       "package": "remote-containers",
+      "kind": "contextKeys",
+      "key": "canReopenInWSL",
+      "card": "#1830",
+      "slice": "containers release 1",
+      "decision": "F-0406 (2026-11-02): defined, never set yet (its family sets it)"
+    },
+    {
+      "package": "remote-containers",
       "kind": "module",
       "key": "src/engine/ssh-questions.ts",
       "card": "#2064",
@@ -206,7 +214,7 @@
       "key": "src/cli/exec-server-cli-host.ts",
       "card": "#3245",
       "slice": "containers release 1",
-      "decision": "brief-remote-ssh-engines \u00a73.2 (2026-11-04): the dev container CLI on the SSH host, run through the exec server; the nested resolve wires it (#3244 builds it)"
+      "decision": "brief-remote-ssh-engines §3.2 (2026-11-04): the dev container CLI on the SSH host, run through the exec server; the nested resolve wires it (#3244 builds it)"
     },
     {
       "package": "remote-containers",
@@ -214,7 +222,7 @@
       "key": "src/cli/placed-cli.ts",
       "card": "#3245",
       "slice": "containers release 1",
-      "decision": "brief-remote-ssh-engines \u00a73.2 (2026-11-04): the server's node and the pinned CLI placed on the SSH host, once for each version; the nested resolve wires it (#3244 builds it)"
+      "decision": "brief-remote-ssh-engines §3.2 (2026-11-04): the server's node and the pinned CLI placed on the SSH host, once for each version; the nested resolve wires it (#3244 builds it)"
     },
     {
       "package": "remote-containers",
@@ -222,7 +230,7 @@
       "key": "src/cli/host-override-store.ts",
       "card": "#3245",
       "slice": "containers release 1",
-      "decision": "brief-remote-ssh-engines \u00a73.2 (2026-11-04): the override file goes on the SSH host, mode 0600, and is deleted after the run; the nested resolve wires it (#3244 builds it)"
+      "decision": "brief-remote-ssh-engines §3.2 (2026-11-04): the override file goes on the SSH host, mode 0600, and is deleted after the run; the nested resolve wires it (#3244 builds it)"
     },
     {
       "package": "remote-containers",
@@ -230,7 +238,7 @@
       "key": "src/engine/exec-server-engine-host.ts",
       "card": "#2071",
       "slice": "containers release 1",
-      "decision": "brief-remote-ssh-engines \u00a73.1 (2026-11-04): part (a)'s engine host over the exec server; the nested resolve wires it"
+      "decision": "brief-remote-ssh-engines §3.1 (2026-11-04): part (a)'s engine host over the exec server; the nested resolve wires it"
     },
     {
       "package": "remote-wsl",
@@ -239,6 +247,14 @@
       "card": "#2396",
       "slice": "remote-wsl",
       "decision": "core sets it on a Windows desktop, and only D9b (the outer-context module, tgt-4 #2396) may set it in the extension (ruling-2348-shared-context-key); D9b isn't built, so nothing in the package sets it yet"
+    },
+    {
+      "package": "remote-containers",
+      "kind": "module",
+      "key": "src/authority/reopen-in-wsl.ts",
+      "card": "#3077",
+      "slice": "containers release 2",
+      "decision": "F-0207 AC-38, AC-53 (2026-12-04): canReopenInWSL for a payload that names a distro or a folder on a WSL share; it is set only under F-0406's rule (the WSL extension installed), which #3077 wires"
     }
   ]
 }
