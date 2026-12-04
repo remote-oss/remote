@@ -249,7 +249,7 @@ async function stillHeld(): Promise<boolean> {
       if (error === null) {
         resolve(stdout);
       } else {
-        reject(error);
+        reject(new Error(`the held check's ps failed: ${error.message}`));
       }
     });
   });
