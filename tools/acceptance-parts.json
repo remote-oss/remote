@@ -41,6 +41,7 @@
     "client-windows": 0.2,
     "client-windows-suppressed": 0.2,
     "config-files": {"config-files.test.ts": 2.4},
+    "connect-pickers": {"connect-pick.test.ts": 0.5},
     "containers-a": {
       "attach-command.test.ts": 1.7,
       "authoring-compose.test.ts": 0.7,
@@ -436,6 +437,7 @@
       "reconnect-loop.test.ts": 23,
       "command-out-of-context.test.ts": 4.1,
       "command-catalogue.test.ts": 2.6,
+      "connect-new-window.test.ts": 1.5,
       "activation.test.ts": 0.9,
       "agent-forwarding-live.test.ts": 1.4,
       "agent-forwarding.test.ts": 5.6,
