@@ -33,9 +33,9 @@ async function hostHolds(): Promise<string> {
 async function measured(state: string, name: string): Promise<void> {
   const started = Date.now();
   const samples: string[] = [];
-  let sampling = true;
+  const sampling = {active: true};
   const sampler = (async () => {
-    while (sampling) {
+    while (sampling.active) {
       const texts = await notifications(name).catch(() => []);
       const line = JSON.stringify(texts);
       if (samples.at(-1)?.slice(10) !== line) {
@@ -50,7 +50,7 @@ async function measured(state: string, name: string): Promise<void> {
   try {
     await connectedWithin(name, 180_000);
   } finally {
-    sampling = false;
+    sampling.active = false;
     await sampler;
     const lines = recordLines(undefined, name)
       .filter(line =>
