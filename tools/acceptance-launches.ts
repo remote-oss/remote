@@ -843,6 +843,7 @@ export const HOST_CASE_SUITES: readonly HostCaseSuite[] = [
     caseVariable: 'HARNESS_INSTALL_CASE',
     removed: [
       '/home/harness/.vscodium-server-insiders',
+      '/mnt/small/data',
       '/tmp/srv',
       '/home/harness/inst',
     ],

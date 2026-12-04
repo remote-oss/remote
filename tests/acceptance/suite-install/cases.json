@@ -7,7 +7,10 @@
         "remote.SSH.serverDownloadUrlTemplate": "${HARNESS_DOWNLOADS_HTTP}/ok/${os}-${arch}/${commit}"
       },
       "outcome": "connected",
-      "stages": ["Downloading VS Code Server", "Installing VS Code Server"],
+      "stages": [
+        "Downloading VS Code Server",
+        "Installing VS Code Server"
+      ],
       "installedIn": "/home/harness/.vscodium-server-insiders",
       "requests": {
         "count": 1,
@@ -31,7 +34,10 @@
       },
       "keepServer": true,
       "outcome": "connected",
-      "noStages": ["Downloading VS Code Server", "Installing VS Code Server"],
+      "noStages": [
+        "Downloading VS Code Server",
+        "Installing VS Code Server"
+      ],
       "requests": {
         "count": 0
       },
@@ -54,7 +60,10 @@
       },
       "keepFiles": true,
       "outcome": "connected",
-      "noStages": ["Downloading VS Code Server", "Installing VS Code Server"],
+      "noStages": [
+        "Downloading VS Code Server",
+        "Installing VS Code Server"
+      ],
       "requests": {
         "count": 0
       },
@@ -68,7 +77,10 @@
         "remote.SSH.useExecServer": false
       },
       "outcome": "connected",
-      "stages": ["Downloading VS Code Server", "Installing VS Code Server"],
+      "stages": [
+        "Downloading VS Code Server",
+        "Installing VS Code Server"
+      ],
       "noDownloadProgress": true
     },
     {
@@ -80,7 +92,9 @@
       },
       "outcome": "connected",
       "installedIn": "/home/harness/.vscodium-server-insiders",
-      "hostLacks": ["/home/harness/.vscodium-server-insiders/cli"]
+      "hostLacks": [
+        "/home/harness/.vscodium-server-insiders/cli"
+      ]
     },
     {
       "label": "download-unreachable",
@@ -91,8 +105,12 @@
       },
       "outcome": "dialog",
       "dialog": "Could not establish connection to \"harness\": Downloading VS Code Server failed. Please try again later.",
-      "noRecordText": ["Failed to download VS Code Server"],
-      "noStages": ["Downloading VS Code Server locally"]
+      "noRecordText": [
+        "Failed to download VS Code Server"
+      ],
+      "noStages": [
+        "Downloading VS Code Server locally"
+      ]
     },
     {
       "label": "download-404",
@@ -103,7 +121,9 @@
       },
       "outcome": "dialog",
       "dialog": "Could not establish connection to \"harness\": Downloading VS Code Server failed. Please try again later.",
-      "noRecordText": ["404"]
+      "noRecordText": [
+        "404"
+      ]
     },
     {
       "label": "download-503",
@@ -114,7 +134,9 @@
       },
       "outcome": "dialog",
       "dialog": "Could not establish connection to \"harness\": Downloading VS Code Server failed. Please try again later.",
-      "noRecordText": ["503"]
+      "noRecordText": [
+        "503"
+      ]
     },
     {
       "label": "download-local",
@@ -124,7 +146,9 @@
         "remote.SSH.localServerDownload": "auto"
       },
       "outcome": "connected",
-      "stages": ["Downloading VS Code Server locally"],
+      "stages": [
+        "Downloading VS Code Server locally"
+      ],
       "noRecordText": [
         "Downloading VS Code Server failed",
         "Failed to install the VS Code Server"
@@ -151,7 +175,9 @@
       },
       "outcome": "dialog",
       "dialog": "Could not establish connection to \"harness\": Downloading VS Code Server failed. Please try again later.",
-      "noRecordText": ["Failed to download VS Code Server"]
+      "noRecordText": [
+        "Failed to download VS Code Server"
+      ]
     },
     {
       "label": "download-untrusted",
@@ -162,7 +188,9 @@
       },
       "outcome": "dialog",
       "dialog": "Could not establish connection to \"harness\": Downloading VS Code Server failed. Please try again later.",
-      "noRecordText": ["Failed to download VS Code Server"]
+      "noRecordText": [
+        "Failed to download VS Code Server"
+      ]
     },
     {
       "label": "wgetrc-proxy",
@@ -177,13 +205,36 @@
       "outcome": "connected"
     },
     {
+      "label": "install-no-space",
+      "cite": "F-2403 AC-12 (install-no-space)",
+      "settings": {
+        "remote.SSH.serverDownloadUrlTemplate": "${HARNESS_DOWNLOADS_HTTP}/ok/${os}-${arch}/${commit}",
+        "remote.SSH.localServerDownload": "off"
+      },
+      "setup": [
+        "rm -rf /home/harness/.vscodium-server-insiders /mnt/small/data; mkdir -p /mnt/small/data && chown harness /mnt/small/data && ln -s /mnt/small/data /home/harness/.vscodium-server-insiders"
+      ],
+      "outcome": "dialog",
+      "dialog": "Could not establish connection to \"harness\": Failed to install the VS Code Server.",
+      "requests": {
+        "count": 1,
+        "path": "/ok/"
+      },
+      "logIncludes": [
+        "remote-oss-server-progress unpack 5",
+        "Server result: UnpackFailed"
+      ]
+    },
+    {
       "label": "install-broken",
       "cite": "F-2403 AC-22 (install-broken)",
       "settings": {
         "remote.SSH.serverDownloadUrlTemplate": "${HARNESS_DOWNLOADS_HTTP}/junk/${os}-${arch}/${commit}",
         "remote.SSH.localServerDownload": "off"
       },
-      "setup": ["rm -f /home/harness/.wgetrc"],
+      "setup": [
+        "rm -f /home/harness/.wgetrc"
+      ],
       "outcome": "dialog",
       "dialog": "Could not establish connection to \"harness\": Failed to install the VS Code Server.",
       "leftovers": "/home/harness/.vscodium-server-insiders"
@@ -196,7 +247,9 @@
         "remote.SSH.serverDownloadUrlTemplate": "${HARNESS_DOWNLOADS_HTTP}/junk/${os}-${arch}/${commit}",
         "remote.SSH.localServerDownload": "off"
       },
-      "setup": ["rm -f /home/harness/.wgetrc"],
+      "setup": [
+        "rm -f /home/harness/.wgetrc"
+      ],
       "outcome": "dialog",
       "dialog": "Could not establish connection to \"harness\": Failed to install the VS Code Server."
     },
@@ -247,11 +300,16 @@
         "remote.SSH.serverDownloadUrlTemplate": "${HARNESS_DOWNLOADS_HTTP}/ok/${platform}"
       },
       "outcome": "dialog",
-      "dialogIncludes": ["remote.SSH.serverDownloadUrlTemplate", "${platform}"],
+      "dialogIncludes": [
+        "remote.SSH.serverDownloadUrlTemplate",
+        "${platform}"
+      ],
       "requests": {
         "count": 0
       },
-      "hostLacks": ["/home/harness/.vscodium-server-insiders"]
+      "hostLacks": [
+        "/home/harness/.vscodium-server-insiders"
+      ]
     },
     {
       "label": "install-path",
@@ -307,7 +365,9 @@
         "Copying VS Code Server to host with scp"
       ],
       "installedIn": "/home/harness/.vscodium-server-insiders",
-      "noHostFiles": ["*.done"],
+      "noHostFiles": [
+        "*.done"
+      ],
       "noArchiveLeft": true
     },
     {
@@ -320,7 +380,9 @@
       },
       "outcome": "dialog",
       "dialog": "Could not establish connection to \"harness\": Downloading VS Code Server failed. Please try again later.",
-      "noStages": ["Downloading VS Code Server locally"]
+      "noStages": [
+        "Downloading VS Code Server locally"
+      ]
     },
     {
       "label": "local-404",
@@ -371,7 +433,9 @@
       },
       "outcome": "dialog",
       "dialog": "Could not establish connection to \"harness\": Downloading VS Code Server failed. Please try again later.",
-      "noStages": ["Downloading VS Code Server locally"],
+      "noStages": [
+        "Downloading VS Code Server locally"
+      ],
       "requests": {
         "count": 0
       }
@@ -384,7 +448,9 @@
         "remote.SSH.localServerDownload": "sometimes"
       },
       "outcome": "connected",
-      "stages": ["Downloading VS Code Server locally"],
+      "stages": [
+        "Downloading VS Code Server locally"
+      ],
       "installedIn": "/home/harness/.vscodium-server-insiders"
     },
     {
@@ -405,7 +471,9 @@
         "remote.SSH.httpsProxy": "http://127.0.0.1:1"
       },
       "outcome": "connected",
-      "stages": ["Downloading VS Code Server locally"],
+      "stages": [
+        "Downloading VS Code Server locally"
+      ],
       "installedIn": "/home/harness/.vscodium-server-insiders"
     },
     {
@@ -431,7 +499,9 @@
         "remote.SSH.serverDownloadUrlTemplate": "${HARNESS_DOWNLOADS_LOCAL}/ok/${os}-${arch}/${commit}",
         "remote.SSH.localServerDownload": "always"
       },
-      "setup": ["rm -f /tmp/stand-in-cli-ran"],
+      "setup": [
+        "rm -f /tmp/stand-in-cli-ran"
+      ],
       "outcome": "any",
       "cliIn": "/home/harness/.vscodium-server-insiders"
     },
@@ -456,7 +526,9 @@
         "remote.SSH.serverDownloadUrlTemplate": "${HARNESS_DOWNLOADS_LOCAL}/ok/${os}-${arch}/${commit}"
       },
       "outcome": "connected",
-      "stages": ["Downloading VS Code Server locally"],
+      "stages": [
+        "Downloading VS Code Server locally"
+      ],
       "noArchiveLeft": true
     },
     {
@@ -486,7 +558,10 @@
       "requests": {
         "clientOnly": true
       },
-      "hostLacks": ["/usr/bin/curl", "/usr/bin/wget"],
+      "hostLacks": [
+        "/usr/bin/curl",
+        "/usr/bin/wget"
+      ],
       "installedIn": "/home/harness/.vscodium-server-insiders"
     },
     {
@@ -514,7 +589,9 @@
       },
       "outcome": "dialog",
       "dialog": "Could not establish connection to \"harness\": scp installation not found.",
-      "noStages": ["Copying VS Code Server to host with scp"]
+      "noStages": [
+        "Copying VS Code Server to host with scp"
+      ]
     },
     {
       "label": "host-404-fallback",
@@ -573,8 +650,12 @@
         "Downloading VS Code Server locally",
         "Copying VS Code Server to host with scp"
       ],
-      "noStages": ["Installing VS Code Server"],
-      "hostLacks": ["/home/harness-tmpdir/.vscodium-server-insiders/bin"]
+      "noStages": [
+        "Installing VS Code Server"
+      ],
+      "hostLacks": [
+        "/home/harness-tmpdir/.vscodium-server-insiders/bin"
+      ]
     }
   ]
 }

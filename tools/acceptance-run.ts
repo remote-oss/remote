@@ -479,6 +479,12 @@ export function mappedPort(dockerPortOutput: string): number {
  */
 export const HOST_EPHEMERAL_RANGE = '47000 60999';
 
+/**
+ * The host's small filesystem, `docker run --tmpfs`'s form: 150 MB, mounted so that programs run from it, which holds the server's archive (about 90 MB) and
+ * not what it unpacks to (about 270 MB), for the row of an install that runs out of room.
+ */
+export const SMALL_FILESYSTEM = '/mnt/small:rw,exec,size=150m,mode=1777';
+
 /** The file where Linux keeps the range of the ports it gives to outgoing connections. */
 const EPHEMERAL_RANGE_FILE = '/proc/sys/net/ipv4/ip_local_port_range';
 
@@ -572,6 +578,9 @@ export function startHostContainer(
     'NET_ADMIN',
     '--sysctl',
     `net.ipv4.ip_local_port_range=${HOST_EPHEMERAL_RANGE}`,
+    // A small filesystem, which a row of an install makes the host's data folder with too little room for the unpack.
+    '--tmpfs',
+    SMALL_FILESYSTEM,
     '--publish',
     '127.0.0.1::22',
     ...extraArguments,
