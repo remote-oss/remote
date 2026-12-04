@@ -13,6 +13,7 @@ import {
   contextState,
   currentContext,
   daemonFigures,
+  dockerResolves,
   type EngineDialogPort,
   firstCheck,
   type PreflightDependencies,
@@ -1284,5 +1285,34 @@ describe('the key of the effective engine (card containers-142)', () => {
         [undefined, undefined],
       );
     });
+  });
+});
+
+describe('whether the Docker CLI resolves (card containers-201)', () => {
+  it('F-0203 AC-32: a program that runs resolves, whatever its reply and exit', async () => {
+    const scene = sceneOf({'--version': finished(1, '', 'broken')});
+    deepStrictEqual(
+      [await dockerResolves(scene.dependencies, NEVER_ABORTED), scene.argvs],
+      [true, [['--version']]],
+    );
+  });
+
+  it('F-0203 AC-40: a name that cannot be started does not resolve', async () => {
+    const scene = sceneOf(
+      {'--version': {kind: 'failed', detail: 'spawn nowhere ENOENT'}},
+      {values: ['nowhere']},
+    );
+    deepStrictEqual(
+      await dockerResolves(scene.dependencies, NEVER_ABORTED),
+      false,
+    );
+  });
+
+  it('F-0203 AC-40: a relative value names no program, so none is started', async () => {
+    const scene = sceneOf({}, {values: ['bin/docker']});
+    deepStrictEqual(
+      [await dockerResolves(scene.dependencies, NEVER_ABORTED), scene.argvs],
+      [false, []],
+    );
   });
 });

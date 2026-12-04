@@ -284,5 +284,15 @@
   "The configuration {0} is not a JSON object, so the extension was not added.": "The configuration {0} is not a JSON object, so the extension was not added.",
   "{0} in the configuration is not an array, so the extension was not added.": "{0} in the configuration is not an array, so the extension was not added.",
   "The extension could not be added: {0}": "The extension could not be added: {0}",
-  "it is not an extension id": "it is not an extension id"
+  "it is not an extension id": "it is not an extension id",
+  "Docker Desktop installation failed. ({0})": "Docker Desktop installation failed. ({0})",
+  "Docker Desktop is already installed. Would you like to reinstall?": "Docker Desktop is already installed. Would you like to reinstall?",
+  "Docker Install": "Docker Install",
+  "Docker has been installed. {0}": "Docker has been installed. {0}",
+  "Downloading Docker installer...": "Downloading Docker installer...",
+  "Downloading the Docker Desktop installer failed. Do you want to manually download and install?": "Downloading the Docker Desktop installer failed. Do you want to manually download and install?",
+  "Install Instruction": "Install Instruction",
+  "Reinstall": "Reinstall",
+  "The Docker Desktop installation is started. Complete the installation and then start Docker Desktop.": "The Docker Desktop installation is started. Complete the installation and then start Docker Desktop.",
+  "Download": "Download"
 }
