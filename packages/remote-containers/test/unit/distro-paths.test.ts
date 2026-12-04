@@ -1,7 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
 import type {PathMapper} from 'lib-wsl';
 import type {DevContainerFolder} from '../../src/authority/payload.ts';
-import {distroPathsOf} from '../../src/engine/distro-paths.ts';
+import {distroPathsOf, withLongPaths} from '../../src/engine/distro-paths.ts';
 import type {DistroChoice} from '../../src/engine/engine-host-of.ts';
 import type {RegisteredDistro} from '../../src/engine/wsl-distro-check.ts';
 
@@ -174,6 +174,27 @@ describe('the paths of a command in a WSL distro (card containers-203, #2156, F-
       [
         {detail: 'C:\\work\\proj: no drive'},
         {detail: 'D:\\elsewhere\\devcontainer.json: startFailed: stopped'},
+      ],
+    );
+  });
+
+  it('F-0411 AC-25, F-0207 BR-15: a Windows path is mapped in its long form, since a drive’s mount holds no 8.3 short names; one whose long form can’t be read is mapped as given, and the way back is the mapper’s own', async () => {
+    const asked: string[] = [];
+    const mapper = withLongPaths(mapperOf(asked), windowsPath =>
+      windowsPath.includes('RUNNER~1')
+        ? Promise.resolve(windowsPath.replace('RUNNER~1', 'runneradmin'))
+        : Promise.reject(new Error('ENOENT')),
+    );
+    await mapper.toDistro('C:\\Users\\RUNNER~1\\proj', 'Ubuntu', NEVER);
+    await mapper.toDistro('C:\\gone', 'Ubuntu', NEVER);
+    deepStrictEqual(
+      [
+        asked,
+        await mapper.toWindows('Ubuntu', '/home/u', 'wsl.localhost', NEVER),
+      ],
+      [
+        ['C:\\Users\\runneradmin\\proj', 'C:\\gone'],
+        {kind: 'notTranslatable', detail: 'unused'},
       ],
     );
   });

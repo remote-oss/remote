@@ -34,7 +34,7 @@ function programsOf(started: readonly WslProcessSpecification[]): string[][] {
 }
 
 describe('the CLI host in a WSL distro (card containers-203, #2156, F-0207 BR-15)', () => {
-  it('F-0207 BR-15: the placed CLI runs through setsid in a group of its own, and only the run’s variables cross into the distro, named in WSLENV', async () => {
+  it('F-0207 BR-15: the placed CLI runs through setsid --wait, which keeps wsl.exe and its output for as long as the program runs, in a group of its own, and only the run’s variables cross into the distro, named in WSLENV', async () => {
     const {fake, host} = hostOver({
       kind: 'exits',
       stdout: utf8Output('4242\n{"outcome":"success"}\n'),
@@ -47,7 +47,7 @@ describe('the CLI host in a WSL distro (card containers-203, #2156, F-0207 BR-15
     const wslEnvironment = (cliStart?.environment.WSLENV ?? '').split(':');
     deepStrictEqual(
       [
-        programsOf(fake.started)[0]?.slice(0, 9),
+        programsOf(fake.started)[0]?.slice(0, 10),
         cliStart?.environment.DOCKER_CONTEXT,
         [
           'DOCKER_CONTEXT',
@@ -59,6 +59,7 @@ describe('the CLI host in a WSL distro (card containers-203, #2156, F-0207 BR-15
       [
         [
           'setsid',
+          '--wait',
           'sh',
           '-c',
           'echo "$$"; exec "$@"',

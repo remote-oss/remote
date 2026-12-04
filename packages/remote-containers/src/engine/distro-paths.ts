@@ -63,3 +63,24 @@ export async function distroPathsOf(
     labelFolder: labelFolderOf(choice, distro),
   };
 }
+
+/**
+ * The mapper that gives a Windows path to `mapper` in its long form, as `longPathOf` reads it: a drive's mount in a
+ * distro holds no 8.3 short names, so `C:\\Users\\RUNNER~1\\…` must be `C:\\Users\\runneradmin\\…` before it is
+ * mapped. A path whose long form can't be read is mapped as given.
+ */
+export function withLongPaths(
+  mapper: PathMapper,
+  longPathOf: (windowsPath: string) => Promise<string>,
+): PathMapper {
+  return {
+    toDistro: async (windowsPath, distro, cancellation) =>
+      mapper.toDistro(
+        await longPathOf(windowsPath).catch(() => windowsPath),
+        distro,
+        cancellation,
+      ),
+    toWindows: (distro, linuxPath, shareHost, cancellation) =>
+      mapper.toWindows(distro, linuxPath, shareHost, cancellation),
+  };
+}

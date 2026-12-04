@@ -73,7 +73,10 @@ export function wslCliHost(
         distro,
         folder: '~',
         program: 'setsid',
+        // `wsl.exe` starts a session leader, so setsid forks the program into its new session: `--wait` keeps it
+        // until the program ends, with the program's status, so that wsl.exe and its output last as long.
         programArguments: [
+          '--wait',
           'sh',
           '-c',
           GROUP_LEADER_SCRIPT,

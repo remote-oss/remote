@@ -73,6 +73,33 @@ function standInCreatesOf(folderName: string): string[] {
     );
 }
 
+/**
+ * Runs every cleanup step, even after one fails. After a body that failed, a step's failure is only logged, so the
+ * body's own error is the one the row reports; otherwise the first step that failed fails the row.
+ */
+async function cleanedUp(
+  bodyFailed: boolean,
+  steps: ReadonlyArray<() => Promise<unknown>>,
+): Promise<void> {
+  const failures: unknown[] = [];
+  for (const step of steps) {
+    try {
+      await step();
+    } catch (caught) {
+      failures.push(caught);
+    }
+  }
+  if (bodyFailed) {
+    for (const failure of failures) {
+      console.log(
+        `the cleanup after the failure failed too: ${String(failure)}`,
+      );
+    }
+  } else if (failures.length > 0) {
+    throw failures[0];
+  }
+}
+
 describe('Dev Containers with its engine in a WSL distro (F-0411, card #3022)', function () {
   this.timeout(900_000);
 
@@ -120,6 +147,7 @@ describe('Dev Containers with its engine in a WSL distro (F-0411, card #3022)', 
     await setUserSetting('dev.containers.executeInWSLDistro', DISTRO);
     let name: string | undefined;
     let containerId = '';
+    let bodyFailed = false;
     try {
       name = await openFolderWindow(folder);
       const before = (await notificationCentre(name)).some(text =>
@@ -186,15 +214,25 @@ describe('Dev Containers with its engine in a WSL distro (F-0411, card #3022)', 
           throughStandIn: [],
         },
       );
+    } catch (caught) {
+      bodyFailed = true;
+      throw caught;
     } finally {
-      await setUserSetting('dev.containers.executeInWSL', undefined);
-      await setUserSetting('dev.containers.executeInWSLDistro', undefined);
-      if (containerId !== '') {
-        await inDistro('rm', '-f', containerId);
-      }
-      if (name !== undefined) {
-        await closeWindow(name);
-      }
+      const window = name;
+      await cleanedUp(bodyFailed, [
+        () => setUserSetting('dev.containers.executeInWSL', undefined),
+        () => setUserSetting('dev.containers.executeInWSLDistro', undefined),
+        async () => {
+          if (containerId !== '') {
+            await inDistro('rm', '-f', containerId);
+          }
+        },
+        async () => {
+          if (window !== undefined) {
+            await closeWindow(window);
+          }
+        },
+      ]);
     }
   });
 });
