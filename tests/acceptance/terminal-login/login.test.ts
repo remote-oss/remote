@@ -174,6 +174,17 @@ async function withConnectionLog<Result>(
 /** The name of the terminal that a failed attempt with an error hint leaves (F-2605). */
 const TROUBLESHOOTING = 'Session Troubleshooting';
 
+/**
+ * Skips the row on a Windows client, which never uses the shared local connection server: the extension reads
+ * `remote.SSH.useLocalServer` as false there, so a row about that mode would meet the terminal mode instead (its
+ * questions are asked in the editor through each window's own ssh).
+ */
+function skipWhereNoLocalServer(context: Mocha.Context): void {
+  if (process.platform === 'win32') {
+    context.skip();
+  }
+}
+
 describe('the login terminal of the terminal mode (card coverage-82)', function () {
   this.timeout(300_000);
 
@@ -865,12 +876,16 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
     await setUserSetting(LOCAL_SERVER, false);
   }
 
-  it('F-2308 AC-13 (c82-local-true): in the local server mode with the setting true no login terminal is revealed or listed, the panel stays hidden, and the password comes as a quick input', () =>
+  it('F-2308 AC-13 (c82-local-true): in the local server mode with the setting true no login terminal is revealed or listed, the panel stays hidden, and the password comes as a quick input', function () {
+    skipWhereNoLocalServer(this);
     // Each row has a host of its own, so that the second connect does not join the local server the first left waiting.
-    localConnectShows(true, 'password', 'harness-pw'));
+    return localConnectShows(true, 'password', 'harness-pw');
+  });
 
-  it('F-2308 AC-13 (c82-local-false): in the local server mode with the setting false no login terminal is revealed or listed, the panel stays hidden, and the password comes as a quick input', () =>
-    localConnectShows(false, 'password-retry', 'harness-pwonly'));
+  it('F-2308 AC-13 (c82-local-false): in the local server mode with the setting false no login terminal is revealed or listed, the panel stays hidden, and the password comes as a quick input', function () {
+    skipWhereNoLocalServer(this);
+    return localConnectShows(false, 'password-retry', 'harness-pwonly');
+  });
 
   /** A local-server window on the ProxyCommand that asks on the terminal, with the setting `shown`: the failure dialog and how long it took. */
   async function proxyAskFails(shown: boolean, label: string) {
@@ -908,11 +923,15 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
     );
   }
 
-  it('F-2308 AC-14 (c82-proxy-true): in the local server mode a ProxyCommand that asks on the terminal fails the connect at once with the dialog, with the setting true', () =>
-    proxyAskAsserted(true, 'c82-proxy-true'));
+  it('F-2308 AC-14 (c82-proxy-true): in the local server mode a ProxyCommand that asks on the terminal fails the connect at once with the dialog, with the setting true', function () {
+    skipWhereNoLocalServer(this);
+    return proxyAskAsserted(true, 'c82-proxy-true');
+  });
 
-  it('F-2308 AC-14 (c82-proxy-false): in the local server mode a ProxyCommand that asks on the terminal fails the connect at once with the dialog, with the setting false', () =>
-    proxyAskAsserted(false, 'c82-proxy-false'));
+  it('F-2308 AC-14 (c82-proxy-false): in the local server mode a ProxyCommand that asks on the terminal fails the connect at once with the dialog, with the setting false', function () {
+    skipWhereNoLocalServer(this);
+    return proxyAskAsserted(false, 'c82-proxy-false');
+  });
 
   /** A terminal-mode window on the ProxyCommand that asks before the handshake, with the setting off, once its progress shows. */
   async function proxyAskTerminalOpened(label: string): Promise<string> {
