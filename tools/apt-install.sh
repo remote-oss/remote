@@ -17,9 +17,15 @@ APT_BUDGET_SECONDS=${APT_BUDGET_SECONDS:-960}
 # The pauses before the second and the third attempt, in seconds: the last comes after the sources have failed for
 # about three minutes, as the VSCodium downloads' last wait does.
 APT_PAUSES=(15 180)
+# How long a fetch may wait for its mirror's next bytes before apt gives the file up there (#3970).
+APT_STALL_SECONDS=15
 APT_STARTED=0
 APT_CALLS=0
 APT_ENDED=0
+# Whether the last call was ended at its limit.
+APT_CALL_ENDED=0
+# The mirror lists (`mirror+file:`) that the install's sources name; the sources in its own folder read a copy of each.
+APT_MIRROR_LISTS=()
 # The options that point every apt call at the sources `isolated_sources` gathers.
 APT_SOURCE_OPTIONS=()
 APT_PACKAGE_FILES=${APT_PACKAGE_FILES:-}
@@ -30,9 +36,10 @@ APT_FILE_OPTIONS=()
 # pipe the call's own status). A call that hasn't returned after APT_CALL_SECONDS, or when the step's budget runs out,
 # is ended: a fetch that never returns would otherwise hold the job to its limit (#2832). A call that fails or is ended
 # prints how long it ran and its log's last lines, which name the package or mirror it stopped at; one that is ended
-# sets APT_ENDED. No call starts once the budget is used.
+# sets APT_ENDED and APT_CALL_ENDED. No call starts once the budget is used.
 root_call() {
   local started=$SECONDS limit status log
+  APT_CALL_ENDED=0
   limit=$((APT_BUDGET_SECONDS - (SECONDS - APT_STARTED)))
   if [ "$limit" -le 0 ]; then
     echo "$APT_TOOL: $1 $2 was not run: the apt step used its $APT_BUDGET_SECONDS s budget" >&2
@@ -48,6 +55,7 @@ root_call() {
   fi
   if [ "$status" = 124 ] || [ "$status" = 137 ]; then
     APT_ENDED=1
+    APT_CALL_ENDED=1
     echo "$APT_TOOL: $1 $2 was ended after $((SECONDS - started)) s, at its limit of $limit s; its last lines:" >&2
   else
     echo "$APT_TOOL: $1 $2 failed (exit $status) after $((SECONDS - started)) s; its last lines:" >&2
@@ -56,10 +64,12 @@ root_call() {
   return 1
 }
 
-# Runs one apt-get call, $1 being its command: it waits up to five minutes for the dpkg lock and tries each download
-# three times.
+# Runs one apt-get call, $1 being its command: it waits up to five minutes for the dpkg lock. A file whose mirror sends
+# nothing for APT_STALL_SECONDS is given up there and taken at once from the next mirror of its list, with no retry on
+# the same mirror: apt's own retries try a file on that mirror first, so a mirror that stalled cost each file four
+# timeouts before the next mirror (#3970). A source with a single address leaves its retries to the step's attempts.
 apt_call() {
-  root_call apt-get "$1" -o DPkg::Lock::Timeout=300 -o Acquire::Retries=3 -o Dpkg::Use-Pty=0 "${APT_SOURCE_OPTIONS[@]}" "${APT_FILE_OPTIONS[@]}" "${@:2}"
+  root_call apt-get "$1" -o DPkg::Lock::Timeout=300 -o Acquire::Retries=0 -o "Acquire::http::Timeout=$APT_STALL_SECONDS" -o "Acquire::https::Timeout=$APT_STALL_SECONDS" -o Dpkg::Use-Pty=0 "${APT_SOURCE_OPTIONS[@]}" "${APT_FILE_OPTIONS[@]}" "${@:2}"
 }
 
 # Installs the packages named from the .deb files of APT_PACKAGE_FILES, which the job's cache restored, with no update
@@ -96,9 +106,10 @@ keep_fetched_files() {
 }
 
 # Installs the packages named, updating the lists first. A fresh hosted runner's unattended-upgrades holds the dpkg lock
-# at boot, so each call waits for it, up to five minutes. Each download is tried three times, and an update or install
-# that still fails, or is ended, is tried again from a fresh update after each pause of APT_PAUSES: an archive that
-# answers 503 for a moment, or a mirror caught mid-sync whose lists name no package, fails no job (#2832). A call ended
+# at boot, so each call waits for it, up to five minutes. An update or install that fails, or is ended, is tried again
+# from a fresh update after each pause of APT_PAUSES: an archive that answers 503 for a moment, or a mirror caught
+# mid-sync whose lists name no package, fails no job (#2832). The attempts that follow a failed call read the mirrors it
+# stopped on last (`demote_mirrors`), and each attempt prints the order it reads them in (#3970). A call ended
 # while dpkg was unpacking leaves dpkg interrupted, and apt-get refuses to install until it is configured, so a later
 # attempt starts with `dpkg --configure -a` when an earlier call was ended. The step stops, named, when its budget is
 # used. When every attempt fails, the packages' candidates and the sources are printed, so the failure names which it
@@ -113,6 +124,7 @@ apt_install() {
     if [ "$APT_ENDED" = 1 ]; then
       root_call dpkg --configure -a || true
     fi
+    print_mirror_order "$attempt"
     if apt_call update && apt_call install -y "$@"; then
       echo "$APT_TOOL: installed $* in $((SECONDS - APT_STARTED)) s"
       keep_fetched_files after
@@ -120,6 +132,7 @@ apt_install() {
     fi
     echo "$APT_TOOL: installing $* failed (attempt $attempt of $attempts)" >&2
     [ "$attempt" -lt "$attempts" ] || break
+    demote_mirrors "$LOGS/apt-$APT_CALLS.log"
     pause=${APT_PAUSES[$((attempt - 1))]}
     if [ $((SECONDS - APT_STARTED + pause)) -ge "$APT_BUDGET_SECONDS" ]; then
       echo "$APT_TOOL: the apt step has used $((SECONDS - APT_STARTED)) s of its $APT_BUDGET_SECONDS s budget, so there is no attempt $((attempt + 1))" >&2
@@ -130,7 +143,121 @@ apt_install() {
   echo "$APT_TOOL: could not install $*; their candidates and the sources:" >&2
   sudo apt-cache "${APT_SOURCE_OPTIONS[@]}" policy "$@" >&2 || true
   grep -hE '^(deb|Types|URIs|Suites|Components)' "$APT_SOURCES/sources.list" "$APT_SOURCES"/sources.list.d/* >&2 2>/dev/null || true
+  print_mirror_lists
   return 1
+}
+
+# The `mirror+file:` lists that the apt source text $1 names, one path a line.
+mirror_lists() {
+  # sed, not a match in a pipe, so that a text with no mirror list is no error under pipefail
+  printf '%s\n' "$1" | sed -n 's/.*mirror+file:\([^[:space:]]*\).*/\1/p'
+}
+
+# Prints each mirror list the machine's sources name, once, with its mirrors, so that a failed install shows which
+# mirrors apt had (a hosted image's /etc/apt/apt-mirrors.txt).
+print_mirror_lists() {
+  local lists=() list printed=' '
+  mapfile -t lists < <(mirror_lists "$(cat "$APT_SOURCES/sources.list" "$APT_SOURCES"/sources.list.d/* 2>/dev/null || true)")
+  for list in "${lists[@]}"; do
+    [[ $printed != *" $list "* ]] || continue
+    printed+="$list "
+    echo "$APT_TOOL: the mirror list $list:" >&2
+    cat "$list" >&2 2>/dev/null || echo "$APT_TOOL: $list cannot be read" >&2
+  done
+}
+
+# The host of the address $1, with its port, or nothing for an address that names none (`file:`).
+host_of() {
+  local rest=${1#*://}
+  [ "$rest" = "$1" ] || printf '%s' "${rest%%/*}"
+}
+
+# The install's own copy of the mirror list $1, which the sources in its folder read.
+mirror_copy() {
+  printf '%s' "$LOGS/$APT_TOOL-apt/mirror-lists$1"
+}
+
+# Copies the apt source file $1 to $2, pointing each mirror list it names at the install's own copy of that list, which
+# starts as the list itself. Nothing under the machine's apt folder is written (#2944).
+copy_source() {
+  local text lists=() list copy
+  text=$(cat "$1")
+  mapfile -t lists < <(mirror_lists "$text")
+  for list in "${lists[@]}"; do
+    copy=$(mirror_copy "$list")
+    text=${text//"mirror+file:$list"/"mirror+file:$copy"}
+    [[ " ${APT_MIRROR_LISTS[*]} " != *" $list "* ]] || continue
+    APT_MIRROR_LISTS+=("$list")
+    mkdir -p "${copy%/*}"
+    cp "$list" "$copy" 2>/dev/null || true
+  done
+  printf '%s\n' "$text" >"$2"
+}
+
+# The mirrors of the install's copy of the mirror list $1, one line each as the list writes it, blank and comment lines
+# left out.
+mirror_lines() {
+  local line
+  [ -f "$(mirror_copy "$1")" ] || return 0
+  while IFS= read -r line || [ -n "$line" ]; do
+    [[ -z ${line%%[[:space:]]*} || $line == \#* ]] || printf '%s\n' "$line"
+  done <"$(mirror_copy "$1")"
+}
+
+# Prints the order in which attempt $1 reads each mirror list's mirrors.
+print_mirror_order() {
+  local list line order
+  for list in "${APT_MIRROR_LISTS[@]}"; do
+    order=''
+    while IFS= read -r line; do
+      order+="${order:+, }${line//$'\t'/ }"
+    done < <(mirror_lines "$list")
+    echo "$APT_TOOL: attempt $1 reads the mirrors of $list in this order: $order"
+  done
+}
+
+# Moves the mirrors that the failed call's log $1 stopped on to the end of the install's copies of the mirror lists,
+# for the attempts that follow: when the call was ended at its limit, the host of its last `Get:` line, a file that may
+# never have finished (a mirror that keeps sending slowly is never given up, and a call that waits on it is ended), and
+# after it the hosts of its `Ign:` and `Err:` lines, files given up there (#3970). apt writes `Get:` when a file starts
+# and nothing when it ends, and a mirror that never answers writes only `Ign:`, so the last `Get:` may name a mirror
+# whose file came whole; it stays ahead of the mirrors that gave files up. The other mirrors keep their order, and so do
+# the moved ones; every mirror stays, so a list whose mirrors all stopped keeps its order. apt reads a list's mirrors by
+# their `priority:` tags, not by their lines, so a copy whose order changes is tagged 1, 2, ... in its new order; one
+# whose order doesn't change is left as it is.
+demote_mirrors() {
+  local words=() stopped=' ' last='' list line host lines=() kept=() unfinished=() moved=() position=0
+  [ -f "$1" ] || return 0
+  while read -r -a words; do
+    case ${words[0]:-} in
+      Ign:* | Err:*) stopped+="$(host_of "${words[1]:-}") " ;;
+      Get:*) last=$(host_of "${words[1]:-}") ;;
+    esac
+  done <"$1"
+  [ "$APT_CALL_ENDED" = 1 ] || last=''
+  for list in "${APT_MIRROR_LISTS[@]}"; do
+    mapfile -t lines < <(mirror_lines "$list")
+    kept=()
+    unfinished=()
+    moved=()
+    for line in "${lines[@]}"; do
+      host=$(host_of "${line%%[[:space:]]*}")
+      if [ -n "$host" ] && [[ $stopped == *" $host "* ]]; then
+        moved+=("$line")
+      elif [ -n "$host" ] && [ "$host" = "$last" ]; then
+        unfinished+=("$line")
+      else
+        kept+=("$line")
+      fi
+    done
+    [ "$(printf '%s\n' "${kept[@]}" "${unfinished[@]}" "${moved[@]}")" != "$(printf '%s\n' "${lines[@]}")" ] || continue
+    position=0
+    for line in "${kept[@]}" "${unfinished[@]}" "${moved[@]}"; do
+      position=$((position + 1))
+      [[ ! $line =~ ^(.*)[[:space:]]priority:[0-9]+(.*)$ ]] || line=${BASH_REMATCH[1]}${BASH_REMATCH[2]}
+      printf '%s\tpriority:%s\n' "$line" "$position"
+    done >"$(mirror_copy "$list")"
+  done
 }
 
 # Whether the apt source text $1 names an Ubuntu archive: by its address, or through a `mirror+file:` list that names
@@ -138,8 +265,7 @@ apt_install() {
 names_ubuntu_archive() {
   local mirrors=() mirror
   [[ ! $1 =~ (archive|security|ports)\.ubuntu\.com ]] || return 0
-  # sed, not a match in a pipe, so that a text with no mirror list is no error under pipefail
-  mapfile -t mirrors < <(printf '%s\n' "$1" | sed -n 's/.*mirror+file:\([^[:space:]]*\).*/\1/p')
+  mapfile -t mirrors < <(mirror_lists "$1")
   for mirror in "${mirrors[@]}"; do
     [[ ! "$(cat "$mirror" 2>/dev/null || true)" =~ (archive|security|ports)\.ubuntu\.com ]] || return 0
   done
@@ -167,7 +293,7 @@ isolated_sources() {
     [ -f "$file" ] || continue
     names_ubuntu_archive "$(cat "$file")" || continue
     # sources.list keeps its one-line form under a .list name, which apt reads from the folder as well
-    cp "$file" "$folder/sources.list.d/$(basename "$file")"
+    copy_source "$file" "$folder/sources.list.d/$(basename "$file")"
     found=1
   done
   if [ "$found" = 0 ]; then
