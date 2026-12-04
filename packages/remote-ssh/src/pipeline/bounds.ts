@@ -141,7 +141,7 @@ export function connectionLimitsFor(
 export const HELD_SERVER_CHECK_MILLISECONDS = 5 * 1000;
 
 /**
- * How long the CLI's download of the server may make no progress. The supervisor logs a line about every 2 MB, so two
+ * How long the CLI's download of the server may make no progress. The supervisor logs a line about every 2.1 MB, so two
  * minutes hold down to a link of about 18 KB/s, and a host with no network fails within them.
  */
 export const SERVER_DOWNLOAD_STALL_MILLISECONDS = 120 * 1000;
