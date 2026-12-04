@@ -607,7 +607,7 @@ describe('the tunnel of a window that its host or its configuration refuses (car
           [
             'Could not establish connection to "fwd-busy-exit".',
             BUTTONS,
-            // c79-exit-busy-second connected fwd-busy-exit's server, so core holds its label from then on.
+            // c79-exit-busy-one connected fwd-busy-exit, so core holds its label from then on.
             'Disconnected from SSH: fwd-busy-exit',
           ],
         );
