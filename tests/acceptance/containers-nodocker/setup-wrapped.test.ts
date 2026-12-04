@@ -4,7 +4,6 @@
  * have: a call that went there would fail and be logged as a missing program.
  */
 
-import {execFileSync} from 'node:child_process';
 import {deepStrictEqual} from 'node:assert';
 import path from 'node:path';
 import {
@@ -22,6 +21,11 @@ import {
 } from '../windows/folder-windows.ts';
 import {answerDialog, waitForDialog} from '../windows/renderer.ts';
 import {folderWrapper, recordedCalls} from '../windows/folder-wrapper.ts';
+import {
+  dockerFolderInWindow,
+  dockerProgram,
+  putDockerBack,
+} from '../windows/docker-on-path.ts';
 
 /** The engine calls of a connect's setup, as the wrapper records their first words: the volume and the checks of the CLI, the container, the server. */
 const SETUP_CALLS = [
@@ -41,20 +45,18 @@ describe('the setup of a window whose docker is the folder’s wrapper, with no 
     if (process.platform === 'win32') {
       this.skip();
     }
-    // The editor was started with a PATH that has no docker (the launch's own folder); this process needs docker to find the program and to clean up.
-    process.env.PATH = '/usr/bin:/bin';
+    // This process needs the folder to clean up, and the folder's program is made from it.
+    putDockerBack();
     const calls = path.join(variable('HARNESS_RUN_FOLDER'), 'c37-setup-calls');
     const folder = devContainerFolder('c37-setup-wrapped', {
       name: 'c37-setup-wrapped',
     });
-    folderWrapper(
-      folder,
-      calls,
-      execFileSync('/usr/bin/which', ['docker']).toString().trim(),
-    );
+    folderWrapper(folder, calls, dockerProgram());
     await setUserSetting('dev.containers.dockerPath', 'tools/dk');
     const name = await openFolderWindow(folder);
     try {
+      // The row's Given, read in the window itself: its PATH holds no docker.
+      const onPath = await dockerFolderInWindow(name);
       const reopened = reopenInContainer(name);
       await waitForDialog(name);
       await answerDialog(name, 'Trust Folder & Continue');
@@ -63,6 +65,7 @@ describe('the setup of a window whose docker is the folder’s wrapper, with no 
       const recorded = recordedCalls(calls);
       deepStrictEqual(
         {
+          onPath,
           remoteName: (await windowState(name)).remoteName,
           missing: SETUP_CALLS.filter(
             call => !recorded.some(each => each.startsWith(call)),
@@ -71,7 +74,12 @@ describe('the setup of a window whose docker is the folder’s wrapper, with no 
             /ENOENT|not found/i.test(line),
           ),
         },
-        {remoteName: 'dev-container', missing: [], notFound: []},
+        {
+          onPath: undefined,
+          remoteName: 'dev-container',
+          missing: [],
+          notFound: [],
+        },
       );
     } finally {
       await setUserSetting('dev.containers.dockerPath', undefined);
