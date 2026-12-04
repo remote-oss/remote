@@ -596,6 +596,7 @@ const LAUNCH_ORDER = [
   'ssh-downloaders',
   'ssh-containers',
   'no-proposals',
+  'ssh-standdown',
   'wsl-linux',
   'wsl-linux-web',
   'wsl-linux-standdown',
@@ -612,6 +613,7 @@ const LAUNCH_ORDER = [
   'explorer-stand-in',
   'trust',
   'trust-terminal',
+  'trust-terminal-drawn',
   'web-ui',
   'web-ui-trust',
   ...['containers-a', 'containers-b', 'containers-standdown'],
@@ -1117,6 +1119,36 @@ describe('acceptance', () => {
         ...PASSWORD_ALIAS_LINES,
         `  ProxyCommand bash -c 'printf "Proceed? " >/dev/tty && read answer </dev/tty && exec 3<>/dev/tcp/127.0.0.1/49153 && { cat <&3 & exec cat >&3; }'`,
       ].join('\n'),
+    );
+  });
+
+  it('#3856: on a Windows client Host proxy-ask-terminal runs the harness’s Node relay on the console, in place of bash, and proxy-ask keeps the bash form for the local server', () => {
+    const windows = harnessSshConfig(
+      49153,
+      'C:\\run',
+      'C:\\run\\agent.sock',
+      ROUTED_ADDRESS,
+      'C:\\run',
+      'win32',
+    );
+    function proxyOf(alias: string): string {
+      return (
+        windows
+          .split('\n\n')
+          .find(block => block.startsWith(`Host ${alias}\n`))
+          ?.split('\n')
+          .find(line => line.trimStart().startsWith('ProxyCommand')) ?? ''
+      );
+    }
+    deepStrictEqual(
+      [
+        /^\s+ProxyCommand "[^"]*node[^"]*" "[^"]*\/tools\/proxy-ask-relay\.ts" 49153$/u.test(
+          proxyOf('proxy-ask-terminal'),
+        ),
+        proxyOf('proxy-ask-terminal').includes('bash'),
+        proxyOf('proxy-ask').includes('setsid bash -c'),
+      ],
+      [true, false, true],
     );
   });
 
@@ -1717,6 +1749,11 @@ describe('acceptance', () => {
             client: 'vscodium',
           },
           containersOnly('ssh-containers'),
+          {
+            folder: path.join('/run', 'extensions-ssh-standdown'),
+            files: ['/dist/remote-ssh.vsix', '/run/window-agent.vsix'],
+            client: 'vscodium',
+          },
           ...['wsl-linux', 'wsl-linux-web', 'wsl'].map(wslOnly),
           containersOnly('containers-wsl'),
           containersOnly('containers-desktop'),
@@ -4147,6 +4184,20 @@ describe('acceptance', () => {
           process.env.VSCODE_GALLERY_SERVICE_URL = saved;
         }
       }
+    });
+
+    it("#3961: every VSCodium window launch's settings turn the editor's own update check off, so that no newer editor replaces the run's pinned one", () => {
+      deepStrictEqual(
+        launchesOf(REPOSITORY_ROOT)
+          .filter(
+            launch =>
+              launch.kind === 'plain' &&
+              launch.client !== 'vscode' &&
+              settingsOfLaunch(launch)['update.mode'] !== 'none',
+          )
+          .map(launch => launch.label),
+        [],
+      );
     });
 
     it("#3444: every VSCodium window launch's settings turn the extension update check off, unless the launch's own settings say otherwise, and a genuine launch's own settings are not changed", () => {

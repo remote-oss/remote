@@ -46,5 +46,14 @@ import with a production-mode knip run, and reports them against the one allowli
 whose entries name the key, the issue that wires it, and which release or part of the work it belongs to. On the tag of a release the check runs
 `--consumed --release`, where every entry without a recorded decision must be wired already.
 
+The acceptance runs whose launches start the CLI-source editor serve the pinned CLI archives (`CLI_ARCHIVES` in
+`tools/acceptance-downloads.ts`), which are fetched with `REMOTE_OSS_CLI_ARCHIVES_TOKEN`. On a machine without that token,
+`HARNESS_CLI_ARCHIVES_DIR` names an absolute folder, read-only to the user that runs, holding the pinned files by their
+names (`cli-<platform>.tar.gz`): the run copies each into its own download cache, checks the sha256 of the copy against
+the pin at every use, and never asks for the token or downloads. It refuses when the folder or a pinned file is writable
+by that user, a pinned file is missing or does not match, or `CI` or `GITHUB_ACTIONS` is set. **A run that took its
+archives from this folder is for iterating and is not evidence**: only CI's runs, with the archives fetched from their
+repository, are.
+
 The design documents are in `docs/architecture` and `docs/adr`. They record how the extensions are built and why, and no
 extension package carries them.
