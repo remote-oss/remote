@@ -32,6 +32,7 @@
     "check-known-reds": "node tools/check-known-reds.ts",
     "coverage-table": "node tools/check-coverage.ts --table",
     "check-ci-gate": "node tools/check-ci-gate.ts",
+    "gate:local": "node tools/gate-local.ts",
     "check-workflow-tokens": "node tools/check-workflow-tokens.ts",
     "import-suite": "node tools/import-suite.ts",
     "package": "node tools/package-run.ts",

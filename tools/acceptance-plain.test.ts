@@ -70,12 +70,35 @@ describe('the editor arguments of a run', () => {
   });
 
   it('D-85: they enable the proposed API of remote-ssh and of the window agent, and skip the trust prompt', () => {
-    deepStrictEqual(editorArguments('/run').slice(3), [
-      '--enable-proposed-api=remote-oss.remote-ssh',
-      '--enable-proposed-api=remote-oss.acceptance-window-agent',
-      '--disable-workspace-trust',
-      '--disable-crash-reporter',
-    ]);
+    deepStrictEqual(
+      editorArguments('/run', true, undefined, 'linux').slice(3),
+      [
+        '--enable-proposed-api=remote-oss.remote-ssh',
+        '--enable-proposed-api=remote-oss.acceptance-window-agent',
+        '--disable-workspace-trust',
+        '--disable-crash-reporter',
+      ],
+    );
+  });
+});
+
+describe('the editor arguments on macOS (card #4002)', () => {
+  it('a run on macOS keeps the windows another window covers from being backgrounded, and one elsewhere adds nothing', () => {
+    deepStrictEqual(
+      ['darwin', 'linux'].map(platform =>
+        editorArguments('/run', true, undefined, platform).filter(argument =>
+          /backgrounding|throttling/.test(argument),
+        ),
+      ),
+      [
+        [
+          '--disable-renderer-backgrounding',
+          '--disable-backgrounding-occluded-windows',
+          '--disable-background-timer-throttling',
+        ],
+        [],
+      ],
+    );
   });
 });
 
