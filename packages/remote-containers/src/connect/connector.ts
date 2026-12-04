@@ -69,9 +69,9 @@ import {featureFailureOf, requestedFeaturesOf} from '../cli/failing-feature.ts';
 import type {PathMapper, WslRunner} from 'lib-wsl';
 import type {EngineHost} from '../engine/engine-host.ts';
 import {
-  type EngineWindow,
   type EngineWslSettings,
   engineHostOf,
+  originWindowOf,
 } from '../engine/engine-host-of.ts';
 import type {RegisteredDistro} from '../engine/wsl-distro-check.ts';
 import {type DistroPaths, distroPathsOf} from '../engine/distro-paths.ts';
@@ -392,8 +392,6 @@ interface PodConnectDependencies extends PickGate {
 /** What a command needs to run its engine and CLI in a WSL distro. */
 export interface WslConnectDependencies {
   runner: WslRunner;
-  /** The window's remote and the distro a `wsl` window names. */
-  window(): EngineWindow;
   /** `executeInWSL` and `executeInWSLDistro`, each read through its legacy twin. */
   settings(): EngineWslSettings;
   /** Gives a Windows path as a path in a distro. */
@@ -1356,7 +1354,7 @@ export function containerConnectorOf(
     }
     const resolved = await resolvedHostOf(
       engineHostOf(
-        wslHosts.window(),
+        originWindowOf(folder.configFile),
         folder.hostPath,
         wslHosts.settings(),
         dependencies.clientPlatform,

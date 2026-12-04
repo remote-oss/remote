@@ -4,7 +4,14 @@ import {createWslRunner} from 'lib-wsl';
 import {type FakeRun, fakeWsl, utf16Output} from 'lib-wsl/testing/fake-wsl';
 import type {PathMapper, WslProcessSpecification} from 'lib-wsl';
 import type {EngineWslSettings} from '../../src/engine/engine-host-of.ts';
-import {inputOf, PAYLOAD, sceneOf, type Scene} from './connector.fixture.ts';
+import {devContainerPayloadOf} from '../../src/authority/payload.ts';
+import {
+  FOLDER,
+  inputOf,
+  PAYLOAD,
+  sceneOf,
+  type Scene,
+} from './connector.fixture.ts';
 
 const LIST = utf16Output(
   [
@@ -53,7 +60,6 @@ function wslScene(
       clientPlatform: platform,
       wslHosts: bridge => ({
         runner: createWslRunner(fake),
-        window: () => ({remoteName: undefined, distro: undefined}),
         settings: () => settings,
         mapper,
         cliFor: (distro, environment) => {
@@ -154,6 +160,51 @@ describe('the connector’s engine host per command (card containers-203, F-0207
           'devcontainer.config_file=/mnt/c/work/proj/.devcontainer/devcontainer.json',
         ],
         true,
+      ],
+    );
+  });
+
+  it('F-0207 BR-15, BR-18: a connect takes its origin from its payload, not from the window being resolved: a wsl window’s folder runs in that window’s distro with its own paths, and asks the mapper nothing', async () => {
+    const asked: string[] = [];
+    const {scene, distroClis} = wslScene(
+      {executeInWSL: false, executeInWSLDistro: ''},
+      'win32',
+      listing,
+      {
+        ...MOUNTED,
+        toDistro: (windowsPath, distro, cancellation) => {
+          asked.push(windowsPath);
+          return MOUNTED.toDistro(windowsPath, distro, cancellation);
+        },
+      },
+    );
+    const payload = devContainerPayloadOf({
+      ...FOLDER,
+      hostPath: '/home/u/proj',
+      configFile: {
+        $mid: 1,
+        scheme: 'vscode-remote',
+        external:
+          'vscode-remote://wsl%2BDebian/home/u/proj/.devcontainer/devcontainer.json',
+        path: '/home/u/proj/.devcontainer/devcontainer.json',
+      },
+    });
+    await scene.connector.connect(inputOf(payload));
+    const [read] = scene.configurationReads;
+    deepStrictEqual(
+      [
+        distroClis,
+        read?.target.workspaceFolder,
+        read?.target.configFile,
+        read?.target.idLabels[0],
+        asked,
+      ],
+      [
+        ['Debian'],
+        '/home/u/proj',
+        '/home/u/proj/.devcontainer/devcontainer.json',
+        'devcontainer.local_folder=\\\\wsl.localhost\\Debian\\home\\u\\proj',
+        [],
       ],
     );
   });

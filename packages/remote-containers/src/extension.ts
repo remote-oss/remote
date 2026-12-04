@@ -119,7 +119,6 @@ import {
   noEngineProgramOf,
   type WslConnectDependencies,
 } from './connect/connector.ts';
-import {windowDistroOf} from './engine/engine-host-of.ts';
 import {packagedClientCli, placeCli} from './cli/placed-cli.ts';
 import {openHostRelay} from './connect/host-relay.ts';
 import {recentLabelPortsOf} from './connect/recent-editor.ts';
@@ -2471,10 +2470,6 @@ export async function activate(
       return wslConnectDependenciesOf({
         runner,
         mapper: createPathMapper(runner),
-        window: () => ({
-          remoteName: vscode.env.remoteName,
-          distro: windowDistroOf(vscode.env.remoteAuthority),
-        }),
         settings: () => {
           const configuration = vscode.workspace.getConfiguration();
           const distro = configuration.get(settings.executeInWSLDistro.id);

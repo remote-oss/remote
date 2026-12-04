@@ -19,10 +19,7 @@ import type {PlacedCli} from '../cli/cli-paths.ts';
 import {hostOverrideStoreOf} from '../cli/host-override-store.ts';
 import type {PlaceRequest, PlaceResult} from '../cli/placed-cli.ts';
 import {wslCliHost} from '../cli/wsl-cli-host.ts';
-import type {
-  EngineWindow,
-  EngineWslSettings,
-} from '../engine/engine-host-of.ts';
+import type {EngineWslSettings} from '../engine/engine-host-of.ts';
 import type {RegisteredDistro} from '../engine/wsl-distro-check.ts';
 import type {WslConnectDependencies} from './connector.ts';
 
@@ -30,7 +27,6 @@ import type {WslConnectDependencies} from './connector.ts';
 export interface WslConnectPorts {
   runner: WslRunner;
   mapper: PathMapper;
-  window(): EngineWindow;
   settings(): EngineWslSettings;
   /** Places the CLI over the request's channel, beside the `node` of the editor's server there (`placeCli`). */
   place(request: PlaceRequest): Promise<PlaceResult>;
@@ -115,7 +111,6 @@ export function wslConnectDependenciesOf(
   return {
     runner,
     mapper,
-    window: () => ports.window(),
     settings: () => ports.settings(),
     cliFor: (distro, environment) => {
       const channel = createWslHostChannel({

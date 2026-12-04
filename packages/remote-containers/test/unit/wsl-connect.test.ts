@@ -77,7 +77,6 @@ function composed(options: {
   const dependencies = wslConnectDependenciesOf({
     runner: createWslRunner(fake),
     mapper: UNUSED_MAPPER,
-    window: () => ({remoteName: undefined, distro: undefined}),
     settings: () => ({executeInWSL: true, executeInWSLDistro: ''}),
     place: request => {
       placements.push(request);
@@ -181,14 +180,11 @@ describe('the WSL side of the connector, put together (card containers-203, #215
     ]);
   });
 
-  it('F-0207 BR-18: the window and the settings are the ports’ own, read at each call', () => {
+  it('F-0207 BR-18: the settings are the ports’ own, read at each call', () => {
     const {dependencies} = composed({});
-    deepStrictEqual(
-      [dependencies.window(), dependencies.settings()],
-      [
-        {remoteName: undefined, distro: undefined},
-        {executeInWSL: true, executeInWSLDistro: ''},
-      ],
-    );
+    deepStrictEqual(dependencies.settings(), {
+      executeInWSL: true,
+      executeInWSLDistro: '',
+    });
   });
 });
