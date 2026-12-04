@@ -25,8 +25,14 @@ interface DownloadFile {
 
 /** What the download needs of the network and the disk. */
 export interface DownloadHost {
-  /** Asks for `address` and answers with the first response, which a redirect leaves to the caller to follow. */
-  request(address: string): Promise<DownloadResponse>;
+  /**
+   * Asks for `address` and answers with the first response, which a redirect leaves to the caller to follow. The request
+   * is given up when `cancellation` aborts.
+   */
+  request(
+    address: string,
+    cancellation: AbortSignal,
+  ): Promise<DownloadResponse>;
   /** Creates the file `path`, an existing one emptied. */
   create(path: string): Promise<DownloadFile>;
   /** Gives the file `from` the name `to`, replacing a file of that name. */
@@ -37,13 +43,13 @@ export interface DownloadHost {
 
 /** How a download is bounded. */
 export interface DownloadBounds {
-  /** How long the body may give no bytes before the download fails, in milliseconds. */
+  /** How long a request may wait for its response, and the body may give no bytes, before the download fails, in milliseconds. */
   stallMilliseconds: number;
   /** How many redirects are followed. */
   redirects: number;
 }
 
-/** The bounds of a download: half a minute without a byte, and five redirects. */
+/** The bounds of a download: half a minute without an answer or a byte, and five redirects. */
 const DOWNLOAD_BOUNDS: DownloadBounds = {
   stallMilliseconds: 30_000,
   redirects: 5,
@@ -61,6 +67,32 @@ function resolvedAddress(location: string, base: string): URL | undefined {
   }
 }
 
+/** The first response of one request to `address`, or a failure once `milliseconds` pass with no response. */
+async function answerWithin(
+  host: DownloadHost,
+  address: string,
+  milliseconds: number,
+): Promise<DownloadResponse> {
+  const cancellation = new AbortController();
+  let timer: NodeJS.Timeout | undefined;
+  const silence = new Promise<never>((resolve, reject) => {
+    timer = setTimeout(() => {
+      cancellation.abort();
+      reject(
+        new Error(`${address} gave no answer for ${String(milliseconds)} ms`),
+      );
+    }, milliseconds);
+  });
+  try {
+    return await Promise.race([
+      host.request(address, cancellation.signal),
+      silence,
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** The first response for `address`, following the redirects that stay on `host` over HTTPS, or the reason it fails. */
 async function bodyOf(
   host: DownloadHost,
@@ -73,7 +105,11 @@ async function bodyOf(
   }
   let current = first;
   for (let followed = 0; followed <= bounds.redirects; followed += 1) {
-    const response = await host.request(current.href);
+    const response = await answerWithin(
+      host,
+      current.href,
+      bounds.stallMilliseconds,
+    );
     if (response.kind === 'body') {
       return response;
     }

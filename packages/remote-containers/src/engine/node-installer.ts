@@ -1,13 +1,12 @@
 /**
- * @fileoverview The installer's download and start over Node's `https`, the disk and `child_process.spawn`, with no
+ * @fileoverview The installer's download and start over `fetch`, the disk and `child_process.spawn`, with no
  * shell: the only module that opens the network for it or starts it. Each takes the Node function it calls, so the rows
  * give it fakes.
  */
 
 import {spawn as spawnProcess} from 'node:child_process';
 import {open, rename, rm} from 'node:fs/promises';
-import {request as httpsRequest} from 'node:https';
-import type {DownloadHost, DownloadResponse} from './installer-download.ts';
+import type {DownloadHost} from './installer-download.ts';
 import type {InstallerRun} from './install-docker.ts';
 
 /** The statuses of a redirect that carries a `Location`. */
@@ -19,34 +18,59 @@ function announcedLength(header: string | undefined): number | undefined {
   return header !== undefined && Number.isInteger(length) ? length : undefined;
 }
 
-/** The download over `request`, and the files over the disk. */
+/**
+ * The chunks of `reader` until the body ends; a response with no body has none.
+ * @yields {Uint8Array} The bytes of each chunk.
+ */
+async function* chunksOf(
+  reader: ReadableStreamDefaultReader<Uint8Array> | undefined,
+): AsyncGenerator<Uint8Array> {
+  for (;;) {
+    if (reader === undefined) {
+      return;
+    }
+    const next = await reader.read();
+    if (next.done) {
+      return;
+    }
+    yield next.value;
+  }
+}
+
+/**
+ * The download over `fetchResource`, which in the editor's extension host follows its proxy settings (`http.proxy`), and
+ * the files over the disk. A redirect is left to the caller, which checks where it leads.
+ */
 export function nodeDownloadHost(
-  request: typeof httpsRequest = httpsRequest,
+  fetchResource: typeof fetch = fetch,
 ): DownloadHost {
   return {
-    request: address =>
-      new Promise<DownloadResponse>((resolve, reject) => {
-        const call = request(address, {method: 'GET'}, response => {
-          const status = response.statusCode ?? 0;
-          const location = response.headers.location;
-          if (REDIRECTS.includes(status) && location !== undefined) {
-            response.resume();
-            resolve({kind: 'redirect', location});
-            return;
-          }
-          resolve({
-            kind: 'body',
-            status,
-            length: announcedLength(response.headers['content-length']),
-            chunks: response,
-            stop: () => {
-              response.destroy();
-            },
-          });
-        });
-        call.once('error', reject);
-        call.end();
-      }),
+    request: async (address, cancellation) => {
+      const response = await fetchResource(address, {
+        method: 'GET',
+        redirect: 'manual',
+        // The announced size is the size on the wire only for an unencoded body.
+        headers: {'accept-encoding': 'identity'},
+        signal: cancellation,
+      });
+      const location = response.headers.get('location');
+      if (REDIRECTS.includes(response.status) && location !== null) {
+        await response.body?.cancel();
+        return {kind: 'redirect', location};
+      }
+      const reader = response.body?.getReader();
+      return {
+        kind: 'body',
+        status: response.status,
+        length: announcedLength(
+          response.headers.get('content-length') ?? undefined,
+        ),
+        chunks: chunksOf(reader),
+        stop: () => {
+          void reader?.cancel().catch(() => undefined);
+        },
+      };
+    },
     create: async path => {
       const handle = await open(path, 'w', 0o600);
       return {

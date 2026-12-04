@@ -1402,6 +1402,7 @@ export async function activate(
             await downloadInstaller(nodeDownloadHost(), address, destination);
           },
           startInstaller: file => spawnInstaller(file),
+          uniqueName: () => randomUUID(),
           openDiskImage: async (file, taskName) => {
             // The end is watched before the task starts, so that a task that ends at once is not missed.
             const ended = new Promise<void>(resolve => {

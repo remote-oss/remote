@@ -125,13 +125,15 @@ export interface InstallPorts {
   report(line: string): void;
   /** Turns an English template into the text for the display language. */
   translate: (template: string) => string;
+  /** A name no other run of the command has, for the folder one run downloads into. */
+  uniqueName(): string;
   /** Joins a folder and a file name by the rules of the client's platform. */
   join(folder: string, file: string): string;
 }
 
-/** What `{0}` of S137 names: the installer's path and how it ended. */
-function failureDetail(file: string, outcome: string): string {
-  return `${file}: ${outcome}`;
+/** What `{0}` of S137 says of an installer that ended with `code`: the process and its code, then the error output, which is none. */
+function exitDetail(file: string, code: number): string {
+  return `Process '"${file}"' exited with code ${String(code)}\nError: `;
 }
 
 /** The notifications after the installer of Windows ended: S141 for a clean exit, S137 and its button otherwise. */
@@ -148,15 +150,13 @@ async function afterInstaller(
       ports.inform(filled(ports.translate, INSTALL_TEMPLATES.S141, ['']));
       return;
     }
-    outcome = `exit code ${String(code)}`;
+    outcome = exitDetail(file, code);
   } catch (caught) {
     outcome = caught instanceof Error ? caught.message : String(caught);
   }
   const instruction = ports.translate(INSTALL_TEMPLATES.S205);
   const pressed = await ports.fail(
-    filled(ports.translate, INSTALL_TEMPLATES.S137, [
-      failureDetail(file, outcome),
-    ]),
+    filled(ports.translate, INSTALL_TEMPLATES.S137, [outcome]),
     [instruction],
   );
   if (pressed === instruction) {
@@ -185,7 +185,11 @@ export async function installDocker(ports: InstallPorts): Promise<void> {
       return;
     }
   }
-  const file = ports.join(ports.storageFolder, plan.fileName);
+  // Each run has a folder of its own, so that two overlapping runs never write into or start each other's file.
+  const file = ports.join(
+    ports.join(ports.storageFolder, ports.uniqueName()),
+    plan.fileName,
+  );
   try {
     await ports.withProgress(ports.translate(INSTALL_TEMPLATES.S155), () =>
       ports.download(plan.url, file),

@@ -30,6 +30,7 @@ interface Script {
 /** The surroundings of a run, and what they saw. */
 function sceneOf(script: Script) {
   const calls: Call[] = [];
+  let runs = 0;
   const asked = [...(script.asked ?? [])];
   const pressed = [...(script.pressed ?? [])];
   const ports: InstallPorts = {
@@ -84,6 +85,10 @@ function sceneOf(script: Script) {
       calls.push(['report', line]);
     },
     translate: template => template,
+    uniqueName: () => {
+      runs += 1;
+      return `cycle-${String(runs)}`;
+    },
     join: (folder, file) => path.join(folder, file),
   };
   return {ports, calls};
@@ -97,9 +102,10 @@ async function settled(): Promise<void> {
 const WINDOWS_FILE = path.join(
   'storage',
   'docker',
+  'cycle-1',
   'DockerDesktopInstaller.exe',
 );
-const MAC_FILE = path.join('storage', 'docker', 'Docker.dmg');
+const MAC_FILE = path.join('storage', 'docker', 'cycle-1', 'Docker.dmg');
 const WINDOWS_PAGE =
   'https://docs.docker.com/desktop/setup/install/windows-install/';
 const MAC_PAGE = 'https://docs.docker.com/desktop/setup/install/mac-install/';
@@ -231,7 +237,7 @@ describe('Install Docker on Windows (card containers-201)', () => {
     );
   });
 
-  it('F-0203 AC-4, AC-5, AC-30: an installer that exits with another code adds S137 with its path and code and the one button, which opens the instructions', async () => {
+  it('F-0203 AC-4, AC-5, AC-30: an installer that exits with another code adds S137 with the process, its code and an empty error line, and the one button, which opens the instructions', async () => {
     const scene = sceneOf({
       platform: 'win32',
       exit: Promise.resolve(3),
@@ -244,10 +250,54 @@ describe('Install Docker on Windows (card containers-201)', () => {
       [
         [
           'fail',
-          `Docker Desktop installation failed. (${WINDOWS_FILE}: exit code 3)`,
+          `Docker Desktop installation failed. (Process '"${WINDOWS_FILE}"' exited with code 3\nError: )`,
           ['Install Instruction'],
         ],
         ['open', WINDOWS_PAGE],
+      ],
+    );
+  });
+
+  it('F-0203 AC-16: two runs that overlap each download into a folder of their own and start their own file', async () => {
+    const scene = sceneOf({
+      platform: 'win32',
+      exit: new Promise(() => undefined),
+    });
+    await Promise.all([installDocker(scene.ports), installDocker(scene.ports)]);
+    deepStrictEqual(
+      [
+        scene.calls.filter(call => call[0] === 'download').map(call => call[2]),
+        scene.calls.filter(call => call[0] === 'start').map(call => call[1]),
+      ],
+      [
+        [
+          path.join(
+            'storage',
+            'docker',
+            'cycle-1',
+            'DockerDesktopInstaller.exe',
+          ),
+          path.join(
+            'storage',
+            'docker',
+            'cycle-2',
+            'DockerDesktopInstaller.exe',
+          ),
+        ],
+        [
+          path.join(
+            'storage',
+            'docker',
+            'cycle-1',
+            'DockerDesktopInstaller.exe',
+          ),
+          path.join(
+            'storage',
+            'docker',
+            'cycle-2',
+            'DockerDesktopInstaller.exe',
+          ),
+        ],
       ],
     );
   });
@@ -276,7 +326,7 @@ describe('Install Docker on Windows (card containers-201)', () => {
     await settled();
     deepStrictEqual(
       scene.calls.find(call => call[0] === 'fail')?.[1],
-      `Docker Desktop installation failed. (${WINDOWS_FILE}: spawn EACCES)`,
+      `Docker Desktop installation failed. (spawn EACCES)`,
     );
   });
 
@@ -291,7 +341,7 @@ describe('Install Docker on Windows (card containers-201)', () => {
     await settled();
     deepStrictEqual(
       scene.calls.find(call => call[0] === 'fail')?.[1],
-      `Docker Desktop installation failed. (${WINDOWS_FILE}: stopped)`,
+      `Docker Desktop installation failed. (stopped)`,
     );
   });
 

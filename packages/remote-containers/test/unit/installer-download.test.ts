@@ -66,14 +66,23 @@ function stalling(first: Uint8Array): {
 }
 
 /** The disk and the network of a download: the responses in order, and everything that was done. */
-function sceneOf(responses: readonly DownloadResponse[], writeFails = false) {
+function sceneOf(
+  responses: readonly DownloadResponse[],
+  writeFails = false,
+  silent = false,
+) {
   const asked: string[] = [];
+  const signals: AbortSignal[] = [];
   const steps: string[] = [];
   const written = new Map<string, string>();
   const queue = [...responses];
   const host: DownloadHost = {
-    request: address => {
+    request: (address, signal) => {
       asked.push(address);
+      signals.push(signal);
+      if (silent) {
+        return new Promise<DownloadResponse>(() => undefined);
+      }
       const next = queue.shift();
       return next === undefined
         ? Promise.reject(new Error('no more responses'))
@@ -111,7 +120,7 @@ function sceneOf(responses: readonly DownloadResponse[], writeFails = false) {
       return Promise.resolve();
     },
   };
-  return {host, asked, steps, written};
+  return {host, asked, signals, steps, written};
 }
 
 describe('the download of the installer (card containers-201)', () => {
@@ -297,12 +306,19 @@ describe('the download of the installer (card containers-201)', () => {
   it('F-0203 AC-13: a body that gives no byte for the stall bound fails the download, stops the response and removes the temporary file', async () => {
     const answer = stalling(bytes('abc'));
     const scene = sceneOf([answer.response]);
+    const started = Date.now();
     const failure = await failureOf(
       downloadInstaller(scene.host, ADDRESS, DESTINATION, BOUNDS),
     );
     deepStrictEqual(
-      [failure, answer.stopped(), scene.steps.at(-1), [...scene.written]],
-      ['no bytes for 20 ms', true, `remove ${TEMPORARY}`, []],
+      [
+        failure,
+        answer.stopped(),
+        scene.steps.at(-1),
+        [...scene.written],
+        Date.now() - started < 2000,
+      ],
+      ['no bytes for 20 ms', true, `remove ${TEMPORARY}`, [], true],
     );
   });
 
@@ -327,6 +343,28 @@ describe('the download of the installer (card containers-201)', () => {
         downloadInstaller(scene.host, ADDRESS, DESTINATION, BOUNDS),
       ),
       'no more responses',
+    );
+  });
+
+  it('F-0203 AC-13: a server that gives no answer for the bound fails the download, the request is cancelled and no file is left', async () => {
+    const scene = sceneOf([], false, true);
+    const started = Date.now();
+    const failure = await failureOf(
+      downloadInstaller(scene.host, ADDRESS, DESTINATION, BOUNDS),
+    );
+    deepStrictEqual(
+      [
+        failure,
+        scene.signals.map(signal => signal.aborted),
+        scene.steps,
+        Date.now() - started < 2000,
+      ],
+      [
+        `${ADDRESS} gave no answer for 20 ms`,
+        [true],
+        [`remove ${TEMPORARY}`],
+        true,
+      ],
     );
   });
 

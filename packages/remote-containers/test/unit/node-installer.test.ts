@@ -2,82 +2,92 @@ import {deepStrictEqual, rejects} from 'node:assert';
 import type {spawn} from 'node:child_process';
 import {EventEmitter} from 'node:events';
 import {existsSync, mkdtempSync, readFileSync, rmSync} from 'node:fs';
-import type {IncomingMessage} from 'node:http';
-import type {request as httpsRequest} from 'node:https';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {Readable} from 'node:stream';
 import {
   nodeDownloadHost,
   spawnInstaller,
 } from '../../src/engine/node-installer.ts';
 
-/** The response `status` with `headers` and the bytes of `text`, as `https` gives it. */
-function responseOf(
-  status: number | undefined,
-  headers: Record<string, string>,
-  text = '',
-) {
-  const response = Readable.from([
-    Buffer.from(text),
-  ]) as unknown as IncomingMessage & {
-    resumed: boolean;
-    destroyed: boolean;
-  };
-  Object.assign(response, {statusCode: status, headers, resumed: false});
-  const resume = response.resume.bind(response);
-  response.resume = () => {
-    response.resumed = true;
-    return resume();
-  };
-  return response;
-}
-
-/** An `https.request` that answers `answer`, or fails with `failure`, and the addresses it was asked. */
-function requestOf(answer: IncomingMessage | undefined, failure?: Error) {
-  const asked: Array<[string, string | undefined]> = [];
-  const request = ((
-    address: string,
-    options: {method?: string},
-    callback: (response: IncomingMessage) => void,
-  ) => {
-    asked.push([address, options.method]);
-    const call = new EventEmitter() as EventEmitter & {end(): void};
-    call.end = () => {
-      if (failure !== undefined) {
-        call.emit('error', failure);
-      } else if (answer !== undefined) {
-        callback(answer);
+/** A body of the chunks `texts` whose cancelling is recorded in `state`. */
+function bodyOf(texts: readonly string[], state: {cancelled: boolean}) {
+  const queue = [...texts];
+  return new ReadableStream<Uint8Array>({
+    pull: controller => {
+      const next = queue.shift();
+      if (next === undefined) {
+        controller.close();
+      } else {
+        controller.enqueue(new TextEncoder().encode(next));
       }
-    };
-    return call;
-  }) as unknown as typeof httpsRequest;
-  return {request, asked};
+    },
+    cancel: () => {
+      state.cancelled = true;
+    },
+  });
 }
 
-describe('the download host over https and the disk (card containers-201)', () => {
-  it('F-0203 AC-3: a 3xx answer with a Location is a redirect, and its body is drained', async () => {
-    const response = responseOf(302, {location: '/elsewhere'});
-    const {request, asked} = requestOf(response);
+/** A `fetch` that answers `answer`, or fails with `failure`, and what it was asked. */
+function fetchOf(answer: Response | undefined, failure?: Error) {
+  const asked: Array<[string, RequestInit | undefined]> = [];
+  const fetchResource = ((address: string, init?: RequestInit) => {
+    asked.push([address, init]);
+    return failure === undefined
+      ? Promise.resolve(answer)
+      : Promise.reject(failure);
+  }) as unknown as typeof fetch;
+  return {fetchResource, asked};
+}
+
+describe('the download host over fetch and the disk (card containers-201)', () => {
+  it('F-0203 AC-3, AC-13: a request is a GET that follows no redirect itself, asks for the unencoded body and carries the cancellation, so that the editor’s proxy settings apply to it', async () => {
+    const cancellation = new AbortController();
+    const {fetchResource, asked} = fetchOf(
+      new Response('hello', {status: 200, headers: {'content-length': '5'}}),
+    );
+    await nodeDownloadHost(fetchResource).request(
+      'https://a.example/x',
+      cancellation.signal,
+    );
+    deepStrictEqual(asked, [
+      [
+        'https://a.example/x',
+        {
+          method: 'GET',
+          redirect: 'manual',
+          headers: {'accept-encoding': 'identity'},
+          signal: cancellation.signal,
+        },
+      ],
+    ]);
+  });
+
+  it('F-0203 AC-3: a 3xx answer with a Location is a redirect, and its body is cancelled', async () => {
+    const state = {cancelled: false};
+    const {fetchResource} = fetchOf(
+      new Response(bodyOf(['x'], state), {
+        status: 302,
+        headers: {location: '/elsewhere'},
+      }),
+    );
     deepStrictEqual(
       [
-        await nodeDownloadHost(request).request('https://a.example/x'),
-        asked,
-        response.resumed,
+        await nodeDownloadHost(fetchResource).request(
+          'https://a.example/x',
+          new AbortController().signal,
+        ),
+        state.cancelled,
       ],
-      [
-        {kind: 'redirect', location: '/elsewhere'},
-        [['https://a.example/x', 'GET']],
-        true,
-      ],
+      [{kind: 'redirect', location: '/elsewhere'}, true],
     );
   });
 
   it('F-0203 AC-3: any other answer is a body with its status and the size it announced', async () => {
-    const response = responseOf(200, {'content-length': '5'}, 'hello');
-    const answer = await nodeDownloadHost(requestOf(response).request).request(
-      'https://a.example/x',
-    );
+    const answer = await nodeDownloadHost(
+      fetchOf(
+        new Response('hello', {status: 200, headers: {'content-length': '5'}}),
+      ).fetchResource,
+    ).request('https://a.example/x', new AbortController().signal);
     if (answer.kind !== 'body') {
       throw new Error('expected a body');
     }
@@ -91,48 +101,71 @@ describe('the download host over https and the disk (card containers-201)', () =
     );
   });
 
-  it('F-0203 AC-13: a size that is absent or no whole number is none, and a redirect status with no Location is a body', async () => {
+  it('F-0203 AC-13: a size that is absent or no whole number is none, a redirect status with no Location is a body, and a body that is none is empty', async () => {
     const answers = await Promise.all(
       [
-        responseOf(200, {}),
-        responseOf(200, {'content-length': 'many'}),
-        responseOf(301, {}),
-        responseOf(undefined, {}),
+        new Response('a', {status: 200}),
+        new Response('a', {status: 200, headers: {'content-length': 'many'}}),
+        new Response('a', {status: 301}),
+        new Response(null, {status: 204}),
       ].map(response =>
-        nodeDownloadHost(requestOf(response).request).request(
+        nodeDownloadHost(fetchOf(response).fetchResource).request(
           'https://a.example/x',
+          new AbortController().signal,
         ),
       ),
     );
+    const chunks: number[] = [];
+    for (const answer of answers) {
+      let count = 0;
+      if (answer.kind === 'body') {
+        for await (const chunk of answer.chunks) {
+          count += chunk.byteLength;
+        }
+      }
+      chunks.push(count);
+    }
     deepStrictEqual(
-      answers.map(answer =>
-        answer.kind === 'body' ? [answer.status, answer.length] : answer,
-      ),
       [
-        [200, undefined],
-        [200, undefined],
-        [301, undefined],
-        [0, undefined],
+        answers.map(answer =>
+          answer.kind === 'body' ? [answer.status, answer.length] : answer,
+        ),
+        chunks,
+      ],
+      [
+        [
+          [200, undefined],
+          [200, undefined],
+          [301, undefined],
+          [204, undefined],
+        ],
+        [1, 1, 1, 0],
       ],
     );
   });
 
-  it('F-0203 AC-13: stopping a body destroys the response', async () => {
-    const response = responseOf(200, {'content-length': '5'}, 'hello');
-    const answer = await nodeDownloadHost(requestOf(response).request).request(
-      'https://a.example/x',
-    );
+  it('F-0203 AC-13: stopping a body cancels the response', async () => {
+    const state = {cancelled: false};
+    const answer = await nodeDownloadHost(
+      fetchOf(
+        new Response(bodyOf(['hello'], state), {
+          status: 200,
+          headers: {'content-length': '5'},
+        }),
+      ).fetchResource,
+    ).request('https://a.example/x', new AbortController().signal);
     if (answer.kind === 'body') {
       answer.stop();
     }
-    deepStrictEqual(response.destroyed, true);
+    await new Promise(resolve => setImmediate(resolve));
+    deepStrictEqual(state.cancelled, true);
   });
 
   it('F-0203 AC-13: a request that fails rejects with its reason', async () => {
     await rejects(
       nodeDownloadHost(
-        requestOf(undefined, new Error('ECONNRESET')).request,
-      ).request('https://a.example/x'),
+        fetchOf(undefined, new Error('ECONNRESET')).fetchResource,
+      ).request('https://a.example/x', new AbortController().signal),
       /ECONNRESET/,
     );
   });
@@ -140,7 +173,7 @@ describe('the download host over https and the disk (card containers-201)', () =
   it('F-0203 AC-3: the file is created for its owner alone, written, closed, renamed over another and removed, and removing what is gone is no failure', async () => {
     const folder = mkdtempSync(path.join(tmpdir(), 'installer-'));
     try {
-      const host = nodeDownloadHost(requestOf(undefined).request);
+      const host = nodeDownloadHost(fetchOf(undefined).fetchResource);
       const temporary = path.join(folder, 'installer.exe.download');
       const destination = path.join(folder, 'installer.exe');
       const file = await host.create(temporary);
@@ -160,7 +193,7 @@ describe('the download host over https and the disk (card containers-201)', () =
     }
   });
 
-  it('F-0203 AC-3: the default request is the one of https', () => {
+  it('F-0203 AC-3: the default request is the one of fetch', () => {
     deepStrictEqual(typeof nodeDownloadHost().request, 'function');
   });
 });
