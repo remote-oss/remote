@@ -20,7 +20,8 @@ The package's case rules (rules.json's CASE_RULES, caserules.py) apply to their 
 comparison, an alternative to a failure at its step (a pass, its later steps not compared). The result, the summary
 (equivalences, alternatives) and the table name each rule applied, and the summary lists the rules no case applied
 (unused_rules). Malformed CASE_RULES, or an entry whose why names no acceptance criterion or ruling, stops the run before
-any case runs (exit 2).
+any case runs (exit 2). So does a malformed LINK_PROMPT, the package's answer to the editor's prompt before it opens one
+of the package's own links; each answer is named in the result (link_prompts), the summary and the table.
 """
 import argparse
 import datetime
@@ -50,7 +51,7 @@ def main():
     # the region, so that the public runner reads them too
     try:
         provision.reimplementation_global_state()
-        rules = caserules.load()
+        rules, _ = caserules.check()
     except (provision.ProvisionError, ValueError) as e:
         print(f"suite: no case ran: {e}", file=sys.stderr)
         sys.exit(2)
@@ -130,7 +131,7 @@ def case_summary(res):
     """A case's entry in summary.json: its result, reason, time, transcript and platform, its flag when it has one, and
     the case rules applied to it (the alternative's verdict among them)."""
     out = {k: res.get(k) for k in ("result", "reason", "seconds", "transcript", "platform")}
-    for k in ("reads_identity_settings", "alternative", "case_rules"):
+    for k in ("reads_identity_settings", "alternative", "case_rules", "link_prompts"):
         if res.get(k):
             out[k] = res[k]
     return out
@@ -164,6 +165,8 @@ def table_lines(results):
         if res.get("reads_identity_settings"):   # remote#3767: its expect reads a setting the identity gave the slot
             lines.append(f"      reads the identity's settings, not compared: {', '.join(res['reads_identity_settings'])}")
         lines += [f"      case rule {a['rule']}: {a['why']}" for a in res.get("case_rules") or []]
+        lines += [f"      link prompt at step {a['step']}: {a['answer']} for {a['url']}" + (f" ({a['error']})" if a.get("error") else "")
+                  for a in res.get("link_prompts") or []]
         lines += [f"      {m}" for m in (res.get("mismatches") or [])[:10]]
     return lines
 
