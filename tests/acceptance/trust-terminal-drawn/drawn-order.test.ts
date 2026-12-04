@@ -59,6 +59,10 @@ describe('the failure dialog of a trust request left open (card #4006)', functio
         progress: (await notifications(WINDOW)).filter(text =>
           text.startsWith('Setting up SSH Host'),
         ),
+        // Nothing of the failure is drawn another way, as a notification, while the trust dialog is open.
+        failure: (await notifications(WINDOW)).filter(text =>
+          text.includes('Could not establish connection'),
+        ),
         indicator: (
           await statusItemText(
             WINDOW,
@@ -81,6 +85,7 @@ describe('the failure dialog of a trust request left open (card #4006)', functio
           before: {
             drawn: [`${TRUST_QUESTION}||Manage,Cancel,Trust Folder & Continue`],
             progress: [],
+            failure: [],
             indicator: 'Disconnected from SSH',
           },
           after:
