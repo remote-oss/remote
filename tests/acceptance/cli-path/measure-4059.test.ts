@@ -142,23 +142,22 @@ describe('measure 4059', function () {
         'block',
         await host(
           'root',
-          `iptables -I OUTPUT -d ${ip} -p tcp --dport ${port} -j REJECT; iptables -L OUTPUT -n | head -5`,
+          `iptables -I OUTPUT -d ${ip} -p tcp --syn -j REJECT; iptables -L OUTPUT -n | head -5`,
         ),
       );
       say(
         'blocked',
         await host(
           'harness',
-          'wget -T 3 -O /dev/null http://downloads:1/x 2>&1 | tail -2; echo done',
+          'wget -T 3 -O /dev/null http://downloads:' +
+            port +
+            '/ 2>&1 | tail -2; echo done',
         ),
       );
       await round('unset', undefined);
       await round('off', 'off');
     } finally {
-      await host(
-        'root',
-        `iptables -D OUTPUT -d ${ip} -p tcp --dport ${port} -j REJECT`,
-      );
+      await host('root', `iptables -D OUTPUT -d ${ip} -p tcp --syn -j REJECT`);
     }
   });
 });
