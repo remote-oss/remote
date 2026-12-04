@@ -108,15 +108,15 @@ keep_fetched_files() {
 # Installs the packages named, updating the lists first. A fresh hosted runner's unattended-upgrades holds the dpkg lock
 # at boot, so each call waits for it, up to five minutes. An update or install that fails, or is ended, is tried again
 # from a fresh update after each pause of APT_PAUSES: an archive that answers 503 for a moment, or a mirror caught
-# mid-sync whose lists name no package, fails no job (#2832). The attempts that follow a failed call read the mirrors it
-# stopped on last (`demote_mirrors`), and each attempt prints the order it reads them in (#3970). A call ended
-# while dpkg was unpacking leaves dpkg interrupted, and apt-get refuses to install until it is configured, so a later
-# attempt starts with `dpkg --configure -a` when an earlier call was ended. The step stops, named, when its budget is
-# used. When every attempt fails, the packages' candidates and the sources are printed, so the failure names which it
-# was. With APT_PACKAGE_FILES, the files the job's cache restored are installed first (`kept_install`), and the
+# mid-sync whose lists name no package, fails no job (#2832). The attempts that follow a failed one read the mirrors its
+# update and install stopped on last (`demote_mirrors`), and each attempt prints the order it reads them in (#3970). A
+# call ended while dpkg was unpacking leaves dpkg interrupted, and apt-get refuses to install until it is configured, so
+# a later attempt starts with `dpkg --configure -a` when an earlier call was ended. The step stops, named, when its
+# budget is used. When every attempt fails, the packages' candidates and the sources are printed, so the failure names
+# which it was. With APT_PACKAGE_FILES, the files the job's cache restored are installed first (`kept_install`), and the
 # packages are fetched only when they don't install, into that folder.
 apt_install() {
-  local attempt attempts=$((${#APT_PAUSES[@]} + 1)) pause
+  local attempt attempts=$((${#APT_PAUSES[@]} + 1)) pause first call stops=()
   APT_STARTED=$SECONDS
   ! kept_install "$@" || return 0
   keep_fetched_files before
@@ -125,6 +125,7 @@ apt_install() {
       root_call dpkg --configure -a || true
     fi
     print_mirror_order "$attempt"
+    first=$((APT_CALLS + 1))
     if apt_call update && apt_call install -y "$@"; then
       echo "$APT_TOOL: installed $* in $((SECONDS - APT_STARTED)) s"
       keep_fetched_files after
@@ -132,7 +133,11 @@ apt_install() {
     fi
     echo "$APT_TOOL: installing $* failed (attempt $attempt of $attempts)" >&2
     [ "$attempt" -lt "$attempts" ] || break
-    demote_mirrors "$LOGS/apt-$APT_CALLS.log"
+    stops=()
+    for ((call = first; call <= APT_CALLS; call++)); do
+      stops+=("$LOGS/apt-$call.log")
+    done
+    demote_mirrors "${stops[@]}"
     pause=${APT_PAUSES[$((attempt - 1))]}
     if [ $((SECONDS - APT_STARTED + pause)) -ge "$APT_BUDGET_SECONDS" ]; then
       echo "$APT_TOOL: the apt step has used $((SECONDS - APT_STARTED)) s of its $APT_BUDGET_SECONDS s budget, so there is no attempt $((attempt + 1))" >&2
@@ -147,10 +152,15 @@ apt_install() {
   return 1
 }
 
-# The `mirror+file:` lists that the apt source text $1 names, one path a line.
+# The `mirror+file:` lists that the apt source text $1 names, one path a line, in their order: a deb822 `URIs:` line
+# may name several (#4007).
 mirror_lists() {
-  # sed, not a match in a pipe, so that a text with no mirror list is no error under pipefail
-  printf '%s\n' "$1" | sed -n 's/.*mirror+file:\([^[:space:]]*\).*/\1/p'
+  local rest=$1 pattern='mirror[+]file:([^[:space:]]+)(.*)'
+  # a match in a loop, with no pipe, so that a text with no mirror list is no error under pipefail
+  while [[ $rest =~ $pattern ]]; do
+    printf '%s\n' "${BASH_REMATCH[1]}"
+    rest=${BASH_REMATCH[2]}
+  done
 }
 
 # Prints each mirror list the machine's sources name, once, with its mirrors, so that a failed install shows which
@@ -216,24 +226,29 @@ print_mirror_order() {
   done
 }
 
-# Moves the mirrors that the failed call's log $1 stopped on to the end of the install's copies of the mirror lists,
-# for the attempts that follow: when the call was ended at its limit, the host of its last `Get:` line, a file that may
-# never have finished (a mirror that keeps sending slowly is never given up, and a call that waits on it is ended), and
-# after it the hosts of its `Ign:` and `Err:` lines, files given up there (#3970). apt writes `Get:` when a file starts
-# and nothing when it ends, and a mirror that never answers writes only `Ign:`, so the last `Get:` may name a mirror
-# whose file came whole; it stays ahead of the mirrors that gave files up. The other mirrors keep their order, and so do
-# the moved ones; every mirror stays, so a list whose mirrors all stopped keeps its order. apt reads a list's mirrors by
-# their `priority:` tags, not by their lines, so a copy whose order changes is tagged 1, 2, ... in its new order; one
-# whose order doesn't change is left as it is.
+# Moves the mirrors that the failed attempt stopped on to the end of the install's copies of the mirror lists, for the
+# attempts that follow; its calls' logs are $@, its update's and then its install's when that ran. When its last call
+# was ended at its limit, that call's last `Get:` line names a file that may never have finished (a mirror that keeps
+# sending slowly is never given up, and a call that waits on it is ended); its host goes ahead of the hosts of every
+# `Ign:` and `Err:` line of the attempt, files given up there (#3970). An update that gave files up on a mirror and
+# succeeded counts too: the next attempt's update would wait on that mirror again (#4007). apt writes `Get:` when a file
+# starts and nothing when it ends, and a mirror that never answers writes only `Ign:`, so the last `Get:` may name a
+# mirror whose file came whole; it stays ahead of the mirrors that gave files up. The other mirrors keep their order,
+# and so do the moved ones; every mirror stays, so a list whose mirrors all stopped keeps its order. apt reads a list's
+# mirrors by their `priority:` tags, not by their lines, so a copy whose order changes is tagged 1, 2, ... in its new
+# order; one whose order doesn't change is left as it is.
 demote_mirrors() {
-  local words=() stopped=' ' last='' list line host lines=() kept=() unfinished=() moved=() position=0
-  [ -f "$1" ] || return 0
-  while read -r -a words; do
-    case ${words[0]:-} in
-      Ign:* | Err:*) stopped+="$(host_of "${words[1]:-}") " ;;
-      Get:*) last=$(host_of "${words[1]:-}") ;;
-    esac
-  done <"$1"
+  local words=() stopped=' ' last='' log list line host lines=() kept=() unfinished=() moved=() position=0
+  for log in "$@"; do
+    last=''
+    [ -f "$log" ] || continue
+    while read -r -a words; do
+      case ${words[0]:-} in
+        Ign:* | Err:*) stopped+="$(host_of "${words[1]:-}") " ;;
+        Get:*) last=$(host_of "${words[1]:-}") ;;
+      esac
+    done <"$log"
+  done
   [ "$APT_CALL_ENDED" = 1 ] || last=''
   for list in "${APT_MIRROR_LISTS[@]}"; do
     mapfile -t lines < <(mirror_lines "$list")
