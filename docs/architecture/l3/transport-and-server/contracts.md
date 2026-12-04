@@ -873,6 +873,9 @@ with no progress. `serve`'s setup then finds `servers/<Quality>-<commit>` and lo
   a Tool limitation of this CLI, which the user is told about (athena on #4036).
 - **The `serverlog` table above** still applies when `serve`'s own setup downloads, for example when the supervisor
   has fetched another commit.
+- **Tied to the pinned CLI:** this section holds for `cli-1.140.06829-insider-1` only. When the pin in
+  `tools/acceptance-downloads.ts` moves, the `cli-path` measurement is repeated on the new build and this section is
+  confirmed again or changed before the new pin is used.
 
 **Errors.** A failed `serve` sends a level-4 `serverlog` line `Error installing server: <text>`, then the error reply.
 The reply's `message` is the Rust `Debug` form, which `parseCliServeError` reads, for example
