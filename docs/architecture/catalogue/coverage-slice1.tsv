@@ -6,7 +6,7 @@ F-2001.AC-4	acceptance
 F-2001.AC-5	acceptance	
 F-2001.AC-6	acceptance	
 F-2001.AC-7	core	core: Developer: Show Running Extensions' list, its activation time and host marker
-F-2001.AC-8	todo	
+F-2001.AC-8	acceptance	
 F-2001.AC-9	acceptance	
 F-2001.AC-10	acceptance	
 F-2001.AC-11	acceptance	
@@ -16,7 +16,7 @@ F-2001.AC-14	acceptance
 F-2001.AC-15	acceptance	
 F-2001.AC-16	acceptance	
 F-2001.AC-17	acceptance	
-F-2001.AC-18	todo	
+F-2001.AC-18	acceptance	
 F-2001.AC-19	unit	
 F-2001.AC-20	acceptance	
 F-2001.AC-21	core	core: hiding commands and the menu group by extensions.supportUntrustedWorkspaces
