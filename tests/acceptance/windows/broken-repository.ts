@@ -62,6 +62,52 @@ async function waitForDaemon(name: string): Promise<void> {
   }
 }
 
+/** The port the daemon listens on in its container. */
+const DAEMON_PORT = '9418';
+
+/**
+ * The address of the engine's own host as a container reaches it, which a Windows client reaches too: the engine is
+ * in a WSL distro there, and the client has no route to the engine's bridge. The address is the first the host
+ * network of the engine's host has.
+ */
+async function engineHostAddress(): Promise<string> {
+  const {stdout} = await execFileAsync('docker', [
+    'run',
+    '--rm',
+    '--network',
+    'host',
+    '--entrypoint',
+    'hostname',
+    GIT_IMAGE,
+    '-I',
+  ]);
+  return stdout.trim().split(' ')[0] ?? '';
+}
+
+/**
+ * Where the repositories of the container `name` are served from, as the host's `git` and a container both reach it:
+ * the bridge address of the container, and on a Windows client the engine host's address with the port the daemon is
+ * published on.
+ */
+async function serverAddressOf(name: string): Promise<string> {
+  if (process.platform === 'win32') {
+    const {stdout} = await execFileAsync('docker', [
+      'port',
+      name,
+      `${DAEMON_PORT}/tcp`,
+    ]);
+    const port = stdout.trim().split('\n')[0]?.split(':').at(-1) ?? '';
+    return `${await engineHostAddress()}:${port}`;
+  }
+  const {stdout} = await execFileAsync('docker', [
+    'inspect',
+    '--format',
+    '{{.NetworkSettings.Networks.bridge.IPAddress}}',
+    name,
+  ]);
+  return stdout.trim();
+}
+
 /** Starts the serving container, removing one an earlier run of this process left, and returns the repository. */
 export async function startBrokenRepository(): Promise<BrokenRepository> {
   const name = containerName();
@@ -72,6 +118,7 @@ export async function startBrokenRepository(): Promise<BrokenRepository> {
     '--name',
     name,
     '--read-only',
+    ...(process.platform === 'win32' ? ['--publish', DAEMON_PORT] : []),
     '--tmpfs',
     '/tmp',
     '--tmpfs',
@@ -95,13 +142,7 @@ export async function startBrokenRepository(): Promise<BrokenRepository> {
     SERVE,
   ]);
   await waitForDaemon(name);
-  const {stdout} = await execFileAsync('docker', [
-    'inspect',
-    '--format',
-    '{{.NetworkSettings.Networks.bridge.IPAddress}}',
-    name,
-  ]);
-  const address = stdout.trim();
+  const address = await serverAddressOf(name);
   return {
     url: `git://${address}/broken.git`,
     otherUrl: `git://${address}/broken-two.git`,
