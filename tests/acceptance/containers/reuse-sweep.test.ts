@@ -1239,13 +1239,10 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
     deepStrictEqual(
       {
         ...outcome,
-        // A window reloaded onto a paused container may have no extension host to ask for its terminals while it fails.
+        // A window opened or reloaded onto a paused container may have no extension host to ask for its terminals while it fails.
         unread: outcome.unread.filter(
           source =>
-            state !== 'paused' ||
-            !['reload: terminal names', 'reload: terminal buffer'].includes(
-              source,
-            ),
+            state !== 'paused' || !/: terminal (names|buffer)$/.test(source),
         ),
         // A removed container's row may already have left the view (R-59): it ran, or it was gone, and is told.
         rowTriggers: outcome.rowTriggers.map(([trigger, result]) => [
