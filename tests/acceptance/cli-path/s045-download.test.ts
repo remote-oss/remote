@@ -91,6 +91,11 @@ async function connectLooking(name: string) {
   return {samples, centre};
 }
 
+/** What the shell command `script` prints on the host. */
+async function hostOutput(script: string): Promise<string> {
+  return onHostAs('harness', 'sh', '-c', script);
+}
+
 /** Whether a look shows the download notification. */
 function showsDownload(sample: Sample): boolean {
   return sample.download !== 'none';
@@ -107,6 +112,9 @@ describe('the notification of the server download on the CLI-source editor (card
   let fresh: Awaited<ReturnType<typeof connectLooking>>;
   let cliOnly: Awaited<ReturnType<typeof connectLooking>>;
   let otherCommit: Awaited<ReturnType<typeof connectLooking>>;
+  let givenFolders: string;
+  let supervisorLog: string;
+  let foldersAfter: string;
 
   before(async () => {
     await freshExecHost();
@@ -140,7 +148,12 @@ describe('the notification of the server download on the CLI-source editor (card
       '-c',
       `sleep 2; rm -rf '${DATA_FOLDER}/cli/servers'; mkdir -p '${earlier}' && wget -q -O - '${variable('HARNESS_EARLIER_SERVER_URL')}' | tar xz -C '${earlier}' --strip-components=1`,
     );
+    givenFolders = await hostOutput(`ls '${DATA_FOLDER}/cli/servers'`);
     otherCommit = await connectLooking('c4011-other-commit');
+    supervisorLog = await hostOutput(
+      `cat '${DATA_FOLDER}'/cli/agent-host-*.log`,
+    );
+    foldersAfter = await hostOutput(`ls '${DATA_FOLDER}/cli/servers'`);
   });
 
   it('F-2403 AC-3 (c4011-percent): while the CLI path fetches the server on a fresh host, a notification "Downloading VS Code Server..." shows with a percentage below 100 at some look, and not as a step of the "Setting up SSH Host" toast', () => {
@@ -173,11 +186,18 @@ describe('the notification of the server download on the CLI-source editor (card
     );
   });
 
-  it('F-2403 AC-27 (c4011-other-commit): on a host whose CLI folder holds another commit\'s server, "Downloading VS Code Server..." shows before the tunnel stage begins and is gone once its percentages reach 100, not after a background download', () => {
+  it('F-2403 AC-27 (c4011-other-commit): on a host whose CLI folder holds another commit\'s server, "Downloading VS Code Server..." shows, before the window has connected and before the tunnel stage begins, for the download of the client's commit that the supervisor's log names, and is gone once its percentages reach 100, not after a background download', () => {
+    const earlier = variable('HARNESS_EARLIER_SERVER_COMMIT');
+    const downloaded = [
+      ...supervisorLog.matchAll(/info Downloading server ([0-9a-f]{40})/gu),
+    ].map(match => match[1]);
     const firstTunnel = otherCommit.samples.findIndex(sample => sample.tunnel);
     const lastShown = otherCommit.samples.findLastIndex(showsDownload);
     deepStrictEqual(
       [
+        givenFolders.split('\n').filter(name => name.startsWith('Insiders-')),
+        downloaded.length === 1 && downloaded[0] !== earlier,
+        foldersAfter.includes(`Insiders-${downloaded[0] ?? ''}`),
         otherCommit.samples.some(
           sample =>
             typeof sample.download === 'number' && sample.download < 100,
@@ -185,12 +205,14 @@ describe('the notification of the server download on the CLI-source editor (card
         firstTunnel > lastShown && lastShown >= 0,
         otherCommit.samples.slice(firstTunnel).some(showsDownload),
       ],
-      [true, true, false],
-      JSON.stringify(
+      [[`Insiders-${earlier}`], true, true, true, true, false],
+      JSON.stringify([
+        givenFolders,
+        supervisorLog,
         otherCommit.samples.filter(
           sample => showsDownload(sample) || sample.tunnel,
         ),
-      ),
+      ]),
     );
   });
 
