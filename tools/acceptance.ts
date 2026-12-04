@@ -1396,8 +1396,15 @@ async function prepare(
   if (nameProblem !== undefined) {
     throw new Error(nameProblem);
   }
+  // The CLI-source copy's commit, or the editor's own for a launch that names the earlier release's server,
+  // whose rows compare the server's commit with the client's.
   const clientCommit =
-    cliEditor === undefined ? undefined : commitOfEditor(cliEditor);
+    cliEditor !== undefined
+      ? commitOfEditor(cliEditor)
+      : vscodium !== undefined &&
+          chosen.some(launch => launch.earlierServerArchive === true)
+        ? commitOfEditor(vscodium)
+        : undefined;
   const vsixFiles = packagedExtensions(root);
   if (
     editor === 'vscodium' &&
