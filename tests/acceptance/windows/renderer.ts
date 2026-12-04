@@ -1514,6 +1514,19 @@ export async function rowMenuAction(
   }
 }
 
+/** The text in the Extensions view's search box of window `name`; none when the view is not drawn. */
+export async function extensionsSearchText(
+  name: string,
+): Promise<string | undefined> {
+  return evaluate<string | null>(
+    name,
+    `(() => {
+  const box = document.querySelector('.extensions-viewlet .suggest-input-container .monaco-editor .view-lines');
+  return box === null ? null : (box.textContent ?? '').replaceAll('\\u00a0', ' ');
+})()`,
+  ).then(text => text ?? undefined);
+}
+
 /** One section of the Extensions view: its title and the display names of its entries. */
 export interface ExtensionsSection {
   title: string;
@@ -1731,6 +1744,56 @@ export async function terminalTabsOf(name: string): Promise<string[]> {
   return evaluate<string[]>(
     name,
     `[...document.querySelectorAll('.terminal-tabs-entry')].map(entry => (entry.textContent ?? '').trim()).filter(label => label !== '')`,
+  );
+}
+
+/**
+ * The label of the terminal tab of window `name` that is the active one, as the panel lists it: the row the tab list
+ * shows selected; none while the panel is not shown or no tab is selected.
+ */
+export async function activeTerminalTab(
+  name: string,
+): Promise<string | undefined> {
+  const label = await evaluate<string | null>(
+    name,
+    `(() => {
+      const row = [...document.querySelectorAll('.terminal-tabs-entry')]
+        .map(entry => entry.closest('.monaco-list-row'))
+        .find(each => each !== null && each.classList.contains('selected'));
+      return row === undefined ? null : (row.textContent ?? '').trim();
+    })()`,
+  );
+  return label ?? undefined;
+}
+
+/** Clicks, with the mouse, the terminal tab of window `name` whose label starts with `prefix`, which makes it the active one. */
+export async function clickTerminalTab(
+  name: string,
+  prefix: string,
+): Promise<void> {
+  const point = await evaluate<{x: number; y: number} | null>(
+    name,
+    `(() => {
+      const entry = [...document.querySelectorAll('.terminal-tabs-entry')].find(each => (each.textContent ?? '').trim().startsWith(${JSON.stringify(prefix)}));
+      if (entry === undefined) {
+        return null;
+      }
+      const box = entry.getBoundingClientRect();
+      return {x: box.x + box.width / 2, y: box.y + box.height / 2};
+    })()`,
+  );
+  if (point === null) {
+    throw new Error(
+      `window ${name}: no terminal tab starting ${JSON.stringify(prefix)}`,
+    );
+  }
+  await dispatchAt(
+    await pageOf(name),
+    name,
+    ['mousePressed', 'mouseReleased'].map(type => ({
+      method: 'Input.dispatchMouseEvent',
+      params: {type, ...point, button: 'left', clickCount: 1},
+    })),
   );
 }
 

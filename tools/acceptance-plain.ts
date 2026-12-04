@@ -195,6 +195,7 @@ export function editorArguments(
   runFolder: string,
   proposedApi = true,
   launch?: Launch,
+  platform: string = process.platform,
 ): string[] {
   const ownExtensions =
     launch?.kind === 'plain' ? (launch.withExtensions ?? []) : [];
@@ -217,6 +218,15 @@ export function editorArguments(
     // VS Code reports crashes to its publisher when ~/.vscode/argv.json enables it, as its first run writes; the switch
     // wins over the file, which stays the user's own. VSCodium's build has no reporter and accepts the switch.
     '--disable-crash-reporter',
+    // On macOS a window another window covers counts as hidden, and a hidden page's timers run once in 20 s or more,
+    // which stalls the walk of a list in a window the test is not looking at.
+    ...(platform === 'darwin'
+      ? [
+          '--disable-renderer-backgrounding',
+          '--disable-backgrounding-occluded-windows',
+          '--disable-background-timer-throttling',
+        ]
+      : []),
   ];
 }
 
