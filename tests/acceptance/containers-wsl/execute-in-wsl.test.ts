@@ -55,9 +55,9 @@ async function inDistro(...dockerArguments: string[]): Promise<string> {
 }
 
 /**
- * The lines of the Windows-side engine stand-in (the platform workflow's `engine-stand-in.log`) that report a container
- * create for `folderName`: a create the CLI made on Windows reaches the engine through the stand-in, which reports the
- * drive path it rewrote; one made in the distro never passes it.
+ * The lines of the Windows-side engine stand-in (the platform workflow's `engine-stand-in.log`) about a container
+ * create for `folderName`: the stand-in reports every create it relays, with its local folder label and its sources,
+ * so a create the CLI made on Windows is there whatever its sources; one made in the distro never passes it.
  */
 function standInCreatesOf(folderName: string): string[] {
   const temporary = process.env.RUNNER_TEMP;
