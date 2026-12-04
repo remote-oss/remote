@@ -196,6 +196,8 @@ function Update-Clone {
     Invoke-Git @('init', '-q', $Clone)
     Invoke-Git @('-C', $Clone, 'remote', 'add', 'origin', 'https://github.com/remote-oss/remote.git')
   }
+  # Under run.lock no other git command works in the clone, so a lock file here is a cancelled run's.
+  Get-ChildItem (Join-Path $Clone '.git') -Filter '*.lock' -File -ErrorAction SilentlyContinue | Remove-Item -Force
   Invoke-Git @('-C', $Clone, 'config', 'core.autocrlf', 'false')
   Invoke-Git @('-C', $Clone, 'config', 'core.longpaths', 'true')
   $env:GIT_TERMINAL_PROMPT = '0'
@@ -395,7 +397,6 @@ function Invoke-RunPhase {
     return $code
   } finally {
     Stop-Run $RunId
-    Remove-Item (Join-Path $Base "incoming\$RunId.ps1") -Force -ErrorAction SilentlyContinue
     Remove-Lock
   }
 }
@@ -635,10 +636,21 @@ function Invoke-TaskPhase {
 }
 
 switch ($Phase) {
-  'run' { exit (Invoke-RunPhase) }
+  'run' {
+    # the copy of this script the command sent is removed at every end of the run, a refusal included
+    try { $code = Invoke-RunPhase } finally { Remove-Item $PSCommandPath -Force -ErrorAction SilentlyContinue }
+    exit $code
+  }
   'task' { Invoke-TaskPhase; exit 0 }
   'cancel' {
+    # The run's own phase first, from the pid and start time its lock names, so that it creates no task after this;
+    # then the task's tree, the task and the distro.
+    $held = Get-Content $LockFile -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json
+    if ($null -ne $held -and $held.runId -eq $RunId -and (Test-Holder $held)) {
+      & taskkill.exe /pid $held.holder /t /f 2>&1 | ForEach-Object { Write-Line "run $RunId`: $_" }
+    }
     Stop-Run $RunId
+    Remove-Item $PSCommandPath -Force -ErrorAction SilentlyContinue
     Remove-Lock
     Write-Line "run $RunId is cancelled"
     exit 0

@@ -933,7 +933,8 @@ is refused.
     harness removes its containers with their logs, and the die event records the container's exit code.
 - **The run's end:** the task writes its exit code to a file, the run's SSH session streams its console until that file
   appears, and the task and the distro are removed when the run ends, cancelled or not. Cancel and timeout end the
-  task's whole process tree, from the pid it writes.
+  task's whole process tree, from the pid it writes. A cancel first ends the run's own phase on the target, from the pid
+  and start time in `run.lock`, so that a cancel during the fetch or the bundle check leaves no task behind.
 
 **The logs** come back into `<runs>/<target>/<sha8>-<UTC time>/` (`REMOTE_TARGET_RUNS`, else `~/remote-target/runs`):
 `remote-target.log`, and `target/` with the run's `console.log`, `engine.log`, `engine-stand-in.log`, `task.xml`, and
