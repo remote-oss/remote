@@ -262,10 +262,10 @@ describe('the static forwards of the ssh configuration (card coverage-83)', func
       await new Promise(resolve => setTimeout(resolve, 5000));
       deepStrictEqual(
         [
-          readUserSettings() === settingsBefore,
+          readUserSettings(),
           readFileSync(configuration, 'utf8') === configurationBefore,
         ],
-        [true, true],
+        [settingsBefore, true],
       );
     } finally {
       await closeWindow('c83-s32');

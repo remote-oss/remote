@@ -136,17 +136,41 @@ describe('the download of a server archive over fetch (V4)', () => {
     );
   });
 
-  it('V4: a redirect to a host that is not allowed is refused with its name', async () => {
+  /** What the download answers when the server redirects to a host that `redirect` does not allow. */
+  async function refusalUnder(redirect?: DownloadRequest['redirect']) {
+    let answer: DownloadResult | undefined;
     await serving(
       (ignored, response) => {
         response.writeHead(302, {location: 'http://localhost:1/other'});
         response.end();
       },
       async (address, folder) => {
-        deepStrictEqual(
-          await fetchDownloadPort.download(requestFor(address, folder)),
-          {kind: 'failed', detail: 'redirected to localhost'},
+        answer = await fetchDownloadPort.download(
+          requestFor(address, folder, redirect === undefined ? {} : {redirect}),
         );
+      },
+    );
+    return answer;
+  }
+
+  it('V4: a redirect to a host that is not allowed is refused with its name', async () => {
+    deepStrictEqual(await refusalUnder(), {
+      kind: 'failed',
+      detail: 'redirected to localhost',
+    });
+  });
+
+  it('V4: a refusal names the setting where the host would be allowed, when the rule carries its key', async () => {
+    deepStrictEqual(
+      await refusalUnder({
+        kind: 'hosts',
+        hosts: ['127.0.0.1'],
+        settingKey: 'remote.serverDownloadRedirectHosts',
+      }),
+      {
+        kind: 'failed',
+        detail:
+          "redirected to localhost (not in the product's hosts or remote.serverDownloadRedirectHosts)",
       },
     );
   });

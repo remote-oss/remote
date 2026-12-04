@@ -11,13 +11,16 @@
 # GitHub's runners, which use no Actions minutes in a public repository. Unset, every job runs on GitHub's runners. A
 # job takes the pool only for its own repository's runs: each pool runs-on holds the same-repository guard, so no step
 # of a fork's pull request reaches the pool, and no pool job reads a secret (tools/check-ci-gate.ts asserts both).
-# A draft pull request runs nothing: its pushes would hold the runners while merge-ready heads wait. Marking it ready for
-# review starts its run (`ready_for_review`), and that run, at the head, is the one green-at-head looks for.
+# A draft pull request runs nothing: its pushes would hold the runners while merge-ready heads wait. Its ci-gate fails,
+# naming why, so that the required check is never green on jobs that did not run (#3840). Marking it ready for review
+# starts its run (`ready_for_review`), and that run, at the head, replaces the draft's result: it is the one green-at-head
+# looks for.
 name: ci
 
 on:
   # a fork's pull request never runs: its code would run on the self-hosted runners (each job checks the head's repo);
-  # nor does a draft (each job checks `draft`) until it is marked ready
+  # nor does a draft (each job checks `draft`, and ci-gate fails it) until it is marked ready, and the run that starts
+  # then at the same head replaces the draft's result
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
@@ -64,10 +67,12 @@ on:
     - cron: '43 4 * * *'
   # Each merge to main runs checks, unit and coverage, on GitHub's runners and not the self-hosted ones. Two pull
   # requests that pass alone can break each other once both are in: main shows it within minutes, not at the next pull
-  # request's run.
+  # request's run. A push to a release branch, `release/<package folder>-<version>` (#3459), runs too and skips
+  # nothing: main-push-skip is main's alone, so the run is the release proof of the branch's head.
   push:
-    branches: [main]
-    tags: ['*-v*']
+    branches: [main, 'release/**']
+    # a release tag, `<package folder>-v<semver>` (tools/release-tag.ts), and no other tag; publish.yml's is the same
+    tags: ['remote-*-v[0-9]*.[0-9]*.[0-9]*']
 
 permissions:
   contents: read
@@ -101,7 +106,7 @@ jobs:
     outputs:
       docs-only: ${{ steps.diff.outputs.docs-only }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
       - id: diff
@@ -121,9 +126,13 @@ jobs:
   # a change together with everything merged before it. GitHub keeps one pending job per part, so merges in quick
   # succession collapse into a run of the latest main, which holds each of them.
   # The parts of the VSCodium jobs: every part of tools/acceptance-parts.json's table, about fifteen minutes of rows each,
-  # for a merge to main (every merge runs every part, the full proof right after it), the nightly run, a release tag
-  # and a dispatch of all; the launches a dispatch names, as one part of 180 minutes. The parts with a containers launch
-  # go to their own job.
+  # for a merge to main (the full proof right after it), the nightly run, a release tag and a dispatch of all; the
+  # launches a dispatch names, as one part of 180 minutes. The parts with a containers launch go to their own job.
+  # One merge to main runs none: a release train's merge whose tree a gate run of the train's head passed with every
+  # part (tools/main-push-skip.ts, athena's ruling-3147-throughput), so that proof is the gate's. Every other merge,
+  # a light train's among them, runs every part, and so does the nightly run. A release tag runs the parts of its
+  # package's own launch groups, and says whether its package exercises the host-variants and real-server jobs
+  # (tools/tag-scope.ts, #3442): the tag's commit was proved on every part before the go.
   vscodium-plan:
     if: inputs.vscodium || github.event_name == 'schedule' || github.event_name == 'push'
     # the launch table and the parts table only, as the changes job
@@ -131,23 +140,37 @@ jobs:
       ${{ vars.CI_POOL_RUNS_ON && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
       fromJSON(format('["{0}","X64","ephemeral"]', vars.CI_POOL_RUNS_ON)) || 'ubuntu-24.04' }}
     timeout-minutes: 10
+    # read only: main-push-skip reads the train's gate run and compares two commits, with this job's own token
+    permissions:
+      contents: read
+      actions: read
     outputs:
       parts: ${{ steps.plan.outputs.parts }}
       containers-parts: ${{ steps.plan.outputs.containers-parts }}
       cli-parts: ${{ steps.plan.outputs.cli-parts }}
+      tag-host-variants: ${{ steps.tag-jobs.outputs.host-variants }}
+      tag-real-server: ${{ steps.tag-jobs.outputs.real-server }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version-file: .node-version
-          cache: pnpm
+          fetch-depth: 2 # the pushed commit's parent, for main-push-skip
+      - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
+      # skip=true only for a release train's merge whose gate passed every part on this tree; the reason goes to the
+      # job's summary either way
+      - id: skip
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/main-push-skip.ts >> "$GITHUB_OUTPUT"
       - id: plan
         env:
           LAUNCHES: ${{ inputs.launches }}
+          SKIP: ${{ steps.skip.outputs.skip }}
         run: |
-          if [ -n "$LAUNCHES" ] && [ "$LAUNCHES" != all ]; then
+          if [ "$SKIP" = true ]; then
+            parts='[]'
+          elif [ -n "$LAUNCHES" ] && [ "$LAUNCHES" != all ]; then
             # the part's name goes into its job's name and its concurrency group, and a group too long for GitHub
             # (somewhere past 335 characters: 479 launches characters made no job) leaves the job uncreated; a long
             # list is named by its first 60 characters and how many entries follow
@@ -157,6 +180,10 @@ jobs:
                   | ($entries[0] | if length > 60 then .[0:60] + "…" else . end)
                     + (if ($entries | length) > 1 then " and \($entries | length - 1) more" else "" end) end),
               launches: $launches, minutes: 180}]')
+          elif [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = tag ]; then
+            # the tag's package's own parts, and why, to the log and the job's summary; a tag the release refuses, or
+            # a scoped package whose groups make no part, stops the run here
+            parts=$(node tools/tag-scope.ts --matrix "$GITHUB_REF_NAME" 2> >(tee -a "$GITHUB_STEP_SUMMARY" >&2))
           else
             parts=$(node tools/acceptance-parts.ts --matrix)
           fi
@@ -165,6 +192,9 @@ jobs:
           echo "parts=$(printf '%s' "$parts" | jq -c '[.[] | select((.cliArchives | not) and (.launches | contains("containers") | not)) | del(.cliArchives)]')" >> "$GITHUB_OUTPUT"
           echo "containers-parts=$(printf '%s' "$parts" | jq -c '[.[] | select((.cliArchives | not) and (.launches | contains("containers"))) | del(.cliArchives)]')" >> "$GITHUB_OUTPUT"
           echo "cli-parts=$(printf '%s' "$parts" | jq -c '[.[] | select(.cliArchives) | del(.cliArchives)]')" >> "$GITHUB_OUTPUT"
+      - id: tag-jobs
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        run: node tools/tag-scope.ts --jobs "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
 
   checks:
     if: >-
@@ -183,13 +213,21 @@ jobs:
       issues: read
       actions: read
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6 # the version comes from packageManager in package.json
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .node-version
-          cache: pnpm
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
+      # a release tag names a package tools/release-packages.json lists, at its manifest's version, with a CHANGELOG
+      # section for that version, on a commit of main or of the tag's own release branch (both fetched here with their
+      # history; the branch only when it exists), or the run stops before anything is packed (#3365, #3459)
+      - id: release
+        if: github.ref_type == 'tag'
+        run: |
+          git fetch -q --no-tags --unshallow origin +refs/heads/main:refs/remotes/origin/main
+          branch=$(node tools/release-tag.ts --release-branch "$GITHUB_REF_NAME")
+          if git ls-remote --exit-code --heads origin "$branch" > /dev/null; then
+            git fetch -q --no-tags origin "+refs/heads/$branch:refs/remotes/origin/$branch"
+          fi
+          node tools/release-tag.ts "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
       - run: pnpm identifiers # the git-ignored tables every later step reads
       - run: pnpm check-layout
       - run: pnpm check-ci-gate # every job is one ci-gate needs (athena on #1076)
@@ -197,8 +235,10 @@ jobs:
       - run: pnpm check-identifiers
       - run: pnpm check-consumed
         if: github.ref_type != 'tag'
-      - run: node tools/identifiers.ts --consumed --release "${GITHUB_REF_NAME%-v*}"
+      - run: node tools/identifiers.ts --consumed --release "$RELEASE_FOLDER"
         if: github.ref_type == 'tag'
+        env:
+          RELEASE_FOLDER: ${{ steps.release.outputs.folder }}
       - run: pnpm check-public-surface
       - run: pnpm check-coverage # every acceptance criterion tagged, and every tagged one cited by a test (#142)
       # every known red's issue is open and its evidence a run of main, so a fixed red leaves the list (#2445)
@@ -221,6 +261,25 @@ jobs:
       # job (lib-server's fake host left about 350 folders per run in /tmp and filled a runner's disk; #386 fixes the cause)
       - run: pnpm build
       - run: pnpm package # vsce --no-dependencies; fails on node_modules in a VSIX (ADR-0002)
+        env:
+          # a release's VSIX names its tag in the README's links, so they keep that release's files (#3365)
+          REMOTE_OSS_RELEASE_REF: ${{ github.ref_type == 'tag' && github.ref_name || 'HEAD' }}
+      # the interim publisher, installed as publish.yml installs it, uploads a prebuilt VSIX as it is, to a stand-in
+      # registry on the runner (#3385)
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: tools/publish
+      - run: node tools/publish-proof.ts dist/remote-explorer-*.vsix
+      # the tag's VSIX, as packed and checked above, with its release's notes and title, for publish.yml (#3365)
+      - if: github.ref_type == 'tag'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-vsix
+          path: |
+            ${{ steps.release.outputs.vsix }}
+            ${{ steps.release.outputs.notes }}
+            ${{ steps.release.outputs.title }}
+          if-no-files-found: error
+          retention-days: 7
 
   # dupes: jscpd; dead: knip; coverage: c8 with the gates and the ratchet.
   # The unit tests, in parallel on GitHub's runner (2026-10-20): in checks they ran one file at a time, 8.4 of its
@@ -234,12 +293,8 @@ jobs:
       fromJSON(format('["{0}","X64","ephemeral"]', vars.CI_POOL_RUNS_ON)) || 'ubuntu-24.04' }}
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .node-version
-          cache: pnpm
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
       # the pinned pwsh and PSScriptAnalyzer, first on the PATH, for the unit rows of the PowerShell host scripts
       - run: tools/install-pwsh && echo "$HOME/.local/bin" >> "$GITHUB_PATH"
@@ -267,12 +322,8 @@ jobs:
       fromJSON(format('["{0}","X64","ephemeral"]', vars.CI_POOL_RUNS_ON)) || 'ubuntu-24.04' }}
     timeout-minutes: 10 # the slowest shard took 6 minutes with each unit's tests in parallel (2026-10-31, #1383)
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .node-version
-          cache: pnpm
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm identifiers
       - run: tools/install-pwsh && echo "$HOME/.local/bin" >> "$GITHUB_PATH" # as the unit job
@@ -298,12 +349,8 @@ jobs:
       'ubuntu-24.04' }}
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .node-version
-          cache: pnpm
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
       # A machine that keeps its Docker state between jobs gets what an earlier attempt of this run left removed, by
       # the run's own label; a fresh runner has nothing to remove. The same step, with `if: always()`, closes the job.
@@ -343,12 +390,8 @@ jobs:
       'ubuntu-24.04' }}
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .node-version
-          cache: pnpm
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm acceptance:clean
       - run: pnpm test:acceptance:server
@@ -357,22 +400,22 @@ jobs:
 
   # The host variants (#443): the rows that depend on the host's download tool (and, later, its login shell), once per
   # variant on the same SSH host image, each variant chosen when its container starts. Part of the release gate: opt-in
-  # on a dispatch (the `variants` input, default false), always on the tag of a release.
+  # on a dispatch (the `variants` input, default false), and on the tag of a release whose package exercises it
+  # (tools/tag-scope.ts, #3442). `!cancelled()` keeps a dispatch's run when vscodium-plan is skipped.
   acceptance-host-variants:
     name: acceptance (host variants)
-    if: inputs.variants || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/'))
+    needs: vscodium-plan
+    if: >-
+      !cancelled() && (inputs.variants || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') &&
+      needs.vscodium-plan.outputs.tag-host-variants == 'true'))
     runs-on: >-
       ${{ inputs.runner-arch == 'ARM64' && 'ubuntu-24.04-arm' || (vars.CI_POOL_RUNS_ON && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
       fromJSON(format('["{0}","X64","ephemeral"]', vars.CI_POOL_RUNS_ON))) ||
       'ubuntu-24.04' }}
     timeout-minutes: 20 # 10 cut the job on the pool with its variants still passing (2026-11-04)
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .node-version
-          cache: pnpm
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm acceptance:clean
       - run: pnpm build
@@ -384,22 +427,22 @@ jobs:
   # with the host's network cut so that the client downloads and copies, and once from the archive the client kept.
   # The archive (about 125 MB) is fetched twice in a run, into a folder the run removes. Every pull request's CI is a
   # manual dispatch, so the job is opt-in there (the `real-server` input, default false); the tag of a release runs it
-  # always.
+  # when its package exercises it (tools/tag-scope.ts, #3442). `!cancelled()` keeps a dispatch's run when vscodium-plan
+  # is skipped.
   acceptance-real-server:
     name: acceptance (real server)
-    if: inputs.real-server || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/'))
+    needs: vscodium-plan
+    if: >-
+      !cancelled() && (inputs.real-server || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') &&
+      needs.vscodium-plan.outputs.tag-real-server == 'true'))
     runs-on: >-
       ${{ inputs.runner-arch == 'ARM64' && 'ubuntu-24.04-arm' || (vars.CI_POOL_RUNS_ON && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
       fromJSON(format('["{0}","X64","ephemeral"]', vars.CI_POOL_RUNS_ON))) ||
       'ubuntu-24.04' }}
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .node-version
-          cache: pnpm
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm acceptance:clean
       - run: pnpm test:acceptance:real-server
@@ -421,12 +464,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15 # the suite takes seconds once built; a fresh runner also builds and pulls one image
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .node-version
-          cache: pnpm
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
       # the suite skips its container rows when Docker does not answer, so the job stops here instead
       - run: docker version --format 'Docker {{.Server.Version}}'
@@ -460,7 +499,7 @@ jobs:
     needs: vscodium-plan
     # every part vscodium-plan gives with no containers launch: on each merge to main, the nightly run, a release tag and
     # a dispatch with vscodium. No variable turns the post-merge run off: it is the proof of what a pull request's
-    # narrowed parts left out.
+    # narrowed parts left out, unless a release train's gate already ran every part on the merged tree.
     if: >-
       !cancelled() && needs.vscodium-plan.result == 'success' && needs.vscodium-plan.outputs.parts != '[]' &&
       (inputs.vscodium || github.event_name == 'schedule' || github.event_name == 'push')
@@ -488,13 +527,21 @@ jobs:
     # the part's own limit: twice its measured minutes and ten more, at least thirty (tools/acceptance-parts.ts)
     timeout-minutes: ${{ matrix.part.minutes }}
     steps: &vscodium-steps
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .node-version
-          cache: pnpm
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
+      # the pinned VSCodium archives, the editor's and the servers', in the run's download cache, cached under a digest of
+      # their pins (tools/vscodium-pins-key.ts): a pin change misses, every other run finds them there and checks their
+      # sha256 as it would a download's. Only these two names: the CLI archives in the same folder are a private
+      # repository's, and a fork's pull request can restore a cache (tools/check-workflow-tokens.ts)
+      - id: vscodium-pins
+        run: node tools/vscodium-pins-key.ts >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .vscode-test/downloads/VSCodium-*
+            .vscode-test/downloads/vscodium-reh-*
+          key: vscodium-archives-${{ runner.os }}-${{ runner.arch }}-${{ steps.vscodium-pins.outputs.key }}
       # the containerd image store, the one Docker 29 uses by default and the image-build rows are written against, and a
       # registry mirror for Docker Hub's images
       - run: tools/docker-containerd-store
@@ -513,7 +560,7 @@ jobs:
       # the pinned OpenSSH client of the ssh-newclient launch (tools/install-openssh), cached under its version and digest;
       # the harness finds it built, and builds it itself when this step did not run
       - if: contains(matrix.part.launches, 'ssh-newclient') || contains(matrix.part.launches, '@ssh')
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/remote-oss
           key: openssh-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/install-openssh') }}
@@ -529,8 +576,9 @@ jobs:
       - if: always()
         run: pnpm acceptance:clean
 
-  # The parts with a containers launch, on GitHub's runners, at most eight at once: a merge's 33 such parts would
-  # otherwise take all of the organisation's 20 and hold the pull requests' own legs, genuine and ci-gate behind them.
+  # The parts with a containers launch, on GitHub's runners, at most 16 at once: a merge's 33 such parts would otherwise
+  # take more of the Team plan's 60 hosted jobs than a gate leaves them (the gate's containers parts take up to 24,
+  # acceptance-launches.yml), and hold the pull requests' own legs, genuine and ci-gate behind them.
   # They run on the pool, as ruling-2257-main-on-pool allows, once the pool's image matches GitHub's runners and both
   # run Docker on the containerd store (tooling-144); the same steps, groups and limits as acceptance-vscodium.
   acceptance-vscodium-containers:
@@ -541,7 +589,7 @@ jobs:
       (inputs.vscodium || github.event_name == 'schedule' || github.event_name == 'push')
     strategy:
       fail-fast: false
-      max-parallel: 8
+      max-parallel: 16
       matrix:
         part: ${{ fromJSON(needs.vscodium-plan.outputs.containers-parts) }}
     concurrency:
@@ -571,13 +619,21 @@ jobs:
     runs-on: ${{ inputs.runner-arch == 'ARM64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: ${{ matrix.part.minutes }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .node-version
-          cache: pnpm
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
+      # the pinned VSCodium archives, the editor's and the servers', in the run's download cache, cached under a digest of
+      # their pins (tools/vscodium-pins-key.ts): a pin change misses, every other run finds them there and checks their
+      # sha256 as it would a download's. Only these two names: the CLI archives in the same folder are a private
+      # repository's, and a fork's pull request can restore a cache (tools/check-workflow-tokens.ts)
+      - id: vscodium-pins
+        run: node tools/vscodium-pins-key.ts >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .vscode-test/downloads/VSCodium-*
+            .vscode-test/downloads/vscodium-reh-*
+          key: vscodium-archives-${{ runner.os }}-${{ runner.arch }}-${{ steps.vscodium-pins.outputs.key }}
       # the containerd image store, the one Docker 29 uses by default and the image-build rows are written against, and a
       # registry mirror for Docker Hub's images
       - run: tools/docker-containerd-store
@@ -596,7 +652,7 @@ jobs:
       # the pinned OpenSSH client of the ssh-newclient launch (tools/install-openssh), cached under its version and digest;
       # the harness finds it built, and builds it itself when this step did not run
       - if: contains(matrix.part.launches, 'ssh-newclient') || contains(matrix.part.launches, '@ssh')
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/remote-oss
           key: openssh-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/install-openssh') }}
@@ -657,12 +713,8 @@ jobs:
     # 30 minutes keeps its margin.
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .node-version
-          cache: pnpm
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
       # the containerd image store, the one Docker 29 uses by default and the image-build rows are written against, and a
       # registry mirror for Docker Hub's images
@@ -681,9 +733,10 @@ jobs:
         run: pnpm acceptance:clean
 
   # The one check the main ruleset requires (athena, 2026-10-19): it needs every job and runs whatever they did. A job
-  # that failed or was cancelled fails it; a skipped job passes (a docs-only change, a draft, a dispatch's opt-in jobs).
-  # A fork's pull request runs no CI here (every job checks the head's repo), so the gate fails it rather than passing
-  # on skipped jobs. It runs on a GitHub runner (allowed by the user, 2026-10-20): it only reads the needed jobs'
+  # that failed or was cancelled fails it; a skipped job passes (a docs-only change, a dispatch's opt-in jobs). A draft
+  # runs no CI, so its first refusal step fails a draft with its own reason rather than passing on skipped jobs (#3840);
+  # the draft's ready_for_review run at the same head replaces that result. A fork's pull request runs no CI here
+  # (every job checks the head's repo), so the gate fails it rather than passing on skipped jobs. It runs on a GitHub runner (allowed by the user, 2026-10-20): it only reads the needed jobs'
   # results, so it takes no self-hosted runner, and no step of a fork's run reaches one.
   ci-gate:
     name: ci-gate
@@ -712,6 +765,11 @@ jobs:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           echo "changes vscodium-plan checks unit quality slice-1 server host-variants real-server containers-cli vscodium vscodium-containers vscodium-cli pr-launches genuine: $RESULTS"
+      - name: A draft pull request fails the gate
+        if: github.event_name == 'pull_request' && github.event.pull_request.draft
+        run: |
+          echo 'refused: a draft pull request runs no CI. Mark it ready for review: the run that starts is the one that proves this head.' >&2
+          exit 1
       - name: A failed or cancelled job, or a fork's pull request, fails the gate
         if: >-
           contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') ||

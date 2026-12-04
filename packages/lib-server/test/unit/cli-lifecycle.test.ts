@@ -13,6 +13,7 @@ import {
   startCli,
   type StartOutcome,
   stopCli,
+  stopCliScript,
   type TransferDependencies,
 } from '../../src/index.ts';
 import {parametersFor} from './fake-host.ts';
@@ -132,6 +133,35 @@ describe('the CLI on the host (card cli-03b, contracts V7a)', () => {
         },
         notices: [],
       });
+    });
+
+    it('#3333: a CLI the host started inside the session tells the notice with the reason, and one it did not gives none', async () => {
+      const inside = await started(
+        block(
+          'Ok',
+          'cli.port=41234',
+          'cli.pid=77',
+          'cli.log=/l',
+          `cli.connectionToken=${HOST_TOKEN}`,
+          'cli.startDetached=WMI unavailable',
+        ),
+      );
+      const outside = await started(STARTED);
+      deepStrictEqual(
+        [inside.outcome, outside.outcome].map(outcome =>
+          outcome.kind === 'started' ? outcome.notices : outcome.kind,
+        ),
+        [
+          [
+            {
+              kind: 'startedInsideSession',
+              program: 'CLI',
+              reason: 'WMI unavailable',
+            },
+          ],
+          [],
+        ],
+      );
     });
 
     it("athena on #412: the started CLI's connection token is the host's, never the control token", async () => {
@@ -440,6 +470,13 @@ describe("the CLI's stop (card cli-04, themis on #458)", () => {
     const script = scriptRequests(channel)[0];
     return script?.operation === 'runScript' ? script.request.script : '';
   }
+
+  it('ruling-3028-shared-cli: the script the connection server runs at its end is the one the stop runs, for the same process', async () => {
+    deepStrictEqual(
+      stopCliScript(startingChannel([]), baseParameters(), 4242),
+      await stopScript(),
+    );
+  });
 
   it('themis on #458: the stop checks the process is still the CLI, by its first two arguments, before it kills it', async () => {
     const text = await stopScript();

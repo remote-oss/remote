@@ -55,6 +55,7 @@ export interface RowOpenPorts extends Pick<
   | 'opener'
   | 'shutdown'
   | 'logger'
+  | 'platform'
 > {
   window: {serializedFile: ReopenPorts['window']['serializedFile']};
   /** The Docker CLI for a program. */
@@ -124,7 +125,11 @@ export function rowOpenOf(ports: RowOpenPorts): RowOpen {
       return;
     }
     // A relative value has no base here: it names no program, whatever the check said.
-    const executable = executableOf(ports.settings.dockerPath(), undefined);
+    const executable = executableOf(
+      ports.settings.dockerPath(),
+      undefined,
+      ports.platform,
+    );
     if (executable.kind !== 'spawn') {
       logger.info(`${title} found no Docker program`);
       return;
@@ -149,11 +154,12 @@ export function rowOpenOf(ports: RowOpenPorts): RowOpen {
       executable.file,
       configFile,
     );
+    let reloaded = false;
     try {
       if (choice.kind !== 'chosen') {
         return;
       }
-      await reloadIntoContainer(ports, {
+      reloaded = await reloadIntoContainer(ports, {
         title,
         target,
         folder,
@@ -163,6 +169,9 @@ export function rowOpenOf(ports: RowOpenPorts): RowOpen {
       });
     } finally {
       progress.close();
+      if (!reloaded) {
+        await ports.shutdown.releaseHandOver();
+      }
     }
   }
 

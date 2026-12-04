@@ -24,6 +24,7 @@ import {
   startRunRegistry,
   SYSTEM_CLOCK,
 } from './acceptance-registry.ts';
+import {type RunCluster, startRunCluster} from './acceptance-kubernetes.ts';
 import {
   MINIROOTFS,
   prepareRunDistros,
@@ -38,7 +39,6 @@ import {
   prepareRunTemplates,
 } from './acceptance-templates.ts';
 import {spawn} from 'node:child_process';
-import {createHash} from 'node:crypto';
 import {
   appendFileSync,
   existsSync,
@@ -61,6 +61,7 @@ import {
   CLI_ARCHIVES,
   CLI_ARCHIVES_REPOSITORY,
   EARLIER_SERVER_ARCHIVE,
+  pinnedFileOf,
   type RunDownloads,
   startRunDownloads,
   UPDATE_SERVICE_NAME,
@@ -135,8 +136,17 @@ import {
   WINDOW_PORT_RANGE_SETTING,
   windowPortRangeProblem,
   withHarnessBases,
+  pathKeysOf,
+  runEnvironmentOf,
+  UNREACHABLE_GALLERY,
   withRunTokens,
 } from './acceptance-launches.ts';
+import {
+  browsersStartedIn,
+  processListingCommand,
+  withBrowserStandIn,
+  writeBrowserStandIn,
+} from './browser-stand-in.ts';
 import {
   editorArguments,
   editorLogsEnvironment,
@@ -411,6 +421,12 @@ export interface HarnessDependencies {
   startAgent: (socket: string) => Started;
   /** Starts the run's registry for a launch that asks for one; the VSCodium run only. */
   startRegistry: (runId: string) => Promise<RunRegistry>;
+  /** Starts the run's Kubernetes cluster for a launch that asks for one, its pod on the run's dev container image. */
+  startCluster: (
+    runId: string,
+    runFolder: string,
+    image: string | undefined,
+  ) => Promise<RunCluster>;
   /** Imports the run's own WSL distros for a launch that asks for them, on a Windows client only. */
   prepareWslDistros: (
     runId: string,
@@ -521,7 +537,7 @@ export function sshConfigOf(
  * account at the host's own address on the run network, which a route cut makes unreachable or silent); `changedkey` (the
  * harness host whose known-hosts file pins another key, so ssh finds the key changed); `noforward-key` (the harness account
  * with a key whose authorized_keys line carries `no-port-forwarding`); and the aliases of the
- * host's other accounts: `password` (login by password only), `password-retry` (the password-only account that asks again after a wrong password, three prompts, so that ssh's refusal names `password`) and `proxy-ask-terminal` (the same for a login terminal, which answers it) and `proxy-ask` (the password account behind a ProxyCommand that asks on the terminal), `password-ask` (the same account whose host key is
+ * host's other accounts: `password` (login by password only), `password-retry` (the password-only account that asks again after a wrong password, three prompts, so that ssh's refusal names `password`) and `proxy-ask-terminal` (the same for a login terminal, which answers it) and `proxy-ask` (the password account behind a ProxyCommand that asks on the terminal), `held` (the harness account behind a ProxyCommand that never connects, so a connect stays in flight), `password-ask` (the same account whose host key is
  * asked, against its own known-hosts file a test deletes to make the key unknown again), `noforward` (TCP
  * forwarding refused), `nosocket` (stream-local forwarding refused), `noall` (all forwarding refused), `mute` (a login shell that does not answer), `harness-fish` (a login shell that is fish), `readonly` (a server data folder that exists
  * and cannot be written) and `master` and `master-ask` (the password account behind a ControlMaster); and `agentfwd`,
@@ -653,6 +669,11 @@ export function harnessSshConfig(
     ...accountAlias('proxy-ask', 'harness-pw', port, folder, [
       ...PASSWORD_LINES,
       `ProxyCommand setsid bash -c 'printf "Proceed? " >/dev/tty && read answer </dev/tty && exec 3<>/dev/tcp/127.0.0.1/${String(port)} && { cat <&3 & exec cat >&3; }'`,
+    ]),
+    // The harness account behind a ProxyCommand that never connects, so a window on it stays at its resolve until the row ends it.
+    ...accountAlias('held', 'harness', port, folder, [
+      ...keyLines(folder),
+      'ProxyCommand sleep 3600',
     ]),
     'Host password-ask',
     '  HostName 127.0.0.1',
@@ -1258,6 +1279,9 @@ async function prepare(
     return timedStep(name, PREPARE_STEP_MILLISECONDS, work);
   }
   const runId = acceptanceRunId(process.env, process.pid);
+  console.log(
+    `acceptance: the environment names the search path ${pathKeysOf(process.env).join(', ') || '(nothing)'}`,
+  );
   const podman = chosen.some(launch => launch.engine === 'podman');
   if (podman) {
     requirePodman(command);
@@ -1329,6 +1353,9 @@ async function prepare(
       base,
     );
     started.push(baseHost.container);
+    for (const line of baseHost.aptFetchLines) {
+      console.log(`acceptance: host ${base}: ${line}`);
+    }
     baseHosts[base] = baseHost.container;
     const baseConfig = sshConfigOf(runFolder, base);
     writeFileSync(
@@ -1424,6 +1451,10 @@ async function prepare(
     // The editor's command line writes a log session as the editor does: into the run's folder, not the user's.
     const stateBefore = process.env.XDG_STATE_HOME;
     process.env.XDG_STATE_HOME = stateFolderOf(runFolder, 'install');
+    const galleryBefore = Object.keys(UNREACHABLE_GALLERY).map(
+      name => [name, process.env[name]] as const,
+    );
+    Object.assign(process.env, UNREACHABLE_GALLERY);
     try {
       await step(
         `installing the extensions into ${String(installs.length)} folders`,
@@ -1449,6 +1480,13 @@ async function prepare(
       } else {
         process.env.XDG_STATE_HOME = stateBefore;
       }
+      for (const [name, value] of galleryBefore) {
+        if (value === undefined) {
+          Reflect.deleteProperty(process.env, name);
+        } else {
+          process.env[name] = value;
+        }
+      }
     }
   }
   const launches = editor === 'vscodium' ? launchesOf(root) : [];
@@ -1473,6 +1511,14 @@ async function prepare(
     : undefined;
   if (registry !== undefined) {
     stops.push(() => registry.stop());
+  }
+  const cluster = chosen.some(launch => launch.kubernetes === true)
+    ? await step('the Kubernetes cluster', () =>
+        dependencies.startCluster(runId, runFolder, devContainerImage),
+      )
+    : undefined;
+  if (cluster !== undefined) {
+    stops.push(() => cluster.stop());
   }
   const wslDistros = chosen.some(launch => launch.wslDistros === true)
     ? await step('the WSL distributions', () =>
@@ -1768,7 +1814,7 @@ export async function runLaunches(
           withRunTokens(
             withHarnessBases(settingsOfLaunch(launch), bases),
             runFolder,
-            process.env.PATH ?? '',
+            runEnvironmentOf(process.env, {}).PATH ?? '',
           ),
           launch,
         );
@@ -1954,6 +2000,8 @@ export async function runAcceptance(
   const runFolder = mkdtempSync(
     path.join(runFolderBase(), `acceptance-${runId}-`),
   );
+  // No launch may reach the runner's real browser: its PATH starts with the recording one (#3545).
+  writeBrowserStandIn(runFolder);
   const started: string[] = [];
   const stops: Array<() => Promise<void>> = [];
   const startedSeconds = Date.now() / 1000;
@@ -2059,7 +2107,18 @@ export async function runAcceptance(
         knownRedsJudge(root, runFolder, process.env),
       )),
     );
-    exitCode = exitCodes.find(code => code !== 0) ?? 0;
+    const listing = processListingCommand(process.platform);
+    const browsers = browsersStartedIn(
+      dependencies.command(listing.program, listing.programArguments).stdout,
+      Date.now() / 1000 - startedSeconds,
+    );
+    if (browsers.length > 0) {
+      console.error(
+        `acceptance: a real browser started during the run, so a link reached it past the recording one: ${browsers.join(', ')}`,
+      );
+    }
+    exitCode =
+      exitCodes.find(code => code !== 0) ?? (browsers.length > 0 ? 1 : 0);
   } catch (error) {
     console.error(`acceptance: ${failureText(error)}`);
     exitCode = 1;
@@ -2165,7 +2224,11 @@ export function acceptanceConfiguration(
     launchArgs: editorArguments(runFolder),
     env: {
       ...environment,
-      ...editorLogsEnvironment(stateFolderOf(runFolder, 'runner'), undefined),
+      ...editorLogsEnvironment(
+        stateFolderOf(runFolder, 'runner'),
+        undefined,
+        userDataFolderOf(runFolder),
+      ),
       HARNESS_USER_DATA: userDataFolderOf(runFolder),
     },
     mocha: {ui: 'bdd', timeout: 60_000},
@@ -2183,8 +2246,8 @@ export function vscodiumConfiguration(
   const files = launchFiles(runFolder, launch.label);
   const acceptance = path.join(root, 'tests', 'acceptance');
   const runner = path.join(acceptance, launch.runner);
-  const launchEnvironment = withRunTokens(
-    launch.environment,
+  const launchEnvironment = withBrowserStandIn(
+    withRunTokens(launch.environment, runFolder, environment.PATH ?? ''),
     runFolder,
     environment.PATH ?? '',
   );
@@ -2193,6 +2256,7 @@ export function vscodiumConfiguration(
     ...editorLogsEnvironment(
       stateFolderOf(runFolder, launch.label),
       launchEnvironment,
+      userDataFolderOf(runFolder, launch),
     ),
     REMOTE_OSS_ACCEPTANCE_LOG: files.logFile,
     REMOTE_OSS_ACCEPTANCE_WINDOWS: path.join(
@@ -2362,9 +2426,10 @@ async function vscodeExecutable(version: string): Promise<string> {
   );
 }
 
-/** What the VSCodium download needs from outside: the network and the unpacking. */
+/** What the VSCodium download needs from outside: the network, the archive's write and the unpacking. */
 export interface VscodiumTransfer {
   download: (url: string) => Promise<Uint8Array>;
+  writeFile: (file: string, bytes: Uint8Array) => void;
   unpack: (archive: Uint8Array, folder: string) => void;
 }
 
@@ -2394,8 +2459,10 @@ export function vscodiumCliOf(
 
 /**
  * The VSCodium executable of the pinned release under `<root>/.vscode-test`, in a folder of the release and the
- * client's platform, so a build of another architecture is never taken for it. A missing build is downloaded, checked
- * against the release's sha256 and unpacked; one already there is used as it is.
+ * client's platform, so a build of another architecture is never taken for it. A missing build is unpacked from its
+ * release asset in the run's download cache, `<root>/.vscode-test/downloads`, which CI restores by the pins: an asset
+ * there with the release's sha256 is taken as it is, any other is downloaded, checked and written there first. A build
+ * already unpacked is used as it is.
  */
 export async function vscodiumExecutableOf(
   root: string,
@@ -2422,11 +2489,14 @@ export async function vscodiumExecutableOf(
   if (expected === undefined) {
     throw new Error(`no VSCodium build is pinned for ${key}`);
   }
-  const archive = await transfer.download(releaseAssetUrlOf(build.asset));
-  if (createHash('sha256').update(archive).digest('hex') !== expected) {
-    throw new Error('the VSCodium download does not match its checksum');
-  }
-  transfer.unpack(archive, folder);
+  const archive = await pinnedFileOf(
+    path.join(root, '.vscode-test', 'downloads', build.asset),
+    releaseAssetUrlOf(build.asset),
+    expected,
+    transfer,
+    'the VSCodium download does not match its checksum',
+  );
+  transfer.unpack(readFileSync(archive), folder);
   return executable;
 }
 
@@ -2468,11 +2538,10 @@ export async function runWithRetry(
 
 /**
  * The pauses, in milliseconds, before each retry of a download that failed: four tries in all, the pauses growing, so
- * that a burst of the release network's errors (504s that last a minute) passes before the last try.
+ * that a burst of the release network's errors (504s that last a minute) passes before the third try, and the last
+ * waits three minutes, as long as github.com has been seen refusing a runner (connect timeouts, 403s: #3197).
  */
-export const DOWNLOAD_PAUSES_MILLISECONDS: readonly number[] = [
-  5000, 15_000, 45_000,
-];
+const DOWNLOAD_PAUSES_MILLISECONDS: readonly number[] = [5000, 15_000, 180_000];
 
 /**
  * The text of a failure for the harness's line: an Error's message; when that is empty, its cause's text; when it
@@ -2694,7 +2763,7 @@ export function runTestCli(
       path.join(root, 'tests', 'acceptance', 'vscode-test.mjs'),
       ...(label === undefined ? [] : ['--label', label]),
     ],
-    {cwd: root, env: {...process.env, ...variables}},
+    {cwd: root, env: runEnvironmentOf(process.env, variables)},
     undefined,
     launchLimits(variables.HARNESS_RUN_FOLDER, runCommand),
   );
@@ -2983,12 +3052,14 @@ export function retriedGhcrLayer(
     );
 }
 
-/** Downloads `url` into memory through `fetcher`, with retries. */
+/** Downloads `url` into memory through `fetcher`, with retries, and reports the download on its first try. */
 export async function downloadWithRetry(
   url: string,
   fetcher: typeof fetch = fetch,
   pause: Sleeper = delay,
+  report: (line: string) => void = console.log.bind(console),
 ): Promise<Uint8Array> {
+  report(`acceptance: downloading ${url}`);
   return withRetries(
     async () => {
       const response = await answerOf(fetcher, url);
@@ -2998,7 +3069,7 @@ export async function downloadWithRetry(
       return new Uint8Array(await response.arrayBuffer());
     },
     pause,
-    console.log.bind(console),
+    report,
   );
 }
 
@@ -3108,7 +3179,11 @@ if (isMainModule(import.meta.url)) {
           REPOSITORY_ROOT,
           process.platform,
           process.arch,
-          {download: downloadWithRetry, unpack: unpackArchive},
+          {
+            download: downloadWithRetry,
+            writeFile: writeFileSync,
+            unpack: unpackArchive,
+          },
         ),
         cliEditor: cliSourceEditorOf.bind(undefined, runCommand),
         runTests: runTestCli,
@@ -3139,6 +3214,19 @@ if (isMainModule(import.meta.url)) {
           ),
         startRegistry: runId =>
           startRunRegistry(runCommand, SYSTEM_CLOCK, runId),
+        startCluster: (runId, runFolder, image) =>
+          startRunCluster(runCommand, downloadWithRetry, {
+            runId,
+            runFolder,
+            cacheFolder: path.join(
+              REPOSITORY_ROOT,
+              '.vscode-test',
+              'downloads',
+              'kubernetes',
+            ),
+            image,
+            machine: `${process.platform}-${process.arch}`,
+          }),
         prepareTemplates: (root, runFolder, address, devContainerImage) =>
           prepareRunTemplates(
             runCommand,
@@ -3177,7 +3265,7 @@ if (isMainModule(import.meta.url)) {
             {
               runFolder: variables.HARNESS_RUN_FOLDER,
               executable: editorExecutableOf(variables, launch),
-              environment: {...process.env, ...variables},
+              environment: runEnvironmentOf(process.env, variables),
             },
             launch,
             {

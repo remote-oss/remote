@@ -181,6 +181,12 @@ export function overrideOf(host: SettingHost): OverrideValue | undefined {
     : undefined;
 }
 
+/** The user's own value of `remote.SSH.serverDownloadRedirectHosts`: the one the editor holds for the user, whatever it is. */
+export function redirectHostsOf(host: SettingHost): unknown {
+  return host.inspectSetting(settings.serverDownloadRedirectHosts.id)
+    .globalValue;
+}
+
 /** Whether a connect runs in terminal mode: each window its own `ssh`, when the shared connection is not in effect. */
 export function terminalModeOf(host: SettingHost): boolean {
   return !effectiveUseLocalServer(tunnelSettingsOf(host));

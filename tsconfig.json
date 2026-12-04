@@ -17,6 +17,18 @@
       "path": "packages/lib-standdown/tsconfig.test.json"
     },
     {
+      "path": "packages/lib-state"
+    },
+    {
+      "path": "packages/lib-state/tsconfig.test.json"
+    },
+    {
+      "path": "packages/lib-tunnels"
+    },
+    {
+      "path": "packages/lib-tunnels/tsconfig.test.json"
+    },
+    {
       "path": "packages/remote-containers"
     },
     {
@@ -75,6 +87,24 @@
     },
     {
       "path": "packages/lib-log/tsconfig.test.json"
+    },
+    {
+      "path": "packages/tunnel-agent"
+    },
+    {
+      "path": "packages/tunnel-agent/tsconfig.test.json"
+    },
+    {
+      "path": "packages/tunnel-proxy"
+    },
+    {
+      "path": "packages/tunnel-proxy/tsconfig.test.json"
+    },
+    {
+      "path": "packages/tunnel-relay"
+    },
+    {
+      "path": "packages/tunnel-relay/tsconfig.test.json"
     },
     {
       "path": "packages/lib-product"
@@ -197,6 +227,12 @@
       "path": "tests/acceptance/windows-host"
     },
     {
+      "path": "tests/acceptance/containers-wsl"
+    },
+    {
+      "path": "tests/acceptance/containers-desktop"
+    },
+    {
       "path": "tests/acceptance/explorer-alone"
     },
     {
@@ -285,6 +321,9 @@
     },
     {
       "path": "tests/acceptance/containers-ssh-noclient"
+    },
+    {
+      "path": "tests/acceptance/containers-k8s"
     },
     {
       "path": "tests/acceptance/containers-index"

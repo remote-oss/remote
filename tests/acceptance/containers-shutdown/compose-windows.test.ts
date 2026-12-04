@@ -1,14 +1,36 @@
 import {deepStrictEqual} from 'node:assert';
 import {mkdirSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
-import {closeWindow, reopenInContainer, variable} from '../windows/harness.ts';
-import {openFolderWindow} from '../windows/folder-windows.ts';
-import {dialogOf, statusItem} from '../windows/renderer.ts';
 import {
+  closeWindow,
+  listedPagesNow,
+  rememberNewPage,
+  reopenInContainer,
+  variable,
+  waitFor,
+  windowNames,
+  windowState,
+} from '../windows/harness.ts';
+import {openFolderWindow} from '../windows/folder-windows.ts';
+import {
+  dialogOf,
+  dialogsOfPages,
+  notifications,
+  pressEscape,
+  quickPickOf,
+  rememberPage,
+  statusItem,
+} from '../windows/renderer.ts';
+import {pickedContainerAmong} from '../windows/attach-support.ts';
+import {
+  composeFolder,
+  dockerRun,
+  openedCompose,
   removeComposeContainers,
   serviceContainerOf,
 } from '../windows/compose-support.ts';
 import {
+  closeOtherWindows,
   COMPOSE_STOP_WINDOW,
   eventsSince,
   lifecycleEvents,
@@ -97,6 +119,52 @@ async function stillConnected(name: string): Promise<boolean> {
   );
 }
 
+/** Attaches a new window to the running container `containerId` from the window `local`, and gives its name once it is connected as an attached container. */
+async function attachedTo(containerId: string): Promise<string> {
+  // The attach window is titled `[]` as `local` is, and an earlier file may have left another page of that title: the
+  // attach window's page is the one the editor lists after the pick and did not before it.
+  await rememberPage('local');
+  const pagesBefore = await listedPagesNow();
+  const before = windowNames();
+  const containerName = await dockerRun(
+    'inspect',
+    '--format',
+    '{{.Name}}',
+    containerId,
+  );
+  // A pick the picker lists again under the click does not open a window: the pick is made again, up to three times,
+  // while no new window has come.
+  function opened(): boolean {
+    return windowNames().some(name => !before.includes(name));
+  }
+  for (let attempt = 1; attempt <= 3 && !opened(); attempt += 1) {
+    await pickedContainerAmong(containerName);
+    await waitFor(
+      'the attach window to open',
+      () => Promise.resolve(opened()),
+      attempt === 3 ? 240_000 : 60_000,
+    ).catch(async (caught: unknown) => {
+      if (attempt < 3) {
+        await pressEscape('local').catch(() => undefined);
+        return;
+      }
+      throw new Error(
+        `${caught instanceof Error ? caught.message : String(caught)}; the dialog of local: ${JSON.stringify(await dialogOf('local').catch(() => 'unreadable'))}; its pick: ${JSON.stringify(await quickPickOf('local').catch(() => 'unreadable'))}; its notifications: ${JSON.stringify(await notifications('local').catch(() => 'unreadable'))}; the windows: ${windowNames().join(', ')}`,
+        {cause: caught},
+      );
+    });
+  }
+  const attached = windowNames().find(name => !before.includes(name)) ?? '';
+  await rememberNewPage(attached, pagesBefore);
+  await waitFor(
+    'the attach window to connect as an attached container',
+    async () =>
+      (await windowState(attached)).remoteName === 'attached-container',
+    240_000,
+  );
+  return attached;
+}
+
 /** What two windows of one project show after they close in an order. */
 interface TwoWindows {
   /** After the first close, per service: the outcome of its container over the watch. */
@@ -165,6 +233,9 @@ function outcomeAt(outcomes: readonly Outcome[], index: number): Outcome {
 describe('what closing one of two windows of a Compose project does (card containers-144)', function () {
   this.timeout(900_000);
 
+  // An earlier file's row may leave a window of its own, whose page is titled `[]` beside `local`'s (card #3741).
+  before(closeOtherWindows);
+
   afterEach(async () => {
     await removeComposeContainers();
   });
@@ -222,6 +293,53 @@ describe('what closing one of two windows of a Compose project does (card contai
       },
     );
   }
+
+  /**
+   * A dev container window of a Compose project with services `app` (its own) and `db`, and an attach window on the
+   * container of `attachedService`: closing the dev container window kills the other service's container 11 to 17 s
+   * later, and the attached container stays running and its window connected without a dialog.
+   */
+  async function attachedClose(
+    project: string,
+    attachedService: 'app' | 'db',
+  ): Promise<void> {
+    const opened = await openedCompose(
+      composeFolder({name: project, place: 'devcontainer'}),
+    );
+    const primary = opened.containerId;
+    const database = await serviceContainerOf(opened.project, 'db');
+    const attachedContainer = attachedService === 'app' ? primary : database;
+    const otherContainer = attachedService === 'app' ? database : primary;
+    const attached = await attachedTo(attachedContainer);
+    await closeWindow(opened.name);
+    const began = Date.now();
+    const [other, kept] = await Promise.all([
+      watched(otherContainer, STOP_SECONDS, began),
+      watched(attachedContainer, STOP_SECONDS, began),
+    ]);
+    // The attach window is told by its agent (its page cannot be told from `local`'s by title), and the dialog the reference shows it, read on every page, must not be up.
+    const attachedRemote = (await windowState(attached)).remoteName;
+    const dialogs = await dialogsOfPages();
+    const connected =
+      attachedRemote === 'attached-container' &&
+      !dialogs.some(text => text.includes('Cannot reconnect'));
+    await closeWindow(attached);
+    deepStrictEqual(
+      {
+        otherKilled: stoppedWithin(other, 137, COMPOSE_STOP_WINDOW),
+        attachedStayedUp: stayedRunning(kept),
+        attachWindowConnected: connected,
+      },
+      {otherKilled: true, attachedStayedUp: true, attachWindowConnected: true},
+      JSON.stringify([attachedRemote, dialogs]),
+    );
+  }
+
+  it('F-0417 AC-15 (c144-attach-other): an attach window on db keeps db up and connected, and the close of the dev container window kills app 11 to 17 seconds later', async () =>
+    attachedClose('c144-attach-other', 'db'));
+
+  it('F-0417 AC-15 (c144-attach-primary): an attach window on the primary app keeps it up and connected, and the close of the dev container window kills db 11 to 17 seconds later', async () =>
+    attachedClose('c144-attach-primary', 'app'));
 
   it('F-0417 AC-38 (c144-two-first-first): closing the first window stops nothing for 40 seconds and leaves the second window connected, and the last close kills every container 11 to 17 seconds later', () =>
     quietThenKilled('first'));

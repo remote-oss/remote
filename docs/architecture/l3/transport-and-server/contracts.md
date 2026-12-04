@@ -346,13 +346,17 @@ Rules:
 
 Rulings of 2026-10-08 for S9 and S10 (the process side):
 - Secrets never touch the registry file: lib-helper's record carries only endpoint, nonce, process id and the SOCKS
-  port; the shared record of F-2102 (remote port, OS, architecture, temp folder, connection token) lives in the
+  port; the shared record of F-2102 (remote port, OS, architecture, temp folder, connection token, and `dataFolder`:
+  the data folder the held server was installed in, where a later window's `heldServer` check and legacy clean-up
+  run; a record without it is stale, ruling-2995-takeup-cleanup) lives in the
   helper's memory, set once after the connection completes, and reaches a later lease through a `sharedRecord`
   request after its hello. The `sharedRecord` reply also carries `detectedPlatform` (`windows`, `posix`, or null when
   the platform was known or not yet found), which a window whose platform is unknown uses to build its channel; a
   missing field reads as null (#1835, part 2b), and the `ssh`'s process id when the helper has one. This satisfies "written only after the connection completes".
 - Helper messages are plain data over lib-helper's channel: requests `connect` (owner only), `sharedRecord`,
-  `setSharedRecord`, `answer {promptId, text}`, `kill`, `checkSession` (a window that lost its transport, at its first reconnection attempt: one probe of the shared session with a 3 s deadline (a SOCKS connect through the helper's dynamic forward to the host's loopback port 22: within the deadline, any data after the connect request, or ssh closing the socket after it, means alive, since ssh gives its SOCKS reply only once the host has answered the channel open and closes the socket when the host refuses it, which a runner showed for OpenSSH 9.6 with the host paused; silence means not alive; any port works, since a refused connect is the host sshd's channel-open failure, which only a live session carries back; on the host the probe is one short connection from its own sshd to 127.0.0.1:22 per reconnection, closed as soon as the host answers, which the host's sshd log shows as a pre-authentication connection when sshd listens there); `alive` when it answers, otherwise the helper ends the session, which ends ssh by S3's group rule, sends `transportLost` to every lease and replies `ended`; with no live session `ended` at once; concurrent checks share one probe; F-2505 AC-25, ruling-2751-session-check); events `prompt {promptId, surface, text}`, `promptClosed`,
+  `setSharedRecord {record, replacing?}` (`replacing`: the control token of the `sharedCli` the window found, or null
+  for none; absent from an earlier window, whose record is taken as it comes; the helper answers `accepted`, or
+  `sharedCliKept {sharedCli}` when it keeps another program, ruling-3305-shared-cli-cas), `answer {promptId, text}`, `kill`, `checkSession` (a window that lost its transport, at its first reconnection attempt: one probe of the shared session with a 3 s deadline (a SOCKS connect through the helper's dynamic forward to the host's loopback port 22: within the deadline, any data after the connect request, or ssh closing the socket after it, means alive, since ssh gives its SOCKS reply only once the host has answered the channel open and closes the socket when the host refuses it, which a runner showed for OpenSSH 9.6 with the host paused; silence means not alive; any port works, since a refused connect is the host sshd's channel-open failure, which only a live session carries back; on the host the probe is one short connection from its own sshd to 127.0.0.1:22 per reconnection, closed as soon as the host answers, which the host's sshd log shows as a pre-authentication connection when sshd listens there); `alive` when it answers, otherwise the helper ends the session, which ends ssh by S3's group rule, sends `transportLost` to every lease and replies `ended`; with no live session `ended` at once; concurrent checks share one probe; F-2505 AC-25, ruling-2751-session-check); events `prompt {promptId, surface, text}`, `promptClosed`,
   `ownerChanged`, `connected {socksPort, sshProcessId?}` (`sshProcessId`: the process id of the helper's `ssh`; absent from an earlier helper), `loginFailed {kind, reason?, hints, exitStatus?, detail?}` (`exitStatus`: ssh's exit status, `null` when it ended on a signal, absent from an earlier helper; connect-64; `detail`: the helper's own log line for a login shell that timed out or ended early, which the window logs with the failure (F-2704 AC-25); absent from an earlier helper and from any other failure; it is one of two fixed sentences with a number in them, so nothing of the host's output or of the user's secrets is in it),
   `spawnFailed {cause, detail}` (the `ssh` program could not be started: `clientVanished` or `spawnFailed`),
   `transportLost`, `waitingForOtherWindow`, and `sshLines {lines}` (ssh's error-stream lines, in order: batches of at most
@@ -388,7 +392,7 @@ wait for the run of F-2102 Q1 (D-60).
 
 | Operation | Inputs | Output | Failures |
 |---|---|---|---|
-| `acquire` | host string, target, cancellation (the lease number is the window's identity; ruled 2026-10-08, #175) | a lease: SOCKS port, the shared record (remote port, OS, architecture, temp folder, connection token) when one exists, and S10 over this connection | S2 and S3 failures (`spawnFailed` with its cause when `ssh` could not start); `cancelled`; login failed (kind and reason from S5); `timeout` by the policy's login bound, which pauses while a prompt is open |
+| `acquire` | host string, target, cancellation (the lease number is the window's identity; ruled 2026-10-08, #175) | a lease: SOCKS port, the shared record (remote port, OS, architecture, temp folder, connection token; the held server's data folder; and the `sharedCli` part, the command-line program the connection's windows share, with its control port, its control and connection tokens and its stop script, which the connection server runs when it ends, ruling-3028-shared-cli) when one exists, and S10 over this connection | S2 and S3 failures (`spawnFailed` with its cause when `ssh` could not start); `cancelled`; login failed (kind and reason from S5); `timeout` by the policy's login bound, which pauses while a prompt is open |
 | `answer` / `refuse` | lease, prompt id, the text (answer only) | whether the question was still open; a refusal closes it unanswered (the program exits 1, `ssh` cancels the prompt) and the helper refuses the run's later questions itself (card ssh-10, 2026-10-09) | none |
 | `release` | lease | none | none |
 | `kill` | host string | done, silently, also when nothing runs (F-2102 BR-7) | none |
@@ -403,6 +407,12 @@ Rules:
   Kill all use it.
 - The environment the helper hands to `ssh` is the editor's environment it was started with minus the helper's own parameter variable (`REMOTE_OSS_HELPER_PARAMETERS`: the nonce and the request); the askpass variables S3 sets are added on top (ruled 2026-10-09, #187 review).
 - The record is written only after the connection completes.
+- **The shared program's part is a compare-and-set** (ruling-3305-shared-cli-cas, #3305). A record that names a
+  program is taken only when the program the helper keeps is the one the window found (`replacing`), or when it keeps
+  none. Otherwise the helper keeps its record and answers `sharedCliKept` with its program. The window then takes up
+  that program before its first serve and stops its own, or, when the take-up fails, keeps its own and stops it at its
+  release. It offers once and doesn't try again. A record that names no program keeps the program the helper has. An
+  earlier helper reads no `replacing` and answers `accepted`, which the window reads as stored, as before.
 - **A login wait that times out kills its attempt** (athena on #1221, F-2704 7.E1, AC-32): the window that owns the login sends `kill` at once, before the timeout reaches the dialog, so the probe and the install never run for it. A window waiting on another window's attempt sends nothing; the owner's kill ends the attempt for both. Retry starts a new one.
 - `acquire` is not used when `remote.SSH.useLocalServer` is off or socket mode is on (F-2102 BR-10, F-2410).
   The interim that failed such a connect at validate (ruled on #299; card connect-15) ended with T5 (#381): the
@@ -920,9 +930,14 @@ host through core's API. `spawn`'s environment is its own parameter, never in th
 | `kill` | H1, data folder | done; the caller then drops S9's record | the channel failure (B shows STR:S076) |
 | `uninstall` | H1, data folder | done, silently | the channel failure |
 | `cleanup` | H1, data folder | done | none raised |
+| `heldServer` | H1, data folder, commit | `alive` with the port its log last named, or `notAlive` with the reason | none raised: every failure is `notAlive` |
 
 Rules:
 - `kill` stops this data folder's server process tree and removes `bin/` (F-2411).
+- `heldServer` reads, for a window that takes up a running connection server's server, whether the process this data
+  folder's commit recorded still runs and the port its log last named (facts `server.alive`, `server.port`). It
+  starts nothing, takes no lock and changes nothing, and only the take-up uses it, with the data folder of S9's
+  record, never the setting's (ruling-2995-held-server).
 - `uninstall` deletes exactly `<home>/<serverDataFolderName>` (F-2412).
 - `cleanup` follows the record's policy: `keepNewest(5)` for SSH on every resolve (F-2413 BR-9 as revised). It
   deletes an older install only when its F-2408 lock can be taken, always keeps the current one, follows

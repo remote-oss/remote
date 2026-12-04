@@ -149,6 +149,7 @@ function contextSetOn(
 
 function portsOf(scene: Scene): DetailsViewPorts {
   return {
+    platform: 'linux',
     editor: {
       commandIds: () => Promise.resolve(scene.commands),
       setContext: (key, value) => contextSetOn(scene, key, value),
@@ -317,6 +318,66 @@ describe('the Details view (card containers-33)', () => {
           'Bind mount',
         ],
       ],
+    );
+  });
+
+  /** A pod window's connection, whose engine is a kubectl that records what it's asked to run. */
+  function podConnectionOf(scene: Scene): {
+    held: HeldConnection;
+    kubectlRuns: string[][];
+  } {
+    const kubectlRuns: string[][] = [];
+    return {
+      held: {
+        ...connectionOf(scene),
+        engine: {
+          // eslint-disable-next-line id-length -- the port's method is named run
+          run: argv => {
+            kubectlRuns.push([...argv]);
+            return Promise.resolve({
+              kind: 'ran',
+              status: 1,
+              stdout: '',
+              stderr: '',
+            });
+          },
+          spawn: (argv, options) => scene.docker.spawn(argv, options),
+        },
+        podWindow: true,
+      },
+      kubectlRuns,
+    };
+  }
+
+  it('#3776, F-0903 AC-37: a pod window has no Details section: the key stays false, also after a Refresh, and nothing is read', async () => {
+    const scene = sceneOf();
+    const {held, kubectlRuns} = podConnectionOf(scene);
+    scene.held = held;
+    const {view, provider} = await shown(scene);
+    await view.refresh();
+    deepStrictEqual(
+      [scene.contexts, kubectlRuns, scene.runs, await labelsOf(provider)],
+      [
+        [
+          [SHOW_KEY, false],
+          [SHOW_KEY, false],
+        ],
+        [],
+        [],
+        [],
+      ],
+    );
+  });
+
+  it('#3776, F-0903 AC-37: in a pod window Show Details of a listed container reads it through the local engine, as in an unconnected window, never through kubectl', async () => {
+    const scene = sceneOf();
+    const {held, kubectlRuns} = podConnectionOf(scene);
+    scene.held = held;
+    const {view, provider} = await shown(scene);
+    await view.showContainer(OTHER, 'My App');
+    deepStrictEqual(
+      [kubectlRuns, scene.runs, (await labelsOf(provider)).slice(0, 1)],
+      [[], [['inspect', '--type', 'container', OTHER]], ['Attributes']],
     );
   });
 

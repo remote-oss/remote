@@ -112,7 +112,7 @@ import {
   registerContainerResolver,
   RESOLVER_EDITOR_OPTIONS,
 } from './connect/register-connector.ts';
-import {runServerSteps} from './connect/server-steps.ts';
+import {redirectHostsOf, runServerSteps} from './connect/server-steps.ts';
 import {folderDialogOptions} from './open/folder-dialog.ts';
 import {reopenOriginHandlersOf} from './open/reopen-origin.ts';
 import {
@@ -167,6 +167,7 @@ import {containerCliHost} from './cli/container-cli-host.ts';
 import {harnessRelayKindsOf} from './relays/echo-relay.ts';
 import {startRelayHost} from './relays/relay-host.ts';
 import {ownText} from './surfaces/own-strings.ts';
+import {modalArguments} from './surfaces/modal-arguments.ts';
 import {cloneText} from './volumes/clone-strings.ts';
 import {linkRequestOf} from './volumes/clone-link.ts';
 import type {ClonePromptSurface} from './volumes/git-prompts.ts';
@@ -226,7 +227,14 @@ import {cloneableRemoteOf} from './open/git-remote.ts';
 
 import {containerLifecycleOf} from './lifecycle/container-lifecycle.ts';
 import {createAttemptLog, writeAttemptLog} from './connect/attempt-log.ts';
-import {openPendingEdit, storePendingEdit} from './open/pending-edit.ts';
+import {
+  isPendingEdit,
+  openPendingEdit,
+  PENDING_EDITS_KEY,
+  storePendingEdit,
+} from './open/pending-edit.ts';
+import {isIntentValue, REBUILD_INTENTS_KEY} from './open/rebuild-intent.ts';
+import {handoffKindOf} from './state/handoffs.ts';
 import {rebuildContainer} from './open/rebuild.ts';
 import {storePausedRetry} from './state/paused-retry.ts';
 import {
@@ -240,8 +248,11 @@ import {
   SHUTDOWN_CLIENT_WAITS,
   shutdownHelperRequest,
 } from './shutdown/helper-request.ts';
+import {helperLogFileOf} from './shutdown/helper-log.ts';
+import {handOverChosen} from './open/reload.ts';
 import {createWindowLease} from './shutdown/window-lease.ts';
 import {forwarderOf, type TunnelHost} from './ports/forwarder.ts';
+import {admitsWindow, type WindowManifest} from './open/command-window.ts';
 import {reopenHandlersOf} from './open/reopen.ts';
 import type {ReopenPorts} from './open/reopen-ports.ts';
 import {
@@ -303,10 +314,12 @@ const SETUP_TEXT_TEMPLATES = {
 };
 
 /** What the editor tells about the extension, as far as activation reads it. */
-interface Manifest {
+interface Manifest extends WindowManifest {
   displayName: string;
   version: string;
-  contributes?: {commands?: Array<{command: string; title: string}>};
+  contributes?: WindowManifest['contributes'] & {
+    commands?: Array<{command: string; title: string}>;
+  };
 }
 
 /** The folders the window has open, by scheme, path on this machine and path in the folder's own file system. */
@@ -431,8 +444,7 @@ function attachWarningPortsOf(memento: vscode.Memento): AttachWarningPorts {
     global: memento,
     show: (message, detail, buttons) =>
       vscode.window.showWarningMessage(
-        message,
-        {modal: true, detail},
+        ...modalArguments(message, detail),
         ...buttons,
       ),
     openExternal: address => vscode.env.openExternal(vscode.Uri.parse(address)),
@@ -460,13 +472,11 @@ async function modalShown(
   const chosen =
     severity === 'error'
       ? await vscode.window.showErrorMessage(
-          message,
-          {modal: true, detail},
+          ...modalArguments(message, detail),
           ...items,
         )
       : await vscode.window.showInformationMessage(
-          message,
-          {modal: true, detail},
+          ...modalArguments(message, detail),
           ...items,
         );
   return chosen?.title;
@@ -738,8 +748,12 @@ function engineSources(): EngineSources {
 /** What the window's engine is made from: the Docker program the settings name, the folders and their trust. */
 function windowEnginePortsOf(preflight: {
   engineFor(file: string): EngineHost;
-}): Pick<TargetsViewPorts, 'dockerPath' | 'folders' | 'engineFor' | 'trusted'> {
+}): Pick<
+  TargetsViewPorts,
+  'dockerPath' | 'folders' | 'engineFor' | 'trusted' | 'platform'
+> {
   return {
+    platform: process.platform,
     dockerPath: () =>
       vscode.workspace.getConfiguration().get(settings.dockerPath.id),
     trusted: () => vscode.workspace.isTrusted,
@@ -828,7 +842,15 @@ export async function activate(
     lastResolve: () => 'none',
   };
   /** Tells the shutdown helper that this window leaves its container; the connector gives it once it exists. */
-  const windowShutdown = {leave: (): Promise<void> => Promise.resolve()};
+  const windowShutdown: {
+    leave(): Promise<void>;
+    handOver(payload: string): Promise<void>;
+    releaseHandOver(): Promise<void>;
+  } = {
+    leave: () => Promise.resolve(),
+    handOver: () => Promise.resolve(),
+    releaseHandOver: () => Promise.resolve(),
+  };
   const channelPort = containersChannelPortFor(
     process.env,
     vscode.window,
@@ -846,6 +868,23 @@ export async function activate(
     vscode.FileType,
   );
   const collate = new Intl.Collator(undefined, {sensitivity: 'accent'}).compare;
+  /** What a window leaves for the one that follows its reload: files of the extension's own storage, taken once. */
+  const rebuildHandoffs = handoffKindOf({
+    storageFolder: context.globalStorageUri.fsPath,
+    name: 'rebuild-intent',
+    earlier: context.globalState,
+    earlierKey: REBUILD_INTENTS_KEY,
+    isValue: isIntentValue,
+    now: Date.now,
+  });
+  const pendingEditHandoffs = handoffKindOf({
+    storageFolder: context.globalStorageUri.fsPath,
+    name: 'pending-edit',
+    earlier: context.globalState,
+    earlierKey: PENDING_EDITS_KEY,
+    isValue: isPendingEdit,
+    now: Date.now,
+  });
   /** The extension's store of configurations outside the workspace, which the open commands and the wizard look in. */
   const userDataStore: StoreFiles = {
     folderNames: async folder =>
@@ -934,8 +973,10 @@ export async function activate(
         const learnMore = cloneText('learnMore', translate);
         const gotIt = cloneText('gotIt', translate);
         const answer = await vscode.window.showWarningMessage(
-          cloneText('S075', translate),
-          {modal: true, detail: cloneText('S252', translate)},
+          ...modalArguments(
+            cloneText('S075', translate),
+            cloneText('S252', translate),
+          ),
           learnMore,
           gotIt,
         );
@@ -971,7 +1012,7 @@ export async function activate(
       },
       dialogs: {
         showModalError: message =>
-          vscode.window.showErrorMessage(message, {modal: true}),
+          vscode.window.showErrorMessage(...modalArguments(message, undefined)),
       },
       pick: {
         createQuickPick: () =>
@@ -1189,6 +1230,7 @@ export async function activate(
       }),
     preflight: logger => {
       const dependencies: PreflightDependencies = {
+        platform: process.platform,
         engineFor: file =>
           withEnvironment(nodeEngineHost(file), () =>
             engineEnvironment(engineSources()),
@@ -1199,8 +1241,7 @@ export async function activate(
           showError: (message, detail, items) =>
             Promise.resolve(
               vscode.window.showErrorMessage(
-                message,
-                {modal: true, detail},
+                ...modalArguments(message, detail),
                 ...items,
               ),
             ),
@@ -1294,8 +1335,10 @@ export async function activate(
             ),
           cannotAccess: async repository => {
             await vscode.window.showErrorMessage(
-              cloneText('S052', translate, [repository]),
-              {modal: true},
+              ...modalArguments(
+                cloneText('S052', translate, [repository]),
+                undefined,
+              ),
             );
           },
           currentRepository: () => {
@@ -1392,8 +1435,10 @@ export async function activate(
         if (request.kind === 'refused') {
           served.logger.info(`the link was refused: ${request.text}`);
           await vscode.window.showErrorMessage(
-            cloneText(request.text, translate, [text]),
-            {modal: true},
+            ...modalArguments(
+              cloneText(request.text, translate, [text]),
+              undefined,
+            ),
           );
           return;
         }
@@ -1534,13 +1579,13 @@ export async function activate(
         return rebuildContainer(
           {
             window: {
-              remoteName: () => vscode.env.remoteName,
+              admits: commandId =>
+                admitsWindow(manifest, commandId, vscode.env.remoteName),
               remoteAuthority: () => vscode.env.remoteAuthority,
               reload: () =>
                 vscode.commands.executeCommand('workbench.action.reloadWindow'),
             },
-            intents: context.globalState,
-            now: Date.now,
+            intents: rebuildHandoffs,
             shutdown: {leave: () => windowShutdown.leave()},
             logger: served.logger,
           },
@@ -1600,8 +1645,7 @@ export async function activate(
           showError: (message, detail, items) =>
             Promise.resolve(
               vscode.window.showErrorMessage(
-                message,
-                {modal: true, detail},
+                ...modalArguments(message, detail),
                 ...items,
               ),
             ),
@@ -1612,6 +1656,7 @@ export async function activate(
         served.logger,
       );
       const reopenPorts: ReopenPorts = {
+        platform: process.platform,
         requirements: {
           daemonFigures: (base, cancellation) =>
             daemonFigures(served.preflight, base, cancellation),
@@ -1631,8 +1676,7 @@ export async function activate(
             ),
           confirm: async (message, detail, acceptLabel) =>
             (await vscode.window.showWarningMessage(
-              message,
-              {modal: true, detail},
+              ...modalArguments(message, detail),
               acceptLabel,
             )) === acceptLabel,
           translate,
@@ -1646,6 +1690,8 @@ export async function activate(
         },
         window: {
           remoteName: () => vscode.env.remoteName,
+          admits: commandId =>
+            admitsWindow(manifest, commandId, vscode.env.remoteName),
           folders: windowFolders,
           workspaceFile: () => {
             const file = vscode.workspace.workspaceFile;
@@ -1656,10 +1702,7 @@ export async function activate(
           serializedFile: file => serializedUriOf(vscode.Uri.file(file)),
         },
         informModal: text =>
-          vscode.window.showInformationMessage('', {
-            modal: true,
-            detail: text,
-          }),
+          vscode.window.showInformationMessage(...modalArguments('', text)),
         readWorkspaceFile: async file => {
           try {
             return {kind: 'text', text: await readFile(file, 'utf8')};
@@ -1675,8 +1718,7 @@ export async function activate(
           const proceed = translate('Continue');
           return (
             (await vscode.window.showInformationMessage(
-              '',
-              {modal: true, detail: text},
+              ...modalArguments('', text),
               proceed,
             )) === proceed
           );
@@ -1689,7 +1731,7 @@ export async function activate(
             setupAgain: () => served.setupAgain(),
             commandTitle,
           }),
-        intents: context.globalState,
+        intents: rebuildHandoffs,
         now: Date.now,
         config: {
           files: configFiles,
@@ -1783,8 +1825,7 @@ export async function activate(
           },
           warn: async (message, detail, learnMore, cancel) => {
             const chosen = await vscode.window.showWarningMessage(
-              message,
-              {modal: true, detail},
+              ...modalArguments(message, detail),
               ...(learnMore === undefined ? [] : [{title: learnMore}]),
               {title: cancel, isCloseAffordance: true},
             );
@@ -1800,7 +1841,13 @@ export async function activate(
             vscode.commands.executeCommand(command, ...parameters),
           addressOf: parts => vscode.Uri.from(parts),
         },
-        shutdown: {leave: () => windowShutdown.leave()},
+        shutdown: {
+          leave: () => windowShutdown.leave(),
+          handOver: payload => windowShutdown.handOver(payload),
+          releaseHandOver: () => windowShutdown.releaseHandOver(),
+        },
+        handOverChosen: (folder, configFile) =>
+          handOverChosen(reopenPorts, folder, configFile),
         logger: served.logger,
       };
       const reopenHandler = reopenHandlersOf(reopenPorts);
@@ -1846,8 +1893,7 @@ export async function activate(
         lastResolve: () => resolved.lastResolve(),
         askToOpenFolder: async (detail, button) =>
           (await vscode.window.showInformationMessage(
-            '',
-            {modal: true, detail},
+            ...modalArguments('', detail),
             button,
           )) === button,
         openFolder: () => openFolder(),
@@ -1925,8 +1971,7 @@ export async function activate(
             }),
           showModal: (detail, buttons) =>
             vscode.window.showInformationMessage(
-              '',
-              {modal: true, detail},
+              ...modalArguments('', detail),
               ...buttons,
             ),
           showError: (message, detail, items) =>
@@ -2013,7 +2058,7 @@ export async function activate(
           catalogue: wizardPorts.catalogue,
           quick: {...wizardPorts.options, translate},
           showError: (message, detail) =>
-            vscode.window.showErrorMessage(message, {modal: true, detail}),
+            vscode.window.showErrorMessage(...modalArguments(message, detail)),
           openPreview: (file, root) =>
             vscode.window.showTextDocument(addressIn(root, file), {
               preview: true,
@@ -2048,15 +2093,13 @@ export async function activate(
         currentContext: kubectl.currentContext,
         openPicker: placeholder => k8sPickerOf(placeholder),
         showError: (message, detail, button) =>
-          vscode.window.showErrorMessage(
-            message,
-            {modal: true, detail},
-            {title: button, isCloseAffordance: true},
-          ),
+          vscode.window.showErrorMessage(...modalArguments(message, detail), {
+            title: button,
+            isCloseAffordance: true,
+          }),
         showInformation: (detail, buttons) =>
           vscode.window.showInformationMessage(
-            '',
-            {modal: true, detail},
+            ...modalArguments('', detail),
             ...buttons,
           ),
         revealLog: () => {
@@ -2118,8 +2161,7 @@ export async function activate(
             },
             showModal: (message, buttons) =>
               vscode.window.showInformationMessage(
-                '',
-                {modal: true, detail: message},
+                ...modalArguments('', message),
                 ...buttons,
               ),
             openFolder: () =>
@@ -2165,8 +2207,7 @@ export async function activate(
               openPicker: () => attachPickerOf(translate),
               showModal: (message, detail, button) =>
                 vscode.window.showErrorMessage(
-                  message,
-                  {modal: true, detail},
+                  ...modalArguments(message, detail),
                   {title: button, isCloseAffordance: true},
                 ),
               configFiles: (image, name) =>
@@ -2257,10 +2298,9 @@ export async function activate(
     const {served} = result;
     const logger = served.logger;
     void openPendingEdit({
-      memento: context.globalState,
+      handoffs: pendingEditHandoffs,
       remoteName: () => vscode.env.remoteName,
       folders: windowFolders,
-      now: Date.now,
       open: file =>
         vscode.commands.executeCommand('vscode.open', vscode.Uri.file(file)),
       openLog: file =>
@@ -2306,8 +2346,7 @@ export async function activate(
       {
         showModal: (message, detail, buttons) =>
           vscode.window.showWarningMessage(
-            message,
-            {modal: true, detail},
+            ...modalArguments(message, detail),
             ...buttons,
           ),
       },
@@ -2361,6 +2400,7 @@ export async function activate(
               new AbortController().signal,
             ),
           ),
+        helperLog: helperLogFileOf(context.globalStorageUri.fsPath),
         logger,
       }),
       newConnectionId: randomUUID,
@@ -2412,6 +2452,7 @@ export async function activate(
           typedSourceRecorded(context.globalState, payload, Date.now()),
         clearTyped: payload =>
           clearTypedSource(context.globalState, payload, Date.now()),
+        fileUriText: posixPath => vscode.Uri.file(posixPath).toString(),
         bootstrapBridge: (bootstrap, workspace, environment, engine) => {
           const steps = {
             engine: engine.host,
@@ -2472,8 +2513,7 @@ export async function activate(
             mustSelect: async () => {
               const select = cloneText('selectConfiguration', translate);
               const answer = await vscode.window.showErrorMessage(
-                cloneText('S414', translate),
-                {modal: true},
+                ...modalArguments(cloneText('S414', translate), undefined),
                 {title: select},
                 {
                   title: cloneText('cancel', translate),
@@ -2525,6 +2565,7 @@ export async function activate(
                       {
                         docker: engine,
                         engineFor: nodeEngineHost,
+                        platform: process.platform,
                         composePath: () =>
                           vscode.workspace
                             .getConfiguration()
@@ -2575,6 +2616,7 @@ export async function activate(
           serverDownloadFolder: configuration.get(
             settings.serverDownloadFolder.id,
           ),
+          serverDownloadRedirectHosts: redirectHostsOf(configuration),
           cacheVolume: () =>
             cacheVolumeOf(
               configuration.inspect(settings.cacheVolume.id)?.globalValue,
@@ -2626,7 +2668,8 @@ export async function activate(
           request,
         ),
       editorEnvironment: process.env,
-      intents: context.globalState,
+      intents: rebuildHandoffs,
+      pausedRetries: context.globalState,
       trust: served.trust,
       trustNeeds: {
         translate,
@@ -2634,10 +2677,9 @@ export async function activate(
         setupAgain: () => served.setupAgain(),
       },
       showDeclined: async (message, detail) => {
-        await vscode.window.showInformationMessage(message, {
-          modal: true,
-          detail,
-        });
+        await vscode.window.showInformationMessage(
+          ...modalArguments(message, detail),
+        );
       },
       beginAttempt: () => {
         attemptLog.begin();
@@ -2655,6 +2697,7 @@ export async function activate(
             profile,
             override: serverSettings.serverDownloadBaseUrl,
             downloadFolder: serverSettings.serverDownloadFolder,
+            redirectHosts: serverSettings.serverDownloadRedirectHosts,
             temporaryFolder: os.tmpdir(),
             store: acceptances,
             modal,
@@ -2714,6 +2757,8 @@ export async function activate(
       },
     });
     windowShutdown.leave = () => connector.leaveShutdown();
+    windowShutdown.handOver = payload => connector.handOverShutdown(payload);
+    windowShutdown.releaseHandOver = () => connector.releaseHandOverShutdown();
     // `env.remoteAuthority` belongs to the resolvers proposal: reading it without the grant throws.
     const windowOrigin = served.missing.includes('resolvers')
       ? undefined
@@ -2758,13 +2803,7 @@ export async function activate(
             () => false,
           ),
         keepEdit: (folder, configFile, logFile) =>
-          storePendingEdit(
-            context.globalState,
-            folder,
-            configFile,
-            Date.now(),
-            logFile,
-          ),
+          storePendingEdit(pendingEditHandoffs, folder, configFile, logFile),
         storePausedRetry: containerId =>
           storePausedRetry(context.globalState, containerId, Date.now()),
         rebuildContainer: () =>
@@ -3030,11 +3069,12 @@ export async function activate(
     const rowActionsStop = new AbortController();
     rowActions = rowActionsOf({
       engine: () => engineOfWindow(windowEngine, connector.heldConnection()),
-      program: () => executableOf(windowEngine.dockerPath(), undefined).written,
+      program: () =>
+        executableOf(windowEngine.dockerPath(), undefined, process.platform)
+          .written,
       confirm: async ({message, detail, accept}) =>
         (await vscode.window.showWarningMessage(
-          message,
-          {modal: true, detail},
+          ...modalArguments(message, detail),
           accept,
         )) === accept,
       showError: text => {
@@ -3048,12 +3088,16 @@ export async function activate(
     });
     volumeListing = engineListingOf({
       engine: () => engineOfWindow(windowEngine, connector.heldConnection()),
-      program: () => executableOf(windowEngine.dockerPath(), undefined).written,
+      program: () =>
+        executableOf(windowEngine.dockerPath(), undefined, process.platform)
+          .written,
       cancellation: rowActionsStop.signal,
     });
     cleanUp = cleanUpCommandsOf({
       engine: () => engineOfWindow(windowEngine, connector.heldConnection()),
-      program: () => executableOf(windowEngine.dockerPath(), undefined).written,
+      program: () =>
+        executableOf(windowEngine.dockerPath(), undefined, process.platform)
+          .written,
       pickMany: async (placeholder, items) => {
         const picked = await vscode.window.showQuickPick([...items], {
           canPickMany: true,
@@ -3062,7 +3106,9 @@ export async function activate(
         return picked?.map(item => items.indexOf(item));
       },
       showDone: async detail => {
-        await vscode.window.showInformationMessage('', {modal: true, detail});
+        await vscode.window.showInformationMessage(
+          ...modalArguments('', detail),
+        );
       },
       refresh: async () => {
         await targetsView?.refresh();
@@ -3075,7 +3121,9 @@ export async function activate(
     });
     inspectRow = inspectOf({
       engine: () => engineOfWindow(windowEngine, connector.heldConnection()),
-      program: () => executableOf(windowEngine.dockerPath(), undefined).written,
+      program: () =>
+        executableOf(windowEngine.dockerPath(), undefined, process.platform)
+          .written,
       open: async content => {
         const document = await vscode.workspace.openTextDocument({
           language: 'json',
@@ -3092,22 +3140,24 @@ export async function activate(
     showContainerLog = containerLogOf({
       engine: () => engineOfWindow(windowEngine, connector.heldConnection()),
       engineFile: () => {
-        const executable = executableOf(windowEngine.dockerPath(), undefined);
+        const executable = executableOf(
+          windowEngine.dockerPath(),
+          undefined,
+          process.platform,
+        );
         return executable.kind === 'spawn'
           ? executable.file
           : executable.written;
       },
       createTerminal: options => vscode.window.createTerminal(options),
+      platform: process.platform,
       cancellation: rowActionsStop.signal,
     });
     detailsView = showDetailsWhenRegistered({
+      platform: process.platform,
       mountPerformanceHint: () =>
         mountPerformanceHintApplies({
           platform: process.platform,
-          executeInWSL:
-            vscode.workspace
-              .getConfiguration()
-              .get(settings.executeInWSL.id) === true,
           remoteName: vscode.env.remoteName,
         }),
       editor: {

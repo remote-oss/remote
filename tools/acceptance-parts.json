@@ -162,6 +162,7 @@
     },
     "containers-index-broken": {"index.test.ts": 0.1},
     "containers-index-down": {"index.test.ts": 0.4},
+    "containers-k8s": {"remote-explorer.test.ts": 0.7, "smoke.test.ts": 0.2},
     "containers-killed-23": {"killed.test.ts": 0.5},
     "containers-killed-35": {"killed.test.ts": 0.4},
     "containers-killed-43": {"killed.test.ts": 0.6},
@@ -360,13 +361,16 @@
     "local": 0.1,
     "login-shells": {
       "accounts.test.ts": 1.8,
-      "fish.test.ts": 0.3,
-      "more-shells.test.ts": 4.4,
-      "profile-environment.test.ts": 1.5,
-      "startup-files.test.ts": 1.4,
-      "timeouts.test.ts": 3.3,
+      "fish.test.ts": 0.5,
+      "more-shells.test.ts": 4,
+      "profile-environment.test.ts": 1.7,
+      "startup-files.test.ts": 1,
       "window-modes.test.ts": 1.3,
       "zz-state.test.ts": 0
+    },
+    "login-shells-ubuntu": {
+      "profile-handoff.test.ts": 1,
+      "timeouts.test.ts": 3.1
     },
     "no-proposals": {"commands.test.ts": 0.1},
     "passphrase-input": {
@@ -441,7 +445,7 @@
       "code-cli.test.ts": 0.5,
       "code-files.test.ts": 0.6,
       "connection-logs.test.ts": 0.4,
-      "current-window.test.ts": 2.6,
+      "current-window.test.ts": 3.4,
       "debug-tasks.test.ts": 0.1,
       "download-hints.test.ts": 0.3,
       "download-stalls.test.ts": 1.5,

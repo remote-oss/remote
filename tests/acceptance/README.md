@@ -128,6 +128,8 @@ own executable, which test-cli starts. test-cli runs once per label, in order:
 - `ssh-newclient`: the same as `ssh-core` with `remote.SSH.path` naming the pinned OpenSSH client, which `tools/install-openssh` builds once per runner (OpenSSH 10.6p2, checked against its sha256) and the run passes as HARNESS_SSH_CLIENT; `ssh-newclient/*.test.ts` holds F-2109's rows for keywords newer than the runners' own client, and each runs plain `ssh` through the same path. A run that cannot build the client refuses the launch.
 - `ssh-newclient-pickers`: the same as `ssh-newclient` (the pinned OpenSSH client through `remote.SSH.path`) with the empty script, which makes Remote - SSH show its real quick picks; `ssh-newclient-pickers/*.test.ts` read their items and the focused one through the renderer: the host-key question of a maintenance command in the wording of OpenSSH 10.2 (F-2412 AC-10).
 - `windows-host`: a plain launch with the renderer helpers on a Windows client only, in the platform workflow's Windows job, which starts Windows' OpenSSH Server on 127.0.0.1 with key authentication for the job's account and Windows PowerShell as its shell, and passes its port, user and key as HARNESS_WINHOST_*; the run's ssh_config gets the alias `winhost` for it and `remote.SSH.remotePlatform` names it `windows`; `windows-host/*.test.ts` reaches that host, by plain `ssh` through the run's ssh_config for now and by windows once the product bootstraps a Windows host. A run on another client, or without the server, refuses the launch.
+- `containers-wsl`: the containers launch on a Windows client only, in the platform workflow's Windows job, whose Docker Engine runs in the WSL distro `Ubuntu-24.04`; `containers-wsl/*.test.ts` shows, with `dev.containers.dockerPath` naming a missing program, that a local window without `dev.containers.executeInWSL` gets the dialog of a machine without Docker, and, with `executeInWSL` true, that a Windows folder reopens in its container from `/mnt/<drive>/...` (F-0411 AC-24, AC-25). The parts leave it out; a run names it.
+- `containers-desktop`: the containers launch on a Windows client only, in the platform workflow's Windows job, whose Docker is Docker Desktop with its WSL 2 engine (its `resources\bin` first on the editor's `PATH`, since the image's own `docker.exe` drives Windows containers); `containers-desktop/*.test.ts` reads the container's `HostConfig.Mounts` for what the product asked of the engine (F-0411 AC-15, AC-31, AC-32, AC-33). The parts leave it out; a run names it.
 - `ssh-agents`: a plain launch with the renderer helpers, AI features off, core's four agent-host keys at their defaults and a home of the run's own (`<run>/home-agents`); `ssh-agents/*.test.ts` writes the SSH files of that home and shows Remote - SSH beside core's own SSH agent hosts from outside, F-2008's rows. It may set `remote.SSH.configFile` itself.
 
 - `ssh-askpass`: a plain launch with the renderer helpers, `SSH_ASKPASS` naming the run's own program (`<run>/askpass-bin/answer`, which answers from rules a row writes and records its calls) and the run's `ssh` stand-in first on `PATH`; `ssh-askpass/*.test.ts` opens windows on the password hosts and shows what the extension does with the user's askpass program, F-2309's rows. It may set `remote.SSH.configFile` itself.
@@ -563,8 +565,9 @@ runs once on the default host, in `pnpm test:acceptance:server`.
 
 `pnpm test:acceptance:variants` also runs the login-shell files once per shell (`HARNESS_HOST_SHELL` picks the shell; unset,
 all eight), each in its own mocha run on its own host: `server/login-shell-variant.test.ts` pins the shell the host
-reports, and `server/login-shells.test.ts`, `server/start.test.ts` and `server/shared-session.test.ts` prove that every
-session hands its commands to POSIX `sh` whatever the login shell is.
+reports, `server/login-shells.test.ts`, `server/start.test.ts` and `server/shared-session.test.ts` prove that every
+session hands its commands to POSIX `sh` whatever the login shell is, and `server/startup-runs.test.ts` counts how many
+times each of the shell's startup files runs on a connect, in the default mode and with the platform known.
 
 ### The Ubuntu 26.04 host
 
@@ -575,6 +578,11 @@ not BusyBox's, as on a user's Ubuntu 26.04 machine.
   which the build takes from `host/` (the build context `alpine-host`). It also has GNU `wget` and `curl`
   (`HOST_FETCH`: `gnu-wget`, the default, `curl` or `none`), `iptables`, `xauth`, `procps`, the OpenBSD `nc`, `busybox`
   (not as `/bin/sh`) and `libstdc++6`.
+- **`harness-bash`** has login shell `/bin/bash`. sshd starts it as a login shell that reads `~/.bash_profile` or
+  `~/.profile` on a connect with no command, which the Alpine host's bash doesn't. So the `login-shells` suite runs in
+  two parts: `login-shells-ubuntu` runs `timeouts.test.ts` and `profile-handoff.test.ts`, the rows about what a startup
+  file does to the connect, on this host. `login-shells` runs the rest on Alpine's, with a row that pins its bash
+  reading no startup file on the connect.
 - **What it doesn't have:** the twelve other accounts of the Alpine host (`password`, `readonly`, `i686` and the rest),
   so rows that use them stay Alpine's. Nor does it have BusyBox's `wget`.
 - **Its `start-sshd`** is its own: the Alpine one sets up the thirteen accounts and links BusyBox's `wget`.
@@ -699,6 +707,21 @@ literal `docker`. At its end the run removes its Podman containers (by the run's
 volume made after the run began; `pnpm acceptance:clean` removes the containers and the image of a run on a machine
 with a working Podman, and leaves the volume.
 
+## Kubernetes launch
+
+`containers-k8s` is the `containers` launch with a Kubernetes cluster of the run's own (`kubernetes: true`), for the
+rows of a pod window (F-0501). Before the launches, a run that makes it starts a kind cluster in the run's Docker
+(`tools/acceptance-kubernetes.ts`): kind and kubectl at pinned versions, downloaded into
+`.vscode-test/downloads/kubernetes/` and checked against their sha256, the node image by digest, and the cluster named
+`remote-oss-` and 12 hexadecimal digits of the run id's sha256. The run loads its dev container image into the node and
+applies the pod of `K8S_POD` (`tools/acceptance-launches.ts`): the pod `pod-window` in the namespace `acceptance`,
+which the kubeconfig's context has as its current one, whose one container `main` runs the dev container image doing
+nothing. The launch's editor has `KUBECONFIG` set to `<run>/kubernetes/kubeconfig` and `<run>/kubernetes/bin`, which
+holds the pinned `kubectl`, first on its `PATH`. kind and kubectl are pinned for Linux on x64 and arm64, and a run on
+another machine refuses the launch. The run deletes the cluster at its end; kind labels the cluster's node containers
+with the cluster's name, not the run's label, so `pnpm acceptance:clean` removes the run's nodes by that name, and the
+opening sweep removes another run's nodes older than two hours.
+
 ## Genuine VS Code launch
 
 The `genuine` launch starts VS Code at the recorded version of ADR-0007 as amended (`EDITOR_VERSION`, 1.139.1, downloaded under `.vscode-test/` on
@@ -798,7 +821,7 @@ Besides `harness`, the host image has fifteen users, and the run's `ssh_config` 
 | `readonly` | `harness-ro` | the run's key; its `.vscodium-server-insiders` and `bin` folders exist, are owned by root and cannot be written by the user |
 | `mute` | `harness-mute` | the run's key; the login shell `/usr/local/bin/mute-shell` runs a command given with `-c` and otherwise never answers |
 | `harness-fish` | `harness-fish` | the run's key; its login shell is `/usr/bin/fish` |
-| `harness-bash` | `harness-bash` | the run's key; its login shell is `/bin/bash` |
+| `harness-bash` | `harness-bash` | the run's key; its login shell is `/bin/bash`, on the Alpine host and the Ubuntu 26.04 host |
 | `harness-zsh` | `harness-zsh` | the run's key; its login shell is `/bin/zsh` |
 | `harness-dash` | `harness-dash` | the run's key; its login shell is `/usr/local/bin/sh`, a link to dash |
 | `harness-ksh` | `harness-ksh` | the run's key; its login shell is `/bin/ksh` |

@@ -10,6 +10,7 @@ import {
   isDevContainer,
   localFolderOf,
 } from '../lifecycle/labels.ts';
+import {hostPathOf} from '../host-path.ts';
 import {filled} from '../surfaces/filled.ts';
 import type {Translate} from '../surfaces/engine-dialogs.ts';
 import type {ListedContainer} from './listed-containers.ts';
@@ -78,6 +79,8 @@ export interface TargetsInput {
   /** The time the tree is built, in epoch milliseconds. */
   now: number;
   translate: Translate;
+  /** The platform of the editor's UI, which decides how a folder label's value is split into its name (BR-3). */
+  platform: string;
 }
 
 /**
@@ -106,12 +109,6 @@ const REMOVE_STATES: readonly string[] = ['running', 'exited'];
  * digits as characters (AC-48).
  */
 export const LABEL_COLLATOR = new Intl.Collator('en');
-
-/** The last segment of a folder label's value with its trailing slashes dropped (BR-3 on a Linux UI); the value when nothing is left. */
-export function folderNameOf(value: string): string {
-  const trimmed = value.replace(/\/+$/, '');
-  return trimmed.slice(trimmed.lastIndexOf('/') + 1) || value;
-}
 
 /** The icon of a container's state (§3.3). */
 function iconOf(state: string): RowIcon {
@@ -192,7 +189,7 @@ function folderRowOf(
   openable: boolean,
 ): TargetRow {
   const own = input.window.connection?.containerId === container.id;
-  const label = folderNameOf(workspace);
+  const label = hostPathOf(input.platform).nameOf(workspace);
   const active = own && input.window.folderOpen;
   return {
     id: `${container.id}/folder`,
@@ -219,7 +216,8 @@ function rowOf(container: ListedContainer, input: TargetsInput): TargetRow {
   const devContainer = isDevContainer(labels);
   const own = input.window.connection?.containerId === containerId;
   const folder = devContainerFolderOf(labels);
-  const label = folder === undefined ? image : folderNameOf(folder);
+  const label =
+    folder === undefined ? image : hostPathOf(input.platform).nameOf(folder);
   const status = own ? 'Connected' : stateWordOf(state);
   const clause = own
     ? undefined

@@ -7,6 +7,7 @@
 
 import type {Logger} from 'lib-log';
 import type {HeldConnection} from '../connect/connector.ts';
+import {dockerConnectionOf} from './docker-connection.ts';
 import type {EngineHost} from '../engine/engine-host.ts';
 import {contextKeys, views} from '../identifiers.generated.ts';
 import type {Translate} from '../surfaces/engine-dialogs.ts';
@@ -66,6 +67,8 @@ export interface DetailsViewPorts {
   setTimer(milliseconds: number, callback: () => void): () => void;
   /** Whether the engine runs from a Windows-side Docker CLI, which bridges two systems at a bind mount. */
   mountPerformanceHint(): boolean;
+  /** The platform of the editor's UI, which decides how the title splits a folder label's value. */
+  platform: string;
   translate: Translate;
   logger: Logger;
 }
@@ -159,7 +162,7 @@ export async function showDetails(
     const emptying = refreshAsked;
     refreshAsked = false;
     readingRefresh = emptying;
-    const held = ports.held();
+    const held = dockerConnectionOf(ports.held());
     const choice = chosen;
     const engine = choice === undefined ? held?.engine : ports.engine();
     const containerId = choice?.containerId ?? held?.containerId;
@@ -179,7 +182,12 @@ export async function showDetails(
     const next =
       shown === undefined
         ? undefined
-        : detailsTreeOf(shown, ports.translate, ports.mountPerformanceHint());
+        : detailsTreeOf(
+            shown,
+            ports.translate,
+            ports.mountPerformanceHint(),
+            ports.platform,
+          );
     const showing = held !== undefined || choice !== undefined;
     await editor.setContext(
       contextKeys.remoteContainersShowDetails.id,
@@ -281,7 +289,7 @@ export async function showDetails(
       stopChoiceTimer = undefined;
       chosen = {containerId, label};
       generation += 1;
-      if (ports.held() !== undefined) {
+      if (dockerConnectionOf(ports.held()) !== undefined) {
         stopChoiceTimer = ports.setTimer(CHOICE_MILLISECONDS, () => {
           endChoice();
           readLogged();

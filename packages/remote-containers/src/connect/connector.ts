@@ -93,6 +93,7 @@ import {sourceTypesValid} from '../config/source-types.ts';
 import {type PreflightDependencies, secondCheck} from '../engine/preflight.ts';
 import {execChannelOf, execChannelOver} from '../exec/exec-channel.ts';
 import {
+  hasPostStartStage,
   type BackgroundStage,
   type ContainerLifecycle,
   type ContainerOutcome,
@@ -108,8 +109,12 @@ import {
 import {portAttributeSettings} from '../ports/port-attributes.ts';
 import {devPortOf} from './dev-port.ts';
 import {idLabels} from '../lifecycle/labels.ts';
-import {takeRebuildIntent} from '../open/rebuild-intent.ts';
+import {
+  type RebuildHandoffs,
+  takeRebuildIntent,
+} from '../open/rebuild-intent.ts';
 import {takePausedRetry} from '../state/paused-retry.ts';
+import {REQUEST_MILLISECONDS} from '../shutdown/window-lease.ts';
 import type {IntentMemento} from '../state/timed-store.ts';
 import {
   ensureTrusted,
@@ -233,6 +238,8 @@ export interface HeldConnection {
   created: boolean;
   /** The Dockerfile the primary service of a Compose configuration builds from, absolute; none otherwise. */
   serviceDockerfile?: string;
+  /** Whether the connection holds a Kubernetes pod's container, which its engine, `kubectl`, reads and no Docker command does. */
+  podWindow?: true;
 }
 
 /** The connector, with the identity the window's label reads. */
@@ -263,6 +270,15 @@ export interface ContainerConnector extends Connector {
   announceShutdown(authority: string | undefined): void;
   /** Tells the shutdown helper that the window leaves the container it holds, before the window reloads elsewhere. */
   leaveShutdown(): Promise<void>;
+  /**
+   * Tells the shutdown helper, right before this window reloads into the container of `payload`, that the reload will
+   * hold that container, so that a check that runs before the reloaded window registers does not stop it: nothing for a
+   * payload of another kind or a folder that is not trusted, and nothing more for a container it already handed over. It
+   * waits for the helper's answer no longer than a request.
+   */
+  handOverShutdown(payload: string): Promise<void>;
+  /** Takes back the hand-over this window made, for a command that ends without the reload; nothing when there is none. */
+  releaseHandOverShutdown(): Promise<void>;
   /** The local path a URI of this window's container folder stands for; nothing otherwise. */
   canonicalPathOf(authority: string, path: string): Promise<string | undefined>;
 }
@@ -275,6 +291,8 @@ export interface VolumeConnectDependencies {
   /** Whether our record says the source of `payload` was typed. */
   typed(payload: string): boolean;
   clearTyped(payload: string): Promise<void>;
+  /** The text of the editor's file URI of the POSIX path `posixPath`. */
+  fileUriText(posixPath: string): string;
   /**
    * The bridge whose CLI runs in the bootstrap container, through `engine`'s program `dockerPath`, the configuration
    * rewritten for `workspace`.
@@ -393,6 +411,8 @@ export interface ContainerConnectorDependencies {
     dockerPath: unknown;
     serverDownloadBaseUrl: OverrideValue | undefined;
     serverDownloadFolder: unknown;
+    /** The user's own value of `remote.serverDownloadRedirectHosts`, `undefined` when unset. */
+    serverDownloadRedirectHosts: unknown;
     cacheVolume(): boolean;
     /** The user's value of `dev.containers.workspaceMountConsistency`, `undefined` when unset. */
     workspaceMountConsistency: unknown;
@@ -424,6 +444,7 @@ export interface ContainerConnectorDependencies {
     settings: {
       serverDownloadBaseUrl: OverrideValue | undefined;
       serverDownloadFolder: unknown;
+      serverDownloadRedirectHosts: unknown;
     },
   ): Promise<ServerResult>;
   /** The relay into the container, which the host's loopback listener provides. */
@@ -432,8 +453,10 @@ export interface ContainerConnectorDependencies {
   ): Promise<OpenRelay | {kind: 'failed'; failure: Failed}>;
   /** What shows the lifecycle commands' terminal and progress. */
   lifecyclePresenter: LifecyclePresenter;
-  /** The extension's own store, where a rebuild command left its intent. */
-  intents: IntentMemento;
+  /** Where a rebuild command left its intent, in a file of the extension's own storage. */
+  intents: RebuildHandoffs;
+  /** The extension's own store, where the failure dialog left the retry of a paused container. */
+  pausedRetries: IntentMemento;
   /** The editor's workspace trust, which the connect asks before anything runs for the folder. */
   trust: TrustPort;
   trustNeeds: Omit<TrustNeeds, 'commandTitle'>;
@@ -518,6 +541,8 @@ interface ChannelTarget {
   channel: HostChannel;
   /** The channel as root, for the shared folders of a mounted volume; used only where `volumeMounted` is true. */
   rootChannel: HostChannel;
+  /** The channel as another user of the target; used only where `volumeMounted` is true. */
+  channelAs: (user: string) => HostChannel;
   remoteUser: string;
   /** Whether the target mounts the `vscode` volume. */
   volumeMounted: boolean;
@@ -568,6 +593,7 @@ interface ChannelTarget {
     | 'configFile'
     | 'created'
     | 'serviceDockerfile'
+    | 'podWindow'
   >;
   /** Runs once the connection is held: the background lifecycle commands, with the relay variables. */
   afterConnect: (relays: Readonly<Record<string, string>>) => void;
@@ -591,6 +617,8 @@ interface Held {
   /** Whether the connect that made the connection created the container. */
   created: boolean;
   serviceDockerfile: string | undefined;
+  /** Whether the connection holds a Kubernetes pod's container. */
+  podWindow?: true;
   channel: HostChannel;
   server: StartedContainerServer;
   relay: OpenRelay;
@@ -775,6 +803,8 @@ export function containerConnectorOf(
   let attemptIdentity: WindowIdentity | undefined;
   /** The id the shutdown helper knows this window's connection by; nothing before the connect passed the trust gate. */
   let shutdownConnection: string | undefined;
+  /** The hand-over this window made before reloading into a container, by its identity, until it reloads or takes it back. */
+  let handedOver: {identity: string; connectionId: string} | undefined;
   /** The helper's answer to this window's register, which comes once any stop of its container already running ended. */
   let shutdownRegistered: Promise<void> = Promise.resolve();
   let checking = false;
@@ -987,7 +1017,7 @@ export function containerConnectorOf(
     rebuild: {buildNoCache: boolean} | undefined;
     failure: Failed | undefined;
   }> {
-    const rebuild = await takenRebuild(input);
+    const rebuild = takenRebuild(input);
     phases.tell({name: 'initializing'});
     const checked = await secondCheck(
       {
@@ -1008,17 +1038,16 @@ export function containerConnectorOf(
   }
 
   /** The rebuild the window asked for before its reload, taken once on the first attempt of a connect. */
-  async function takenRebuild(
+  function takenRebuild(
     input: ConnectInput,
-  ): Promise<{buildNoCache: boolean} | undefined> {
+  ): {buildNoCache: boolean} | undefined {
     if (input.attempt !== 1 || input.isReconnection) {
       return undefined;
     }
     try {
-      const intent = await takeRebuildIntent(
+      const intent = takeRebuildIntent(
         dependencies.intents,
         input.rawHostString,
-        dependencies.clock(),
       );
       if (intent !== undefined) {
         logger.info(
@@ -1038,7 +1067,7 @@ export function containerConnectorOf(
   async function takenPausedRetry(containerId: string): Promise<boolean> {
     try {
       const retried = await takePausedRetry(
-        dependencies.intents,
+        dependencies.pausedRetries,
         containerId,
         dependencies.clock(),
       );
@@ -1053,6 +1082,35 @@ export function containerConnectorOf(
         `the paused retry could not be read: ${error instanceof Error ? error.message : String(error)}`,
       );
       return false;
+    }
+  }
+
+  /** Waits for `sent`, the helper's answer to a request, no longer than a request may take. */
+  async function withinRequest(sent: Promise<void>): Promise<void> {
+    const waiting = {stop: (): void => undefined};
+    await Promise.race([
+      sent,
+      new Promise<void>(resolve => {
+        waiting.stop = dependencies.preflight.setTimer(
+          REQUEST_MILLISECONDS,
+          resolve,
+        );
+      }),
+    ]);
+    waiting.stop();
+  }
+
+  /** Takes back the hand-over this window made, if it made one. */
+  async function releaseHandOver(): Promise<void> {
+    const held = handedOver;
+    handedOver = undefined;
+    if (held !== undefined) {
+      await withinRequest(
+        dependencies.shutdown.send({
+          type: 'leave',
+          connectionId: held.connectionId,
+        }),
+      );
     }
   }
 
@@ -1182,6 +1240,7 @@ export function containerConnectorOf(
     const executable = executableOf(
       settings.dockerPath,
       folder.hostPath,
+      dependencies.clientPlatform,
     ) as Extract<Executable, {kind: 'spawn'}>;
     const unwrapped = dependencies.engineFor(executable.file);
     return {
@@ -1205,7 +1264,11 @@ export function containerConnectorOf(
    */
   function readToolsOf(tools: Tools, folder: DevContainerFolder): Tools {
     const relative =
-      executableOf(tools.settings.dockerPath, undefined).kind === 'notFound';
+      executableOf(
+        tools.settings.dockerPath,
+        undefined,
+        dependencies.clientPlatform,
+      ).kind === 'notFound';
     return relative &&
       executableOf(
         tools.settings.dockerPath,
@@ -1213,6 +1276,7 @@ export function containerConnectorOf(
           folder: folder.hostPath,
           trusted: dependencies.trust.isTrusted(),
         }),
+        dependencies.clientPlatform,
       ).kind === 'notFound'
       ? {
           ...tools,
@@ -1684,6 +1748,7 @@ export function containerConnectorOf(
           prepared.remoteUser,
         ),
         rootChannel,
+        channelAs: user => execChannelOf(engine, prepared.containerId, user),
         remoteUser: prepared.remoteUser,
         volumeMounted: prepared.volumeMounted,
         created: prepared.created,
@@ -1816,6 +1881,7 @@ export function containerConnectorOf(
       {
         channel,
         rootChannel: tail.rootChannel,
+        channelAs: tail.channelAs,
         remoteUser: tail.remoteUser,
         volumeMounted: tail.volumeMounted,
         defaultExtensions: tail.defaultExtensions,
@@ -1959,6 +2025,9 @@ export function containerConnectorOf(
       folder: request.folder,
       configFile: request.configFile,
       idLabels: request.idLabels,
+      ...(request.formerIdLabels === undefined
+        ? {}
+        : {formerIdLabels: request.formerIdLabels}),
       dockerPath: 'docker',
       logLevel: 'info',
       cacheVolume: settings.cacheVolume(),
@@ -1974,6 +2043,8 @@ export function containerConnectorOf(
       windowsClient: dependencies.clientPlatform === 'win32',
       workspaceMount: undefined,
       pausedRetry: takenPausedRetry,
+      // A clone into a volume has no host folder whose owner the account must match, so its ids change only on request.
+      updateRemoteUserUidDefault: 'off',
       ...(rebuild === undefined ? {} : {rebuild}),
     };
   }
@@ -2112,7 +2183,11 @@ export function containerConnectorOf(
       }
   > {
     const settings = dependencies.settings();
-    const executable = executableOf(settings.dockerPath, undefined);
+    const executable = executableOf(
+      settings.dockerPath,
+      undefined,
+      dependencies.clientPlatform,
+    );
     if (executable.kind !== 'spawn') {
       logger.info('dev.containers.dockerPath names no program');
       return engineCheckFailed('S339');
@@ -2238,7 +2313,12 @@ export function containerConnectorOf(
         {
           // eslint-disable-next-line id-length -- the stage's bridge is named cli, as the lifecycle's own
           cli: pass.bridge,
-          targetOf: upTarget => ({...upTarget, ...pass.target}),
+          // the labels the lifecycle chose stay: a container found by the former labels is used with them
+          targetOf: upTarget => ({
+            ...upTarget,
+            ...pass.target,
+            idLabels: upTarget.idLabels,
+          }),
           ended: () => {
             void standIn.dispose();
           },
@@ -2277,6 +2357,7 @@ export function containerConnectorOf(
             {
               ...stepPorts,
               typed: typedPayload => volumes.typed(typedPayload),
+              fileUriText: posixPath => volumes.fileUriText(posixPath),
               clearTyped: typedPayload => volumes.clearTyped(typedPayload),
               addConfiguration: (bootstrap, folder) =>
                 volumes.addConfiguration(bootstrap, folder, {
@@ -2446,7 +2527,12 @@ export function containerConnectorOf(
       runsBridge,
       dependencies.lifecyclePresenter,
     );
-    lifecycle.adopt(container.id, attachedReadyTarget(runsOn), logCliEvent);
+    lifecycle.adopt(
+      container.id,
+      attachedReadyTarget(runsOn),
+      logCliEvent,
+      hasPostStartStage(merged),
+    );
     const remoteUser = await attachedUserOf(
       engine,
       container.id,
@@ -2463,6 +2549,7 @@ export function containerConnectorOf(
         payload,
         channel: execChannelOf(engine, container.id, remoteUser),
         rootChannel: execChannelOf(engine, container.id, 'root'),
+        channelAs: user => execChannelOf(engine, container.id, user),
         remoteUser,
         volumeMounted: false,
         created: false,
@@ -2576,6 +2663,7 @@ export function containerConnectorOf(
         payload,
         channel,
         rootChannel: channel,
+        channelAs: () => channel,
         remoteUser,
         volumeMounted: false,
         created: false,
@@ -2613,6 +2701,7 @@ export function containerConnectorOf(
           configFile: '',
           created: false,
           serviceDockerfile: undefined,
+          podWindow: true,
         },
         afterConnect: () => undefined,
       },
@@ -2753,6 +2842,7 @@ export function containerConnectorOf(
             ...(held.serviceDockerfile === undefined
               ? {}
               : {serviceDockerfile: held.serviceDockerfile}),
+            ...(held.podWindow === true ? {podWindow: true as const} : {}),
           },
     announceShutdown: authority => {
       const decoded =
@@ -2769,6 +2859,38 @@ export function containerConnectorOf(
       }
     },
     leaveShutdown,
+    handOverShutdown: async payload => {
+      const decoded = devContainerTargetOf(payload);
+      if (
+        'malformed' in decoded ||
+        decoded.kind === 'legacy' ||
+        !dependencies.trust.isTrusted()
+      ) {
+        return;
+      }
+      const tools = toolsOf(decoded);
+      const identity = {
+        hostPath: decoded.hostPath,
+        configFile: tools.configFile,
+      };
+      const key = JSON.stringify(identity);
+      if (handedOver?.identity === key) {
+        return;
+      }
+      await releaseHandOver();
+      const connectionId = dependencies.newConnectionId();
+      handedOver = {identity: key, connectionId};
+      await withinRequest(
+        dependencies.shutdown.send({
+          type: 'register',
+          connectionId,
+          identity,
+          engine: engineCoordinatesOf(decoded, tools),
+          handover: true,
+        }),
+      );
+    },
+    releaseHandOverShutdown: releaseHandOver,
     canonicalPathOf,
     onHeldChanged: listener => heldChanges.subscribe(listener),
     onPhase: listener => phases.subscribe(listener),

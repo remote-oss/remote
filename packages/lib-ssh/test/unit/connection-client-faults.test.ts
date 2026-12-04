@@ -2,15 +2,14 @@ import {deepStrictEqual} from 'node:assert';
 import {
   acquire,
   type ClientEnvironment,
-  type HelperParameters,
   type MessageHandler,
   type PlainData,
-  serve,
 } from 'lib-helper';
 import {clientEnvironment} from 'lib-helper/testing/client-environment';
 import {drive as driveClock} from 'lib-helper/testing/drive';
 import {FakeClock} from 'lib-helper/testing/fake-clock';
 import {FakeEndpointPort} from 'lib-helper/testing/fake-endpoint';
+import {serveInProcess} from 'lib-helper/testing/in-process-helper';
 import {MemoryFilePort} from 'lib-helper/testing/memory-file-port';
 import {
   type ConnectionLimits,
@@ -19,7 +18,6 @@ import {
   SharedConnection,
 } from '../../src/index.ts';
 
-const PARAMETERS = 'REMOTE_OSS_HELPER_PARAMETERS';
 import {RUN_FACTS} from './connection-fixture.ts';
 
 const LIMITS: ConnectionLimits = {
@@ -32,6 +30,13 @@ const RECORD = {
   architecture: 'x64',
   temporaryFolder: '/tmp',
   connectionToken: 'token-value',
+};
+
+const SHARED_PROGRAM = {
+  port: 31545,
+  controlToken: 'control-token',
+  connectionToken: 'server-token',
+  stopScript: 'stop it',
 };
 
 /** What the helper under test does with a kind of request. */
@@ -113,16 +118,11 @@ describe('the window side against a helper that does not follow the protocol', (
         files,
         endpoints,
         spawn: specification => {
-          void serve({
+          serveInProcess(specification, {
             files,
-            ...(JSON.parse(
-              specification.environment[PARAMETERS] ?? '',
-            ) as HelperParameters),
+            endpoints,
             handler,
-            port: endpoints,
-            clock: () => clock.now(),
-            scheduler: clock.scheduler(),
-            helloLimitMilliseconds: 500,
+            clock,
             logLine: () => undefined,
           });
           return Promise.resolve();
@@ -252,6 +252,45 @@ describe('the window side against a helper that does not follow the protocol', (
     deepStrictEqual(
       await driven((await connection()).storeSharedRecord(RECORD)),
       false,
+    );
+  });
+
+  /** What became of a program offered to the helper in place of none. */
+  async function offered(): Promise<unknown> {
+    return driven(
+      (await connection()).storeSharedCli(
+        {...RECORD, sharedCli: SHARED_PROGRAM},
+        null,
+      ),
+    );
+  }
+
+  it('ruling-3305-shared-cli-cas: an earlier helper, which answers accepted and reads no replaced program, stored the offer', async () => {
+    deepStrictEqual(await offered(), {kind: 'stored'});
+  });
+
+  it('ruling-3305-shared-cli-cas: an offer the helper keeps out names the program it keeps', async () => {
+    plans.set('setSharedRecord', {
+      reply: {
+        type: 'sharedCliKept',
+        sharedCli: {...SHARED_PROGRAM, port: 31546},
+      },
+    });
+    deepStrictEqual(await offered(), {
+      kind: 'kept',
+      sharedCli: {...SHARED_PROGRAM, port: 31546},
+    });
+  });
+
+  it('ruling-3305-shared-cli-cas: an offer the helper rejects or answers with another reply is declined', async () => {
+    plans.set('setSharedRecord', {fail: 'reject'});
+    const rejected = await offered();
+    plans.set('setSharedRecord', {
+      reply: {type: 'refused', reason: 'notOwner'},
+    });
+    deepStrictEqual(
+      [rejected, await offered()],
+      [{kind: 'declined'}, {kind: 'declined'}],
     );
   });
 
