@@ -150,16 +150,28 @@ describe('the terminal mode in an untrusted folder (card coverage-82)', function
       );
       const ended = recordLines('progressEnd', 'c3866-trust-wait')[0]?.time;
       const seconds = ((ended ?? asked) - asked) / 1000;
+      // The notification leaves the page a moment after the progress ends.
+      await waitFor(
+        'the progress notification to leave',
+        async () =>
+          !(await notifications('c3866-trust-wait')).some(text =>
+            text.startsWith('Setting up SSH Host'),
+          ),
+        15_000,
+      ).catch(() => undefined);
       const before = {
         progress: (await notifications('c3866-trust-wait')).filter(text =>
           text.startsWith('Setting up SSH Host'),
         ),
-        indicator: await statusItemText(
-          'c3866-trust-wait',
-          'status.host',
-          'Disconnected from SSH',
-          15_000,
-        ),
+        // The host's label is in the indicator once an earlier connect of the launch has registered it.
+        indicator: (
+          await statusItemText(
+            'c3866-trust-wait',
+            'status.host',
+            'Disconnected from SSH: harness',
+            15_000,
+          )
+        ).replace(/: harness$/u, ''),
         asking: (await dialogOf('c3866-trust-wait'))?.message,
       };
       await answerDialog('c3866-trust-wait', 'Cancel');
