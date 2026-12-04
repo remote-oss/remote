@@ -17,6 +17,7 @@ import {
   commitOfEditor,
   FIXTURE_LICENCE_LINES,
   FIXTURE_LICENCE_PATH,
+  fixtureTermsProblem,
   LICENCE_EDITOR_FOLDER,
   licenceUrlProblem,
   productFileOf,
@@ -271,6 +272,32 @@ describe('the CLI-source editor', () => {
         'the licence terms https://update.code.visualstudio.com/terms are not on the download host http://127.0.0.1:8080',
         'the licence terms http://127.0.0.1:9090/licence/terms are not on the download host http://127.0.0.1:8080',
         'the licence terms not an address or the download host http://127.0.0.1:8080 is no address',
+      ],
+    );
+  });
+
+  it('#3902 AC-23: a dialog is the fixture’s only when it names the run’s own terms page and no other address', () => {
+    const base = 'http://127.0.0.1:8080';
+    const own = `${base}${FIXTURE_LICENCE_PATH}`;
+    function named(text: string): string | undefined {
+      return fixtureTermsProblem(text, base);
+    }
+    deepStrictEqual(
+      [
+        named(`Read them at ${own} before you continue.`),
+        named(`Read them at ${own}.`),
+        named('Read them at https://update.code.visualstudio.com/license.'),
+        named(`Read them at ${own} and https://example.invalid/terms.`),
+        named('Read the terms.'),
+        named(`Read them at ${base}/licence/terms-other.`),
+      ],
+      [
+        undefined,
+        undefined,
+        `the licence dialog names https://update.code.visualstudio.com/license, not only the run's own terms ${own}`,
+        `the licence dialog names ${own}, https://example.invalid/terms, not only the run's own terms ${own}`,
+        `the licence dialog names no address, not only the run's own terms ${own}`,
+        `the licence dialog names ${base}/licence/terms-other, not only the run's own terms ${own}`,
       ],
     );
   });

@@ -71,6 +71,24 @@ export function standInNameProblem(executable: string): string | undefined {
     : `the editor's applicationName is ${name}, and the stand-in CLI's file is named ${STAND_IN_CLI_NAME}: the install unpacks the CLI by the product's name`;
 }
 
+/**
+ * Why the text of a licence dialog (`details`) does not name the run's own terms page on the download host at `base`
+ * and no other address: a row that accepts must not accept terms that are not the fixture's, as an editor with a
+ * publisher's `serverLicenseUrl` would show. Nothing when the dialog names exactly that page.
+ */
+export function fixtureTermsProblem(
+  details: string,
+  base: string,
+): string | undefined {
+  const address = `${base}${FIXTURE_LICENCE_PATH}`;
+  const named = (details.match(/https?:\/\/\S+/gu) ?? []).map(each =>
+    each.replace(/[.,;:)"']+$/u, ''),
+  );
+  return named.length === 1 && named[0] === address
+    ? undefined
+    : `the licence dialog names ${named.length === 0 ? 'no address' : named.join(', ')}, not only the run's own terms ${address}`;
+}
+
 /** The folder of the CLI-source copy in the run's folder. */
 export const CLI_EDITOR_FOLDER = 'cli-editor';
 

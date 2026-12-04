@@ -8,6 +8,7 @@
 
 import {deepStrictEqual} from 'node:assert';
 import {readFileSync} from 'node:fs';
+import {fixtureTermsProblem} from '../../../tools/acceptance-cli-editor.ts';
 import {keepingSettings} from '../windows/tunnel-support.ts';
 import {
   closeWindow,
@@ -95,6 +96,14 @@ describe('the licence gate on the CLI path (card #3869, F-3902 rule 11)', functi
       // The dialog is up and the host is asked nothing while it waits.
       await new Promise(resolve => setTimeout(resolve, 3000));
       const beforeAnswer = requestedSince(mark);
+      // The row accepts the run's own placeholder terms and no other: the check is before the click.
+      const notFixture = fixtureTermsProblem(
+        asked.details,
+        variable('HARNESS_DOWNLOADS_LOCAL'),
+      );
+      if (notFixture !== undefined) {
+        throw new Error(notFixture);
+      }
       await answerDialog('c3902-licence', 'Accept and Continue');
       await connectedWithin('c3902-licence', 120_000);
       return {
@@ -105,16 +114,10 @@ describe('the licence gate on the CLI path (card #3869, F-3902 rule 11)', functi
         dialogAfter: await dialogOf('c3902-licence'),
       };
     });
-    const {commit, serverLicenseUrl} = editorProduct() as {
-      commit: string;
-      serverLicenseUrl: string;
-    };
+    const {commit} = editorProduct();
     deepStrictEqual(
       {
         message: marked.asked.message,
-        detailNamesTerms: marked.asked.details.includes(
-          `Read them at ${serverLicenseUrl} before you continue`,
-        ),
         beforeAnswer: marked.beforeAnswer,
         requested: kinds(marked.requested),
         notUsed: notUsedIn(marked.lines).map(line =>
@@ -126,7 +129,6 @@ describe('the licence gate on the CLI path (card #3869, F-3902 rule 11)', functi
       },
       {
         message: "Accept the server's licence terms?",
-        detailNamesTerms: true,
         beforeAnswer: [],
         requested: {cliArchive: 0, server: 1},
         notUsed: [
