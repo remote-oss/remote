@@ -50,6 +50,8 @@ interface InstallCase {
   cliIn?: string;
   /** File names, as `find -name` patterns, that nothing under the host's home and temporary folders may carry. */
   noHostFiles?: string[];
+  /** Whether the case names the archive of an earlier release: its server lands under the client's commit and reports the earlier version. */
+  earlierServerArchive?: true;
   /** Whether the case only makes the state of the case that needs it, so its only row is its own connect. */
   primer?: true;
 }
@@ -317,6 +319,35 @@ describe(`the install case "${installCase?.label ?? 'unknown'}" of the VSCodium 
           ),
         ),
         noHostFiles.map(() => ''),
+      );
+    });
+  }
+
+  if (installCase?.earlierServerArchive === true) {
+    const earlierVersion = runVariable('HARNESS_EARLIER_SERVER_VERSION');
+    const earlierCommit = runVariable('HARNESS_EARLIER_SERVER_COMMIT');
+    const clientCommit = runVariable('HARNESS_CLIENT_COMMIT');
+    const dataFolder = '/home/harness/.vscodium-server-insiders';
+    it(`${cite}: the server sits under the client's commit and its --version prints the earlier release's version, then the client's commit`, async () => {
+      const commits = await installedCommits(dataFolder);
+      const printed = await onHost(
+        'sh',
+        '-c',
+        `${dataFolder}/bin/${clientCommit}/bin/codium-server-insiders --version 2>&1 | head -2`,
+      );
+      deepStrictEqual(
+        [commits, printed.split('\n').filter(line => line !== '')],
+        [[clientCommit], [earlierVersion, clientCommit]],
+      );
+    });
+
+    it(`${cite}: the log names both commits in one line`, () => {
+      deepStrictEqual(
+        connectionLog().filter(
+          line => line.includes(earlierCommit) && line.includes(clientCommit),
+        ).length,
+        1,
+        `the log lines that name a commit: ${JSON.stringify(connectionLog().filter(line => /[0-9a-f]{40}/.test(line)))}`,
       );
     });
   }
