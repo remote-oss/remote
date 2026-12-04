@@ -8,8 +8,10 @@
 #                  engine stand-in, pnpm, the fidelity block, and the acceptance launches; its exit code goes to a file
 #   -Phase cancel  ends a run: its process tree from its pid file, its task, its distro, and its hold on run.lock
 #
-# Exit codes of its own: 65 refused, 75 another run holds run.lock, 124 the run passed its minutes, 126 the task ended
-# with no exit file. Otherwise the run phase exits with the launches' own exit code.
+# The run phase exits with 0 when the launches passed, else with one of its own codes: 1 the launches failed, or the
+# task failed before they ended; 65 refused; 75 another run holds run.lock; 124 the run passed its minutes; 126 the task
+# ended with no exit file. The launches' own code, a count of failures, is never passed on, since it could read as one
+# of these.
 param(
   [Parameter(Mandatory = $true)][ValidateSet('run', 'task', 'cancel')][string]$Phase,
   [Parameter(Mandatory = $true)][ValidatePattern('^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$')][string]$RunId,
@@ -25,6 +27,7 @@ param(
 $ErrorActionPreference = 'Continue'
 Set-StrictMode -Version 2.0
 
+$LAUNCHES_FAILED = 1
 $REFUSED = 65
 $BUSY = 75
 $TIMED_OUT = 124
@@ -525,11 +528,20 @@ function Start-ContainerWatch([string]$Address) {
   Start-Process powershell.exe -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$watch`""
 }
 
+# Runs the acceptance launches, and returns the task's code for them: 0 when they passed, else $LAUNCHES_FAILED.
+function Invoke-Launches {
+  Add-Console "pnpm test:acceptance:vscodium --launches $Launches"
+  $code = Invoke-Logged pnpm.cmd @('test:acceptance:vscodium', '--launches', $Launches)
+  Add-Console "the launches ended with exit code $code"
+  if ($code -eq 0) { return 0 }
+  return $LAUNCHES_FAILED
+}
+
 function Invoke-TaskPhase {
   [Console]::OutputEncoding = [Text.Encoding]::UTF8
   $self = Get-Process -Id $PID
   [IO.File]::WriteAllText($PidFile, "$PID $($self.StartTime.ToUniversalTime().ToString('o'))", $Utf8)
-  $code = 1
+  $code = $LAUNCHES_FAILED
   $standIn = $null
   $watcher = $null
   try {
@@ -623,12 +635,10 @@ function Invoke-TaskPhase {
     # the target's account serves these runs alone, so the run may empty its agent service at its start and end
     $env:REMOTE_OSS_ACCEPTANCE_EMPTY_AGENT = '1'
     $watcher = Start-ContainerWatch $address
-    Add-Console "pnpm test:acceptance:vscodium --launches $Launches"
-    $code = Invoke-Logged pnpm.cmd @('test:acceptance:vscodium', '--launches', $Launches)
-    Add-Console "the launches ended with exit code $code"
+    $code = Invoke-Launches
   } catch {
     Add-Console "failed: $($_.Exception.Message)"
-    $code = 1
+    $code = $LAUNCHES_FAILED
   } finally {
     if ($null -ne $standIn -and -not $standIn.HasExited) { Stop-Process -InputObject $standIn -ErrorAction SilentlyContinue }
     if ($null -ne $watcher -and -not $watcher.HasExited) { & taskkill.exe /pid $watcher.Id /t /f 2>&1 | Out-Null }

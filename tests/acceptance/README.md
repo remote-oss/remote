@@ -942,10 +942,12 @@ is refused.
 `containers/` with each container's output and error logs (`died.txt` names each container that ended, with its exit
 code, and `watch.log` each one started).
 
-**Exit codes:** the launches' own exit code, else:
+**Exit codes:** 0 when the launches passed, else one of these. The target never passes on the launches' own code, a
+count of failures, since it could read as one of the others.
 
 | Code | When |
 | --- | --- |
+| 1 | the launches failed, or the target's task failed before they ended |
 | 2 | refused before SSH, or for the host key or the session |
 | 65 | the target refused: its environment, its bundle, its clone or its task |
 | 75 | another run holds `run.lock` |

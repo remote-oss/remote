@@ -3,14 +3,14 @@
  * over SSH, in the desktop session of the target's account, with the run's logs copied back. These runs are for
  * iterating only; the evidence for a merge stays the hosted Actions runs.
  *
- *   node tools/remote-target.ts --target <name> --commit <sha> --launches <entry>[,<entry>...] [--minutes <n>]
+ *   node tools/remote-target.ts --target <name> --commit <sha> --launches <entry>[,<entry>...]
  *
  * The targets file (REMOTE_TARGET_FILE, else ~/.config/remote-target/targets.json) names each target's address,
- * account, key, pinned host key and bundle folder; it never lives in the repository (tests/acceptance/README.md gives
- * its form). SSH runs with a config file of the run's own: the pinned key alone, batch mode, no agent, no forwarding
- * and no environment sent. The target's side is tools/remote-target/windows.ps1. The logs come back into
- * <runs>/<target>/<sha8>-<UTC time>/ (REMOTE_TARGET_RUNS, else ~/remote-target/runs), and the command exits with the
- * launches' own exit code, or one of {@link EXIT_CODES}.
+ * account, key, pinned host key, bundle folder and the minutes a run may take; it never lives in the repository
+ * (tests/acceptance/README.md gives its form). SSH runs with a config file of the run's own: the pinned key alone,
+ * batch mode, no agent, no forwarding and no environment sent. The target's side is tools/remote-target/windows.ps1.
+ * The logs come back into <runs>/<target>/<sha8>-<UTC time>/ (REMOTE_TARGET_RUNS, else ~/remote-target/runs), and the
+ * command exits with 0 when the launches passed, else with one of {@link EXIT_CODES}.
  */
 
 import {spawn, spawnSync} from 'node:child_process';
@@ -36,8 +36,13 @@ import {isMainModule, messageOf, REPOSITORY_ROOT} from './repository.ts';
 /** The repository the target clones, over https and with no credentials. */
 export const PUBLIC_REPOSITORY = 'https://github.com/remote-oss/remote.git';
 
-/** The exit codes of the command's own, beside the launches' codes the target passes on. */
+/** The command's exit codes, beside 0 for launches that passed. */
 export const EXIT_CODES = {
+  /**
+   * The launches failed, or the target's task failed before they ended. The target gives this one code for any failed
+   * launches, since their own code, a count of failures, could read as one of the codes below.
+   */
+  launchesFailed: 1,
   /** Refused before the launches ran: the environment, the target, the launches, the commit or the session. */
   refused: 2,
   /** The target refused: its environment, its bundle, its clone or its task. */
@@ -296,6 +301,11 @@ export function endOf(sshStatus: number | null): {code: number; line?: string} {
       return {
         code: EXIT_CODES.connectionLost,
         line: 'the SSH session was lost before the target ended the run',
+      };
+    case EXIT_CODES.launchesFailed:
+      return {
+        code: sshStatus,
+        line: "the launches failed, or the target's task failed before they ended",
       };
     case EXIT_CODES.targetRefused:
       return {code: sshStatus, line: 'the target refused the run'};
