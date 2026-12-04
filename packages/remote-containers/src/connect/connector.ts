@@ -579,7 +579,7 @@ interface Tools {
   engine: EngineHost;
   bridge: CliBridge;
   /** The paths the CLI is given in a distro, and the folder its label names; none on the local host. */
-  distroPaths?: DistroPaths;
+  distroPaths?: DistroPaths | undefined;
 }
 
 /** The host a command's engine and CLI run on: the local one, or a registered distro's. */
@@ -1492,7 +1492,8 @@ export function containerConnectorOf(
    * relative value of `dev.containers.dockerPath` is a file of the folder, which does not run before the window is
    * trusted: until then the read is given a program that does not exist and the CLI's preload answers its spawns with
    * nothing, so that the read consults no engine. Without a container id the CLI asks the engine only for the
-   * container of the folder, so it reads the configuration as for a folder that has none.
+   * container of the folder, so it reads the configuration as for a folder that has none. That read runs on this
+   * machine, with its own paths, whichever host the command's engine is on.
    */
   function readToolsOf(tools: Tools, folder: DevContainerFolder): Tools {
     const relative =
@@ -1513,6 +1514,7 @@ export function containerConnectorOf(
       ? {
           ...tools,
           dockerPath: dependencies.noEngineProgram,
+          distroPaths: undefined,
           bridge: dependencies.cliFor({
             ...dependencies.editorEnvironment,
             ...environmentOfPinned(folder),

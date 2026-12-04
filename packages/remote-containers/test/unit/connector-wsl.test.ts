@@ -11,7 +11,9 @@ import type {PathMapper, WslProcessSpecification} from 'lib-wsl';
 import type {EngineWslSettings} from '../../src/engine/engine-host-of.ts';
 import {devContainerPayloadOf} from '../../src/authority/payload.ts';
 import {withLongPaths} from '../../src/engine/distro-paths.ts';
+import {noEngineProgramOf} from '../../src/connect/connector.ts';
 import {
+  FIXTURE_STORAGE,
   FOLDER,
   inputOf,
   PAYLOAD,
@@ -50,6 +52,7 @@ function wslScene(
   platform = 'win32',
   decide: (specification: WslProcessSpecification) => FakeRun = listing,
   mapper: PathMapper = MOUNTED,
+  containerSettings: Parameters<typeof sceneOf>[0] = {},
 ): {
   scene: Scene;
   started: WslProcessSpecification[];
@@ -60,23 +63,20 @@ function wslScene(
   const distroClis: string[] = [];
   const cliEnvironments: Array<Readonly<Record<string, string | undefined>>> =
     [];
-  const scene = sceneOf(
-    {},
-    {
-      clientPlatform: platform,
-      wslHosts: bridge => ({
-        runner: createWslRunner(fake),
-        settings: () => settings,
-        engineSettings: () => ({DOCKER_CONTEXT: 'from-settings'}),
-        mapper,
-        cliFor: (distro, environment) => {
-          distroClis.push(distro);
-          cliEnvironments.push(environment);
-          return bridge;
-        },
-      }),
-    },
-  );
+  const scene = sceneOf(containerSettings, {
+    clientPlatform: platform,
+    wslHosts: bridge => ({
+      runner: createWslRunner(fake),
+      settings: () => settings,
+      engineSettings: () => ({DOCKER_CONTEXT: 'from-settings'}),
+      mapper,
+      cliFor: (distro, environment) => {
+        distroClis.push(distro);
+        cliEnvironments.push(environment);
+        return bridge;
+      },
+    }),
+  });
   return {scene, started: fake.started, distroClis, cliEnvironments};
 }
 
@@ -222,6 +222,33 @@ describe('the connector’s engine host per command (card containers-203, F-0207
         prepared?.configFile,
       ],
       [linuxFolder, linuxFile, linuxFolder, shortFolder, linuxFile],
+    );
+  });
+
+  it('F-0207 BR-15, F-0201 AC-55: before trust, a relative dockerPath’s read runs on this machine with its own paths and no engine, and the reads after it run in the distro with the distro’s paths', async () => {
+    const {scene} = wslScene(
+      {executeInWSL: true, executeInWSLDistro: 'Debian'},
+      'win32',
+      listing,
+      MOUNTED,
+      {dockerPath: 'tools/dk'},
+    );
+    scene.trusted = false;
+    await scene.connector.connect(inputOf(PAYLOAD));
+    deepStrictEqual(
+      scene.configurationReads.map(read => [
+        read.target.workspaceFolder,
+        read.target.configFile,
+        read.target.dockerPath === noEngineProgramOf(FIXTURE_STORAGE),
+      ]),
+      [
+        ['/work/proj', '/work/proj/.devcontainer/devcontainer.json', true],
+        [
+          '/mnt/c/work/proj',
+          '/mnt/c/work/proj/.devcontainer/devcontainer.json',
+          false,
+        ],
+      ],
     );
   });
 
