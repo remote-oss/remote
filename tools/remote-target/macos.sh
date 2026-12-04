@@ -431,7 +431,11 @@ job_phase() {
   job_body
   code=$?
   say "the launches ended with exit code $code"
-  if [ -f "$RUN_FOLDER/watcher.pid" ]; then end_tree "$(cat "$RUN_FOLDER/watcher.pid")" "$run_id" >/dev/null; fi
+  if [ -f "$RUN_FOLDER/watcher.pid" ]; then
+    end_tree "$(cat "$RUN_FOLDER/watcher.pid")" "$run_id" >/dev/null
+    # reaped here, so that bash prints no notice of the ended watcher into the console
+    wait "$(cat "$RUN_FOLDER/watcher.pid")" 2>/dev/null
+  fi
   colima delete -f >>"$RUN_FOLDER/engine.log" 2>&1
   rm -rf "$RUN_FOLDER/pnpm"
   # A killed harness leaves its run folder, with the run's private keys in it: they never leave the target.
