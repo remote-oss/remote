@@ -10,7 +10,6 @@ import {
 import type {PathMapper, WslProcessSpecification} from 'lib-wsl';
 import type {EngineWslSettings} from '../../src/engine/engine-host-of.ts';
 import {devContainerPayloadOf} from '../../src/authority/payload.ts';
-import {withLongPaths} from '../../src/engine/distro-paths.ts';
 import {noEngineProgramOf} from '../../src/connect/connector.ts';
 import {
   FIXTURE_STORAGE,
@@ -171,16 +170,16 @@ describe('the connector’s engine host per command (card containers-203, F-0207
     );
   });
 
-  it('F-0207 BR-15, F-0411 AC-25: a Windows folder named by its 8.3 short form reaches the CLI in the distro, for its read and for its up, only as the distro path wslpath gives its long form, and the CLI keeps no data in a Windows folder', async () => {
-    const shortFolder =
-      'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\run\\c3022-wsl';
-    const shortFile = `${shortFolder}\\.devcontainer\\devcontainer.json`;
-    const linuxFolder =
-      '/mnt/c/Users/runneradmin/AppData/Local/Temp/run/c3022-wsl';
-    const linuxFile = `${linuxFolder}/.devcontainer/devcontainer.json`;
+  it('F-0207 BR-15, F-0411 AC-25: a Windows folder, by its long name with spaces or by its 8.3 short name, reaches the CLI in the distro, for its read and for its up, only as the path wslpath prints for it, and the label keeps the folder as given', async () => {
+    const temporary = 'C:\\Users\\measure\\AppData\\Local\\Temp';
+    const mounted = '/mnt/c/Users/measure/AppData/Local/Temp';
+    const longFile = `${temporary}\\c3022 wsl probe\\.devcontainer\\devcontainer.json`;
+    const mountedFile = `${mounted}/c3022 wsl probe/.devcontainer/devcontainer.json`;
+    // What wslpath -u printed for each in a distro on a Windows Server 2025 machine with 8.3 names on.
     const printed = new Map([
-      [shortFolder.replace('RUNNER~1', 'runneradmin'), linuxFolder],
-      [shortFile.replace('RUNNER~1', 'runneradmin'), linuxFile],
+      [`${temporary}\\c3022 wsl probe`, `${mounted}/c3022 wsl probe`],
+      [`${temporary}\\C3022W~1`, `${mounted}/C3022W~1`],
+      [longFile, mountedFile],
     ]);
     const wslpath = fakeWsl(specification => {
       const linuxPath = printed.get(
@@ -190,39 +189,59 @@ describe('the connector’s engine host per command (card containers-203, F-0207
         ? {kind: 'exits', status: 1}
         : {kind: 'exits', stdout: utf8Output(`${linuxPath}\n`), status: 0};
     });
-    const {scene} = wslScene(
-      {executeInWSL: true, executeInWSLDistro: 'Debian'},
-      'win32',
-      listing,
-      withLongPaths(createPathMapper(createWslRunner(wslpath)), windowsPath =>
-        Promise.resolve(windowsPath.replace('RUNNER~1', 'runneradmin')),
-      ),
-    );
-    const payload = devContainerPayloadOf({
-      ...FOLDER,
-      hostPath: shortFolder,
-      configFile: {
-        $mid: 1,
-        scheme: 'file',
-        fsPath: shortFile,
-        external:
-          'file:///c%3A/Users/RUNNER~1/AppData/Local/Temp/run/c3022-wsl/.devcontainer/devcontainer.json',
-        path: '/c:/Users/RUNNER~1/AppData/Local/Temp/run/c3022-wsl/.devcontainer/devcontainer.json',
-      },
-    });
-    await scene.connector.connect(inputOf(payload));
-    const [read] = scene.configurationReads;
-    const [prepared] = scene.prepared;
-    deepStrictEqual(
-      [
+    const outcomes = [];
+    for (const folder of [
+      `${temporary}\\c3022 wsl probe`,
+      `${temporary}\\C3022W~1`,
+    ]) {
+      const {scene} = wslScene(
+        {executeInWSL: true, executeInWSLDistro: 'Debian'},
+        'win32',
+        listing,
+        createPathMapper(createWslRunner(wslpath)),
+      );
+      await scene.connector.connect(
+        inputOf(
+          devContainerPayloadOf({
+            ...FOLDER,
+            hostPath: folder,
+            configFile: {
+              $mid: 1,
+              scheme: 'file',
+              fsPath: longFile,
+              external:
+                'file:///c%3A/Users/measure/AppData/Local/Temp/c3022%20wsl%20probe/.devcontainer/devcontainer.json',
+              path: '/c:/Users/measure/AppData/Local/Temp/c3022 wsl probe/.devcontainer/devcontainer.json',
+            },
+          }),
+        ),
+      );
+      const [read] = scene.configurationReads;
+      const [prepared] = scene.prepared;
+      outcomes.push([
         read?.target.workspaceFolder,
         read?.target.configFile,
         prepared?.distroFolder,
         prepared?.folder,
         prepared?.configFile,
+      ]);
+    }
+    deepStrictEqual(outcomes, [
+      [
+        `${mounted}/c3022 wsl probe`,
+        mountedFile,
+        `${mounted}/c3022 wsl probe`,
+        `${temporary}\\c3022 wsl probe`,
+        mountedFile,
       ],
-      [linuxFolder, linuxFile, linuxFolder, shortFolder, linuxFile],
-    );
+      [
+        `${mounted}/C3022W~1`,
+        mountedFile,
+        `${mounted}/C3022W~1`,
+        `${temporary}\\C3022W~1`,
+        mountedFile,
+      ],
+    ]);
   });
 
   it('F-0207 BR-15, F-0201 AC-55: before trust, a relative dockerPath’s read runs on this machine with its own paths and no engine, and the reads after it run in the distro with the distro’s paths', async () => {

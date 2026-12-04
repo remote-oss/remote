@@ -3,13 +3,7 @@
  * proposed-API setup and the strings of the notices.
  */
 
-import {
-  appendFileSync,
-  readFileSync,
-  realpath as realpathOfFile,
-  watch,
-} from 'node:fs';
-import {promisify} from 'node:util';
+import {appendFileSync, readFileSync, watch} from 'node:fs';
 import {
   mkdir,
   mkdtemp,
@@ -141,7 +135,6 @@ import {
   type ServerStepDependencies,
 } from './connect/server-steps.ts';
 import {wslConnectDependenciesOf} from './connect/wsl-connect.ts';
-import {withLongPaths} from './engine/distro-paths.ts';
 import {folderDialogOptions} from './open/folder-dialog.ts';
 import {reopenOriginHandlersOf} from './open/reopen-origin.ts';
 import {
@@ -2467,9 +2460,6 @@ export async function activate(
         translate,
       };
     }
-    /** A Windows path in its long form, as the system resolves it. */
-    const longPathOf = promisify(realpathOfFile.native);
-
     /** The WSL side of the connector on Windows: a command's engine and CLI in the distro its settings or window choose. */
     function wslHostsOf(): WslConnectDependencies {
       const runner = createWslRunner({
@@ -2479,7 +2469,7 @@ export async function activate(
       });
       return wslConnectDependenciesOf({
         runner,
-        mapper: withLongPaths(createPathMapper(runner), longPathOf),
+        mapper: createPathMapper(runner),
         engineSettings: () =>
           engineEnvironment({...engineSources(), processEnvironment: {}}),
         settings: () => {
