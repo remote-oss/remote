@@ -438,7 +438,7 @@ const BLOCKED_DOWNLOAD_SOURCE = 'http://127.0.0.1:1/ok';
 /**
  * Plants an archive of the right platform that `kind` of damage has spoilt in the cache and opens a folder's container
  * (F-0503 AC-55): a download that works replaces the entry and the window connects with a working server, one
- * download, no dialog; with the download source blocked the attempt ends in the dialog S034 and its three buttons, no
+ * download, no dialog, and the failed unpack leaves nothing beside the commit folder on the volume; with the download source blocked the attempt ends in the dialog S034 and its three buttons, no
  * connection, the container running.
  */
 async function damagedCacheConnect(
@@ -508,9 +508,11 @@ async function damagedCacheConnect(
     } else {
       await reopenInContainer(name);
       const [containerId = ''] = await devContainersOf(folder);
+      const link = await serverLinkOf(containerId);
       deepStrictEqual(
         {
           dialog: await dialogOf(name),
+          besides: await commitsBesideOf(containerId, link),
           nodeRuns: (
             await docker(
               'exec',
@@ -527,6 +529,7 @@ async function damagedCacheConnect(
         },
         {
           dialog: undefined,
+          besides: [path.basename(link)],
           nodeRuns: true,
           downloaded: 1,
           cacheSize: statSync(pinnedArchive('linux-x64')).size,
