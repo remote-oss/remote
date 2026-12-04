@@ -357,6 +357,12 @@ const SIBLING_TRIES = 100;
  * have: the own sibling is removed and the tree is used.
  */
 const TREE_FUNCTIONS: readonly string[] = [
+  // A tree-only install unpacks only the archive whose hash the client gave, read right before the unpack.
+  'archive_checked() {',
+  '  [ "${ARCHIVE_CHECK:-}" = yes ] || return 0',
+  '  [ -n "$ARCHIVE_SHA256" ] || return 1',
+  '  [ "$(sha256sum <"$1" 2>/dev/null | cut -d " " -f 1)" = "$ARCHIVE_SHA256" ]',
+  '}',
   // An archive unpacked by root keeps the owners and modes it names, so the tree is given to the installing user, closed
   // to writes by any other and open to reads and searches by every user (the containers of the shared volume run their
   // servers as different users) before it is named.

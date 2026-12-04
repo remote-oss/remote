@@ -2,7 +2,7 @@
   "name": "remote-containers",
   "displayName": "Dev Containers",
   "description": "%description%",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "icon": "icon.png",
   "galleryBanner": {
     "color": "#E2552B",
@@ -681,6 +681,16 @@
           "type": "string",
           "scope": "application",
           "description": "%setting.ServerDownloadFolder.description%"
+        },
+        "remote.serverDownloadRedirectHosts": {
+          "type": "array",
+          "scope": "application",
+          "default": [],
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$"
+          },
+          "markdownDescription": "%setting.ServerDownloadRedirectHosts.description%"
         },
         "dev.containers.cacheVolume": {
           "type": "boolean",

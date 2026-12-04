@@ -93,6 +93,7 @@ import {sourceTypesValid} from '../config/source-types.ts';
 import {type PreflightDependencies, secondCheck} from '../engine/preflight.ts';
 import {execChannelOf, execChannelOver} from '../exec/exec-channel.ts';
 import {
+  hasPostStartStage,
   type BackgroundStage,
   type ContainerLifecycle,
   type ContainerOutcome,
@@ -237,6 +238,8 @@ export interface HeldConnection {
   created: boolean;
   /** The Dockerfile the primary service of a Compose configuration builds from, absolute; none otherwise. */
   serviceDockerfile?: string;
+  /** Whether the connection holds a Kubernetes pod's container, which its engine, `kubectl`, reads and no Docker command does. */
+  podWindow?: true;
 }
 
 /** The connector, with the identity the window's label reads. */
@@ -406,6 +409,8 @@ export interface ContainerConnectorDependencies {
     dockerPath: unknown;
     serverDownloadBaseUrl: OverrideValue | undefined;
     serverDownloadFolder: unknown;
+    /** The user's own value of `remote.serverDownloadRedirectHosts`, `undefined` when unset. */
+    serverDownloadRedirectHosts: unknown;
     cacheVolume(): boolean;
     /** The user's value of `dev.containers.workspaceMountConsistency`, `undefined` when unset. */
     workspaceMountConsistency: unknown;
@@ -437,6 +442,7 @@ export interface ContainerConnectorDependencies {
     settings: {
       serverDownloadBaseUrl: OverrideValue | undefined;
       serverDownloadFolder: unknown;
+      serverDownloadRedirectHosts: unknown;
     },
   ): Promise<ServerResult>;
   /** The relay into the container, which the host's loopback listener provides. */
@@ -533,6 +539,8 @@ interface ChannelTarget {
   channel: HostChannel;
   /** The channel as root, for the shared folders of a mounted volume; used only where `volumeMounted` is true. */
   rootChannel: HostChannel;
+  /** The channel as another user of the target; used only where `volumeMounted` is true. */
+  channelAs: (user: string) => HostChannel;
   remoteUser: string;
   /** Whether the target mounts the `vscode` volume. */
   volumeMounted: boolean;
@@ -583,6 +591,7 @@ interface ChannelTarget {
     | 'configFile'
     | 'created'
     | 'serviceDockerfile'
+    | 'podWindow'
   >;
   /** Runs once the connection is held: the background lifecycle commands, with the relay variables. */
   afterConnect: (relays: Readonly<Record<string, string>>) => void;
@@ -606,6 +615,8 @@ interface Held {
   /** Whether the connect that made the connection created the container. */
   created: boolean;
   serviceDockerfile: string | undefined;
+  /** Whether the connection holds a Kubernetes pod's container. */
+  podWindow?: true;
   channel: HostChannel;
   server: StartedContainerServer;
   relay: OpenRelay;
@@ -790,6 +801,8 @@ export function containerConnectorOf(
   let attemptIdentity: WindowIdentity | undefined;
   /** The id the shutdown helper knows this window's connection by; nothing before the connect passed the trust gate. */
   let shutdownConnection: string | undefined;
+  /** Whether this window's latest connect failed, so that the next one, a Retry, ends that connection first. */
+  let lastConnectFailed = false;
   /** The hand-over this window made before reloading into a container, by its identity, until it reloads or takes it back. */
   let handedOver: {identity: string; connectionId: string} | undefined;
   /** The helper's answer to this window's register, which comes once any stop of its container already running ended. */
@@ -1107,6 +1120,18 @@ export function containerConnectorOf(
     shutdownConnection = undefined;
     if (connectionId !== undefined) {
       await dependencies.shutdown.send({type: 'leave', connectionId});
+    }
+  }
+
+  /**
+   * Tells the shutdown helper that this window's connect failed: the connection no longer counts, and keeps what its
+   * end owes until the window ends, since a failure is not an ending.
+   */
+  async function failShutdown(): Promise<void> {
+    lastConnectFailed = true;
+    const connectionId = shutdownConnection;
+    if (connectionId !== undefined) {
+      await dependencies.shutdown.send({type: 'failed', connectionId});
     }
   }
 
@@ -1735,6 +1760,7 @@ export function containerConnectorOf(
           prepared.remoteUser,
         ),
         rootChannel,
+        channelAs: user => execChannelOf(engine, prepared.containerId, user),
         remoteUser: prepared.remoteUser,
         volumeMounted: prepared.volumeMounted,
         created: prepared.created,
@@ -1867,6 +1893,7 @@ export function containerConnectorOf(
       {
         channel,
         rootChannel: tail.rootChannel,
+        channelAs: tail.channelAs,
         remoteUser: tail.remoteUser,
         volumeMounted: tail.volumeMounted,
         defaultExtensions: tail.defaultExtensions,
@@ -2025,6 +2052,8 @@ export function containerConnectorOf(
       windowsClient: dependencies.clientPlatform === 'win32',
       workspaceMount: undefined,
       pausedRetry: takenPausedRetry,
+      // A clone into a volume has no host folder whose owner the account must match, so its ids change only on request.
+      updateRemoteUserUidDefault: 'off',
       ...(rebuild === undefined ? {} : {rebuild}),
     };
   }
@@ -2501,7 +2530,12 @@ export function containerConnectorOf(
       runsBridge,
       dependencies.lifecyclePresenter,
     );
-    lifecycle.adopt(container.id, attachedReadyTarget(runsOn), logCliEvent);
+    lifecycle.adopt(
+      container.id,
+      attachedReadyTarget(runsOn),
+      logCliEvent,
+      hasPostStartStage(merged),
+    );
     const remoteUser = await attachedUserOf(
       engine,
       container.id,
@@ -2518,6 +2552,7 @@ export function containerConnectorOf(
         payload,
         channel: execChannelOf(engine, container.id, remoteUser),
         rootChannel: execChannelOf(engine, container.id, 'root'),
+        channelAs: user => execChannelOf(engine, container.id, user),
         remoteUser,
         volumeMounted: false,
         created: false,
@@ -2631,6 +2666,7 @@ export function containerConnectorOf(
         payload,
         channel,
         rootChannel: channel,
+        channelAs: () => channel,
         remoteUser,
         volumeMounted: false,
         created: false,
@@ -2668,6 +2704,7 @@ export function containerConnectorOf(
           configFile: '',
           created: false,
           serviceDockerfile: undefined,
+          podWindow: true,
         },
         afterConnect: () => undefined,
       },
@@ -2694,6 +2731,11 @@ export function containerConnectorOf(
           return await reconnect(held, controller.signal);
         }
         releaseHeld();
+        if (lastConnectFailed) {
+          // A Retry is a new connection: the failed one ends here.
+          lastConnectFailed = false;
+          await leaveShutdown();
+        }
         if (target.outer !== undefined) {
           return remoteEngine();
         }
@@ -2708,7 +2750,7 @@ export function containerConnectorOf(
             input,
           );
           if (!('connectionToken' in result)) {
-            await leaveShutdown();
+            await failShutdown();
           }
           return result;
         }
@@ -2729,7 +2771,7 @@ export function containerConnectorOf(
             input,
           );
           if (!('connectionToken' in result)) {
-            await leaveShutdown();
+            await failShutdown();
           }
           return result;
         }
@@ -2762,8 +2804,7 @@ export function containerConnectorOf(
           input,
         );
         if (!('connectionToken' in result)) {
-          // A window that shows a failure does not hold its container: its connection ends here, and a retry is a new one.
-          await leaveShutdown();
+          await failShutdown();
         }
         return result;
       } finally {
@@ -2808,6 +2849,7 @@ export function containerConnectorOf(
             ...(held.serviceDockerfile === undefined
               ? {}
               : {serviceDockerfile: held.serviceDockerfile}),
+            ...(held.podWindow === true ? {podWindow: true as const} : {}),
           },
     announceShutdown: authority => {
       const decoded =
