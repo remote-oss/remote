@@ -146,6 +146,13 @@ export interface PlainLaunch extends LaunchCommon {
    */
   cliSource?: true;
   /**
+   * Whether the launch starts the run's licence copy of VSCodium (`tools/acceptance-cli-editor.ts`): the CLI-source
+   * copy that also lists licence lines of the run's own and names their terms on the download host, with a stand-in CLI
+   * archive that needs no token. Its rows answer the licence dialog with Accept and Continue against the run's own server
+   * fixture, never a publisher's host: the one launch outside the genuine group that may.
+   */
+  fixtureLicence?: true;
+  /**
    * The base names of the suite's test files this launch runs, when it runs only some of them; every `*.test.ts` of the
    * suite when absent.
    */
@@ -1484,6 +1491,21 @@ export function launchesOf(root: string): Launch[] {
       settings: {
         ...RENDERER_LAUNCH.settings,
         // Core draws its dialogs natively on Linux unless asked otherwise, which a row's read of the page does not show.
+        'window.dialogStyle': 'custom',
+      },
+    },
+    // The licence gate on the CLI path: the editor's copy lists licence lines of the run's own, so a server the setting
+    // names is one whose terms the user must accept first. The script is empty, so the dialog is the real drawn one.
+    {
+      ...RENDERER_LAUNCH,
+      label: 'cli-licence',
+      suite: 'cli-licence',
+      fixtureLicence: true as const,
+      namedOnly: true,
+      // No script: the licence dialog is core's own, drawn in the window, and the row accepts it as a user does.
+      environment: {REMOTE_OSS_ACCEPTANCE_SCRIPT: ''},
+      settings: {
+        ...RENDERER_LAUNCH.settings,
         'window.dialogStyle': 'custom',
       },
     },

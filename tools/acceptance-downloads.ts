@@ -34,6 +34,7 @@ import {
   servedTemplatesFolder,
 } from './acceptance-templates.ts';
 import {
+  FIXTURE_LICENCE_LINES,
   STAND_IN_CLI_NAME,
   STAND_IN_CLI_SCRIPT,
 } from './acceptance-cli-editor.ts';
@@ -912,6 +913,15 @@ function answer(
         held,
       );
       return;
+    case 'licence': {
+      const terms = `${FIXTURE_LICENCE_LINES.join('\n')}\n`;
+      response.writeHead(200, {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Content-Length': Buffer.byteLength(terms),
+      });
+      response.end(terms);
+      return;
+    }
     case 'missing':
       response.writeHead(404, {'Content-Length': 0});
       response.end();

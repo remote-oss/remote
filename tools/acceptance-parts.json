@@ -16,6 +16,7 @@
     "agent": 0.3,
     "agent-notmp": {"links.test.ts": 0.8},
     "agent-off": 0.3,
+    "cli-licence": 1,
     "client-absolute": 0.2,
     "client-bare": 0.2,
     "client-broken-pipe-escape": 0.2,
