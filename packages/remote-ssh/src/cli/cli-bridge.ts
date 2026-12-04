@@ -114,18 +114,15 @@ export async function openCliBridge(
    */
   function startFirstServe(fetching: boolean): Promise<Served> {
     if (firstServe === undefined) {
-      let stopStall = (): void => undefined;
-      let giveUp = (): void => undefined;
-      const stalled = new Promise<Served>(resolve => {
-        giveUp = () => {
-          resolve({kind: 'stalled'});
-        };
-      });
+      let stopStall: (() => void) | undefined;
+      const stalled = Promise.withResolvers<Served>();
       function watchStall(): void {
-        stopStall();
+        stopStall?.();
         stopStall = dependencies.scheduler.setTimer(
           dependencies.downloadStallMilliseconds,
-          giveUp,
+          () => {
+            stalled.resolve({kind: 'stalled'});
+          },
         );
       }
       if (fetching) {
@@ -138,17 +135,17 @@ export async function openCliBridge(
             events.onFirstServeLog(line);
             const event = s045EventOf(line);
             if (fetching && event?.kind === 'hold') {
-              stopStall();
+              stopStall?.();
             } else if (fetching && event !== undefined) {
               watchStall();
             }
           }),
           dependencies.firstServeMilliseconds,
         ),
-        stalled,
+        stalled.promise,
       ]);
       void firstServe.then(() => {
-        stopStall();
+        stopStall?.();
         events.onFirstServeEnded();
       });
     }
