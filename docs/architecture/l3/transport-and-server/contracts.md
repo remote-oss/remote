@@ -878,6 +878,15 @@ with no progress. `serve`'s setup then finds `servers/<Quality>-<commit>` and lo
   an Editor limitation): an in-repo issue naming the covering row, flagged to the user.
 - **The `serverlog` table above** still applies when `serve`'s own setup downloads, for example when the supervisor
   has fetched another commit.
+- **A download that makes no progress ends the first serve** (#4082). The first `serve` of a host whose server folder
+  is absent is given up when no event moves the download for 120 s (`SERVER_DOWNLOAD_STALL_MILLISECONDS`). The clock
+  starts when the download is shown: the watch finds the server folder absent, the supervisor's log carries
+  `Downloading server <commit>` for the connect's commit, or `serverlog` carries the download's first line. It starts
+  again at every event that moves the download, a percentage from the supervisor's log or from `serverlog`. It stops
+  for good at the line that holds the download at 100 %: the `serverlog` inflate, integrity, setup-complete or
+  starting line. The connect then fails on F-2601's download reason (S043), with S045 closed first. 120 s holds down
+  to about 18 KB/s, since the supervisor logs a progress line about every 2.1 MB. A host that has the server folder
+  has no clock.
 - **Tied to the pinned CLI:** this section holds for `cli-1.140.06829-insider-1` only. When the pin in
   `tools/acceptance-downloads.ts` moves, the `cli-path` measurement is repeated on the new build and this section is
   confirmed again or changed before the new pin is used.
