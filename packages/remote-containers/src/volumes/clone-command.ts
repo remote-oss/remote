@@ -201,3 +201,26 @@ export async function cloneFromLink(
     volumeWindowUriOf(uniqueVolumeTargetOf(source, ports.engine())),
   );
 }
+
+/**
+ * Clones the sample repository at `address`, which the extension's own table names, up to the reload: it is read as a
+ * link, and nothing is asked for it, neither the trust confirmation nor the access check. A window that is the clone of
+ * this repository already is left as it is.
+ */
+export async function cloneSample(
+  ports: CloneCommandPorts,
+  address: string,
+): Promise<void> {
+  const source = cloneSourceOf(address, 'link');
+  if ('refused' in source) {
+    ports.logger.info(`the sample was refused: ${source.refused}`);
+    return;
+  }
+  if (ports.currentRepository() === source.repositoryPath) {
+    ports.logger.info('the window is the clone of this sample already');
+    return;
+  }
+  await ports.reload(
+    volumeWindowUriOf(uniqueVolumeTargetOf(source, ports.engine())),
+  );
+}

@@ -6,6 +6,7 @@ import {
   type CloneTrustAnswer,
   cloneFromLink,
   cloneInUniqueVolume,
+  cloneSample,
 } from '../../src/volumes/clone-command.ts';
 import type {PrecheckOutcome} from '../../src/volumes/precheck.ts';
 import type {PickedRepository} from '../../src/volumes/source-pick.ts';
@@ -26,7 +27,7 @@ interface Answers {
 async function runWith(
   changes: Partial<Answers> = {},
   link?: string,
-  entry: 'command' | 'linkHandler' = 'command',
+  entry: 'command' | 'linkHandler' | 'sample' = 'command',
 ): Promise<string[]> {
   const answers: Answers = {
     accepted: true,
@@ -103,6 +104,8 @@ async function runWith(
   const cancellation = new AbortController().signal;
   if (entry === 'linkHandler') {
     await cloneFromLink(ports, String(link), cancellation);
+  } else if (entry === 'sample') {
+    await cloneSample(ports, String(link));
   } else {
     await cloneInUniqueVolume(ports, cancellation, link);
   }
@@ -323,6 +326,38 @@ describe('an "Open in Dev Containers" link, up to the reload (card containers-15
         ['engine', 'precheck https://github.com/o/r link'],
         ['engine', 'precheck https://github.com/o/r link', 'trust'],
       ],
+    );
+  });
+});
+
+describe('Clone a sample, up to the reload (card containers-158)', () => {
+  const SAMPLE = 'https://github.com/remote-oss/vscode-remote-try-go';
+
+  it('F-0808 AC-2, BR-3: a sample reloads the window into the unique volume’s payload with the engine pinned, and asks nothing: no trust confirmation, no engine check, no access check', async () => {
+    deepStrictEqual(await runWith({accepted: false}, SAMPLE, 'sample'), [
+      `reload vscode-remote-try-go ${JSON.stringify({
+        kind: 'volume',
+        repositoryPath: SAMPLE,
+        volumeName: '__UNIQUE__',
+        folder: 'vscode-remote-try-go',
+        cloneInfo: {urlToClone: SAMPLE},
+        inspectVolume: false,
+        context: 'ctx1',
+      })}`,
+    ]);
+  });
+
+  it('F-0808 AC-8: the sample the window is the clone of already does nothing', async () => {
+    deepStrictEqual(
+      await runWith({currentRepository: SAMPLE}, SAMPLE, 'sample'),
+      [],
+    );
+  });
+
+  it('F-0808 AC-8: an address the clone refuses reloads nothing', async () => {
+    deepStrictEqual(
+      await runWith({}, 'ext::sh -c touch% /tmp/x', 'sample'),
+      [],
     );
   });
 });

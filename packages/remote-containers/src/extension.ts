@@ -151,6 +151,7 @@ import {
   cloneConsented,
   cloneFromLink,
   cloneInUniqueVolume,
+  cloneSample,
   type CloneTrustPorts,
   volumeWindowUriOf,
 } from './volumes/clone-command.ts';
@@ -267,6 +268,7 @@ import {
 import {mountPerformanceHintApplies} from './explorer/details-model.ts';
 import {ensureExploreDefinition} from './volumes/explore-definition.ts';
 import {INSPECT_TEMPLATES, inspectVolume} from './volumes/inspect-volume.ts';
+import {trySample} from './volumes/try-sample.ts';
 import {
   engineListingOf,
   type EngineListing,
@@ -1417,6 +1419,32 @@ export async function activate(
           },
         };
       }
+      /** Try a Dev Container Sample: the picker of the table's repositories, and the clone of the one picked. */
+      async function trySampleCommand(): Promise<void> {
+        const engine = await windowPinnedEngine();
+        const ports = clonePortsOf(() => engine);
+        await trySample({
+          engineReady: () => ports.engineReady(),
+          trusted: () => vscode.workspace.isTrusted,
+          pick: async (rows, placeholder) =>
+            vscode.window.showQuickPick(
+              rows.map(each => ({...each})),
+              {placeHolder: placeholder},
+            ),
+          confirm: async (message, buttons) =>
+            (
+              await vscode.window.showWarningMessage(
+                ...modalArguments(message, undefined),
+                ...buttons.map((title, index) => ({
+                  title,
+                  isCloseAffordance: index === buttons.length - 1,
+                })),
+              )
+            )?.title,
+          clone: address => cloneSample(ports, address),
+          translate,
+        });
+      }
       /** Opens the repository an "Open in Dev Containers" link names, or shows why the link can't be used. */
       async function openCloneLink(uri: vscode.Uri): Promise<void> {
         const text = uri.toString();
@@ -2275,6 +2303,7 @@ export async function activate(
         cleanUpDevContainers: {execute: () => cleanUp?.devContainers()},
         pruneVolumes: {execute: () => cleanUp?.volumes()},
         inspectVolume: {execute: () => exploreVolume()},
+        trySample: {execute: () => trySampleCommand()},
         showDetails: {
           execute: async argument => {
             const target = containerRowOf(argument);
