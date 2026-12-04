@@ -25,6 +25,158 @@
       "decision": "the window's way to the local proxy; the resolver (#3344) and the activation (#3339) consume it"
     },
     {
+      "package": "remote-server",
+      "kind": "commands",
+      "key": "connectCurrentWindowToTunnel",
+      "card": "#3342",
+      "slice": "tunnels client",
+      "decision": "the Connect to Tunnel command; C3 (#3342) registers a row with this id and removes this entry"
+    },
+    {
+      "package": "remote-server",
+      "kind": "commands",
+      "key": "getStarted",
+      "card": "#3347",
+      "slice": "tunnels client",
+      "decision": "the Get Started command; C9 (#3347) registers a row with this id and removes this entry"
+    },
+    {
+      "package": "remote-server",
+      "kind": "commands",
+      "key": "openOnDesktop",
+      "card": "#3348",
+      "slice": "tunnels client",
+      "decision": "the Continue Working in VS Code Desktop command; C10 (#3348) registers a row with this id and removes this entry"
+    },
+    {
+      "package": "remote-server",
+      "kind": "commands",
+      "key": "reportIssue",
+      "card": "#3347",
+      "slice": "tunnels client",
+      "decision": "the Report Issue command; C9 (#3347) registers a row with this id and removes this entry"
+    },
+    {
+      "package": "remote-server",
+      "kind": "commands",
+      "key": "settings",
+      "card": "#3347",
+      "slice": "tunnels client",
+      "decision": "the Settings command; C9 (#3347) registers a row with this id and removes this entry"
+    },
+    {
+      "package": "remote-server",
+      "kind": "commands",
+      "key": "showUsageLimits",
+      "card": "#3346",
+      "slice": "tunnels client",
+      "decision": "the Show Usage Limits command; C8 (#3346) registers a row with this id and removes this entry"
+    },
+    {
+      "package": "remote-server",
+      "kind": "commands",
+      "key": "signIntoTunnelWithDifferentAccount",
+      "card": "#3341",
+      "slice": "tunnels client",
+      "decision": "the Sign in to Tunnel with a Different Account command; C2 (#3341) registers a row with this id and removes this entry"
+    },
+    {
+      "package": "remote-server",
+      "kind": "internalCommands",
+      "key": "connectNewWindowToTunnel",
+      "card": "#3342",
+      "slice": "tunnels client",
+      "decision": "the new-window connect command; C3 (#3342) registers a row with this id and removes this entry"
+    },
+    {
+      "package": "remote-server",
+      "kind": "internalCommands",
+      "key": "connectToRemote",
+      "card": "#3343",
+      "slice": "tunnels client",
+      "decision": "the Remote Explorer connect endpoint; C4 (#3343) registers a row with this id and removes this entry"
+    },
+    {
+      "package": "remote-server",
+      "kind": "internalCommands",
+      "key": "deleteFolderFromHistory",
+      "card": "#3343",
+      "slice": "tunnels client",
+      "decision": "the Remote Explorer folder history endpoint; C4 (#3343) registers a row with this id and removes this entry"
+    },
+    {
+      "package": "remote-server",
+      "kind": "internalCommands",
+      "key": "getActiveRemote",
+      "card": "#3343",
+      "slice": "tunnels client",
+      "decision": "the Remote Explorer active remote query; C4 (#3343) registers a row with this id and removes this entry"
+    },
+    {
+      "package": "remote-server",
+      "kind": "internalCommands",
+      "key": "getFoldersHistory",
+      "card": "#3343",
+      "slice": "tunnels client",
+      "decision": "the Remote Explorer folder history query; C4 (#3343) registers a row with this id and removes this entry"
+    },
+    {
+      "package": "remote-server",
+      "kind": "internalCommands",
+      "key": "getTunnelsList",
+      "card": "#3343",
+      "slice": "tunnels client",
+      "decision": "the Remote Explorer tunnel list query; C4 (#3343) registers a row with this id and removes this entry"
+    },
+    {
+      "package": "remote-server",
+      "kind": "internalCommands",
+      "key": "isAuthenticated",
+      "card": "#3343",
+      "slice": "tunnels client",
+      "decision": "the Remote Explorer sign-in query; C4 (#3343) registers a row with this id and removes this entry"
+    },
+    {
+      "package": "remote-server",
+      "kind": "internalCommands",
+      "key": "isConnectedToRemote",
+      "card": "#3343",
+      "slice": "tunnels client",
+      "decision": "the Remote Explorer connected-window query; C4 (#3343) registers a row with this id and removes this entry"
+    },
+    {
+      "package": "remote-server",
+      "kind": "internalCommands",
+      "key": "unregisterTunnel",
+      "card": "#3343",
+      "slice": "tunnels client",
+      "decision": "the Remote Explorer tunnel delete endpoint; C4 (#3343) registers a row with this id and removes this entry"
+    },
+    {
+      "package": "remote-server",
+      "kind": "settings",
+      "key": "alwaysUpdateCLI",
+      "card": "#3344",
+      "slice": "tunnels client",
+      "decision": "the CLI update setting the connect flow reads; C6 (#3344) reads it and removes this entry"
+    },
+    {
+      "package": "remote-server",
+      "kind": "settings",
+      "key": "defaultExtensions",
+      "card": "#3344",
+      "slice": "tunnels client",
+      "decision": "the default-extensions setting the connect flow reads and installs on the host; C6 (#3344) reads it and removes this entry"
+    },
+    {
+      "package": "remote-server",
+      "kind": "settings",
+      "key": "tunnelCredentialCommand",
+      "card": "#3341",
+      "slice": "tunnels client",
+      "decision": "the sign-in command setting; C2 (#3341) reads it and removes this entry"
+    },
+    {
       "package": "remote-ssh",
       "kind": "settings",
       "key": "enhancedSessionLogs",
@@ -214,7 +366,7 @@
       "key": "src/cli/exec-server-cli-host.ts",
       "card": "#3245",
       "slice": "containers release 1",
-      "decision": "brief-remote-ssh-engines §3.2 (2026-11-04): the dev container CLI on the SSH host, run through the exec server; the nested resolve wires it (#3244 builds it)"
+      "decision": "brief-remote-ssh-engines \u00a73.2 (2026-11-04): the dev container CLI on the SSH host, run through the exec server; the nested resolve wires it (#3244 builds it)"
     },
     {
       "package": "remote-containers",
@@ -222,7 +374,7 @@
       "key": "src/cli/placed-cli.ts",
       "card": "#3245",
       "slice": "containers release 1",
-      "decision": "brief-remote-ssh-engines §3.2 (2026-11-04): the server's node and the pinned CLI placed on the SSH host, once for each version; the nested resolve wires it (#3244 builds it)"
+      "decision": "brief-remote-ssh-engines \u00a73.2 (2026-11-04): the server's node and the pinned CLI placed on the SSH host, once for each version; the nested resolve wires it (#3244 builds it)"
     },
     {
       "package": "remote-containers",
@@ -230,7 +382,7 @@
       "key": "src/cli/host-override-store.ts",
       "card": "#3245",
       "slice": "containers release 1",
-      "decision": "brief-remote-ssh-engines §3.2 (2026-11-04): the override file goes on the SSH host, mode 0600, and is deleted after the run; the nested resolve wires it (#3244 builds it)"
+      "decision": "brief-remote-ssh-engines \u00a73.2 (2026-11-04): the override file goes on the SSH host, mode 0600, and is deleted after the run; the nested resolve wires it (#3244 builds it)"
     },
     {
       "package": "remote-containers",
@@ -238,7 +390,7 @@
       "key": "src/engine/exec-server-engine-host.ts",
       "card": "#2071",
       "slice": "containers release 1",
-      "decision": "brief-remote-ssh-engines §3.1 (2026-11-04): part (a)'s engine host over the exec server; the nested resolve wires it"
+      "decision": "brief-remote-ssh-engines \u00a73.1 (2026-11-04): part (a)'s engine host over the exec server; the nested resolve wires it"
     },
     {
       "package": "remote-wsl",
