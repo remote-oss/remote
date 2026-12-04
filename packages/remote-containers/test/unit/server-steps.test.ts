@@ -139,9 +139,7 @@ function isSettingsRead(script: string): boolean {
 }
 
 function isSettingsMark(script: string): boolean {
-  return (
-    script.includes(".writeMachineSettingsMarker'") && script.includes(': > ')
-  );
+  return script.includes('.writeMachineSettingsMarker.part');
 }
 
 /** The machine settings of a first start: no marker and no file, then the marker made. */

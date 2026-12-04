@@ -40,7 +40,7 @@ const MARKED: ScriptAnswer = {
 function writing(status = 0): ScriptAnswer {
   return {
     interpreter: 'posixShell',
-    matches: script => script.includes('cat > '),
+    matches: script => script.includes('settings.json.part'),
     lines: [],
     ending: {kind: 'exit', status},
   };
@@ -50,7 +50,7 @@ function writing(status = 0): ScriptAnswer {
 function marking(status = 0): ScriptAnswer {
   return {
     interpreter: 'posixShell',
-    matches: script => script.includes(': > '),
+    matches: script => script.includes('.writeMachineSettingsMarker.part'),
     lines: [],
     ending: {kind: 'exit', status},
   };
@@ -117,7 +117,11 @@ describe('the machine settings write, once for each server-data folder (card con
     const outcome = await writeMachineSettings(channel, FOLDER, {}, NEVER);
     const {scripts} = ranOf(channel);
     deepStrictEqual(
-      [outcome, scripts.length, scripts[1]?.includes(`: > '${MARKER}'`)],
+      [
+        outcome,
+        scripts.length,
+        scripts[1]?.includes(`mv -f '${MARKER}.part' '${MARKER}'`),
+      ],
       [{kind: 'unchanged'}, 2, true],
     );
   });
@@ -139,7 +143,7 @@ describe('the machine settings write, once for each server-data folder (card con
         runs.scripts[1]?.includes(`mkdir -p '${FOLDER}/data/Machine'`),
         runs.scripts[1]?.includes(`chmod 0644 '${FILE}.part'`),
         JSON.parse(runs.texts[1] ?? ''),
-        runs.scripts[2]?.includes(`: > '${MARKER}'`),
+        runs.scripts[2]?.includes(`mv -f '${MARKER}.part' '${MARKER}'`),
         runs.scripts.every(script => script.includes('umask 022')),
       ],
       [{kind: 'written'}, true, true, true, true, SETTINGS, true, true],
@@ -223,7 +227,7 @@ describe('the machine settings write, once for each server-data folder (card con
     const writeFails = await writeMachineSettings(
       channelOf(
         reading(undefined),
-        failing(script => script.includes('cat > ')),
+        failing(script => script.includes('settings.json.part')),
       ),
       FOLDER,
       SETTINGS,
@@ -233,7 +237,7 @@ describe('the machine settings write, once for each server-data folder (card con
       channelOf(
         reading(undefined),
         writing(),
-        failing(script => script.includes(': > ')),
+        failing(script => script.includes('.writeMachineSettingsMarker.part')),
       ),
       FOLDER,
       SETTINGS,
