@@ -2,7 +2,7 @@ import {deepStrictEqual} from 'node:assert';
 import type {Connected, Failed} from 'lib-authority';
 import {createWslRunner} from 'lib-wsl';
 import {type FakeRun, fakeWsl, utf16Output} from 'lib-wsl/testing/fake-wsl';
-import type {WslProcessSpecification} from 'lib-wsl';
+import type {PathMapper, WslProcessSpecification} from 'lib-wsl';
 import type {EngineWslSettings} from '../../src/engine/engine-host-of.ts';
 import {inputOf, PAYLOAD, sceneOf, type Scene} from './connector.fixture.ts';
 
@@ -21,14 +21,32 @@ function listing(specification: WslProcessSpecification): FakeRun {
     : {kind: 'exits', status: 0};
 }
 
+/** A mapper that gives every Windows path under the distro's mount of its drive, as `wslpath -u` does. */
+const MOUNTED: PathMapper = {
+  toDistro: (windowsPath, distro) =>
+    Promise.resolve({
+      kind: 'mapped',
+      mapped: {distro, linuxPath: `/mnt/c${windowsPath}`},
+    }),
+  toWindows: () => Promise.resolve({kind: 'notTranslatable', detail: 'unused'}),
+};
+
 /** A scene on `platform` with the WSL settings `settings`, its `wsl.exe` doing `decide`, and what it was asked. */
 function wslScene(
   settings: EngineWslSettings,
   platform = 'win32',
   decide: (specification: WslProcessSpecification) => FakeRun = listing,
-): {scene: Scene; started: WslProcessSpecification[]; distroClis: string[]} {
+  mapper: PathMapper = MOUNTED,
+): {
+  scene: Scene;
+  started: WslProcessSpecification[];
+  distroClis: string[];
+  cliEnvironments: Array<Readonly<Record<string, string | undefined>>>;
+} {
   const fake = fakeWsl(decide);
   const distroClis: string[] = [];
+  const cliEnvironments: Array<Readonly<Record<string, string | undefined>>> =
+    [];
   const scene = sceneOf(
     {},
     {
@@ -37,14 +55,16 @@ function wslScene(
         runner: createWslRunner(fake),
         window: () => ({remoteName: undefined, distro: undefined}),
         settings: () => settings,
-        cliFor: distro => {
+        mapper,
+        cliFor: (distro, environment) => {
           distroClis.push(distro);
+          cliEnvironments.push(environment);
           return bridge;
         },
       }),
     },
   );
-  return {scene, started: fake.started, distroClis};
+  return {scene, started: fake.started, distroClis, cliEnvironments};
 }
 
 function failedKind(result: Connected | Failed): string {
@@ -105,6 +125,62 @@ describe('the connector’s engine host per command (card containers-203, F-0207
         scene.cliEnvironments.length,
       ],
       ['list', 1, true, true, ['Debian'], [], 0],
+    );
+  });
+
+  it('F-0207 BR-15, F-0411 AC-25: the CLI in the distro is given the folder and the configuration file as the distro reads them, the label pair names the Windows folder and the file in the distro, and only the pinned variables cross', async () => {
+    const {scene, cliEnvironments} = wslScene({
+      executeInWSL: true,
+      executeInWSLDistro: 'Debian',
+    });
+    await scene.connector.connect(inputOf(PAYLOAD));
+    const [read] = scene.configurationReads;
+    deepStrictEqual(
+      [
+        read?.target.workspaceFolder,
+        read?.target.configFile,
+        read?.target.idLabels,
+        cliEnvironments.length > 0 &&
+          cliEnvironments.every(
+            environment =>
+              !('HOME' in environment) && !('GITHUB_TOKEN' in environment),
+          ),
+      ],
+      [
+        '/mnt/c/work/proj',
+        '/mnt/c/work/proj/.devcontainer/devcontainer.json',
+        [
+          'devcontainer.local_folder=/work/proj',
+          'devcontainer.config_file=/mnt/c/work/proj/.devcontainer/devcontainer.json',
+        ],
+        true,
+      ],
+    );
+  });
+
+  it('F-0207 BR-15: a folder the distro has no path for ends the connect with the setup failure before anything runs in WSL but the list, and says why', async () => {
+    const {scene, started} = wslScene(
+      {executeInWSL: true, executeInWSLDistro: 'Debian'},
+      'win32',
+      listing,
+      {
+        ...MOUNTED,
+        toDistro: () =>
+          Promise.resolve({kind: 'notTranslatable', detail: 'no drive'}),
+      },
+    );
+    const result = await scene.connector.connect(inputOf(PAYLOAD));
+    deepStrictEqual(
+      [
+        failedKind(result),
+        processes(started),
+        scene.sink.lines.some(line =>
+          line.message.endsWith(
+            'has no path in its WSL distro: /work/proj: no drive',
+          ),
+        ),
+      ],
+      ['containerSetupFailed', ['list'], true],
     );
   });
 
