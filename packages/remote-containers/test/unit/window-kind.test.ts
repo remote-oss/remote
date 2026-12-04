@@ -14,7 +14,7 @@ function volumeWith(changes: Partial<DevContainerVolume>): DevContainerVolume {
     folder: 'work',
     inspectVolume: false,
     ...changes,
-  } as DevContainerVolume;
+  };
 }
 
 describe('the kind of window of a dev-container payload (card #3989)', () => {
