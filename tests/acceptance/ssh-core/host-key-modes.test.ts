@@ -260,12 +260,17 @@ describe('host-key keywords in a window (card #3862, F-2305)', function () {
     });
   }
 
-  it('F-2305 AC-27 (c3862-localhost): NoHostAuthenticationForLocalhost yes at 127.0.0.1 asks nothing, connects and writes nothing to the known-hosts file', async () => {
+  it('F-2305 AC-27 (c3862-localhost): NoHostAuthenticationForLocalhost yes at 127.0.0.1 (no HostKeyAlias, which ssh then honours instead) asks nothing, connects and writes nothing to the known-hosts file', async () => {
     const alias = 'c3862-localhost';
     const known = freshKnown(alias);
     const outcome = await connectWith(
       alias,
-      keyLines(alias, known, 'ask', ['NoHostAuthenticationForLocalhost yes']),
+      [
+        `UserKnownHostsFile ${known}`,
+        'StrictHostKeyChecking ask',
+        'HashKnownHosts no',
+        'NoHostAuthenticationForLocalhost yes',
+      ],
       'connects',
       shown => shown,
       {without: ASK_WITHOUT},
@@ -291,7 +296,10 @@ describe('host-key keywords in a window (card #3862, F-2305)', function () {
       shown => shown,
       {
         without: ASK_WITHOUT,
-        settings: {'remote.SSH.useLocalServer': false},
+        settings: {
+          'remote.SSH.useLocalServer': false,
+          'remote.SSH.remotePlatform': {[alias]: 'linux'},
+        },
       },
     );
     deepStrictEqual(
