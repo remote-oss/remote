@@ -751,8 +751,7 @@ function answerArchive(
   held: Set<Socket>,
 ): void {
   if (archiveFile === undefined) {
-    response.writeHead(404, {'Content-Length': 0});
-    response.end();
+    answerMissing(response);
     return;
   }
   const body = readFileSync(archiveFile);
@@ -776,9 +775,20 @@ function answerArchive(
       sendSlowly(response, body);
       return;
     default:
-      response.writeHead(200, {'Content-Length': body.length});
-      response.end(body);
+      answerWhole(response, body);
   }
+}
+
+/** An empty 404. */
+function answerMissing(response: ServerResponse): void {
+  response.writeHead(404, {'Content-Length': 0});
+  response.end();
+}
+
+/** `body` whole, with its length. */
+function answerWhole(response: ServerResponse, body: Buffer): void {
+  response.writeHead(200, {'Content-Length': body.length});
+  response.end(body);
 }
 
 /**
@@ -946,16 +956,89 @@ function close(server: Server): Promise<void> {
   });
 }
 
+/** Appends one line for `request` to `logFile`: the time, the method, the path and the user agent. */
+function logRequest(logFile: string, request: IncomingMessage): void {
+  appendFileSync(
+    logFile,
+    `${new Date().toISOString()} ${String(request.method)} ${String(request.url)} ${request.headers['user-agent'] ?? ''}\n`,
+  );
+}
+
+/** A stand-in host that serves fixed archives at fixed paths, over HTTP on one address, and answers nothing else. */
+export interface PinnedHostOptions {
+  /** The addresses it listens on, each with the same port. */
+  addresses: readonly string[];
+  /** The port it listens on; 0 for any free one, which the first address takes and the others share. */
+  port: number;
+  /** Each archive file by the exact path a request names it at; any other path, or a method but GET or HEAD, gets 404. */
+  archives: Readonly<Record<string, string>>;
+  /** One line per request is appended here. */
+  logFile: string;
+}
+
+/** A running pinned host. */
+export interface PinnedHost {
+  port: number;
+  /** Closes its connections and its servers. */
+  stop(): Promise<void>;
+}
+
+/** The archive a pinned host answers `request` with: the one its path names exactly, for GET or HEAD only. */
+function pinnedArchiveOf(
+  request: IncomingMessage,
+  archives: Readonly<Record<string, string>>,
+): string | undefined {
+  const requested = String(request.url).split('?')[0] ?? '';
+  return (request.method === 'GET' || request.method === 'HEAD') &&
+    Object.hasOwn(archives, requested)
+    ? archives[requested]
+    : undefined;
+}
+
+/**
+ * Starts a pinned host on every address of `options`: each archive whole at its own path, and 404 for anything else. It
+ * never fetches anything: what it serves is on this machine before it starts. An address it cannot listen on fails the
+ * start and leaves nothing listening.
+ */
+export async function startPinnedHost(
+  options: PinnedHostOptions,
+): Promise<PinnedHost> {
+  function handle(request: IncomingMessage, response: ServerResponse): void {
+    logRequest(options.logFile, request);
+    const archiveFile = pinnedArchiveOf(request, options.archives);
+    if (archiveFile === undefined) {
+      answerMissing(response);
+    } else {
+      answerWhole(response, readFileSync(archiveFile));
+    }
+  }
+  const servers: Server[] = [];
+  let port = options.port;
+  try {
+    for (const address of options.addresses) {
+      const server = createHttpServer(handle);
+      servers.push(server);
+      port = await listen(server, address, port);
+    }
+  } catch (caught) {
+    await Promise.all(servers.map(close));
+    throw caught;
+  }
+  return {
+    port,
+    stop: async () => {
+      await Promise.all(servers.map(close));
+    },
+  };
+}
+
 /** Starts the download host on every address of `options`, with one HTTP and one HTTPS port shared by them. */
 export async function startDownloadHost(
   options: DownloadHostOptions,
 ): Promise<DownloadHost> {
   const held = new Set<Socket>();
   function handle(request: IncomingMessage, response: ServerResponse): void {
-    appendFileSync(
-      options.logFile,
-      `${new Date().toISOString()} ${String(request.method)} ${String(request.url)} ${request.headers['user-agent'] ?? ''}\n`,
-    );
+    logRequest(options.logFile, request);
     if (request.url === DROP_HUNG_PATH) {
       for (const socket of held) {
         socket.destroy();

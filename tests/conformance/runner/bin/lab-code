@@ -8,12 +8,18 @@ environment:
   ENCODE_VSCODE     the VS Code executable (default /usr/share/code/code)
   LAB_HOME          HOME for VS Code (a fresh one per run); LAB_DOCKER_SOCK: the run's private daemon socket, shown to
                     VS Code as /run/docker.sock (bubblewrap); LAB_PASSENV: names of extra variables to pass
+  SSH_AUTH_SOCK     a run's own agent (a socket under LAB_HOME or the slot) passes to the window; any other stays out
+A link the window opens goes to <slot>/opened-urls.log through shims/xdg-open (url_handler), never to a browser.
+A slot that holds a run's SSH target aliases (<slot>/etc-ssh/ssh_config.d/50-sshtarget-*.conf, encode/sshtarget.py)
+gets a copy of this machine's SSH client configuration with them, bound over /etc/ssh (bubblewrap). A folder argument
+that starts with "-" (--remote=ssh-remote+<alias>) passes unchanged.
 VS Code runs with a clean environment in its own process group; `stop` ends the group. Whether the window is up is
 judged by the caller through the lab driver (`lab state`), never here.
 """
-import json, os, re, shutil, signal, subprocess, sys, time
+import glob, json, os, re, shutil, signal, subprocess, sys, time
 
 IDENTITY = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "encode", "identity.yaml")
+URL_SHIM = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "shims", "xdg-open")
 EXTENSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*\.[A-Za-z0-9][A-Za-z0-9-]*")
 
 
@@ -36,7 +42,81 @@ def editor_args(code, slot_dir, slot, folders, extension_id):
     return [code, "--user-data-dir", f"{slot_dir}/user-data", "--extensions-dir", f"{slot_dir}/extensions",
             f"--remote-debugging-port={9222 + slot}", "--remote-allow-origins=*", "--password-store=basic",
             *([f"--enable-proposed-api={extension_id}"] if extension_id else []),
-            "--new-window", *[os.path.abspath(f) for f in folders]]
+            "--new-window", *[f if f.startswith("-") else os.path.abspath(f) for f in folders]]
+
+
+def target_aliases(slot_dir):
+    """The run's SSH target aliases this slot holds: their files in the slot's ssh_config.d."""
+    return sorted(glob.glob(os.path.join(slot_dir, "etc-ssh", "ssh_config.d", "50-sshtarget-*.conf")))
+
+
+def ssh_etc(slot_dir, etc="/etc/ssh"):
+    """The window's SSH client configuration, bound over /etc/ssh because OpenSSH reads ~/.ssh from the passwd entry,
+    not from HOME: this machine's own, copied afresh on every start and owned by this user, with the slot's run target
+    aliases kept. New host keys go to the window's HOME (first file); this machine's own file is only read. The default
+    comes last, under `Match all`: OpenSSH keeps the first value it reads, and an alias names the run's own file."""
+    out = os.path.join(slot_dir, "etc-ssh")
+    keep = {os.path.basename(f): open(f, encoding="utf-8").read() for f in target_aliases(slot_dir)}
+    shutil.rmtree(out, ignore_errors=True)
+    os.makedirs(os.path.join(out, "ssh_config.d"))
+    try:
+        text = open(os.path.join(etc, "ssh_config"), encoding="utf-8").read()
+    except OSError:
+        text = f"Include {etc}/ssh_config.d/*.conf\n"
+    for f in sorted(glob.glob(os.path.join(etc, "ssh_config.d", "*.conf"))):
+        shutil.copy(f, os.path.join(out, "ssh_config.d"))
+    if os.path.isfile(os.path.join(etc, "ssh_known_hosts")):
+        shutil.copy(os.path.join(etc, "ssh_known_hosts"), out)
+    with open(os.path.join(out, "ssh_config"), "w", encoding="utf-8") as fh:
+        fh.write(text.rstrip("\n") + "\n# new host keys go to the window's HOME, this machine's file is only read\n"
+                 "Match all\n  UserKnownHostsFile ${HOME}/.ssh/known_hosts ~/.ssh/known_hosts\n")
+    for name, t in keep.items():
+        with open(os.path.join(out, "ssh_config.d", name), "w", encoding="utf-8") as fh:
+            fh.write(t)
+    for d, dirs, files in os.walk(out):
+        for f in dirs + files:
+            os.chmod(os.path.join(d, f), 0o755 if f in dirs else 0o644)
+    return out
+
+
+def window_agent(sock, home, slot_dir):
+    """The agent the window gets: a run's own (a socket under its HOME or the slot), else none."""
+    if not sock:
+        return None
+    real = os.path.realpath(sock)
+    inside = [os.path.realpath(d) + os.sep for d in (home, slot_dir) if d]
+    return sock if any(real.startswith(d) for d in inside) else None
+
+
+def url_handler(env, slot_dir):
+    """Makes the runner's recording shim (shims/xdg-open) the window's URL handler: first on its PATH, its BROWSER, and
+    the default handler for http, https and html in its own XDG folders (GIO reads mimeapps.list, never PATH), so a
+    link the window opens goes to the slot's opened-urls.log and no browser starts. Nothing is written outside the
+    slot: its XDG config folder is always <slot>/xdg-config, and an XDG_CONFIG_HOME passed through (LAB_PASSENV) that
+    names any other folder is refused (ValueError) before anything is written, so a caller's own mimeapps.list is never
+    touched. Records the handler the window got in <slot>/url-handler.json, which a link prompt's answer checks."""
+    data, config = os.path.join(slot_dir, "xdg-data"), os.path.join(slot_dir, "xdg-config")
+    passed = env.get("XDG_CONFIG_HOME")
+    if passed and os.path.realpath(passed) != os.path.realpath(config):
+        raise ValueError(f"XDG_CONFIG_HOME={passed} is passed to the window, but its URL handler is set in the slot's own "
+                         f"XDG config folder ({config}) and nowhere else: pass no XDG_CONFIG_HOME")
+    os.makedirs(os.path.join(data, "applications"), exist_ok=True)
+    os.makedirs(config, mode=0o700, exist_ok=True)
+    with open(os.path.join(data, "applications", "lab-url.desktop"), "w", encoding="utf-8") as f:
+        f.write("[Desktop Entry]\nType=Application\nName=Lab URL log (opens nothing)\nNoDisplay=true\n"
+                f"Exec={URL_SHIM} %u\nMimeType=x-scheme-handler/http;x-scheme-handler/https;text/html;\n")
+    kinds = ("x-scheme-handler/http", "x-scheme-handler/https", "text/html")
+    with open(os.path.join(config, "mimeapps.list"), "w", encoding="utf-8") as f:
+        f.write("[Default Applications]\n" + "".join(f"{k}=lab-url.desktop\n" for k in kinds)
+                + "[Added Associations]\n" + "".join(f"{k}=lab-url.desktop;\n" for k in kinds))
+    env.update(PATH=os.path.dirname(URL_SHIM) + ":" + env.get("PATH", "/usr/bin:/bin"), BROWSER=URL_SHIM,
+               LAB_URL_LOG=os.path.join(slot_dir, "opened-urls.log"), XDG_CONFIG_HOME=config,
+               XDG_DATA_DIRS=data + ":" + (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"))
+    got = {"xdg-open": shutil.which("xdg-open", path=env["PATH"]), "BROWSER": env["BROWSER"], "default": URL_SHIM,
+           "log": env["LAB_URL_LOG"]}
+    with open(os.path.join(slot_dir, "url-handler.json"), "w", encoding="utf-8") as f:
+        json.dump(got, f)
+    return got
 
 
 if __name__ == "__main__":
@@ -106,16 +186,24 @@ def start(folders):
     sock, bwrap = os.environ.get("LAB_DOCKER_SOCK"), shutil.which("bwrap")
     if sock and not bwrap:
         sys.exit("lab-code: bubblewrap (bwrap) is needed to show the private daemon to VS Code as /run/docker.sock")
+    aliases = target_aliases(L)
+    if aliases and not bwrap:
+        sys.exit("lab-code: bubblewrap (bwrap) is needed to show a run's SSH target aliases to VS Code in /etc/ssh")
     launcher = []
     if bwrap:   # VS Code keeps state outside the profile too (~/.vscode-shared, ~/.vscode/argv.json): bind the slot's
         launcher = [bwrap, "--dev-bind", "/", "/", "--bind", f"{L}/vscode-shared", f"{vhome}/.vscode-shared",
                     "--bind", f"{L}/dot-vscode", f"{vhome}/.vscode"]
         if sock:
             launcher += ["--bind", sock, "/run/docker.sock"]
+        if aliases:
+            launcher += ["--ro-bind", ssh_etc(L), "/etc/ssh"]
         launcher += ["--"]
     env = {k: os.environ[k] for k in ("PATH", "DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "XAUTHORITY",
                                       "DBUS_SESSION_BUS_ADDRESS", "LANG") if os.environ.get(k)}
     env["HOME"] = vhome
+    agent = window_agent(os.environ.get("SSH_AUTH_SOCK"), os.environ.get("LAB_HOME"), L)
+    if agent:
+        env["SSH_AUTH_SOCK"] = agent
     # The recording environment (remote-pm triage of remote-oss/remote#72, 2026-10-08): a private, empty <slot>/tmp is
     # the window's TMPDIR, and nothing writes ~/.config (the input method daemon keeps its bus file there): folder
     # pickers over HOME and the temp folder then list what the recordings list.
@@ -127,6 +215,10 @@ def start(folders):
     for v in (os.environ.get("LAB_PASSENV") or "").split():
         if v in os.environ:
             env[v] = os.environ[v]
+    try:
+        url_handler(env, L)   # last, so nothing passed overrides it: first on PATH, before any ENCODE_SHIMS_DIR
+    except ValueError as e:
+        sys.exit(f"lab-code: {e}")
     code = os.environ.get("ENCODE_VSCODE") or "/usr/share/code/code"
     cmd = launcher + editor_args(code, L, slot, folders, reimplementation_id())
     log = open(os.path.join(L, "launcher.log"), "a")
