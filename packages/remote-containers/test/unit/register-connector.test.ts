@@ -14,6 +14,7 @@ import {MemorySink} from 'lib-log/testing/memory-sink';
 import {k8sPayloadOf} from '../../src/attach/k8s-payload.ts';
 import {attachedPayloadOf} from '../../src/attach/payload.ts';
 import {devContainerPayloadOf} from '../../src/authority/payload.ts';
+import {volumePayloadOf} from '../../src/volumes/volume-payload.ts';
 import {
   containerSetupFailed,
   containerUnusable,
@@ -80,6 +81,8 @@ async function registered(
   const requests: ProgressRequest[] = [];
   let portsViewCalls = 0;
   const formatters: ResourceLabelFormatter[] = [];
+  /** The suffixes registered when each connect began. */
+  const suffixesAtConnect: string[][] = [];
   const disposed: string[] = [];
   const recentAdded: string[] = [];
   const commands = new Map<string, () => unknown>();
@@ -89,6 +92,9 @@ async function registered(
   const connector: ContainerConnector = {
     connect: () => {
       connectCount += 1;
+      suffixesAtConnect.push(
+        formatters.map(formatter => formatter.formatting.workspaceSuffix),
+      );
       for (const listener of listeners) {
         listener({name: 'installing'});
       }
@@ -244,6 +250,7 @@ async function registered(
   });
   return {
     connects: () => connectCount,
+    suffixesAtConnect,
     thrown,
     result,
     events,
@@ -489,6 +496,32 @@ describe('the registration of the container connector (card containers-08)', () 
         formatter.formatting.workspaceSuffix,
       ]),
       [['dev-container+7b7d', 'Dev Container: Proj']],
+    );
+  });
+
+  it('F-0705 AC-7 (card #3988): a window that explores a volume is labelled Inspect Volume when its resolve begins, before the connect reports anything, and a folder’s is not', async () => {
+    const payload = volumePayloadOf({
+      kind: 'volume',
+      repositoryPath: '',
+      volumeName: 'data',
+      folder: 'volume',
+      inspectVolume: true,
+    });
+    const explored = await registered();
+    await settledResolve(
+      explored,
+      1,
+      encodeAuthority({
+        family: 'dev-container',
+        target: {payload},
+        rawHostString: payload,
+      }),
+    );
+    const folder = await registered();
+    await settledResolve(folder, 1, FOLDER_AUTHORITY);
+    deepStrictEqual(
+      [explored.suffixesAtConnect, folder.suffixesAtConnect],
+      [[['Inspect Volume']], [[]]],
     );
   });
 

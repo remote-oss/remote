@@ -16,6 +16,7 @@ import {settled} from './pending.ts';
 function windowOf(
   origin: ReopenOrigin | undefined,
   folderOpen: boolean,
+  explores = false,
 ): {ports: ReopenOriginPorts; calls: unknown[][]; texts: string[]} {
   const calls: unknown[][] = [];
   const texts: string[] = [];
@@ -29,6 +30,7 @@ function windowOf(
   const ports: ReopenOriginPorts = {
     origin: () => origin,
     folderOpen: () => folderOpen,
+    explores: () => explores,
     opener: host,
     inform: text => {
       texts.push(text);
@@ -155,5 +157,15 @@ describe('the four Reopen Folder commands over the window origin (card container
     handlers.reopenInWSL();
     handlers.reopenInTunnel();
     deepStrictEqual([calls, texts], [[], []]);
+  });
+
+  it('F-0705 AC-28 (card #3988): Reopen Locally in a window that explores a volume says S009 and opens nothing, whatever origin and folder it has', async () => {
+    const {ports, calls, texts} = windowOf(LOCAL, true, true);
+    await reopenOriginHandlersOf(ports).reopenLocally();
+    await settled();
+    deepStrictEqual(
+      [calls, texts],
+      [[], ["'Reopen Locally' not possible in current context."]],
+    );
   });
 });
