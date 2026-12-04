@@ -19,7 +19,7 @@ const REQUIRED: readonly string[] = [
   'install this extension directly',
   'collects no telemetry',
   'MIT',
-  'https://github.com/remote-oss/remote-server/issues',
+  'https://github.com/remote-oss/remote/issues',
   'https://github.com/remote-oss/remote',
 ];
 
@@ -39,5 +39,9 @@ describe('the README of Remote - Tunnels (tunnels.package)', () => {
       },
       {publisherId: false, publisherName: false},
     );
+  });
+
+  it('links no private repository: the remote-server repository is internal, so no link may name it', () => {
+    deepStrictEqual(TEXT.includes('remote-oss/remote-server'), false);
   });
 });

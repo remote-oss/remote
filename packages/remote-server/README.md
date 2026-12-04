@@ -53,7 +53,7 @@ This extension is outside the Windows dev tunnels group policy set. Administrato
 ## Help
 
 - [The project repository](https://github.com/remote-oss/remote)
-- [Issues](https://github.com/remote-oss/remote-server/issues)
+- [Issues](https://github.com/remote-oss/remote/issues)
 
 ## Telemetry
 
