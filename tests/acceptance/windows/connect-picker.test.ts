@@ -65,7 +65,7 @@ describe('Connect to Host... on the run’s configuration file (card coverage-18
     await new Promise(resolve => setTimeout(resolve, 1000));
   });
 
-  it('F-2202 AC-31: a listed host that ssh cannot resolve opens a window whose dialog says so, and the picking window is unchanged', async () => {
+  it('F-2202 AC-31, F-2301 AC-28: a listed host that ssh cannot resolve opens a window whose dialog says so, and the picking window is unchanged, also after the failed window is closed', async () => {
     const before = await snapshot('local');
     const next = nextEmptyName();
     appendScript([
@@ -96,9 +96,10 @@ describe('Connect to Host... on the run’s configuration file (card coverage-18
       ],
     );
     await closeWindow(name);
+    deepStrictEqual(await snapshot('local'), before);
   });
 
-  it('F-2202 AC-22, F-2201 AC-17: a host added to the file while the picker is closed is in the next pick in its place, with no reload', async () => {
+  it('F-2202 AC-22, F-2201 AC-17, F-2301 AC-26: a host added to the file while the picker is closed is in the next pick in its place, with no reload', async () => {
     const before = await snapshot('local');
     writeFileSync(
       configFile(),
