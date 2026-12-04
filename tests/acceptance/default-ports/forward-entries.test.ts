@@ -31,6 +31,7 @@ import {
 } from '../windows/renderer.ts';
 import {
   connectingPrograms,
+  greetingOf,
   holdOpen,
   listenOnHost,
   localPortOf,
@@ -40,7 +41,6 @@ import {
 } from '../windows/forward-support.ts';
 import {DATA_FOLDER} from '../windows/maintenance.ts';
 import {holdLocal, listenHoldingOnHost} from './forward-support.ts';
-import {greetingOf} from './greeting.ts';
 
 const execFileAsync = promisify(execFile);
 
