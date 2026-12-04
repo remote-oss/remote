@@ -1,6 +1,6 @@
 # Changelog
 
-## Next release
+## 0.1.2
 
 - **New setting `remote.serverDownloadRedirectHosts`:** list extra hosts that a VS Code Server download may be redirected to, in your user settings, instead of editing the editor's `product.json`.
 - **A failed Reopen in Container no longer stops the container:** it keeps running while the error dialog shows, and
