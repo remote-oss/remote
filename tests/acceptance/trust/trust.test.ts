@@ -6,15 +6,15 @@ import {
   closeWindow,
   connectedEmpty,
   connectionLog,
-  emptyWindows,
   hostAnswer,
   inWindow,
   isTrusted,
-  nextEmptyWindow,
+  openWindowNames,
   openWindow,
   recordLines,
   trustSettled,
   variable,
+  waitFor,
   windowEvents,
   windowState,
 } from '../windows/harness.ts';
@@ -138,11 +138,15 @@ describe('the trust launch (card tooling-33)', function () {
     const local = await openFolderWindow(folder);
     const asked = await waitForDialog(local);
     await rememberPage('local');
-    const leftover = emptyWindows();
+    const known = openWindowNames();
     appendScript([hostAnswer(local, {label: 'harness-bash'})]);
-    const next = await nextEmptyWindow(() =>
-      inWindow(local, 'opensshremotes.openEmptyWindow'),
+    await inWindow(local, 'opensshremotes.openEmptyWindow');
+    await waitFor(
+      'one new window',
+      () => openWindowNames().some(each => !known.includes(each)),
+      60_000,
     );
+    const [next = ''] = openWindowNames().filter(each => !known.includes(each));
     await rememberPage(next);
     await connectedEmpty(next, 'harness-bash', INSTALL_MILLISECONDS);
     const indicator = await connectedIndicator(next);
@@ -151,13 +155,15 @@ describe('the trust launch (card tooling-33)', function () {
       [
         asked.message,
         indicator,
+        (await windowState(next)).folders,
         (await dialogOf(local))?.message,
         await dialogOf(next),
-        emptyWindows().filter(each => !leftover.includes(each)),
+        openWindowNames().filter(each => !known.includes(each)),
       ],
       [
         FOLDER_QUESTION,
         'SSH: harness-bash',
+        [],
         FOLDER_QUESTION,
         undefined,
         [next],
