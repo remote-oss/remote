@@ -2,6 +2,7 @@ import type {TunnelOptions} from '../../src/forwarding/default-forwards.ts';
 import type {ReadSignal} from '../../src/forwarding/default-forwards-timing.ts';
 import {deepStrictEqual, rejects, throws} from 'node:assert';
 import {FakeClock} from 'lib-helper/testing/fake-clock';
+import {controlOf, type Host} from './agent-host-control.fixture.ts';
 import {MemoryLockPort} from 'lib-server/testing/memory-lock-port';
 import {parseDefaultForwards} from 'lib-forwarding';
 import {FakeDialer, FakeLocalPort} from 'lib-forwarding/testing/fake-network';
@@ -2062,6 +2063,46 @@ describe("the composition's CLI path", () => {
       await settled();
     }
     const before = ended();
+    seen.clock.advance(120_000);
+    deepStrictEqual(
+      [before, await outcome],
+      [false, {kind: 'downloadStalled'}],
+    );
+  });
+
+  it("F-3902 AC-25: a percentage in the supervisor's log every 100 s keeps a first serve from stalling, and 120 s after the last one it does", async () => {
+    const {ports, seen} = portsOf();
+    const steps = stepsOf(ports);
+    await steps.locateClient(inputFor('dev'));
+    const peer = fakeCli(() => []);
+    const logFile = '/home/dev/.server/cli/agent-host-insider.log';
+    const host: Host = {files: new Map([[logFile, '']])};
+    const bridge = await steps.openBridge(
+      {...openCliControl(peer.stream), ...controlOf(host)},
+      SERVE_PARAMS,
+      {onServeLog: () => undefined, onControlEnded: () => undefined},
+      '/home/dev/.server/cli',
+    );
+    if (bridge === undefined || !('firstServe' in bridge)) {
+      throw new Error('no bridge');
+    }
+    const outcome = bridge.firstServe();
+    let ended = false;
+    void outcome.then(() => {
+      ended = true;
+    });
+    await settled();
+    await settled();
+    for (const percent of [1, 2, 3]) {
+      host.files.set(
+        logFile,
+        `${host.files.get(logFile) ?? ''}[2026-12-04 12:57:17] trace Downloading server: ${String(percent)}/100 (${String(percent)}%)\n`,
+      );
+      seen.clock.advance(100_000);
+      await settled();
+      await settled();
+    }
+    const before = ended;
     seen.clock.advance(120_000);
     deepStrictEqual(
       [before, await outcome],
