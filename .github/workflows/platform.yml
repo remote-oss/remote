@@ -355,7 +355,39 @@ jobs:
           docker buildx version
           docker compose version
           docker-compose version
+      # Proof #3961: every 10 s, the editor's bundle version, launchd's ShipIt jobs, ShipIt's caches and the editor's main processes.
+      - name: Sample the editor's version and its updater (proof for #3961)
+        run: |
+          cat > "$RUNNER_TEMP/sampler.sh" <<'SAMPLER'
+          while :; do
+            stamp=$(date -u +%T)
+            for app in "$GITHUB_WORKSPACE"/.vscode-test/*/*.app; do
+              [ -d "$app" ] || continue
+              echo "$stamp app ${app#"$GITHUB_WORKSPACE"/} $(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist" 2>/dev/null)"
+            done
+            launchctl list | grep -i shipit | awk -v stamp="$stamp" '{print stamp, "launchd", $3, "last-exit", $2}'
+            for label in $(launchctl list | awk 'tolower($3) ~ /shipit/ {print $3}'); do
+              launchctl print "gui/$(id -u)/$label" 2>/dev/null | grep -E '^[[:space:]]*(path|program|runs) =' | sed "s/^[[:space:]]*/$stamp job $label /"
+            done
+            for cache in "$HOME"/Library/Caches/*ShipIt*; do [ -e "$cache" ] && echo "$stamp cache ${cache#"$HOME"/}"; done
+            ps -axo pid=,args= | grep '/Contents/MacOS/VSCodium' | grep -v grep | cut -c1-400 | sed "s/^/$stamp main /"
+            sleep 10
+          done
+          SAMPLER
+          nohup bash "$RUNNER_TEMP/sampler.sh" > "$RUNNER_TEMP/sampler.log" 2>&1 &
+          echo "sampler started"
       - name: The launches
         run: pnpm test:acceptance:vscodium --launches "$LAUNCHES"
+      - name: What the sampler saw, each line the first time (proof for #3961)
+        if: always()
+        run: |
+          sleep 60
+          awk '{line = $0; sub(/^[0-9:]+ /, "", line); if (!(line in seen)) { seen[line] = 1; print }}' "$RUNNER_TEMP/sampler.log"
+          echo "--- the bundles now"
+          for app in "$GITHUB_WORKSPACE"/.vscode-test/*/*.app; do echo "$app: $(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")"; done
+          echo "--- ShipIt's logs and state"
+          for file in "$HOME"/Library/Caches/*ShipIt*/ShipIt_stderr.log "$HOME"/Library/Caches/*ShipIt*/ShipItState.plist; do [ -f "$file" ] && { echo "== $file"; cut -c1-300 "$file"; echo; }; done
+          echo "--- the editor's update lines in its logs"
+          grep -r -h -E 'update#|Squirrel|ShipIt|autoUpdater' /tmp/colima --include='*.log' 2>/dev/null | cut -c1-300 | sort | uniq -c | head -60
       - if: always()
         run: pnpm acceptance:clean
