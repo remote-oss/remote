@@ -10,7 +10,11 @@ import type {DevContainerFolder, SerializedUri} from '../authority/payload.ts';
 import type {FailedContainer} from '../connect/failures.ts';
 import type {Translate} from './engine-dialogs.ts';
 import {chosenButton, type ErrorButton, pickedItem} from './choose.ts';
-import {failureDialogOf, quickPickOf} from './failure-dialog.ts';
+import {
+  failureDialogOf,
+  quickPickOf,
+  type WindowKind,
+} from './failure-dialog.ts';
 import {reasonText} from './failure-strings.ts';
 
 /** The page "Open Documentation" opens: when the dev container can't be set up. */
@@ -85,7 +89,7 @@ export interface RecoveryPorts {
 }
 
 /**
- * The presenter over `ports`; `target`, `failedContainer` and whether the window is a clone in a volume are read each
+ * The presenter over `ports`; `target`, `failedContainer` and what kind of window it is are read each
  * time something is shown.
  */
 export function recoveryPresenterOf(
@@ -93,7 +97,7 @@ export function recoveryPresenterOf(
   target: () => DevContainerFolder | undefined,
   failedContainer: () => FailedContainer | undefined,
   translate: Translate,
-  volumeWindow: () => boolean,
+  windowKind: () => WindowKind,
 ): FailurePresenter {
   /** The log file of the attempt whose dialog shows now. */
   let attemptFile: string | undefined;
@@ -137,7 +141,7 @@ export function recoveryPresenterOf(
       failedContainer() !== undefined &&
         (folder === undefined || (await ports.fileExists(folder.configFile))),
       translate,
-      volumeWindow(),
+      windowKind(),
     );
     const item = await pickedItem(ports, pick);
     if (item?.action === 'reload') {
@@ -191,7 +195,7 @@ export function recoveryPresenterOf(
           `the log of the attempt could not be written: ${caught instanceof Error ? caught.message : String(caught)}`,
         );
       }
-      const dialog = failureDialogOf(failed, folder, translate, volumeWindow());
+      const dialog = failureDialogOf(failed, folder, translate, windowKind());
       // Escape chooses the close affordance, More Actions..., which the editor gives back as the choice.
       const button = await chosenButton(
         ports,

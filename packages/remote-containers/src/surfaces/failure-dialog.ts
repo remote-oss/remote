@@ -17,6 +17,12 @@ type FailureButton =
   | {label: string; action: 'learnMore'; address?: string}
   | {label: string; action: 'editLocally'; folder: DevContainerFolder};
 
+/**
+ * What kind of window failed to connect: a plain one, a clone in a volume (which has no folder to go back to but a recovery
+ * container to edit the configuration in), or one that explores a volume (which has no configuration of the user's to edit).
+ */
+export type WindowKind = 'plain' | 'clone' | 'explore';
+
 /** A modal error dialog: its message, its detail and its buttons, in the order they are passed to the editor. */
 export interface FailureDialog {
   message: string;
@@ -56,23 +62,31 @@ function editLabel(target: DevContainerFolder, translate: Translate): string {
 
 /**
  * The dialog of a failure, for the folder the window was opening (none when its authority names no folder); a clone in a
- * volume, which has no folder to go back to, offers Close Remote and the recovery container in Edit Locally's place.
+ * volume, which has no folder to go back to, offers Close Remote and the recovery container in Edit Locally's place, and a
+ * window that explores a volume, which has nothing to edit, offers Close Remote alone.
  */
 export function failureDialogOf(
   failed: Failed,
   target: DevContainerFolder | undefined,
   translate: Translate,
-  volumeWindow = false,
+  windowKind: WindowKind = 'plain',
 ): FailureDialog {
   const requirements = failed.kind === 'requirementsNotMet';
   // On Linux and macOS the editor's modal layout moves the close affordance to second place and reverses the list, so
   // this order shows "Close Remote" before "Edit devcontainer.json in Recovery Container".
-  const closeRemote: FailureButton[] = volumeWindow
-    ? [
-        {label: failureText('S159', [], translate), action: 'recovery'},
-        {label: failureText('S076', [], translate), action: 'closeRemote'},
-      ]
-    : [];
+  const closeButton: FailureButton = {
+    label: failureText('S076', [], translate),
+    action: 'closeRemote',
+  };
+  const closeRemote: FailureButton[] =
+    windowKind === 'clone'
+      ? [
+          {label: failureText('S159', [], translate), action: 'recovery'},
+          closeButton,
+        ]
+      : windowKind === 'explore'
+        ? [closeButton]
+        : [];
   const edit: FailureButton[] =
     target === undefined
       ? closeRemote
@@ -129,14 +143,15 @@ export function quickPickOf(
   target: DevContainerFolder | undefined,
   containerFound: boolean,
   translate: Translate,
-  volumeWindow = false,
+  windowKind: WindowKind = 'plain',
 ): QuickPick {
-  const openRepository: PickItem[] = volumeWindow
-    ? [
-        {label: failureText('S159', [], translate), action: 'recovery'},
-        {label: failureText('S261', [], translate), action: 'openRepository'},
-      ]
-    : [];
+  const openRepository: PickItem[] =
+    windowKind === 'clone'
+      ? [
+          {label: failureText('S159', [], translate), action: 'recovery'},
+          {label: failureText('S261', [], translate), action: 'openRepository'},
+        ]
+      : [];
   const edit: PickItem[] =
     target === undefined
       ? openRepository
