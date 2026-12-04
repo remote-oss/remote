@@ -602,6 +602,7 @@ const LAUNCH_ORDER = [
   'explorer-stand-in',
   'trust',
   'trust-terminal',
+  'trust-terminal-drawn',
   'web-ui',
   'web-ui-trust',
   ...['containers-a', 'containers-b', 'containers-standdown'],

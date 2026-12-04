@@ -269,6 +269,9 @@
       "path": "tests/acceptance/trust-terminal"
     },
     {
+      "path": "tests/acceptance/trust-terminal-drawn"
+    },
+    {
       "path": "tests/acceptance/genuine"
     },
     {

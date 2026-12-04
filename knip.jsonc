@@ -84,6 +84,7 @@
         "explorer-stand-in/*.test.ts",
         "trust/*.test.ts",
         "trust-terminal/*.test.ts",
+        "trust-terminal-drawn/*.test.ts",
         "genuine/*.test.ts",
         "genuine-licensed/*.test.ts",
         "genuine-containers/*.test.ts",

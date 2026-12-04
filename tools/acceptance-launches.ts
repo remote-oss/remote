@@ -1653,6 +1653,20 @@ export function launchesOf(root: string): Launch[] {
         'remote.SSH.remotePlatform': {harness: 'linux', agentfwd: 'linux'},
       },
     },
+    // The terminal mode in an untrusted folder with core's dialogs drawn in the window and no script, so the failure dialog is
+    // the one the editor draws, in the order it draws it after core's trust dialog.
+    {
+      ...TRUST_LAUNCH,
+      label: 'trust-terminal-drawn',
+      suite: 'trust-terminal-drawn',
+      settings: {
+        ...TRUST_LAUNCH.settings,
+        'window.dialogStyle': 'custom',
+        'remote.SSH.useLocalServer': false,
+        'remote.SSH.remotePlatform': {harness: 'linux', agentfwd: 'linux'},
+      },
+      environment: {REMOTE_OSS_ACCEPTANCE_SCRIPT: ''},
+    },
     {
       ...RENDERER_LAUNCH,
       label: 'web-ui',
