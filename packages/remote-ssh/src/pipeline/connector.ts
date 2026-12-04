@@ -166,6 +166,8 @@ export interface SshConnector extends Connector {
    * holds none or its transport was lost.
    */
   heldHost(): {target: SshTarget; terminalMode: boolean} | undefined;
+  /** Whether a connect is in progress: from its start until it ends, in any way. */
+  connecting(): boolean;
   /**
    * Calls `listener` with the connect's target each time a connect's host reported its platform; gives back what
    * removes it.
@@ -479,6 +481,9 @@ export function connectorOf(dependencies: ConnectorDependencies): SshConnector {
       return held === undefined || held.lost || held.connection.serverPort === 0
         ? 'none'
         : held.connection.serverPort;
+    },
+    connecting() {
+      return running !== undefined;
     },
     heldHost() {
       return held === undefined || held.lost

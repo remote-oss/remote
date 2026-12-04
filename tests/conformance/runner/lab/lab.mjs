@@ -964,7 +964,7 @@ const observe = (page, reader, arg) => page.evaluate(inPage(reader, arg));
 /* wait until the page has drawn two more frames (at most 1 s): for widgets that render on the next animation frame */
 const frames = (page) => page.evaluate("new Promise((r) => { const t = setTimeout(() => r(false), 1000); requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(t); r(true); })); })");
 
-/* Host sleep (2026-10-04): the lab hosts are guests of a Mac that sleeps; while it sleeps they are paused and the wall clock
+/* Host sleep (2026-10-04): a host that is a guest of a machine that sleeps is paused while it sleeps, and its wall clock
    is stepped forward on resume, the monotonic one is not. Deadlines and timings here are monotonic (performance.now), so
    a sleep is never a timeout; hostSlept() is how far the wall clock ran ahead of it since this process started. */
 function hostSlept() {

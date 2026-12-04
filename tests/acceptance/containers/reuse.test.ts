@@ -1597,6 +1597,34 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
     }
   });
 
+  it('F-0409 AC-1 (a1-folder-only): a container that carries only the folder label is adopted: the window connects to it and no second container is made', async () => {
+    const folder = devContainerFolder('c54-folder-only', {name: 'Folder Only'});
+    try {
+      await removeContainers(folder);
+      const {stdout: created} = await execFileAsync('docker', [
+        'create',
+        '--label',
+        `devcontainer.local_folder=${folder}`,
+        ...runLabelArguments(),
+        '--mount',
+        `type=bind,source=${folder},target=/workspaces/${path.basename(folder)}`,
+        variable('HARNESS_DEVCONTAINER_IMAGE'),
+        'sleep',
+        'infinity',
+      ]);
+      const adopted = created.trim();
+      const name = await reopened(folder);
+      const containers = await devContainersOf(folder);
+      await closeWindow(name);
+      deepStrictEqual(
+        containers.map(each => adopted.startsWith(each)),
+        [true],
+      );
+    } finally {
+      await removeContainers(folder);
+    }
+  });
+
   it('F-0501 AC-2 (r2): a configuration with no name gives the plain suffix in the title and the indicator', async () => {
     const folder = devContainerFolder('c54-no-name', {name: undefined});
     try {

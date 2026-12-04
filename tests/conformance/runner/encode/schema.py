@@ -507,7 +507,7 @@ def ssh_option_errors(case, profile):
         "fixture.ssh_options needs a per-case SSH target (an sshtarget environment's variant)"]
     try:
         import sshtarget
-    except ImportError:   # the public runner has no sshtarget plugin: there a variant case is not-applicable (R-103(b))
+    except ImportError:   # a runner staged without the sshtarget plugin: there a variant case is not-applicable
         return errs
     names = [clientports.placeholder(p["name"]) for p in fx.get("client_ports") or []
              if isinstance(p, dict) and isinstance(p.get("name"), str)]
@@ -693,6 +693,19 @@ def _workspace_fixture_errors(fx):
     return errs
 
 
+# an sshtarget environment's variant (kit #170)
+def sshtarget_spec_error(spec):
+    """None when `spec` names exactly one sshtarget target (`debian`, `alpine+password` ...), else why not. The plugin's
+    own parser (sshtarget.parse_specs / classify) decides; nothing is started."""
+    import sshtarget
+    try:
+        specs = sshtarget.parse_specs(str(spec).split())
+        if len(specs) != 1:
+            return f"{len(specs)} targets; an SSH window reaches one"
+        sshtarget.classify(specs[0][1])
+    except SystemExit as e:
+        return str(e.code).replace("sshtarget: ", "")
+    return None
 
 
 def _identity_errors(path):
@@ -805,8 +818,10 @@ def validate_profile(ref_or_path):
             errs.append(f"{w}: fixture {e['kind']}/{e['fixture']} is not in fixtures/CATALOG.json")
         if "variant" in e and e["kind"] != "sshtarget":
             errs.append(f"{w}: `variant` is for environments whose plugin makes per-run targets (sshtarget)")
-        elif e.get("variant"):
-            pass   # no sshtarget plugin here: a `variant` case is not-applicable (R-103(b)), its spec unchecked
+        elif e.get("variant"):   # checked by the plugin's own parser (kit #170)
+            bad = sshtarget_spec_error(e["variant"])
+            if bad:
+                errs.append(f"{w}: variant {e['variant']!r}: {bad}")
         if e["kind"] == "editor":
             for x in caselib.profile_extensions(e, "under-test"):
                 if x not in ("under-test", "companions") and x not in caselib.FIXTURE_EXTENSIONS:

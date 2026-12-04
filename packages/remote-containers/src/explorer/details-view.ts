@@ -87,6 +87,8 @@ export interface DetailsView {
    * connection the window holds changes; a refresh keeps it.
    */
   showContainer(containerId: string, label: string): Promise<void>;
+  /** The id of the container the view shows now: the chosen one, else the window's own; none when it shows none. */
+  shownContainerId(): string | undefined;
   dispose(): void;
 }
 
@@ -302,6 +304,7 @@ export async function showDetails(
         await editor.focus();
       }
     },
+    shownContainerId: () => chosen?.containerId ?? ports.held()?.containerId,
     dispose: () => {
       if (stopping.signal.aborted) {
         return;
@@ -336,5 +339,6 @@ export function showDetailsWhenRegistered(
     showContainer: async (containerId, label) => {
       await shown?.showContainer(containerId, label);
     },
+    shownContainerId: () => shown?.shownContainerId(),
   };
 }

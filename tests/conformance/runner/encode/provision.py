@@ -41,6 +41,9 @@ import labiso  # noqa: E402
 CODE = fixture.CODE
 GITCONFIG = labiso.GITCONFIG
 SHIMS_DIR = os.environ.get("ENCODE_SHIMS_DIR", "")   # optional; bin/lab-code puts it first on the window's PATH
+def sshtarget_program():
+    """The per-run SSH target plugin, staged beside this module."""
+    return [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "sshtarget.py")]
 DAEMON_ARGS = ["--tls=false"]   # dockerd waits 15 s before serving an unauthenticated TCP socket unless told explicitly
 VERIFIED = f"{fixture.FIXTURES}/.verified.json"   # (size, mtime) -> sha256 of tarballs already hashed on this host
 
@@ -138,7 +141,7 @@ def otp_now(run_id, target, clock=time.time, sleep=time.sleep, code_of=None):
     if left < 5:
         sleep(left + 0.1)
     if code_of is None:
-        code_of = lambda: subprocess.run([caselib.kitlib.kitbin("sshtarget"), "otp", run_id, target], capture_output=True,
+        code_of = lambda: subprocess.run([*sshtarget_program(), "otp", run_id, target], capture_output=True,
                                          text=True, timeout=30).stdout.strip()
     code = code_of()
     if not re.fullmatch(r"\d{6}", code or ""):
@@ -170,6 +173,51 @@ def split_target_settings(settings, per_case_target):
     key or anywhere in its value goes second, whole; without a per-case target everything goes first."""
     late = {k: v for k, v in settings.items() if per_case_target and TARGET_PH.search(json.dumps({k: v}))}
     return {k: v for k, v in settings.items() if k not in late}, late
+
+def reimplementation_settings():
+    """identity.yaml's reimplementation.settings (remote#3767): user settings the build under test needs on this editor,
+    such as where its server downloads from. Only a replaying runner's slots get them; a slot of the kit gets none."""
+    settings = (fixture.normalize.identity_config().get("reimplementation") or {}).get("settings") or {}
+    if not isinstance(settings, dict) or not all(isinstance(key, str) and key for key in settings):
+        raise ProvisionError("identity.yaml: reimplementation.settings is not a mapping of setting keys to values")
+    return dict(settings)
+
+
+GLOBAL_STATE_FIELDS = {"entries", "dialog"}
+
+
+def global_state_of(reimplementation, environ):
+    """identity.yaml's reimplementation.global_state (remote#3767), the name of the environment variable whose file holds
+    {entries, dialog}: entries the build under test needs in its own global state before the editor starts, and a text
+    of the dialog it shows when they did not take. Returns None when the identity names none, else {extension, entries,
+    dialog}. A file the identity names that is missing or malformed is a ProvisionError, never a default."""
+    name = reimplementation.get("global_state")
+    if name is None:
+        return None
+    if not isinstance(name, str) or not name:
+        raise ProvisionError("identity.yaml: reimplementation.global_state is not the name of an environment variable")
+    extension = reimplementation.get("extension_id")
+    if not isinstance(extension, str) or not extension:
+        raise ProvisionError("identity.yaml: reimplementation.global_state needs reimplementation.extension_id")
+    path = environ.get(name)
+    if not path:
+        raise ProvisionError(f"identity.yaml: reimplementation.global_state: {name} names no file")
+    try:
+        with open(path, encoding="utf-8") as f:
+            seed = json.load(f)
+    except (OSError, ValueError) as e:
+        raise ProvisionError(f"{name}: {e}")
+    entries = seed.get("entries") if isinstance(seed, dict) else None
+    if not (isinstance(seed, dict) and set(seed) == GLOBAL_STATE_FIELDS and isinstance(entries, dict) and entries
+            and all(isinstance(key, str) and key for key in entries) and isinstance(seed["dialog"], str) and seed["dialog"]):
+        raise ProvisionError(f"{name}: {path} is not {{entries: a mapping of state keys to values, dialog: a text}}")
+    return {"extension": extension, "entries": entries, "dialog": seed["dialog"]}
+
+
+def reimplementation_global_state():
+    """The global state a replaying runner's slots get (global_state_of); a slot of the kit gets none."""
+    return global_state_of(fixture.normalize.identity_config().get("reimplementation") or {}, os.environ)
+
 
 LAB_DEBUGGING_PORT = 9222   # lab-code starts each slot's editor with --remote-debugging-port=9222+slot
 
@@ -311,12 +359,12 @@ class Run:
             self.sh(["sh", "-c", f"cat > {shlex.quote(self.home)}/.gitconfig"], input=GITCONFIG, check=True)
             self.env["LAB_HOME"] = self.home
             self.step("home", path=self.home)
-        # 3. case workspace (always written on this machine; the lab hosts share the folder): the workspace fixture's
+        # 3. case workspace (always written on this machine; another host shares the folder): the workspace fixture's
         # files, then the case's own files over them, then its symbolic links (its modes come last, see 7)
         remove_tree(self.ws)
         os.makedirs(self.ws)
         wsfx = self.workspace_fixture(fx)
-        # a file whose content names the per-case target waits for it, step 8 (dirty-side, F-2502: an alias written into
+        # a file whose content names the per-case target waits for it, step 8 (F-2502: an alias written into
         # an ssh configuration file; the same rule as the settings and state scripts). The target mounts the folder live.
         texts = {rel: c if isinstance(c, str) else json.dumps(c, indent=2) for rel, c in (fx.get("files") or {}).items()}
         self.late_files = {rel: t for rel, t in texts.items() if self.ssh_variant and TARGET_PH.search(t)}
@@ -346,6 +394,7 @@ class Run:
         if fx.get("client_ports"):
             self.provision_client_ports(fx["client_ports"])
         extra = self.provision_settings(settings_path, fx)
+        self.provision_global_state()
         ids = []
         # An SSH window needs the Remote - SSH extensions: a profile that names nothing besides the extension under test
         # gets the companions too
@@ -393,7 +442,7 @@ class Run:
         if self.ssh_host:   # an SSH window: the host it reaches and the folder it opens there
             senv.update(ENC_SSH_HOST=self.ssh_host, ENC_REMOTE_FOLDER=self.ws)
         # the shared guards (state/lib/guard.sh) go ahead of every script: the scripts check paths only against the roots
-        # above, through them, wherever the script runs (another lab host has no copy of the lib folder)
+        # above, through them, wherever the script runs (another host has no copy of the lib folder)
         lib = f"{caselib.PROFILES}/state/lib"
         guard = open(f"{lib}/guard.sh", encoding="utf-8").read() if os.path.exists(f"{lib}/guard.sh") else ""
         senv["ENC_STATE_LIB"] = lib
@@ -412,6 +461,26 @@ class Run:
         # it (triton on #197: a mode for a file not yet written was refused, and a folder's mode could block writing it)
         if not self.late_files:
             self.apply_modes(fx.get("modes") or {})
+        # 8. a per-run SSH target (R-103), once the workspace it mounts is complete: a folder removed and written again
+        # after the mount would leave the target holding the deleted one
+        if self.ssh_variant:
+            self.provision_ssh_target()
+            if self.late_settings:   # the settings that name the target, now that it has an alias and an address
+                late = caselib.subst(self.late_settings, self.ph)
+                self.write_settings(settings_path, late)
+                self.step("settings-after-target", settings=late)
+            if self.late_files:   # the case's files that name it, now that it has an alias and an address
+                for rel, text in self.late_files.items():
+                    self.write_case_file(rel, text)
+                self.step("files-after-target", files=sorted(self.late_files))
+                if not self.late_scripts:
+                    self.apply_modes(fx.get("modes") or {})   # step 7, held for these files
+            if self.late_scripts:   # the state scripts that name it, then the case's file modes again (7 comes last)
+                self.state_env.update(ENC_SSH_HOST=self.ssh_host, ENC_SSH_TARGET_ADDR=self.ph.get("SSH_TARGET_ADDR", ""),
+                                      ENC_REMOTE_FOLDER=self.ws)
+                for script, body in self.late_scripts:   # ${SSH_HOST}/${SSH_TARGET_ADDR} in the text get the run's values
+                    self.run_state_script(script, target_substituted(body, self.ph))
+                self.apply_modes(fx.get("modes") or {})
         # what the case owns from here on: everything its private daemon holds now (engine fixture, case fixture,
         # state scripts); engine steps add what they create (see owns_container / owns_volume)
         self.owned = {"containers": {c["name"] for c in self.docker.containers()},
@@ -500,6 +569,20 @@ class Run:
             raise ProvisionError("keybindings.json: the profile's file is not a plain JSON list: "
                                  + (p.stderr or p.stdout).strip()[-200:])
 
+    def url_handler_error(self):
+        """Why the slot's window does not have the runner's recording shim as its URL handler (bin/lab-code's
+        url_handler: xdg-open on its PATH, its BROWSER and its default handler), else None."""
+        shim = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "shims", "xdg-open")
+        try:
+            with open(f"{self.slot_dir}/url-handler.json", encoding="utf-8") as f:
+                got = json.load(f)
+        except (OSError, ValueError):
+            return "the window's launcher recorded no URL handler (url-handler.json)"
+        wrong = [k for k in ("xdg-open", "BROWSER", "default") if (got or {}).get(k) != shim]
+        if wrong or not os.access(shim, os.X_OK):
+            return f"the window's URL handler is not the recording shim {shim} ({', '.join(wrong) or 'not executable'})"
+        return None
+
     def client_listeners(self, holder=None, address=None):
         """The listening addresses and ports of this window's editor and every process below it, and of the ssh
         processes connected to the case's own SSH target wherever they run, with each holder's name (kit #289, K2),
@@ -557,11 +640,16 @@ class Run:
         """Step 4's user settings and keybindings, over the profile snapshot just unpacked into the slot; returns the
         settings written now (the target-keyed rest waits in self.late_settings)."""
         # a setting that names the per-case target (${SSH_HOST}, ${SSH_TARGET_ADDR}, in its key or value) waits for the
-        # target, step 8 (dirty-side, F-2409 2026-10-12: written here it kept the literal placeholder and matched no host)
+        # target, step 8 (F-2409: written here it kept the literal placeholder and matched no host)
         now, self.late_settings = split_target_settings(
             dict(self.editor_env.get("settings") or {}, **(fx.get("settings") or {})), bool(self.ssh_variant))
         extra = caselib.subst(now, self.ph)
         self.write_settings(settings_path, extra, snapshot=True)
+        # the identity's settings (remote#3767) go in first in rank: each only where the snapshot, the profile and the
+        # case (now or after the target) set no value, and recorded with the run, since a replay never compares them
+        identity = {k: v for k, v in reimplementation_settings().items() if k not in self.late_settings}
+        if identity:
+            self.info["identity_settings"] = self.write_identity_settings(settings_path, identity)
         if fx.get("default_title"):   # athena on #227 item 6: the editor's default title, whatever the snapshot set
             res = self.merge_settings({"window.title": None})
             if not res["ok"]:
@@ -575,11 +663,40 @@ class Run:
         """Merge values into the slot's settings.json. With snapshot=True (step 4, over the editor fixture's snapshot) a
         snapshot's remote.SSH.configFile (a path on the machine that captured it) is dropped first: the window uses the
         SSH config of its own HOME unless the profile or the case sets the key (to a ${HOME} path). A later write keeps
-        it (dirty-side, F-2409: the step-8 write of target-keyed settings dropped the case's own configFile)."""
+        it (F-2409: the step-8 write of target-keyed settings dropped the case's own configFile)."""
         drop = "d.pop('remote.SSH.configFile', None); " if snapshot else ""
         merge = ("import json,sys; p=sys.argv[1]; d=json.load(open(p)); " + drop +
                  "d.update(json.loads(sys.stdin.read())); json.dump(d, open(p,'w'), indent=2)")
         self.sh(["python3", "-c", merge, path], input=json.dumps(values), check=True)
+
+    def write_identity_settings(self, path, values):
+        """The identity's settings into the slot's settings.json, each only where the file holds no value for its key;
+        returns the ones written, {key: value}."""
+        merge = ("import json,sys; p=sys.argv[1]; d=json.load(open(p)); v=json.loads(sys.stdin.read()); "
+                 "a={k: x for k, x in v.items() if k not in d}; d.update(a); json.dump(d, open(p,'w'), indent=2); "
+                 "print(json.dumps(a))")
+        return json.loads(self.sh(["python3", "-c", merge, path], input=json.dumps(values), check=True).stdout)
+
+    def provision_global_state(self):
+        """The identity's global state (remote#3767), over the profile snapshot and before the editor starts: its entries
+        go into the record the editor keeps for the extension under test, and their keys are recorded with the run. A
+        wait fails at once on its dialog (record.py)."""
+        self.global_state = reimplementation_global_state()
+        if self.global_state:
+            self.write_global_state(f"{self.slot_dir}/user-data/User/globalStorage/state.vscdb",
+                                    self.global_state["extension"], self.global_state["entries"])
+            self.info["global_state"] = sorted(self.global_state["entries"])
+
+    def write_global_state(self, path, extension, entries):
+        """Merge `entries` into the record the editor keeps for `extension` in the state database at `path`, which is
+        made when the snapshot has none; an entry replaces the record's own of the same key."""
+        merge = ("import json,os,sqlite3,sys; p,x=sys.argv[1:3]; v=json.loads(sys.stdin.read()); "
+                 "os.makedirs(os.path.dirname(p),exist_ok=True); db=sqlite3.connect(p); "
+                 "db.execute('CREATE TABLE IF NOT EXISTS ItemTable (key TEXT UNIQUE ON CONFLICT REPLACE, value BLOB)'); "
+                 "r=db.execute('SELECT value FROM ItemTable WHERE key = ?',(x,)).fetchone(); d=json.loads(r[0]) if r else {}; "
+                 "d.update(v); db.execute('INSERT INTO ItemTable (key, value) VALUES (?, ?)',(x,json.dumps(d))); "
+                 "db.commit(); db.close()")
+        self.sh(["python3", "-c", merge, path, extension], input=json.dumps(entries), check=True)
 
     def workspace_fixture(self, fx):
         """Extract the case's workspace fixture (fixture.workspace_fixture, pinned <name>@<sha12>) into the case folder:
@@ -626,6 +743,118 @@ class Run:
         elif state == "paused":
             self.docker.run(["pause", name], check=True)
 
+    # a per-run SSH target (kit #170)
+    def sshtarget_env(self):
+        """The plugin's environment: the run's private HOME, and where the plugin keeps its state."""
+        return dict(driver.BASE_ENV, LAB_HOME=self.home, ENCODE_ROOT=caselib.ROOT, ENCODE_SLOTS_DIR=caselib.SLOTS_DIR,
+                    ENCODE_WORKSPACES=caselib.WS_BASE)
+
+    def sshtarget(self, *args, timeout=300):
+        env = dict(self.sshtarget_env(), SSHTARGET_INSTALLER=self.installer())
+        return subprocess.run([*sshtarget_program(), *args], capture_output=True, text=True, timeout=timeout, env=env)
+
+    def installer(self):
+        """What would install a server from this run (athena on kit #216), for the `preinstalled` image's label:
+        ext=<id>@<version>,editor=<product>@<commit>,kit=<head>; empty when a part is unknown (sshtarget then refuses a
+        preinstalled target and a commit rather than guess)."""
+        ext_id, ext_ver = self.under_test()
+        try:
+            with open(os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(CODE))), "resources", "app",
+                                   "product.json")) as fh:
+                product = json.load(fh)
+        except (OSError, ValueError):
+            product = {}
+        head = ""   # the runner names no kit head: it makes no `preinstalled` target (remote-oss/remote#3792)
+        parts = (ext_id, ext_ver, product.get("applicationName"), product.get("commit"), head)
+        return "ext={}@{},editor={}@{},kit={}".format(*parts) if all(parts) else ""
+
+    def under_test(self):
+        """The extension under test: its id and installed version in this run (version None before the install)."""
+        ref = fixture.normalize.identity_config()["reimplementation"]["extension_id"].lower()
+        hit = next((e.split("@", 1) for e in self.info.get("extensions", []) if e.split("@", 1)[0].lower() == ref), None)
+        return (hit[0], hit[1]) if hit else (ref, None)
+
+    def target_files(self, path):
+        """`sshtarget files` on the case's own target (athena on #218, item 3): names, types, sizes, executable names."""
+        p = self.sshtarget("files", self.ssh_run, self.ssh_variant.split("+")[0], path, timeout=120)
+        if p.returncode != 0:
+            return {"error": "sshtarget files: " + (p.stderr or p.stdout).strip()[-300:]}
+        try:
+            return json.loads(p.stdout)
+        except ValueError:
+            return {"error": "sshtarget files: unreadable output"}
+
+    def target_logins(self):
+        """`sshtarget logins` on the case's own target (kit #289, K3): the number of logins its sshd accepted so far."""
+        p = self.sshtarget("logins", self.ssh_run, self.ssh_variant.split("+")[0], timeout=60)
+        if p.returncode != 0 or not p.stdout.strip().isdigit():
+            return {"error": "sshtarget logins: " + (p.stderr or p.stdout).strip()[-300:]}
+        return int(p.stdout.strip())
+
+    def provision_ssh_target(self):
+        """The case's own SSH target (sshtarget up <run> <slot> <variant>) and its throwaway agent (R-26: the window gets
+        only the run's key). The alias becomes the window's SSH host (${SSH_HOST}); its address ${SSH_TARGET_ADDR}."""
+        if self.remote:
+            raise ProvisionError("a per-run SSH target runs on this machine's lab only")
+        if not self.env.get("LAB_HOME"):
+            raise ProvisionError("a per-run SSH target needs the run's private HOME (its keys and config live there)")
+        # the case workspace, mounted at the same path (R-103 follow-up): the window opens it there as on the shared host
+        args = ["up", self.ssh_run, str(self.slot), self.ssh_variant, "--workspace", self.ws]
+        fx = self.case.get("fixture") or {}
+        chal = fx.get("challenges")
+        with tempfile.NamedTemporaryFile("w", suffix=".json", encoding="utf-8") as fh, \
+                tempfile.NamedTemporaryFile("w", suffix=".json", encoding="utf-8") as oh:
+            if chal:   # athena on #218: the case's challenge texts reach sshtarget as data in a file
+                json.dump(chal, fh, ensure_ascii=False)
+                fh.flush()
+                args += ["--challenges", fh.name]
+            if fx.get("ssh_options"):   # K4 (kit #289): the case's options with its client ports; sshtarget checks them
+                json.dump({"options": caselib.subst(fx["ssh_options"], self.ph),
+                           "ports": [p["port"] for p in getattr(self, "client_ports", None) or []]}, oh)
+                oh.flush()
+                args += ["--host-options", oh.name]
+            p = self.sshtarget(*args)
+        if p.returncode != 0:
+            raise ProvisionError(f"sshtarget up {self.ssh_variant}: " + (p.stderr or p.stdout).strip()[-400:])
+        out = dict(l.split("=", 1) for l in p.stdout.splitlines() if "=" in l)
+        # the target's lab password and key passphrase (athena on #209): into the run's private map, never into run.ph,
+        # the environment or a log; the up output is not repeated anywhere
+        for key, name in (("_PASSWORD", "SSH_PASSWORD"), ("_PASSPHRASE", "SSH_PASSPHRASE"),
+                          ("_PASSWORD_NEW", "SSH_PASSWORD_NEW")):
+            value = next((v for k, v in out.items() if k.endswith(key)), None)
+            if value:
+                self.secrets[name] = value
+        for k, v in out.items():   # `challenges`: one answer per challenge, ${SSH_ANSWER_<n>}
+            m = re.search(r"_ANSWER_(\d+)$", k)
+            if m and v:
+                self.secrets[f"SSH_ANSWER_{m.group(1)}"] = v
+        if "otp" in self.ssh_variant.split("+"):
+            self.secrets["SSH_OTP"] = OTP   # computed at the type step, with time to spare (otp_now)
+        alias = next((v for k, v in out.items() if k.endswith("_ALIAS")), None)
+        addr = next((v for k, v in out.items() if k.endswith("_HOST")), None)
+        if not alias:
+            raise ProvisionError("sshtarget up printed no alias (its output is not repeated: it may hold the lab password)")
+        a = self.sshtarget("agent", self.ssh_run, timeout=60)
+        sock = a.stdout.strip().rpartition("SSH_AUTH_SOCK=")[2]
+        if a.returncode != 0 or not sock:
+            raise ProvisionError("sshtarget agent: " + (a.stderr or a.stdout).strip()[-300:])
+        self.ssh_host, self.ssh_agent = alias, sock
+        self.set_ssh_host(alias)
+        if addr:
+            self.ph["SSH_TARGET_ADDR"] = addr
+        # every OpenSSH per-case target binds its fingerprints, so a host-key case's first recording (no placeholder in it
+        # yet) records the placeholder, not a key new every run (athena on #198). hostkeys reads them on every route; a
+        # dropbear target has none before a connection: unbound, unless the case names a fingerprint or rekeys
+        try:
+            self.bind_fingerprints("SSH_TARGET_FINGERPRINT")
+        except ProvisionError as e:
+            if uses_fingerprints(self.case):
+                raise
+            self.step("fingerprints-unbound", reason=str(e)[-200:])
+        record = {k.lower(): next((v for key, v in out.items() if key.endswith(f"_{k}")), None)
+                  for k in ("IMAGE", "IMAGE_BASE", "SSHD", "NETWORK")}
+        self.step("ssh-target", run=self.ssh_run, variant=self.ssh_variant, alias=alias,
+                  **{k: v for k, v in record.items() if v})
 
     def start_window(self, mode="start"):
         folder = [] if (self.case.get("fixture") or {}).get("workspace", "folder") == "empty-window" else [self.ws]
@@ -793,6 +1022,11 @@ class Run:
         out["window_stopped"] = p.returncode == 0
         if getattr(self, "client_ports", None):   # K1: after its window, so nothing it held is cut while it ran
             out["client_ports_removed"] = clientports.stop(caselib.SLOTS_DIR, self.slot)
+        if self.ssh_run:   # the case's own SSH target, after its window (kit #170)
+            d = self.sshtarget("down", self.ssh_run, timeout=300)
+            out["ssh_target_removed"] = d.returncode == 0
+            if d.returncode != 0:
+                out["ssh_target_left"] = (d.stderr or d.stdout).strip()[-300:]
         code = "import sys; sys.path.insert(0, %r); import labiso; labiso.docker_down(%r)" % (LABISO_DIR, self.fid)
         p = self.sh(["python3", "-c", code], timeout=300)
         left = self.sh(["docker", "ps", "-aq", "--filter", f"name=labdind-{self.fid}"]).stdout.strip()
