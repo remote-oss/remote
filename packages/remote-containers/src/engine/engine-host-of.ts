@@ -10,6 +10,20 @@ import {
   shareToDistro,
 } from 'lib-wsl';
 
+/** The prefix of a Remote - WSL window's authority, before the distro's name. */
+const WSL_AUTHORITY_PREFIX = 'wsl+';
+
+/** The distro a `wsl+<distro>` window names, from its authority; none for any other window. */
+export function windowDistroOf(
+  authority: string | undefined,
+): string | undefined {
+  const distro =
+    authority?.startsWith(WSL_AUTHORITY_PREFIX) === true
+      ? authority.slice(WSL_AUTHORITY_PREFIX.length)
+      : '';
+  return distro === '' ? undefined : distro;
+}
+
 /** What the window is. */
 export interface EngineWindow {
   /** The window's remote: `wsl` for a Remote - WSL window, otherwise another remote or none. */

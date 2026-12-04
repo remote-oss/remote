@@ -39,7 +39,14 @@ import {
 } from 'lib-helper';
 import {type CommandHandler, identifierHost} from 'lib-identifiers';
 import type {Logger, RevealableChannel} from 'lib-log';
-import {profileOf} from 'lib-product';
+import {type OverrideValue, profileOf} from 'lib-product';
+import {
+  createPathMapper,
+  createWslRunner,
+  localFiles,
+  localSession,
+  localSpawner,
+} from 'lib-wsl';
 import {
   acceptanceStoreOf,
   downloadPortOf,
@@ -107,7 +114,13 @@ import {cliPathsOf} from './cli/cli-paths.ts';
 import {nodeCliHost} from './cli/node-cli-host.ts';
 import {systemCliPorts} from './cli/node-cli-ports.ts';
 import {overrideStoreOf} from './cli/override-files.ts';
-import {containerConnectorOf, noEngineProgramOf} from './connect/connector.ts';
+import {
+  containerConnectorOf,
+  noEngineProgramOf,
+  type WslConnectDependencies,
+} from './connect/connector.ts';
+import {windowDistroOf} from './engine/engine-host-of.ts';
+import {packagedClientCli, placeCli} from './cli/placed-cli.ts';
 import {openHostRelay} from './connect/host-relay.ts';
 import {recentLabelPortsOf} from './connect/recent-editor.ts';
 import {
@@ -117,7 +130,12 @@ import {
   registerContainerResolver,
   RESOLVER_EDITOR_OPTIONS,
 } from './connect/register-connector.ts';
-import {redirectHostsOf, runServerSteps} from './connect/server-steps.ts';
+import {
+  redirectHostsOf,
+  runServerSteps,
+  type ServerStepDependencies,
+} from './connect/server-steps.ts';
+import {wslConnectDependenciesOf} from './connect/wsl-connect.ts';
 import {folderDialogOptions} from './open/folder-dialog.ts';
 import {reopenOriginHandlersOf} from './open/reopen-origin.ts';
 import {
@@ -2368,7 +2386,123 @@ export async function activate(
       confirm: () =>
         attachWarningConfirmed(attachWarningPortsOf(context.globalState)),
     };
+    /** The settings of the server's download, as the user wrote them. */
+    function serverDownloadSettingsOf(
+      configuration: vscode.WorkspaceConfiguration,
+    ): {
+      serverDownloadBaseUrl: OverrideValue | undefined;
+      serverDownloadFolder: unknown;
+      serverDownloadRedirectHosts: unknown;
+    } {
+      const written = configuration.inspect(
+        settings.serverDownloadBaseUrl.id,
+      )?.globalValue;
+      return {
+        serverDownloadBaseUrl:
+          typeof written === 'string' && written !== ''
+            ? {value: written, layer: 'defaultProfileUser'}
+            : undefined,
+        serverDownloadFolder: configuration.get(
+          settings.serverDownloadFolder.id,
+        ),
+        serverDownloadRedirectHosts: redirectHostsOf(configuration),
+      };
+    }
+
+    /** What the server's steps need, with the download settings `serverSettings` of the connect. */
+    function serverStepDependenciesOf(serverSettings: {
+      serverDownloadBaseUrl: OverrideValue | undefined;
+      serverDownloadFolder: unknown;
+      serverDownloadRedirectHosts: unknown;
+    }): ServerStepDependencies {
+      return {
+        profile,
+        override: serverSettings.serverDownloadBaseUrl,
+        downloadFolder: serverSettings.serverDownloadFolder,
+        redirectHosts: serverSettings.serverDownloadRedirectHosts,
+        temporaryFolder: os.tmpdir(),
+        store: acceptances,
+        modal,
+        download,
+        credentials: nodeCredentialsPort({
+          environment: process.env,
+          platform: process.platform,
+          homeFolder: os.homedir(),
+        }),
+        files: nodeClientFiles,
+        clock,
+        newTemporaryToken: () =>
+          `${String(process.pid)}-${String(clock.now())}`,
+        // The editor's fetch, so that its proxy settings apply as for the server's download.
+        queryGallery: async (address, query, cancellation) => {
+          try {
+            const response = await fetch(address, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Accept: 'application/json;api-version=3.0-preview.1',
+              },
+              body: JSON.stringify(query),
+              signal: cancellation,
+            });
+            return response.ok ? await response.json() : undefined;
+          } catch {
+            return undefined;
+          }
+        },
+        readText: async file => {
+          try {
+            return await readFile(file, 'utf8');
+          } catch {
+            return undefined;
+          }
+        },
+        logger,
+        translate,
+      };
+    }
+    /** The WSL side of the connector on Windows: a command's engine and CLI in the distro its settings or window choose. */
+    function wslHostsOf(): WslConnectDependencies {
+      const runner = createWslRunner({
+        spawner: localSpawner,
+        files: localFiles,
+        session: localSession(process.env),
+      });
+      return wslConnectDependenciesOf({
+        runner,
+        mapper: createPathMapper(runner),
+        window: () => ({
+          remoteName: vscode.env.remoteName,
+          distro: windowDistroOf(vscode.env.remoteAuthority),
+        }),
+        settings: () => {
+          const configuration = vscode.workspace.getConfiguration();
+          const distro = configuration.get(settings.executeInWSLDistro.id);
+          return {
+            executeInWSL: configuration.get(settings.executeInWSL.id) === true,
+            executeInWSLDistro: typeof distro === 'string' ? distro : '',
+          };
+        },
+        place: request =>
+          placeCli(
+            serverStepDependenciesOf(
+              serverDownloadSettingsOf(vscode.workspace.getConfiguration()),
+            ),
+            request,
+          ),
+        clientCli: () =>
+          packagedClientCli(context.extensionPath, file =>
+            readFile(file, 'utf8'),
+          ),
+        version: manifest.version,
+        newToken: () => randomBytes(8).toString('hex'),
+        readText: file => readFile(file, 'utf8'),
+        logger,
+      });
+    }
+
     const connector = containerConnectorOf({
+      ...(process.platform === 'win32' ? {wslHosts: wslHostsOf()} : {}),
       pods: {...gate, kubectl: kubectl.engine},
       attached: {
         ...gate,
@@ -2603,19 +2737,9 @@ export async function activate(
       ),
       settings: () => {
         const configuration = vscode.workspace.getConfiguration();
-        const written = configuration.inspect(
-          settings.serverDownloadBaseUrl.id,
-        )?.globalValue;
         return {
           dockerPath: configuration.get(settings.dockerPath.id),
-          serverDownloadBaseUrl:
-            typeof written === 'string' && written !== ''
-              ? {value: written, layer: 'defaultProfileUser'}
-              : undefined,
-          serverDownloadFolder: configuration.get(
-            settings.serverDownloadFolder.id,
-          ),
-          serverDownloadRedirectHosts: redirectHostsOf(configuration),
+          ...serverDownloadSettingsOf(configuration),
           cacheVolume: () =>
             cacheVolumeOf(
               configuration.inspect(settings.cacheVolume.id)?.globalValue,
@@ -2697,54 +2821,7 @@ export async function activate(
         );
       },
       runServer: (request, serverSettings) =>
-        runServerSteps(
-          {
-            profile,
-            override: serverSettings.serverDownloadBaseUrl,
-            downloadFolder: serverSettings.serverDownloadFolder,
-            redirectHosts: serverSettings.serverDownloadRedirectHosts,
-            temporaryFolder: os.tmpdir(),
-            store: acceptances,
-            modal,
-            download,
-            credentials: nodeCredentialsPort({
-              environment: process.env,
-              platform: process.platform,
-              homeFolder: os.homedir(),
-            }),
-            files: nodeClientFiles,
-            clock,
-            newTemporaryToken: () =>
-              `${String(process.pid)}-${String(clock.now())}`,
-            // The editor's fetch, so that its proxy settings apply as for the server's download.
-            queryGallery: async (address, query, cancellation) => {
-              try {
-                const response = await fetch(address, {
-                  method: 'POST',
-                  headers: {
-                    'Content-Type': 'application/json',
-                    Accept: 'application/json;api-version=3.0-preview.1',
-                  },
-                  body: JSON.stringify(query),
-                  signal: cancellation,
-                });
-                return response.ok ? await response.json() : undefined;
-              } catch {
-                return undefined;
-              }
-            },
-            readText: async file => {
-              try {
-                return await readFile(file, 'utf8');
-              } catch {
-                return undefined;
-              }
-            },
-            logger,
-            translate,
-          },
-          request,
-        ),
+        runServerSteps(serverStepDependenciesOf(serverSettings), request),
       openRelay: request =>
         openHostRelay(
           {
