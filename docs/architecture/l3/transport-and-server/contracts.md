@@ -1029,7 +1029,7 @@ lib-forwarding as the window tunnel's adapters; the `ssh -N -L` second-session a
 | Operation | Inputs | Output | Failures |
 |---|---|---|---|
 | `parseRange` | `remote.SSH.preferredLocalPortRange` value | a range, or none with a log reason | none (an invalid value is ignored, F-2104 BR-6) |
-| `findFreePort` | range or none, a probe port | the first port whose connection attempt is refused; a random free port when there is no range | `noFreePort` (STR:S095 inside S067) after the whole range, or after about 3 seconds (F-2104 BR-7) |
+| `findFreePort` | range or none, a probe port | the first port whose connection attempt is refused; the operating system's free port (port 0, bound on the loopback and released) when there is no range | `noFreePort` (STR:S095 inside S067) after the whole range, or after about 3 seconds (F-2104 BR-7) |
 
 Never: probe by binding.
 
