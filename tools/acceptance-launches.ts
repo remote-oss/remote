@@ -627,6 +627,9 @@ export const K8S_POD = {
 /** The token for the run's `PATH`. */
 const RUN_PATH_TOKEN = '<path>';
 
+/** The token for the separator of the entries of a `PATH`: a colon, and a semicolon on Windows, whose drive letters hold colons. */
+const PATH_SEPARATOR_TOKEN = '<pathsep>';
+
 /** The token for the run's `PATH` without the folder that holds docker, and the one for that folder. */
 const PATH_WITHOUT_DOCKER_TOKEN = '<path-without-docker>';
 const DOCKER_FOLDER_TOKEN = '<docker-folder>';
@@ -655,7 +658,7 @@ function withStrings<Value>(
 
 /**
  * A value with the run's tokens put in: each string in it, at any depth, with the run's folder in place of `<run>`, the
- * run's `PATH` in place of `<path>`, that `PATH` without the folder that holds docker in place of `<path-without-docker>`
+ * run's `PATH` in place of `<path>`, the separator of a `PATH` (a colon, a semicolon on Windows) in place of `<pathsep>`, that `PATH` without the folder that holds docker in place of `<path-without-docker>`
  * and that folder in place of `<docker-folder>` (none when the `PATH` holds no docker).
  */
 export function withRunTokens<Value>(
@@ -671,6 +674,7 @@ export function withRunTokens<Value>(
       .replaceAll(RUN_FOLDER_TOKEN, runFolder)
       .replaceAll(PATH_WITHOUT_DOCKER_TOKEN, without.searchPath)
       .replaceAll(DOCKER_FOLDER_TOKEN, without.folder)
+      .replaceAll(PATH_SEPARATOR_TOKEN, platform === 'win32' ? ';' : ':')
       .replaceAll(RUN_PATH_TOKEN, searchPath),
   );
 }
@@ -1383,7 +1387,7 @@ export function launchesOf(root: string): Launch[] {
       environment: {
         REMOTE_OSS_ACCEPTANCE_SCRIPT: '',
         SSH_ASKPASS: '<run>/askpass-bin/answer',
-        PATH: '<run>/askpass-bin:<path>',
+        PATH: '<run>/askpass-bin<pathsep><path>',
       },
     },
     // The same stand-ins with the askpass variables the editor's own environment can hold otherwise: an empty
@@ -1400,7 +1404,7 @@ export function launchesOf(root: string): Launch[] {
         REMOTE_OSS_ACCEPTANCE_SCRIPT: '',
         SSH_ASKPASS: '',
         SSH_ASKPASS_REQUIRE: 'never',
-        PATH: '<run>/askpass-bin:<path>',
+        PATH: '<run>/askpass-bin<pathsep><path>',
       },
     },
     // The same again with an `SSH_ASKPASS` of a single space, which names no program.
@@ -1415,7 +1419,7 @@ export function launchesOf(root: string): Launch[] {
       environment: {
         REMOTE_OSS_ACCEPTANCE_SCRIPT: '',
         SSH_ASKPASS: ' ',
-        PATH: '<run>/askpass-bin:<path>',
+        PATH: '<run>/askpass-bin<pathsep><path>',
       },
     },
     // A window on the SSH host whose editor is killed, one case per launch like `containers-killed-*`: the harness kills the
