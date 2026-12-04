@@ -8,6 +8,7 @@
 import {
   closeWindow,
   connectedWithin,
+  connectionLog,
   onHostAs,
   openWindow,
   recordLines,
@@ -24,7 +25,7 @@ async function hostHolds(): Promise<string> {
     'harness',
     'sh',
     '-c',
-    `ls -1 '${DATA_FOLDER}' | tr '\\n' ' '; echo; ls -1 '${DATA_FOLDER}/cli/servers' 2>&1 | tr '\\n' ' '`,
+    `ls -1 '${DATA_FOLDER}' | tr '\\n' ' '; echo; ls -1 '${DATA_FOLDER}/bin' 2>&1 | tr '\\n' ' '; echo; ls -1 '${DATA_FOLDER}/cli/servers' 2>&1 | tr '\\n' ' '`,
   );
   return listed.replace(/\n/gu, ' | ');
 }
@@ -32,6 +33,7 @@ async function hostHolds(): Promise<string> {
 /** Connects a window named `name`, sampling its notifications every 200 ms, and prints what it saw. */
 async function measured(state: string, name: string): Promise<void> {
   const started = Date.now();
+  const mark = connectionLog().length;
   const samples: string[] = [];
   const sampling = {active: true};
   const sampler = (async () => {
@@ -66,6 +68,15 @@ async function measured(state: string, name: string): Promise<void> {
         ...samples,
         `S045-MEASURE ${state}: record lines`,
         ...lines,
+        `S045-MEASURE ${state}: connection log`,
+        ...connectionLog()
+          .slice(mark)
+          .filter(line =>
+            /download|inflate|unpack|server result|Installing|Starting server|progress/iu.test(
+              line,
+            ),
+          )
+          .map(line => line.slice(0, 220)),
         `S045-MEASURE ${state}: host after: ${await hostHolds()}`,
       ].join('\n'),
     );
@@ -86,7 +97,13 @@ describe('what a window shows while the CLI fetches the server (card #4011, meas
       'harness',
       'sh',
       '-c',
-      `pkill -f '${DATA_FOLDER.replace('/.', '/[.]')}/' || true; sleep 2; rm -rf '${DATA_FOLDER}/cli/servers' '${DATA_FOLDER}/bin'`,
+      `pkill -f '${DATA_FOLDER.replace('/.', '/[.]')}/' || true`,
+    );
+    await onHostAs(
+      'harness',
+      'sh',
+      '-c',
+      `sleep 2; rm -rf '${DATA_FOLDER}/cli/servers' '${DATA_FOLDER}/bin'`,
     );
     console.log(`S045-MEASURE cli-only: host before: ${await hostHolds()}`);
     await measured('cli-only', 's045-measure-cli-only');
