@@ -175,6 +175,7 @@
       "attributes.test.ts": 3.2,
       "auto-forward.test.ts": 12.4,
       "compose-ports.test.ts": 1.5,
+      "context-ports.test.ts": 1,
       "forward-ports.test.ts": 4.3,
       "mount-performance.test.ts": 0.6,
       "readout.test.ts": 0.2,
