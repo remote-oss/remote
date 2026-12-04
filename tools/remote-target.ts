@@ -86,7 +86,10 @@ const UNSERVED_FIELDS: ReadonlyArray<
   readonly [string, (launch: Launch) => boolean]
 > = [
   ['needsDevContainerImage', needsDevContainerImage],
-  ['runner-remote', launch => 'runner' in launch && launch.runner === 'runner-remote'],
+  [
+    'runner-remote',
+    launch => 'runner' in launch && launch.runner === 'runner-remote',
+  ],
   ['wslDistros', launch => launch.wslDistros === true],
   ['windowsHost', launch => launch.windowsHost === true],
   ['windowsClient', launch => launch.windowsClient === true],
@@ -301,7 +304,10 @@ export function endOf(sshStatus: number | null): {code: number; line?: string} {
     case EXIT_CODES.timedOut:
       return {code: sshStatus, line: 'the run passed its minutes'};
     case EXIT_CODES.noExitFile:
-      return {code: sshStatus, line: "the target's task ended with no exit file"};
+      return {
+        code: sshStatus,
+        line: "the target's task ended with no exit file",
+      };
     default:
       return {code: sshStatus};
   }
@@ -315,7 +321,10 @@ export function parsedArguments(
   for (let index = 0; index < commandArguments.length; index += 2) {
     const flag = String(commandArguments[index]);
     const value = commandArguments[index + 1];
-    if (!['--target', '--commit', '--launches'].includes(flag) || value === undefined) {
+    if (
+      !['--target', '--commit', '--launches'].includes(flag) ||
+      value === undefined
+    ) {
       return 'usage: node tools/remote-target.ts --target <name> --commit <sha> --launches <entry>[,<entry>...]';
     }
     values.set(flag, value);
@@ -341,7 +350,9 @@ function report(logFile: string, line: string): void {
 async function main(commandArguments: readonly string[]): Promise<number> {
   const tokens = tokenNames(process.env);
   if (tokens.length > 0) {
-    console.error(`remote-target: refused: the environment has ${tokens.join(', ')}; no token goes to a target`);
+    console.error(
+      `remote-target: refused: the environment has ${tokens.join(', ')}; no token goes to a target`,
+    );
     return EXIT_CODES.refused;
   }
   const parsed = parsedArguments(commandArguments);
@@ -401,16 +412,29 @@ async function main(commandArguments: readonly string[]): Promise<number> {
         env: sshEnvironment,
       });
     }
-    report(logFile, `run ${runId} of ${parsed.commit} on ${parsed.target}: ${parsed.launches}`);
+    report(
+      logFile,
+      `run ${runId} of ${parsed.commit} on ${parsed.target}: ${parsed.launches}`,
+    );
     const first = remote(
       '(if not exist remote-target\\incoming mkdir remote-target\\incoming) & query user',
     );
-    if (/Host key verification failed|HOST IDENTIFICATION HAS CHANGED/u.test(first.stderr)) {
-      report(logFile, `refused: the host key of ${parsed.target} is not its pinned key`);
+    if (
+      /Host key verification failed|HOST IDENTIFICATION HAS CHANGED/u.test(
+        first.stderr,
+      )
+    ) {
+      report(
+        logFile,
+        `refused: the host key of ${parsed.target} is not its pinned key`,
+      );
       return EXIT_CODES.refused;
     }
     if (first.status === 255) {
-      report(logFile, `could not reach ${parsed.target}: ${first.stderr.trim()}`);
+      report(
+        logFile,
+        `could not reach ${parsed.target}: ${first.stderr.trim()}`,
+      );
       return EXIT_CODES.connectionLost;
     }
     const session = sessionRefusal(first.stdout, entry.user);
@@ -430,7 +454,10 @@ async function main(commandArguments: readonly string[]): Promise<number> {
       {encoding: 'utf8', env: sshEnvironment},
     );
     if (upload.status !== 0) {
-      report(logFile, `could not copy the target's script: ${upload.stderr.trim()}`);
+      report(
+        logFile,
+        `could not copy the target's script: ${upload.stderr.trim()}`,
+      );
       return EXIT_CODES.connectionLost;
     }
     const fields = {...parsed, entry};
@@ -456,12 +483,18 @@ async function main(commandArguments: readonly string[]): Promise<number> {
     const signals = ['SIGINT', 'SIGTERM'] as const;
     for (const signal of signals) {
       process.once(signal, () => {
-        endRun(EXIT_CODES.cancelled, `cancelled by ${signal}: the target ends the run`);
+        endRun(
+          EXIT_CODES.cancelled,
+          `cancelled by ${signal}: the target ends the run`,
+        );
       });
     }
     const backstop = setTimeout(
       () => {
-        endRun(EXIT_CODES.timedOut, `no end from the target ${String(GRACE_MINUTES)} minutes past the run's limit`);
+        endRun(
+          EXIT_CODES.timedOut,
+          `no end from the target ${String(GRACE_MINUTES)} minutes past the run's limit`,
+        );
       },
       (entry.minutes + GRACE_MINUTES) * 60_000,
     );

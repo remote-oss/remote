@@ -120,12 +120,28 @@ describe('remote-target (#3899)', () => {
       deepStrictEqual(
         [
           targetOf(JSON.stringify({targets: {}}), 'pilot'),
-          targetOf(JSON.stringify({targets: {pilot: {...ENTRY, hostKey: 'AAAA'}}}), 'pilot'),
-          targetOf(JSON.stringify({targets: {pilot: {...ENTRY, bundle: 'C:\\a"b'}}}), 'pilot'),
-          targetOf(JSON.stringify({targets: {pilot: {...ENTRY, minutes: 0}}}), 'pilot'),
-          targetOf(JSON.stringify({targets: {pilot: {...ENTRY, imageVersionFile: '/version'}}}), 'pilot'),
+          targetOf(
+            JSON.stringify({targets: {pilot: {...ENTRY, hostKey: 'AAAA'}}}),
+            'pilot',
+          ),
+          targetOf(
+            JSON.stringify({targets: {pilot: {...ENTRY, bundle: 'C:\\a"b'}}}),
+            'pilot',
+          ),
+          targetOf(
+            JSON.stringify({targets: {pilot: {...ENTRY, minutes: 0}}}),
+            'pilot',
+          ),
+          targetOf(
+            JSON.stringify({
+              targets: {pilot: {...ENTRY, imageVersionFile: '/version'}},
+            }),
+            'pilot',
+          ),
           typeof targetOf('{', 'pilot') === 'string' &&
-            (targetOf('{', 'pilot') as string).startsWith('the targets file is not JSON: '),
+            (targetOf('{', 'pilot') as string).startsWith(
+              'the targets file is not JSON: ',
+            ),
         ],
         [
           "the targets file has no target 'pilot'",
@@ -143,7 +159,10 @@ describe('remote-target (#3899)', () => {
     it('refuses a launch with each field a later setup serves, naming the field', () => {
       deepStrictEqual(
         [
-          launchWith({kind: 'plain', withExtensions: ['remote-oss.remote-containers']}),
+          launchWith({
+            kind: 'plain',
+            withExtensions: ['remote-oss.remote-containers'],
+          }),
           launchWith({runner: 'runner-remote'}),
           launchWith({wslDistros: true}),
           launchWith({windowsHost: true}),
@@ -264,7 +283,7 @@ describe('remote-target (#3899)', () => {
       );
     });
 
-    it("refuses an account with no console session, or one that is not Active, and takes an Active one", () => {
+    it('refuses an account with no console session, or one that is not Active, and takes an Active one', () => {
       deepStrictEqual(
         [
           sessionRefusal(LISTING, 'other'),
@@ -310,19 +329,22 @@ describe('remote-target (#3899)', () => {
     });
 
     it("gives the launches' exit code, and the target's own codes and a lost session each a line", () => {
-      deepStrictEqual(
-        [0, 1, 255, null, 65, 75, 124, 126].map(endOf),
-        [
-          {code: 0},
-          {code: 1},
-          {code: EXIT_CODES.connectionLost, line: 'the SSH session was lost before the target ended the run'},
-          {code: EXIT_CODES.connectionLost, line: 'the SSH session was lost before the target ended the run'},
-          {code: 65, line: 'the target refused the run'},
-          {code: 75, line: 'the target is busy with another run'},
-          {code: 124, line: 'the run passed its minutes'},
-          {code: 126, line: "the target's task ended with no exit file"},
-        ],
-      );
+      deepStrictEqual([0, 1, 255, null, 65, 75, 124, 126].map(endOf), [
+        {code: 0},
+        {code: 1},
+        {
+          code: EXIT_CODES.connectionLost,
+          line: 'the SSH session was lost before the target ended the run',
+        },
+        {
+          code: EXIT_CODES.connectionLost,
+          line: 'the SSH session was lost before the target ended the run',
+        },
+        {code: 65, line: 'the target refused the run'},
+        {code: 75, line: 'the target is busy with another run'},
+        {code: 124, line: 'the run passed its minutes'},
+        {code: 126, line: "the target's task ended with no exit file"},
+      ]);
     });
   });
 
@@ -330,7 +352,14 @@ describe('remote-target (#3899)', () => {
     it('takes the target, the commit and the launches, and refuses anything else', () => {
       deepStrictEqual(
         [
-          parsedArguments(['--target', 'pilot', '--commit', MAIN_TIP, '--launches', 'local']),
+          parsedArguments([
+            '--target',
+            'pilot',
+            '--commit',
+            MAIN_TIP,
+            '--launches',
+            'local',
+          ]),
           parsedArguments(['--target', 'pilot', '--other', 'x']),
           parsedArguments(['--target', 'pilot', '--launches', 'a&b']),
           parsedArguments(['--target', 'Pilot', '--launches', 'local']),
@@ -578,13 +607,16 @@ function outcomeIn(
     return text
       .replaceAll(REPOSITORY_ROOT, '<repository>')
       .replaceAll(path.join(folders.base, 'runs'), '<runs>')
-      .replace(/\/tmp\/remote-target-[^/ ]+\/config/gu, '<config>')
+      .replace(/(?:\/[\w.-]+)*\/remote-target-\w+\/config/gu, '<config>')
       .replace(/\d{8}T\d{6}Z-aaaaaaaa/gu, '<run>')
       .replace(/aaaaaaaa-\d{8}T\d{6}Z/gu, 'aaaaaaaa-<time>');
   }
   function lines(file: string): string[] {
     return existsSync(file)
-      ? placeholders(readFileSync(file, 'utf8')).trim().split('\n').filter(Boolean)
+      ? placeholders(readFileSync(file, 'utf8'))
+          .trim()
+          .split('\n')
+          .filter(Boolean)
       : [];
   }
   const pilotRuns = path.join(folders.base, 'runs', 'pilot');
