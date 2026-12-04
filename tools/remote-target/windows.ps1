@@ -484,8 +484,9 @@ function Write-Fidelity([string]$Address) {
   foreach ($line in $lines) { Add-Console $line }
 }
 
-# Keeps the logs of every container that dies during the run in the run's containers folder, before the harness removes
-# it: the engine's die events, each followed by `docker logs` of that container. Returns the watcher's process.
+# Keeps the logs of every container the run starts in the run's containers folder: a reader follows each container's
+# logs from its start event, since the harness removes its containers and their logs with them, and died.txt records
+# each container's exit code from its die event. Returns the watcher's process.
 function Start-ContainerWatch([string]$Address) {
   $folder = Join-Path $RunFolder 'containers'
   New-Item -ItemType Directory -Force $folder | Out-Null
@@ -494,11 +495,21 @@ function Start-ContainerWatch([string]$Address) {
     '$ErrorActionPreference = ''Continue''',
     "`$engine = 'tcp://${Address}:2375'",
     "`$folder = '$folder'",
-    '& docker.exe -H $engine events --filter type=container --filter event=die --format ''{{.ID}} {{.Actor.Attributes.name}} {{.Actor.Attributes.exitCode}}'' | ForEach-Object {',
-    '  $id, $name, $exitCode = "$_" -split '' ''',
-    '  Add-Content (Join-Path $folder ''died.txt'') "$((Get-Date).ToUniversalTime().ToString(''o'')) $name $id exit $exitCode"',
-    '  & docker.exe -H $engine logs --timestamps $id 2>&1 | ForEach-Object { "$_" } | Out-File -Encoding utf8 (Join-Path $folder "$name-$($id.Substring(0, 12)).log")',
-    '}'
+    'function Write-Watch([string]$Text) { Add-Content (Join-Path $folder ''watch.log'') "$((Get-Date).ToUniversalTime().ToString(''o'')) $Text" }',
+    'Write-Watch "watching the engine''s container start and die events"',
+    '& docker.exe -H $engine events --filter type=container --filter event=start --filter event=die --format ''{{.Action}} {{.Actor.ID}} {{.Actor.Attributes.name}} {{.Actor.Attributes.exitCode}}'' 2>&1 | ForEach-Object {',
+    '  $line = "$_"',
+    '  if ($line -notmatch ''^(start|die) ([0-9a-f]{64}) (\S+) (.*)$'') { Write-Watch $line; return }',
+    '  $action, $id, $name, $exitCode = $Matches[1], $Matches[2], $Matches[3], $Matches[4]',
+    '  $file = Join-Path $folder "$name-$($id.Substring(0, 12))"',
+    '  if ($action -eq ''start'') {',
+    '    Write-Watch "$name $id started"',
+    '    Start-Process docker.exe -NoNewWindow -RedirectStandardOutput "$file.log" -RedirectStandardError "$file.err.log" -ArgumentList ''-H'', $engine, ''logs'', ''--follow'', ''--timestamps'', $id',
+    '  } else {',
+    '    Add-Content (Join-Path $folder ''died.txt'') "$((Get-Date).ToUniversalTime().ToString(''o'')) $name $id exit $exitCode"',
+    '  }',
+    '}',
+    'Write-Watch "the events ended with exit code $LASTEXITCODE"'
   ) -join "`r`n"
   [IO.File]::WriteAllText($watch, $text, $Utf8)
   Start-Process powershell.exe -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$watch`""

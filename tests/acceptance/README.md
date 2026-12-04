@@ -929,15 +929,16 @@ is refused.
     of it, as platform.yml does.
   - It installs the repository's pnpm into the run's folder, prints the fidelity block, and runs
     `pnpm test:acceptance:vscodium`.
-  - It keeps the logs of each container that dies during the run, from the engine's die events, before the harness
-    removes the container.
+  - It keeps the logs of each container the run starts: a reader follows them from the engine's start event, since the
+    harness removes its containers with their logs, and the die event records the container's exit code.
 - **The run's end:** the task writes its exit code to a file, the run's SSH session streams its console until that file
   appears, and the task and the distro are removed when the run ends, cancelled or not. Cancel and timeout end the
   task's whole process tree, from the pid it writes.
 
 **The logs** come back into `<runs>/<target>/<sha8>-<UTC time>/` (`REMOTE_TARGET_RUNS`, else `~/remote-target/runs`):
 `remote-target.log`, and `target/` with the run's `console.log`, `engine.log`, `engine-stand-in.log`, `task.xml`, and
-`containers/` with the logs of each container that died (`died.txt` names each, with its exit code).
+`containers/` with each container's output and error logs (`died.txt` names each container that ended, with its exit
+code, and `watch.log` each one started).
 
 **Exit codes:** the launches' own exit code, else:
 
