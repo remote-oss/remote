@@ -107,6 +107,14 @@ function recordingTar(host: FakeHost, afterExtract = ''): string {
   return listing;
 }
 
+/** Puts a stand-in `name` on the host's PATH that runs `lines` in place of the real tool. */
+function replaceTool(host: FakeHost, name: string, lines: string[]): void {
+  const file = path.join(host.tools, name);
+  rmSync(file);
+  writeFileSync(file, ['#!/bin/sh', ...lines].join('\n'));
+  chmodSync(file, 0o755);
+}
+
 /** The entries of a folder, sorted. */
 function entries(folder: string): string[] {
   return existsSync(folder) ? readdirSync(folder).sort() : [];
@@ -177,18 +185,17 @@ describe('the install into a shared tree (card containers-05)', () => {
     );
   });
 
-  it('F-0503 BR-6: an archive that does not unpack is UnpackFailed, leaves its sibling and makes neither tree nor link', () => {
+  it('F-0503 BR-6: an archive that does not unpack is UnpackFailed, removes its sibling and the stage beside it, and makes neither tree nor link', () => {
     const broken = path.join(host.home, 'broken.tar.gz');
     writeFileSync(broken, 'not an archive');
     const parameters = treeParameters(host, broken);
     deepStrictEqual(
       [
         statusOf(host, 'install', parameters),
-        existsSync(treeOf(host)),
-        existsSync(`${treeOf(host)}_${SUFFIX}`),
+        entries(path.dirname(treeOf(host))),
         existsSync(installFolder(host)),
       ],
-      ['UnpackFailed', false, true, false],
+      ['UnpackFailed', [], false],
     );
   });
 
@@ -205,7 +212,7 @@ describe('the install into a shared tree (card containers-05)', () => {
     );
   });
 
-  it('F-0503 BR-6: an archive without the launcher is UnpackFailed and leaves neither a tree nor a link', () => {
+  it('F-0503 BR-6: an archive without the launcher is UnpackFailed and leaves neither a tree, a sibling nor a link', () => {
     const source = path.join(host.home, 'no-launcher');
     mkdirSync(path.join(source, 'server'), {recursive: true});
     writeFileSync(path.join(source, 'server', 'product.json'), '{}');
@@ -214,10 +221,10 @@ describe('the install into a shared tree (card containers-05)', () => {
     deepStrictEqual(
       [
         statusOf(host, 'install', treeParameters(host, archive)),
-        existsSync(treeOf(host)),
+        entries(path.dirname(treeOf(host))),
         existsSync(installFolder(host)),
       ],
-      ['UnpackFailed', false, false],
+      ['UnpackFailed', [], false],
     );
   });
 
@@ -297,19 +304,14 @@ describe('the install into a shared tree (card containers-05)', () => {
     );
   });
 
-  it('containers-05 R4: a rename that fails with no complete tree at the target makes the install UnpackFailed and keeps the sibling', () => {
-    const mvFile = path.join(host.tools, 'mv');
-    rmSync(mvFile);
-    writeFileSync(
-      mvFile,
-      ['#!/bin/sh', `case $1 in *_${SUFFIX}) exit 1 ;; esac`, 'exit 0'].join(
-        '\n',
-      ),
-    );
-    chmodSync(mvFile, 0o755);
+  it('containers-05 R4: a rename that fails with no complete tree at the target makes the install UnpackFailed and removes the sibling', () => {
+    replaceTool(host, 'mv', [
+      `case $1 in *_${SUFFIX}) exit 1 ;; esac`,
+      'exit 0',
+    ]);
     deepStrictEqual(
       [statusOf(host, 'install'), entries(path.dirname(treeOf(host)))],
-      ['UnpackFailed', [`${COMMIT}_${SUFFIX}`]],
+      ['UnpackFailed', []],
     );
   });
 
@@ -698,6 +700,17 @@ describe('the install of the tree alone (card #3604)', () => {
         existsSync(treeOf(host)),
       ],
       ['UnpackFailed', false],
+    );
+  });
+
+  it('F-0503 BR-6: a tree whose owners cannot be set is UnpackFailed and removes its sibling', () => {
+    replaceTool(host, 'chown', ['exit 1']);
+    deepStrictEqual(
+      [
+        statusOf(host, 'install', treeOnlyParameters(host)),
+        entries(path.dirname(treeOf(host))),
+      ],
+      ['UnpackFailed', []],
     );
   });
 
