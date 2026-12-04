@@ -40,7 +40,12 @@ import {
 import {type CommandHandler, identifierHost} from 'lib-identifiers';
 import type {Logger, RevealableChannel} from 'lib-log';
 import {profileOf} from 'lib-product';
-import {downloadPortOf, nodeClientFiles, nodeCredentialsPort} from 'lib-server';
+import {
+  acceptanceStoreOf,
+  downloadPortOf,
+  nodeClientFiles,
+  nodeCredentialsPort,
+} from 'lib-server';
 import {standDownHost} from 'lib-standdown';
 import {containersChannelPortFor} from './acceptance-log.ts';
 import {activateContainers} from './activation.ts';
@@ -2335,13 +2340,7 @@ export async function activate(
         }),
     };
     const download = downloadPortOf((address, init) => fetch(address, init));
-    const acceptances = {
-      isAccepted: (storeKey: string) =>
-        context.globalState.get(storeKey) === true,
-      accept: async (storeKey: string) => {
-        await context.globalState.update(storeKey, true);
-      },
-    };
+    const acceptances = acceptanceStoreOf(context.globalState);
     const modal = licenceModalOf(
       {
         showModal: (message, detail, buttons) =>

@@ -1,6 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
+import {parse} from 'yaml';
 import {
   BUTTON_LINKS,
   dashHostDialogOf,
@@ -107,6 +108,37 @@ describe('the dialogs of the first check', () => {
       openPermission: ENGINE_LINKS.permission,
       openCompose: ENGINE_LINKS.compose,
     });
+  });
+
+  it('R-31, F-0201 BR-16: the conformance identity and link prompt name exactly the four addresses (#3767)', () => {
+    const conformance = path.join(
+      import.meta.dirname,
+      '..',
+      '..',
+      '..',
+      '..',
+      'tests',
+      'conformance',
+      'packages',
+      'remote-containers',
+    );
+    const identity = parse(
+      readFileSync(path.join(conformance, 'identity.yaml'), 'utf8'),
+    ) as {reimplementation: {equivalents: Array<{ours: string; why: string}>}};
+    const rules = JSON.parse(
+      readFileSync(path.join(conformance, 'rules.json'), 'utf8'),
+    ) as {LINK_PROMPT: {urls: string[]}};
+    const addresses = Object.values(ENGINE_LINKS).sort();
+    deepStrictEqual(
+      {
+        equivalents: identity.reimplementation.equivalents
+          .filter(entry => entry.why === 'R-31; F-0201 BR-16')
+          .map(entry => entry.ours)
+          .sort(),
+        linkPrompt: [...rules.LINK_PROMPT.urls].sort(),
+      },
+      {equivalents: addresses, linkPrompt: addresses},
+    );
   });
 });
 
