@@ -179,32 +179,37 @@ describe('host-key keywords in a window (card #3862, F-2305)', function () {
     );
   });
 
-  for (const mode of ['accept-new', 'off']) {
-    it(`F-2305 AC-22 (c3862-${mode}): an unknown key with StrictHostKeyChecking ${mode} asks nothing, the window connects and ssh has written the key`, async () => {
-      const alias = `c3862-${mode}`;
-      const known = freshKnown(alias);
-      const line = await hostLine(alias);
-      const outcome = await connectWith(
-        alias,
-        keyLines(alias, known, mode),
-        'connects',
-        shown => shown,
-        {without: ASK_WITHOUT},
-      );
-      deepStrictEqual(
-        {
-          connected: outcome.connected,
-          asked: asked(alias),
-          written: linesOf(known).map(each => each.split(/\s+/).slice(0, 3)),
-        },
-        {
-          connected: true,
-          asked: [],
-          written: [line.split(/\s+/)],
-        },
-      );
-    });
+  /** An unknown key under StrictHostKeyChecking `mode` asks nothing, the window connects and ssh has written the key. */
+  async function acceptedWithoutAsking(mode: string): Promise<void> {
+    const alias = `c3862-${mode}`;
+    const known = freshKnown(alias);
+    const line = await hostLine(alias);
+    const outcome = await connectWith(
+      alias,
+      keyLines(alias, known, mode),
+      'connects',
+      shown => shown,
+      {without: ASK_WITHOUT},
+    );
+    deepStrictEqual(
+      {
+        connected: outcome.connected,
+        asked: asked(alias),
+        written: linesOf(known).map(each => each.split(/\s+/).slice(0, 3)),
+      },
+      {
+        connected: true,
+        asked: [],
+        written: [line.split(/\s+/)],
+      },
+    );
   }
+
+  it('F-2305 AC-22 (c3862-accept-new): an unknown key with StrictHostKeyChecking accept-new asks nothing, the window connects and ssh has written the key', () =>
+    acceptedWithoutAsking('accept-new'));
+
+  it('F-2305 AC-22 (c3862-off): an unknown key with StrictHostKeyChecking off asks nothing, the window connects and ssh has written the key', () =>
+    acceptedWithoutAsking('off'));
 
   it('F-2305 AC-23 (c3862-path): the key a user accepts is written to the UserKnownHostsFile that the host names, created when it was missing, and not to ~/.ssh/known_hosts', async () => {
     const alias = 'c3862-path';
@@ -236,29 +241,34 @@ describe('host-key keywords in a window (card #3862, F-2305)', function () {
     );
   });
 
-  for (const mode of ['yes', 'ask']) {
-    it(`F-2305 AC-26 (c3862-update-${mode}): UpdateHostKeys ${mode} with a known key shows no host-key question, notice or dialog`, async () => {
-      const alias = `c3862-update-${mode}`;
-      const known = freshKnown(alias);
-      writeFileSync(known, `${await hostLine(alias)}\n`);
-      const outcome = await connectWith(
-        alias,
-        keyLines(alias, known, 'ask', [`UpdateHostKeys ${mode}`]),
-        'connects',
-        shown => shown,
-        {without: ASK_WITHOUT},
-      );
-      deepStrictEqual(
-        {
-          connected: outcome.connected,
-          asked: asked(alias),
-          toasts: outcome.toasts,
-          dialog: outcome.dialog,
-        },
-        {connected: true, asked: [], toasts: [], dialog: undefined},
-      );
-    });
+  /** UpdateHostKeys `mode` with a known key shows no host-key question, notice or dialog. */
+  async function updatedWithoutAsking(mode: string): Promise<void> {
+    const alias = `c3862-update-${mode}`;
+    const known = freshKnown(alias);
+    writeFileSync(known, `${await hostLine(alias)}\n`);
+    const outcome = await connectWith(
+      alias,
+      keyLines(alias, known, 'ask', [`UpdateHostKeys ${mode}`]),
+      'connects',
+      shown => shown,
+      {without: ASK_WITHOUT},
+    );
+    deepStrictEqual(
+      {
+        connected: outcome.connected,
+        asked: asked(alias),
+        toasts: outcome.toasts,
+        dialog: outcome.dialog,
+      },
+      {connected: true, asked: [], toasts: [], dialog: undefined},
+    );
   }
+
+  it('F-2305 AC-26 (c3862-update-yes): UpdateHostKeys yes with a known key shows no host-key question, notice or dialog', () =>
+    updatedWithoutAsking('yes'));
+
+  it('F-2305 AC-26 (c3862-update-ask): UpdateHostKeys ask with a known key shows no host-key question, notice or dialog', () =>
+    updatedWithoutAsking('ask'));
 
   it('F-2305 AC-27 (c3862-localhost): NoHostAuthenticationForLocalhost yes at 127.0.0.1 (no HostKeyAlias, which ssh then honours instead) asks nothing, connects and writes nothing to the known-hosts file', async () => {
     const alias = 'c3862-localhost';
