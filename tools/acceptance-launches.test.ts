@@ -437,6 +437,7 @@ describe('the launches of the VSCodium run', () => {
         'login-shells',
         'login-shells-ubuntu',
         'preconnect',
+        'ssh-config',
         'config-files',
         'secrets',
         'agent-notmp',
@@ -465,6 +466,16 @@ describe('the launches of the VSCodium run', () => {
         .filter(launch => launch.environment?.HOME === '<run>/add-host-home')
         .map(launch => [launch.label, launch.suite]),
       [['add-host', 'add-host']],
+    );
+  });
+
+  it("coverage-119: the ssh-config launch runs the F-2203 rows in a window whose HOME is the run's own, with its own script and record", () => {
+    const launch = runnerLaunches(launches).find(
+      each => each.label === 'ssh-config',
+    );
+    deepStrictEqual(
+      [launch?.runner, launch?.suite, launch?.ownScript, launch?.environment],
+      ['runner', 'suite-ssh-config', true, {HOME: '<run>/home'}],
     );
   });
 

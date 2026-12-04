@@ -1,25 +1,35 @@
 /**
  * @fileoverview The F-2203 rows of card coverage-119 that the live windows play: the Connect picker's last row and
  * the file pick it hands over to (AC-17), the failure dialog's More Actions hand-over to the same file pick (AC-18),
- * a host added and saved in the file the command opens (AC-26), and the file pick's typed filter (AC-29).
+ * the file pick in a window connected to the run's host (AC-20), a host added and saved in the file the command opens
+ * (AC-26), and the file pick's typed filter (AC-29).
  */
 
 import {deepStrictEqual} from 'node:assert';
 import {existsSync, rmSync} from 'node:fs';
 import path from 'node:path';
 import {
+  connectedTo,
+  openAddress,
+  HOME as HOST_HOME,
+} from '../windows/explorer-folders.ts';
+import {
   closePick,
   pickShown,
+  sshFile,
   sshFolder,
   systemHosts,
   viewWindow,
 } from '../windows/explorer-home.ts';
 import {listing} from '../windows/explorer-rows.ts';
 import {
+  activeEditorOf,
+  activeEditorTextOf,
   closeWindow,
   inWindow,
   isOpen,
   nextEmptyWindow,
+  onHost,
   readUserSettings,
   restoreUserSettings,
   startInWindow,
@@ -232,6 +242,44 @@ describe('The SSH configuration file pick and its hand-overs (card coverage-119,
     } finally {
       if (failing !== undefined && isOpen(failing)) {
         await closeWindow(failing);
+      }
+      await closeRow(setup);
+    }
+  });
+
+  it("F-2203 AC-20 (c119-client-paths): in a window connected to the run's host the file pick lists the client's paths and the client file it picks opens in that window", async () => {
+    const setup = await openRowWindow('c119-client-paths');
+    const userFile = sshFile('config', ['Host existing']);
+    const sshWindow = 'c119-client-paths-window';
+    let opened = false;
+    try {
+      await onHost('mkdir', '-p', `${HOST_HOME}/c119-client-paths`);
+      await openAddress(
+        `vscode-remote://ssh-remote+harness${HOST_HOME}/c119-client-paths`,
+        sshWindow,
+      );
+      await connectedTo(sshWindow, 'harness');
+      opened = true;
+      await startInWindow(sshWindow, 'opensshremotes.openConfigFile');
+      await waitForFilePick(sshWindow);
+      const shown = await pickShown(sshWindow);
+      await chooseQuickPickRow(sshWindow, userFile);
+      await waitForConfigTab(sshWindow);
+      deepStrictEqual(
+        [
+          shown.rows,
+          await activeEditorOf(sshWindow),
+          await activeEditorTextOf(sshWindow),
+        ],
+        [
+          [userFile, SYSTEM_FILE, SETTINGS_ITEM, HELP_ITEM],
+          userFile,
+          'Host existing\n',
+        ],
+      );
+    } finally {
+      if (opened && isOpen(sshWindow)) {
+        await closeWindow(sshWindow);
       }
       await closeRow(setup);
     }
