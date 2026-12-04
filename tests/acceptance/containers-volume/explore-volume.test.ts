@@ -33,6 +33,7 @@ import {docker, stateOf} from '../windows/dev-containers-view.ts';
 import {
   answerDialog,
   chooseQuickPickRow,
+  clickButton,
   detailedQuickPickRows,
   dialogOf,
   hasStatusItem,
@@ -157,6 +158,70 @@ describe('Explore a Volume in a Dev Container (card containers-155)', function (
         again: true,
         other: 1,
       },
+    );
+  });
+
+  it('F-0705 AC-31 (c155-trust-again): a volume whose window was trusted opens trusted again in a new container after its stopped container is removed, and another volume still opens in Restricted Mode', async () => {
+    const trusted = runScopedName('c155-trusted');
+    const other = runScopedName('c155-untrusted');
+    volumes.push(trusted, other);
+    await docker('volume', 'create', trusted);
+    await docker('volume', 'create', other);
+    await explored(trusted);
+    const [first = ''] = await explorersOf(trusted);
+    const before = await isTrusted(WINDOW);
+    await inWindow(WINDOW, 'workbench.trust.manage');
+    await waitFor(
+      'the Trust button of the trust editor',
+      async () =>
+        clickButton(WINDOW, 'Trust').then(
+          () => true,
+          () => false,
+        ),
+      30_000,
+    );
+    await waitFor(
+      'the folder to be trusted',
+      async () => (await isTrusted(WINDOW)) === true,
+      30_000,
+    );
+    await closeWindow(WINDOW);
+    await waitFor(
+      'the container to stop',
+      async () => (await stateOf(first)) !== 'running',
+      60_000,
+    );
+    await docker('rm', '-f', first);
+    await explored(trusted);
+    await new Promise(resolve => setTimeout(resolve, 8000));
+    const [second = ''] = await explorersOf(trusted);
+    const text = await pageText(WINDOW);
+    const again = {
+      newContainer: second !== '' && second !== first,
+      trusted: await isTrusted(WINDOW),
+      badge: await hasStatusItem(WINDOW, 'status.workspaceTrust'),
+      banner: ['Manage', 'Learn More'].map(label => text.includes(label)),
+    };
+    await closeWindow(WINDOW);
+    await explored(other);
+    deepStrictEqual(
+      [
+        before,
+        again,
+        await isTrusted(WINDOW),
+        await hasStatusItem(WINDOW, 'status.workspaceTrust'),
+      ],
+      [
+        false,
+        {
+          newContainer: true,
+          trusted: true,
+          badge: false,
+          banner: [false, false],
+        },
+        false,
+        true,
+      ],
     );
   });
 
