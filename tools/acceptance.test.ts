@@ -4108,6 +4108,20 @@ describe('acceptance', () => {
       }
     });
 
+    it("#3961: every VSCodium window launch's settings turn the editor's own update check off, so that no newer editor replaces the run's pinned one", () => {
+      deepStrictEqual(
+        launchesOf(REPOSITORY_ROOT)
+          .filter(
+            launch =>
+              launch.kind === 'plain' &&
+              launch.client !== 'vscode' &&
+              settingsOfLaunch(launch)['update.mode'] !== 'none',
+          )
+          .map(launch => launch.label),
+        [],
+      );
+    });
+
     it("#3444: every VSCodium window launch's settings turn the extension update check off, unless the launch's own settings say otherwise, and a genuine launch's own settings are not changed", () => {
       const windows = launchesOf(REPOSITORY_ROOT).filter(
         launch => launch.kind === 'plain' && launch.client !== 'vscode',
