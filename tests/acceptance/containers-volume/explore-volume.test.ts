@@ -5,6 +5,8 @@
  */
 
 import {deepStrictEqual} from 'node:assert';
+import {chmodSync, writeFileSync} from 'node:fs';
+import path from 'node:path';
 import {
   closeWindow,
   connectedToContainer,
@@ -12,9 +14,25 @@ import {
   inWindow,
   isTrusted,
   runScopedName,
+  startInWindow,
+  variable,
   waitFor,
+  windowNames,
 } from '../windows/harness.ts';
+import {setUserSetting} from '../windows/folder-windows.ts';
 import {docker, stateOf} from '../windows/dev-containers-view.ts';
+import {
+  answerDialog,
+  detailedQuickPickRows,
+  dialogOf,
+  inputBoxOf,
+  notifications,
+  pressEscape,
+  quickPickFacts,
+  quickPickOf,
+  waitForDialog,
+  waitForQuickPick,
+} from '../windows/renderer.ts';
 
 /** The window of an explored volume is named after the folder `/volume`. */
 const WINDOW = 'volume';
@@ -160,6 +178,255 @@ describe('Explore a Volume in a Dev Container (card containers-155)', function (
       for (const container of await explorersOf('vscode')) {
         await docker('rm', '-f', container).catch(() => undefined);
       }
+    }
+  });
+});
+
+/** The command of the picker, and its placeholder. */
+const EXPLORE = 'remote-containers.inspectVolume';
+const PLACEHOLDER = 'Select the volume to inspect with Visual Studio Code';
+
+/** The names of every volume of the daemon, as Docker lists them. */
+async function volumeNames(): Promise<string[]> {
+  const output = await docker('volume', 'ls', '-q');
+  return output === '' ? [] : output.split('\n');
+}
+
+/** The windows there are besides the local one, whose agent reports once a command has reached it. */
+function otherWindows(): string[] {
+  return windowNames().filter(name => name !== 'local');
+}
+
+/** Opens the picker in the local window and waits until it lists its rows. */
+async function openPicker() {
+  await startInWindow('local', EXPLORE);
+  return waitForQuickPick('local', 60_000);
+}
+
+describe('the picker of Explore a Volume in a Dev Container (card containers-155, part C)', function () {
+  this.timeout(600_000);
+  const volumes: string[] = [];
+
+  afterEach(async () => {
+    await pressEscape('local').catch(() => undefined);
+    for (const name of volumes.splice(0)) {
+      await docker('volume', 'rm', '-f', name).catch(() => undefined);
+    }
+  });
+
+  it('F-0705 AC-1, AC-2, AC-4 (c155-picker): the picker has the placeholder and no title, lists every volume as a folder icon and its name with the date it was created, sorted with digit runs by value and other characters by code, the first focused and no entry to create a volume, and Escape closes it with no window or container made', async () => {
+    const scope = runScopedName('c155-pick');
+    const names = ['vol-10', 'vol-2', 'A', 'a', 'b-x', 'b.x', 'b_x'].map(
+      each => `${scope}-${each}`,
+    );
+    for (const name of names) {
+      await docker('volume', 'create', name);
+      volumes.push(name);
+    }
+    const windows = otherWindows();
+    await openPicker();
+    const facts = await quickPickFacts('local');
+    const inputBox = await inputBoxOf('local');
+    const rows = await detailedQuickPickRows('local');
+    await pressEscape('local');
+    await waitFor(
+      'the picker to close',
+      async () => (await quickPickOf('local')) === undefined,
+      30_000,
+    );
+    const ours = rows.filter(entry => entry.label.trim().startsWith(scope));
+    const created = await Promise.all(
+      names.map(async name => [
+        name,
+        await docker('volume', 'inspect', '-f', '{{.CreatedAt}}', name),
+      ]),
+    );
+    deepStrictEqual(
+      [
+        [facts?.placeholder, inputBox?.title],
+        rows.map(entry => entry.label.trim()).sort(),
+        ours.map(entry => entry.label.trim().slice(scope.length + 1)),
+        ours.map(entry => entry.icons.includes('codicon-folder')),
+        ours.map(entry => entry.description),
+        rows.map(entry => entry.focused),
+        rows.some(entry => /create/i.test(entry.label)),
+        await quickPickOf('local'),
+        otherWindows(),
+      ],
+      [
+        [PLACEHOLDER, ''],
+        (await volumeNames()).sort(),
+        ['A', 'a', 'b-x', 'b.x', 'b_x', 'vol-2', 'vol-10'],
+        ours.map(() => true),
+        ['A', 'a', 'b-x', 'b.x', 'b_x', 'vol-2', 'vol-10'].map(each => {
+          const date = created.find(
+            ([name]) => name === `${scope}-${each}`,
+          )?.[1];
+          return `created at ${new Date(date ?? '').toDateString()}`;
+        }),
+        rows.map((unused, index) => index === 0),
+        false,
+        undefined,
+        windows,
+      ],
+    );
+  });
+
+  it('F-0705 AC-3 (c155-empty): with no volume the picker opens with the same placeholder and no entry, and no message or dialog follows', async () => {
+    await docker('volume', 'prune', '-a', '-f');
+    const left = await volumeNames();
+    if (left.length > 0) {
+      throw new Error(
+        `volumes the daemon still holds, in use: ${left.join(', ')}`,
+      );
+    }
+    await startInWindow('local', EXPLORE);
+    await waitFor(
+      'the empty picker',
+      async () => (await quickPickOf('local'))?.placeholder === PLACEHOLDER,
+      60_000,
+    );
+    await new Promise(resolve => setTimeout(resolve, 3000));
+    deepStrictEqual(
+      [
+        await quickPickOf('local'),
+        await notifications('local'),
+        await dialogOf('local'),
+      ],
+      [{placeholder: PLACEHOLDER, items: []}, [], undefined],
+    );
+  });
+
+  it('F-0705 AC-33 (c155-focus-out): the picker closes when focus moves to the editor, with no container created and no window changed', async () => {
+    const name = runScopedName('c155-blur');
+    await docker('volume', 'create', name);
+    volumes.push(name);
+    const windows = otherWindows();
+    await openPicker();
+    void inWindow('local', 'workbench.action.focusFirstEditorGroup').catch(
+      () => undefined,
+    );
+    await waitFor(
+      'the picker to close',
+      async () => (await quickPickOf('local')) === undefined,
+      30_000,
+    );
+    await new Promise(resolve => setTimeout(resolve, 2000));
+    deepStrictEqual(
+      [
+        otherWindows(),
+        await docker(
+          'ps',
+          '-a',
+          '-q',
+          '--filter',
+          `label=vsch.local.volume=${name}`,
+        ),
+      ],
+      [windows, ''],
+    );
+  });
+
+  /** Writes the program `name` of the run, a shell script of `lines`, and gives its path. */
+  function scriptOf(name: string, lines: readonly string[]): string {
+    const file = path.join(variable('HARNESS_RUN_FOLDER'), name);
+    writeFileSync(file, `#!/bin/sh\n${lines.join('\n')}\n`);
+    chmodSync(file, 0o755);
+    return file;
+  }
+
+  it('F-0705 AC-16 (c155-daemon-down): with the Docker daemon unreachable in a local window the command shows F-0202’s dialog and nothing of its own, and Cancel leaves no picker, notification or window', async function () {
+    if (process.platform === 'win32') {
+      this.skip();
+    }
+    const windows = otherWindows();
+    await setUserSetting(
+      'dev.containers.dockerPath',
+      scriptOf('c155-daemon-down', [
+        "echo 'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?' >&2",
+        'exit 1',
+      ]),
+    );
+    try {
+      await startInWindow('local', EXPLORE);
+      const dialog = await waitForDialog('local', 60_000);
+      const facts = {
+        message: dialog.message,
+        details: dialog.details,
+        buttons: [...dialog.buttons].sort(),
+      };
+      await answerDialog('local', 'Cancel');
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      deepStrictEqual(
+        [
+          facts,
+          await quickPickOf('local'),
+          await notifications('local'),
+          await dialogOf('local'),
+          otherWindows(),
+        ],
+        [
+          {
+            message: 'Docker returned an error.',
+            details: 'Make sure the Docker daemon is running.',
+            buttons: ['Cancel', 'Show Log'],
+          },
+          undefined,
+          [],
+          undefined,
+          windows,
+        ],
+      );
+    } finally {
+      await setUserSetting('dev.containers.dockerPath', undefined);
+    }
+  });
+
+  it('F-0705 AC-36 (c155-slow-listing): with a daemon that takes 10 s to list its volumes no picker, notification or dialog shows until the listing is in, an Escape pressed meanwhile does not prevent it, and then the filled picker appears', async function () {
+    if (process.platform === 'win32') {
+      this.skip();
+    }
+    const name = runScopedName('c155-slow');
+    await docker('volume', 'create', name);
+    volumes.push(name);
+    await setUserSetting(
+      'dev.containers.dockerPath',
+      scriptOf('c155-slow-listing', [
+        'if [ "$1" = volume ]; then sleep 10; fi',
+        'exec docker "$@"',
+      ]),
+    );
+    try {
+      await startInWindow('local', EXPLORE);
+      const waiting: unknown[] = [];
+      for (let reading = 0; reading < 3; reading += 1) {
+        await new Promise(resolve => setTimeout(resolve, 2000));
+        waiting.push([
+          await quickPickOf('local'),
+          await notifications('local'),
+          await dialogOf('local'),
+        ]);
+      }
+      await pressEscape('local');
+      const picker = await waitForQuickPick('local', 60_000);
+      deepStrictEqual(
+        [
+          waiting,
+          picker.placeholder,
+          picker.items.some(label => label.trim() === name),
+        ],
+        [
+          [
+            [undefined, [], undefined],
+            [undefined, [], undefined],
+            [undefined, [], undefined],
+          ],
+          PLACEHOLDER,
+          true,
+        ],
+      );
+    } finally {
+      await setUserSetting('dev.containers.dockerPath', undefined);
     }
   });
 });
