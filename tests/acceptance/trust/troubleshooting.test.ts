@@ -62,7 +62,7 @@ describe('the troubleshooting terminal of an untrusted folder window (card #3869
       before: string;
       table: boolean;
       dialog: unknown;
-      trusted: boolean;
+      trusted: boolean | undefined;
     }> = [];
     for (const [answer] of ANSWERS) {
       const name = `c3869-trust-${answer.split(' ')[0]?.toLowerCase() ?? ''}`;
