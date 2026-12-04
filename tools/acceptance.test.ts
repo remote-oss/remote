@@ -1110,6 +1110,36 @@ describe('acceptance', () => {
     );
   });
 
+  it('#3856: on a Windows client Host proxy-ask-terminal runs the harness’s Node relay on the console, in place of bash, and proxy-ask keeps the bash form for the local server', () => {
+    const windows = harnessSshConfig(
+      49153,
+      'C:\\run',
+      'C:\\run\\agent.sock',
+      ROUTED_ADDRESS,
+      'C:\\run',
+      'win32',
+    );
+    function proxyOf(alias: string): string {
+      return (
+        windows
+          .split('\n\n')
+          .find(block => block.startsWith(`Host ${alias}\n`))
+          ?.split('\n')
+          .find(line => line.trimStart().startsWith('ProxyCommand')) ?? ''
+      );
+    }
+    deepStrictEqual(
+      [
+        /^\s+ProxyCommand "[^"]*node[^"]*" "[^"]*\/tools\/proxy-ask-relay\.ts" 49153$/u.test(
+          proxyOf('proxy-ask-terminal'),
+        ),
+        proxyOf('proxy-ask-terminal').includes('bash'),
+        proxyOf('proxy-ask').includes('setsid bash -c'),
+      ],
+      [true, false, true],
+    );
+  });
+
   it('coverage-96: the passkey aliases offer the passphrase key alone, under the names passkey-1 to the last copy', () => {
     const aliases = ['passkey', ...passkeyCopies()];
     deepStrictEqual(
