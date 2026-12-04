@@ -168,7 +168,9 @@ describe('the session troubleshooting terminal (card connect-136, F-2605)', () =
         terminals.length,
         logged(),
         stored.at(-1)?.hints.map(hint => hint.kind),
-        recorder.errors().map(hint => hint.status),
+        recorder
+          .errors()
+          .map(hint => (hint.kind === 'error' ? hint.status : '')),
       ],
       [
         0,

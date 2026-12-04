@@ -384,7 +384,7 @@ describe('the hint recorder (card connect-119)', () => {
     const {recorder, files, events} = recording(['2026-11-02T00:00:00Z']);
     attempt(recorder, [HINT]);
     await settled();
-    events.clear();
+    await events.clear('2026-11-02T00:00:30.000Z');
     await settled();
     deepStrictEqual(
       [...files.files.keys()].filter(
