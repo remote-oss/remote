@@ -131,31 +131,29 @@ describe('measure 4059', function () {
     await openWindow('harness', 'm-prime');
     await connectedWithin('m-prime', 180_000);
     await closeWindow('m-prime').catch(() => undefined);
-    say(
-      'hosts-before',
-      await host('root', 'cat /etc/hosts; id; getent hosts downloads'),
-    );
-    await host(
-      'root',
-      "cp /etc/hosts /tmp/hosts.keep; getent hosts downloads | awk '{print $1}' > /tmp/dl.ip",
-    );
-    say('downloads-ip-known', await host('root', 'cat /tmp/dl.ip | wc -l'));
+    const ip =
+      (await host('root', 'getent hosts downloads')).trim().split(/\s+/u)[0] ??
+      '';
+    say('downloads-ip-known', ip !== '');
     try {
-      await host(
-        'root',
-        "echo '127.0.0.1 downloads' >> /etc/hosts; getent hosts downloads; (wget -q -T 3 -O /dev/null http://downloads/ || echo wget-failed)",
+      say(
+        'block',
+        await host(
+          'root',
+          `iptables -I OUTPUT -d ${ip} -j REJECT; iptables -L OUTPUT -n | head -5`,
+        ),
       );
       say(
         'blocked',
         await host(
-          'root',
-          'getent hosts downloads; (wget -T 3 -O /dev/null http://downloads:1/x || echo wget-failed)',
+          'harness',
+          'wget -T 3 -O /dev/null http://downloads:1/x 2>&1 | tail -2; echo done',
         ),
       );
       await round('unset', undefined);
       await round('off', 'off');
     } finally {
-      await host('root', 'cat /tmp/hosts.keep > /etc/hosts');
+      await host('root', `iptables -D OUTPUT -d ${ip} -j REJECT`);
     }
   });
 });
