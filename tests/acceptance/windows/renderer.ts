@@ -842,19 +842,6 @@ interface ViewRowsWalk {
 }
 
 /**
- * Brings the page of window `name` to the front on macOS, where a window another window covers is hidden: its timers
- * run once in 20 s or more, so the walk of a list, which waits 600 ms after each wheel, takes minutes.
- */
-async function raisedOnMac(name: string): Promise<void> {
-  if (process.platform !== 'darwin') {
-    return;
-  }
-  await dispatchAt(await pageOf(name), name, [
-    {method: 'Page.bringToFront', params: {}},
-  ]);
-}
-
-/**
  * The rows of view `viewName` in window `name`, in the order shown; `undefined` when the window has no such view. A
  * virtualized list keeps only the rows of its viewport in the DOM, so a list that overflows its container is read
  * from its top: the list is wheeled to its top first, since a read that stands mid-list never reaches the rows
@@ -869,7 +856,6 @@ export async function viewRows(
   name: string,
   viewName: string,
 ): Promise<ViewRow[] | undefined> {
-  await raisedOnMac(name);
   const walk = await evaluate<ViewRowsWalk | null>(
     name,
     `(async () => {
