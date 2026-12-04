@@ -251,6 +251,17 @@
       "requests": {"count": 0}
     },
     {
+      "label": "earlier-release",
+      "cite": "F-3902 AC-16 (earlier-release)",
+      "earlierServerArchive": true,
+      "settings": {
+        "remote.SSH.serverDownloadUrlTemplate": "${HARNESS_EARLIER_SERVER_URL}"
+      },
+      "outcome": "connected",
+      "installedIn": "/home/harness/.vscodium-server-insiders",
+      "requests": {"count": 1, "path": "/earlier/"}
+    },
+    {
       "label": "template-placeholder",
       "cite": "F-3902 AC-5 (template-placeholder)",
       "settings": {
