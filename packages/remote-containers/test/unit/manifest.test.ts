@@ -1823,6 +1823,12 @@ describe('the manifest', () => {
           spec: 'F-1406',
           date: '2026-10-14',
         },
+        {
+          id: 'remote.serverDownloadRedirectHosts',
+          kind: 'settings',
+          spec: 'F-1406',
+          date: '2026-12-03',
+        },
       ],
       settingPairs: [
         {
