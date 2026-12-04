@@ -11,7 +11,7 @@ import {checkedDistroOf, type RegisteredDistro} from './wsl-distro-check.ts';
 import {wslEngineHost} from './wsl-engine-host.ts';
 
 /** Why a distro's host could not be had. */
-export type DistroRefusal =
+type DistroRefusal =
   /** The list holds no such distro. */
   | {reason: 'unknown'; typed: string}
   /** The name is empty and WSL has no default distro. */
