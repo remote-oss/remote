@@ -206,7 +206,7 @@ describe('how the server gets onto the host on the CLI-source editor (card #3869
     );
   });
 
-  it('F-3902 AC-22 (c3902-broken-cli): with a CLI archive whose executable cannot start the same connect installs the server directly into bin/<commit> and connects, the log names the CLI failure and that the direct install followed, and a second connect to the host reuses that server without a download', async () => {
+  it('F-3902 AC-22 (c3902-broken-cli): with a CLI archive whose executable cannot start the same connect installs the server directly into bin/<commit> and connects, the log names the CLI failure and that the direct install followed, and a second connect to the host reuses that server without a download of the CLI or the server', async () => {
     await cliAnswers('broken');
     await keepingSettings(async () => {
       const mark = requestCount();
@@ -232,7 +232,7 @@ describe('how the server gets onto the host on the CLI-source editor (card #3869
           cliFailuresIn(first.lines).map(line =>
             line.replace(/^\[[^\]]*\] /, ''),
           ),
-          kinds(requestedSince(secondMark)).server,
+          kinds(requestedSince(secondMark)),
         ],
         [
           true,
@@ -240,7 +240,7 @@ describe('how the server gets onto the host on the CLI-source editor (card #3869
           {dialog: undefined, notifications: []},
           {cliArchive: 1, server: 1},
           ['the CLI path failed (serverStart); installing the server directly'],
-          0,
+          {cliArchive: 0, server: 0},
         ],
         first.told,
       );
