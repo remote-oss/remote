@@ -651,6 +651,34 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
     return steps;
   }
 
+  /**
+   * The tab names of window `name` once they read `wanted`, or as they were after 20 s, with what the panel listed (listed
+   * labels) at each change: the reconnection that the kill makes opens its own login terminal while the uninstall ends,
+   * so the tabs the row reads right after the uninstall tab is gone may still be changing.
+   */
+  async function tabsSettled(
+    name: string,
+    wanted: readonly string[],
+  ): Promise<{left: string[]; timeline: string[]}> {
+    const began = Date.now();
+    const timeline: string[] = [];
+    let left = await tabNames(name);
+    let shown = '';
+    while (JSON.stringify(left) !== JSON.stringify(wanted)) {
+      const listed = JSON.stringify(await terminalTabsOf(name));
+      if (listed !== shown) {
+        shown = listed;
+        timeline.push(`${String(Date.now() - began)} ms ${listed}`);
+      }
+      if (Date.now() - began > 20_000) {
+        break;
+      }
+      await new Promise(resolve => setTimeout(resolve, 250));
+      left = await tabNames(name);
+    }
+    return {left, timeline};
+  }
+
   it('F-2308 AC-19 (c82-uninstall-shown): with the setting on the Uninstall VS Code Server terminal is revealed with ssh’s prompt and closes by itself when done', async () => {
     const name = await connectedByTerminal('c82-uninstall-shown');
     const mark = connectionLog().length;
@@ -666,7 +694,8 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
         const selected = await uninstallTerminalShowing(name, PASSWORD_PROMPT);
         await typeInTerminal(name, `${hostPassword()}\n`);
         await untilKillTab(name, false);
-        const found = {shown, left: await tabNames(name)};
+        const settled = await tabsSettled(name, ['install']);
+        const found = {shown, left: settled.left};
         try {
           deepStrictEqual(found, {
             shown: {panel: true, focused: true},
@@ -682,7 +711,7 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
             }),
           ]);
           throw new Error(
-            `${String(caught)}; the terminals of ${name}: ${JSON.stringify(terminals)}; the reads before typing: ${JSON.stringify(selected.slice(-6))}; the tabs: ${JSON.stringify(found.left)}`,
+            `${String(caught)}; the terminals of ${name}: ${JSON.stringify(terminals)}; the reads before typing: ${JSON.stringify(selected.slice(-6))}; the tabs after it, as read for up to 20 s: ${JSON.stringify(settled.timeline.slice(-10))}`,
             {cause: caught},
           );
         }
