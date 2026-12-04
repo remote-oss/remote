@@ -186,7 +186,7 @@ describe('the notification of the server download on the CLI-source editor (card
     );
   });
 
-  it('F-2403 AC-27 (c4011-other-commit): on a host whose CLI folder holds another commit\'s server, "Downloading VS Code Server..." shows, before the window has connected and before the tunnel stage begins, for the download of the client's commit that the supervisor's log names, and is gone once its percentages reach 100, not after a background download', () => {
+  it('F-2403 AC-27 (c4011-other-commit): on a host whose CLI folder holds another commit\'s server, "Downloading VS Code Server..." shows, before the window has connected and before the tunnel stage begins, for the download of the client commit that the supervisor log names, and is gone once its percentages reach 100, not after a background download', () => {
     const earlier = variable('HARNESS_EARLIER_SERVER_COMMIT');
     const downloaded = [
       ...supervisorLog.matchAll(/info Downloading server ([0-9a-f]{40})/gu),
