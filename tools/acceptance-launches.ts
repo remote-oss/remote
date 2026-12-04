@@ -2088,12 +2088,15 @@ export function launchGroupOf(launch: Launch): LaunchGroup {
 /**
  * What every VSCodium window launch has by default (#3444): the editor makes no check for updates of the extensions it
  * has installed, so a newer version published to the gallery is never installed during a run, and no request is made
- * at all (an unreachable gallery would instead raise error notifications in windows whose rows expect none). Only this
- * key: the editor keeps it as written, where it rewrites `extensions.autoUpdate: false` to `off` in the file the first
- * time it reads it, which every row that compares the settings file before and after would see as a change.
+ * at all (an unreachable gallery would instead raise error notifications in windows whose rows expect none). Nor does
+ * it check for updates of itself (#3961): on macOS its updater downloads a newer editor during a launch and replaces the
+ * run's pinned editor with it once the launch quits, so a later launch of the job would run another version. Not
+ * `extensions.autoUpdate`: the editor rewrites `false` to `off` in the file the first time it reads it, which every row
+ * that compares the settings file before and after would see as a change.
  */
 export const NO_UPDATE_CHECKS = {
   'extensions.autoCheckUpdates': false,
+  'update.mode': 'none',
 } as const;
 
 /**
