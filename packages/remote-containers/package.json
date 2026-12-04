@@ -224,6 +224,11 @@
         "category": "Dev Containers"
       },
       {
+        "command": "remote-containers.installDocker",
+        "title": "%commands.installDocker.title%",
+        "category": "Dev Containers"
+      },
+      {
         "command": "remote-containers.pruneVolumes",
         "title": "%commands.pruneVolumes.title%",
         "category": "Dev Containers",

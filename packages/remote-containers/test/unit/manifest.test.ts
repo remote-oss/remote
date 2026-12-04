@@ -75,8 +75,11 @@ const STANDING_DOWN = '!remote-containers:standingDown';
 const WELCOME_TEXTS = {
   'viewsWelcome.targetsContainers.needsDockerStartOrInstall': {
     message:
-      'Get started with containers by installing Docker or by visiting the help view. [Refresh](command:remote-containers.explorerTargetsRefresh) after installation and startup.',
-    comment: ["{Locked='](command:remote-containers.explorerTargetsRefresh)'}"],
+      'Get started with containers by [installing Docker](command:remote-containers.installDocker) or by visiting the help view. [Refresh](command:remote-containers.explorerTargetsRefresh) after installation and startup.',
+    comment: [
+      "{Locked='](command:remote-containers.installDocker)'}",
+      "{Locked='](command:remote-containers.explorerTargetsRefresh)'}",
+    ],
   },
   'viewsWelcome.targetsContainers.needsSSHCredentials': {
     message:
@@ -1444,6 +1447,7 @@ describe('the manifest', () => {
         [
           'remote-containers.explorerTargetsRefresh',
           'remote-containers.explorerTargetsRefresh',
+          'remote-containers.installDocker',
           'remote-containers.openFolder',
           'remote-containers.openFolder',
           'remote-containers.reopenInContainer',
