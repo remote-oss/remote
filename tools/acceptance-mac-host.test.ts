@@ -1,0 +1,82 @@
+import {deepStrictEqual} from 'node:assert';
+import {macHostBlock, type MacHostVariables} from './acceptance-mac-host.ts';
+
+const VARIABLES: MacHostVariables = {
+  HARNESS_MACHOST_USER: 'runner',
+  HARNESS_MACHOST_IDENTITY: '/Users/runner/.ssh/probe',
+};
+
+/** The message a refused launch gives, or `not refused`. */
+async function refusalOf(
+  environment: MacHostVariables,
+  platform: NodeJS.Platform,
+  answers: (port: number) => Promise<boolean>,
+): Promise<string> {
+  try {
+    await macHostBlock(environment, platform, '/run/known_hosts', answers);
+    return 'not refused';
+  } catch (error) {
+    return error instanceof Error ? error.message : 'other';
+  }
+}
+
+describe('the macOS SSH host of the mac-host launch (card #4112)', () => {
+  it('#4112: a macOS client whose sshd answers gets the mac-self alias on localhost, port 22 unless the job names another', async () => {
+    const asked: number[] = [];
+    function answers(port: number): Promise<boolean> {
+      asked.push(port);
+      return Promise.resolve(true);
+    }
+    const block = await macHostBlock(
+      VARIABLES,
+      'darwin',
+      '/run/known_hosts',
+      answers,
+    );
+    const other = await macHostBlock(
+      {...VARIABLES, HARNESS_MACHOST_PORT: '2200'},
+      'darwin',
+      '/run/known_hosts',
+      answers,
+    );
+    deepStrictEqual(
+      [block.split('\n').slice(0, 6), other.includes('  Port 2200'), asked],
+      [
+        [
+          '',
+          'Host mac-self',
+          '  HostName localhost',
+          '  Port 22',
+          '  User runner',
+          '  IdentityFile /Users/runner/.ssh/probe',
+        ],
+        true,
+        [22, 2200],
+      ],
+    );
+  });
+
+  it('#4112: a client that is not macOS, a missing variable, a bad port and a server that does not answer each refuse the launch', async () => {
+    function answers(): Promise<boolean> {
+      return Promise.resolve(true);
+    }
+    deepStrictEqual(
+      [
+        await refusalOf(VARIABLES, 'linux', answers),
+        await refusalOf({HARNESS_MACHOST_IDENTITY: '/key'}, 'darwin', answers),
+        await refusalOf(
+          {...VARIABLES, HARNESS_MACHOST_PORT: 'x'},
+          'darwin',
+          answers,
+        ),
+        await refusalOf(VARIABLES, 'darwin', () => Promise.resolve(false)),
+      ],
+      [
+        "the mac-host launch needs a macOS client, whose own sshd the platform workflow's macOS job gives a key; this one is linux",
+        `the mac-host launch needs HARNESS_MACHOST_USER and HARNESS_MACHOST_IDENTITY, and a valid HARNESS_MACHOST_PORT if any, which the platform workflow's macOS job sets; this run has ${JSON.stringify({HARNESS_MACHOST_IDENTITY: '/key'})}`,
+        `the mac-host launch needs HARNESS_MACHOST_USER and HARNESS_MACHOST_IDENTITY, and a valid HARNESS_MACHOST_PORT if any, which the platform workflow's macOS job sets; this run has ${JSON.stringify({...VARIABLES, HARNESS_MACHOST_PORT: 'x'})}`,
+        "the mac-host launch needs the client's own sshd on port 22, and nothing answers there",
+      ],
+    );
+  });
+});

@@ -154,6 +154,7 @@ function labelsFromExplorer(): string[] {
     'wsl-linux-web',
     'wsl',
     'windows-host',
+    'mac-host',
     'containers-wsl',
     'containers-desktop',
     'wsl-linux-standdown',
@@ -570,6 +571,7 @@ describe('the launches of the VSCodium run', () => {
         ['wsl-linux-web', ['remote-oss.remote-wsl'], true, undefined],
         ['wsl', ['remote-oss.remote-wsl'], true, undefined],
         ['windows-host', undefined, true, undefined],
+        ['mac-host', undefined, true, undefined],
         ['containers-wsl', ['remote-oss.remote-containers'], true, undefined],
         [
           'containers-desktop',
@@ -1268,6 +1270,7 @@ describe('the launches of the VSCodium run', () => {
         'cli-path',
         'wsl',
         'windows-host',
+        'mac-host',
         'containers-wsl',
         'containers-desktop',
         'containers-podman',
