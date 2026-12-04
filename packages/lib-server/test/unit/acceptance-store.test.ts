@@ -1,5 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
-import {acceptanceStoreOf} from '../../src/surfaces/acceptance-store.ts';
+import {acceptanceStoreOf} from '../../src/gate/acceptance-store.ts';
 
 function memory(initial: Record<string, unknown> = {}) {
   const values = new Map(Object.entries(initial));

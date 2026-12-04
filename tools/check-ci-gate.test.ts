@@ -5,6 +5,8 @@ import {
   ciGateProblems,
   dispatchFallbackOf,
   dispatchGroupProblems,
+  DRAFT_PULL_REQUEST,
+  draftGateProblems,
   poolJobProblems,
   postMergeProblems,
   SAME_REPOSITORY_GUARD,
@@ -240,5 +242,66 @@ describe('check-ci-gate', () => {
       ],
       [[], [problem], [problem], []],
     );
+  });
+  describe('#3840: the gate fails a draft pull request', () => {
+    const ciText = readFileSync(
+      path.join(REPOSITORY_ROOT, '.github/workflows/ci.yml'),
+      'utf8',
+    );
+    const draftStep = [
+      '      - name: A draft pull request fails the gate',
+      `        if: ${DRAFT_PULL_REQUEST}`,
+      '        run: |',
+      "          echo 'refused: a draft pull request runs no CI. Mark it ready for review: the run that starts is the one that proves this head.' >&2",
+      '          exit 1',
+      '',
+    ].join('\n');
+    const problem = `.github/workflows/ci.yml: ci-gate has no step that fails a draft pull request (if: ${DRAFT_PULL_REQUEST}, a run ending in exit 1), so a draft's skipped jobs leave the gate green`;
+
+    it("the repository's ci.yml holds the step", () => {
+      deepStrictEqual(draftGateProblems(ciText), []);
+    });
+
+    it("mutations of the repository's ci.yml are each named: the step removed, its if without the draft clause, its run without exit 1", () => {
+      deepStrictEqual(
+        [
+          draftGateProblems(ciText.replace(draftStep, '')),
+          draftGateProblems(
+            ciText.replace(
+              draftStep,
+              draftStep.replace(
+                `if: ${DRAFT_PULL_REQUEST}`,
+                "if: github.event_name == 'pull_request'",
+              ),
+            ),
+          ),
+          draftGateProblems(
+            ciText.replace(
+              draftStep,
+              draftStep.replace('          exit 1\n', ''),
+            ),
+          ),
+        ],
+        [[problem], [problem], [problem]],
+      );
+    });
+
+    it('a gate step with the draft condition and exit 1 passes; no gate, a gate without steps, a step that only uses an action, and the step in another job are named', () => {
+      const step = `      - if: ${DRAFT_PULL_REQUEST}\n        run: exit 1\n`;
+      deepStrictEqual(
+        [
+          draftGateProblems(`jobs:\n  ci-gate:\n    steps:\n${step}`),
+          draftGateProblems('jobs:\n  build:\n    runs-on: x\n'),
+          draftGateProblems('jobs:\n  ci-gate:\n    runs-on: x\n'),
+          draftGateProblems(
+            `jobs:\n  ci-gate:\n    steps:\n      - if: ${DRAFT_PULL_REQUEST}\n        uses: actions/checkout@v6\n`,
+          ),
+          draftGateProblems(
+            `jobs:\n  build:\n    steps:\n${step}  ci-gate:\n    steps:\n      - run: exit 0\n`,
+          ),
+        ],
+        [[], [problem], [problem], [problem], [problem]],
+      );
+    });
   });
 });
