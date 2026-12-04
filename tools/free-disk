@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# free-disk: disk space on / for the images of a part with a containers launch, made only when the part lacks it.
+#
+#   tools/free-disk <launches>    print the free space on /; when <launches> names a containers launch and less than
+#                                 NEEDED_GIB is free, remove the image's toolchains that no launch uses and print the
+#                                 free space again
+#   tools/free-disk --left        print the free space on / that the part left
+#
+# The removal took 2 m 41 s of a 14.5 min containers part (run 47156373531), so a part with the space keeps them. A
+# launch with `containers` in its name pulls and builds images; the others start the editor alone, and their parts never
+# remove anything.
+set -euo pipefail
+
+# The free space on / that a part with a containers launch needs, in GiB: the most a containers part used, from the
+# free space it started with and the free space it left (--left), and a margin.
+NEEDED_GIB=40
+# The image's toolchains that no launch uses, its largest folders on /.
+UNUSED=(/usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL)
+
+# The free space on /, in whole GiB.
+free_gib() {
+  df -BG --output=avail / | tail -n 1 | tr -dc '0-9'
+}
+
+if [ "$#" != 1 ]; then
+  echo 'usage: tools/free-disk <launches> | --left' >&2
+  exit 2
+fi
+free=$(free_gib)
+if [ "$1" = --left ]; then
+  echo "free-disk: the part left $free GiB free on /"
+  exit 0
+fi
+case "$1" in
+  *containers*) ;;
+  *)
+    echo "free-disk: $free GiB free on /; the part has no containers launch, so nothing is removed"
+    exit 0
+    ;;
+esac
+if [ "$free" -ge "$NEEDED_GIB" ]; then
+  echo "free-disk: $free GiB free on /, at least the $NEEDED_GIB GiB a containers part needs, so nothing is removed"
+  exit 0
+fi
+echo "free-disk: $free GiB free on /, less than the $NEEDED_GIB GiB a containers part needs; removing ${UNUSED[*]}"
+started=$SECONDS
+sudo rm -rf "${UNUSED[@]}"
+echo "free-disk: $(free_gib) GiB free on / after the removal, which took $((SECONDS - started)) s"

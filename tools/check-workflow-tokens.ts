@@ -197,6 +197,10 @@ const OUTSIDE_CACHE_PATHS: ReadonlyMap<string, string> = new Map([
     '${{ steps.store.outputs.path }}',
     'the pnpm store, as `pnpm store path` gives it in the setup-pnpm action, outside the checkout',
   ],
+  [
+    '${{ runner.temp }}/display-packages',
+    "the .deb files of the display's packages from the Ubuntu archive, which tools/start-display keeps in the job's temporary folder",
+  ],
 ]);
 
 /**

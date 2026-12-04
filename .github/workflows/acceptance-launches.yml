@@ -91,11 +91,10 @@ jobs:
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
             sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
           fi
-      - if: contains(matrix.part.launches, 'containers')
-        run: |
-          df -h / | tail -1
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
-          df -h / | tail -1
+      # the free space on /, and space made for a containers part's images when it has less than it needs (tools/free-disk)
+      - run: tools/free-disk "$LAUNCHES"
+        env:
+          LAUNCHES: ${{ matrix.part.launches }}
       - if: contains(matrix.part.launches, 'containers-podman')
         run: tools/install-podman
       # the pinned OpenSSH client of the ssh-newclient launch (tools/install-openssh), cached under its version and digest;
@@ -109,10 +108,24 @@ jobs:
         run: tools/install-openssh
       # the buildx plugin when the machine's Docker has none (the harness builds with `docker build --load`)
       - run: tools/install-buildx
+      # the display's packages as .deb files, cached under the runner's image version and the packages the machine lacks:
+      # a new image fetches them again rather than installing the last one's (tools/start-display)
+      - id: display-packages
+        run: tools/start-display --cache-key >> "$GITHUB_OUTPUT"
+      - if: steps.display-packages.outputs.key != ''
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/display-packages
+          key: display-packages-${{ runner.os }}-${{ runner.arch }}-${{ steps.display-packages.outputs.key }}
       - run: tools/start-display
+        env:
+          START_DISPLAY_PACKAGE_FILES: ${{ runner.temp }}/display-packages
       - run: pnpm test:acceptance:vscodium --launches "$LAUNCHES"
         env:
           LAUNCHES: ${{ matrix.part.launches }}
+      # the free space the part left on /, beside the space it started with (tools/free-disk)
+      - if: always()
+        run: tools/free-disk --left
       - if: always()
         run: pnpm acceptance:clean
 
@@ -169,11 +182,10 @@ jobs:
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
             sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
           fi
-      - if: contains(matrix.part.launches, 'containers')
-        run: |
-          df -h / | tail -1
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
-          df -h / | tail -1
+      # the free space on /, and space made for a containers part's images when it has less than it needs (tools/free-disk)
+      - run: tools/free-disk "$LAUNCHES"
+        env:
+          LAUNCHES: ${{ matrix.part.launches }}
       - if: contains(matrix.part.launches, 'containers-podman')
         run: tools/install-podman
       # the pinned OpenSSH client of the ssh-newclient launch (tools/install-openssh), cached under its version and digest;
@@ -187,7 +199,18 @@ jobs:
         run: tools/install-openssh
       # the buildx plugin when the machine's Docker has none (the harness builds with `docker build --load`)
       - run: tools/install-buildx
+      # the display's packages as .deb files, cached under the runner's image version and the packages the machine lacks:
+      # a new image fetches them again rather than installing the last one's (tools/start-display)
+      - id: display-packages
+        run: tools/start-display --cache-key >> "$GITHUB_OUTPUT"
+      - if: steps.display-packages.outputs.key != ''
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/display-packages
+          key: display-packages-${{ runner.os }}-${{ runner.arch }}-${{ steps.display-packages.outputs.key }}
       - run: tools/start-display
+        env:
+          START_DISPLAY_PACKAGE_FILES: ${{ runner.temp }}/display-packages
       # the pinned CLI archives into the run's download cache: this job's parts start the CLI-source editor, and only
       # this step holds the token that reads the CLI archives' repository; the acceptance step finds them cached
       - run: node tools/fetch-cli-archives.ts --launches "$LAUNCHES"
@@ -197,5 +220,8 @@ jobs:
       - run: pnpm test:acceptance:vscodium --launches "$LAUNCHES"
         env:
           LAUNCHES: ${{ matrix.part.launches }}
+      # the free space the part left on /, beside the space it started with (tools/free-disk)
+      - if: always()
+        run: tools/free-disk --left
       - if: always()
         run: pnpm acceptance:clean
