@@ -16,6 +16,8 @@ import {
   windowState,
 } from '../windows/harness.ts';
 import {
+  activeTerminalTab,
+  clickTerminalTab,
   answerDialog,
   answerToast,
   answerInputBox,
@@ -602,6 +604,40 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
     return screenOf(name);
   }
 
+  /**
+   * Makes the Uninstall VS Code Server terminal of window `name` the active one and waits until it shows `text`: the kill
+   * on the host the window is connected to ends the window's own connection, so its reconnection opens an `install`
+   * terminal a moment after the uninstall one, takes the focus and asks for a password as well, and typing into the active
+   * terminal could answer the wrong one.
+   */
+  async function uninstallTerminalShowing(
+    name: string,
+    text: string,
+  ): Promise<void> {
+    let held: {active: string | undefined; screen: string} | undefined;
+    await waitFor(
+      `the Uninstall VS Code Server terminal of ${name} to be active and show ${text}`,
+      async () => {
+        const active = await activeTerminalTab(name);
+        if (active?.startsWith('Uninstall VS Code Server') !== true) {
+          held = {active, screen: ''};
+          await clickTerminalTab(name, 'Uninstall VS Code Server').catch(
+            () => undefined,
+          );
+          return false;
+        }
+        const screen = await screenOf(name);
+        held = {active, screen: screen.slice(-120)};
+        return screen.includes(text);
+      },
+      90_000,
+    ).catch((caught: unknown) => {
+      throw new Error(`${String(caught)}; it held ${JSON.stringify(held)}`, {
+        cause: caught,
+      });
+    });
+  }
+
   it('F-2308 AC-19 (c82-uninstall-shown): with the setting on the Uninstall VS Code Server terminal is revealed with ssh’s prompt and closes by itself when done', async () => {
     const name = await connectedByTerminal('c82-uninstall-shown');
     const mark = connectionLog().length;
@@ -609,11 +645,12 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
       await withConnectionLog(mark, async () => {
         await killHost(name, 'password');
         await untilKillTab(name, true);
-        await screenWith(name, PASSWORD_PROMPT);
+        await uninstallTerminalShowing(name, PASSWORD_PROMPT);
         const shown = {
           panel: await panelShown(name),
           focused: await terminalFocused(name),
         };
+        await uninstallTerminalShowing(name, PASSWORD_PROMPT);
         await typeInTerminal(name, `${hostPassword()}\n`);
         await untilKillTab(name, false);
         const found = {shown, left: await tabNames(name)};
