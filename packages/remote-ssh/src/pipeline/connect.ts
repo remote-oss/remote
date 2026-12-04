@@ -441,19 +441,6 @@ async function runSteps(
     }
     waits = located.value;
   }
-  if (purpose === 'window') {
-    const clientLock = await steps.holdClientLock(
-      input,
-      () => {
-        options.onPhase({kind: 'waitingForOtherWindow'});
-      },
-      cancellation,
-    );
-    if (clientLock.kind === 'failed') {
-      return failure(clientLock.failure);
-    }
-    held.clientLock = clientLock.value;
-  }
   /**
    * Opens the connection and probes the host with `attemptTerms`: the step failure to return, a failed connect already
    * given back, or the lease and the host.
@@ -484,6 +471,21 @@ async function runSteps(
     waits ??= opened.waits;
     if (waits === undefined) {
       throw new Error('the connection was opened with no waits and no lookup');
+    }
+    // The lock is taken once the connection is open, so that a window joining another's login answers its question
+    // through the connection server; it still covers the probe, the CLI's take-up and the install.
+    if (purpose === 'window' && held.clientLock === undefined) {
+      const clientLock = await steps.holdClientLock(
+        input,
+        () => {
+          options.onPhase({kind: 'waitingForOtherWindow'});
+        },
+        cancellation,
+      );
+      if (clientLock.kind === 'failed') {
+        return {ended: failure(clientLock.failure)};
+      }
+      held.clientLock = clientLock.value;
     }
     const dropped = cancelled();
     if (dropped !== undefined) {
