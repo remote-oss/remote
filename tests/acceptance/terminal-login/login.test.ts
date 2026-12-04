@@ -605,7 +605,8 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
   }
 
   /**
-   * Makes the Uninstall VS Code Server terminal of window `name` the active one and waits until it shows `text`: the kill
+   * Makes the Uninstall VS Code Server terminal of window `name` the active one and waits until it shows `text`, for the
+   * row to type into it, after it has read what the product revealed (the panel and the focus) without a click of its own: the kill
    * on the host the window is connected to ends the window's own connection, so its reconnection opens an `install`
    * terminal a moment after the uninstall one, takes the focus and asks for a password as well, and typing into the active
    * terminal could answer the wrong one.
@@ -645,7 +646,7 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
       await withConnectionLog(mark, async () => {
         await killHost(name, 'password');
         await untilKillTab(name, true);
-        await uninstallTerminalShowing(name, PASSWORD_PROMPT);
+        await screenWith(name, PASSWORD_PROMPT);
         const shown = {
           panel: await panelShown(name),
           focused: await terminalFocused(name),
