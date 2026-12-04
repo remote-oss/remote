@@ -207,6 +207,7 @@
       "diagnostics.test.ts": 0.1,
       "engine-folder-settings.test.ts": 5.5,
       "gate.test.ts": 3,
+      "install-docker.test.ts": 0.2,
       "log-terminal.test.ts": 0.1,
       "optional-paths.test.ts": 0.3,
       "rebuild.test.ts": 0.2,
@@ -216,6 +217,7 @@
     },
     "containers-view": {
       "clean-up.test.ts": 0.8,
+      "install-docker.test.ts": 0.7,
       "surfaces.test.ts": 0.2,
       "targets-details-show.test.ts": 1.9,
       "targets-events.test.ts": 0.9,
@@ -431,7 +433,10 @@
     "slow": 0.6,
     "socket": 0.3,
     "ssh-askpass": {"failures.test.ts": 2.1, "login.test.ts": 9.4},
-    "ssh-containers": {"configure-features.test.ts": 0.5},
+    "ssh-containers": {
+      "configure-features.test.ts": 0.5,
+      "install-docker.test.ts": 0.3
+    },
     "ssh-core": {
       "reconnect-loop.test.ts": 23,
       "command-out-of-context.test.ts": 4.1,
