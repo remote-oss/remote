@@ -43,7 +43,6 @@ import {
 } from '../windows/sampling.ts';
 import {
   isPreReloadNotice,
-  preReloadNoticeFor,
   largestGapOf,
   preReloadNoticeSampled,
   readMillisecondsOf,
@@ -202,14 +201,12 @@ describe('F-0408 the connect progress (card containers-53)', function () {
             readMilliseconds === undefined ||
             !preReloadNoticeSampled(readMilliseconds, largestGap) ||
             thisFeature.some(isPreReloadNotice),
+          // 0.1.x logs no pre-reload phase duration. S283 covers the read and the checks (F-0408 §3), so a short read
+          // with S283 isn't a fault here. Main keys the bands on the phase (#3768).
           otherToasts: thisFeature.filter(
             toast =>
               !toast.message.startsWith('Connecting') &&
-              !(
-                readMilliseconds !== undefined &&
-                preReloadNoticeFor(readMilliseconds) !== 'forbidden' &&
-                isPreReloadNotice(toast)
-              ),
+              !(readMilliseconds !== undefined && isPreReloadNotice(toast)),
           ),
           neverShown: everything.filter(text =>
             NEVER_SHOWN.some(shown => text.includes(shown)),
