@@ -88,6 +88,19 @@ async function round(label: string, setting: string | undefined) {
       await new Promise(resolve => setTimeout(resolve, 50));
     }
   })();
+  const seen = new Set<string>();
+  const sampler = (async () => {
+    while (active.on) {
+      for (const line of (
+        await host('root', 'netstat -tnp 2>/dev/null | grep -v " 127.0.0.1:"')
+      ).split('\n')) {
+        if (line.includes('ESTAB') || line.includes('SYN')) {
+          seen.add(line.replace(/\s+/gu, ' '));
+        }
+      }
+      await new Promise(resolve => setTimeout(resolve, 150));
+    }
+  })();
   await openWindow('harness', name);
   let outcome = 'connected';
   try {
@@ -96,7 +109,7 @@ async function round(label: string, setting: string | undefined) {
     outcome = `not connected: ${String(error).slice(0, 300)}`;
   } finally {
     active.on = false;
-    await looper;
+    await Promise.all([looper, sampler]);
   }
   say(`${label} outcome`, {outcome, at: Date.now() - begin});
   for (const look of looks) {
