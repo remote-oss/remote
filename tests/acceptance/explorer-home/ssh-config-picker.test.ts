@@ -1,8 +1,9 @@
 /**
- * @fileoverview The F-2203 rows of card coverage-119 that the live windows play: the Connect picker's last row and
- * the file pick it hands over to (AC-17), the failure dialog's More Actions hand-over to the same file pick (AC-18),
- * the file pick in a window connected to the run's host (AC-20), a host added and saved in the file the command opens
- * (AC-26), and the file pick's typed filter (AC-29).
+ * @fileoverview The F-2203 rows of card coverage-119 that the live windows play: the Help row's hand-over to the
+ * documentation page (AC-15), the Connect picker's last row and the file pick it hands over to (AC-17), the failure
+ * dialog's More Actions hand-over to the same file pick (AC-18), the file pick in a window connected to the run's
+ * host (AC-20), a host added and saved in the file the command opens (AC-26), and the file pick's typed filter
+ * (AC-29).
  */
 
 import {deepStrictEqual} from 'node:assert';
@@ -42,6 +43,7 @@ import {
   chooseQuickPickRow,
   dialogOf,
   editorTabs,
+  notifications,
   pressEscape,
   pressEnter,
   quickPickFacts,
@@ -138,6 +140,29 @@ async function noDialogWithin(
 
 describe('The SSH configuration file pick and its hand-overs (card coverage-119, F-2203)', function () {
   this.timeout(300_000);
+
+  it('F-2203 AC-15 (c119-help): picking Help opens the documentation page about SSH configuration files, and no Microsoft address', async () => {
+    const setup = await openRowWindow('c119-help');
+    try {
+      await startInWindow(setup.window, 'opensshremotes.openConfigFile');
+      await waitForFilePick(setup.window);
+      await chooseQuickPickRow(setup.window, 'Help');
+      const dialog = await waitForDialog(setup.window, 60_000);
+      const toasts = await notifications(setup.window);
+      await answerDialog(setup.window, 'Cancel');
+      deepStrictEqual(
+        [dialog.message, dialog.details, existsSync(setup.userFile), toasts],
+        [
+          'Do you want VSCodium - Insiders to open the external website?',
+          'https://github.com/remote-oss/remote/blob/main/docs/remote-ssh/ssh-config.md',
+          false,
+          [],
+        ],
+      );
+    } finally {
+      await closeRow(setup);
+    }
+  });
 
   it('F-2203 AC-17 (c119-configure-row): the Connect picker ends with Configure SSH Hosts... without icon or description and it stays listed whatever is typed, and picking it opens the file pick without a Back button, whose Escape does not return to the Connect picker', async () => {
     const setup = await openRowWindow('c119-configure-row');
@@ -253,9 +278,9 @@ describe('The SSH configuration file pick and its hand-overs (card coverage-119,
     const sshWindow = 'c119-client-paths-window';
     let opened = false;
     try {
-      await onHost('mkdir', '-p', `${HOST_HOME}/c119-client-paths`);
+      await onHost('mkdir', '-p', `${HOST_HOME}/c119-client-paths-window`);
       await openAddress(
-        `vscode-remote://ssh-remote+harness${HOST_HOME}/c119-client-paths`,
+        `vscode-remote://ssh-remote+harness${HOST_HOME}/c119-client-paths-window`,
         sshWindow,
       );
       await connectedTo(sshWindow, 'harness');
@@ -351,6 +376,11 @@ describe('The SSH configuration file pick and its hand-overs (card coverage-119,
           (await settingsTabs(setup.window)).some(
             each => each.label === 'User',
           ),
+        30_000,
+      );
+      await waitFor(
+        `the pick of window ${setup.window} to close`,
+        async () => (await quickPickFacts(setup.window)) === undefined,
         30_000,
       );
       const facts = await quickPickFacts(setup.window);

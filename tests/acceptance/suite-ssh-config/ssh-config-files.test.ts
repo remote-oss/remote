@@ -1,7 +1,7 @@
 /**
  * @fileoverview The F-2203 rows that write the account's own SSH configuration file: the user file's opening and
  * revealing (AC-3, AC-4), the BR-6 template and its save (AC-6, AC-7), the template's "Don't Save" (AC-8), an empty
- * file (AC-9), a `~/` value (AC-13), the Settings and Help picks (AC-14, AC-15), Escape (AC-16), the refused creation
+ * file (AC-9), a `~/` value (AC-13), the Settings pick (AC-14), Escape (AC-16), the refused creation
  * (AC-21), the template's indentation (AC-25), the stateless open (AC-27) and the 0755 folder (AC-31). They run in a
  * launch whose `HOME` is the run's own folder, so no row writes the account's real files.
  */
@@ -481,54 +481,6 @@ describe('The SSH configuration file rows that write the home (card coverage-119
         [false, 0],
       );
     } finally {
-      await configFileSetting(HARNESS_CONFIG);
-    }
-  });
-
-  it('F-2203 AC-15 (c119-help): picking Help opens the documentation page about SSH configuration files, and no Microsoft address', async () => {
-    const userFile = path.join(homedir(), '.ssh', 'config');
-    rmSync(path.dirname(userFile), {recursive: true, force: true});
-    const script = scriptFor([
-      {
-        surface: 'filePick',
-        match: 'SSH configuration file',
-        answer: {label: 'Help'},
-      },
-    ]);
-    const opened: string[] = [];
-    const environment = vscode.env as unknown as {
-      openExternal(uri: vscode.Uri): Promise<boolean>;
-    };
-    function recordOpen(uri: vscode.Uri): Promise<boolean> {
-      opened.push(uri.toString());
-      return Promise.resolve(true);
-    }
-    const original = environment.openExternal.bind(environment);
-    environment.openExternal = recordOpen;
-    await configFileSetting('');
-    try {
-      await vscode.commands.executeCommand('opensshremotes.openConfigFile');
-      await waitUntil(
-        () => opened.length > 0,
-        'the Help row to open the documentation page',
-        10_000,
-      );
-      deepStrictEqual(
-        [
-          opened,
-          existsSync(userFile),
-          script.record().filter(line => line.surface === 'notice').length,
-        ],
-        [
-          [
-            'https://github.com/remote-oss/remote/blob/main/docs/remote-ssh/ssh-config.md',
-          ],
-          false,
-          0,
-        ],
-      );
-    } finally {
-      environment.openExternal = original;
       await configFileSetting(HARNESS_CONFIG);
     }
   });
