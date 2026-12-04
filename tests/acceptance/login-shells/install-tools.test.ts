@@ -101,11 +101,12 @@ describe('the host’s download tools on the Ubuntu 26.04 host (card #3868)', fu
 
   it('F-2403 AC-23 (c3868-no-wget): on a host without wget, the host downloads the server with curl and connects', async () => {
     const aside = '/usr/local/share/wget-aside';
+    // The host keeps one download tool and a copy of curl outside every PATH: curl goes back and wget goes aside.
     await onHostAs(
       'root',
       'sh',
       '-c',
-      `mkdir -p ${aside} && command -v wget > ${aside}/path && mv "$(cat ${aside}/path)" ${aside}/wget`,
+      `mkdir -p ${aside} && cp -p /opt/fetch-off/curl /usr/bin/curl && command -v wget > ${aside}/path && mv "$(cat ${aside}/path)" ${aside}/wget`,
     );
     try {
       const seen = await connectedFrom('c3868-no-wget', 'ok');
@@ -119,7 +120,7 @@ describe('the host’s download tools on the Ubuntu 26.04 host (card #3868)', fu
         'root',
         'sh',
         '-c',
-        `mv ${aside}/wget "$(cat ${aside}/path)"; true`,
+        `mv ${aside}/wget "$(cat ${aside}/path)"; rm -f /usr/bin/curl; true`,
       );
     }
   });
