@@ -99,7 +99,7 @@ describe('Explore a Volume in a Dev Container (card containers-155)', function (
     }
   });
 
-  it('F-0705 AC-8, AC-11, AC-12, AC-17, AC-29 (c155-explore): a plain volume opens as root with the volume at /volume and no Docker socket, in Restricted Mode, the same volume again runs the same container, and another volume gets its own', async () => {
+  it('F-0705 AC-8, AC-11, AC-12, AC-17 (c155-explore): a plain volume opens as root with the volume at /volume and no Docker socket, in Restricted Mode, in a container with the base image’s labels and a last metadata entry that adds no Feature, the same volume again runs the same container, and another volume gets its own', async () => {
     const first = runScopedName('c155-first');
     const second = runScopedName('c155-second');
     volumes.push(first, second);
@@ -116,7 +116,7 @@ describe('Explore a Volume in a Dev Container (card containers-155)', function (
     const trusted = await isTrusted(WINDOW);
     const metadata = JSON.parse(
       inspected.Config.Labels['devcontainer.metadata'] ?? '[]',
-    ) as Array<{remoteUser?: string}>;
+    ) as Array<{id?: string; features?: unknown; remoteUser?: string}>;
     await closeWindow(WINDOW);
     await explored(first);
     const again = await explorersOf(first);
@@ -134,6 +134,14 @@ describe('Explore a Volume in a Dev Container (card containers-155)', function (
           mount.Destination.includes('docker.sock'),
         ),
         remoteUser: metadata.at(-1)?.remoteUser,
+        lastEntryAddsNoFeature:
+          metadata.at(-1)?.id === undefined &&
+          metadata.at(-1)?.features === undefined,
+        labels: [
+          'dev.containers.id',
+          'dev.containers.release',
+          'dev.containers.variant',
+        ].map(name => inspected.Config.Labels[name]),
         trusted,
         again: again.length === 1 && again[0] === container,
         other: (await explorersOf(second)).length,
@@ -143,6 +151,8 @@ describe('Explore a Volume in a Dev Container (card containers-155)', function (
         cache: [['volume', 'vscode']],
         socket: false,
         remoteUser: 'root',
+        lastEntryAddsNoFeature: true,
+        labels: ['base-alpine', 'v0.4.17', '3.20'],
         trusted: false,
         again: true,
         other: 1,
