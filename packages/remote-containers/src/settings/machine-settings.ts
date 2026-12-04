@@ -14,17 +14,16 @@ export type MachineSettings = Readonly<Record<string, unknown>>;
 /** The formatting of the keys this extension adds: two spaces, as the editor writes its own settings files. */
 const FORMATTING = {insertSpaces: true, tabSize: 2} as const;
 
-/** The file's new text: `current` (JSONC or empty) with each key of `settings` set, other keys and comments kept. */
+/**
+ * The file's new text: `current` (JSONC or empty) with each key of `settings` set, other keys and comments kept. An
+ * empty or missing file becomes `{}` even with no settings, so a first start always leaves the file.
+ */
 export function machineSettingsText(
   current: string,
   settings: MachineSettings,
 ): string {
-  const entries = Object.entries(settings);
-  if (entries.length === 0) {
-    return current;
-  }
   let text = current.trim() === '' ? '{}' : current;
-  for (const [key, value] of entries) {
+  for (const [key, value] of Object.entries(settings)) {
     text = applyEdits(
       text,
       modify(text, [key], value, {formattingOptions: FORMATTING}),
@@ -131,8 +130,9 @@ async function writeFileOver(
 
 /**
  * Sets `settings` in the machine settings file under `dataFolder` once for that folder: a folder whose marker is there
- * is left as it is; otherwise the file is read (a missing one is empty), written when its text changes, and then the
- * marker is created. A failure creates no marker, so the next connect tries again.
+ * is left as it is; otherwise the file is read (a missing one is empty), written when its text changes (an empty file
+ * becomes `{}`, so the folder always gets one), and then the marker is created. A failure creates no marker, so the
+ * next connect tries again.
  */
 export async function writeMachineSettings(
   channel: HostChannel,

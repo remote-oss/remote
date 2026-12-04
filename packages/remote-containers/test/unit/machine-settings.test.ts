@@ -97,6 +97,13 @@ describe('the machine settings text (card containers-73)', () => {
   it('F-1101 BR-23: no settings leave the text as it is', () => {
     deepStrictEqual(machineSettingsText('{ "a": 1 }', {}), '{ "a": 1 }');
   });
+
+  it('F-0506 BR-1: no settings make an empty or blank file {}', () => {
+    deepStrictEqual(
+      [machineSettingsText('', {}), machineSettingsText(' \n', {})],
+      ['{}', '{}'],
+    );
+  });
 });
 
 describe('the machine settings write, once for each server-data folder (card containers-73, #3990)', () => {
@@ -112,8 +119,24 @@ describe('the machine settings write, once for each server-data folder (card con
     );
   });
 
-  it('F-0506 BR-1, BR-12: a first start with no settings writes no file and still makes the marker', async () => {
-    const channel = channelOf(reading(undefined), marking());
+  it('F-0506 BR-1, BR-12, F-0503 AC-13: a first start with no settings writes {} to a missing file, then makes the marker', async () => {
+    const channel = channelOf(reading(undefined), writing(), marking());
+    const outcome = await writeMachineSettings(channel, FOLDER, {}, NEVER);
+    const {scripts, texts} = ranOf(channel);
+    deepStrictEqual(
+      [
+        outcome,
+        scripts.length,
+        scripts[1]?.includes(`mv -f '${FILE}.part' '${FILE}'`),
+        texts[1],
+        scripts[2]?.includes(`mv -f '${MARKER}.part' '${MARKER}'`),
+      ],
+      [{kind: 'written'}, 3, true, '{}', true],
+    );
+  });
+
+  it('F-0506 BR-1, BR-12: a first start with no settings leaves a file that holds text as it is, and makes the marker', async () => {
+    const channel = channelOf(reading('{ "a": 1 }'), marking());
     const outcome = await writeMachineSettings(channel, FOLDER, {}, NEVER);
     const {scripts} = ranOf(channel);
     deepStrictEqual(
@@ -123,6 +146,17 @@ describe('the machine settings write, once for each server-data folder (card con
         scripts[1]?.includes(`mv -f '${MARKER}.part' '${MARKER}'`),
       ],
       [{kind: 'unchanged'}, 2, true],
+    );
+  });
+
+  it('F-0506 BR-3: a marked folder with no settings is read once and nothing is written', async () => {
+    const channel = channelOf(MARKED);
+    deepStrictEqual(
+      [
+        await writeMachineSettings(channel, FOLDER, {}, NEVER),
+        channel.calls.length,
+      ],
+      [{kind: 'unchanged'}, 1],
     );
   });
 
