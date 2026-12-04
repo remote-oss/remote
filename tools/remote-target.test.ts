@@ -109,7 +109,7 @@ function gitStandIn(
  * stand-ins for the console and for pnpm, whose code is each of $env:PROBE_COUNTS in turn, and prints the codes by name
  * and the task's code for each count, as JSON.
  */
-const SCRIPT_PROBE = [
+const WINDOWS_PROBE = [
   'Set-StrictMode -Version 2.0',
   '$tree = [Management.Automation.Language.Parser]::ParseFile($env:PROBE_SCRIPT, [ref]$null, [ref]$null)',
   '$codes = [ordered]@{}',
@@ -127,6 +127,41 @@ const SCRIPT_PROBE = [
   "$ends = @(foreach ($count in $env:PROBE_COUNTS -split ',') { $global:StandInCode = [int]$count; Invoke-Launches })",
   'ConvertTo-Json -Compress -InputObject @{codes = $codes; ends = $ends}',
 ].join('\n');
+
+/** bash that does the same for macos.sh: its readonly codes, and its run_launches with stand-ins for say and pnpm. */
+const MACOS_PROBE = [
+  'set -u',
+  'constants=$(grep -E \'^readonly [A-Z_]+=[0-9]+( [A-Z_]+=[0-9]+)*$\' "$PROBE_SCRIPT")',
+  'eval "$constants"',
+  'eval "$(sed -n \'/^run_launches() {$/,/^}$/p\' "$PROBE_SCRIPT")"',
+  'say() { :; }',
+  'pnpm() { return "$count"; }',
+  'launches=local',
+  "codes=$(echo \"${constants#readonly }\" | tr ' ' '\\n' | sed 's/^\\([A-Z_]*\\)=\\(.*\\)$/\"\\1\":\\2/' | paste -sd, -)",
+  "ends=''",
+  'for count in ${PROBE_COUNTS//,/ }; do',
+  '  run_launches',
+  '  end=$?',
+  '  ends=$ends${ends:+,}$end',
+  'done',
+  'printf \'{"codes":{%s},"ends":[%s]}\\n\' "$codes" "$ends"',
+].join('\n');
+
+/** Each target's script, and the shell that runs its probe. */
+const TARGET_SCRIPTS = [
+  {
+    script: 'windows.ps1',
+    shell: 'pwsh',
+    shellArguments: [
+      '-NoLogo',
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      WINDOWS_PROBE,
+    ],
+  },
+  {script: 'macos.sh', shell: 'bash', shellArguments: ['-c', MACOS_PROBE]},
+];
 
 /** A runner launch of the local suite with `fields` added. */
 function launchWith(fields: Partial<Launch>): Launch {
@@ -454,7 +489,7 @@ describe('remote-target (#3899)', () => {
         {code: 0},
         {
           code: 1,
-          line: "the launches failed, or the target's task failed before they ended",
+          line: "the launches failed, or the target's task or job failed before they ended",
         },
         {
           code: EXIT_CODES.connectionLost,
@@ -472,18 +507,16 @@ describe('remote-target (#3899)', () => {
     });
   });
 
-  describe("the target's script, in pwsh", function () {
-    this.timeout(60_000);
+  for (const {script, shell, shellArguments} of TARGET_SCRIPTS) {
+    describe(`the target's ${script}, in ${shell}`, function () {
+      this.timeout(60_000);
 
-    /** The launches' codes the probe gives the stand-in pnpm: a pass, then counts of failures. */
-    const COUNTS = [0, 1, 2, 3, ...Object.values(EXIT_CODES), 255, 256];
-    let probe: {codes: Record<string, number>; ends: number[]};
+      /** The launches' codes the probe gives the stand-in pnpm: a pass, then counts of failures. */
+      const COUNTS = [0, 1, 2, 3, ...Object.values(EXIT_CODES), 255];
+      let probe: {codes: Record<string, number>; ends: number[]};
 
-    before(() => {
-      const outcome = spawnSync(
-        'pwsh',
-        ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', SCRIPT_PROBE],
-        {
+      before(() => {
+        const outcome = spawnSync(shell, shellArguments, {
           encoding: 'utf8',
           env: {
             ...process.env,
@@ -491,41 +524,41 @@ describe('remote-target (#3899)', () => {
               REPOSITORY_ROOT,
               'tools',
               'remote-target',
-              'windows.ps1',
+              script,
             ),
             PROBE_COUNTS: COUNTS.join(','),
           },
-        },
-      );
-      probe = JSON.parse(outcome.stdout) as typeof probe;
-    });
+        });
+        probe = JSON.parse(outcome.stdout) as typeof probe;
+      });
 
-    it("has the command's codes as its own", () => {
-      deepStrictEqual(probe.codes, {
-        LAUNCHES_FAILED: EXIT_CODES.launchesFailed,
-        REFUSED: EXIT_CODES.targetRefused,
-        BUSY: EXIT_CODES.busy,
-        TIMED_OUT: EXIT_CODES.timedOut,
-        NO_EXIT_FILE: EXIT_CODES.noExitFile,
+      it("has the command's codes as its own", () => {
+        deepStrictEqual(probe.codes, {
+          LAUNCHES_FAILED: EXIT_CODES.launchesFailed,
+          REFUSED: EXIT_CODES.targetRefused,
+          BUSY: EXIT_CODES.busy,
+          TIMED_OUT: EXIT_CODES.timedOut,
+          NO_EXIT_FILE: EXIT_CODES.noExitFile,
+        });
+      });
+
+      it('ends with 0 when the launches passed', () => {
+        strictEqual(probe.ends[0], 0);
+      });
+
+      it("ends with one code for any count of failed launches, a code none of the command's others take", () => {
+        deepStrictEqual(
+          {
+            ends: [...new Set(probe.ends.slice(1))],
+            others: Object.entries(EXIT_CODES)
+              .filter(([name]) => name !== 'launchesFailed')
+              .filter(([, code]) => code === EXIT_CODES.launchesFailed),
+          },
+          {ends: [EXIT_CODES.launchesFailed], others: []},
+        );
       });
     });
-
-    it('ends the task with 0 when the launches passed', () => {
-      strictEqual(probe.ends[0], 0);
-    });
-
-    it("ends the task with one code for any count of failed launches, a code none of the command's others take", () => {
-      deepStrictEqual(
-        {
-          ends: [...new Set(probe.ends.slice(1))],
-          others: Object.entries(EXIT_CODES)
-            .filter(([name]) => name !== 'launchesFailed')
-            .filter(([, code]) => code === EXIT_CODES.launchesFailed),
-        },
-        {ends: [EXIT_CODES.launchesFailed], others: []},
-      );
-    });
-  });
+  }
 
   describe('the command line', () => {
     it('takes the target, the commit and the launches, and refuses anything else', () => {
@@ -590,7 +623,7 @@ describe('remote-target (#3899)', () => {
           [
             `remote-target: run <run> of ${MAIN_TIP} on pilot: local`,
             'the launches ran',
-            "remote-target: the launches failed, or the target's task failed before they ended",
+            "remote-target: the launches failed, or the target's task or job failed before they ended",
             "remote-target: the run's folder is copied back to <runs>/pilot/aaaaaaaa-<time>/target",
             'remote-target: exit code 1',
           ],

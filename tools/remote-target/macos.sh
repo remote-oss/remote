@@ -13,7 +13,10 @@
 # prints the fidelity block and runs the launches; its exit code reaches the run phase through a file.
 set -u
 
-readonly REFUSED=65 BUSY=75 TIMED_OUT=124 NO_EXIT_FILE=126
+# The run phase exits with 0 when the launches passed, else with one of its own codes: the launches failed, or the job
+# failed before they ended; refused; another run holds run.lock; the run passed its minutes; the job ended with no exit
+# file. The launches' own code, a count of failures, is never passed on, since it could read as one of these.
+readonly LAUNCHES_FAILED=1 REFUSED=65 BUSY=75 TIMED_OUT=124 NO_EXIT_FILE=126
 readonly RUN_BASE_MOUNT=/tmp/colima
 readonly PLUGINS=/usr/local/lib/docker/cli-plugins
 
@@ -421,6 +424,16 @@ watch_containers() {
     done
 }
 
+# Runs the acceptance launches, and returns the job's code for them: 0 when they passed, else $LAUNCHES_FAILED.
+run_launches() {
+  local code
+  say "pnpm test:acceptance:vscodium --launches $launches"
+  pnpm test:acceptance:vscodium --launches "$launches"
+  code=$?
+  say "the launches ended with exit code $code"
+  [ "$code" = 0 ] || return $LAUNCHES_FAILED
+}
+
 job_body() {
   local tokens owner manager marker pnpm_version others
   tokens=$(token_names)
@@ -448,7 +461,7 @@ job_body() {
   if ! colima start --cpu 3 --memory 8 --mount "$HOME:w" --mount "$RUN_BASE_MOUNT:w" >>"$RUN_FOLDER/engine.log" 2>&1; then
     tail -20 "$RUN_FOLDER/engine.log"
     say 'failed: colima did not start'
-    return 1
+    return $LAUNCHES_FAILED
   fi
   others=$(engine_images | grep -v -x -F "$pinned" | tr '\n' ' ')
   if [ -n "$pinned" ] && [ -n "$others" ]; then
@@ -469,22 +482,21 @@ job_body() {
   pnpm_version=$(sed -n 's/.*"packageManager": *"pnpm@\([0-9.]*\).*/\1/p' "$CLONE/package.json")
   npm install -g -s --prefix "$RUN_FOLDER/pnpm" "pnpm@$pnpm_version" || {
     say "failed: pnpm $pnpm_version could not be installed"
-    return 1
+    return $LAUNCHES_FAILED
   }
   export PATH=$RUN_FOLDER/pnpm/bin:$PATH
   write_fidelity
-  cd "$CLONE" || return 1
+  cd "$CLONE" || return $LAUNCHES_FAILED
   pnpm install --frozen-lockfile || {
     say 'failed: pnpm install failed'
-    return 1
+    return $LAUNCHES_FAILED
   }
   export HARNESS_RUN_BASE=$RUN_BASE_MOUNT
   # the target's account serves these runs alone, so the run may empty its agent at its start and end
   export REMOTE_OSS_ACCEPTANCE_EMPTY_AGENT=1
   watch_containers &
   echo $! >"$RUN_FOLDER/watcher.pid"
-  say "pnpm test:acceptance:vscodium --launches $launches"
-  pnpm test:acceptance:vscodium --launches "$launches"
+  run_launches
 }
 
 job_phase() {
@@ -492,7 +504,6 @@ job_phase() {
   echo "$$ $(started_at $$)" >"$PID_FILE"
   job_body
   code=$?
-  say "the launches ended with exit code $code"
   if [ -f "$RUN_FOLDER/watcher.pid" ]; then
     # with no output, since bash reports the ended watcher on stderr when it reaps it
     end_tree "$(cat "$RUN_FOLDER/watcher.pid")" "$run_id" >/dev/null 2>&1

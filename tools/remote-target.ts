@@ -40,8 +40,8 @@ export const PUBLIC_REPOSITORY = 'https://github.com/remote-oss/remote.git';
 /** The command's exit codes, beside 0 for launches that passed. */
 export const EXIT_CODES = {
   /**
-   * The launches failed, or the target's task failed before they ended. The target gives this one code for any failed
-   * launches, since their own code, a count of failures, could read as one of the codes below.
+   * The launches failed, or the target's task or job failed before they ended. The target gives this one code for any
+   * failed launches, since their own code, a count of failures, could read as one of the codes below.
    */
   launchesFailed: 1,
   /** Refused before the launches ran: the environment, the target, the launches, the commit or the session. */
@@ -368,7 +368,7 @@ export function endOf(sshStatus: number | null): {code: number; line?: string} {
     case EXIT_CODES.launchesFailed:
       return {
         code: sshStatus,
-        line: "the launches failed, or the target's task failed before they ended",
+        line: "the launches failed, or the target's task or job failed before they ended",
       };
     case EXIT_CODES.targetRefused:
       return {code: sshStatus, line: 'the target refused the run'};
