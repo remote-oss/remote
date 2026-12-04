@@ -106,6 +106,18 @@ describe('Copy existing configuration to workspace (card containers-92)', () => 
     );
   });
 
+  it('F-0801 AC-4 (c3709-copy-win): a workspace of a Windows folder gets the file at its backslash path, its folder made at the backslash dirname, whatever the host running the copy', async () => {
+    const scene = sceneOf();
+    scene.answers = ['Keep'];
+    await copyStored({folder: 'C:\\work\\app', slot: SLOT}, portsOf(scene));
+    deepStrictEqual(scene.calls, [
+      'exists C:\\work\\app\\.devcontainer\\devcontainer.json',
+      `read ${SLOT.configFile}`,
+      'makeFolder C:\\work\\app\\.devcontainer',
+      'write C:\\work\\app\\.devcontainer\\devcontainer.json',
+    ]);
+  });
+
   it('F-0302 AC-9, AC-38: Delete removes the whole slot folder and gives the workspace file', async () => {
     const scene = sceneOf();
     scene.answers = ['Delete'];

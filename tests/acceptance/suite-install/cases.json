@@ -177,6 +177,27 @@
       "outcome": "connected"
     },
     {
+      "label": "install-no-space",
+      "cite": "F-2403 AC-12 (install-no-space)",
+      "settings": {
+        "remote.SSH.serverDownloadUrlTemplate": "${HARNESS_DOWNLOADS_HTTP}/ok/${os}-${arch}/${commit}",
+        "remote.SSH.localServerDownload": "off"
+      },
+      "setup": [
+        "rm -rf /home/harness/.vscodium-server-insiders /mnt/small/data; mkdir -p /mnt/small/data && chown harness /mnt/small/data && ln -s /mnt/small/data /home/harness/.vscodium-server-insiders"
+      ],
+      "outcome": "dialog",
+      "dialog": "Could not establish connection to \"harness\": Failed to install the VS Code Server.",
+      "requests": {
+        "count": 1,
+        "path": "/ok/"
+      },
+      "logIncludes": [
+        "remote-oss-server-progress unpack 5",
+        "Server result: UnpackFailed"
+      ]
+    },
+    {
       "label": "install-broken",
       "cite": "F-2403 AC-22 (install-broken)",
       "settings": {

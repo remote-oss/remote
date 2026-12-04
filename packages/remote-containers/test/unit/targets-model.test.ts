@@ -6,6 +6,7 @@ import {
   targetsTreeOf,
   type TargetRow,
   type TargetsInput,
+  recordedFolderOf,
   type WelcomeKey,
 } from '../../src/explorer/targets-model.ts';
 
@@ -44,6 +45,7 @@ function inputOf(
   return {
     containers,
     window: {folderOpen: false, connection: undefined},
+    folderHistory: {},
     withConfiguration: new Set(),
     now: FIXED_NOW,
     translate: template => template,
@@ -243,16 +245,20 @@ describe('the targets model (card containers-29)', () => {
         }),
       ]),
       [
-        ['vm', 'Created', 'container other created start details inspect log'],
+        [
+          'vm',
+          'Created',
+          'container other created attach start details inspect log',
+        ],
         [
           'vmOutline',
           'Paused',
-          'container other paused stop remove details inspect log',
+          'container other paused attach stop remove details inspect log',
         ],
         [
           'vmOutline',
           'Restarting 8 seconds',
-          'container other restarting start details inspect log',
+          'container other restarting attach start details inspect log',
         ],
       ],
     );
@@ -271,12 +277,12 @@ describe('the targets model (card containers-29)', () => {
         [
           'vm',
           'Exited 5 hours ago',
-          'container other exited start remove details inspect log',
+          'container other exited attach start remove details inspect log',
         ],
         [
           'vm',
           'Exited',
-          'container other exited start remove details inspect log',
+          'container other exited attach start remove details inspect log',
         ],
       ],
     );
@@ -576,7 +582,12 @@ describe('the targets model (card containers-29)', () => {
         ],
         [
           'otherContainers',
-          [['v', 'container other running stop remove details inspect log']],
+          [
+            [
+              'v',
+              'container other running attach stop remove details inspect log',
+            ],
+          ],
         ],
       ],
     );
@@ -589,7 +600,7 @@ describe('the targets model (card containers-29)', () => {
         statusOf(container({state: 'removing'})),
         iconsOf([container({state: 'dead'})])[0],
       ],
-      ['container other details inspect log', 'Removing', 'vm'],
+      ['container other attach details inspect log', 'Removing', 'vm'],
     );
   });
 
@@ -690,7 +701,7 @@ describe('the targets model (card containers-29)', () => {
       [
         'vmActive',
         'Connected',
-        'container other running own details inspect log',
+        'container other running own attach details inspect log',
       ],
     );
   });
@@ -875,5 +886,161 @@ describe('a Docker Compose dev container in the view (card containers-146)', () 
       binds: BINDS,
     });
     deepStrictEqual(rowOf(compose).children[0]?.viewItem, 'folder');
+  });
+});
+
+describe('the attached containers in the view (card containers-165)', () => {
+  it('F-0901 AC-33, AC-28, F-0902 AC-9 (c165-group): a plain container with a recorded folder moves to Dev Containers with its label, tooltip and one container-shaped row unchanged, and one with none stays in Other Containers', () => {
+    const plain = container({name: 'webapp', image: 'node:20'});
+    const withNone = targetsTreeOf(inputOf([plain]));
+    const withOne = targetsTreeOf(
+      inputOf([plain], {
+        folderHistory: {webapp: {folders: ['/work/app'], active: undefined}},
+      }),
+    );
+    const before = withNone.groups[0]?.rows[0];
+    const after = withOne.groups[0]?.rows[0];
+    deepStrictEqual(
+      [
+        withNone.groups.map(group => group.id),
+        withOne.groups.map(group => group.id),
+        after?.label,
+        after?.tooltip,
+        after?.viewItem,
+        after?.children,
+        after?.viewItem === before?.viewItem,
+      ],
+      [
+        ['otherContainers'],
+        ['devContainers'],
+        'node:20',
+        before?.tooltip,
+        before?.viewItem,
+        [],
+        true,
+      ],
+    );
+  });
+
+  it('F-0901 AC-12, AC-13, F-0902 AC-10, AC-19, AC-20 (c165-children): two recorded folders make a parent row with a child for each, the active one first with the active icon and only the open actions, and the recent ones with the actions to open and remove them', () => {
+    const plain = container({name: 'webapp', image: 'node:20'});
+    const input = inputOf([plain], {
+      window: {
+        folderOpen: true,
+        connection: {
+          containerId: plain.id,
+          hostPath: '',
+          remoteWorkspaceFolder: '/work/b',
+        },
+      },
+      folderHistory: {
+        webapp: {folders: ['/work/b', '/work/a'], active: '/work/b'},
+      },
+    });
+    const parent = targetsTreeOf(input).groups[0]?.rows[0];
+    deepStrictEqual(
+      [
+        parent?.viewItem.includes('attach'),
+        parent?.children.map(child => [
+          child.label,
+          child.icon,
+          child.tooltip,
+          child.viewItem,
+        ]),
+      ],
+      [
+        true,
+        [
+          ['b', 'folderActive', 'Active Folder b', 'folder own activeFolder'],
+          ['a', 'folder', 'a', 'folder openFolder removeFolder'],
+        ],
+      ],
+    );
+  });
+  it('F-0901 AC-12 (c165-other-window): a record whose container another window is connected to shows no active folder, and a window that is not connected to any shows none either', () => {
+    const plain = container({name: 'webapp', image: 'node:20'});
+    const history = {
+      webapp: {folders: ['/work/b', '/work/a'], active: '/work/b'},
+    };
+    function icons(
+      connection: TargetsInput['window']['connection'],
+    ): string[] | undefined {
+      return targetsTreeOf(
+        inputOf([plain], {
+          window: {folderOpen: true, connection},
+          folderHistory: history,
+        }),
+      ).groups[0]?.rows[0]?.children.map(child => child.icon);
+    }
+    deepStrictEqual(
+      [
+        icons({
+          containerId: 'another',
+          hostPath: '',
+          remoteWorkspaceFolder: '/work/b',
+        }),
+        icons(undefined),
+      ],
+      [
+        ['folder', 'folder'],
+        ['folder', 'folder'],
+      ],
+    );
+  });
+
+  it('F-0902 AC-10 (c165-no-state): a row whose container has no state names no recorded folder to a command', () => {
+    const plain = container({name: 'webapp', image: 'node:20'});
+    const [first] =
+      targetsTreeOf(
+        inputOf([plain], {
+          folderHistory: {
+            webapp: {folders: ['/work/b', '/work/a'], active: undefined},
+          },
+        }),
+      ).groups[0]?.rows[0]?.children ?? [];
+    deepStrictEqual(
+      [
+        recordedFolderOf(first)?.folder,
+        recordedFolderOf({
+          ...first,
+          container: {image: 'node:20', state: undefined},
+        }),
+      ],
+      ['/work/b', undefined],
+    );
+  });
+
+  it('F-0902 AC-10 (c165-recorded): a folder of the history names its container and folder to a command, and any other argument names none', () => {
+    const plain = container({name: 'webapp', image: 'node:20'});
+    const parent = targetsTreeOf(
+      inputOf([plain], {
+        folderHistory: {
+          webapp: {folders: ['/work/b', '/work/a'], active: undefined},
+        },
+      }),
+    ).groups[0]?.rows[0];
+    const [first] = parent?.children ?? [];
+    deepStrictEqual(
+      [
+        recordedFolderOf(first),
+        recordedFolderOf(parent),
+        recordedFolderOf(undefined),
+        recordedFolderOf('text'),
+        recordedFolderOf({...first, viewItem: 'container other'}),
+      ],
+      [
+        {
+          folder: '/work/b',
+          containerName: 'webapp',
+          containerId: plain.id,
+          image: 'node:20',
+          state: 'running',
+        },
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      ],
+    );
   });
 });
