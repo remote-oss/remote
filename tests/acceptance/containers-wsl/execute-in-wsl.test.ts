@@ -1,6 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
-import {readFileSync, realpathSync} from 'node:fs';
+import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {
@@ -205,7 +205,7 @@ describe('Dev Containers with its engine in a WSL distro (F-0411, card #3022)', 
           throughStandIn: standInCreatesOf('c3022-wsl'),
         },
         {
-          bind: ['bind', distroPathOf(realpathSync.native(folder))],
+          bind: ['bind', distroPathOf(folder)],
           target: '/workspaces/c3022-wsl',
           consistency: '',
           labelled: label,
