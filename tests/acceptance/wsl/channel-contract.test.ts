@@ -15,7 +15,7 @@ import type {
   WslProcess,
   WslProcessSpawner,
 } from '../../../packages/lib-wsl/src/process-port.ts';
-import {localSpawner} from '../../../packages/remote-wsl/src/process/local-process.ts';
+import {localSpawner} from '../../../packages/lib-wsl/src/local-process.ts';
 import {
   inDistro,
   installedDistro,
