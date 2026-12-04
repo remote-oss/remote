@@ -464,6 +464,7 @@ const LOGIN_SHELLS_ALPINE_FILES: readonly string[] = [
 
 /** The login-shells suite's test files about what a startup file does to the connect, which run on the Ubuntu 26.04 host. */
 const LOGIN_SHELLS_UBUNTU_FILES: readonly string[] = [
+  'install-tools.test.ts',
   'profile-handoff.test.ts',
   'timeouts.test.ts',
 ];
@@ -854,6 +855,7 @@ export const HOST_CASE_SUITES: readonly HostCaseSuite[] = [
     caseVariable: 'HARNESS_INSTALL_CASE',
     removed: [
       '/home/harness/.vscodium-server-insiders',
+      '/mnt/small/data',
       '/tmp/srv',
       '/home/harness/inst',
     ],
@@ -1457,6 +1459,14 @@ export function launchesOf(root: string): Launch[] {
       kind: 'plain',
       suite: 'no-proposals',
       proposedApi: false,
+    },
+    // Remote - SSH beside a stand-in carrying the other SSH extension's id, in a local window the renderer helpers read.
+    {
+      ...RENDERER_LAUNCH,
+      label: 'ssh-standdown',
+      suite: 'ssh-standdown',
+      withExtensions: ['remote-oss.remote-ssh'],
+      standIns: ['ms-vscode-remote.remote-ssh'],
     },
     // The CLI path: the editor's copy names a CLI source. Named only, so a run that names no launch needs no CLI archives'
     // token; CI's parts make it (tools/acceptance-parts.ts), in the job whose fetch step holds that token.

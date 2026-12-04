@@ -6,28 +6,28 @@ F-2001.AC-4	acceptance
 F-2001.AC-5	acceptance	
 F-2001.AC-6	acceptance	
 F-2001.AC-7	core	core: Developer: Show Running Extensions' list, its activation time and host marker
-F-2001.AC-8	todo	
+F-2001.AC-8	acceptance	
 F-2001.AC-9	acceptance	
 F-2001.AC-10	acceptance	
 F-2001.AC-11	acceptance	
 F-2001.AC-12	core	core: the trust grant's handling (no reload, no extension host restart)
-F-2001.AC-13	todo	
+F-2001.AC-13	acceptance	
 F-2001.AC-14	acceptance	
-F-2001.AC-15	todo	
+F-2001.AC-15	acceptance	
 F-2001.AC-16	acceptance	
-F-2001.AC-17	todo	
-F-2001.AC-18	todo	
+F-2001.AC-17	acceptance	
+F-2001.AC-18	acceptance	
 F-2001.AC-19	unit	
-F-2001.AC-20	todo	
+F-2001.AC-20	acceptance	
 F-2001.AC-21	core	core: hiding commands and the menu group by extensions.supportUntrustedWorkspaces
 F-2001.AC-22	acceptance	
-F-2001.AC-23	todo	
+F-2001.AC-23	acceptance	
 F-2001.AC-24	core	core: the "OK to enable?" notification, "Enable and Reload" and the reload
 F-2001.AC-25	core	core: the "Do you want to install the extension?" notification and "Install and Reload"
 F-2001.AC-26	core	core: the URI consent dialog's Cancel and the dialog shown again
 F-2001.AC-27	core	core: the commands and menu group reappearing on a trust change
 F-2001.AC-28	acceptance	
-F-2001.AC-29	todo	
+F-2001.AC-29	acceptance	
 F-2001.AC-30	acceptance	
 F-2101.AC-1	acceptance	
 F-2101.AC-2	unit	
@@ -723,17 +723,17 @@ F-2403.AC-8	todo
 F-2403.AC-9	acceptance	
 F-2403.AC-10	acceptance	
 F-2403.AC-11	acceptance	
-F-2403.AC-12	todo	
+F-2403.AC-12	acceptance	
 F-2403.AC-13	acceptance	
-F-2403.AC-14	todo	
+F-2403.AC-14	acceptance	
 F-2403.AC-15	acceptance	
-F-2403.AC-16	todo	
+F-2403.AC-16	acceptance	
 F-2403.AC-17	acceptance	
 F-2403.AC-18	unit	
 F-2403.AC-19	todo	
 F-2403.AC-21	acceptance	
 F-2403.AC-22	acceptance	
-F-2403.AC-23	todo	
+F-2403.AC-23	acceptance	
 F-2403.AC-24	todo	
 F-2403.AC-25	todo	
 F-2403.AC-26	acceptance	
@@ -994,7 +994,7 @@ F-2507.AC-22	acceptance
 F-2507.AC-23	unit	
 F-2507.AC-24	unit	
 F-2507.AC-25	acceptance	
-F-2507.AC-26	todo	
+F-2507.AC-26	acceptance	
 F-2507.AC-27	acceptance	
 F-2507.AC-28	acceptance	
 F-2507.AC-29	todo	

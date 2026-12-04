@@ -369,10 +369,12 @@
       "zz-state.test.ts": 0
     },
     "login-shells-ubuntu": {
+      "install-tools.test.ts": 0.2,
       "profile-handoff.test.ts": 1,
       "timeouts.test.ts": 3.1
     },
     "no-proposals": {"commands.test.ts": 0.1},
+    "ssh-standdown": {"activation-standdown.test.ts": 0.2},
     "passphrase-input": {
       "passphrase.test.ts": 3.7
     },
@@ -452,6 +454,9 @@
       "debug-tasks.test.ts": 0.1,
       "download-hints.test.ts": 0.3,
       "download-stalls.test.ts": 1.5,
+      "download-hang.test.ts": 2.2,
+      "install-retry.test.ts": 0.6,
+      "activation-remote.test.ts": 2.4,
       "exec-server.test.ts": 0.2,
       "forwarding-disabled.test.ts": 3.6,
       "kill-unsaved.test.ts": 0.6,
