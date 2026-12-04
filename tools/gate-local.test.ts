@@ -71,8 +71,11 @@ function ports(
 }
 
 describe('gate-local', () => {
-  it('takes the checks job’s pnpm steps in order, leaving the install, other kinds of step and other jobs', () => {
-    deepStrictEqual(checksScripts(WORKFLOW), ['identifiers', 'check-layout']);
+  it('takes the checks job’s pnpm steps in order, leaving the install, other kinds of step and other jobs, and none from a workflow without them', () => {
+    deepStrictEqual(
+      [WORKFLOW, 'jobs: {}', 'jobs:\n  checks: {}'].map(checksScripts),
+      [['identifiers', 'check-layout'], [], []],
+    );
   });
 
   it('reads the real ci.yml: lint, build and package are among its steps, and the install is not', () => {
