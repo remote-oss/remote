@@ -151,6 +151,7 @@ import {
   cloneConsented,
   cloneFromLink,
   cloneInUniqueVolume,
+  cloneTrustAnswerOf,
   type CloneTrustPorts,
   volumeWindowUriOf,
 } from './volumes/clone-command.ts';
@@ -974,22 +975,15 @@ export async function activate(
   function cloneTrustPorts(): CloneTrustPorts {
     return {
       accepted: () => context.globalState.get(CLONE_TRUST_KEY) === true,
-      confirm: async () => {
-        const learnMore = cloneText('learnMore', translate);
-        const gotIt = cloneText('gotIt', translate);
-        const answer = await vscode.window.showWarningMessage(
-          ...modalArguments(
-            cloneText('S075', translate),
-            cloneText('S252', translate),
-          ),
-          learnMore,
-          gotIt,
-        );
-        if (answer === gotIt) {
-          return 'gotIt';
-        }
-        return answer === learnMore ? 'learnMore' : 'cancel';
-      },
+      confirm: () =>
+        cloneTrustAnswerOf({
+          show: (message, detail, buttons) =>
+            vscode.window.showWarningMessage(
+              ...modalArguments(message, detail),
+              ...buttons,
+            ),
+          translate,
+        }),
       remember: async () => {
         await context.globalState.update(CLONE_TRUST_KEY, true);
       },
