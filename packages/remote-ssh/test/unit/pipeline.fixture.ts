@@ -572,7 +572,7 @@ export function cliSteps(
       recording.calls.push('connectControl');
       return Promise.resolve(program.stream);
     },
-    openBridge: async (control, serveParams, events) => {
+    openBridge: async (control, serveParams, events, cliDataFolder) => {
       bridged.serveParams = serveParams;
       bridged.onServeLog = line => {
         events.onServeLog(line);
@@ -580,7 +580,7 @@ export function cliSteps(
       events.onControlEnded(() => {
         bridged.controlEndings += 1;
       });
-      return base.openBridge(control, serveParams, events);
+      return base.openBridge(control, serveParams, events, cliDataFolder);
     },
     ...changes(recording),
   });
