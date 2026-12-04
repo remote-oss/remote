@@ -33,6 +33,7 @@ import {
   remoteExplorerSections,
   togglePane,
   waitForQuickPick,
+  type IssueReporterForm,
 } from '../windows/renderer.ts';
 import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 
@@ -188,12 +189,12 @@ async function rowOpened(name: string, rowLabel: string): Promise<string> {
 
 /** Whether two addresses name the same link: core re-encodes a URL's query when it opens one, so the query is compared decoded. */
 function sameUrl(first: string, second: string): boolean {
-  const a = new URL(first);
-  const b = new URL(second);
+  const left = new URL(first);
+  const right = new URL(second);
   return (
-    a.origin === b.origin &&
-    a.pathname === b.pathname &&
-    decodeURIComponent(a.search) === decodeURIComponent(b.search)
+    left.origin === right.origin &&
+    left.pathname === right.pathname &&
+    decodeURIComponent(left.search) === decodeURIComponent(right.search)
   );
 }
 
@@ -227,7 +228,7 @@ describe('the Help and feedback section (card containers-218)', function () {
           await removeContainers(folder).catch(() => undefined);
         }
       } else {
-        const name = await (open as () => Promise<string>)();
+        const name = await open();
         try {
           await sectionOf(name);
           const collapsedByDefault = (await isExpanded(name)) === false;
@@ -277,7 +278,7 @@ describe('the Help and feedback section (card containers-218)', function () {
         async () => (await issueReporterWindows()) === 1,
         60_000,
       );
-      let form: import('../windows/renderer.ts').IssueReporterForm | undefined;
+      let form: IssueReporterForm | undefined;
       await waitFor(
         'the reporter form to name its extension',
         async () => {

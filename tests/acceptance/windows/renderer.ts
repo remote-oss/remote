@@ -1280,7 +1280,7 @@ export async function helpPanelRows(
  * selects and focuses it. Its rows hold their text in `.help-item-label`, so the row is found there, where
  * `clickRowLabel` finds no `.label-name`; it waits for the row to be drawn, like `clickRowLabel` does.
  */
-export async function clickHelpPanelRow(
+async function clickHelpPanelRow(
   name: string,
   rowLabel: string,
 ): Promise<void> {
@@ -1317,7 +1317,7 @@ export async function clickHelpPanelRow(
  * Whether the one row labelled `rowLabel` of the "Help and feedback" pane of window `name` is the one its list has
  * selected. The pane's rows select on a click, and the selected row is what an Enter then activates.
  */
-export async function helpRowSelected(
+async function helpRowSelected(
   name: string,
   rowLabel: string,
 ): Promise<boolean> {
