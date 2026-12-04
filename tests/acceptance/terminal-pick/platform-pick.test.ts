@@ -23,7 +23,7 @@ function settingsText(): string {
   return text ?? '(no settings file)';
 }
 
-/** The `remote.SSH.remotePlatform` entry once stored, waited up to `milliseconds`, or the wait's timeout. */
+/** The `remote.SSH.remotePlatform` entry once stored, waited up to `milliseconds`, or `undefined` when the wait times out: a timeout falls through to the row's assertion, which reports the settings file and the log. */
 async function storedWithin(milliseconds: number): Promise<unknown> {
   const found: unknown[] = [];
   await waitFor(
@@ -37,7 +37,7 @@ async function storedWithin(milliseconds: number): Promise<unknown> {
       return true;
     },
     milliseconds,
-  );
+  ).catch(() => undefined);
   return found.at(-1);
 }
 
