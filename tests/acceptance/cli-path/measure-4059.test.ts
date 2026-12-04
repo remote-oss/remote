@@ -4,6 +4,7 @@ import {
   onHostAs,
   openWindow,
   recordLines,
+  variable,
   userSettings,
 } from '../windows/harness.ts';
 import {closeAllButLocal, DATA_FOLDER} from '../windows/maintenance.ts';
@@ -134,13 +135,14 @@ describe('measure 4059', function () {
     const ip =
       (await host('root', 'getent hosts downloads')).trim().split(/\s+/u)[0] ??
       '';
-    say('downloads-ip-known', ip !== '');
+    const port = variable('HARNESS_DOWNLOADS_PORT');
+    say('downloads-ip-known', [ip !== '', port]);
     try {
       say(
         'block',
         await host(
           'root',
-          `iptables -I OUTPUT -d ${ip} -j REJECT; iptables -L OUTPUT -n | head -5`,
+          `iptables -I OUTPUT -d ${ip} -p tcp --dport ${port} -j REJECT; iptables -L OUTPUT -n | head -5`,
         ),
       );
       say(
@@ -153,7 +155,10 @@ describe('measure 4059', function () {
       await round('unset', undefined);
       await round('off', 'off');
     } finally {
-      await host('root', `iptables -D OUTPUT -d ${ip} -j REJECT`);
+      await host(
+        'root',
+        `iptables -D OUTPUT -d ${ip} -p tcp --dport ${port} -j REJECT`,
+      );
     }
   });
 });
