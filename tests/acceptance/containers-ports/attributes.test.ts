@@ -299,7 +299,7 @@ describe('the port attributes of the configuration (card containers-73)', functi
     );
   });
 
-  it('F-0506 AC-14 (c3990-ports): the first connect writes both port keys, and a label edited before a reload stays the first one in the file and in the Ports view', async () => {
+  it('F-0506 AC-14 (c3990-ports): the first connect writes both port keys, and a reload writes nothing: a label edited before it stays the first one in the file and in the Ports view, and a value changed in the file since keeps that change', async () => {
     const port = await freePort();
     const declared = {
       forwardPorts: [port],
@@ -322,18 +322,33 @@ describe('the port attributes of the configuration (card containers-73)', functi
       return JSON.parse(stdout) as unknown;
     }
     const written = await portKeys();
+    // A value changed in the file since the first connect shows whether the reload writes the file again.
+    await execFileAsync('docker', [
+      'exec',
+      containerId,
+      'sh',
+      '-c',
+      `sed -i 's/"silent"/"notify"/' /root/${editorProduct().serverDataFolderName}/data/Machine/settings.json`,
+    ]);
     editConfiguration(folderOf('c3990-ports'), {
       ...declared,
       portsAttributes: {[String(port)]: {label: 'Edited'}},
     });
     await reloaded(window);
-    const expected = {
-      'remote.portsAttributes': {[String(port)]: {label: 'FirstLabel'}},
-      'remote.otherPortsAttributes': {onAutoForward: 'silent'},
-    };
+    const label = {[String(port)]: {label: 'FirstLabel'}};
     deepStrictEqual(
       [written, await portKeys(), await portColumn(window, 1)],
-      [expected, expected, [`FirstLabel (${String(port)})`]],
+      [
+        {
+          'remote.portsAttributes': label,
+          'remote.otherPortsAttributes': {onAutoForward: 'silent'},
+        },
+        {
+          'remote.portsAttributes': label,
+          'remote.otherPortsAttributes': {onAutoForward: 'notify'},
+        },
+        [`FirstLabel (${String(port)})`],
+      ],
     );
   });
 

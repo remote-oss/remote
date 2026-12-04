@@ -208,6 +208,20 @@ describe('the machine settings write, once for each server-data folder (card con
     );
   });
 
+  it('F-0506 BR-13: a marker that cannot be made fails the write even when the file already held the keys, as a file written by an earlier version on every connect does', async () => {
+    const channel = channelOf(
+      reading(machineSettingsText('', SETTINGS)),
+      marking(1),
+    );
+    deepStrictEqual(
+      [
+        await writeMachineSettings(channel, FOLDER, SETTINGS, NEVER),
+        channel.calls.length,
+      ],
+      [{kind: 'failed', detail: 'settings marker not created (exit 1)'}, 2],
+    );
+  });
+
   it('F-1101 BR-23, F-0506 BR-13: a channel that fails on the reading, the writing or the marker gives its detail', async () => {
     const failure: ChannelFailure = {kind: 'spawnFailed', detail: 'no exec'};
     function failing(matches: (script: string) => boolean): ScriptAnswer {

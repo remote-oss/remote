@@ -209,17 +209,26 @@ describe('the machine settings of a new container (card #3990, F-0506)', functio
     }
   });
 
-  it('F-0506 AC-3, AC-4 (c3990-rebuild): an edit is not written by a reconnect to the same container, and is by a rebuild', async () => {
+  it('F-0506 AC-3, AC-4 (c3990-rebuild): a reconnect to the same container writes nothing, so a configured key keeps its first value and one changed in the file since keeps that change, and a rebuild writes the current values', async () => {
     const folder = devContainerFolder('c3990-rebuild', {
       name: 'c3990-rebuild',
-      customizations: {vscode: {settings: {'editor.fontSize': 21}}},
+      customizations: {
+        vscode: {settings: {'editor.fontSize': 21, 'editor.tabSize': 2}},
+      },
     });
     const name = await openFolderWindow(folder);
     try {
       await reopenInContainer(name);
       const first = await onlyContainerOf(folder);
+      // A value changed in the file since the first connect shows whether a reconnect writes the file again.
+      await inContainer(
+        first,
+        `sed -i 's/"editor.tabSize": 2/"editor.tabSize": 7/' '${settingsFile()}'`,
+      );
       edited(folder, {
-        customizations: {vscode: {settings: {'editor.fontSize': 99}}},
+        customizations: {
+          vscode: {settings: {'editor.fontSize': 99, 'editor.tabSize': 2}},
+        },
       });
       await reloadWindow(name);
       await connectedToContainer(name);
@@ -232,7 +241,11 @@ describe('the machine settings of a new container (card #3990, F-0506)', functio
       const rebuilt = await onlyContainerOf(folder);
       deepStrictEqual(
         [afterReconnect, rebuilt !== first, await machineSettingsOf(rebuilt)],
-        [{'editor.fontSize': 21}, true, {'editor.fontSize': 99}],
+        [
+          {'editor.fontSize': 21, 'editor.tabSize': 7},
+          true,
+          {'editor.fontSize': 99, 'editor.tabSize': 2},
+        ],
       );
     } finally {
       await closeWindow(name);
