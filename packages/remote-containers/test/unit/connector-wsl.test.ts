@@ -61,6 +61,7 @@ function wslScene(
       wslHosts: bridge => ({
         runner: createWslRunner(fake),
         settings: () => settings,
+        engineSettings: () => ({DOCKER_CONTEXT: 'from-settings'}),
         mapper,
         cliFor: (distro, environment) => {
           distroClis.push(distro);
@@ -206,6 +207,31 @@ describe('the connector’s engine host per command (card containers-203, F-0207
         'devcontainer.local_folder=\\\\wsl.localhost\\Debian\\home\\u\\proj',
         [],
       ],
+    );
+  });
+
+  it('F-0207 BR-15: in a distro the engine is the distro’s environment plus the settings’ engine variables: a host the payload pinned from Windows’ environment does not cross', async () => {
+    const {scene, cliEnvironments, started} = wslScene({
+      executeInWSL: true,
+      executeInWSLDistro: 'Debian',
+    });
+    await scene.connector.connect(
+      inputOf(devContainerPayloadOf({...FOLDER, host: 'tcp://127.0.0.1:2375'})),
+    );
+    const dockerRuns = started.filter(each =>
+      each.programArguments.includes('docker'),
+    );
+    deepStrictEqual(
+      [
+        cliEnvironments,
+        dockerRuns.length > 0 &&
+          dockerRuns.every(
+            each =>
+              each.environment.DOCKER_CONTEXT === 'from-settings' &&
+              each.environment.DOCKER_HOST === undefined,
+          ),
+      ],
+      [[{DOCKER_CONTEXT: 'from-settings'}], true],
     );
   });
 

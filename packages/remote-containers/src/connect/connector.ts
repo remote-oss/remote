@@ -80,6 +80,7 @@ import {
   resolvedHostOf,
 } from '../engine/wsl-host-resolve.ts';
 import {
+  type EngineEnvironment,
   environmentOfPinned,
   engineLabelOf,
   type PinnedEngine,
@@ -394,6 +395,11 @@ export interface WslConnectDependencies {
   runner: WslRunner;
   /** `executeInWSL` and `executeInWSLDistro`, each read through its legacy twin. */
   settings(): EngineWslSettings;
+  /**
+   * The engine variables the user's settings set, without the editor's environment: in a distro the engine is the
+   * distro's environment plus these, never the Windows environment a payload pinned.
+   */
+  engineSettings(): EngineEnvironment;
   /** Gives a Windows path as a path in a distro. */
   mapper: PathMapper;
   /** The CLI bridge in `distro`, for the environment its processes get. */
@@ -586,6 +592,8 @@ type ChosenHost =
         environment: Readonly<Record<string, string | undefined>>,
       ): CliBridge;
       paths: DistroPaths;
+      /** The engine variables that cross into the distro. */
+      environment: EngineEnvironment;
     };
 
 /** Why a command got no tools: its distro was refused before anything ran, or the command was cancelled meanwhile. */
@@ -1386,6 +1394,7 @@ export function containerConnectorOf(
       engine: resolved.engine,
       cliFor: environment => wslHosts.cliFor(resolved.distro, environment),
       paths,
+      environment: wslHosts.engineSettings(),
     };
   }
 
@@ -1406,11 +1415,13 @@ export function containerConnectorOf(
       ...dependencies.editorEnvironment,
       ...environmentOfPinned(folder),
     };
-    const engine = withEnvironment(
-      host.kind === 'local' ? dependencies.engineFor(dockerPath) : host.engine,
-      () => environmentOfPinned(folder),
-    );
-    // In a distro only the pinned variables cross; the rest of the CLI's environment is the distro's own.
+    const engine =
+      host.kind === 'local'
+        ? withEnvironment(dependencies.engineFor(dockerPath), () =>
+            environmentOfPinned(folder),
+          )
+        : withEnvironment(host.engine, () => host.environment);
+    // In a distro only the settings' engine variables cross; the rest of the CLI's environment is the distro's own.
     return host.kind === 'local'
       ? {
           settings,
@@ -1424,7 +1435,7 @@ export function containerConnectorOf(
           dockerPath,
           configFile,
           engine,
-          bridge: host.cliFor(environmentOfPinned(folder)),
+          bridge: host.cliFor(host.environment),
           distroPaths: host.paths,
         };
   }

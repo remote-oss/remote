@@ -2470,6 +2470,8 @@ export async function activate(
       return wslConnectDependenciesOf({
         runner,
         mapper: createPathMapper(runner),
+        engineSettings: () =>
+          engineEnvironment({...engineSources(), processEnvironment: {}}),
         settings: () => {
           const configuration = vscode.workspace.getConfiguration();
           const distro = configuration.get(settings.executeInWSLDistro.id);
