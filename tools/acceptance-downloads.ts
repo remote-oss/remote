@@ -8,8 +8,10 @@
 import {createHash, generateKeyPairSync, randomBytes, sign} from 'node:crypto';
 import {
   appendFileSync,
+  closeSync,
   existsSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -256,9 +258,113 @@ export function cliArchiveName(platform: string): string {
   return `cli-${platform}.tar.gz`;
 }
 
+/** The variable that names the read-only folder a run takes the pinned CLI archives from instead of downloading them. */
+const CLI_ARCHIVES_FOLDER_VARIABLE = 'HARNESS_CLI_ARCHIVES_DIR';
+
+/** Whether the user can write in `folder`: it tries to create a file there, which it removes again. */
+function folderIsWritable(folder: string): boolean {
+  const probe = path.join(
+    folder,
+    `.write-probe-${randomBytes(6).toString('hex')}`,
+  );
+  try {
+    closeSync(openSync(probe, 'wx'));
+  } catch {
+    return false;
+  }
+  rmSync(probe, {force: true});
+  return true;
+}
+
+/** Whether the user can write `file`: it opens it for writing without changing it. */
+function fileIsWritable(file: string): boolean {
+  try {
+    closeSync(openSync(file, 'r+'));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The folder `HARNESS_CLI_ARCHIVES_DIR` names in `environment`, where a run finds the pinned CLI archives without the
+ * token that reads their repository; none when the variable is not set. Such a run is for iterating, never evidence.
+ * Throws, naming the variable, when the variable is set together with `CI` or `GITHUB_ACTIONS` (nothing of that folder
+ * may reach an Actions cache or artifact), when the path is not absolute or not a folder, or when the user can write in it
+ * (a writable folder would make the pins moot).
+ */
+export function cliArchivesFolderOf(
+  environment: Readonly<Record<string, string | undefined>>,
+): string | undefined {
+  const folder = environment[CLI_ARCHIVES_FOLDER_VARIABLE];
+  if (folder === undefined || folder === '') {
+    return undefined;
+  }
+  if (
+    (environment.CI ?? '') !== '' ||
+    (environment.GITHUB_ACTIONS ?? '') !== ''
+  ) {
+    throw new Error(
+      `${CLI_ARCHIVES_FOLDER_VARIABLE} is set on an Actions run: the CLI archives come from their repository there`,
+    );
+  }
+  if (
+    !path.isAbsolute(folder) ||
+    !existsSync(folder) ||
+    !statSync(folder).isDirectory()
+  ) {
+    throw new Error(
+      `${CLI_ARCHIVES_FOLDER_VARIABLE}=${folder}: not the absolute path of a folder`,
+    );
+  }
+  if (folderIsWritable(folder)) {
+    throw new Error(
+      `${CLI_ARCHIVES_FOLDER_VARIABLE}=${folder}: the folder is writable by this user, which would make the pins moot`,
+    );
+  }
+  return folder;
+}
+
+/**
+ * The pinned CLI archive of `platform` copied from `archivesFolder` into `cacheFolder`, whose bytes are checked against
+ * the pin at every use: the copy is what is hashed and what the run serves, so the file checked is the file used. It
+ * throws, naming the file, when the archive is missing from the folder, writable by this user or not the pinned bytes,
+ * and never asks for a download.
+ */
+function cliArchiveCopiedOf(
+  cacheFolder: string,
+  platform: string,
+  pinned: PinnedCliArchive,
+  archivesFolder: string,
+): string {
+  const source = path.join(archivesFolder, cliArchiveName(platform));
+  if (!existsSync(source)) {
+    throw new Error(
+      `${source}: the pinned CLI archive is missing from ${CLI_ARCHIVES_FOLDER_VARIABLE}`,
+    );
+  }
+  if (fileIsWritable(source)) {
+    throw new Error(
+      `${source}: the pinned CLI archive is writable by this user`,
+    );
+  }
+  const copy = path.join(cacheFolder, cliArchiveName(platform));
+  mkdirSync(cacheFolder, {recursive: true});
+  // Written as a new file of the run's own, not copied with the folder's read-only mode, so a later run can replace it.
+  writeFileSync(copy, readFileSync(source));
+  if (sha256Of(readFileSync(copy)) !== pinned.sha256) {
+    rmSync(copy, {force: true});
+    throw new Error(
+      `${source}: the pinned CLI archive does not match its sha256`,
+    );
+  }
+  return copy;
+}
+
 /**
  * The editor CLI archive for `platform` in `cacheFolder`, downloaded from its pin when it is missing or does not match;
- * none when no archive is pinned for the platform. Throws when the download does not match its checksum.
+ * none when no archive is pinned for the platform. With `archivesFolder`, the archive is copied from there and checked
+ * at every call, and nothing is downloaded. Throws when the download does not match its checksum.
  */
 export async function cliArchiveOf(
   cacheFolder: string,
@@ -266,8 +372,12 @@ export async function cliArchiveOf(
   download: Download,
   writeFile: (file: string, bytes: Uint8Array) => void,
   pins: Readonly<Record<string, PinnedCliArchive>> = CLI_ARCHIVES,
+  archivesFolder?: string,
 ): Promise<string | undefined> {
   const pinned = pins[platform];
+  if (pinned !== undefined && archivesFolder !== undefined) {
+    return cliArchiveCopiedOf(cacheFolder, platform, pinned, archivesFolder);
+  }
   return pinned === undefined
     ? undefined
     : pinnedFileOf(
@@ -1247,6 +1357,8 @@ export async function startRunDownloads(
   cliSource?: {
     pins: Readonly<Record<string, PinnedCliArchive>>;
     download: Download;
+    /** The read-only folder the pinned archives are taken from, `cliArchivesFolderOf`'s. */
+    archivesFolder?: string | undefined;
   },
   clientPlatform: NodeJS.Platform = process.platform,
   cliStandIn = false,
@@ -1282,6 +1394,7 @@ export async function startRunDownloads(
             cliSource.download,
             writeFileSync,
             cliSource.pins,
+            cliSource.archivesFolder,
           );
     if (cliFile !== undefined) {
       cliArchiveFiles[platform] = cliFile;
