@@ -4,6 +4,7 @@
  * on Refresh, replaces the whole tree in one change and never shows an empty one in between.
  */
 
+import type {FolderHistory} from '../attach/folder-history.ts';
 import type {Logger} from 'lib-log';
 import type {HeldConnection} from '../connect/connector.ts';
 import {dockerConnectionOf} from './docker-connection.ts';
@@ -56,7 +57,7 @@ function iconOf(icon: RowIcon): TreeIcon {
     case 'vm':
       return {kind: 'theme', id: 'vm'};
     case 'folder':
-      return {kind: 'theme', id: 'folder'};
+      return {kind: 'resource', file: 'folder.svg'};
     case 'folderActive':
       return {kind: 'resource', file: 'folder-active.svg'};
     default:
@@ -120,6 +121,8 @@ export interface TargetsViewPorts {
   trusted(): boolean;
   /** The paths of the window's workspace folders. */
   folders(): readonly string[];
+  /** The folders opened in attached containers, which the profile keeps. */
+  folderHistory(): Promise<FolderHistory>;
   /** The Docker CLI for a program. */
   engineFor(file: string): EngineHost;
   /** The Docker events of the window, shared with the other views. */
@@ -143,6 +146,11 @@ export interface TargetsViewPorts {
 export interface TargetsView {
   /** Rebuilds the tree now, or joins the rebuild that is running. */
   refresh(): Promise<void>;
+  /**
+   * Rebuilds the tree for a change that has been made: a rebuild that is running may have read before it, so another
+   * follows that one. With none running it is a refresh.
+   */
+  changed(): Promise<void>;
   dispose(): void;
 }
 
@@ -316,6 +324,7 @@ export async function showTargets(
                 remoteWorkspaceFolder: held.remoteWorkspaceFolder,
               },
       },
+      folderHistory: await ports.folderHistory(),
       withConfiguration:
         containers === 'unreachable'
           ? new Set()
@@ -350,10 +359,22 @@ export async function showTargets(
 
   const events = ports.events.watch(() => rebuild());
 
+  /** Whether a change came while a rebuild ran, which the rebuild may have read before. */
+  let changedWhileReading = false;
+
   function rebuild(): Promise<TargetsTree> {
-    reading ??= build().finally(() => {
-      reading = undefined;
-    });
+    reading ??= (async () => {
+      try {
+        let tree = await build();
+        while (changedWhileReading) {
+          changedWhileReading = false;
+          tree = await build();
+        }
+        return tree;
+      } finally {
+        reading = undefined;
+      }
+    })();
     return reading;
   }
 
@@ -410,6 +431,10 @@ export async function showTargets(
     refresh: async () => {
       await rebuild();
     },
+    changed: async () => {
+      changedWhileReading = reading !== undefined;
+      await rebuild();
+    },
     dispose: () => {
       if (stopping.signal.aborted) {
         return;
@@ -430,5 +455,20 @@ export async function showTargets(
 export function showTargetsWhenRegistered(
   ports: TargetsViewPorts,
 ): TargetsView {
-  return whenRegistered(() => showTargets(ports), ports, 'Dev Containers');
+  let shown: TargetsView | undefined;
+  const handle = whenRegistered(
+    async () => {
+      shown = await showTargets(ports);
+      return shown;
+    },
+    ports,
+    'Dev Containers',
+  );
+  return {
+    ...handle,
+    // A change before core has registered the view has nothing to rebuild.
+    changed: async () => {
+      await shown?.changed();
+    },
+  };
 }
