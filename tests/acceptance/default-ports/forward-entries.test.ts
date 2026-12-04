@@ -6,6 +6,8 @@ import {
   closeWindow,
   connectedWithin,
   connectionLog,
+  cutHostNetwork,
+  restoreHostNetwork,
   type ForwardedTunnel,
   inWindow,
   nextEmptyWindow,
@@ -193,6 +195,75 @@ describe('the default forwarded ports of an SSH window (card coverage-83)', func
       );
     } finally {
       await closeWindow('c83-a9');
+    }
+  });
+
+  it('F-2507 AC-33 (c83-reconnect-stopped): a default stopped with Stop Forwarding Port is not forwarded again when the network drops and the window reconnects without a reload: it has no listener and no row, and no further default is added', async () => {
+    await listenOnHost(8660, 'c83-8660');
+    await listenOnHost(8661, 'c83-8661');
+    await userSettings({
+      [ENTRIES]: [
+        {name: 'keep', remotePort: 8660, localPort: 18660},
+        {name: 'stop', remotePort: 8661, localPort: 18661},
+      ],
+    });
+    const name = 'c83-a33';
+    try {
+      await openedForwarding(name, 8660);
+      await tunnelFor(name, 8661);
+      await showPorts(name);
+      await waitFor(
+        'both rows',
+        async () => (await portsRows(name).catch(() => [])).length >= 2,
+        30_000,
+      );
+      const rowName = (await portsRows(name)).find(entry =>
+        entry.port.includes('8661'),
+      )?.port;
+      await portRowAction(name, rowName ?? '8661', 'Stop Forwarding Port');
+      await waitFor(
+        'the stopped default to stop listening',
+        async () => (await greetingOf(18661)) === undefined,
+        30_000,
+      );
+      const mark = connectionLog().length;
+      cutHostNetwork();
+      try {
+        await new Promise(resolve => setTimeout(resolve, 20_000));
+      } finally {
+        restoreHostNetwork();
+      }
+      await waitFor(
+        'the window to be resolved again',
+        () =>
+          connectionLog()
+            .slice(mark)
+            .some(entry => entry.startsWith('Resolved ssh-remote+harness')),
+        180_000,
+      );
+      await connectedWithin(name, 60_000);
+      // The defaults are applied within seconds of a resolve (AC-8's bound is 7 s); a stopped one that came back would be by now.
+      await new Promise(resolve => setTimeout(resolve, 15_000));
+      await showPorts(name);
+      deepStrictEqual(
+        {
+          kept: await greetingOf(18660),
+          stopped: await greetingOf(18661),
+          remotePorts: (await tunnelsOf(name)).map(tunnel => tunnel.remotePort),
+          rows: (await portsRows(name).catch(() => [])).map(
+            entry => entry.port,
+          ),
+        },
+        {
+          kept: 'c83-8660',
+          stopped: undefined,
+          remotePorts: [8660],
+          rows: ['keep (8660)'],
+        },
+      );
+    } finally {
+      restoreHostNetwork();
+      await closeWindow(name).catch(() => undefined);
     }
   });
 
