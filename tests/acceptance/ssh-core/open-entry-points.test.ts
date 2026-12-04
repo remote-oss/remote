@@ -131,8 +131,9 @@ async function asks(name: string) {
 }
 
 /**
- * Opens window `folder` on the host and waits until it is connected: the resolver's authority file, which
- * `connectedWithin` waits for, exists before the connection does, so the wait is also for the host indicator.
+ * Opens window `folder` on the host and waits until it is connected: `connectedWithin` proves the remote file system
+ * works (a file the window writes reaches the host), not that core has painted the host indicator, so the wait is also
+ * for the indicator.
  */
 async function connectedWindow(folder: string): Promise<string> {
   await onHost([folder]);
