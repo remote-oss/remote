@@ -56,6 +56,11 @@ import {HeldClientLocks} from '../../src/pipeline/client-lock-step.ts';
 import {INPUT, SILENT_PROMPTS, TERMS} from './pipeline.fixture.ts';
 import {PROFILE, surfacesOf} from './server-steps.fixture.ts';
 
+/** The terms settings of a Linux client, which is what these rows read. */
+function termsOnLinux(host: Parameters<typeof termsSettingsOf>[0]) {
+  return termsSettingsOf(host, 'linux');
+}
+
 /** The settings the user wrote, by id, at the user level. */
 type Written = Readonly<Record<string, unknown>>;
 
@@ -1302,7 +1307,7 @@ describe('application-scope settings ignore workspace values', () => {
   it('F-2206 AC-23: a workspace remotePlatform entry is ignored, so non-local mode asks', () => {
     deepStrictEqual(
       decidePlatform(
-        {...termsSettingsOf(WORKSPACE_ONLY), useLocalServer: false},
+        {...termsOnLinux(WORKSPACE_ONLY), useLocalServer: false},
         'devbox',
       ),
       {kind: 'ask'},
@@ -1327,16 +1332,13 @@ describe('the terms in socket mode (card connect-96)', () => {
   });
 
   it('F-2410 AC-5: in socket mode with useLocalServer true and no remotePlatform entry, the platform is asked', () => {
-    deepStrictEqual(
-      decidePlatform(termsSettingsOf(SOCKET_AND_LOCAL), 'devbox'),
-      {
-        kind: 'ask',
-      },
-    );
+    deepStrictEqual(decidePlatform(termsOnLinux(SOCKET_AND_LOCAL), 'devbox'), {
+      kind: 'ask',
+    });
   });
 
   it('F-2410 AC-5: socket mode gives the terms the shared connection off', () => {
-    deepStrictEqual(termsSettingsOf(SOCKET_AND_LOCAL).useLocalServer, false);
+    deepStrictEqual(termsOnLinux(SOCKET_AND_LOCAL).useLocalServer, false);
   });
 
   it('F-2107 BR-1: socket mode with useLocalServer true leaves the host’s remote command in effect, and with it false does not', () => {
@@ -1346,7 +1348,7 @@ describe('the terms in socket mode (card connect-96)', () => {
     });
     deepStrictEqual(
       [SOCKET_AND_LOCAL, socketAndOff].map(host =>
-        remoteCommandInEffect(true, termsSettingsOf(host), 'devbox'),
+        remoteCommandInEffect(true, termsOnLinux(host), 'devbox'),
       ),
       [true, false],
     );
@@ -1355,7 +1357,7 @@ describe('the terms in socket mode (card connect-96)', () => {
   it('F-2410: without socket mode, useLocalServer true still probes', () => {
     deepStrictEqual(
       decidePlatform(
-        termsSettingsOf(
+        termsOnLinux(
           userHost({
             'remote.SSH.remoteServerListenOnSocket': false,
             'remote.SSH.useLocalServer': true,

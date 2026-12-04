@@ -87,7 +87,6 @@ export async function runConnectionHelper(
     );
     const launcher = await installLauncher(
       environment.launcherFiles,
-      environment.platform,
       options.runtimeFolder,
       options.runtime,
       options.askpassProgram,

@@ -22,7 +22,6 @@ export interface AskpassRelayPorts {
   scheduler: Scheduler;
   /** The endpoint's path, the launcher's folder, the editor's runtime and the bundled askpass program. */
   places: {
-    platform: string;
     endpoint: string;
     runtimeFolder: string;
     runtime: string;
@@ -75,7 +74,6 @@ export async function openAskpassRelay(
   );
   const launcher = await installLauncher(
     ports.files,
-    ports.places.platform,
     ports.places.runtimeFolder,
     ports.places.runtime,
     ports.places.program,
