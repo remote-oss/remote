@@ -485,6 +485,26 @@ async function holdingLock(lock: string): Promise<ChildProcess> {
   return holder;
 }
 
+/** The facts `keys` of a run of `step` while another process holds the lock of `parameters`. */
+async function factsWhileLocked(
+  host: PowershellHost,
+  parameters: ScriptParameters,
+  step: ScriptStep,
+  keys: readonly string[],
+): Promise<unknown> {
+  const lock = lockFile(host, parameters);
+  mkdirSync(path.dirname(lock), {recursive: true});
+  const holder = await holdingLock(lock);
+  try {
+    return factsOf(
+      await runOnWhileServing(host, single(step), parameters),
+      keys,
+    );
+  } finally {
+    holder.kill();
+  }
+}
+
 /** Serves `body` at every address with `status`, and gives the server's address once it listens. */
 function serving(
   status: number,
@@ -709,19 +729,10 @@ describe('the PowerShell install, run under pwsh', function () {
   it('F-2408: a lock another install holds gives LockBusy, with the lock named', async () => {
     const host = powershellHost();
     const parameters = installFrom(serverArchive(host, 'bin/launcher'));
-    const lock = lockFile(host, parameters);
-    mkdirSync(path.dirname(lock), {recursive: true});
-    const holder = await holdingLock(lock);
-    try {
-      deepStrictEqual(
-        factsOf(await runOnWhileServing(host, single('install'), parameters), [
-          'server.lockPath',
-        ]),
-        {status: 'LockBusy', 'server.lockPath': lock},
-      );
-    } finally {
-      holder.kill();
-    }
+    deepStrictEqual(
+      await factsWhileLocked(host, parameters, 'install', ['server.lockPath']),
+      {status: 'LockBusy', 'server.lockPath': lockFile(host, parameters)},
+    );
   });
 
   it('F-2408: a lock that cannot be opened is a write failure, named', () => {
@@ -982,6 +993,32 @@ describe('the PowerShell start, run under pwsh', function () {
         },
         true,
       ],
+    );
+  });
+
+  it('#3333: where the host has no CIM cmdlets the server starts as before, the fact says why, and the pid file holds the pair', () => {
+    const host = powershellHost();
+    const parameters = quickStart();
+    standInServer(host, parameters, READY_SERVER);
+    const block = startOn(host, parameters);
+    const reason =
+      block === 'none' ? undefined : block.serverFacts.startDetached;
+    deepStrictEqual(
+      [
+        factsOf(block, ['server.port']),
+        typeof reason === 'string' && reason !== '',
+        /^[0-9]+ [0-9]+$/.test(
+          readFileSync(
+            path.join(
+              host.home,
+              parameters.dataFolderName,
+              `.${parameters.commit}.pid`,
+            ),
+            'utf8',
+          ),
+        ),
+      ],
+      [{status: 'Ok', 'server.port': '4242'}, true, true],
     );
   });
 
@@ -1316,15 +1353,27 @@ function isRunning(processId: number): boolean {
   }
 }
 
-/** Starts a copy of `sleep` from inside `folder`, so its program lies there, and gives its process id. */
-function sleeperIn(folder: string): number {
-  mkdirSync(folder, {recursive: true});
-  const program = path.join(folder, 'sleep');
+/**
+ * Starts a copy of `sleep` at `program` for 30 seconds, detached, and gives its process. The copy is run under the name
+ * `sleep`: a coreutils that is one multi-call program (uutils, as on Ubuntu 26.04) picks the utility by that name, and
+ * under the copy's own file name it would be none and exit at once. The process's program is still the copy.
+ */
+function sleepCopyAt(program: string): ChildProcess {
+  mkdirSync(path.dirname(program), {recursive: true});
   copyFileSync('/bin/sleep', program);
   chmodSync(program, 0o755);
-  const child = spawn(program, ['30'], {detached: true, stdio: 'ignore'});
+  const child = spawn(program, ['30'], {
+    argv0: 'sleep',
+    detached: true,
+    stdio: 'ignore',
+  });
   child.unref();
-  return child.pid ?? 0;
+  return child;
+}
+
+/** Starts a copy of `sleep` from inside `folder`, so its program lies there, and gives its process id. */
+function sleeperIn(folder: string): number {
+  return sleepCopyAt(path.join(folder, 'sleep')).pid ?? 0;
 }
 
 /** Waits until the process ends, for at most two seconds; gives whether it ended. */
@@ -1481,6 +1530,25 @@ describe('the PowerShell cleanup, run under pwsh', function () {
     );
   });
 
+  it('F-2413: keepNewest removes a leftover that was modified two hours ago, and one modified a minute ago stays, as does another folder', () => {
+    const host = powershellHost();
+    const parameters = {
+      ...parametersFor(),
+      cleanup: {kind: 'keepNewest' as const, count: 5},
+    };
+    const installs = installsAged(host, parameters, {
+      [parameters.commit]: 10,
+      [`${COMMIT_A}-1700000000000`]: 7200,
+      [`${COMMIT_B}-1700000000000`]: 60,
+      notes: 40,
+    });
+    runOn(host, single('cleanup'), parameters);
+    deepStrictEqual(
+      readdirSync(installs).sort(),
+      [`${COMMIT_B}-1700000000000`, 'notes', parameters.commit].sort(),
+    );
+  });
+
   it('F-2413: onlyCurrentRemoveLeftovers removes other commits and leftovers, and keeps the rest', () => {
     const host = powershellHost();
     const parameters = {
@@ -1624,6 +1692,35 @@ describe('the PowerShell CLI install, run under pwsh', function () {
     );
   });
 
+  it('F-2408 BR-9 (ruling-2818-cli-no-host-lock): a lock another install holds does not stop the CLI install', async () => {
+    const host = powershellHost();
+    const parameters = cliParameters(host, {
+      archivePath: serverArchive(host, 'codium'),
+    });
+    deepStrictEqual(
+      await factsWhileLocked(host, parameters, 'installCli', []),
+      {status: 'Ok'},
+    );
+  });
+
+  it('ruling-2818-cli-no-host-lock: each run stages in its own folder and clears only that one', () => {
+    const host = powershellHost();
+    const parameters = cliParameters(host, {
+      archivePath: serverArchive(host, 'codium'),
+    });
+    const cliBin = path.join(host.home, parameters.dataFolderName, 'cli-bin');
+    mkdirSync(path.join(cliBin, `${parameters.commit}.1.1`), {
+      recursive: true,
+    });
+    deepStrictEqual(
+      [
+        factsOf(runOn(host, single('installCli'), parameters), []),
+        readdirSync(cliBin),
+      ],
+      [{status: 'Ok'}, [`${parameters.commit}.1.1`]],
+    );
+  });
+
   it('F-2403: a CLI download answered 404 fails, and says so', async () => {
     const {server, address} = await serving(404, Buffer.from('missing'));
     try {
@@ -1735,8 +1832,161 @@ function isNewToken(parameters: ScriptParameters): boolean {
   return /^[A-Za-z0-9]{32}$/.test(readFileSync(tokenOf(parameters), 'utf8'));
 }
 
+/** Stand-ins for the CIM cmdlets of the CLI's start: Create names process 999999, and `child` is what its children are. */
+function cliCimStub(
+  child: 'present' | 'absent' | 'shortPath',
+  record = '',
+): string {
+  return [
+    'function New-CimInstance {',
+    '  param($ClassName, [switch]$ClientOnly, $Property)',
+    '  return [pscustomobject]@{Property = $Property}',
+    '}',
+    'function Invoke-CimMethod {',
+    '  param($ClassName, $MethodName, $Arguments, $ErrorAction)',
+    "  Set-Content -LiteralPath $CliLog -Value 'Listening on 127.0.0.1:4243'",
+    '  return [pscustomobject]@{ReturnValue = 0; ProcessId = 999999}',
+    '}',
+    'function Get-CimInstance {',
+    '  param($ClassName, $Filter, $ErrorAction)',
+    child === 'absent'
+      ? '  return $null'
+      : `  return [pscustomobject]@{ProcessId = $PID; Name = [System.IO.Path]::GetFileName($CLI_FILE); ExecutablePath = ${
+          child === 'shortPath' ? "'C:\\\\RUNNER~1\\\\cli.exe'" : '$CLI_FILE'
+        }}`,
+    '}',
+    ...(record === ''
+      ? []
+      : [
+          'function Stop-ServerTree([int]$ServerId) {',
+          `  Add-Content -LiteralPath '${record}' -Value ('tree ' + $ServerId)`,
+          '}',
+        ]),
+  ].join('\n');
+}
+
+/** The CLI's start on a host whose CIM calls are stood in (or not, with `stub` empty), and its result block. */
+function cliStartedWith(stub: string): ResultBlock | 'none' {
+  const host = powershellHost();
+  const parameters = cliParameters(host);
+  standInCli(host, parameters, READY_CLI);
+  return runOn(
+    host,
+    single('startCli'),
+    parameters,
+    {...CLI_VARIABLES, ComSpec: 'C:\\Windows\\System32\\cmd.exe'},
+    `${cliStub(host, THREE_PRINCIPALS, 4242)}\n${stub}`,
+  );
+}
+
+/** The CLI's start with the CIM calls of `child` stood in, the block it gave and the process trees it ended. */
+function cliStartedRecording(child: 'present' | 'absent' | 'shortPath'): {
+  block: ResultBlock | 'none';
+  trees: string[];
+} {
+  const host = powershellHost();
+  const parameters = cliParameters(host);
+  standInCli(host, parameters, READY_CLI);
+  const record = path.join(host.root, 'trees.txt');
+  const block = runOn(
+    host,
+    single('startCli'),
+    parameters,
+    {...CLI_VARIABLES, ComSpec: 'C:\\Windows\\System32\\cmd.exe'},
+    `${cliStub(host, THREE_PRINCIPALS, 4242)}\n${cliCimStub(child, record)}`,
+  );
+  return {
+    block,
+    trees: existsSync(record)
+      ? readFileSync(record, 'utf8').split('\n').filter(Boolean)
+      : [],
+  };
+}
+
 describe('the PowerShell CLI start, run under pwsh', function () {
   this.timeout(60000);
+
+  it('#3333: a CLI that does not show ends the whole tree of the process Create returned, not only that process', () => {
+    deepStrictEqual(cliStartedRecording('absent').trees, ['tree 999999']);
+  });
+
+  it('#3333: a CLI that shows under the wrapper is found by its name when the host lists its path with 8.3 short names, and no tree is ended', () => {
+    const {block, trees} = cliStartedRecording('shortPath');
+    deepStrictEqual(
+      [
+        factsOf(block, ['cli.startDetached']),
+        block !== 'none' && block.cliFacts.pid !== '999999',
+        trees,
+      ],
+      [{status: 'Ok', 'cli.startDetached': undefined}, true, []],
+    );
+  });
+
+  it('#3333: the CLI log is emptied and the server and CLI PID writes are made by Set-Content, which a constrained language mode allows', () => {
+    const parameters = parametersFor();
+    const startCli = scriptFor(
+      single('startCli'),
+      'powershell',
+      cliParameters(powershellHost()),
+    );
+    const start = scriptFor(single('start'), 'powershell', parameters);
+    deepStrictEqual(
+      [
+        startCli.includes(
+          "Set-Content -LiteralPath $CliLog -Value '' -NoNewline",
+        ),
+        startCli.includes('WriteAllText($CliLog'),
+        start.includes(
+          "Set-Content -LiteralPath $PID_FILE -Value ([string]$ServerProcess.Id + ' ' + [string]$ServerProcess.StartTime.Ticks) -NoNewline -Encoding ascii",
+        ),
+        start.includes('WriteAllText($PID_FILE'),
+      ],
+      [true, false, true, false],
+    );
+  });
+
+  it('#3333: the CLI created through cmd is recorded by its own process, the child of the one Create returned', () => {
+    const block = cliStartedWith(cliCimStub('present'));
+    deepStrictEqual(
+      [
+        factsOf(block, ['cli.port', 'cli.startDetached']),
+        block !== 'none' &&
+          block.cliFacts.pid !== undefined &&
+          block.cliFacts.pid !== '999999',
+      ],
+      [
+        {status: 'Ok', 'cli.port': '4243', 'cli.startDetached': undefined},
+        true,
+      ],
+    );
+  });
+
+  it('#3333: a CLI that does not show under the process Create returned within 5 s ends that process and starts as before, and the fact names it', () => {
+    deepStrictEqual(
+      factsOf(cliStartedWith(cliCimStub('absent')), [
+        'cli.port',
+        'cli.startDetached',
+      ]),
+      {
+        status: 'Ok',
+        'cli.port': '4243',
+        'cli.startDetached':
+          'the CLI did not start under process 999999 within 5 s',
+      },
+    );
+  });
+
+  it('#3333: where the host has no CIM cmdlets the CLI starts as before and the fact says why', () => {
+    const block = cliStartedWith('');
+    const reason = block === 'none' ? undefined : block.cliFacts.startDetached;
+    deepStrictEqual(
+      [
+        factsOf(block, ['cli.port']),
+        typeof reason === 'string' && reason !== '',
+      ],
+      [{status: 'Ok', 'cli.port': '4243'}, true],
+    );
+  });
 
   it('F-2403: the CLI starts with a new token whose ACL is set before the secret, and with its native parent', () => {
     const {host, parameters, block} = startedCli(
@@ -1842,15 +2092,7 @@ describe('the PowerShell CLI stop, run under pwsh', function () {
   it('F-2403: the recorded CLI is ended while it is still the CLI, and nothing else is', async () => {
     const host = powershellHost();
     const base = cliParameters(host);
-    const cliFile = cliFileOf(host, base);
-    mkdirSync(path.dirname(cliFile), {recursive: true});
-    copyFileSync('/bin/sleep', cliFile);
-    chmodSync(cliFile, 0o755);
-    const cliProgram = spawn(cliFile, ['30'], {
-      detached: true,
-      stdio: 'ignore',
-    });
-    cliProgram.unref();
+    const cliProgram = sleepCopyAt(cliFileOf(host, base));
     const other = sleeperIn(path.join(host.root, 'other'));
     try {
       const outcomes = [cliProgram.pid ?? 0, other, 'x1'].map(processId =>
@@ -1906,11 +2148,149 @@ describe('the PowerShell bootstrap script, as text', () => {
     );
   });
 
+  it('F-2701 AC-18: the start words go bare, so the batch launcher reads its first word, and a word that needs quotes is quoted', () => {
+    const parameters = parametersFor();
+    const line = scriptFor(single('start'), 'powershell', {
+      ...parameters,
+      start: {...parameters.start, extensions: ['pub.name@1.0.0']},
+    })
+      .split('\n')
+      .find(each => each.includes('$SERVER_ARGUMENTS = '));
+    deepStrictEqual(
+      [
+        line?.includes("@('--start-server', "),
+        line?.includes(`'--install-extension', '"pub.name@1.0.0"'`),
+      ],
+      [true, true],
+    );
+  });
+
   it('F-2701: the probe stays below the Windows command-line limit', () => {
     deepStrictEqual(
       scriptFor(single('probe'), 'powershell', parametersFor()).length < 8192,
       true,
     );
+  });
+});
+
+/** Stand-ins for the CIM cmdlets: the Create call records what it was given, writes the ready line, and names this process. */
+function cimStub(record: string, result: {value: number}): string {
+  return [
+    'function New-CimInstance {',
+    '  param($ClassName, [switch]$ClientOnly, $Property)',
+    '  return [pscustomobject]@{Class = $ClassName; Property = $Property}',
+    '}',
+    'function Invoke-CimMethod {',
+    '  param($ClassName, $MethodName, $Arguments, $ErrorAction)',
+    '  $Startup = $Arguments.ProcessStartupInformation.Property',
+    `  Set-Content -LiteralPath '${record}' -Value @(`,
+    "    ('line ' + $Arguments.CommandLine),",
+    "    ('folder ' + $Arguments.CurrentDirectory),",
+    "    ('show ' + $Startup.ShowWindow + ' ' + $Startup.ShowWindow.GetType().Name),",
+    "    ('environment ' + (@($Startup.EnvironmentVariables) -contains ('REMOTE_OSS_PROBE=' + $env:REMOTE_OSS_PROBE))),",
+    "    ('entries ' + (@($Startup.EnvironmentVariables).Count -eq @(Get-ChildItem Env:).Count)))",
+    "  Set-Content -LiteralPath $LOG_FILE -Value 'Extension host agent listening on 4242'",
+    `  return [pscustomobject]@{ReturnValue = ${String(result.value)}; ProcessId = $PID}`,
+    '}',
+  ].join('\n');
+}
+
+describe('the PowerShell start outside the session, run under pwsh with the CIM cmdlets stood in', function () {
+  this.timeout(60000);
+
+  /** A start on a host whose CIM calls are the stand-ins, with the launcher `launcher`; the record of the Create call. */
+  function createdOn(
+    launcher: string,
+    value = 0,
+  ): {block: ResultBlock | 'none'; record: string[]; host: PowershellHost} {
+    const host = powershellHost();
+    const parameters = quickStart();
+    const named = {...parameters, launcher};
+    standInServer(host, named, READY_SERVER);
+    const record = path.join(host.root, 'create.txt');
+    const block = runOn(
+      host,
+      single('start'),
+      named,
+      {
+        ...WINDOWS_VARIABLES,
+        ComSpec: 'C:\\Windows\\System32\\cmd.exe',
+        REMOTE_OSS_PROBE: 'probe-value',
+      },
+      `${tokenStub(host, THREE_PRINCIPALS)}\n${cimStub(record, {value})}`,
+    );
+    return {
+      block,
+      record: existsSync(record)
+        ? readFileSync(record, 'utf8').split('\n').filter(Boolean)
+        : [],
+      host,
+    };
+  }
+
+  it('#3333: the server is created through cmd with its output files, the session’s whole environment and no window, and its pid file holds the process created', () => {
+    const {block, record, host} = createdOn('bin/launcher.exe');
+    const parameters = quickStart();
+    const prefix = path.join(
+      host.home,
+      parameters.dataFolderName,
+      `.${parameters.commit}`,
+    );
+    const launcher = path.join(
+      installFolder(host, parameters),
+      'bin/launcher.exe',
+    );
+    deepStrictEqual(
+      [
+        factsOf(block, ['server.port', 'server.startDetached']),
+        record[0]?.startsWith(
+          `line "C:\\Windows\\System32\\cmd.exe" /d /s /c ""${launcher}" `,
+        ),
+        record[0]?.endsWith(` > "${prefix}.log" 2> "${prefix}.err.log""`),
+        record.slice(1),
+        /^[0-9]+ [0-9]+$/.test(readFileSync(`${prefix}.pid`, 'utf8')),
+      ],
+      [
+        {
+          status: 'Ok',
+          'server.port': '4242',
+          'server.startDetached': undefined,
+        },
+        true,
+        true,
+        [
+          `folder ${process.cwd()}`,
+          'show 0 UInt16',
+          'environment True',
+          'entries True',
+        ],
+        true,
+      ],
+    );
+  });
+
+  it('#3333: a batch launcher is created through the same cmd line, its path quoted once', () => {
+    const {record, host} = createdOn('bin/launcher.cmd');
+    const parameters = quickStart();
+    const launcher = path.join(
+      installFolder(host, parameters),
+      'bin/launcher.cmd',
+    );
+    deepStrictEqual(
+      record[0]?.startsWith(
+        `line "C:\\Windows\\System32\\cmd.exe" /d /s /c ""${launcher}" `,
+      ),
+      true,
+    );
+  });
+
+  it('#3333: a Create that returns a non-zero value falls back to Start-Process and says why', () => {
+    const {block} = createdOn('bin/launcher.exe', 9);
+    deepStrictEqual(factsOf(block, ['server.port', 'server.startDetached']), {
+      status: 'Ok',
+      'server.port': '4242',
+      'server.startDetached': 'Win32_Process.Create returned 9',
+    });
   });
 });
 

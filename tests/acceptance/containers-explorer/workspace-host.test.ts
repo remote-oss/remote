@@ -5,6 +5,7 @@
 
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
+import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
@@ -30,8 +31,18 @@ const execFileAsync = promisify(execFile);
 
 const EXPLORER = 'remote-oss.remote-explorer';
 
-/** The explorer's package, as `pnpm package` writes it. */
-const EXPLORER_PACKAGE = path.resolve('dist/remote-explorer-0.1.0.vsix');
+/** The version of the explorer's manifest, which names the VSIX `pnpm package` writes. */
+const EXPLORER_VERSION = (
+  JSON.parse(
+    readFileSync(path.resolve('packages/remote-explorer/package.json'), 'utf8'),
+  ) as {version: string}
+).version;
+
+/** The explorer's package, as `pnpm package` writes it: a version bump needs no edit here. */
+const EXPLORER_PACKAGE = path.resolve(
+  'dist',
+  `remote-explorer-${EXPLORER_VERSION}.vsix`,
+);
 
 describe('the explorer in a dev container’s extension host (card coverage-25e)', function () {
   this.timeout(600_000);

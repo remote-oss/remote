@@ -11,7 +11,11 @@ import {
   lineConnection,
   nodeEndpointPort,
 } from '../../src/endpoint/node-endpoint.ts';
-import {endpointPath, runtimeFolder} from '../../src/endpoint/path.ts';
+import {
+  endpointPath,
+  isEndpointPrefix,
+  runtimeFolder,
+} from '../../src/endpoint/path.ts';
 import {readClientMessage} from '../../src/endpoint/protocol.ts';
 
 describe('endpoint path', () => {
@@ -62,6 +66,50 @@ describe('endpoint path', () => {
     );
   });
 
+  it("names the endpoint by the acquirer's own prefix when it gives one, as a socket and as a pipe", () => {
+    deepStrictEqual(
+      [
+        /^\/run\/vscode-tunneling-[0-9a-f]{16}\.sock$/.test(
+          endpointPath(
+            'linux',
+            '/run',
+            'tunnels',
+            'p',
+            'n1',
+            'vscode-tunneling-',
+          ),
+        ),
+        /^\\\\\.\\pipe\\vscode-tunneling-[0-9a-f]{16}$/.test(
+          endpointPath(
+            'win32',
+            '/run',
+            'tunnels',
+            'p',
+            'n1',
+            'vscode-tunneling-',
+          ),
+        ),
+      ],
+      [true, true],
+    );
+  });
+
+  it('takes a prefix of lower-case letters, digits and dashes that ends in a dash, and nothing else', () => {
+    deepStrictEqual(
+      [
+        'vscode-tunneling-',
+        'rh-',
+        'a1-',
+        'Upper-',
+        'no-dash',
+        'a/b-',
+        '-lead-',
+        '',
+      ].map(isEndpointPrefix),
+      [true, true, true, false, false, false, false, false],
+    );
+  });
+
   it('gives each nonce its own endpoint', () => {
     strictEqual(
       endpointPath('linux', '/run', 'ssh', 'host', 'n1') ===
@@ -72,15 +120,23 @@ describe('endpoint path', () => {
 });
 
 describe('client messages', () => {
-  it('reads a hello, a request and a stop', () => {
+  it('reads a hello with the replies it names, a request and a stop', () => {
     deepStrictEqual(
       [
         readClientMessage({type: 'hello', nonce: 'n'}),
+        readClientMessage({
+          type: 'hello',
+          nonce: 'n',
+          understands: ['ending', 7],
+        }),
+        readClientMessage({type: 'hello', nonce: 'n', understands: 'ending'}),
         readClientMessage({type: 'request', requestId: 1, body: [1]}),
         readClientMessage({type: 'stop'}),
       ],
       [
-        {type: 'hello', nonce: 'n'},
+        {type: 'hello', nonce: 'n', understands: []},
+        {type: 'hello', nonce: 'n', understands: ['ending']},
+        {type: 'hello', nonce: 'n', understands: []},
         {type: 'request', requestId: 1, body: [1]},
         {type: 'stop'},
       ],

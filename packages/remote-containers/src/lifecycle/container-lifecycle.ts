@@ -60,6 +60,8 @@ export interface ContainerRequest {
   configFile: string;
   /** The labels that find and name the container instead of the folder's, for a clone in a volume. */
   idLabels?: readonly string[];
+  /** The labels an earlier release found the same container by, tried when none carries `idLabels`. */
+  formerIdLabels?: readonly string[];
   dockerPath: string;
   logLevel: 'info' | 'debug' | 'trace';
   /** Set when the window asked for a rebuild: the existing container is replaced, whatever its state. */
@@ -86,6 +88,8 @@ export interface ContainerRequest {
   composeIdentified?: (membership: ComposeMembership) => void;
   /** Takes, once, the retry the failure dialog left for the paused container `containerId`; whether there was one. */
   pausedRetry: (containerId: string) => Promise<boolean>;
+  /** The default of the account's id update when the configuration names none; absent leaves the CLI's own. */
+  updateRemoteUserUidDefault?: 'off';
 }
 
 /** How the preparation ended. */
@@ -99,6 +103,10 @@ export type ContainerOutcome =
       created: boolean;
       /** The Dockerfile the primary service of a Compose project builds from, absolute; none otherwise. */
       serviceDockerfile?: string;
+      /** What `up` read of the configuration, as `read-configuration` gives it; none for an outcome that did not come from `up`. */
+      configuration?: Record<string, unknown>;
+      /** What `up` read of the configuration merged with the container's metadata; none as for `configuration`. */
+      mergedConfiguration?: Record<string, unknown>;
     }
   | {kind: 'unusable'; containerId: string; status: string}
   | {kind: 'reservedMount'; property: string; target: string}
@@ -151,6 +159,7 @@ export interface ContainerLifecycle {
     containerId: string,
     target: CliTarget,
     onCliEvent: (event: CliEvent) => void,
+    postStartStage: boolean,
   ): void;
   /**
    * Runs the blocking lifecycle commands of the container `prepare` made ready, up to the one `waitFor` names, with
@@ -186,6 +195,27 @@ type Discovery =
 /** Whether a signal has aborted; read again after each wait, since it can change while one waits. */
 function isAborted(signal: AbortSignal): boolean {
   return signal.aborted;
+}
+
+/**
+ * Whether the merged configuration has a post-start or post-attach command, so the second `run-user-commands` runs;
+ * `undefined` was not read, so it is kept.
+ */
+export function hasPostStartStage(
+  merged: Record<string, unknown> | undefined,
+): boolean {
+  if (merged === undefined) {
+    return true;
+  }
+  return (
+    nonEmptyCommands(merged.postStartCommands) ||
+    nonEmptyCommands(merged.postAttachCommands)
+  );
+}
+
+/** Whether `value` is a non-empty array, the merged form that collects every source's non-empty commands. */
+function nonEmptyCommands(value: unknown): boolean {
+  return Array.isArray(value) && value.length > 0;
 }
 
 /** One `docker` run, reduced to its output or to the line that says why it failed. */
@@ -306,6 +336,8 @@ interface ReadyContainer {
   target: CliTarget;
   containerId: string;
   onCliEvent: (event: CliEvent) => void;
+  /** Whether the configuration has a post-start or post-attach command, so the second `run-user-commands` runs. */
+  postStartStage: boolean;
 }
 
 /** The lifecycle over an engine and the CLI. */
@@ -494,7 +526,14 @@ export function containerLifecycleOf(dependencies: {
       let last = first;
       if (first.kind === 'done' && !own.signal.aborted) {
         await personalize();
-        last = await runCommands(on, {remoteEnvironment}, own.signal);
+        if (on.postStartStage) {
+          last = await runCommands(on, {remoteEnvironment}, own.signal);
+        } else {
+          logger.info(
+            'the post-start commands were skipped: the configuration sets neither postStartCommand nor postAttachCommand',
+          );
+          last = {kind: 'done'};
+        }
       }
       backgroundStage?.ended();
       if (background === own && !own.signal.aborted) {
@@ -514,9 +553,15 @@ export function containerLifecycleOf(dependencies: {
         composeDiscoveryArguments(resolution.projectName, resolution.service),
       ];
     }
-    return request.idLabels === undefined
-      ? folderQueries(request.folder)
-      : [labelsDiscoveryArguments(request.idLabels)];
+    if (request.idLabels === undefined) {
+      return folderQueries(request.folder);
+    }
+    return [
+      labelsDiscoveryArguments(request.idLabels),
+      ...(request.formerIdLabels === undefined
+        ? []
+        : [labelsDiscoveryArguments(request.formerIdLabels)]),
+    ];
   }
 
   /** The choice among the containers found: by the Compose labels for a Compose project, else by the folder's. */
@@ -530,7 +575,7 @@ export function containerLifecycleOf(dependencies: {
     }
     return request.idLabels === undefined
       ? decide(request.folder, request.configFile, containers)
-      : decideByLabels(request.idLabels, containers);
+      : decideByLabels(request.idLabels, containers, request.formerIdLabels);
   }
 
   /** The container the engine holds for the folder after a failed `up`, found again: one the connect kept, or made. */
@@ -784,6 +829,9 @@ export function containerLifecycleOf(dependencies: {
           ],
       logLevel: request.logLevel,
       ...(userDataFolder === undefined ? {} : {userDataFolder}),
+      ...(request.updateRemoteUserUidDefault === undefined
+        ? {}
+        : {updateRemoteUserUidDefault: request.updateRemoteUserUidDefault}),
       ...(composeResolution.kind === 'ready'
         ? {environment: {COMPOSE_PROJECT_NAME: composeResolution.projectName}}
         : {}),
@@ -929,7 +977,12 @@ export function containerLifecycleOf(dependencies: {
       );
     }
     const mounted = await volumeMounted(upResult.containerId, cancellation);
-    ready = {target, containerId: upResult.containerId, onCliEvent: relayEvent};
+    ready = {
+      target,
+      containerId: upResult.containerId,
+      onCliEvent: relayEvent,
+      postStartStage: hasPostStartStage(upResult.mergedConfiguration),
+    };
     onStep('containerReady');
     return {
       kind: 'ready',
@@ -944,13 +997,19 @@ export function containerLifecycleOf(dependencies: {
       composeResolution.serviceDockerfile !== undefined
         ? {serviceDockerfile: composeResolution.serviceDockerfile}
         : {}),
+      ...(upResult.configuration === undefined
+        ? {}
+        : {configuration: upResult.configuration}),
+      ...(upResult.mergedConfiguration === undefined
+        ? {}
+        : {mergedConfiguration: upResult.mergedConfiguration}),
     };
   }
 
   return {
     prepare,
-    adopt: (containerId, target, onCliEvent) => {
-      ready = {target, containerId, onCliEvent};
+    adopt: (containerId, target, onCliEvent, postStartStage) => {
+      ready = {target, containerId, onCliEvent, postStartStage};
     },
     runBlocking,
     startBackground,

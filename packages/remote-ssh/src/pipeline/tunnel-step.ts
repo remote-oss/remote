@@ -16,7 +16,7 @@ import {
   type TunnelSettings,
   type WaitLimits,
 } from 'lib-forwarding';
-import type {HostChannel} from 'lib-host';
+import {type HostChannel, linesOfScript} from 'lib-host';
 import type {Logger} from 'lib-log';
 import type {StartedServer} from 'lib-server';
 import {
@@ -34,12 +34,13 @@ import {
   PromptReader,
   type ConnectWaitSettings,
   type TunnelSession,
+  type TerminalEnd,
   type TerminalLogin,
 } from 'lib-ssh';
 import {isAborted, portOf} from './connect.ts';
 import {clientRefusal, ofClassification} from './failure.ts';
 import {busyRangeReason, type PortChoice} from './port-choice.ts';
-import {logSshLines} from './ssh-log.ts';
+import {logSshLines, withoutAnswer} from './ssh-log.ts';
 import type {
   ConnectInput,
   ConnectionLease,
@@ -62,8 +63,8 @@ export interface TunnelStepDependencies {
   limits: WaitLimits;
   /** The dialer through the connection's SOCKS relay on `socksPort`; the extension gives lib-forwarding's `socksDialer`. */
   dialerFor(socksPort: number): Dialer;
-  /** The window's port on this machine's loopback, or why none is free. */
-  chooseLocalPort(): Promise<PortChoice>;
+  /** The window's port on this machine's loopback, never one of `skipped`, or why none is free. */
+  chooseLocalPort(skipped?: ReadonlySet<number>): Promise<PortChoice>;
   /** The window's environment for the connection that is being set up. */
   environment(): WindowEnvironment;
   /** The login terminals of the editor. */
@@ -79,8 +80,6 @@ export interface TunnelStepDependencies {
     login: TerminalLogin,
     input: ConnectInput,
   ): {onQuestion(text: string): void; dispose(): void};
-  /** Tells the user, once for the window, that the host refuses the forwarding the SOCKS relay needs. */
-  forwardRefused(): void;
   /** Whether ssh has warned, in this connect, that it disabled port forwarding itself after a changed host key. */
   warnedForwardingDisabled(): boolean;
   /** Whether ssh has reported, in this connect, that the host's sshd prohibited a forward. */
@@ -168,6 +167,32 @@ function notOpenedFor(
         failure: {kind: 'unknown', reason: busyRangeReason(chosen.busyRange)},
       }
     : NOT_OPENED;
+}
+
+/** What the log says of a tunnel terminal that ended before its forwards were ready: how it ended, and whether it printed. */
+function endedDetail(end: TerminalEnd): string {
+  let ending = 'ended without an exit code';
+  if (end.code !== undefined) {
+    ending = `exit code ${String(end.code)}`;
+  } else if (end.reason !== 'process' && end.reason !== 'unknown') {
+    ending = 'ended by the window';
+  }
+  const output = end.hadOutput ? '' : ', no output';
+  return `the tunnel ssh ended before its forwards were ready: ${ending}${output}`;
+}
+
+/** What the log says of a window tunnel that did not open and had told the log nothing of why. */
+function relayNotOpenedDetail(
+  outcome: Exclude<
+    Awaited<ReturnType<typeof openRelayTunnel>>,
+    {kind: 'open'} | {kind: 'relayRefused'}
+  >,
+): string {
+  if (outcome.kind === 'listenFailed') {
+    const code = outcome.code === undefined ? '' : ` (${outcome.code})`;
+    return `the window tunnel did not open: its local port could not be listened on: ${outcome.detail}${code}`;
+  }
+  return 'the window tunnel did not open: no probe of its port worked before the bound';
 }
 
 /** What the step gives when it opens a tunnel. */
@@ -281,7 +306,7 @@ async function openTerminalTunnel(
   });
   // The tunnel's terminal holds nothing but ssh, so all of its lines are ssh's own.
   const sshOutput = new LineSplitter(line => {
-    logSshLines(dependencies.logger, [line], undefined);
+    logSshLines(dependencies.logger, [withoutAnswer(line)], undefined);
     const refusal = clientRefusal(line);
     if (refusal !== undefined) {
       refuse?.(refusal);
@@ -351,7 +376,10 @@ async function openTerminalTunnel(
         };
   }
   if (gate.kind === 'ended') {
-    return NOT_OPENED;
+    return {
+      kind: 'failed',
+      failure: {kind: 'unknown', logDetail: endedDetail(gate.end)},
+    };
   }
   onWaiting();
   const opening = openForwardedTunnel({
@@ -418,39 +446,54 @@ async function openTerminalTunnel(
 }
 
 /**
- * The script that tells whether the server's port is in the listening state on the host, from the kernel's own tables:
- * it prints one line, with a marker that no `ssh` output carries.
+ * The script that tells whether the server's port is in the listening state on one of the addresses `ipv4Addresses` or `ipv6Addresses` name
+ * (extended regular expressions over the addresses as the kernel's tables write them: a word each, the bytes of an IPv4
+ * address reversed), from `/proc/net/tcp` and `/proc/net/tcp6`. It prints one line, with a marker that no `ssh` output
+ * carries.
  */
-const LISTEN_SCRIPT = [
-  'hex=$(printf "%04X" "$SERVER_PORT")',
-  'if grep -qiE "^ *[0-9]+: [0-9A-F]+:$hex [0-9A-F]+:[0-9A-F]+ 0A " /proc/net/tcp /proc/net/tcp6 2>/dev/null; then',
-  '  echo remote-oss-listening=yes',
-  'else',
-  '  echo remote-oss-listening=no',
-  'fi',
-  '',
-].join('\n');
+function listenScriptOf(ipv4Addresses: string, ipv6Addresses: string): string {
+  return [
+    'hex=$(printf "%04X" "$SERVER_PORT")',
+    'listening="^ *[0-9]+: (%s):$hex [0-9A-F]+:[0-9A-F]+ 0A "',
+    `if grep -qiE "$(printf "$listening" "${ipv4Addresses}")" /proc/net/tcp 2>/dev/null ||`,
+    `   grep -qiE "$(printf "$listening" "${ipv6Addresses}")" /proc/net/tcp6 2>/dev/null; then`,
+    '  echo remote-oss-listening=yes',
+    'else',
+    '  echo remote-oss-listening=no',
+    'fi',
+    '',
+  ].join('\n');
+}
+
+/** Whether the server is up on the host at all: its port listens on any address, which is what a refused forward needs to be told from a gone server. */
+export const LISTEN_ANYWHERE_SCRIPT = listenScriptOf('[0-9A-F]+', '[0-9A-F]+');
+
+/**
+ * Whether the server listens on an address that `127.0.0.1:<port>` reaches: the IPv4 loopback and the IPv4 wildcard in
+ * `tcp`, and in `tcp6` the wildcard and the IPv4-mapped loopback (a dual-stack listener takes IPv4 connections). A
+ * server that listens on another address only, the one `remote.SSH.bindHost` names, is not one the second ssh's forward
+ * reaches: its connections close because of that address, not because the host forbids forwarding.
+ */
+export const LISTEN_REACHABLE_SCRIPT = listenScriptOf(
+  '0100007F|00000000',
+  '00000000000000000000000000000000|0000000000000000FFFF00000100007F',
+);
 
 /** Whether the host says that `port` listens; undefined when the check could not be run. */
 async function serverListens(
   channel: HostChannel,
   port: number,
   cancellation: AbortSignal,
+  script: string,
 ): Promise<boolean | undefined> {
-  const lines: string[] = [];
-  const outcome = await channel.runScript(
-    {
-      script: LISTEN_SCRIPT,
-      interpreter: 'posixShell',
-      environment: {SERVER_PORT: String(port)},
-      input: {kind: 'text', text: ''},
-      cancellation,
-    },
-    line => {
-      lines.push(line);
-    },
-  );
-  if (outcome.kind === 'failed' || outcome.status !== 0) {
+  const lines = await linesOfScript(channel, {
+    script,
+    interpreter: 'posixShell',
+    environment: {SERVER_PORT: String(port)},
+    input: {kind: 'text', text: ''},
+    cancellation,
+  });
+  if (lines === undefined) {
     return undefined;
   }
   const answer = lines.find(line => line.startsWith('remote-oss-listening='));
@@ -482,6 +525,7 @@ async function secondSshRefusal(
     lease.channel,
     portOf(server),
     AbortSignal.any([cancellation, bound.signal]),
+    LISTEN_REACHABLE_SCRIPT,
   ).catch(() => undefined);
   timer();
   dependencies.logger.info(
@@ -509,6 +553,9 @@ function refusalLine(
     : "the relay cannot be reached and the connection's ssh has ended: not a refused forward";
 }
 
+/** How many times a window port taken before its listen is chosen again, within the range, before the connect fails. */
+const LISTEN_RETRIES = 20;
+
 /** The failure of a connect that was cancelled while the tunnel was being opened. */
 const CANCELLED: TunnelResult = {kind: 'failed', failure: {kind: 'cancelled'}};
 
@@ -533,12 +580,12 @@ export function openTunnelStep(
     if (path !== 'socks') {
       return openTerminalTunnel(dependencies, path, given);
     }
-    const chosen = await dependencies.chooseLocalPort();
+    const skipped = new Set<number>();
+    let chosen = await dependencies.chooseLocalPort(skipped);
     if (!('port' in chosen)) {
       return notOpenedFor(chosen);
     }
     onSettingUp?.();
-    const localPort = chosen.port;
     const dialer = dependencies.dialerFor(lease.socksPort);
     let connectionLost = false;
     const stopNotices = lease.onNotice(notice => {
@@ -546,34 +593,63 @@ export function openTunnelStep(
         connectionLost = true;
       }
     });
-    const outcome = await openRelayTunnel({
-      dialer,
-      local: dependencies.local,
-      scheduler: dependencies.scheduler,
-      target: {kind: 'port', port: portOf(server)},
-      localPort,
-      limits: dependencies.limits,
-      onLine: line => {
-        dependencies.logger.info(line);
-      },
-      onWaiting,
-      // One check at the end of the run of closed probes: when its fact does not hold, the probing goes on to the bound.
-      confirmRefusal: async cause => {
-        const fact =
-          cause === 'closedBeforeReply'
-            ? await serverListens(lease.channel, portOf(server), cancellation)
-            : !connectionLost;
-        dependencies.logger.info(refusalLine(cause, fact, portOf(server)));
-        return fact === true;
-      },
-    });
+    function openOn(localPort: number) {
+      return openRelayTunnel({
+        dialer,
+        local: dependencies.local,
+        scheduler: dependencies.scheduler,
+        target: {kind: 'port', port: portOf(server)},
+        localPort,
+        limits: dependencies.limits,
+        onLine: line => {
+          dependencies.logger.info(line);
+        },
+        onWaiting,
+        // One check at the end of the run of closed probes: when its fact does not hold, the probing goes on to the bound.
+        confirmRefusal: async cause => {
+          const fact =
+            cause === 'closedBeforeReply'
+              ? await serverListens(
+                  lease.channel,
+                  portOf(server),
+                  cancellation,
+                  LISTEN_ANYWHERE_SCRIPT,
+                )
+              : !connectionLost;
+          dependencies.logger.info(refusalLine(cause, fact, portOf(server)));
+          return fact === true;
+        },
+      });
+    }
+    let outcome = await openOn(chosen.port);
+    // Another window can take the chosen port between its search and this listen, as both search by connecting.
+    for (
+      let retries = 0;
+      outcome.kind === 'listenFailed' &&
+      outcome.code === 'EADDRINUSE' &&
+      retries < LISTEN_RETRIES;
+      retries++
+    ) {
+      skipped.add(chosen.port);
+      dependencies.logger.info(
+        `the window port ${String(chosen.port)} was taken before its listen (EADDRINUSE): choosing another`,
+      );
+      chosen = await dependencies.chooseLocalPort(skipped);
+      if (!('port' in chosen)) {
+        stopNotices();
+        return notOpenedFor(chosen);
+      }
+      outcome = await openOn(chosen.port);
+    }
     stopNotices();
     if (outcome.kind === 'relayRefused') {
-      dependencies.forwardRefused();
       return {kind: 'failed', failure: refusedFailure(dependencies)};
     }
     if (outcome.kind !== 'open') {
-      return NOT_OPENED;
+      return {
+        kind: 'failed',
+        failure: {kind: 'unknown', logDetail: relayNotOpenedDetail(outcome)},
+      };
     }
     const {extensionHostEnv, environmentTunnels} = dependencies.environment();
     let closeRan = false;

@@ -16,7 +16,7 @@ import {
   volumeLeft,
 } from '../connect/failures.ts';
 import type {ContainerOutcome} from '../lifecycle/container-lifecycle.ts';
-import {volumeIdLabels} from '../lifecycle/labels.ts';
+import {formerVolumeIdLabels, volumeIdLabels} from '../lifecycle/labels.ts';
 import {
   type BootstrapSettings,
   bootstrapRemoveArguments,
@@ -33,10 +33,14 @@ import {uniqueVolumeName} from './volume-name.ts';
 
 /** What `up` in the bootstrap is asked for. */
 export interface VolumeContainerRequest {
+  /** The volume the dev container mounts, which names the connection to the shutdown helper. */
+  volumeName: string;
   /** The folder in the volume, as the bootstrap and the dev container see it. */
   folder: string;
   configFile: string;
   idLabels: readonly string[];
+  /** The labels Dev Containers 0.1.0 found the same container by; none for a container that never had them. */
+  formerIdLabels?: readonly string[];
   workspace: VolumeWorkspace;
 }
 
@@ -48,6 +52,8 @@ export interface VolumeResolvePorts extends EngineStepPorts {
   buildContext(): Promise<BuildContext>;
   /** Whether our record says the source of `payload` was typed. */
   typed(payload: string): boolean;
+  /** The text of the editor's file URI of the POSIX path `posixPath`. */
+  fileUriText(posixPath: string): string;
   clearTyped(payload: string): Promise<void>;
   /** Told when the volume and the clone begin. */
   onCloning(): void;
@@ -190,15 +196,18 @@ export async function resolveVolume(
     return {kind: 'failed', failure: configuration};
   }
   const configFile = `${folder}/${configuration}`;
+  const identity = {
+    repositoryPath: source.repositoryPath,
+    volumeName,
+    folder: target.folder,
+    configFile,
+  };
   const request: VolumeContainerRequest = {
+    volumeName,
     folder,
     configFile,
-    idLabels: volumeIdLabels({
-      repositoryPath: source.repositoryPath,
-      volumeName,
-      folder: target.folder,
-      configFile,
-    }),
+    idLabels: volumeIdLabels(identity, ports.fileUriText(configFile)),
+    formerIdLabels: formerVolumeIdLabels(identity),
     workspace: {
       workspaceMount: `type=volume,${mountFieldOf('source', volumeName)},target=${VOLUME_ROOT}`,
       workspaceFolder: folder,

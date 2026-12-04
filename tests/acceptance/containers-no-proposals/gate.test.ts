@@ -23,6 +23,7 @@ import {
   remoteExplorerSections,
   viewRows,
   windowTitle,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
 
 /** The window the rows open: a `dev-container` authority whose payload is the hex of `{}`, which only activates the package. */
@@ -40,6 +41,28 @@ function proposalWarnings(): string[] {
     .filter(
       line => line.includes('contribViewsRemote') && line.includes('remote'),
     );
+}
+
+/**
+ * What the run editor's logs hold when the proposal warning is not found, for the failure to say what looked: the
+ * renderer logs found, and their lines about `contribViewsRemote` or a proposal, so that a platform whose warning has
+ * another file or another wording shows it (card #3611).
+ */
+function proposalLogsDescribed(): string[] {
+  const logs = editorLogsFolder();
+  const found = readdirSync(logs, {recursive: true, encoding: 'utf8'}).filter(
+    file => file.endsWith('renderer.log'),
+  );
+  return [
+    `${String(found.length)} renderer.log files under ${logs}`,
+    ...found.flatMap(file =>
+      readFileSync(path.join(logs, file), 'utf8')
+        .split('\n')
+        .filter(line => /contribViewsRemote|proposal/i.test(line))
+        .slice(0, 10)
+        .map(line => `${file}: ${line.slice(0, 240)}`),
+    ),
+  ];
 }
 
 /** The package's own file `name`, parsed. */
@@ -60,9 +83,12 @@ function packageFile(name: string): unknown {
   );
 }
 
+/** The commands that are contributed and registered only once the Dev Containers view has loaded, which needs the proposed API. */
+const DEFERRED = ['remote-containers.openInformationAboutMountPerformance'];
+
 /**
- * The commands Dev Containers registers: the ones it contributes, which stay registered without the proposed API
- * (brief ruling 9), and the runtime commands it registers without contributing.
+ * The commands Dev Containers registers at activation: the ones it contributes except the deferred ones, which stay
+ * registered without the proposed API (brief ruling 9), and the runtime commands it registers without contributing.
  */
 const REGISTERED = [
   ...(
@@ -71,7 +97,9 @@ const REGISTERED = [
         contributes?: {commands?: Array<{command: string}>};
       }
     ).contributes?.commands ?? []
-  ).map(entry => entry.command),
+  )
+    .map(entry => entry.command)
+    .filter(command => !DEFERRED.includes(command)),
   ...(
     packageFile('identifiers.json') as {runtimeCommands: Array<{id: string}>}
   ).runtimeCommands.map(entry => entry.id),
@@ -170,7 +198,7 @@ describe('Dev Containers without its proposed API (card containers-09, gate row 
         errors: (await notificationCentre(WINDOW)).filter(text =>
           text.includes('No view is registered'),
         ),
-        warned: proposalWarnings().length > 0,
+        warned: proposalWarnings().length > 0 || proposalLogsDescribed(),
       },
       {view: undefined, sections: [], options: [], errors: [], warned: true},
     );
@@ -217,7 +245,8 @@ describe('Dev Containers without its proposed API (card containers-09, gate row 
     const folder = devContainerFolder('c36-no-proposals');
     const name = await openFolderWindow(folder);
     const activated = activations(name);
-    const title = await windowTitle(name);
+    // Windows adds its [Administrator] mark to a title a moment after the window opens (#3611).
+    const title = withoutAdministratorMark(await windowTitle(name));
     await inWindow(name, 'remote-containers.reopenInContainer');
     await new Promise(resolve => setTimeout(resolve, 10_000));
     const notices = await notificationCentre(name);
@@ -225,7 +254,7 @@ describe('Dev Containers without its proposed API (card containers-09, gate row 
       {
         activated: activations(name) - activated,
         remoteName: (await windowState(name)).remoteName,
-        title: await windowTitle(name),
+        title: withoutAdministratorMark(await windowTitle(name)),
         resolveErrors: notices.filter(text =>
           text.startsWith('No remote extension installed to resolve'),
         ),

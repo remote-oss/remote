@@ -1,7 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
-import {execFile} from 'node:child_process';
 import {connect, createServer, type AddressInfo, type Server} from 'node:net';
-import {promisify} from 'node:util';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
 import {
   closeWindow,
@@ -11,9 +9,10 @@ import {
   reopenStarted,
   waitFor,
 } from '../windows/harness.ts';
+import {hostListeningAddresses} from '../windows/host-listeners.ts';
 import {
   dialogOf,
-  notificationCentre,
+  noticesOnceSettled,
   problemsOf,
   statusItem,
   waitForDialog,
@@ -24,8 +23,6 @@ import {
   logSince,
   serverPortsOf,
 } from './resolve-support.ts';
-
-const execFileAsync = promisify(execFile);
 
 /** The log line of the host relay: the host port it listens on and the container port it forwards to. */
 const FORWARDING = /^forwarding local port (\d+) to container port (\d+)$/;
@@ -69,10 +66,10 @@ async function connectedWith(
   return {...connected, lines: logSince(mark)};
 }
 
-/** Whether the host listens on 127.0.0.1:`port`, by `ss -ltn`. */
+/** Whether the host listens on 127.0.0.1:`port`, by the platform's own listing. */
 async function hostListens(port: number): Promise<boolean> {
-  const {stdout} = await execFileAsync('ss', ['-ltn']);
-  return stdout.includes(`127.0.0.1:${String(port)} `);
+  const addresses = await hostListeningAddresses();
+  return addresses.includes(`127.0.0.1:${String(port)}`);
 }
 
 /** The ports the container publishes on the host, as Docker holds them. */
@@ -143,7 +140,7 @@ describe('the server listens on the configuration’s devPort (card containers-1
           hostListens: await hostListens(port),
           published: await publishedPorts(containerId),
           dialog: await dialogOf(name),
-          notices: await notificationCentre(name),
+          notices: await noticesOnceSettled(name),
           problems: messages.sort(),
         },
         {
@@ -177,6 +174,7 @@ describe('the server listens on the configuration’s devPort (card containers-1
           await docker('exec', containerId, 'sh', '-c', 'netstat -ltn')
         ).includes(`127.0.0.1:${String(port)} `);
       }
+      const secondForwards = forwardsOf(second.lines);
       deepStrictEqual(
         {
           listening: [serverPortsOf(first.lines), serverPortsOf(second.lines)],
@@ -186,13 +184,13 @@ describe('the server listens on the configuration’s devPort (card containers-1
             await inside(second.containerId),
           ],
           firstForward: forwardsOf(first.lines),
-          secondForwardsOther: forwardsOf(second.lines).every(
-            ([host]) => host !== port,
-          ),
+          secondForwardsOther:
+            secondForwards.length > 0 &&
+            secondForwards.every(([host]) => host !== port),
           dialogs: [await dialogOf(first.name), await dialogOf(second.name)],
           notices: [
-            await notificationCentre(first.name),
-            await notificationCentre(second.name),
+            await noticesOnceSettled(first.name),
+            await noticesOnceSettled(second.name),
           ],
         },
         {

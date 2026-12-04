@@ -64,6 +64,8 @@ export interface PreflightDependencies {
   engineFor(file: string): EngineHost;
   /** `dev.containers.dockerPath` as the editor reports it now. */
   dockerPath(): unknown;
+  /** The platform the Docker program runs on, which reads a relative value that has no folder to resolve against. */
+  platform: string;
   dialogs: EngineDialogPort;
   translate: Translate;
   /** Calls `callback` after `milliseconds`; the result stops the wait. */
@@ -226,7 +228,11 @@ export async function firstCheck(
   base: string | undefined,
   cancellation: AbortSignal,
 ): Promise<FirstCheckResult> {
-  const executable = executableOf(dependencies.dockerPath(), base);
+  const executable = executableOf(
+    dependencies.dockerPath(),
+    base,
+    dependencies.platform,
+  );
   const endpoint = await dependencies.endpoint?.(base, cancellation);
   const dashHost = dashHostOf(endpoint);
   if (dashHost !== undefined) {
@@ -283,7 +289,11 @@ export async function secondCheck(
   base: string | undefined,
   cancellation: AbortSignal,
 ): Promise<SecondCheckOutcome> {
-  const executable = executableOf(dependencies.dockerPath(), base);
+  const executable = executableOf(
+    dependencies.dockerPath(),
+    base,
+    dependencies.platform,
+  );
   if (executable.kind === 'notFound') {
     return secondCheckOutcomeOf(executable, {kind: 'failed', detail: ''});
   }
@@ -307,7 +317,11 @@ async function resultOf(
   argv: readonly string[],
   cancellation: AbortSignal,
 ): Promise<QueryResult | undefined> {
-  const executable = executableOf(dependencies.dockerPath(), base);
+  const executable = executableOf(
+    dependencies.dockerPath(),
+    base,
+    dependencies.platform,
+  );
   return executable.kind === 'spawn'
     ? query(dependencies, executable, argv, cancellation)
     : undefined;
@@ -339,6 +353,30 @@ export async function daemonFigures(
     cancellation,
   );
   return text === undefined ? undefined : daemonFiguresOf(text);
+}
+
+/**
+ * Why `image` is not in the engine's local store: the first line of the failing inspect's message. None when the image
+ * is local, or when the engine could not be asked or did not answer in time. The name goes after `--`, so one that
+ * starts with a dash is a name and not an option; it is the configuration's own text, with no `${...}` substituted.
+ */
+export async function imageMissingReason(
+  dependencies: PreflightDependencies,
+  base: string | undefined,
+  image: string,
+  cancellation: AbortSignal,
+): Promise<string | undefined> {
+  const result = await resultOf(
+    dependencies,
+    base,
+    ['image', 'inspect', '--format', '{{.Id}}', '--', image],
+    cancellation,
+  );
+  if (result?.kind !== 'ran' || result.timedOut || result.status === 0) {
+    return undefined;
+  }
+  const [first = ''] = result.stderr.trim().split('\n');
+  return first === '' ? `exit status ${String(result.status)}` : first;
 }
 
 /**
@@ -400,7 +438,11 @@ export async function contextState(
   base: string | undefined,
   cancellation: AbortSignal,
 ): Promise<ContextState> {
-  const executable = executableOf(dependencies.dockerPath(), base);
+  const executable = executableOf(
+    dependencies.dockerPath(),
+    base,
+    dependencies.platform,
+  );
   if (executable.kind === 'spawn') {
     const result = await query(
       dependencies,
@@ -484,7 +526,11 @@ export function composeRoute(
   base: string | undefined,
   cancellation: AbortSignal,
 ): Promise<ComposeRoute> {
-  const docker = executableOf(dependencies.dockerPath(), base);
+  const docker = executableOf(
+    dependencies.dockerPath(),
+    base,
+    dependencies.platform,
+  );
   return composeRouteOf(
     {
       docker:
@@ -494,6 +540,7 @@ export function composeRoute(
       engineFor: file => dependencies.engineFor(file),
       composePath: () => dependencies.composePath(),
       base,
+      platform: dependencies.platform,
       logger: dependencies.logger,
     },
     cancellation,

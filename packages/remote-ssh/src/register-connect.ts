@@ -5,6 +5,7 @@
  * hangs on it are held back. Nothing here imports the editor.
  */
 
+import {hostAlias} from 'lib-server';
 import {
   enablePortsViewWhenConnected,
   type LabelFormatterHost,
@@ -32,17 +33,15 @@ import {
 } from './connect/connect-commands.ts';
 import {windowlessLine} from './connect/windowless.ts';
 import {commands, runtimeCommands} from './identifiers.generated.ts';
-import {hostAlias, sshTargetOf} from './pipeline/host-settings.ts';
+import {sshTargetOf} from './pipeline/host-settings.ts';
 import {maintenanceHandlers} from './maintenance/maintenance-commands.ts';
 import type {NoticePort} from './surfaces/notice.ts';
 import {registerWindowLabel} from './surfaces/label-formatter.ts';
 import type {Translate} from './surfaces/strings.ts';
 import {openWebUiHandler} from './surfaces/web-ui-command.ts';
 import type {Logger} from 'lib-log';
-import {
-  clearHintsHandler,
-  type HintStoreState,
-} from './diagnostics/clear-hints-command.ts';
+import {clearHintsHandler} from './diagnostics/clear-hints-command.ts';
+import type {HintEvents} from './diagnostics/hint-store.ts';
 
 /** What the connect's registration needs of the editor. */
 export interface ConnectRegistrationHost {
@@ -56,8 +55,8 @@ export interface ConnectRegistrationHost {
   /** Opens an address outside the editor. */
   openExternal(address: string): PromiseLike<boolean>;
   translate: Translate;
-  /** The extension's global state, where the hint store's key lives. */
-  globalState: HintStoreState;
+  /** The window's hint events, which the clear command writes its clear to. */
+  hintEvents: HintEvents;
   /** The window's log the clear command writes to. */
   logger: Logger;
   /** The non-modal notices the maintenance commands show. */
@@ -131,7 +130,7 @@ export async function registerConnect(
   const label =
     resolver === undefined
       ? undefined
-      : registerWindowLabel(resolver, host.labels, host.translate);
+      : registerWindowLabel(assembly.connector, host.labels, host.translate);
   if (resolver !== undefined) {
     enablePortsViewWhenConnected(resolver, host.portsView, host.logger);
   }
@@ -166,9 +165,9 @@ export async function registerConnect(
     },
     {
       ...(resolversGranted
-        ? connectCommandHandlers(host.connectEditor, connection)
+        ? connectCommandHandlers(host.connectEditor, connection, host.logger)
         : windowlessHandlers(
-            connectCommandHandlers(host.connectEditor, connection),
+            connectCommandHandlers(host.connectEditor, connection, host.logger),
             host.logger,
           )),
       addNewSshHost: addNewSshHostHandler({
@@ -201,13 +200,18 @@ export async function registerConnect(
           resolver === undefined ? 'none' : assembly.connector.serverPort(),
         openExternal: address => host.openExternal(address),
       }),
-      clearAllSessionHints: clearHintsHandler(host.globalState, host.logger),
+      clearAllSessionHints: clearHintsHandler(
+        host.hintEvents,
+        () => new Date(),
+        host.logger,
+      ),
     },
   );
   const details = host.commands.registerCommand(
     runtimeCommands.showDetails,
     () => {
-      if (resolver !== undefined) {
+      // The command reveals the details of a connect; with none in progress, as in a connected window, nothing.
+      if (resolver !== undefined && assembly.connector.connecting()) {
         assembly.connector.revealDetails();
       }
     },
@@ -215,8 +219,10 @@ export async function registerConnect(
   return {
     registration: registration.kind,
     currentAlias: () => {
-      const target = resolver?.currentConnection()?.decodedTarget.target;
-      return target !== undefined && 'kind' in target ? hostAlias(target) : '';
+      const decoded = resolver?.currentConnection()?.decodedTarget;
+      return decoded !== undefined && 'kind' in decoded.target
+        ? hostAlias(decoded.target) || decoded.rawHostString
+        : '';
     },
     activeConnection: () => {
       const current = resolver?.currentConnection();

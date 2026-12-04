@@ -1,6 +1,7 @@
 import {
   closeWindow,
   connectedWithin,
+  connectionLog,
   inWindow,
   onHostAs,
   openWindow,
@@ -75,15 +76,28 @@ async function stopServer(user: string): Promise<void> {
   );
 }
 
-/** Opens window `window` on the alias of host user `user`, connects it, runs `body`, and closes the window. */
+/**
+ * Opens window `window` on the alias of host user `user`, on a folder in the home of `owner`, connects it, runs `body`,
+ * and closes the window. The owner is the account that logs in where another account may not enter its home.
+ */
 export async function withWindow<Result>(
   user: string,
   window: string,
   body: () => Promise<Result>,
+  owner = 'harness',
 ): Promise<Result> {
-  await openWindow(user, window);
+  const mark = connectionLog().length;
+  await openWindow(user, window, owner);
   try {
-    await connectedWithin(window, INSTALL_MILLISECONDS);
+    try {
+      await connectedWithin(window, INSTALL_MILLISECONDS, owner);
+    } catch (caught) {
+      // The connection log of the window says how far the connect got.
+      throw new Error(
+        `${caught instanceof Error ? caught.message : String(caught)}; the log since the window opened: ${JSON.stringify(connectionLog().slice(mark).slice(-40))}`,
+        {cause: caught},
+      );
+    }
     return await body();
   } finally {
     await closeWindow(window);
@@ -138,6 +152,19 @@ export async function newTerminalIs(
 export function surfaceLines(window: string, surface: string): string[] {
   return recordLines(surface, window).map(line => line.question);
 }
+
+/** The names of the variables of `environment` that start with `prefix`, sorted. */
+export function marked(
+  environment: Record<string, string>,
+  prefix: string,
+): string[] {
+  return Object.keys(environment)
+    .filter(key => key.startsWith(prefix))
+    .sort();
+}
+
+/** The buttons of the failure dialog, in the order the editor lists them. */
+export const FAILURE_BUTTONS = ['Close Remote', 'Retry', 'More Actions...'];
 
 /** The failure dialog and the pick lines of a window whose connect failed. */
 export interface FailedConnect {
@@ -207,4 +234,24 @@ export async function windowFace(
     indicator: read,
     toasts: (await connectSurface(window)).toasts,
   };
+}
+
+/** How long a new terminal's name is given to settle, in milliseconds: it is named after it opens. */
+const TERMINAL_NAME_MILLISECONDS = 15_000;
+
+/**
+ * The names of window `window`'s terminals once one of them is named exactly `shell`, or as they are when the wait for
+ * it ends: a new terminal is named after it opens, later on a slower machine, so a read right after it opens can miss it.
+ */
+export async function terminalsNamed(
+  window: string,
+  shell: string,
+): Promise<string[]> {
+  const deadline = Date.now() + TERMINAL_NAME_MILLISECONDS;
+  let names = await terminalNames(window);
+  while (!names.includes(shell) && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 500));
+    names = await terminalNames(window);
+  }
+  return names;
 }

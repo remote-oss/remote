@@ -96,9 +96,18 @@ async function withPortHeld<Result>(
   }
 }
 
+/** How long a window's failure dialog is waited for, beyond the time a row asks for. */
+const DIALOG_MILLISECONDS = 120_000;
+
+/** How long the window gets, once its failure dialog is recorded, to show it in the indicator. */
+const DIALOG_SETTLE_MILLISECONDS = 2000;
+
 /**
  * Opens window `name` on `alias` under `settings` and leaves it to fail: its dialog is held, so that the indicator is
- * read while it is open, until `milliseconds` have passed; then the dialog is dismissed and the window closed.
+ * read while it is open, until `milliseconds` have passed and the dialog has come; then the dialog is dismissed and the
+ * window closed. The first connect of a launch installs the server, which a loaded runner lengthens, so the wait does not
+ * end before the dialog is there. The lines are those of this window's life: a row that opens a window of one name
+ * again, as one that loops over settings does, would otherwise read the lines of the first.
  */
 async function failing(
   name: string,
@@ -120,15 +129,26 @@ async function failing(
     },
   ]);
   await openWindow(alias, name);
-  await new Promise(resolve => setTimeout(resolve, milliseconds));
+  await waitFor(
+    `a failure dialog of window ${name}`,
+    () => recordLines('failureDialog', name).some(line => line.time >= start),
+    DIALOG_MILLISECONDS,
+  ).catch(() => undefined);
+  // The indicator follows the dialog by a moment.
+  await new Promise(resolve => setTimeout(resolve, DIALOG_SETTLE_MILLISECONDS));
+  await new Promise(resolve =>
+    setTimeout(resolve, Math.max(start + milliseconds - Date.now(), 0)),
+  );
   const failed: Failed = {
-    lines: recordLines(undefined, name).map(line => ({
-      surface: line.surface,
-      question: line.question,
-      details: line.details,
-      buttons: line.buttons,
-      elapsed: line.time - start,
-    })),
+    lines: recordLines(undefined, name)
+      .filter(line => line.time >= start)
+      .map(line => ({
+        surface: line.surface,
+        question: line.question,
+        details: line.details,
+        buttons: line.buttons,
+        elapsed: line.time - start,
+      })),
     indicator: (await statusItem(name, 'status.host')).text,
     added: addedSince(before, listeners()),
     logins: await acceptedKeyLogins(since),
@@ -236,7 +256,7 @@ describe('the tunnel of a window that its host or its configuration refuses (car
     ]);
   });
 
-  it('F-2104 AC-20, AC-21, AC-22, AC-47 (ruling-1985-forwarding-fails): when the host refuses forwarding on the SOCKS path, whether by sshd or by ClearAllForwardings, the window shows the error notification once, with a Show log link and no button, whose command opens the Remote - SSH channel holding the refusal, and the connect then fails with F-2601’s dialog that names the refused forward', async () => {
+  it('F-2104 AC-22, AC-47, F-2604 AC-24 (ruling-1985-forwarding-fails): the refusal recognised during the resolve, F-2604 AC-24’s case: when the host refuses forwarding on the SOCKS path, whether by sshd or by ClearAllForwardings, the window shows no notification (reading-2713-forwarding-notice, #2749): the connect fails with F-2601’s dialog that names the refused forward, its one surface, and Show Log opens the Remote - SSH channel holding the refusal', async () => {
     const seen: Array<{
       notices: Array<[string, string[] | undefined]>;
       dialogs: Array<string | undefined>;
@@ -248,22 +268,13 @@ describe('the tunnel of a window that its host or its configuration refuses (car
       await keepingSettings(async () => {
         await userSettings({...PLATFORMS});
         const name = `c79-socks-${alias}`;
-        appendScript([
-          {
-            surface: 'notice',
-            match: 'Failed to set up',
-            answer: 'dismiss',
-            window: name,
-          },
-          ...dismissals(name),
-        ]);
+        appendScript([...dismissals(name)]);
         await openWindow(alias, name);
         await waitFor(
           'the failure dialog',
           () => recordLines('failureDialog', name).length > 0,
           120_000,
         );
-        // The link of the message runs this command, which the row then runs, as the editor does for a click.
         await inWindow(name, 'opensshremotes.showLog');
         // The channel is shown a moment after the command ran: the state is read again until it names one.
         let channel: string | null | undefined;
@@ -295,12 +306,7 @@ describe('the tunnel of a window that its host or its configuration refuses (car
       });
     }
     const expected = {
-      notices: [
-        [
-          'Failed to set up dynamic port forwarding connection over SSH to the VS Code Server. ([Show log](command:opensshremotes.showLog))',
-          [],
-        ],
-      ],
+      notices: [],
       channel: 'Remote - SSH',
       refusal: true,
     };
@@ -357,6 +363,15 @@ describe('the tunnel of a window that its host or its configuration refuses (car
         "pkill -f '[.]vscodium-server-insiders/bin/' || true",
       );
       await waitForDialogRecord(name);
+      // The indicator follows the dialog by a moment, later on a slower machine.
+      await waitFor(
+        'the host indicator to settle',
+        async () =>
+          !(await statusItem(name, 'status.host')).text.startsWith(
+            'Opening Remote',
+          ),
+        30_000,
+      );
       const lines = recordLines(undefined, name);
       const result = {
         dialogs: lines
@@ -436,7 +451,8 @@ describe('the tunnel of a window that its host or its configuration refuses (car
             'Could not establish connection to "fwd-busy-exit".',
             BUTTONS,
             true,
-            'Disconnected from SSH: fwd-busy-exit',
+            // fwd-busy-exit has not connected in this profile yet, so core shows no host.
+            'Disconnected from SSH',
           ],
         );
       });
@@ -594,6 +610,7 @@ describe('the tunnel of a window that its host or its configuration refuses (car
           [
             'Could not establish connection to "fwd-busy-exit".',
             BUTTONS,
+            // c79-exit-busy-second connected fwd-busy-exit's server, so core holds its label from then on.
             'Disconnected from SSH: fwd-busy-exit',
           ],
         );

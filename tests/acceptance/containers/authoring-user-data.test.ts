@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import {harnessFolderOf} from '../windows/editor-folder.ts';
 import {execFile} from 'node:child_process';
 import {
   existsSync,
@@ -12,6 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {activations, openFolderWindow} from '../windows/folder-windows.ts';
+import {posixPath} from '../windows/platform-forms.ts';
 import {
   closeWindow,
   connectedToContainer,
@@ -193,7 +195,7 @@ async function labelOfContainer(
     `{{index .Config.Labels "${label}"}}`,
     container,
   ]);
-  return stdout.trim();
+  return harnessFolderOf(stdout.trim());
 }
 
 /** A folder named `name` below `parent` in the run's folder, made empty. */
@@ -346,7 +348,9 @@ describe('the location pick and the store of user data (card containers-91)', fu
       );
       deepStrictEqual(
         {
-          slot: readdirSync(slot, {recursive: true}).map(String).sort(),
+          slot: readdirSync(slot, {recursive: true})
+            .map(each => posixPath(String(each)))
+            .sort(),
           marker: readFileSync(path.join(slot, MARKER), 'utf8'),
           workspace: existing(folder, '.devcontainer', '.devcontainer.json'),
           notice: (await notificationCentre(window)).filter(text =>
@@ -391,6 +395,8 @@ describe('the location pick and the store of user data (card containers-91)', fu
       await takeOptionScreen(secondWindow, ALPINE_OPTION);
       await takeFeatureScreen(secondWindow);
       await written(path.join(storeRoot(), 'app-2', CONFIGURATION));
+      // The marker is written after the configuration, so the row waits for it too before reading it.
+      await written(path.join(storeRoot(), 'app-2', MARKER));
       deepStrictEqual(
         [
           before.map(each => each[1]),
@@ -405,7 +411,7 @@ describe('the location pick and the store of user data (card containers-91)', fu
     }
   });
 
-  it('F-0302 AC-30 (u4): the workspace row carries "Configuration already exists" for a configuration of the folder, the user data row for a slot of the folder, both for both, and a configuration in a subfolder counts for neither', async () => {
+  it('F-0302 AC-30, F-0801 AC-6 (u4): the workspace row carries "Configuration already exists" for a configuration of the folder, the user data row for a slot of the folder, both for both, and a configuration in a subfolder counts for neither', async () => {
     const cases: Array<[string, Record<string, string>, boolean, string[]]> = [
       ['u4-none', {}, false, ['', '']],
       ['u4-folder', {[CONFIGURATION]: '{}'}, false, [LOCATION.exists, '']],
@@ -725,7 +731,7 @@ describe('a stored configuration is found, picked and copied to the workspace (c
     });
   });
 
-  it('F-0302 AC-10 (c92-keep): Keep, Cancel and Escape (BR-8) each leave the workspace copy and the stored file and offer the notification for the stored configuration', async () => {
+  it('F-0302 AC-10, F-0801 AC-8 (c92-keep): Keep, Cancel and Escape (BR-8) each leave the workspace copy and the stored file and offer the notification for the stored configuration', async () => {
     await withStored('c92-keep', {}, async (window, folder, stored) => {
       const outcomes: unknown[] = [];
       for (const answer of ['Keep', 'Cancel', 'Escape'] as const) {

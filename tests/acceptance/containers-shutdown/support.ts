@@ -10,6 +10,12 @@ import {
   windowNames,
 } from '../windows/harness.ts';
 import {openFolderWindow} from '../windows/folder-windows.ts';
+import {
+  engineMillisecondsOf,
+  isLifecycleAction,
+  type TimedEvent,
+  timedEventsOf,
+} from './stop-order.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -155,30 +161,53 @@ export function stoppedWithin(
   );
 }
 
-/** The actions Docker's events name for container `containerId` from `sinceMilliseconds` (epoch) until now. */
-export async function eventsSince(
+/** The engine's clock now, in milliseconds, as Docker's `SystemTime` gives it. */
+export async function engineNow(): Promise<number> {
+  const {stdout} = await execFileAsync('docker', [
+    'system',
+    'info',
+    '--format',
+    '{{.SystemTime}}',
+  ]);
+  return engineMillisecondsOf(stdout);
+}
+
+/**
+ * The events Docker gives container `containerId` from about `sinceMilliseconds` until now, both in the engine's clock,
+ * each with its time in that clock. Docker takes the start in whole seconds, so up to a second before it is included.
+ */
+export async function timedEventsSince(
   containerId: string,
   sinceMilliseconds: number,
-): Promise<string[]> {
+): Promise<TimedEvent[]> {
+  const until = await engineNow();
   const {stdout} = await execFileAsync('docker', [
     'events',
     '--since',
     String(Math.floor(sinceMilliseconds / 1000)),
     '--until',
-    String(Math.ceil(Date.now() / 1000) + 1),
+    String(Math.ceil(until / 1000) + 1),
     '--filter',
     `container=${containerId}`,
     '--format',
-    '{{.Action}}',
+    '{{.TimeNano}} {{.Action}}',
   ]);
-  return stdout.split('\n').filter(line => line !== '');
+  return timedEventsOf(stdout);
+}
+
+/** The actions Docker's events name for container `containerId` from `sinceMilliseconds` (epoch) until now. */
+export async function eventsSince(
+  containerId: string,
+  sinceMilliseconds: number,
+): Promise<string[]> {
+  return (await timedEventsSince(containerId, sinceMilliseconds)).map(
+    each => each.action,
+  );
 }
 
 /** The events that end or start a container: the kill, the stop, the die and the start. */
 export function lifecycleEvents(actions: readonly string[]): string[] {
-  return actions.filter(action =>
-    ['kill', 'stop', 'die', 'start'].includes(action),
-  );
+  return actions.filter(isLifecycleAction);
 }
 
 /** The process ids of the run's user's shutdown helpers: none once the last window's check has run. */
@@ -192,6 +221,33 @@ export async function helperProcesses(): Promise<string[]> {
   } catch {
     return [];
   }
+}
+
+/**
+ * What the helpers `processIds` are, read from `ps`, and how many more seconds they stay, up to `milliseconds`: said
+ * when a row finds one that should be gone.
+ */
+export async function helperDetails(
+  processIds: readonly string[],
+  milliseconds: number,
+): Promise<string> {
+  const listing = await execFileAsync('ps', [
+    '-o',
+    'pid,ppid,etimes,args',
+    '-p',
+    processIds.join(','),
+  ]).then(
+    ({stdout}) => stdout.trim(),
+    (caught: unknown) => String(caught),
+  );
+  const from = Date.now();
+  let remaining = await helperProcesses();
+  while (remaining.length > 0 && Date.now() - from < milliseconds) {
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    remaining = await helperProcesses();
+  }
+  const stayed = Math.round((Date.now() - from) / 1000);
+  return `${listing}; ${remaining.length === 0 ? `gone after ${String(stayed)} s more` : `still there ${String(stayed)} s more`}`;
 }
 
 /** The parent process id of `processId`, read from `/proc`; 0 for none. */

@@ -6,7 +6,11 @@
 
 import type {TunnelOpener} from './forwarding/default-forwards.ts';
 import type {DefaultReadEvents} from './forwarding/default-forwards-timing.ts';
-import type {AcceptanceStore} from 'lib-server';
+import {
+  type AcceptanceState,
+  type AcceptanceStore,
+  acceptanceStoreOf,
+} from 'lib-server';
 import type {FilePickPort} from './config/file-choice.ts';
 import type {DownloadProgressPort} from './cli/server-download-progress.ts';
 import type {HostPickPort} from './surfaces/host-pick.ts';
@@ -19,10 +23,6 @@ import {
 import type {ConnectSurfaces} from './connect-ports.ts';
 import type {HelpHandlers} from './help-commands.ts';
 import type {RemotePlatform} from './pipeline/platform.ts';
-import {
-  acceptanceStoreOf,
-  type AcceptanceState,
-} from './surfaces/acceptance-store.ts';
 import {
   type FailureDialogPort,
   failurePresenterOf,
@@ -42,16 +42,16 @@ import {
 } from './surfaces/mitigation-picker.ts';
 import type {Logger} from 'lib-log';
 import {approvalsOf} from './preconnect/approvals.ts';
+import type {ConfirmationCopies} from './preconnect/confirmation-files.ts';
+import {timerDelay} from './state/confirmed-update.ts';
 import type {NoticePort} from './surfaces/notice.ts';
 import {ownText} from './surfaces/own-strings.ts';
 import type {PromptEditor} from './surfaces/prompt-surface.ts';
 import type {TextInputPort} from './surfaces/text-input.ts';
 import type {Translate} from './surfaces/strings.ts';
 import type {SettingHost} from 'lib-identifiers';
-import {
-  hintRecorderOf,
-  type HintRecorderState,
-} from './diagnostics/hint-recorder.ts';
+import {hintRecorderOf} from './diagnostics/hint-recorder.ts';
+import type {HintEvents} from './diagnostics/hint-store.ts';
 import {
   troubleshootingOf,
   type TroubleshootingPorts,
@@ -106,10 +106,12 @@ export interface SurfaceContext {
   names: PresenterNames;
   /** The profile's own record of accepted terms, never synced. */
   acceptanceState: AcceptanceState;
+  /** The profile's copy of the pre-connection confirmations, files in its global storage that a reload keeps. */
+  confirmationCopies: ConfirmationCopies;
   /** The profile's record of the notices the user asked not to see again. */
   noticeState: AcceptanceState;
-  /** The extension's global state, where the hints of a connect are kept. */
-  hintState: HintRecorderState;
+  /** The window's hint events, where the hints of a connect are kept. */
+  hintEvents: HintEvents;
   /** The editor side of the check at a resolve step's end. */
   troubleshooting: TroubleshootingPorts;
   /** The address of the documentation a hint points to. */
@@ -118,6 +120,8 @@ export interface SurfaceContext {
   environmentHints: () => readonly EnvironmentHint[];
   /** How many lines the window's log holds now: where a resolve's own text begins. */
   logMark: () => number;
+  /** Writes the editor version, the extension and the platform to the log, once per window. */
+  writeWindowStart: () => void;
   /** The text of the window's log from its `from`-th line on, which a record keeps when its resolve step ends. */
   logText: (from: number) => string;
   /** The window's log, where a notice that could not be shown is noted. */
@@ -193,10 +197,13 @@ export function editorSurfacesOf(
         [alias]: platform,
       });
     },
+    writeUserSetting: async (settingId: string, value: unknown) => {
+      await operations.writeUserSetting(settingId, value);
+    },
     notice: adapters.notice,
     noticeState: context.noticeState,
     parseUri: context.parseUri,
-    hints: hintRecorderOf(context.hintState, {
+    hints: hintRecorderOf(context.hintEvents, {
       translate,
       documentation: context.documentation,
       now: () => new Date(),
@@ -212,7 +219,14 @@ export function editorSurfacesOf(
     ),
     acceptances,
     preconnectDialog: preconnectDialogOf(adapters.preconnectDialog, translate),
-    preconnectApprovals: approvalsOf(context.acceptanceState),
+    preconnectApprovals: approvalsOf(
+      context.acceptanceState,
+      context.confirmationCopies,
+      {
+        delay: timerDelay,
+        logger: context.logger,
+      },
+    ),
     presenter: failurePresenterOf(
       adapters.failureDialog,
       {
@@ -228,6 +242,7 @@ export function editorSurfacesOf(
     revealLog: () => {
       operations.revealLog();
     },
+    writeWindowStart: context.writeWindowStart,
     rejectBindHost: (alias, configured) => {
       adapters.notice
         .showError(

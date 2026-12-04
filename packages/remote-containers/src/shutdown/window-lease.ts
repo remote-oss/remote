@@ -11,8 +11,18 @@ import type {ShutdownRequest} from './protocol.ts';
 /** How long a request to the helper may take, in milliseconds. */
 export const REQUEST_MILLISECONDS = 2000;
 
+/**
+ * How long the helper may take to answer a register: `docker stop`'s own timeout of 10 s, which a stop already running
+ * for the connection's container may take before the answer, and 2 s more. The connect waits for that answer no longer.
+ */
+export const REGISTER_ANSWER_MILLISECONDS = 12_000;
+
 /** What the window uses of a lease. */
 export interface LeaseOnHelper {
+  /** The lease's number, as the helper's log names it. */
+  readonly leaseId: number;
+  /** Whether this window started the helper rather than joining one that ran. */
+  readonly startedByMe: boolean;
   request(body: PlainData, limitMilliseconds: number): Promise<RequestOutcome>;
   onEvent(listener: (event: HelperEvent) => void): () => void;
 }
@@ -25,6 +35,8 @@ export type LeaseAcquired =
 export interface WindowLeasePorts {
   /** Joins the helper of the instance, or starts it. */
   acquire(): Promise<LeaseAcquired>;
+  /** The helper's own log file, which the window's log names once it holds a lease. */
+  helperLog: string;
   logger: Logger;
 }
 
@@ -56,6 +68,9 @@ export function createWindowLease(ports: WindowLeasePorts): ShutdownMessenger {
       return undefined;
     }
     const acquired = outcome.lease;
+    logger.info(
+      `this window holds lease ${String(acquired.leaseId)} on the shutdown helper, which it ${acquired.startedByMe ? 'started' : 'joined'}; the helper logs to ${ports.helperLog}`,
+    );
     acquired.onEvent(event => {
       if (event.kind === 'helperGone') {
         gone(acquired);
@@ -85,7 +100,9 @@ export function createWindowLease(ports: WindowLeasePorts): ShutdownMessenger {
     }
     const outcome = await current.request(
       request as unknown as PlainData,
-      REQUEST_MILLISECONDS,
+      request.type === 'register'
+        ? REGISTER_ANSWER_MILLISECONDS
+        : REQUEST_MILLISECONDS,
     );
     if (outcome.kind === 'helperGone') {
       gone(current);

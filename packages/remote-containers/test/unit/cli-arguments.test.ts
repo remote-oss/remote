@@ -54,6 +54,8 @@ describe('the arguments of the dev container CLI (card containers-04)', () => {
       'up',
       ...COMMON,
       '--skip-post-create',
+      '--include-configuration',
+      '--include-merged-configuration',
       '--gpu-availability',
       'detect',
       '--workspace-mount-consistency',
@@ -88,6 +90,19 @@ describe('the arguments of the dev container CLI (card containers-04)', () => {
     );
   });
 
+  it('F-0416 AC-41: a target whose id update defaults to off passes that default to up, and a target with none leaves the CLI its own', () => {
+    deepStrictEqual(
+      [
+        upArguments(
+          {...TARGET, updateRemoteUserUidDefault: 'off'},
+          PLAIN,
+        ).slice(-2),
+        upArguments(TARGET, PLAIN).includes('--update-remote-user-uid-default'),
+      ],
+      [['--update-remote-user-uid-default', 'off'], false],
+    );
+  });
+
   it('F-0413 AC-51: a data folder is passed as --user-data-folder right after the Docker path, for every subcommand', () => {
     const target = {...TARGET, userDataFolder: '/storage/data'};
     deepStrictEqual(
@@ -116,9 +131,11 @@ describe('the arguments of the dev container CLI (card containers-04)', () => {
         ...PLAIN,
         removeExistingContainer: true,
         buildNoCache: true,
-      }).slice(-7),
+      }).slice(-9),
       [
         '--skip-post-create',
+        '--include-configuration',
+        '--include-merged-configuration',
         '--gpu-availability',
         'detect',
         '--workspace-mount-consistency',
@@ -434,6 +451,8 @@ describe('the arguments of the dev container CLI (card containers-04)', () => {
           '--additional-features',
           json,
           '--skip-post-create',
+          '--include-configuration',
+          '--include-merged-configuration',
           '--gpu-availability',
           'detect',
           '--workspace-mount-consistency',

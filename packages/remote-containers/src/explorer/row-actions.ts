@@ -60,6 +60,8 @@ export interface RowActionPorts {
 /** The three actions, each over the target the command was given. */
 export interface RowActions {
   start(argument: unknown): Promise<void>;
+  /** The same as `start`, and whether the container is started: a failure is reported to the user as `start` does. */
+  started(argument: unknown): Promise<boolean>;
   stop(argument: unknown): Promise<void>;
   remove(argument: unknown): Promise<void>;
 }
@@ -84,10 +86,28 @@ export function containerRowOf(argument: unknown): TargetRow | undefined {
     : undefined;
 }
 
-/** The mounts one container of `docker inspect`'s array has, in order, that count towards "the last container". */
+/** Where a mount of `docker inspect` is mounted in the container; empty when it says nothing. */
+function destinationOf(mount: unknown): string {
+  const destination = recordOf(mount)?.Destination;
+  return typeof destination === 'string' ? destination : '';
+}
+
+/**
+ * The mounts one container of `docker inspect`'s array has that count towards "the last container", in mount order: by
+ * the path they are mounted at, compared as plain strings (a path sorts before the paths below it, and siblings by
+ * their names; the depth of a path is not looked at). That is the order a current engine lists its mounts in. An older
+ * engine lists them in the order of a map, which differs from one call to the next, so the order is made here.
+ */
 function mountsOf(inspected: unknown): Mount[] {
   const mounts = recordOf(inspected)?.Mounts;
-  return (Array.isArray(mounts) ? (mounts as unknown[]) : []).flatMap(each => {
+  const ordered = (Array.isArray(mounts) ? (mounts as unknown[]) : []).toSorted(
+    (first, second) => {
+      const here = destinationOf(first);
+      const there = destinationOf(second);
+      return here === there ? 0 : here < there ? -1 : 1;
+    },
+  );
+  return ordered.flatMap(each => {
     const mount = recordOf(each);
     if (mount?.Type === 'volume' && typeof mount.Name === 'string') {
       return mount.Name === SHARED_VOLUME || ANONYMOUS_VOLUME.test(mount.Name)
@@ -165,17 +185,25 @@ export function rowActionsOf(ports: RowActionPorts): RowActions {
     ports.showError(filled(translate, template, [failureText(argv)]));
   }
 
+  /** Starts the container of the target, and says whether it is started. */
+  async function started(argument: unknown): Promise<boolean> {
+    const target = containerRowOf(argument);
+    if (target === undefined) {
+      return false;
+    }
+    const argv = ['start', target.id];
+    if ((await attempt(argv)) === undefined) {
+      return true;
+    }
+    reportFailure(ACTION_TEMPLATES.S170, argv);
+    return false;
+  }
+
   return {
     start: async argument => {
-      const target = containerRowOf(argument);
-      if (target === undefined) {
-        return;
-      }
-      const argv = ['start', target.id];
-      if ((await attempt(argv)) !== undefined) {
-        reportFailure(ACTION_TEMPLATES.S170, argv);
-      }
+      await started(argument);
     },
+    started,
     stop: async argument => {
       const target = containerRowOf(argument);
       if (target === undefined) {

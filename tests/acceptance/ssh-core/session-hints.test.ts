@@ -1,7 +1,7 @@
 /**
  * @fileoverview The session record every resolve keeps (card connect-135, F-2605 BR-9): its environment hints, its
  * error hints with their numbers, its log hint, and the two records kept. Read through the README's documented key,
- * `remote.ssh.hints` in the extension's global state.
+ * the files of the extension's global storage folder `connection-hints`.
  */
 
 import {deepStrictEqual} from 'node:assert';
@@ -21,7 +21,11 @@ import {
   waitFor,
 } from '../windows/harness.ts';
 import {changedKeys, extensionState} from '../windows/global-state.ts';
-import {type HintRecords, hintRecords} from '../windows/hint-store.ts';
+import {
+  type HintRecords,
+  hintRecords,
+  waitForRecords,
+} from '../windows/hint-store.ts';
 import {
   notificationCentre,
   notifications,
@@ -157,6 +161,8 @@ describe('the session record of every resolve (card connect-135)', function () {
 
   before(async () => {
     saved = readUserSettings();
+    // The record lists which of the 22 settings the user customised, and the launch's window port range is one of them.
+    await userSettings({'remote.SSH.preferredLocalPortRange': undefined});
     await closeAllButLocal();
     await inWindow('local', CLEAR);
     await waitFor('an empty store', () => hintRecords().length === 0, 60_000);
@@ -243,7 +249,7 @@ describe('the session record of every resolve (card connect-135)', function () {
       await closeWindow('c135-b2').catch(() => undefined);
     }
     await failingAttempt('c135-b3');
-    await waitFor(
+    await waitForRecords(
       'the third attempt to replace the first',
       () =>
         hintRecords()
@@ -313,19 +319,15 @@ describe('the session record of every resolve (card connect-135)', function () {
           ),
         60_000,
       );
-      await waitFor(
-        'the record in the state database',
-        async () => 'remote.ssh.hints' in (await extensionState()),
-        60_000,
-      );
       const before = await extensionState();
       const indicator = (await statusItem('c135-d1', 'status.host')).text;
       const mark = recordLines().length;
       const logMark = connectionLog().length;
       await inWindow('c135-d1', CLEAR);
+      // The clear writes a clearing event into the window's own file: the record list is empty, as the accessor reads it.
       await waitFor(
         'the records to be gone',
-        async () => !('remote.ssh.hints' in (await extensionState())),
+        () => hintRecords().length === 0,
         60_000,
       );
       deepStrictEqual(
@@ -339,7 +341,7 @@ describe('the session record of every resolve (card connect-135)', function () {
           changedKeys(before, await extensionState()),
           (await statusItem('c135-d1', 'status.host')).text === indicator,
         ],
-        [0, [], [], true, ['remote.ssh.hints'], true],
+        [0, [], [], true, [], true],
       );
     } finally {
       await closeWindow('c135-d1').catch(() => undefined);

@@ -13,6 +13,7 @@ import {
   type ResultBlock,
   type ScriptStatus,
 } from '../scripts/result-block.ts';
+import {releaseSessionLockOf} from '../locks/session-lock.ts';
 import {keptExtensions} from './extensions.ts';
 import {runStep, type StepRun} from './run-step.ts';
 
@@ -63,7 +64,16 @@ export type StartNotice =
       configured: string;
     }
   /** The policy runs the server's requirements helper and the installed server has none, so nothing was checked. */
-  | {kind: 'requirementsHelperMissing'};
+  | {kind: 'requirementsHelperMissing'}
+  /** A Windows host could not start the process outside the session's processes, so it ends with the connection. */
+  | {kind: 'startedInsideSession'; program: 'server' | 'CLI'; reason: string};
+
+/** The line the log says, once per start, for a process a Windows host could not start outside the session's processes. */
+export function insideSessionLine(
+  notice: Extract<StartNotice, {kind: 'startedInsideSession'}>,
+): string {
+  return `the ${notice.program} was started inside the connection's session (${notice.reason}): it ends with the connection`;
+}
 
 /** Why a launched server did not report a port, when the server says: its range had no free port, or it ended for CVE-2020-1416. */
 type ServerStartCause = 'noFreePort' | 'cveTerminated';
@@ -197,6 +207,11 @@ export type HostLockLoop = (
 export interface RuntimeDependencies {
   lockLoop: HostLockLoop;
   logger: Logger;
+  /**
+   * Whether the channel's shell lives as long as the connection's session, so that a `flock` lock lasts the session:
+   * the start then has the shell hold the host lock.
+   */
+  sessionLock?: boolean;
 }
 
 /**
@@ -301,10 +316,21 @@ function outcomeOf(
             connectionToken,
             reused: block.serverFacts.reused === 'yes',
           },
-          notices:
-            block.serverFacts.prerequisitesHelper === 'missing'
-              ? [...notices, {kind: 'requirementsHelperMissing'}]
-              : notices,
+          notices: [
+            ...notices,
+            ...(block.serverFacts.prerequisitesHelper === 'missing'
+              ? [{kind: 'requirementsHelperMissing' as const}]
+              : []),
+            ...(block.serverFacts.startDetached === undefined
+              ? []
+              : [
+                  {
+                    kind: 'startedInsideSession' as const,
+                    program: 'server' as const,
+                    reason: block.serverFacts.startDetached,
+                  },
+                ]),
+          ],
         }
       : failed({kind: 'unreadableServerFacts'});
   }
@@ -402,7 +428,11 @@ export async function startOrReuse(
       ),
     cancellation,
   );
-  return outcomeOf(stepRun, notices);
+  const outcome = outcomeOf(stepRun, notices);
+  if (dependencies.sessionLock === true && outcome.kind !== 'started') {
+    await releaseSessionLockOf(channel, parameters);
+  }
+  return outcome;
 }
 
 /**

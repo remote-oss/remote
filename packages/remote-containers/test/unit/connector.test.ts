@@ -16,6 +16,7 @@ import {
   FOLDER,
   containerReadsFail,
   inputOf,
+  preparedAroundRegister,
   leaveRebuildIntent,
   PAYLOAD,
   READY,
@@ -25,9 +26,12 @@ import {
   type Scene,
 } from './connector.fixture.ts';
 import {noEngineProgramOf} from '../../src/connect/connector.ts';
-import {REBUILD_INTENTS_KEY} from '../../src/open/rebuild-intent.ts';
 import type {CliEvent} from '../../src/cli/cli-lines.ts';
+import type {RelayKind} from '../../src/relays/relay-host.ts';
 import {storePausedRetry} from '../../src/state/paused-retry.ts';
+import {handoffFolderOf} from './handoff-kinds.fixture.ts';
+import {settled} from './pending.ts';
+import {REQUEST_MILLISECONDS} from '../../src/shutdown/window-lease.ts';
 
 function tick(): Promise<unknown> {
   return new Promise(resolve => setImmediate(resolve));
@@ -136,6 +140,16 @@ describe('the container connector: the connect (card containers-08)', () => {
         scene.prepared.map(request => [request.folder, request.configFile]),
       ],
       [true, [['/work/proj', '/work/proj/.devcontainer/devcontainer.json']]],
+    );
+  });
+
+  it('F-0416 AC-41: a folder asks for its container with no default for the account id update, so the CLI keeps its own', async () => {
+    const scene = sceneOf();
+    scene.candidates = [{file: '/work/proj/.devcontainer/devcontainer.json'}];
+    await scene.connector.connect(inputOf(LEGACY));
+    deepStrictEqual(
+      scene.prepared.map(request => 'updateRemoteUserUidDefault' in request),
+      [false],
     );
   });
 
@@ -530,12 +544,12 @@ describe('the container connector: the connect (card containers-08)', () => {
     deepStrictEqual(
       [
         scene.prepared[0]?.rebuild,
-        scene.intentStore,
+        scene.files.names(handoffFolderOf('rebuild-intent')),
         messages(scene).includes(
           'the window asked for a rebuild (no cache: true)',
         ),
       ],
-      [{buildNoCache: true}, {}, true],
+      [{buildNoCache: true}, [], true],
     );
   });
 
@@ -547,8 +561,11 @@ describe('the container connector: the connect (card containers-08)', () => {
     scene.version = {status: 0, stderr: ''};
     await scene.connector.connect(inputOf(PAYLOAD, {attempt: 2}));
     deepStrictEqual(
-      [scene.intentStore, scene.prepared.map(request => request.rebuild)],
-      [{}, [undefined]],
+      [
+        scene.files.names(handoffFolderOf('rebuild-intent')),
+        scene.prepared.map(request => request.rebuild),
+      ],
+      [[], [undefined]],
     );
   });
 
@@ -559,10 +576,9 @@ describe('the container connector: the connect (card containers-08)', () => {
     deepStrictEqual(
       [
         scene.prepared[0]?.rebuild,
-        REBUILD_INTENTS_KEY in {[REBUILD_INTENTS_KEY]: 1},
-        Object.keys(scene.intentStore as object).length,
+        scene.files.names(handoffFolderOf('rebuild-intent')).length,
       ],
-      [undefined, true, 1],
+      [undefined, 1],
     );
   });
 
@@ -604,9 +620,9 @@ describe('the container connector: the connect (card containers-08)', () => {
   /** The memento of a scene, as the connector's store. */
   function mementoOf(scene: Scene) {
     return {
-      get: () => scene.intentStore,
+      get: () => scene.retryStore,
       update: (key: string, value: unknown) => {
-        scene.intentStore = value;
+        scene.retryStore = value;
         return Promise.resolve();
       },
     };
@@ -637,9 +653,9 @@ describe('the container connector: the connect (card containers-08)', () => {
     const scene = sceneOf();
     await connected(scene);
     const retry = scene.prepared[0]?.pausedRetry;
-    scene.intentError = new Error('store gone');
+    scene.retryError = new Error('store gone');
     const broken = await retry?.('a'.repeat(64));
-    scene.intentError = 'quota' as unknown as Error;
+    scene.retryError = 'quota' as unknown as Error;
     const refused = await retry?.('a'.repeat(64));
     deepStrictEqual(
       [
@@ -963,17 +979,64 @@ describe('the container connector: the connect (card containers-08)', () => {
     deepStrictEqual(actions, ['stop', 'none', 'stop']);
   });
 
-  it('F-0417 AC-60, BR-8, BR-5: a connect that fails after its container is ready has told the helper which container the window holds, and then that the connection ends, since a failed window holds nothing', async () => {
+  it('F-0417 AC-60, BR-8, BR-9 (#3779): a connect that fails after its container started has told the helper that container first, then that it failed, and does not leave, since a failure is not an ending', async () => {
     const scene = sceneOf();
     scene.server = failedServer();
     await scene.connector.connect(inputOf(PAYLOAD));
     deepStrictEqual(
       scene.shutdownSent.map(request => request.type),
-      ['register', 'container', 'leave'],
+      ['register', 'container', 'failed'],
     );
   });
 
-  it('F-0417 BR-8: a retry or a reconnection is the same connection and registers nothing again, and after a failed connect the next one is a new connection', async () => {
+  it('F-0409 AC-13, F-0417 BR-9 (#3779): a connect that fails before it named a container, a paused one, tells the helper it failed and does not leave', async () => {
+    const scene = sceneOf();
+    scene.outcome = {kind: 'unusable', containerId: 'p1', status: 'paused'};
+    await scene.connector.connect(inputOf(PAYLOAD));
+    deepStrictEqual(scene.shutdownSent.slice(1), [
+      {type: 'failed', connectionId: 'connection-1'},
+    ]);
+  });
+
+  it('F-0417 BR-4, BR-8 (#3779): a Compose connect that fails after its project was told says it failed after the project, and does not leave', async () => {
+    const scene = sceneOf();
+    scene.outcome = () => {
+      scene.prepared[0]?.composeIdentified?.({
+        project: 'proj',
+        service: 'app',
+        scope: ['app', 'db'],
+      });
+      return Promise.resolve({kind: 'buildFailed', message: 'db failed'});
+    };
+    await scene.connector.connect(inputOf(PAYLOAD));
+    deepStrictEqual(
+      scene.shutdownSent.map(request => request.type),
+      ['register', 'compose', 'failed'],
+    );
+  });
+
+  it('F-0417 BR-9 (#3779): only a connect’s own failure says failed: the window’s leave, a hand-over and its release after it send their own requests', async () => {
+    const scene = sceneOf();
+    scene.outcome = {kind: 'discoveryFailed', detail: 'no engine'};
+    await scene.connector.connect(inputOf(PAYLOAD));
+    await scene.connector.leaveShutdown();
+    await scene.connector.handOverShutdown(PAYLOAD);
+    await scene.connector.releaseHandOverShutdown();
+    deepStrictEqual(
+      scene.shutdownSent.map(
+        request => `${request.type} ${request.connectionId}`,
+      ),
+      [
+        'register connection-1',
+        'failed connection-1',
+        'leave connection-1',
+        'register connection-2',
+        'leave connection-2',
+      ],
+    );
+  });
+
+  it('F-0417 BR-8, 6.8 (#3779): a retry or a reconnection is the same connection and registers nothing again, and after a failed connect the next one, a Retry, ends the failed connection before it registers its own', async () => {
     const scene = sceneOf();
     await scene.connector.connect(inputOf(PAYLOAD));
     await scene.connector.connect(inputOf(PAYLOAD, {attempt: 2}));
@@ -996,6 +1059,7 @@ describe('the container connector: the connect (card containers-08)', () => {
         ],
         [
           'register connection-1',
+          'failed connection-1',
           'leave connection-1',
           'register connection-2',
           'container connection-2',
@@ -1033,6 +1097,71 @@ describe('the container connector: the connect (card containers-08)', () => {
     untrusted.trusted = false;
     untrusted.connector.announceShutdown(`dev-container+${PAYLOAD}`);
     deepStrictEqual([trusted.shutdownSent, untrusted.shutdownSent], [[], []]);
+  });
+
+  it('F-0417 BR-5, AC-61 (#3440): a hand-over before the reload names the identity and the engine the reloaded window will register, as a hand-over', async () => {
+    const handing = sceneOf();
+    await handing.connector.handOverShutdown(PAYLOAD);
+    const reloaded = sceneOf();
+    reloaded.connector.announceShutdown(`dev-container+${PAYLOAD}`);
+    const [handOver] = handing.shutdownSent;
+    const [register] = reloaded.shutdownSent;
+    deepStrictEqual(
+      [handing.shutdownSent.length, handOver],
+      [1, register === undefined ? undefined : {...register, handover: true}],
+    );
+  });
+
+  it('F-0417 BR-5 (#3440): a second hand-over of the same container sends nothing, one of another container takes the first back first, and a release sends the leave of the one held once', async () => {
+    const scene = sceneOf();
+    const other = devContainerPayloadOf({...FOLDER, hostPath: '/w/other'});
+    await scene.connector.handOverShutdown(PAYLOAD);
+    await scene.connector.handOverShutdown(PAYLOAD);
+    await scene.connector.handOverShutdown(other);
+    await scene.connector.releaseHandOverShutdown();
+    await scene.connector.releaseHandOverShutdown();
+    deepStrictEqual(
+      scene.shutdownSent.map(request => [request.type, request.connectionId]),
+      [
+        ['register', 'connection-1'],
+        ['leave', 'connection-1'],
+        ['register', 'connection-2'],
+        ['leave', 'connection-2'],
+      ],
+    );
+  });
+
+  it('F-0417 BR-5 (#3440): a payload that is malformed or legacy, or a folder that is not trusted, hands nothing over', async () => {
+    const trusted = sceneOf();
+    for (const payload of [
+      'not hex',
+      Buffer.from('/work/proj').toString('hex'),
+    ]) {
+      await trusted.connector.handOverShutdown(payload);
+    }
+    const untrusted = sceneOf();
+    untrusted.trusted = false;
+    await untrusted.connector.handOverShutdown(PAYLOAD);
+    deepStrictEqual([trusted.shutdownSent, untrusted.shutdownSent], [[], []]);
+  });
+
+  it('F-0417 BR-5 (#3440): a helper that does not answer the hand-over holds the reload back no longer than a request', async () => {
+    const scene = sceneOf();
+    scene.registerAnswer = () => new Promise<void>(() => undefined);
+    let handed = false;
+    const handing = scene.connector.handOverShutdown(PAYLOAD).then(() => {
+      handed = true;
+    });
+    await settled();
+    const before = handed;
+    for (const timer of scene.timers.splice(0)) {
+      timer();
+    }
+    await handing;
+    deepStrictEqual(
+      [before, handed, scene.timerDelays],
+      [false, true, [REQUEST_MILLISECONDS]],
+    );
   });
 
   it('F-0417 BR-5: a folder the user did not trust registers nothing, since the helper would run its Docker program', async () => {
@@ -1247,6 +1376,140 @@ describe('the container connector: the connect (card containers-08)', () => {
     );
   });
 
+  it('contracts §2 step 3: a container whose outcome carries the configuration up read takes its merged part from it, with no read of its own', async () => {
+    const scene = sceneOf();
+    scene.defaultExtensions = ['c.d'];
+    scene.outcome = {
+      ...READY,
+      created: true,
+      configuration: {name: 'FromUp'},
+      mergedConfiguration: {customizations: {vscode: [{extensions: ['a.b']}]}},
+    };
+    await connected(scene);
+    deepStrictEqual(
+      [
+        scene.configurationReads.filter(
+          read => read.containerId === READY.containerId,
+        ),
+        scene.serverRequests.map(request => request.defaultExtensions),
+      ],
+      [[], [['a.b', 'c.d']]],
+    );
+  });
+
+  describe('the blocking run of a container that was already running (F-0408 AC-14)', () => {
+    const LISTED = {
+      onCreateCommands: [],
+      updateContentCommands: ['npm ci'],
+    };
+    /** A scene whose container was already running, with `merged` as its merged configuration. */
+    function reusedScene(merged: Record<string, unknown>): Scene {
+      const scene = sceneOf();
+      scene.outcome = {
+        ...READY,
+        created: false,
+        configuration: {name: 'Proj'},
+        mergedConfiguration: merged,
+      };
+      return scene;
+    }
+    /** What the scene did about the blocking run: whether it ran, the markers' script runs, and the skip's log line. */
+    function aboutBlocking(scene: Scene): [boolean, number, string[]] {
+      return [
+        scene.lifecycleRuns.some(entry => entry.startsWith('blocking')),
+        scene.markerScripts.length,
+        messages(scene).filter(line =>
+          line.includes('blocking run is skipped'),
+        ),
+      ];
+    }
+
+    it('is skipped, with one log line, when the markers say the commands up to waitFor ran', async () => {
+      const scene = reusedScene(LISTED);
+      scene.markersRan = true;
+      await connected(scene);
+      deepStrictEqual(aboutBlocking(scene), [
+        false,
+        1,
+        [
+          'the commands up to updateContentCommand already ran in this container: the blocking run is skipped',
+        ],
+      ]);
+    });
+
+    it('is skipped without reading any marker when no command up to waitFor has an entry, and says up to which command', async () => {
+      const scene = reusedScene({waitFor: 'onCreateCommand', ...LISTED});
+      await connected(scene);
+      deepStrictEqual(aboutBlocking(scene), [
+        false,
+        0,
+        [
+          'the commands up to onCreateCommand already ran in this container: the blocking run is skipped',
+        ],
+      ]);
+    });
+
+    it('happens when a marker does not say the commands ran', async () => {
+      const scene = reusedScene(LISTED);
+      await connected(scene);
+      deepStrictEqual(aboutBlocking(scene), [true, 1, []]);
+    });
+
+    it('happens, with no marker read, for a container that was newly started', async () => {
+      const scene = sceneOf();
+      scene.outcome = {
+        ...READY,
+        created: true,
+        mergedConfiguration: LISTED,
+      };
+      scene.markersRan = true;
+      await connected(scene);
+      deepStrictEqual(aboutBlocking(scene), [true, 0, []]);
+    });
+
+    it('happens, with no marker read, for a waitFor that the markers are not read for, and for a configuration up did not give', async () => {
+      const outcomes: unknown[] = [];
+      for (const merged of [
+        {waitFor: 'postStartCommand', ...LISTED},
+        undefined,
+      ]) {
+        const scene = reusedScene(LISTED);
+        scene.outcome = {
+          ...READY,
+          created: false,
+          ...(merged === undefined ? {} : {mergedConfiguration: merged}),
+        };
+        scene.markersRan = true;
+        await connected(scene);
+        outcomes.push(aboutBlocking(scene));
+      }
+      deepStrictEqual(outcomes, [
+        [true, 0, []],
+        [true, 0, []],
+      ]);
+    });
+
+    it('happens when the engine does not give the creation time', async () => {
+      const outcomes: unknown[] = [];
+      for (const answer of [
+        'fails',
+        'not json',
+        '"2026-11-12T00:00:00Z"\nnot json',
+      ]) {
+        const scene = reusedScene(LISTED);
+        scene.markersRan = true;
+        scene.markerInspect = answer;
+        await connected(scene);
+        outcomes.push(aboutBlocking(scene));
+      }
+      deepStrictEqual(outcomes, [
+        [true, 0, []],
+        [true, 0, []],
+        [true, 0, []],
+      ]);
+    });
+  });
+
   it('F-0505 AC-14: a reused container installs nothing, and says nothing of it', async () => {
     const scene = sceneOf();
     scene.outcome = {...READY, created: false};
@@ -1402,7 +1665,7 @@ describe('the container connector: the connect (card containers-08)', () => {
       'container c1c1c1c1c1c1 was newly started',
       'no extensions to install',
       'the environment probe (loginInteractiveShell) took 25 ms and gave 2 variables',
-      'Resolving Remote: 100 ms',
+      'Resolving Remote: 75 ms',
     ]);
   });
 
@@ -1421,7 +1684,7 @@ describe('the container connector: the connect (card containers-08)', () => {
     }
     deepStrictEqual(phaseLines(scene), [
       'Resolving Remote',
-      'Resolving Remote: 100 ms',
+      'Resolving Remote: 75 ms',
       'Reconnection attempt 1',
       'Reconnection attempt 1: 25 ms',
       'Reconnection attempt 2',
@@ -1446,7 +1709,7 @@ describe('the container connector: the connect (card containers-08)', () => {
           'Reconnection attempt 1',
           'Reconnection attempt 1: 25 ms',
           'Resolving Remote',
-          'Resolving Remote: 100 ms',
+          'Resolving Remote: 75 ms',
         ],
         ['Reconnection attempt 1', 'Reconnection attempt 1: 25 ms'],
       ],
@@ -2086,11 +2349,11 @@ describe('the container connector: cancelling (card containers-08)', () => {
     deepStrictEqual(
       [created, found].map(scene => {
         const held = scene.connector.heldConnection();
-        return [held?.configFile, held?.created];
+        return [held?.configFile, held?.created, held?.podWindow];
       }),
       [
-        ['/work/proj/.devcontainer/devcontainer.json', true],
-        ['/work/proj/.devcontainer/devcontainer.json', false],
+        ['/work/proj/.devcontainer/devcontainer.json', true, undefined],
+        ['/work/proj/.devcontainer/devcontainer.json', false, undefined],
       ],
     );
   });
@@ -2477,6 +2740,64 @@ describe('the container connector: the canonical path (card containers-22)', () 
     );
   });
 
+  it('F-0106 6.11, F-0411 AC-4: a workspace folder written with a trailing slash maps the folder, written with or without it, and a file under it', async () => {
+    const scene = sceneOf();
+    scene.configuration = {
+      kind: 'configuration',
+      configuration: {name: 'Proj'},
+      workspaceFolder: '/srv/app/',
+      workspaceMount: undefined,
+      mergedConfiguration: undefined,
+    };
+    deepStrictEqual(
+      await pathsOf(scene, ['/srv/app', '/srv/app/', '/srv/app/a.ts']),
+      ['/work/proj', '/work/proj', '/work/proj/a.ts'],
+    );
+  });
+
+  it('F-0106 6.11: a workspace folder that is the root of the container maps the root and everything under it', async () => {
+    const scene = sceneOf();
+    scene.configuration = {
+      kind: 'configuration',
+      configuration: {name: 'Proj'},
+      workspaceFolder: '/',
+      workspaceMount: undefined,
+      mergedConfiguration: undefined,
+    };
+    deepStrictEqual(await pathsOf(scene, ['/', '/a/b']), [
+      '/work/proj',
+      '/work/proj/a/b',
+    ]);
+  });
+
+  it('F-0106 6.11 (athena on #3804): a configuration that cannot be read leaves the window’s root folder to stand for the workspace folder: it maps to the host path, what is under it relatively, and anything else to nothing', async () => {
+    const scene = sceneOf();
+    scene.configuration = {kind: 'configurationFailed', message: 'not found'};
+    scene.windowRoot = '/srv/app/';
+    deepStrictEqual(
+      await pathsOf(scene, ['/srv/app', '/srv/app/sub/a.ts', '/etc', '/srv']),
+      ['/work/proj', '/work/proj/sub/a.ts', undefined, undefined],
+    );
+  });
+
+  it('F-0106 6.11 (athena on #3804): with no readable configuration and no root folder in the window nothing is mapped, and no default folder is guessed', async () => {
+    const scene = sceneOf();
+    scene.configuration = {kind: 'configurationFailed', message: 'not found'};
+    deepStrictEqual(
+      await pathsOf(scene, ['/workspaces/proj', '/workspaces/proj/a']),
+      [undefined, undefined],
+    );
+  });
+
+  it('F-0106 6.11 (athena on #3804): a readable configuration still decides the root, whatever the window shows', async () => {
+    const scene = sceneOf();
+    scene.windowRoot = '/srv/app';
+    deepStrictEqual(await pathsOf(scene, ['/workspaces/proj', '/srv/app']), [
+      '/work/proj',
+      undefined,
+    ]);
+  });
+
   it("contracts §3.2: another family's authority and a payload that isn't a folder map nothing", async () => {
     const scene = sceneOf();
     await connected(scene);
@@ -2664,6 +2985,26 @@ describe('the container connector: the remote environment (card containers-45)',
     );
   });
 
+  it('brief-personalization §1 step 5 (#2086): the relay variables sit between the probe and remoteEnv in the extension host’s environment', async () => {
+    const scene = sceneOf();
+    scene.configuration = withMergedConfiguration({
+      remoteEnv: {ALPHA: 'remote'},
+    });
+    scene.relayHostStart = {
+      kind: 'started',
+      host: {
+        variables: {ALPHA: 'relay', BRAVO: 'relay', ECHO_SOCK: '/tmp/e.sock'},
+        dispose: () => undefined,
+      },
+    };
+    const result = await connected(scene);
+    deepStrictEqual(result.extensionHostEnv, {
+      ALPHA: 'remote',
+      BRAVO: 'relay',
+      ECHO_SOCK: '/tmp/e.sock',
+    });
+  });
+
   it('F-0416 BR-11b: a probe that fails, exits 1, prints no end marker or never answers is dropped, once each with its reason, and the connect goes on', async () => {
     const results: unknown[] = [];
     const probes: Array<{probe: Scene['probe']; expires: boolean}> = [
@@ -2771,6 +3112,12 @@ describe('the container connector: the remote environment (card containers-45)',
   });
 });
 
+describe('the container connector: the shutdown register before the lookup (card #2645)', () => {
+  it('F-0417 BR-5: a folder looks its container up only once the helper has answered its register', async () => {
+    deepStrictEqual(await preparedAroundRegister(sceneOf(), PAYLOAD), [0, 1]);
+  });
+});
+
 describe('the container connector: the declared ports (card containers-72)', () => {
   function configurationWith(
     mergedConfiguration: Record<string, unknown> | undefined,
@@ -2784,7 +3131,7 @@ describe('the container connector: the declared ports (card containers-72)', () 
     };
   }
 
-  it('F-1101 BR-1: the connection holds the forwardPorts, portsAttributes and otherPortsAttributes of the merged configuration', async () => {
+  it('F-1101 BR-1, BR-10: the connection holds the forwardPorts, portsAttributes and otherPortsAttributes of the merged configuration, and the attribute settings it wrote', async () => {
     const scene = sceneOf();
     scene.configuration = configurationWith({
       forwardPorts: [3000, 'side:4000'],
@@ -2796,6 +3143,10 @@ describe('the container connector: the declared ports (card containers-72)', () 
       forwardPorts: [3000, 'side:4000'],
       portsAttributes: {'3000': {label: 'web'}},
       otherPortsAttributes: {onAutoForward: 'silent'},
+      attributeSettings: {
+        'remote.portsAttributes': {'3000': {label: 'web'}},
+        'remote.otherPortsAttributes': {onAutoForward: 'silent'},
+      },
     });
   });
 
@@ -2821,6 +3172,7 @@ describe('the container connector: the declared ports (card containers-72)', () 
           forwardPorts: undefined,
           portsAttributes: undefined,
           otherPortsAttributes: undefined,
+          attributeSettings: {},
         },
       ],
     );
@@ -2967,11 +3319,12 @@ describe('the container connector: the extensions cache after the start (#1810)'
     );
   });
 
-  it('brief-personalization §1 steps 2 to 6: the server files, then the blocking commands with the relay variables, then the start; the background only once connected', async () => {
+  it('brief-personalization §1 steps 2 to 6: the server files, then phase E’s relay host, then the blocking commands with the relay variables, then the start; the background only once connected', async () => {
     const scene = sceneOf();
     await connected(scene);
     deepStrictEqual(scene.lifecycleRuns, [
       'server files',
+      'relay host',
       'blocking {}',
       'server start',
       'background {}',
@@ -2991,7 +3344,92 @@ describe('the container connector: the extensions cache after the start (#1810)'
     const result = await scene.connector.connect(inputOf(PAYLOAD));
     deepStrictEqual(
       [failedKind(result), scene.lifecycleRuns],
-      ['containerSetupFailed', ['server files', 'blocking {}']],
+      ['containerSetupFailed', ['server files', 'relay host', 'blocking {}']],
+    );
+  });
+
+  it('brief-personalization §1 step 3 (#2086): phase E starts the relay host for the connect’s kinds, as the remote user, on the server’s node and data folder', async () => {
+    const scene = sceneOf();
+    const echo: RelayKind = {
+      kind: 'echo',
+      variable: 'ECHO_SOCK',
+      connect: () => Promise.reject(new Error('unused')),
+    };
+    scene.relayKinds = [echo];
+    await connected(scene);
+    const request = scene.relayHostRequests[0];
+    deepStrictEqual(
+      [
+        request?.kinds,
+        request?.containerId,
+        request?.remoteUser,
+        request?.nodePath,
+        request?.dataFolder,
+      ],
+      [
+        [echo],
+        'c1c1c1c1c1c1c1c1',
+        'node',
+        '/home/node/.server/bin/abc/node',
+        '/home/node/.server',
+      ],
+    );
+  });
+
+  it('brief-personalization §1 steps 4 and 6 (#2086): the relay variables reach the blocking run and the background', async () => {
+    const scene = sceneOf();
+    scene.relayHostStart = {
+      kind: 'started',
+      host: {variables: {ECHO_SOCK: '/tmp/e.sock'}, dispose: () => undefined},
+    };
+    await connected(scene);
+    deepStrictEqual(scene.lifecycleRuns, [
+      'server files',
+      'relay host',
+      'blocking {"ECHO_SOCK":"/tmp/e.sock"}',
+      'server start',
+      'background {"ECHO_SOCK":"/tmp/e.sock"}',
+    ]);
+  });
+
+  it('brief-personalization §2 (#2086): a relay host that does not start is logged at warn, and the connect goes on with no relay variables', async () => {
+    const scene = sceneOf();
+    scene.relayHostStart = {kind: 'failed', detail: 'no node'};
+    const result = await connected(scene);
+    deepStrictEqual(
+      [
+        scene.sink.lines
+          .filter(line => line.level === 'warn')
+          .map(line => line.message),
+        scene.lifecycleRuns[2],
+        result.extensionHostEnv,
+      ],
+      [
+        ['the relay host did not start: no node'],
+        'blocking {}',
+        {ALPHA: 'probe', BRAVO: 'probe'},
+      ],
+    );
+  });
+
+  it('brief-personalization §2 (#2086): the relay host lives as long as the connection: a connect that fails after phase E ends it, a held one keeps it until it is given back', async () => {
+    const failing = sceneOf();
+    failing.blockingResult = {
+      kind: 'lifecycleFailed',
+      hook: 'onCreateCommand',
+      part: undefined,
+      message: 'exit 1',
+      containerId: 'c1',
+      foundContainerId: 'c1',
+    };
+    await failing.connector.connect(inputOf(PAYLOAD));
+    const held = sceneOf();
+    await connected(held);
+    const whileHeld = held.relayHostsEnded;
+    held.connector.cancel();
+    deepStrictEqual(
+      [failing.relayHostsEnded, whileHeld, held.relayHostsEnded],
+      [1, 0, 1],
     );
   });
 });

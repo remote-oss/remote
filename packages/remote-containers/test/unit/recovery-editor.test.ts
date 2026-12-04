@@ -65,7 +65,30 @@ describe('the editor adapters of the failure presenter (card containers-11)', ()
         [
           [
             'showErrorMessage',
-            '',
+            'detail',
+            {modal: true},
+            {title: 'Retry'},
+            {title: 'More', isCloseAffordance: true},
+          ],
+        ],
+      ],
+    );
+  });
+
+  it('F-0410 AC-1: the error with a message of its own keeps the message and the detail, and answers the chosen label', async () => {
+    const {ports, calls} = editor('Retry');
+    const chosen = await ports.showError('message', 'detail', [
+      {title: 'Retry'},
+      {title: 'More', isCloseAffordance: true},
+    ]);
+    deepStrictEqual(
+      [chosen, calls],
+      [
+        'Retry',
+        [
+          [
+            'showErrorMessage',
+            'message',
             {modal: true, detail: 'detail'},
             {title: 'Retry'},
             {title: 'More', isCloseAffordance: true},

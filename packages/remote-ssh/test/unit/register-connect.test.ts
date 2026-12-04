@@ -47,7 +47,6 @@ async function registered(
   seen: Seen;
   registration: Awaited<ReturnType<typeof registerConnect>>;
   recording: ReturnType<typeof recordingResolverEditor>;
-  state: Array<[string, undefined]>;
   sink: MemorySink;
 }> {
   const seen: Seen = {
@@ -73,7 +72,6 @@ async function registered(
         seen.revealed += 1;
       },
     );
-  const state: Array<[string, undefined]> = [];
   const sink = new MemorySink();
   const logger = createLogger(sink, {minimumLevel: (): Level => 'info'});
   const machine = nodeMachineOf(
@@ -100,9 +98,9 @@ async function registered(
       ? {}
       : {heldHost: () => ({target: {host: 'dev'}, terminalMode: false})}),
   };
-  function killLocalServer(hostString: string): Promise<void> {
+  function killLocalServer(hostString: string): Promise<'found' | 'none'> {
     seen.killed.push(hostString);
-    return Promise.resolve();
+    return Promise.resolve('none');
   }
   function maintain(
     action: 'kill' | 'uninstall',
@@ -161,11 +159,10 @@ async function registered(
         return Promise.resolve(true);
       },
       translate: template => template,
-      globalState: {
-        update: (key, value) => {
-          state.push([key, value]);
-          return Promise.resolve();
-        },
+      hintEvents: {
+        read: () => ({records: []}),
+        record: () => Promise.resolve(),
+        clear: () => Promise.resolve(),
       },
       logger,
       notice: {
@@ -223,7 +220,7 @@ async function registered(
     },
     resolversGranted,
   );
-  return {seen, registration, recording, state, sink};
+  return {seen, registration, recording, sink};
 }
 
 /** A connect that succeeds. */
@@ -234,6 +231,17 @@ const CONNECTED: Connected = {
   environmentTunnels: [],
   trusted: false,
 };
+
+/** The registration with the resolver granted and a connect to a host that has started, and is not over. */
+async function registeredResolving() {
+  const registration = await registered(true);
+  void registration.recording
+    .registered()
+    ?.resolve('ssh-remote+alex@devbox:22', {resolveAttempt: 1})
+    .catch(() => undefined);
+  await Promise.resolve();
+  return registration;
+}
 
 describe("the connect's registration", () => {
   it('contracts §3.2: the resolver of ssh-remote is registered when the editor grants the proposal', async () => {
@@ -453,20 +461,21 @@ describe("the connect's registration", () => {
   });
 
   it('connect-21: the active-host command opens nothing while the connection is still resolving', async () => {
-    const {seen, recording} = await registered(true);
-    void recording
-      .registered()
-      ?.resolve('ssh-remote+alex@devbox:22', {resolveAttempt: 1})
-      .catch(() => undefined);
-    await Promise.resolve();
+    const {seen} = await registeredResolving();
     await seen.commands.get('opensshremotes.openEmptyWindowOnCurrentHost')?.();
     deepStrictEqual(seen.remote, []);
   });
 
-  it("F-2304: the details command reveals the connection's log", async () => {
-    const {seen} = await registered(true);
+  it("F-2304: the details command reveals the connection's log while a connect is in progress", async () => {
+    const {seen} = await registeredResolving();
     seen.commands.get('opensshremotes.showDetails')?.();
     deepStrictEqual(seen.revealed, 1);
+  });
+
+  it('F-2304 AC-34: the details command reveals nothing when no connect is in progress', async () => {
+    const {seen} = await registered(true);
+    seen.commands.get('opensshremotes.showDetails')?.();
+    deepStrictEqual(seen.revealed, 0);
   });
 
   it("F-2002: Open Web UI opens the server's address of the connection the window holds", async () => {
@@ -624,5 +633,15 @@ describe("the connect's registration", () => {
       .catch(() => undefined);
     await Promise.resolve();
     deepStrictEqual(registration.currentAlias(), 'devbox');
+  });
+
+  it('F-2205 AC-32, BR-7: a link whose host part is empty names the typed text, since there is no host to name', async () => {
+    const {registration, recording} = await registered(true);
+    void recording
+      .registered()
+      ?.resolve('ssh-remote+u@', {resolveAttempt: 1})
+      .catch(() => undefined);
+    await Promise.resolve();
+    deepStrictEqual(registration.currentAlias(), 'u@');
   });
 });
