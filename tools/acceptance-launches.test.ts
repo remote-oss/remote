@@ -366,16 +366,14 @@ describe('the launches of the VSCodium run', () => {
               launch.hostBase !== undefined && launch.hostSetup !== undefined,
           )
           .map(launch => launch.label),
+        launches.find(launch => launch.label === 'install-template-zip')
+          ?.hostBase,
       ],
       [
         {...remote, label: 'remote-ubuntu', hostBase: 'ubuntu-26.04'},
         ['secrets', 'agent-notmp', 'install-template-zip'],
+        'debian-12',
       ],
-    );
-    deepStrictEqual(
-      launches.find(launch => launch.label === 'install-template-zip')
-        ?.hostBase,
-      'debian-12',
     );
   });
 
