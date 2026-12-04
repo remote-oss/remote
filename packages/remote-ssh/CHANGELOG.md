@@ -2,6 +2,7 @@
 
 ## Next release
 
+- **Fixed on Windows:** a password, passphrase or host-key question no longer ends the connect at once with "Permission denied". On a Windows client the extension now connects each window through its own `ssh`, whatever `remote.SSH.useLocalServer` says, and asks those questions in the editor; the setting still applies on Linux and macOS.
 - **New setting `remote.SSH.serverDownloadRedirectHosts`:** list extra hosts that a VS Code Server download may be redirected to, in your user settings, instead of editing the editor's `product.json`.
 
 ## 0.1.0
