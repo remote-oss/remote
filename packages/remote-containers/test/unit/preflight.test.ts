@@ -1309,12 +1309,12 @@ describe('the first check in a window that has a remote (F-0705 AC-16b, card #39
     picks: Array<string | undefined> = [],
   ): Scene & {
     calls: string[];
-    picked: Array<readonly string[]>;
+    picked: Array<[string, readonly string[]]>;
     closeAffordances: string[][];
   } {
     const scene = sceneOf(DOWN, {choices});
     const calls: string[] = [];
-    const picked: Array<readonly string[]> = [];
+    const picked: Array<[string, readonly string[]]> = [];
     const closeAffordances: string[][] = [];
     scene.dependencies = {
       ...scene.dependencies,
@@ -1342,7 +1342,7 @@ describe('the first check in a window that has a remote (F-0705 AC-16b, card #39
           return Promise.resolve();
         },
         pick: (...parameters) => {
-          picked.push(parameters[1]);
+          picked.push([parameters[0], parameters[1]]);
           return Promise.resolve(picks.shift());
         },
       },
@@ -1407,8 +1407,25 @@ describe('the first check in a window that has a remote (F-0705 AC-16b, card #39
       );
     }
     deepStrictEqual(
-      [results, scene.calls, scene.opened.length, scene.picked.length],
-      [['stopped', 'stopped', 'stopped'], ['openRecent'], 1, 5],
+      [
+        results,
+        scene.calls,
+        scene.opened,
+        scene.picked.length,
+        scene.picked[0],
+      ],
+      [
+        ['stopped', 'stopped', 'stopped'],
+        ['openRecent'],
+        [
+          'https://github.com/remote-oss/remote/blob/main/docs/remote-containers/README.md#when-the-dev-container-cant-be-set-up',
+        ],
+        5,
+        [
+          'Pick an action to help resolve the problem.',
+          ['Retry', 'Open Recent...', 'Open Documentation'],
+        ],
+      ],
     );
   });
 });
