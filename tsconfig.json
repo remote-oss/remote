@@ -332,6 +332,9 @@
       "path": "tests/acceptance/containers-ports-ctx"
     },
     {
+      "path": "tests/acceptance/containers-git"
+    },
+    {
       "path": "tests/acceptance/containers-ssh-engine"
     },
     {

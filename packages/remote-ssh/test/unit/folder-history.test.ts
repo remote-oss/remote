@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import path from 'node:path';
 import {HISTORY_FOLDER, legacyOf, windowOn} from './history-files.fixture.ts';
 import {MemoryFiles} from 'lib-state/testing/memory-files';
 
@@ -272,7 +273,7 @@ describe('the files of other windows that hold no history', () => {
       kind: 'opened',
       time: 5,
     };
-    files.files.set(`${HISTORY_FOLDER}/aaaa.json`, {
+    files.files.set(path.join(HISTORY_FOLDER, 'aaaa.json'), {
       text: JSON.stringify({
         events: [
           good,

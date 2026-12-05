@@ -1,16 +1,26 @@
 feature	issue	owner	contributors	acceptanceCriteria	conformanceCasesToday
-F-6101	remote-wsl#17	D2	D1; D1a	0	0
-F-6102	remote-wsl#18	D12	D2; wsl.targets-view	18	0
-F-6103	remote-wsl#19	D2	D6	9	0
-F-6203	remote-wsl#22	D12	D3; authority.window-opener	22	0
-F-6204	remote-wsl#23	D3	D12; authority.window-opener	32	0
-F-6206	remote-wsl#25	D10	D3; D12; wsl.package	25	0
-F-6207	remote-wsl#26	D12	D3	24	0
-F-6301	remote-wsl#28	D7	V3; V4; V9; V10; D4; D7b	24	0
-F-6302	remote-wsl#29	D7	V1; V2	18	0
-F-6303	remote-wsl#30	D7	V1; D11; D8	28	0
-F-6304	remote-wsl#31	D7	V1; V7; V8; D5; D5r	18	0
-F-6401	remote-wsl#32	D8	D11; D7	36	0
-F-6402	remote-wsl#33	D6	wsl.resolver-front	28	0
-F-6601	remote-wsl#37	D7	V7	16	0
-F-6701	remote-wsl#39	D9	D1; D4; D5; authority.codecs	28	0
+F-6001	remote-wsl#12	wsl.package		47	0
+F-6002	remote-wsl#13	wsl.log	D6; D7	31	0
+F-6003	remote-wsl#14	wsl.package		22	0
+F-6004	remote-wsl#15	wsl.package		29	0
+F-6005	remote-wsl#16	wsl.package		14	0
+F-6102	remote-wsl#18	D12	D2; wsl.targets-view; wsl.package	24	0
+F-6103	remote-wsl#19	D2	D6	11	0
+F-6201	remote-wsl#20	wsl.resolver-front	wsl.failure-ui; D6	29	0
+F-6203	remote-wsl#22	D12	D3; authority.window-opener; wsl.resolver-front; wsl.window-surfaces	24	0
+F-6204	remote-wsl#23	D3	D12; authority.window-opener; wsl.package	41	0
+F-6205	remote-wsl#24	wsl.window-surfaces		21	0
+F-6206	remote-wsl#25	D10	D3; D12; wsl.package	26	0
+F-6207	remote-wsl#26	D12	D3	26	0
+F-6208	remote-wsl#27	wsl.failure-ui	wsl.resolver-front	33	0
+F-6301	remote-wsl#28	D7	V3; V4; V9; V10; D4; D7b; wsl.failure-ui; D9; D6	25	0
+F-6302	remote-wsl#29	D7	V1; V2; wsl.failure-ui	20	0
+F-6303	remote-wsl#30	D7	V1; D11; D8; wsl.failure-ui	29	0
+F-6304	remote-wsl#31	D7	V1; V7; V8; D5; D5r; D9	25	0
+F-6401	remote-wsl#32	D8	D11; D7; D6	45	0
+F-6402	remote-wsl#33	D6	wsl.resolver-front; wsl.package; wsl.window-surfaces; D10	34	0
+F-6503	remote-wsl#36	wsl.targets-view	D6	27	0
+F-6601	remote-wsl#37	D7	V7; D6	17	0
+F-6602	remote-wsl#38	wsl.package	wsl.window-surfaces	27	0
+F-6701	remote-wsl#39	D9	D1; D4; D5; authority.codecs; D7; D6	35	0
+F-7902	remote-wsl#41	D7	D8; D9	34	0

@@ -1,4 +1,5 @@
 import {deepStrictEqual, doesNotThrow, strictEqual, throws} from 'node:assert';
+import {spawnSync} from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -30,7 +31,11 @@ import {
   plainTestsOf,
   type Program,
   runPlainLaunch,
+  type Started,
+  type StopTiming,
   startDetached,
+  type WindowsTree,
+  windowsTreeOver,
   stateFolderOf,
   userDataFolderOf,
   writeStandIns,
@@ -42,6 +47,7 @@ import {
   type PlainLaunch,
 } from './acceptance-launches.ts';
 import {acceptanceRunId} from './acceptance-run.ts';
+import {HAS_PROCESS_GROUPS} from './platform-scope.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
 import {TemporaryWorkspace} from './temporary-workspace.ts';
 
@@ -50,9 +56,9 @@ const LAUNCH: PlainLaunch = {label: 'windows', kind: 'plain', suite: 'windows'};
 describe('the editor arguments of a run', () => {
   it('D-85, tooling-33: they name the run’s own user-data, shared-data and extensions folders', () => {
     deepStrictEqual(editorArguments('/run').slice(0, 3), [
-      '--user-data-dir=/run/user-data',
-      '--shared-data-dir=/run/shared-data',
-      '--extensions-dir=/run/extensions',
+      `--user-data-dir=${path.join('/run', 'user-data')}`,
+      `--shared-data-dir=${path.join('/run', 'shared-data')}`,
+      `--extensions-dir=${path.join('/run', 'extensions')}`,
     ]);
   });
 
@@ -62,7 +68,7 @@ describe('the editor arguments of a run', () => {
       [undefined, ...launches].filter(
         launch =>
           !editorArguments('/run', true, launch).includes(
-            '--shared-data-dir=/run/shared-data',
+            `--shared-data-dir=${path.join('/run', 'shared-data')}`,
           ),
       ),
       [],
@@ -138,12 +144,12 @@ describe('the explorer and trust launches (cards tooling-30, tooling-33)', () =>
       ),
       [
         [
-          '--extensions-dir=/run/extensions',
+          `--extensions-dir=${path.join('/run', 'extensions')}`,
           '--enable-proposed-api=remote-oss.remote-ssh',
           '--enable-proposed-api=remote-oss.acceptance-window-agent',
         ],
         [
-          '--extensions-dir=/run/extensions',
+          `--extensions-dir=${path.join('/run', 'extensions')}`,
           '--enable-proposed-api=remote-oss.remote-ssh',
           '--enable-proposed-api=remote-oss.acceptance-window-agent',
         ],
@@ -159,7 +165,7 @@ describe('the explorer and trust launches (cards tooling-30, tooling-33)', () =>
           argument.startsWith('--enable-proposed-api'),
       ),
       [
-        '--extensions-dir=/run/extensions-explorer',
+        `--extensions-dir=${path.join('/run', 'extensions-explorer')}`,
         '--enable-proposed-api=remote-oss.remote-ssh',
         '--enable-proposed-api=remote-oss.acceptance-window-agent',
         '--enable-proposed-api=remote-oss.remote-explorer',
@@ -178,7 +184,9 @@ describe('the explorer and trust launches (cards tooling-30, tooling-33)', () =>
           argument.startsWith('--extensions-dir') ||
           argument.startsWith('--enable-proposed-api'),
       ),
-      ['--extensions-dir=/run/extensions-explorer-no-proposals'],
+      [
+        `--extensions-dir=${path.join('/run', 'extensions-explorer-no-proposals')}`,
+      ],
     );
   });
 
@@ -273,7 +281,11 @@ describe('the user-data folder of a launch', () => {
         }),
         userDataFolderOf('/run'),
       ],
-      ['/run/user-data-windows', '/run/user-data', '/run/user-data'],
+      [
+        path.join('/run', 'user-data-windows'),
+        path.join('/run', 'user-data'),
+        path.join('/run', 'user-data'),
+      ],
     );
   });
 
@@ -290,7 +302,10 @@ describe('the user-data folder of a launch', () => {
       ),
     );
     deepStrictEqual(
-      [folders.size, folders.has('--user-data-dir=/run/user-data')],
+      [
+        folders.size,
+        folders.has(`--user-data-dir=${path.join('/run', 'user-data')}`),
+      ],
       [plainCount + 1, true],
     );
   });
@@ -318,10 +333,10 @@ describe('the user-data folder of a launch', () => {
 describe('the files of a launch', () => {
   it('D-85: a launch has a script, a record and a log of its own, named by its label', () => {
     deepStrictEqual(launchFiles('/run', 'windows'), {
-      script: '/run/windows-script.json',
-      record: '/run/windows-record.jsonl',
-      logFile: '/run/windows-log.txt',
-      containersLogFile: '/run/windows-containers-log.txt',
+      script: path.join('/run', 'windows-script.json'),
+      record: path.join('/run', 'windows-record.jsonl'),
+      logFile: path.join('/run', 'windows-log.txt'),
+      containersLogFile: path.join('/run', 'windows-containers-log.txt'),
     });
   });
 });
@@ -332,48 +347,53 @@ describe('the state folder of a launch (card tooling-79)', () => {
       [
         stateFolderOf('/run', 'windows'),
         editorLogsEnvironment(
-          '/run/windows/state',
+          path.join('/run', 'windows', 'state'),
           undefined,
-          '/run/ud',
+          path.join('/run', 'ud'),
           'linux',
         ),
-        editorLogsEnvironment('/run/windows/state', {}, '/run/ud', 'linux'),
         editorLogsEnvironment(
-          '/run/windows/state',
+          path.join('/run', 'windows', 'state'),
+          {},
+          path.join('/run', 'ud'),
+          'linux',
+        ),
+        editorLogsEnvironment(
+          path.join('/run', 'windows', 'state'),
           {XDG_STATE_HOME: '/mine'},
-          '/run/ud',
+          path.join('/run', 'ud'),
           'linux',
         ),
         editorLogsEnvironment(
-          '/run/windows/state',
+          path.join('/run', 'windows', 'state'),
           undefined,
-          '/run/ud',
+          path.join('/run', 'ud'),
           'win32',
         ),
         editorLogsEnvironment(
-          '/run/windows/state',
+          path.join('/run', 'windows', 'state'),
           undefined,
-          '/run/ud',
+          path.join('/run', 'ud'),
           'darwin',
         ),
       ],
       [
-        '/run/windows/state',
+        path.join('/run', 'windows', 'state'),
         {
-          XDG_STATE_HOME: '/run/windows/state',
-          HARNESS_EDITOR_LOGS: '/run/windows/state',
+          XDG_STATE_HOME: path.join('/run', 'windows', 'state'),
+          HARNESS_EDITOR_LOGS: path.join('/run', 'windows', 'state'),
         },
         {
-          XDG_STATE_HOME: '/run/windows/state',
-          HARNESS_EDITOR_LOGS: '/run/windows/state',
+          XDG_STATE_HOME: path.join('/run', 'windows', 'state'),
+          HARNESS_EDITOR_LOGS: path.join('/run', 'windows', 'state'),
         },
         {XDG_STATE_HOME: '/mine', HARNESS_EDITOR_LOGS: '/mine'},
         {
-          XDG_STATE_HOME: '/run/windows/state',
+          XDG_STATE_HOME: path.join('/run', 'windows', 'state'),
           HARNESS_EDITOR_LOGS: path.join('/run/ud', 'logs'),
         },
         {
-          XDG_STATE_HOME: '/run/windows/state',
+          XDG_STATE_HOME: path.join('/run', 'windows', 'state'),
           HARNESS_EDITOR_LOGS: path.join('/run/ud', 'logs'),
         },
       ],
@@ -463,9 +483,9 @@ describe('the plain editor of a launch', () => {
         {},
       ).programArguments.slice(0, 3),
       [
-        '--user-data-dir=/run/user-data-windows',
-        '--shared-data-dir=/run/shared-data',
-        '--extensions-dir=/run/extensions',
+        `--user-data-dir=${path.join('/run', 'user-data-windows')}`,
+        `--shared-data-dir=${path.join('/run', 'shared-data')}`,
+        `--extensions-dir=${path.join('/run', 'extensions')}`,
       ],
     );
   });
@@ -604,6 +624,13 @@ describe('runPlainLaunch', () => {
     workspace.remove();
   });
 
+  /** Where the rows read the logs of the launch `LAUNCH`: its state folder on Linux, its user-data folder's `logs` elsewhere. */
+  function editorLogsOf(stateFolder: string): string {
+    return process.platform === 'linux'
+      ? stateFolder
+      : path.join(userDataFolderOf(runFolder, LAUNCH), 'logs');
+  }
+
   /** Steps that record what happened, with tests that end as `outcome` says. */
   function recordingSteps(outcome: 'pass' | 'fail' | 'throw') {
     const happened: string[] = [];
@@ -645,7 +672,10 @@ describe('runPlainLaunch', () => {
     await runPlainLaunch('/repo', plainRun, LAUNCH, steps);
     deepStrictEqual(
       programs.map(program => program.environment.HARNESS_USER_DATA),
-      [`${runFolder}/user-data-windows`, `${runFolder}/user-data-windows`],
+      [
+        path.join(runFolder, 'user-data-windows'),
+        path.join(runFolder, 'user-data-windows'),
+      ],
     );
   });
 
@@ -703,10 +733,10 @@ describe('runPlainLaunch', () => {
     deepStrictEqual(
       programs.map(program => program.environment.HARNESS_EXTENSIONS_FOLDER),
       [
-        `${runFolder}/extensions`,
-        `${runFolder}/extensions`,
-        `${runFolder}/extensions-containers-a`,
-        `${runFolder}/extensions-containers-a`,
+        path.join(runFolder, 'extensions'),
+        path.join(runFolder, 'extensions'),
+        path.join(runFolder, 'extensions-containers-a'),
+        path.join(runFolder, 'extensions-containers-a'),
       ],
     );
   });
@@ -720,8 +750,14 @@ describe('runPlainLaunch', () => {
         program.environment.HARNESS_EDITOR_LOGS,
       ]),
       [
-        [`${runFolder}/windows/state`, `${runFolder}/windows/state`],
-        [`${runFolder}/windows/state`, `${runFolder}/windows/state`],
+        [
+          path.join(runFolder, 'windows', 'state'),
+          editorLogsOf(path.join(runFolder, 'windows', 'state')),
+        ],
+        [
+          path.join(runFolder, 'windows', 'state'),
+          editorLogsOf(path.join(runFolder, 'windows', 'state')),
+        ],
       ],
     );
   });
@@ -740,8 +776,8 @@ describe('runPlainLaunch', () => {
         program.environment.HARNESS_EDITOR_LOGS,
       ]),
       [
-        [`${runFolder}/xdg/state`, `${runFolder}/xdg/state`],
-        [`${runFolder}/xdg/state`, `${runFolder}/xdg/state`],
+        [`${runFolder}/xdg/state`, editorLogsOf(`${runFolder}/xdg/state`)],
+        [`${runFolder}/xdg/state`, editorLogsOf(`${runFolder}/xdg/state`)],
       ],
     );
   });
@@ -836,8 +872,8 @@ describe('runPlainLaunch', () => {
     deepStrictEqual(
       programs.map(program => program.environment.REMOTE_OSS_ACCEPTANCE_RECORD),
       [
-        `${runFolder}/windows-record.jsonl`,
-        `${runFolder}/windows-record.jsonl`,
+        path.join(runFolder, 'windows-record.jsonl'),
+        path.join(runFolder, 'windows-record.jsonl'),
       ],
     );
   });
@@ -849,7 +885,10 @@ describe('runPlainLaunch', () => {
       programs.map(
         program => program.environment.REMOTE_OSS_ACCEPTANCE_WINDOWS,
       ),
-      [`${runFolder}/windows/agent/pids`, `${runFolder}/windows/agent/pids`],
+      [
+        path.join(runFolder, 'windows', 'agent', 'pids'),
+        path.join(runFolder, 'windows', 'agent', 'pids'),
+      ],
     );
   });
 
@@ -884,8 +923,8 @@ describe('runPlainLaunch', () => {
         program => program.environment.REMOTE_OSS_ACCEPTANCE_CONTAINERS_LOG,
       ),
       [
-        `${runFolder}/windows-containers-log.txt`,
-        `${runFolder}/windows-containers-log.txt`,
+        path.join(runFolder, 'windows-containers-log.txt'),
+        path.join(runFolder, 'windows-containers-log.txt'),
       ],
     );
   });
@@ -1054,7 +1093,10 @@ describe('runPlainLaunch', () => {
   });
 });
 
-describe('startDetached', () => {
+describe('startDetached', function () {
+  // The Windows stop lists the tree twice, about 3 s each on a busy runner, past mocha's 10 s.
+  this.timeout(60_000);
+
   let workspace: TemporaryWorkspace;
 
   beforeEach(() => {
@@ -1082,18 +1124,48 @@ describe('startDetached', () => {
     return new Promise(resolve => setTimeout(resolve, milliseconds));
   }
 
-  it('D-85: a started program runs until it is stopped', async () => {
+  /** The windowless writer of `file`, started with `timing` and `tree` and given `milliseconds` to run. */
+  async function runningWriter(
+    milliseconds: number,
+    timing: StopTiming = QUICK,
+    tree?: WindowsTree,
+  ) {
     const file = path.join(workspace.root, 'ticks');
-    const started = startDetached(writer(file));
-    await pause(400);
+    const started = startDetached(writer(file), timing, tree);
+    await pause(milliseconds);
+    return {file, started};
+  }
+
+  /** How a stop that the force did not finish went: whether it ended within the bound, and what it wrote on stderr. */
+  async function stopWritten(
+    started: Started,
+  ): Promise<[boolean, number, boolean | undefined]> {
+    const written: string[] = [];
+    const original = console.error;
+    console.error = (message: unknown) => {
+      written.push(String(message));
+    };
+    const began = Date.now();
+    try {
+      await started.stop();
+    } finally {
+      console.error = original;
+    }
+    return [
+      Date.now() - began < 3000,
+      written.length,
+      written[0]?.includes('still there after SIGKILL'),
+    ];
+  }
+
+  it('D-85: a started program runs until it is stopped', async () => {
+    const {file, started} = await runningWriter(400);
     await started.stop();
     strictEqual(existsSync(file), true);
   });
 
   it('D-85: stopping a program ends it', async () => {
-    const file = path.join(workspace.root, 'ticks');
-    const started = startDetached(writer(file));
-    await pause(400);
+    const {file, started} = await runningWriter(400);
     await started.stop();
     const before = statSync(file).size;
     await pause(300);
@@ -1112,8 +1184,7 @@ describe('startDetached', () => {
   });
 
   it('D-85: stopping a program twice is harmless', async () => {
-    const started = startDetached(writer(path.join(workspace.root, 'ticks')));
-    await pause(200);
+    const {started} = await runningWriter(200);
     await started.stop();
     await started.stop();
   });
@@ -1160,15 +1231,22 @@ describe('startDetached', () => {
       .filter(line => line !== '');
   }
 
-  /** Whether the process `processId` still runs: a zombie waiting for a parent to reap it doesn't. */
+  /**
+   * Whether the process `processId` still runs: a zombie waiting for a parent to reap it doesn't, where the system says
+   * so, and a process the system knows no more does not either.
+   */
   function alive(processId: number): boolean {
     try {
-      return !/^\d+ \(.*\) Z /.test(
-        readFileSync(`/proc/${String(processId)}/stat`, 'utf8'),
-      );
+      process.kill(processId, 0);
     } catch {
       return false;
     }
+    return !(
+      HAS_PROCESS_GROUPS &&
+      /^\d+ \(.*\) Z /.test(
+        readFileSync(`/proc/${String(processId)}/stat`, 'utf8'),
+      )
+    );
   }
 
   const QUICK = {
@@ -1193,7 +1271,11 @@ describe('startDetached', () => {
     const lines = readFileSync(file, 'utf8')
       .split('\n')
       .filter(line => line !== '');
-    deepStrictEqual([lines.slice(1), alive(child)], [['exited'], false]);
+    // Where there are no signals the program is not told to exit, and the tree is ended for it.
+    deepStrictEqual(
+      [lines.slice(1), alive(child)],
+      [HAS_PROCESS_GROUPS ? ['exited'] : [], false],
+    );
   });
 
   it('tooling-51: a program that ignores SIGTERM has its group killed once the grace has passed, and not before', async () => {
@@ -1204,36 +1286,193 @@ describe('startDetached', () => {
     await started.stop();
     const took = Date.now() - began;
     deepStrictEqual(
-      [alive(child), took >= 400, took < 3000],
+      [alive(child), took >= 400, took < (HAS_PROCESS_GROUPS ? 3000 : 20_000)],
       [false, true, true],
     );
   });
 
-  it('tooling-51: a group still there after SIGKILL ends the wait after its bound, with a line on stderr', async () => {
-    const started = startDetached(writer(path.join(workspace.root, 'ticks')), {
+  /** A program whose child leaves its group: the child writes its pid to `file` and runs on. */
+  function leaver(file: string): Program {
+    const childScript = [
+      "const fs = require('node:fs');",
+      `fs.appendFileSync(${JSON.stringify(file)}, 'child ' + process.pid + '\\n');`,
+      'setInterval(() => undefined, 1000);',
+    ].join(' ');
+    return {
+      file: process.execPath,
+      programArguments: [
+        '-e',
+        [
+          `require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(childScript)}], {detached: true, stdio: 'ignore'}).unref();`,
+          'setInterval(() => undefined, 1000);',
+        ].join(' '),
+      ],
+      environment: {},
+    };
+  }
+
+  it("tooling-51: a child that left the program's group outlives the stop where a group is the means, and is ended where the tree is", async () => {
+    const file = path.join(workspace.root, 'leaver');
+    const started = startDetached(leaver(file), QUICK);
+    const child = Number((await linesOnceStarted(file))[0]?.split(' ')[1]);
+    try {
+      await started.stop();
+      strictEqual(alive(child), HAS_PROCESS_GROUPS);
+    } finally {
+      try {
+        process.kill(child, 'SIGKILL');
+      } catch {
+        // It is already gone.
+      }
+    }
+  });
+
+  /**
+   * A Windows tree whose processes below the program are the ids 901 and 902, which the fake ends as `scenario` says;
+   * the program itself is a real process and ends for real when it is asked to or ended.
+   */
+  function fakeTree(
+    scenario: 'quits' | 'stays' | 'never',
+    reads: number[][] = [[901, 902]],
+  ): {
+    tree: WindowsTree;
+    calls: Array<[number | string, boolean]>;
+  } {
+    const calls: Array<[number | string, boolean]> = [];
+    const alive = new Set([901, 902]);
+    let read = 0;
+    return {
+      calls,
+      tree: {
+        descendants: () => {
+          read += 1;
+          return reads[Math.min(read, reads.length) - 1] ?? [];
+        },
+        end: (processId, force) => {
+          calls.push([
+            processId === 901 || processId === 902 ? processId : 'program',
+            force,
+          ]);
+          if (processId !== 901 && processId !== 902) {
+            try {
+              process.kill(processId, 'SIGTERM');
+            } catch {
+              // The program is already gone.
+            }
+          }
+          if (scenario === 'quits' || (scenario === 'stays' && force)) {
+            alive.delete(processId);
+            if (processId !== 901 && processId !== 902) {
+              alive.clear();
+            }
+          }
+        },
+        alive: processId => scenario === 'never' || alive.has(processId),
+      },
+    };
+  }
+
+  it('tooling-51: on Windows the program is asked to end alone, and a tree that has gone with it is not ended again', async () => {
+    const {tree, calls} = fakeTree('quits');
+    const {started} = await runningWriter(200, QUICK, tree);
+    await started.stop();
+    deepStrictEqual(calls, [['program', false]]);
+  });
+
+  it('tooling-51: on Windows a tree still there after the grace is ended by force, the program first and then each process below it', async () => {
+    const {tree, calls} = fakeTree('stays');
+    const {started} = await runningWriter(200, QUICK, tree);
+    await started.stop();
+    deepStrictEqual(calls, [
+      ['program', false],
+      ['program', true],
+      [901, true],
+      [902, true],
+    ]);
+  });
+
+  it('tooling-51: on Windows only a process found below the program both when it was stopped and before the force is ended: a number the system gave to another process is left alone', async () => {
+    const {tree, calls} = fakeTree('stays', [[901, 902], [901]]);
+    const {started} = await runningWriter(200, QUICK, tree);
+    await started.stop();
+    deepStrictEqual(calls, [
+      ['program', false],
+      ['program', true],
+      [901, true],
+    ]);
+  });
+
+  it('tooling-51: on Windows a tree that is still there after the force ends the wait after its bound, with a line on stderr', async () => {
+    const {tree} = fakeTree('never');
+    const {started} = await runningWriter(200, QUICK, tree);
+    deepStrictEqual(await stopWritten(started), [true, 1, true]);
+  });
+
+  /** A tree over a runner that records the programs it is asked to run and answers them with `answer`. */
+  function recordedTree(
+    listing: string,
+    answer: {status: number; stderr: string} = {status: 0, stderr: ''},
+  ) {
+    const asked: string[][] = [];
+    const tree = windowsTreeOver((program, programArguments) => {
+      asked.push([program, ...programArguments]);
+      return {...answer, stdout: listing};
+    });
+    return {tree, asked};
+  }
+
+  it('tooling-51: the Windows tree reads every process below the program from the listing, parents before their children, and leaves the rest', () => {
+    const {tree, asked} = recordedTree(
+      '100 1\r\n101 100\r\n\r\n102 101\r\nnot a line\r\n103 1\r\n104 102\r\n105 100\r\n',
+    );
+    deepStrictEqual(
+      [tree.descendants(100), tree.descendants(999), asked[0]?.slice(0, 3)],
+      [[101, 105, 102, 104], [], ['powershell', '-NoProfile', '-Command']],
+    );
+  });
+
+  it('tooling-51: the Windows tree names the program only once when a listing is cyclic or repeats a process, and takes no line that is no number as a process', () => {
+    const {tree} = recordedTree(
+      '101 100\r\n100 101\r\n101 100\r\nabc 101\r\n102 101\r\n',
+    );
+    deepStrictEqual(tree.descendants(100), [101, 102]);
+  });
+
+  it('tooling-51: the Windows tree fails with the listing’s own error when PowerShell cannot list the processes', () => {
+    const {tree} = recordedTree('', {status: 1, stderr: 'Access denied\r\n'});
+    throws(() => tree.descendants(100), {
+      message: 'the process listing failed (1): Access denied',
+    });
+  });
+
+  it('tooling-51: the Windows tree asks taskkill to close a process, and with /F to end it', () => {
+    const {tree, asked} = recordedTree('');
+    tree.end(7, false);
+    tree.end(8, true);
+    deepStrictEqual(asked, [
+      ['taskkill', '/PID', '7'],
+      ['taskkill', '/PID', '8', '/F'],
+    ]);
+  });
+
+  it('tooling-51: the Windows tree says a process is alive while there is one, and not once it has ended', () => {
+    const {tree} = recordedTree('');
+    const ended = spawnSync(process.execPath, ['-e', '0']).pid;
+    deepStrictEqual(
+      [tree.alive(process.pid), tree.alive(ended)],
+      [true, false],
+    );
+  });
+
+  it('tooling-51: a group still there after SIGKILL ends the wait after its bound, with a line on stderr', async function () {
+    if (!HAS_PROCESS_GROUPS) {
+      this.skip();
+    }
+    const {started} = await runningWriter(100, {
       ...QUICK,
       groupAlive: () => true,
     });
-    await pause(100);
-    const written: string[] = [];
-    const original = console.error;
-    console.error = (message: unknown) => {
-      written.push(String(message));
-    };
-    const began = Date.now();
-    try {
-      await started.stop();
-    } finally {
-      console.error = original;
-    }
-    deepStrictEqual(
-      [
-        Date.now() - began < 3000,
-        written.length,
-        written[0]?.includes('still there after SIGKILL'),
-      ],
-      [true, 1, true],
-    );
+    deepStrictEqual(await stopWritten(started), [true, 1, true]);
   });
 });
 
