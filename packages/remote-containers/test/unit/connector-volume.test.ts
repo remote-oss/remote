@@ -226,6 +226,37 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
     );
   });
 
+  it('F-1002 6.4 step 5 (card containers-181): the clone’s relay host runs in the bootstrap as root with the ipc kind, whatever the helper location, and only the clone’s git calls carry its socket', async () => {
+    const scene = volumeScene();
+    scene.personalization.gitCredentialHelperConfigLocation = 'none';
+    scene.relayHostStart = {
+      kind: 'started',
+      host: {
+        variables: {REMOTE_CONTAINERS_IPC: '/tmp/remote-oss-abc123/ipc.sock'},
+        dispose: () => undefined,
+      },
+    };
+    await scene.connector.connect(inputOf(VOLUME_PAYLOAD));
+    const inBootstrap = scene.relayHostRequests.filter(
+      request => request.containerId === 'boot1',
+    );
+    const [request] = inBootstrap;
+    const carrying = linesOf(scene).filter(line =>
+      line.includes('REMOTE_CONTAINERS_IPC='),
+    );
+    deepStrictEqual(
+      [
+        inBootstrap.length,
+        request?.containerId,
+        request?.remoteUser,
+        request?.kinds.map(kind => kind.kind),
+        carrying.map(line => line.includes(' git ')),
+        carrying.some(line => line.includes(' clone ')),
+      ],
+      [1, 'boot1', 'root', ['ipc'], [true, true], true],
+    );
+  });
+
   it('F-0417 BR-5: the clone looks its container up only once the helper has answered its register, which comes after a stop already running', async () => {
     deepStrictEqual(
       await preparedAroundRegister(volumeScene(), VOLUME_PAYLOAD),
@@ -790,9 +821,13 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
       await unread.connector.connect(inputOf(VOLUME_PAYLOAD)),
       await refused.connector.connect(inputOf(VOLUME_PAYLOAD)),
     ];
+    // The scene's relay host has no credential socket, which is the relay's own line and not this row's.
     const warnings = [unread, refused].map(scene =>
       scene.sink.lines
-        .filter(line => line.level === 'warn')
+        .filter(
+          line =>
+            line.level === 'warn' && !line.message.startsWith('the relay host'),
+        )
         .map(line => line.message),
     );
     deepStrictEqual(
