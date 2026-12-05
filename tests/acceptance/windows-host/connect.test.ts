@@ -19,6 +19,9 @@ import {connectedOnWinhost} from './winhost-support.ts';
 
 const execFileAsync = promisify(execFile);
 
+/** The part of the log line that says the host reported its platform as Windows when the stored entry was none. */
+const REPORTED = 'the host reports windows';
+
 describe('the Windows SSH host of the run (card #2652)', function () {
   this.timeout(60_000);
 
@@ -32,7 +35,7 @@ describe('the Windows SSH host of the run (card #2652)', function () {
     deepStrictEqual(stdout.trim(), 'Desktop');
   });
 
-  it('ruling-3943-windows-asks-platform (c1835-win): on a Windows client the first window on winhost-unknown, with no platform stored, shows the platform pick, Windows connects it and the log names it, the choice is stored for the host, and a second window on it asks nothing', async function () {
+  it('ruling-3943-windows-asks-platform (c1835-win): on a Windows client the first window on winhost-unknown, with no platform stored, shows the platform pick, Windows connects it and the log says the host reports it, the choice is stored for the host, and a second window on it asks nothing', async function () {
     this.timeout(900_000);
     const before = storedPlatform();
     appendScript([{...platformAnswer('windows'), window: 'c1835-win'}]);
@@ -40,7 +43,7 @@ describe('the Windows SSH host of the run (card #2652)', function () {
       const {logged} = await connectedOnWinhost(
         'winhost-unknown',
         'c1835-win',
-        lines => lines.includes('Platform: windows'),
+        lines => lines.some(line => line.includes(REPORTED)),
       );
       const stored = storedPlatform();
       await connectedOnWinhost(
@@ -55,7 +58,7 @@ describe('the Windows SSH host of the run (card #2652)', function () {
             line.items,
             line.answer,
           ]),
-          platform: logged.filter(line => line.startsWith('Platform: ')),
+          reported: logged.some(line => line.includes(REPORTED)),
           stored: (stored as Record<string, string> | undefined)?.[
             'winhost-unknown'
           ],
@@ -69,7 +72,7 @@ describe('the Windows SSH host of the run (card #2652)', function () {
               'windows',
             ],
           ],
-          platform: ['Platform: windows'],
+          reported: true,
           stored: 'windows',
           again: [],
         },
