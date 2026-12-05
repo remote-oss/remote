@@ -1289,9 +1289,10 @@ F-0705.AC-34	todo
 F-0705.AC-35	unit	
 F-0705.AC-36	acceptance	
 F-0705.AC-37	todo	
+F-0705.AC-38	todo	
 F-0706.AC-1	acceptance	
-F-0706.AC-2	acceptance	
-F-0706.AC-3	acceptance	
+F-0706.AC-2	todo	
+F-0706.AC-3	todo	
 F-0706.AC-4	acceptance	
 F-0706.AC-5	acceptance	
 F-0706.AC-6	acceptance	
@@ -1303,7 +1304,7 @@ F-0706.AC-11	acceptance
 F-0706.AC-12	acceptance	
 F-0706.AC-13	acceptance	
 F-0706.AC-14	todo	
-F-0706.AC-15	acceptance	
+F-0706.AC-15	todo	
 F-0706.AC-16	todo	
 F-0706.AC-17	todo	
 F-0706.AC-18	core	core: the operating system and the editor's own scheme registration decide where a vscode:// link goes; our handler reads the editor's scheme from vscode.env.uriScheme and never names one (BR-11, the clone-link unit rows)
@@ -1311,6 +1312,7 @@ F-0706.AC-19	core	core: vscode.dev/redirect is a service of the editor's publish
 F-0706.AC-20	acceptance	
 F-0706.AC-21	acceptance	
 F-0706.AC-22	todo	
+F-0706.AC-23	todo	
 F-0707.AC-1	acceptance	
 F-0707.AC-2	todo	
 F-0707.AC-3	acceptance	
