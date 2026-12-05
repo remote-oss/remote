@@ -82,7 +82,10 @@ async function fileIn(
   );
 }
 
-/** Whether the Dev Containers log, after its first `mark` lines, holds an error entry that names `file`, once it does. */
+/**
+ * Whether the Dev Containers log, after its first `mark` lines, holds an error entry that names `file`, once it does.
+ * The log redacts a run of 32 or more name characters, which the run's folder can be, so `file` is the path below it.
+ */
 async function errorNaming(mark: number, file: string): Promise<boolean> {
   return waitFor(
     `an error entry that names ${file}`,
@@ -273,7 +276,7 @@ describe('the copy of the host’s Git configuration into the container (card co
         await fileIn(containerId, '/root/.gitconfig'),
         await fileIn(containerId, '/root/.config/git/config'),
         (await fileIn(containerId, '/etc/gitconfig'))?.includes('helper'),
-        await errorNaming(mark, hostMain()),
+        await errorNaming(mark, '/git-home/.gitconfig'),
       ],
       [undefined, undefined, true, true],
     );
@@ -293,7 +296,7 @@ describe('the copy of the host’s Git configuration into the container (card co
           await containerOf('c181-unreadable-xdg'),
           '/root/.config/git/config',
         ),
-        await errorNaming(mark, hostXdg()),
+        await errorNaming(mark, '/git-home/.config/git/config'),
       ],
       [RICH_HOST, undefined, true],
     );
