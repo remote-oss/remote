@@ -2,7 +2,7 @@
   "extends": "../../../tsconfig.base.json",
   "compilerOptions": {
     "types": ["node", "mocha"],
-    "tsBuildInfoFile": "${configDir}/.tsc/containers-ports-context.tsbuildinfo"
+    "tsBuildInfoFile": "${configDir}/.tsc/containers-ports-ctx.tsbuildinfo"
   },
   "include": ["${configDir}"],
   "references": [

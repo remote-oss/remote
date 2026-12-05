@@ -651,7 +651,7 @@ const LAUNCH_ORDER = [
   'containers-explorer',
   ...[
     'containers-ports',
-    'containers-ports-context',
+    'containers-ports-ctx',
     'containers-features',
     'containers-shutdown',
   ],
@@ -1839,7 +1839,7 @@ describe('acceptance', () => {
             client: 'vscodium',
           },
           {
-            folder: path.join('/run', 'extensions-containers-ports-context'),
+            folder: path.join('/run', 'extensions-containers-ports-ctx'),
             files: [
               '/dist/remote-ssh.vsix',
               '/run/window-agent.vsix',

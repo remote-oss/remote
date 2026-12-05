@@ -1896,12 +1896,12 @@ export function launchesOf(root: string): Launch[] {
       standIns: ['ms-vscode-remote.remote-containers'],
       disabledExtensions: ['ms-vscode-remote.remote-containers'],
     },
-    // The rows of F-1101 AC-41 need an editor with no DOCKER_HOST, which the Windows job sets for the whole run: the editor
+    // The rows that read a Docker context with no DOCKER_HOST set need an editor with no DOCKER_HOST, which the Windows job sets for the whole run: the editor
     // of this launch does not get it, and the rows reach the run's engine through a Docker context they make.
     {
       ...CONTAINERS_LAUNCH,
-      label: 'containers-ports-context',
-      suite: 'containers-ports-context',
+      label: 'containers-ports-ctx',
+      suite: 'containers-ports-ctx',
       registry: true,
       environment: {PATH: '<run>/xdg-bin:<path>'},
       withoutVariables: ['DOCKER_HOST'],
