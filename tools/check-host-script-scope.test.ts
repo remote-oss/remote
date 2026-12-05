@@ -25,7 +25,7 @@ const FILE = 'packages/lib-server/test/unit/sample.test.ts';
 const RUNNER_IMPORT = "import {runScript} from './fake-host.ts';\n";
 
 const RUNNER_LIST =
-  'runScript, shellChannel, localChannel, localProcesses, localExecServer, localExecServer, nodeProcessSpawner, execFile, execFileSync, spawn, tools/acceptance-clients.ts';
+  'runScript, shellChannel, localChannel, localProcesses, localExecServer, localExecServer, nodeProcessSpawner, tools/acceptance-clients.ts) and starts no shell (sh, /bin/sh, bash) through node:child_process, nor a host script of the product (RELAY_HOST_SCRIPT) through process.execPath';
 
 /** A scope of `file` with the fields `fields` changes. */
 function scopeWith(fields: Partial<FileScope>, file = FILE): FileScope {
@@ -122,7 +122,6 @@ describe('outside', () => {
           "import {runScript} from './fake-host.ts';",
           "import {runScript as run} from './fake-host.ts';",
           "import {localChannel} from 'lib-host';",
-          "import {spawn} from 'node:child_process';",
           "import {writeClients} from '../../../../tools/acceptance-clients.ts';",
           "import {runScript} from './other-host.ts';",
           "import {blockOf} from './fake-host.ts';",
@@ -130,7 +129,42 @@ describe('outside', () => {
           "import fakeHost from './fake-host.ts';",
           "import './fake-host.ts';",
         ].map(line => scopeOf(FILE, line).runnerImported),
-        [true, true, true, true, true, false, false, false, false, false],
+        [true, true, true, true, false, false, false, false, false],
+      );
+    });
+
+    it('#4120 (a): node:child_process is a runner only through a call that starts a literal shell, under any local name, or the product’s host script through process.execPath in a file that imports it', () => {
+      const starters =
+        "import {execFile as run, spawn, spawnSync} from 'node:child_process';\n";
+      const relayScript =
+        "import {RELAY_HOST_SCRIPT} from '../../../remote-containers/src/relays/relay-host-script.ts';\n";
+      deepStrictEqual(
+        [
+          starters,
+          `${starters}spawnSync('sh', ['-c', 'exit 0']);`,
+          `${starters}run('/bin/sh', ['-s']);`,
+          `${starters}spawn(\`bash\`, []);`,
+          `${starters}spawn('git', ['status']);`,
+          `${starters}spawn(shell, ['-c', 'exit 0']);`,
+          `${starters}spawn();`,
+          "start('sh', []);",
+          `${starters}spawn(process.execPath, ['relay-host.js']);`,
+          `${starters}${relayScript}spawn(process.execPath, ['relay-host.js']);`,
+          `${starters}${relayScript}spawn('node', ['relay-host.js']);`,
+        ].map(text => scopeOf(FILE, text).runnerImported),
+        [
+          false,
+          true,
+          true,
+          true,
+          false,
+          false,
+          false,
+          false,
+          false,
+          true,
+          false,
+        ],
       );
     });
 
@@ -265,7 +299,7 @@ describe('s', () => {
           {},
         ),
         [
-          `${FILE}: uses describeHostScriptRuns but imports no shell runner (${RUNNER_LIST})`,
+          `${FILE}: uses describeHostScriptRuns but imports no shell runner (${RUNNER_LIST}`,
           'tools/paths.test.ts: no row "b" shows the Windows branch',
         ],
       );
