@@ -20,7 +20,7 @@ import {
 } from 'lib-host/testing/recording-channel';
 import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
-import {describeHostScriptRuns} from '../../../../tools/host-script-runs.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 import type {ProductProfile} from 'lib-product';
 import {cacheFolders, parseResult, RESULT_BEGIN, RESULT_END} from 'lib-server';
 import {

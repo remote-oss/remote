@@ -34,7 +34,7 @@ import {
   single,
 } from './fake-host.ts';
 import {shellChannel} from './shell-channel.ts';
-import {describeHostScriptRuns} from '../../../../tools/host-script-runs.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 
 const NEVER_CANCELLED = new AbortController().signal;
 

@@ -40,7 +40,7 @@ import {
   statusAndFacts,
   statusOf,
 } from './bootstrap-script.fixture.ts';
-import {describeHostScriptRuns} from '../../../../tools/host-script-runs.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 
 describeHostScriptRuns('the POSIX bootstrap script', () => {
   let host: FakeHost;

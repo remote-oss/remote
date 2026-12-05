@@ -43,7 +43,7 @@ import {
   statusAndFacts,
   statusOf,
 } from './bootstrap-script.fixture.ts';
-import {describeHostScriptRuns} from '../../../../tools/host-script-runs.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 
 /** The names of the downloaders the stand-ins recorded, in call order. */
 function downloadersCalled(host: FakeHost): string[] {

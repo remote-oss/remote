@@ -18,5 +18,6 @@
     "packages/remote-containers/test/unit/relay-host-script.test.ts": 2,
     "packages/remote-containers/test/unit/volume-folders.test.ts": 12,
     "packages/remote-ssh/test/unit/listen-script.test.ts": 5
-  }
+  },
+  "posixClientPaths": {}
 }

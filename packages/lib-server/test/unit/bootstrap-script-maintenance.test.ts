@@ -28,7 +28,7 @@ import {
   serverFactsOf,
   statusOf,
 } from './bootstrap-script.fixture.ts';
-import {describeHostScriptRuns} from '../../../../tools/host-script-runs.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 
 /** Whether the process is still running after up to 5 s: a signal returns before the process has exited. */
 async function stillRunning(processId: number): Promise<boolean> {

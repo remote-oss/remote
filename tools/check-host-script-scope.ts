@@ -1,16 +1,20 @@
 /**
- * @fileoverview check-host-script-scope: the unit suites whose rows execute a script meant for the remote host, which
- * run on POSIX clients only, through `describeHostScriptRuns` alone (tools/host-script-runs.ts). It fails when
- * (a) a file uses the helper and imports none of the shell runners below, (b) a unit test file skips on a Windows
- * client any other way, beyond the uses listed below with their issue, or (c) the scoped suites differ from
- * tools/host-script-scope.json, which holds each file's count of scoped rows.
+ * @fileoverview check-host-script-scope: the unit suites that run on POSIX clients only, through the two helpers of
+ * tools/platform-scope.ts alone. `describeHostScriptRuns` scopes the rows that execute a POSIX shell script,
+ * `describePosixClientPaths` the rows over a path a Windows client never reaches. It fails when
+ * (a) a file uses `describeHostScriptRuns` and imports none of the shell runners below; (b) a unit test file skips on a
+ * Windows client any other way, or keeps a platform fact of its own, beyond the uses listed below with their issue; or
+ * (c) the scoped suites differ from tools/host-script-scope.json, which holds each file's count of scoped rows and, for
+ * a POSIX client path, its evidence: the unscoped rows that show a Windows client takes another branch
+ * (`windowsBranch`), or the Linux CI job that alone runs the tool (`linuxRunnerJob`, `<workflow file>#<job id>`).
  *
  *     node tools/check-host-script-scope.ts
  */
 
-import {existsSync, readFileSync} from 'node:fs';
+import {existsSync, readdirSync, readFileSync} from 'node:fs';
 import path from 'node:path';
 import typescript from 'typescript';
+import {parse} from 'yaml';
 import {
   isMainModule,
   messageOf,
@@ -19,22 +23,31 @@ import {
   sortedEntries,
 } from './repository.ts';
 
-/** The helper whose suites run on POSIX clients only. */
-export const HELPER_NAME = 'describeHostScriptRuns';
+/** The helper whose suites execute a POSIX shell script. */
+export const HOST_SCRIPT_HELPER = 'describeHostScriptRuns';
 
-/** The helper's own rows, which register suites with no shell to run. */
-export const HELPER_ROWS = 'tools/host-script-runs.test.ts';
+/** The helper whose suites are over a path a Windows client never reaches. */
+export const POSIX_PATH_HELPER = 'describePosixClientPaths';
 
-/** The file of the scoped suites' row counts, from the repository root. */
+/** The helpers' own rows, which register suites with nothing to run. */
+export const HELPER_ROWS = 'tools/platform-scope.test.ts';
+
+/** The file of the scoped suites, from the repository root. */
 export const SCOPE_FILE = 'tools/host-script-scope.json';
 
-/** An export that executes a script on a shell: a module, as a repository path or a package specifier, and its name. */
+/** The folder of the workflows, from the repository root. */
+export const WORKFLOW_FOLDER = '.github/workflows';
+
+/**
+ * An export that executes a script on a shell: a module, as a repository path or a package specifier, and its name;
+ * with no name, any named import of the module.
+ */
 export interface ShellRunner {
   module: string;
-  name: string;
+  name?: string;
 }
 
-/** The exports that execute a script on a fake host's shell or on this machine's. */
+/** The exports that execute a script on a fake host's shell, on this machine's, or as a fake POSIX client. */
 export const SHELL_RUNNERS: readonly ShellRunner[] = [
   {module: 'packages/lib-server/test/unit/fake-host.ts', name: 'runScript'},
   {
@@ -52,6 +65,7 @@ export const SHELL_RUNNERS: readonly ShellRunner[] = [
   {module: 'node:child_process', name: 'execFile'},
   {module: 'node:child_process', name: 'execFileSync'},
   {module: 'node:child_process', name: 'spawn'},
+  {module: 'tools/acceptance-clients.ts'},
 ];
 
 /** A file that skips on a Windows client in another way, the count of its forms, and the issue that keeps them. */
@@ -61,7 +75,7 @@ export interface ListedSkip {
   issue: string;
 }
 
-/** The skips on a Windows client that are not the helper. */
+/** The skips on a Windows client and the platform facts that are not the helpers' and tools/platform-scope.ts's. */
 export const LISTED_SKIPS: readonly ListedSkip[] = [
   {
     file: 'packages/lib-helper/test/unit/helper-process.test.ts',
@@ -80,7 +94,7 @@ export const LISTED_SKIPS: readonly ListedSkip[] = [
   },
   {
     file: 'packages/remote-ssh/test/unit/confirmation-files.test.ts',
-    count: 1,
+    count: 2,
     issue: '#4124',
   },
   {
@@ -95,6 +109,9 @@ export const LISTED_SKIPS: readonly ListedSkip[] = [
 /** What makes a condition one about the client's platform. */
 const PLATFORM_PATTERN =
   /process\.platform|\bplatform\(\)|win32|posix|windows/i;
+
+/** What makes a constant a platform fact. */
+const PLATFORM_FACT_PATTERN = /process\.platform|\bplatform\(\)/;
 
 /** The names under which mocha declares a suite, a row or a hook. */
 const MOCHA_NAMES = new Set([
@@ -116,34 +133,22 @@ const SKIPPED_NAMES = new Set(['xdescribe', 'xcontext', 'xit', 'xspecify']);
 /** The names of a row. */
 const ROW_NAMES = new Set(['it', 'specify', 'test']);
 
-/** What one file holds: its scoped rows, whether it imports a shell runner, and its other skips on Windows. */
-export interface FileScope {
-  file: string;
-  helperCalls: number;
-  scopedRows: number;
-  runnerImported: boolean;
-  platformSkips: string[];
+/** A row whose title is written as a literal, and whether it runs on a Windows client. */
+export interface RowTitle {
+  title: string;
+  onWindows: boolean;
 }
 
-/** The file's top-level constants, by name, with their initializers' text. */
-function constantsOf(source: typescript.SourceFile): Map<string, string> {
-  const constants = new Map<string, string>();
-  for (const statement of source.statements) {
-    if (typescript.isVariableStatement(statement)) {
-      for (const declaration of statement.declarationList.declarations) {
-        if (
-          typescript.isIdentifier(declaration.name) &&
-          declaration.initializer !== undefined
-        ) {
-          constants.set(
-            declaration.name.text,
-            declaration.initializer.getText(source),
-          );
-        }
-      }
-    }
-  }
-  return constants;
+/** What one file holds: its scoped rows by helper, whether it imports a shell runner, its other skips and its rows. */
+export interface FileScope {
+  file: string;
+  hostScriptCalls: number;
+  hostScriptRows: number;
+  posixPathCalls: number;
+  posixPathRows: number;
+  runnerImported: boolean;
+  platformSkips: string[];
+  rowTitles: RowTitle[];
 }
 
 /** Every node below `node`, in source order. */
@@ -168,18 +173,40 @@ function ancestryOf(node: typescript.Node): typescript.Node[] {
   return chain;
 }
 
+/** The file's top-level constants, by name, with their declarations. */
+function constantsOf(
+  source: typescript.SourceFile,
+): Map<string, typescript.VariableDeclaration> {
+  const constants = new Map<string, typescript.VariableDeclaration>();
+  for (const statement of source.statements) {
+    if (typescript.isVariableStatement(statement)) {
+      for (const declaration of statement.declarationList.declarations) {
+        if (
+          typescript.isIdentifier(declaration.name) &&
+          declaration.initializer !== undefined
+        ) {
+          constants.set(declaration.name.text, declaration);
+        }
+      }
+    }
+  }
+  return constants;
+}
+
 /** Whether `condition` asks about the client's platform, directly or through one of `constants`. */
 function isPlatformTest(
   condition: typescript.Expression,
   source: typescript.SourceFile,
-  constants: Map<string, string>,
+  constants: Map<string, typescript.VariableDeclaration>,
 ): boolean {
   return (
     PLATFORM_PATTERN.test(condition.getText(source)) ||
     descendantsOf(condition).some(
       node =>
         typescript.isIdentifier(node) &&
-        PLATFORM_PATTERN.test(constants.get(node.text) ?? ''),
+        PLATFORM_PATTERN.test(
+          constants.get(node.text)?.initializer?.getText(source) ?? '',
+        ),
     )
   );
 }
@@ -188,7 +215,7 @@ function isPlatformTest(
 function isUnderPlatformTest(
   node: typescript.Node,
   source: typescript.SourceFile,
-  constants: Map<string, string>,
+  constants: Map<string, typescript.VariableDeclaration>,
 ): boolean {
   const chain = ancestryOf(node);
   return chain.slice(1).some((parent, index) => {
@@ -232,14 +259,37 @@ function isInMochaBody(node: typescript.Node): boolean {
   );
 }
 
-/** The rows declared under `node`. */
-function rowsUnder(node: typescript.Node): number {
-  return descendantsOf(node).filter(
-    child =>
-      typescript.isCallExpression(child) &&
-      typescript.isIdentifier(child.expression) &&
-      ROW_NAMES.has(child.expression.text),
-  ).length;
+/** Whether `node` is a call of a row: `it(…)`, `specify(…)` or `test(…)`. */
+function isRowCall(node: typescript.Node): node is typescript.CallExpression {
+  return (
+    typescript.isCallExpression(node) &&
+    typescript.isIdentifier(node.expression) &&
+    ROW_NAMES.has(node.expression.text)
+  );
+}
+
+/** Whether `node` is a call of the helper `helper`. */
+function isHelperCall(node: typescript.Node, helper: string): boolean {
+  return (
+    typescript.isCallExpression(node) &&
+    typescript.isIdentifier(node.expression) &&
+    node.expression.text === helper
+  );
+}
+
+/** Whether `node` is a suite a Windows client skips: a helper's, a `.skip`'s or an `x` one's. */
+function isWindowsSkippedSuite(node: typescript.Node): boolean {
+  if (!typescript.isCallExpression(node)) {
+    return false;
+  }
+  const callee = node.expression;
+  return (
+    isHelperCall(node, HOST_SCRIPT_HELPER) ||
+    isHelperCall(node, POSIX_PATH_HELPER) ||
+    (typescript.isIdentifier(callee) && SKIPPED_NAMES.has(callee.text)) ||
+    (typescript.isPropertyAccessExpression(callee) &&
+      callee.name.text === 'skip')
+  );
 }
 
 /** Whether the import `declaration` of `file` brings in one of the shell runners. */
@@ -260,7 +310,8 @@ function importsRunner(
     SHELL_RUNNERS.some(
       runner =>
         runner.module === module &&
-        runner.name === (element.propertyName ?? element.name).text,
+        (runner.name === undefined ||
+          runner.name === (element.propertyName ?? element.name).text),
     ),
   );
 }
@@ -276,26 +327,49 @@ export function scopeOf(file: string, text: string): FileScope {
   const constants = constantsOf(source);
   const scope: FileScope = {
     file,
-    helperCalls: 0,
-    scopedRows: 0,
+    hostScriptCalls: 0,
+    hostScriptRows: 0,
+    posixPathCalls: 0,
+    posixPathRows: 0,
     runnerImported: false,
     platformSkips: [],
+    rowTitles: [],
   };
   function report(node: typescript.Node, form: string): void {
     const line = source.getLineAndCharacterOfPosition(node.getStart(source));
     scope.platformSkips.push(`${file}:${String(line.line + 1)}: ${form}`);
   }
+  for (const [name, declaration] of constants) {
+    if (
+      PLATFORM_FACT_PATTERN.test(declaration.initializer?.getText(source) ?? '')
+    ) {
+      report(
+        declaration,
+        `a platform fact of its own, not tools/platform-scope.ts's: ${name}`,
+      );
+    }
+  }
   for (const node of descendantsOf(source)) {
     if (typescript.isImportDeclaration(node) && importsRunner(file, node)) {
       scope.runnerImported = true;
     }
+    if (isHelperCall(node, HOST_SCRIPT_HELPER)) {
+      scope.hostScriptCalls += 1;
+      scope.hostScriptRows += descendantsOf(node).filter(isRowCall).length;
+    }
+    if (isHelperCall(node, POSIX_PATH_HELPER)) {
+      scope.posixPathCalls += 1;
+      scope.posixPathRows += descendantsOf(node).filter(isRowCall).length;
+    }
     if (
-      typescript.isCallExpression(node) &&
-      typescript.isIdentifier(node.expression) &&
-      node.expression.text === HELPER_NAME
+      isRowCall(node) &&
+      node.arguments[0] !== undefined &&
+      typescript.isStringLiteralLike(node.arguments[0])
     ) {
-      scope.helperCalls += 1;
-      scope.scopedRows += rowsUnder(node);
+      scope.rowTitles.push({
+        title: node.arguments[0].text,
+        onWindows: !ancestryOf(node).slice(1).some(isWindowsSkippedSuite),
+      });
     }
     const skipped =
       (typescript.isPropertyAccessExpression(node) &&
@@ -315,22 +389,183 @@ export function scopeOf(file: string, text: string): FileScope {
   return scope;
 }
 
-/** The problems of `scopes` against the expected row counts `expected` and the listed skips `listed`. */
-export function problemsOf(
-  scopes: readonly FileScope[],
-  expected: Readonly<Record<string, number>>,
-  listed: readonly ListedSkip[],
+/** The evidence that a file's POSIX client paths are none of a Windows client's, with their count of scoped rows. */
+export interface PosixPathEntry {
+  rows: number;
+  windowsBranch?: string[];
+  linuxRunnerJob?: string;
+}
+
+/** What the scope file holds: the host-script rows of each file, and the POSIX client paths of each file. */
+export interface ExpectedScope {
+  rows: Record<string, number>;
+  posixClientPaths: Record<string, PosixPathEntry>;
+}
+
+/** Whether `value` is an object of `check`-passing values. */
+function isRecordOf(
+  value: unknown,
+  check: (entry: unknown) => boolean,
+): value is Record<string, unknown> {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.values(value).every(check)
+  );
+}
+
+/** Whether `value` is a POSIX path entry with exactly one kind of evidence. */
+function isPosixPathEntry(value: unknown): value is PosixPathEntry {
+  if (!isRecordOf(value, () => true) || !Number.isInteger(value.rows)) {
+    return false;
+  }
+  const branch = value.windowsBranch;
+  const jobName = value.linuxRunnerJob;
+  const branchGiven =
+    Array.isArray(branch) &&
+    branch.length > 0 &&
+    branch.every(title => typeof title === 'string');
+  const jobGiven = typeof jobName === 'string' && /^[^#]+#[^#]+$/.test(jobName);
+  return (
+    Object.keys(value).length === 2 &&
+    (branchGiven || jobGiven) &&
+    (branch === undefined || branchGiven) &&
+    (jobName === undefined || jobGiven)
+  );
+}
+
+/** The scope file's expectations, from its text; throws when it is not of that shape. */
+export function expectedScopeOf(text: string): ExpectedScope {
+  const parsed: unknown = JSON.parse(text);
+  if (
+    !isRecordOf(parsed, () => true) ||
+    !isRecordOf(parsed.rows, count => Number.isInteger(count)) ||
+    !isRecordOf(parsed.posixClientPaths, isPosixPathEntry)
+  ) {
+    throw new Error(
+      `${SCOPE_FILE} holds no "rows" object of counts and "posixClientPaths" object of entries, each a count with one kind of evidence`,
+    );
+  }
+  return parsed as unknown as ExpectedScope;
+}
+
+/** A job of a workflow, as the check reads it: where it runs and what its steps run. */
+export interface WorkflowJob {
+  runsOn: string;
+  runs: string[];
+}
+
+/** The jobs of the workflow `text`, by id. */
+export function jobsOf(text: string): Record<string, WorkflowJob> {
+  const parsed: unknown = parse(text);
+  const jobs = isRecordOf(parsed, () => true) ? parsed.jobs : undefined;
+  const found: Record<string, WorkflowJob> = {};
+  for (const [jobId, jobValue] of Object.entries(
+    isRecordOf(jobs, () => true) ? jobs : {},
+  )) {
+    const fields = isRecordOf(jobValue, () => true) ? jobValue : {};
+    const steps = Array.isArray(fields.steps)
+      ? (fields.steps as unknown[])
+      : [];
+    found[jobId] = {
+      runsOn: JSON.stringify(fields['runs-on'] ?? ''),
+      runs: steps.flatMap(step =>
+        isRecordOf(step, () => true) && typeof step.run === 'string'
+          ? [step.run]
+          : [],
+      ),
+    };
+  }
+  return found;
+}
+
+/** Whether a job runs on Linux CI runners alone. */
+function onLinuxRunners(workflowJob: WorkflowJob): boolean {
+  return (
+    workflowJob.runsOn.includes('ubuntu-') &&
+    !/windows|macos/i.test(workflowJob.runsOn)
+  );
+}
+
+/** The tool a tools/ row file tests: `tools/start-display` for `tools/start-display.test.ts`. */
+function toolOf(file: string): string {
+  return file.replace(/\.test\.ts$/, '');
+}
+
+/** The problems of the POSIX path entry `entry` of `file` against the rows and the workflows' jobs. */
+function evidenceProblemsOf(
+  file: string,
+  entry: PosixPathEntry,
+  rowTitles: readonly RowTitle[],
+  workflows: Readonly<Record<string, Record<string, WorkflowJob>>>,
 ): string[] {
   const problems: string[] = [];
-  const actual: Record<string, number> = {};
-  for (const scope of scopes) {
-    if (scope.helperCalls > 0 && scope.file !== HELPER_ROWS) {
-      actual[scope.file] = scope.scopedRows;
+  for (const title of entry.windowsBranch ?? []) {
+    const rows = rowTitles.filter(rowTitle => rowTitle.title === title);
+    if (rows.length === 0) {
+      problems.push(`${file}: no row "${title}" shows the Windows branch`);
+    } else if (!rows.some(rowTitle => rowTitle.onWindows)) {
+      problems.push(
+        `${file}: the row "${title}" shows the Windows branch, and a Windows client skips it`,
+      );
+    }
+  }
+  if (entry.linuxRunnerJob !== undefined) {
+    const [workflow = '', jobId = ''] = entry.linuxRunnerJob.split('#');
+    const namedJob = workflows[workflow]?.[jobId];
+    const tool = toolOf(file);
+    if (namedJob === undefined) {
+      problems.push(`${file}: no job ${entry.linuxRunnerJob}`);
+    } else if (
+      !onLinuxRunners(namedJob) ||
+      !namedJob.runs.some(command => command.includes(tool))
+    ) {
+      problems.push(
+        `${file}: the job ${entry.linuxRunnerJob} does not run ${tool} on Linux runners alone`,
+      );
+    }
+    for (const [name, jobs] of Object.entries(workflows)) {
+      for (const [other, otherJob] of Object.entries(jobs)) {
+        if (
+          otherJob.runs.some(command => command.includes(tool)) &&
+          !onLinuxRunners(otherJob)
+        ) {
+          problems.push(
+            `${file}: ${tool} also runs in ${name}#${other}, which is not on Linux runners alone`,
+          );
+        }
+      }
+    }
+  }
+  return problems;
+}
+
+/**
+ * The problems of `scopes` against the scope file's `expected`, the listed skips `listed` and the jobs of `workflows`,
+ * by workflow file.
+ */
+export function problemsOf(
+  scopes: readonly FileScope[],
+  expected: ExpectedScope,
+  listed: readonly ListedSkip[],
+  workflows: Readonly<Record<string, Record<string, WorkflowJob>>>,
+): string[] {
+  const problems: string[] = [];
+  const hostRows: Record<string, number> = {};
+  const pathRows: Record<string, number> = {};
+  const rowTitles = scopes.flatMap(scope => scope.rowTitles);
+  for (const scope of scopes.filter(each => each.file !== HELPER_ROWS)) {
+    if (scope.hostScriptCalls > 0) {
+      hostRows[scope.file] = scope.hostScriptRows;
       if (!scope.runnerImported) {
         problems.push(
-          `${scope.file}: uses ${HELPER_NAME} but imports no shell runner (${SHELL_RUNNERS.map(runner => runner.name).join(', ')})`,
+          `${scope.file}: uses ${HOST_SCRIPT_HELPER} but imports no shell runner (${SHELL_RUNNERS.map(runner => runner.name ?? runner.module).join(', ')})`,
         );
       }
+    }
+    if (scope.posixPathCalls > 0) {
+      pathRows[scope.file] = scope.posixPathRows;
     }
   }
   const skipsOf = new Map(
@@ -348,7 +583,7 @@ export function problemsOf(
       problems.push(
         ...found.map(
           skip =>
-            `${skip}; a row skips on Windows through ${HELPER_NAME} alone (this file is listed with ${String(allowed)})`,
+            `${skip}; a row skips on Windows through tools/platform-scope.ts alone (this file is listed with ${String(allowed)})`,
         ),
       );
     } else if (found.length < allowed) {
@@ -358,13 +593,27 @@ export function problemsOf(
     }
   }
   for (const file of new Set([
-    ...Object.keys(actual),
-    ...Object.keys(expected),
+    ...Object.keys(hostRows),
+    ...Object.keys(expected.rows),
   ])) {
-    if (actual[file] !== expected[file]) {
+    if (hostRows[file] !== expected.rows[file]) {
       problems.push(
-        `${file}: ${String(actual[file] ?? 0)} scoped rows, and ${SCOPE_FILE} says ${String(expected[file] ?? 0)}`,
+        `${file}: ${String(hostRows[file] ?? 0)} host-script rows, and ${SCOPE_FILE} says ${String(expected.rows[file] ?? 0)}`,
       );
+    }
+  }
+  for (const file of new Set([
+    ...Object.keys(pathRows),
+    ...Object.keys(expected.posixClientPaths),
+  ])) {
+    const entry = expected.posixClientPaths[file];
+    if (pathRows[file] !== entry?.rows) {
+      problems.push(
+        `${file}: ${String(pathRows[file] ?? 0)} POSIX client path rows, and ${SCOPE_FILE} says ${String(entry?.rows ?? 0)}`,
+      );
+    }
+    if (entry !== undefined) {
+      problems.push(...evidenceProblemsOf(file, entry, rowTitles, workflows));
     }
   }
   return problems.sort();
@@ -393,31 +642,32 @@ export function unitTestFiles(root: string): string[] {
   return files;
 }
 
-/** The scoped rows of each file, as `SCOPE_FILE` holds them. */
-export function expectedRowsOf(text: string): Record<string, number> {
-  const parsed: unknown = JSON.parse(text);
-  const rows =
-    typeof parsed === 'object' && parsed !== null
-      ? (parsed as Record<string, unknown>).rows
-      : undefined;
-  if (
-    typeof rows !== 'object' ||
-    rows === null ||
-    !Object.values(rows).every(count => Number.isInteger(count))
-  ) {
-    throw new Error(`${SCOPE_FILE} holds no "rows" object of counts`);
+/** The jobs of every workflow under `root`, by the workflow's repository path. */
+export function workflowsUnder(
+  root: string,
+): Record<string, Record<string, WorkflowJob>> {
+  const folder = path.join(root, WORKFLOW_FOLDER);
+  const workflows: Record<string, Record<string, WorkflowJob>> = {};
+  if (existsSync(folder)) {
+    for (const name of readdirSync(folder).sort()) {
+      if (/\.ya?ml$/.test(name)) {
+        workflows[path.posix.join(WORKFLOW_FOLDER, name)] = jobsOf(
+          readFileSync(path.join(folder, name), 'utf8'),
+        );
+      }
+    }
   }
-  return rows as Record<string, number>;
+  return workflows;
 }
 
-/** Where the check writes: its problems, and the total of scoped rows. */
+/** Where the check writes: its problems, and the totals of scoped rows. */
 export interface ScopeOutput {
   problem: (line: string) => void;
   summary: (line: string) => void;
 }
 
 /**
- * Checks the repository at `root` against the skips `listed`, writes the problems and the total to `output`, and gives
+ * Checks the repository at `root` against the skips `listed`, writes the problems and the totals to `output`, and gives
  * the exit code.
  */
 export function reportScope(
@@ -429,19 +679,23 @@ export function reportScope(
     const scopes = unitTestFiles(root).map(file =>
       scopeOf(file, readFileSync(path.join(root, file), 'utf8')),
     );
-    const expected = expectedRowsOf(
+    const expected = expectedScopeOf(
       readFileSync(path.join(root, SCOPE_FILE), 'utf8'),
     );
-    const problems = problemsOf(scopes, expected, listed);
+    const problems = problemsOf(scopes, expected, listed, workflowsUnder(root));
     for (const problem of problems) {
       output.problem(problem);
     }
-    const total = Object.values(expected).reduce(
+    const hostRows = Object.values(expected.rows).reduce(
       (rows, count) => rows + count,
       0,
     );
+    const pathRows = Object.values(expected.posixClientPaths).reduce(
+      (rows, entry) => rows + entry.rows,
+      0,
+    );
     output.summary(
-      `host-script scope: ${String(total)} scoped rows in ${String(Object.keys(expected).length)} files`,
+      `host-script scope: ${String(hostRows)} host-script rows in ${String(Object.keys(expected.rows).length)} files, ${String(pathRows)} POSIX client path rows in ${String(Object.keys(expected.posixClientPaths).length)} files`,
     );
     return problems.length === 0 ? 0 : 1;
   } catch (caught) {

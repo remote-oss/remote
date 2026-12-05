@@ -11,7 +11,7 @@ import {localExecServer} from 'lib-server/testing/local-exec-server';
 import type {CliLine} from '../../src/cli/cli-host.ts';
 import type {PlacedCli} from '../../src/cli/cli-paths.ts';
 import {execServerCliHost} from '../../src/cli/exec-server-cli-host.ts';
-import {describeHostScriptRuns} from '../../../../tools/host-script-runs.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 
 const PLACED: PlacedCli = {
   node: '/home/dev/.vscode-server/bin/abc/node',

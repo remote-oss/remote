@@ -20,7 +20,7 @@ import {
   SharedSessionChannel,
 } from '../../src/index.ts';
 import {AUTHENTICATED, RUN_FACTS, SSH_REQUEST} from './connection-fixture.ts';
-import {describeHostScriptRuns} from '../../../../tools/host-script-runs.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 
 const PARAMETERS = 'REMOTE_OSS_HELPER_PARAMETERS';
 const DIGEST_SCRIPT =

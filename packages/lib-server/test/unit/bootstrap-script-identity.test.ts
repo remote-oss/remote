@@ -25,7 +25,7 @@ import {
   single,
 } from './fake-host.ts';
 import {serverFactsOf, statusOf} from './bootstrap-script.fixture.ts';
-import {describeHostScriptRuns} from '../../../../tools/host-script-runs.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 
 /** The client's commit in the baseline parameters. */
 const COMMIT = 'abc1230000000000000000000000000000000000';

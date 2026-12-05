@@ -28,7 +28,7 @@ import {
   runScript,
   single,
 } from './fake-host.ts';
-import {describeHostScriptRuns} from '../../../../tools/host-script-runs.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 
 /** The name of the CLI parameters' property, which the card fixes and is shorter than the identifier floor. */
 const CLI_PROPERTY = 'cli';

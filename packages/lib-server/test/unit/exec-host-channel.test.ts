@@ -22,7 +22,7 @@ import {
   type ExecServer,
   ExecServerFailure,
 } from '../../src/cli-control/exec-server.ts';
-import {describeHostScriptRuns} from '../../../../tools/host-script-runs.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 
 /** The members of an exec server the channel uses. */
 type ChannelServer = Pick<ExecServer, 'spawn' | 'fs'>;

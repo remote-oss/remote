@@ -12,7 +12,7 @@ import {
   LONGEST_PENDING_LINE,
   TREE_KILL_SCRIPT,
 } from '../../src/index.ts';
-import {describeHostScriptRuns} from '../../../../tools/host-script-runs.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 
 const runFile = promisify(execFile);
 

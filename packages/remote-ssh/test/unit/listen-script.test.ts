@@ -7,7 +7,7 @@ import {
   LISTEN_ANYWHERE_SCRIPT,
   LISTEN_REACHABLE_SCRIPT,
 } from '../../src/pipeline/tunnel-step.ts';
-import {describeHostScriptRuns} from '../../../../tools/host-script-runs.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 
 const PORT = 41873;
 const HEADER =

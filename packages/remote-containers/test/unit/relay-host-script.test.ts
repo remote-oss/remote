@@ -15,7 +15,7 @@ import {
   relayHostScriptPath,
 } from '../../src/relays/relay-host-script.ts';
 import {RecordingChannel} from 'lib-host/testing/recording-channel';
-import {describeHostScriptRuns} from '../../../../tools/host-script-runs.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 
 const TEXT = new TextEncoder();
 

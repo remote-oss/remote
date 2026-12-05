@@ -11,7 +11,7 @@ import {
   sceneOf,
   settled,
 } from '../../src/testing/fake-exec-host.ts';
-import {describeHostScriptRuns} from '../../../../tools/host-script-runs.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 
 const NEVER = new AbortController().signal;
 

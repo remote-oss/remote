@@ -4,7 +4,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {localChannel} from 'lib-host';
 import {parseResult} from '../../src/index.ts';
-import {describeHostScriptRuns} from '../../../../tools/host-script-runs.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 
 const POSIX_GOLDENS = path.join(import.meta.dirname, 'golden', 'posix');
 
