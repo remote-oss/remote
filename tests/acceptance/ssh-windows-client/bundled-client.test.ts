@@ -56,6 +56,26 @@ async function warningsOf(name: string): Promise<string[]> {
     .map(toast => toast.buttons.join('|'));
 }
 
+/** Waits for the warning in window `name`; a timeout names the toasts that were on screen. */
+async function waitForWarning(name: string): Promise<void> {
+  let seen: string[] = [];
+  try {
+    await waitFor(
+      `the warning in window ${name}`,
+      async () => {
+        seen = (await toastDetails(name)).map(toast => toast.message);
+        return (await warningsOf(name)).length > 0;
+      },
+      60_000,
+    );
+  } catch (caught) {
+    throw new Error(
+      `${caught instanceof Error ? caught.message : String(caught)}; the toasts on screen were ${JSON.stringify(seen)}`,
+      {cause: caught},
+    );
+  }
+}
+
 describe('the warning about the Windows-bundled ssh client (card #4300)', function () {
   this.timeout(900_000);
   let saved: string | undefined;
@@ -75,11 +95,7 @@ describe('the warning about the Windows-bundled ssh client (card #4300)', functi
       'winhost',
       'c4300-warns',
       async name => {
-        await waitFor(
-          `the warning in window ${name}`,
-          async () => (await warningsOf(name)).length > 0,
-          60_000,
-        );
+        await waitForWarning(name);
         return warningsOf(name);
       },
     );
@@ -105,11 +121,7 @@ describe('the warning about the Windows-bundled ssh client (card #4300)', functi
   it('F-2101 AC-24 (button-stores): pressing Don’t Show Again stores true in the user settings, and a later window, which looks the client up again, shows no warning', async () => {
     const first = connectionLog().length;
     await whileConnectedOnWinhost('winhost', 'c4300-press', async name => {
-      await waitFor(
-        `the warning in window ${name}`,
-        async () => (await warningsOf(name)).length > 0,
-        60_000,
-      );
+      await waitForWarning(name);
       await answerToast(name, WARNING_ON_SCREEN, BUTTON);
       await waitFor(
         'the user settings to hold the setting true',
