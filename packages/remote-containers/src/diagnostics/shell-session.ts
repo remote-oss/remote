@@ -15,7 +15,7 @@ export const PROBE_COMMAND = `echo ${PROBE_WORD}; echo`;
 const REPLY_END = `${PROBE_WORD}\n\n`;
 
 /** How long a closing shell is given to end before it is killed, in milliseconds. */
-export const CLOSE_MILLISECONDS = 5000;
+const CLOSE_MILLISECONDS = 5000;
 
 /** How long a closing shell is waited for, in milliseconds. */
 export interface ShellBounds {

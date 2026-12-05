@@ -16,7 +16,7 @@ import {
 const ROUND_TRIPS = 3;
 
 /** What the command needs of the connection the window holds. */
-export interface TestedConnection {
+interface TestedConnection {
   containerId: string;
   /** The engine the connection was made with. */
   engine: EngineHost;
