@@ -54,6 +54,16 @@ const REBUILD_COMMANDS = [
   },
 ];
 
+/** Orders menu entries by the number after the `@` of their group. */
+function byGroupOrder(
+  first: {group?: string},
+  second: {group?: string},
+): number {
+  return (
+    Number(first.group?.split('@')[1]) - Number(second.group?.split('@')[1])
+  );
+}
+
 /** The labels of `rows` and everything below them. */
 function flatLabels(rows: readonly DetailsRow[]): string[] {
   return rows.flatMap(entry => [entry.label, ...flatLabels(entry.children)]);
@@ -1501,11 +1511,7 @@ describe('the manifest', () => {
           whenHolds(entry.when ?? 'true', keys) &&
           entry.when?.includes('detailsContainers') === true,
       )
-      .sort(
-        (first, second) =>
-          Number(first.group?.split('@')[1]) -
-          Number(second.group?.split('@')[1]),
-      )
+      .sort(byGroupOrder)
       .map(entry => entry.command);
     const palette = contributes.menus.commandPalette?.find(
       entry => entry.command === 'remote-containers.openDevContainerFile',
@@ -1557,11 +1563,7 @@ describe('the manifest', () => {
           entry.group?.startsWith('remote_30_dev-container_2_actions@') ===
             true && whenHolds(entry.when ?? 'true', keys),
       )
-      .sort(
-        (first, second) =>
-          Number(first.group?.split('@')[1]) -
-          Number(second.group?.split('@')[1]),
-      )
+      .sort(byGroupOrder)
       .map(entry => entry.command);
     const viewIds = contributes.views.remote
       .filter(view => view.remoteName?.includes('apple-container') === true)
