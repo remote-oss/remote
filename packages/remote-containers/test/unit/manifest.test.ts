@@ -780,7 +780,7 @@ describe('the manifest', () => {
     deepStrictEqual(MANIFEST.extensionKind, ['ui']);
   });
 
-  it('F-0101.BR-9, F-0707 BR-8: the six proposals of our route are declared, as a set, and contribEditSessions, which the reference’s seven include, is not', () => {
+  it('F-0101.AC-14 (the proposals), BR-9, F-0707 BR-8: the six proposals of our route are declared, as a set, and contribEditSessions, which the reference’s seven include, is not', () => {
     deepStrictEqual([...(MANIFEST.enabledApiProposals as string[])].sort(), [
       'contribRemoteHelp',
       'contribViewsRemote',
