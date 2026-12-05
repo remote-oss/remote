@@ -711,11 +711,7 @@ export function reportScope(
 
 if (isMainModule(import.meta.url)) {
   process.exitCode = reportScope(REPOSITORY_ROOT, {
-    problem: line => {
-      console.error(line);
-    },
-    summary: line => {
-      console.log(line);
-    },
+    problem: console.error.bind(console),
+    summary: console.log.bind(console),
   });
 }

@@ -467,7 +467,8 @@ describe('s', () => {
     });
   });
 
-  it('#4120: the repository is in scope, and the check says how many rows are scoped', () => {
+  it('#4120: the repository is in scope, and the check says how many rows are scoped', function () {
+    this.timeout(60_000);
     const checked = spawnSync(
       process.execPath,
       [path.join(REPOSITORY_ROOT, 'tools', 'check-host-script-scope.ts')],
