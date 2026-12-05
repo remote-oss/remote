@@ -22,6 +22,7 @@ import {
   writeAskpass,
 } from './acceptance-keys.ts';
 import {type CommandRunner, runCommand} from './command-runner.ts';
+import {describePosixClientPaths, whereModesAreKept} from './platform-scope.ts';
 
 /** Runs a program with extra variables and gives its status and both outputs. */
 function runProgram(
@@ -35,6 +36,11 @@ function runProgram(
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   return {status: result.status, output: `${result.stdout}${result.stderr}`};
+}
+
+/** The permission bits of `file` where the client keeps modes, and nothing where it expresses access as an access list. */
+function keptModeOf(file: string): number | undefined {
+  return whereModesAreKept(statSync(file).mode & 0o777);
 }
 
 /** The command lines `recording` ran. */
@@ -79,11 +85,11 @@ describe('makeRunKeys', function () {
   it('tooling-29: the passphrase file and its askpass script are private to the owner', () => {
     deepStrictEqual(
       [
-        statSync(keys.passphraseFile).mode & 0o777,
-        statSync(keys.passphraseAskpass).mode & 0o777,
+        keptModeOf(keys.passphraseFile),
+        keptModeOf(keys.passphraseAskpass),
         readFileSync(keys.passphraseFile, 'utf8').length,
       ],
-      [0o600, 0o700, 24],
+      [whereModesAreKept(0o600), whereModesAreKept(0o700), 24],
     );
   });
 
@@ -162,11 +168,11 @@ describe('makeRunKeys', function () {
   it('tooling-29: the loose key is a copy of the second key that anyone may read', () => {
     deepStrictEqual(
       [
-        statSync(keys.looseKey).mode & 0o777,
+        keptModeOf(keys.looseKey),
         readFileSync(keys.looseKey, 'utf8') ===
           readFileSync(keys.secondKey, 'utf8'),
       ],
-      [0o644, true],
+      [whereModesAreKept(0o644), true],
     );
   });
 
@@ -241,7 +247,10 @@ describe('the run agent', function () {
   this.timeout(30000);
 
   it("tooling-29: the agent listens in the run's folder when that path is short enough", () => {
-    strictEqual(agentSocketPath('/tmp/run'), '/tmp/run/agent.sock');
+    strictEqual(
+      agentSocketPath('/tmp/run', undefined, 'linux'),
+      path.join('/tmp/run', 'agent.sock'),
+    );
   });
 
   it('tooling-29: a run folder too deep for a Unix socket moves the agent to a short folder', () => {
@@ -249,19 +258,14 @@ describe('the run agent', function () {
       agentSocketPath(
         `/${'d'.repeat(SOCKET_PATH_LIMIT)}`,
         () => '/tmp/agent-x',
+        'linux',
       ),
-      '/tmp/agent-x/agent.sock',
+      path.join('/tmp/agent-x', 'agent.sock'),
     );
   });
 
-  it('tooling-29: the short folder is made under /tmp', () => {
-    const socket = agentSocketPath(`/${'d'.repeat(SOCKET_PATH_LIMIT)}`);
-    rmSync(path.dirname(socket), {recursive: true, force: true});
-    strictEqual(socket.startsWith('/tmp/agent-'), true);
-  });
-
   it("coverage-16: the control sockets are in the run's folder when their longest name fits a Unix socket path", () => {
-    strictEqual(controlFolderOf('/tmp/run'), '/tmp/run');
+    strictEqual(controlFolderOf('/tmp/run', undefined, 'linux'), '/tmp/run');
   });
 
   it("coverage-16: a runner's deep run folder moves the control sockets to a short folder", () => {
@@ -269,6 +273,7 @@ describe('the run agent', function () {
       controlFolderOf(
         '/home/runner/work/_temp/acceptance-38551981192-1-vscodium-AbCdEf',
         () => '/tmp/control-x',
+        'linux',
       ),
       '/tmp/control-x',
     );
@@ -278,17 +283,25 @@ describe('the run agent', function () {
     const fits = `/${'d'.repeat(SOCKET_PATH_LIMIT - 1 - 68 - 1)}`;
     strictEqual(
       [
-        controlFolderOf(fits, () => 'short'),
-        controlFolderOf(`${fits}d`, () => 'short'),
+        controlFolderOf(fits, () => 'short', 'linux'),
+        controlFolderOf(`${fits}d`, () => 'short', 'linux'),
       ].join(),
       `${fits},short`,
     );
   });
 
-  it('coverage-16: the short control folder is made under /tmp', () => {
-    const folder = controlFolderOf(`/${'d'.repeat(SOCKET_PATH_LIMIT)}`);
-    rmSync(folder, {recursive: true, force: true});
-    strictEqual(folder.startsWith('/tmp/control-'), true);
+  describePosixClientPaths('the short folders under /tmp', () => {
+    it('tooling-29: the short folder of the agent is made under /tmp', () => {
+      const socket = agentSocketPath(`/${'d'.repeat(SOCKET_PATH_LIMIT)}`);
+      rmSync(path.dirname(socket), {recursive: true, force: true});
+      strictEqual(socket.startsWith('/tmp/agent-'), true);
+    });
+
+    it('coverage-16: the short control folder is made under /tmp', () => {
+      const folder = controlFolderOf(`/${'d'.repeat(SOCKET_PATH_LIMIT)}`);
+      rmSync(folder, {recursive: true, force: true});
+      strictEqual(folder.startsWith('/tmp/control-'), true);
+    });
   });
 
   it("tooling-118: on Windows the agent is the service's pipe, and no short folder is made", () => {
@@ -455,14 +468,14 @@ describe('the run agent', function () {
         [
           path.basename(script),
           readFileSync(script, 'utf8'),
-          statSync(script).mode & 0o777,
+          keptModeOf(script),
           path.basename(batch),
           readFileSync(batch, 'utf8'),
         ],
         [
           'askpass-passphrase',
           "#!/bin/sh\ncat '/run/passphrase'\n",
-          0o700,
+          whereModesAreKept(0o700),
           'askpass-passphrase.cmd',
           '@type "C:\\run\\passphrase"\r\n',
         ],
