@@ -629,6 +629,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
       const mountedFirst = await vscodeMounted(first);
       await setUserSetting('dev.containers.cacheVolume', false);
       await reloadWindow(name);
+      await connectedToContainer(name, DIALOG_MILLISECONDS);
       const afterReload = await devContainersOf(folder);
       const mountedAfterReload = await vscodeMounted(first);
       const mark = containersLog().length;
