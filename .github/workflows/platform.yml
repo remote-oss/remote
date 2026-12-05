@@ -380,6 +380,22 @@ jobs:
           echo "HARNESS_MACHOST_IDENTITY=$key" >> "$GITHUB_ENV"
       - name: The launches
         run: pnpm test:acceptance:vscodium --launches "$LAUNCHES"
+      # The colima VM's state after a red job (#4321): the server's unpack in a container failed in 4 of 864 logged
+      # installs on hosted macOS and in none of 1430 on Linux and Windows, and the product's line names no cause. Only
+      # names and numbers reach the log: the kernel's out-of-memory lines with their times, the VM's memory in MiB, its
+      # own disks (the folders it shares from the runner are left out) and the engine's disk use. A green job skips it.
+      - name: The colima VM after a failed launch
+        if: failure()
+        timeout-minutes: 3
+        run: |
+          echo "the VM kernel's out-of-memory lines:"
+          colima ssh -- sudo dmesg -T | grep -i -E 'out of memory|oom-kill|killed process' | tail -n 40 || true
+          echo "the VM's memory:"
+          colima ssh -- free -m || true
+          echo "the VM's disks:"
+          colima ssh -- df -h -x tmpfs -x devtmpfs -x overlay -x virtiofs || true
+          echo "the engine's disk use:"
+          docker system df || true
       # the job's key out of the account's authorized_keys again, after the mac-host launch
       - name: The mac-host launch's key is taken out
         if: always() && contains(env.LAUNCHES, 'mac-host')
