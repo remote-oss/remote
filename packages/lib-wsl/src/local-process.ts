@@ -6,13 +6,13 @@
 import {spawn} from 'node:child_process';
 import {createReadStream} from 'node:fs';
 import {access} from 'node:fs/promises';
-import {wslProcessOf} from 'lib-wsl';
+import {wslProcessOf} from './child-process.ts';
 import type {
   WslFiles,
   WslProcess,
   WslProcessSpawner,
   WslSession,
-} from 'lib-wsl';
+} from './process-port.ts';
 
 /** Starts `program` with its arguments and environment; rejects with the system's code and message when it cannot. */
 export function localSpawner(

@@ -49,7 +49,13 @@ import {
 } from './trim-template-index.ts';
 
 /** The run's own templates the index lists, in name order. */
-const CUSTOM_TEMPLATES = ['bare-lab', 'mini', 'options-lab', 'paths-free-lab'];
+const CUSTOM_TEMPLATES = [
+  'bare-lab',
+  'mini',
+  'options-lab',
+  'paths-bare-lab',
+  'paths-free-lab',
+];
 
 /** The folders of the run's own templates that are published: the listed ones and the unlisted, in name order. */
 const PUBLISHED_TEMPLATES = [...CUSTOM_TEMPLATES, ...UNLISTED_TEMPLATES].sort();

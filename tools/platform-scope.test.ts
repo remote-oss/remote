@@ -1,0 +1,80 @@
+import {deepStrictEqual} from 'node:assert';
+import {
+  describeHostScriptRuns,
+  describePosixClientPaths,
+  HAS_PROCESS_GROUPS,
+  HOST_SCRIPT_SUFFIX,
+  KEEPS_MODES,
+  POSIX_CLIENT_PATH_SUFFIX,
+  whereModesAreKept,
+} from './platform-scope.ts';
+
+describe('the platform scope of the unit rows (card #4121)', () => {
+  describeHostScriptRuns(
+    'a host script on a Windows client',
+    () => undefined,
+    'win32',
+  );
+  describeHostScriptRuns(
+    'a host script on a Linux client',
+    () => undefined,
+    'linux',
+  );
+  describePosixClientPaths(
+    'a POSIX client path on a Windows client',
+    () => undefined,
+    'win32',
+  );
+  describePosixClientPaths(
+    'a POSIX client path on a macOS client',
+    () => undefined,
+    'darwin',
+  );
+
+  it('#4120: on a Windows client each helper skips its suite under its title and its own suffix, and on Linux and macOS the suite runs as itself', function () {
+    deepStrictEqual(
+      this.test?.parent?.suites.map(suite => [
+        suite.title,
+        suite.isPending() ? 'skipped' : 'runs',
+      ]),
+      [
+        [`a host script on a Windows client${HOST_SCRIPT_SUFFIX}`, 'skipped'],
+        ['a host script on a Linux client', 'runs'],
+        [
+          `a POSIX client path on a Windows client${POSIX_CLIENT_PATH_SUFFIX}`,
+          'skipped',
+        ],
+        ['a POSIX client path on a macOS client', 'runs'],
+      ],
+    );
+  });
+
+  it('#4120: the suffixes name the reason and the ruling', () => {
+    deepStrictEqual(
+      [HOST_SCRIPT_SUFFIX, POSIX_CLIENT_PATH_SUFFIX],
+      [
+        ' [host script: POSIX clients only, #4120]',
+        ' [POSIX client path, #4120]',
+      ],
+    );
+  });
+
+  it('#4120: a mode cell is its value where modes are kept and undefined where they are not, and the facts are those of this client', () => {
+    deepStrictEqual(
+      [
+        whereModesAreKept('700', true),
+        whereModesAreKept('700', false),
+        whereModesAreKept(0o600),
+        KEEPS_MODES,
+        HAS_PROCESS_GROUPS,
+      ],
+      [
+        '700',
+        undefined,
+        KEEPS_MODES ? 0o600 : undefined,
+        process.platform !== 'win32',
+        process.platform !== 'win32',
+      ],
+    );
+  });
+});

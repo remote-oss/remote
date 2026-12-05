@@ -384,12 +384,15 @@ export async function writeToStore(
   await takeFeatureScreen(window);
 }
 
-/** The files under `folder`, relative and sorted. */
+/** The files under `folder`, named with `/` separators, relative and sorted. */
 export function filesIn(folder: string): string[] {
   return readdirSync(folder, {recursive: true, withFileTypes: true})
     .filter(entry => entry.isFile())
     .map(entry =>
-      path.relative(folder, path.join(entry.parentPath, entry.name)),
+      path
+        .relative(folder, path.join(entry.parentPath, entry.name))
+        .split(path.sep)
+        .join('/'),
     )
     .sort();
 }

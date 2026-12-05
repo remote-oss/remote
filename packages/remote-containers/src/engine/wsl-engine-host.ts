@@ -18,7 +18,9 @@ import type {RegisteredDistro} from './wsl-distro-check.ts';
 type Done = (error?: Error | null) => void;
 
 /** The engine process over a live process of the distro: its streams, and how it ended. */
-function processOf(live: LiveProcess): EngineProcess {
+export function liveProcessOf(
+  live: LiveProcess,
+): EngineProcess & {stdin: Writable} {
   const stdout = new PassThrough();
   const stderr = new PassThrough();
   const stdin = new Writable({
@@ -91,7 +93,7 @@ export function wslEngineHost(
           kind: 'failed',
           detail: `${started.failure.kind}: ${started.failure.detail}`,
         }
-      : {kind: 'spawned', process: processOf(started.process)};
+      : {kind: 'spawned', process: liveProcessOf(started.process)};
   }
   return spawnedEngineHost(spawn);
 }
