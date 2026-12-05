@@ -36,6 +36,7 @@ import {
   restoreUserSettings,
   startInWindow,
   userSettings,
+  variable,
   waitFor,
 } from '../windows/harness.ts';
 import {
@@ -275,12 +276,17 @@ describe('The SSH configuration file pick and its hand-overs (card coverage-119,
 
   it("F-2203 AC-20 (c119-client-paths): in a window connected to the run's host the file pick lists the client's paths and the client file it picks opens in that window", async () => {
     const setup = await openRowWindow('c119-client-paths');
-    // The setting is cleared, so the file must also define the run's host for the window below to connect.
     const lines = ['Host existing', ...harnessBlock()];
     const userFile = sshFile('config', lines);
     const sshWindow = 'c119-client-paths-window';
     let opened = false;
     try {
+      // The window connects through the run's config file, which defines the host: OpenSSH reads the machine's
+      // home for its default config, not the run's. The setting clears again before the command, so the pick
+      // lists the client's own files.
+      await userSettings({
+        'remote.SSH.configFile': variable('HARNESS_SSH_CONFIG'),
+      });
       await onHost('mkdir', '-p', `${HOST_HOME}/c119-client-paths-window`);
       await openAddress(
         `vscode-remote://ssh-remote+harness${HOST_HOME}/c119-client-paths-window`,
@@ -288,6 +294,7 @@ describe('The SSH configuration file pick and its hand-overs (card coverage-119,
       );
       await connectedTo(sshWindow, 'harness');
       opened = true;
+      await userSettings({'remote.SSH.configFile': ''});
       await startInWindow(sshWindow, 'opensshremotes.openConfigFile');
       await waitForFilePick(sshWindow);
       const shown = await pickShown(sshWindow);
