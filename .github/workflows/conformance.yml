@@ -36,7 +36,8 @@ concurrency:
 
 env:
   # the extensions a window of the package needs besides the one under test, packaged with it from this commit and
-  # installed as its companions (the runner's ENCODE_COMPANIONS): an SSH window needs the Remote - SSH extensions (#3785)
+  # installed as its companions (the runner's ENCODE_COMPANIONS): an SSH window needs the Remote - SSH extensions
+  # (#3785), listed in the suite's companion order (the replay step's ENCODE_COMPANION_IDS)
   COMPANIONS: ${{ inputs.package == 'remote-ssh' && 'remote-ssh-edit remote-explorer' || '' }}
   # the VS Code the suite was recorded on (recorded.vscode_version); the list job refuses a suite recorded on another
   # version. A Fedora runner installs the rpm from vars.VSCODE_RPM_BASE_URL (the editor's own yum repository) and an
@@ -310,6 +311,13 @@ jobs:
             [ ! -f "$file" ] || companions="$companions $(realpath "$file")"
           done
           export ENCODE_COMPANIONS="${companions# }"
+          # their ids in the suite's companion order (ENCODE_COMPANION_IDS): the n-th is a case's ${COMPANION_<n>_ID},
+          # and the suite's cases name the edit companion first, as COMPANIONS lists it (#4372)
+          ids=""
+          for name in $COMPANIONS; do
+            ids="$ids $(python3 -c 'import json, sys; manifest = json.load(open(sys.argv[1])); print(manifest["publisher"] + "." + manifest["name"])' "packages/$name/package.json")"
+          done
+          export ENCODE_COMPANION_IDS="${ids# }"
           args=""
           for feature in $FEATURES; do args="$args --feature $feature"; done
           for id in $IDS; do args="$args --case $id"; done
