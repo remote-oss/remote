@@ -102,5 +102,14 @@
   "continueEditSession.qualifiedName": "Continue Working in Container Volume",
   "commands.attachToContainerInCurrentWindow.title": "Attach in Current Window",
   "commands.attachToContainerInNewWindow.title": "Attach in New Window",
-  "commands.removeRecentFolder.title": "Remove Recent Folder"
+  "commands.removeRecentFolder.title": "Remove Recent Folder",
+  "setting.CopyGitConfig.description": "Controls whether the Git configuration (`~/.gitconfig`) should be copied into the container. This is done after installing any `#dotfiles.repository#` and will not overwrite an existing Git configuration file.",
+  "setting.CopyGitConfig.deprecationMessage": "Use 'dev.containers.copyGitConfig' instead.",
+  "setting.CopyGitConfig.markdownDeprecationMessage": "Use `#dev.containers.copyGitConfig#` instead.",
+  "setting.GitCredentialHelperConfigLocation.description": "Where to write the configuration for the Git credential helper.",
+  "setting.GitCredentialHelperConfigLocation.system": "Write to system config (`/etc/gitconfig`, requires root access).",
+  "setting.GitCredentialHelperConfigLocation.global": "Write to user config (`~/.gitconfig`).",
+  "setting.GitCredentialHelperConfigLocation.none": "Do not set a credential helper.",
+  "setting.GitCredentialHelperConfigLocation.deprecationMessage": "Use 'dev.containers.gitCredentialHelperConfigLocation' instead.",
+  "setting.GitCredentialHelperConfigLocation.markdownDeprecationMessage": "Use `#dev.containers.gitCredentialHelperConfigLocation#` instead."
 }

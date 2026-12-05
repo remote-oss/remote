@@ -198,6 +198,12 @@ import type {
   ServerResult,
   StartedContainerServer,
 } from './server-steps.ts';
+import {
+  type LocalPersonalizationSettings,
+  type PersonalizationSettings,
+  personalizationSettingsOf,
+  readMachineValues,
+} from '../settings/personalization-settings.ts';
 import type {
   RelayHost,
   RelayHostRequest,
@@ -219,6 +225,8 @@ import {
 /** The relay host one connect started, if any: held while the connect runs, then by the connection. */
 interface RelayLease {
   host?: RelayHost;
+  /** The machine settings this connection's personalization follows, once phase E has read them. */
+  personalization?: PersonalizationSettings;
 }
 
 /** The variables of the relays a connect set up: none when it started no relay host. */
@@ -487,6 +495,8 @@ export interface ContainerConnectorDependencies {
     defaultExtensions: unknown;
     /** The user's value of the deprecated `remote.containers.defaultExtensions`, `undefined` when unset. */
     deprecatedDefaultExtensions: unknown;
+    /** The user's values of the machine settings the personalization follows, `undefined` when unset. */
+    personalization: LocalPersonalizationSettings;
   };
   /** What the second check needs besides the engine and the program. */
   preflight: Omit<PreflightDependencies, 'engineFor' | 'dockerPath'>;
@@ -2095,6 +2105,35 @@ export function containerConnectorOf(
   }
 
   /**
+   * The machine settings of the personalization: the container's own file narrows the user's values. A file that
+   * can't be read narrows nothing, and is logged.
+   */
+  async function personalizationSettings(
+    tail: ChannelTarget,
+    files: ServerFiles,
+    cancellation: AbortSignal,
+  ): Promise<PersonalizationSettings> {
+    const read = await readMachineValues(
+      tail.channel,
+      files.dataFolder,
+      cancellation,
+    );
+    if (read.kind === 'failed') {
+      logger.warn(
+        `the container's machine settings were not read: ${read.detail}`,
+      );
+    }
+    const resolved = personalizationSettingsOf(
+      dependencies.settings().personalization,
+      read.kind === 'read' ? read.values : {},
+    );
+    if (resolved.credentialHelperLocation === 'none') {
+      logger.info('the Git credential helper is not enabled');
+    }
+    return resolved;
+  }
+
+  /**
    * Phase E: the connection's relay host, for the kinds this connect sets up. One that doesn't start is logged, and the
    * connect goes on without its relays.
    */
@@ -2104,6 +2143,11 @@ export function containerConnectorOf(
     relays: RelayLease,
     cancellation: AbortSignal,
   ): Promise<void> {
+    relays.personalization = await personalizationSettings(
+      tail,
+      files,
+      cancellation,
+    );
     if (tail.relayHost === undefined) {
       return;
     }
