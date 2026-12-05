@@ -200,6 +200,13 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
     );
     const before = windowNames();
     const open = openWindowNames();
+    // The file is replaced by each save and by the folder write: it is never missing in between.
+    let missing = 0;
+    const watcher = setInterval(() => {
+      if (!existsSync(imageFile)) {
+        missing += 1;
+      }
+    }, 1);
     try {
       const attached = await attachedWindow(NAME, before);
       await inWindow(attached, 'workbench.action.openRemoteSettingsFile');
@@ -240,12 +247,14 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
           Promise.resolve(readFileSync(imageFile, 'utf8').includes('"/tmp"')),
         120_000,
       );
+      clearInterval(watcher);
       await reopenedWindow(attached, open);
       const written = readFileSync(imageFile, 'utf8');
       deepStrictEqual(
         [
           written.startsWith('// start here'),
           JSON.parse(withoutComment(written)),
+          missing,
         ],
         [
           true,
@@ -254,9 +263,11 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
             remoteUser: 'root',
             settings: {'editor.fontSize': 17},
           },
+          0,
         ],
       );
     } finally {
+      clearInterval(watcher);
       await closedWindowsBut(open);
       await removeGroup('files');
     }

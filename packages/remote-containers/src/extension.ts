@@ -444,10 +444,17 @@ function configurationEditPortsOf(): ConfigurationEditPorts {
         Promise.resolve(
           files.writeFile(uriOf(uri), new TextEncoder().encode(text)),
         ),
-      rename: (from, target) =>
-        Promise.resolve(
-          files.rename(uriOf(from), uriOf(target), {overwrite: true}),
-        ),
+      // The editor's own overwrite deletes the target before it renames, so a file is missing in between: a file of
+      // the disk is renamed over its target in one step.
+      rename: async (from, target) => {
+        const source = uriOf(from);
+        const destination = uriOf(target);
+        if (source.scheme === 'file' && destination.scheme === 'file') {
+          await rename(source.fsPath, destination.fsPath);
+          return;
+        }
+        await files.rename(source, destination, {overwrite: true});
+      },
       delete: uri => Promise.resolve(files.delete(uriOf(uri))),
     },
     realPath: uri => realpath(uri.fsPath),
