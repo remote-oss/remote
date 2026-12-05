@@ -14,12 +14,18 @@ import {
 } from '../windows/harness.ts';
 import {
   answerNotification,
+  dialogOf,
   notificationCentre,
   outputChannelOf,
   pressEscape,
 } from '../windows/renderer.ts';
 import {closeWindowsBut, openWindowNames} from './leftover-windows.ts';
-import {clonedVolumes, removeClone, startClone} from './volume-clones.ts';
+import {
+  bootstrapContainers,
+  clonedVolumes,
+  removeClone,
+  startClone,
+} from './volume-clones.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -35,6 +41,7 @@ const NOT_FETCHED =
 interface History {
   shallow: string;
   commits: string;
+  headCommit: string;
   tags: string;
 }
 
@@ -53,15 +60,19 @@ async function historyOf(volume: string): Promise<History> {
       'folder=$(dirname "$(find /volume -maxdepth 3 -name .git | head -n 1)")',
       'git -c safe.directory="*" -C "$folder" rev-parse --is-shallow-repository',
       'git -c safe.directory="*" -C "$folder" rev-list --count HEAD',
+      'git -c safe.directory="*" -C "$folder" rev-parse HEAD',
       'git -c safe.directory="*" -C "$folder" tag --list | sort | tr "\\n" " "',
     ].join('; '),
   ]);
-  const [shallow = '', commits = '', tags = ''] = stdout.split('\n');
-  return {shallow, commits, tags: tags.trim()};
+  const [shallow = '', commits = '', headCommit = '', tags = ''] =
+    stdout.split('\n');
+  return {shallow, commits, headCommit, tags: tags.trim()};
 }
 
 /** What the clone's working copy holds of the history of its HEAD: a shallow clone takes the tags' commits too, so the tags are not read. */
-async function headOf(volume: string): Promise<Omit<History, 'tags'>> {
+async function headOf(
+  volume: string,
+): Promise<Pick<History, 'shallow' | 'commits'>> {
   const {shallow, commits} = await historyOf(volume);
   return {shallow, commits};
 }
@@ -101,11 +112,28 @@ describe('The history of a clone (card 4184)', function () {
   it('F-0704 AC-34: a clone is deepened to the whole history, with its tags, before the dev container is built', async () => {
     await startClone(repository.historyUrl);
     await connectedToContainer('history', 900_000);
-    deepStrictEqual(await historyOf(await volumeOf(repository.historyUrl)), {
-      shallow: 'false',
-      commits: '5',
-      tags: 'annotated light',
-    });
+    await waitFor(
+      'the bootstrap container to be removed',
+      async () => (await bootstrapContainers()).length === 0,
+      30_000,
+    );
+    deepStrictEqual(
+      [
+        await historyOf(await volumeOf(repository.historyUrl)),
+        await dialogOf('history'),
+        (await bootstrapContainers()).length,
+      ],
+      [
+        {
+          shallow: 'false',
+          commits: '5',
+          headCommit: await repository.tipOf('history.git'),
+          tags: 'annotated light',
+        },
+        undefined,
+        0,
+      ],
+    );
     await closeWindow('history');
   });
 
@@ -139,7 +167,12 @@ describe('The history of a clone (card 4184)', function () {
       [await clonedVolumes(repository.refusedUrl), await historyOf(volume)],
       [
         volumesBefore,
-        {shallow: 'false', commits: '5', tags: 'annotated light'},
+        {
+          shallow: 'false',
+          commits: '5',
+          headCommit: await repository.tipOf('history-refused.git'),
+          tags: 'annotated light',
+        },
       ],
     );
     await closeWindow('history-refused');

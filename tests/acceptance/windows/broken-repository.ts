@@ -55,6 +55,8 @@ export interface BrokenRepository {
   historyUrl: string;
   /** The same five commits, whose server refuses every connection after the second: the clone is shallow, the deepening refused. */
   refusedUrl: string;
+  /** The commit `main` of the served repository `name` (such as `history.git`) points to. */
+  tipOf(name: string): Promise<string>;
   /** Forgets the connections the server counted, so that `refusedUrl` answers its first two again. */
   allowAgain(): Promise<void>;
   /** Removes the serving container. */
@@ -174,6 +176,17 @@ export async function startBrokenRepository(): Promise<BrokenRepository> {
     otherUrl: `git://${address}/broken-two.git`,
     historyUrl: `git://${address}/history.git`,
     refusedUrl: `git://${address}/history-refused.git`,
+    tipOf: async repositoryName => {
+      const {stdout} = await execFileAsync('docker', [
+        'exec',
+        name,
+        'git',
+        `--git-dir=/srv/${repositoryName}`,
+        'rev-parse',
+        'main',
+      ]);
+      return stdout.trim();
+    },
     allowAgain: async () => {
       await execFileAsync('docker', ['exec', name, 'rm', '-f', '/tmp/count']);
     },

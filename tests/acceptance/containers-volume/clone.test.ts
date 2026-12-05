@@ -17,6 +17,7 @@ import {
 } from '../windows/authoring-support.ts';
 import {
   CLONE_WARNING,
+  bootstrapContainers,
   clonedVolumes,
   containersWith,
   dockerLines,
@@ -57,17 +58,6 @@ const CLONE_URI = `vscode-remote://dev-container+${hexOf({
   cloneInfo: {urlToClone: REPOSITORY},
   inspectVolume: false,
 })}/workspaces/${FOLDER}`;
-
-/** The bootstrap containers, in any state, by the image they run. */
-function bootstrapContainers(): Promise<string[]> {
-  return dockerLines(
-    'ps',
-    '-a',
-    '-q',
-    '--filter',
-    'ancestor=vsc-volume-bootstrap:latest',
-  );
-}
 
 /** Lists the folder `folder` of volume `volume` in a throwaway container: its entries, or `missing`. */
 async function folderOfVolume(volume: string, folder: string): Promise<string> {

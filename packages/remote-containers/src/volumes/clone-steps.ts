@@ -90,6 +90,26 @@ export function shallowCheckArguments(
   ];
 }
 
+/** The longest a failure's reason is kept in the log. */
+const REASON_LIMIT = 300;
+
+/**
+ * The reason a git call failed, from what it printed: the last line that is not a progress report, without the
+ * credentials an address in it may carry, and no longer than `REASON_LIMIT`.
+ */
+function failureReasonOf(errorText: string): string {
+  const lines = errorText
+    .split(/[\r\n]+/)
+    .map(line => line.trim())
+    .filter(
+      line =>
+        line !== '' && !/^(remote: )?[A-Z][a-z]+ [a-z ]+: +\d+%/.test(line),
+    );
+  return (lines.at(-1) ?? '')
+    .replace(/(:\/\/)[^/@\s]*@/g, '$1')
+    .slice(0, REASON_LIMIT);
+}
+
 /**
  * Fetches the whole history and the tags; it fails when the fetch ends with an error, and when it prints nothing for
  * `deepenStallMilliseconds`, which kills it.
@@ -135,13 +155,11 @@ async function deepenedHistory(
   if (status === 0) {
     return {succeeded: true};
   }
-  const lastLine = errorText.trim().split('\n').at(-1) ?? '';
+  const reason = failureReasonOf(errorText);
   return {
     succeeded: false,
     detail:
-      lastLine === ''
-        ? `docker exec exited with ${String(status)}`
-        : errorText.trim(),
+      reason === '' ? `docker exec exited with ${String(status)}` : reason,
   };
 }
 

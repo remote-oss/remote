@@ -326,6 +326,39 @@ describe('the clone in the bootstrap container (card containers-151)', () => {
     );
   });
 
+  it('the log of a history that can’t be fetched keeps one line of the reason, without progress reports or the credentials of an address, and no more than 300 characters', async () => {
+    const progress =
+      'Receiving objects:  45% (9/20)\rReceiving objects: 100% (20/20)\r';
+    const [credentials, long] = await Promise.all([
+      sceneOf(short =>
+        short === 'deepen'
+          ? exited(
+              128,
+              '',
+              `${progress}fatal: unable to access 'https://user:token@example.invalid/r.git/': refused\n${progress}`,
+            )
+          : undefined,
+      ),
+      sceneOf(short =>
+        short === 'deepen'
+          ? exited(128, '', `fatal: ${'word '.repeat(200)}`)
+          : undefined,
+      ),
+    ]);
+    deepStrictEqual(
+      [
+        credentials.logLines,
+        long.logLines.find(line => line.startsWith('the whole'))?.length,
+      ],
+      [
+        [
+          "the whole history could not be fetched: fatal: unable to access 'https://example.invalid/r.git/': refused",
+        ],
+        'the whole history could not be fetched: '.length + 300,
+      ],
+    );
+  });
+
   it('a history that can’t be fetched is logged, and the clone is still ready', async () => {
     const scene = await sceneOf(short =>
       short === 'deepen' ? exited(128, '', 'early EOF') : undefined,

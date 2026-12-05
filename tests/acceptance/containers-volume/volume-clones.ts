@@ -125,3 +125,14 @@ export async function startClone(source: string): Promise<void> {
   await typeInQuickPick(local, source);
   await acceptQuickPick(local);
 }
+
+/** The bootstrap containers, in any state, by the image they run. */
+export function bootstrapContainers(): Promise<string[]> {
+  return dockerLines(
+    'ps',
+    '-a',
+    '-q',
+    '--filter',
+    'ancestor=vsc-volume-bootstrap:latest',
+  );
+}
