@@ -220,11 +220,11 @@ F-6002	13	remote-wsl	feature	spec:reviewed	E60	The WSL log and debug logging	D	w
 F-6003	14	remote-wsl	feature	spec:reviewed	E60	Help, feedback and issue reporting	B	wsl.help-contrib	lib-identifiers	22	4	True	3	0	1	3		contribRemoteHelp			10
 F-6004	15	remote-wsl	feature	spec:reviewed	E60	Get Started walkthrough				29											
 F-6005	16	remote-wsl	feature	spec:reviewed	E60	Package identity, localization, documentation and telemetry names				14											
-F-6101	17	remote-wsl	feature	spec:pending	E61	WSL presence, version checks and distro enumeration				0											
+F-6101	17	remote-wsl	feature	spec:reviewed	E61	WSL presence, version checks and distro enumeration				21	5										
 F-6102	18	remote-wsl	feature	spec:reviewed	E61	Adding a distro				24											
 F-6103	19	remote-wsl	feature	spec:reviewed	E61	Default distro on old WSL builds				11											
 F-6201	20	remote-wsl	feature	spec:reviewed	E62	The wsl authority, resolver and connection lifecycle	A	wsl.resolver	lib-authority	29	9	False	1	6	0	0	wsl+<distro>;wsl+ (default distro);nested wsl+x@outer	resolvers	wsl.exe --list --verbose;wsl.exe -d <distro> (probe, start, relay per connection);VS Code Server in distro	wsl.exe;openssh (nested route only)	12
-F-6202	21	remote-wsl	feature	spec:pending	E62	Connect to WSL and the distro picker				0											
+F-6202	21	remote-wsl	feature	spec:reviewed	E62	Connect to WSL and the distro picker				23	5										
 F-6203	22	remote-wsl	feature	spec:reviewed	E62	Open Folder in WSL	D	wsl.open-folder	none	24	7	False	1	4	0	2	wsl+<distro>		wsl.exe --list --verbose	editor-cli (core openFolder)	13
 F-6204	23	remote-wsl	feature	spec:reviewed	E62	Reopen Folder in WSL and Reopen Folder in Windows	D	wsl.reopen-translate	none	41	10	False	2	3	0	4	wsl+<distro>		wsl.exe -d <distro>;wslpath	wslpath	15
 F-6205	24	remote-wsl	feature	spec:reviewed	E62	Window title, remote indicator and resource labels	D	wsl.label-formatters	lib-authority	21	3	True	0	2	0	0	wsl+*;wsl+<distro>	resolvers (registerResourceLabelFormatter);contribLabelFormatterWorkspaceTooltip (not needed)	wsl.exe --list --verbose		7
@@ -237,8 +237,8 @@ F-6303	30	remote-wsl	feature	spec:reviewed	E63	Server environment	A	wsl.server-e
 F-6304	31	remote-wsl	feature	spec:reviewed	E63	Server start methods				25											
 F-6401	32	remote-wsl	feature	spec:reviewed	E64	The code command in a WSL shell	D	wsl.shell-handoff	lib-server	45	9	True	0	3	0	0	wsl+<distro>	resolvers	code launcher (Windows);code server CLI in distro;wget;check-requirements.sh;wsl.exe	editor-cli;openssh	15
 F-6402	33	remote-wsl	feature	spec:reviewed	E64	Opening WSL windows from the Windows command line				34											
-F-6501	34	remote-wsl	feature	spec:pending	E65	WSL Targets view				0											
-F-6502	35	remote-wsl	feature	spec:pending	E65	Distro actions in the WSL Targets view				0											
+F-6501	34	remote-wsl	feature	spec:reviewed	E65	WSL Targets view				18	5										
+F-6502	35	remote-wsl	feature	spec:reviewed	E65	Distro actions in the WSL Targets view				15	5										
 F-6503	36	remote-wsl	feature	spec:reviewed	E65	Recent folders in the WSL Targets view	B	wsl.explorer-recent-folders	none	27	5	True	3	3	1	1	wsl+<distro>			editor-cli	9
 F-6601	37	remote-wsl	feature	spec:reviewed	E66	File watching in WSL				17											
 F-6602	38	remote-wsl	feature	spec:reviewed	E66	VS Code core behaviour in a WSL window				27											
