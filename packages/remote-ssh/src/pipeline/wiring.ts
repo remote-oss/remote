@@ -19,7 +19,14 @@ import type {Scheduler} from 'lib-helper';
 import type {HostChannel} from 'lib-host';
 import type {Logger} from 'lib-log';
 import type {OverrideValue} from 'lib-product';
-import {hostAlias, type LocalDownloadMode, sshPolicyFor} from 'lib-server';
+import {
+  agentHostLogOf,
+  cliServerFolderOf,
+  hostAlias,
+  type LocalDownloadMode,
+  s045EventOf,
+  sshPolicyFor,
+} from 'lib-server';
 import {
   buildInvocation,
   ConnectWait,
@@ -35,6 +42,8 @@ import type {
   RunBase,
   SessionRunner,
 } from 'lib-ssh';
+import {watchAgentHostLog} from '../cli/agent-host-watch.ts';
+import {downloadStall} from '../cli/download-stall.ts';
 import {openCliBridge} from '../cli/cli-bridge.ts';
 import {
   type ForwardingPlans,
@@ -48,6 +57,7 @@ import {
   FIRST_SERVE_MILLISECONDS,
   HELPER_REQUEST_MILLISECONDS,
   HOST_ZERO_TIMEOUT_SECONDS,
+  SERVER_DOWNLOAD_STALL_MILLISECONDS,
 } from './bounds.ts';
 import type {PhaseEvent} from './connect.ts';
 import {CONNECT_WAIT_TIMEOUT} from './failure.ts';
@@ -615,7 +625,7 @@ export function stepsOf(
         return undefined;
       }
     },
-    openBridge: async (control, serveParams, events) => {
+    openBridge: async (control, serveParams, events, cliDataFolder) => {
       const chosen = await ports.cliPath.chooseLocalPort();
       if ('busyRange' in chosen) {
         return {busyRange: chosen.busyRange};
@@ -625,16 +635,27 @@ export function stepsOf(
       }
       const {port} = chosen;
       const progress = ports.cliPath.downloadProgress();
-      return openCliBridge(
+      const stall = downloadStall(
+        ports.cliPath.scheduler,
+        SERVER_DOWNLOAD_STALL_MILLISECONDS,
+      );
+      let watching = false;
+      const bridge = await openCliBridge(
         control,
         serveParams,
         {
           ...events,
           onFirstServeLog: line => {
             progress.onLine(line);
+            const event = s045EventOf(line);
+            if (event !== undefined) {
+              stall.onEvent(event);
+            }
           },
           onFirstServeEnded: () => {
-            progress.end();
+            if (!watching) {
+              progress.end();
+            }
           },
         },
         {
@@ -655,6 +676,42 @@ export function stepsOf(
         );
         return undefined;
       });
+      if (bridge === undefined) {
+        return undefined;
+      }
+      return {
+        ...bridge,
+        // The supervisor downloads the server before the first `serve` answers; its log is what shows it.
+        firstServe: async () => {
+          watching = true;
+          const watch = watchAgentHostLog({
+            control,
+            logFile: agentHostLogOf(cliDataFolder, serveParams.quality),
+            serverFolder: cliServerFolderOf(
+              cliDataFolder,
+              serveParams.quality,
+              serveParams.commit,
+            ),
+            commit: serveParams.commit,
+            scheduler: ports.cliPath.scheduler,
+            onEvent: event => {
+              progress.onEvent(event);
+              stall.onEvent(event);
+            },
+            writeLog: line => {
+              ports.logger.info(line);
+            },
+          });
+          try {
+            return await bridge.firstServe({stalled: stall.stalled});
+          } finally {
+            stall.stop();
+            await watch.stop();
+            watching = false;
+            progress.end();
+          }
+        },
+      };
     },
     newSecret: () => ports.cliPath.newSecret(),
     presentLateFailure: failed => {

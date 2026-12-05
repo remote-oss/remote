@@ -1972,10 +1972,7 @@ export function containerConnectorOf(
           }),
         inspect: signal => inspectedState(engine, prepared.containerId, signal),
         tunnels: async () => {
-          const local = engineIsLocal({
-            context: context.pinned.context,
-            dockerHost: context.pinned.host,
-          });
+          const local = engineIsLocal({dockerHost: context.pinned.host});
           return configuration.kind === 'configuration' &&
             isComposeConfiguration(configuration.configuration)
             ? publishedForwards(

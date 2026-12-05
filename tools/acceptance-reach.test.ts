@@ -613,10 +613,12 @@ describe('acceptance-reach: what a change to a package reaches (card tooling-169
   it("tooling-169: no source the graph holds (none but unit tests and the selection itself is left out) imports the selection's own modules, so they reach no launch", () => {
     const graph = sourceGraph(REPOSITORY_ROOT);
     deepStrictEqual(
-      ['tools/acceptance-select', 'tools/acceptance-reach'].map(module => [
-        ...(graph?.importers.get(module) ?? []),
-      ]),
-      [[], []],
+      [
+        'tools/acceptance-select',
+        'tools/acceptance-reach',
+        'tools/acceptance-plan',
+      ].map(module => [...(graph?.importers.get(module) ?? [])]),
+      [[], [], []],
     );
   });
 
