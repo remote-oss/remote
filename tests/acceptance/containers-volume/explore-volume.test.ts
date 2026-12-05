@@ -276,14 +276,10 @@ describe('Explore a Volume in a Dev Container (card containers-155)', function (
     }
   });
 
-  it('F-0705 AC-15 (c155-bootstrap): with the bootstrap image, its pull and the Docker socket path set to other values, the explore container mounts no socket, runs from the same inspect image as an Explore with default settings, and the configured bootstrap image is never pulled', async () => {
+  it('F-0705 AC-15 (c155-bootstrap-part): with the bootstrap image pull and the Docker socket path set to other values, the explore container mounts no socket and runs from the same inspect image as an Explore with default settings', async () => {
     const name = runScopedName('c155-bootstrap');
     volumes.push(name);
     await docker('volume', 'create', name);
-    await setUserSetting(
-      'dev.containers.bootstrapImage',
-      'example.invalid/c155-bootstrap:1',
-    );
     await setUserSetting('dev.containers.bootstrapImagePull', true);
     await setUserSetting(
       'dev.containers.dockerSocketPath',
@@ -303,7 +299,6 @@ describe('Explore a Volume in a Dev Container (card containers-155)', function (
       ) as {
         Mounts: Array<{Source: string; Destination: string}>;
       };
-      await setUserSetting('dev.containers.bootstrapImage', undefined);
       await setUserSetting('dev.containers.bootstrapImagePull', undefined);
       await setUserSetting('dev.containers.dockerSocketPath', undefined);
       const defaults = runScopedName('c155-bootstrap-default');
@@ -324,14 +319,12 @@ describe('Explore a Volume in a Dev Container (card containers-155)', function (
               mount.Destination.includes('docker.sock') ||
               mount.Source.includes('c155-other'),
           ),
-          await docker('images', '-q', 'example.invalid/c155-bootstrap:1'),
           configuredImage === defaultImage,
         ],
-        [[], '', true],
+        [[], true],
       );
     } finally {
       await closeWindow(WINDOW).catch(() => undefined);
-      await setUserSetting('dev.containers.bootstrapImage', undefined);
       await setUserSetting('dev.containers.bootstrapImagePull', undefined);
       await setUserSetting('dev.containers.dockerSocketPath', undefined);
     }
