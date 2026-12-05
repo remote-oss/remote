@@ -61,6 +61,12 @@ interface LaunchCommon {
    */
   windowsHost?: true;
   /**
+   * Whether the launch's windows open the client's own machine as a macOS SSH host, the alias `mac-self`: the sshd of the
+   * hosted macOS machine, which the platform workflow's macOS job gives a key and passes as HARNESS_MACHOST_*, and the
+   * run serves the macOS server. Only a macOS client has it, and another refuses the launch.
+   */
+  macHost?: true;
+  /**
    * Whether the launch's Remote - SSH runs the pinned OpenSSH client (`tools/install-openssh`) through
    * `remote.SSH.path`, which its settings name as `${HARNESS_SSH_CLIENT}`: the run builds the client once and passes its
    * path as HARNESS_SSH_CLIENT, and a run that cannot build it refuses the launch.
@@ -1568,6 +1574,19 @@ export function launchesOf(root: string): Launch[] {
         ...RENDERER_LAUNCH.settings,
         'remote.SSH.remotePlatform': {winhost: 'windows'},
         'remote.SSH.permitPtyAllocation': true,
+      },
+    },
+    // A macOS SSH host: the platform workflow's macOS job gives the runner's own sshd a key, and the launch's windows open
+    // the machine as `mac-self`, its platform known so no pick is asked. The run serves the macOS server archive.
+    {
+      ...RENDERER_LAUNCH,
+      label: 'mac-host',
+      suite: 'mac-host',
+      namedOnly: true,
+      macHost: true,
+      settings: {
+        ...RENDERER_LAUNCH.settings,
+        'remote.SSH.remotePlatform': {'mac-self': 'macOS'},
       },
     },
     // Dev Containers on a Windows client whose engine is the WSL distro's own, reached through executeInWSL; the platform

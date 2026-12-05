@@ -169,6 +169,7 @@ import {
   writeStandIns,
 } from './acceptance-plain.ts';
 import {knownRedsJudge} from './known-reds.ts';
+import {macHostBlock, macHostLogin} from './acceptance-mac-host.ts';
 import {windowsHostBlock} from './acceptance-windows-host.ts';
 import {
   isMainModule,
@@ -424,6 +425,7 @@ export interface HarnessDependencies {
     earlier: boolean,
     cliArchives: boolean,
     cliStandIn: boolean,
+    macHost: boolean,
   ) => Promise<RunDownloads>;
   /** Starts the run's own ssh-agent on `socket`, with no askpass of its own; the VSCodium run only. */
   startAgent: (socket: string) => Started;
@@ -444,6 +446,10 @@ export interface HarnessDependencies {
   pinnedSshClient: () => string;
   /** The `winhost` block of the run's ssh_config for the Windows SSH host of the platform workflow, on a Windows client only. */
   windowsHostBlock: (runFolder: string) => Promise<string>;
+  /** The `mac-self` block of the run's ssh_config for the client's own sshd, on a macOS client only. */
+  macHostBlock: typeof macHostBlock;
+  /** Logs in to `mac-self` through the run's ssh_config at `configFile`, and throws with ssh's verbose lines when it is refused. */
+  macHostLogin: typeof macHostLogin;
   /** Publishes the run's templates into the registry at `address` and writes the run's index; the run's dev container image names its `mini` template; gives the templates' registry. */
   prepareTemplates: (
     root: string,
@@ -1321,6 +1327,7 @@ async function prepare(
             chosen.some(launch => launch.earlierServerArchive === true),
             chosen.some(startsPinnedCliEditor),
             chosen.some(startsStandInCliEditor),
+            chosen.some(launch => launch.macHost === true),
           ),
         )
       : undefined;
@@ -1356,6 +1363,17 @@ async function prepare(
   );
   if (chosen.some(launch => launch.windowsHost === true)) {
     appendFileSync(configFile, await dependencies.windowsHostBlock(runFolder));
+  }
+  if (chosen.some(launch => launch.macHost === true)) {
+    appendFileSync(
+      configFile,
+      await dependencies.macHostBlock(
+        process.env,
+        process.platform,
+        path.join(runFolder, 'known_hosts'),
+      ),
+    );
+    dependencies.macHostLogin(configFile);
   }
   writeUserSettings(runFolder, configFile);
   await step('the host answering', () => waitForHost(dependencies, configFile));
@@ -3276,6 +3294,8 @@ if (isMainModule(import.meta.url)) {
             process.platform,
             path.join(runFolder, 'known_hosts'),
           ),
+        macHostBlock,
+        macHostLogin,
         pinnedSshClient: () =>
           pinnedSshClient(
             runCommand,
@@ -3307,7 +3327,14 @@ if (isMainModule(import.meta.url)) {
             undefined,
             devContainerImage,
           ),
-        startDownloads: (root, runFolder, earlier, cliArchives, cliStandIn) =>
+        startDownloads: (
+          root,
+          runFolder,
+          earlier,
+          cliArchives,
+          cliStandIn,
+          macHost,
+        ) =>
           startRunDownloads(
             runCommand,
             downloadWithRetry,
@@ -3329,6 +3356,7 @@ if (isMainModule(import.meta.url)) {
               : undefined,
             undefined,
             cliStandIn,
+            macHost,
           ),
         runPlain: (root, variables, launch) =>
           runPlainLaunch(
