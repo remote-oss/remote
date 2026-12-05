@@ -2715,20 +2715,23 @@ export async function activate(
             socketPath: configuration.get(settings.dockerSocketPath.id),
           });
         },
-        exploreDefinition: () =>
-          ensureExploreDefinition({
-            storageFolder: context.globalStorageUri.fsPath,
-            join: (...parts) => path.join(...parts),
-            exists: file =>
-              stat(file).then(
-                () => true,
-                () => false,
-              ),
-            write: async (file, text) => {
-              await mkdir(path.dirname(file), {recursive: true});
-              await writeFile(file, text);
+        exploreDefinition: image =>
+          ensureExploreDefinition(
+            {
+              storageFolder: context.globalStorageUri.fsPath,
+              join: (...parts) => path.join(...parts),
+              exists: file =>
+                stat(file).then(
+                  () => true,
+                  () => false,
+                ),
+              write: async (file, text) => {
+                await mkdir(path.dirname(file), {recursive: true});
+                await writeFile(file, text);
+              },
             },
-          }),
+            image,
+          ),
         buildContext: () => {
           const cliFiles = cliPathsOf(
             context.extensionPath,
