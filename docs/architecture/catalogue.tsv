@@ -226,13 +226,13 @@ F-6103	19	remote-wsl	feature	spec:reviewed	E61	Default distro on old WSL builds	
 F-6201	20	remote-wsl	feature	spec:reviewed	E62	The wsl authority, resolver and connection lifecycle	A	wsl.resolver	lib-authority	29	9	False	1	6	0	0	wsl+<distro>;wsl+ (default distro);nested wsl+x@outer	resolvers	wsl.exe --list --verbose;wsl.exe -d <distro> (probe, start, relay per connection);VS Code Server in distro	wsl.exe;openssh (nested route only)	12
 F-6202	21	remote-wsl	feature	spec:pending	E62	Connect to WSL and the distro picker				0											
 F-6203	22	remote-wsl	feature	spec:reviewed	E62	Open Folder in WSL	D	wsl.open-folder	none	24	7	False	1	4	0	2	wsl+<distro>		wsl.exe --list --verbose	editor-cli (core openFolder)	13
-F-6204	23	remote-wsl	feature	spec:reviewed	E62	Reopen Folder in WSL and Reopen Folder in Windows	D	wsl.reopen-translate	none	40	10	False	2	3	0	4	wsl+<distro>		wsl.exe -d <distro>;wslpath	wslpath	15
+F-6204	23	remote-wsl	feature	spec:reviewed	E62	Reopen Folder in WSL and Reopen Folder in Windows	D	wsl.reopen-translate	none	41	10	False	2	3	0	4	wsl+<distro>		wsl.exe -d <distro>;wslpath	wslpath	15
 F-6205	24	remote-wsl	feature	spec:reviewed	E62	Window title, remote indicator and resource labels	D	wsl.label-formatters	lib-authority	21	3	True	0	2	0	0	wsl+*;wsl+<distro>	resolvers (registerResourceLabelFormatter);contribLabelFormatterWorkspaceTooltip (not needed)	wsl.exe --list --verbose		7
 F-6206	25	remote-wsl	feature	spec:reviewed	E62	Recommendations: open in WSL, WSL file system, WSL 2				26											
 F-6207	26	remote-wsl	feature	spec:reviewed	E62	Reveal in File Explorer				26											
-F-6208	27	remote-wsl	feature	spec:reviewed	E62	Connection failures and recovery	A	wsl.failure-dialog	lib-standdown	32	9	False	1	4	0	0		resolvers (RemoteAuthorityResolverError.NotAvailable)	wsl.exe start step in distro		16
+F-6208	27	remote-wsl	feature	spec:reviewed	E62	Connection failures and recovery	A	wsl.failure-dialog	lib-standdown	33	9	False	1	4	0	0		resolvers (RemoteAuthorityResolverError.NotAvailable)	wsl.exe start step in distro		16
 F-6301	28	remote-wsl	feature	spec:reviewed	E63	Server download and install	A	wsl.server-installer	lib-server	25	9	False	1	4	0	0	wsl		wsl.exe -d <distro>;wget (in distro, fallback);tar (in distro);wslpath	wsl.exe;wget;tar	15
-F-6302	29	remote-wsl	feature	spec:reviewed	E63	Server prerequisites and supported distros				19											
+F-6302	29	remote-wsl	feature	spec:reviewed	E63	Server prerequisites and supported distros				20											
 F-6303	30	remote-wsl	feature	spec:reviewed	E63	Server environment	A	wsl.server-env	lib-server	29	7	False	1	4	0	0			sh (reads server-env-setup);wsl.exe -d <distro>;interactive login shell probe (core)	openssh (SSH room has equivalent script)	14
 F-6304	31	remote-wsl	feature	spec:reviewed	E63	Server start methods				25											
 F-6401	32	remote-wsl	feature	spec:reviewed	E64	The code command in a WSL shell	D	wsl.shell-handoff	lib-server	45	9	True	0	3	0	0	wsl+<distro>	resolvers	code launcher (Windows);code server CLI in distro;wget;check-requirements.sh;wsl.exe	editor-cli;openssh	15
