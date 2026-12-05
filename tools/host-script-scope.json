@@ -18,7 +18,26 @@
     "packages/remote-containers/test/unit/exec-server-cli-host.test.ts": 1,
     "packages/remote-containers/test/unit/relay-host-script.test.ts": 2,
     "packages/remote-containers/test/unit/volume-folders.test.ts": 20,
-    "packages/remote-ssh/test/unit/listen-script.test.ts": 5
+    "packages/remote-ssh/test/unit/listen-script.test.ts": 5,
+    "tools/acceptance-clients.test.ts": 27,
+    "tools/apt-fetch.test.ts": 8
   },
-  "posixClientPaths": {}
+  "posixClientPaths": {
+    "tools/acceptance-keys.test.ts": {
+      "rows": 7,
+      "windowsBranch": [
+        "tooling-118: on Windows the agent is the service's pipe, and no short folder is made",
+        "tooling-118: on Windows the control folder is the run's folder, however deep",
+        "tooling-118: on Windows loosening a key grants Everyone's read with icacls, and ssh-keygen refuses it"
+      ]
+    },
+    "tools/install-podman.test.ts": {
+      "rows": 6,
+      "linuxRunnerJob": ".github/workflows/acceptance-launches.yml#run-cli"
+    },
+    "tools/start-display.test.ts": {
+      "rows": 5,
+      "linuxRunnerJob": ".github/workflows/ci.yml#acceptance-genuine"
+    }
+  }
 }
