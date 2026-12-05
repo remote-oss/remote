@@ -11,21 +11,17 @@ import {
   openEmptyWindows,
   readUserSettings,
   restoreUserSettings,
-  startInWindow,
   userSettings,
   waitFor,
   windowState,
 } from '../windows/harness.ts';
 import {closeWindowsBut, openWindowNames} from './leftover-windows.ts';
-import {openMemoryWindow} from '../windows/folder-windows.ts';
+import {startClone} from './clone-start.ts';
 import {
-  acceptQuickPick,
   answerDialog,
-  dialogOf,
   pressEscape,
   quickPickOf,
   quickPickRows,
-  typeInQuickPick,
   waitForDialog,
 } from '../windows/renderer.ts';
 import {
@@ -40,10 +36,6 @@ const execFileAsync = promisify(execFile);
 /** The folder of the clone of `broken.git`, and of `broken-two.git`: the windows' names. */
 const FIRST = 'broken';
 const SECOND = 'broken-two';
-
-/** The text of the clone warning, which shows once in the profile. */
-const CLONE_WARNING =
-  'Cloning a repository in a Dev Container may execute arbitrary code.';
 
 /** The failure dialog's buttons for a volume window, in the order the dialog lists them: core's order on Linux, and the one the Windows job observed. */
 const FOUR_BUTTONS =
@@ -63,27 +55,6 @@ const FOUR_BUTTONS =
 
 /** The offer's button. */
 const RECOVERY = 'Edit devcontainer.json in Recovery Container';
-
-/**
- * Types `source` into the clone command of a new memory-folder window, giving the warning its Got It when it shows; the
- * window's failure dialog is then the next thing to wait for.
- */
-async function startClone(source: string): Promise<void> {
-  const local = await openMemoryWindow();
-  await startInWindow(local, 'remote-containers.openRepositoryInUniqueVolume');
-  await waitFor(
-    'the clone warning or the source pick',
-    async () =>
-      (await dialogOf(local)) !== undefined ||
-      (await quickPickOf(local)) !== undefined,
-    60_000,
-  );
-  if ((await dialogOf(local))?.message === CLONE_WARNING) {
-    await answerDialog(local, 'Got It');
-  }
-  await typeInQuickPick(local, source);
-  await acceptQuickPick(local);
-}
 
 /** Asks the failure dialog of the clone window `folder` for the recovery container and waits for the window. */
 async function recover(folder: string): Promise<void> {

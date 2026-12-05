@@ -4,44 +4,32 @@ import {promisify} from 'node:util';
 import {
   closeWindow,
   connectedToContainer,
-  hexOf,
-  inWindow,
   openEmptyWindows,
-  startInWindow,
   waitFor,
   windowState,
 } from '../windows/harness.ts';
-import {openMemoryWindow} from '../windows/folder-windows.ts';
+import {FOLDER, REPOSITORY, startClone} from './clone-start.ts';
 import {
   ALPINE_OPTION,
   takeFeatureScreen,
   takeOptionScreen,
 } from '../windows/authoring-support.ts';
 import {
+  bootstrapContainers,
   clonedVolumes,
   containersWith,
   dockerLines,
   removeClone,
 } from './volume-clones.ts';
 import {
-  acceptQuickPick,
   answerDialog,
   chooseQuickPickRow,
-  dialogOf,
   pressEscape,
-  quickPickOf,
-  typeInQuickPick,
   waitForDialog,
   waitForQuickPick,
 } from '../windows/renderer.ts';
 
 const execFileAsync = promisify(execFile);
-
-/** The repository the rows clone: public, with a `.devcontainer/devcontainer.json`. */
-const REPOSITORY = 'https://github.com/microsoft/vscode-remote-try-node';
-
-/** The repository's own name: the folder under `/workspaces`, and the window's. */
-const FOLDER = 'vscode-remote-try-node';
 
 /** A branch URL of the repository whose branch doesn't exist: it passes the pre-check, and the clone fails. */
 const NO_BRANCH = `${REPOSITORY}/tree/no-such-branch-c151`;
@@ -52,51 +40,6 @@ const BARE_FOLDER = 'Hello-World';
 
 /** The repository's configuration in its volume, as the container's `devcontainer.config_file` label names it. */
 const CONFIG_IN_VOLUME = `/workspaces/${FOLDER}/.devcontainer/devcontainer.json`;
-
-/** The text of the clone warning, which shows once in the profile. */
-const CLONE_WARNING =
-  'Cloning a repository in a Dev Container may execute arbitrary code.';
-
-/** The URI of a window of the repository's clone, as a link or a recent entry of another profile opens it. */
-const CLONE_URI = `vscode-remote://dev-container+${hexOf({
-  repositoryPath: REPOSITORY,
-  volumeName: '__UNIQUE__',
-  folder: FOLDER,
-  cloneInfo: {urlToClone: REPOSITORY},
-  inspectVolume: false,
-})}/workspaces/${FOLDER}`;
-
-/** The bootstrap containers, in any state, by the image they run. */
-function bootstrapContainers(): Promise<string[]> {
-  return dockerLines(
-    'ps',
-    '-a',
-    '-q',
-    '--filter',
-    'ancestor=vsc-volume-bootstrap:latest',
-  );
-}
-
-/**
- * Runs the command in a new memory-folder window with `source` typed into its pick, giving the warning its Got It when
- * it shows (the first time in the profile).
- */
-async function startClone(source: string): Promise<void> {
-  const local = await openMemoryWindow();
-  await startInWindow(local, 'remote-containers.openRepositoryInUniqueVolume');
-  await waitFor(
-    'the clone warning or the source pick',
-    async () =>
-      (await dialogOf(local)) !== undefined ||
-      (await quickPickOf(local)) !== undefined,
-    60_000,
-  );
-  if ((await dialogOf(local))?.message === CLONE_WARNING) {
-    await answerDialog(local, 'Got It');
-  }
-  await typeInQuickPick(local, source);
-  await acceptQuickPick(local);
-}
 
 /** Lists the folder `folder` of volume `volume` in a throwaway container: its entries, or `missing`. */
 async function folderOfVolume(volume: string, folder: string): Promise<string> {
@@ -154,56 +97,6 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
     await removeClone(REPOSITORY);
     await removeClone(NO_BRANCH);
     await removeClone(BARE);
-  });
-
-  it('F-0106 AC-17 (c171-crafted-part): a clone window opened from a link, in a profile that never gave the warning, asks it before any Docker object; Cancel leaves an empty local window with nothing cloned', async () => {
-    const known = openEmptyWindows();
-    await inWindow('local', 'acceptance.agent.openWindow', CLONE_URI);
-    const dialog = await waitForDialog(FOLDER, 120_000);
-    const volumesWhileAsked = await clonedVolumes(REPOSITORY);
-    await answerDialog(FOLDER, 'Cancel');
-    let left = '';
-    await waitFor(
-      'an empty local window',
-      () => {
-        left = openEmptyWindows().find(each => !known.includes(each)) ?? '';
-        return left !== '';
-      },
-      60_000,
-    );
-    deepStrictEqual(
-      {
-        warning: dialog.message,
-        volumesWhileAsked,
-        volumes: await clonedVolumes(REPOSITORY),
-        bootstraps: (await bootstrapContainers()).length,
-        remoteName: (await windowState(left)).remoteName,
-      },
-      {
-        warning: CLONE_WARNING,
-        volumesWhileAsked: [],
-        volumes: [],
-        bootstraps: 0,
-        remoteName: null,
-      },
-    );
-    await closeWindow(left);
-  });
-
-  it('F-0106 AC-11 (c171-given-part): Got It on that warning clones the repository and connects the window', async () => {
-    await inWindow('local', 'acceptance.agent.openWindow', CLONE_URI);
-    await waitForDialog(FOLDER, 120_000);
-    await answerDialog(FOLDER, 'Got It');
-    await connectedToContainer(FOLDER, 900_000);
-    deepStrictEqual(
-      [
-        (await clonedVolumes(REPOSITORY)).length,
-        (await windowState(FOLDER)).remoteName,
-      ],
-      [1, 'dev-container'],
-    );
-    await closeWindow(FOLDER);
-    await removeClone(REPOSITORY);
   });
 
   it('F-0701 AC-6, AC-7, F-0416 AC-41 (c151-clone-url-part): a typed URL clones into a new unique volume through a bootstrap, connects the reloaded window, and the bootstrap is gone within 20 s; the clone’s non-root account keeps its own ids, from no -uid image', async () => {

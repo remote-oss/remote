@@ -15,6 +15,17 @@ export async function dockerLines(...argv: string[]): Promise<string[]> {
   return stdout.split('\n').filter(line => line !== '');
 }
 
+/** The bootstrap containers, in any state, by the image they run. */
+export function bootstrapContainers(): Promise<string[]> {
+  return dockerLines(
+    'ps',
+    '-a',
+    '-q',
+    '--filter',
+    'ancestor=vsc-volume-bootstrap:latest',
+  );
+}
+
 /** The volumes of the clone of `repository`, as `<name> <unique label>` lines. */
 export function clonedVolumes(repository: string): Promise<string[]> {
   return dockerLines(

@@ -453,6 +453,30 @@ describe('the dev container CLI placed on the SSH host (card #3244)', () => {
     );
   });
 
+  it('F-0704 BR-9a, F-1402 AC-2: a host with no server whose licence the user declines ends the placement as cancelled, with nothing downloaded and the CLI not copied', async () => {
+    const seen = seenOf();
+    const channel = channelOf({installed: false});
+    const result = await placeCli(
+      {
+        ...dependenciesOf(seen),
+        profile: {...PROFILE, serverLicense: ['terms']},
+        override: {
+          value: 'https://update.code.visualstudio.com/x/${os}-${arch}.tar.gz',
+          layer: 'defaultProfileUser',
+        },
+        modal: {askUser: () => Promise.resolve('cancel')},
+      },
+      requestOf(channel, seen),
+    );
+    deepStrictEqual(
+      [
+        result.kind === 'failed' ? result.failure.kind : result.kind,
+        callsOf(channel).filter(call => call.startsWith('copy')),
+      ],
+      ['cancelled', []],
+    );
+  });
+
   it('a check, a folder, a copy and a rename that fail end the placement with the CLI not placed, say why in the log, and later steps do not run', async () => {
     const outcomes = [];
     for (const failing of ['check', 'prepare', 'copy', 'publish'] as const) {
