@@ -592,7 +592,7 @@
   "label": "spec:reviewed",
   "title": "Settings catalogue and legacy setting migration",
   "epic": "E01",
-  "acCount": 31,
+  "acCount": 34,
   "surfaces": {
    "commands": [
     "remote-containers.settings"
