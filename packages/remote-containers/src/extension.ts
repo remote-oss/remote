@@ -2190,10 +2190,7 @@ export async function activate(
             isCloseAffordance: true,
           }),
         showInformation: (detail, buttons) =>
-          vscode.window.showInformationMessage(
-            ...modalArguments('', detail),
-            ...buttons,
-          ),
+          modalShown('info', '', detail, buttons),
         revealLog: () => {
           logChannel?.show(true);
         },
