@@ -232,14 +232,15 @@ const BUSYBOX_FUNCTIONS: readonly string[] = [
 /**
  * The download with the first downloader the host has, `wget` before `curl`, configuration files skipped. The
  * response file is made in TMPDIR when that folder can take it, and beside the archive otherwise, so that it does
- * not take space from the download it describes.
+ * not take space from the download it describes; it is made exclusively, under a name another user could have
+ * planted, so that the headers, which can hold a token, never land in a file that is not the fetch's own.
  */
 const FETCH_FUNCTIONS: readonly string[] = [
   'fetch_archive() {',
   "  FETCH_ERROR=''",
   '  FETCH_STATUS=0',
-  '  FETCH_RESPONSE=${TMPDIR:-/tmp}/remote-oss-fetch-response.$$',
-  '  ( umask 077; : >"$FETCH_RESPONSE" ) 2>/dev/null || FETCH_RESPONSE=$2.response',
+  '  FETCH_RESPONSE=${TMPDIR:-/tmp}/remote-oss-fetch-response',
+  '  ( set -C; umask 077; : >"$FETCH_RESPONSE" ) 2>/dev/null || FETCH_RESPONSE=$2.response',
   '  if have wget; then',
   '    if wget_is_busybox; then',
   '      wget -q -S -T "$DOWNLOAD_SECONDS" -O "$2" "$1" </dev/null 2>"$FETCH_RESPONSE" 3>&- &',

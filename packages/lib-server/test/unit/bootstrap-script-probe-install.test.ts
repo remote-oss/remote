@@ -582,6 +582,82 @@ describe('the POSIX bootstrap script', () => {
       );
     });
 
+    it('#4012: a symlink already at the response name is left alone, the response falls back beside the archive and the 404 fact still comes', () => {
+      useHost(['wget']);
+      const tmpFolder = path.join(path.dirname(host.callsFile), 'fetch-tmp');
+      mkdirSync(tmpFolder);
+      const victim = path.join(path.dirname(host.callsFile), 'victim');
+      writeFileSync(victim, 'victim content');
+      const planted = path.join(tmpFolder, 'remote-oss-fetch-response');
+      symlinkSync(victim, planted);
+      deepStrictEqual(
+        [
+          statusAndFacts(
+            host,
+            single('install'),
+            parametersFor(),
+            ['server.downloadStatus'],
+            {
+              environment: {
+                TMPDIR: tmpFolder,
+                STUB_OBSERVE_RESPONSE: 'yes',
+                STUB_FETCH_ERROR: '  HTTP/1.1 404 Not Found',
+              },
+            },
+          ),
+          readFileSync(victim, 'utf8'),
+          readlinkSync(planted),
+          callsOf(host).filter(call =>
+            call.startsWith('install-folder-responses='),
+          ),
+        ],
+        [
+          {status: 'ServerDownloadFailed', 'server.downloadStatus': '404'},
+          'victim content',
+          victim,
+          ['install-folder-responses=1'],
+        ],
+      );
+    });
+
+    it('#4012: a foreign file already at the response name is left alone, the response falls back beside the archive and the 404 fact still comes', () => {
+      useHost(['wget']);
+      const tmpFolder = path.join(path.dirname(host.callsFile), 'fetch-tmp');
+      mkdirSync(tmpFolder);
+      const planted = path.join(tmpFolder, 'remote-oss-fetch-response');
+      writeFileSync(planted, 'planted by another user');
+      deepStrictEqual(
+        [
+          statusAndFacts(
+            host,
+            single('install'),
+            parametersFor(),
+            ['server.downloadStatus'],
+            {
+              environment: {
+                TMPDIR: tmpFolder,
+                STUB_OBSERVE_RESPONSE: 'yes',
+                STUB_FETCH_ERROR: '  HTTP/1.1 404 Not Found',
+              },
+            },
+          ),
+          readFileSync(planted, 'utf8'),
+          existsSync(planted),
+          callsOf(host).filter(call =>
+            call.startsWith('install-folder-responses='),
+          ),
+          leftoverResponses(host),
+        ],
+        [
+          {status: 'ServerDownloadFailed', 'server.downloadStatus': '404'},
+          'planted by another user',
+          true,
+          ['install-folder-responses=1'],
+          [],
+        ],
+      );
+    });
+
     it('F-2403.BR-7: a failed download is ServerDownloadFailed', () => {
       deepStrictEqual(
         statusOf(host, single('install'), parametersFor(), {

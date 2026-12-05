@@ -100,7 +100,7 @@ function downloader(name: string, outputFlag: string): string {
     'done',
     '[ -z "${STUB_OBSERVE_RESPONSE:-}" ] || {',
     '  echo "install-folder-responses=$(ls -A "$(dirname "$OUT")" | grep -c "\\.response$")" >>"$STUB_LOG"',
-    '  echo "tmp-responses=$(ls -A "${TMPDIR:-/tmp}" | grep -c "^remote-oss-fetch-response\\.")" >>"$STUB_LOG"',
+    '  echo "tmp-responses=$(ls -A "${TMPDIR:-/tmp}" | grep -c "^remote-oss-fetch-response")" >>"$STUB_LOG"',
     '}',
     '[ -z "$STUB_FETCH_SLEEP" ] || sleep "$STUB_FETCH_SLEEP"',
     '[ "${STUB_FETCH_FAILS:-no}" = yes ] && exit 1',
