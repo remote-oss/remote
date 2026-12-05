@@ -16,16 +16,10 @@ import {
   windowState,
 } from '../windows/harness.ts';
 import {answerDialog, waitForDialog} from '../windows/renderer.ts';
-import {startClone} from './clone-start.ts';
+import {FOLDER, REPOSITORY, startClone} from './clone-start.ts';
 import {clonedVolumes, dockerLines, removeClone} from './volume-clones.ts';
 
 const execFileAsync = promisify(execFile);
-
-/** The repository the rows clone: public, with a `.devcontainer/devcontainer.json`. */
-const REPOSITORY = 'https://github.com/microsoft/vscode-remote-try-node';
-
-/** The repository's own name: the folder under `/workspaces`, and the window's. */
-const FOLDER = 'vscode-remote-try-node';
 
 /** A glibc image with the Docker CLI and Git and no Node.js. */
 const GLIBC_IMAGE = 'c0704-glibc';

@@ -210,6 +210,7 @@ const CONTAINERS_LAUNCHES = [
   'containers-trust',
   'containers-nodocker',
   'containers-volume',
+  'containers-volume-warning',
   'containers-volume-trust',
   'containers-config',
   'containers-explorer',
@@ -676,6 +677,12 @@ describe('the launches of the VSCodium run', () => {
           undefined,
         ],
         [
+          'containers-volume-warning',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
+        [
           'containers-volume-trust',
           ['remote-oss.remote-containers'],
           true,
@@ -883,6 +890,13 @@ describe('the launches of the VSCodium run', () => {
         ],
         [
           'containers-volume',
+          'containers-volume',
+          shared,
+          undefined,
+          undefined,
+        ],
+        [
+          'containers-volume-warning',
           'containers-volume',
           shared,
           undefined,

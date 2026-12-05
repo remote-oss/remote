@@ -1,6 +1,6 @@
 /**
- * @fileoverview How the clone rows start a clone: the command run in a new memory-folder window, the warning answered
- * when it shows, and the source typed into the pick.
+ * @fileoverview How the clone rows start a clone: the repository they clone, the command run in a new memory-folder
+ * window, the warning answered when it shows, and the source typed into the pick.
  */
 
 import {startInWindow, waitFor} from '../windows/harness.ts';
@@ -12,6 +12,12 @@ import {
   quickPickOf,
   typeInQuickPick,
 } from '../windows/renderer.ts';
+
+/** The repository the rows clone: public, with a `.devcontainer/devcontainer.json`. */
+export const REPOSITORY = 'https://github.com/microsoft/vscode-remote-try-node';
+
+/** The repository's own name: the folder under `/workspaces`, and the window's. */
+export const FOLDER = 'vscode-remote-try-node';
 
 /** The text of the clone warning, which shows once in the profile. */
 export const CLONE_WARNING =
