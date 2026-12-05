@@ -415,9 +415,14 @@ function isRecordOf(
   );
 }
 
+/** Whether `value` is a count of scoped rows: a whole number, one or more. */
+function isRowCount(value: unknown): boolean {
+  return Number.isInteger(value) && (value as number) >= 1;
+}
+
 /** Whether `value` is a POSIX path entry with exactly one kind of evidence. */
 function isPosixPathEntry(value: unknown): value is PosixPathEntry {
-  if (!isRecordOf(value, () => true) || !Number.isInteger(value.rows)) {
+  if (!isRecordOf(value, () => true) || !isRowCount(value.rows)) {
     return false;
   }
   const branch = value.windowsBranch;
@@ -440,11 +445,11 @@ export function expectedScopeOf(text: string): ExpectedScope {
   const parsed: unknown = JSON.parse(text);
   if (
     !isRecordOf(parsed, () => true) ||
-    !isRecordOf(parsed.rows, count => Number.isInteger(count)) ||
+    !isRecordOf(parsed.rows, isRowCount) ||
     !isRecordOf(parsed.posixClientPaths, isPosixPathEntry)
   ) {
     throw new Error(
-      `${SCOPE_FILE} holds no "rows" object of counts and "posixClientPaths" object of entries, each a count with one kind of evidence`,
+      `${SCOPE_FILE} holds no "rows" object of counts and "posixClientPaths" object of entries, each a count of one or more with one kind of evidence`,
     );
   }
   return parsed as unknown as ExpectedScope;

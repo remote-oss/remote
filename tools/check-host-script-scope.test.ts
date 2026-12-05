@@ -304,7 +304,7 @@ describe('s', () => {
     });
 
     it('#4120 (c): a file whose host-script or path count differs from the scope file, one the scope file lacks and one it names with no scope are each a problem', () => {
-      const branch = {rows: 0, windowsBranch: ['win32 row']};
+      const branch = {windowsBranch: ['win32 row']};
       deepStrictEqual(
         problemsOf(
           [
@@ -556,7 +556,7 @@ describe('s', () => {
       );
     });
 
-    it('#4120 (c): the scope file holds a "rows" object of counts and a "posixClientPaths" object of entries, each a count with one kind of evidence, and anything else is refused', () => {
+    it('#4120 (c): the scope file holds a "rows" object of counts and a "posixClientPaths" object of entries, each a count of one or more with one kind of evidence, and anything else is refused', () => {
       /** What the scope file `text` reads as, or the message it is refused with. */
       function readOf(text: string): unknown {
         try {
@@ -565,7 +565,7 @@ describe('s', () => {
           return (caught as Error).message;
         }
       }
-      const refused = `${SCOPE_FILE} holds no "rows" object of counts and "posixClientPaths" object of entries, each a count with one kind of evidence`;
+      const refused = `${SCOPE_FILE} holds no "rows" object of counts and "posixClientPaths" object of entries, each a count of one or more with one kind of evidence`;
       const good =
         '{"rows": {"a.test.ts": 3}, "posixClientPaths": {"b.test.ts": {"rows": 2, "windowsBranch": ["x"]}, "c.test.ts": {"rows": 1, "linuxRunnerJob": "ci.yml#job"}}}';
       /** A scope file whose one POSIX path entry is `entry`. */
@@ -580,8 +580,10 @@ describe('s', () => {
           '{"rows": {}}',
           '{"rows": null, "posixClientPaths": {}}',
           '{"rows": {"a.test.ts": 1.5}, "posixClientPaths": {}}',
+          '{"rows": {"a.test.ts": 0}, "posixClientPaths": {}}',
           withPath('3'),
           withPath('{"rows": 1.5, "windowsBranch": ["x"]}'),
+          withPath('{"rows": 0, "windowsBranch": ["x"]}'),
           withPath('{"rows": 1}'),
           withPath('{"rows": 1, "windowsBranch": []}'),
           withPath('{"rows": 1, "windowsBranch": [2]}'),
@@ -600,7 +602,7 @@ describe('s', () => {
               'c.test.ts': {rows: 1, linuxRunnerJob: 'ci.yml#job'},
             },
           },
-          ...Array<string>(14).fill(refused),
+          ...Array<string>(16).fill(refused),
         ],
       );
     });
