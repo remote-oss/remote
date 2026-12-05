@@ -9,6 +9,9 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 import {
+  attachedWindow,
+  closedWindowsBut,
+  reopenedWindow,
   docker,
   listingOnly,
   pickedContainer,
@@ -20,6 +23,8 @@ import {
   callCommand,
   inWindow,
   closeWindow,
+  openWindowNames,
+  containersLog,
   startInWindow,
   variable,
   waitFor,
@@ -74,25 +79,6 @@ const NEW_FILE = process.platform === 'win32' ? '{\r\n}' : '{\n}';
 /** The file name of an image as the extension writes it. */
 function fileNameOf(image: string): string {
   return `${image.replaceAll(':', '%3a').replaceAll('/', '%2f')}.json`;
-}
-
-/** Picks the container of the rows, waits for the new window that attaches to it and gives its name. */
-async function attachedWindow(before: readonly string[]): Promise<string> {
-  await pickedContainer(`/${NAME}`);
-  await waitFor(
-    'a new window',
-    () => Promise.resolve(windowNames().length > before.length),
-    120_000,
-  );
-  const [attached = ''] = windowNames().filter(name => !before.includes(name));
-  await waitFor(
-    'the new window to connect as an attached container',
-    async () =>
-      (await windowState(attached)).remoteName === 'attached-container',
-    240_000,
-  );
-  await rememberPage(attached);
-  return attached;
 }
 
 /** Opens the folder `folder` in the attached window `window` with the folder dialog. */
@@ -213,8 +199,9 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
       '// start here\n{\n  "workspaceFolder": "/root",\n  "remoteUser": "root"\n}\n',
     );
     const before = windowNames();
+    const open = openWindowNames();
     try {
-      const attached = await attachedWindow(before);
+      const attached = await attachedWindow(NAME, before);
       await inWindow(attached, 'workbench.action.openRemoteSettingsFile');
       await waitFor(
         'the title to name the folder /root',
@@ -253,6 +240,7 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
           Promise.resolve(readFileSync(imageFile, 'utf8').includes('"/tmp"')),
         120_000,
       );
+      await reopenedWindow(attached, open);
       const written = readFileSync(imageFile, 'utf8');
       deepStrictEqual(
         [
@@ -269,9 +257,7 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
         ],
       );
     } finally {
-      for (const name of windowNames().filter(each => !before.includes(each))) {
-        await closeWindow(name).catch(() => undefined);
-      }
+      await closedWindowsBut(open);
       await removeGroup('files');
     }
   });
@@ -291,8 +277,9 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
     const imageFile = path.join(storage('imageConfigs'), fileNameOf(image));
     const namedFile = path.join(storage('nameConfigs'), `${NAME}.json`);
     const before = windowNames();
+    const open = openWindowNames();
     try {
-      const attached = await attachedWindow(before);
+      const attached = await attachedWindow(NAME, before);
       await openFolderIn(attached, '/tmp');
       await waitFor(
         'the image file to hold /tmp',
@@ -302,22 +289,15 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
               readFileSync(imageFile, 'utf8').includes('"/tmp"'),
           ),
         120_000,
-      );
+      ).catch((caught: unknown) => {
+        throw new Error(
+          `${String(caught)}: ${JSON.stringify(windowNames())} ${containersLog().slice(-25).join(' | ')}`,
+        );
+      });
       const made = JSON.parse(readFileSync(imageFile, 'utf8')) as unknown;
       mkdirSync(storage('nameConfigs'), {recursive: true});
       writeFileSync(namedFile, '// mine\n{"remoteUser": "root"}');
-      let reloaded = '';
-      await waitFor(
-        'the window that holds /tmp',
-        () => {
-          reloaded =
-            windowNames().find(
-              name => !before.includes(name) && name !== attached,
-            ) ?? '';
-          return Promise.resolve(reloaded !== '');
-        },
-        120_000,
-      );
+      const reloaded = await reopenedWindow(attached, open);
       await openFolderIn(reloaded, '/var');
       await waitFor(
         'the name file to hold /var',
@@ -341,9 +321,7 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
         ],
       );
     } finally {
-      for (const name of windowNames().filter(each => !before.includes(each))) {
-        await closeWindow(name).catch(() => undefined);
-      }
+      await closedWindowsBut(open);
       await removeGroup('files');
     }
   });
