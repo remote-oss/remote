@@ -1841,9 +1841,10 @@ export function launchesOf(root: string): Launch[] {
       ...CONTAINERS_LAUNCH,
       label: 'containers-volume',
       suite: 'containers-volume',
+      // clone.test.ts comes first: its first rows need a profile that has never given the clone warning.
       files: [
-        'bootstrap.test.ts',
         'clone.test.ts',
+        'bootstrap.test.ts',
         'recovery.test.ts',
         'uri-handler.test.ts',
         'volume.test.ts',
