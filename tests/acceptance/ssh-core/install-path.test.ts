@@ -412,11 +412,14 @@ describe('the install location the user setting picks (card #2487)', function ()
             window: name,
           },
         ]);
-        await openWindow('harness', name);
-        const line = await refusedLine(name);
-        details.push(line?.question);
-        buttons.push(line?.buttons);
-        await closeWindow(name).catch(() => undefined);
+        try {
+          await openWindow('harness', name);
+          const line = await refusedLine(name);
+          details.push(line?.question);
+          buttons.push(line?.buttons);
+        } finally {
+          await closeWindow(name).catch(() => undefined);
+        }
       }
       deepStrictEqual(
         {
@@ -469,10 +472,13 @@ describe('the install location the user setting picks (card #2487)', function ()
             window: name,
           },
         ]);
-        await openWindow('harness', name);
-        const line = await refusedLine(name);
-        details.push(line?.question ?? '');
-        await closeWindow(name).catch(() => undefined);
+        try {
+          await openWindow('harness', name);
+          const line = await refusedLine(name);
+          details.push(line?.question ?? '');
+        } finally {
+          await closeWindow(name).catch(() => undefined);
+        }
       }
       deepStrictEqual(
         {details, logins: await acceptedKeyLogins(since)},
@@ -521,10 +527,13 @@ describe('the install location the user setting picks (card #2487)', function ()
             window: name,
           },
         ]);
-        await openWindow('harness', name);
-        const line = await refusedLine(name);
-        details.push(line?.question ?? '');
-        await closeWindow(name).catch(() => undefined);
+        try {
+          await openWindow('harness', name);
+          const line = await refusedLine(name);
+          details.push(line?.question ?? '');
+        } finally {
+          await closeWindow(name).catch(() => undefined);
+        }
       }
       deepStrictEqual(
         {details, logins: await acceptedKeyLogins(since)},
@@ -609,11 +618,14 @@ describe('the install location the user setting picks (card #2487)', function ()
             window: name,
           },
         ]);
-        await openWindow('harness', name);
-        const line = await refusedLine(name, INSTALL_MILLISECONDS);
-        details.push(line?.question);
-        buttons.push(line?.buttons);
-        await closeWindow(name).catch(() => undefined);
+        try {
+          await openWindow('harness', name);
+          const line = await refusedLine(name, INSTALL_MILLISECONDS);
+          details.push(line?.question);
+          buttons.push(line?.buttons);
+        } finally {
+          await closeWindow(name).catch(() => undefined);
+        }
       }
       deepStrictEqual(
         {
