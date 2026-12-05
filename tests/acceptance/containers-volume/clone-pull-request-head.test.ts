@@ -11,11 +11,19 @@ import {
 } from '../windows/harness.ts';
 import {openMemoryWindow} from '../windows/folder-windows.ts';
 import {
+  ALPINE_OPTION,
+  takeFeatureScreen,
+  takeOptionScreen,
+} from '../windows/authoring-support.ts';
+import {
   answerDialog,
+  chooseQuickPickRow,
   dialogOf,
   inputBoxOf,
   pressEnter,
   pressEscape,
+  statusBarItemIds,
+  statusBarText,
   typeInQuickPick,
   waitForDialog,
   waitForQuickPick,
@@ -178,6 +186,26 @@ function bootstrapContainers(): Promise<string[]> {
   return dockerLines('ps', '-a', '-q', '--filter', `ancestor=${GIT_IMAGE}`);
 }
 
+/** The text of the source control items of the status bar of window `name`, once one shows `branch`. */
+async function sourceControlBar(
+  name: string,
+  branch: string,
+): Promise<string[]> {
+  let texts: string[] = [];
+  await waitFor(
+    `the source control status bar of ${name} to show ${branch}`,
+    async () => {
+      const ids = (await statusBarItemIds(name)).filter(id =>
+        id.includes('scm'),
+      );
+      texts = await Promise.all(ids.map(id => statusBarText(name, id)));
+      return texts.some(text => text.includes(branch));
+    },
+    120_000,
+  );
+  return texts;
+}
+
 /** Waits for a new empty local window after `known` and returns its name. */
 async function newEmptyWindow(known: readonly string[]): Promise<string> {
   let found = '';
@@ -195,17 +223,19 @@ async function newEmptyWindow(known: readonly string[]): Promise<string> {
 describe('the head branch of a pull request clone (card containers-153, F-0703 part B)', function () {
   this.timeout(1_800_000);
 
-  it('F-0703 AC-8, AC-12, AC-13 (c153-fork): by BR-4, BR-6 and BR-7 a fork gets its remote, its branch checked out tracking it and both keys, and the dev container lists the Pull Requests extension and no pull request label', async () => {
+  it('F-0703 AC-8, AC-12, AC-13 (c153-fork): by BR-4, BR-6 and BR-7 a fork gets its remote, its branch checked out tracking it and both keys, the source control status bar shows that branch, and the dev container lists the Pull Requests extension and no pull request label', async () => {
     const typed = `${BARE}/pull/3`;
     await removeClone(typed);
     await startPullRequest(typed);
     await connectedToContainer(BARE_FOLDER, 900_000);
+    const bar = await sourceControlBar(BARE_FOLDER, 'main');
     const volume = await volumeOf(typed);
     const labels = await containerLabelsOf(volume);
     const facts = await cloneFactsOf(volume, BARE_FOLDER);
     await closeWindow(BARE_FOLDER);
     deepStrictEqual(
       {
+        branchShown: bar.some(text => text.includes('main')),
         facts,
         extensions: metadataExtensionsOf(labels).filter(
           extension => extension === 'GitHub.vscode-pull-request-github',
@@ -216,6 +246,7 @@ describe('the head branch of a pull request clone (card containers-153, F-0703 p
         repositoryLabel: labels['vsch.local.repository'],
       },
       {
+        branchShown: true,
         facts: {
           branch: 'main',
           remotes: ['microsoft', 'origin'],
@@ -372,6 +403,63 @@ describe('the head branch of a pull request clone (card containers-153, F-0703 p
       },
     );
     await closeWindow(left);
+    await removeClone(typed);
+  });
+  it('F-0703 AC-9, AC-11 (c153-same-template): by BR-5 and 6.1 a template chosen for a repository with no configuration connects on the pull request’s own branch, which the status bar shows with the new files uncommitted', async () => {
+    const typed = `${BARE}/pull/2`;
+    await removeClone(typed);
+    await startPullRequest(typed);
+    await waitForQuickPick(BARE_FOLDER, 900_000);
+    await chooseQuickPickRow(BARE_FOLDER, 'Alpine');
+    await takeOptionScreen(BARE_FOLDER, ALPINE_OPTION);
+    await takeFeatureScreen(BARE_FOLDER);
+    await connectedToContainer(BARE_FOLDER, 900_000);
+    const bar = await sourceControlBar(BARE_FOLDER, 'test');
+    const volume = await volumeOf(typed);
+    const facts = await cloneFactsOf(volume, BARE_FOLDER);
+    const status = await gitOf(volume, BARE_FOLDER, 'status', '--short');
+    await closeWindow(BARE_FOLDER);
+    deepStrictEqual(
+      {
+        branchShown: bar.some(text => text.includes('test*')),
+        branch: facts.branch,
+        remotes: facts.remotes,
+        uncommitted: status.includes('.devcontainer'),
+      },
+      {
+        branchShown: true,
+        branch: 'test',
+        remotes: ['origin'],
+        uncommitted: true,
+      },
+    );
+    await removeClone(typed);
+  });
+
+  it('F-0703 AC-26 (c153-retry): by 7.E5 Retry after a deleted head branch connects to a dev container on the base repository’s default branch, with no dialog and no pull request key', async () => {
+    const typed = `${BASE}/pull/7`;
+    await removeClone(typed);
+    await startPullRequest(typed);
+    await waitForDialog(BASE_FOLDER, 900_000);
+    await answerDialog(BASE_FOLDER, 'Retry');
+    await connectedToContainer(BASE_FOLDER, 900_000);
+    const volume = await volumeOf(typed);
+    const facts = await cloneFactsOf(volume, BASE_FOLDER);
+    const left = await dialogOf(BASE_FOLDER);
+    await closeWindow(BASE_FOLDER);
+    deepStrictEqual(
+      {facts, dialog: left},
+      {
+        facts: {
+          branch: 'main',
+          remotes: ['origin'],
+          upstream: 'origin/main',
+          ownerNumbers: '',
+          remoteMarks: '',
+        },
+        dialog: undefined,
+      },
+    );
     await removeClone(typed);
   });
 });

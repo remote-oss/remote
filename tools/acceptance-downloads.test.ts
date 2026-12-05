@@ -5,7 +5,7 @@ import {
   rejects,
   strictEqual,
 } from 'node:assert';
-import {spawnSync} from 'node:child_process';
+import {execFileSync, spawnSync} from 'node:child_process';
 import {createHash, X509Certificate} from 'node:crypto';
 import {
   chmodSync,
@@ -191,6 +191,7 @@ describe('the download host', function () {
       controlFolder: path.join(folder, 'control'),
       featuresFolder: path.join(folder, 'features'),
       githubFolder: path.join(folder, 'github'),
+      gitFolder: path.join(folder, 'git'),
     });
   });
 
@@ -573,6 +574,46 @@ describe('the download host', function () {
     );
   });
 
+  it('#1975: the git stand-in serves a bare repository of its folder to a real clone by smart HTTP, and any other repository or path is 404', async () => {
+    const source = path.join(folder, 'git-work');
+    const bare = path.join(folder, 'git', 'o', 'r.git');
+    mkdirSync(path.dirname(bare), {recursive: true});
+    const git = (...gitArguments: string[]): string =>
+      execFileSync(
+        'git',
+        ['-c', 'user.name=t', '-c', 'user.email=t@t', ...gitArguments],
+        {
+          encoding: 'utf8',
+        },
+      );
+    git('init', '-q', '-b', 'main', source);
+    writeFileSync(path.join(source, 'file.txt'), 'served');
+    git('-C', source, 'add', '-A');
+    git('-C', source, 'commit', '-q', '-m', 'one');
+    git('clone', '-q', '--bare', source, bare);
+    const cloned = path.join(folder, 'git-cloned');
+    git(
+      'clone',
+      '-q',
+      `http://127.0.0.1:${String(host.httpPort)}/git/o/r`,
+      cloned,
+    );
+    const answers = await Promise.all(
+      [
+        '/git/o/other/info/refs?service=git-upload-pack',
+        '/git/o',
+        '/git/..%2F/r/info/refs',
+      ].map(pathName => get('http', host.httpPort, pathName)),
+    );
+    deepStrictEqual(
+      [
+        readFileSync(path.join(cloned, 'file.txt'), 'utf8'),
+        answers.map(answer => answer.status),
+      ],
+      ['served', [404, 404, 404]],
+    );
+  });
+
   it('#1975: the request log marks a request that carries an Authorization header, never its value', async () => {
     const before = readFileSync(logFile, 'utf8').split('\n').length;
     await new Promise<void>((resolve, reject) => {
@@ -828,6 +869,7 @@ describe('startDownloadHost', () => {
           controlFolder: path.join(folder, 'control'),
           featuresFolder: path.join(folder, 'features'),
           githubFolder: path.join(folder, 'github'),
+          gitFolder: path.join(folder, 'git'),
         }),
       );
     } finally {
