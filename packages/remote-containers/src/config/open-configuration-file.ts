@@ -47,7 +47,8 @@ export type OpenFileOutcome =
 /**
  * Opens the configuration file of `folder`: the user-data candidate first, then the mirrored ones in the order of the
  * setting, then the folder's own by discovery, each file once. One entry opens at once, several show the picker
- * (placeholder S303, one "Open File" button on each row, the first row focused), and none starts the wizard.
+ * (placeholder S303, one "Open File" button on each row, the first row focused), and none starts the wizard. A row of
+ * the user's data or of a mirrored folder is described by its absolute path, the folder's own by its relative one.
  */
 export async function openConfigurationFile(
   ports: OpenFilePorts,
@@ -68,6 +69,10 @@ export async function openConfigurationFile(
     }
   }
   const candidates = [...once.values()];
+  const outside = new Set([
+    ...(stored === undefined ? [] : [stored.file]),
+    ...mirrored.map(candidate => candidate.file),
+  ]);
   const [only] = candidates;
   if (only !== undefined && candidates.length === 1) {
     await surfaces.openPreview(only.file);
@@ -87,7 +92,9 @@ export async function openConfigurationFile(
           : parseConfiguration(decodeConfiguration(bytes));
       return {
         label: labelOf(candidate.place, parsed, translate),
-        description: candidate.relative,
+        description: outside.has(candidate.file)
+          ? candidate.file
+          : candidate.relative,
       };
     }),
   );

@@ -1,6 +1,12 @@
 import {deepStrictEqual} from 'node:assert';
+import path from 'node:path';
 import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
+import {
+  storeRootOf,
+  type StoreFiles,
+} from '../../src/authoring/user-data-store.ts';
+import {storedCandidate} from '../../src/config/stored-candidate.ts';
 import type {PickerAnswer} from '../../src/config/choose-configuration.ts';
 import type {Candidate} from '../../src/config/discovery.ts';
 import {
@@ -127,6 +133,46 @@ describe('Open Container Configuration File over a folder (F-0812 card #4295)', 
         tooltip: 'Open File',
         title: undefined,
       },
+    ]);
+  });
+
+  it('F-0812 AC-34 (c4295-list-absolute): the row of the user’s data, as the store gives it under the home folder, and the row of a mirrored folder are described by their absolute path, not by a ~ path, and the folder’s own by its relative one', async () => {
+    const configs = path.join('/home/u/.store', 'configs');
+    const slotFolder = path.join(configs, 'app', '.devcontainer');
+    const slotFile = path.join(slotFolder, 'devcontainer.json');
+    const marker = `// Maintained by the Dev Container extension\n${JSON.stringify({rootFolder: FOLDER})}\n`;
+    const text: Record<string, string> = {
+      [path.join(slotFolder, '.devcontainer-internal.json')]: marker,
+      [slotFile]: '{"name":"Stored"}',
+    };
+    const store: StoreFiles = {
+      folderNames: () => Promise.resolve(['app']),
+      readText: file => Promise.resolve(text[file]),
+    };
+    const stored = await storedCandidate(
+      {root: storeRootOf('/home/u/.store'), store, home: '/home/u'},
+      FOLDER,
+    );
+    const {seen} = await opened({
+      files: {
+        [MAIN]: '{"name":"Main"}',
+        [slotFile]: text[slotFile] ?? '',
+        [MIRRORED_ONE]: '{"name":"Mirror"}',
+      },
+      stored,
+      mirrored: [
+        {
+          file: MIRRORED_ONE,
+          relative: '~/mirror/z/devcontainer.json',
+          place: {kind: 'main'},
+        },
+      ],
+      answer: {kind: 'dismissed'},
+    });
+    deepStrictEqual((seen[0] as {rows: unknown[]}).rows, [
+      {label: 'Stored', description: slotFile},
+      {label: 'Mirror', description: MIRRORED_ONE},
+      {label: 'Main', description: '.devcontainer/devcontainer.json'},
     ]);
   });
 
