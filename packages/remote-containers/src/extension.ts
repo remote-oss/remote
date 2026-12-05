@@ -200,6 +200,10 @@ import {
   attachSourceOf,
 } from './attach/containers.ts';
 import {
+  type ConfigPickItem,
+  attachConfigCommandsOf,
+} from './attach/config-commands.ts';
+import {
   applicableConfigOf,
   attachConfigFilesOf,
 } from './attach/config-files.ts';
@@ -2127,6 +2131,49 @@ export async function activate(
           void vscode.window.showErrorMessage(message);
         },
       });
+      const attachConfigCommands = attachConfigCommandsOf({
+        remoteName: () => vscode.env.remoteName,
+        attached: () => windowTarget.attached(),
+        storage: context.globalStorageUri.fsPath,
+        platform: process.platform,
+        exists: file =>
+          stat(file).then(
+            () => true,
+            () => false,
+          ),
+        filesIn: async folder =>
+          (await readdir(folder, {withFileTypes: true}).catch(() => []))
+            .filter(entry => entry.isFile())
+            .map(entry => entry.name),
+        createUnlessThere: async (file, text) => {
+          await mkdir(path.dirname(file), {recursive: true});
+          await writeFile(file, text, {flag: 'wx'}).catch((caught: unknown) => {
+            if (!(
+              caught instanceof Error &&
+              'code' in caught &&
+              caught.code === 'EEXIST'
+            )) {
+              throw caught;
+            }
+          });
+        },
+        reveal: file =>
+          vscode.window.showTextDocument(vscode.Uri.file(file), {
+            preview: true,
+          }),
+        openPicker: placeholder => quickPickerOf<ConfigPickItem>(placeholder),
+        showModal: (detail, button) =>
+          vscode.window.showInformationMessage(...modalArguments('', detail), {
+            title: button,
+            isCloseAffordance: true,
+          }),
+        notify: message => {
+          void vscode.window.showInformationMessage(message);
+        },
+        compare: collate,
+        translate,
+        logger: served.logger,
+      });
       const configureFeatures = configureFeaturesOf({
         ...authoringBase,
         features: featuresRunOf({
@@ -2360,6 +2407,21 @@ export async function activate(
               return;
             }
             await addExtension(extensionId);
+          },
+        },
+        openAttachConfigByNameFile: {
+          execute: async () => {
+            await attachConfigCommands.openNamed();
+          },
+        },
+        openAttachDevContainerFile: {
+          execute: async () => {
+            await attachConfigCommands.openPicked();
+          },
+        },
+        openDevContainerFile: {
+          execute: async () => {
+            await attachConfigCommands.openApplicable();
           },
         },
         configureContainerFeatures: {
