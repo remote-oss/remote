@@ -3,6 +3,7 @@
  */
 
 import {deepStrictEqual, strictEqual, throws} from 'node:assert';
+import {spawnSync} from 'node:child_process';
 import path from 'node:path';
 import {readFileSync} from 'node:fs';
 import {type Launch, launchesOf} from './acceptance-launches.ts';
@@ -205,6 +206,7 @@ describe('acceptance-select', () => {
         'tools/build.test.ts',
         'tools/acceptance-select.ts',
         'tools/acceptance-reach.ts',
+        'tools/acceptance-plan.ts',
       ),
       [],
     );
@@ -528,5 +530,34 @@ describe('acceptance-select: the measured reach (card tooling-169)', () => {
       changed: [],
       measured: new Map(),
     });
+  });
+
+  it('the program: a wrong argument list prints its usage and exits 2, and a change of a pull request prints its plan', () => {
+    /** The exit status, the first line of stderr and stdout of the program run with `commandArguments`. */
+    function outcomeOf(commandArguments: readonly string[]) {
+      const result = spawnSync(
+        'node',
+        ['tools/acceptance-select.ts', ...commandArguments],
+        {cwd: REPOSITORY_ROOT, encoding: 'utf8'},
+      );
+      return [result.status, result.stderr.split('\n')[0], result.stdout];
+    }
+    const usage =
+      'usage: node tools/acceptance-select.ts --base <sha> --head <sha> [--pull-request [--full]]';
+    deepStrictEqual(
+      [
+        [],
+        ['--full', '--base', 'HEAD', '--head', 'HEAD'],
+        ['--head', 'HEAD', 'x', 'y'],
+        ['--base', 'HEAD', 'x', 'y'],
+        ['x', '--head', 'HEAD', '--base'],
+        ['--base', 'HEAD', 'x', '--head'],
+        ['--base', 'HEAD', '--head', 'HEAD', '--pull-request'],
+      ].map(outcomeOf),
+      [
+        ...Array.from({length: 6}, () => [2, usage, '']),
+        [0, '', '{"parts":[]}\n'],
+      ],
+    );
   });
 });

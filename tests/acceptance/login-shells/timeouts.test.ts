@@ -19,6 +19,7 @@ import {
 } from '../windows/harness.ts';
 import {dismissals, setting} from '../windows/maintenance.ts';
 import {
+  FAILURE_BUTTONS,
   failedOn,
   removeHomeFiles,
   freshServer,
@@ -39,15 +40,12 @@ const TIMED_OUT =
  */
 const NEVER_CONNECTED = 'harness-bash@harness-bash';
 
-/** The buttons of the failure dialog, in the order the editor lists them. */
-const BUTTONS = ['Close Remote', 'Retry', 'More Actions...'];
-
 /** The log lines written since `mark` lines of it were there. */
 function logSince(mark: number): string[] {
   return connectionLog().slice(mark);
 }
 
-describe('login shells that do not finish or end early: the connect fails or waits as the timeout says (F-2704)', function () {
+describe('login shells that do not finish or end early, on a host whose login bash reads its startup files on the connect: the connect fails or waits as the timeout says (F-2704)', function () {
   this.timeout(900_000);
 
   afterEach(async () => {
@@ -62,27 +60,7 @@ describe('login shells that do not finish or end early: the connect fails or wai
     const failed = await failedOn('harness-bash', 'to-ac11', 60_000);
     deepStrictEqual(
       [failed.dialog.question, failed.dialog.buttons],
-      [TIMED_OUT, BUTTONS],
-    );
-  });
-
-  it('F-2206 AC-28 (c1835-fish-probe): in the default mode with no platform stored, a fish host shows no platform pick and the connect fails with the timeout dialog once the connect timeout has passed', async () => {
-    await setting('remote.SSH.connectTimeout', 10);
-    await freshServer('harness-fish');
-    const failed = await failedOn('harness-fish', 'to-fish', 120_000);
-    deepStrictEqual(
-      [
-        recordLines('platformPick', 'to-fish'),
-        failed.dialog.question,
-        failed.dialog.buttons,
-        failed.dialog.sinceConnectStarted >= 10_000,
-      ],
-      [
-        [],
-        'Could not establish connection to "harness-fish": Connecting with SSH timed out.',
-        BUTTONS,
-        true,
-      ],
+      [TIMED_OUT, FAILURE_BUTTONS],
     );
   });
 
@@ -121,7 +99,7 @@ describe('login shells that do not finish or end early: the connect fails or wai
       },
       {
         question: 'Could not establish connection to "harness-bash".',
-        buttons: BUTTONS,
+        buttons: FAILURE_BUTTONS,
         quick: true,
         beforeTimeout: true,
         logged: true,
@@ -210,7 +188,7 @@ describe('login shells that do not finish or end early: the connect fails or wai
       },
       {
         question: 'Could not establish connection to "harness-bash".',
-        buttons: BUTTONS,
+        buttons: FAILURE_BUTTONS,
         quick: true,
       },
     );
@@ -257,11 +235,16 @@ describe('login shells that do not finish or end early: the connect fails or wai
         '.profile',
         'sleep 25\nexport F2704_SLOW=1\n',
       );
-      const seen = await withWindow('harness-bash', 'to-ac14', async () => ({
-        notices: surfaceLines('to-ac14', 'notice'),
-        task: (await taskEnvironment('to-ac14', 'harness-bash', 'to-ac14'))
-          .F2704_SLOW,
-      }));
+      const seen = await withWindow(
+        'harness-bash',
+        'to-ac14',
+        async () => ({
+          notices: surfaceLines('to-ac14', 'notice'),
+          task: (await taskEnvironment('to-ac14', 'harness-bash', 'to-ac14'))
+            .F2704_SLOW,
+        }),
+        'harness-bash',
+      );
       deepStrictEqual(seen, {notices: [], task: '1'});
     } finally {
       await setting('remote.SSH.configFile', variable('HARNESS_SSH_CONFIG'));

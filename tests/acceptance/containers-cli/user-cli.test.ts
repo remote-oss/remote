@@ -15,6 +15,7 @@ import path from 'node:path';
 import {promisify} from 'node:util';
 import {refreshCliBin} from '../../../packages/remote-containers/src/cli-bin/cli-bin.ts';
 import {nodeCliBinFs} from '../../../packages/remote-containers/src/cli-bin/node-cli-bin-fs.ts';
+import {recordedUntil} from './launch-record.ts';
 
 const execFileAsync = promisify(execFile);
 const PACKAGE = path.join(
@@ -112,21 +113,16 @@ describe('the devcontainer launcher from a shell (card containers-211)', functio
   }
 
   /** The lines the editor's stand-in recorded, once it has recorded `count` of them or `milliseconds` went by. */
-  async function recorded(
-    count: number,
-    milliseconds: number,
-  ): Promise<string[]> {
-    const deadline = Date.now() + milliseconds;
-    let lines: string[] = [];
-    while (lines.length < count && Date.now() < deadline) {
-      lines = existsSync(record)
-        ? readFileSync(record, 'utf8')
-            .split('\n')
-            .filter(line => line !== '')
-        : [];
-      await new Promise(resolve => setTimeout(resolve, 100));
-    }
-    return lines;
+  function recorded(count: number, milliseconds: number): Promise<string[]> {
+    return recordedUntil(
+      () => (existsSync(record) ? readFileSync(record, 'utf8') : undefined),
+      count,
+      milliseconds,
+      {
+        now: () => Date.now(),
+        pause: () => new Promise(resolve => setTimeout(resolve, 100)),
+      },
+    );
   }
 
   /** The addresses the editor was started on: each start records its two arguments. */

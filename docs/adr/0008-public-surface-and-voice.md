@@ -1,9 +1,10 @@
 # ADR-0008: The public surface speaks as a product and carries nothing of the process
 
-- Status: accepted (the user, 2026-10-06, D-59; the repository rule R-85 by `remote-development`)
+- Status: accepted (the user, 2026-10-06, D-59; the repository rule R-85 by `remote-development`). Decision 4
+  amended by the user on 2026-11-28 ("B", on #3368, relayed by hermes).
 - Date: 2026-10-06
 - Deciders: the user (D-59); `remote-development` (R-85); enforcement designed by `remote-architect`
-- Scope: every package, every shipped file, and the repository at the moment it becomes public
+- Scope: every package and every shipped surface (decision 4)
 - Requirements: D-41 (display names verbatim; description, icon, README and listing ours), D-59, R-85, R-29 (UI
   strings reused verbatim), ADR-0003 (comments only where the guide requires them)
 
@@ -14,7 +15,8 @@ The family is designed from published specifications and built in sessions whose
 harmful outside it. The user decided that everything reaching the public presents the family as its own product:
 "extensions that give Code - OSS and its derivatives remote development", never as a clean-room reimplementation of
 another vendor's extensions, and that nothing of the process, the methodology, the sessions or the conversations
-leaks. The repository is private while this is built; it becomes public with the first release.
+leaks. The repository was to stay private until the first release. It became public during development, and the
+user amended decision 4 to match (2026-11-28).
 
 ## Decision
 
@@ -30,13 +32,21 @@ leaks. The repository is private while this is built; it becomes public with the
    the reference's listing copy runs below the wall before any copy ships.
 3. **Code names what things are, not where they came from.** A field that names the extension a package stands
    down for is `standsDownFor`, never `reference`; a comment explains an invariant, never a provenance.
-4. **The repository stays private through development.** The `docs/` tree splits (R-98, 2026-10-08): `docs/<extension>/`
-   (for example `docs/remote-ssh/`) is user documentation in the product's voice, covered by the public-surface lint,
-   and stays in the public repository; `docs/architecture/` and `docs/adr/` are the private working documents that
-   leave before publication. Before publication, the architecture documents, the
-   catalogue, the binding rulings, the traceability matrices and every ADR passage that discusses the reference move
-   to a private repository (`remote-oss/remote-architecture`) or are stripped; the published history starts clean
-   (a fresh initial commit or a rewritten history, decided at that time by the user).
+4. **The shipped surfaces carry the product voice; the design documents don't** (amended by the user, 2026-11-28).
+   The repository is public.
+   - **The shipped surfaces,** which decision 1 and the lint bind:
+     - the root `README.md`, `DEVELOPMENT.md` and `CONTRIBUTING.md`;
+     - `assets/`;
+     - `.github/`'s templates;
+     - every package's manifest, `README.md`, `CHANGELOG.md`, `package.nls*` and `l10n` tables;
+     - everything a VSIX contains;
+     - the user guides under `docs/<extension>/`;
+     - non-test code comments, by decision 1.
+   - **The design documents:** `docs/architecture/` and `docs/adr/`. They stay in the public repository, outside the
+     product voice and the lint, and keep their vocabulary.
+   - **Superseded:** the earlier text, under which the repository stayed private through development, and the design
+     documents moved to `remote-oss/remote-architecture` (or were stripped) before publication with a clean history.
+     Nothing moves, and no history is rewritten.
 5. **A public-surface lint** runs in CI over every shipped prose surface and over code comments: it fails on the
    forbidden framing words and on internal ids in prose, with one allow-list for code and data that must name
    products (`lib-product`'s table, licence hosts) and for third-party licence texts (`ThirdPartyNotices`). The
@@ -67,14 +77,23 @@ leaks. The repository is private while this is built; it becomes public with the
   context keys, internal ids with role and kind, counts) and none of `spec`, `note`, `basis`, `standsDownFor` or any
   provenance field; the generator under `tools/` takes the source path as an argument and writes no path into the
   file; `check-public-surface` scans the fixture's values like any shipped string table.
-- The design documents keep their vocabulary; they are private and move out before release (decision 4).
+- The design documents keep their vocabulary and stay in the public repository, outside the product voice (decision 4,
+  as amended).
 
 ## Check
 
-CI: the public-surface lint over `packages/*/README.md`, `package.json` descriptions and keywords, `package.nls*.json`,
-`l10n/*.json`, `CHANGELOG*`, `syntaxes/*`, `language-configuration.json`, all non-test source comments, `docs/<extension>/`,
-`.github/` (the pull request template) and the root `CONTRIBUTING.md` (the six review questions in plain words, the
-public home of the review rule since `docs/adr` leaves before publication; ruled 2026-10-09, #194); a VSIX
-content check that no `identifiers.json`, test, fixture or coverage file ships. Release: the move of
-`docs/architecture`, `docs/adr` passages and the catalogue to the private repository, verified by the same lint run
-over the whole public tree.
+CI: the public-surface lint over the shipped surfaces of decision 4. Decision 4's list is the binding one, and the
+lint's file set follows it. On 2026-11-28 the lint doesn't yet read the root `README.md`, `DEVELOPMENT.md`,
+`assets/**/*.svg` or `packages/*/icon.svg`: #3371 adds `packages/*/icon.svg`, and #3375 adds the other three before
+v0.1.0's tags. With those, it covers:
+- the root `README.md`, `DEVELOPMENT.md` and `CONTRIBUTING.md`;
+- `assets/**/*.svg` and `packages/*/icon.svg`;
+- `packages/*/README.md` and `CHANGELOG*`;
+- `package.json` descriptions and keywords, `package.nls*.json` and `l10n/*.json`;
+- `syntaxes/*` and `language-configuration.json`;
+- all non-test source comments;
+- `docs/<extension>/`;
+- `.github/` (the pull request template).
+
+`CONTRIBUTING.md` holds the six review questions in plain words (ruled 2026-10-09, #194). A VSIX content check makes
+sure no `identifiers.json`, test, fixture or coverage file ships. There's no release step that moves documents.

@@ -8,8 +8,10 @@
 import {createHash, generateKeyPairSync, randomBytes, sign} from 'node:crypto';
 import {
   appendFileSync,
+  closeSync,
   existsSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -32,6 +34,7 @@ import {
   servedTemplatesFolder,
 } from './acceptance-templates.ts';
 import {
+  FIXTURE_LICENCE_LINES,
   STAND_IN_CLI_NAME,
   STAND_IN_CLI_SCRIPT,
 } from './acceptance-cli-editor.ts';
@@ -164,6 +167,26 @@ const SLOW_TICK_MILLISECONDS = 100;
 /** The path that closes every connection `hang` holds. */
 export const DROP_HUNG_PATH = '/control/drop-hung';
 
+/**
+ * What `/cli/` answers: the run's archive (`run`), an empty 404 as a platform with no CLI build gets (`missing`), or an
+ * archive whose executable is no program (`broken`). A request to `/control/cli/<mode>` sets it for the requests after it,
+ * from a host-case launch's setup; `run` is the mode of a host that starts, and a case that sets another puts `run` back.
+ */
+type CliMode = 'run' | 'missing' | 'broken';
+
+/** The prefix of the control path that sets the `/cli/` mode. */
+export const CLI_MODE_PATH = '/control/cli/';
+
+/** The mode a request to `path` sets, or none for any other path. */
+function cliModeOf(path: string): CliMode | undefined {
+  const mode = path.startsWith(CLI_MODE_PATH)
+    ? path.slice(CLI_MODE_PATH.length)
+    : undefined;
+  return mode === 'run' || mode === 'missing' || mode === 'broken'
+    ? mode
+    : undefined;
+}
+
 /** The file name of the server archive for a platform (`alpine-x64`, `linux-x64`, …). */
 export function serverArchiveName(
   platform: string,
@@ -204,7 +227,7 @@ export type Download = (address: string) => Promise<Uint8Array>;
  * The pinned file `file`: kept when its bytes match `expected`, else downloaded from `address`, checked and written.
  * Throws `mismatch` when the download does not match either.
  */
-async function pinnedFileOf(
+export async function pinnedFileOf(
   file: string,
   address: string,
   expected: string,
@@ -256,9 +279,113 @@ export function cliArchiveName(platform: string): string {
   return `cli-${platform}.tar.gz`;
 }
 
+/** The variable that names the read-only folder a run takes the pinned CLI archives from instead of downloading them. */
+const CLI_ARCHIVES_FOLDER_VARIABLE = 'HARNESS_CLI_ARCHIVES_DIR';
+
+/** Whether the user can write in `folder`: it tries to create a file there, which it removes again. */
+function folderIsWritable(folder: string): boolean {
+  const probe = path.join(
+    folder,
+    `.write-probe-${randomBytes(6).toString('hex')}`,
+  );
+  try {
+    closeSync(openSync(probe, 'wx'));
+  } catch {
+    return false;
+  }
+  rmSync(probe, {force: true});
+  return true;
+}
+
+/** Whether the user can write `file`: it opens it for writing without changing it. */
+function fileIsWritable(file: string): boolean {
+  try {
+    closeSync(openSync(file, 'r+'));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The folder `HARNESS_CLI_ARCHIVES_DIR` names in `environment`, where a run finds the pinned CLI archives without the
+ * token that reads their repository; none when the variable is not set. Such a run is for iterating, never evidence.
+ * Throws, naming the variable, when the variable is set together with `CI` or `GITHUB_ACTIONS` (nothing of that folder
+ * may reach an Actions cache or artifact), when the path is not absolute or not a folder, or when the user can write in it
+ * (a writable folder would make the pins moot).
+ */
+export function cliArchivesFolderOf(
+  environment: Readonly<Record<string, string | undefined>>,
+): string | undefined {
+  const folder = environment[CLI_ARCHIVES_FOLDER_VARIABLE];
+  if (folder === undefined || folder === '') {
+    return undefined;
+  }
+  if (
+    (environment.CI ?? '') !== '' ||
+    (environment.GITHUB_ACTIONS ?? '') !== ''
+  ) {
+    throw new Error(
+      `${CLI_ARCHIVES_FOLDER_VARIABLE} is set on an Actions run: the CLI archives come from their repository there`,
+    );
+  }
+  if (
+    !path.isAbsolute(folder) ||
+    !existsSync(folder) ||
+    !statSync(folder).isDirectory()
+  ) {
+    throw new Error(
+      `${CLI_ARCHIVES_FOLDER_VARIABLE}=${folder}: not the absolute path of a folder`,
+    );
+  }
+  if (folderIsWritable(folder)) {
+    throw new Error(
+      `${CLI_ARCHIVES_FOLDER_VARIABLE}=${folder}: the folder is writable by this user, which would make the pins moot`,
+    );
+  }
+  return folder;
+}
+
+/**
+ * The pinned CLI archive of `platform` copied from `archivesFolder` into `cacheFolder`, whose bytes are checked against
+ * the pin at every use: the copy is what is hashed and what the run serves, so the file checked is the file used. It
+ * throws, naming the file, when the archive is missing from the folder, writable by this user or not the pinned bytes,
+ * and never asks for a download.
+ */
+function cliArchiveCopiedOf(
+  cacheFolder: string,
+  platform: string,
+  pinned: PinnedCliArchive,
+  archivesFolder: string,
+): string {
+  const source = path.join(archivesFolder, cliArchiveName(platform));
+  if (!existsSync(source)) {
+    throw new Error(
+      `${source}: the pinned CLI archive is missing from ${CLI_ARCHIVES_FOLDER_VARIABLE}`,
+    );
+  }
+  if (fileIsWritable(source)) {
+    throw new Error(
+      `${source}: the pinned CLI archive is writable by this user`,
+    );
+  }
+  const copy = path.join(cacheFolder, cliArchiveName(platform));
+  mkdirSync(cacheFolder, {recursive: true});
+  // Written as a new file of the run's own, not copied with the folder's read-only mode, so a later run can replace it.
+  writeFileSync(copy, readFileSync(source));
+  if (sha256Of(readFileSync(copy)) !== pinned.sha256) {
+    rmSync(copy, {force: true});
+    throw new Error(
+      `${source}: the pinned CLI archive does not match its sha256`,
+    );
+  }
+  return copy;
+}
+
 /**
  * The editor CLI archive for `platform` in `cacheFolder`, downloaded from its pin when it is missing or does not match;
- * none when no archive is pinned for the platform. Throws when the download does not match its checksum.
+ * none when no archive is pinned for the platform. With `archivesFolder`, the archive is copied from there and checked
+ * at every call, and nothing is downloaded. Throws when the download does not match its checksum.
  */
 export async function cliArchiveOf(
   cacheFolder: string,
@@ -266,8 +393,12 @@ export async function cliArchiveOf(
   download: Download,
   writeFile: (file: string, bytes: Uint8Array) => void,
   pins: Readonly<Record<string, PinnedCliArchive>> = CLI_ARCHIVES,
+  archivesFolder?: string,
 ): Promise<string | undefined> {
   const pinned = pins[platform];
+  if (pinned !== undefined && archivesFolder !== undefined) {
+    return cliArchiveCopiedOf(cacheFolder, platform, pinned, archivesFolder);
+  }
   return pinned === undefined
     ? undefined
     : pinnedFileOf(
@@ -469,6 +600,8 @@ export interface DownloadHostOptions {
   earlierArchiveFiles?: Readonly<Record<string, string>>;
   /** The editor CLI's archives by platform, served under `/cli/<platform>/`; none when no launch asks or none is pinned. */
   cliArchiveFiles?: Readonly<Record<string, string>>;
+  /** The archive `/cli/` serves while its mode is `broken`: one executable that is no program; none when no launch asks for it. */
+  brokenCliArchiveFile?: string;
   defaultPlatform: string;
   certificateFile: string;
   keyFile: string;
@@ -641,8 +774,7 @@ function answerArchive(
   held: Set<Socket>,
 ): void {
   if (archiveFile === undefined) {
-    response.writeHead(404, {'Content-Length': 0});
-    response.end();
+    answerMissing(response);
     return;
   }
   const body = readFileSync(archiveFile);
@@ -666,9 +798,20 @@ function answerArchive(
       sendSlowly(response, body);
       return;
     default:
-      response.writeHead(200, {'Content-Length': body.length});
-      response.end(body);
+      answerWhole(response, body);
   }
+}
+
+/** An empty 404. */
+function answerMissing(response: ServerResponse): void {
+  response.writeHead(404, {'Content-Length': 0});
+  response.end();
+}
+
+/** `body` whole, with its length. */
+function answerWhole(response: ServerResponse, body: Buffer): void {
+  response.writeHead(200, {'Content-Length': body.length});
+  response.end(body);
 }
 
 /**
@@ -703,12 +846,14 @@ function answer(
     | 'archiveFiles'
     | 'earlierArchiveFiles'
     | 'cliArchiveFiles'
+    | 'brokenCliArchiveFile'
     | 'defaultPlatform'
     | 'templatesFolder'
     | 'controlFolder'
     | 'featuresFolder'
   >,
   held: Set<Socket>,
+  cliMode: CliMode,
 ): void {
   switch (String(request.url).split('/')[1]) {
     case 'templates':
@@ -752,7 +897,11 @@ function answer(
       answerArchive(
         request,
         response,
-        namedArchiveOf(String(request.url), options.cliArchiveFiles),
+        cliMode === 'broken'
+          ? options.brokenCliArchiveFile
+          : cliMode === 'missing'
+            ? undefined
+            : namedArchiveOf(String(request.url), options.cliArchiveFiles),
         held,
       );
       return;
@@ -764,6 +913,15 @@ function answer(
         held,
       );
       return;
+    case 'licence': {
+      const terms = `${FIXTURE_LICENCE_LINES.join('\n')}\n`;
+      response.writeHead(200, {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Content-Length': Buffer.byteLength(terms),
+      });
+      response.end(terms);
+      return;
+    }
     case 'missing':
       response.writeHead(404, {'Content-Length': 0});
       response.end();
@@ -836,16 +994,97 @@ function close(server: Server): Promise<void> {
   });
 }
 
+/** Appends one line for `request` to `logFile`: the time, the method, the path and the user agent. */
+function logRequest(logFile: string, request: IncomingMessage): void {
+  appendFileSync(
+    logFile,
+    `${new Date().toISOString()} ${String(request.method)} ${String(request.url)} ${request.headers['user-agent'] ?? ''}\n`,
+  );
+}
+
+/** A stand-in host that serves fixed archives at fixed paths, over HTTP on one address, and answers nothing else. */
+export interface PinnedHostOptions {
+  /** The addresses it listens on, each with the same port. */
+  addresses: readonly string[];
+  /** The port it listens on; 0 for any free one, which the first address takes and the others share. */
+  port: number;
+  /** Each archive file by the exact path a request names it at; any other path, or a method but GET or HEAD, gets 404. */
+  archives: Readonly<Record<string, string>>;
+  /** One line per request is appended here. */
+  logFile: string;
+}
+
+/** A running pinned host. */
+export interface PinnedHost {
+  port: number;
+  /** Closes its connections and its servers. */
+  stop(): Promise<void>;
+}
+
+/** The archive a pinned host answers `request` with: the one its path names exactly, for GET or HEAD only. */
+function pinnedArchiveOf(
+  request: IncomingMessage,
+  archives: Readonly<Record<string, string>>,
+): string | undefined {
+  const requested = String(request.url).split('?')[0] ?? '';
+  return (request.method === 'GET' || request.method === 'HEAD') &&
+    Object.hasOwn(archives, requested)
+    ? archives[requested]
+    : undefined;
+}
+
+/**
+ * Starts a pinned host on every address of `options`: each archive whole at its own path, and 404 for anything else. It
+ * never fetches anything: what it serves is on this machine before it starts. An address it cannot listen on fails the
+ * start and leaves nothing listening.
+ */
+export async function startPinnedHost(
+  options: PinnedHostOptions,
+): Promise<PinnedHost> {
+  function handle(request: IncomingMessage, response: ServerResponse): void {
+    logRequest(options.logFile, request);
+    const archiveFile = pinnedArchiveOf(request, options.archives);
+    if (archiveFile === undefined) {
+      answerMissing(response);
+    } else {
+      answerWhole(response, readFileSync(archiveFile));
+    }
+  }
+  const servers: Server[] = [];
+  let port = options.port;
+  try {
+    for (const address of options.addresses) {
+      const server = createHttpServer(handle);
+      servers.push(server);
+      port = await listen(server, address, port);
+    }
+  } catch (caught) {
+    await Promise.all(servers.map(close));
+    throw caught;
+  }
+  return {
+    port,
+    stop: async () => {
+      await Promise.all(servers.map(close));
+    },
+  };
+}
+
 /** Starts the download host on every address of `options`, with one HTTP and one HTTPS port shared by them. */
 export async function startDownloadHost(
   options: DownloadHostOptions,
 ): Promise<DownloadHost> {
   const held = new Set<Socket>();
+  let cliMode: CliMode = 'run';
   function handle(request: IncomingMessage, response: ServerResponse): void {
-    appendFileSync(
-      options.logFile,
-      `${new Date().toISOString()} ${String(request.method)} ${String(request.url)} ${request.headers['user-agent'] ?? ''}\n`,
-    );
+    logRequest(options.logFile, request);
+    const setMode = cliModeOf(String(request.url));
+    if (setMode !== undefined) {
+      cliMode = setMode;
+      response.writeHead(204);
+      response.end();
+      return;
+    }
     if (request.url === DROP_HUNG_PATH) {
       for (const socket of held) {
         socket.destroy();
@@ -855,7 +1094,7 @@ export async function startDownloadHost(
       response.end();
       return;
     }
-    answer(request, response, options, held);
+    answer(request, response, options, held, cliMode);
   }
   const secureOptions = {
     cert: readFileSync(options.certificateFile),
@@ -953,6 +1192,26 @@ export function standInCliArchiveOf(
     mode: 0o755,
   });
   const archive = path.join(folder, `cli-${platform}.tar.gz`);
+  checked(command, 'tar', ['-czf', archive, '-C', folder, STAND_IN_CLI_NAME]);
+  return archive;
+}
+
+/**
+ * The archive of the editor's CLI that no host can run, for the `broken` mode of `/cli/`: a gzipped tar of one file under
+ * the CLI's name whose bytes are no program for any platform (every byte value, so a shell refuses it as a binary).
+ */
+export function brokenCliArchiveOf(
+  command: CommandRunner,
+  runFolder: string,
+): string {
+  const folder = path.join(runFolder, 'downloads', 'cli-broken');
+  mkdirSync(folder, {recursive: true});
+  writeFileSync(
+    path.join(folder, STAND_IN_CLI_NAME),
+    Buffer.from([...Array.from({length: 256}).keys()]),
+    {mode: 0o755},
+  );
+  const archive = path.join(folder, 'cli-broken.tar.gz');
   checked(command, 'tar', ['-czf', archive, '-C', folder, STAND_IN_CLI_NAME]);
   return archive;
 }
@@ -1058,6 +1317,8 @@ export interface ClientReach {
   listen: string[];
   /** The value `--add-host` gives the download host's names inside a container. */
   containerAddress: string;
+  /** The Windows side's address a WSL 2 distro reaches the host at, with the engine in that distro. */
+  distroAddress?: string;
 }
 
 /** The harness host's own base image, by its digest, where the name lima gives the client is resolved. */
@@ -1067,12 +1328,22 @@ const LIMA_LOOKUP_IMAGE =
 /** An IPv4 address, as a lookup or a route prints it. */
 const IPV4_ADDRESS = /^\d{1,3}(?:\.\d{1,3}){3}$/u;
 
+/** The `docker info` format of the engine's operating system, which Docker Desktop's engine gives as its own name. */
+export const ENGINE_SYSTEM_FORMAT = '{{.OperatingSystem}}';
+
+/** Whether the client's engine is Docker Desktop's, by the operating system it reports; an engine that doesn't answer isn't. */
+function isDockerDesktop(command: CommandRunner): boolean {
+  const info = command('docker', ['info', '--format', ENGINE_SYSTEM_FORMAT]);
+  return info.status === 0 && info.stdout.trim() === 'Docker Desktop';
+}
+
 /**
  * How the download host and the engine's containers reach each other on the client's `platform`.
  * On Linux the engine runs on the client, so the host also listens on Docker's bridge gateway, which `host-gateway`
  * names. With colima on macOS the engine is in a lima VM, which names the client `host.lima.internal` and forwards it to
- * the client's loopback. With the engine in WSL2 on Windows, the distro's default route goes to the Windows side's WSL
- * adapter, so the host also listens there.
+ * the client's loopback. Docker Desktop's engine on Windows forwards `host-gateway` to the client's loopback, as on
+ * Linux but with nothing else to listen on. With the engine in a WSL2 distro of its own, the distro's default route goes
+ * to the Windows side's WSL adapter, so the host also listens there.
  */
 export function clientReachOf(
   platform: NodeJS.Platform,
@@ -1096,6 +1367,9 @@ export function clientReachOf(
     return {listen: ['127.0.0.1'], containerAddress: address};
   }
   if (platform === 'win32') {
+    if (isDockerDesktop(command)) {
+      return {listen: ['127.0.0.1'], containerAddress: 'host-gateway'};
+    }
     const route = checked(command, 'wsl.exe', [
       '-e',
       'ip',
@@ -1110,7 +1384,11 @@ export function clientReachOf(
         `the WSL distro has no IPv4 default route to the Windows host (got ${JSON.stringify(route.trim())})`,
       );
     }
-    return {listen: ['127.0.0.1', gateway], containerAddress: gateway};
+    return {
+      listen: ['127.0.0.1', gateway],
+      containerAddress: gateway,
+      distroAddress: gateway,
+    };
   }
   return {
     listen: ['127.0.0.1', bridgeGateway(command)],
@@ -1145,6 +1423,8 @@ export async function startRunDownloads(
   cliSource?: {
     pins: Readonly<Record<string, PinnedCliArchive>>;
     download: Download;
+    /** The read-only folder the pinned archives are taken from, `cliArchivesFolderOf`'s. */
+    archivesFolder?: string | undefined;
   },
   clientPlatform: NodeJS.Platform = process.platform,
   cliStandIn = false,
@@ -1180,6 +1460,7 @@ export async function startRunDownloads(
             cliSource.download,
             writeFileSync,
             cliSource.pins,
+            cliSource.archivesFolder,
           );
     if (cliFile !== undefined) {
       cliArchiveFiles[platform] = cliFile;
@@ -1211,6 +1492,9 @@ export async function startRunDownloads(
     archiveFiles,
     earlierArchiveFiles,
     cliArchiveFiles,
+    ...(cliSource === undefined && !cliStandIn
+      ? {}
+      : {brokenCliArchiveFile: brokenCliArchiveOf(command, runFolder)}),
     defaultPlatform: platforms[0],
     ...certificate,
     logFile,
@@ -1228,7 +1512,7 @@ export async function startRunDownloads(
       earlier === undefined
         ? undefined
         : {platform: platforms[0], release: earlier},
-      clientPlatform === 'win32' ? reach.containerAddress : undefined,
+      reach.distroAddress,
     ),
     containerAddress: reach.containerAddress,
     stop: () => host.stop(),

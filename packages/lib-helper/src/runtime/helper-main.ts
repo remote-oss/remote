@@ -39,11 +39,12 @@ export function inheritedEnvironment(
   );
 }
 
-/** Serves this helper until its policy or a stop ends it. */
+/** Serves this helper until its policy or a stop ends it; `traceLine` records its leases and its end. */
 export function runHelper(
   handler: MessageHandler,
   logLine: (line: string) => void,
   platform: string,
+  traceLine?: (line: string) => void,
 ): Promise<ServeEnd> {
   const parameters = helperParameters(process.env);
   return serve({
@@ -59,5 +60,6 @@ export function runHelper(
     scheduler: {setTimer: nodeTimer},
     helloLimitMilliseconds: HELLO_LIMIT,
     logLine,
+    ...(traceLine === undefined ? {} : {traceLine}),
   });
 }

@@ -21,9 +21,17 @@ import {
 import {indicatorGroups} from '../windows/activation-support.ts';
 import {closeAllButLocal} from '../windows/maintenance.ts';
 import {openFolderWindow} from '../windows/folder-windows.ts';
+import {
+  activateFrameWithin,
+  drive,
+  topLevelWindows,
+  windowsOf,
+} from '../windows/display.ts';
 import {paletteItems, runFromPalette} from '../windows/palette.ts';
 import {
   dialogOf,
+  focusWindow,
+  harnessFocusReads,
   notifications,
   outputChannelOf,
   pageText,
@@ -497,7 +505,24 @@ describe('the help commands of Remote - SSH (card #2486)', function () {
         folder,
         'remote-oss.remote-explorer',
       );
+      await focusWindow(folder);
+      // The display's windows at the row's two instants, so the row's readout says what the display held around Help:
+      const before = await topLevelWindows();
       await runFromPalette(folder, 'Remote-SSH: Help');
+      const after = await topLevelWindows();
+      process.stderr.write(
+        `the display's windows before Help ${windowsOf(before)}, and after Help ${windowsOf(after)}\n`,
+      );
+      await focusWindow(folder, {
+        ...harnessFocusReads(),
+        // The manager may refuse the frame while another window holds the display's focus, Help's external open or a window the display already holds: the grab raises the frame, asks the activation, and asks it again by focus.
+        activate: name => activateFrameWithin(name, drive),
+        windowInstants: () =>
+          Promise.resolve([
+            {label: 'before Help', windows: before},
+            {label: 'after Help', windows: after},
+          ]),
+      });
       await runFromPalette(folder, 'Remote-SSH: Get Started with SSH');
       // The command the palette hides: invoked as the window's own command, whose open never settles in the run's editor.
       await startInWindow(folder, HELP_COMMANDS.feedback);

@@ -3,7 +3,11 @@
 # login shell is POSIX sh (dash, Ubuntu's /bin/sh) unless HOST_SHELL names another (the shells of the shell variants,
 # bash, zsh, fish, tcsh, csh and mksh, are installed), and harness-mute, whose login shell is the Alpine host's
 # mute-shell (it answers only a command given with -c), taken from that image's folder (the build context
-# alpine-host). The other twelve accounts are the Alpine host's only. GNU wget and curl are installed so that
+# alpine-host). harness-bash logs in by key with bash as its login shell, which sshd starts as a login shell that reads
+# ~/.bash_profile or ~/.profile on a connect with no command, unlike the Alpine host's bash: the window rows about what
+# a startup file does to the connect run on it. Its home starts empty, as the Alpine account's does, without the
+# skeleton's .profile, .bashrc and .bash_logout, so that a row reads only the startup files it writes. The Alpine host's
+# other accounts are its own. GNU wget and curl are installed so that
 # start-sshd can leave the host with the one download tool a run asks for (HOST_FETCH). iptables lets a test drop the
 # packets of port 22 and bring them back (the container runs with NET_ADMIN), xauth lets sshd forward X11, procps gives
 # the process tools, and netcat-openbsd the nc the rows talk to a port with. busybox (not as /bin/sh) gives the stand-in
@@ -21,8 +25,14 @@
 # ubuntu:26.04, pinned by the digest of its multi-platform index so that every run builds the same host.
 FROM ubuntu:26.04@sha256:6a06111c3b0a8600feadb270aec771dc239bf407b25625f93f44ab00e11f4d3c
 
-RUN apt-get update \
-  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+# The apt step goes through apt-fetch.sh (#3406): bounded attempts, and an Ubuntu mirror given as UBUNTU_MIRROR, which
+# the harness sets to the runner's own when the runner's apt sources name an official Ubuntu mirror (in CI,
+# azure.archive.ubuntu.com) and leaves empty elsewhere, so a local build keeps archive.ubuntu.com and
+# security.ubuntu.com. Any official mirror is safe: apt checks each Release file's signature against Ubuntu's archive
+# keys whichever mirror serves it, and nothing here relaxes that check.
+ARG UBUNTU_MIRROR=
+COPY apt-fetch.sh /usr/local/sbin/apt-fetch
+RUN apt-fetch \
     openssh-server openssh-client xauth iptables procps netcat-openbsd wget curl ca-certificates busybox libstdc++6 \
     bash zsh fish tcsh csh mksh libpam-google-authenticator acl \
   && rm -rf /var/lib/apt/lists/* \
@@ -56,7 +66,10 @@ RUN apt-get update \
   && useradd -m -s /bin/sh harness-expired \
   && useradd -m -s /bin/sh harness-odd \
   && useradd -m -s /bin/sh harness-notmp \
-  && usermod -p '*' harness-notmp
+  && usermod -p '*' harness-notmp \
+  && useradd -m -s /bin/bash harness-bash \
+  && find /home/harness-bash -mindepth 1 -delete \
+  && usermod -p '*' harness-bash
 
 COPY --from=alpine-host mute-shell /usr/local/bin/mute-shell
 RUN chmod 755 /usr/local/bin/mute-shell \

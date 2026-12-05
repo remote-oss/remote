@@ -30,6 +30,7 @@ import {
   INSTALL_MILLISECONDS,
 } from '../windows/maintenance.ts';
 import {compact} from '../windows/bootstrap-support.ts';
+import {matchesOf} from '../windows/process-matches.ts';
 import {keepingSettings} from '../windows/tunnel-support.ts';
 import {
   failedOn,
@@ -410,10 +411,11 @@ describe('a host with no downloader on its login PATH (card #2854, F-2402)', fun
         const servers = `${DATA.replace('/.', '/[.]')}/bin/`;
         await onHostAs(ACCOUNT, 'pkill', '-f', servers).catch(() => undefined);
         // The row is about a server that is installed and not running: a pkill that missed would leave it running.
-        const stopped = await onHostAs(ACCOUNT, 'pgrep', '-f', servers).then(
-          () => 'running',
-          () => 'stopped',
-        );
+        const stopped =
+          (await matchesOf(() => onHostAs(ACCOUNT, 'pgrep', '-f', servers))) ===
+          ''
+            ? 'stopped'
+            : 'running';
         await userSettings({'remote.SSH.localServerDownload': 'off'});
         const again = 'c2854-legacy-stopped-again';
         appendScript(dismissals(again));

@@ -7,6 +7,7 @@
 
 import type {Logger} from 'lib-log';
 import type {HeldConnection} from '../connect/connector.ts';
+import {dockerConnectionOf} from './docker-connection.ts';
 import type {EngineHost} from '../engine/engine-host.ts';
 import {contextKeys, views} from '../identifiers.generated.ts';
 import type {Translate} from '../surfaces/engine-dialogs.ts';
@@ -66,6 +67,8 @@ export interface DetailsViewPorts {
   setTimer(milliseconds: number, callback: () => void): () => void;
   /** Whether the engine runs from a Windows-side Docker CLI, which bridges two systems at a bind mount. */
   mountPerformanceHint(): boolean;
+  /** The platform of the editor's UI, which decides how the title splits a folder label's value. */
+  platform: string;
   translate: Translate;
   logger: Logger;
 }
@@ -84,6 +87,8 @@ export interface DetailsView {
    * connection the window holds changes; a refresh keeps it.
    */
   showContainer(containerId: string, label: string): Promise<void>;
+  /** The id of the container the view shows now: the chosen one, else the window's own; none when it shows none. */
+  shownContainerId(): string | undefined;
   dispose(): void;
 }
 
@@ -159,7 +164,7 @@ export async function showDetails(
     const emptying = refreshAsked;
     refreshAsked = false;
     readingRefresh = emptying;
-    const held = ports.held();
+    const held = dockerConnectionOf(ports.held());
     const choice = chosen;
     const engine = choice === undefined ? held?.engine : ports.engine();
     const containerId = choice?.containerId ?? held?.containerId;
@@ -179,7 +184,12 @@ export async function showDetails(
     const next =
       shown === undefined
         ? undefined
-        : detailsTreeOf(shown, ports.translate, ports.mountPerformanceHint());
+        : detailsTreeOf(
+            shown,
+            ports.translate,
+            ports.mountPerformanceHint(),
+            ports.platform,
+          );
     const showing = held !== undefined || choice !== undefined;
     await editor.setContext(
       contextKeys.remoteContainersShowDetails.id,
@@ -281,7 +291,7 @@ export async function showDetails(
       stopChoiceTimer = undefined;
       chosen = {containerId, label};
       generation += 1;
-      if (ports.held() !== undefined) {
+      if (dockerConnectionOf(ports.held()) !== undefined) {
         stopChoiceTimer = ports.setTimer(CHOICE_MILLISECONDS, () => {
           endChoice();
           readLogged();
@@ -294,6 +304,7 @@ export async function showDetails(
         await editor.focus();
       }
     },
+    shownContainerId: () => chosen?.containerId ?? ports.held()?.containerId,
     dispose: () => {
       if (stopping.signal.aborted) {
         return;
@@ -328,5 +339,6 @@ export function showDetailsWhenRegistered(
     showContainer: async (containerId, label) => {
       await shown?.showContainer(containerId, label);
     },
+    shownContainerId: () => shown?.shownContainerId(),
   };
 }

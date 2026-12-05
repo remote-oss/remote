@@ -16,6 +16,7 @@ import {
 import {setUserSetting} from '../windows/folder-windows.ts';
 import {
   answerDialog,
+  dialogHasMessageLine,
   dialogOf,
   pressEscape,
   quickPickOf,
@@ -49,6 +50,7 @@ describe('Attach to Running Container (card containers-162)', function () {
     try {
       await startInWindow('local', COMMAND);
       const first = await waitForDialog('local', 60_000);
+      const messageLine = await dialogHasMessageLine('local');
       await answerDialog('local', 'Cancel');
       await new Promise(resolve => setTimeout(resolve, 2000));
       const afterCancel = [await dialogOf('local'), await quickPickOf('local')];
@@ -78,6 +80,7 @@ describe('Attach to Running Container (card containers-162)', function () {
       deepStrictEqual(
         {
           first: [first.message, first.details],
+          messageLine,
           buttons: first.buttons,
           second: second.message,
           afterCancel,
@@ -93,6 +96,7 @@ describe('Attach to Running Container (card containers-162)', function () {
             'Attaching to a container may execute arbitrary code.',
             'Only attach to a container if you trust its origin.',
           ],
+          messageLine: true,
           buttons: ['Learn More', 'Cancel', 'Got It'],
           second: 'Attaching to a container may execute arbitrary code.',
           afterCancel: [undefined, undefined],

@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import {execFile} from 'node:child_process';
 import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {
@@ -18,6 +19,9 @@ import {
   nextEmptyWindow,
   openWindow,
   recordLines,
+  readUserSettings,
+  RESOLVING_INDICATOR,
+  restoreUserSettings,
   sshdLog,
   userSettings,
   variable,
@@ -26,11 +30,20 @@ import {
   windowNames,
   windowState,
 } from '../windows/harness.ts';
+import {bindKeys} from '../windows/explorer-folders.ts';
 import {
   openFolderWindow,
   openWorkspaceWindow,
 } from '../windows/folder-windows.ts';
 import {closeAllButLocal, serverMainProcesses} from '../windows/maintenance.ts';
+import {paletteItems} from '../windows/palette.ts';
+import {
+  allQuickPickRows,
+  pressControlAlt,
+  pressEscape,
+  quickPickOf,
+  statusBarText,
+} from '../windows/renderer.ts';
 import {PLATFORMS} from '../windows/tunnel-support.ts';
 
 /** The command that reloads the window it runs in onto a picked host. */
@@ -83,13 +96,140 @@ async function sshOfHost(): Promise<number[]> {
     .map(each => each.processId);
 }
 
-/** Waits up to 15 s for the host to be clean, no helper or ssh of the run's hosts left, and a timeout names the pids that are. */
-async function hostClean(): Promise<void> {
+/**
+ * The pids of the ssh toward the host that `after` lists but `before` does not: the row's own, started by its
+ * windows between the two reads — in the local-server mode as the ssh of a connection helper, in the terminal
+ * mode without one — while a master another row's ControlPersist left is in both and not among them (card
+ * #3131).
+ */
+function newSsh(before: readonly number[], after: readonly number[]): number[] {
+  return after.filter(each => !before.includes(each));
+}
+
+/** The linux clock ticks per second that /proc's process starttimes count in. */
+const TICKS_PER_SECOND = 100;
+
+/** The argv of process `processId`, read from /proc, or undefined when it ended between the listing and the read. */
+function commandLineOf(processId: number): string[] | undefined {
+  try {
+    return readFileSync(`/proc/${String(processId)}/cmdline`, 'utf8')
+      .split('\0')
+      .filter(part => part !== '');
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The parent of process `processId` and its start, in clock ticks since the boot, from /proc, or undefined when
+ * the process ended between the listing and the read.
+ */
+function processStatOf(
+  processId: number,
+): {parent: number; startTicks: number} | undefined {
+  try {
+    const stat = readFileSync(`/proc/${String(processId)}/stat`, 'utf8');
+    const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+    const parent = Number(fields[1]);
+    const startTicks = Number(fields[19]);
+    return Number.isNaN(parent) || Number.isNaN(startTicks)
+      ? undefined
+      : {parent, startTicks};
+  } catch {
+    return undefined;
+  }
+}
+
+/** The boot of the machine this row runs on, in seconds, from /proc/stat, or undefined off linux. */
+function bootSeconds(): number | undefined {
+  try {
+    const line = readFileSync('/proc/stat', 'utf8')
+      .split('\n')
+      .find(entry => entry.startsWith('btime '));
+    return line === undefined ? undefined : Number(line.slice(6));
+  } catch {
+    return undefined;
+  }
+}
+
+/** When a process that started at `startMilliseconds` began against the row that started at `rowStart`. */
+function startAgainst(startMilliseconds: number, rowStart: number): string {
+  const seconds = Math.round(Math.abs(rowStart - startMilliseconds) / 1000);
+  return startMilliseconds < rowStart
+    ? `started ${String(seconds)} s before the row`
+    : `started ${String(seconds)} s after the row`;
+}
+
+/**
+ * Every ssh toward the host, as the row's failure lists them: each as its pid, its parent, its start against
+ * the row's start and its command line, and whether the row counted it — so a red shows what the row counted and
+ * what it left out (card #3131).
+ */
+async function sshListed(
+  rowStart: number,
+  rowPids: readonly number[],
+): Promise<string> {
+  const boot = bootSeconds();
+  const lines: string[] = [];
+  for (const each of await hostConnections()) {
+    if (each.program !== 'ssh') continue;
+    const argv = commandLineOf(each.processId);
+    const stat = processStatOf(each.processId);
+    const startMilliseconds =
+      boot === undefined || stat === undefined
+        ? undefined
+        : boot * 1000 + (stat.startTicks / TICKS_PER_SECOND) * 1000;
+    const parent = stat === undefined ? '' : ` parent ${String(stat.parent)}`;
+    const start =
+      startMilliseconds === undefined
+        ? ''
+        : `, ${startAgainst(startMilliseconds, rowStart)}`;
+    const side = rowPids.includes(each.processId)
+      ? "the row's"
+      : "not the row's";
+    const command = argv === undefined ? '' : `: ${argv.join(' ')}`;
+    lines.push(
+      `  ${String(each.processId)}${parent}${start}, ${side}${command}`,
+    );
+  }
+  return lines.length > 0
+    ? `the ssh of the host, each as its pid, its parent, its start against the row and its command line:\n${lines.join('\n')}`
+    : 'no ssh of the host left';
+}
+
+/**
+ * Runs the row's check, and when it fails appends what the row counted — every ssh toward the host, each with
+ * its command line and whether the row's own connection started it — so the failure names the red's processes
+ * (card #3131).
+ */
+async function counted(
+  check: () => void,
+  rowStart: number,
+  rowPids: readonly number[],
+): Promise<void> {
+  try {
+    check();
+  } catch (failure) {
+    throw new Error(
+      `${String(failure)}\n${await sshListed(rowStart, rowPids)}`,
+      {cause: failure},
+    );
+  }
+}
+
+/**
+ * Waits up to 15 s for the row to leave no helper and no ssh of its own, and throws naming what is left: the
+ * helpers, and every ssh toward the host with its command line and whether the row counted it (card #3131).
+ */
+async function rowClean(
+  rowStart: number,
+  rowPids: readonly number[],
+): Promise<void> {
   const clean = await waitFor(
-    'no helper or ssh left',
+    'no helper or ssh of the row left',
     async () =>
       (await connectionHelpers()).length === 0 &&
-      (await sshOfHost()).length === 0,
+      (await sshOfHost()).every(each => !rowPids.includes(each)),
     15_000,
   ).then(
     () => true,
@@ -97,9 +237,67 @@ async function hostClean(): Promise<void> {
   );
   if (!clean) {
     throw new Error(
-      `helpers left: ${(await connectionHelpers()).join(', ')}; ssh left: ${(await sshOfHost()).join(', ')}`,
+      `helpers left: ${(await connectionHelpers()).join(', ')}\n${await sshListed(rowStart, rowPids)}`,
     );
   }
+}
+
+/** Whether the held window's ProxyCommand still runs on the runner: true while its `sleep 3600`, the child of an ssh, runs, and false when it is gone; a machine's own `sleep 3600` is not it. */
+async function stillHeld(): Promise<boolean> {
+  const listing = await new Promise<string>((resolve, reject) => {
+    execFile('ps', ['-axo', 'pid=,ppid=,args='], (error, stdout) => {
+      if (error === null) {
+        resolve(stdout);
+      } else {
+        reject(new Error(`the held check's ps failed: ${error.message}`));
+      }
+    });
+  });
+  const processes = listing.split('\n').flatMap(line => {
+    const [, processId = '', parent = '', command = ''] =
+      /^\s*(\d+)\s+(\d+)\s+(.*)$/u.exec(line) ?? [];
+    return processId === '' ? [] : [{processId, parent, command}];
+  });
+  // The machine may run a `sleep 3600` of its own (the lab's housekeeping does): the held one is the child of an ssh.
+  return processes.some(
+    each =>
+      each.command === 'sleep 3600' &&
+      /^ssh( |$)/u.test(
+        processes.find(other => other.processId === each.parent)?.command ?? '',
+      ),
+  );
+}
+
+/**
+ * The indicator menu's item labels in window `window`, settled: the item list is stable across two reads and holds
+ * at least one item. A settled read that is empty is the menu not read, a harness failure the read fails on rather
+ * than an absence read from an empty menu.
+ */
+async function settledMenuOf(window: string): Promise<string[]> {
+  let previous: string[] | undefined;
+  let settled: string[] = [];
+  await waitFor(
+    'the indicator menu to settle',
+    async () => {
+      const read = (await allQuickPickRows(window)).map(each => each.label);
+      const stable =
+        previous !== undefined &&
+        JSON.stringify(read) === JSON.stringify(previous);
+      previous = read;
+      if (!stable) {
+        return false;
+      }
+      if (read.length === 0) {
+        throw new Error(
+          `menu not read: the indicator menu of ${window} settled empty`,
+        );
+      }
+      settled = read;
+      return true;
+    },
+    30_000,
+  );
+  return settled;
 }
 
 describe('Connect Current Window to Host', function () {
@@ -435,6 +633,7 @@ describe('Connect Current Window to Host', function () {
   });
 
   it('F-2302 AC-9 (c3014-leave): the only window on a host switches to another; 10 s later no helper or ssh of the first host is left, and its server still runs', async () => {
+    const rowStart = Date.now();
     await closeAllButLocal();
     await userSettings({...PLATFORMS});
     await waitFor(
@@ -442,38 +641,52 @@ describe('Connect Current Window to Host', function () {
       async () => (await connectionHelpers()).length === 0,
       15_000,
     );
+    const before = await sshOfHost();
     await openWindow('harness', 'c3014-leave');
     await connectedWithin('c3014-leave', 90_000);
     const helpers = await connectionHelpers();
-    const sshPids = await sshOfHost();
+    const sshPids = newSsh(before, await sshOfHost());
     const servers = await serverMainProcesses();
     const next = await switched('c3014-leave', {label: 'noforward'});
     try {
       await new Promise(resolve => setTimeout(resolve, 10_000));
       const after = await serverMainProcesses();
-      deepStrictEqual(
-        [
-          {
-            helpers: helpers.length,
-            sshPids: sshPids.length > 0,
-            servers: servers.length > 0,
-          },
-          (await connectionHelpers()).filter(each => helpers.includes(each)),
-          (await sshOfHost()).filter(each => sshPids.includes(each)),
-          servers.every(each => after.includes(each)),
-        ],
-        [{helpers: 1, sshPids: true, servers: true}, [], [], true],
+      const leftHelpers = (await connectionHelpers()).filter(each =>
+        helpers.includes(each),
+      );
+      const leftSsh = (await sshOfHost()).filter(each =>
+        sshPids.includes(each),
+      );
+      await counted(
+        () => {
+          deepStrictEqual(
+            [
+              {
+                helpers: helpers.length,
+                sshPids: sshPids.length > 0,
+                servers: servers.length > 0,
+              },
+              leftHelpers,
+              leftSsh,
+              servers.every(each => after.includes(each)),
+            ],
+            [{helpers: 1, sshPids: true, servers: true}, [], [], true],
+          );
+        },
+        rowStart,
+        sshPids,
       );
     } finally {
       await closeWindow(next).catch(() => undefined);
-      await hostClean();
+      await rowClean(rowStart, sshPids);
     }
   });
 
   it('F-2302 AC-33 (c3014-own): with the local server off, a switch ends the window’s ssh within 10 s, and picking the window’s own host ends its ssh and logs one new login', async () => {
+    const rowStart = Date.now();
     try {
       await closeAllButLocal();
-      await hostClean();
+      await rowClean(rowStart, []);
       await userSettings({
         'remote.SSH.remotePlatform': {
           ...PLATFORMS['remote.SSH.remotePlatform'],
@@ -481,9 +694,11 @@ describe('Connect Current Window to Host', function () {
         },
         'remote.SSH.useLocalServer': false,
       });
+      const before = await sshOfHost();
       await openWindow('harness', 'c3014-own');
       await connectedWithin('c3014-own', 90_000);
-      const first = await sshOfHost();
+      const afterConnect = await sshOfHost();
+      const first = newSsh(before, afterConnect);
       const next = await switched('c3014-own', {typed: '127.0.0.1'});
       await connectedEmpty(next, '127.0.0.1', 90_000);
       const goneFirst = await waitFor(
@@ -494,7 +709,7 @@ describe('Connect Current Window to Host', function () {
         () => true,
         () => false,
       );
-      const second = await sshOfHost();
+      const second = newSsh(afterConnect, await sshOfHost());
       const since = new Date().toISOString();
       const again = await switched(next, {typed: '127.0.0.1'});
       await connectedEmpty(again, '127.0.0.1', 90_000);
@@ -514,27 +729,141 @@ describe('Connect Current Window to Host', function () {
           ),
         10_000,
       );
-      deepStrictEqual(
-        {
-          first: first.length > 0,
-          goneFirst,
-          second: second.length > 0,
-          goneSecond,
-          logins: await acceptedKeyLogins(since),
+      const logins = await acceptedKeyLogins(since);
+      await counted(
+        () => {
+          deepStrictEqual(
+            {
+              first: first.length > 0,
+              goneFirst,
+              second: second.length > 0,
+              goneSecond,
+              logins,
+            },
+            {
+              first: true,
+              goneFirst: true,
+              second: true,
+              goneSecond: true,
+              logins: 1,
+            },
+          );
         },
-        {
-          first: true,
-          goneFirst: true,
-          second: true,
-          goneSecond: true,
-          logins: 1,
-        },
+        rowStart,
+        second,
       );
     } finally {
       await userSettings({
         ...PLATFORMS,
         'remote.SSH.useLocalServer': undefined,
       });
+    }
+  });
+
+  it('F-2302 AC-32 (c3017-inflight): while a window shows Opening Remote..., neither the palette nor the indicator menu offers Connect Current Window to Host..., and a key bound with a host abandons the connect and reloads the same window onto that host, connected', async () => {
+    const restore = await bindKeys([
+      {key: 'ctrl+alt+h', command: SWITCH, argument: {host: 'harness'}},
+    ]);
+    const savedSettings = readUserSettings();
+    let next = '';
+    try {
+      await closeAllButLocal();
+      await userSettings({...PLATFORMS, 'remote.SSH.connectTimeout': 300});
+      await openWindow('held', 'c3017-inflight');
+      await waitFor(
+        'Opening Remote...',
+        async () =>
+          (await statusBarText('c3017-inflight', 'status.host')) ===
+          RESOLVING_INDICATOR,
+        60_000,
+      );
+      const palette = await paletteItems(
+        'c3017-inflight',
+        'Connect Current Window',
+      );
+      await pressEscape('c3017-inflight');
+      // pressEscape only dispatches the key: the menu's read must not land on the palette's rows.
+      await waitFor(
+        'the palette closed',
+        async () => (await quickPickOf('c3017-inflight')) === undefined,
+        10_000,
+      );
+      void inWindow('c3017-inflight', 'workbench.action.remote.showMenu').catch(
+        () => undefined,
+      );
+      // The menu's own placeholder, so the read is the menu's.
+      await waitFor(
+        'the indicator menu',
+        async () =>
+          (await quickPickOf('c3017-inflight'))?.placeholder ===
+          'Select an option to open a Remote Window',
+        30_000,
+      );
+      const menu = await settledMenuOf('c3017-inflight');
+      await pressEscape('c3017-inflight');
+      const leftover = emptyWindows();
+      // The remote name in the title is what tells the reloaded window's page from the other empty ones when the control reads it.
+      await userSettings({
+        ...PLATFORMS,
+        'window.title': '[${rootName}]${remoteName}',
+      });
+      next = await nextEmptyWindow(() =>
+        pressControlAlt('c3017-inflight', 'h'),
+      );
+      await connectedEmpty(next, 'harness', 90_000);
+      const held = await waitFor(
+        'the held connect ended',
+        async () => !(await stillHeld()),
+        15_000,
+      ).then(
+        () => true,
+        () => false,
+      );
+      const remoteAuthority = (await windowState(next)).remoteAuthority;
+      const lastEvent = windowEvents('c3017-inflight').at(-1)?.event;
+      // The control: the same menu offers the entry once the connect has ended, so the read reads the menu it claims.
+      // The reloaded window's host re-registered under the name the switch gave it, so the read keys to that name.
+      void inWindow(next, 'workbench.action.remote.showMenu').catch(
+        () => undefined,
+      );
+      await waitFor(
+        'the indicator menu again',
+        async () =>
+          (await quickPickOf(next))?.placeholder ===
+          'Select an option to open a Remote Window',
+        30_000,
+      );
+      const menuEnded = await settledMenuOf(next);
+      await pressEscape(next);
+      process.stdout.write(
+        `the indicator menu while connecting: ${JSON.stringify(
+          menu,
+        )}; after the connect ended: ${JSON.stringify(
+          menuEnded,
+        )}; the held connect ended: ${String(held)}\n`,
+      );
+      deepStrictEqual(
+        [
+          palette.filter(each =>
+            each.includes('Connect Current Window to Host'),
+          ),
+          menu.filter(each => each.includes('Connect Current Window to Host')),
+          menuEnded.some(each =>
+            each.includes('Connect Current Window to Host'),
+          ),
+          remoteAuthority,
+          lastEvent,
+          emptyWindows().filter(each => !leftover.includes(each)),
+          held,
+        ],
+        [[], [], true, 'ssh-remote+harness', 'deactivated', [next], true],
+      );
+    } finally {
+      restore();
+      restoreUserSettings(savedSettings);
+      await userSettings({});
+      await closeWindow('c3017-inflight').catch(() => undefined);
+      await closeWindow(next).catch(() => undefined);
     }
   });
 });

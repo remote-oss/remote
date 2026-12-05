@@ -126,6 +126,8 @@ export interface Recording {
   releasesAtCheck: number[];
   tunnelCloses: number;
   records: SharedRecord[];
+  /** What each offer of a started program named as the program it replaces, in order. */
+  replacing: Array<string | null>;
   phases: PhaseEvent[];
   /** The fake CLI the last control connection reached. */
   program?: FakeCli;
@@ -264,9 +266,15 @@ export function leaseOf(recording: Recording): ConnectionLease {
     socksPort: 1080,
     startedLogin: true,
     storedRecord: undefined,
+    startedHelper: true,
     storeSharedRecord: record => {
       recording.records.push(record);
       return Promise.resolve(true);
+    },
+    storeSharedCli: (record, replacing) => {
+      recording.records.push(record);
+      recording.replacing.push(replacing);
+      return Promise.resolve({kind: 'stored'});
     },
     onNotice: listener => {
       recording.notice = listener;
@@ -360,6 +368,8 @@ export function steps(
         }),
       ),
     startCli: () => Promise.resolve(note('startCli', CLI_STARTED)),
+    stopCliScript: (input, lease, host, plan, processId) =>
+      `stop the CLI ${String(processId)}`,
     stopCli: (input, lease, host, plan, processId) => {
       note(`stopCli ${String(processId)}`, undefined);
       return Promise.resolve();
@@ -376,6 +386,8 @@ export function steps(
           onLost: listener => {
             recording.bridgeLost = listener;
           },
+          firstServe: () =>
+            Promise.resolve(note('firstServe', {kind: 'serving'} as const)),
           close: () => {
             recording.calls.push('closeBridge');
           },
@@ -392,10 +404,14 @@ export function steps(
       note(action, undefined);
       return Promise.resolve({kind: 'done'});
     },
+    heldServer: () =>
+      note('heldServer', Promise.resolve({kind: 'alive', port: 4321})),
+    certainlyDirect: () => true,
     installExtensions: () => {
       note('installExtensions', undefined);
       return Promise.resolve();
     },
+    serverAnswers: () => note('serverAnswers', Promise.resolve(true)),
     tunnelPath: () => 'socks',
     openTunnel: (input, lease, server, onWaiting, signal, onSettingUp) => {
       onSettingUp?.();
@@ -425,6 +441,7 @@ export function emptyRecording(): Recording {
     releasesAtCheck: [],
     tunnelCloses: 0,
     records: [],
+    replacing: [],
     phases: [],
     presented: [],
     secrets: 0,
@@ -451,6 +468,7 @@ export function setup(level: Level = 'info'): {
       },
       maximumReconnectionAttempts: null,
       preconnectMilliseconds: 1000,
+      cliTakeUpMilliseconds: 50,
       logger: createLogger(logSink, {minimumLevel: () => level}),
       serve: {commit: 'c1', quality: 'insider'},
       useExecServer: true,
@@ -554,7 +572,7 @@ export function cliSteps(
       recording.calls.push('connectControl');
       return Promise.resolve(program.stream);
     },
-    openBridge: async (control, serveParams, events) => {
+    openBridge: async (control, serveParams, events, cliDataFolder) => {
       bridged.serveParams = serveParams;
       bridged.onServeLog = line => {
         events.onServeLog(line);
@@ -562,7 +580,7 @@ export function cliSteps(
       events.onControlEnded(() => {
         bridged.controlEndings += 1;
       });
-      return base.openBridge(control, serveParams, events);
+      return base.openBridge(control, serveParams, events, cliDataFolder);
     },
     ...changes(recording),
   });

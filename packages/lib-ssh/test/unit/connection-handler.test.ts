@@ -7,8 +7,13 @@ import {FakeEndpointPort} from 'lib-helper/testing/fake-endpoint';
 import {
   ConnectionHandler,
   type ConnectionHandlerOptions,
+  SHARED_CLI_STOP_MILLISECONDS,
 } from '../../src/index.ts';
-import {ScriptedSpawner, startError} from './fake-client-process.ts';
+import {
+  type FakeClientProcess,
+  ScriptedSpawner,
+  startError,
+} from './fake-client-process.ts';
 import {AUTHENTICATED, authenticate} from './connection-fixture.ts';
 import {
   platformProbeInput,
@@ -496,7 +501,7 @@ describe('connection handler (contracts §4 S9)', () => {
     it('#1835: POSIX answers write the hand-over line, the prelude only once the shell has printed the hand-over, then POSIX runs', async () => {
       await authenticated();
       spawner.started[0]?.output(
-        'REMOTE-OSS-PROBE-m1-%OS%\nREMOTE-OSS-HOME-m1-/home/h\nREMOTE-OSS-PROBE-m1-DONE\n',
+        'REMOTE-OSS-PROBE-m1-START\nREMOTE-OSS-PROBE-m1-%OS%\nREMOTE-OSS-HOME-m1-/home/h\nREMOTE-OSS-PROBE-m1-DONE\n',
       );
       await settled();
       const handing = written();
@@ -525,7 +530,7 @@ describe('connection handler (contracts §4 S9)', () => {
     it('F-2408 BR-4: a run with a session lock reaches the session shell as the guarded open of descriptor 9, written before the run, and a release run as the release commands', async () => {
       await authenticated();
       spawner.started[0]?.output(
-        'REMOTE-OSS-PROBE-m1-%OS%\nREMOTE-OSS-HOME-m1-/home/h\nREMOTE-OSS-PROBE-m1-DONE\n',
+        'REMOTE-OSS-PROBE-m1-START\nREMOTE-OSS-PROBE-m1-%OS%\nREMOTE-OSS-HOME-m1-/home/h\nREMOTE-OSS-PROBE-m1-DONE\n',
       );
       await settled();
       spawner.started[0]?.output('REMOTE-OSS-PROBE-m1-EXEC\n');
@@ -549,7 +554,7 @@ describe('connection handler (contracts §4 S9)', () => {
     it("#1835: a hand-over line before the answers end writes no prelude, and the probe's lines are no LocalCommand's output", async () => {
       await authenticated();
       spawner.started[0]?.output(
-        'banner\nREMOTE-OSS-PROBE-m1-EXEC\nREMOTE-OSS-PROBE-m1-%OS%\nREMOTE-OSS-PROBE-m1-DONE\n',
+        'banner\nREMOTE-OSS-PROBE-m1-EXEC\nREMOTE-OSS-PROBE-m1-START\nREMOTE-OSS-PROBE-m1-%OS%\nREMOTE-OSS-PROBE-m1-DONE\n',
       );
       await settled();
       deepStrictEqual([written(), eventTypes()], [`${PROBE}${HAND_OVER}`, []]);
@@ -576,7 +581,7 @@ describe('connection handler (contracts §4 S9)', () => {
       spawner.started[0]?.output('out-marker-tail');
       spawner.started[0]?.error(SESSION_ENTERED);
       spawner.started[0]?.output(
-        'REMOTE-OSS-PROBE-m1-%OS%\nREMOTE-OSS-PROBE-m1-DONE\n',
+        'REMOTE-OSS-PROBE-m1-START\nREMOTE-OSS-PROBE-m1-%OS%\nREMOTE-OSS-PROBE-m1-DONE\n',
       );
       await settled();
       deepStrictEqual(
@@ -601,7 +606,7 @@ describe('connection handler (contracts §4 S9)', () => {
       await settled();
       const forged = written();
       spawner.started[0]?.output(
-        'REMOTE-OSS-PROBE-m1-%OS%\nREMOTE-OSS-PROBE-m1-DONE\n',
+        'REMOTE-OSS-PROBE-m1-START\nREMOTE-OSS-PROBE-m1-%OS%\nREMOTE-OSS-PROBE-m1-DONE\n',
       );
       await settled();
       deepStrictEqual([forged, written()], [PROBE, `${PROBE}${HAND_OVER}`]);
@@ -610,7 +615,7 @@ describe('connection handler (contracts §4 S9)', () => {
     it("#1835: an answer of this connection's nonce that comes before ssh's line of the session shows the session was entered, and the answers are read", async () => {
       deepStrictEqual(
         await outputFirst([
-          'REMOTE-OSS-PROBE-m1-%OS%\nREMOTE-OSS-PROBE-m1-DONE\n',
+          'REMOTE-OSS-PROBE-m1-START\nREMOTE-OSS-PROBE-m1-%OS%\nREMOTE-OSS-PROBE-m1-DONE\n',
         ]),
         [`${PROBE}${HAND_OVER}`, []],
       );
@@ -662,6 +667,46 @@ describe('connection handler (contracts §4 S9)', () => {
       deepStrictEqual(
         [(events[0] as {detail?: string}).detail, logged],
         [undefined, []],
+      );
+    });
+
+    it("F-2704 AC-11: a POSIX shell whose startup file read the probe's first line is told to exit with status 1, with no hand-over, and the cause is logged", async () => {
+      await authenticated();
+      spawner.started[0]?.output(
+        'REMOTE-OSS-PROBE-m1-%OS%\nREMOTE-OSS-HOME-m1-/home/h\nREMOTE-OSS-PROBE-m1-DONE\n',
+      );
+      await settled();
+      const told = written();
+      spawner.started[0]?.output('REMOTE-OSS-PROBE-m1-EXEC\nlater\n');
+      await settled();
+      deepStrictEqual(
+        [told, written(), logged, eventTypes()],
+        [
+          `${PROBE}exit 1\n`,
+          `${PROBE}exit 1\n`,
+          [
+            "the host's shell did not answer the first line of the platform check: its startup files may have read the connection's input",
+          ],
+          [],
+        ],
+      );
+    });
+
+    it("F-2704 AC-11, #2598 (F-2109 AC-12): a LocalCommand's last words joined to the first line's answer stay its own line, and the answer still counts", async () => {
+      deepStrictEqual(
+        await outputFirst([
+          'out-marker-tail',
+          'REMOTE-OSS-PROBE-m1-START\nREMOTE-OSS-PROBE-m1-%OS%\nREMOTE-OSS-PROBE-m1-DONE\n',
+        ]),
+        [
+          `${PROBE}${HAND_OVER}`,
+          [
+            {
+              type: 'localCommandLines',
+              lines: ['out-marker-tailREMOTE-OSS-PROBE-m1-START'],
+            },
+          ],
+        ],
       );
     });
 
@@ -1494,6 +1539,221 @@ describe('connection handler (contracts §4 S9)', () => {
     });
   });
 
+  describe('the program the connection shares (ruling-3028-shared-cli)', () => {
+    const SHARED_PROGRAM = {
+      port: 31545,
+      controlToken: 'control-token',
+      connectionToken: 'server-token',
+      stopScript: 'stop it',
+    };
+
+    /** The record the connection gives a later window. */
+    async function sharedRecord(): Promise<unknown> {
+      return ((await send(2, {type: 'sharedRecord'})) as {record: unknown})
+        .record;
+    }
+
+    /** Runs the end action with a program shared, and lets `session` answer the stop before it ends. */
+    async function endedWith(
+      session: (started: FakeClientProcess) => void,
+    ): Promise<void> {
+      await connected();
+      await send(1, {
+        type: 'setSharedRecord',
+        record: {...RECORD, sharedCli: SHARED_PROGRAM},
+      });
+      const ended = handler.runAction('stopSharedCli');
+      await settled();
+      const started = spawner.started[0];
+      if (started !== undefined) {
+        session(started);
+      }
+      await ended;
+    }
+
+    it("keeps the record's program when a window stores a record without one, and takes a new one an earlier window stores, which names nothing it replaces", async () => {
+      await connected();
+      await send(1, {
+        type: 'setSharedRecord',
+        record: {...RECORD, sharedCli: SHARED_PROGRAM},
+      });
+      await send(1, {
+        type: 'setSharedRecord',
+        record: {...RECORD, remotePort: 41002},
+      });
+      const kept = await sharedRecord();
+      const other = {...SHARED_PROGRAM, port: 31546};
+      await send(1, {
+        type: 'setSharedRecord',
+        record: {...RECORD, sharedCli: other},
+      });
+      deepStrictEqual(
+        [kept, await sharedRecord()],
+        [
+          {...RECORD, remotePort: 41002, sharedCli: SHARED_PROGRAM},
+          {...RECORD, sharedCli: other},
+        ],
+      );
+    });
+
+    /** The connection's reply to a record naming `program` in place of `replacing`, after one naming `first`. */
+    async function offered(
+      first: typeof SHARED_PROGRAM | undefined,
+      program: typeof SHARED_PROGRAM,
+      replacing: string | null,
+    ): Promise<unknown> {
+      await connected();
+      if (first !== undefined) {
+        await send(1, {
+          type: 'setSharedRecord',
+          record: {...RECORD, sharedCli: first},
+          replacing: null,
+        });
+      }
+      return send(2, {
+        type: 'setSharedRecord',
+        record: {...RECORD, remotePort: 41002, sharedCli: program},
+        replacing,
+      });
+    }
+
+    const OTHER_PROGRAM = {
+      ...SHARED_PROGRAM,
+      port: 31546,
+      controlToken: 'other-token',
+    };
+
+    it('ruling-3305-shared-cli-cas: a program offered in place of none, while the connection shares one, is kept out, and the reply names the one it keeps', async () => {
+      const reply = await offered(SHARED_PROGRAM, OTHER_PROGRAM, null);
+      deepStrictEqual(
+        [reply, await sharedRecord()],
+        [
+          {type: 'sharedCliKept', sharedCli: SHARED_PROGRAM},
+          {...RECORD, sharedCli: SHARED_PROGRAM},
+        ],
+      );
+    });
+
+    it('ruling-3305-shared-cli-cas: a program offered in place of one the connection no longer shares is kept out too', async () => {
+      const reply = await offered(SHARED_PROGRAM, OTHER_PROGRAM, 'old-token');
+      deepStrictEqual(reply, {
+        type: 'sharedCliKept',
+        sharedCli: SHARED_PROGRAM,
+      });
+    });
+
+    it('ruling-3305-shared-cli-cas: a program offered in place of the one the connection shares replaces it', async () => {
+      const reply = await offered(
+        SHARED_PROGRAM,
+        OTHER_PROGRAM,
+        SHARED_PROGRAM.controlToken,
+      );
+      deepStrictEqual(
+        [reply, await sharedRecord()],
+        [
+          {type: 'accepted'},
+          {...RECORD, remotePort: 41002, sharedCli: OTHER_PROGRAM},
+        ],
+      );
+    });
+
+    it('ruling-3305-shared-cli-cas: a program offered in place of one, when the connection shares none, is taken', async () => {
+      const reply = await offered(undefined, OTHER_PROGRAM, 'old-token');
+      deepStrictEqual(
+        [reply, await sharedRecord()],
+        [
+          {type: 'accepted'},
+          {...RECORD, remotePort: 41002, sharedCli: OTHER_PROGRAM},
+        ],
+      );
+    });
+
+    it('at the end runs the stop script over the session, and forgets the program', async () => {
+      await endedWith(started => {
+        started.output('m1:start\nm1:end 0\n');
+      });
+      deepStrictEqual(
+        [
+          spawner.started[0]?.inputText().includes("sh -c 'stop it'"),
+          await sharedRecord(),
+          logged.filter(line => line.includes('shared CLI')),
+        ],
+        [true, RECORD, []],
+      );
+    });
+
+    it('logs a stop that fails, by its status', async () => {
+      await endedWith(started => {
+        started.output('m1:start\nm1:end 3\n');
+      });
+      deepStrictEqual(
+        logged.filter(line => line.includes('shared CLI')),
+        ['the shared CLI was not stopped: status 3'],
+      );
+    });
+
+    it('logs a stop the session ends under, by its reason', async () => {
+      await endedWith(started => {
+        started.exit(255);
+      });
+      deepStrictEqual(
+        logged.filter(line => line.includes('shared CLI')),
+        ['the shared CLI was not stopped: channelClosed'],
+      );
+    });
+
+    it('runs nothing at the end once a session check has ended the session, though the record names a program', async () => {
+      await connected();
+      await send(1, {
+        type: 'setSharedRecord',
+        record: {...RECORD, sharedCli: SHARED_PROGRAM},
+      });
+      probeScript.answers = false;
+      const checked = send(1, {type: 'checkSession'});
+      await settled();
+      clock.advance(3000);
+      await checked;
+      await handler.runAction('stopSharedCli');
+      deepStrictEqual(
+        [
+          spawner.started[0]?.inputText().includes("sh -c 'stop it'"),
+          logged.filter(line => line.includes('shared CLI')),
+        ],
+        [false, []],
+      );
+    });
+
+    it('gives the stop its own bound: a stop the session never answers ends as a timeout once that bound has passed', async () => {
+      await connected();
+      await send(1, {
+        type: 'setSharedRecord',
+        record: {...RECORD, sharedCli: SHARED_PROGRAM},
+      });
+      const ended = handler.runAction('stopSharedCli');
+      await settled();
+      clock.advance(SHARED_CLI_STOP_MILLISECONDS - 1);
+      await settled();
+      const early = logged.filter(line => line.includes('shared CLI'));
+      clock.advance(1);
+      await ended;
+      deepStrictEqual(
+        [early, logged.filter(line => line.includes('shared CLI'))],
+        [[], ['the shared CLI was not stopped: timeout']],
+      );
+    });
+
+    it('runs nothing at the end when no program is shared, or when the session is gone', async () => {
+      await connected();
+      await send(1, {type: 'setSharedRecord', record: RECORD});
+      const before = spawner.started[0]?.inputText();
+      await handler.runAction('stopSharedCli');
+      const unshared = spawner.started[0]?.inputText() === before;
+      create();
+      await handler.runAction('stopSharedCli');
+      deepStrictEqual([unshared, spawner.started.length], [true, 1]);
+    });
+  });
+
   describe('other requests', () => {
     it('answers no question, since none is open', async () => {
       deepStrictEqual(await send(1, {type: 'answer', promptId: 1, text: 'x'}), {
@@ -1506,8 +1766,8 @@ describe('connection handler (contracts §4 S9)', () => {
       await rejects(send(1, {type: 'dance'}), /not a connection request/);
     });
 
-    it('has no end action', async () => {
-      await handler.runAction();
+    it('runs no end action it does not know', async () => {
+      await handler.runAction('dance');
     });
   });
 });

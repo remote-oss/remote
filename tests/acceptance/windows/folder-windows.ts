@@ -7,6 +7,7 @@ import {execFile} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {drive} from './display.ts';
 import {promisify} from 'node:util';
 import {
   closeWindow,
@@ -14,13 +15,25 @@ import {
   devContainersOf,
   inWindow,
   isOpen,
+  listedPagesNow,
+  readUserSettings,
+  rememberNewPage,
   reopenInContainer,
+  settingIn,
+  silentWindowState,
+  userScopeHolds,
   variable,
   waitFor,
   windowEvents,
   windowNames,
-  writeUserSetting,
+  writeSetting,
 } from './harness.ts';
+import {
+  OVERALL_MS,
+  settingRound,
+  type SettingPollPorts,
+  type SettingPollResult,
+} from './user-settings.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -44,27 +57,64 @@ async function openLocalWindow(target: string, name: string): Promise<string> {
     ),
   ];
   const before = candidates.map(candidate => activations(candidate));
+  const pagesBefore = await listedPagesNow();
   await inWindow(
     'local',
     'acceptance.agent.openWindow',
     target === 'memfs:/' ? target : pathToFileURL(target).href,
   );
   const taken = {name};
-  await waitFor(
-    `a window named ${name} to activate its agent`,
-    () => {
-      const grown = candidates.find(
-        (candidate, position) =>
-          activations(candidate) > (before[position] ?? 0),
-      );
-      if (grown !== undefined) {
-        taken.name = grown;
-      }
-      return grown !== undefined;
-    },
-    60_000,
-  );
+  try {
+    await waitFor(
+      `a window named ${name} to activate its agent`,
+      () => {
+        const grown = candidates.find(
+          (candidate, position) =>
+            activations(candidate) > (before[position] ?? 0),
+        );
+        if (grown !== undefined) {
+          taken.name = grown;
+        }
+        return grown !== undefined;
+      },
+      60_000,
+    );
+  } catch (caught) {
+    const screen = await displayTitles().catch(
+      (failure: unknown) => `no list: ${String(failure)}`,
+    );
+    throw new Error(
+      `${caught instanceof Error ? caught.message : String(caught)}; opening ${target}; the candidates' activations before: ${JSON.stringify(before)}; the windows now: ${windowTable(candidates)}; the display's windows: ${screen}`,
+      {cause: caught},
+    );
+  }
+  await rememberNewPage(taken.name, pagesBefore);
   return taken.name;
+}
+
+/** The titles of the windows the display shows, as `xdotool` lists them. */
+async function displayTitles(): Promise<string> {
+  const targets = (await drive('search', '--name', '.')).split('\n');
+  const titles: string[] = [];
+  for (const target of targets) {
+    titles.push(await drive('getwindowname', target).catch(() => '?'));
+  }
+  return titles.filter(title => title !== '').join(' / ');
+}
+
+/** Every window the agents have reported: whether it is open, how often it activated and deactivated, and its last two events. */
+function windowTable(candidates: readonly string[]): string {
+  return windowNames()
+    .filter(each => candidates.includes(each) || isOpen(each))
+    .map(each => {
+      const events = windowEvents(each);
+      const last = events
+        .slice(-2)
+        .map(event => JSON.stringify({...event, logFolder: undefined}))
+        .join(' ');
+      return `${each} open=${String(isOpen(each))} activated=${String(events.filter(event => event.event === 'activated').length)} deactivated=${String(events.filter(event => event.event === 'deactivated').length)} last=${last}`;
+    })
+    .join(' | ');
 }
 
 /** Opens a local window on `folder` and waits for its agent; the window is named after the folder, with a number when another live window has that name. */
@@ -112,12 +162,156 @@ export function writeMemoryFile(
   return inWindow(name, 'acceptance.agent.memoryWrite', file, text);
 }
 
-/** Sets a user setting from the local window, or removes it for `undefined`, and waits until the local window reads the result. */
+/**
+ * What a poll of a window in the wait for a setting reports: its outcome, and its form when it is still waited on,
+ * skipped, or cut by the deadline.
+ */
+interface settingPoll {
+  name: string;
+  outcome: SettingPollResult['outcome'];
+  answered: boolean;
+  form: string;
+}
+
+/** `promise` or `null` once `milliseconds` are up, whichever is first: a read bounded by the wait's remaining time. */
+function within(
+  milliseconds: number,
+  promise: Promise<unknown>,
+): Promise<unknown> {
+  return new Promise(resolve => {
+    const timer = setTimeout(() => {
+      resolve(null);
+    }, milliseconds);
+    promise.then(
+      value => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(null);
+      },
+    );
+  });
+}
+
+/** The form a poll of the setting `settingId` in window `name` gives the wait, by its outcome. */
+function pollForm(
+  name: string,
+  settingId: string,
+  outcome: settingPoll['outcome'],
+  report: [unknown, boolean] | null,
+): string {
+  if (outcome === 'skip') {
+    return `acceptance: setUserSetting: ${name} did not answer its read of ${settingId} within 10 s; not waited for`;
+  }
+  if (outcome === 'deadline') {
+    return `${name}'s read of ${settingId} was cut short by the 30 s deadline`;
+  }
+  if (outcome === 'wait') {
+    return report === null
+      ? `${name} has not answered its read of ${settingId}`
+      : `${name} still reads ${JSON.stringify(report[0])} for ${settingId}`;
+  }
+  if (report === null) {
+    return '';
+  }
+  return `${name} reads ${JSON.stringify(report[0])}, in the user scope: ${String(report[1])}`;
+}
+
+/**
+ * The `pollSetting` ports of window `name` reading the setting `settingId`: its open state, and its read, the pair of
+ * `settingIn` and `userScopeHolds`, bounded by the wait's remaining time.
+ */
+function settingPorts(name: string, settingId: string): SettingPollPorts {
+  return {
+    isOpen: () => isOpen(name),
+    read: milliseconds =>
+      within(
+        milliseconds,
+        Promise.all([
+          settingIn(name, settingId).catch(() => 'unreadable'),
+          userScopeHolds(name, settingId).catch(() => false),
+        ]),
+      ) as Promise<[unknown, boolean] | null>,
+  };
+}
+
+/**
+ * Sets a user setting from the local window, or removes it for `undefined`, and waits until every open window reads
+ * the result, so that a command in any open window cannot run on the old value (the c74 race of card #3546): a window
+ * that reads the old value still holds the wait; an open window that does not answer within its own 10 s bound is
+ * skipped for the rest of the wait and named in a log line; a window that closed is dropped; and the 30 s overall
+ * bound stays, a read it cuts being reported as cut rather than as unanswered.
+ */
 export async function setUserSetting(
   settingId: string,
   value: unknown,
 ): Promise<void> {
-  await writeUserSetting(settingId, value, 'local', 30_000);
+  await writeSetting(settingId, value);
+  const names = windowNames().filter(isOpen);
+  const waitStart = Date.now();
+  const skipped = new Set<string>();
+  const answered = new Set<string>();
+  let last: settingPoll[] = names.map(name => ({
+    name,
+    outcome: 'wait',
+    answered: false,
+    form: pollForm(name, settingId, 'wait', null),
+  }));
+  try {
+    await waitFor(
+      `every open window to read ${settingId} ${
+        value === undefined ? 'removed' : `as ${JSON.stringify(value)}`
+      }`,
+      async () => {
+        const round = await settingRound(
+          names,
+          name => settingPorts(name, settingId),
+          value,
+          Date.now() - waitStart,
+          answered,
+          skipped,
+        );
+        last = round.polls.map(poll => ({
+          name: poll.name,
+          outcome: poll.outcome,
+          answered: poll.answered,
+          form:
+            poll.outcome === 'drop'
+              ? ''
+              : pollForm(poll.name, settingId, poll.outcome, poll.report),
+        }));
+        for (const poll of round.newlySkipped) {
+          process.stderr.write(
+            `${pollForm(poll.name, settingId, poll.outcome, poll.report)}\n`,
+          );
+          // A window whose agent finished and then accepted nothing shows its state at the timeout (#3734), so a
+          // window that closed, crashed or reloaded is told apart from an agent that stopped polling.
+          if (windowEvents(poll.name).at(-1)?.event === 'done') {
+            process.stderr.write(
+              `acceptance: ${await silentWindowState(poll.name)}\n`,
+            );
+          }
+        }
+        return round.done;
+      },
+      OVERALL_MS,
+    );
+  } catch (caught) {
+    // The last poll's results name each window still waited on or cut by the deadline, and the file's holding tells a
+    // late read from a write that did not land.
+    const forms = last
+      .filter(poll => poll.outcome === 'wait' || poll.outcome === 'deadline')
+      .map(poll => poll.form);
+    throw new Error(
+      `${caught instanceof Error ? caught.message : String(caught)}; ${[
+        ...forms,
+        `the user settings file holds ${JSON.stringify(readUserSettings())}`,
+      ].join('; ')}`,
+      {cause: caught},
+    );
+  }
 }
 
 /** Connects a window on a new folder named `label` with `configuration`, and gives the window, its container and the folder; a window that fails to connect is closed. */

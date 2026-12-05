@@ -32,6 +32,7 @@ import {
   windowTitle,
 } from '../windows/renderer.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 
 describe('F-0301 workspace folders and Open Folder in Container (card containers-50)', function () {
   this.timeout(900_000);
@@ -146,7 +147,7 @@ describe('F-0301 workspace folders and Open Folder in Container (card containers
         dialog: {
           message: 'Workspace does not exist',
           details: 'Please select another workspace to open.',
-          buttons: ['Cancel', 'Open Workspace...'],
+          buttons: coreButtons(['Cancel', 'Open Workspace...']),
         },
         mounts: `${folder}=/srv/f0301-ws`,
         title: '[c50-mount [Dev Container: WS]]',
@@ -203,7 +204,7 @@ describe('F-0301 workspace folders and Open Folder in Container (card containers
     const refused = [
       [
         'Workspace folder in devcontainer.json must be an absolute path.',
-        ['Cancel', 'Show Log'],
+        coreButtons(['Cancel', 'Show Log']),
         0,
       ],
       0,
@@ -336,7 +337,7 @@ describe('F-0301 workspace folders and Open Folder in Container (card containers
     );
   });
 
-  it('F-0301 AC-69 (o5): before the window connects, the connect shows the Connecting to Dev Container (show log) notification with an indeterminate bar and the status Opening Remote..., and the same window then reloads in place', async () => {
+  it('F-0101 AC-5, F-0301 AC-69 (o5): before the window connects, the connect shows the Connecting to Dev Container (show log) notification with an indeterminate bar and the status Opening Remote..., and the same window then reloads in place', async () => {
     // The progress opens half a second into the connect, with the latest stage: a connect that is long enough in its
     // building stage keeps the plain title on screen to be sampled.
     const folder = configFolder('c50-connecting', {

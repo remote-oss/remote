@@ -1,0 +1,552 @@
+{
+ "REFERENCE_ID": {
+  "re": "ms-vscode-remote",
+  "flags": 32
+ },
+ "REFERENCE_PUBLISHER": {
+  "re": "\\bMicrosoft\\b",
+  "flags": 32
+ },
+ "WINDOW_ENV": [
+  "ASKPASS_RELAY_WORDING"
+ ],
+ "CASE_RULES": [
+  {
+   "case": "F-2104-AC20-1",
+   "rule": "alternative",
+   "step": 0,
+   "dialog": "Could not establish connection to \"${SSH_HOST}\": TCP port forwarding appears to be disabled on the remote host. Ensure that the sshd_config has `AllowTcpForwarding yes`. Contact your system administrator if needed.",
+   "verdict": "pass (alternative: ruling-1985-forwarding-fails)",
+   "why": "ruling-1985-forwarding-fails: ours fails at once with F-2601's dialog and F-2604's reason S046 where the reference waits (F-2604 AC-24; F-2104 AC-20's note: reference data, not a requirement). athena on #3785 (issuecomment-7380350988; 2026-12-03 13:48Z and 13:50Z, on issuecomment-7380452913)"
+  },
+  {
+   "case": "F-2104-AC21-1",
+   "rule": "alternative",
+   "step": 0,
+   "dialog": "Could not establish connection to \"${SSH_HOST}\": TCP port forwarding appears to be disabled on the remote host. Ensure that the sshd_config has `AllowTcpForwarding yes`. Contact your system administrator if needed.",
+   "verdict": "pass (alternative: ruling-1985-forwarding-fails)",
+   "why": "ruling-1985-forwarding-fails: as F-2104 AC-20, at the wait for the notification; the later Show log steps are the reference's only (F-2104 AC-21's note). athena on #3785 (issuecomment-7380350988; 2026-12-03 13:48Z and 13:50Z, on issuecomment-7380452913)"
+  },
+  {
+   "case": "F-2104-AC47-1",
+   "rule": "alternative",
+   "step": 0,
+   "dialog": "Could not establish connection to \"${SSH_HOST}\": TCP port forwarding appears to be disabled on the remote host. Ensure that the sshd_config has `AllowTcpForwarding yes`. Contact your system administrator if needed.",
+   "verdict": "pass (alternative: ruling-1985-forwarding-fails)",
+   "why": "ruling-1985-forwarding-fails: as F-2104 AC-20 (F-2604 AC-24). athena on #3785 (issuecomment-7380350988; 2026-12-03 13:48Z and 13:50Z, on issuecomment-7380452913)"
+  },
+  {
+   "case": "F-2104-AC22-1",
+   "rule": "alternative",
+   "step": 0,
+   "dialog": "Could not establish connection to \"${SSH_HOST}\": Connection closed.",
+   "verdict": "pass (alternative: ruling-1985-forwarding-fails, F-2104 AC-22)",
+   "why": "ruling-1985-forwarding-fails; F-2104 AC-22: the client clears its own forwards and sshd refuses nothing, so the reason is FORWARD_CLOSED, not S046. athena on #3785 (issuecomment-7380350988; 2026-12-03 13:48Z and 13:50Z, on issuecomment-7380452913)"
+  },
+  {
+   "case": "F-2104-AC48-1",
+   "rule": "alternative",
+   "step": 0,
+   "dialog": "Could not establish connection to \"${SSH_HOST}\": Connection closed.",
+   "verdict": "pass (alternative: ruling-1985-forwarding-fails, F-2104 AC-48)",
+   "why": "ruling-1985-forwarding-fails; F-2104 AC-48: ours shows \"Connection closed.\" at once (F-2104 7.E8, #3806), which does not report success. athena on #3785 (issuecomment-7380350988; 2026-12-03 13:48Z and 13:50Z, on issuecomment-7380452913)"
+  },
+  {
+   "case": "F-2304-AC31-1",
+   "rule": "alternative",
+   "step": 11,
+   "dialog": "Could not establish connection to \"${SSH_HOST}\": Connecting with SSH timed out.",
+   "verdict": "pass (alternative: ruling-1985-forwarding-fails)",
+   "why": "ruling-1985-forwarding-fails: the connect bound ends the hang the reference shows; our own F-2304 AC-31 row owes the reload after it (#3820). athena on #3785 (issuecomment-7380350988; 2026-12-03 13:48Z and 13:50Z, on issuecomment-7380452913)"
+  },
+  {
+   "case": "F-2104-AC28-1",
+   "rule": "equivalent",
+   "path": "/dialog/dialogs[0]/detail",
+   "reference": "Could not establish connection to \"${SSH_HOST}\": Connection closed.",
+   "ours": "Could not establish connection to \"${SSH_HOST}\": TCP port forwarding appears to be disabled on the remote host. Ensure that the sshd_config has `AllowTcpForwarding yes`. Contact your system administrator if needed.",
+   "why": "ruling-1985-forwarding-fails: where sshd refuses forwarding (AllowTcpForwarding no) ours names it with S046; the reference says \"Connection closed.\" (F-2604 AC-24). athena on #3785 (issuecomment-7380350988; 2026-12-03 13:48Z and 13:50Z, on issuecomment-7380452913)"
+  },
+  {
+   "case": "F-2104-AC22-2",
+   "rule": "equivalent",
+   "path": "/result/notifications",
+   "reference": [
+    {
+     "severity": "info",
+     "text": "Setting up SSH Host ${SSH_HOST}: Waiting for port forwarding to be ready",
+     "links": [],
+     "source": null,
+     "buttons": [],
+     "primary": null,
+     "toolbar": [
+      "More Actions...",
+      "Expand Notification"
+     ],
+     "progress": "infinite"
+    }
+   ],
+   "ours": [],
+   "why": "ruling-1985-forwarding-fails: ours fails at once instead of waiting for port forwarding, so no waiting progress and the indicator is the disconnected label (F-2304 AC-24, AC-35 notes: reference data, not a requirement); the indicator's host follows remote-ssh#60. athena on #3785 (issuecomment-7380350988; 2026-12-03 13:48Z and 13:50Z, on issuecomment-7380452913)"
+  },
+  {
+   "case": "F-2104-AC22-2",
+   "rule": "equivalent",
+   "path": "/result/statusbar[0]/text",
+   "reference": "Opening Remote...",
+   "ours": "Disconnected from SSH: ${SSH_HOST}",
+   "why": "ruling-1985-forwarding-fails: ours fails at once instead of waiting for port forwarding, so no waiting progress and the indicator is the disconnected label (F-2304 AC-24, AC-35 notes: reference data, not a requirement); the indicator's host follows remote-ssh#60. athena on #3785 (issuecomment-7380350988; 2026-12-03 13:48Z and 13:50Z, on issuecomment-7380452913)"
+  },
+  {
+   "case": "F-2104-AC22-2",
+   "rule": "equivalent",
+   "path": "/result/statusbar[0]/aria",
+   "reference": "Opening Remote...",
+   "ours": "alert  Disconnected from SSH: ${SSH_HOST}",
+   "why": "ruling-1985-forwarding-fails: ours fails at once instead of waiting for port forwarding, so no waiting progress and the indicator is the disconnected label (F-2304 AC-24, AC-35 notes: reference data, not a requirement); the indicator's host follows remote-ssh#60. athena on #3785 (issuecomment-7380350988; 2026-12-03 13:48Z and 13:50Z, on issuecomment-7380452913)"
+  },
+  {
+   "case": "F-2104-AC22-2",
+   "rule": "equivalent",
+   "path": "/result/dialogs",
+   "reference": [],
+   "ours": [
+    {
+     "icon": "codicon-dialog-error",
+     "message": null,
+     "detail": "Could not establish connection to \"${SSH_HOST}\": Connection closed.",
+     "body": [],
+     "links": [],
+     "checkbox": null,
+     "inputs": [],
+     "buttons": [
+      "Retry",
+      "More Actions...",
+      "Close Remote"
+     ],
+     "primary": "Close Remote"
+    }
+   ],
+   "why": "ruling-1985-forwarding-fails; F-2104 AC-22: ours shows the one dialog with \"Connection closed.\" at once where the reference waits with none. athena on #3785 (issuecomment-7380350988; 2026-12-03 13:48Z and 13:50Z, on issuecomment-7380452913)"
+  },
+  {
+   "case": "F-2304-AC24-1",
+   "rule": "equivalent",
+   "path": "/after-resolve/statusbar[0]/text",
+   "reference": "Opening Remote...",
+   "ours": "Disconnected from SSH: ${SSH_HOST}",
+   "why": "ruling-1985-forwarding-fails: ours fails at once instead of waiting for port forwarding, so no waiting progress and the indicator is the disconnected label (F-2304 AC-24, AC-35 notes: reference data, not a requirement); the indicator's host follows remote-ssh#60. athena on #3785 (issuecomment-7380350988; 2026-12-03 13:48Z and 13:50Z, on issuecomment-7380452913)"
+  },
+  {
+   "case": "F-2304-AC24-1",
+   "rule": "equivalent",
+   "path": "/after-resolve/statusbar[0]/aria",
+   "reference": "Opening Remote...",
+   "ours": "alert  Disconnected from SSH: ${SSH_HOST}",
+   "why": "ruling-1985-forwarding-fails: ours fails at once instead of waiting for port forwarding, so no waiting progress and the indicator is the disconnected label (F-2304 AC-24, AC-35 notes: reference data, not a requirement); the indicator's host follows remote-ssh#60. athena on #3785 (issuecomment-7380350988; 2026-12-03 13:48Z and 13:50Z, on issuecomment-7380452913)"
+  },
+  {
+   "case": "F-2304-AC35-1",
+   "rule": "equivalent",
+   "path": "/after-resolve/notifications",
+   "reference": [
+    {
+     "severity": "info",
+     "text": "Setting up SSH Host ${SSH_HOST}: Waiting for port forwarding to be ready",
+     "links": [],
+     "source": null,
+     "buttons": [],
+     "primary": null,
+     "toolbar": [
+      "More Actions...",
+      "Expand Notification"
+     ],
+     "progress": "infinite"
+    }
+   ],
+   "ours": [],
+   "why": "ruling-1985-forwarding-fails: ours fails at once instead of waiting for port forwarding, so no waiting progress and the indicator is the disconnected label (F-2304 AC-24, AC-35 notes: reference data, not a requirement); the indicator's host follows remote-ssh#60. athena on #3785 (issuecomment-7380350988; 2026-12-03 13:48Z and 13:50Z, on issuecomment-7380452913)"
+  },
+  {
+   "case": "F-2304-AC35-1",
+   "rule": "equivalent",
+   "path": "/after-resolve/statusbar[0]/text",
+   "reference": "Opening Remote...",
+   "ours": "Disconnected from SSH: ${SSH_HOST}",
+   "why": "ruling-1985-forwarding-fails: ours fails at once instead of waiting for port forwarding, so no waiting progress and the indicator is the disconnected label (F-2304 AC-24, AC-35 notes: reference data, not a requirement); the indicator's host follows remote-ssh#60. athena on #3785 (issuecomment-7380350988; 2026-12-03 13:48Z and 13:50Z, on issuecomment-7380452913)"
+  },
+  {
+   "case": "F-2304-AC35-1",
+   "rule": "equivalent",
+   "path": "/after-resolve/statusbar[0]/aria",
+   "reference": "Opening Remote...",
+   "ours": "alert  Disconnected from SSH: ${SSH_HOST}",
+   "why": "ruling-1985-forwarding-fails: ours fails at once instead of waiting for port forwarding, so no waiting progress and the indicator is the disconnected label (F-2304 AC-24, AC-35 notes: reference data, not a requirement); the indicator's host follows remote-ssh#60. athena on #3785 (issuecomment-7380350988; 2026-12-03 13:48Z and 13:50Z, on issuecomment-7380452913)"
+  },
+  {
+   "case": "F-2304-AC35-2",
+   "rule": "equivalent",
+   "path": "/after-resolve/notifications",
+   "reference": [
+    {
+     "severity": "info",
+     "text": "Setting up SSH Host ${SSH_HOST}: Waiting for port forwarding to be ready",
+     "links": [],
+     "source": null,
+     "buttons": [],
+     "primary": null,
+     "toolbar": [
+      "More Actions...",
+      "Expand Notification"
+     ],
+     "progress": "infinite"
+    }
+   ],
+   "ours": [],
+   "why": "ruling-1985-forwarding-fails: ours fails at once instead of waiting for port forwarding, so no waiting progress and the indicator is the disconnected label (F-2304 AC-24, AC-35 notes: reference data, not a requirement); the indicator's host follows remote-ssh#60. athena on #3785 (issuecomment-7380350988; 2026-12-03 13:48Z and 13:50Z, on issuecomment-7380452913)"
+  },
+  {
+   "case": "F-2304-AC35-2",
+   "rule": "equivalent",
+   "path": "/after-resolve/statusbar[0]/text",
+   "reference": "Opening Remote...",
+   "ours": "Disconnected from SSH: ${SSH_HOST}",
+   "why": "ruling-1985-forwarding-fails: ours fails at once instead of waiting for port forwarding, so no waiting progress and the indicator is the disconnected label (F-2304 AC-24, AC-35 notes: reference data, not a requirement); the indicator's host follows remote-ssh#60. athena on #3785 (issuecomment-7380350988; 2026-12-03 13:48Z and 13:50Z, on issuecomment-7380452913)"
+  },
+  {
+   "case": "F-2304-AC35-2",
+   "rule": "equivalent",
+   "path": "/after-resolve/statusbar[0]/aria",
+   "reference": "Opening Remote...",
+   "ours": "alert  Disconnected from SSH: ${SSH_HOST}",
+   "why": "ruling-1985-forwarding-fails: ours fails at once instead of waiting for port forwarding, so no waiting progress and the indicator is the disconnected label (F-2304 AC-24, AC-35 notes: reference data, not a requirement); the indicator's host follows remote-ssh#60. athena on #3785 (issuecomment-7380350988; 2026-12-03 13:48Z and 13:50Z, on issuecomment-7380452913)"
+  },
+  {
+   "case": "F-2304-AC14-2",
+   "rule": "reference-only",
+   "why": "an empty Enter in the reference's host-key box has no counterpart on our fingerprint pick (F-2305 §6.1 [adaptation]); our own rows cover the pick's answers. athena on #3785 (issuecomment-7380350988; 2026-12-03 13:50Z, on issuecomment-7380452913)"
+  },
+  {
+   "case": "F-2104-AC19-1",
+   "rule": "alternative",
+   "step": 0,
+   "dialog": "Could not establish connection to \"${SSH_HOST}\".",
+   "verdict": "pass (alternative: F-2104 7.E3/7.E7 adaptation)",
+   "why": "F-2104 7.E3/7.E7 adaptation: where ours already knows the failure it shows F-2601's dialog at once, where the reference hangs on the progress; R-79's bound is a ceiling, not a delay to sit out. athena on #3820's first pass (#3785, issuecomment-7382041029)"
+  },
+  {
+   "case": "F-2104-AC26-1",
+   "rule": "alternative",
+   "step": 0,
+   "dialog": "Could not establish connection to \"${SSH_HOST}\".",
+   "verdict": "pass (alternative: F-2104 7.E3/7.E7 adaptation)",
+   "why": "F-2104 7.E3/7.E7 adaptation: where ours already knows the failure it shows F-2601's dialog at once, where the reference hangs on the progress; R-79's bound is a ceiling, not a delay to sit out. athena on #3820's first pass (#3785, issuecomment-7382041029)"
+  },
+  {
+   "case": "F-2104-AC42-1",
+   "rule": "alternative",
+   "step": 3,
+   "dialog": "Could not establish connection to \"${SSH_HOST}\": Error establishing tunnel (Failed to find a free local port: No free ports in specified range '${PORT_S}-${PORT_FC}'. Remove or update the 'Preferred Local Port Range' setting and try again.).",
+   "verdict": "pass (alternative: F-2104 7.E3/7.E7 adaptation)",
+   "why": "F-2104 7.E3/7.E7 adaptation: where ours already knows the failure it shows F-2601's dialog at once, where the reference hangs on the progress; R-79's bound is a ceiling, not a delay to sit out. athena on #3820's first pass (#3785, issuecomment-7382041029)"
+  },
+  {
+   "case": "F-2104-AC44-1",
+   "rule": "alternative",
+   "step": 0,
+   "dialog": "Could not establish connection to \"${SSH_HOST}\".",
+   "verdict": "pass (alternative: F-2104 7.E3/7.E7 adaptation)",
+   "why": "F-2104 7.E3/7.E7 adaptation: where ours already knows the failure it shows F-2601's dialog at once, where the reference hangs on the progress; R-79's bound is a ceiling, not a delay to sit out. athena on #3820's first pass (#3785, issuecomment-7382041029)"
+  },
+  {
+   "case": "F-2104-AC33-1",
+   "rule": "equivalent",
+   "path": "/after-escape/statusbar[0]/text",
+   "reference": "Opening Remote...",
+   "ours": "Disconnected from SSH: ${SSH_HOST}",
+   "why": "F-2104 AC-33: 7.E10's final state is F-2601's failure dialog after R-79's bound [adaptation], a ceiling, not a delay (decisions ecb4cfc)"
+  },
+  {
+   "case": "F-2104-AC33-1",
+   "rule": "equivalent",
+   "path": "/after-escape/statusbar[0]/aria",
+   "reference": "Opening Remote...",
+   "ours": "alert  Disconnected from SSH: ${SSH_HOST}",
+   "why": "F-2104 AC-33: 7.E10's final state is F-2601's failure dialog after R-79's bound [adaptation], a ceiling, not a delay (decisions ecb4cfc)"
+  },
+  {
+   "case": "F-2104-AC33-1",
+   "rule": "equivalent",
+   "path": "/after-escape/title",
+   "reference": "[] - ssh-remote+${SSH_HOST}",
+   "ours": "[] - SSH: ${SSH_HOST}",
+   "why": "F-2104 AC-33: 7.E10's final state is F-2601's failure dialog after R-79's bound [adaptation], a ceiling, not a delay (decisions ecb4cfc)"
+  },
+  {
+   "case": "F-2104-AC33-1",
+   "rule": "equivalent",
+   "path": "/after-escape/dialogs",
+   "reference": [],
+   "ours": [
+    {
+     "icon": "codicon-dialog-error",
+     "message": null,
+     "detail": "Could not establish connection to \"${SSH_HOST}\".",
+     "body": [],
+     "links": [],
+     "checkbox": null,
+     "inputs": [],
+     "buttons": [
+      "Retry",
+      "More Actions...",
+      "Close Remote"
+     ],
+     "primary": "Close Remote"
+    }
+   ],
+   "why": "F-2104 AC-33: 7.E10's final state is F-2601's failure dialog after R-79's bound [adaptation], a ceiling, not a delay (decisions ecb4cfc)"
+  },
+  {
+   "case": "F-2104-AC33-1",
+   "rule": "equivalent",
+   "path": "/after-escape/notifications",
+   "reference": [
+    {
+     "severity": "info",
+     "text": "Setting up SSH Host ${SSH_HOST}: (details) Setting up SSH tunnel",
+     "links": [
+      {
+       "text": "details",
+       "href": "command:opensshremotes.showDetails"
+      }
+     ],
+     "source": null,
+     "buttons": [],
+     "primary": null,
+     "toolbar": [
+      "More Actions...",
+      "Expand Notification"
+     ],
+     "progress": "infinite"
+    }
+   ],
+   "ours": [],
+   "why": "F-2104 AC-33: 7.E10's final state is F-2601's failure dialog after R-79's bound [adaptation], a ceiling, not a delay (decisions ecb4cfc)"
+  },
+  {
+   "case": "F-2104-AC33-1",
+   "rule": "equivalent",
+   "path": "/palette-works/notification_center",
+   "reference": [
+    {
+     "severity": "info",
+     "text": "Setting up SSH Host ${SSH_HOST}: (details) Setting up SSH tunnel",
+     "source": null,
+     "buttons": []
+    }
+   ],
+   "ours": [],
+   "why": "F-2104 AC-33: 7.E10's final state is F-2601's failure dialog after R-79's bound [adaptation], a ceiling, not a delay (decisions ecb4cfc)"
+  },
+  {
+   "case": "F-2104-AC33-4",
+   "rule": "equivalent",
+   "path": "/after-escape/statusbar[0]/text",
+   "reference": "Opening Remote...",
+   "ours": "Disconnected from SSH: ${SSH_HOST}",
+   "why": "F-2104 AC-33: 7.E10's final state is F-2601's failure dialog after R-79's bound [adaptation], a ceiling, not a delay (decisions ecb4cfc)"
+  },
+  {
+   "case": "F-2104-AC33-4",
+   "rule": "equivalent",
+   "path": "/after-escape/statusbar[0]/aria",
+   "reference": "Opening Remote...",
+   "ours": "alert  Disconnected from SSH: ${SSH_HOST}",
+   "why": "F-2104 AC-33: 7.E10's final state is F-2601's failure dialog after R-79's bound [adaptation], a ceiling, not a delay (decisions ecb4cfc)"
+  },
+  {
+   "case": "F-2104-AC33-4",
+   "rule": "equivalent",
+   "path": "/after-escape/title",
+   "reference": "[] - ssh-remote+${SSH_HOST}",
+   "ours": "[] - SSH: ${SSH_HOST}",
+   "why": "F-2104 AC-33: 7.E10's final state is F-2601's failure dialog after R-79's bound [adaptation], a ceiling, not a delay (decisions ecb4cfc)"
+  },
+  {
+   "case": "F-2104-AC33-4",
+   "rule": "equivalent",
+   "path": "/after-escape/dialogs",
+   "reference": [],
+   "ours": [
+    {
+     "icon": "codicon-dialog-error",
+     "message": null,
+     "detail": "Could not establish connection to \"${SSH_HOST}\".",
+     "body": [],
+     "links": [],
+     "checkbox": null,
+     "inputs": [],
+     "buttons": [
+      "Retry",
+      "More Actions...",
+      "Close Remote"
+     ],
+     "primary": "Close Remote"
+    }
+   ],
+   "why": "F-2104 AC-33: 7.E10's final state is F-2601's failure dialog after R-79's bound [adaptation], a ceiling, not a delay (decisions ecb4cfc)"
+  },
+  {
+   "case": "F-2104-AC33-4",
+   "rule": "equivalent",
+   "path": "/after-escape/notifications",
+   "reference": [
+    {
+     "severity": "info",
+     "text": "Setting up SSH Host ${SSH_HOST}: (details) Setting up SSH tunnel",
+     "links": [
+      {
+       "text": "details",
+       "href": "command:opensshremotes.showDetails"
+      }
+     ],
+     "source": null,
+     "buttons": [],
+     "primary": null,
+     "toolbar": [
+      "More Actions...",
+      "Expand Notification"
+     ],
+     "progress": "infinite"
+    }
+   ],
+   "ours": [],
+   "why": "F-2104 AC-33: 7.E10's final state is F-2601's failure dialog after R-79's bound [adaptation], a ceiling, not a delay (decisions ecb4cfc)"
+  },
+  {
+   "case": "F-2104-AC33-5",
+   "rule": "equivalent",
+   "path": "/after-escape/statusbar[0]/text",
+   "reference": "Opening Remote...",
+   "ours": "Disconnected from SSH: ${SSH_HOST}",
+   "why": "F-2104 AC-33: 7.E10's final state is F-2601's failure dialog after R-79's bound [adaptation], a ceiling, not a delay (decisions ecb4cfc)"
+  },
+  {
+   "case": "F-2104-AC33-5",
+   "rule": "equivalent",
+   "path": "/after-escape/statusbar[0]/aria",
+   "reference": "Opening Remote...",
+   "ours": "alert  Disconnected from SSH: ${SSH_HOST}",
+   "why": "F-2104 AC-33: 7.E10's final state is F-2601's failure dialog after R-79's bound [adaptation], a ceiling, not a delay (decisions ecb4cfc)"
+  },
+  {
+   "case": "F-2104-AC33-5",
+   "rule": "equivalent",
+   "path": "/after-escape/title",
+   "reference": "[] - ssh-remote+${SSH_HOST}",
+   "ours": "[] - SSH: ${SSH_HOST}",
+   "why": "F-2104 AC-33: 7.E10's final state is F-2601's failure dialog after R-79's bound [adaptation], a ceiling, not a delay (decisions ecb4cfc)"
+  },
+  {
+   "case": "F-2104-AC33-5",
+   "rule": "equivalent",
+   "path": "/after-escape/dialogs",
+   "reference": [],
+   "ours": [
+    {
+     "icon": "codicon-dialog-error",
+     "message": null,
+     "detail": "Could not establish connection to \"${SSH_HOST}\".",
+     "body": [],
+     "links": [],
+     "checkbox": null,
+     "inputs": [],
+     "buttons": [
+      "Retry",
+      "More Actions...",
+      "Close Remote"
+     ],
+     "primary": "Close Remote"
+    }
+   ],
+   "why": "F-2104 AC-33: 7.E10's final state is F-2601's failure dialog after R-79's bound [adaptation], a ceiling, not a delay (decisions ecb4cfc)"
+  },
+  {
+   "case": "F-2104-AC33-5",
+   "rule": "equivalent",
+   "path": "/after-escape/notifications",
+   "reference": [
+    {
+     "severity": "info",
+     "text": "Setting up SSH Host ${SSH_HOST}: (details) Setting up SSH tunnel",
+     "links": [
+      {
+       "text": "details",
+       "href": "command:opensshremotes.showDetails"
+      }
+     ],
+     "source": null,
+     "buttons": [],
+     "primary": null,
+     "toolbar": [
+      "More Actions...",
+      "Expand Notification"
+     ],
+     "progress": "infinite"
+    }
+   ],
+   "ours": [],
+   "why": "F-2104 AC-33: 7.E10's final state is F-2601's failure dialog after R-79's bound [adaptation], a ceiling, not a delay (decisions ecb4cfc)"
+  },
+  {
+   "case": "F-2104-AC32-1",
+   "rule": "reference-only",
+   "why": "the case binds the SOCKS listener by position among five 127.0.0.1 listeners; F-2104 AC-32 doesn't require the fifth, an editor-held port of the reference; our row c79-kill-local-forward proves AC-32's clauses. athena on #3785 (2026-12-03 15:02Z, on proteus-b's data)"
+  },
+  {
+   "case": "F-2304-AC1-2",
+   "rule": "equivalent",
+   "path": "/after-yes/notifications",
+   "reference": [],
+   "ours": [
+    {
+     "severity": "info",
+     "text": "Setting up SSH Host ${SSH_HOST}: Downloading VS Code Server",
+     "links": [],
+     "source": null,
+     "buttons": [],
+     "primary": null,
+     "toolbar": [
+      "More Actions...",
+      "Expand Notification"
+     ],
+     "progress": "infinite"
+    }
+   ],
+   "why": "the install mode: on the runner ours takes the direct install (F-2103 BR-13, decideCliMode noCliSource), whose whole server download runs inside F-2304's progress (5.0 step 4, BR-3), read 0.9 s after Enter with no wait; in the exec mode the progress ends after the small CLI step. AC-1's own clause, the first notification, is unaffected. athena on #3785 (issuecomment-7383623206)"
+  },
+  {
+   "case": "F-2304-AC17-1",
+   "rule": "reference-only",
+   "why": "the case observes the exec mode's CLI download on the host; on the runner ours takes the direct install (F-2103 BR-13, decideCliMode noCliSource), so its files and processes differ; F-2304 AC-17's clause is proven by our own row (#3843). athena on #3785 (issuecomment-7383623206)"
+  },
+  {
+   "case": "F-2304-AC12-1",
+   "rule": "reference-only",
+   "why": "after 'details' the case answers the host-key question in the install terminal; with `remote.SSH.showLoginTerminal` false ours asks in F-2305's fingerprint pick (BR-2, AC-43), and whether that pick stays open after 'details' moves the focus is not asserted (F-2304 AC-12: 'not asserted here (Q2, F-2305 Q3)'); our rows c2654-terminal and c2654-pick prove AC-12's asserted clauses"
+  }
+ ],
+ "HOST_KEY_PROMPT": {
+  "box": {
+   "placeholder": " The authenticity of host '${SSH_TARGET_ADDR} (${SSH_TARGET_ADDR})' can't be established.\nED25519 key fingerprint is: ${SSH_TARGET_FINGERPRINT}\nThis key is not known by any other names.\nAre you sure you want to continue connecting (yes/no/[fingerprint])? ",
+   "message": "Press 'Enter' to confirm your input or 'Escape' to cancel"
+  },
+  "pick": {
+   "title": "\"${SSH_HOST}\" has fingerprint \"${SSH_TARGET_FINGERPRINT}\".",
+   "placeholder": "Are you sure you want to continue?"
+  },
+  "yes": "Continue",
+  "escape": "Cancel",
+  "why": "F-2305 §6.1 [adaptation]: the reimplementation shows the same fingerprint pick for the OpenSSH 10 wording '<TYPE> key fingerprint is: <FP>' where the reference shows its masked box; a typed yes is Continue and Escape is Cancel, for the same host and fingerprint. athena on #3785 (issuecomment-7380350988; 2026-12-03 13:50Z, on issuecomment-7380452913)"
+ }
+}

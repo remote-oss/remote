@@ -5,12 +5,16 @@
  * The main ruleset requires only `ci-gate`, which passes when every job it needs passed or was skipped. A job the gate
  * doesn't need could fail and still leave the gate green, so a job added later must join the gate's `needs`.
  *
+ * A draft pull request skips every job, so the gate holds a step that fails a draft: its `if` is exactly the draft
+ * condition and its `run` ends in `exit 1`. Without it a draft's gate is green on jobs that never ran (#3840).
+ *
  * A job whose `runs-on` reads a pool variable holds, in that expression, the same-repository guard (a fork's pull
  * request takes GitHub's runner), asks for X64 and ephemeral (a fresh machine per job), and reads no secret (athena on
  * #2219).
  *
  * The VSCodium job and its plan run on every merge to main whatever the repository's variables say: their `if:` reads
- * none, so no variable can turn off the post-merge run, the proof of what a pull request's narrowed parts left out.
+ * none, so no variable can turn off the post-merge run, the proof of what a pull request's narrowed parts left out. Only
+ * the data of a release train's own gate run can leave its parts out (tools/main-push-skip.ts).
  *
  * The launch jobs give a dispatch concurrency groups of its own run (`github.run_id`): a group that names only the part
  * lets one dispatch replace another's pending part.
@@ -29,6 +33,9 @@ const POOL_VARIABLES = ['vars.CI_POOL_RUNS_ON', 'vars.CI_CHECKS_RUNS_ON'];
 /** The guard a pool `runs-on` holds, so that a fork's pull request takes GitHub's runner. */
 export const SAME_REPOSITORY_GUARD =
   "(github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)";
+/** The condition of the gate's step that fails a draft pull request, whose jobs are all skipped. */
+export const DRAFT_PULL_REQUEST =
+  "github.event_name == 'pull_request' && github.event.pull_request.draft";
 /** The labels a pool `runs-on` asks for besides the pool's own. */
 const POOL_LABELS = '"X64","ephemeral"';
 
@@ -59,6 +66,24 @@ export function ciGateProblems(text: string): string[] {
     }
   }
   return problems;
+}
+
+/** What is wrong with the workflow text's gate on a draft: no step whose `if` is the draft condition and whose `run` ends in `exit 1`. */
+export function draftGateProblems(text: string): string[] {
+  const workflow = parseYaml(text) as {
+    jobs?: Record<string, {steps?: Array<{if?: unknown; run?: unknown}>}>;
+  };
+  const fails = (workflow.jobs?.[GATE]?.steps ?? []).some(
+    step =>
+      step.if === DRAFT_PULL_REQUEST &&
+      typeof step.run === 'string' &&
+      step.run.trimEnd().endsWith('exit 1'),
+  );
+  return fails
+    ? []
+    : [
+        `${WORKFLOW}: ${GATE} has no step that fails a draft pull request (if: ${DRAFT_PULL_REQUEST}, a run ending in exit 1), so a draft's skipped jobs leave the gate green`,
+      ];
 }
 
 /** The jobs of the post-merge run, whose conditions read no repository variable. */
@@ -178,6 +203,7 @@ if (isMainModule(import.meta.url)) {
   );
   const problems = [
     ...ciGateProblems(workflowText),
+    ...draftGateProblems(workflowText),
     ...postMergeProblems(workflowText),
     ...dispatchGroupProblems(workflowText),
     ...readdirSync(path.join(REPOSITORY_ROOT, WORKFLOWS))
