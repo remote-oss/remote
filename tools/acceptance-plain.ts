@@ -12,9 +12,11 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
+  lstatSync,
   readFileSync,
   renameSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
@@ -882,6 +884,26 @@ function ownWindowOf(launch: Launch): string {
 const RELAUNCH_ACTIVATION_MILLISECONDS = 120_000;
 
 /**
+ * On macOS, gives a launch that has a home of its own the real home's `Library`: the editor keeps its keychain and its
+ * caches there, and with no `Library` under the launch's home its first window's commands never finish.
+ * Other platforms and a launch with no home of its own are left as they are; a link that is there stays.
+ */
+export function linkEditorLibrary(
+  platform: NodeJS.Platform,
+  launchHome: string | undefined,
+  realHome: string,
+): void {
+  if (platform !== 'darwin' || launchHome === undefined) {
+    return;
+  }
+  mkdirSync(launchHome, {recursive: true});
+  const link = path.join(launchHome, 'Library');
+  if (lstatSync(link, {throwIfNoEntry: false}) === undefined) {
+    symlinkSync(path.join(realHome, 'Library'), link);
+  }
+}
+
+/**
  * Runs a launch with no runner: starts the editor, runs the Node tests against it, and stops the editor whatever the
  * tests' outcome. The launch has a script, record and log of its own.
  */
@@ -900,6 +922,11 @@ export async function runPlainLaunch(
     ),
     session.runFolder,
     session.environment.PATH ?? '',
+  );
+  linkEditorLibrary(
+    process.platform,
+    launchEnvironment.HOME,
+    session.environment.HOME ?? '',
   );
   const logs = editorLogsEnvironment(
     stateFolderOf(session.runFolder, launch.label),

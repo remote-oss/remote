@@ -2,9 +2,11 @@ import {deepStrictEqual, doesNotThrow, strictEqual, throws} from 'node:assert';
 import {spawnSync} from 'node:child_process';
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -19,6 +21,7 @@ import {
   extensionsFolderOf,
   homeArgvFileOf,
   launchFiles,
+  linkEditorLibrary,
   languagePackVsixOf,
   packageLanguagePack,
   packageWindowAgent,
@@ -105,6 +108,31 @@ describe('the editor arguments on macOS (card #4002)', () => {
         [],
       ],
     );
+  });
+});
+
+describe('the home of a launch on macOS (card #4280)', () => {
+  it('#4280: a launch with a home of its own gets the real home’s Library as a link on macOS, kept when it is there; another platform or a launch with no home of its own gets nothing', () => {
+    const workspace = new TemporaryWorkspace('library-link');
+    try {
+      const real = path.join(workspace.root, 'real');
+      const own = path.join(workspace.root, 'own');
+      const other = path.join(workspace.root, 'other');
+      linkEditorLibrary('linux', other, real);
+      linkEditorLibrary('darwin', undefined, real);
+      linkEditorLibrary('darwin', own, real);
+      linkEditorLibrary('darwin', own, path.join(workspace.root, 'second'));
+      deepStrictEqual(
+        [
+          existsSync(other),
+          lstatSync(path.join(own, 'Library')).isSymbolicLink(),
+          readlinkSync(path.join(own, 'Library')),
+        ],
+        [false, true, path.join(real, 'Library')],
+      );
+    } finally {
+      workspace.remove();
+    }
   });
 });
 
