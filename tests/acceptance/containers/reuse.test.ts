@@ -620,7 +620,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
     }
   });
 
-  it('F-0419 AC-9 (v9): with cacheVolume turned off, a reload keeps the mounted container, and a rebuild makes a new one without the vscode volume', async () => {
+  async function cacheToggleOnce(): Promise<void> {
     const folder = devContainerFolder('cache-toggle');
     await setUserSetting('dev.containers.cacheVolume', true);
     try {
@@ -665,6 +665,12 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
     } finally {
       await setUserSetting('dev.containers.cacheVolume', undefined);
       await removeContainers(folder);
+    }
+  }
+
+  it('F-0419 AC-9 (v9): with cacheVolume turned off, a reload keeps the mounted container, and a rebuild makes a new one without the vscode volume', async () => {
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      await cacheToggleOnce();
     }
   });
 
