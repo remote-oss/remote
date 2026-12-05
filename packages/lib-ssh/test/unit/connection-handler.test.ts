@@ -1129,6 +1129,24 @@ describe('connection handler (contracts §4 S9)', () => {
       );
     });
 
+    it('F-2102 AC-9: tells a window the open questions each time it asks to connect', async () => {
+      await askQuestion();
+      const replies = [
+        await send(2, {type: 'connect'}),
+        await send(2, {type: 'connect'}),
+      ];
+      deepStrictEqual(
+        [notices.map(notice => (notice as {type: string}).type), replies],
+        [
+          ['prompt', 'prompt'],
+          [
+            {type: 'refused', reason: 'alreadyConnecting'},
+            {type: 'refused', reason: 'alreadyConnecting'},
+          ],
+        ],
+      );
+    });
+
     it('F-2102 AC-27: a refuse from the waiting window closes nothing, and the owner still answers', async () => {
       const asked = await askQuestion();
       const refused = await send(2, {type: 'refuse', promptId: 1});

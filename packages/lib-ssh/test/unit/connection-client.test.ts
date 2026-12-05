@@ -490,13 +490,129 @@ describe('the window side of the shared connection (S9)', () => {
     await drive();
     deepStrictEqual(
       [
-        heard.map(notice => notice.type).filter(type => type !== 'sshLines'),
+        questionTypes(heard),
         answered,
         (await waiting).kind,
         (await first.outcome).kind,
       ],
       [
         ['prompt', 'waitingForOtherWindow', 'promptClosed'],
+        true,
+        'connected',
+        'connected',
+      ],
+    );
+  });
+
+  /** The kinds of `heard`, without the lines of ssh that a window also hears. */
+  function questionTypes(heard: ConnectionNotice[]): string[] {
+    return heard.map(notice => notice.type).filter(type => type !== 'sshLines');
+  }
+
+  it('F-2102 AC-9, AC-10: two windows that join while a question is open are each shown it as they ask, and the answer of one connects all three', async () => {
+    const first = await connectFirst();
+    await askAtEndpoint('password: ');
+    const second = await acquired();
+    const third = await acquired();
+    const heardBySecond = notices(second);
+    const heardByThird = notices(third);
+    const secondWaits = second.connect(new AbortController().signal);
+    const thirdWaits = third.connect(new AbortController().signal);
+    await drive();
+    clock.advance(3 * LIMITS.loginMilliseconds);
+    const answered = await third.answer(1, 'secret');
+    authenticate(sshRuns.started[0]);
+    await drive();
+    deepStrictEqual(
+      [
+        questionTypes(heardBySecond),
+        questionTypes(heardByThird),
+        answered,
+        (await first.outcome).kind,
+        (await secondWaits).kind,
+        (await thirdWaits).kind,
+        sshRuns.started.length,
+      ],
+      [
+        ['prompt', 'waitingForOtherWindow', 'promptClosed'],
+        ['prompt', 'waitingForOtherWindow', 'promptClosed'],
+        true,
+        'connected',
+        'connected',
+        'connected',
+        1,
+      ],
+    );
+  });
+
+  it('F-2102 AC-9, AC-10: a window that leaves while a question is open and joins again is shown it again as it asks, and its answer connects it and the first window', async () => {
+    const first = await connectFirst();
+    await askAtEndpoint('password: ');
+    const leaving = await acquired();
+    const heardBeforeLeaving = notices(leaving);
+    const cancel = new AbortController();
+    const leftWait = leaving.connect(cancel.signal);
+    await drive();
+    cancel.abort();
+    leaving.release();
+    await drive();
+    const back = await acquired();
+    const heardWhenBack = notices(back);
+    const backWaits = back.connect(new AbortController().signal);
+    await drive();
+    const answered = await back.answer(1, 'secret');
+    authenticate(sshRuns.started[0]);
+    await drive();
+    deepStrictEqual(
+      [
+        questionTypes(heardBeforeLeaving),
+        (await leftWait).kind,
+        questionTypes(heardWhenBack),
+        answered,
+        (await first.outcome).kind,
+        (await backWaits).kind,
+      ],
+      [
+        ['prompt', 'waitingForOtherWindow'],
+        'failed',
+        ['prompt', 'waitingForOtherWindow', 'promptClosed'],
+        true,
+        'connected',
+        'connected',
+      ],
+    );
+  });
+
+  it('F-2102 AC-9: a window that stops waiting and asks to connect again while the question is open shows it once, and its answer connects it', async () => {
+    const first = await connectFirst();
+    await askAtEndpoint('password: ');
+    const joining = await acquired();
+    const heard = notices(joining);
+    const cancel = new AbortController();
+    const firstWait = joining.connect(cancel.signal);
+    await drive();
+    cancel.abort();
+    const secondWait = joining.connect(new AbortController().signal);
+    await drive();
+    const answered = await joining.answer(1, 'secret');
+    authenticate(sshRuns.started[0]);
+    await drive();
+    deepStrictEqual(
+      [
+        questionTypes(heard),
+        (await firstWait).kind,
+        answered,
+        (await first.outcome).kind,
+        (await secondWait).kind,
+      ],
+      [
+        [
+          'prompt',
+          'waitingForOtherWindow',
+          'waitingForOtherWindow',
+          'promptClosed',
+        ],
+        'failed',
         true,
         'connected',
         'connected',
