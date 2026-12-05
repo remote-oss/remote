@@ -1842,6 +1842,7 @@ export function launchesOf(root: string): Launch[] {
       label: 'containers-volume',
       suite: 'containers-volume',
       files: [
+        'bootstrap.test.ts',
         'clone.test.ts',
         'recovery.test.ts',
         'uri-handler.test.ts',
