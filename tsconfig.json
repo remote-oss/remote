@@ -296,6 +296,9 @@
       "path": "tests/acceptance/cli-path"
     },
     {
+      "path": "tests/acceptance/cli-licence"
+    },
+    {
       "path": "tests/acceptance/containers"
     },
     {
