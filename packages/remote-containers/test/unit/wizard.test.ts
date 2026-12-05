@@ -1395,7 +1395,8 @@ describe('the wizard’s Compose path (card containers-145)', () => {
     scene.ports = {
       ...scene.ports,
       slotFolder: slot => `C:\\store\\configs\\${slot}`,
-      location: locationOf(scene),
+      // A home that holds no slot on any drive, so the display path stays whole where the checkout is on C:.
+      location: {...locationOf(scene), home: '/home/a'},
     };
     const result = runWizard(
       {title: 'T', folder: '/home/a/ws'},

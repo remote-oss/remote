@@ -11,10 +11,3 @@ export const KEEPS_MODES = process.platform !== 'win32';
 export function whereModesAreKept<Value>(value: Value): Value | undefined {
   return KEEPS_MODES ? value : undefined;
 }
-
-/** What `read` gives on a disk that keeps modes, and `undefined` on one that does not, where `read` is not called at all. */
-export function readWhereModesAreKept<Value>(
-  read: () => Value,
-): Value | undefined {
-  return KEEPS_MODES ? read() : undefined;
-}

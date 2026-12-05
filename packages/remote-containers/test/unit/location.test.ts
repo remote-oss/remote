@@ -73,7 +73,7 @@ async function asked(
       files: {
         list: folder =>
           Promise.resolve(
-            folder === path.join(FOLDER, '.devcontainer')
+            folder === `${FOLDER}/.devcontainer`
               ? (scene.inside ?? [])
               : (scene.roots?.[folder] ?? []),
           ),

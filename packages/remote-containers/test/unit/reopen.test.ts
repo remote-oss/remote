@@ -328,7 +328,7 @@ describe('Reopen in Container', () => {
       ),
       {
         confirms: [
-          `The workspace could fail to open in a container: Folder '${path.resolve('/w/sibling')}' is not a subfolder of shared root folder '/w/p'.`,
+          `The workspace could fail to open in a container: Folder '${path.resolve('/w/sibling')}' is not a subfolder of shared root folder '${path.join('/w/p')}'.`,
         ],
         opened: ['vscode.openFolder'],
         checked: true,

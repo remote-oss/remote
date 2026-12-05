@@ -23,11 +23,11 @@ describe('the folder list of a saved workspace (F-0404)', () => {
   it('F-0404 7.E6: a file that cannot be read gives S279 with its path and the reason', () => {
     const read: WorkspaceRead = {
       kind: 'unreadable',
-      message: "EACCES: permission denied, open '/w/root/team.code-workspace'",
+      message: `EACCES: permission denied, open '${FILE}'`,
     };
     deepStrictEqual(
       workspaceProblemOf(read, FILE, template => template),
-      "Problems loading workspace file /w/root/team.code-workspace: EACCES: permission denied, open '/w/root/team.code-workspace'",
+      `Problems loading workspace file ${FILE}: EACCES: permission denied, open '${FILE}'`,
     );
   });
 

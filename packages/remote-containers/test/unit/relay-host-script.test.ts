@@ -15,10 +15,6 @@ import {
   relayHostScriptPath,
 } from '../../src/relays/relay-host-script.ts';
 import {RecordingChannel} from 'lib-host/testing/recording-channel';
-import {
-  readWhereModesAreKept,
-  whereModesAreKept,
-} from './disk-modes.fixture.ts';
 
 const TEXT = new TextEncoder();
 
@@ -59,11 +55,8 @@ describe('the relay host in the container (card containers-179)', function () {
   it('once both its sockets listen, mode 0600, it says ready; a connection to one is a stream of frames both ways, and its end closes the stream', async () => {
     const socketPath = path.join(folder, 'agent.sock');
     await until(() => frames.length >= 1);
-    // A Windows disk shows no mode for a socket, and no file for it to stat.
-    const modes = readWhereModesAreKept(() =>
-      ['agent.sock', 'gpg.sock'].map(name =>
-        (statSync(path.join(folder, name)).mode & 0o777).toString(8),
-      ),
+    const modes = ['agent.sock', 'gpg.sock'].map(name =>
+      (statSync(path.join(folder, name)).mode & 0o777).toString(8),
     );
     const client: Socket = connect(socketPath);
     const received: string[] = [];
@@ -85,7 +78,7 @@ describe('the relay host in the container (card containers-179)', function () {
         received,
       },
       {
-        modes: whereModesAreKept(['600', '600']),
+        modes: ['600', '600'],
         frames: ['ready 0', 'open 1 ssh-agent', 'data 1 question', 'close 1'],
         received: ['answer'],
       },
