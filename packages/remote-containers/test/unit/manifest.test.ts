@@ -367,7 +367,6 @@ describe('the manifest', () => {
         'tunnels',
         'workspaceTrust',
         'terminalDimensions',
-        'contribEditSessions',
         'contribViewsRemote',
         'contribRemoteHelp',
       ],
@@ -782,9 +781,8 @@ describe('the manifest', () => {
     deepStrictEqual(MANIFEST.extensionKind, ['ui']);
   });
 
-  it('F-0101.BR-8: the seven proposals are declared, as a set', () => {
+  it('F-0101.AC-14 (the proposals), BR-9, F-0707 BR-8: the six proposals of our route are declared, as a set, and contribEditSessions, which the reference’s seven include, is not', () => {
     deepStrictEqual([...(MANIFEST.enabledApiProposals as string[])].sort(), [
-      'contribEditSessions',
       'contribRemoteHelp',
       'contribViewsRemote',
       'resolvers',
@@ -1120,7 +1118,7 @@ describe('the manifest', () => {
     );
   });
 
-  it('F-0707 BR-3, BR-4, AC-1, AC-8: the two continueEditSession entries are declared with their groups, name and conditions, and no proposal for them is requested beyond the reference’s seven', () => {
+  it('F-0707 BR-3, BR-4, AC-1, AC-8: the two continueEditSession entries are declared with their groups, name and conditions, and contribEditSessions is not among the declared proposals', () => {
     const contributes = MANIFEST.contributes as {
       continueEditSession: Array<Record<string, unknown>>;
     };
@@ -1137,6 +1135,9 @@ describe('the manifest', () => {
       [
         contributes.continueEditSession,
         readJson('package.nls.json')['continueEditSession.qualifiedName'],
+        (MANIFEST.enabledApiProposals as string[]).includes(
+          'contribEditSessions',
+        ),
       ],
       [
         [
@@ -1150,6 +1151,7 @@ describe('the manifest', () => {
           ),
         ],
         'Continue Working in Container Volume',
+        false,
       ],
     );
   });
