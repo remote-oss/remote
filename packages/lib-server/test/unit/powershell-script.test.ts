@@ -1667,7 +1667,9 @@ describe('the PowerShell CLI install, run under pwsh', function () {
     const parameters = cliParameters(host, {
       archivePath: serverArchive(host, 'codium'),
     });
-    runOn(host, single('installCli'), parameters);
+    const installed = factsOf(runOn(host, single('installCli'), parameters), [
+      'cli.path',
+    ]);
     const dataFolder = path.join(host.home, parameters.dataFolderName);
     const blocked = powershellHost();
     const blockedParameters = cliParameters(blocked, {
@@ -1679,12 +1681,14 @@ describe('the PowerShell CLI install, run under pwsh', function () {
     );
     deepStrictEqual(
       [
+        installed,
         existsSync(path.join(dataFolder, 'bin')),
         factsOf(runOn(blocked, single('installCli'), blockedParameters), [
           'server.writeFailedPath',
         ]),
       ],
       [
+        {status: 'Ok', 'cli.path': cliFileOf(host, parameters)},
         false,
         {
           status: 'CreateInstallDirFailed',
