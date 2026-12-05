@@ -284,7 +284,7 @@ describe('the machine settings of a new container (card #3990, F-0506)', functio
           await machineSettingsOf(container),
           await inContainer(
             container,
-            `test -f '${settingsMarker()}' && echo made`,
+            `test -f '${settingsMarker()}' && echo made || echo none`,
           ),
         ],
         [['remote.portsAttributes'], portKeys, written, 'made'],
