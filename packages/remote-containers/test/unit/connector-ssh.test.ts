@@ -79,6 +79,20 @@ describe('the connector nested in an SSH window (card #3245)', () => {
     );
   });
 
+  it('F-1302 R-89: a connect over the SSH host’s engine tells the local shutdown helper nothing, where the same connect on this machine registers its connection, container and project', async () => {
+    const {scene} = sshScene();
+    await scene.connector.connect(nestedInput({}));
+    const local = sceneOf();
+    await local.connector.connect(inputOf(PAYLOAD));
+    deepStrictEqual(
+      [
+        scene.shutdownSent.map(request => request.type),
+        local.shutdownSent.some(request => request.type === 'register'),
+      ],
+      [[], true],
+    );
+  });
+
   it('F-1302 BR-4: a folder that is not on the SSH host fails the connect, whatever this machine has', async () => {
     const {scene, hostFolders} = sshScene();
     hostFolders.exists = false;

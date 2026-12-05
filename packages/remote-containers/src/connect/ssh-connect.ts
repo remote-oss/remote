@@ -93,10 +93,11 @@ export async function sshHostOf(
       detail: caught instanceof Error ? caught.message : String(caught),
     };
   }
-  const remoteUser = hostEnvironment.env.USER ?? hostEnvironment.env.LOGNAME;
-  if (remoteUser === undefined || remoteUser === '') {
+  const named = hostEnvironment.env.USER ?? hostEnvironment.env.LOGNAME;
+  if (named === undefined || named === '') {
     return {kind: 'failed', detail: 'the SSH host names no user'};
   }
+  const remoteUser: string = named;
   const alias =
     outer !== undefined && 'kind' in outer.target
       ? hostAlias(outer.target)
@@ -118,7 +119,7 @@ export async function sshHostOf(
     }
     const placement = await ports.place({
       channel,
-      remoteUser: remoteUser ?? '',
+      remoteUser,
       version: ports.version,
       installRoot: installRootOf(outer, ports.installSetting(), logger),
       client,

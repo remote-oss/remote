@@ -1802,7 +1802,9 @@ export function containerConnectorOf(
     const {settings, dockerPath, configFile, engine, bridge} = tools;
     // A folder that is trusted already counts as connecting from the start; one that is not waits for its answer.
     const trustedAtStart = dependencies.trust.isTrusted();
-    if (trustedAtStart) {
+    // The shutdown helper runs on this machine with this machine's engine: a connect over an SSH host's engine tells it
+    // nothing, since its coordinates would name a local container of the same name.
+    if (trustedAtStart && route === undefined) {
       registerWithShutdown(folder, tools);
     }
     const reading = await readWithinCap(payload, folder, tools);
@@ -1810,8 +1812,11 @@ export function containerConnectorOf(
     if (!(await trustedFolder(folder, cancellation, trustedAtStart))) {
       return trustDeclined();
     }
-    const connectionId = registerWithShutdown(folder, tools);
-    await afterShutdownRegister();
+    const connectionId =
+      route === undefined ? registerWithShutdown(folder, tools) : undefined;
+    if (connectionId !== undefined) {
+      await afterShutdownRegister();
+    }
     const {rebuild, failure} = await takenBeforeCheck(
       input,
       engine,
@@ -1870,11 +1875,13 @@ export function containerConnectorOf(
           : [],
         workspaceMount: read?.configuration.workspaceMount,
         composeIdentified: compose => {
-          void dependencies.shutdown.send({
-            type: 'compose',
-            connectionId,
-            compose,
-          });
+          if (connectionId !== undefined) {
+            void dependencies.shutdown.send({
+              type: 'compose',
+              connectionId,
+              compose,
+            });
+          }
         },
         pausedRetry: takenPausedRetry,
         ...(rebuild === undefined
