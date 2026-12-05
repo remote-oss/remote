@@ -12,6 +12,7 @@ import {
   LONGEST_PENDING_LINE,
   TREE_KILL_SCRIPT,
 } from '../../src/index.ts';
+import {describeHostScriptRuns} from '../../../../tools/host-script-runs.ts';
 
 const runFile = promisify(execFile);
 
@@ -74,15 +75,18 @@ async function treeKill(processId: number): Promise<void> {
   await runFile('sh', ['-c', TREE_KILL_SCRIPT, 'tree-kill', String(processId)]);
 }
 
-describe('the front that joins a script’s standard error to its standard output', () => {
-  it('#3776: joins the script’s standard error to its standard output in order, and keeps the shell’s own standard error open on descriptor 3', async () => {
-    const {stdout, stderr} = await runFile('/bin/sh', [
-      '-c',
-      `${JOINED_ERRORS}echo one; echo two >&2; echo three >&3`,
-    ]);
-    deepStrictEqual([stdout, stderr], ['one\ntwo\n', 'three\n']);
-  });
-});
+describeHostScriptRuns(
+  'the front that joins a script’s standard error to its standard output',
+  () => {
+    it('#3776: joins the script’s standard error to its standard output in order, and keeps the shell’s own standard error open on descriptor 3', async () => {
+      const {stdout, stderr} = await runFile('/bin/sh', [
+        '-c',
+        `${JOINED_ERRORS}echo one; echo two >&2; echo three >&3`,
+      ]);
+      deepStrictEqual([stdout, stderr], ['one\ntwo\n', 'three\n']);
+    });
+  },
+);
 
 describe('the lines of a channel', () => {
   it('tells each line without its end, a CR LF end read as one, across pieces, and the last line with no end', () => {
@@ -126,7 +130,7 @@ describe('the lines of a channel', () => {
   });
 });
 
-describe('the tree-kill script', function () {
+describeHostScriptRuns('the tree-kill script', function () {
   this.timeout(15000);
 
   it('ends a shell and the child it backgrounded, and leaves a process that left the tree', async () => {

@@ -22,6 +22,7 @@ import {
   type ExecServer,
   ExecServerFailure,
 } from '../../src/cli-control/exec-server.ts';
+import {describeHostScriptRuns} from '../../../../tools/host-script-runs.ts';
 
 /** The members of an exec server the channel uses. */
 type ChannelServer = Pick<ExecServer, 'spawn' | 'fs'>;
@@ -172,78 +173,85 @@ function scriptOf(scenario: ContractScenario): string {
   }
 }
 
-describe('host channel over an exec server: the lib-host contract', function () {
-  this.timeout(20000);
-  let folder: string;
-  let localFile: string;
+describeHostScriptRuns(
+  'host channel over an exec server: the lib-host contract',
+  function () {
+    this.timeout(20000);
+    let folder: string;
+    let localFile: string;
 
-  before(async () => {
-    folder = await mkdtemp(path.join(tmpdir(), 'exec-channel-'));
-  });
+    before(async () => {
+      folder = await mkdtemp(path.join(tmpdir(), 'exec-channel-'));
+    });
 
-  after(async () => {
-    await rm(folder, {recursive: true, force: true});
-  });
+    after(async () => {
+      await rm(folder, {recursive: true, force: true});
+    });
 
-  const harness: ChannelHarness = {
-    scriptFailures: ['channelClosed', 'spawnFailed'],
-    copyFailures: ['copyFailed', 'channelClosed'],
-    reachesClientFiles: false,
-    processes: localProcesses,
-    boundedCopy: {
-      kind: 'notApplicable',
-      reason: "the exec server's write stream gives no drain signal",
-    },
-    stage: async (scenario): Promise<StagedChannel> => {
-      localFile = path.join(folder, `input-${String(Math.random())}`);
-      const content =
-        scenario.kind === 'digestsInput' && scenario.input.kind === 'file'
-          ? scenario.input.content
-          : new Uint8Array(
-              scenario.kind === 'copiesLarge' ? LARGE_COPY_LENGTH : 4096,
-            );
-      if (scenario.kind !== 'missingInputFile') {
-        await writeFile(localFile, content);
-      }
-      let server = localExecServer();
-      if (scenario.kind === 'scriptFails') {
-        server = failingSpawns(
-          server,
-          scenario.failure === 'channelClosed' ? closed() : new Error('EMFILE'),
-        );
-      } else if (scenario.kind === 'failsThenSucceeds') {
-        server = failingSpawns(
-          server,
-          scenario.failure === 'channelClosed' ? closed() : new Error('EMFILE'),
-        );
-      } else if (scenario.kind === 'copyFails') {
-        server =
-          scenario.failure === 'channelClosed'
-            ? failingFiles(server, 'mkdirp', closed())
-            : failingFiles(server, 'write', new Error('EACCES'));
-      }
-      return {
-        channel: execServerChannel(server, 'ssh-remote+host', 'linux'),
-        script: {
-          script: scriptOf(scenario),
-          interpreter: 'posixShell',
-          environment: {},
-          input: stagedInputOf(scenario, localFile),
-        },
-        copy: {localFile, remotePath: path.join(folder, 'copied', 'archive')},
-      };
-    },
-  };
+    const harness: ChannelHarness = {
+      scriptFailures: ['channelClosed', 'spawnFailed'],
+      copyFailures: ['copyFailed', 'channelClosed'],
+      reachesClientFiles: false,
+      processes: localProcesses,
+      boundedCopy: {
+        kind: 'notApplicable',
+        reason: "the exec server's write stream gives no drain signal",
+      },
+      stage: async (scenario): Promise<StagedChannel> => {
+        localFile = path.join(folder, `input-${String(Math.random())}`);
+        const content =
+          scenario.kind === 'digestsInput' && scenario.input.kind === 'file'
+            ? scenario.input.content
+            : new Uint8Array(
+                scenario.kind === 'copiesLarge' ? LARGE_COPY_LENGTH : 4096,
+              );
+        if (scenario.kind !== 'missingInputFile') {
+          await writeFile(localFile, content);
+        }
+        let server = localExecServer();
+        if (scenario.kind === 'scriptFails') {
+          server = failingSpawns(
+            server,
+            scenario.failure === 'channelClosed'
+              ? closed()
+              : new Error('EMFILE'),
+          );
+        } else if (scenario.kind === 'failsThenSucceeds') {
+          server = failingSpawns(
+            server,
+            scenario.failure === 'channelClosed'
+              ? closed()
+              : new Error('EMFILE'),
+          );
+        } else if (scenario.kind === 'copyFails') {
+          server =
+            scenario.failure === 'channelClosed'
+              ? failingFiles(server, 'mkdirp', closed())
+              : failingFiles(server, 'write', new Error('EACCES'));
+        }
+        return {
+          channel: execServerChannel(server, 'ssh-remote+host', 'linux'),
+          script: {
+            script: scriptOf(scenario),
+            interpreter: 'posixShell',
+            environment: {},
+            input: stagedInputOf(scenario, localFile),
+          },
+          copy: {localFile, remotePath: path.join(folder, 'copied', 'archive')},
+        };
+      },
+    };
 
-  for (const contractCase of channelContractCases(harness)) {
-    it(
-      contractCase.name,
-      contractCase.pending === true ? undefined : contractCase.check,
-    );
-  }
-});
+    for (const contractCase of channelContractCases(harness)) {
+      it(
+        contractCase.name,
+        contractCase.pending === true ? undefined : contractCase.check,
+      );
+    }
+  },
+);
 
-describe('host channel over an exec server', () => {
+describeHostScriptRuns('host channel over an exec server', () => {
   let folder: string;
 
   beforeEach(async () => {

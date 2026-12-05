@@ -28,6 +28,7 @@ import {
   runScript,
   single,
 } from './fake-host.ts';
+import {describeHostScriptRuns} from '../../../../tools/host-script-runs.ts';
 
 /** The name of the CLI parameters' property, which the card fixes and is shorter than the identifier floor. */
 const CLI_PROPERTY = 'cli';
@@ -149,7 +150,9 @@ describe('the CLI steps of the bootstrap script (card cli-03b, contracts V7a)', 
       const guardAt = text.indexOf('VSCODE_CLI_REQUIRE_TOKEN');
       deepStrictEqual(guardAt >= 0 && guardAt < text.indexOf('nohup '), true);
     });
+  });
 
+  describeHostScriptRuns('startCli', () => {
     it('themis on #430: with an empty environment the CLI is not started and the block says so', () => {
       const parameters = placed(host);
       const block = blockOf(host, single('startCli'), parameters);
@@ -351,7 +354,7 @@ describe('the CLI steps of the bootstrap script (card cli-03b, contracts V7a)', 
     });
   });
 
-  describe('the host connection token (card cli-07)', () => {
+  describeHostScriptRuns('the host connection token (card cli-07)', () => {
     const TOKEN_ENVIRONMENT = {VSCODE_CLI_REQUIRE_TOKEN: 'tok-xyz'};
 
     function tokenFile(): string {
@@ -516,7 +519,7 @@ describe('the CLI steps of the bootstrap script (card cli-03b, contracts V7a)', 
     });
   });
 
-  describe('installCli', () => {
+  describeHostScriptRuns('installCli', () => {
     function installBlock(
       parameters: ScriptParameters,
     ): ReturnType<typeof blockOf> {

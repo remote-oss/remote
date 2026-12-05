@@ -22,6 +22,7 @@ import {
   single,
 } from './fake-host.ts';
 import {shellChannel} from './shell-channel.ts';
+import {describeHostScriptRuns} from '../../../../tools/host-script-runs.ts';
 
 const NEVER_CANCELLED = new AbortController().signal;
 
@@ -35,7 +36,7 @@ function installedOn(host: FakeHost): string[] {
     : [];
 }
 
-describe('the installExtensions step of the script', () => {
+describeHostScriptRuns('the installExtensions step of the script', () => {
   const hostOf = installedHostPerTest();
 
   function parametersWith(extensions: readonly string[]) {
@@ -145,7 +146,7 @@ describe('the installExtensions step of the script', () => {
   });
 });
 
-describe('installExtensions', () => {
+describeHostScriptRuns('installExtensions', () => {
   const hostOf = installedHostPerTest();
 
   /** The outcome and the log lines of an install of `entries` over the real script. */

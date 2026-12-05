@@ -43,6 +43,7 @@ import {
   statusAndFacts,
   statusOf,
 } from './bootstrap-script.fixture.ts';
+import {describeHostScriptRuns} from '../../../../tools/host-script-runs.ts';
 
 /** The names of the downloaders the stand-ins recorded, in call order. */
 function downloadersCalled(host: FakeHost): string[] {
@@ -99,19 +100,6 @@ function stubLink(host: FakeHost, mode: 'real' | 'taken' | 'refused'): void {
 }
 
 describe('the POSIX bootstrap script', () => {
-  let host: FakeHost;
-  const useHost = installHostHooks(made => {
-    host = made;
-  });
-
-  function copiedParameters(removeArchive: boolean): ScriptParameters {
-    const parameters = parametersFor();
-    parameters.archivePath = path.join(host.home, 'copied.tar.gz');
-    copyFileSync(host.archive, parameters.archivePath);
-    parameters.removeArchive = removeArchive;
-    return parameters;
-  }
-
   it('transport contracts 5.0: the parameter block holds the umask', () => {
     const script = scriptFor(single('probe'), 'posixShell', {
       ...parametersFor(),
@@ -127,6 +115,21 @@ describe('the POSIX bootstrap script', () => {
       [true, true],
     );
   });
+});
+
+describeHostScriptRuns('the POSIX bootstrap script', () => {
+  let host: FakeHost;
+  const useHost = installHostHooks(made => {
+    host = made;
+  });
+
+  function copiedParameters(removeArchive: boolean): ScriptParameters {
+    const parameters = parametersFor();
+    parameters.archivePath = path.join(host.home, 'copied.tar.gz');
+    copyFileSync(host.archive, parameters.archivePath);
+    parameters.removeArchive = removeArchive;
+    return parameters;
+  }
 
   describe('probe', () => {
     it('F-2401.BR-2: a Linux x86_64 host is Ok with its platform and architecture', () => {
