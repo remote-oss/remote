@@ -232,16 +232,23 @@ describe('the machine a connect runs on', () => {
 
   it("ruled on #253 Q8: the helper and askpass are the extension's bundles, run by the editor", () => {
     deepStrictEqual(nodeMachineOf(PLACES, FACTS).bundles, {
-      helperScript:
-        '/extensions/remote-oss.remote-ssh/dist/connection-helper.js',
-      askpassProgram: '/extensions/remote-oss.remote-ssh/dist/askpass.js',
+      helperScript: path.join(
+        '/extensions/remote-oss.remote-ssh',
+        'dist',
+        'connection-helper.js',
+      ),
+      askpassProgram: path.join(
+        '/extensions/remote-oss.remote-ssh',
+        'dist',
+        'askpass.js',
+      ),
       runtime: '/editor/code',
     });
   });
 
   it("contracts §9: the registry is in the profile's storage, the endpoints in the user's runtime folder", () => {
     deepStrictEqual(nodeMachineOf(PLACES, FACTS).folders, {
-      registry: '/storage/remote-oss.remote-ssh/registry',
+      registry: path.join('/storage', 'remote-oss.remote-ssh', 'registry'),
       runtime: '/run/user/1000',
       clientTemporary: '/tmp',
     });
