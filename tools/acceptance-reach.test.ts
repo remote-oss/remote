@@ -466,6 +466,19 @@ describe('acceptance-reach: what a change to a package reaches (card tooling-169
     rmSync(root, {recursive: true, force: true});
   });
 
+  it('tooling-169: the graph reads no source of an installed package, a build output or a hidden folder, whatever the separator of the paths', () => {
+    for (const folder of ['node_modules/dep', 'dist', 'dist-more', '.tsc']) {
+      write(`packages/lib-base/${folder}/skipped.ts`, "import 'lib-middle';");
+    }
+    write('packages/lib-base/src/read.ts', "import 'lib-middle';");
+    deepStrictEqual(
+      [...(sourceGraph(root)?.users.get('packages/lib-middle') ?? [])].map(
+        source => source.split(path.sep).join('/'),
+      ),
+      ['packages/lib-base/src/read.ts'],
+    );
+  });
+
   it("tooling-169: a library reaches the launches of the extensions that depend on it, through other libraries; the extension's own change the same", () => {
     deepStrictEqual(reachOf('lib-base', 'lib-middle', 'remote-containers'), [
       CONTAINERS,

@@ -338,27 +338,47 @@ export async function labelsChangedSince(
  * the installed packages, the build outputs and the hidden folders (the type checker's `.tsc`).
  */
 function sourcesUnder(root: string, folder: string): string[] {
-  const absolute = path.join(root, folder);
-  if (!existsSync(absolute)) {
-    return [];
+  const found: string[] = [];
+  function visit(relative: string): void {
+    const absolute = path.join(root, relative);
+    if (!existsSync(absolute)) {
+      return;
+    }
+    for (const entry of readdirSync(absolute, {withFileTypes: true})) {
+      const child = path.join(relative, entry.name);
+      if (entry.isDirectory()) {
+        if (!SKIPPED_FOLDER.test(entry.name)) {
+          visit(child);
+        }
+      } else if (entry.isFile() && SCRIPT_FILE.test(entry.name)) {
+        found.push(child);
+      }
+    }
   }
-  return readdirSync(absolute, {withFileTypes: true, recursive: true})
-    .filter(entry => entry.isFile())
-    .map(entry => path.relative(root, path.join(entry.parentPath, entry.name)))
-    .filter(isScriptSource);
+  visit(folder);
+  return found;
 }
+
+/** The folders no source is read from: the installed packages, the build outputs and the hidden folders. */
+const SKIPPED_FOLDER = /^(node_modules|dist.*|\..+)$/;
+
+/** The files a source file could import. */
+const SCRIPT_FILE = /\.(ts|mts|cts|js|mjs|cjs)$/;
 
 /** Whether a path (relative to the root) is a source a file could import: a script outside installed packages, build outputs and hidden folders. */
 function isScriptSource(file: string): boolean {
   return (
-    /\.(ts|mts|cts|js|mjs|cjs)$/.test(file) &&
-    !/(^|\/)(node_modules|dist[^/]*|\.[^/]+)(\/|$)/.test(path.dirname(file))
+    SCRIPT_FILE.test(file) &&
+    !path
+      .dirname(file)
+      .split(/[\\/]/)
+      .some(segment => SKIPPED_FOLDER.test(segment))
   );
 }
 
 /** A path without its script extension. */
 function stem(file: string): string {
-  return file.replace(/\.(ts|mts|cts|js|mjs|cjs)$/, '');
+  return file.replace(SCRIPT_FILE, '');
 }
 
 /** The modules a source's text names by a string: imports, re-exports, side-effect and dynamic imports, requires. */
