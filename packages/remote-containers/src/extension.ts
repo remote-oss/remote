@@ -2180,10 +2180,17 @@ export async function activate(
           return {kind: 'refused', reason: host.detail};
         }
         const environment = sshHosts.engineSettings();
-        const remoteUri = (file: string): vscode.Uri =>
-          vscode.Uri.from({scheme: 'vscode-remote', authority, path: file});
-        const readRemote = (file: string): PromiseLike<Uint8Array> =>
-          vscode.workspace.fs.readFile(remoteUri(file));
+        const remoteAuthority: string = authority;
+        function remoteUri(file: string): vscode.Uri {
+          return vscode.Uri.from({
+            scheme: 'vscode-remote',
+            authority: remoteAuthority,
+            path: file,
+          });
+        }
+        function readRemote(file: string): PromiseLike<Uint8Array> {
+          return vscode.workspace.fs.readFile(remoteUri(file));
+        }
         return {
           kind: 'routed',
           outer,

@@ -1291,29 +1291,37 @@ describe('Reopen in Container in an SSH window', () => {
   });
 
   it('F-1302 AC-6: a window whose folder is not the one folder of the host, or that shows a workspace, does nothing after the route', async () => {
-    const two = sshWindow();
-    two.folders = [
-      ...two.folders,
+    const twoFolders = sshWindow();
+    twoFolders.folders = [
+      ...twoFolders.folders,
       {scheme: 'vscode-remote', fsPath: '/q', path: '/q'},
     ];
-    const local = sshWindow();
-    local.folders = [{scheme: 'file', fsPath: '/w/p', path: '/w/p'}];
-    await reopened(two);
-    await reopened(local);
+    const plainFile = sshWindow();
+    plainFile.folders = [{scheme: 'file', fsPath: '/w/p', path: '/w/p'}];
+    await reopened(twoFolders);
+    await reopened(plainFile);
     deepStrictEqual(
-      [two.calls, local.calls, two.commands, local.commands],
+      [
+        twoFolders.calls,
+        plainFile.calls,
+        twoFolders.commands,
+        plainFile.commands,
+      ],
       [['hostRoute'], ['hostRoute'], [], []],
     );
   });
 
   it('F-1302 AC-6: a WSL window is not offered the command, so the route is not asked for; nor is a local window routed', async () => {
-    const wsl = sshWindow();
-    wsl.remoteName = 'wsl';
-    const local = setup();
-    await reopened(wsl);
-    await reopened(local);
+    const wslWindow = sshWindow();
+    wslWindow.remoteName = 'wsl';
+    const plainFile = setup();
+    await reopened(wslWindow);
+    await reopened(plainFile);
     deepStrictEqual(
-      [wsl.calls.includes('hostRoute'), local.calls.includes('hostRoute')],
+      [
+        wslWindow.calls.includes('hostRoute'),
+        plainFile.calls.includes('hostRoute'),
+      ],
       [false, false],
     );
   });
