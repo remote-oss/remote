@@ -40,8 +40,9 @@ import {
   statusAndFacts,
   statusOf,
 } from './bootstrap-script.fixture.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 
-describe('the POSIX bootstrap script', () => {
+describeHostScriptRuns('the POSIX bootstrap script', () => {
   let host: FakeHost;
   const useHost = installHostHooks(made => {
     host = made;
@@ -1138,7 +1139,7 @@ describe('the POSIX bootstrap script', () => {
   });
 });
 
-describe('the descriptor lock, run for real (card #2855)', () => {
+describeHostScriptRuns('the descriptor lock, run for real (card #2855)', () => {
   /** The `lock_descriptor` function of the script, run by `sh` on `body` with descriptor 9 open on a lock file. */
   function lockDescriptorOutput(body: string): string {
     const folder = mkdtempSync(path.join(tmpdir(), 'lock-'));
@@ -1200,22 +1201,30 @@ describe('what a lock-holding script leaves running (F-2408 BR-4, card #2855)', 
       [true, true],
     );
   });
-
-  it('F-2408 BR-4: in a real sh, a child left running by a script that holds descriptor 9 leaves the lock free once the shell exits when it closed the descriptor, and held when it did not', function () {
-    if (spawnSync('sh', ['-c', 'command -v flock']).status !== 0) {
-      this.skip();
-    }
-    const folder = mkdtempSync(path.join(tmpdir(), 'lock-'));
-    function outcome(closing: string): string {
-      const file = path.join(folder, `held${closing === '' ? 'open' : 'shut'}`);
-      const script = `exec 9>>'${file}'; flock -n 9; sleep 3 ${closing} </dev/null >/dev/null 2>&1 &`;
-      spawnSync('/bin/sh', ['-c', script]);
-      const probe = spawnSync('sh', [
-        '-c',
-        `exec 7>>'${file}'; flock -n 7 && echo free || echo busy`,
-      ]);
-      return probe.stdout.toString().trim();
-    }
-    deepStrictEqual([outcome('9>&-'), outcome('')], ['free', 'busy']);
-  });
 });
+
+describeHostScriptRuns(
+  'what a lock-holding script leaves running (F-2408 BR-4, card #2855)',
+  () => {
+    it('F-2408 BR-4: in a real sh, a child left running by a script that holds descriptor 9 leaves the lock free once the shell exits when it closed the descriptor, and held when it did not', function () {
+      if (spawnSync('sh', ['-c', 'command -v flock']).status !== 0) {
+        this.skip();
+      }
+      const folder = mkdtempSync(path.join(tmpdir(), 'lock-'));
+      function outcome(closing: string): string {
+        const file = path.join(
+          folder,
+          `held${closing === '' ? 'open' : 'shut'}`,
+        );
+        const script = `exec 9>>'${file}'; flock -n 9; sleep 3 ${closing} </dev/null >/dev/null 2>&1 &`;
+        spawnSync('/bin/sh', ['-c', script]);
+        const probe = spawnSync('sh', [
+          '-c',
+          `exec 7>>'${file}'; flock -n 7 && echo free || echo busy`,
+        ]);
+        return probe.stdout.toString().trim();
+      }
+      deepStrictEqual([outcome('9>&-'), outcome('')], ['free', 'busy']);
+    });
+  },
+);

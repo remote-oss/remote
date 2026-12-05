@@ -136,8 +136,14 @@ function overrideSource(
     : {textFor: () => override.value, allowedNames: policy.placeholders};
 }
 
-function expandSource(source: Source, values: PlaceholderValues): Expansion {
-  return expand(source.textFor(values), values, source.allowedNames);
+function expandSource(
+  source: Source,
+  values: PlaceholderValues,
+  refusesEmptyValues: boolean,
+): Expansion {
+  return expand(source.textFor(values), values, source.allowedNames, {
+    noValue: refusesEmptyValues,
+  });
 }
 
 /**
@@ -163,7 +169,7 @@ export function resolveServerArchive(
   };
   if (override !== undefined && policy.layers.includes(override.layer)) {
     const source = overrideSource(override, policy);
-    const expansion = expandSource(source, values);
+    const expansion = expandSource(source, values, policy.refusesEmptyValues);
     return expansion.kind === 'url'
       ? resolvedAt(
           profile,
@@ -196,7 +202,7 @@ export function resolveServerArchive(
       textFor: () => template,
       allowedNames: policy.placeholders,
     };
-    const expansion = expandSource(source, values);
+    const expansion = expandSource(source, values, policy.refusesEmptyValues);
     if (expansion.kind === 'url') {
       return resolvedAt(
         profile,
