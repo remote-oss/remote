@@ -5,10 +5,11 @@ import type {
   EngineSpawn,
 } from '../../src/engine/engine-host.ts';
 
-/** How a scripted shell behaves: it answers each probe, never answers, or ends at once with a status and a message. */
+/** How a scripted shell behaves: it answers each probe, answers each after a delay, never answers, or ends at once with a status and a message. */
 export type ShellScript =
   | {kind: 'answers'}
   | {kind: 'silent'}
+  | {kind: 'late'; milliseconds: number}
   | {kind: 'ends'; status: number | undefined; stderr: string}
   | {kind: 'refused'; detail: string};
 
@@ -44,10 +45,14 @@ export function scriptedHost(script: ShellScript): {
       stdin.on('data', () => {
         if (script.kind === 'answers') {
           stdout.write('ok\n\n');
+        } else if (script.kind === 'late') {
+          setTimeout(() => {
+            stdout.write('ok\n\n');
+          }, script.milliseconds);
         }
       });
       stdin.on('end', () => {
-        if (script.kind === 'answers') {
+        if (script.kind === 'answers' || script.kind === 'late') {
           finish(0);
         }
       });

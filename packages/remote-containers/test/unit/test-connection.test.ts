@@ -15,7 +15,7 @@ function steppingClock(): () => number {
 function commandOver(
   container: ShellScript,
   host: ShellScript,
-  options: {user?: string; held?: boolean; boundMilliseconds?: number} = {},
+  options: {user?: string; held?: boolean} = {},
 ): {
   execute: () => Promise<void>;
   lines: string[];
@@ -39,9 +39,6 @@ function commandOver(
       lines.push(line);
     },
     now: steppingClock(),
-    ...(options.boundMilliseconds === undefined
-      ? {}
-      : {boundMilliseconds: options.boundMilliseconds}),
   });
   return {
     execute,
@@ -174,15 +171,24 @@ describe('Test Connection (F-1202)', () => {
     );
   });
 
-  it('F-1202 BR-6, ruling-2042-test-connection-bound: a round trip that is held and never answered ends the command at the bound, saying so', async () => {
-    const {execute} = commandOver(
-      {kind: 'silent'},
+  it('F-1202 BR-6: a round trip that is held back is waited for, with no bound of the command’s own, and completes when the reply comes', async () => {
+    const {execute, lines} = commandOver(
+      {kind: 'late', milliseconds: 120},
       {kind: 'answers'},
-      {boundMilliseconds: 30},
     );
-    await rejects(
-      execute,
-      new Error('the round trip did not answer within 30 ms'),
+    const running = execute();
+    const early = await Promise.race([
+      running.then(() => 'done'),
+      new Promise<string>(resolve => {
+        setTimeout(() => {
+          resolve('waiting');
+        }, 60);
+      }),
+    ]);
+    await running;
+    deepStrictEqual(
+      [early, lines.filter(line => line.startsWith('Roundtrip')).length],
+      ['waiting', 6],
     );
   });
 

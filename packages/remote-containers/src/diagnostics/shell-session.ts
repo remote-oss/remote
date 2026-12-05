@@ -14,15 +14,11 @@ export const PROBE_COMMAND = `echo ${PROBE_WORD}; echo`;
 /** What a reply to the probe ends with. */
 const REPLY_END = `${PROBE_WORD}\n\n`;
 
-/** How long a round trip waits for its reply, in milliseconds. */
-export const ROUND_TRIP_BOUND_MILLISECONDS = 5 * 60 * 1000;
-
 /** How long a closing shell is given to end before it is killed, in milliseconds. */
 export const CLOSE_MILLISECONDS = 5000;
 
-/** How long a shell's round trip and its closing are waited for, in milliseconds. */
+/** How long a closing shell is waited for, in milliseconds. */
 export interface ShellBounds {
-  roundTripMilliseconds?: number;
   closeMilliseconds?: number;
 }
 
@@ -43,7 +39,7 @@ function terminatedAs(status: number | undefined, stderr: string): Error {
 
 /**
  * Starts `argv` on `host` and keeps it open: rejects with the start's failure in the editor's words when the program
- * can't start. A round trip waits `bounds.roundTripMilliseconds` for its reply, and a close `bounds.closeMilliseconds` before it kills the shell.
+ * can't start. A round trip waits for its reply as long as it takes; a close waits `bounds.closeMilliseconds` before it kills the shell.
  */
 export async function openShell(
   host: EngineHost,
@@ -51,8 +47,6 @@ export async function openShell(
   cancellation: AbortSignal,
   bounds: ShellBounds = {},
 ): Promise<ShellSession> {
-  const roundTripBound =
-    bounds.roundTripMilliseconds ?? ROUND_TRIP_BOUND_MILLISECONDS;
   const closeBound = bounds.closeMilliseconds ?? CLOSE_MILLISECONDS;
   const spawned = await host.spawn(argv, {cancellation});
   if (spawned.kind === 'failed') {
@@ -82,21 +76,11 @@ export async function openShell(
   function roundTrip(): Promise<string> {
     stdout = '';
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        waiting.delete(check);
-        reject(
-          new Error(
-            `the round trip did not answer within ${String(roundTripBound)} ms`,
-          ),
-        );
-      }, roundTripBound);
       function check(): void {
         if (stdout.endsWith(REPLY_END)) {
-          clearTimeout(timer);
           waiting.delete(check);
           resolve(stdout);
         } else if (ended !== undefined) {
-          clearTimeout(timer);
           waiting.delete(check);
           reject(terminatedAs(ended.status, stderr));
         }

@@ -9,7 +9,6 @@ import {
   openShell,
   PROBE_COMMAND,
   PROBE_WORD,
-  ROUND_TRIP_BOUND_MILLISECONDS,
   type ShellSession,
 } from './shell-session.ts';
 
@@ -35,8 +34,6 @@ export interface TestConnectionPorts {
   info(line: string): void;
   /** The clock, in milliseconds. */
   now(): number;
-  /** How long a round trip is waited for, in milliseconds. */
-  boundMilliseconds?: number;
 }
 
 /** The two phases: the words of the lines each logs. */
@@ -89,7 +86,6 @@ async function closed(
 export function testConnectionOf(
   ports: TestConnectionPorts,
 ): () => Promise<void> {
-  const bound = ports.boundMilliseconds ?? ROUND_TRIP_BOUND_MILLISECONDS;
   return async () => {
     const connection = ports.held();
     if (connection === undefined) {
@@ -116,7 +112,6 @@ export function testConnectionOf(
         'sh',
       ],
       cancellation,
-      {roundTripMilliseconds: bound},
     );
     let containerClosing: Promise<void> | undefined;
     try {
@@ -131,9 +126,7 @@ export function testConnectionOf(
     }
     const hostBegan = ports.now();
     ports.info(`Start: ${onHost.session}: ${onHost.program}`);
-    const host = await openShell(connection.shell, [], cancellation, {
-      roundTripMilliseconds: bound,
-    });
+    const host = await openShell(connection.shell, [], cancellation);
     try {
       await roundTrips(host, onHost, ports);
     } finally {
