@@ -317,6 +317,8 @@ function volumeDependenciesOf(
 ): VolumeConnectDependencies {
   return {
     fileUriText: posixPath => `file://${posixPath}`,
+    configurationRoots: () => [],
+    readHostFile: () => Promise.resolve(undefined),
     bootstrapSettings: () => ({
       image: '',
       pull: false,

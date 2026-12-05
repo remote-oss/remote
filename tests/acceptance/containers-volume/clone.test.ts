@@ -1,5 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
+import {mkdirSync, rmSync, writeFileSync} from 'node:fs';
+import path from 'node:path';
 import {promisify} from 'node:util';
 import {
   closeWindow,
@@ -8,10 +10,11 @@ import {
   inWindow,
   openEmptyWindows,
   startInWindow,
+  variable,
   waitFor,
   windowState,
 } from '../windows/harness.ts';
-import {openMemoryWindow} from '../windows/folder-windows.ts';
+import {openMemoryWindow, setUserSetting} from '../windows/folder-windows.ts';
 import {
   ALPINE_OPTION,
   takeFeatureScreen,
@@ -140,6 +143,22 @@ async function inspectedOf(
     containerId,
   ]);
   return stdout.trim();
+}
+
+/** The configuration of the repository under a root of the user's: an image that starts without a build. */
+const ROOT_CONFIGURATION =
+  '{"image": "mcr.microsoft.com/devcontainers/javascript-node:5-26-trixie"}\n';
+
+/** A root of the user's repository configurations holding `folders`, each with a configuration, made afresh. */
+function repositoryRoot(name: string, folders: readonly string[]): string {
+  const root = path.join(variable('HARNESS_RUN_FOLDER'), name);
+  rmSync(root, {recursive: true, force: true});
+  for (const folder of folders) {
+    const file = path.join(root, folder, '.devcontainer', 'devcontainer.json');
+    mkdirSync(path.dirname(file), {recursive: true});
+    writeFileSync(file, ROOT_CONFIGURATION);
+  }
+  return root;
 }
 
 describe('Clone Repository in Container Volume (card containers-151)', function () {
@@ -473,5 +492,101 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
       {readme: true, configuration: true, remoteName: 'dev-container'},
     );
     await closeWindow(BARE_FOLDER);
+  });
+
+  it('F-0102 AC-12 (c4245-mirrored): with either key of the repository configuration paths naming a root that holds the clone’s <host>/<owner>/<repo> folder, a clone with no configuration shows no picker and connects to a container built from that file', async () => {
+    const root = repositoryRoot('c4245-mirrored', [
+      'github.com/octocat/Hello-World',
+    ]);
+    const file = path.join(
+      root,
+      'github.com',
+      'octocat',
+      'Hello-World',
+      '.devcontainer',
+      'devcontainer.json',
+    );
+    const built: unknown[] = [];
+    for (const key of [
+      'dev.containers.repositoryConfigurationPaths',
+      'remote.containers.repositoryConfigurationPaths',
+    ]) {
+      await removeClone(BARE);
+      await setUserSetting(key, [root]);
+      try {
+        await startClone(BARE);
+        await connectedToContainer(BARE_FOLDER, 900_000);
+        const volume = String((await clonedVolumes(BARE))[0]?.split(' ')[0]);
+        const devContainers = await containersWith(
+          `vsch.local.repository.volume=${volume}`,
+        );
+        built.push({
+          devContainers: devContainers.length,
+          configFile: await labelOfContainer(
+            String(devContainers[0]),
+            'devcontainer.config_file',
+          ),
+          workspace: await inspectedOf(
+            String(devContainers[0]),
+            '{{range .Mounts}}{{if eq .Destination "/workspaces"}}{{.Type}}{{end}}{{end}}',
+          ),
+          remoteName: (await windowState(BARE_FOLDER)).remoteName,
+        });
+        await closeWindow(BARE_FOLDER);
+      } finally {
+        await setUserSetting(key, undefined);
+        await removeClone(BARE);
+      }
+    }
+    const expected = {
+      devContainers: 1,
+      configFile: `file://${file}`,
+      workspace: 'volume',
+      remoteName: 'dev-container',
+    };
+    deepStrictEqual(built, [expected, expected]);
+  });
+
+  it('F-0102 AC-12 (c4245-other-shapes): a root that holds the repository only as <host>/<repo>, a bare name, <host>/<owner>/<repo>.git or unknown-owner/<repo> leaves the template picker, and no container is built from a file under it', async () => {
+    const root = repositoryRoot('c4245-shapes', [
+      'github.com/Hello-World',
+      'Hello-World',
+      'github.com/octocat/Hello-World.git',
+      'unknown-owner/Hello-World',
+    ]);
+    await removeClone(BARE);
+    await setUserSetting('dev.containers.repositoryConfigurationPaths', [root]);
+    const known = openEmptyWindows();
+    try {
+      await startClone(BARE);
+      await waitForQuickPick(BARE_FOLDER, 900_000);
+      await pressEscape(BARE_FOLDER);
+      await waitForDialog(BARE_FOLDER);
+      await answerDialog(BARE_FOLDER, 'Cancel');
+      let left = '';
+      await waitFor(
+        'an empty local window',
+        () => {
+          left = openEmptyWindows().find(each => !known.includes(each)) ?? '';
+          return left !== '';
+        },
+        60_000,
+      );
+      deepStrictEqual(
+        {
+          containers: (await containersWith(`vsch.local.repository=${BARE}`))
+            .length,
+          remoteName: (await windowState(left)).remoteName,
+        },
+        {containers: 0, remoteName: null},
+      );
+      await closeWindow(left);
+    } finally {
+      await setUserSetting(
+        'dev.containers.repositoryConfigurationPaths',
+        undefined,
+      );
+      await removeClone(BARE);
+    }
   });
 });

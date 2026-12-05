@@ -2934,6 +2934,17 @@ export async function activate(
           await writeFile(written, text, {flag: 'wx'});
           await rename(written, file);
         },
+        configurationRoots: () =>
+          repositoryRootsOf(
+            effectiveSetting(settings.repositoryConfigurationPaths),
+          ),
+        readHostFile: async file => {
+          try {
+            return await readFile(file, 'utf8');
+          } catch {
+            return undefined;
+          }
+        },
         showShallow: repository => {
           void vscode.window.showWarningMessage(
             ownText('historyNotFetched', [repository], translate),

@@ -63,6 +63,11 @@ function plainPass(short: string): ReturnType<EngineScript> {
   return failing.includes(short) ? exited(1) : undefined;
 }
 
+/** The answers of a pass whose clone holds no configuration: every look for a file of it fails. */
+function noConfiguration(short: string): ReturnType<EngineScript> {
+  return short.startsWith('test') ? exited(1) : undefined;
+}
+
 /** What a scene did. */
 interface SceneRecord {
   calls: string[];
@@ -83,6 +88,9 @@ async function sceneOf(
     added?: 'written' | 'left';
     /** Collects each engine call's arguments, as given. */
     argvs?: string[][];
+    /** The roots of the user's `repositoryConfigurationPaths`, and the files of the host by their path. */
+    roots?: string[];
+    hostFiles?: Record<string, string>;
   } = {},
 ): Promise<SceneRecord> {
   const sink = new MemorySink();
@@ -126,6 +134,14 @@ async function sceneOf(
       addConfiguration: (bootstrap, folder) => {
         record.push(`add in ${bootstrap} ${folder}`);
         return Promise.resolve(options.added ?? 'written');
+      },
+      configurationRoots: () => options.roots ?? [],
+      readHostFile: file => Promise.resolve(options.hostFiles?.[file]),
+      standInFolder: '/standin',
+      prepareOnHost: (request, configText) => {
+        record.push(`prepare on the host with ${configText}`);
+        requests.push(request);
+        return Promise.resolve(options.outcome ?? READY);
       },
       prepare: (bootstrap, request, configText) => {
         record.push(`prepare in ${bootstrap} with ${configText}`);
@@ -462,6 +478,93 @@ describe('the resolve of a clone in a volume (card containers-151)', () => {
         {id: 'S034'},
         'rm --force',
         true,
+      ],
+    );
+  });
+
+  it('F-0102 AC-12, 7.E4: a clone with no configuration builds on the host from the file of the first root that holds its folder, with no picker and the bootstrap removed', async () => {
+    const mirrored =
+      '/roots/two/github.com/o/r/.devcontainer/devcontainer.json';
+    const found = await sceneOf({
+      script: noConfiguration,
+      roots: ['/roots/one', '/roots/two', '/roots/three'],
+      hostFiles: {
+        [mirrored]: '{"image": "external"}',
+        '/roots/three/github.com/o/r/.devcontainer/devcontainer.json':
+          '{"image": "later"}',
+      },
+    });
+    const request = found.requests[0];
+    deepStrictEqual(
+      {
+        kind: found.resolution.kind,
+        bootstrap:
+          found.resolution.kind === 'prepared' && found.resolution.bootstrap,
+        configText:
+          found.resolution.kind === 'prepared' && found.resolution.configText,
+        record: found.record.filter(entry => /^(add|prepare)/.test(entry)),
+        removed: found.calls.filter(call => call === 'rm --force').length,
+        request: {
+          folder: request?.folder,
+          configFile: request?.configFile,
+          hostConfigFile: request?.hostConfigFile,
+          workspace: request?.workspace.workspaceFolder,
+          label: request?.idLabels.some(label => label.includes(mirrored)),
+        },
+      },
+      {
+        kind: 'prepared',
+        bootstrap: undefined,
+        configText: '{"image": "external"}',
+        record: ['prepare on the host with {"image": "external"}'],
+        removed: 1,
+        request: {
+          folder: '/standin',
+          configFile: mirrored,
+          hostConfigFile: true,
+          workspace: '/workspaces/r',
+          label: true,
+        },
+      },
+    );
+  });
+
+  it('F-0102 AC-12, 7.E4: a root that holds the repository only in another shape, a clone with its own configuration, and a pull request clone keep the standard path', async () => {
+    const otherShapes = {
+      '/roots/one/github.com/r/.devcontainer/devcontainer.json': 'host-repo',
+      '/roots/one/r/.devcontainer/devcontainer.json': 'bare',
+      '/roots/one/github.com/o/r.git/.devcontainer/devcontainer.json': 'suffix',
+      '/roots/one/unknown-owner/r/.devcontainer/devcontainer.json': 'unknown',
+    };
+    const mirrored = {
+      '/roots/one/github.com/o/r/.devcontainer/devcontainer.json': 'mirrored',
+    };
+    const pullRequest: DevContainerVolume = {
+      ...TARGET,
+      cloneInfo: {urlToClone: 'https://github.com/o/r', pullRequestId: '1'},
+    };
+    const [shapes, own, pulled] = await Promise.all([
+      sceneOf({
+        script: noConfiguration,
+        roots: ['/roots/one'],
+        hostFiles: otherShapes,
+      }),
+      sceneOf({roots: ['/roots/one'], hostFiles: mirrored}),
+      sceneOf({
+        script: noConfiguration,
+        roots: ['/roots/one'],
+        hostFiles: mirrored,
+        target: pullRequest,
+      }),
+    ]);
+    deepStrictEqual(
+      [shapes, own, pulled].map(scene =>
+        scene.record.filter(entry => /^(add|prepare)/.test(entry)),
+      ),
+      [
+        ['add in boot1 /workspaces/r'],
+        ['prepare in boot1 with {"image": "alpine"}'],
+        ['add in boot1 /workspaces/r'],
       ],
     );
   });
