@@ -1135,6 +1135,34 @@ describe('acceptance-reach: a source deleted or moved since the base (card tooli
     rmSync(root, {recursive: true, force: true});
   });
 
+  it('tooling-191: a deleted helper stands for the tests that imported it at the base, never for a source the base held in an installed package, a build output or a hidden folder', () => {
+    write('tests/acceptance/windows/extra.ts', 'export const five = 5;\n');
+    write(
+      'tests/acceptance/alpha/e.test.ts',
+      "import {five} from '../windows/extra.ts';\n",
+    );
+    for (const folder of ['node_modules/dep', 'dist', '.tsc']) {
+      write(
+        `packages/x/${folder}/uses.ts`,
+        "import {five} from '../../../../tests/acceptance/windows/extra.ts';\n",
+      );
+    }
+    gitOf('add', '-A', '-f');
+    gitOf('commit', '-q', '-m', 'extra');
+    const extraBase = gitOf('rev-parse', 'HEAD').trim();
+    rmSync(path.join(root, 'tests/acceptance/windows/extra.ts'));
+    gitOf('add', '-A');
+    gitOf('commit', '-q', '-m', 'extra gone');
+    deepStrictEqual(
+      withDeletedAsImporters(
+        ['tests/acceptance/windows/extra.ts'],
+        extraBase,
+        root,
+      ),
+      ['tests/acceptance/alpha/e.test.ts'],
+    );
+  });
+
   it("tooling-191: a helper moved out of the windows harness into its suite stands for its importers at the base, and the change reaches that suite's launches only", () => {
     const changed = withHelpersAsTests(
       withDeletedAsImporters(

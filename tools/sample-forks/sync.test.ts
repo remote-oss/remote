@@ -158,7 +158,7 @@ class Server {
     const stream = [
       'commit refs/heads/main',
       `committer Fixture <fixture@example.com> ${String(Math.floor(Date.now() / 1000))} +0000`,
-      dataOf(message),
+      dataOf(`${message}\n`),
       ...(hasMain ? ['from refs/heads/main^0'] : []),
       ...Object.entries(files).map(
         ([name, text]) => `M 100644 inline ${name}\n${dataOf(text)}`,
