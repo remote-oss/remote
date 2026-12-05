@@ -477,6 +477,16 @@ describe('the recent folders under a target (card coverage-122)', function () {
         60_000,
       );
       await titleAction(window, VIEW, REFRESH);
+      // The [] read below passes on the first read where no row is drawn, so the earlier rows come first:
+      // the read then says the removed row stayed gone, not that nothing had loaded.
+      await waitFor(
+        'the restarted window to show the earlier rows',
+        async () =>
+          (await folderRowsOf(window, 'harness')).some(each =>
+            each.description.startsWith(`${HOME}/c122-mru-`),
+          ),
+        15_000,
+      );
       await foldersSettled(window, 'harness', [], `${HOME}/c122-remove-`);
       const second = await viewWindowIn('c122-remove-2');
       try {
@@ -643,8 +653,11 @@ describe('the recent folders under a target (card coverage-122)', function () {
             'ssh-remote+harness',
         120_000,
       );
+      // The second case reads the acting window itself: it reloads into the folder, so the name it stood on
+      // is gone with it, and a connect that left the acting window standing would fail here.
       const restCases = [
         newAfterSecond,
+        isOpen('c122-current-other'),
         (await windowState('c122-current-b')).folders.map(decodeURIComponent),
         await notifications('c122-current-b'),
         await quickPickFacts('c122-current-b'),
@@ -659,6 +672,7 @@ describe('the recent folders under a target (card coverage-122)', function () {
           [true, false, ['c122-current-a'], [], undefined],
           [
             ['c122-current-b'],
+            false,
             [`vscode-remote://ssh-remote+harness${second}`],
             [],
             undefined,
@@ -787,7 +801,7 @@ describe('the recent folders under a target (card coverage-122)', function () {
       const before = windowNames();
       await rowAction(window, VIEW, 'c122-nwo-a', IN_NEW);
       const firstCase = [
-        windowNames().filter(name => !before.includes(name)),
+        await newWindowsSince(before),
         await notificationsSettled(window),
         ((await historyOf(driver)).harness ?? [])
           .map(entry => entry.path)
@@ -800,7 +814,7 @@ describe('the recent folders under a target (card coverage-122)', function () {
       const beforeSecond = windowNames();
       await rowAction(open, VIEW, 'c122-nwo-a', IN_NEW);
       const secondCase = [
-        windowNames().filter(name => !beforeSecond.includes(name)),
+        await newWindowsSince(beforeSecond),
         await notificationsSettled(open),
         ((await historyOf(driver)).harness ?? [])
           .map(entry => entry.path)
@@ -945,7 +959,6 @@ describe('the recent folders under a target (card coverage-122)', function () {
       }
       const before = await orderOf();
       await userSettings({'remote-explorer.foldersSortOrder': 'alphabetical'});
-      const unchanged = await orderOf();
       // The window-start case: a window built after the change follows it at once, with no Refresh.
       const started = await viewWindowIn('c122-sort-start');
       await foldersSettled(
@@ -957,6 +970,9 @@ describe('the recent folders under a target (card coverage-122)', function () {
       const atStart = (await folderRowsOf(started, 'harness'))
         .map(entry => entry.description)
         .filter(each => each.startsWith(`${HOME}/c122-sc-`));
+      // The change has visibly reached the editor, so the standing window's own read now means something:
+      // the order it holds until its Refresh is still the old one.
+      const unchanged = await orderOf();
       await closeWindow(started);
       await titleAction(window, VIEW, REFRESH);
       await foldersSettled(
@@ -1322,7 +1338,21 @@ describe('the recent folders under a target (card coverage-122)', function () {
       await rowMenuAction(opened, VIEW, 'c122-rer-a', REMOVE);
       await foldersSettled(opened, 'harness', [], `${HOME}/c122-rer-`);
       await titleAction(opened, VIEW, REFRESH);
+      // The [] read below passes on the first read where no row is drawn, so the earlier rows come first:
+      // the read then says the removed row did not come back, not that nothing had loaded.
+      await waitFor(
+        `window ${opened} to show the earlier rows`,
+        async () =>
+          (await folderRowsOf(opened, 'harness')).some(each =>
+            each.description.startsWith(`${HOME}/c122-mru-`),
+          ),
+        15_000,
+      );
       await foldersSettled(opened, 'harness', [], `${HOME}/c122-rer-`);
+      const afterRemove =
+        (await historyOf(driver)).harness?.filter(entry =>
+          entry.path.startsWith(`${HOME}/c122-rer-`),
+        ) ?? [];
       // The reload tears the window's agent down before the command can answer, so the harness's own
       // reloadWindow waits for the window's next activation instead of the command's answer.
       await reloadWindow(opened);
@@ -1347,7 +1377,10 @@ describe('the recent folders under a target (card coverage-122)', function () {
         (await historyOf(driver)).harness?.filter(entry =>
           entry.path.startsWith(`${HOME}/c122-rer-`),
         ) ?? [];
-      deepStrictEqual([afterReload], [[{path: target, kind: 'folder'}]]);
+      deepStrictEqual(
+        [afterRemove, afterReload],
+        [[], [{path: target, kind: 'folder'}]],
+      );
     } finally {
       await closeIfOpen(opened);
     }
@@ -2216,6 +2249,12 @@ describe('the recent folders under a target (card coverage-122)', function () {
       );
       const before = windowNames();
       const stateBefore = await windowState(window);
+      const activatedBefore = windowEvents(window).filter(
+        each => each.event === 'activated',
+      ).length;
+      // The windows open before the click, including the one holding the folder the connect acts on,
+      // must all still be open after it.
+      const openBefore = windowNames().filter(isOpen);
       await rowAction(window, VIEW, 'c122-xc-b', CURRENT);
       await new Promise(resolve => setTimeout(resolve, 5_000));
       const firstCase = [
@@ -2226,6 +2265,8 @@ describe('the recent folders under a target (card coverage-122)', function () {
         (await historyOf(driver)).harness
           ?.map(entry => entry.path)
           .filter(each => each.startsWith(`${HOME}/c122-xc-`)) ?? [],
+        windowEvents(window).filter(each => each.event === 'activated').length,
+        openBefore.filter(name => !isOpen(name)),
       ];
       // The acting window is an SSH window on another folder of the same host.
       await inWindow(
@@ -2250,6 +2291,10 @@ describe('the recent folders under a target (card coverage-122)', function () {
       );
       const beforeSecond = windowNames();
       const stateBeforeSecond = await windowState('c122-xc-a');
+      const activatedBeforeSecond = windowEvents('c122-xc-a').filter(
+        each => each.event === 'activated',
+      ).length;
+      const openBeforeSecond = windowNames().filter(isOpen);
       await rowAction('c122-xc-a', VIEW, 'c122-xc-b', CURRENT);
       await new Promise(resolve => setTimeout(resolve, 5_000));
       const secondCase = [
@@ -2260,6 +2305,9 @@ describe('the recent folders under a target (card coverage-122)', function () {
         (await historyOf(driver)).harness
           ?.map(entry => entry.path)
           .filter(each => each.startsWith(`${HOME}/c122-xc-`)) ?? [],
+        windowEvents('c122-xc-a').filter(each => each.event === 'activated')
+          .length,
+        openBeforeSecond.filter(name => !isOpen(name)),
       ];
       deepStrictEqual(
         [firstCase, secondCase],
@@ -2270,6 +2318,8 @@ describe('the recent folders under a target (card coverage-122)', function () {
             stateBefore.folders,
             [],
             [older, target],
+            activatedBefore,
+            [],
           ],
           [
             [],
@@ -2277,6 +2327,8 @@ describe('the recent folders under a target (card coverage-122)', function () {
             stateBeforeSecond.folders,
             [],
             [older, target],
+            activatedBeforeSecond,
+            [],
           ],
         ],
       );

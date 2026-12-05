@@ -54,7 +54,7 @@ const FORMS: ReadonlyArray<readonly [label: string, description: string]> = [
 describe('the Windows-form entries under the alphabetical setting (card coverage-122, F-5104)', function () {
   this.timeout(300_000);
 
-  it("F-5104 AC-52 (c2241-forms-order): alphabetical orders BR-14's Windows-form entries by the recorded strings, not by the shown ones", async () => {
+  it("F-5104 AC-52 (c2241-forms-order-part): the [linux-arm64] case — alphabetical orders BR-14's Windows-form entries by the recorded strings, not by the shown ones", async () => {
     setStandInModes({
       'remote-internal.getConfiguredHostnames': {
         answer: {interfaceVersion: VERSION, hostnames: [FORMS_HOST]},
