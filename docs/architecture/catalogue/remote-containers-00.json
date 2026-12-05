@@ -7,7 +7,7 @@
   "label": "spec:reviewed",
   "title": "Extension manifest, activation and capability declarations",
   "epic": "E01",
-  "acCount": 24,
+  "acCount": 22,
   "surfaces": {
    "commands": [
     "remote-containers.revealLogTerminal",
@@ -202,7 +202,7 @@
   "label": "spec:reviewed",
   "title": "Workspace trust integration",
   "epic": "E01",
-  "acCount": 47,
+  "acCount": 55,
   "surfaces": {
    "commands": [
     "remote-containers.reopenInContainer",
