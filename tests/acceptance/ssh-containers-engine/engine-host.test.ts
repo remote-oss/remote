@@ -2,6 +2,10 @@
  * @fileoverview The SSH host that is also an engine (card #4327): a Remote - SSH window opens on it with the editor
  * having no engine of its own, and the host's own engine answers where the window's folder lives. The rows of F-1302
  * that need a container really started on the SSH host use this host.
+ *
+ * Linux, Windows and macOS: the host is a Linux container of the job's own engine on all three, so the row holds on each
+ * client. The client's `ssh` in `ssh-only-bin` is the image's own: OpenSSH from the Windows image's System32\OpenSSH, the
+ * macOS runner's `/usr/bin/ssh`, and the distribution's on Linux.
  */
 
 import {deepStrictEqual} from 'node:assert';
