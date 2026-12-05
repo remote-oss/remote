@@ -117,8 +117,13 @@ const FORMS: ReadonlyArray<
 ];
 
 /** Answers the companion's two calls with `entries` under `alias`. */
-function answerHistory(alias: string, entries: readonly Entry[]): void {
+function answerHistory(
+  alias: string,
+  entries: readonly Entry[],
+  more: Readonly<Record<string, unknown>> = {},
+): void {
   setStandInModes({
+    ...more,
     'remote-internal.getConfiguredHostnames': {
       answer: {interfaceVersion: VERSION, hostnames: [alias]},
     },
@@ -263,7 +268,9 @@ describe('the recent folders on each client system (card #4265, F-5104)', functi
     if (process.platform !== 'darwin') {
       this.skip();
     }
-    answerHistory(POSIX_HOST, [POSIX[0][0]]);
+    answerHistory(POSIX_HOST, [POSIX[0][0]], {
+      'remote-internal.openRemoteSshTarget': {openWindow: true},
+    });
     await shown(POSIX_HOST, [POSIX[0][0].path]);
     const before = {windows: windowsOpened(), mains: mainProcesses()};
     await rowAction(LOCAL, VIEW, 'bravo', IN_NEW);
