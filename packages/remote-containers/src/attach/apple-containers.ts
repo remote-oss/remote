@@ -140,3 +140,34 @@ export async function isExecutableFile(file: string): Promise<boolean> {
     return false;
   }
 }
+
+/**
+ * The `container` program as an engine whose program is looked for at each use, the way the command looks for it: a
+ * window that connects later finds one installed since, and one that is gone is a failure of the call.
+ */
+export function appleEngineHostOf(
+  findProgram: () => Promise<string | undefined>,
+  hostOf: (program: string) => EngineHost,
+): EngineHost {
+  async function resolved(): Promise<EngineHost | string> {
+    const program = await findProgram();
+    return program === undefined
+      ? 'the container program was not found'
+      : hostOf(program);
+  }
+  return {
+    // eslint-disable-next-line id-length -- the port's method is named run
+    run: async (argv, input, options) => {
+      const host = await resolved();
+      return typeof host === 'string'
+        ? {kind: 'failed', detail: host}
+        : host.run(argv, input, options);
+    },
+    spawn: async (argv, options) => {
+      const host = await resolved();
+      return typeof host === 'string'
+        ? {kind: 'failed', detail: host}
+        : host.spawn(argv, options);
+    },
+  };
+}

@@ -124,6 +124,7 @@ import {openHostRelay} from './connect/host-relay.ts';
 import {recentLabelPortsOf} from './connect/recent-editor.ts';
 import {
   attachedContainerFamilyOf,
+  appleContainerFamilyOf,
   k8sContainerFamilyOf,
   registerAttachedResolver,
   registerContainerResolver,
@@ -254,6 +255,7 @@ import {
 } from './attach/apple-command.ts';
 import {
   appleListingOf,
+  appleEngineHostOf,
   appleProgramIn,
   isExecutableFile,
   appleSearchFolders,
@@ -2842,6 +2844,17 @@ export async function activate(
     const connector = containerConnectorOf({
       ...(process.platform === 'win32' ? {wslHosts: wslHostsOf()} : {}),
       pods: {...gate, kubectl: kubectl.engine},
+      apple: {
+        ...gate,
+        container: appleEngineHostOf(
+          () =>
+            appleProgramIn(
+              appleSearchFolders(process.env.PATH, path.delimiter),
+              isExecutableFile,
+            ),
+          nodeEngineHost,
+        ),
+      },
       attached: {
         ...gate,
         record: idRecordOf(context.globalState),
@@ -3320,6 +3333,20 @@ export async function activate(
       },
       k8sContainerFamilyOf(translate),
     );
+    const registeredApple = await registerAttachedResolver(
+      registrationHost,
+      connector,
+      registrationServed,
+      {
+        chooseContainer: () =>
+          vscode.commands.executeCommand(commands.attachToAppleContainer.id),
+        picked: key => pickedOrHandedOver(key),
+        record: key => recordAttachPick(context.globalState, key),
+        confirm: () =>
+          attachWarningConfirmed(attachWarningPortsOf(context.globalState)),
+      },
+      appleContainerFamilyOf(),
+    );
     resolved.lastResolve = () => registered.lastResolve();
     windowTarget.attached = () => {
       const found = connector.attachedContainer();
@@ -3660,6 +3687,7 @@ export async function activate(
           registered.dispose();
           registeredAttached.dispose();
           registeredPods.dispose();
+          registeredApple.dispose();
         },
       },
       {
