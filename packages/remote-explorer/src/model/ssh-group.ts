@@ -97,7 +97,7 @@ export function folderPresentation(
 ): FolderPresentation {
   const name = baseName(path);
   const description = shownPath(path, platform);
-  const tooltip = `'${description}' on ${alias}`;
+  const tooltip = `'${path}' on ${alias}`;
   return {
     label: isWorkspacePath(path)
       ? `${name.slice(0, -WORKSPACE_SUFFIX.length)} (Workspace)`
