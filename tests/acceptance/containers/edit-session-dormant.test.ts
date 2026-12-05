@@ -1,5 +1,10 @@
 import {deepStrictEqual} from 'node:assert';
-import {commandsOf, containersLog} from '../windows/harness.ts';
+import {
+  commandsOf,
+  containersLog,
+  inWindow,
+  waitFor,
+} from '../windows/harness.ts';
 import {
   ADD_ITEM,
   indicatorMenu,
@@ -8,6 +13,8 @@ import {
 import {
   noticesOnceSettled,
   paletteRows,
+  pressEscape,
+  quickPickRows,
   rememberPage,
 } from '../windows/renderer.ts';
 
@@ -66,6 +73,48 @@ describe('the edit-session entries are dormant (card containers-156)', function 
           lines: [],
         },
       );
+    });
+  });
+
+  it('F-0707 AC-8, BR-8 (c156-key-true): with remoteHub:hasVirtualFolders set true from outside, no Continue Working in Container Volume entry shows: not in the Continue Working On pick, the indicator menu or the palette', async () => {
+    await withWindow('c156-key-true', {}, async window => {
+      try {
+        await inWindow(
+          window,
+          'setContext',
+          'remoteHub:hasVirtualFolders',
+          true,
+        );
+        void inWindow(
+          window,
+          '_workbench.editSessions.actions.continueEditSession',
+        ).catch(() => undefined);
+        await waitFor(
+          'the Continue Working On pick',
+          async () => (await quickPickRows(window).catch(() => [])).length > 0,
+          30_000,
+        );
+        const pick = (await quickPickRows(window)).map(entry => entry.label);
+        await pressEscape(window);
+        const indicator = await indicatorMenu(window);
+        const palette = await paletteRows(window, CONTINUE_ROW);
+        deepStrictEqual(
+          {
+            pick: pick.filter(label => label.includes('Container Volume')),
+            indicator: indicator.filter(label => label.includes(CONTINUE_ROW)),
+            palette: palette.filter(entry => entry.includes(CONTINUE_ROW)),
+            pickOpened: pick.length > 0,
+          },
+          {pick: [], indicator: [], palette: [], pickOpened: true},
+        );
+      } finally {
+        await inWindow(
+          window,
+          'setContext',
+          'remoteHub:hasVirtualFolders',
+          false,
+        ).catch(() => undefined);
+      }
     });
   });
 });
