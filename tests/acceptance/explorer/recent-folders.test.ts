@@ -2296,7 +2296,7 @@ describe('the recent folders under a target (card coverage-122)', function () {
           state.folders,
           before.includes(window),
           isOpen(window),
-          windowNames().filter(name => !before.includes(name)),
+          windowNames().filter(name => isOpen(name) && !before.includes(name)),
         ],
         [
           'Do you want to save your workspace configuration as a file?',
@@ -2372,7 +2372,7 @@ describe('the recent folders under a target (card coverage-122)', function () {
       );
     } finally {
       await closeIfOpen(opened);
-      await closeWindow(window);
+      await closeIfOpen(window);
     }
   });
 
