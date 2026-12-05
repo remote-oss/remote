@@ -1046,17 +1046,21 @@ describe('startDetached', () => {
     return new Promise(resolve => setTimeout(resolve, milliseconds));
   }
 
-  it('D-85: a started program runs until it is stopped', async () => {
+  it('D-85: a started program runs until it is stopped', async function () {
+    // The Windows stop lists the tree twice, about 3 s each on a busy runner, past mocha's 10 s.
+    this.timeout(60_000);
     const file = path.join(workspace.root, 'ticks');
-    const started = startDetached(writer(file));
+    const started = startDetached(writer(file), QUICK);
     await pause(400);
     await started.stop();
     strictEqual(existsSync(file), true);
   });
 
-  it('D-85: stopping a program ends it', async () => {
+  it('D-85: stopping a program ends it', async function () {
+    // The Windows stop lists the tree twice, about 3 s each on a busy runner, past mocha's 10 s.
+    this.timeout(60_000);
     const file = path.join(workspace.root, 'ticks');
-    const started = startDetached(writer(file));
+    const started = startDetached(writer(file), QUICK);
     await pause(400);
     await started.stop();
     const before = statSync(file).size;
@@ -1075,8 +1079,13 @@ describe('startDetached', () => {
     });
   });
 
-  it('D-85: stopping a program twice is harmless', async () => {
-    const started = startDetached(writer(path.join(workspace.root, 'ticks')));
+  it('D-85: stopping a program twice is harmless', async function () {
+    // The Windows stop lists the tree twice, about 3 s each on a busy runner, past mocha's 10 s.
+    this.timeout(60_000);
+    const started = startDetached(
+      writer(path.join(workspace.root, 'ticks')),
+      QUICK,
+    );
     await pause(200);
     await started.stop();
     await started.stop();
