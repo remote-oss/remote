@@ -93,7 +93,7 @@ export const CONTAINERS_RELEASE_ONE_FEATURES: readonly string[] = [
   'F-1406',
 ];
 
-/** The features of Remote - Containers release 2, the 54 reviewed families no release had taken yet. */
+/** The features of Remote - Containers release 2, the 60 families no release had taken yet: 54 reviewed and 6 draft. */
 export const CONTAINERS_RELEASE_TWO_FEATURES: readonly string[] = [
   'F-0102',
   'F-0103',
@@ -147,6 +147,7 @@ export const CONTAINERS_RELEASE_TWO_FEATURES: readonly string[] = [
   'F-1005',
   'F-1006',
   'F-1007',
+  'F-1008',
   'F-1103',
   'F-1201',
   'F-1202',
@@ -308,18 +309,16 @@ export const SSH_EDIT_RELEASE_ONE_SCOPE: CoverageScope = {
   repository: 'remote-ssh-edit',
 };
 
-/** The features of Remote - WSL release 1, plus the one decision with criteria; the stub features and the other decisions have none yet. */
+/** The features of Remote - WSL release 1: the 25 with published criteria, the one decision among them; the four pending features stay out until they publish criteria. */
 export const WSL_RELEASE_ONE_FEATURES: readonly string[] = [
   'F-6001',
   'F-6002',
   'F-6003',
   'F-6004',
   'F-6005',
-  'F-6101',
   'F-6102',
   'F-6103',
   'F-6201',
-  'F-6202',
   'F-6203',
   'F-6204',
   'F-6205',
@@ -332,8 +331,6 @@ export const WSL_RELEASE_ONE_FEATURES: readonly string[] = [
   'F-6304',
   'F-6401',
   'F-6402',
-  'F-6501',
-  'F-6502',
   'F-6503',
   'F-6601',
   'F-6602',

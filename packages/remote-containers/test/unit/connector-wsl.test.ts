@@ -1,10 +1,24 @@
 import {deepStrictEqual} from 'node:assert';
 import type {Connected, Failed} from 'lib-authority';
-import {createWslRunner} from 'lib-wsl';
-import {type FakeRun, fakeWsl, utf16Output} from 'lib-wsl/testing/fake-wsl';
-import type {WslProcessSpecification} from 'lib-wsl';
+import {createPathMapper, createWslRunner} from 'lib-wsl';
+import {
+  type FakeRun,
+  fakeWsl,
+  utf8Output,
+  utf16Output,
+} from 'lib-wsl/testing/fake-wsl';
+import type {PathMapper, WslProcessSpecification} from 'lib-wsl';
 import type {EngineWslSettings} from '../../src/engine/engine-host-of.ts';
-import {inputOf, PAYLOAD, sceneOf, type Scene} from './connector.fixture.ts';
+import {devContainerPayloadOf} from '../../src/authority/payload.ts';
+import {noEngineProgramOf} from '../../src/connect/connector.ts';
+import {
+  FIXTURE_STORAGE,
+  FOLDER,
+  inputOf,
+  PAYLOAD,
+  sceneOf,
+  type Scene,
+} from './connector.fixture.ts';
 
 const LIST = utf16Output(
   [
@@ -21,30 +35,48 @@ function listing(specification: WslProcessSpecification): FakeRun {
     : {kind: 'exits', status: 0};
 }
 
+/** A mapper that gives every Windows path under the distro's mount of its drive, as `wslpath -u` does. */
+const MOUNTED: PathMapper = {
+  toDistro: (windowsPath, distro) =>
+    Promise.resolve({
+      kind: 'mapped',
+      mapped: {distro, linuxPath: `/mnt/c${windowsPath}`},
+    }),
+  toWindows: () => Promise.resolve({kind: 'notTranslatable', detail: 'unused'}),
+};
+
 /** A scene on `platform` with the WSL settings `settings`, its `wsl.exe` doing `decide`, and what it was asked. */
 function wslScene(
   settings: EngineWslSettings,
   platform = 'win32',
   decide: (specification: WslProcessSpecification) => FakeRun = listing,
-): {scene: Scene; started: WslProcessSpecification[]; distroClis: string[]} {
+  mapper: PathMapper = MOUNTED,
+  containerSettings: Parameters<typeof sceneOf>[0] = {},
+): {
+  scene: Scene;
+  started: WslProcessSpecification[];
+  distroClis: string[];
+  cliEnvironments: Array<Readonly<Record<string, string | undefined>>>;
+} {
   const fake = fakeWsl(decide);
   const distroClis: string[] = [];
-  const scene = sceneOf(
-    {},
-    {
-      clientPlatform: platform,
-      wslHosts: bridge => ({
-        runner: createWslRunner(fake),
-        window: () => ({remoteName: undefined, distro: undefined}),
-        settings: () => settings,
-        cliFor: distro => {
-          distroClis.push(distro);
-          return bridge;
-        },
-      }),
-    },
-  );
-  return {scene, started: fake.started, distroClis};
+  const cliEnvironments: Array<Readonly<Record<string, string | undefined>>> =
+    [];
+  const scene = sceneOf(containerSettings, {
+    clientPlatform: platform,
+    wslHosts: bridge => ({
+      runner: createWslRunner(fake),
+      settings: () => settings,
+      engineSettings: () => ({DOCKER_CONTEXT: 'from-settings'}),
+      mapper,
+      cliFor: (distro, environment) => {
+        distroClis.push(distro);
+        cliEnvironments.push(environment);
+        return bridge;
+      },
+    }),
+  });
+  return {scene, started: fake.started, distroClis, cliEnvironments};
 }
 
 function failedKind(result: Connected | Failed): string {
@@ -105,6 +137,233 @@ describe('the connector’s engine host per command (card containers-203, F-0207
         scene.cliEnvironments.length,
       ],
       ['list', 1, true, true, ['Debian'], [], 0],
+    );
+  });
+
+  it('F-0207 BR-15, F-0411 AC-25: the CLI in the distro is given the folder and the configuration file as the distro reads them, the label pair names the Windows folder and the file in the distro, and only the pinned variables cross', async () => {
+    const {scene, cliEnvironments} = wslScene({
+      executeInWSL: true,
+      executeInWSLDistro: 'Debian',
+    });
+    await scene.connector.connect(inputOf(PAYLOAD));
+    const [read] = scene.configurationReads;
+    deepStrictEqual(
+      [
+        read?.target.workspaceFolder,
+        read?.target.configFile,
+        read?.target.idLabels,
+        cliEnvironments.length > 0 &&
+          cliEnvironments.every(
+            environment =>
+              !('HOME' in environment) && !('GITHUB_TOKEN' in environment),
+          ),
+      ],
+      [
+        '/mnt/c/work/proj',
+        '/mnt/c/work/proj/.devcontainer/devcontainer.json',
+        [
+          'devcontainer.local_folder=/work/proj',
+          'devcontainer.config_file=/mnt/c/work/proj/.devcontainer/devcontainer.json',
+        ],
+        true,
+      ],
+    );
+  });
+
+  it('F-0207 BR-15, F-0411 AC-25: a Windows folder, by its long name with spaces or by its 8.3 short name, reaches the CLI in the distro, for its read and for its up, only as the path wslpath prints for it, and the label keeps the folder as given', async () => {
+    const temporary = 'C:\\Users\\measure\\AppData\\Local\\Temp';
+    const mounted = '/mnt/c/Users/measure/AppData/Local/Temp';
+    const longFile = `${temporary}\\c3022 wsl probe\\.devcontainer\\devcontainer.json`;
+    const mountedFile = `${mounted}/c3022 wsl probe/.devcontainer/devcontainer.json`;
+    // What wslpath -u printed for each in a distro on a Windows Server 2025 machine with 8.3 names on.
+    const printed = new Map([
+      [`${temporary}\\c3022 wsl probe`, `${mounted}/c3022 wsl probe`],
+      [`${temporary}\\C3022W~1`, `${mounted}/C3022W~1`],
+      [longFile, mountedFile],
+    ]);
+    const wslpath = fakeWsl(specification => {
+      const linuxPath = printed.get(
+        specification.programArguments.at(-1) ?? '',
+      );
+      return linuxPath === undefined
+        ? {kind: 'exits', status: 1}
+        : {kind: 'exits', stdout: utf8Output(`${linuxPath}\n`), status: 0};
+    });
+    const outcomes = [];
+    for (const folder of [
+      `${temporary}\\c3022 wsl probe`,
+      `${temporary}\\C3022W~1`,
+    ]) {
+      const {scene} = wslScene(
+        {executeInWSL: true, executeInWSLDistro: 'Debian'},
+        'win32',
+        listing,
+        createPathMapper(createWslRunner(wslpath)),
+      );
+      await scene.connector.connect(
+        inputOf(
+          devContainerPayloadOf({
+            ...FOLDER,
+            hostPath: folder,
+            configFile: {
+              $mid: 1,
+              scheme: 'file',
+              fsPath: longFile,
+              external:
+                'file:///c%3A/Users/measure/AppData/Local/Temp/c3022%20wsl%20probe/.devcontainer/devcontainer.json',
+              path: '/c:/Users/measure/AppData/Local/Temp/c3022 wsl probe/.devcontainer/devcontainer.json',
+            },
+          }),
+        ),
+      );
+      const [read] = scene.configurationReads;
+      const [prepared] = scene.prepared;
+      outcomes.push([
+        read?.target.workspaceFolder,
+        read?.target.configFile,
+        prepared?.distroFolder,
+        prepared?.folder,
+        prepared?.configFile,
+      ]);
+    }
+    deepStrictEqual(outcomes, [
+      [
+        `${mounted}/c3022 wsl probe`,
+        mountedFile,
+        `${mounted}/c3022 wsl probe`,
+        `${temporary}\\c3022 wsl probe`,
+        mountedFile,
+      ],
+      [
+        `${mounted}/C3022W~1`,
+        mountedFile,
+        `${mounted}/C3022W~1`,
+        `${temporary}\\C3022W~1`,
+        mountedFile,
+      ],
+    ]);
+  });
+
+  it('F-0207 BR-15, F-0201 AC-55: before trust, a relative dockerPath’s read runs on this machine with its own paths and no engine, and the reads after it run in the distro with the distro’s paths', async () => {
+    const {scene} = wslScene(
+      {executeInWSL: true, executeInWSLDistro: 'Debian'},
+      'win32',
+      listing,
+      MOUNTED,
+      {dockerPath: 'tools/dk'},
+    );
+    scene.trusted = false;
+    await scene.connector.connect(inputOf(PAYLOAD));
+    deepStrictEqual(
+      scene.configurationReads.map(read => [
+        read.target.workspaceFolder,
+        read.target.configFile,
+        read.target.dockerPath === noEngineProgramOf(FIXTURE_STORAGE),
+      ]),
+      [
+        ['/work/proj', '/work/proj/.devcontainer/devcontainer.json', true],
+        [
+          '/mnt/c/work/proj',
+          '/mnt/c/work/proj/.devcontainer/devcontainer.json',
+          false,
+        ],
+      ],
+    );
+  });
+
+  it('F-0207 BR-15, BR-18: a connect takes its origin from its payload, not from the window being resolved: a wsl window’s folder runs in that window’s distro with its own paths, and asks the mapper nothing', async () => {
+    const asked: string[] = [];
+    const {scene, distroClis} = wslScene(
+      {executeInWSL: false, executeInWSLDistro: ''},
+      'win32',
+      listing,
+      {
+        ...MOUNTED,
+        toDistro: (windowsPath, distro, cancellation) => {
+          asked.push(windowsPath);
+          return MOUNTED.toDistro(windowsPath, distro, cancellation);
+        },
+      },
+    );
+    const payload = devContainerPayloadOf({
+      ...FOLDER,
+      hostPath: '/home/u/proj',
+      configFile: {
+        $mid: 1,
+        scheme: 'vscode-remote',
+        external:
+          'vscode-remote://wsl%2BDebian/home/u/proj/.devcontainer/devcontainer.json',
+        path: '/home/u/proj/.devcontainer/devcontainer.json',
+      },
+    });
+    await scene.connector.connect(inputOf(payload));
+    const [read] = scene.configurationReads;
+    deepStrictEqual(
+      [
+        distroClis,
+        read?.target.workspaceFolder,
+        read?.target.configFile,
+        read?.target.idLabels[0],
+        asked,
+      ],
+      [
+        ['Debian'],
+        '/home/u/proj',
+        '/home/u/proj/.devcontainer/devcontainer.json',
+        'devcontainer.local_folder=\\\\wsl.localhost\\Debian\\home\\u\\proj',
+        [],
+      ],
+    );
+  });
+
+  it('F-0207 BR-15: in a distro the engine is the distro’s environment plus the settings’ engine variables: a host the payload pinned from Windows’ environment does not cross', async () => {
+    const {scene, cliEnvironments, started} = wslScene({
+      executeInWSL: true,
+      executeInWSLDistro: 'Debian',
+    });
+    await scene.connector.connect(
+      inputOf(devContainerPayloadOf({...FOLDER, host: 'tcp://127.0.0.1:2375'})),
+    );
+    const dockerRuns = started.filter(each =>
+      each.programArguments.includes('docker'),
+    );
+    deepStrictEqual(
+      [
+        cliEnvironments,
+        dockerRuns.length > 0 &&
+          dockerRuns.every(
+            each =>
+              each.environment.DOCKER_CONTEXT === 'from-settings' &&
+              each.environment.DOCKER_HOST === undefined,
+          ),
+      ],
+      [[{DOCKER_CONTEXT: 'from-settings'}], true],
+    );
+  });
+
+  it('F-0207 BR-15: a folder the distro has no path for ends the connect with the setup failure before anything runs in WSL but the list, and says why', async () => {
+    const {scene, started} = wslScene(
+      {executeInWSL: true, executeInWSLDistro: 'Debian'},
+      'win32',
+      listing,
+      {
+        ...MOUNTED,
+        toDistro: () =>
+          Promise.resolve({kind: 'notTranslatable', detail: 'no drive'}),
+      },
+    );
+    const result = await scene.connector.connect(inputOf(PAYLOAD));
+    deepStrictEqual(
+      [
+        failedKind(result),
+        processes(started),
+        scene.sink.lines.some(line =>
+          line.message.endsWith(
+            'has no path in its WSL distro: /work/proj: no drive',
+          ),
+        ),
+      ],
+      ['containerSetupFailed', ['list'], true],
     );
   });
 
