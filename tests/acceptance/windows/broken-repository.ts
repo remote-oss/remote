@@ -126,6 +126,27 @@ async function serverAddressOf(name: string): Promise<string> {
   return stdout.trim();
 }
 
+/** The longest the client's own `git` gets to list the served repository, which a reachable address answers at once. */
+const REACH_SECONDS = 10;
+
+/**
+ * Fails, naming the address, the port and the platform, unless the client's own `git` lists the repository at `url`: a
+ * served address the client cannot reach is a fault of the harness, which the product's access check (F-0701) would
+ * otherwise report as its own refusal.
+ */
+async function requireReach(url: string): Promise<void> {
+  try {
+    await execFileAsync('git', ['ls-remote', url], {
+      timeout: REACH_SECONDS * 1000,
+    });
+  } catch (failure) {
+    throw new Error(
+      `the harness's repository at ${url} (address and port) is not reachable from the ${process.platform} client's git within ${String(REACH_SECONDS)} s: ${String(failure)}`,
+      {cause: failure},
+    );
+  }
+}
+
 /** Starts the serving container, removing one an earlier run of this process left, and returns the repository. */
 export async function startBrokenRepository(): Promise<BrokenRepository> {
   const name = containerName();
@@ -161,6 +182,12 @@ export async function startBrokenRepository(): Promise<BrokenRepository> {
   ]);
   await waitForDaemon(name);
   const address = await serverAddressOf(name);
+  try {
+    await requireReach(`git://${address}/broken.git`);
+  } catch (failure) {
+    await execFileAsync('docker', ['rm', '-f', name]);
+    throw failure;
+  }
   return {
     url: `git://${address}/broken.git`,
     otherUrl: `git://${address}/broken-two.git`,
