@@ -285,5 +285,7 @@
   "The configuration {0} is not a JSON object, so the extension was not added.": "The configuration {0} is not a JSON object, so the extension was not added.",
   "{0} in the configuration is not an array, so the extension was not added.": "{0} in the configuration is not an array, so the extension was not added.",
   "The extension could not be added: {0}": "The extension could not be added: {0}",
-  "it is not an extension id": "it is not an extension id"
+  "it is not an extension id": "it is not an extension id",
+  "Select a sample repository to clone in a container volume": "Select a sample repository to clone in a container volume",
+  "Do you want to continue with trying a sample Dev Container?": "Do you want to continue with trying a sample Dev Container?"
 }

@@ -328,10 +328,10 @@ export interface VolumeConnectDependencies {
   /** The definition Explore a Volume opens a volume in, written when it is not there. */
   exploreDefinition(): Promise<ExploreDefinition>;
   /**
-   * The clone's trust confirmation of the profile: given already, or asked now; when refused, the window goes back to
-   * a local one.
+   * The clone's trust confirmation of the profile for the clone of `repositoryPath`: given already, passed for a sample
+   * the command picked from its table, or asked now; when refused, the window goes back to a local one.
    */
-  consent(): Promise<boolean>;
+  consent(repositoryPath: string): Promise<boolean>;
   /** Whether the user asked for the recovery of `volumeName`, in a failing clone of it. */
   recoveryPicked(volumeName: string): boolean;
   /** The file the synthetic configuration of the recovery container of `volumeName` lies in. */
@@ -2480,7 +2480,10 @@ export function containerConnectorOf(
     const cancellation = controller.signal;
     failedContainer = undefined;
     attemptIdentity = undefined;
-    if (!target.inspectVolume && !(await volumes.consent())) {
+    if (
+      !target.inspectVolume &&
+      !(await volumes.consent(target.repositoryPath))
+    ) {
       logger.info("the clone's trust confirmation was refused");
       return cloneConsentRefused();
     }
