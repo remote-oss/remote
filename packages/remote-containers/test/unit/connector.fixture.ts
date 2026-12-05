@@ -37,6 +37,7 @@ import type {
 import {cacheVolumeOf} from '../../src/lifecycle/cache-volume.ts';
 import type {ShutdownRequest} from '../../src/shutdown/protocol.ts';
 import {metadataArguments} from '../../src/shutdown/recorded-metadata.ts';
+import type {BootstrapSettings} from '../../src/volumes/bootstrap.ts';
 import type {
   ContainerLifecycle,
   ContainerOutcome,
@@ -302,6 +303,8 @@ export interface Scene {
   atTrust: {reads: number; engineCalls: number} | undefined;
   /** An answer of the engine for a call of a clone's bootstrap, before the scene's others; none to fall through. */
   bootstrapAnswer: (argv: readonly string[]) => EngineRunOutcome | undefined;
+  /** The bootstrap settings the volume dependencies read. */
+  bootstrapSettings: BootstrapSettings;
   /** What the connect asked of the volume dependencies, in order. */
   volumeCalls: string[];
   /** Whether the volume dependencies say the payload's source was typed. */
@@ -310,8 +313,6 @@ export interface Scene {
   recoveryPicks: string[];
   /** Whether the profile gives the clone's trust confirmation. */
   consentGiven: boolean;
-  /** The `dev.containers.bootstrapImage` value the clone reads; empty for our built image. */
-  bootstrapImage: string;
   /** How placing the CLI in a custom image's bootstrap ends. */
   bootstrapCli: BootstrapCli;
   /** The background stages the lifecycles were made with, in order. */
@@ -368,11 +369,7 @@ function volumeDependenciesOf(
 ): VolumeConnectDependencies {
   return {
     fileUriText: posixPath => `file://${posixPath}`,
-    bootstrapSettings: () => ({
-      image: scene.bootstrapImage,
-      pull: false,
-      socketPath: '/var/run/docker.sock',
-    }),
+    bootstrapSettings: () => scene.bootstrapSettings,
     buildContext: () => {
       scene.volumeCalls.push('buildContext');
       return Promise.resolve({
@@ -425,8 +422,10 @@ function volumeDependenciesOf(
         },
       });
     },
-    exploreDefinition: () => {
-      scene.volumeCalls.push('exploreDefinition');
+    exploreDefinition: image => {
+      scene.volumeCalls.push(
+        image === '' ? 'exploreDefinition' : `exploreDefinition ${image}`,
+      );
       return Promise.resolve({
         folder: '/t/inspect-volume/1',
         configFile: '/t/inspect-volume/1/.devcontainer/devcontainer.json',
@@ -571,11 +570,15 @@ export function sceneOf(
     timerDelays: [],
     timers: [],
     bootstrapAnswer: () => undefined,
+    bootstrapSettings: {
+      image: '',
+      pull: false,
+      socketPath: '/var/run/docker.sock',
+    },
     volumeCalls: [],
     typedSource: true,
     recoveryPicks: [],
     consentGiven: true,
-    bootstrapImage: '',
     bootstrapCli: {
       kind: 'placed',
       placedCli: {
