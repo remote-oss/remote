@@ -263,6 +263,7 @@ const INSTALL_CLI_BODY: readonly string[] = [
   'else',
   '  have wget || have curl || { clear_staging; leave NoDownloaderAvailable; }',
   '  ARCHIVE=$CLI_STAGING.archive.$$',
+  '  FETCH_PROGRESS=yes',
   '  fetch_archive "$ARCHIVE_URL" "$ARCHIVE" || { rm -f "$ARCHIVE"; clear_staging; leave ServerDownloadFailed; }',
   'fi',
   'DOWNLOADED_AT=$(now_seconds)',
