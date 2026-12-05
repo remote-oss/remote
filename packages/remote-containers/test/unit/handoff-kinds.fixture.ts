@@ -4,6 +4,7 @@
  */
 
 import {createHash} from 'node:crypto';
+import path from 'node:path';
 import type {MemoryFiles} from 'lib-state/testing/memory-files';
 import {
   isIntentValue,
@@ -26,11 +27,11 @@ import type {IntentMemento} from '../../src/state/timed-store.ts';
 /** The extension's storage folder in the rows. */
 const STORAGE = '/profile/globalStorage/remote-oss.remote-containers';
 
-/** The folder of the handoffs named `name`. */
+/** The folder of the handoffs named `name`, as the client's path module writes it: the extension joins it with `path.join`. */
 export function handoffFolderOf(
   name: 'attach-pick' | 'pending-edit' | 'rebuild-intent',
 ): string {
-  return `${STORAGE}/handoffs/${name}`;
+  return path.join(STORAGE, 'handoffs', name);
 }
 
 /** A memento that holds nothing, which is what the global state of a profile that never ran an earlier version is. */
@@ -92,5 +93,5 @@ export function writeRawHandoff(
   text: string,
 ): void {
   const name = createHash('sha256').update(key).digest('hex');
-  files.write(`${handoffFolderOf(kind)}/${name}.json`, text);
+  files.write(path.join(handoffFolderOf(kind), `${name}.json`), text);
 }

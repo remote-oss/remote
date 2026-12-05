@@ -1,6 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
-import type {CliMethods, S045Event} from 'lib-server';
+import type {S045Event} from 'lib-server';
 import {watchAgentHostLog} from '../../src/cli/agent-host-watch.ts';
+import {controlOf, type Host} from './agent-host-control.fixture.ts';
 
 const LOG_FILE = '/home/dev/.server/cli/agent-host-insider.log';
 const SERVER_FOLDER = '/home/dev/.server/cli/servers/Insiders-c1';
@@ -8,78 +9,6 @@ const COMMIT = 'bed945dd42ba59f994a249b12be656908e2c0ea1';
 const TWO_PERCENT =
   '[2026-12-04 12:57:17] trace Downloading server: 2105344/90710929 (2%)\n';
 const START = `[2026-12-04 12:57:17] info Downloading server ${COMMIT}\n`;
-
-/** A host with files, as the control connection's `fs_stat` and `tail` see them. */
-interface Host {
-  files: Map<string, string>;
-  /** Makes `spawn` fail, with what it reports. */
-  spawnFails?: boolean;
-  /** Makes `fs_stat` fail, or report no size. */
-  statFails?: boolean;
-  sizeless?: boolean;
-}
-
-/** A control connection over `host`. */
-function controlOf(host: Host): Pick<CliMethods, 'fsStat' | 'spawn'> {
-  return {
-    fsStat: path => {
-      if (host.statFails === true) {
-        return Promise.resolve({kind: 'closed'});
-      }
-      const text = host.files.get(path);
-      return Promise.resolve({
-        kind: 'stat',
-        stat: {
-          exists: text !== undefined,
-          size:
-            text === undefined || host.sizeless === true
-              ? undefined
-              : Buffer.byteLength(text),
-          type: text === undefined ? undefined : 'file',
-        },
-      });
-    },
-    spawn: params => {
-      if (host.spawnFails === true) {
-        return Promise.resolve({kind: 'closed'});
-      }
-      const from = Number((params.argumentList[1] ?? '+1').slice(1));
-      const file = params.argumentList[2] ?? '';
-      const bytes = Buffer.from(host.files.get(file) ?? '').subarray(from - 1);
-      const closing: Array<() => void> = [];
-      return Promise.resolve({
-        kind: 'spawned',
-        stdin: {
-          send: () => true,
-          onData: () => undefined,
-          onClose: () => undefined,
-          close: () => undefined,
-        },
-        stdout: {
-          send: () => true,
-          onData: listener => {
-            listener(bytes);
-          },
-          onClose: listener => {
-            closing.push(listener);
-            setImmediate(listener);
-          },
-          close: () => undefined,
-        },
-        stderr: {
-          send: () => true,
-          onData: () => undefined,
-          onClose: () => undefined,
-          close: () => undefined,
-        },
-        exit: Promise.resolve({
-          kind: 'exited',
-          exit: {exitCode: 0, message: ''},
-        }),
-      });
-    },
-  };
-}
 
 /** Lets the watch look a few times. */
 function looks(): Promise<void> {

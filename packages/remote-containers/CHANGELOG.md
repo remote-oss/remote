@@ -2,12 +2,38 @@
 
 ## Next release
 
-- **New setting `remote.serverDownloadRedirectHosts`:** list extra hosts that a VS Code Server download may be redirected to, in your user settings, instead of editing the editor's `product.json`.
+### Known issues
+
+- **On Windows with Docker Desktop, Clone Repository in Container Volume fails when the repository's
+  `devcontainer.json` sets `updateRemoteUserUID` to `true`.** The clone completes, then the window shows "An error
+  occurred setting up the container." and doesn't connect, because the image that matches the account's ids can't be
+  built. Leave the property out (a volume clone leaves it off) or set it to `false`.
+
+## 0.1.2
+
+- **Security: the VS Code Server on the shared `vscode` volume comes only from a copy no other account can change.**
+  The download is kept in a folder only root can write and checked against its hash before root installs it, so a
+  process running as another user in the container can't replace it. Folders an earlier version set aside are
+  cleaned up.
+- **New setting `remote.serverDownloadRedirectHosts`:** list extra hosts that a VS Code Server download may be
+  redirected to, in your user settings, instead of editing the editor's `product.json`.
+- **Clone Repository in Container Volume... connects on Windows and macOS.** A repository cloned into a volume keeps
+  its container user's ids unless its `devcontainer.json` sets `updateRemoteUserUID`. Changing them failed on Windows
+  and macOS, so the window never connected.
+- **On Windows, a configuration you add to a repository cloned into a volume is written into the volume,** not to your
+  Windows disk.
+- **Attach to Running Kubernetes Container... connects to clusters whose nodes run containerd.**
 - **A failed Reopen in Container no longer stops the container:** it keeps running while the error dialog shows, and
   stops only when the window ends, as a working window's would.
 - **A paused container stays paused:** closing or reloading a window never stops, and so never unpauses, a container
-  that was paused.
-- **Compose:** a paused service is left paused while the window's other services stop.
+  that was paused. With Compose, a paused service is left paused while the window's other services stop.
+- **No stray `.postStartCommandMarker`** appears in `~/.devcontainer/` when `devcontainer.json` sets neither
+  `postStartCommand` nor `postAttachCommand`.
+
+### Known limits
+
+- **Help buttons ask before opening a website.** Install, License and Documentation open Docker's own pages, and the
+  editor asks before it opens a site it doesn't trust yet. Choose Open, or add the site with Configure Trusted Domains.
 
 ## 0.1.1
 
@@ -91,14 +117,14 @@ stays on your machine; the files, terminals and extensions that need to run next
 - **Built-in extensions can be unreadable in a dev container whose user isn't root**, where the VS Code Server's
   archive marks some of their files readable only by their owner. Fixed in 0.1.1.
 - **Clone Repository in Container Volume... doesn't connect on Windows or macOS.** The clone runs, but the window never
-  connects to the container. Linux works.
+  connects to the container. Linux works. Fixed in 0.1.2.
 - **Attach to Running Kubernetes Container... doesn't connect to clusters whose nodes run containerd**, which is most
-  current clusters. The window stops before the server is installed.
+  current clusters. The window stops before the server is installed. Fixed in 0.1.2.
 - **A failed Reopen in Container stops the container about 10 seconds later, and unpauses a paused one.** When the
   connection fails, for example because the server can't start, the container is stopped while the error is still
-  shown. A container you had paused ends up running instead.
+  shown. A container you had paused ends up running instead. Fixed in 0.1.2.
 - **A `.postStartCommandMarker` file appears in `~/.devcontainer/`** even when `devcontainer.json` sets neither
-  `postStartCommand` nor `postAttachCommand`. It has no other effect.
+  `postStartCommand` nor `postAttachCommand`. It has no other effect. Fixed in 0.1.2.
 - **Help buttons ask before opening a website.** Install, License and Documentation open Docker's own pages. The editor
   asks whether to open a site it doesn't trust yet: choose Open, or add the site with Configure Trusted Domains.
 

@@ -25,6 +25,7 @@ import {RESULT_BEGIN, RESULT_END} from 'lib-server';
 import {FakeClock} from 'lib-server/testing/fake-clock';
 import type {ServerStepDependencies} from '../../src/connect/server-steps.ts';
 import {
+  packagedClientCli,
   installRootOf,
   packagedHashesOf,
   placeCli,
@@ -931,6 +932,42 @@ describe('the install root of the SSH host the CLI runs on (ruling-3268-install-
         [
           'remote.SSH.serverInstallPath for devbox is no folder a server can be installed in (relative/vs): the CLI runs beside the server in the default folder',
         ],
+      ],
+    );
+  });
+});
+
+describe('the CLI the extension carries (card containers-203, #2156)', () => {
+  it('ADR-0009: the folder and the preload under the extension’s dist, with the packaged hashes; none when the list can’t be read or is not the packaged one', async () => {
+    const hash = 'b'.repeat(64);
+    const files = new Map([
+      [
+        path.join('/ext', 'dist', 'cli-hashes.json'),
+        JSON.stringify({'devcontainer.js': hash}),
+      ],
+      [path.join('/bad', 'dist', 'cli-hashes.json'), '{"../escape": "x"}'],
+    ]);
+    async function readText(file: string): Promise<string> {
+      const text = files.get(file);
+      if (text === undefined) {
+        throw new Error(`no ${file}`);
+      }
+      return Promise.resolve(text);
+    }
+    deepStrictEqual(
+      [
+        await packagedClientCli('/ext', readText),
+        await packagedClientCli('/bad', readText),
+        await packagedClientCli('/missing', readText),
+      ],
+      [
+        {
+          cliFolder: path.join('/ext', 'dist', 'devcontainers-cli'),
+          preload: path.join('/ext', 'dist', 'cli-preload.js'),
+          hashes: {'devcontainer.js': hash},
+        },
+        undefined,
+        undefined,
       ],
     );
   });

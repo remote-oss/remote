@@ -24,6 +24,7 @@ import {
   cliServerFolderOf,
   hostAlias,
   type LocalDownloadMode,
+  s045EventOf,
   sshPolicyFor,
 } from 'lib-server';
 import {
@@ -42,6 +43,7 @@ import type {
   SessionRunner,
 } from 'lib-ssh';
 import {watchAgentHostLog} from '../cli/agent-host-watch.ts';
+import {downloadStall} from '../cli/download-stall.ts';
 import {openCliBridge} from '../cli/cli-bridge.ts';
 import {
   type ForwardingPlans,
@@ -55,6 +57,7 @@ import {
   FIRST_SERVE_MILLISECONDS,
   HELPER_REQUEST_MILLISECONDS,
   HOST_ZERO_TIMEOUT_SECONDS,
+  SERVER_DOWNLOAD_STALL_MILLISECONDS,
 } from './bounds.ts';
 import type {PhaseEvent} from './connect.ts';
 import {CONNECT_WAIT_TIMEOUT} from './failure.ts';
@@ -632,6 +635,10 @@ export function stepsOf(
       }
       const {port} = chosen;
       const progress = ports.cliPath.downloadProgress();
+      const stall = downloadStall(
+        ports.cliPath.scheduler,
+        SERVER_DOWNLOAD_STALL_MILLISECONDS,
+      );
       let watching = false;
       const bridge = await openCliBridge(
         control,
@@ -640,6 +647,10 @@ export function stepsOf(
           ...events,
           onFirstServeLog: line => {
             progress.onLine(line);
+            const event = s045EventOf(line);
+            if (event !== undefined) {
+              stall.onEvent(event);
+            }
           },
           onFirstServeEnded: () => {
             if (!watching) {
@@ -685,14 +696,16 @@ export function stepsOf(
             scheduler: ports.cliPath.scheduler,
             onEvent: event => {
               progress.onEvent(event);
+              stall.onEvent(event);
             },
             writeLog: line => {
               ports.logger.info(line);
             },
           });
           try {
-            return await bridge.firstServe();
+            return await bridge.firstServe({stalled: stall.stalled});
           } finally {
+            stall.stop();
             await watch.stop();
             watching = false;
             progress.end();

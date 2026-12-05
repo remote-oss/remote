@@ -67,8 +67,8 @@ F-2102.AC-5	acceptance
 F-2102.AC-6	acceptance	
 F-2102.AC-7	acceptance	
 F-2102.AC-8	todo	
-F-2102.AC-9	todo	
-F-2102.AC-10	todo	
+F-2102.AC-9	acceptance	
+F-2102.AC-10	acceptance	
 F-2102.AC-11	todo	
 F-2102.AC-12	acceptance	
 F-2102.AC-13	acceptance	
@@ -395,6 +395,7 @@ F-2301.AC-31	todo
 F-2301.AC-32	todo	
 F-2301.AC-33	todo	
 F-2301.AC-34	unit	
+F-2301.AC-35	todo	
 F-2302.AC-1	unit	
 F-2302.AC-2	unit	
 F-2302.AC-3	unit	
@@ -738,6 +739,7 @@ F-2403.AC-24	todo
 F-2403.AC-25	todo	
 F-2403.AC-26	acceptance	
 F-2403.AC-27	todo	
+F-2403.AC-28	todo	
 F-2405.AC-1	acceptance	
 F-2405.AC-2	acceptance	
 F-2405.AC-3	acceptance	
@@ -1012,6 +1014,7 @@ F-2507.AC-40	acceptance
 F-2507.AC-41	acceptance	
 F-2507.AC-42	acceptance	
 F-2507.AC-43	acceptance	
+F-2507.AC-44	todo	
 F-2508.AC-1	acceptance	
 F-2508.AC-2	acceptance	
 F-2508.AC-3	acceptance	
@@ -1024,6 +1027,7 @@ F-2508.AC-9	acceptance
 F-2508.AC-10	acceptance	
 F-2508.AC-11	acceptance	
 F-2508.AC-12	acceptance	
+F-2508.AC-13	core	core: the debugger's "Can't find Node.js binary" modal, a pinned editor build with no node fallback
 F-2508.AC-14	acceptance	
 F-2508.AC-15	acceptance	
 F-2508.AC-16	acceptance	
@@ -1044,6 +1048,7 @@ F-2508.AC-30	acceptance
 F-2508.AC-31	acceptance	
 F-2508.AC-32	acceptance	
 F-2508.AC-33	acceptance	
+F-2508.AC-34	core	core: the modal's "Open 'launch.json'" item, a pinned editor build
 F-2508.AC-35	core	core: the trust prompt's Manage action and the Workspace Trust editor are core's; the pinned editor's startup prompt has no Manage button
 F-2508.AC-36	acceptance	
 F-2508.AC-37	acceptance	
@@ -1147,6 +1152,7 @@ F-2605.AC-24	acceptance
 F-2605.AC-25	acceptance	
 F-2605.AC-26	acceptance	
 F-2605.AC-27	todo	
+F-2605.AC-28	todo	
 F-2606.AC-15	unit	
 F-2606.AC-16	acceptance	
 F-2606.AC-25	acceptance	
@@ -1183,7 +1189,8 @@ F-2704.AC-30	acceptance
 F-2704.AC-31	acceptance	
 F-2704.AC-32	acceptance	
 F-2704.AC-33	acceptance	
-F-3902.AC-1	todo	
+F-2704.AC-34	todo	
+F-3902.AC-1	acceptance	
 F-3902.AC-2	unit	
 F-3902.AC-3	acceptance	
 F-3902.AC-4	unit	
@@ -1198,14 +1205,14 @@ F-3902.AC-12	acceptance
 F-3902.AC-13	unit	
 F-3902.AC-14	acceptance	
 F-3902.AC-15	acceptance	
-F-3902.AC-16	todo	
+F-3902.AC-16	acceptance	
 F-3902.AC-17	acceptance	
 F-3902.AC-18	acceptance	
 F-3902.AC-19	todo	
 F-3902.AC-20	todo	
 F-3902.AC-21	todo	
-F-3902.AC-22	todo	
-F-3902.AC-23	todo	
+F-3902.AC-22	acceptance	
+F-3902.AC-23	acceptance	
 F-3902.AC-24	acceptance	
 F-3902.AC-25	acceptance	
-F-3902.AC-26	todo	
+F-3902.AC-26	acceptance	
