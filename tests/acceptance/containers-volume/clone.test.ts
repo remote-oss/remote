@@ -490,7 +490,7 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
     await closeWindow(BARE_FOLDER);
   });
 
-  it('F-0416 platform table (c4099-uid-true-clone): a clone whose configuration asks for the account id update connects, and its account keeps its own ids, from no -uid image', async () => {
+  it('F-0416 AC-41 (c4099-uid-true-clone): by the platform table, a clone whose configuration asks for the account id update connects, and its account keeps its own ids, from no -uid image', async () => {
     const repository = await startUidUpdateRepository();
     try {
       await removeClone(repository.url);
