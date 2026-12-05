@@ -272,6 +272,17 @@ export function userIdSyncs(platform: string = process.platform): boolean {
 }
 
 /**
+ * Whether node can spawn a program that is a script with no extension and a `#!/bin/sh` first line, as a row's
+ * `dev.containers.dockerPath` names: on win32 `spawn` and `execFile` answer ENOENT for it, so a row that needs one
+ * skips there (a `.cmd` would fail with EINVAL in current node, so only an executable would do).
+ */
+export function extensionlessScriptSpawns(
+  platform: string = process.platform,
+): boolean {
+  return platform !== 'win32';
+}
+
+/**
  * Whether the dev container CLI reads an image's details from the registry without pulling it: it looks for the
  * manifest of the host's own platform, which a Linux image's index holds only on a Linux host. On a darwin or
  * win32 host the lookup finds no manifest of the host's platform, so the CLI pulls the image during the
