@@ -544,10 +544,9 @@ export function sshConfigOf(
   runFolder: string,
   base: HostBase = 'alpine',
 ): string {
-  return path.join(
-    runFolder,
-    base === 'alpine' ? 'ssh_config' : `ssh_config-${base}`,
-  );
+  return base === 'alpine'
+    ? `${runFolder}/ssh_config`
+    : `${runFolder}/ssh_config-${base}`;
 }
 
 /**
@@ -1519,7 +1518,7 @@ async function prepare(
               [
                 `--extensions-dir=${folder}`,
                 `--user-data-dir=${userDataFolderOf(runFolder)}`,
-                `--shared-data-dir=${path.join(runFolder, 'shared-data')}`,
+                `--shared-data-dir=${runFolder}/shared-data`,
                 ...files.flatMap(file => ['--install-extension', file]),
               ],
               PREPARE_STEP_MILLISECONDS,
@@ -2315,12 +2314,7 @@ export function vscodiumConfiguration(
       userDataFolderOf(runFolder, launch),
     ),
     REMOTE_OSS_ACCEPTANCE_LOG: files.logFile,
-    REMOTE_OSS_ACCEPTANCE_WINDOWS: path.join(
-      runFolder,
-      launch.label,
-      'agent',
-      'pids',
-    ),
+    REMOTE_OSS_ACCEPTANCE_WINDOWS: `${runFolder}/${launch.label}/agent/pids`,
     HARNESS_USER_DATA: userDataFolderOf(runFolder),
     ...hostBaseVariables(launch, environment, runFolder),
     ...(launch.ownScript === true
@@ -2795,7 +2789,7 @@ export function launchLimits(
         '-KILL',
         '-f',
         '--',
-        `${path.join(runFolder, 'user-data')}(-[a-z0-9-]+)?( |$)`,
+        `${runFolder}/user-data(-[a-z0-9-]+)?( |$)`,
       ]);
     },
   };

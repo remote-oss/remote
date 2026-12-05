@@ -334,8 +334,8 @@ export async function labelsChangedSince(
 }
 
 /**
- * The files under `folder`, relative to `root`, that a source file could import from: TypeScript and JavaScript, outside
- * the installed packages, the build outputs and the hidden folders (the type checker's `.tsc`).
+ * The files under `folder`, relative to `root` with `/` separators, that a source file could import from: TypeScript and
+ * JavaScript, outside the installed packages, the build outputs and the hidden folders (the type checker's `.tsc`).
  */
 function sourcesUnder(root: string, folder: string): string[] {
   const absolute = path.join(root, folder);
@@ -344,7 +344,12 @@ function sourcesUnder(root: string, folder: string): string[] {
   }
   return readdirSync(absolute, {withFileTypes: true, recursive: true})
     .filter(entry => entry.isFile())
-    .map(entry => path.relative(root, path.join(entry.parentPath, entry.name)))
+    .map(entry =>
+      path
+        .relative(root, path.join(entry.parentPath, entry.name))
+        .split(path.sep)
+        .join('/'),
+    )
     .filter(isScriptSource);
 }
 

@@ -6,7 +6,15 @@ import {
   throws,
 } from 'node:assert';
 import type {FixtureLicence} from './acceptance-cli-editor.ts';
-import {PASSKEY_VARIANTS, passkeyCopies} from './acceptance-keys.ts';
+import {
+  PASSKEY_VARIANTS,
+  passkeyCopies,
+  WINDOWS_AGENT_PIPE,
+} from './acceptance-keys.ts';
+import {
+  BROWSER_NAME,
+  BROWSER_SETTING,
+} from '../tests/acceptance/windows/external-browser.ts';
 import type {PortHolder} from './acceptance-occupy.ts';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
@@ -22,6 +30,7 @@ import {
 } from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {resolveCliPathFromVSCodeExecutablePath} from '@vscode/test-electron';
 import {
   acceptanceConfiguration,
   type AttemptResult,
@@ -920,9 +929,19 @@ describe('acceptance', () => {
   });
 
   /** The alias blocks of the host's other accounts, after the four failure aliases. */
-  function accountBlock(name: string): string {
+  function accountBlock(
+    name: string,
+    platform: NodeJS.Platform = process.platform,
+  ): string {
     return (
-      harnessSshConfig(49153, '/run', '/run/agent.sock', ROUTED_ADDRESS)
+      harnessSshConfig(
+        49153,
+        '/run',
+        '/run/agent.sock',
+        ROUTED_ADDRESS,
+        undefined,
+        platform,
+      )
         .split('\n\n')
         .find(block => block.startsWith(`Host ${name}\n`))
         ?.trimEnd() ?? ''
@@ -1107,7 +1126,7 @@ describe('acceptance', () => {
 
   it('coverage-82: Host proxy-ask-terminal asks on the terminal it has, before the handshake, and sets no ConnectTimeout', () => {
     strictEqual(
-      accountBlock('proxy-ask-terminal'),
+      accountBlock('proxy-ask-terminal', 'linux'),
       [
         'Host proxy-ask-terminal',
         '  HostName 127.0.0.1',
@@ -1467,6 +1486,7 @@ describe('acceptance', () => {
           '/run/agent.sock',
           ROUTED_ADDRESS,
           '/tmp/control-x',
+          'linux',
         )
           .split('\n\n')
           .find(block => block.startsWith(`Host ${alias}\n`))
@@ -1484,7 +1504,7 @@ describe('acceptance', () => {
 
   it('D-85: Host master is the password account behind a ControlMaster that starts on demand', () => {
     strictEqual(
-      accountBlock('master'),
+      accountBlock('master', 'linux'),
       [
         ...sharedLines('master', 'harness-pw'),
         ...PASSWORD_ALIAS_LINES,
@@ -1497,7 +1517,7 @@ describe('acceptance', () => {
 
   it('D-85: Host master-ask is the password account behind a ControlMaster that asks first', () => {
     strictEqual(
-      accountBlock('master-ask'),
+      accountBlock('master-ask', 'linux'),
       [
         ...sharedLines('master-ask', 'harness-pw'),
         ...PASSWORD_ALIAS_LINES,
@@ -1514,7 +1534,7 @@ describe('acceptance', () => {
   ] as const) {
     it(`coverage-16: Host ${alias} is the password account behind a ControlMaster that is ${mode}`, () => {
       strictEqual(
-        accountBlock(alias),
+        accountBlock(alias, 'linux'),
         [
           ...sharedLines(alias, 'harness-pw'),
           ...PASSWORD_ALIAS_LINES,
@@ -1715,7 +1735,7 @@ describe('acceptance', () => {
       /** The install of a launch that has the containers extension and nothing else beside the run's. */
       function wslOnly(label: string) {
         return {
-          folder: path.join('/run', `extensions-${label}`),
+          folder: `/run/extensions-${label}`,
           files: [
             '/dist/remote-ssh.vsix',
             '/run/window-agent.vsix',
@@ -1726,7 +1746,7 @@ describe('acceptance', () => {
       }
       function containersOnly(label: string) {
         return {
-          folder: path.join('/run', `extensions-${label}`),
+          folder: `/run/extensions-${label}`,
           files: [
             '/dist/remote-ssh.vsix',
             '/run/window-agent.vsix',
@@ -1744,13 +1764,13 @@ describe('acceptance', () => {
         ),
         [
           {
-            folder: path.join('/run', 'extensions'),
+            folder: '/run/extensions',
             files: ['/dist/remote-ssh.vsix', '/run/window-agent.vsix'],
             client: 'vscodium',
           },
           containersOnly('ssh-containers'),
           {
-            folder: path.join('/run', 'extensions-ssh-standdown'),
+            folder: '/run/extensions-ssh-standdown',
             files: ['/dist/remote-ssh.vsix', '/run/window-agent.vsix'],
             client: 'vscodium',
           },
@@ -1771,7 +1791,7 @@ describe('acceptance', () => {
             'explorer-standdown',
             'explorer-stand-in',
           ].map(label => ({
-            folder: path.join('/run', `extensions-${label}`),
+            folder: `/run/extensions-${label}`,
             files: [
               '/dist/remote-ssh.vsix',
               '/run/window-agent.vsix',
@@ -1791,7 +1811,7 @@ describe('acceptance', () => {
             'containers-config',
           ].map(containersOnly),
           {
-            folder: path.join('/run', 'extensions-containers-explorer'),
+            folder: '/run/extensions-containers-explorer',
             files: [
               '/dist/remote-ssh.vsix',
               '/run/window-agent.vsix',
@@ -1801,7 +1821,7 @@ describe('acceptance', () => {
             client: 'vscodium',
           },
           {
-            folder: path.join('/run', 'extensions-containers-ports'),
+            folder: '/run/extensions-containers-ports',
             files: [
               '/dist/remote-ssh.vsix',
               '/run/window-agent.vsix',
@@ -1810,7 +1830,7 @@ describe('acceptance', () => {
             client: 'vscodium',
           },
           {
-            folder: path.join('/run', 'extensions-containers-features'),
+            folder: '/run/extensions-containers-features',
             files: [
               '/dist/remote-ssh.vsix',
               '/run/window-agent.vsix',
@@ -1819,7 +1839,7 @@ describe('acceptance', () => {
             client: 'vscodium',
           },
           {
-            folder: path.join('/run', 'extensions-containers-shutdown'),
+            folder: '/run/extensions-containers-shutdown',
             files: [
               '/dist/remote-ssh.vsix',
               '/run/window-agent.vsix',
@@ -1829,7 +1849,7 @@ describe('acceptance', () => {
           },
           ...['containers-index-broken', 'containers-index-down'].map(
             label => ({
-              folder: path.join('/run', `extensions-${label}`),
+              folder: `/run/extensions-${label}`,
               files: [
                 '/dist/remote-ssh.vsix',
                 '/run/window-agent.vsix',
@@ -1843,7 +1863,7 @@ describe('acceptance', () => {
             }),
           ),
           {
-            folder: path.join('/run', 'extensions-containers-killed-23'),
+            folder: '/run/extensions-containers-killed-23',
             files: [
               '/dist/remote-ssh.vsix',
               '/run/window-agent.vsix',
@@ -1852,7 +1872,7 @@ describe('acceptance', () => {
             client: 'vscodium',
           },
           {
-            folder: path.join('/run', 'extensions-containers-killed-35'),
+            folder: '/run/extensions-containers-killed-35',
             files: [
               '/dist/remote-ssh.vsix',
               '/run/window-agent.vsix',
@@ -1861,7 +1881,7 @@ describe('acceptance', () => {
             client: 'vscodium',
           },
           {
-            folder: path.join('/run', 'extensions-containers-killed-43'),
+            folder: '/run/extensions-containers-killed-43',
             files: [
               '/dist/remote-ssh.vsix',
               '/run/window-agent.vsix',
@@ -1870,7 +1890,7 @@ describe('acceptance', () => {
             client: 'vscodium',
           },
           {
-            folder: path.join('/run', 'extensions-containers-podman'),
+            folder: '/run/extensions-containers-podman',
             files: [
               '/dist/remote-ssh.vsix',
               '/run/window-agent.vsix',
@@ -1888,7 +1908,7 @@ describe('acceptance', () => {
             'containers-k8s',
           ].map(containersOnly),
           ...['extensionpack', 'extensionpack-german'].map(label => ({
-            folder: path.join('/run', `extensions-${label}`),
+            folder: `/run/extensions-${label}`,
             files: [
               '/dist/remote-ssh.vsix',
               '/run/window-agent.vsix',
@@ -1902,7 +1922,7 @@ describe('acceptance', () => {
             client: 'vscodium',
           })),
           {
-            folder: path.join('/run', 'extensions-extensionpack-partial'),
+            folder: '/run/extensions-extensionpack-partial',
             files: [
               '/dist/remote-ssh.vsix',
               '/run/window-agent.vsix',
@@ -1915,10 +1935,7 @@ describe('acceptance', () => {
             client: 'vscodium',
           },
           ...['de', 'hu'].map(language => ({
-            folder: path.join(
-              '/run',
-              `extensions-extensionpack-lp-${language}`,
-            ),
+            folder: `/run/extensions-extensionpack-lp-${language}`,
             files: [
               '/dist/remote-ssh.vsix',
               '/run/window-agent.vsix',
@@ -1933,7 +1950,7 @@ describe('acceptance', () => {
             client: 'vscodium',
           })),
           ...['genuine', 'genuine-licensed', 'ssh-no-proposals'].map(label => ({
-            folder: path.join('/run', `extensions-${label}`),
+            folder: `/run/extensions-${label}`,
             files: [
               '/dist/remote-ssh.vsix',
               '/run/window-agent.vsix',
@@ -1943,7 +1960,7 @@ describe('acceptance', () => {
           })),
           ...['genuine-containers', 'genuine-accept-a', 'genuine-accept-b'].map(
             label => ({
-              folder: path.join('/run', `extensions-${label}`),
+              folder: `/run/extensions-${label}`,
               files: [
                 '/dist/remote-ssh.vsix',
                 '/run/window-agent.vsix',
@@ -1957,7 +1974,7 @@ describe('acceptance', () => {
             }),
           ),
           {
-            folder: path.join('/run', 'extensions-containers-view'),
+            folder: '/run/extensions-containers-view',
             files: [
               '/dist/remote-ssh.vsix',
               '/run/window-agent.vsix',
@@ -2137,6 +2154,9 @@ describe('acceptance', () => {
 
     it('tooling-51: a run given the genuine label makes it, with VS Code downloaded once and its folder installed with VS Code’s CLI', async () => {
       await runAcceptance(workspace.root, harness, 'vscodium', ['genuine']);
+      // The CLI's form is the resolver's on the platform: on Windows the resolved path names the current drive with
+      // it, which no fixed text can, so the row reads the form from the resolver itself.
+      const vscodeCli = resolveCliPathFromVSCodeExecutablePath('/vscode/code');
       deepStrictEqual(
         [
           harness.launched,
@@ -2144,9 +2164,9 @@ describe('acceptance', () => {
             .length,
           harness.calls.filter(
             call =>
-              call.startsWith('/vscode/bin/code ') &&
+              call.startsWith(`${vscodeCli} `) &&
               call.includes(
-                `--extensions-dir=${path.join(harness.runFolder, 'extensions-genuine')}`,
+                `--extensions-dir=${harness.runFolder}/extensions-genuine`,
               ),
           ).length,
           harness.variables?.HARNESS_VSCODE_EXECUTABLE,
@@ -2408,7 +2428,7 @@ describe('acceptance', () => {
       await runAcceptance(workspace.root, harness);
       deepStrictEqual(harness.variables, {
         REMOTE_OSS_ACCEPTANCE: '1',
-        HARNESS_SSH_CONFIG: path.join(harness.runFolder, 'ssh_config'),
+        HARNESS_SSH_CONFIG: `${harness.runFolder}/ssh_config`,
         HARNESS_CONTAINER: CONTAINER,
         HARNESS_ROUTED_ADDRESS: ROUTED_ADDRESS,
         HARNESS_RUN_FOLDER: harness.runFolder,
@@ -2439,9 +2459,9 @@ describe('acceptance', () => {
         [
           [
             'code',
-            `--extensions-dir=${path.join(harness.runFolder, 'extensions')}`,
-            `--user-data-dir=${path.join(harness.runFolder, 'user-data')}`,
-            `--shared-data-dir=${path.join(harness.runFolder, 'shared-data')}`,
+            `--extensions-dir=${harness.runFolder}/extensions`,
+            `--user-data-dir=${harness.runFolder}/user-data`,
+            `--shared-data-dir=${harness.runFolder}/shared-data`,
             '--install-extension',
             path.join(workspace.root, 'dist', 'remote-ssh-edit-0.0.0.vsix'),
           ].join(' '),
@@ -2711,6 +2731,10 @@ describe('acceptance', () => {
       'remote.SSH.configFile': '/run/ssh_config',
       'remote.SSH.preferredLocalPortRange': WINDOW_PORT_RANGE,
       'terminal.integrated.gpuAcceleration': 'off',
+      // settingsOfLaunch names the recording browser off Linux (#3545).
+      ...(process.platform === 'darwin' || process.platform === 'win32'
+        ? {[BROWSER_SETTING]: BROWSER_NAME}
+        : {}),
     };
     const TERMINAL: Launch = {
       label: 'terminal',
@@ -2984,8 +3008,8 @@ describe('acceptance', () => {
     });
 
     it("each launch runs the helper stop program on its user-data folder once it has run, when it holds records: the run's for a runner launch, its own for a plain one", async () => {
-      const userDataFolders = ['user-data', 'user-data-containers'].map(name =>
-        path.join(workspace.root, name),
+      const userDataFolders = ['user-data', 'user-data-containers'].map(
+        name => `${workspace.root}/${name}`,
       );
       for (const userData of userDataFolders) {
         const namespaceFolder = path.join(
@@ -3055,10 +3079,7 @@ describe('acceptance', () => {
               'remote.SSH.configFile'
             ],
         ),
-        [
-          '/run/ssh_config',
-          path.join(workspace.root, 'ssh_config-ubuntu-26.04'),
-        ],
+        ['/run/ssh_config', `${workspace.root}/ssh_config-ubuntu-26.04`],
       );
     });
 
@@ -3696,7 +3717,12 @@ describe('acceptance', () => {
       ).env;
       deepStrictEqual(
         [XDG_STATE_HOME, HARNESS_EDITOR_LOGS],
-        ['/run/runner/state', '/run/runner/state'],
+        [
+          '/run/runner/state',
+          process.platform === 'linux'
+            ? '/run/runner/state'
+            : '/run/user-data/logs',
+        ],
       );
     });
 
@@ -4065,7 +4091,12 @@ describe('acceptance', () => {
           containerRun.includes('CA_PUBLIC_KEY='),
           harness.calls.some(
             call =>
-              call.startsWith('agent started ') && call.endsWith('/agent.sock'),
+              call.startsWith('agent started ') &&
+              call.endsWith(
+                process.platform === 'win32'
+                  ? WINDOWS_AGENT_PIPE
+                  : '/agent.sock',
+              ),
           ),
         ],
         [true, true, true],
@@ -4076,7 +4107,9 @@ describe('acceptance', () => {
       await runAcceptance(workspace.root, harness, 'vscodium');
       deepStrictEqual(
         [
-          harness.variables?.SSH_AUTH_SOCK?.endsWith('/agent.sock'),
+          harness.variables?.SSH_AUTH_SOCK?.endsWith(
+            process.platform === 'win32' ? WINDOWS_AGENT_PIPE : '/agent.sock',
+          ),
           harness.variables?.HARNESS_AGENT_SOCKET ===
             harness.variables?.SSH_AUTH_SOCK,
           harness.variables?.HARNESS_PASSPHRASE_FILE?.endsWith('/passphrase'),
@@ -4153,7 +4186,7 @@ describe('acceptance', () => {
           [...new Set(harness.installState)],
           process.env.XDG_STATE_HOME === before,
         ],
-        [[path.join(harness.runFolder, 'install', 'state')], true],
+        [[`${harness.runFolder}/install/state`], true],
       );
     });
 
@@ -4224,7 +4257,17 @@ describe('acceptance', () => {
             client: 'vscode',
           }),
         ],
-        [true, [], true, {'terminal.integrated.gpuAcceleration': 'off'}],
+        [
+          true,
+          [],
+          true,
+          {
+            'terminal.integrated.gpuAcceleration': 'off',
+            ...(process.platform === 'darwin' || process.platform === 'win32'
+              ? {[BROWSER_SETTING]: BROWSER_NAME}
+              : {}),
+          },
+        ],
       );
     });
 
@@ -4239,7 +4282,11 @@ describe('acceptance', () => {
               .map(call => call.split(' ')[0]),
           ),
         ],
-        [path.join('bin', 'codium-insiders')],
+        [
+          process.platform === 'win32'
+            ? path.join('bin', 'codium-insiders.cmd')
+            : path.join('bin', 'codium-insiders'),
+        ],
       );
     });
 
@@ -4310,8 +4357,8 @@ describe('acceptance', () => {
           configurations()[7]?.env.REMOTE_OSS_ACCEPTANCE_RECORD,
         ],
         [
-          path.join('/run', 'failure-refused-script.json'),
-          path.join('/run', 'failure-refused-record.jsonl'),
+          '/run/failure-refused-script.json',
+          '/run/failure-refused-record.jsonl',
         ],
       );
     });
@@ -4535,14 +4582,18 @@ describe('acceptance', () => {
         ).env;
         return [XDG_STATE_HOME, HARNESS_EDITOR_LOGS];
       }
+      // Off Linux the editor writes its logs under the user-data folder (#2828).
+      function editorLogs(folder: string): string {
+        return process.platform === 'linux' ? folder : '/run/user-data/logs';
+      }
       deepStrictEqual(
         [state({}), state({XDG_STATE_HOME: '<run>/xdg/state'})],
         [
           [
-            path.join('/run', LAUNCH.label, 'state'),
-            path.join('/run', LAUNCH.label, 'state'),
+            `/run/${LAUNCH.label}/state`,
+            editorLogs(`/run/${LAUNCH.label}/state`),
           ],
-          ['/run/xdg/state', '/run/xdg/state'],
+          ['/run/xdg/state', editorLogs('/run/xdg/state')],
         ],
       );
     });
@@ -4586,16 +4637,15 @@ describe('acceptance', () => {
         ).env,
         {
           ...CONFIGURATION_ENVIRONMENT,
-          REMOTE_OSS_ACCEPTANCE_LOG: path.join('/run', 'extra-log.txt'),
-          REMOTE_OSS_ACCEPTANCE_WINDOWS: path.join(
-            '/run',
-            'extra',
-            'agent',
-            'pids',
-          ),
-          HARNESS_USER_DATA: path.join('/run', 'user-data'),
-          XDG_STATE_HOME: path.join('/run', 'extra', 'state'),
-          HARNESS_EDITOR_LOGS: path.join('/run', 'extra', 'state'),
+          REMOTE_OSS_ACCEPTANCE_LOG: '/run/extra-log.txt',
+          REMOTE_OSS_ACCEPTANCE_WINDOWS: '/run/extra/agent/pids',
+          HARNESS_USER_DATA: '/run/user-data',
+          XDG_STATE_HOME: '/run/extra/state',
+          // Off Linux the editor writes its logs under the user-data folder (#2828).
+          HARNESS_EDITOR_LOGS:
+            process.platform === 'linux'
+              ? '/run/extra/state'
+              : '/run/user-data/logs',
           PATH: path.join('/run', 'browser-bin'),
         },
       );
@@ -4626,16 +4676,8 @@ describe('acceptance', () => {
           ];
         }),
         [
-          [
-            'ubuntu-host',
-            path.join('/run', 'ssh_config-ubuntu-26.04'),
-            'ubuntu-26.04',
-          ],
-          [
-            'debian-host',
-            path.join('/run', 'ssh_config-debian-12'),
-            'debian-12',
-          ],
+          ['ubuntu-host', '/run/ssh_config-ubuntu-26.04', 'ubuntu-26.04'],
+          ['debian-host', '/run/ssh_config-debian-12', 'debian-12'],
         ],
       );
     });
@@ -4667,7 +4709,7 @@ describe('acceptance', () => {
         [
           {
             HARNESS_CONTAINER: 'ubuntu-host',
-            HARNESS_SSH_CONFIG: path.join('/run', 'ssh_config-ubuntu-26.04'),
+            HARNESS_SSH_CONFIG: '/run/ssh_config-ubuntu-26.04',
             HARNESS_HOST_BASE: 'ubuntu-26.04',
           },
           {},
@@ -4738,9 +4780,7 @@ describe('acceptance', () => {
         configurations().map(
           configuration => configuration.env.REMOTE_OSS_ACCEPTANCE_LOG,
         ),
-        CONFIGURATION_LABELS.map(label =>
-          path.join('/run', `${label}-log.txt`),
-        ),
+        CONFIGURATION_LABELS.map(label => `/run/${label}-log.txt`),
       );
     });
 
@@ -4749,9 +4789,7 @@ describe('acceptance', () => {
         configurations().map(
           configuration => configuration.env.REMOTE_OSS_ACCEPTANCE_WINDOWS,
         ),
-        CONFIGURATION_LABELS.map(label =>
-          path.join('/run', label, 'agent', 'pids'),
-        ),
+        CONFIGURATION_LABELS.map(label => `/run/${label}/agent/pids`),
       );
     });
 

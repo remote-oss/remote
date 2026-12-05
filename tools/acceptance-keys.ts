@@ -116,7 +116,8 @@ export function writeAskpass(
 ): string {
   if (platform === 'win32') {
     const batch = path.join(runFolder, 'askpass-passphrase.cmd');
-    writeFileSync(batch, `@type "${passphraseFile}"\r\n`);
+    // The batch's `type` reads the path as cmd spells it, so the contract form's `/` becomes native in the file.
+    writeFileSync(batch, `@type "${passphraseFile.split('/').join('\\')}"\r\n`);
     return batch;
   }
   const script = path.join(runFolder, 'askpass-passphrase');
@@ -196,7 +197,7 @@ export function makeRunKeys(
   command: CommandRunner,
   runFolder: string,
 ): RunKeys {
-  const passphraseFile = path.join(runFolder, 'passphrase');
+  const passphraseFile = `${runFolder}/passphrase`;
   writeFileSync(passphraseFile, newPassword(), {mode: 0o600});
   const passphraseAskpass = writeAskpass(runFolder, passphraseFile);
   const passphraseKey = path.join(runFolder, 'id_passphrase');
@@ -379,10 +380,10 @@ export function agentSocketPath(
   if (platform === 'win32') {
     return WINDOWS_AGENT_PIPE;
   }
-  const inRunFolder = path.join(runFolder, 'agent.sock');
+  const inRunFolder = path.posix.join(runFolder, 'agent.sock');
   return Buffer.byteLength(inRunFolder) <= SOCKET_PATH_LIMIT
     ? inRunFolder
-    : path.join(shortFolder(), 'agent.sock');
+    : path.posix.join(shortFolder(), 'agent.sock');
 }
 
 /**

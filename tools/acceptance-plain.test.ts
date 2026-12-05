@@ -370,11 +370,11 @@ describe('the state folder of a launch (card tooling-79)', () => {
         {XDG_STATE_HOME: '/mine', HARNESS_EDITOR_LOGS: '/mine'},
         {
           XDG_STATE_HOME: '/run/windows/state',
-          HARNESS_EDITOR_LOGS: path.join('/run/ud', 'logs'),
+          HARNESS_EDITOR_LOGS: '/run/ud/logs',
         },
         {
           XDG_STATE_HOME: '/run/windows/state',
-          HARNESS_EDITOR_LOGS: path.join('/run/ud', 'logs'),
+          HARNESS_EDITOR_LOGS: '/run/ud/logs',
         },
       ],
     );
@@ -391,10 +391,7 @@ describe('the extensions folder of a launch', () => {
           launches.find(launch => launch.label === label),
         ),
       ),
-      [
-        path.join('/run', 'extensions-genuine'),
-        path.join('/run', 'extensions'),
-      ],
+      ['/run/extensions-genuine', '/run/extensions'],
     );
   });
 });
@@ -676,14 +673,19 @@ describe('runPlainLaunch', () => {
   it("tooling-79: each launch's editor and tests get a state folder of their own in the run's, and HARNESS_EDITOR_LOGS names it", async () => {
     const {steps, programs} = recordingSteps('pass');
     await runPlainLaunch('/repo', plainRun, LAUNCH, steps);
+    // Off Linux the editor writes its logs under its user-data folder (#2828).
+    const editorLogs =
+      process.platform === 'linux'
+        ? `${runFolder}/windows/state`
+        : `${runFolder}/user-data-windows/logs`;
     deepStrictEqual(
       programs.map(program => [
         program.environment.XDG_STATE_HOME,
         program.environment.HARNESS_EDITOR_LOGS,
       ]),
       [
-        [`${runFolder}/windows/state`, `${runFolder}/windows/state`],
-        [`${runFolder}/windows/state`, `${runFolder}/windows/state`],
+        [`${runFolder}/windows/state`, editorLogs],
+        [`${runFolder}/windows/state`, editorLogs],
       ],
     );
   });
@@ -696,14 +698,19 @@ describe('runPlainLaunch', () => {
       {...LAUNCH, environment: {XDG_STATE_HOME: '<run>/xdg/state'}},
       steps,
     );
+    // Off Linux the editor writes its logs under its user-data folder (#2828).
+    const editorLogs =
+      process.platform === 'linux'
+        ? `${runFolder}/xdg/state`
+        : `${runFolder}/user-data-windows/logs`;
     deepStrictEqual(
       programs.map(program => [
         program.environment.XDG_STATE_HOME,
         program.environment.HARNESS_EDITOR_LOGS,
       ]),
       [
-        [`${runFolder}/xdg/state`, `${runFolder}/xdg/state`],
-        [`${runFolder}/xdg/state`, `${runFolder}/xdg/state`],
+        [`${runFolder}/xdg/state`, editorLogs],
+        [`${runFolder}/xdg/state`, editorLogs],
       ],
     );
   });
@@ -826,8 +833,8 @@ describe('runPlainLaunch', () => {
           program => program.environment.REMOTE_OSS_ACCEPTANCE_WINDOWS,
         ),
         [
-          path.join(runFolder, launch.label, 'agent', 'pids'),
-          path.join(runFolder, launch.label, 'agent', 'pids'),
+          `${runFolder}/${launch.label}/agent/pids`,
+          `${runFolder}/${launch.label}/agent/pids`,
         ],
       );
     }
@@ -878,7 +885,7 @@ describe('runPlainLaunch', () => {
       seen.push([
         launch.label,
         programs[0]?.environment.REMOTE_OSS_ACCEPTANCE_CONTAINERS_LOG ===
-          path.join(runFolder, `${launch.label}-containers-log.txt`),
+          `${runFolder}/${launch.label}-containers-log.txt`,
       ]);
     }
     deepStrictEqual(
