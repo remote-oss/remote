@@ -19,6 +19,7 @@ import {
   registerResolver,
   type ResolverEditor,
   type ResolverEditorOptions,
+  encodeAuthority,
 } from 'lib-authority';
 import type {CommandHost} from 'lib-identifiers';
 import type {Logger} from 'lib-log';
@@ -159,6 +160,16 @@ export async function registerContainerResolver(
         'payload' in decoded.target &&
         volumeTargetOf(decoded.target.payload) !== undefined
       );
+    },
+    () => {
+      const decoded = handle?.currentConnection()?.decodedTarget;
+      const outer =
+        decoded !== undefined && 'payload' in decoded.target
+          ? decoded.target.outer
+          : undefined;
+      return outer?.family === 'ssh-remote'
+        ? encodeAuthority(outer)
+        : undefined;
     },
   );
   /** The connector for the `dev-container` authority, which decodes only its own payloads: one that reads as an attached container or a pod is malformed here. */
