@@ -31,10 +31,7 @@ import {
   type SourceRefusal,
 } from './clone-source.ts';
 import {cloneIntoVolume, configurationIn, VOLUME_ROOT} from './clone-steps.ts';
-import {
-  type ExternalConfiguration,
-  externalConfigurationOf,
-} from './external-configuration.ts';
+import type {ExternalConfiguration} from './external-configuration.ts';
 import {uniqueVolumeLabelsOf} from './clone-volume.ts';
 import {type EngineStepPorts, stepOf} from './engine-step.ts';
 import {PULL_REQUESTS_EXTENSION} from './pull-request-head.ts';
@@ -79,8 +76,6 @@ export interface VolumeResolvePorts extends EngineStepPorts {
     bootstrap: string,
     folder: string,
   ): Promise<'written' | 'left'>;
-  /** The roots the user's `repositoryConfigurationPaths` names, in the setting's order. */
-  configurationRoots(): string[];
   /** The text of the file `file` of the host, `undefined` when it is not there. */
   readHostFile(file: string): Promise<string | undefined>;
   /** The neutral folder on the host that the CLI is given as its workspace folder. */
@@ -295,21 +290,29 @@ export async function resolveVolume(
     };
   }
   await ports.clearTyped(payload);
-  const external =
-    cloned.configuration === undefined && source.pullRequestId === undefined
-      ? await externalConfigurationOf(
-          ports.configurationRoots(),
-          source.urlToClone,
-          file => ports.readHostFile(file),
-        )
-      : undefined;
-  if (external !== undefined) {
-    return externalContainer(ports, bootstrap, external, {
-      volumeName,
-      source,
-      folder: target.folder,
-      shallow: cloned.cloned && !cloned.deepened,
-    });
+  if (
+    cloned.configuration === undefined &&
+    target.externalConfiguration !== undefined
+  ) {
+    const text = await ports.readHostFile(target.externalConfiguration);
+    if (text === undefined) {
+      ports.logger.info(
+        `the clone holds no dev container configuration, and ${target.externalConfiguration} is gone`,
+      );
+      await removeBootstrap(ports, bootstrap);
+      return {kind: 'failed', failure: containerSetupFailed()};
+    }
+    return externalContainer(
+      ports,
+      bootstrap,
+      {file: target.externalConfiguration, text},
+      {
+        volumeName,
+        source,
+        folder: target.folder,
+        shallow: cloned.cloned && !cloned.deepened,
+      },
+    );
   }
   const folder = `${VOLUME_ROOT}/${target.folder}`;
   const configuration =

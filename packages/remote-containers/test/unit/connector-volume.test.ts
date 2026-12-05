@@ -595,6 +595,56 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
     );
   });
 
+  it('F-0102 AC-12: a clone whose payload carries a file of the host runs up on the host from that file as given, with the bootstrap removed and no picker', async () => {
+    const file = '/roots/github.com/o/r/.devcontainer/devcontainer.json';
+    const scene = volumeScene(
+      plainPass(argv => (argv.includes('test') ? exited(1) : undefined)),
+    );
+    scene.hostFiles[file] = '{"image": "external"}';
+    const connected = await scene.connector.connect(
+      inputOf(
+        volumePayloadOf({
+          kind: 'volume',
+          repositoryPath: 'https://github.com/o/r',
+          volumeName: '__UNIQUE__',
+          folder: 'r',
+          cloneInfo: {urlToClone: 'https://github.com/o/r'},
+          externalConfiguration: file,
+          inspectVolume: false,
+        }),
+      ),
+    );
+    await new Promise(setImmediate);
+    deepStrictEqual(
+      {
+        connected: 'connectionToken' in connected,
+        prepared: scene.prepared.map(request => [
+          request.folder,
+          request.configFile,
+        ]),
+        read: scene.configurationReads.map(read => [
+          read.target.workspaceFolder,
+          read.target.configFile,
+        ]),
+        added: scene.volumeCalls.filter(call =>
+          call.startsWith('addConfiguration'),
+        ),
+        bridges: scene.volumeCalls.filter(call =>
+          call.startsWith('bootstrapBridge'),
+        ),
+        removed: linesOf(scene).some(line => line.startsWith('rm ')),
+      },
+      {
+        connected: true,
+        prepared: [['/tmp/stand-in', file]],
+        read: [['/tmp/stand-in', file]],
+        added: [],
+        bridges: [],
+        removed: true,
+      },
+    );
+  });
+
   it('F-0704 7.E2: a resolve that fails ends with its failure and disposes of the stand-in, with no lifecycle made', async () => {
     const scene = volumeScene(
       plainPass(argv => (argv.at(-1) === 'git' ? exited(1) : undefined)),

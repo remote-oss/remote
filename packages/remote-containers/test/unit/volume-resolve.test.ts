@@ -88,8 +88,7 @@ async function sceneOf(
     added?: 'written' | 'left';
     /** Collects each engine call's arguments, as given. */
     argvs?: string[][];
-    /** The roots of the user's `repositoryConfigurationPaths`, and the files of the host by their path. */
-    roots?: string[];
+    /** The files of the host by their path. */
     hostFiles?: Record<string, string>;
   } = {},
 ): Promise<SceneRecord> {
@@ -135,7 +134,6 @@ async function sceneOf(
         record.push(`add in ${bootstrap} ${folder}`);
         return Promise.resolve(options.added ?? 'written');
       },
-      configurationRoots: () => options.roots ?? [],
       readHostFile: file => Promise.resolve(options.hostFiles?.[file]),
       standInFolder: '/standin',
       prepareOnHost: (request, configText) => {
@@ -482,17 +480,13 @@ describe('the resolve of a clone in a volume (card containers-151)', () => {
     );
   });
 
-  it('F-0102 AC-12, 7.E4: a clone with no configuration builds on the host from the file of the first root that holds its folder, with no picker and the bootstrap removed', async () => {
+  it('F-0102 AC-12, 7.E4: a clone with no configuration whose payload carries a file of the host builds on the host from it, with no picker and the bootstrap removed', async () => {
     const mirrored =
       '/roots/two/github.com/o/r/.devcontainer/devcontainer.json';
     const found = await sceneOf({
       script: noConfiguration,
-      roots: ['/roots/one', '/roots/two', '/roots/three'],
-      hostFiles: {
-        [mirrored]: '{"image": "external"}',
-        '/roots/three/github.com/o/r/.devcontainer/devcontainer.json':
-          '{"image": "later"}',
-      },
+      target: {...TARGET, externalConfiguration: mirrored},
+      hostFiles: {[mirrored]: '{"image": "external"}'},
     });
     const request = found.requests[0];
     deepStrictEqual(
@@ -529,40 +523,29 @@ describe('the resolve of a clone in a volume (card containers-151)', () => {
     );
   });
 
-  it('F-0102 AC-12, 7.E4: a root that holds the repository only in another shape, a clone with its own configuration, and a pull request clone keep the standard path', async () => {
-    const otherShapes = {
-      '/roots/one/github.com/r/.devcontainer/devcontainer.json': 'host-repo',
-      '/roots/one/r/.devcontainer/devcontainer.json': 'bare',
-      '/roots/one/github.com/o/r.git/.devcontainer/devcontainer.json': 'suffix',
-      '/roots/one/unknown-owner/r/.devcontainer/devcontainer.json': 'unknown',
-    };
-    const mirrored = {
-      '/roots/one/github.com/o/r/.devcontainer/devcontainer.json': 'mirrored',
-    };
-    const pullRequest: DevContainerVolume = {
-      ...TARGET,
-      cloneInfo: {urlToClone: 'https://github.com/o/r', pullRequestId: '1'},
-    };
-    const [shapes, own, pulled] = await Promise.all([
+  it('F-0102 AC-12: a carried file that is gone fails the connect with no picker and no silent switch, a clone with its own configuration ignores it, and a payload that carries none shows the picker', async () => {
+    const file = '/roots/one/github.com/o/r/.devcontainer/devcontainer.json';
+    const [gone, own, none] = await Promise.all([
       sceneOf({
         script: noConfiguration,
-        roots: ['/roots/one'],
-        hostFiles: otherShapes,
+        target: {...TARGET, externalConfiguration: file},
       }),
-      sceneOf({roots: ['/roots/one'], hostFiles: mirrored}),
       sceneOf({
-        script: noConfiguration,
-        roots: ['/roots/one'],
-        hostFiles: mirrored,
-        target: pullRequest,
+        target: {...TARGET, externalConfiguration: file},
+        hostFiles: {[file]: 'external'},
       }),
+      sceneOf({script: noConfiguration, hostFiles: {[file]: 'external'}}),
     ]);
     deepStrictEqual(
-      [shapes, own, pulled].map(scene =>
-        scene.record.filter(entry => /^(add|prepare)/.test(entry)),
-      ),
       [
-        ['add in boot1 /workspaces/r'],
+        [reasonOf(gone.resolution), gone.calls.at(-1)],
+        ...[gone, own, none].map(scene =>
+          scene.record.filter(entry => /^(add|prepare)/.test(entry)),
+        ),
+      ],
+      [
+        [{id: 'S034'}, 'rm --force'],
+        [],
         ['prepare in boot1 with {"image": "alpine"}'],
         ['add in boot1 /workspaces/r'],
       ],

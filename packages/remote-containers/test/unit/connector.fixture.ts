@@ -261,6 +261,8 @@ export interface Scene {
   typedSource: boolean;
   /** The volumes whose recovery the user asked for. */
   recoveryPicks: string[];
+  /** The files of the host that a clone builds from, by their path. */
+  hostFiles: Record<string, string>;
   /** Whether the profile gives the clone's trust confirmation. */
   consentGiven: boolean;
   /** The background stages the lifecycles were made with, in order. */
@@ -317,8 +319,7 @@ function volumeDependenciesOf(
 ): VolumeConnectDependencies {
   return {
     fileUriText: posixPath => `file://${posixPath}`,
-    configurationRoots: () => [],
-    readHostFile: () => Promise.resolve(undefined),
+    readHostFile: file => Promise.resolve(scene.hostFiles[file]),
     bootstrapSettings: () => ({
       image: '',
       pull: false,
@@ -491,6 +492,7 @@ export function sceneOf(
     volumeCalls: [],
     typedSource: true,
     recoveryPicks: [],
+    hostFiles: {},
     consentGiven: true,
     backgroundStages: [],
     setUpResult: {kind: 'setUp', mergedConfiguration: {}},

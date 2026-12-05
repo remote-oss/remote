@@ -547,46 +547,50 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
     deepStrictEqual(built, [expected, expected]);
   });
 
-  it('F-0102 AC-12 (c4245-other-shapes): a root that holds the repository only as <host>/<repo>, a bare name, <host>/<owner>/<repo>.git or unknown-owner/<repo> leaves the template picker, and no container is built from a file under it', async () => {
+  it('F-0102 AC-12 (c4245-other-shapes): with either key, a root that holds the repository only as <host>/<repo>, a bare name, <host>/<owner>/<repo>.git or unknown-owner/<repo> leaves the template picker, and no container is built from a file under it', async () => {
     const root = repositoryRoot('c4245-shapes', [
       'github.com/Hello-World',
       'Hello-World',
       'github.com/octocat/Hello-World.git',
       'unknown-owner/Hello-World',
     ]);
-    await removeClone(BARE);
-    await setUserSetting('dev.containers.repositoryConfigurationPaths', [root]);
-    const known = openEmptyWindows();
-    try {
-      await startClone(BARE);
-      await waitForQuickPick(BARE_FOLDER, 900_000);
-      await pressEscape(BARE_FOLDER);
-      await waitForDialog(BARE_FOLDER);
-      await answerDialog(BARE_FOLDER, 'Cancel');
-      let left = '';
-      await waitFor(
-        'an empty local window',
-        () => {
-          left = openEmptyWindows().find(each => !known.includes(each)) ?? '';
-          return left !== '';
-        },
-        60_000,
-      );
-      deepStrictEqual(
-        {
-          containers: (await containersWith(`vsch.local.repository=${BARE}`))
-            .length,
-          remoteName: (await windowState(left)).remoteName,
-        },
-        {containers: 0, remoteName: null},
-      );
-      await closeWindow(left);
-    } finally {
-      await setUserSetting(
-        'dev.containers.repositoryConfigurationPaths',
-        undefined,
-      );
+    const outcomes: unknown[] = [];
+    for (const key of [
+      'dev.containers.repositoryConfigurationPaths',
+      'remote.containers.repositoryConfigurationPaths',
+    ]) {
       await removeClone(BARE);
+      await setUserSetting(key, [root]);
+      const known = openEmptyWindows();
+      try {
+        await startClone(BARE);
+        await waitForQuickPick(BARE_FOLDER, 900_000);
+        await pressEscape(BARE_FOLDER);
+        await waitForDialog(BARE_FOLDER);
+        await answerDialog(BARE_FOLDER, 'Cancel');
+        let left = '';
+        await waitFor(
+          'an empty local window',
+          () => {
+            left = openEmptyWindows().find(each => !known.includes(each)) ?? '';
+            return left !== '';
+          },
+          60_000,
+        );
+        const volume = String((await clonedVolumes(BARE))[0]?.split(' ')[0]);
+        outcomes.push({
+          containers: (
+            await containersWith(`vsch.local.repository.volume=${volume}`)
+          ).length,
+          remoteName: (await windowState(left)).remoteName,
+        });
+        await closeWindow(left);
+      } finally {
+        await setUserSetting(key, undefined);
+        await removeClone(BARE);
+      }
     }
+    const expected = {containers: 0, remoteName: null};
+    deepStrictEqual(outcomes, [expected, expected]);
   });
 });

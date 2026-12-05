@@ -82,6 +82,7 @@ import {
 import {gitRemotesOf, GIT_READ_MILLISECONDS} from './config/git-remotes.ts';
 import {mirroredCandidatesOf} from './config/mirrored-lookup.ts';
 import {repositoryRootsOf} from './config/mirrored-paths.ts';
+import {externalConfigurationOf} from './volumes/external-configuration.ts';
 import {storedCandidate, type StoredLookup} from './config/stored-candidate.ts';
 import type {LocationRow} from './authoring/location.ts';
 import {wizardRunnerOf} from './authoring/wizard.ts';
@@ -786,6 +787,15 @@ function featureDiagnosticsHost(): DiagnosticsHost {
   };
 }
 
+/** The text of the file `file` of the host, `undefined` when it is not there. */
+async function readHostFile(file: string): Promise<string | undefined> {
+  try {
+    return await readFile(file, 'utf8');
+  } catch {
+    return undefined;
+  }
+}
+
 /** The effective value of `entry`, read from the editor as it is now: the winning side of its pair, else the default. */
 function effectiveSetting(entry: SettingEntry): unknown {
   return readSetting(
@@ -1441,6 +1451,16 @@ export async function activate(
               : undefined;
           },
           engine,
+          externalConfiguration: async url =>
+            (
+              await externalConfigurationOf(
+                repositoryRootsOf(
+                  effectiveSetting(settings.repositoryConfigurationPaths),
+                ),
+                url,
+                readHostFile,
+              )
+            )?.file,
           recordTyped: payload =>
             storeTypedSource(context.globalState, payload, Date.now()),
           reload: async uri => {
@@ -2934,17 +2954,7 @@ export async function activate(
           await writeFile(written, text, {flag: 'wx'});
           await rename(written, file);
         },
-        configurationRoots: () =>
-          repositoryRootsOf(
-            effectiveSetting(settings.repositoryConfigurationPaths),
-          ),
-        readHostFile: async file => {
-          try {
-            return await readFile(file, 'utf8');
-          } catch {
-            return undefined;
-          }
-        },
+        readHostFile,
         showShallow: repository => {
           void vscode.window.showWarningMessage(
             ownText('historyNotFetched', [repository], translate),

@@ -338,8 +338,6 @@ export interface VolumeConnectDependencies {
   recoveryConfigFile(volumeName: string): string;
   /** Writes `text` to `file`, replacing it and making its folder. */
   writeRecoveryFile(file: string, text: string): Promise<void>;
-  /** The roots the user's `repositoryConfigurationPaths` names, as literal absolute paths. */
-  configurationRoots(): string[];
   /** The text of the file `file` of the host, `undefined` when it is not there. */
   readHostFile(file: string): Promise<string | undefined>;
   /** Shows that only the latest commits of `repository` were cloned. */
@@ -2615,7 +2613,6 @@ export function containerConnectorOf(
                 logger.info('Cloning Repository');
                 phases.tell({name: 'cloningRepository'});
               },
-              configurationRoots: () => volumes.configurationRoots(),
               readHostFile: file => volumes.readHostFile(file),
               standInFolder: standIn.folder,
               prepareOnHost: (request, configText) =>
