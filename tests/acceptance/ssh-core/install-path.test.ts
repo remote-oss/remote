@@ -822,11 +822,11 @@ describe('the install location the user setting picks (card #2487)', function ()
     }
   });
 
-  it('F-2407 AC-15 (c2487-inertchange): a changed value at a connected window shows nothing and creates nothing, and a reload while the connection server runs keeps the old folder', async () => {
+  it('F-2407 AC-15 (c2487-inertchange-part): a changed value at a connected window shows nothing and creates nothing, and a reload while the connection server runs keeps the old folder', async () => {
     await freshHost();
     const prior = `${HOME}/cust15`;
     const now = `${HOME}/cust15b`;
-    const name = 'c2487-inertchange';
+    const name = 'c2487-inertchange-part';
     try {
       await setting(SETTING, value(prior));
       await openConnected(name, INSTALL_MILLISECONDS);
@@ -838,13 +838,13 @@ describe('the install location the user setting picks (card #2487)', function ()
         await reloadWindow(name);
       } catch (error) {
         console.log(
-          `c2487-inertchange the reload failed; the open dialog of ${name}: ${JSON.stringify(await dialogOf(name))}`,
+          `c2487-inertchange-part the reload failed; the open dialog of ${name}: ${JSON.stringify(await dialogOf(name))}`,
         );
         console.log(
-          `c2487-inertchange the failureDialog records of ${name}: ${JSON.stringify(recordLines('failureDialog', name))}`,
+          `c2487-inertchange-part the failureDialog records of ${name}: ${JSON.stringify(recordLines('failureDialog', name))}`,
         );
         console.log(
-          `c2487-inertchange the recent records of ${name}: ${JSON.stringify(recordLines(undefined, name).slice(-6))}`,
+          `c2487-inertchange-part the recent records of ${name}: ${JSON.stringify(recordLines(undefined, name).slice(-6))}`,
         );
         throw error;
       }
