@@ -439,7 +439,7 @@
   "label": "spec:draft",
   "title": "The @remote-ssh chat participant",
   "epic": "E26",
-  "acCount": 24,
+  "acCount": 4,
   "surfaces": {
    "commands": [],
    "settings": [
@@ -601,7 +601,7 @@
   "label": "spec:reviewed",
   "title": "macOS SSH hosts",
   "epic": "E27",
-  "acCount": 39,
+  "acCount": 38,
   "surfaces": {
    "commands": [
     "opensshremotes.showDetails",
