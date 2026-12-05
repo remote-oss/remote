@@ -113,7 +113,7 @@ export function withoutCoreEditor(text: string): string {
   let goingOn: ValueScan | undefined;
   let dropping = false;
   function closeSection(): void {
-    if (section === 'core' && removed && !keyLeft && !commentLeft) {
+    if (section === 'core' && removed && !keyLeft) {
       kept.splice(headerAt, 1);
     }
   }
