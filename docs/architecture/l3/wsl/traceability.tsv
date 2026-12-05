@@ -4,7 +4,7 @@ F-6002	remote-wsl#13	wsl.log	D6; D7	31	0
 F-6003	remote-wsl#14	wsl.package		22	0
 F-6004	remote-wsl#15	wsl.package		29	0
 F-6005	remote-wsl#16	wsl.package		14	0
-F-6101	remote-wsl#17	D2	D1; wsl.package	21	0
+F-6101	remote-wsl#17	D2	D1; D1a	21	0
 F-6102	remote-wsl#18	D12	D2; wsl.targets-view; wsl.package	24	0
 F-6103	remote-wsl#19	D2	D6	11	0
 F-6201	remote-wsl#20	wsl.resolver-front	wsl.failure-ui; D6	29	0
