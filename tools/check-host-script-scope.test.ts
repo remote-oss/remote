@@ -25,7 +25,7 @@ const FILE = 'packages/lib-server/test/unit/sample.test.ts';
 const RUNNER_IMPORT = "import {runScript} from './fake-host.ts';\n";
 
 const RUNNER_LIST =
-  'runScript, shellChannel, localChannel, localProcesses, localExecServer, localExecServer, nodeProcessSpawner, tools/acceptance-clients.ts) and starts no shell (sh, /bin/sh, bash) through node:child_process, nor a host script of the product (RELAY_HOST_SCRIPT) through process.execPath';
+  'runScript, shellChannel, localChannel, localProcesses, localExecServer, localExecServer, nodeProcessSpawner, tools/acceptance-clients.ts, tools/script-machine.ts) and starts no shell (sh, /bin/sh, bash) through node:child_process, nor a host script of the product (RELAY_HOST_SCRIPT, RELAY_IPC_SCRIPT) through process.execPath';
 
 /** A scope of `file` with the fields `fields` changes. */
 function scopeWith(fields: Partial<FileScope>, file = FILE): FileScope {
@@ -123,13 +123,14 @@ describe('outside', () => {
           "import {runScript as run} from './fake-host.ts';",
           "import {localChannel} from 'lib-host';",
           "import {writeClients} from '../../../../tools/acceptance-clients.ts';",
+          "import {buildMachine} from '../../../../tools/script-machine.ts';",
           "import {runScript} from './other-host.ts';",
           "import {blockOf} from './fake-host.ts';",
           "import * as host from './fake-host.ts';",
           "import fakeHost from './fake-host.ts';",
           "import './fake-host.ts';",
         ].map(line => scopeOf(FILE, line).runnerImported),
-        [true, true, true, true, false, false, false, false, false],
+        [true, true, true, true, true, false, false, false, false, false],
       );
     });
 

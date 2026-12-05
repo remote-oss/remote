@@ -153,7 +153,7 @@
   "label": "spec:draft",
   "title": "New Window on Active Host",
   "epic": "E23",
-  "acCount": 26,
+  "acCount": 27,
   "surfaces": {
    "commands": [
     "opensshremotes.openEmptyWindowOnCurrentHost"
@@ -506,7 +506,7 @@
   "label": "spec:draft",
   "title": "Keys, passphrases, certificates and the local SSH agent",
   "epic": "E23",
-  "acCount": 32,
+  "acCount": 33,
   "surfaces": {
    "commands": [],
    "settings": [

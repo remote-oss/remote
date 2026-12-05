@@ -108,6 +108,7 @@ import type {ShutdownMessenger} from '../shutdown/window-lease.ts';
 import {sourceTypesValid} from '../config/source-types.ts';
 import {type PreflightDependencies, secondCheck} from '../engine/preflight.ts';
 import {execChannelOf, execChannelOver} from '../exec/exec-channel.ts';
+import {startBootstrapRelay} from '../volumes/bootstrap-relay.ts';
 import {
   hasPostStartStage,
   type BackgroundStage,
@@ -123,6 +124,7 @@ import {
   settingEntries,
 } from '../extensions/extension-list.ts';
 import {portAttributeSettings} from '../ports/port-attributes.ts';
+import {configurationSettings} from '../settings/configuration-settings.ts';
 import {devPortOf} from './dev-port.ts';
 import {idLabels} from '../lifecycle/labels.ts';
 import {
@@ -144,6 +146,7 @@ import {
   probedEnvironmentOf,
   probeModeOf,
   probeScriptOf,
+  containerXdgHomeOf,
   remoteEnvironmentOf,
 } from './remote-environment.ts';
 import {
@@ -190,6 +193,28 @@ import type {
   ServerResult,
   StartedContainerServer,
 } from './server-steps.ts';
+import {IPC_VARIABLE} from '../relays/credential-relay.ts';
+import {
+  copyGitConfig,
+  type GitConfigCopyOutcome,
+  type HostGitConfig,
+} from '../personalization/git-config-copy.ts';
+import {setGlobalHelper} from '../personalization/git-global-helper.ts';
+import {
+  credentialWrapperText,
+  remoteUserId,
+  setSystemHelper,
+} from '../personalization/git-credentials.ts';
+import {
+  installRelayIpcScript,
+  relayIpcScriptPath,
+} from '../relays/relay-ipc-script.ts';
+import {
+  type LocalPersonalizationSettings,
+  type PersonalizationSettings,
+  personalizationSettingsOf,
+  readMachineValues,
+} from '../settings/personalization-settings.ts';
 import type {
   RelayHost,
   RelayHostRequest,
@@ -211,6 +236,12 @@ import {
 /** The relay host one connect started, if any: held while the connect runs, then by the connection. */
 interface RelayLease {
   host?: RelayHost;
+  /** The machine settings this connection's personalization follows, once phase E has read them. */
+  personalization?: PersonalizationSettings;
+  /** The `credential.helper` value that names this connection's helper, once phase E has installed it. */
+  credentialHelper?: string;
+  /** What the Git configuration copy told the steps after it. */
+  gitConfig?: GitConfigCopyOutcome;
 }
 
 /** The variables of the relays a connect set up: none when it started no relay host. */
@@ -476,12 +507,20 @@ export interface ContainerConnectorDependencies {
     defaultExtensions: unknown;
     /** The user's value of the deprecated `remote.containers.defaultExtensions`, `undefined` when unset. */
     deprecatedDefaultExtensions: unknown;
+    /** The user's values of the machine settings the personalization follows, `undefined` when unset. */
+    personalization: LocalPersonalizationSettings;
   };
   /** What the second check needs besides the engine and the program. */
   preflight: Omit<PreflightDependencies, 'engineFor' | 'dockerPath'>;
   editorEnvironment: Readonly<Record<string, string | undefined>>;
   /** The relay kinds a connect sets up: none until a personalization asks for one, the harness's own when it's on. */
   relayKinds(): readonly RelayKind[];
+  /** The relay kind of Git credential requests, answered by this machine's Git (`relays/credential-relay.ts`). */
+  credentialRelayKind(): RelayKind;
+  /** A fresh random name part, for a file of one connection. */
+  randomName(): string;
+  /** This machine's Git configuration files and Git, which the personalization copies from. */
+  hostGitConfig(): HostGitConfig;
   /** Starts a connection's relay host (`relays/relay-host.ts`). */
   startRelayHost(request: RelayHostRequest): Promise<RelayHostStart>;
   /** The server's steps over the channel, which the lib-server composition provides. */
@@ -648,6 +687,8 @@ interface ChannelTarget {
   name: string | undefined;
   /** Whether the window explores a volume, which its label says instead of a configuration's name. */
   explored: boolean;
+  /** Whether the target is one the window attached to, whose credential helper location is always `global`. */
+  attached?: boolean;
   /** Where phase E runs the connection's relay host, as the remote user; none for a target `docker exec` can't reach. */
   relayHost?: {engine: EngineHost; containerId: string};
   /**
@@ -678,8 +719,14 @@ interface ChannelTarget {
     | 'serviceDockerfile'
     | 'podWindow'
   >;
-  /** Runs once the connection is held: the background lifecycle commands, with the relay variables. */
-  afterConnect: (relays: Readonly<Record<string, string>>) => void;
+  /**
+   * Runs once the connection is held: the background lifecycle commands, with the relay variables and the
+   * personalization that goes between `postCreateCommand` and `postStartCommand`.
+   */
+  afterConnect: (
+    relays: Readonly<Record<string, string>>,
+    personalize: () => Promise<void>,
+  ) => void;
 }
 
 /** The connection the window holds. */
@@ -2075,12 +2122,46 @@ export function containerConnectorOf(
           created: prepared.created,
           serviceDockerfile: prepared.serviceDockerfile,
         },
-        afterConnect: relays => {
-          lifecycle?.startBackground(relays, () => Promise.resolve());
+        afterConnect: (relays, personalize) => {
+          lifecycle?.startBackground(relays, personalize);
         },
       },
       cancellation,
     );
+  }
+
+  /**
+   * The machine settings of the personalization: the container's own file narrows the user's values. A file that
+   * can't be read narrows nothing, and is logged.
+   */
+  async function personalizationSettings(
+    tail: ChannelTarget,
+    files: ServerFiles,
+    cancellation: AbortSignal,
+  ): Promise<PersonalizationSettings> {
+    const read = await readMachineValues(
+      tail.channel,
+      files.dataFolder,
+      cancellation,
+    );
+    if (read.kind === 'failed') {
+      logger.warn(
+        `the container's machine settings were not read: ${read.detail}`,
+      );
+    }
+    const settingsRead = personalizationSettingsOf(
+      dependencies.settings().personalization,
+      read.kind === 'read' ? read.values : {},
+    );
+    // An attach ignores the location: both files, as for `global`.
+    const resolved: PersonalizationSettings =
+      tail.attached === true
+        ? {...settingsRead, credentialHelperLocation: 'global'}
+        : settingsRead;
+    if (resolved.credentialHelperLocation === 'none') {
+      logger.info('the Git credential helper is not enabled');
+    }
+    return resolved;
   }
 
   /**
@@ -2093,16 +2174,26 @@ export function containerConnectorOf(
     relays: RelayLease,
     cancellation: AbortSignal,
   ): Promise<void> {
+    const personalization = await personalizationSettings(
+      tail,
+      files,
+      cancellation,
+    );
+    relays.personalization = personalization;
     if (tail.relayHost === undefined) {
       return;
     }
+    const credentials = personalization.credentialHelperLocation !== 'none';
     const started = await dependencies.startRelayHost({
       ...tail.relayHost,
       channel: tail.channel,
       remoteUser: tail.remoteUser,
       nodePath: files.nodePath,
       dataFolder: files.dataFolder,
-      kinds: dependencies.relayKinds(),
+      kinds: [
+        ...dependencies.relayKinds(),
+        ...(credentials ? [dependencies.credentialRelayKind()] : []),
+      ],
       cancellation,
     });
     if (started.kind === 'failed') {
@@ -2110,6 +2201,112 @@ export function containerConnectorOf(
       return;
     }
     relays.host = started.host;
+    if (credentials && IPC_VARIABLE in started.host.variables) {
+      await systemCredentialHelper(tail, files, relays, cancellation);
+    }
+  }
+
+  /**
+   * Git credentials, system level: the client goes beside the server as the remote user, the wrapper that runs it goes
+   * in root's folder, and the system configuration names the wrapper, as root. A step that fails is logged at warn and
+   * never fails the connect (brief §3.6).
+   */
+  async function systemCredentialHelper(
+    tail: ChannelTarget,
+    files: ServerFiles,
+    relays: RelayLease,
+    cancellation: AbortSignal,
+  ): Promise<void> {
+    const client = await installRelayIpcScript(
+      tail.channel,
+      files.dataFolder,
+      cancellation,
+    );
+    if (client.kind === 'failed') {
+      logger.warn(
+        `the Git credential helper was not written: ${client.detail}`,
+      );
+      return;
+    }
+    const user = await remoteUserId(tail.channel, cancellation);
+    if (user.kind === 'failed') {
+      logger.warn(`the Git credential helper was not written: ${user.detail}`);
+      return;
+    }
+    const outcome = await setSystemHelper(
+      tail.rootChannel,
+      {
+        name: dependencies.randomName(),
+        groups: user.groups,
+        text: credentialWrapperText({
+          userId: user.id,
+          nodePath: files.nodePath,
+          clientPath: relayIpcScriptPath(files.dataFolder),
+        }),
+      },
+      cancellation,
+    );
+    if (outcome.kind === 'set') {
+      relays.credentialHelper = outcome.helper;
+      logger.info('the system Git credential helper is set');
+    } else {
+      logger.warn(outcome.detail);
+    }
+  }
+
+  /**
+   * Phase P, between `postCreateCommand` and `postStartCommand`: the Git configuration copy and then the global
+   * credential helper, as the remote user. It never rejects; a step that fails is logged.
+   */
+  async function personalizeAfterHooks(
+    tail: ChannelTarget,
+    relays: RelayLease,
+    cancellation: AbortSignal,
+  ): Promise<void> {
+    if (relays.personalization?.copyGitConfig === true) {
+      try {
+        relays.gitConfig = await copyGitConfig({
+          channel: tail.channel,
+          host: dependencies.hostGitConfig(),
+          containerXdgHome: containerXdgHomeOf(tail.merged),
+          logger,
+          cancellation,
+        });
+      } catch (error) {
+        logger.warn(`the Git configuration was not copied: ${String(error)}`);
+      }
+    }
+    if (
+      relays.personalization?.credentialHelperLocation === 'global' &&
+      relays.credentialHelper !== undefined &&
+      relays.gitConfig?.helperAllowed !== false
+    ) {
+      await globalCredentialHelper(tail, relays.credentialHelper, cancellation);
+    }
+  }
+
+  /** Git credentials, global level: the remote user's global `credential.helper` names the connection's helper. */
+  async function globalCredentialHelper(
+    tail: ChannelTarget,
+    helper: string,
+    cancellation: AbortSignal,
+  ): Promise<void> {
+    try {
+      const outcome = await setGlobalHelper(
+        tail.channel,
+        {helper, containerXdgHome: containerXdgHomeOf(tail.merged)},
+        cancellation,
+      );
+      if (outcome.kind === 'set') {
+        logger.info('the global Git credential helper is set');
+      } else {
+        logger.warn(outcome.detail);
+      }
+    } catch (error) {
+      logger.warn(
+        `the global Git credential helper was not set: ${String(error)}`,
+      );
+    }
   }
 
   /**
@@ -2149,7 +2346,7 @@ export function containerConnectorOf(
           ? {extensionsOncePerUser: true}
           : {}),
         devPort: devPortOf(merged),
-        machineSettings: portAttributeSettings(merged),
+        machineSettings: configurationSettings(merged),
         created: tail.created,
         beforeStart: async files => {
           startingServerTold = true;
@@ -2265,7 +2462,9 @@ export function containerConnectorOf(
       },
       {once: true},
     );
-    tail.afterConnect(relayVariablesOf(relays));
+    tail.afterConnect(relayVariablesOf(relays), () =>
+      personalizeAfterHooks(tail, relays, cancellation),
+    );
     return connected;
   }
 
@@ -2619,6 +2818,21 @@ export function containerConnectorOf(
               typed: typedPayload => volumes.typed(typedPayload),
               fileUriText: posixPath => volumes.fileUriText(posixPath),
               clearTyped: typedPayload => volumes.clearTyped(typedPayload),
+              startRelay: (bootstrap, node) =>
+                startBootstrapRelay(
+                  {
+                    engine,
+                    channelOf: container =>
+                      execChannelOf(engine, container, 'root'),
+                    startRelayHost: request =>
+                      dependencies.startRelayHost(request),
+                    kind: dependencies.credentialRelayKind(),
+                    logger,
+                  },
+                  bootstrap,
+                  node,
+                  cancellation,
+                ),
               addConfiguration: (bootstrap, folder) =>
                 volumes.addConfiguration(bootstrap, folder, {
                   host: engine,
@@ -2828,6 +3042,7 @@ export function containerConnectorOf(
         pinned: target,
         name: undefined,
         explored: false,
+        attached: true,
         relayHost: {engine, containerId: container.id},
         beforeStart: relays => blockingHooks(relays, cancellation),
         openRelay: (server, onConnectionClosed) =>
@@ -2851,8 +3066,8 @@ export function containerConnectorOf(
           created: false,
           serviceDockerfile: undefined,
         },
-        afterConnect: relays => {
-          lifecycle?.startBackground(relays, () => Promise.resolve());
+        afterConnect: (relays, personalize) => {
+          lifecycle?.startBackground(relays, personalize);
         },
       },
       cancellation,

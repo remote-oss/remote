@@ -189,6 +189,9 @@ import {bootstrapAuthoringFiles} from './volumes/bootstrap-authoring-files.ts';
 import {configurationAdded} from './volumes/volume-configuration.ts';
 import {containerCliHost} from './cli/container-cli-host.ts';
 import {harnessRelayKindsOf} from './relays/echo-relay.ts';
+import {hostGitConfigOf} from './personalization/host-git-config.ts';
+import {credentialRelayKind} from './relays/credential-relay.ts';
+import {runHostGitCredential} from './relays/host-git-credential.ts';
 import {startRelayHost} from './relays/relay-host.ts';
 import {ownText} from './surfaces/own-strings.ts';
 import {modalArguments} from './surfaces/modal-arguments.ts';
@@ -2968,6 +2971,19 @@ export async function activate(
           deprecatedDefaultExtensions: configuration.inspect(
             settings.defaultExtensions.legacyId,
           )?.globalValue,
+          personalization: {
+            copyGitConfig: configuration.inspect(settings.copyGitConfig.id)
+              ?.globalValue,
+            deprecatedCopyGitConfig: configuration.inspect(
+              settings.copyGitConfig.legacyId,
+            )?.globalValue,
+            gitCredentialHelperConfigLocation: configuration.inspect(
+              settings.gitCredentialHelperConfigLocation.id,
+            )?.globalValue,
+            deprecatedGitCredentialHelperConfigLocation: configuration.inspect(
+              settings.gitCredentialHelperConfigLocation.legacyId,
+            )?.globalValue,
+          },
         };
       },
       discoverConfigurations: folder =>
@@ -2990,11 +3006,26 @@ export async function activate(
       },
       preflight: served.preflight,
       relayKinds: () => harnessRelayKindsOf(process.env),
+      credentialRelayKind: () =>
+        credentialRelayKind({
+          logger: served.logger,
+          runCredential: (operation, input, cancellation) =>
+            runHostGitCredential(operation, input, cancellation, {
+              home: os.homedir(),
+              environment: process.env,
+            }),
+        }),
+      randomName: () => randomBytes(8).toString('hex'),
+      hostGitConfig: () =>
+        hostGitConfigOf({
+          home: os.homedir(),
+          environment: process.env,
+          windows: process.platform === 'win32',
+        }),
       startRelayHost: request =>
         startRelayHost(
           {
             logger: served.logger,
-            randomName: () => randomBytes(8).toString('hex'),
             setTimer: (milliseconds, callback) =>
               served.preflight.setTimer(milliseconds, callback),
           },
