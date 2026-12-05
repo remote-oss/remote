@@ -33,6 +33,9 @@ function runProgram(
     encoding: 'utf8',
     env: {...process.env, ...variables},
     stdio: ['ignore', 'pipe', 'pipe'],
+    // On Windows, in a session whose console has no input (an ssh login), ssh-keygen with a wrong passphrase and a piped
+    // stderr never ends; the timeout turns that wait into a failure.
+    timeout: 30_000,
   });
   return {status: result.status, output: `${result.stdout}${result.stderr}`};
 }
