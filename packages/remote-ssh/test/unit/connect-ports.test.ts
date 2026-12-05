@@ -500,6 +500,7 @@ describe("the assembled ports' settings", () => {
     ports.server.onInstallFolderRefused();
     ports.server.onCommandMissing('tar');
     ports.server.onPrerequisitesMissing();
+    ports.server.onServerStartFailed();
     ports.server.onLocalDownloadFailed('Failed to fetch');
     ports.server.onLocalBootstrapFailed({cause: 'missing', path: '/x.tar.gz'});
     ports.server.onLocalBootstrapFailed({
@@ -514,6 +515,7 @@ describe("the assembled ports' settings", () => {
       'CreateInstallDirFailed',
       'CommandMissing',
       'LinuxPrereqs',
+      'ServerFailedToStart',
       'LocalDownloadFailed',
       'LocalBootstrapFailed',
       'LocalBootstrapFailed',

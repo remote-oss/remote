@@ -1748,6 +1748,44 @@ describe('the hint of a host the server’s requirements check refused (card #28
   });
 });
 
+describe('the hint of a server start that failed with STR:S135 (card #3878)', () => {
+  /** How many times `onServerStartFailed` was told when the start failed with the facts `facts`, under `useExecServer`. */
+  async function told(
+    useExecServer: boolean,
+    ...facts: string[]
+  ): Promise<number> {
+    let count = 0;
+    const steps = createServerSteps(
+      dependencies({
+        useExecServer,
+        onServerStartFailed: () => {
+          count += 1;
+        },
+      }),
+    );
+    await steps.start(
+      INPUT,
+      leaseOn(channelAnswering(lines('ServerFailedToStart', ...facts))),
+      HOST,
+      false,
+      NEVER_CANCELLED,
+    );
+    return count;
+  }
+
+  it('F-2409 AC-18 (c3878-told): a failed start tells the hint when its reason is STR:S135, with the exec server off or with no free port, and not for the CVE cause or with the exec server on and no cause', async () => {
+    deepStrictEqual(
+      [
+        await told(false),
+        await told(true, 'server.failure=noFreePort'),
+        await told(false, 'server.failure=cveTerminated'),
+        await told(true),
+      ],
+      [1, 1, 0, 0],
+    );
+  });
+});
+
 describe('the stall bounds of the transfer (card connect-122)', () => {
   /** The stall bound the client download is asked with under `policy`. */
   async function downloadStallUnder(

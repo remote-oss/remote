@@ -126,6 +126,7 @@ export function dependencies(
     onInstallFolderRefused: () => undefined,
     onPrerequisitesMissing: () => undefined,
     onCommandMissing: () => undefined,
+    onServerStartFailed: () => undefined,
     onLocalDownloadFailed: () => undefined,
     bootstrapArchive: BOOTSTRAP_ARCHIVE,
     onLocalBootstrapFailed: () => undefined,
