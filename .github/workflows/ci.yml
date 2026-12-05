@@ -338,6 +338,27 @@ jobs:
         env:
           TMPDIR: ${{ runner.temp }}
 
+  unit-windows:
+    name: unit (windows-2025)
+    # proof branch only (#4179): a dispatch runs this job alone, with tools/acceptance-keys.test.ts
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      # the repository's files with their LF line ends, as the rows read them; the image's git would write CRLF
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-pnpm
+      - run: pnpm install --frozen-lockfile
+      # proof branch only: cmd sends the output to a real file, so Windows' pipe can't cut mocha's list of failures
+      - shell: cmd
+        run: |
+          call pnpm -s identifiers > "%RUNNER_TEMP%\unit.txt" 2>&1
+          call pnpm exec mocha --no-config --extension ts --timeout 10000 --require packages/lib-server/test/unit/root-hooks.ts tools/acceptance-keys.test.ts >> "%RUNNER_TEMP%\unit.txt" 2>&1
+          set code=%ERRORLEVEL%
+          type "%RUNNER_TEMP%\unit.txt"
+          exit /b %code%
+
   quality:
     name: coverage ${{ matrix.shard }}/4
     needs: changes
