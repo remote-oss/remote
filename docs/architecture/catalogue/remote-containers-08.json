@@ -7,7 +7,7 @@
   "label": "spec:reviewed",
   "title": "Clone Repository in Container Volume",
   "epic": "E07",
-  "acCount": 75,
+  "acCount": 78,
   "surfaces": {
    "commands": [
     "remote-containers.openRepositoryInUniqueVolume"
@@ -334,7 +334,7 @@
   "label": "spec:reviewed",
   "title": "Clone GitHub Pull Request in Container Volume",
   "epic": "E07",
-  "acCount": 28,
+  "acCount": 30,
   "surfaces": {
    "commands": [
     "remote-containers.openPullRequestInVolume",
@@ -448,7 +448,7 @@
   "label": "spec:reviewed",
   "title": "\"Open in Dev Containers\" URI handler",
   "epic": "E07",
-  "acCount": 23,
+  "acCount": 22,
   "surfaces": {
    "commands": [],
    "settings": [],
@@ -519,7 +519,7 @@
   "label": "spec:reviewed",
   "title": "Explore a Volume in a Dev Container",
   "epic": "E07",
-  "acCount": 37,
+  "acCount": 40,
   "surfaces": {
    "commands": [
     "remote-containers.inspectVolume",
