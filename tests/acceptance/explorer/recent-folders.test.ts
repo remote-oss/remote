@@ -2414,6 +2414,9 @@ describe('the recent folders under a target (card coverage-122)', function () {
       await recordVisit('harness', older, 'c122-kinds-a');
       await recordVisit('harness', newer, 'c122-kinds-b');
       const stood = await rowsAndActions(window);
+      // Each new window is folder-less, so its page is titled like the driver's whenever the driver is folder-less
+      // too; remembering the driver's page leaves each new window's page the one left among the titles it matches.
+      await rememberPage(driver);
       emptyLocal = await openEmptyFrom('vscode-remote://');
       const local = await rowsAndActions(emptyLocal);
       emptySsh = await openEmptyFrom('vscode-remote://ssh-remote+harness');
