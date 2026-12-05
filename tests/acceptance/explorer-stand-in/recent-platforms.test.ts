@@ -247,23 +247,37 @@ describe('the recent folders on each client system (card #4265, F-5104)', functi
     await userSettings({
       'remote-explorer.foldersSortOrder': 'most recently used',
     });
+    /** This client's column of the table for an entry. */
+    function columnOf([, , linux, windows]: (typeof FORMS)[number]): string {
+      return WINDOWS ? windows : linux;
+    }
     answerHistory(
       FORMS_HOST,
       FORMS.map(([recorded]) => ({path: recorded, kind: 'folder'})),
     );
-    await shown(
-      FORMS_HOST,
-      FORMS.map(([, , linux, windows]) => (WINDOWS ? windows : linux)),
-    );
+    await shown(FORMS_HOST, FORMS.map(columnOf));
     const rows = (await folderRowsOf(LOCAL, FORMS_HOST)).map(
       ({label, description}) => [label, description],
     );
+    // A tooltip is read by its row's label, which the two empty-label entries share: each of those is read alone.
+    const tooltips = new Map<string, string>();
+    for (const entry of FORMS.filter(([, label]) => label !== '')) {
+      tooltips.set(entry[0], await rowTooltip(LOCAL, VIEW, entry[1]));
+    }
+    for (const entry of FORMS.filter(([, label]) => label === '')) {
+      answerHistory(FORMS_HOST, [{path: entry[0], kind: 'folder'}]);
+      await shown(FORMS_HOST, [columnOf(entry)]);
+      tooltips.set(entry[0], await rowTooltip(LOCAL, VIEW, ''));
+    }
     deepStrictEqual(
-      rows,
-      FORMS.map(([, label, linux, windows]) => [
-        label,
-        WINDOWS ? windows : linux,
-      ]),
+      {
+        rows,
+        tooltips: FORMS.map(([recorded]) => tooltips.get(recorded)),
+      },
+      {
+        rows: FORMS.map(entry => [entry[1], columnOf(entry)]),
+        tooltips: FORMS.map(entry => `'${columnOf(entry)}' on ${FORMS_HOST}`),
+      },
     );
   });
 
