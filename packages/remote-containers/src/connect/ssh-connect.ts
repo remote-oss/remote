@@ -33,7 +33,7 @@ export interface SshConnectPorts {
   clientCli(): Promise<PlaceRequest['client'] | undefined>;
   /** The extension's version, which names the CLI's folder on the host. */
   version: string;
-  newToken(): string;
+  newToken: () => string;
   /** The value of `remote.SSH.serverInstallPath`, as the user set it. */
   installSetting(): unknown;
   logger: Logger;
@@ -125,7 +125,7 @@ export async function sshHostOf(
       version: ports.version,
       installRoot: installRootOf(outer, ports.installSetting(), logger),
       client,
-      newToken: () => ports.newToken(),
+      newToken: ports.newToken,
       onPhase: () => undefined,
       onDownloadPercent: () => undefined,
       cancellation,
@@ -169,7 +169,7 @@ export async function sshHostOf(
       return cliBridgeOf(
         host,
         {readText: file => hostText(server, file)},
-        hostOverrideStoreOf(channel, () => ports.newToken(), NEVER),
+        hostOverrideStoreOf(channel, ports.newToken, NEVER),
         environment,
         logger,
       );

@@ -39,8 +39,13 @@ function serverOf(
   files: Record<string, string> = {},
   osPlatform = 'linux',
   reads: string[] = [],
+  spawned: string[][] = [],
 ): ExecServer {
   return {
+    spawn: (program: string, programArguments: string[]) => {
+      spawned.push([program, ...programArguments]);
+      return Promise.reject(new Error('the host refused the spawn'));
+    },
     env: () =>
       environment instanceof Error
         ? Promise.reject(environment)
@@ -72,6 +77,7 @@ function composed(
   server: ExecServer,
   options: {
     client?: PlaceRequest['client'] | undefined;
+    tokens?: string[];
     placement?: PlaceResult;
     setting?: unknown;
     outer?: DecodedTarget | undefined;
@@ -85,6 +91,7 @@ function composed(
         placements.push(request);
         request.onPhase('installing');
         request.onDownloadPercent(50);
+        options.tokens?.push(request.newToken());
         return Promise.resolve(
           options.placement ?? {
             kind: 'failed',
@@ -203,6 +210,59 @@ describe('the SSH side of the connector (card #3245)', () => {
       );
     }
     deepStrictEqual(hints, ['macOS devbox', 'unknown the SSH host']);
+  });
+
+  it('F-1302 BR-5: the docker of the host is the one named, started through the exec server with the arguments given, and a host that refuses the spawn is a failed run', async () => {
+    const spawned: string[][] = [];
+    const host = await hostOf(
+      composed(serverOf({USER: 'dev'}, {}, 'linux', [], spawned)).made,
+    );
+    const outcome = await host
+      .engineFor('/opt/bin/docker')
+      .run(['ps', '-a'], {kind: 'none'}, {cancellation: NEVER});
+    deepStrictEqual(
+      [outcome, spawned.map(each => each.slice(-3))],
+      [
+        {kind: 'failed', detail: 'the host refused the spawn'},
+        [['/opt/bin/docker', 'ps', '-a']],
+      ],
+    );
+  });
+
+  it('F-1302 BR-3: the CLI placed on the host is run through the exec server with the node it was placed beside, and the token of a placement is the one the SSH side was given', async () => {
+    const spawned: string[][] = [];
+    const tokens: string[] = [];
+    const {made} = composed(serverOf({USER: 'dev'}, {}, 'linux', [], spawned), {
+      tokens,
+      placement: {
+        kind: 'placed',
+        placed: {
+          node: '/srv/node',
+          entry: '/srv/cli/devcontainer.js',
+          preload: '/srv/cli/preload.js',
+          editorModules: '/srv/node_modules',
+        },
+      },
+    });
+    const result = await (
+      await hostOf(made)
+    )
+      .cliFor({})
+      .readConfiguration(TARGET, undefined, () => undefined, NEVER);
+    deepStrictEqual(
+      [result.kind, tokens, spawned[0]?.slice(4, 5)],
+      ['spawnFailed', ['token'], ['/srv/node']],
+    );
+  });
+
+  it('F-1302 7.E1: an exec server that refuses its environment with a text that is no error makes no host, and says that text', async () => {
+    const server = serverOf({USER: 'dev'});
+    // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- the row feeds a rejection that is not an Error
+    server.env = () => Promise.reject('closed by the host');
+    deepStrictEqual(await composed(server).made, {
+      kind: 'failed',
+      detail: 'closed by the host',
+    });
   });
 
   it('F-1302 7.E3: a CLI whose hashes cannot be read, and a placement that fails, are a spawn that failed, each with its line in the log', async () => {
