@@ -87,7 +87,7 @@ export function connectHandlers(
     connectToRemoteInCurrentWindow: connectIn(session, 'current'),
     connectToRemoteInNewWindow: connectIn(session, 'new'),
     connectToFolderInCurrentWindow: connectFolderIn(session, 'current'),
-    connectToFolderInNewWindow: connectFolderIn(session, 'current'),
+    connectToFolderInNewWindow: connectFolderIn(session, 'new'),
     deleteFolderHistoryItem: deleteFolderHistoryItem(session),
   };
 }
