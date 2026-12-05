@@ -252,6 +252,16 @@ export interface Scene {
   systemHelperStatus: number;
   /** The exit status of the script that writes the relay's client. */
   clientStatus: number;
+  /** What the phase after the first background run was handed; call it to run phase P. */
+  personalize: () => Promise<void>;
+  /** How many times the connector asked for the host's Git configuration. */
+  hostConfigAsked: number;
+  /** Whether the host's files fail to be read with an error. */
+  hostSourcesFail: boolean;
+  /** The probe and write scripts of the Git configuration copy, in order, with the input each was given. */
+  copyScripts: string[];
+  /** The command line of the docker exec of each probe, which carries its environment. */
+  copyEnvironments: string[];
   /** What `id -u` prints for the remote user. */
   remoteUserId: string;
   /** What `id -G` prints for the remote user. */
@@ -509,6 +519,11 @@ export function sceneOf(
     helperScripts: [],
     systemHelperStatus: 0,
     clientStatus: 0,
+    personalize: () => Promise.resolve(),
+    hostConfigAsked: 0,
+    hostSourcesFail: false,
+    copyScripts: [],
+    copyEnvironments: [],
     remoteUserId: '1000',
     remoteGroups: '1000 27',
     machineReadStatus: 0,
@@ -550,6 +565,21 @@ export function sceneOf(
       if (script.includes('remote-oss-env-probe-begin')) {
         scene.probeScripts.push(script);
         await scene.probe(process);
+        return;
+      }
+      if (script.includes('echo "home=$home"')) {
+        scene.copyScripts.push(script);
+        scene.copyEnvironments.push(
+          `${process.argv.join(' ')} ${JSON.stringify(process.environment)}`,
+        );
+        process.print('home=/home/node\ngit=1\n');
+        process.exit(0);
+        return;
+      }
+      if (script.includes('put() {')) {
+        scene.copyScripts.push(script);
+        process.print('wrote main\n');
+        process.exit(0);
         return;
       }
       if (script.trim() === 'id -u && id -G') {
@@ -741,10 +771,11 @@ export function sceneOf(
       scene.lifecycleRuns.push(`blocking ${JSON.stringify(remoteEnvironment)}`);
       return Promise.resolve(scene.blockingResult);
     },
-    startBackground: remoteEnvironment => {
+    startBackground: (remoteEnvironment, personalize) => {
       scene.lifecycleRuns.push(
         `background ${JSON.stringify(remoteEnvironment)}`,
       );
+      scene.personalize = personalize;
     },
     stopBackground: () => {
       scene.stopped += 1;
@@ -944,6 +975,30 @@ export function sceneOf(
     relayKinds: () => scene.relayKinds,
     credentialRelayKind: () => IPC_KIND,
     randomName: () => `n${String((scene.names += 1))}`,
+    hostGitConfig: () => {
+      scene.hostConfigAsked += 1;
+      return {
+        home: '/host/home',
+        windows: false,
+        sources: () => {
+          if (scene.hostSourcesFail) {
+            return Promise.reject(new Error('the host files are gone'));
+          }
+          return Promise.resolve({
+            main: {
+              kind: 'read' as const,
+              file: '/host/home/.gitconfig',
+              bytes: Buffer.from(
+                '[user]\n\tname = A\n[core]\n\teditor = vim\n',
+              ),
+            },
+            xdgFile: {kind: 'absent' as const},
+          });
+        },
+        allowedSignersFile: () => Promise.resolve(undefined),
+        readAllowList: () => Promise.resolve(undefined),
+      };
+    },
     startRelayHost: request => {
       scene.relayHostRequests.push(request);
       scene.lifecycleRuns.push('relay host');

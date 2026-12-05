@@ -8,6 +8,7 @@ import {
   probedEnvironmentOf,
   probeModeOf,
   probeScriptOf,
+  containerXdgHomeOf,
   remoteEnvironmentOf,
 } from '../../src/connect/remote-environment.ts';
 
@@ -154,6 +155,28 @@ describe('the remote environment (card containers-45)', () => {
         {ALPHA: 'remote', BRAVO: 'relay', CHARLIE: null, DELTA: 'remote'},
         {CHARLIE: 'remote'},
       ],
+    );
+  });
+
+  it('F-1001 AC-43 (c181-copy-part): the XDG_CONFIG_HOME of the remote user is remoteEnv’s, else containerEnv’s; null, empty, not a string and none give none', () => {
+    deepStrictEqual(
+      [
+        containerXdgHomeOf({remoteEnv: {XDG_CONFIG_HOME: '/r'}}),
+        containerXdgHomeOf({
+          remoteEnv: {XDG_CONFIG_HOME: '/r'},
+          containerEnv: {XDG_CONFIG_HOME: '/c'},
+        }),
+        containerXdgHomeOf({containerEnv: {XDG_CONFIG_HOME: '/c'}}),
+        containerXdgHomeOf({
+          remoteEnv: {XDG_CONFIG_HOME: null},
+          containerEnv: {XDG_CONFIG_HOME: '/c'},
+        }),
+        containerXdgHomeOf({containerEnv: {XDG_CONFIG_HOME: ''}}),
+        containerXdgHomeOf({containerEnv: {XDG_CONFIG_HOME: 7}}),
+        containerXdgHomeOf({containerEnv: 'x'}),
+        containerXdgHomeOf(undefined),
+      ],
+      ['/r', '/r', '/c', undefined, undefined, undefined, undefined, undefined],
     );
   });
 });
