@@ -45,6 +45,36 @@ export async function answersOn(
   });
 }
 
+/** What one host block of the run's ssh_config names: its aliases, address, account and key. */
+export interface SshHostBlock {
+  aliases: readonly string[];
+  hostName: string;
+  port: number;
+  user: string;
+  identity: string;
+  knownHosts: string;
+  platform: NodeJS.Platform;
+}
+
+/** The block of the run's ssh_config for a host reached with a key alone, its paths as `platform`'s ssh reads them. */
+export function sshHostBlock(host: Readonly<SshHostBlock>): string {
+  return [
+    '',
+    `Host ${host.aliases.join(' ')}`,
+    `  HostName ${host.hostName}`,
+    `  Port ${String(host.port)}`,
+    `  User ${host.user}`,
+    `  IdentityFile ${sshConfigPath(host.identity, host.platform)}`,
+    '  IdentitiesOnly yes',
+    '  IdentityAgent none',
+    '  StrictHostKeyChecking accept-new',
+    '  BatchMode yes',
+    '  ConnectTimeout 10',
+    `  UserKnownHostsFile ${sshConfigPath(host.knownHosts, host.platform)}`,
+    '',
+  ].join('\n');
+}
+
 /**
  * The block of the run's ssh_config for both aliases of the Windows SSH host that `environment` names, once its server
  * answers. A client that is not Windows (`platform`), a variable that is missing and a server that does not answer each
@@ -74,19 +104,13 @@ export async function windowsHostBlock(
       `the windows-host launch needs the Windows OpenSSH Server on 127.0.0.1:${String(port)}, and nothing answers there`,
     );
   }
-  return [
-    '',
-    `Host ${WINDOWS_HOST_ALIASES.join(' ')}`,
-    '  HostName 127.0.0.1',
-    `  Port ${String(port)}`,
-    `  User ${user}`,
-    `  IdentityFile ${sshConfigPath(identity, platform)}`,
-    '  IdentitiesOnly yes',
-    '  IdentityAgent none',
-    '  StrictHostKeyChecking accept-new',
-    '  BatchMode yes',
-    '  ConnectTimeout 10',
-    `  UserKnownHostsFile ${sshConfigPath(knownHosts, platform)}`,
-    '',
-  ].join('\n');
+  return sshHostBlock({
+    aliases: WINDOWS_HOST_ALIASES,
+    hostName: '127.0.0.1',
+    port,
+    user,
+    identity,
+    knownHosts,
+    platform,
+  });
 }

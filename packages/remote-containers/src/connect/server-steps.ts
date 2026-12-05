@@ -62,6 +62,7 @@ import {
   noServerSource,
   requirementsNotMet,
   serverFailed,
+  containerSetupFailed,
   unsupportedPlatform,
 } from './failures.ts';
 import {filled} from '../surfaces/filled.ts';
@@ -825,6 +826,7 @@ export async function runServerSteps(
     logger.info(
       `the machine settings were not written: ${settingsWrite.detail}`,
     );
+    return failedWith(containerSetupFailed());
   }
   const files = await installServerFiles(dependencies, request, {
     platform,
