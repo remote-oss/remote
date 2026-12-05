@@ -1324,8 +1324,15 @@ export function downloadVariables(
     release: Pick<ServerRelease, 'tagName' | 'commit'>;
   },
   distroAddress?: string,
+  containerNumber?: string,
 ): Record<string, string> {
   return {
+    ...(containerNumber === undefined
+      ? {}
+      : {
+          // The base a container of the engine reaches the host at by its address, where no name is added to the container.
+          HARNESS_DOWNLOADS_BRIDGE: `http://${containerNumber}:${String(host.httpPort)}`,
+        }),
     ...(distroAddress === undefined
       ? {}
       : {
@@ -1405,6 +1412,8 @@ export interface ClientReach {
   containerAddress: string;
   /** The Windows side's address a WSL 2 distro reaches the host at, with the engine in that distro. */
   distroAddress?: string;
+  /** The address itself, where `containerAddress` is a name only Docker resolves; none when the engine gives no address. */
+  containerNumber?: string;
 }
 
 /** The harness host's own base image, by its digest, where the name lima gives the client is resolved. */
@@ -1450,7 +1459,11 @@ export function clientReachOf(
         `the engine's containers do not resolve host.lima.internal to an address (got ${JSON.stringify(lookup.trim())})`,
       );
     }
-    return {listen: ['127.0.0.1'], containerAddress: address};
+    return {
+      listen: ['127.0.0.1'],
+      containerAddress: address,
+      containerNumber: address,
+    };
   }
   if (platform === 'win32') {
     if (isDockerDesktop(command)) {
@@ -1474,11 +1487,14 @@ export function clientReachOf(
       listen: ['127.0.0.1', gateway],
       containerAddress: gateway,
       distroAddress: gateway,
+      containerNumber: gateway,
     };
   }
+  const gateway = bridgeGateway(command);
   return {
-    listen: ['127.0.0.1', bridgeGateway(command)],
+    listen: ['127.0.0.1', gateway],
     containerAddress: 'host-gateway',
+    containerNumber: gateway,
   };
 }
 
@@ -1618,6 +1634,7 @@ export async function startRunDownloads(
         ? undefined
         : {platform: platforms[0], release: earlier},
       reach.distroAddress,
+      reach.containerNumber,
     ),
     containerAddress: reach.containerAddress,
     stop: () => host.stop(),

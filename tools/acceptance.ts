@@ -350,6 +350,8 @@ export interface HarnessVariables {
   /** The version of VS Code the genuine launches run, only when a chosen launch starts it. */
   HARNESS_GENUINE_VERSION?: string;
   /** The download host's bases and request log (`tools/acceptance-downloads.ts`), in the VSCodium run only. */
+  /** The base a container of the engine reaches the host at by its address, where one is known. */
+  HARNESS_DOWNLOADS_BRIDGE?: string;
   HARNESS_DOWNLOADS_HTTP?: string;
   HARNESS_DOWNLOADS_HTTPS?: string;
   HARNESS_DOWNLOADS_LICENSED?: string;

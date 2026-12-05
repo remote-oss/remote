@@ -2063,6 +2063,22 @@ describe('the download host in the run', () => {
     });
   });
 
+  it('#1975: a container address adds the base a container reaches the host at by its address, and no other variable changes', () => {
+    const baseArguments = [
+      {httpPort: 8080, httpsPort: 8443},
+      '/run/requests.log',
+      '/run/downloads-tls.log',
+      '/run/downloads/downloads-certificate.pem',
+    ] as const;
+    deepStrictEqual(
+      downloadVariables(...baseArguments, undefined, undefined, '172.17.0.1'),
+      {
+        ...downloadVariables(...baseArguments),
+        HARNESS_DOWNLOADS_BRIDGE: 'http://172.17.0.1:8080',
+      },
+    );
+  });
+
   it('tooling-200: a Windows path is carried with forward slashes, and a path that has none is unchanged', () => {
     deepStrictEqual(
       [
@@ -2116,7 +2132,11 @@ describe('the download host in the run', () => {
         asked.map(each => each[0]),
       ],
       [
-        {listen: ['127.0.0.1', '172.17.0.1'], containerAddress: 'host-gateway'},
+        {
+          listen: ['127.0.0.1', '172.17.0.1'],
+          containerAddress: 'host-gateway',
+          containerNumber: '172.17.0.1',
+        },
         ['docker'],
       ],
     );
@@ -2143,7 +2163,11 @@ describe('the download host in the run', () => {
         asked[0]?.slice(-3),
       ],
       [
-        {listen: ['127.0.0.1'], containerAddress: '192.168.5.2'},
+        {
+          listen: ['127.0.0.1'],
+          containerAddress: '192.168.5.2',
+          containerNumber: '192.168.5.2',
+        },
         ['getent', 'hosts', 'host.lima.internal'],
       ],
     );
@@ -2174,6 +2198,7 @@ describe('the download host in the run', () => {
           listen: ['127.0.0.1', '172.29.32.1'],
           containerAddress: '172.29.32.1',
           distroAddress: '172.29.32.1',
+          containerNumber: '172.29.32.1',
         },
         [
           ['docker', 'info', '--format', '{{.OperatingSystem}}'],
