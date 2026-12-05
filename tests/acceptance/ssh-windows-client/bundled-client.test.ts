@@ -8,17 +8,14 @@
 
 import {deepStrictEqual, ok} from 'node:assert';
 import {
+  appendScript,
   connectionLog,
   readUserSettings,
+  recordLines,
   restoreUserSettings,
   userSettings,
   waitFor,
 } from '../windows/harness.ts';
-import {
-  answerNotification,
-  centreNotifications,
-  toastDetails,
-} from '../windows/renderer.ts';
 import {whileConnectedOnWinhost} from '../windows-host/winhost-support.ts';
 
 /** The warning's text (STR:S074) and its one button (STR:S039). */
@@ -50,41 +47,27 @@ function assertBundledFound(mark: number): void {
   );
 }
 
-/** The text of S074 without its backticks, whether or not the editor prints the code span's. */
-/** The start of S074, which no backtick is in. */
+/** The start of S074, which a scripted answer to the notice matches. */
 const WARNING_START = 'Failed to find a non-Windows SSH installed.';
-const WARNING_ON_SCREEN = WARNING.replaceAll('`', '');
 
 /**
- * The warnings among the notifications of window `name` that carry the text of S074, each as its buttons. They are read
- * in the notification centre, which holds a notification whether it showed as a toast, showed and went, or never showed.
+ * The warnings window `name` showed that carry the text of S074, each as its buttons. The extension's notices are shown
+ * by the scripted adapters of the launch, which record each one with the labels it was shown with: no notification
+ * is drawn in the window for a row to read.
  */
-async function warningsOf(name: string): Promise<string[]> {
-  return (await centreNotifications(name))
-    .filter(entry => entry.message.replaceAll('`', '') === WARNING_ON_SCREEN)
-    .map(entry => entry.buttons.join('|'));
+function warningsOf(name: string): string[] {
+  return recordLines('notice', name)
+    .filter(line => line.question === WARNING)
+    .map(line => (line.buttons ?? []).join('|'));
 }
 
-/** Waits for the warning in window `name`; a timeout names the toasts and the notifications that were there. */
+/** Waits for the warning in window `name`. */
 async function waitForWarning(name: string): Promise<void> {
-  try {
-    await waitFor(
-      `the warning in window ${name}`,
-      async () => (await warningsOf(name)).length > 0,
-      60_000,
-    );
-  } catch (caught) {
-    const toasts = (await toastDetails(name).catch(() => [])).map(
-      toast => toast.message,
-    );
-    const centre = (await centreNotifications(name).catch(() => [])).map(
-      entry => entry.message,
-    );
-    throw new Error(
-      `${caught instanceof Error ? caught.message : String(caught)}; the toasts were ${JSON.stringify(toasts)} and the notification centre held ${JSON.stringify(centre)}`,
-      {cause: caught},
-    );
-  }
+  await waitFor(
+    `the warning in window ${name}`,
+    () => warningsOf(name).length > 0,
+    60_000,
+  );
 }
 
 describe('the warning about the Windows-bundled ssh client (card #4300)', function () {
@@ -131,9 +114,16 @@ describe('the warning about the Windows-bundled ssh client (card #4300)', functi
 
   it('F-2101 AC-24 (button-stores): pressing Don’t Show Again stores true in the user settings, and a later window, which looks the client up again, shows no warning', async () => {
     const first = connectionLog().length;
+    appendScript([
+      {
+        surface: 'notice',
+        match: WARNING_START,
+        answer: {button: BUTTON},
+        window: 'c4300-press',
+      },
+    ]);
     await whileConnectedOnWinhost('winhost', 'c4300-press', async name => {
       await waitForWarning(name);
-      await answerNotification(name, WARNING_START, BUTTON);
       await waitFor(
         'the user settings to hold the setting true',
         () =>
