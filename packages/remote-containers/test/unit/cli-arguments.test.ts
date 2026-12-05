@@ -90,16 +90,24 @@ describe('the arguments of the dev container CLI (card containers-04)', () => {
     );
   });
 
-  it('F-0416 AC-41: a target whose id update defaults to off passes that default to up, and a target with none leaves the CLI its own', () => {
+  it('F-0416 AC-41: a target whose id update defaults to off passes that default to up, one that never updates passes never, and a target with none leaves the CLI its own', () => {
     deepStrictEqual(
       [
         upArguments(
           {...TARGET, updateRemoteUserUidDefault: 'off'},
           PLAIN,
         ).slice(-2),
+        upArguments(
+          {...TARGET, updateRemoteUserUidDefault: 'never'},
+          PLAIN,
+        ).slice(-2),
         upArguments(TARGET, PLAIN).includes('--update-remote-user-uid-default'),
       ],
-      [['--update-remote-user-uid-default', 'off'], false],
+      [
+        ['--update-remote-user-uid-default', 'off'],
+        ['--update-remote-user-uid-default', 'never'],
+        false,
+      ],
     );
   });
 

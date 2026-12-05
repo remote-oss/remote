@@ -388,6 +388,17 @@ interface PodConnectDependencies extends PickGate {
   kubectl: EngineHost;
 }
 
+/**
+ * The account id update a clone into a volume asks of `up` on a client of `clientPlatform`. A clone has no host folder
+ * whose owner the account must match, so its ids change only on request: `off` as the default. A Windows or macOS
+ * client never updates them, even on request, though the CLI in the Linux bootstrap container would.
+ */
+function volumeUidUpdateOf(clientPlatform: string): 'off' | 'never' {
+  return clientPlatform === 'win32' || clientPlatform === 'darwin'
+    ? 'never'
+    : 'off';
+}
+
 /** What a command needs to run its engine and CLI in a WSL distro. */
 export interface WslConnectDependencies {
   runner: WslRunner;
@@ -2228,8 +2239,9 @@ export function containerConnectorOf(
       windowsClient: dependencies.clientPlatform === 'win32',
       workspaceMount: undefined,
       pausedRetry: takenPausedRetry,
-      // A clone into a volume has no host folder whose owner the account must match, so its ids change only on request.
-      updateRemoteUserUidDefault: 'off',
+      updateRemoteUserUidDefault: volumeUidUpdateOf(
+        dependencies.clientPlatform,
+      ),
       ...(rebuild === undefined ? {} : {rebuild}),
     };
   }

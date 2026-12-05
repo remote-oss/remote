@@ -54,12 +54,13 @@ function plainPass(
   };
 }
 
-/** A scene with the volume dependencies, its bootstrap answering by `answer`. */
+/** A scene with the volume dependencies on a client of `clientPlatform`, its bootstrap answering by `answer`. */
 function volumeScene(
   answer = plainPass(),
   overrides: Partial<Pick<Scene, 'dockerPath'>> = {},
+  clientPlatform = 'linux',
 ): Scene {
-  const scene = sceneOf(overrides, {volumes: true});
+  const scene = sceneOf(overrides, {volumes: true, clientPlatform});
   scene.bootstrapAnswer = answer;
   return scene;
 }
@@ -79,6 +80,23 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
       scene.prepared.map(request => request.updateRemoteUserUidDefault),
       ['off'],
     );
+  });
+
+  /** The account id update a clone into a volume asks for on a client of `clientPlatform`. */
+  async function uidUpdateOn(clientPlatform: string): Promise<unknown[]> {
+    const scene = volumeScene(plainPass(), {}, clientPlatform);
+    await scene.connector.connect(inputOf(VOLUME_PAYLOAD));
+    await new Promise(setImmediate);
+    scene.backgroundStages[0]?.ended();
+    return scene.prepared.map(request => request.updateRemoteUserUidDefault);
+  }
+
+  it('F-0416 platform table (#4107): a clone into a volume on a Windows client asks for no account id update at all, even when its configuration asks for one', async () => {
+    deepStrictEqual(await uidUpdateOn('win32'), ['never']);
+  });
+
+  it('F-0416 platform table (#4107): a clone into a volume on a macOS client asks for no account id update at all, even when its configuration asks for one', async () => {
+    deepStrictEqual(await uidUpdateOn('darwin'), ['never']);
   });
 
   it('F-0302 AC-16: the volume request carries the URI label and the former labels, and the labels the lifecycle chose stay on the up target', async () => {
