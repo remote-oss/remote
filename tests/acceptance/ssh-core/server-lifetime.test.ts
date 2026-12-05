@@ -41,6 +41,7 @@ import {
   pageText,
   statusBarText,
 } from '../windows/renderer.ts';
+import {matchesOf} from '../windows/process-matches.ts';
 import {PLATFORMS} from '../windows/tunnel-support.ts';
 
 /** The start of the line that names the client install lock a connect takes, which installs nothing on the host. */
@@ -58,7 +59,10 @@ interface ServerGrace {
   extensionHost: string[];
 }
 
-/** Ends every server process of the host and waits until none runs, so that the next connect starts one. */
+/**
+ * Ends every server process of the host and waits until none runs, so that the next connect starts one. A `pgrep` that
+ * fails for any reason but "nothing matches" fails the wait.
+ */
 async function noServers(): Promise<void> {
   await onHost('pkill', '-u', 'harness', '-f', `${DATA_FOLDER}/`).catch(
     () => undefined,
@@ -66,10 +70,9 @@ async function noServers(): Promise<void> {
   await waitFor(
     'no server process on the host',
     async () =>
-      onHost('pgrep', '-u', 'harness', '-f', `${DATA_FOLDER}/`).then(
-        () => false,
-        () => true,
-      ),
+      (await matchesOf(() =>
+        onHost('pgrep', '-u', 'harness', '-f', `${DATA_FOLDER}/`),
+      )) === '',
     60_000,
   );
 }
@@ -140,13 +143,15 @@ function clientGraceSince(since: number): string[] {
 /** The process id of the host's server itself (not its children), which a reconnection must not change. */
 async function serverMain(): Promise<string> {
   return (
-    await onHost(
-      'pgrep',
-      '-u',
-      'harness',
-      '-f',
-      `${DATA_FOLDER}/bin/.*/out/server-main.js`,
-    ).catch(() => '')
+    await matchesOf(() =>
+      onHost(
+        'pgrep',
+        '-u',
+        'harness',
+        '-f',
+        `${DATA_FOLDER}/bin/.*/out/server-main.js`,
+      ),
+    )
   ).trim();
 }
 

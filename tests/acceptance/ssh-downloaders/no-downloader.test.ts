@@ -29,6 +29,8 @@ import {
   freshHost,
   INSTALL_MILLISECONDS,
 } from '../windows/maintenance.ts';
+import {compact} from '../windows/bootstrap-support.ts';
+import {matchesOf} from '../windows/process-matches.ts';
 import {keepingSettings} from '../windows/tunnel-support.ts';
 import {
   failedOn,
@@ -55,11 +57,6 @@ const MITIGATIONS = [
   'Ensure that the remote server has internet access and that the network is not blocking the download',
   'Enable remote.SSH.localServerDownload to allow VS Code to download the required resources via your local machine and then upload them to the remote server',
 ];
-
-/** `text` with every space and bullet taken out, which the table's wrapping and list marks leave unlike the strings. */
-function compact(text: string): string {
-  return text.replaceAll(/[\s•]/gu, '');
-}
 
 /** The data folder of the server of the account `harness-nofetch`. */
 const DATA = DATA_FOLDER.replace('/harness/', `/${ACCOUNT}/`);
@@ -414,10 +411,11 @@ describe('a host with no downloader on its login PATH (card #2854, F-2402)', fun
         const servers = `${DATA.replace('/.', '/[.]')}/bin/`;
         await onHostAs(ACCOUNT, 'pkill', '-f', servers).catch(() => undefined);
         // The row is about a server that is installed and not running: a pkill that missed would leave it running.
-        const stopped = await onHostAs(ACCOUNT, 'pgrep', '-f', servers).then(
-          () => 'running',
-          () => 'stopped',
-        );
+        const stopped =
+          (await matchesOf(() => onHostAs(ACCOUNT, 'pgrep', '-f', servers))) ===
+          ''
+            ? 'stopped'
+            : 'running';
         await userSettings({'remote.SSH.localServerDownload': 'off'});
         const again = 'c2854-legacy-stopped-again';
         appendScript(dismissals(again));

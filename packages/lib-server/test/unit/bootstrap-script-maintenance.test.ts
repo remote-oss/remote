@@ -16,8 +16,18 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 import {scriptFor, type ScriptParameters} from '../../src/index.ts';
-import {type FakeHost, parametersFor, runScript, single} from './fake-host.ts';
-import {installHostHooks, statusOf} from './bootstrap-script.fixture.ts';
+import {
+  callsOf,
+  type FakeHost,
+  parametersFor,
+  runScript,
+  single,
+} from './fake-host.ts';
+import {
+  installHostHooks,
+  serverFactsOf,
+  statusOf,
+} from './bootstrap-script.fixture.ts';
 
 /** Whether the process is still running after up to 5 s: a signal returns before the process has exited. */
 async function stillRunning(processId: number): Promise<boolean> {
@@ -54,6 +64,27 @@ describe('the POSIX bootstrap script', () => {
     rmSync(pidFile);
     return serverPid;
   }
+
+  describe('the held server check', () => {
+    it('ruling-2995-held-server: a started server is alive on the port its log names, a killed one is not, and the check starts nothing', () => {
+      runScript(host, single('install'), parametersFor());
+      const started = serverFactsOf(host, single('start'), parametersFor());
+      const whileRunning = serverFactsOf(
+        host,
+        single('heldServer'),
+        parametersFor(),
+      );
+      runScript(host, single('kill'), parametersFor());
+      deepStrictEqual(
+        [
+          whileRunning,
+          serverFactsOf(host, single('heldServer'), parametersFor()),
+          serverFactsOf(host, single('heldServer'), parametersFor()),
+        ],
+        [{alive: 'yes', port: started.port}, {alive: 'no'}, {alive: 'no'}],
+      );
+    });
+  });
 
   describe('kill, uninstall and cleanup', () => {
     it('F-2411.BR-3: kill stops the server and removes bin/', () => {
@@ -311,6 +342,29 @@ describe('the POSIX bootstrap script', () => {
           OLD2,
         ),
         ['abc1230000000000000000000000000000000000', NEW1, OLD2].sort(),
+      );
+    });
+
+    it('ruling-2913-lock-one-meaning: the uninstall and Kill VS Code Server take no host lock, even where it is busy', () => {
+      runScript(host, single('install'), parametersFor());
+      const before = callsOf(host).filter(call =>
+        call.startsWith('flock '),
+      ).length;
+      const busy = {STUB_FLOCK_BUSY: 'yes'};
+      const kill = statusOf(host, single('kill'), parametersFor(), {
+        environment: busy,
+      });
+      const uninstall = statusOf(host, single('uninstall'), parametersFor(), {
+        environment: busy,
+      });
+      deepStrictEqual(
+        [
+          kill,
+          uninstall,
+          callsOf(host).filter(call => call.startsWith('flock ')).length -
+            before,
+        ],
+        ['Ok', 'Ok', 0],
       );
     });
 

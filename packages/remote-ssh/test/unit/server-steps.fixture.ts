@@ -138,6 +138,7 @@ export function dependencies(
     }),
     useExecServer: true,
     override: OVERRIDE,
+    redirectHosts: undefined,
     overridePolicy: {
       settingKey: 'remote.SSH.serverDownloadUrlTemplate',
       layers: ['defaultProfileUser'],
@@ -179,15 +180,32 @@ export function lines(status: string, ...facts: string[]): string[] {
 }
 
 /** A channel whose one script prints `output` and exits cleanly. */
-export function channelAnswering(output: readonly string[]): RecordingChannel {
+export function channelAnswering(
+  output: readonly string[],
+  lockMethod: 'link' | 'flock' = 'link',
+): RecordingChannel {
   return new RecordingChannel({
     identity: 'devbox',
     platformHint: 'linux',
     scripts: [
       {
+        // The host names the lock's place to a start; it has no `flock`, so no session lock follows.
         interpreter: 'posixShell',
-        matches: () => true,
+        matches: script => script.includes('lock-path='),
+        lines: [`lock-method=${lockMethod}`, 'lock-path=/lock'],
+        ending: {kind: 'exit', status: 0},
+      },
+      {
+        interpreter: 'posixShell',
+        matches: script => !script.includes('lock-path=') && script !== ':',
         lines: output,
+        ending: {kind: 'exit', status: 0},
+      },
+      {
+        // The release of the session's hold on the lock.
+        interpreter: 'posixShell',
+        matches: script => script === ':',
+        lines: [],
         ending: {kind: 'exit', status: 0},
       },
     ],
@@ -202,7 +220,9 @@ export function leaseOn(channel: RecordingChannel): ConnectionLease {
     socksPort: 1080,
     startedLogin: true,
     storedRecord: undefined,
+    startedHelper: true,
     storeSharedRecord: () => Promise.resolve(true),
+    storeSharedCli: () => Promise.resolve({kind: 'stored'}),
     onNotice: () => () => undefined,
     answer: () => Promise.resolve(false),
     refuse: () => Promise.resolve(false),

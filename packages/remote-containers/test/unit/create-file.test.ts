@@ -84,6 +84,20 @@ describe('the Add Dev Container Configuration Files command (card containers-80)
     ]);
   });
 
+  it('F-0801 AC-4 (c3709-preview-win): a Windows folder’s configuration opens in the preview at its backslash path', async () => {
+    const scene = sceneOf({
+      ...WRITTEN,
+      files: ['.devcontainer/devcontainer.json'],
+      target: 'C:\\work\\p',
+    });
+    await createDevContainerFile(scene.ports)();
+    deepStrictEqual(scene.calls, [
+      'wizard /w/p',
+      'preview C:\\work\\p\\.devcontainer\\devcontainer.json',
+      'offerReopen folder',
+    ]);
+  });
+
   it('F-0302 AC-5: a write to the store opens the stored configuration and offers the user data variant', async () => {
     const scene = sceneOf({
       ...WRITTEN,
@@ -127,16 +141,19 @@ describe('the Add Dev Container Configuration Files command (card containers-80)
     deepStrictEqual(scene.calls, ['wizard /w/p', 'offerReopen folder']);
   });
 
-  for (const outcome of [
-    {kind: 'cancelled'},
-    {kind: 'failed', detail: 'x'},
-  ] as const) {
-    it(`F-0801 AC-19: a wizard that ended ${outcome.kind} opens nothing and offers nothing`, async () => {
-      const scene = sceneOf(outcome);
-      await createDevContainerFile(scene.ports)();
-      deepStrictEqual(scene.calls, ['wizard /w/p']);
-    });
+  async function body(outcome: WizardOutcome) {
+    const scene = sceneOf(outcome);
+    await createDevContainerFile(scene.ports)();
+    deepStrictEqual(scene.calls, ['wizard /w/p']);
   }
+
+  it('F-0801 AC-3: a wizard that ended cancelled opens nothing and offers nothing', async () => {
+    await body({kind: 'cancelled'});
+  });
+
+  it('F-0801 AC-36: a wizard that ended failed opens nothing and offers nothing', async () => {
+    await body({kind: 'failed', detail: 'x'});
+  });
 
   it('F-0801 AC-2: with no folder open the modal S263 offers Open Folder, which runs core’s command', async () => {
     const scene = sceneOf(WRITTEN, 'Open Folder', []);

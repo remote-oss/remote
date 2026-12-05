@@ -97,6 +97,40 @@ export async function runningItemsOf(
     .sort((left, right) => LABEL_COLLATOR.compare(left.label, right.label));
 }
 
+/** The container of a row of the Dev Containers view, as far as an attach needs it. */
+export interface AttachRow {
+  image: string;
+  name: string;
+  containerId: string;
+  /** Docker's state of the container: a container that is not running is started first. */
+  state: string;
+}
+
+/** The container `containerId` of `engine` as an attach needs it; none when `docker inspect` does not find it. */
+export async function attachSourceOf(
+  engine: EngineHost,
+  containerId: string,
+  cancellation: AbortSignal,
+): Promise<AttachRow | undefined> {
+  const inspected = await engine.run(
+    inspectArguments([containerId]),
+    {kind: 'none'},
+    {cancellation},
+  );
+  const [found] =
+    inspected.kind === 'ran'
+      ? (listedContainersOf(inspected.stdout) ?? [])
+      : [];
+  return found === undefined
+    ? undefined
+    : {
+        image: found.image,
+        name: found.name,
+        containerId: found.id,
+        state: found.state,
+      };
+}
+
 /** The first line of `text`, or `fallback` when there is none. */
 function firstLineOf(text: string, fallback: string): string {
   const line = text.split('\n', 1).join('').trim();

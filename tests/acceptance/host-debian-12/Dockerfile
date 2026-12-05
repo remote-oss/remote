@@ -5,8 +5,10 @@
 # debian:12, pinned by the digest of its multi-platform index so that every run builds the same host.
 FROM debian:12@sha256:2c037a04925515fdd6ea85ea14a682d0e79931f5e9f5d07b6dbfc6ba12f9e858
 
-RUN apt-get update \
-  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+# The apt step goes through the Ubuntu host's apt-fetch.sh for its bounded attempts (#3406); its sources are Debian's,
+# which UBUNTU_MIRROR never touches.
+COPY --from=apt-host apt-fetch.sh /usr/local/sbin/apt-fetch
+RUN apt-fetch \
     openssh-server openssh-client procps netcat-openbsd wget curl ca-certificates tar gzip \
   && rm -rf /var/lib/apt/lists/* \
   && ssh-keygen -A \

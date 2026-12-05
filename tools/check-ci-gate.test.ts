@@ -5,6 +5,8 @@ import {
   ciGateProblems,
   dispatchFallbackOf,
   dispatchGroupProblems,
+  DRAFT_PULL_REQUEST,
+  draftGateProblems,
   poolJobProblems,
   postMergeProblems,
   SAME_REPOSITORY_GUARD,
@@ -161,7 +163,7 @@ describe('check-ci-gate', () => {
 
   it('tooling-159: the post-merge run holds when its jobs read no variable, and a variable in either if:, or a missing job, is named', () => {
     function jobs(plan: string, vscodium: string): string {
-      return `jobs:\n  vscodium-plan:\n    if: "${plan}"\n  acceptance-vscodium:\n    if: "${vscodium}"\n  acceptance-vscodium-containers:\n    if: "${vscodium}"\n`;
+      return `jobs:\n  vscodium-plan:\n    if: "${plan}"\n  acceptance-vscodium:\n    if: "${vscodium}"\n  acceptance-vscodium-containers:\n    if: "${vscodium}"\n  acceptance-vscodium-cli:\n    if: "${vscodium}"\n`;
     }
     deepStrictEqual(
       [
@@ -185,10 +187,12 @@ describe('check-ci-gate', () => {
         [
           ".github/workflows/ci.yml: acceptance-vscodium's if: reads a repository variable, which could turn the post-merge run off",
           ".github/workflows/ci.yml: acceptance-vscodium-containers's if: reads a repository variable, which could turn the post-merge run off",
+          ".github/workflows/ci.yml: acceptance-vscodium-cli's if: reads a repository variable, which could turn the post-merge run off",
         ],
         [
           '.github/workflows/ci.yml: no vscodium-plan job, which the post-merge run needs',
           '.github/workflows/ci.yml: no acceptance-vscodium-containers job, which the post-merge run needs',
+          '.github/workflows/ci.yml: no acceptance-vscodium-cli job, which the post-merge run needs',
         ],
         [],
       ],
@@ -210,7 +214,7 @@ describe('check-ci-gate', () => {
 
   it("tooling-159: the launch jobs' groups name the run in the dispatch fallback; a group of the part alone, or with the run only in the push branch, is named", () => {
     function jobsWith(group: string): string {
-      return `jobs:\n  acceptance-vscodium:\n    concurrency:\n      group: "${group}"\n  acceptance-vscodium-containers:\n    concurrency:\n      group: "\${{ format('x-{0}', github.run_id) }}"\n  acceptance-genuine:\n    concurrency:\n      group: "\${{ format('y-{0}', github.run_id) }}"\n`;
+      return `jobs:\n  acceptance-vscodium:\n    concurrency:\n      group: "${group}"\n  acceptance-vscodium-containers:\n    concurrency:\n      group: "\${{ format('x-{0}', github.run_id) }}"\n  acceptance-vscodium-cli:\n    concurrency:\n      group: "\${{ format('z-{0}', github.run_id) }}"\n  acceptance-genuine:\n    concurrency:\n      group: "\${{ format('y-{0}', github.run_id) }}"\n`;
     }
     const problem =
       ".github/workflows/ci.yml: acceptance-vscodium's concurrency group doesn't name the run for a dispatch, so one dispatch can replace another's pending job";
@@ -238,5 +242,66 @@ describe('check-ci-gate', () => {
       ],
       [[], [problem], [problem], []],
     );
+  });
+  describe('#3840: the gate fails a draft pull request', () => {
+    const ciText = readFileSync(
+      path.join(REPOSITORY_ROOT, '.github/workflows/ci.yml'),
+      'utf8',
+    );
+    const draftStep = [
+      '      - name: A draft pull request fails the gate',
+      `        if: ${DRAFT_PULL_REQUEST}`,
+      '        run: |',
+      "          echo 'refused: a draft pull request runs no CI. Mark it ready for review: the run that starts is the one that proves this head.' >&2",
+      '          exit 1',
+      '',
+    ].join('\n');
+    const problem = `.github/workflows/ci.yml: ci-gate has no step that fails a draft pull request (if: ${DRAFT_PULL_REQUEST}, a run ending in exit 1), so a draft's skipped jobs leave the gate green`;
+
+    it("the repository's ci.yml holds the step", () => {
+      deepStrictEqual(draftGateProblems(ciText), []);
+    });
+
+    it("mutations of the repository's ci.yml are each named: the step removed, its if without the draft clause, its run without exit 1", () => {
+      deepStrictEqual(
+        [
+          draftGateProblems(ciText.replace(draftStep, '')),
+          draftGateProblems(
+            ciText.replace(
+              draftStep,
+              draftStep.replace(
+                `if: ${DRAFT_PULL_REQUEST}`,
+                "if: github.event_name == 'pull_request'",
+              ),
+            ),
+          ),
+          draftGateProblems(
+            ciText.replace(
+              draftStep,
+              draftStep.replace('          exit 1\n', ''),
+            ),
+          ),
+        ],
+        [[problem], [problem], [problem]],
+      );
+    });
+
+    it('a gate step with the draft condition and exit 1 passes; no gate, a gate without steps, a step that only uses an action, and the step in another job are named', () => {
+      const step = `      - if: ${DRAFT_PULL_REQUEST}\n        run: exit 1\n`;
+      deepStrictEqual(
+        [
+          draftGateProblems(`jobs:\n  ci-gate:\n    steps:\n${step}`),
+          draftGateProblems('jobs:\n  build:\n    runs-on: x\n'),
+          draftGateProblems('jobs:\n  ci-gate:\n    runs-on: x\n'),
+          draftGateProblems(
+            `jobs:\n  ci-gate:\n    steps:\n      - if: ${DRAFT_PULL_REQUEST}\n        uses: actions/checkout@v6\n`,
+          ),
+          draftGateProblems(
+            `jobs:\n  build:\n    steps:\n${step}  ci-gate:\n    steps:\n      - run: exit 0\n`,
+          ),
+        ],
+        [[], [problem], [problem], [problem], [problem]],
+      );
+    });
   });
 });

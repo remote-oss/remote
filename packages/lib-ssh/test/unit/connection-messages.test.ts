@@ -13,6 +13,28 @@ const RECORD: SharedRecord = {
   connectionToken: 'token-value',
 };
 
+/** What a stored record keeps under `key` when it is sent with `value` there. */
+function storedAs(key: keyof SharedRecord, value: unknown): unknown {
+  const request = readConnectionRequest({
+    type: 'setSharedRecord',
+    record: {...RECORD, [key]: value},
+  });
+  return request?.type === 'setSharedRecord' ? request.record[key] : 'unread';
+}
+
+/** The data folder a stored record keeps when it is sent with `dataFolder`. */
+function folderOf(dataFolder: string | number): unknown {
+  return storedAs('dataFolder', dataFolder);
+}
+
+/** A shared program as a window stores it. */
+const SHARED_PROGRAM = {
+  port: 31545,
+  controlToken: 'control-token',
+  connectionToken: 'server-token',
+  stopScript: 'stop it',
+};
+
 describe('connection requests (contracts §4 S9)', () => {
   it('reads the requests that carry nothing', () => {
     deepStrictEqual(
@@ -35,6 +57,119 @@ describe('connection requests (contracts §4 S9)', () => {
         type: 'setSharedRecord',
         record: RECORD,
       },
+    );
+  });
+
+  it("ruling-2995-takeup-cleanup: reads a record's data folder, and drops one that is empty or no text", () => {
+    deepStrictEqual(
+      [folderOf('/home/u/.server'), folderOf(''), folderOf(7)],
+      ['/home/u/.server', undefined, undefined],
+    );
+  });
+
+  it('drops a data folder that the split at its last slash cannot read as an absolute root, POSIX or Windows, above a folder of its own name', () => {
+    deepStrictEqual(
+      [
+        '/a/.server',
+        '/home/u/.server',
+        '/.server',
+        '.server',
+        'home/u/.server',
+        '/',
+        '/home/u/',
+        '/home/u/.',
+        '/home/u/..',
+        '/home/u/..server',
+        'C:\\Users\\u/.vscode-server',
+        'C:/.vscode-server',
+        'C:\\Users\\u\\.vscode-server',
+        'C:foo/.vscode-server',
+        'c:/Users/u/.vscode-server',
+      ].map(folderOf),
+      [
+        '/a/.server',
+        '/home/u/.server',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        '/home/u/..server',
+        'C:\\Users\\u/.vscode-server',
+        undefined,
+        undefined,
+        undefined,
+        'c:/Users/u/.vscode-server',
+      ],
+    );
+  });
+
+  it('reads a shared reply whose record holds a data folder the split cannot read as no data folder', () => {
+    deepStrictEqual(
+      readConnectionReply({
+        type: 'sharedRecord',
+        record: {...RECORD, dataFolder: 'relative/.server'},
+      }),
+      readConnectionReply({type: 'sharedRecord', record: {...RECORD}}),
+    );
+  });
+
+  it("ruling-3028-shared-cli: reads a record's shared program, and drops one with a port that isn't one or an empty token or script", () => {
+    deepStrictEqual(
+      [
+        SHARED_PROGRAM,
+        {...SHARED_PROGRAM, port: 0},
+        {...SHARED_PROGRAM, port: 65536},
+        {...SHARED_PROGRAM, port: 1.5},
+        {...SHARED_PROGRAM, port: '31545'},
+        {...SHARED_PROGRAM, controlToken: ''},
+        {...SHARED_PROGRAM, connectionToken: ''},
+        {...SHARED_PROGRAM, stopScript: ''},
+        {...SHARED_PROGRAM, stopScript: 7},
+        'cli',
+      ].map(shared => storedAs('sharedCli', shared)),
+      [SHARED_PROGRAM, ...Array<undefined>(9).fill(undefined)],
+    );
+  });
+
+  it('ruling-3305-shared-cli-cas: reads the program a record replaces, by its control token or none, and absent from an earlier window', () => {
+    deepStrictEqual(
+      ['control-token', null, undefined].map(replacing =>
+        readConnectionRequest({
+          type: 'setSharedRecord',
+          record: {...RECORD, sharedCli: SHARED_PROGRAM},
+          ...(replacing === undefined ? {} : {replacing}),
+        }),
+      ),
+      [
+        {
+          type: 'setSharedRecord',
+          record: {...RECORD, sharedCli: SHARED_PROGRAM},
+          replacing: 'control-token',
+        },
+        {
+          type: 'setSharedRecord',
+          record: {...RECORD, sharedCli: SHARED_PROGRAM},
+          replacing: null,
+        },
+        {
+          type: 'setSharedRecord',
+          record: {...RECORD, sharedCli: SHARED_PROGRAM},
+        },
+      ],
+    );
+  });
+
+  it('ruling-3305-shared-cli-cas: reads nothing from a record request whose replaced program is no token', () => {
+    deepStrictEqual(
+      readConnectionRequest({
+        type: 'setSharedRecord',
+        record: {...RECORD},
+        replacing: 7,
+      }),
+      undefined,
     );
   });
 
@@ -207,6 +342,48 @@ describe('connection requests (contracts §4 S9)', () => {
     deepStrictEqual(
       bodies.map(body => readConnectionRequest(body)),
       bodies,
+    );
+  });
+
+  it('F-2408 BR-4: reads the session lock of a script, open or release, and none when there is none', () => {
+    const complete = {
+      type: 'runScript',
+      runId: 1,
+      script: 'x',
+      environment: {},
+      inputBase64: null,
+      deadlineMilliseconds: 1000,
+    };
+    const bodies = [
+      {...complete, sessionLock: {path: '/tmp/lock', action: 'open'}},
+      {...complete, sessionLock: {path: '/tmp/lock', action: 'release'}},
+      complete,
+    ];
+    deepStrictEqual(
+      bodies.map(body => readConnectionRequest(body)),
+      bodies,
+    );
+  });
+
+  it('F-2408 BR-4: reads nothing from a script request whose session lock has no path, another action, or is not an object', () => {
+    const complete = {
+      type: 'runScript',
+      runId: 1,
+      script: 'x',
+      environment: {},
+      inputBase64: null,
+      deadlineMilliseconds: 1000,
+    };
+    deepStrictEqual(
+      [
+        {path: '', action: 'open'},
+        {path: '/tmp/lock', action: 'take'},
+        {path: 5, action: 'open'},
+        {action: 'open'},
+        'open',
+        null,
+      ].map(sessionLock => readConnectionRequest({...complete, sessionLock})),
+      [undefined, undefined, undefined, undefined, undefined, undefined],
     );
   });
 

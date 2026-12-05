@@ -241,16 +241,26 @@ function startBody(start: StartParameters): string[] {
     "  Add-Fact 'server.launching' 'yes'",
     `  $LaunchProgram = ${LAUNCHER_PATH}`,
     '  $LaunchArguments = $SERVER_ARGUMENTS',
+    // Outside the session's job first: Windows OpenSSH ends the session's processes with it. Where that cannot be done the
+    // start is today's, which ends with the connection, and the fact says why.
+    '  $Detached = Start-Detached $LaunchProgram $SERVER_ARGUMENTS $LOG_FILE $ERROR_LOG_FILE $PWD.ProviderPath',
+    '  if ($Detached.Id -eq 0) {',
+    "    Add-Fact 'server.startDetached' $Detached.Reason",
     // A batch file is run by cmd, which strips the first and last quote of a line that starts with one; /s keeps every
     // inner quote, so the launcher's path and each start word reach the batch file whole.
-    "  if ($LaunchProgram.EndsWith('.cmd')) {",
-    `    $LaunchArguments = '/d /s /c "' + (ConvertTo-WindowsArgument $LaunchProgram) + ' ' + $SERVER_ARGUMENTS + '"'`,
-    '    $LaunchProgram = $env:ComSpec',
+    "    if ($LaunchProgram.EndsWith('.cmd')) {",
+    `      $LaunchArguments = '/d /s /c "' + (ConvertTo-WindowsArgument $LaunchProgram) + ' ' + $SERVER_ARGUMENTS + '"'`,
+    '      $LaunchProgram = $env:ComSpec',
+    '    }',
+    '    $Launch = @{FilePath = $LaunchProgram; ArgumentList = $LaunchArguments; PassThru = $true; RedirectStandardOutput = $LOG_FILE; RedirectStandardError = $ERROR_LOG_FILE}',
     '  }',
-    '  $Launch = @{FilePath = $LaunchProgram; ArgumentList = $LaunchArguments; PassThru = $true; RedirectStandardOutput = $LOG_FILE; RedirectStandardError = $ERROR_LOG_FILE}',
     '  try {',
-    '    $ServerProcess = Start-Program $Launch',
-    "    [System.IO.File]::WriteAllText($PID_FILE, [string]$ServerProcess.Id + ' ' + [string]$ServerProcess.StartTime.Ticks)",
+    '    if ($Detached.Id -eq 0) {',
+    '      $ServerProcess = Start-Program $Launch',
+    '    } else {',
+    '      $ServerProcess = Get-Process -Id $Detached.Id -ErrorAction Stop',
+    '    }',
+    "    Set-Content -LiteralPath $PID_FILE -Value ([string]$ServerProcess.Id + ' ' + [string]$ServerProcess.StartTime.Ticks) -NoNewline -Encoding ascii",
     '  } catch {',
     '    $Message = Get-FailureMessage $_',
     '    if ($null -ne $ServerProcess) {',
@@ -316,6 +326,24 @@ const KILL_BODY: readonly string[] = [
   'Stop-Servers',
   "Remove-Item -Path ([System.IO.Path]::Combine($DATA_DIR, '.*.pid')) -Force -ErrorAction SilentlyContinue",
   "Remove-Item -LiteralPath ([System.IO.Path]::Combine($DATA_DIR, 'bin')) -Recurse -Force -ErrorAction SilentlyContinue",
+  "Complete-Step 'Ok'",
+];
+
+/**
+ * Whether the server the data folder's commit recorded still runs, and the port its log last named, for a window that
+ * takes up a running server; it starts nothing, takes no lock and changes nothing.
+ */
+const HELD_SERVER_BODY: readonly string[] = [
+  ...SERVER_LINE_PATTERNS,
+  "if ($null -eq (Get-RecordedServer ($BOOT_PREFIX + '.pid'))) {",
+  "  Add-Fact 'server.alive' 'no'",
+  "  Complete-Step 'Ok'",
+  '}',
+  "Add-Fact 'server.alive' 'yes'",
+  "$HeldReady = Select-String -LiteralPath ($BOOT_PREFIX + '.log') -Pattern $ReadyPattern -ErrorAction SilentlyContinue | Select-Object -Last 1",
+  'if ($null -ne $HeldReady) {',
+  "  Add-Fact 'server.port' $HeldReady.Matches[0].Groups[1].Value",
+  '}',
   "Complete-Step 'Ok'",
 ];
 
@@ -487,8 +515,22 @@ const START_CLI_BODY: readonly string[] = [
   "  Add-Fact 'cli.parent' 'none'",
   '}',
   'try {',
-  "  [System.IO.File]::WriteAllText($CliLog, '')",
-  "  $CliProcess = Start-Program @{FilePath = $CLI_FILE; ArgumentList = $CliArguments; PassThru = $true; RedirectStandardOutput = $CliLog; RedirectStandardError = ($CliLog + '.err')}",
+  "  Set-Content -LiteralPath $CliLog -Value '' -NoNewline",
+  // Outside the session's job first, as the server's start. The CLI's facts name the CLI's own process, the child of
+  // the command interpreter that Create returns; when it does not show, the wrapper ends and the start is today's.
+  '  $CliProcess = $null',
+  "  $Detached = Start-Detached $CLI_FILE $CliArguments $CliLog ($CliLog + '.err') $PWD.ProviderPath",
+  '  if ($Detached.Id -ne 0) {',
+  '    $CliProcess = Find-ChildProgram $Detached.Id $CLI_FILE',
+  '    if ($null -eq $CliProcess) {',
+  '      Stop-ServerTree $Detached.Id',
+  "      $Detached = @{Id = 0; Reason = 'the CLI did not start under process ' + [string]$Detached.Id + ' within 5 s'}",
+  '    }',
+  '  }',
+  '  if ($null -eq $CliProcess) {',
+  "    Add-Fact 'cli.startDetached' $Detached.Reason",
+  "    $CliProcess = Start-Program @{FilePath = $CLI_FILE; ArgumentList = $CliArguments; PassThru = $true; RedirectStandardOutput = $CliLog; RedirectStandardError = ($CliLog + '.err')}",
+  '  }',
   '} catch {',
   "  Complete-Step 'ServerFailedToStart'",
   '}',
@@ -545,6 +587,8 @@ function bodyOf(
       return UNINSTALL_BODY;
     case 'cleanup':
       return CLEANUP_BODY;
+    case 'heldServer':
+      return HELD_SERVER_BODY;
     case 'installCli':
       return INSTALL_CLI_BODY;
     case 'startCli':
@@ -566,6 +610,7 @@ export const POWERSHELL_STEPS: ReadonlySet<BootstrapRequest['step']> = new Set([
   'kill',
   'uninstall',
   'cleanup',
+  'heldServer',
   'installCli',
   'startCli',
   'stopCli',

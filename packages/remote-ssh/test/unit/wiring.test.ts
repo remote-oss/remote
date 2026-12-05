@@ -2,6 +2,7 @@ import type {TunnelOptions} from '../../src/forwarding/default-forwards.ts';
 import type {ReadSignal} from '../../src/forwarding/default-forwards-timing.ts';
 import {deepStrictEqual, rejects, throws} from 'node:assert';
 import {FakeClock} from 'lib-helper/testing/fake-clock';
+import {controlOf, type Host} from './agent-host-control.fixture.ts';
 import {MemoryLockPort} from 'lib-server/testing/memory-lock-port';
 import {parseDefaultForwards} from 'lib-forwarding';
 import {FakeDialer, FakeLocalPort} from 'lib-forwarding/testing/fake-network';
@@ -183,6 +184,7 @@ function portsOf(
     minimumLevel: (): Level => 'info',
   });
   const ports: WiringPorts = {
+    serverStatus: () => Promise.resolve(undefined),
     warnManualBootstrap: () => {
       seen.modeWarnings += 1;
     },
@@ -242,6 +244,7 @@ function portsOf(
         value: 'https://example.invalid/server-${os}-${arch}-${commit}.tar.gz',
         layer: 'defaultProfileUser',
       }),
+      redirectHosts: () => undefined,
       useExecServer: () => changes.useExecServer ?? false,
       localDownloadMode: () => changes.localDownloadMode ?? 'auto',
       agentForwarding: () => changes.agentForwarding ?? true,
@@ -497,6 +500,33 @@ describe("the composition of a connect's steps", () => {
       },
     );
     deepStrictEqual(counts, [1, 0, 0, 0]);
+  });
+
+  it('F-2407 6.4 step 2 (card #2995, ruling-2995-shared-reuse): a held server answers only with a reply that is not the refusal of its token: 403 or no reply is no answer, and each check asks for the address and the token', async () => {
+    const asked: unknown[] = [];
+    const answers: boolean[] = [];
+    for (const status of [404, 200, 403, undefined]) {
+      const {ports} = portsOf();
+      const steps = stepsOf({
+        ...ports,
+        serverStatus: (address, token) => {
+          asked.push([address, token]);
+          return Promise.resolve(status);
+        },
+      });
+      answers.push(
+        await steps.serverAnswers(
+          {host: '127.0.0.1', port: 20000},
+          'held-token',
+          new AbortController().signal,
+        ),
+      );
+    }
+    const each = [{host: '127.0.0.1', port: 20000}, 'held-token'];
+    deepStrictEqual(
+      {answers, asked},
+      {answers: [true, true, false, false], asked: [each, each, each, each]},
+    );
   });
 
   it("connect-14: checkInstallFolder reads the server settings of this connect's host alias", () => {
@@ -890,6 +920,41 @@ describe("the composition's forwarding of the later server steps", () => {
       );
     }
     deepStrictEqual(methods, ['flock', 'link']);
+  });
+
+  it("ruling-2995-held-server: the held server check is this connect's server steps', in the record's data folder", async () => {
+    const {ports} = portsOf();
+    const steps = stepsOf(ports);
+    await steps.locateClient(inputFor('dev'));
+    const channel = channelAnswering(
+      lines('Ok', 'server.alive=yes', 'server.port=4321'),
+    );
+    const outcome = await steps.heldServer(
+      inputFor('dev'),
+      leaseOn(channel),
+      HOST,
+      '/srv/held/.server-data',
+      new AbortController().signal,
+    );
+    const [call] = channel.calls;
+    deepStrictEqual(
+      [
+        outcome,
+        call?.operation === 'runScript' &&
+          call.request.script.includes("INSTALL_ROOT='/srv/held'"),
+      ],
+      [{kind: 'alive', port: 4321}, true],
+    );
+  });
+
+  it("ruling-2995-takeup-mode: whether a connect is certainly direct is this connect's server steps' reading", async () => {
+    const {ports} = portsOf();
+    const steps = stepsOf(ports);
+    await steps.locateClient(inputFor('dev'));
+    deepStrictEqual(
+      typeof steps.certainlyDirect(inputFor('dev'), HOST),
+      'boolean',
+    );
   });
 
   it("connect-14: the extensions install is this connect's server steps' install", async () => {
@@ -1829,6 +1894,7 @@ describe("the composition's CLI path", () => {
       openCliControl(peer.stream),
       SERVE_PARAMS,
       {onServeLog: () => undefined, onControlEnded: () => undefined},
+      '/home/dev/.server/cli',
     );
     return {seen, peer, bridge};
   }
@@ -1902,6 +1968,146 @@ describe("the composition's CLI path", () => {
     await settled();
     await settled();
     deepStrictEqual(seen.progress, ['show S045', 'close']);
+  });
+
+  /** A CLI with no server folder and no log, whose first `serve` answers with no line. */
+  function silent(request: Request): readonly unknown[] {
+    if (request.method === 'fs_stat') {
+      return [{id: request.id, result: {exists: false}}];
+    }
+    return downloading({...request, params: {socket_id: 0}}).slice(1);
+  }
+
+  it('F-2403 AC-3, AC-25: a first serve on a host with no server folder shows S045 at its start whatever the lines, and its reply closes it', async () => {
+    const {seen, bridge} = await bridged({}, silent);
+    if (bridge === undefined || !('firstServe' in bridge)) {
+      throw new Error('no bridge');
+    }
+    await bridge.firstServe();
+    deepStrictEqual(seen.progress, ['show S045', 'close']);
+  });
+
+  it('F-2403 AC-3: the supervisor’s log is looked at once more when the first serve answers, before the notification closes', async () => {
+    const {bridge, peer} = await bridged({}, silent);
+    if (bridge === undefined || !('firstServe' in bridge)) {
+      throw new Error('no bridge');
+    }
+    await bridge.firstServe();
+    deepStrictEqual(
+      peer.requests
+        .filter(request => request.method === 'fs_stat')
+        .map(request => (request.params as {path: string}).path),
+      [
+        '/home/dev/.server/cli/servers/Insiders-c1',
+        '/home/dev/.server/cli/agent-host-insider.log',
+        '/home/dev/.server/cli/agent-host-insider.log',
+      ],
+    );
+  });
+
+  /** A CLI whose server folder is `present` or absent and whose first `serve` never answers. */
+  function holding(present: boolean): CliScript {
+    return request =>
+      request.method === 'fs_stat'
+        ? [{id: request.id, result: {exists: present}}]
+        : [];
+  }
+
+  /** Starts the first `serve` of a bridge over `script` and lets the watch begin. */
+  async function firstServing(script: CliScript) {
+    const made = await bridged({}, script);
+    if (made.bridge === undefined || !('firstServe' in made.bridge)) {
+      throw new Error('no bridge');
+    }
+    const outcome = made.bridge.firstServe();
+    let ended = false;
+    void outcome.then(() => {
+      ended = true;
+    });
+    await settled();
+    await settled();
+    return {...made, outcome, ended: () => ended};
+  }
+
+  it('F-3902 AC-25: a first serve on a host with no server folder is given up as a stalled download after two minutes without a line', async () => {
+    const {seen, outcome, ended} = await firstServing(holding(false));
+    seen.clock.advance(119_999);
+    await settled();
+    const before = ended();
+    seen.clock.advance(1);
+    deepStrictEqual(
+      [before, await outcome],
+      [false, {kind: 'downloadStalled'}],
+    );
+  });
+
+  it('F-3902 AC-25: a first serve on a host that has the server folder is never given up as a stalled download', async () => {
+    const {seen, ended} = await firstServing(holding(true));
+    seen.clock.advance(1_500_000);
+    await settled();
+    deepStrictEqual(ended(), false);
+  });
+
+  it('F-3902 AC-25: a download line of the CLI every 100 s keeps a first serve from stalling, and two minutes after the last one it does', async () => {
+    const {seen, peer, outcome, ended} = await firstServing(holding(false));
+    for (const percent of [1, 2, 3]) {
+      seen.clock.advance(100_000);
+      peer.send({
+        id: null,
+        method: 'serverlog',
+        params: {
+          line: `server download progress: ${String(percent)}/100 (${String(percent)}%)`,
+          level: 2,
+        },
+      });
+      await settled();
+    }
+    const before = ended();
+    seen.clock.advance(120_000);
+    deepStrictEqual(
+      [before, await outcome],
+      [false, {kind: 'downloadStalled'}],
+    );
+  });
+
+  it("F-3902 AC-25: a percentage in the supervisor's log every 100 s keeps a first serve from stalling, and 120 s after the last one it does", async () => {
+    const {ports, seen} = portsOf();
+    const steps = stepsOf(ports);
+    await steps.locateClient(inputFor('dev'));
+    const peer = fakeCli(() => []);
+    const logFile = '/home/dev/.server/cli/agent-host-insider.log';
+    const host: Host = {files: new Map([[logFile, '']])};
+    const bridge = await steps.openBridge(
+      {...openCliControl(peer.stream), ...controlOf(host)},
+      SERVE_PARAMS,
+      {onServeLog: () => undefined, onControlEnded: () => undefined},
+      '/home/dev/.server/cli',
+    );
+    if (bridge === undefined || !('firstServe' in bridge)) {
+      throw new Error('no bridge');
+    }
+    const outcome = bridge.firstServe();
+    let ended = false;
+    void outcome.then(() => {
+      ended = true;
+    });
+    await settled();
+    await settled();
+    for (const percent of [1, 2, 3]) {
+      host.files.set(
+        logFile,
+        `${host.files.get(logFile) ?? ''}[2026-12-04 12:57:17] trace Downloading server: ${String(percent)}/100 (${String(percent)}%)\n`,
+      );
+      seen.clock.advance(100_000);
+      await settled();
+      await settled();
+    }
+    const before = ended;
+    seen.clock.advance(120_000);
+    deepStrictEqual(
+      [before, await outcome],
+      [false, {kind: 'downloadStalled'}],
+    );
   });
 
   it("themis on #431: a later serve is bounded by the connect's wait (30 s + 2 s)", async () => {
@@ -1979,6 +2185,22 @@ describe("the composition's CLI path", () => {
     deepStrictEqual(
       channels.map(channel => channel.calls.length > 0),
       [true, true, true],
+    );
+  });
+
+  it("ruling-3028-shared-cli: the stop script for the connection server comes from the host's own server steps", async () => {
+    const {steps, plan} = await cliPlanned();
+    deepStrictEqual(
+      steps
+        .stopCliScript(
+          inputFor('dev'),
+          leaseOn(channelAnswering([])),
+          HOST,
+          plan,
+          88,
+        )
+        .includes("CLI_STOP_PID='88'"),
+      true,
     );
   });
 

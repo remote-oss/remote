@@ -19,7 +19,14 @@ import type {Scheduler} from 'lib-helper';
 import type {HostChannel} from 'lib-host';
 import type {Logger} from 'lib-log';
 import type {OverrideValue} from 'lib-product';
-import {type LocalDownloadMode, sshPolicyFor} from 'lib-server';
+import {
+  agentHostLogOf,
+  cliServerFolderOf,
+  hostAlias,
+  type LocalDownloadMode,
+  s045EventOf,
+  sshPolicyFor,
+} from 'lib-server';
 import {
   buildInvocation,
   ConnectWait,
@@ -35,6 +42,8 @@ import type {
   RunBase,
   SessionRunner,
 } from 'lib-ssh';
+import {watchAgentHostLog} from '../cli/agent-host-watch.ts';
+import {downloadStall} from '../cli/download-stall.ts';
 import {openCliBridge} from '../cli/cli-bridge.ts';
 import {
   type ForwardingPlans,
@@ -48,6 +57,7 @@ import {
   FIRST_SERVE_MILLISECONDS,
   HELPER_REQUEST_MILLISECONDS,
   HOST_ZERO_TIMEOUT_SECONDS,
+  SERVER_DOWNLOAD_STALL_MILLISECONDS,
 } from './bounds.ts';
 import type {PhaseEvent} from './connect.ts';
 import {CONNECT_WAIT_TIMEOUT} from './failure.ts';
@@ -59,11 +69,7 @@ import {
   installRequestOf,
 } from './connection-request.ts';
 import {type LoginLease, openConnectionStep} from './connection-step.ts';
-import {
-  hostAlias,
-  hostServerSettings,
-  type RawServerSettings,
-} from './host-settings.ts';
+import {hostServerSettings, type RawServerSettings} from './host-settings.ts';
 import {
   type ConnectState,
   type LocateStepDependencies,
@@ -113,6 +119,8 @@ interface WiringSettings {
   connection: () => ConnectionRequestSettings;
   /** The user's server download override and the layer it came from, when one is set. */
   override: () => OverrideValue | undefined;
+  /** The user's own value of `remote.SSH.serverDownloadRedirectHosts`, as written. */
+  redirectHosts: () => unknown;
   /** `remote.SSH.useExecServer`. */
   useExecServer: () => boolean;
   /** Where the connect may download the server archive, from `remote.SSH.localServerDownload`. */
@@ -148,6 +156,9 @@ interface CliWiring {
   downloadProgress(): ServerDownloadProgress;
 }
 
+/** The status a VS Code server answers a request whose connection token is not its own with: Forbidden. */
+const TOKEN_REFUSED = 403;
+
 /** What the steps of every connect are made from. */
 export interface WiringPorts {
   /** The hosts of the configuration files in effect, the reading the host pick uses: the connect's first check. */
@@ -159,6 +170,15 @@ export interface WiringPorts {
   settings: WiringSettings;
   /** Shows the warning that the manual bootstrap is on and the exec server is off, without waiting for it. */
   warnManualBootstrap(): void;
+  /**
+   * The HTTP status the server on `address` gives a request that carries `connectionToken`, through the window's
+   * tunnel; none when nothing answers within the bound.
+   */
+  serverStatus(
+    address: {host: string; port: number},
+    connectionToken: string,
+    cancellation: AbortSignal,
+  ): Promise<number | undefined>;
   /** The editor's tunnel service, which the default forwarded ports are opened through. */
   tunnels: TunnelOpener;
   /** Resolves with what ended the wait before the default forwards are read: the window has its remote settings by then. */
@@ -192,6 +212,7 @@ export interface WiringPorts {
     | 'settings'
     | 'remoteUser'
     | 'override'
+    | 'redirectHosts'
     | 'useExecServer'
     | 'policy'
     | 'socketMode'
@@ -321,6 +342,7 @@ export function stepsOf(
         hostAlias(input.target),
       ),
       override: ports.settings.override(),
+      redirectHosts: ports.settings.redirectHosts(),
       useExecServer: ports.settings.useExecServer(),
       copyAvailable: () => scpStartable(),
       policy: sshPolicyFor(ports.settings.localDownloadMode()),
@@ -383,6 +405,7 @@ export function stepsOf(
         ports.requestEnvironment,
         () => locateClient(input),
         () => serverSteps(input).checkProxy(input),
+        () => serverSteps(input).checkInstallFolder(input),
       ),
     adoptRunFacts: runFacts => {
       state.programs ??= {
@@ -602,7 +625,7 @@ export function stepsOf(
         return undefined;
       }
     },
-    openBridge: async (control, serveParams, events) => {
+    openBridge: async (control, serveParams, events, cliDataFolder) => {
       const chosen = await ports.cliPath.chooseLocalPort();
       if ('busyRange' in chosen) {
         return {busyRange: chosen.busyRange};
@@ -612,16 +635,27 @@ export function stepsOf(
       }
       const {port} = chosen;
       const progress = ports.cliPath.downloadProgress();
-      return openCliBridge(
+      const stall = downloadStall(
+        ports.cliPath.scheduler,
+        SERVER_DOWNLOAD_STALL_MILLISECONDS,
+      );
+      let watching = false;
+      const bridge = await openCliBridge(
         control,
         serveParams,
         {
           ...events,
           onFirstServeLog: line => {
             progress.onLine(line);
+            const event = s045EventOf(line);
+            if (event !== undefined) {
+              stall.onEvent(event);
+            }
           },
           onFirstServeEnded: () => {
-            progress.end();
+            if (!watching) {
+              progress.end();
+            }
           },
         },
         {
@@ -642,15 +676,65 @@ export function stepsOf(
         );
         return undefined;
       });
+      if (bridge === undefined) {
+        return undefined;
+      }
+      return {
+        ...bridge,
+        // The supervisor downloads the server before the first `serve` answers; its log is what shows it.
+        firstServe: async () => {
+          watching = true;
+          const watch = watchAgentHostLog({
+            control,
+            logFile: agentHostLogOf(cliDataFolder, serveParams.quality),
+            serverFolder: cliServerFolderOf(
+              cliDataFolder,
+              serveParams.quality,
+              serveParams.commit,
+            ),
+            commit: serveParams.commit,
+            scheduler: ports.cliPath.scheduler,
+            onEvent: event => {
+              progress.onEvent(event);
+              stall.onEvent(event);
+            },
+            writeLog: line => {
+              ports.logger.info(line);
+            },
+          });
+          try {
+            return await bridge.firstServe({stalled: stall.stalled});
+          } finally {
+            stall.stop();
+            await watch.stop();
+            watching = false;
+            progress.end();
+          }
+        },
+      };
     },
     newSecret: () => ports.cliPath.newSecret(),
     presentLateFailure: failed => {
       void ports.cliPath.presenter.present(failed);
     },
     maintain: (input, ...rest) => serverSteps(input).maintain(input, ...rest),
+    heldServer: (input, ...rest) =>
+      serverSteps(input).heldServer(input, ...rest),
+    certainlyDirect: (input, host) =>
+      serverSteps(input).certainlyDirect(input, host),
     installExtensions: (input, ...rest) =>
       serverSteps(input).installExtensions(input, ...rest),
+    stopCliScript: (input, ...rest) =>
+      serverSteps(input).stopCliScript(input, ...rest),
     ...tunnelStep,
+    serverAnswers: async (address, connectionToken, cancellation) => {
+      const status = await ports.serverStatus(
+        address,
+        connectionToken,
+        cancellation,
+      );
+      return status !== undefined && status !== TOKEN_REFUSED;
+    },
     rememberPlatform: terms.rememberPlatform,
     applyDefaults: async () => {
       const signal = await ports.defaultRead();

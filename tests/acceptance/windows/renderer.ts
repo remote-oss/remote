@@ -8,26 +8,149 @@
  */
 
 import {combineQuickPickReads, type QuickPickRead} from './quick-pick-reads.ts';
-import path from 'node:path';
-import {inWindow, isOpen, variable, windowState} from './harness.ts';
 import {
+  mergeReads,
+  shownLabels,
+  wheelDirection,
+  wheelTopProbe,
+  type ViewRowRead,
+} from '../../../tools/view-rows.ts';
+import {existsSync, readFileSync} from 'node:fs';
+import path from 'node:path';
+import {
+  DIALOG_BOX,
+  DIALOG_BUTTONS,
+  DIALOG_READING_EXPRESSION,
+  readingOf,
+  type DialogKind,
+  type DialogReading,
+  type PageDialog,
+} from './dialog-reading.ts';
+import type {InputBoxFacts} from './settled-answer.ts';
+import {
+  connectDiagnosis,
+  inWindow,
+  isOpen,
+  variable,
+  windowEvents,
+  windowNames,
+  windowState,
+} from './harness.ts';
+import {
+  activateWindowWithin,
+  activeWindowName,
+  drive,
+  windowsOf,
+  type ActivationOutcome,
+  type WindowCandidate,
+  type WindowInstant,
+} from './display.ts';
+import {explainedFailure} from './connect-failure.ts';
+import {
+  commandListed,
+  filteredBy,
+  type Listing,
+  settledListing,
+} from './palette-wait.ts';
+import {indicatorAfterOpening} from './indicator.ts';
+import {
+  dispatchAt,
   evaluateAt,
   LONG_READ_MILLISECONDS,
   unavailableWhenNoAnswer,
 } from './page-protocol.ts';
+import {dismissalOf} from './close-dismissal.ts';
+import {backKeybinding} from './platform-forms.ts';
 import {
+  type AgentAnswer,
+  agentDescription,
+  answerOf,
+  askedState,
   type DebugTarget,
+  listedTargets,
   localPageAmong,
   pageAmong,
   pagesDescription,
   portIn,
   REMEMBERED_PAGES,
+  restartDescription,
 } from './page-list.ts';
 
 /** How long a wait for the renderer lasts, in milliseconds. */
 const WAIT_MILLISECONDS = 60_000;
 
 const POLL_MILLISECONDS = 200;
+
+/**
+ * The page-side code the reads of a virtualized list share (card #2960), standing on the pane and on the list it
+ * finds in it: the container that overflows and holds treeitems, the wheel of its viewport, the labels of the rows
+ * that move, and the wheel to the list's top.
+ */
+
+/** The pane's outermost element that overflows and holds treeitems, the container of its virtualized list. */
+const LIST_CONTAINER = `const overflowing = [...pane.querySelectorAll('*')].filter(el =>
+  el.scrollHeight > el.clientHeight + 1 &&
+  el.querySelector('[role="treeitem"]') !== null
+);
+const list = overflowing.find(el =>
+  overflowing.every(other => other === el || !other.contains(el))
+);`;
+
+/** A wheel of the list's container, then the settle of its smooth scroll. */
+const WHEEL_SETTLE = `const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+const wheel = delta => {
+  list.dispatchEvent(
+    new WheelEvent('wheel', {
+      bubbles: true,
+      cancelable: true,
+      deltaY: delta,
+      deltaMode: 0,
+    })
+  );
+  return wait(600);
+};`;
+
+/**
+ * The labels of the rows of the list's viewport, and `first`, the pair of its first and last label: the sticky
+ * (pinned) rows are left out — they do not move with the list, so they tell nothing about where a wheel went — and
+ * a list that overflows by less than a row moves its last row in while the first stays, so the first alone does
+ * not tell that the list moved.
+ */
+const ROW_LABELS = `const labels = () =>
+  [...pane.querySelectorAll('[role="treeitem"]:not(.monaco-tree-sticky-row)')]
+    .filter(row => row.getAttribute('aria-level') !== null)
+    .map(row => row.querySelector('.label-name')?.textContent ?? '');
+const first = () => {
+  const rows = [...pane.querySelectorAll('[role="treeitem"]:not(.monaco-tree-sticky-row)')];
+  const label = row => row?.querySelector('.label-name')?.textContent ?? '';
+  return label(rows[0]) + '\u0000' + label(rows.at(-1));
+};`;
+
+/**
+ * The probe of the wheel to the list's top, standing on the list's `labels` and `move`: the wheel's sign that
+ * scrolls the list up varies with the build, so it is probed — at a boundary only one sign moves — and a move's
+ * direction, told by its labels with `wheelDirection`'s own text (the page runs the very functions the unit rows
+ * test), settles the sign; a list that is still filling its rows tells no direction from three reads, and the
+ * probe stands unsettled, for the walk to read the list where it stands. `toTop` wheels the list up with the
+ * settled sign, and fails when 200 moves do not reach the top.
+ */
+const WHEEL_TOP_PROBE = `const wheelDirection = ${wheelDirection.toString()};
+const wheelTopProbe = ${wheelTopProbe.toString()};
+const probe = async delta => {
+  const before = labels();
+  const moved = await move(delta);
+  return {delta, moved, before, after: labels()};
+};
+const wheelTop = await wheelTopProbe(probe);
+const toTop = async sign => {
+  let moves = 0;
+  while (sign !== 0 && moves < 200 && (await move(sign))) {
+    moves += 1;
+  }
+  if (sign !== 0 && moves >= 200) {
+    throw new Error('the list did not reach its top in 200 moves');
+  }
+};`;
 
 /** A row of a view, as the window shows it. */
 export interface ViewRow {
@@ -82,6 +205,28 @@ export async function toastsOfPages(): Promise<string[]> {
     );
   }
   return messages;
+}
+
+/**
+ * The details of the dialog each page of the editor has open, whatever the page's title: a window whose page cannot be
+ * told from another's (two folder-less windows are both titled `[]`) still shows its dialog here.
+ */
+export async function dialogsOfPages(): Promise<string[]> {
+  const shown: string[] = [];
+  for (const page of await pages()) {
+    if (page.webSocketDebuggerUrl === undefined) {
+      continue;
+    }
+    const dialog = await evaluateAt<ShownDialog | null>(
+      page.webSocketDebuggerUrl,
+      'a page',
+      DIALOG_EXPRESSION,
+    );
+    if (dialog !== null) {
+      shown.push(`${dialog.message} ${dialog.details}`.trim());
+    }
+  }
+  return shown;
 }
 
 /** The port the editor chose, from the file it writes in the launch's user-data folder. */
@@ -192,10 +337,7 @@ export function pagesForState(
 
 /** The pages of the renderer, from the debugging port's list. */
 async function pages(): Promise<DebugTarget[]> {
-  const answer = await fetch(
-    `http://127.0.0.1:${String(await debuggingPort())}/json/list`,
-  );
-  const targets = (await answer.json()) as DebugTarget[];
+  const targets = await listedTargets(await debuggingPort());
   return targets.filter(target => target.type === 'page');
 }
 
@@ -240,6 +382,51 @@ export async function pageFocusFacts(): Promise<string[]> {
   return lines;
 }
 
+/** The class of the element that holds the keyboard in the page of window `name`, read the way the focus facts read it; an empty one while the page has no active element. */
+async function activeElementClassOf(name: string): Promise<string> {
+  const address = await pageOf(name);
+  return evaluateAt<string>(
+    address,
+    `page ${name}`,
+    `(() => {
+      const element = document.activeElement;
+      return element === null ? '' : String(element.className);
+    })()`,
+  );
+}
+
+/** The class of the element that holds a terminal's keyboard: the helper textarea of the window's terminal widget. */
+const TERMINAL_TEXTAREA_CLASS = 'xterm-helper-textarea';
+
+/**
+ * The command that puts the keyboard where a palette command reaches it, given the class of the page's active
+ * element: while the keyboard is in the terminal's textarea, the editor group's focus, the way a user clicking the
+ * editor would. A revealed login terminal holds the keyboard for the life of the connection (F-2308), and a quick
+ * input does not take it from there, so a palette command sent to such a window reaches the terminal, not the
+ * workbench (#2424).
+ */
+export function paletteCommandWhen(classOfActive: string): string | undefined {
+  return classOfActive === TERMINAL_TEXTAREA_CLASS
+    ? 'workbench.action.focusActiveEditorGroup'
+    : undefined;
+}
+
+/**
+ * Puts the keyboard of window `name` where a palette command reaches it: a page whose active element is the
+ * terminal's textarea gets the editor group focused, with the move told on stderr and the element that held the
+ * keyboard named; a page a read cannot say is left as it is.
+ */
+export async function focusForPalette(name: string): Promise<void> {
+  const classOfActive = await activeElementClassOf(name).catch(() => '');
+  const command = paletteCommandWhen(classOfActive);
+  if (command !== undefined) {
+    process.stderr.write(
+      `window ${name}, before a palette command: the keyboard stood in ${classOfActive}, and the editor group takes it\n`,
+    );
+    await inWindow(name, command);
+  }
+}
+
 /** The number of renderer pages, one per open window: a window that reloads in place keeps its page count. */
 export async function pageCount(): Promise<number> {
   return (await pages()).length;
@@ -274,26 +461,29 @@ export function pageTitleByName(
 }
 
 /**
- * The state of window `name` for the page choice, or `undefined` when it doesn't arrive within `remaining`
- * milliseconds: a window that never reports a page of its own fails with the titles, not the agent's wait.
+ * What a failure says of the window's restart: the windows whose agent activated after its last deactivation, and the
+ * tail of the extension host's log from the folder its last activation reported.
  */
-async function stateForPage(
-  name: string,
-  remaining: number,
-): Promise<Awaited<ReturnType<typeof windowState>> | undefined> {
-  const state = windowState(name);
-  state.catch(() => undefined);
-  let timer: NodeJS.Timeout | undefined;
+function agentsSinceDeactivation(name: string): string {
   try {
-    return await Promise.race([
-      state,
-      new Promise<undefined>(resolve => {
-        timer = setTimeout(resolve, remaining, undefined);
-      }),
-    ]);
-  } finally {
-    clearTimeout(timer);
+    return agentsSinceDeactivationOf(name);
+  } catch (caught) {
+    // A failure's own text must not hide the failure: a record that cannot be read is said so.
+    return `the restart could not be read: ${caught instanceof Error ? caught.message : String(caught)}`;
   }
+}
+
+/** The restart's facts of window `name`, which throw when a record or the log cannot be read. */
+function agentsSinceDeactivationOf(name: string): string {
+  return restartDescription(
+    windowEvents(name),
+    new Map(
+      windowNames()
+        .filter(other => other !== name)
+        .map(other => [other, windowEvents(other)] as const),
+    ),
+    file => (existsSync(file) ? readFileSync(file, 'utf8') : undefined),
+  );
 }
 
 /**
@@ -306,10 +496,14 @@ export async function pageOf(
 ): Promise<string> {
   let titles: string[] = [];
   let described = '';
+  let answer: AgentAnswer = 'not asked';
   const started = Date.now();
   return settled(
     () =>
-      `one page of window ${name} among ${JSON.stringify(titles)}; the pages and who remembers each: ${described}`,
+      `one page of window ${name} among ${JSON.stringify(titles)}; the pages and who remembers each: ${described}; ${agentDescription(
+        windowEvents(name).map(each => each.event),
+        answer,
+      )}; ${agentsSinceDeactivation(name)}`,
     async () => {
       const found = (await pages()).map(page => ({
         ...page,
@@ -347,10 +541,13 @@ export async function pageOf(
         REMEMBERED_PAGES.set(name, local.id);
         return local.webSocketDebuggerUrl;
       }
-      const state = await stateForPage(
+      const state = await askedState(
+        () => windowState(name),
         name,
+        isOpen,
         milliseconds - (Date.now() - started),
       );
+      answer = answerOf(state);
       if (state === undefined) {
         return undefined;
       }
@@ -398,6 +595,7 @@ async function evaluate<Value>(
   name: string,
   expression: string,
   milliseconds?: number,
+  diagnosticsExpression?: string,
 ): Promise<Value> {
   const deadline = Date.now() + WAIT_MILLISECONDS;
   for (;;) {
@@ -407,6 +605,7 @@ async function evaluate<Value>(
         `window ${name}`,
         expression,
         milliseconds,
+        diagnosticsExpression,
       );
     } catch (caught) {
       if (
@@ -419,6 +618,105 @@ async function evaluate<Value>(
       await new Promise(resolve => setTimeout(resolve, POLL_MILLISECONDS));
     }
   }
+}
+
+/**
+ * The reads of a focus wait, so a test can stand a display driver and a page in for the harness's: the grab, the
+ * page's own report of the focus, the window the display's active window is, and the display's windows at the row's
+ * instants.
+ */
+export interface FocusReads {
+  /** Asks the window manager to give window `name` the display's focus, bounded, so a manager that never confirms goes on as no answer. */
+  activate(name: string): Promise<ActivationOutcome>;
+  /** Whether the page of window `name` holds the focus. */
+  pageHasFocus(name: string): Promise<boolean>;
+  /** The window the display's active window is. */
+  activeWindowName(): Promise<string>;
+  /** The display's visible windows at named instants of the row, for the timeout readout; none while the row holds no instants. */
+  windowInstants?(): Promise<WindowInstant[]>;
+}
+
+/** The reads of a focus wait over the harness's own display and pages. */
+export function harnessFocusReads(): FocusReads {
+  return {
+    activate: name => activateWindowWithin(name, drive),
+    pageHasFocus: name => evaluate<boolean>(name, 'document.hasFocus()'),
+    activeWindowName,
+  };
+}
+
+/** What a focus wait last read of the display, for its timeout: the window it held, the display's windows for the name and their managedness, whether the manager confirmed it, the active window, and the display's windows at the row's instants. */
+interface FocusReadout {
+  windowId: string | undefined;
+  candidates: WindowCandidate[];
+  confirmed: boolean;
+  activeWindowName: string;
+  instants: WindowInstant[];
+}
+
+/** The focus wait's timeout, naming the window the display last held for the name, the display's windows for the name with their managedness, whether the manager confirmed it, the window the display's active window is, and the display's windows at the row's instants. */
+function focusTimeout(name: string, readout: FocusReadout): string {
+  const held =
+    readout.windowId === undefined
+      ? 'no visible window'
+      : `window ${readout.windowId}`;
+  const windows =
+    readout.candidates.length === 0
+      ? ''
+      : `, the display's windows for it ${readout.candidates
+          .map(
+            each => `${each.id} (${each.managed ? 'managed' : 'no WM_STATE'})`,
+          )
+          .join(', ')}`;
+  const instants =
+    readout.instants.length === 0
+      ? ''
+      : `, the display's windows ${readout.instants
+          .map(instant => `${instant.label} ${windowsOf(instant.windows)}`)
+          .join(', and ')}`;
+  return (
+    `window ${name} to hold the focus: the display last held ${held} for it${windows}, ` +
+    `its activation was ${readout.confirmed ? 'confirmed' : 'not confirmed'} by the window manager, ` +
+    `and the display's active window is ${readout.activeWindowName}${instants}`
+  );
+}
+
+/**
+ * Gives window `name` the display's focus through the window manager, as a click on the window does, and waits for
+ * the page to report the focus: a window the window manager left unfocused hides its quick input, and a palette run in
+ * it never shows. The manager's `--sync` activation is asked for on every pass, so the grab stays ordered against
+ * what the display does between the passes.
+ */
+export async function focusWindow(
+  name: string,
+  reads: FocusReads = harnessFocusReads(),
+  waitMilliseconds: number = WAIT_MILLISECONDS,
+): Promise<void> {
+  // The row's instants are its own fixed snapshots of the display, so the read asks them once; a read that fails is no answer.
+  const instants = await (
+    reads.windowInstants?.() ?? Promise.resolve([] as WindowInstant[])
+  ).catch(() => [] as WindowInstant[]);
+  const readout: FocusReadout = {
+    windowId: undefined,
+    candidates: [],
+    confirmed: false,
+    activeWindowName: 'unreadable',
+    instants,
+  };
+  await settled(
+    () => focusTimeout(name, readout),
+    async () => {
+      const outcome = await reads.activate(name);
+      readout.windowId = outcome.windowId;
+      readout.candidates = outcome.candidates;
+      readout.confirmed = outcome.confirmed;
+      readout.activeWindowName = await reads
+        .activeWindowName()
+        .catch((reading: unknown) => String(reading));
+      return (await reads.pageHasFocus(name)) || undefined;
+    },
+    waitMilliseconds,
+  );
 }
 
 /** How many terminals' text areas window `name`'s page holds and the titles of its terminal tabs. */
@@ -536,20 +834,29 @@ export async function renderedRows(
   );
 }
 
+/** The reads of a virtualized list's walk, and whether the walk stood at the list's top. */
+interface ViewRowsWalk {
+  settled: boolean;
+  reads: ViewRowRead[][];
+  probeReads?: number;
+}
+
 /**
  * The rows of view `viewName` in window `name`, in the order shown; `undefined` when the window has no such view. A
- * virtualized list keeps only the rows of its viewport in the DOM, so a list that overflows its container is read by
- * wheel-scrolling the container in steps and collecting every row it shows, then wheeling it back to where it was for
- * the next user action. The wheel's sign that scrolls the list down varies with the build, so it is probed, and a list
- * that overflows moves for exactly one of the two.
+ * virtualized list keeps only the rows of its viewport in the DOM, so a list that overflows its container is read
+ * from its top: the list is wheeled to its top first, since a read that stands mid-list never reaches the rows
+ * above it, and the top's read and the reads of the walk over the list are merged with the values of the read that
+ * first shows a row. The list is wheeled back to its top, so a later user action finds it there. The wheel's sign
+ * that scrolls a list varies with the build, so it is probed, and a list that overflows moves for exactly one of
+ * the two. A list that is still filling its rows tells the wheel no direction, so the read stands where the list
+ * stands, is told on stderr with the rows it shows, and the list is left where it is for the next read's own
+ * wheel.
  */
 export async function viewRows(
   name: string,
   viewName: string,
 ): Promise<ViewRow[] | undefined> {
-  const rows = await evaluate<Array<
-    Omit<ViewRow, 'expanded'> & {expanded: boolean | null}
-  > | null>(
+  const walk = await evaluate<ViewRowsWalk | null>(
     name,
     `(async () => {
       const pane = ${paneExpression(viewName)};
@@ -566,89 +873,114 @@ export async function viewRows(
             // null across the protocol: a row without the attribute is not expanded.
             expanded: row.hasAttribute('aria-expanded') ? row.getAttribute('aria-expanded') === 'true' : null,
           }));
-      const overflow = [...pane.querySelectorAll('*')].filter(el =>
-        el.scrollHeight > el.clientHeight + 1 &&
-        el.querySelector('[role="treeitem"]') !== null
-      );
-      const list = overflow.find(el =>
-        overflow.every(other => other === el || !other.contains(el))
-      );
+      ${LIST_CONTAINER}
       if (list === undefined) {
-        return read();
+        return {settled: true, reads: [read()]};
       }
-      const seen = new Map();
-      const order = [];
-      const collect = () => {
-        for (const row of read()) {
-          const key = String(row.level) + ':' + row.label;
-          // The first reading wins: the read starts at the list's top, so a header the scrolled view
-          // pins again keeps the values of its first reading.
-          if (!seen.has(key)) {
-            order.push(key);
-            seen.set(key, row);
-          }
+      ${ROW_LABELS}
+      ${WHEEL_SETTLE}
+      // The trace of this walk, for a read that no one answers: the page's clock at the expression's start, the
+      // page's visibility at the start and at each change, and each move's wall time against the 600 ms it set. It
+      // stands on the page, so a read that dies on its bound can still ask the page for it (the protocol's
+      // diagnostics read); a finished walk clears it.
+      const walkStart = Date.now();
+      const walkTrace = [
+        'pageStart ' + walkStart,
+        'visibilityState ' + document.visibilityState,
+      ];
+      let walkVisibility = document.visibilityState;
+      let walkStep = 0;
+      const markWalk = part => {
+        if (document.visibilityState !== walkVisibility) {
+          walkTrace.push(
+            'visibilityState ' + walkVisibility + ' -> ' + document.visibilityState,
+          );
+          walkVisibility = document.visibilityState;
         }
+        walkTrace.push(part);
       };
-      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-      // The first and the last rendered rows: a list that overflows by less than a row moves its last row in while the
-      // first stays, so the first alone does not tell that the list moved.
-      const first = () => {
-        const rows = [...pane.querySelectorAll('[role="treeitem"]')];
-        const label = row => row?.querySelector('.label-name')?.textContent ?? '';
-        return label(rows[0]) + '\u0000' + label(rows.at(-1));
-      };
-      // A wheel moves the list with a smooth scroll, so the next wheel waits for the move to settle.
+      window.remoteOssViewRowsTrace = walkTrace.join(' ');
       const move = async delta => {
         const before = first();
-        list.dispatchEvent(
-          new WheelEvent('wheel', {
-            bubbles: true,
-            cancelable: true,
-            deltaY: delta,
-            deltaMode: 0,
-          })
+        const waitStartedAt = Date.now();
+        await wheel(delta);
+        walkStep += 1;
+        markWalk(
+          'move ' +
+            walkStep +
+            ' +' +
+            (waitStartedAt - walkStart) +
+            'ms took ' +
+            (Date.now() - waitStartedAt) +
+            'ms',
         );
-        await wait(600);
+        window.remoteOssViewRowsTrace = walkTrace.join(' ');
         return first() !== before;
       };
+      ${WHEEL_TOP_PROBE}
+      if (!wheelTop.settled) {
+        // The list is still filling its rows, and its wheel tells no direction: the walk reads it where it stands
+        // and stands, so the read's wait may wheel it again once its rows have told.
+        window.remoteOssViewRowsTrace = undefined;
+        return {settled: false, reads: [read()], probeReads: wheelTop.reads};
+      }
+      await toTop(wheelTop.sign);
+      // The walk stands at the list's top now, where a fresh read would, so the reads after it read the list the
+      // way a fresh one would: the top's read, the read after the probe of the wheel that scrolls the list down,
+      // the reads of the walk over the list, and the read that closes it, once the list is wheeled back to its top
+      // for the next user action.
       const topFirst = first();
-      collect();
+      const reads = [read()];
       let down = 0;
       if (await move(-400)) {
         down = -400;
-        collect();
       } else if (await move(400)) {
         down = 400;
-        collect();
       }
-      let steps = 0;
-      while (down !== 0 && steps < 200) {
+      reads.push(read());
+      let downMoves = 0;
+      while (down !== 0 && downMoves < 200) {
         if (!(await move(down))) {
           break;
         }
-        collect();
-        steps += 1;
+        reads.push(read());
+        downMoves += 1;
       }
-      while (down !== 0 && steps < 200) {
+      let backMoves = 0;
+      while (down !== 0 && backMoves < 200) {
         await move(-down);
         if (first() === topFirst) {
           break;
         }
-        steps += 1;
+        backMoves += 1;
       }
       await wait(200);
-      collect();
-      return order.map(key => seen.get(key));
+      reads.push(read());
+      window.remoteOssViewRowsTrace = undefined;
+      return {settled: true, reads};
     })()`,
     LONG_READ_MILLISECONDS,
+    'String(window.remoteOssViewRowsTrace ?? null)',
   );
-  // The protocol returns values as JSON, where `expanded: undefined` would drop: read it back as it is.
-  return (
-    rows?.map(each => ({
-      ...each,
-      expanded: each.expanded ?? undefined,
-    })) ?? undefined
-  );
+  if (walk === null) {
+    return undefined;
+  }
+  if (!walk.settled) {
+    process.stderr.write(
+      `window ${name}, view ${viewName}: the wheel to the top could not tell its direction in ${String(
+        walk.probeReads,
+      )} reads, and the list stands where it is, showing ${
+        shownLabels(walk.reads.flatMap(read => read.map(each => each.label))) ||
+        'no row'
+      }\n`,
+    );
+  }
+  // The protocol returns values as JSON, where `expanded: undefined` would drop: the null a read did not draw
+  // is no state.
+  return mergeReads(walk.reads).map(each => ({
+    ...each,
+    expanded: each.expanded ?? undefined,
+  }));
 }
 
 /**
@@ -698,9 +1030,72 @@ async function clickAction(
 }
 
 /**
+ * Wheels the one row labelled `rowLabel` of view `viewName` in window `name` into the viewport of its virtualized
+ * list, so the row is drawn where an action on it is looked for: the list is wheeled to its top and then down over
+ * the row, and it stands where the row was found; a list that is still filling its rows is wheeled down over the
+ * row where it stands; `false` when the row is not drawn then, so the look for the action stands and fails naming
+ * it.
+ */
+async function ensureRowDrawn(
+  name: string,
+  viewName: string,
+  rowLabel: string,
+): Promise<boolean> {
+  return evaluate<boolean>(
+    name,
+    `(async () => {
+      const pane = ${paneExpression(viewName)};
+      if (pane === undefined) {
+        return false;
+      }
+      const drawn = () =>
+        [...pane.querySelectorAll('[role="treeitem"]')].some(
+          row =>
+            row.getAttribute('aria-level') !== null &&
+            row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)}
+        );
+      if (drawn()) {
+        return true;
+      }
+      ${LIST_CONTAINER}
+      if (list === undefined) {
+        return false;
+      }
+      ${ROW_LABELS}
+      ${WHEEL_SETTLE}
+      const move = async delta => {
+        const before = first();
+        await wheel(delta);
+        return first() !== before;
+      };
+      ${WHEEL_TOP_PROBE}
+      if (wheelTop.settled) {
+        await toTop(wheelTop.sign);
+      }
+      let down = 0;
+      if (await move(-400)) {
+        down = -400;
+      } else if (await move(400)) {
+        down = 400;
+      }
+      let downMoves = 0;
+      while (down !== 0 && downMoves < 200 && !drawn()) {
+        if (!(await move(down))) {
+          break;
+        }
+        downMoves += 1;
+      }
+      return drawn();
+    })()`,
+    LONG_READ_MILLISECONDS,
+  );
+}
+
+/**
  * Clicks the inline action `actionTitle` of the one row labelled `rowLabel` in view `viewName` of window `name`. The
- * row's actions stay out of sight until it is hovered, so the row is hovered again before each re-read until they are
- * drawn.
+ * action is looked for where the row is drawn, and a virtualized list keeps only the rows of its viewport in the
+ * DOM, so the row is wheeled into the list's viewport first; the row's actions stay out of sight until it is
+ * hovered, so the row is hovered again before each re-read until they are drawn.
  */
 export async function rowAction(
   name: string,
@@ -708,6 +1103,7 @@ export async function rowAction(
   rowLabel: string,
   actionTitle: string,
 ): Promise<void> {
+  await ensureRowDrawn(name, viewName, rowLabel);
   await clickAction(
     name,
     viewName,
@@ -776,7 +1172,7 @@ async function moveMouseTo(
   name: string,
   point: {x: number; y: number},
 ): Promise<void> {
-  await dispatchInput(await pageOf(name), name, [
+  await dispatchAt(await pageOf(name), name, [
     {
       method: 'Input.dispatchMouseEvent',
       params: {type: 'mouseMoved', ...point},
@@ -847,7 +1243,7 @@ export async function clickRowLabel(
       return found ?? undefined;
     },
   );
-  await dispatchInput(
+  await dispatchAt(
     await pageOf(name),
     name,
     ['mousePressed', 'mouseReleased'].map(type => ({
@@ -893,7 +1289,7 @@ export async function actionTooltip(
       return found ?? undefined;
     },
   );
-  await dispatchInput(await pageOf(name), name, [
+  await dispatchAt(await pageOf(name), name, [
     {
       method: 'Input.dispatchMouseEvent',
       params: {type: 'mouseMoved', ...point},
@@ -1118,6 +1514,19 @@ export async function rowMenuAction(
   }
 }
 
+/** The text in the Extensions view's search box of window `name`; none when the view is not drawn. */
+export async function extensionsSearchText(
+  name: string,
+): Promise<string | undefined> {
+  return evaluate<string | null>(
+    name,
+    `(() => {
+  const box = document.querySelector('.extensions-viewlet .suggest-input-container .monaco-editor .view-lines');
+  return box === null ? null : (box.textContent ?? '').replaceAll('\\u00a0', ' ');
+})()`,
+  ).then(text => text ?? undefined);
+}
+
 /** One section of the Extensions view: its title and the display names of its entries. */
 export interface ExtensionsSection {
   title: string;
@@ -1280,7 +1689,7 @@ export async function chatInputRows(
   if (point === null) {
     return [];
   }
-  await dispatchInput(
+  await dispatchAt(
     address,
     name,
     ['mousePressed', 'mouseReleased'].map(type => ({
@@ -1335,6 +1744,56 @@ export async function terminalTabsOf(name: string): Promise<string[]> {
   return evaluate<string[]>(
     name,
     `[...document.querySelectorAll('.terminal-tabs-entry')].map(entry => (entry.textContent ?? '').trim()).filter(label => label !== '')`,
+  );
+}
+
+/**
+ * The label of the terminal tab of window `name` that is the active one, as the panel lists it: the row the tab list
+ * shows selected; none while the panel is not shown or no tab is selected.
+ */
+export async function activeTerminalTab(
+  name: string,
+): Promise<string | undefined> {
+  const label = await evaluate<string | null>(
+    name,
+    `(() => {
+      const row = [...document.querySelectorAll('.terminal-tabs-entry')]
+        .map(entry => entry.closest('.monaco-list-row'))
+        .find(each => each !== null && each.classList.contains('selected'));
+      return row === undefined ? null : (row.textContent ?? '').trim();
+    })()`,
+  );
+  return label ?? undefined;
+}
+
+/** Clicks, with the mouse, the terminal tab of window `name` whose label starts with `prefix`, which makes it the active one. */
+export async function clickTerminalTab(
+  name: string,
+  prefix: string,
+): Promise<void> {
+  const point = await evaluate<{x: number; y: number} | null>(
+    name,
+    `(() => {
+      const entry = [...document.querySelectorAll('.terminal-tabs-entry')].find(each => (each.textContent ?? '').trim().startsWith(${JSON.stringify(prefix)}));
+      if (entry === undefined) {
+        return null;
+      }
+      const box = entry.getBoundingClientRect();
+      return {x: box.x + box.width / 2, y: box.y + box.height / 2};
+    })()`,
+  );
+  if (point === null) {
+    throw new Error(
+      `window ${name}: no terminal tab starting ${JSON.stringify(prefix)}`,
+    );
+  }
+  await dispatchAt(
+    await pageOf(name),
+    name,
+    ['mousePressed', 'mouseReleased'].map(type => ({
+      method: 'Input.dispatchMouseEvent',
+      params: {type, ...point, button: 'left', clickCount: 1},
+    })),
   );
 }
 
@@ -1511,10 +1970,7 @@ export interface RenderedReadme {
  */
 export async function extensionReadmeOf(name: string): Promise<RenderedReadme> {
   const address = await pageOf(name);
-  const answer = await fetch(
-    `http://127.0.0.1:${String(await debuggingPort())}/json/list`,
-  );
-  const targets = (await answer.json()) as DebugTarget[];
+  const targets = await listedTargets(await debuggingPort());
   for (const target of targets.flatMap(each =>
     each.type === 'iframe' && each.webSocketDebuggerUrl !== undefined
       ? [each.webSocketDebuggerUrl]
@@ -1553,10 +2009,7 @@ export async function issueReporterExtensions(): Promise<string[]> {
   const address = await settled(
     () => 'the Issue Reporter window',
     async () => {
-      const answer = await fetch(
-        `http://127.0.0.1:${String(await debuggingPort())}/json/list`,
-      );
-      return ((await answer.json()) as DebugTarget[]).find(
+      return (await listedTargets(await debuggingPort())).find(
         target => target.type === 'page' && target.title === 'Issue Reporter',
       )?.webSocketDebuggerUrl;
     },
@@ -1816,41 +2269,169 @@ export async function portRowAction(
   }
 }
 
-/** Opens the Command Palette of window `name` with F1, types `text`, and gives the labels of its rows once they stop changing. */
-async function openedPalette(name: string, text: string): Promise<string[]> {
+/** How long the palette is read for a command to be listed: 120 reads, a quarter of a second apart. */
+const PALETTE_LISTED_READS = 120;
+
+/**
+ * The rows of the quick pick of window `name` and the one the list has focused; none while the quick input does not
+ * hold `typed` yet, so that rows left by a palette that is closing, or by the one typed before, are not read as this
+ * one's.
+ */
+async function listingOf(name: string, typed: string): Promise<Listing> {
+  if ((await inputBoxFacts(name)).value !== typed) {
+    return {labels: [], focused: undefined, inputHeld: false};
+  }
+  const rows = await quickPickRows(name);
+  return {
+    labels: rows.map(each => each.label),
+    focused: rows.find(each => each.focused)?.label,
+    inputHeld: true,
+  };
+}
+
+/** What the palette of window `name` lists, once its rows and focus stop changing, `maxReads` reads at most. */
+function steadyListing(
+  name: string,
+  typed: string,
+  listed: (listing: Listing) => boolean,
+  maxReads: number,
+): Promise<{labels: readonly string[]; listed: boolean}> {
+  return settledListing(() => listingOf(name, typed), {
+    steadyReads: 3,
+    maxReads,
+    listed,
+    pause: () => new Promise(resolve => setTimeout(resolve, 250)),
+  });
+}
+
+/**
+ * Opens the Command Palette of window `name` with F1, types `text`, and gives the labels of its rows once they stop
+ * changing and `listed` accepts them, with whether it did within `maxReads` reads. `listed` is also given what the
+ * palette listed before the typing, which is read first when `withBaseline` is set.
+ */
+async function openedPalette(
+  name: string,
+  text: string,
+  listed: (listing: Listing, baseline: Listing) => boolean = () => true,
+  maxReads = 40,
+  withBaseline = false,
+): Promise<{
+  labels: readonly string[];
+  listed: boolean;
+  before: readonly string[];
+}> {
   await pressStroke(await pageOf(name), name, {
     key: 'F1',
     code: 'F1',
     windowsVirtualKeyCode: 112,
     nativeVirtualKeyCode: 112,
   });
+  if (withBaseline) {
+    // The palette may open with the text of the last time still in it, whose rows are not what it lists before a typing.
+    await keyInFolderDialog(name, undefined, '>');
+  }
+  const baseline = withBaseline
+    ? await steadyListing(
+        name,
+        '>',
+        listing => listing.labels.length > 0,
+        PALETTE_LISTED_READS,
+      )
+    : {labels: [], listed: true};
+  if (!baseline.listed) {
+    await pressEscape(name);
+    throw new Error(
+      `the Command Palette of window ${name} listed nothing before "${text}" was typed: ${JSON.stringify(baseline.labels)}`,
+    );
+  }
   // The palette starts with `>`, which is what makes it list commands.
   await keyInFolderDialog(name, undefined, `>${text}`);
-  let labels: string[] = [];
-  let steady = 0;
-  for (let attempt = 0; attempt < 40 && steady < 3; attempt += 1) {
-    await new Promise(resolve => setTimeout(resolve, 250));
-    const now = (await quickPickRows(name)).map(each => each.label);
-    steady = JSON.stringify(now) === JSON.stringify(labels) ? steady + 1 : 0;
-    labels = now;
-  }
-  return labels;
+  return {
+    ...(await steadyListing(
+      name,
+      `>${text}`,
+      listing =>
+        listed(listing, {
+          labels: baseline.labels,
+          focused: undefined,
+          inputHeld: true,
+        }),
+      maxReads,
+    )),
+    before: baseline.labels,
+  };
 }
 
-/** The labels of the rows the Command Palette of window `name` lists for `text`; the palette is closed again with Escape. */
+/**
+ * The labels of the rows the Command Palette of window `name` lists for `text`, once a row names `text` or the palette
+ * says nothing matches, so that a row's absence is read from a filtered palette; one that never filters fails the call.
+ * The palette is closed again with Escape.
+ */
 export async function paletteRows(
   name: string,
   text: string,
 ): Promise<string[]> {
-  const labels = await openedPalette(name, text);
+  const {labels, listed, before} = await openedPalette(
+    name,
+    text,
+    (listing, baseline) => filteredBy(listing, baseline),
+    PALETTE_LISTED_READS,
+    true,
+  );
   await pressEscape(name);
-  return labels;
+  if (!listed) {
+    throw new Error(
+      `the Command Palette of window ${name} had not filtered by "${text}"; it listed ${JSON.stringify(labels)}, and before the typing ${JSON.stringify(before)}`,
+    );
+  }
+  return [...labels];
 }
 
-/** Runs the first command the Command Palette of window `name` lists for `text`, as Enter on it does. */
+/**
+ * Runs the first command the Command Palette of window `name` lists for `text`, as Enter on it does, once a row names
+ * it: a palette that has not listed it yet is waited for, and one that never does fails the call, so that Enter never
+ * reaches the focused terminal or a row of what the palette listed before.
+ */
 export async function paletteRun(name: string, text: string): Promise<void> {
-  await openedPalette(name, text);
+  const {labels, listed} = await openedPalette(
+    name,
+    text,
+    listing => commandListed(listing, text),
+    PALETTE_LISTED_READS,
+  );
+  if (!listed) {
+    await pressEscape(name);
+    throw new Error(
+      `the Command Palette of window ${name} did not list "${text}"; it listed ${JSON.stringify(labels)}`,
+    );
+  }
   await pressKey(await pageOf(name), name, 'Enter');
+}
+
+/** What the quick input box of window `name` shows now: whether it is open, its value, its message and whether it validates. */
+export async function inputBoxFacts(name: string): Promise<InputBoxFacts> {
+  return evaluate<InputBoxFacts>(
+    name,
+    `(() => {
+      const input = ${FOLDER_DIALOG_INPUT};
+      if (input === null) {
+        return {open: false, value: '', message: '', validating: false, focused: false};
+      }
+      const widget = input.closest('.quick-input-widget');
+      return {
+        open: true,
+        value: input.value,
+        message: widget.querySelector('.quick-input-message')?.textContent ?? '',
+        validating: widget.querySelector('.monaco-progress-container.active') !== null,
+        focused: document.activeElement === input,
+      };
+    })()`,
+  );
+}
+
+/** Sets the value of the input of the quick input box open in window `name`, as a user's typing would. */
+export function typeInInputBox(name: string, text: string): Promise<void> {
+  return keyInFolderDialog(name, undefined, text);
 }
 
 /** Types `text` into the input box a command of window `name` shows, and accepts it. */
@@ -2137,22 +2718,10 @@ export async function selectRemote(
   }
 }
 
-/** The box of core's open dialog, and its buttons inside it ([oss] `src/vs/base/browser/ui/dialog/dialog.ts`). */
-const DIALOG_BOX = '.monaco-dialog-box';
-
-const DIALOG_BUTTONS = '.dialog-buttons .monaco-button';
-
-/** The page-side reading of the open dialog: `null` when none is open. */
+/** The page-side reading of the open dialog, as its message, its detail and its buttons: `null` when none is open. */
 const DIALOG_EXPRESSION = `(() => {
-  const box = document.querySelector('${DIALOG_BOX}');
-  if (box === null) {
-    return null;
-  }
-  return {
-    message: box.querySelector('.dialog-message-text')?.textContent ?? '',
-    details: box.querySelector('.dialog-message-detail')?.textContent ?? '',
-    buttons: [...box.querySelectorAll('${DIALOG_BUTTONS}')].map(button => button.textContent ?? ''),
-  };
+  const reading = ${DIALOG_READING_EXPRESSION};
+  return reading === null ? null : {message: reading.message, details: reading.details, buttons: reading.buttons};
 })()`;
 
 /**
@@ -2228,6 +2797,22 @@ export async function statusBarText(
     name,
     `(document.getElementById(${JSON.stringify(itemId)})?.textContent ?? '').trim()`,
   );
+}
+
+/**
+ * The remote indicator of window `name`, which has connected a moment ago, once it has left `Opening Remote...` (up to ten
+ * seconds): `connectedWithin` proves the remote file system works, not that core has painted the indicator.
+ */
+export async function connectedIndicator(name: string): Promise<string> {
+  try {
+    return await indicatorAfterOpening({
+      read: () => statusBarText(name, 'status.host'),
+      pause: () => new Promise(resolve => setTimeout(resolve, 50)),
+      now: () => Date.now(),
+    });
+  } catch (caught) {
+    throw await explainedFailure(caught, () => connectDiagnosis(name));
+  }
 }
 
 /**
@@ -2740,6 +3325,37 @@ export async function dialogOf(name: string): Promise<ShownDialog | undefined> {
   );
 }
 
+/**
+ * Whether the open dialog of window `name` shows a message line: the editor draws the `.dialog-message-text` element of
+ * a modal only when its options carry a detail, so a dialog with no detail shows its one text in the detail element
+ * and has no message line. `false` when no dialog is open.
+ */
+export async function dialogHasMessageLine(name: string): Promise<boolean> {
+  return evaluate<boolean>(
+    name,
+    `(() => {
+      const box = document.querySelector('${DIALOG_BOX}');
+      if (box === null) {
+        return false;
+      }
+      return box.querySelector('.dialog-message-text') !== null;
+    })()`,
+  );
+}
+
+/**
+ * Answers the dialog that stops window `name` from closing: "Don't Save" where the dialog has that button (core's save
+ * prompt of a window with unsaved changes), Escape for any other.
+ */
+export async function dismissClosing(name: string): Promise<void> {
+  const dismissal = dismissalOf((await dialogOf(name))?.buttons ?? []);
+  if (dismissal === 'escape') {
+    await pressEscape(name);
+  } else {
+    await answerDialog(name, dismissal.button);
+  }
+}
+
 /** Clicks the status bar item `itemId` of window `name`, as a user's click on its label does. */
 export async function clickStatusItem(
   name: string,
@@ -2840,23 +3456,22 @@ export async function statusItemIcons(
   );
 }
 
-/** The kind of the open dialog, as its icon says ([oss] `src/vs/base/browser/ui/dialog/dialog.ts`): the icon element carries `codicon-dialog-<kind>`. */
-export type DialogKind = 'info' | 'warning' | 'error';
+export type {DialogKind};
+
+/** The dialog open in window `name`, read at one instant with its primary button and its kind, or `undefined` when none is. */
+async function dialogReadingOf(
+  name: string,
+): Promise<DialogReading | undefined> {
+  return readingOf(
+    await evaluate<PageDialog | null>(name, DIALOG_READING_EXPRESSION),
+  );
+}
 
 /** The kind of the dialog open in window `name`, or `undefined` when none is open or its icon names no kind. */
 export async function dialogKindOf(
   name: string,
 ): Promise<DialogKind | undefined> {
-  return (
-    (await evaluate<DialogKind | null>(
-      name,
-      `(() => {
-  const icon = document.querySelector('${DIALOG_BOX} .dialog-icon');
-  const kind = /codicon-dialog-(info|warning|error)/.exec(icon?.className ?? '');
-  return kind === null ? null : kind[1];
-})()`,
-    )) ?? undefined
-  );
+  return (await dialogReadingOf(name))?.kind;
 }
 
 /** The whole text of the dialog open in window `name`, the markdown details included, or `undefined` when none is. */
@@ -2899,6 +3514,18 @@ export async function waitForDialog(
       {cause: caught},
     );
   }
+}
+
+/** Waits until window `name` shows a dialog and returns it as one reading, its primary button and kind with it; it fails naming the window. */
+export async function waitForDialogReading(
+  name: string,
+  milliseconds = WAIT_MILLISECONDS,
+): Promise<DialogReading> {
+  return settled(
+    () => `a dialog in window ${name}`,
+    () => dialogReadingOf(name),
+    milliseconds,
+  );
 }
 
 /**
@@ -3080,16 +3707,7 @@ export async function dialogDetailLines(name: string): Promise<string[]> {
 export async function primaryButtonOf(
   name: string,
 ): Promise<string | undefined> {
-  return (
-    (await evaluate<string | null>(
-      name,
-      `(() => {
-  const box = document.querySelector('${DIALOG_BOX}');
-  const primary = [...(box?.querySelectorAll('${DIALOG_BUTTONS}') ?? [])].filter(button => !button.classList.contains('secondary'));
-  return primary.length === 1 ? (primary[0].textContent ?? '') : null;
-})()`,
-    )) ?? undefined
-  );
+  return (await dialogReadingOf(name))?.primary;
 }
 
 /** The quick pick the window shows ([oss] `src/vs/platform/quickinput/browser/`): its widget, its input and its rows. */
@@ -3403,15 +4021,47 @@ export async function chooseQuickPickItem(
   await pressKey(await pageOf(name), name, 'Enter');
 }
 
+/** The reads of a quick pick's row wait, so a test can stand a window's pick and the display's active window in for the harness's. */
+export interface PickReads {
+  /** Waits for the quick pick open in window `name`; a pick that does not show in time fails. */
+  quickPick(name: string): Promise<ShownQuickPick>;
+  /** The window the display's active window is. */
+  activeWindowName(): Promise<string>;
+}
+
+/** The reads of a quick pick's row wait over the harness's own pick and display. */
+function harnessPickReads(): PickReads {
+  return {
+    quickPick: name => waitForQuickPick(name, 30_000),
+    activeWindowName,
+  };
+}
+
 /**
  * Chooses the row labelled `label` of the quick pick open in window `name` by the keys a user presses: the arrow keys
- * from the focused row to it, then Enter. Unlike {@link chooseQuickPickItem} it types no filter, so every row stays.
+ * from the focused row to it, then Enter. Unlike {@link chooseQuickPickItem} it types no filter, so every row stays. A
+ * pick that does not settle fails naming the pages and the display's active window, so that a taker of the focus the
+ * pages cannot see is named with the failure.
  */
 export async function chooseQuickPickRow(
   name: string,
   label: string,
+  reads: PickReads = harnessPickReads(),
 ): Promise<void> {
-  await waitForQuickPick(name, 30_000);
+  try {
+    await reads.quickPick(name);
+  } catch (caught) {
+    const pages = await pageFocusFacts().catch((reading: unknown) => [
+      `unreadable: ${String(reading)}`,
+    ]);
+    const displayWindowName = await reads
+      .activeWindowName()
+      .catch((reading: unknown) => String(reading));
+    throw new Error(
+      `${String(caught)}; pages ${JSON.stringify(pages)}, the display's active window ${JSON.stringify(displayWindowName)}`,
+      {cause: caught},
+    );
+  }
   const address = await pageOf(name);
   for (let presses = 0; presses < 100; presses += 1) {
     const rows = await quickPickRows(name);
@@ -3929,50 +4579,13 @@ interface KeyStroke {
   modifiers?: number;
 }
 
-/** One protocol input command. */
-interface InputEvent {
-  method: 'Input.dispatchKeyEvent' | 'Input.dispatchMouseEvent';
-  params: Record<string, unknown>;
-}
-
-/** Sends the input commands `events` one after the other to the page at protocol address `address`, each awaiting its answer. */
-async function dispatchInput(
-  address: string,
-  owner: string,
-  events: readonly InputEvent[],
-): Promise<void> {
-  const socket = new WebSocket(address);
-  try {
-    await new Promise<void>((resolve, reject) => {
-      socket.addEventListener('open', () => {
-        resolve();
-      });
-      socket.addEventListener('error', () => {
-        reject(new Error(`no protocol connection to window ${owner}`));
-      });
-    });
-    for (const [index, event] of events.entries()) {
-      const answered = new Promise<void>(resolve => {
-        socket.addEventListener('message', function listener() {
-          socket.removeEventListener('message', listener);
-          resolve();
-        });
-      });
-      socket.send(JSON.stringify({id: index + 1, ...event}));
-      await answered;
-    }
-  } finally {
-    socket.close();
-  }
-}
-
 /** Sends `stroke` to the page at protocol address `address`, with its key down and up. */
 async function pressStroke(
   address: string,
   owner: string,
   stroke: KeyStroke,
 ): Promise<void> {
-  await dispatchInput(
+  await dispatchAt(
     address,
     owner,
     ['keyDown', 'keyUp'].map(type => ({
@@ -4009,7 +4622,7 @@ export async function clickQuickPickRow(
       `window ${name}: no quick pick row ${JSON.stringify(label)}`,
     );
   }
-  await dispatchInput(
+  await dispatchAt(
     await pageOf(name),
     name,
     ['mousePressed', 'mouseReleased'].map(type => ({
@@ -4286,6 +4899,7 @@ export async function typeInFocus(name: string, text: string): Promise<void> {
 }
 
 /** The modifier bits of the protocol's key events. */
+const ALT_BIT = 1;
 const ALT_AND_CONTROL = 3;
 
 /** The key events' fields of the characters that are not letters, which the keys press by their name. */
@@ -4529,6 +5143,34 @@ export async function pressQuickPickBack(name: string): Promise<void> {
       return null;
     })()`,
   );
+}
+
+/** The protocol modifier bit a keybinding's modifier name names, so a chord's data reads as its bits. */
+function backModifierBits(
+  modifiers: 'ALT' | 'ALT_AND_CONTROL' | 'CONTROL',
+): number {
+  if (modifiers === 'ALT') {
+    return ALT_BIT;
+  }
+  if (modifiers === 'ALT_AND_CONTROL') {
+    return ALT_AND_CONTROL;
+  }
+  return CONTROL;
+}
+
+/**
+ * Presses the platform's keybinding of the quick input's Back in window `name`, as the platform forms'
+ * `backKeybinding` gives it (card #3484's derivation).
+ */
+export async function pressQuickPickBackKey(name: string): Promise<void> {
+  const binding = backKeybinding();
+  await pressStroke(await pageOf(name), name, {
+    key: binding.key,
+    code: binding.code,
+    windowsVirtualKeyCode: binding.windowsVirtualKeyCode,
+    nativeVirtualKeyCode: binding.windowsVirtualKeyCode,
+    modifiers: backModifierBits(binding.modifiers),
+  });
 }
 
 /** The rows of the multi-select quick pick open in window `name` with the state of each one's checkbox. */

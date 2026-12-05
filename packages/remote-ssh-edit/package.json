@@ -2,7 +2,12 @@
   "name": "remote-ssh-edit",
   "displayName": "Remote - SSH: Editing Configuration Files",
   "description": "%description%",
-  "version": "0.1.0",
+  "version": "0.1.1",
+  "icon": "icon.png",
+  "galleryBanner": {
+    "color": "#6B4FD8",
+    "theme": "dark"
+  },
   "publisher": "remote-oss",
   "private": true,
   "license": "MIT",

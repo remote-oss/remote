@@ -37,16 +37,18 @@ import {
   type ProductProfile,
 } from 'lib-product';
 import {
+  type AcceptanceState,
+  type AcceptanceStore,
+  CLIENT_DOWNLOAD_BOUNDS,
   type ClientFilePort,
   type Clock,
-  CLIENT_DOWNLOAD_BOUNDS,
-  DISCARD_DEADLINE_MILLISECONDS,
   type CredentialsPort,
+  DISCARD_DEADLINE_MILLISECONDS,
   type DownloadPort,
+  hostAlias,
   hostLockLoopOf,
   type LicenceModal,
   type LockFilePort,
-  type AcceptanceStore,
 } from 'lib-server';
 import {
   acquireConnection,
@@ -73,7 +75,6 @@ import {announcePlatform} from './connect/platform-notice.ts';
 import type {PlatformPickVariant} from './connect/platform-picker.ts';
 import type {RemotePlatform} from './pipeline/platform.ts';
 import type {HeldClientLocks} from './pipeline/client-lock-step.ts';
-import type {AcceptanceState} from './surfaces/acceptance-store.ts';
 import type {NoticePort} from './surfaces/notice.ts';
 import {ownText} from './surfaces/own-strings.ts';
 import type {HintRecorder} from './diagnostics/hint-recorder.ts';
@@ -94,6 +95,7 @@ import {
   CLIENT_CHECK_MILLISECONDS,
   HOST_LOCK_ATTEMPTS,
   HOST_LOCK_INTERVAL_MILLISECONDS,
+  HELD_SERVER_CHECK_MILLISECONDS,
   PRECONNECT_MILLISECONDS,
   SERVER_BOUNDS,
   SESSION_RUN_LIMITS,
@@ -102,8 +104,10 @@ import {
   agentForwardingOf,
   defaultForwardsOf,
   connectionSettingsOf,
+  effectiveUseExecServer,
   localDownloadModeOf,
   overrideOf,
+  redirectHostsOf,
   listedSettings,
   serverSettingsOf,
   switchOf,
@@ -120,7 +124,6 @@ import type {LinkTerminals} from './pipeline/forwarding-step.ts';
 import {connectorOf, type SshConnector} from './pipeline/connector.ts';
 import {loggedChannel} from './pipeline/remote-log.ts';
 import type {PortChoice} from './pipeline/port-choice.ts';
-import {hostAlias} from './pipeline/host-settings.ts';
 import {
   type MaintenanceRun,
   maintenanceConnectionKey,
@@ -141,6 +144,10 @@ import {
 import type {Translate} from './surfaces/strings.ts';
 import {LoginTerminalTracker} from './surfaces/login-terminal-tracker.ts';
 import {attachTerminalQuestions} from './surfaces/terminal-questions.ts';
+
+/** The line the log gets on a Windows client whose `remote.SSH.useLocalServer` is true, which is not used there. */
+const WINDOWS_OWN_SSH_LINE =
+  'remote.SSH.useLocalServer is not used on a Windows client: each window runs its own ssh and its questions are asked in the editor';
 
 /** The editor's surfaces a connect shows, each over the editor. */
 export interface ConnectSurfaces {
@@ -212,7 +219,7 @@ export interface ConnectMachine {
   spawner: ProcessSpawner;
   /** The window's client of the helpers, with the extension's waits. */
   helpers: ConnectionClientEnvironment['helper'];
-  /** A free loopback port for a helper's SOCKS forward; bound and released. */
+  /** A free loopback port, the system's own: bound on the loopback with port 0 and released. The helper's SOCKS forward takes one, and so does a window with no preferred port range. */
   freeSocksPort: () => Promise<number>;
   /** The extension's bundled helper script and askpass program, and the runtime that runs them. */
   bundles: {helperScript: string; askpassProgram: string; runtime: string};
@@ -234,6 +241,8 @@ export interface ConnectMachine {
   newTemporaryToken: () => string;
   /** A cryptographic random integer in 1..999999999, which names an agent link. */
   drawLinkNumber: () => number;
+  /** The status a server on this machine's `address` answers a request carrying `connectionToken` with. */
+  serverStatus: WiringPorts['serverStatus'];
 }
 
 /** The parts of a connect that show the connecting window. */
@@ -271,11 +280,21 @@ export function skipping(
   };
 }
 
-/** The window's local port: the first free one in the preferred range, else any free one; or why there is none. */
+/** How many times the system's own port may be one this connect already failed to listen on before there is none. */
+const SYSTEM_PORT_TRIES = 5;
+
+/**
+ * The window's local port. With a preferred range, the first free one in it, found by connecting (a port that refuses the
+ * connection is free; the search never binds one). With none, the system's own: a port bound on the loopback with port 0
+ * and released, which the system never gives from a range it reserves (a random port of 49152-65535 can fall in a range
+ * Windows excludes, where a connect is refused and a bind fails with EACCES). Never one of `skipped`; or why there is none.
+ */
 async function chooseLocalPort(
   prober: PortProber,
   settingValue: unknown,
   logger: Logger,
+  systemPort: () => Promise<number>,
+  skipped: ReadonlySet<number>,
 ): Promise<PortChoice> {
   const parsed = parseRange(settingValue);
   if ('none' in parsed && parsed.reason !== 'empty') {
@@ -283,12 +302,20 @@ async function chooseLocalPort(
       `remote.SSH.preferredLocalPortRange is ignored: ${parsed.reason}`,
     );
   }
-  const range = 'range' in parsed ? parsed.range : undefined;
-  const found = await findFreePort(prober, range);
-  if ('port' in found) {
-    return {port: found.port};
+  if ('range' in parsed) {
+    const found = await findFreePort(skipping(prober, skipped), parsed.range);
+    return 'port' in found ? {port: found.port} : {busyRange: parsed.range};
   }
-  return range === undefined ? {noPort: true} : {busyRange: range};
+  for (let tries = 0; tries < SYSTEM_PORT_TRIES; tries++) {
+    const port = await systemPort().catch(() => undefined);
+    if (port === undefined) {
+      break;
+    }
+    if (!skipped.has(port)) {
+      return {port};
+    }
+  }
+  return {noPort: true};
 }
 
 /** The download override's policy of Remote - SSH in `policies`; a table without one is a defect. */
@@ -310,6 +337,14 @@ export function wiringPortsOf(
   refusal?: Pick<RefusalWatch, 'warned' | 'prohibited'>,
 ): WiringPorts {
   const {settings} = surfaces;
+  /** The settings that choose the tunnel's path and whether the shared connection is used, on this machine's platform. */
+  function tunnelSettings(): ReturnType<typeof tunnelSettingsOf> {
+    return tunnelSettingsOf(settings, machine.platform);
+  }
+  /** Whether a connect runs in terminal mode on this machine's platform. */
+  function terminalMode(): boolean {
+    return terminalModeOf(settings, machine.platform);
+  }
   /** What every login terminal shares: its questions, and whether it is shown. */
   const loginSurfaces = {
     attachQuestions: (login: TerminalLogin, input: ConnectInput) =>
@@ -317,16 +352,18 @@ export function wiringPortsOf(
     revealLoginTerminals: () => switchOf(settings, 'showLoginTerminal'),
   };
   /**
-   * A loopback port for the window, the tunnel's or the CLI bridge's, in the preferred range when one is free, never one
-   * of `skipped`: the ports this connect already failed to listen on, which the search takes as busy without probing.
+   * A loopback port for the window, the tunnel's or the CLI bridge's, in the preferred range when one is set and free, else the
+   * system's own, never one of `skipped`: the ports this connect already failed to listen on.
    */
   function chooseWindowPort(
     skipped: ReadonlySet<number> = new Set(),
   ): Promise<PortChoice> {
     return chooseLocalPort(
-      skipping(machine.prober, skipped),
+      machine.prober,
       valueOf(settings, 'preferredLocalPortRange'),
       logger,
+      machine.freeSocksPort,
+      skipped,
     );
   }
   const processEnvironment = definedEnvironment(machine.processEnvironment);
@@ -365,7 +402,8 @@ export function wiringPortsOf(
       server: () => serverSettingsOf(settings),
       connection: () => connectionSettingsOf(settings),
       override: () => overrideOf(settings),
-      useExecServer: () => switchOf(settings, 'useExecServer'),
+      redirectHosts: () => redirectHostsOf(settings),
+      useExecServer: () => effectiveUseExecServer(settings),
       localDownloadMode: () => localDownloadModeOf(settings),
       agentForwarding: () => agentForwardingOf(settings),
       x11Forwarding: () => x11ForwardingOf(settings),
@@ -378,10 +416,11 @@ export function wiringPortsOf(
       );
     },
     tunnels: surfaces.tunnels,
+    serverStatus: machine.serverStatus,
     defaultRead: () =>
       waitForDefaultRead(surfaces.defaultReadEvents, machine.scheduler),
     terms: {
-      settings: () => termsSettingsOf(settings),
+      settings: () => termsSettingsOf(settings, machine.platform),
       pickPlatform: surfaces.pickPlatform,
       writePlatform: surfaces.writePlatform,
       logger,
@@ -401,7 +440,7 @@ export function wiringPortsOf(
     locate: {
       settingValue: () => textOf(settings, 'path'),
       ptySetting: () => valueOf(settings, 'permitPtyAllocation'),
-      mode: () => (terminalModeOf(settings) ? 'terminal' : 'shared'),
+      mode: () => (terminalMode() ? 'terminal' : 'shared'),
       environment: machine.clientSearch,
       platform: machine.platform,
       homeFolder: machine.homeFolder,
@@ -460,8 +499,7 @@ export function wiringPortsOf(
     trust: surfaces.defaultReadEvents,
     terminal: {
       terminals: surfaces.terminals,
-      dynamicForwarding: () =>
-        selectTunnelPath(tunnelSettingsOf(settings)) === 'socks',
+      dynamicForwarding: () => selectTunnelPath(tunnelSettings()) === 'socks',
       freePort: machine.freeSocksPort,
       scheduler: machine.scheduler,
       newMarker: machine.helpers.newNonce,
@@ -560,7 +598,7 @@ export function wiringPortsOf(
         surfaces.hints.record(hint);
       },
       ...loginSurfaces,
-      settings: () => tunnelSettingsOf(settings),
+      settings: tunnelSettings,
       local: machine.local,
       scheduler: machine.scheduler,
       limits: TUNNEL_WAIT_LIMITS,
@@ -607,6 +645,10 @@ export function connectAssemblyOf(
   connectorFrom: typeof connectorOf = connectorOf,
 ): ConnectAssembly {
   const tracker = new LoginTerminalTracker(surfaces.terminals);
+  /** Whether a connect runs in terminal mode on this machine's platform. */
+  function terminalMode(): boolean {
+    return terminalModeOf(surfaces.settings, machine.platform);
+  }
   const watch = refusalWatchOf(logger, surfaces.hints, surfaces.translate);
   const ports = wiringPortsOf(
     {...surfaces, terminals: tracker},
@@ -633,23 +675,28 @@ export function connectAssemblyOf(
         return valueOf(surfaces.settings, 'maxReconnectionAttempts');
       },
       preconnectMilliseconds: PRECONNECT_MILLISECONDS,
+      cliTakeUpMilliseconds: HELD_SERVER_CHECK_MILLISECONDS,
       logger: watch.logger,
       serve: {commit: machine.profile.commit, quality: machine.profile.quality},
       get useExecServer() {
-        return switchOf(surfaces.settings, 'useExecServer');
+        return effectiveUseExecServer(surfaces.settings);
+      },
+      get manualBootstrap() {
+        return localDownloadModeOf(surfaces.settings) === 'manualBootstrap';
       },
       get settingLines() {
-        return settingLines(listedSettings(surfaces.settings));
+        const lines = settingLines(listedSettings(surfaces.settings));
+        return machine.platform === 'windows' &&
+          switchOf(surfaces.settings, 'useLocalServer')
+          ? [...lines, WINDOWS_OWN_SSH_LINE]
+          : lines;
       },
       writeWindowStart: surfaces.writeWindowStart,
     },
     revealLog: () => {
-      tracker.revealDetails(
-        terminalModeOf(surfaces.settings),
-        surfaces.revealLog,
-      );
+      tracker.revealDetails(terminalMode(), surfaces.revealLog);
     },
-    terminalMode: () => terminalModeOf(surfaces.settings),
+    terminalMode,
     applyTerminalEnvironment: surfaces.applyTerminalEnvironment,
     resolveEnded: (hints, outcome) => {
       hints.forEach(hint => {

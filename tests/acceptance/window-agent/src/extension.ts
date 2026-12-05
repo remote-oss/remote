@@ -360,6 +360,34 @@ export function activate(context: vscode.ExtensionContext): void {
       },
     ),
     vscode.commands.registerCommand(
+      'acceptance.agent.launchConfigurations',
+      () => {
+        report(agentFolder, name, {
+          event: 'launch',
+          launchConfigurations: (vscode.workspace.workspaceFolders ?? []).map(
+            folder => ({
+              folder: folder.uri.toString(),
+              names: (
+                vscode.workspace
+                  .getConfiguration('launch', folder.uri)
+                  .get<Array<{name?: unknown}>>('configurations') ?? []
+              ).map(each => (typeof each.name === 'string' ? each.name : null)),
+            }),
+          ),
+        });
+      },
+    ),
+    vscode.commands.registerCommand(
+      'acceptance.agent.startDebugging',
+      async (folderIndex: number, configurationName: string) => {
+        const started = await vscode.debug.startDebugging(
+          vscode.workspace.workspaceFolders?.[folderIndex],
+          configurationName,
+        );
+        report(agentFolder, name, {event: 'debugStarted', started});
+      },
+    ),
+    vscode.commands.registerCommand(
       'acceptance.agent.commands',
       async (prefix: string) => {
         report(agentFolder, name, {

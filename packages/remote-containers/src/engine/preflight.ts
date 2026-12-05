@@ -38,6 +38,10 @@ import {
 import {idLabels} from '../lifecycle/labels.ts';
 import {dashHostOf, sshHostOf} from './ssh-endpoint.ts';
 import {apiCheckSkipped} from './version-reply.ts';
+import {
+  remoteEngineErrorShown,
+  type RemoteWindowPorts,
+} from './remote-engine-error.ts';
 
 /** The log line of a first check whose version reply names no server API version. */
 const API_CHECK_SKIPPED =
@@ -64,6 +68,8 @@ export interface PreflightDependencies {
   engineFor(file: string): EngineHost;
   /** `dev.containers.dockerPath` as the editor reports it now. */
   dockerPath(): unknown;
+  /** The platform the Docker program runs on, which reads a relative value that has no folder to resolve against. */
+  platform: string;
   dialogs: EngineDialogPort;
   translate: Translate;
   /** Calls `callback` after `milliseconds`; the result stops the wait. */
@@ -81,6 +87,8 @@ export interface PreflightDependencies {
   ): Promise<string | undefined>;
   /** Starts Docker Desktop when the second check finds the daemon down; a host without it has none. */
   desktop?: DesktopPorts;
+  /** The window that triggered the check, when it can have a remote: its engine error is the already-remote dialog. */
+  remote?: RemoteWindowPorts;
 }
 
 /** How the first check ended for its caller: the window may go on, or it must not. */
@@ -226,7 +234,11 @@ export async function firstCheck(
   base: string | undefined,
   cancellation: AbortSignal,
 ): Promise<FirstCheckResult> {
-  const executable = executableOf(dependencies.dockerPath(), base);
+  const executable = executableOf(
+    dependencies.dockerPath(),
+    base,
+    dependencies.platform,
+  );
   const endpoint = await dependencies.endpoint?.(base, cancellation);
   const dashHost = dashHostOf(endpoint);
   if (dashHost !== undefined) {
@@ -266,6 +278,16 @@ export async function firstCheck(
   if (seen.outcome === 'passed') {
     return 'proceed';
   }
+  if (seen.outcome === 'engineError' && dependencies.remote?.hasRemote()) {
+    return remoteEngineErrorShown({
+      ports: dependencies.remote,
+      translate: dependencies.translate,
+      openExternal: dependencies.dialogs.openExternal.bind(
+        dependencies.dialogs,
+      ),
+      again: () => firstCheck(dependencies, base, cancellation),
+    });
+  }
   const dialog = dialogOf(
     seen.outcome,
     executable.written,
@@ -283,7 +305,11 @@ export async function secondCheck(
   base: string | undefined,
   cancellation: AbortSignal,
 ): Promise<SecondCheckOutcome> {
-  const executable = executableOf(dependencies.dockerPath(), base);
+  const executable = executableOf(
+    dependencies.dockerPath(),
+    base,
+    dependencies.platform,
+  );
   if (executable.kind === 'notFound') {
     return secondCheckOutcomeOf(executable, {kind: 'failed', detail: ''});
   }
@@ -307,7 +333,11 @@ async function resultOf(
   argv: readonly string[],
   cancellation: AbortSignal,
 ): Promise<QueryResult | undefined> {
-  const executable = executableOf(dependencies.dockerPath(), base);
+  const executable = executableOf(
+    dependencies.dockerPath(),
+    base,
+    dependencies.platform,
+  );
   return executable.kind === 'spawn'
     ? query(dependencies, executable, argv, cancellation)
     : undefined;
@@ -424,7 +454,11 @@ export async function contextState(
   base: string | undefined,
   cancellation: AbortSignal,
 ): Promise<ContextState> {
-  const executable = executableOf(dependencies.dockerPath(), base);
+  const executable = executableOf(
+    dependencies.dockerPath(),
+    base,
+    dependencies.platform,
+  );
   if (executable.kind === 'spawn') {
     const result = await query(
       dependencies,
@@ -508,7 +542,11 @@ export function composeRoute(
   base: string | undefined,
   cancellation: AbortSignal,
 ): Promise<ComposeRoute> {
-  const docker = executableOf(dependencies.dockerPath(), base);
+  const docker = executableOf(
+    dependencies.dockerPath(),
+    base,
+    dependencies.platform,
+  );
   return composeRouteOf(
     {
       docker:
@@ -518,6 +556,7 @@ export function composeRoute(
       engineFor: file => dependencies.engineFor(file),
       composePath: () => dependencies.composePath(),
       base,
+      platform: dependencies.platform,
       logger: dependencies.logger,
     },
     cancellation,

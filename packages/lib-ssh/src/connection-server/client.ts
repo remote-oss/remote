@@ -16,6 +16,7 @@ import {
   stop,
   type Timer,
 } from 'lib-helper';
+import type {SessionLock} from 'lib-host';
 import type {EffectiveOptions} from '../config/effective.ts';
 import type {FailureHint, FailureReason} from '../diagnostics/classify.ts';
 import type {FailureKind} from '../diagnostics/rules.ts';
@@ -30,6 +31,7 @@ import {
   type Refusal,
   type ScriptFailureReason,
   SESSION_PROBE_MILLISECONDS,
+  type SharedCliStore,
   type SharedRecord,
 } from './messages.ts';
 
@@ -344,6 +346,8 @@ export interface SessionRun {
   inputBase64: string | null;
   /** How long the script may take once it has started, in milliseconds. */
   deadlineMilliseconds: number;
+  /** The session-wide host lock of this run; absent for a run that takes none. */
+  sessionLock?: SessionLock;
 }
 
 /** How a script run on the shared session ended. */
@@ -482,6 +486,32 @@ export class SharedConnection {
   }
 
   /**
+   * Offers the program this window started in place of the one it found in the record, named by its control token,
+   * or of none. An earlier helper takes it as it comes, which reads as stored.
+   */
+  async storeSharedCli(
+    record: SharedRecord,
+    replacing: string | null,
+  ): Promise<SharedCliStore> {
+    const asked = await this.askHelper({
+      type: 'setSharedRecord',
+      record: {...record},
+      replacing,
+    });
+    if (asked.kind !== 'answered') {
+      return {kind: 'declined'};
+    }
+    switch (asked.reply.type) {
+      case 'accepted':
+        return {kind: 'stored'};
+      case 'sharedCliKept':
+        return {kind: 'kept', sharedCli: asked.reply.sharedCli};
+      default:
+        return {kind: 'declined'};
+    }
+  }
+
+  /**
    * Runs a script on the shared `ssh` session, after the runs that came before it. `onLine` receives each line the
    * script writes before the end is known; `waitMilliseconds` bounds the whole wait, the wait for earlier runs
    * included.
@@ -495,7 +525,22 @@ export class SharedConnection {
     const runId = this.lastRunId;
     this.lineListeners.set(runId, onLine);
     const outcome = await this.lease.request(
-      {type: 'runScript', runId, ...script},
+      {
+        type: 'runScript',
+        runId,
+        script: script.script,
+        environment: script.environment,
+        inputBase64: script.inputBase64,
+        deadlineMilliseconds: script.deadlineMilliseconds,
+        ...(script.sessionLock === undefined
+          ? {}
+          : {
+              sessionLock: {
+                path: script.sessionLock.path,
+                action: script.sessionLock.action,
+              },
+            }),
+      },
       waitMilliseconds,
     );
     this.lineListeners.delete(runId);

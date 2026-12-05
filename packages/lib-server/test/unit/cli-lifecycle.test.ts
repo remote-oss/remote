@@ -8,11 +8,13 @@ import {
 } from 'lib-host/testing/recording-channel';
 import {
   type CliPlacement,
+  type CliServerSource,
   type DownloadResult,
   installCli,
   startCli,
   type StartOutcome,
   stopCli,
+  stopCliScript,
   type TransferDependencies,
 } from '../../src/index.ts';
 import {parametersFor} from './fake-host.ts';
@@ -72,11 +74,16 @@ function startingChannel(output: readonly string[]): RecordingChannel {
 function started(
   output: readonly string[],
   token = TOKEN,
+  serverSource?: CliServerSource,
 ): Promise<{outcome: StartOutcome; channel: RecordingChannel}> {
   const channel = startingChannel(output);
-  return startCli(channel, baseParameters(), token, NEVER_CANCELLED).then(
-    outcome => ({outcome, channel}),
-  );
+  return startCli(
+    channel,
+    baseParameters(),
+    token,
+    serverSource,
+    NEVER_CANCELLED,
+  ).then(outcome => ({outcome, channel}));
 }
 
 describe('the CLI on the host (card cli-03b, contracts V7a)', () => {
@@ -96,6 +103,36 @@ describe('the CLI on the host (card cli-03b, contracts V7a)', () => {
       deepStrictEqual(environmentsOf(channel), [
         {VSCODE_CLI_REQUIRE_TOKEN: TOKEN},
       ]);
+    });
+
+    it('F-3902 rule 5 (i): a server source goes to the CLI in its three variables, and only the token is secret', async () => {
+      const {channel} = await started(STARTED, TOKEN, {
+        template: 'https://mirror.test/${os}-${arch}/abc/stable',
+        commit: 'abc',
+        quality: 'stable',
+      });
+      deepStrictEqual(
+        [
+          environmentsOf(channel),
+          channel.calls.flatMap(call =>
+            call.operation === 'runScript'
+              ? [call.request.secretVariables]
+              : [],
+          ),
+        ],
+        [
+          [
+            {
+              VSCODE_CLI_REQUIRE_TOKEN: TOKEN,
+              VSCODE_CLI_SERVER_DOWNLOAD_URL_TEMPLATE:
+                'https://mirror.test/${os}-${arch}/abc/stable',
+              VSCODE_CLI_COMMIT: 'abc',
+              VSCODE_CLI_QUALITY: 'stable',
+            },
+          ],
+          [['VSCODE_CLI_REQUIRE_TOKEN']],
+        ],
+      );
     });
 
     it('F-2003 BR-14: the run marks the token variable as secret', async () => {
@@ -132,6 +169,35 @@ describe('the CLI on the host (card cli-03b, contracts V7a)', () => {
         },
         notices: [],
       });
+    });
+
+    it('#3333: a CLI the host started inside the session tells the notice with the reason, and one it did not gives none', async () => {
+      const inside = await started(
+        block(
+          'Ok',
+          'cli.port=41234',
+          'cli.pid=77',
+          'cli.log=/l',
+          `cli.connectionToken=${HOST_TOKEN}`,
+          'cli.startDetached=WMI unavailable',
+        ),
+      );
+      const outside = await started(STARTED);
+      deepStrictEqual(
+        [inside.outcome, outside.outcome].map(outcome =>
+          outcome.kind === 'started' ? outcome.notices : outcome.kind,
+        ),
+        [
+          [
+            {
+              kind: 'startedInsideSession',
+              program: 'CLI',
+              reason: 'WMI unavailable',
+            },
+          ],
+          [],
+        ],
+      );
     });
 
     it("athena on #412: the started CLI's connection token is the host's, never the control token", async () => {
@@ -240,6 +306,7 @@ describe('the CLI on the host (card cli-03b, contracts V7a)', () => {
         }),
         baseParameters(),
         TOKEN,
+        undefined,
         NEVER_CANCELLED,
       );
       deepStrictEqual(outcome, {
@@ -321,6 +388,7 @@ describe('the CLI on the host (card cli-03b, contracts V7a)', () => {
         files: {
           remove: () => Promise.resolve(),
           exists: () => Promise.resolve(false),
+          entryExists: () => Promise.resolve(false),
           size: () => Promise.resolve(0),
           sha256: () => Promise.resolve(''),
           stage: () =>
@@ -439,6 +507,13 @@ describe("the CLI's stop (card cli-04, themis on #458)", () => {
     const script = scriptRequests(channel)[0];
     return script?.operation === 'runScript' ? script.request.script : '';
   }
+
+  it('ruling-3028-shared-cli: the script the connection server runs at its end is the one the stop runs, for the same process', async () => {
+    deepStrictEqual(
+      stopCliScript(startingChannel([]), baseParameters(), 4242),
+      await stopScript(),
+    );
+  });
 
   it('themis on #458: the stop checks the process is still the CLI, by its first two arguments, before it kills it', async () => {
     const text = await stopScript();

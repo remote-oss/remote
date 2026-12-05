@@ -113,6 +113,7 @@ function sceneOf(
     },
   };
   scene.dependencies = {
+    platform: 'linux',
     engineFor: file => {
       scene.files.push(file);
       return engine;
@@ -1283,5 +1284,148 @@ describe('the key of the effective engine (card containers-142)', () => {
         [undefined, undefined],
       );
     });
+  });
+});
+
+describe('the first check in a window that has a remote (F-0705 AC-16b, card #3991)', () => {
+  const DOWN: Record<string, Answer> = {
+    '--version': finished(0),
+    [STRUCTURED.join(' ')]: finished(
+      1,
+      '',
+      'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?',
+    ),
+  };
+  const REMOTE_DIALOG: [string, string, readonly string[]] = [
+    '',
+    'Docker returned an error. Make sure the Docker daemon is running and select an option how to proceed.',
+    ['Retry', 'Close Remote', 'More Actions...'],
+  ];
+
+  /** A scene whose window has a remote iff `hasRemote`, whose pick answers `picks`, and the calls its remote saw. */
+  function remoteSceneOf(
+    hasRemote: boolean,
+    choices: Array<string | undefined>,
+    picks: Array<string | undefined> = [],
+  ): Scene & {
+    calls: string[];
+    picked: Array<[string, readonly string[]]>;
+    closeAffordances: string[][];
+  } {
+    const scene = sceneOf(DOWN, {choices});
+    const calls: string[] = [];
+    const picked: Array<[string, readonly string[]]> = [];
+    const closeAffordances: string[][] = [];
+    scene.dependencies = {
+      ...scene.dependencies,
+      remote: {
+        hasRemote: () => hasRemote,
+        showError: (message, detail, buttons) => {
+          scene.dialogs.push([
+            message,
+            detail,
+            buttons.map(button => button.title),
+          ]);
+          closeAffordances.push(
+            buttons
+              .filter(button => button.isCloseAffordance)
+              .map(button => button.title),
+          );
+          return Promise.resolve(choices.shift());
+        },
+        closeRemote: () => {
+          calls.push('closeRemote');
+          return Promise.resolve();
+        },
+        openRecent: () => {
+          calls.push('openRecent');
+          return Promise.resolve();
+        },
+        pick: (...parameters) => {
+          picked.push([parameters[0], parameters[1]]);
+          return Promise.resolve(picks.shift());
+        },
+      },
+    };
+    return Object.assign(scene, {calls, picked, closeAffordances});
+  }
+
+  it('AC-16b: the daemon down shows the already-remote dialog with Retry, Close Remote and More Actions..., no Cancel, and Escape stops', async () => {
+    const scene = remoteSceneOf(true, [undefined]);
+    deepStrictEqual(
+      [
+        await firstCheck(scene.dependencies, undefined, NEVER_ABORTED),
+        scene.dialogs,
+        scene.closeAffordances,
+      ],
+      ['stopped', [REMOTE_DIALOG], [['More Actions...']]],
+    );
+  });
+
+  it('AC-16: a window with no remote keeps the local dialog', async () => {
+    const scene = remoteSceneOf(false, [undefined]);
+    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    deepStrictEqual(scene.dialogs, [ERROR_DIALOG]);
+  });
+
+  it('AC-16b: Retry checks again and shows the same dialog while the daemon is still down', async () => {
+    const scene = remoteSceneOf(true, ['Retry', 'Retry', undefined]);
+    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    deepStrictEqual(scene.dialogs, [
+      REMOTE_DIALOG,
+      REMOTE_DIALOG,
+      REMOTE_DIALOG,
+    ]);
+  });
+
+  it('AC-16b: Close Remote closes the remote and stops', async () => {
+    const scene = remoteSceneOf(true, ['Close Remote']);
+    deepStrictEqual(
+      [
+        await firstCheck(scene.dependencies, undefined, NEVER_ABORTED),
+        scene.calls,
+      ],
+      ['stopped', ['closeRemote']],
+    );
+  });
+
+  it('AC-16b: More Actions... picks among Retry, Open Recent... and Open Documentation; Open Documentation shows the pick again, Open Recent... opens the recent list, Retry checks again, and Escape stops', async () => {
+    const scene = remoteSceneOf(
+      true,
+      [
+        'More Actions...',
+        'More Actions...',
+        'More Actions...',
+        'More Actions...',
+      ],
+      ['Open Documentation', 'Open Recent...', undefined, 'Retry'],
+    );
+    const results = [];
+    for (let round = 0; round < 3; round += 1) {
+      results.push(
+        await firstCheck(scene.dependencies, undefined, NEVER_ABORTED),
+      );
+    }
+    deepStrictEqual(
+      [
+        results,
+        scene.calls,
+        scene.opened,
+        scene.picked.length,
+        scene.picked[0],
+      ],
+      [
+        ['stopped', 'stopped', 'stopped'],
+        ['openRecent'],
+        [
+          'https://github.com/remote-oss/remote/blob/main/docs/remote-containers/README.md#when-the-dev-container-cant-be-set-up',
+        ],
+        5,
+        [
+          'Pick an action to help resolve the problem.',
+          ['Retry', 'Open Recent...', 'Open Documentation'],
+        ],
+      ],
+    );
   });
 });
