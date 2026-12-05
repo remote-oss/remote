@@ -905,9 +905,18 @@ describe('the install location the user setting picks (card #2487)', function ()
         async () => (await settingsTabs(remote)).length > 0,
         30_000,
       );
+      // The editor takes its query a moment after the tabs draw, and a tab clicked before the answer never
+      // settles: wait for the query on the page, then give each tab's rows time after the click.
+      await waitFor(
+        'the Settings editor of the remote window to hold its query',
+        async () => (await pageText(remote)).includes(SETTING),
+        30_000,
+      );
       await settingsTab(remote, 'Remote [SSH: harness]');
+      await new Promise(resolve => setTimeout(resolve, 2_000));
       const remoteText = await pageText(remote);
       await settingsTab(remote, 'Workspace');
+      await new Promise(resolve => setTimeout(resolve, 2_000));
       const workspaceText = await pageText(remote);
       console.log(
         `c2487-settingseditor the entry's lines: ${JSON.stringify(entry?.lines ?? [])}`,
