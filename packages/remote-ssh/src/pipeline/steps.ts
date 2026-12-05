@@ -325,6 +325,7 @@ export interface ConnectSteps {
       onServeLog(line: ServerLogLine): void;
       onControlEnded(listener: () => void): void;
     },
+    cliDataFolder: string,
   ): Promise<CliBridge | {busyRange: PortRange} | undefined>;
   /** A secret no earlier connect used: a control token, a server's connection token, or a token the CLI must refuse. */
   newSecret(): string;

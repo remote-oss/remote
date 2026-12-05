@@ -117,6 +117,79 @@ describe('resolveServerArchive', () => {
     });
   });
 
+  describe('the template the CLI is given (F-3902 rule 5 (i))', () => {
+    function cliTemplateOf(resolution: ArchiveResolution): string {
+      return resolution.kind === 'resolved'
+        ? resolution.cliServerTemplate
+        : resolution.kind;
+    }
+
+    const profile = fixtureProfile('vscodium-reduced');
+
+    it("is the override's template with every value but the platform filled in", () => {
+      deepStrictEqual(
+        cliTemplateOf(
+          resolveServerArchive(
+            fixtureProfile('vscodium-reduced'),
+            LINUX_X64,
+            SSH_POLICY,
+            {
+              value:
+                'https://archives.example.invalid/${quality}/${commit}/${version}/${os}-${arch}.tar.gz',
+              layer: 'defaultProfileUser',
+            },
+          ),
+        ),
+        `https://archives.example.invalid/stable/${profile.commit}/${profile.version}/\${os}-\${arch}.tar.gz`,
+      );
+    });
+
+    it("is the product's own template, filled the same way, when no override applies", () => {
+      deepStrictEqual(
+        cliTemplateOf(
+          resolveServerArchive(
+            fixtureProfile('vscodium-reduced', {
+              serverDownloadUrlTemplate:
+                'https://product.example.invalid/${os}/${arch}/${version}',
+            }),
+            LINUX_X64,
+            SSH_POLICY,
+          ),
+        ),
+        `https://product.example.invalid/\${os}/\${arch}/${profile.version}`,
+      );
+    });
+
+    it('is the base URL form with the platform left to the CLI', () => {
+      deepStrictEqual(
+        cliTemplateOf(
+          resolveServerArchive(profile, LINUX_X64, CONTAINERS_POLICY, {
+            value: 'https://archives.example.invalid/',
+            layer: 'defaultProfileUser',
+          }),
+        ),
+        `https://archives.example.invalid/commit:${profile.commit}/server-\${os}-\${arch}/${profile.quality}`,
+      );
+    });
+
+    it('keeps `${os}` and `${arch}` literal whatever the host is', () => {
+      deepStrictEqual(
+        cliTemplateOf(
+          resolveServerArchive(
+            fixtureProfile('vscodium-reduced'),
+            {operatingSystem: 'alpine', architecture: 'arm64'},
+            SSH_POLICY,
+            {
+              value: 'https://archives.example.invalid/${os}-${arch}.tar.gz',
+              layer: 'defaultProfileUser',
+            },
+          ),
+        ),
+        'https://archives.example.invalid/${os}-${arch}.tar.gz',
+      );
+    });
+  });
+
   describe('resolution order (F-3902 rule 1, F-1402 rule 4)', () => {
     it('takes the override first', () => {
       deepStrictEqual(
@@ -132,6 +205,8 @@ describe('resolveServerArchive', () => {
         {
           kind: 'resolved',
           address: 'https://archives.example.invalid/linux-x64.tar.gz',
+          cliServerTemplate:
+            'https://archives.example.invalid/${os}-${arch}.tar.gz',
           step: 'override',
           redirect: {kind: 'any'},
           urlHost: 'archives.example.invalid',
@@ -368,6 +443,8 @@ describe('resolveServerArchive', () => {
           kind: 'resolved',
           address:
             'https://github.com/VSCodium/vscodium/releases/download/1.135.06055/vscodium-reh-linux-x64-1.135.06055.tar.gz',
+          cliServerTemplate:
+            'https://github.com/VSCodium/vscodium/releases/download/1.135.06055/vscodium-reh-${os}-${arch}-1.135.06055.tar.gz',
           step: 'builtInTable',
           redirect: GITHUB_RULE,
           urlHost: 'github.com',

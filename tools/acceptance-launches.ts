@@ -146,6 +146,13 @@ export interface PlainLaunch extends LaunchCommon {
    */
   cliSource?: true;
   /**
+   * Whether the launch starts the run's licence copy of VSCodium (`tools/acceptance-cli-editor.ts`): the CLI-source
+   * copy that also lists licence lines of the run's own and names their terms on the download host, with a stand-in CLI
+   * archive that needs no token. Its rows answer the licence dialog with Accept and Continue against the run's own server
+   * fixture, never a publisher's host: the one launch outside the genuine group that may.
+   */
+  fixtureLicence?: true;
+  /**
    * The base names of the suite's test files this launch runs, when it runs only some of them; every `*.test.ts` of the
    * suite when absent.
    */
@@ -301,6 +308,9 @@ const TRUST_LAUNCH = {...RENDERER_LAUNCH, workspaceTrust: true} as const;
  */
 /** The address the rows of `containers-env-host` publish their daemon on, which the editor of that launch has as `DOCKER_HOST`. */
 export const ENGINE_HOST_ADDRESS = 'tcp://127.0.0.1:23760';
+
+/** The endpoint of the engine's own socket, which the editor of `containers-env-socket` has as `DOCKER_HOST`. */
+export const ENGINE_OWN_SOCKET = 'unix:///var/run/docker.sock';
 
 /** The context that the editor of `containers-env-host` has as `DOCKER_CONTEXT`, which its rows make. */
 export const ENGINE_HOST_CONTEXT = 'c133-env-conflict';
@@ -688,6 +698,7 @@ const HARNESS_BASE_NAMES: readonly string[] = [
   'HARNESS_DOWNLOADS_PORT',
   'HARNESS_DOWNLOADS_CERTIFICATE',
   'HARNESS_DOWNLOADS_DISTRO_BASE',
+  'HARNESS_EARLIER_SERVER_URL',
   'HARNESS_SSH_CLIENT',
 ];
 
@@ -797,6 +808,10 @@ export interface HostCase {
   settings: Record<string, unknown>;
   /** Text written after the last member of the settings file with no comma before it: a syntax error. */
   settingsTail?: string;
+  /** The base of the host the case's window connects to, when it is not the Alpine host the run starts with. */
+  hostBase?: Exclude<HostBase, 'alpine'>;
+  /** Whether the case names the earlier release's server archive (`${HARNESS_EARLIER_SERVER_URL}`), which the run then fetches and serves. */
+  earlierServerArchive?: true;
   /** The ports a non-product listener holds on the host before the connect. */
   holders?: number[];
   /** The port the case expects the server to listen on: a number, or `random` for any port outside the ranges. */
@@ -1034,7 +1049,7 @@ function forwardingLaunch(
  * Explorer extension's id; `trust` and `trust-terminal` do the same with workspace trust on and no extension of their own, the
  * first with core's startup trust prompt on, the second with core's defaults and `remote.SSH.useLocalServer` off;
  * `containers`, `containers-standdown`, `containers-no-proposals`, `containers-trust`, `containers-volume`,
- * `containers-explorer`, `containers-ports`, `containers-features`, `containers-shutdown`, `containers-view`, `containers-context`, `containers-env-host`, `containers-env-ctx` and the two `containers-index-…` launches do the same with Dev Containers installed, the second with a stand-in carrying the other Dev
+ * `containers-explorer`, `containers-ports`, `containers-features`, `containers-shutdown`, `containers-view`, `containers-context`, `containers-env-host`, `containers-env-ctx`, `containers-env-socket` and the two `containers-index-…` launches do the same with Dev Containers installed, the second with a stand-in carrying the other Dev
  * Containers extension's id, the third without the proposed API, the fourth with workspace trust on and core's startup
  * prompt off, the fifth for the rows that clear the `vscode` volume's server folder and the sixth with the Remote
  * Explorer installed beside it, and the seventh for the rows that read core's Ports view, with the other Dev Containers
@@ -1479,6 +1494,21 @@ export function launchesOf(root: string): Launch[] {
       settings: {
         ...RENDERER_LAUNCH.settings,
         // Core draws its dialogs natively on Linux unless asked otherwise, which a row's read of the page does not show.
+        'window.dialogStyle': 'custom',
+      },
+    },
+    // The licence gate on the CLI path: the editor's copy lists licence lines of the run's own, so a server the setting
+    // names is one whose terms the user must accept first. The script is empty, so the dialog is the real drawn one.
+    {
+      ...RENDERER_LAUNCH,
+      label: 'cli-licence',
+      suite: 'cli-licence',
+      fixtureLicence: true as const,
+      namedOnly: true,
+      // No script: the licence dialog is core's own, drawn in the window, and the row accepts it as a user does.
+      environment: {REMOTE_OSS_ACCEPTANCE_SCRIPT: ''},
+      settings: {
+        ...RENDERER_LAUNCH.settings,
         'window.dialogStyle': 'custom',
       },
     },
@@ -1927,6 +1957,13 @@ export function launchesOf(root: string): Launch[] {
         DOCKER_CONTEXT: ENGINE_CONTEXT_NAME,
       },
     },
+    // The editor starts with a DOCKER_HOST that names the engine's own socket, and nothing else of the engine's.
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-env-socket',
+      suite: 'containers-env-socket',
+      environment: {DOCKER_HOST: ENGINE_OWN_SOCKET},
+    },
     // A Docker daemon reached over SSH (tooling-123): a Docker configuration of its own for the contexts its rows make,
     // and the run's own `ssh` first on the editor's PATH, which reads the run's ssh_config and known hosts file, never the
     // account's ~/.ssh. The rows start the host and write that `ssh` (tests/acceptance/windows/engine-fixture.ts).
@@ -2040,6 +2077,12 @@ export function launchesOf(root: string): Launch[] {
             }
           : {}),
         ...(hostCase.cliStandIn === true ? {cliStandIn: true as const} : {}),
+        ...(hostCase.hostBase === undefined
+          ? {}
+          : {hostBase: hostCase.hostBase}),
+        ...(hostCase.earlierServerArchive === true
+          ? {earlierServerArchive: true as const}
+          : {}),
         ownScript: true,
         hostSetup: hostSetupOf(hostCase, suite),
       })),

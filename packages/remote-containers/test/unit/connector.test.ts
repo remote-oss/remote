@@ -3271,6 +3271,35 @@ describe('the container connector: the appPort rows (card containers-74)', () =>
     deepStrictEqual(await remoteEngineTunnels(scene), []);
   });
 
+  /** The tunnels a connect hands core for the engine pinned as `pinned`, for an `appPort` of one port. */
+  async function tunnelsOver(pinned: Partial<typeof FOLDER>): Promise<unknown> {
+    const scene = sceneOf();
+    scene.configuration = configurationWith({appPort: [8080]});
+    const connection = await scene.connector.connect(
+      inputOf(devContainerPayloadOf({...FOLDER, ...pinned})),
+    );
+    return 'environmentTunnels' in connection
+      ? connection.environmentTunnels
+      : connection;
+  }
+
+  it('F-1101 AC-41: a Docker context, the current one or a named one, with no DOCKER_HOST gives the static rows', async () => {
+    const rows = [
+      {
+        remoteAddress: {host: '0.0.0.0', port: 8080},
+        localAddress: '127.0.0.1:8080',
+      },
+    ];
+    deepStrictEqual(await tunnelsOver({context: 'desktop-linux'}), rows);
+  });
+
+  it("F-1101 AC-41: a DOCKER_HOST naming the engine's own socket gives none", async () => {
+    deepStrictEqual(
+      await tunnelsOver({host: 'unix:///var/run/docker.sock'}),
+      [],
+    );
+  });
+
   it('F-1101 BR-14: a configuration that cannot be read hands core none', async () => {
     const scene = sceneOf();
     containerReadsFail(scene, {kind: 'configurationFailed', message: 'x'});
