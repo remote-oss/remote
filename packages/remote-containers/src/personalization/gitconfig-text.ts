@@ -29,11 +29,23 @@ function linesOf(text: string): Line[] {
   return lines;
 }
 
-/** The section name of a plain header line (`[core]`, `[Core] # note`), lower case; `undefined` for a subsection. */
-function sectionOf(line: string): string | undefined {
-  return /^[ \t]*\[([A-Za-z0-9.-]+)\][ \t]*(?:[#;].*)?$/u
-    .exec(line)?.[1]
-    ?.toLowerCase();
+/** A plain header line (`[core]`, `[Core] # note`, `[core] editor = vim`): the header, its lower-case name, and what follows it. */
+function headerOf(
+  line: string,
+): {header: string; name: string; rest: string} | undefined {
+  const found = /^([ \t]*\[([A-Za-z0-9.-]+)\])(.*)$/u.exec(line);
+  return found === null
+    ? undefined
+    : {
+        header: String(found[1]),
+        name: String(found[2]).toLowerCase(),
+        rest: String(found[3]),
+      };
+}
+
+/** Whether `text` holds nothing or only a comment. */
+function isBlankOrComment(text: string): boolean {
+  return /^[ \t]*(?:[#;].*)?$/u.test(text);
 }
 
 /** Whether `line` opens a section of any kind, a subsection (`[branch "x"]`) included. */
@@ -54,9 +66,9 @@ function isKey(line: string, name: string): boolean {
 
 /**
  * The text of the main file for the container: every `editor` key of every `[core]` section is removed, with the lines
- * its value continues on, and a `[core]` section that holds no key and no comment afterwards goes with its header. All
- * else is kept byte for byte: other sections, comments, blank lines, indentation and line ends. A key on the header's
- * own line (`[core] editor = vim`) is not recognized.
+ * its value continues on, and a `[core]` section that holds no key afterwards goes with its header (its comments stay).
+ * A key on the header's own line (`[core] editor = vim`) goes too, and the line becomes the bare header. All else is
+ * kept byte for byte: other sections, comments, blank lines, indentation and line ends.
  */
 export function withoutCoreEditor(text: string): string {
   const lines = linesOf(text);
@@ -64,10 +76,10 @@ export function withoutCoreEditor(text: string): string {
   let section: string | undefined;
   let headerAt = -1;
   let removed = false;
-  let contentLeft = false;
+  let keyLeft = false;
   let skipping = false;
   function closeSection(): void {
-    if (section === 'core' && removed && !contentLeft) {
+    if (section === 'core' && removed && !keyLeft) {
       kept.splice(headerAt, 1);
     }
   }
@@ -78,10 +90,20 @@ export function withoutCoreEditor(text: string): string {
     }
     if (opensSection(line.text)) {
       closeSection();
-      section = sectionOf(line.text);
+      const header = headerOf(line.text);
+      section = header?.name;
       headerAt = kept.length;
       removed = false;
-      contentLeft = false;
+      keyLeft = false;
+      if (header?.name === 'core' && !isBlankOrComment(header.rest)) {
+        if (isKey(header.rest.trimStart(), 'editor')) {
+          removed = true;
+          skipping = continues(line.text);
+          kept.push({text: header.header, end: line.end});
+          continue;
+        }
+        keyLeft = true;
+      }
       kept.push(line);
       continue;
     }
@@ -90,8 +112,8 @@ export function withoutCoreEditor(text: string): string {
       skipping = continues(line.text);
       continue;
     }
-    if (line.text.trim() !== '') {
-      contentLeft = true;
+    if (!isBlankOrComment(line.text)) {
+      keyLeft = true;
     }
     kept.push(line);
   }
