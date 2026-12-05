@@ -242,7 +242,7 @@
     },
     "containers-first-clone": {"clone-warning.test.ts": 1.2},
     "containers-volume-trust": {
-      "explore-volume.test.ts": 3.0
+      "explore-volume.test.ts": 12.3
     },
     "default-ports": {
       "forward-entries.test.ts": 4,
