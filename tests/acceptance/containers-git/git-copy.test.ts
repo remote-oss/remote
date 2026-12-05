@@ -781,7 +781,7 @@ describe('the copy of the host’s Git configuration into the container (card co
       image,
       remoteUser: 'root',
     });
-    await copiedTo('c181-allow-list-edited');
+    const before = await copiedTo('c181-allow-list-edited');
     const containerId = await containerOf('c181-allow-list-edited');
     await execFileAsync('docker', [
       'exec',
@@ -791,7 +791,18 @@ describe('the copy of the host’s Git configuration into the container (card co
       "printf 'edited\\n' > /root/.ssh/allowed_signers; rm /root/.gitconfig",
     ]);
     await reloaded(window);
-    const copy = await copiedTo('c181-allow-list-edited');
+    let copy = '';
+    await waitFor(
+      'the helper of the new connection',
+      async () => {
+        copy = (await fileIn(containerId, '/root/.gitconfig')) ?? '';
+        return (
+          helperScriptOf(copy) !== undefined &&
+          helperScriptOf(copy) !== helperScriptOf(before)
+        );
+      },
+      120_000,
+    );
     deepStrictEqual(
       [
         withHelperNamed(copy),
