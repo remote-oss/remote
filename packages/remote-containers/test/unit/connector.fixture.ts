@@ -130,6 +130,13 @@ interface EngineCall {
   environment: Readonly<Record<string, string>> | undefined;
 }
 
+/** The relay kind of Git credentials, as the fixture's dependencies give it. */
+export const IPC_KIND: RelayKind = {
+  kind: 'ipc',
+  variable: 'REMOTE_CONTAINERS_IPC',
+  connect: () => Promise.reject(new Error('unused')),
+};
+
 /** What a test steers and reads: the fakes, their answers and what they recorded. */
 export interface Scene {
   /** The path of the window's own root folder, or none. */
@@ -182,6 +189,8 @@ export interface Scene {
   markerScripts: string[];
   /** The relay kinds the connector sets up; none by default. */
   relayKinds: RelayKind[];
+  /** How many random names the connector asked for. */
+  names: number;
   /** The relay host requests, and how starting one ends: started with no variables by default. */
   relayHostRequests: RelayHostRequest[];
   relayHostStart: RelayHostStart;
@@ -237,6 +246,16 @@ export interface Scene {
   /** The text of the container's machine settings file, and the scripts that read it. */
   machineSettingsFile: string;
   machineReads: string[];
+  /** The scripts that wrote the credential helper's files and set the system helper, in order. */
+  helperScripts: string[];
+  /** The exit status of the system helper's script. */
+  systemHelperStatus: number;
+  /** The exit status of the script that writes the relay's client. */
+  clientStatus: number;
+  /** What `id -u` prints for the remote user. */
+  remoteUserId: string;
+  /** What `id -G` prints for the remote user. */
+  remoteGroups: string;
   /** The exit status of the reading script. */
   machineReadStatus: number;
   /** The exit statuses of the next `kill -0` runs. */
@@ -439,6 +458,7 @@ export function sceneOf(
     markersRan: false,
     markerScripts: [],
     relayKinds: [],
+    names: 0,
     relayHostRequests: [],
     relayHostStart: {
       kind: 'started',
@@ -486,6 +506,11 @@ export function sceneOf(
     },
     machineSettingsFile: '',
     machineReads: [],
+    helperScripts: [],
+    systemHelperStatus: 0,
+    clientStatus: 0,
+    remoteUserId: '1000',
+    remoteGroups: '1000 27',
     machineReadStatus: 0,
     killStatuses: [],
     killScripts: [],
@@ -519,12 +544,27 @@ export function sceneOf(
     ...overrides,
   };
   const kills = fakeEngine(
-    ...Array.from({length: 8}, (): SpawnPlan => async process => {
+    ...Array.from({length: 14}, (): SpawnPlan => async process => {
       await process.stdinEnded;
       const script = process.stdin().toString('utf8');
       if (script.includes('remote-oss-env-probe-begin')) {
         scene.probeScripts.push(script);
         await scene.probe(process);
+        return;
+      }
+      if (script.trim() === 'id -u && id -G') {
+        process.print(`${scene.remoteUserId}\n${scene.remoteGroups}\n`);
+        process.exit(0);
+        return;
+      }
+      if (script.includes('git config --system')) {
+        scene.helperScripts.push(script);
+        process.exit(scene.systemHelperStatus);
+        return;
+      }
+      if (script.includes('relay-ipc-')) {
+        scene.helperScripts.push(script);
+        process.exit(scene.clientStatus);
         return;
       }
       if (script.includes('Machine/settings.json')) {
@@ -902,6 +942,8 @@ export function sceneOf(
       return Promise.resolve();
     },
     relayKinds: () => scene.relayKinds,
+    credentialRelayKind: () => IPC_KIND,
+    randomName: () => `n${String((scene.names += 1))}`,
     startRelayHost: request => {
       scene.relayHostRequests.push(request);
       scene.lifecycleRuns.push('relay host');

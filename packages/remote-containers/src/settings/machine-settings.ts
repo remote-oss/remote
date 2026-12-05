@@ -7,6 +7,7 @@
 import {applyEdits, modify} from 'jsonc-parser';
 import {type HostChannel, posixQuote} from 'lib-host';
 import {writeHostFile} from '../exec/host-file.ts';
+import {runScriptLines} from '../exec/script-lines.ts';
 
 /** The settings this extension writes into the container's machine settings, by key. */
 export type MachineSettings = Readonly<Record<string, unknown>>;
@@ -69,41 +70,37 @@ export async function readSettingsFile(
   | {kind: 'read'; text: string}
   | {kind: 'failed'; detail: string}
 > {
-  const lines: string[] = [];
-  const outcome = await channel.runScript(
-    {
-      script: [
-        'umask 022',
-        marker === undefined
-          ? 'if false; then :'
-          : `if [ -e ${posixQuote(marker)} ]; then echo ${MARKED}`,
-        `elif [ -f ${posixQuote(file)} ]; then base64 < ${posixQuote(file)}`,
-        `elif [ -e ${posixQuote(file)} ]; then exit ${String(NOT_A_FILE)}; fi`,
-      ].join('\n'),
-      interpreter: 'posixShell',
-      environment: {},
-      input: {kind: 'text', text: ''},
-      cancellation,
-    },
-    line => lines.push(line),
-  );
-  if (outcome.kind === 'failed') {
-    return {kind: 'failed', detail: outcome.failure.detail};
+  const ended = await runScriptLines(channel, {
+    script: [
+      'umask 022',
+      marker === undefined
+        ? 'if false; then :'
+        : `if [ -e ${posixQuote(marker)} ]; then echo ${MARKED}`,
+      `elif [ -f ${posixQuote(file)} ]; then base64 < ${posixQuote(file)}`,
+      `elif [ -e ${posixQuote(file)} ]; then exit ${String(NOT_A_FILE)}; fi`,
+    ].join('\n'),
+    interpreter: 'posixShell',
+    environment: {},
+    input: {kind: 'text', text: ''},
+    cancellation,
+  });
+  if (ended.kind === 'failed') {
+    return ended;
   }
-  if (outcome.status !== 0) {
+  if (ended.status !== 0) {
     return {
       kind: 'failed',
       detail:
-        outcome.status === NOT_A_FILE
+        ended.status === NOT_A_FILE
           ? `${file} is not a file`
-          : `settings file not read (exit ${String(outcome.status)})`,
+          : `settings file not read (exit ${String(ended.status)})`,
     };
   }
-  return lines[0] === MARKED
+  return ended.lines[0] === MARKED
     ? {kind: 'marked'}
     : {
         kind: 'read',
-        text: Buffer.from(lines.join(''), 'base64').toString('utf8'),
+        text: Buffer.from(ended.lines.join(''), 'base64').toString('utf8'),
       };
 }
 
