@@ -72,7 +72,16 @@ async function runWith(
           status,
           body: {
             number: 1,
-            head: {repo: answers.headRepository ? {full_name: 'f/r'} : null},
+            head: {
+              ref: 'topic',
+              repo: answers.headRepository
+                ? {
+                    full_name: 'f/r',
+                    owner: {login: 'f'},
+                    clone_url: 'https://github.com/f/r.git',
+                  }
+                : null,
+            },
           },
         });
       },
@@ -106,6 +115,17 @@ function reloadFor(typed: string, segment: string): string {
     cloneInfo: {
       urlToClone: 'https://github.com/octo/Hello-World',
       pullRequestId: segment,
+      pullRequest: {
+        number: 1,
+        baseOwner: 'octo',
+        baseName: 'Hello-World',
+        head: {
+          kind: 'fork',
+          login: 'f',
+          cloneUrl: 'https://github.com/f/r.git',
+          branch: 'topic',
+        },
+      },
     },
     inspectVolume: false,
     context: 'ctx1',

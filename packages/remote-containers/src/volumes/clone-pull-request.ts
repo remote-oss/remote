@@ -87,7 +87,12 @@ export async function clonePullRequestInUniqueVolume(
     return;
   }
   const target = uniqueVolumeTargetOf(
-    {...base, repositoryPath: named.typed, pullRequestId: named.segment},
+    {
+      ...base,
+      repositoryPath: named.typed,
+      pullRequestId: named.segment,
+      pullRequestCheckout: found.pullRequest,
+    },
     ports.engine(),
   );
   await ports.reload(volumeWindowUriOf(target));

@@ -522,4 +522,98 @@ describe('the resolve of a clone in a volume (card containers-151)', () => {
       ],
     );
   });
+  describe('the checkout and the forced extension of a pull request (F-0703, card #1975 part B)', () => {
+    const pullRequest = {
+      number: 7,
+      baseOwner: 'o',
+      baseName: 'r',
+      head: {
+        kind: 'fork',
+        login: 'fork',
+        cloneUrl: 'https://github.com/fork/r.git',
+        branch: 'topic',
+      },
+    } as const;
+    const target: DevContainerVolume = {
+      ...TARGET,
+      repositoryPath: 'https://github.com/o/r/pull/7',
+      cloneInfo: {
+        urlToClone: 'https://github.com/o/r',
+        pullRequestId: '7',
+        pullRequest,
+      },
+    };
+
+    it('F-0703 AC-8, BR-4: the fork’s remote, fetch and checkout run after the clone, with the keys the payload’s number gives', async () => {
+      const argvs: string[][] = [];
+      await sceneOf({argvs, target});
+      const config = argvs.filter(argv => argv.includes('config'));
+      deepStrictEqual(
+        [
+          argvs.filter(argv => argv.includes('remote')).length,
+          config.map(argv => argv.slice(-2)),
+        ],
+        [
+          1,
+          [
+            ['remote.fork.github-pr-remote', 'true'],
+            ['branch.topic.github-pr-owner-number', 'o#r#7'],
+          ],
+        ],
+      );
+    });
+
+    it('F-0703 BR-6: every pull request’s request forces the extension, and a plain clone forces none', async () => {
+      const [pull, plain] = await Promise.all([sceneOf({target}), sceneOf()]);
+      deepStrictEqual(
+        [
+          pull.requests.map(request => request.workspace.forcedExtensions),
+          plain.requests.map(request => request.workspace.forcedExtensions),
+        ],
+        [[['GitHub.vscode-pull-request-github']], [undefined]],
+      );
+    });
+
+    it('F-0703 AC-13, BR-7: the container’s id labels never hold the pull request’s label', async () => {
+      const scene = await sceneOf({target});
+      deepStrictEqual(
+        scene.requests
+          .flatMap(request => request.idLabels)
+          .filter(label => label.includes('pullRequestId')),
+        [],
+      );
+    });
+
+    it('F-0703 7.E5: a head branch that can’t be fetched is the checkout failure S193, removes the bootstrap and leaves the clone', async () => {
+      const argvs: string[][] = [];
+      const scene = await sceneOf({
+        argvs,
+        target,
+        script: short =>
+          short.includes(' fetch ') ? exited(128, '', 'no ref') : undefined,
+      });
+      deepStrictEqual(
+        [
+          reasonOf(scene.resolution),
+          scene.calls.at(-1),
+          argvs.some(
+            argv => argv.includes('-delete') || argv.join(' ').includes('find'),
+          ),
+        ],
+        [
+          {
+            id: 'S193',
+            values: [
+              {
+                id: 'errorPrefixed',
+                values: [{id: 'S176', values: ['https://github.com/o/r']}],
+              },
+            ],
+          },
+          'rm --force',
+          false,
+        ],
+      );
+    });
+  });
 });
