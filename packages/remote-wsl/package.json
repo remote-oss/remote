@@ -477,7 +477,6 @@
   "dependencies": {
     "lib-identifiers": "workspace:*",
     "lib-log": "workspace:*",
-    "lib-standdown": "workspace:*",
-    "lib-wsl": "workspace:*"
+    "lib-standdown": "workspace:*"
   }
 }
