@@ -30,12 +30,6 @@
         "tooling-118: on Windows loosening a key grants Everyone's read with icacls, and ssh-keygen refuses it"
       ]
     },
-    "tools/acceptance-plain.test.ts": {
-      "rows": 2,
-      "windowsBranch": [
-        "tooling-118: on Windows in CI the run empties the service's agent at its start and at its end, and starts no agent"
-      ]
-    },
     "tools/install-podman.test.ts": {
       "rows": 6,
       "linuxRunnerJob": ".github/workflows/acceptance-launches.yml#run-cli"
