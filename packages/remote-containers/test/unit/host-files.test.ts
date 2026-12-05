@@ -2,7 +2,7 @@ import {deepStrictEqual} from 'node:assert';
 import {chmodSync, mkdtempSync, rmSync, symlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {KEEPS_MODES} from './disk-modes.fixture.ts';
+import {KEEPS_MODES} from '../../../../tools/platform-scope.ts';
 import {hostFiles} from '../../src/authoring/window-files.ts';
 
 /** Runs `body` over a folder of its own and removes it after. */

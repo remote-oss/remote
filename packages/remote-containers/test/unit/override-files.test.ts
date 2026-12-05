@@ -3,7 +3,7 @@ import {existsSync, mkdtempSync, readFileSync, rmSync, statSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {overrideStoreOf} from '../../src/cli/override-files.ts';
-import {whereModesAreKept} from './disk-modes.fixture.ts';
+import {whereModesAreKept} from '../../../../tools/platform-scope.ts';
 
 describe('the override file store (card containers-04)', () => {
   let folder = '';

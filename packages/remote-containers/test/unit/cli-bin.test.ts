@@ -9,7 +9,7 @@ import {
 } from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {KEEPS_MODES} from './disk-modes.fixture.ts';
+import {KEEPS_MODES} from '../../../../tools/platform-scope.ts';
 import {nodeCliBinFs} from '../../src/cli-bin/node-cli-bin-fs.ts';
 import {
   refreshCliBin,

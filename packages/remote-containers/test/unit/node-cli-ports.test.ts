@@ -1,8 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
+import {HAS_PROCESS_GROUPS} from '../../../../tools/platform-scope.ts';
 import {killGroupOn, systemCliPorts} from '../../src/cli/node-cli-ports.ts';
-
-/** Whether this machine has process groups to signal; a Windows one ends the program's tree by its process id, with a status. */
-const HAS_PROCESS_GROUPS = process.platform !== 'win32';
 
 const OPTIONS: Parameters<typeof systemCliPorts.spawn>[2] = {
   shell: false,
