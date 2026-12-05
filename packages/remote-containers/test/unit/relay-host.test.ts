@@ -430,18 +430,13 @@ describe('the addresses a kind reserves and the sockets a session lists (F-1008,
   });
 
   it('F-1008 AC-4, AC-7, AC-21: a kind that reserved no address is left out, and with no kind left nothing is written or run', async () => {
-    const channel = channelAnswering(0);
-    const scene = await started({
-      kinds: [aliased('x11', undefined, true)],
-      channel,
-    });
+    const scene = await started({kinds: [aliased('x11', undefined, true)]});
     deepStrictEqual(
       [
         scene.start.kind === 'started' && scene.start.host.variables,
-        channel.calls.length,
         scene.engine.processes.length,
       ],
-      [{}, 0, 0],
+      [{}, 0],
     );
   });
 

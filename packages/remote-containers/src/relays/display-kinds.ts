@@ -3,7 +3,7 @@
  * has a display and the configuration doesn't name the container's own.
  */
 
-import type {ContainerEnvironment} from '../connect/connector.ts';
+import type {ContainerEnvironment} from './container-environment.ts';
 import type {RelayKind} from './relay-host.ts';
 import {type X11RelayPorts, x11RelayKindOf} from './x11-relay.ts';
 

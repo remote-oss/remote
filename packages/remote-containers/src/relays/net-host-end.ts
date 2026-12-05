@@ -7,7 +7,7 @@ import type {DisplayTarget} from './host-display.ts';
 import type {HostEnd} from './relay-session.ts';
 
 /** The stream's host end over `socket`. */
-export function hostEndOver(socket: Socket): HostEnd {
+function hostEndOver(socket: Socket): HostEnd {
   return {
     write: bytes => socket.write(bytes),
     onData: listener => {

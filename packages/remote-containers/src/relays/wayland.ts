@@ -5,13 +5,15 @@
 
 import path from 'node:path';
 import type {HostChannel} from 'lib-host';
-import type {ContainerEnvironment} from '../connect/connector.ts';
+import type {ContainerEnvironment} from './container-environment.ts';
 
 /** The socket a Wayland server listens on when `WAYLAND_DISPLAY` names none. */
 const DEFAULT_SOCKET = 'wayland-0';
 
-/** The name of the socket's mount in the container: `/tmp/vscode-wayland-<uuid>.sock`. */
-const MOUNT_TARGET = /^\/tmp\/vscode-wayland-[0-9a-f-]+\.sock$/;
+/** Whether the user's own value of `dev.containers.mountWaylandSocket` lets a container get the socket: only a `false` stops it. */
+export function mountWaylandSocketOf(userValue: unknown): boolean {
+  return userValue !== false;
+}
 
 /** What decides whether a container gets the host's Wayland socket. */
 export interface WaylandMountRequest {
@@ -53,25 +55,6 @@ export function waylandMountOf(
   return source !== undefined && request.isSocket(source)
     ? `type=bind,source=${source},target=/tmp/vscode-wayland-${request.randomName()}.sock`
     : undefined;
-}
-
-/** The mount of the Wayland socket among the mounts of `inspected` (`docker inspect` output), by its path in the container. */
-export function waylandTargetOf(inspected: unknown): string | undefined {
-  const first: unknown = Array.isArray(inspected) ? inspected[0] : undefined;
-  const mounts: unknown =
-    typeof first === 'object' && first !== null && 'Mounts' in first
-      ? first.Mounts
-      : undefined;
-  for (const mount of Array.isArray(mounts) ? (mounts as unknown[]) : []) {
-    const destination: unknown =
-      typeof mount === 'object' && mount !== null && 'Destination' in mount
-        ? mount.Destination
-        : undefined;
-    if (typeof destination === 'string' && MOUNT_TARGET.test(destination)) {
-      return destination;
-    }
-  }
-  return undefined;
 }
 
 /**

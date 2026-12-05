@@ -3,7 +3,7 @@
  * proposed-API setup and the strings of the notices.
  */
 
-import {appendFileSync, readFileSync, watch} from 'node:fs';
+import {appendFileSync, readFileSync, statSync, watch} from 'node:fs';
 import {
   mkdir,
   mkdtemp,
@@ -191,6 +191,7 @@ import {displayKindsOf} from './relays/display-kinds.ts';
 import {displayText} from './relays/display-strings.ts';
 import {harnessRelayKindsOf} from './relays/echo-relay.ts';
 import {connectToDisplay} from './relays/net-host-end.ts';
+import {mountWaylandSocketOf, waylandMountOf} from './relays/wayland.ts';
 import {credentialRelayKind} from './relays/credential-relay.ts';
 import {runHostGitCredential} from './relays/host-git-credential.ts';
 import {startRelayHost} from './relays/relay-host.ts';
@@ -2970,6 +2971,26 @@ export async function activate(
         }
       },
       preflight: served.preflight,
+      displayMounts: engineLocal => {
+        const mount = waylandMountOf({
+          environment: process.env,
+          enabled: mountWaylandSocketOf(
+            vscode.workspace
+              .getConfiguration()
+              .inspect(settings.mountWaylandSocket.id)?.globalValue,
+          ),
+          engineSeesHostPaths: engineLocal && process.platform !== 'win32',
+          isSocket: file => {
+            try {
+              return statSync(file).isSocket();
+            } catch {
+              return false;
+            }
+          },
+          randomName: () => randomUUID(),
+        });
+        return mount === undefined ? [] : [mount];
+      },
       relayKinds: containerEnv => [
         ...harnessRelayKindsOf(process.env),
         ...displayKindsOf({
