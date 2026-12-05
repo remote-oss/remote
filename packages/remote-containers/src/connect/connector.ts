@@ -4,6 +4,7 @@
  * loopback into it, and holds the connection until the window ends or connects again.
  */
 
+import {handCloneTo} from '../volumes/clone-owner.ts';
 import {join} from 'node:path';
 import type {
   ConnectInput,
@@ -2576,12 +2577,25 @@ export function containerConnectorOf(
           },
         },
       );
-      return lifecycle.prepare(
+      const outcome = await lifecycle.prepare(
         volumeRequestOf(request, settings, rebuild),
         logStep,
         logCliEvent,
         cancellation,
       );
+      if (
+        outcome.kind === 'ready' &&
+        outcome.created &&
+        target.recovery !== true
+      ) {
+        await handCloneTo(
+          {engine, options: {cancellation}, logger},
+          outcome.containerId,
+          outcome.remoteUser,
+          outcome.remoteWorkspaceFolder,
+        );
+      }
+      return outcome;
     }
     const stepPorts = {
       engine,
