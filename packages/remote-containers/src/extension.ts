@@ -2183,6 +2183,21 @@ export async function activate(
         warning: () => attachWarningAsked(context.globalState),
         listPods: kubectl.listPods,
         currentContext: kubectl.currentContext,
+        showProgress: async (title, task) =>
+          await vscode.window.withProgress(
+            {
+              location: vscode.ProgressLocation.Notification,
+              title,
+              cancellable: true,
+            },
+            (reporter, token) => {
+              const cancellation = new AbortController();
+              token.onCancellationRequested(() => {
+                cancellation.abort();
+              });
+              return task(cancellation.signal);
+            },
+          ),
         openPicker: placeholder => k8sPickerOf(placeholder),
         showError: (message, detail, button) =>
           vscode.window.showErrorMessage(...modalArguments(message, detail), {
@@ -2190,10 +2205,7 @@ export async function activate(
             isCloseAffordance: true,
           }),
         showInformation: (detail, buttons) =>
-          vscode.window.showInformationMessage(
-            ...modalArguments('', detail),
-            ...buttons,
-          ),
+          modalShown('info', '', detail, buttons),
         revealLog: () => {
           logChannel?.show(true);
         },
