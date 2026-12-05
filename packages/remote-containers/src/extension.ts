@@ -496,6 +496,14 @@ function extensionIdOf(extension: unknown): string | undefined {
   return typeof written === 'string' && written !== '' ? written : undefined;
 }
 
+/** The buttons of a modal as items whose first one closes it, so that the editor adds no Cancel of its own. */
+function closingFirst(buttons: readonly string[]): vscode.MessageItem[] {
+  return buttons.map((title, index) => ({
+    title,
+    isCloseAffordance: index === 0,
+  }));
+}
+
 /** The ports every attach family's window opener shares: the label, the recorded pick and the new window. */
 function newWindowPorts(
   context: vscode.ExtensionContext,
@@ -2256,16 +2264,20 @@ export async function activate(
           picker.fill(items);
           return (await picker.chosen)?.value;
         },
-        showError: (message, detail, buttons) =>
-          vscode.window.showErrorMessage(
-            ...modalArguments(message, detail === '' ? undefined : detail),
-            ...buttons,
-          ),
-        showInformation: (detail, buttons) =>
-          vscode.window.showInformationMessage(
-            ...modalArguments('', detail),
-            ...buttons,
-          ),
+        showError: async (message, detail, buttons) =>
+          (
+            await vscode.window.showErrorMessage(
+              ...modalArguments(message, detail === '' ? undefined : detail),
+              ...closingFirst(buttons),
+            )
+          )?.title,
+        showInformation: async (detail, buttons) =>
+          (
+            await vscode.window.showInformationMessage(
+              ...modalArguments('', detail),
+              ...closingFirst(buttons),
+            )
+          )?.title,
         revealLog: () => {
           logChannel?.show(true);
         },
