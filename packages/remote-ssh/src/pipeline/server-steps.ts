@@ -15,6 +15,7 @@ import {
   type LicenceFacts,
   type OverrideValue,
   type ProductProfile,
+  type RedirectRule,
   type RedirectSetting,
   resolveServerArchive,
   userRedirectHosts,
@@ -45,6 +46,7 @@ import {
   type PlanInput,
   probe,
   type ProbedHost,
+  relayArchive,
   type ScriptParameters,
   type ServerPolicyRecord,
   startCli,
@@ -182,6 +184,7 @@ type ServerStepNames =
   | 'maintain'
   | 'heldServer'
   | 'certainlyDirect'
+  | 'delegatedArchive'
   | 'installExtensions'
   | 'stopCliScript';
 
@@ -264,6 +267,16 @@ export function createServerSteps(
   let cliAddress: string | undefined;
   /** The server the CLI is told to install, once the plan has resolved the source. */
   let cliServerSource: CliServerSource | undefined;
+  /** The server archive the plan resolved, which the CLI may ask the window to download. */
+  let serverArchive: {address: string; redirect: RedirectRule} | undefined;
+
+  /** The bounds of a download from the client: the policy's stall time over the product's bounds. */
+  function clientDownloadBounds(): DownloadBounds {
+    return {
+      ...dependencies.downloadBounds,
+      stallMilliseconds: dependencies.policy.downloadStallMilliseconds,
+    };
+  }
 
   function parametersFor(
     changes: Partial<ParameterInput>,
@@ -473,6 +486,10 @@ export function createServerSteps(
               quality: profile.quality,
             }
           : undefined;
+      serverArchive =
+        resolution.kind === 'resolved'
+          ? {address: resolution.address, redirect: resolution.redirect}
+          : undefined;
       const cliSource = cliAddressOf(profile, platform);
       if (cliSource.kind === 'unusable') {
         dependencies.logger.info(
@@ -589,10 +606,7 @@ export function createServerSteps(
           }),
           clientFolder: dependencies.clientFolder,
           cache: dependencies.archiveCache,
-          downloadBounds: {
-            ...dependencies.downloadBounds,
-            stallMilliseconds: dependencies.policy.downloadStallMilliseconds,
-          },
+          downloadBounds: clientDownloadBounds(),
           ...(dependencies.policy.transferStallMilliseconds === undefined
             ? {}
             : {
@@ -683,10 +697,7 @@ export function createServerSteps(
           transfer: {
             clientFolder: dependencies.clientFolder,
             cache: dependencies.archiveCache,
-            downloadBounds: {
-              ...dependencies.downloadBounds,
-              stallMilliseconds: dependencies.policy.downloadStallMilliseconds,
-            },
+            downloadBounds: clientDownloadBounds(),
             temporaryToken: dependencies.newTemporaryToken(),
             verification: dependencies.policy.verification,
             hostFolder: host.temporaryFolder,
@@ -704,6 +715,25 @@ export function createServerSteps(
         },
         cancellation,
       ),
+    delegatedArchive: (input, cancellation) => {
+      const archive = serverArchive;
+      return archive === undefined
+        ? undefined
+        : {
+            address: archive.address,
+            relay: (sink, onPercent) =>
+              relayArchive(
+                {
+                  ...archive,
+                  downloadBounds: clientDownloadBounds(),
+                  cancellation,
+                },
+                dependencies,
+                sink,
+                onPercent,
+              ),
+          };
+    },
     startCli: async (input, lease, host, cliPlan, controlToken, cancellation) =>
       startCli(
         lease.channel,

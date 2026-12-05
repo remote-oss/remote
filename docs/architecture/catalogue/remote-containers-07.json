@@ -7,7 +7,7 @@
   "label": "spec:draft",
   "title": "Attach to Running Container",
   "epic": "E06",
-  "acCount": 68,
+  "acCount": 70,
   "surfaces": {
    "commands": [
     "remote-containers.attachToRunningContainer"
@@ -115,7 +115,7 @@
   "label": "spec:reviewed",
   "title": "Integration with the Docker and Container Tools extensions",
   "epic": "E06",
-  "acCount": 25,
+  "acCount": 24,
   "surfaces": {
    "commands": [
     "remote-containers.attachToRunningContainerFromViewlet",
@@ -199,7 +199,7 @@
   "label": "spec:draft",
   "title": "Attached container configuration files",
   "epic": "E06",
-  "acCount": 54,
+  "acCount": 57,
   "surfaces": {
    "commands": [
     "remote-containers.openAttachConfigByNameFile",
