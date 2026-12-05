@@ -8,7 +8,7 @@ import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {drive} from './display.ts';
-import {hostSnapshot} from './host-snapshot.ts';
+import {hostSnapshot, timeoutExtras} from './host-snapshot.ts';
 import {promisify} from 'node:util';
 import {
   closeWindow,
@@ -69,6 +69,7 @@ async function openLocalWindow(target: string, name: string): Promise<string> {
     target === 'memfs:/' ? target : pathToFileURL(target).href,
   );
   const taken = {name};
+  const openedAt = Date.now();
   try {
     await waitFor(
       `a window named ${name} to activate its agent`,
@@ -90,11 +91,29 @@ async function openLocalWindow(target: string, name: string): Promise<string> {
     );
     const host = await hostSnapshot();
     console.log(`probe-4260 ${new Date().toISOString()} TIMEOUT ${name}: ${host}`);
+    console.log(`probe-4260 ${new Date().toISOString()} TIMEOUT-EXTRAS ${name}: ${await timeoutExtras()}`);
+    // Leg C: keep watching up to 240 s from the open, to tell a late activation (slow under pressure) from none at all.
+    const late = await waitFor(
+      `a window named ${name} to activate its agent late`,
+      () =>
+        candidates.some(
+          (candidate, position) =>
+            activations(candidate) > (before[position] ?? 0),
+        ),
+      Math.max(0, 240_000 - (Date.now() - openedAt)),
+    ).then(
+      () => `activated late, ${String(Date.now() - openedAt)} ms after the open`,
+      () => `no activation within ${String(Date.now() - openedAt)} ms of the open`,
+    );
+    console.log(`probe-4260 ${new Date().toISOString()} LATE ${name}: ${late}; ${await hostSnapshot()}`);
     throw new Error(
       `${caught instanceof Error ? caught.message : String(caught)}; opening ${target}; the candidates' activations before: ${JSON.stringify(before)}; the windows now: ${windowTable(candidates)}; the display's windows: ${screen}; the host (#4260 probe): ${host}`,
       {cause: caught},
     );
   }
+  console.log(
+    `probe-4260 ${new Date().toISOString()} ACTIVATED ${taken.name} ${String(Date.now() - openedAt)} ms after the open: ${await hostSnapshot()}`,
+  );
   await rememberNewPage(taken.name, pagesBefore);
   return taken.name;
 }
