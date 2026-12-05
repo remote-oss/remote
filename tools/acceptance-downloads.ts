@@ -42,7 +42,7 @@ import {type CommandRunner, checked} from './command-runner.ts';
 
 /**
  * The VSCodium servers the download host serves: the release the client is pinned to, by platform, `alpine-<arch>`
- * (musl) or `linux-<arch>` (glibc).
+ * (musl), `linux-<arch>` (glibc) or `darwin-<arch>`, which only a run with a macOS SSH host fetches.
  */
 export const SERVER_ARCHIVE = {
   tagName: '1.140.06829-insider',
@@ -57,6 +57,10 @@ export const SERVER_ARCHIVE = {
       '397a7c3bd38a5ea7f004253b2b5c08b7bdaa79d1f93a0f7f64d04c826a21481f',
     'linux-x64':
       'bbc2ced95874d47e61958909ac7267205ba85469c2835666fb5b74746569b7cd',
+    'darwin-arm64':
+      'c627421a7ebf0d71299e30b190cd3c215bdc4a65046cbba63ba4a49b6926aceb',
+    'darwin-x64':
+      '71aa90cf452ce9b0865035ed7338764a8d48c7f7077873a91bf55637252818e3',
   },
 } as const;
 
@@ -198,6 +202,11 @@ export function serverArchiveName(
 /** The platforms a run serves for an architecture: the Alpine server, which a request naming none gets, then glibc's. */
 export function servedPlatforms(architecture: string): [string, string] {
   return [`alpine-${architecture}`, `linux-${architecture}`];
+}
+
+/** The platform a run with a macOS SSH host serves besides `servedPlatforms`: the macOS server for an architecture. */
+function macHostPlatform(architecture: string): string {
+  return `darwin-${architecture}`;
 }
 
 /** A platform key: the operating system (`alpine` for musl) and the architecture. */
@@ -1472,7 +1481,7 @@ export interface RunDownloads {
  * `clientReachOf` gives for `clientPlatform`. With `earlier`, the archives of that release too, served under `/earlier/<platform>/`; with
  * `cliSource`, the editor CLI's archives its pins name for those platforms, fetched with its own download and served under
  * `/cli/<platform>/`; with `cliStandIn`, a stand-in archive of the CLI (`standInCliArchiveOf`) there for each platform
- * the pins give none.
+ * the pins give none; with `macHost`, the macOS server for the architecture too.
  */
 export async function startRunDownloads(
   command: CommandRunner,
@@ -1490,6 +1499,7 @@ export async function startRunDownloads(
   },
   clientPlatform: NodeJS.Platform = process.platform,
   cliStandIn = false,
+  macHost = false,
 ): Promise<RunDownloads> {
   const platforms = servedPlatforms(architecture);
   const archiveFiles: Record<string, string> = {};
@@ -1533,6 +1543,16 @@ export async function startRunDownloads(
         platform,
       );
     }
+  }
+  if (macHost) {
+    const platform = macHostPlatform(architecture);
+    archiveFiles[platform] = await serverArchiveOf(
+      path.join(root, '.vscode-test', 'downloads'),
+      platform,
+      download,
+      writeFileSync,
+      checksums,
+    );
   }
   for (const file of removeStaleClientArchives(
     path.join(tmpdir(), 'vscode-remote-containers'),
