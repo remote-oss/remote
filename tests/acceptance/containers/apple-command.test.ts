@@ -129,7 +129,7 @@ describe('Attach to Running Apple Container on a client that is not macOS (card 
     const marker = path.join(folder, 'container-started');
     // The program is looked for by the file name `container` in each folder of the editor's PATH, with no extension on
     // Windows either. There node cannot start a script of that name, so the stub is the recording `docker.exe` of the
-    // docker rows, copied to it, that records each call in the file `calls` and hands it on to `whoami.exe`.
+    // docker rows, copied to it and to `container.exe`, which node starts for the bare name, that records each call in the file `calls` and hands it on to `whoami.exe`.
     const stub = path.join(folder, 'container');
     const windows = process.platform === 'win32';
     const standIn = path.join(folder, 'container-stand-in');
@@ -144,7 +144,9 @@ describe('Attach to Running Apple Container on a client that is not macOS (card 
         'System32',
         'whoami.exe',
       );
-      copyFileSync(dockerExeStandIn(standIn, handedOn).program, stub);
+      const program = dockerExeStandIn(standIn, handedOn).program;
+      copyFileSync(program, stub);
+      copyFileSync(program, `${stub}.exe`);
       writeFileSync(path.join(folder, 'real'), handedOn);
     } else {
       writeFileSync(stub, `#!/bin/sh\necho started >> "${marker}"\n`, {
@@ -165,6 +167,7 @@ describe('Attach to Running Apple Container on a client that is not macOS (card 
       );
     } finally {
       rmSync(stub, {force: true});
+      rmSync(`${stub}.exe`, {force: true});
       rmSync(marker, {force: true});
       rmSync(path.join(folder, 'real'), {force: true});
       rmSync(path.join(folder, 'calls'), {force: true});
