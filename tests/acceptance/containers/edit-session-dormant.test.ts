@@ -80,7 +80,7 @@ describe('the edit-session entries are dormant (card containers-156)', function 
     });
   });
 
-  it('F-0707 AC-8, BR-8 (c156-key-true): with remoteHub:hasVirtualFolders set true from outside, no Continue Working in Container Volume entry shows: not in the Continue Working On pick, the indicator menu or the palette', async () => {
+  it('F-0707 AC-8 (c156-key-true): with remoteHub:hasVirtualFolders set true from outside, no Continue Working in Container Volume entry shows in the indicator menu or the palette, nor in the Continue Working On pick in an editor where it opens (BR-8)', async () => {
     await withWindow('c156-key-true', {}, async window => {
       try {
         await inWindow(
