@@ -18,6 +18,7 @@ import {
 import {setUserSetting} from '../windows/folder-windows.ts';
 import {
   callCommand,
+  inWindow,
   closeWindow,
   startInWindow,
   variable,
@@ -27,6 +28,8 @@ import {
 } from '../windows/harness.ts';
 import {
   answerDialog,
+  answerFolderDialog,
+  windowTitle,
   detailedQuickPickRows,
   chooseQuickPickRow,
   editorTabNames,
@@ -60,9 +63,44 @@ function clearedFiles(): void {
   rmSync(storage('nameConfigs'), {recursive: true, force: true});
 }
 
+/** The text of an attach file with its first-line comment taken off, so that it parses as JSON. */
+function withoutComment(text: string): string {
+  return text.replace('// start here', '');
+}
+
+/** The text of a file the extension makes: an opening brace, a line end of the client's platform, a closing brace. */
+const NEW_FILE = process.platform === 'win32' ? '{\r\n}' : '{\n}';
+
 /** The file name of an image as the extension writes it. */
 function fileNameOf(image: string): string {
   return `${image.replaceAll(':', '%3a').replaceAll('/', '%2f')}.json`;
+}
+
+/** Picks the container of the rows, waits for the new window that attaches to it and gives its name. */
+async function attachedWindow(before: readonly string[]): Promise<string> {
+  await pickedContainer(`/${NAME}`);
+  await waitFor(
+    'a new window',
+    () => Promise.resolve(windowNames().length > before.length),
+    120_000,
+  );
+  const [attached = ''] = windowNames().filter(name => !before.includes(name));
+  await waitFor(
+    'the new window to connect as an attached container',
+    async () =>
+      (await windowState(attached)).remoteName === 'attached-container',
+    240_000,
+  );
+  await rememberPage(attached);
+  return attached;
+}
+
+/** Opens the folder `folder` in the attached window `window` with the folder dialog. */
+async function openFolderIn(window: string, folder: string): Promise<void> {
+  void inWindow(window, 'workbench.action.files.openFolder').catch(
+    () => undefined,
+  );
+  await answerFolderDialog(window, folder);
 }
 
 describe('Attach configuration files (card #3829, F-0602)', function () {
@@ -71,6 +109,13 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
   before(() => rememberPage('local'));
 
   beforeEach(clearedFiles);
+
+  after(async () => {
+    clearedFiles();
+    await inWindow('local', 'workbench.action.closeAllEditors').catch(
+      () => undefined,
+    );
+  });
 
   afterEach(async () => {
     await pressEscape('local').catch(() => undefined);
@@ -135,14 +180,168 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
             'Dev Containers: Open Container Configuration File',
             'Dev Containers: Open Named Container Configuration File',
           ],
-          '{\n}',
-          '{\n}',
+          NEW_FILE,
+          NEW_FILE,
           '{"remoteUser": "root"}',
           '{"workspaceFolder": "/tmp"}',
         ],
       );
     } finally {
       for (const name of added) {
+        await closeWindow(name).catch(() => undefined);
+      }
+      await removeGroup('files');
+    }
+  });
+
+  it('F-0602 AC-13, AC-15 (c3829-write-back): with a workspaceFolder in the attach file the window opens that folder; saving the remote machine settings copies them whole into the file and mirrors a removed key, and opening another folder replaces the file’s workspaceFolder and keeps its comment and its other keys', async () => {
+    await started(NAME, 'files');
+    await setUserSetting(
+      'dev.containers.dockerPath',
+      listingOnly(NAME, 'files'),
+    );
+    const image = await docker(
+      'inspect',
+      '--format',
+      '{{.Config.Image}}',
+      NAME,
+    );
+    const imageFile = path.join(storage('imageConfigs'), fileNameOf(image));
+    mkdirSync(storage('imageConfigs'), {recursive: true});
+    writeFileSync(
+      imageFile,
+      '// start here\n{\n  "workspaceFolder": "/root",\n  "remoteUser": "root"\n}\n',
+    );
+    const before = windowNames();
+    try {
+      const attached = await attachedWindow(before);
+      await inWindow(attached, 'workbench.action.openRemoteSettingsFile');
+      await waitFor(
+        'the title to name the folder /root',
+        async () => (await windowTitle(attached)).includes('[root '),
+        60_000,
+      );
+      function settingsOf(): unknown {
+        return (
+          JSON.parse(withoutComment(readFileSync(imageFile, 'utf8'))) as {
+            settings?: unknown;
+          }
+        ).settings;
+      }
+      for (const text of [
+        '{"editor.fontSize": 17, "editor.tabSize": 3}',
+        '{"editor.fontSize": 17}',
+      ]) {
+        await inWindow(attached, 'editor.action.selectAll');
+        await inWindow(attached, 'editor.action.insertSnippet', {
+          snippet: text,
+        });
+        await inWindow(attached, 'workbench.action.files.save');
+        await waitFor(
+          `the file to hold ${text}`,
+          () =>
+            Promise.resolve(
+              JSON.stringify(settingsOf()) === JSON.stringify(JSON.parse(text)),
+            ),
+          60_000,
+        );
+      }
+      await openFolderIn(attached, '/tmp');
+      await waitFor(
+        'the file to hold /tmp',
+        () =>
+          Promise.resolve(readFileSync(imageFile, 'utf8').includes('"/tmp"')),
+        120_000,
+      );
+      const written = readFileSync(imageFile, 'utf8');
+      deepStrictEqual(
+        [
+          written.startsWith('// start here'),
+          JSON.parse(withoutComment(written)),
+        ],
+        [
+          true,
+          {
+            workspaceFolder: '/tmp',
+            remoteUser: 'root',
+            settings: {'editor.fontSize': 17},
+          },
+        ],
+      );
+    } finally {
+      for (const name of windowNames().filter(each => !before.includes(each))) {
+        await closeWindow(name).catch(() => undefined);
+      }
+      await removeGroup('files');
+    }
+  });
+
+  it('F-0602 AC-13 (c3829-write-back-new): with no attach file opening a folder makes the image file with that workspaceFolder, and with a name file too it is the name file that takes the next folder and the image file keeps its own', async () => {
+    await started(NAME, 'files');
+    await setUserSetting(
+      'dev.containers.dockerPath',
+      listingOnly(NAME, 'files'),
+    );
+    const image = await docker(
+      'inspect',
+      '--format',
+      '{{.Config.Image}}',
+      NAME,
+    );
+    const imageFile = path.join(storage('imageConfigs'), fileNameOf(image));
+    const namedFile = path.join(storage('nameConfigs'), `${NAME}.json`);
+    const before = windowNames();
+    try {
+      const attached = await attachedWindow(before);
+      await openFolderIn(attached, '/tmp');
+      await waitFor(
+        'the image file to hold /tmp',
+        () =>
+          Promise.resolve(
+            existsSync(imageFile) &&
+              readFileSync(imageFile, 'utf8').includes('"/tmp"'),
+          ),
+        120_000,
+      );
+      const made = JSON.parse(readFileSync(imageFile, 'utf8')) as unknown;
+      mkdirSync(storage('nameConfigs'), {recursive: true});
+      writeFileSync(namedFile, '// mine\n{"remoteUser": "root"}');
+      let reloaded = '';
+      await waitFor(
+        'the window that holds /tmp',
+        () => {
+          reloaded =
+            windowNames().find(
+              name => !before.includes(name) && name !== attached,
+            ) ?? '';
+          return Promise.resolve(reloaded !== '');
+        },
+        120_000,
+      );
+      await openFolderIn(reloaded, '/var');
+      await waitFor(
+        'the name file to hold /var',
+        () =>
+          Promise.resolve(readFileSync(namedFile, 'utf8').includes('"/var"')),
+        120_000,
+      );
+      const named = readFileSync(namedFile, 'utf8');
+      deepStrictEqual(
+        [
+          made,
+          named.startsWith('// mine'),
+          JSON.parse(named.replace('// mine', '')),
+          JSON.parse(readFileSync(imageFile, 'utf8')),
+        ],
+        [
+          {workspaceFolder: '/tmp'},
+          true,
+          {remoteUser: 'root', workspaceFolder: '/var'},
+          {workspaceFolder: '/tmp'},
+        ],
+      );
+    } finally {
+      for (const name of windowNames().filter(each => !before.includes(each))) {
         await closeWindow(name).catch(() => undefined);
       }
       await removeGroup('files');
@@ -159,6 +358,7 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
     const written = ['imageConfigs', 'nameConfigs'].flatMap(kind =>
       existsSync(storage(kind)) ? readdirSync(storage(kind)) : [],
     );
+    const tabsBefore = (await editorTabNames('local')).flat();
     const none = await pickerShown('No configuration found.');
     const tabsAfterNone = (await editorTabNames('local')).flat();
     mkdirSync(storage('nameConfigs'), {recursive: true});
@@ -199,7 +399,7 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
           plain: true,
           closed: true,
         },
-        [],
+        tabsBefore,
         {
           placeholder: 'Choose a configuration file',
           rows: [
