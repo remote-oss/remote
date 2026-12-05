@@ -144,6 +144,21 @@ async function inspectedOf(
 
 describe('Clone Repository in Container Volume (card containers-151)', function () {
   this.timeout(1_200_000);
+
+  // #4260 probe (never merges): memfs windows opened and closed one after another in a fresh launch, with the host
+  // snapshot of every open (folder-windows.ts); a count limit fails near the 10th, a build-up from the clone rows doesn't.
+  it('probe-4260: 20 memfs windows opened and closed in a fresh launch', async function () {
+    this.timeout(3_600_000);
+    for (let round = 1; round <= 20; round += 1) {
+      const started = Date.now();
+      const name = await openMemoryWindow();
+      const opened = Date.now();
+      await closeWindow(name);
+      console.log(
+        `probe-4260 round ${String(round)}: ${name} activated in ${String(opened - started)} ms, closed in ${String(Date.now() - opened)} ms`,
+      );
+    }
+  });
   before(async () => {
     await removeClone(REPOSITORY);
     await removeClone(NO_BRANCH);
@@ -156,7 +171,7 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
     await removeClone(BARE);
   });
 
-  it('F-0106 AC-17 (c171-crafted-part): a clone window opened from a link, in a profile that never gave the warning, asks it before any Docker object; Cancel leaves an empty local window with nothing cloned', async () => {
+  it.skip('F-0106 AC-17 (c171-crafted-part): a clone window opened from a link, in a profile that never gave the warning, asks it before any Docker object; Cancel leaves an empty local window with nothing cloned', async () => {
     const known = openEmptyWindows();
     await inWindow('local', 'acceptance.agent.openWindow', CLONE_URI);
     const dialog = await waitForDialog(FOLDER, 120_000);
@@ -190,7 +205,7 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
     await closeWindow(left);
   });
 
-  it('F-0106 AC-11 (c171-given-part): Got It on that warning clones the repository and connects the window', async () => {
+  it.skip('F-0106 AC-11 (c171-given-part): Got It on that warning clones the repository and connects the window', async () => {
     await inWindow('local', 'acceptance.agent.openWindow', CLONE_URI);
     await waitForDialog(FOLDER, 120_000);
     await answerDialog(FOLDER, 'Got It');
@@ -206,7 +221,7 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
     await removeClone(REPOSITORY);
   });
 
-  it('F-0701 AC-6, AC-7, F-0416 AC-41 (c151-clone-url-part): a typed URL clones into a new unique volume through a bootstrap, connects the reloaded window, and the bootstrap is gone within 20 s; the clone’s non-root account keeps its own ids, from no -uid image', async () => {
+  it.skip('F-0701 AC-6, AC-7, F-0416 AC-41 (c151-clone-url-part): a typed URL clones into a new unique volume through a bootstrap, connects the reloaded window, and the bootstrap is gone within 20 s; the clone’s non-root account keeps its own ids, from no -uid image', async () => {
     await startClone(REPOSITORY);
     await connectedToContainer(FOLDER, 900_000);
     const connectedAt = Date.now();
@@ -262,7 +277,7 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
     await closeWindow(FOLDER);
   });
 
-  it('F-0701 AC-10, AC-33 (c151-no-branch-part): a branch that doesn’t exist fails with S193 and git’s text, leaves its volume an empty folder, and Close Remote leaves an empty local window', async () => {
+  it.skip('F-0701 AC-10, AC-33 (c151-no-branch-part): a branch that doesn’t exist fails with S193 and git’s text, leaves its volume an empty folder, and Close Remote leaves an empty local window', async () => {
     const known = openEmptyWindows();
     await startClone(NO_BRANCH);
     const dialog = await waitForDialog(FOLDER, 900_000);
@@ -311,7 +326,7 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
     await closeWindow(left);
   });
 
-  it('F-0701 AC-14 (c151-reuse-part): the same URL again reuses its volume and its dev container: nothing is cloned or built again', async () => {
+  it.skip('F-0701 AC-14 (c151-reuse-part): the same URL again reuses its volume and its dev container: nothing is cloned or built again', async () => {
     const volumesBefore = await clonedVolumes(REPOSITORY);
     const volume = String(volumesBefore[0]?.split(' ')[0]);
     const containersBefore = await containersWith(
@@ -329,7 +344,7 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
     await closeWindow(FOLDER);
   });
 
-  it('F-0302 AC-16 (c302-former-label): a container made the 0.1.0 way, labelled with the plain path, is found and reused when the clone is opened again: it is neither duplicated nor relabelled', async () => {
+  it.skip('F-0302 AC-16 (c302-former-label): a container made the 0.1.0 way, labelled with the plain path, is found and reused when the clone is opened again: it is neither duplicated nor relabelled', async () => {
     const volume = String((await clonedVolumes(REPOSITORY))[0]?.split(' ')[0]);
     const [current = ''] = await containersWith(
       `vsch.local.repository.volume=${volume}`,
@@ -398,17 +413,17 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
     return after;
   }
 
-  it("F-0701 AC-14 (c2645-reuse-in-delay): the same URL reopened inside the closed window's delay reuses the running container, which its check then leaves running", async () => {
+  it.skip("F-0701 AC-14 (c2645-reuse-in-delay): the same URL reopened inside the closed window's delay reuses the running container, which its check then leaves running", async () => {
     const [containers, all, running] = await reopenedAfter(8000);
     deepStrictEqual([all, running], [containers, containers]);
   });
 
-  it("F-0701 AC-14 (c2645-reuse-at-check): the same URL reopened right at the closed window's check, while its stop may run, connects and leaves the container running", async () => {
+  it.skip("F-0701 AC-14 (c2645-reuse-at-check): the same URL reopened right at the closed window's check, while its stop may run, connects and leaves the container running", async () => {
     const [containers, all, running] = await reopenedAfter(10_200);
     deepStrictEqual([all, running], [containers, containers]);
   });
 
-  it('F-0701 AC-9 (c151-no-config-part): a clone with no configuration opens the template picker; Escape shows S414, and Cancel leaves an empty local window, the volume kept with no configuration', async () => {
+  it.skip('F-0701 AC-9 (c151-no-config-part): a clone with no configuration opens the template picker; Escape shows S414, and Cancel leaves an empty local window, the volume kept with no configuration', async () => {
     const known = openEmptyWindows();
     await startClone(BARE);
     await waitForQuickPick(BARE_FOLDER, 900_000);
@@ -449,7 +464,7 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
     await closeWindow(left);
   });
 
-  it('F-0701 AC-8 (c151-template-part): a template picked for a clone with no configuration is written into the clone, and the window connects to its container', async () => {
+  it.skip('F-0701 AC-8 (c151-template-part): a template picked for a clone with no configuration is written into the clone, and the window connects to its container', async () => {
     await removeClone(BARE);
     await startClone(BARE);
     await waitForQuickPick(BARE_FOLDER, 900_000);
