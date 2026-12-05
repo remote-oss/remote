@@ -754,6 +754,19 @@ describeHostScriptRuns('the POSIX bootstrap script', () => {
       });
     }
 
+    for (const method of ['flock', 'link'] as const) {
+      it(`#4140 (b9f3c08): a lock file this install makes, which then reads as another user's, is refused under ${method}`, () => {
+        useHost(method === 'flock' ? ['wget', 'flock'] : ['wget']);
+        const outcome = installOverPlanted(() => {
+          actAsAnotherUser();
+        }, method);
+        deepStrictEqual(
+          [outcome.status, outcome.facts.writeFailedError],
+          ['CreateInstallDirFailed', 'not a file of the user alone'],
+        );
+      });
+    }
+
     it('F-2411.BR-3: kill leaves a process alone whose pid is only recorded', () => {
       runScript(host, single('install'), parametersFor());
       const marker = path.join(path.dirname(host.callsFile), 'got-signal');
