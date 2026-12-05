@@ -124,9 +124,9 @@ describe('the lookup of a pull request (F-0703 5.0 step 6, card #1975)', () => {
       get: (...given) =>
         new Promise(resolve => {
           const signal = given[2];
-          const failed = (): void => {
+          function failed(): void {
             resolve({status: 0, body: undefined});
-          };
+          }
           if (signal.aborted) {
             failed();
           }
