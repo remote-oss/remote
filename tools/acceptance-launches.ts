@@ -1488,7 +1488,12 @@ export function launchesOf(root: string): Launch[] {
       registry: true,
       templates: true,
       // The dialogs are the in-window ones, which the renderer helpers can read and answer.
-      settings: {...RENDERER_LAUNCH.settings, 'window.dialogStyle': 'custom'},
+      // The host's platform is given, so a Windows client does not ask for it in a pick that closes at once unanswered.
+      settings: {
+        ...RENDERER_LAUNCH.settings,
+        'window.dialogStyle': 'custom',
+        'remote.SSH.remotePlatform': {harness: 'linux'},
+      },
     },
     {
       label: 'no-proposals',
