@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import path from 'node:path';
 import {
   copyStored,
   type CopyStoredPorts,
@@ -12,6 +13,8 @@ const SLOT: StoredSlot = {
 };
 const FOLDER = '/work/app';
 const TARGET = '/work/app/.devcontainer/devcontainer.json';
+/** The name the outcome and the dialog give the workspace file: the client's own path form. */
+const WORKSPACE_FILE = path.join('.devcontainer', 'devcontainer.json');
 const BYTES = new Uint8Array([0xef, 0xbb, 0xbf, 123, 125, 13, 10]);
 
 /** What a row steers and what the fakes recorded. */
@@ -130,7 +133,7 @@ describe('Copy existing configuration to workspace (card containers-92)', () => 
       [
         {
           kind: 'written',
-          files: ['.devcontainer/devcontainer.json'],
+          files: [WORKSPACE_FILE],
           target: FOLDER,
           place: 'workspace',
         },
@@ -177,7 +180,7 @@ describe('Copy existing configuration to workspace (card containers-92)', () => 
         KEPT,
         [
           [
-            "File '.devcontainer/devcontainer.json' already exists, overwrite?",
+            `File '${WORKSPACE_FILE}' already exists, overwrite?`,
             ['Skip', 'Overwrite', 'Cancel'],
           ],
           [S108, ['Keep', 'Delete', 'Cancel']],

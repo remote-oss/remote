@@ -5243,6 +5243,16 @@ export async function quickPickChrome(
   );
 }
 
+/** The labels of the footer buttons of the multi-select quick pick open in window `name`, in the order they are drawn. */
+export async function quickPickFooter(name: string): Promise<string[]> {
+  return evaluate<string[]>(
+    name,
+    `[...document.querySelectorAll('${QUICK_WIDGET} .quick-input-action .monaco-button')]
+      .filter(button => button.getBoundingClientRect().width > 0)
+      .map(button => button.textContent ?? '')`,
+  );
+}
+
 /** Clicks the title-bar button of the quick pick open in window `name` whose tooltip is `tooltip`. */
 export async function pressQuickPickTitleButton(
   name: string,
