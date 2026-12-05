@@ -26,7 +26,7 @@ describe('Attach to Running Apple Container on a client that is not macOS (card 
     await setUserSetting(SETTING, undefined);
   });
 
-  it('F-0605 AC-1, AC-12 (c3033-palette): the command is in the Command Palette while its experimental setting is on, and not while it is off', async () => {
+  it('F-0605 AC-1 (c3033-palette): the command is in the Command Palette while its experimental setting is on, and not while it is off', async () => {
     const shownOff = (await paletteRows('local', TITLE)).filter(entry =>
       entry.includes(TITLE),
     );
@@ -37,7 +37,29 @@ describe('Attach to Running Apple Container on a client that is not macOS (card 
     deepStrictEqual([shownOff, shownOn], [[], [`Dev Containers: ${TITLE}...`]]);
   });
 
-  it('F-0605 AC-6, AC-7, AC-8, AC-19 (c3033-not-macos): the attach warning comes first, and after Got It a client that is not macOS gets the one OK dialog and no picker', async () => {
+  it('F-0605 AC-6 (c3033-cancel): the attach warning comes first, and Cancel on it ends the command with no dialog and no picker', async () => {
+    await setUserSetting(SETTING, true);
+    await startInWindow('local', COMMAND);
+    const shown = await waitForDialog('local', 60_000);
+    await answerDialog('local', 'Cancel');
+    await new Promise(resolve => setTimeout(resolve, 2000));
+    deepStrictEqual(
+      [
+        shown.message,
+        shown.buttons,
+        await dialogOf('local'),
+        await quickPickOf('local'),
+      ],
+      [
+        'Attaching to a container may execute arbitrary code.',
+        ['Learn More', 'Cancel', 'Got It'],
+        undefined,
+        undefined,
+      ],
+    );
+  });
+
+  it('F-0605 AC-7 (c3033-not-macos): after Got It on the attach warning, a client that is not macOS gets the one OK dialog and no picker', async () => {
     await setUserSetting(SETTING, true);
     await startInWindow('local', COMMAND);
     let shown = await waitForDialog('local', 60_000);
