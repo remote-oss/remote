@@ -104,6 +104,7 @@ async function sceneOf(
   const resolution = await resolveVolume(
     {
       ...scripted,
+      deepenStallMilliseconds: 60_000,
       logger: createLogger(sink, {minimumLevel: () => 'info'}),
       settings: () => ({
         image: '',

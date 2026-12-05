@@ -1859,6 +1859,7 @@ export function launchesOf(root: string): Launch[] {
       files: [
         'clone-pull-request.test.ts',
         'clone.test.ts',
+        'history.test.ts',
         'recovery.test.ts',
         'uri-handler.test.ts',
         'volume.test.ts',
