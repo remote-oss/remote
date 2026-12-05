@@ -2024,7 +2024,7 @@ describe('where Switch Container is offered (F-0407 AC-1)', () => {
   });
 });
 
-describe('the WSL settings in 0.1.0 (card #3680)', () => {
+describe('the WSL settings (card #3680, containers-203 #2156)', () => {
   const properties = (
     MANIFEST.contributes as {
       configuration: {properties: Record<string, Record<string, unknown>>};
@@ -2032,7 +2032,23 @@ describe('the WSL settings in 0.1.0 (card #3680)', () => {
   ).configuration.properties;
   const wslKeys = Object.keys(properties).filter(key => key.includes('WSL'));
 
-  it('#3680: no WSL setting is contributed until the route through WSL exists, so none ships as a setting that does nothing', () => {
-    deepStrictEqual(wslKeys, []);
+  it('F-0207 AC-1, AC-2, #3680: executeInWSL and executeInWSLDistro are contributed, in that order and with application scope, now that a command routes through WSL; forwardWSLServices waits for its relays', () => {
+    deepStrictEqual(
+      wslKeys.map(key => [
+        key,
+        properties[key]?.scope,
+        properties[key]?.type,
+        properties[key]?.default,
+      ]),
+      [
+        ['dev.containers.executeInWSL', 'application', 'boolean', false],
+        [
+          'dev.containers.executeInWSLDistro',
+          'application',
+          'string',
+          undefined,
+        ],
+      ],
+    );
   });
 });
