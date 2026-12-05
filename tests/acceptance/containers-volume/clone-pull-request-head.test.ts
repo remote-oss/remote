@@ -1,6 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
-import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {mkdtempSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {promisify} from 'node:util';
@@ -9,7 +9,6 @@ import {
   connectedToContainer,
   openEmptyWindows,
   startInWindow,
-  variable,
   waitFor,
   windowState,
 } from '../windows/harness.ts';
@@ -36,6 +35,14 @@ import {
   dockerLines,
   removeClone,
 } from './volume-clones.ts';
+import {
+  clonedFrom,
+  commitFiles,
+  FIXTURE_CONFIGURATION,
+  fixtureGit,
+  gitFolder,
+  serveRepository,
+} from './clone-fixtures.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -50,43 +57,6 @@ const BASE_FOLDER = 'base';
 const BARE = 'https://github.com/acme/bare';
 const BARE_FOLDER = 'bare';
 
-/** The text git would show of the address a base repository is cloned from: the download host's, by its bridge address. */
-function clonedFrom(repository: string): string {
-  return `${variable('HARNESS_DOWNLOADS_BRIDGE')}/git/${repository}`;
-}
-
-/** The folder of the stand-in repositories, which the download host serves under `/git/`. */
-function gitFolder(): string {
-  return path.join(path.dirname(variable('HARNESS_DOWNLOADS_LOG')), 'git');
-}
-
-/** Runs git in `folder` as a fixture author. */
-async function fixtureGit(folder: string, ...gitArguments: string[]) {
-  await execFileAsync('git', [
-    '-c',
-    'user.name=fixture',
-    '-c',
-    'user.email=fixture@example.invalid',
-    '-C',
-    folder,
-    ...gitArguments,
-  ]);
-}
-
-/** Commits `files` (name to text) in the work folder `folder`. */
-async function commitFiles(
-  folder: string,
-  message: string,
-  files: Record<string, string>,
-) {
-  for (const [name, text] of Object.entries(files)) {
-    mkdirSync(path.dirname(path.join(folder, name)), {recursive: true});
-    writeFileSync(path.join(folder, name), text);
-  }
-  await fixtureGit(folder, 'add', '-A');
-  await fixtureGit(folder, 'commit', '-q', '-m', message);
-}
-
 /**
  * Builds the bare repositories the download host serves: `acme/base` (main, with a configuration), `forker/base` (its
  * fork, which adds the branch `topic`) and `acme/bare` (main with no configuration, and the branch `feature`).
@@ -95,34 +65,23 @@ async function buildRepositories(): Promise<void> {
   const work = mkdtempSync(path.join(tmpdir(), 'pull-request-fixtures-'));
   const served = gitFolder();
   rmSync(served, {recursive: true, force: true});
-  async function serve(workFolder: string, repository: string) {
-    mkdirSync(path.join(served, path.dirname(repository)), {recursive: true});
-    await execFileAsync('git', [
-      'clone',
-      '-q',
-      '--bare',
-      workFolder,
-      path.join(served, `${repository}.git`),
-    ]);
-  }
   const base = path.join(work, 'base');
   await execFileAsync('git', ['init', '-q', '-b', 'main', base]);
   await commitFiles(base, 'base', {
     'README.md': 'base\n',
-    '.devcontainer/devcontainer.json':
-      '{"image": "mcr.microsoft.com/devcontainers/javascript-node:5-26-trixie"}\n',
+    '.devcontainer/devcontainer.json': FIXTURE_CONFIGURATION,
   });
-  await serve(base, 'acme/base');
+  await serveRepository(base, 'acme/base');
   await fixtureGit(base, 'checkout', '-q', '-b', 'topic');
   await commitFiles(base, 'topic', {'topic.txt': 'topic\n'});
-  await serve(base, 'forker/base');
+  await serveRepository(base, 'forker/base');
   const bare = path.join(work, 'bare');
   await execFileAsync('git', ['init', '-q', '-b', 'main', bare]);
   await commitFiles(bare, 'bare', {'README.md': 'bare\n'});
   await fixtureGit(bare, 'checkout', '-q', '-b', 'feature');
   await commitFiles(bare, 'feature', {'feature.txt': 'feature\n'});
   await fixtureGit(bare, 'checkout', '-q', 'main');
-  await serve(bare, 'acme/bare');
+  await serveRepository(bare, 'acme/bare');
   rmSync(work, {recursive: true, force: true});
 }
 
