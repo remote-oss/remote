@@ -23,6 +23,7 @@ import {
   needsDevContainerImage,
   withHarnessBases,
   withRunTokens,
+  withoutVariablesOf,
   type Launch,
 } from './acceptance-launches.ts';
 import {withBrowserStandIn} from './browser-stand-in.ts';
@@ -833,6 +834,7 @@ export async function runPlainLaunch(
     ),
     ...launchEnvironment,
   };
+  withoutVariablesOf(environment, launch.withoutVariables);
   // A port file an earlier attempt left would name a port nobody listens on, and its outcome would be that attempt's.
   rmSync(debuggingPortFile(session.runFolder, launch), {force: true});
   rmSync(outcomeFileOf(session.runFolder, launch.label), {force: true});

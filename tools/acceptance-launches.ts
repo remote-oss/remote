@@ -30,6 +30,8 @@ interface LaunchCommon {
   earlierServerArchive?: boolean;
   /** Variables added to the extension host's environment for this launch only. */
   environment?: Readonly<Record<string, string>>;
+  /** Variables of the run's own environment that this launch's editor does not get. */
+  withoutVariables?: readonly string[];
   /** Whether the editor is started with the proposed API enabled for the extensions under test; true when absent. */
   proposedApi?: boolean;
   /**
@@ -1038,6 +1040,21 @@ function forwardingLaunch(
   };
 }
 
+/** Makes the variables `names` of `environment` undefined, whatever the case of their spelling: Windows names a variable without regard to case. */
+export function withoutVariablesOf(
+  environment: Record<string, string | undefined>,
+  names: readonly string[] | undefined,
+): void {
+  for (const name of names ?? []) {
+    for (const present of Object.keys(environment)) {
+      if (present.toUpperCase() === name.toUpperCase()) {
+        environment[present] = undefined;
+      }
+    }
+    environment[name] = undefined;
+  }
+}
+
 /**
  * The launches of the VSCodium run: `local` runs suite-local in a plain window; `remote` runs suite-remote in a
  * window on `ssh-remote+harness`, where the runner is an extension of the workspace kind; `reconnect` runs
@@ -1900,6 +1917,18 @@ export function launchesOf(root: string): Launch[] {
       // port in the browser opens nothing on the machine.
       environment: {PATH: '<run>/xdg-bin:<path>'},
       // The other Dev Containers, installed and disabled, as in `containers`: the Ports view's rows are core's.
+      standIns: ['ms-vscode-remote.remote-containers'],
+      disabledExtensions: ['ms-vscode-remote.remote-containers'],
+    },
+    // The rows that read a Docker context with no DOCKER_HOST set need an editor with no DOCKER_HOST, which the Windows job sets for the whole run: the editor
+    // of this launch does not get it, and the rows reach the run's engine through a Docker context they make.
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-ports-ctx',
+      suite: 'containers-ports-ctx',
+      registry: true,
+      environment: {PATH: '<run>/xdg-bin:<path>'},
+      withoutVariables: ['DOCKER_HOST'],
       standIns: ['ms-vscode-remote.remote-containers'],
       disabledExtensions: ['ms-vscode-remote.remote-containers'],
     },
