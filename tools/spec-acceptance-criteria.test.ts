@@ -14,6 +14,8 @@ import {
   EXTENSIONPACK_RELEASE_ONE_FEATURES,
   EXTENSIONPACK_RELEASE_ONE_SCOPE,
   EXTENSIONPACK_RELEASE_TWO_SCOPE,
+  SERVER_RELEASE_ONE_FEATURES,
+  SERVER_RELEASE_ONE_SCOPE,
   SLICE_ONE_FEATURES,
   SLICE_ONE_SCOPE,
   SSH_EDIT_RELEASE_ONE_FEATURES,
@@ -207,6 +209,11 @@ describe('the coverage files', () => {
         ],
         [EXPLORER_RELEASE_TWO_SCOPE.file, 4, 'remote-explorer'],
         [EXTENSIONPACK_RELEASE_TWO_SCOPE.file, 2, 'remote-extensionpack'],
+        [
+          SERVER_RELEASE_ONE_SCOPE.file,
+          SERVER_RELEASE_ONE_FEATURES.length,
+          'remote-server',
+        ],
         [
           WSL_RELEASE_ONE_SCOPE.file,
           WSL_RELEASE_ONE_FEATURES.length,
