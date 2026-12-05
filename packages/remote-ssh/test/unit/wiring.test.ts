@@ -2042,7 +2042,7 @@ describe("the composition's CLI path", () => {
     return {...made, outcome, ended: () => ended};
   }
 
-  it('F-3902 AC-25: a first serve on a host with no server folder is given up as a stalled download after two minutes without a line', async () => {
+  it('card #4082: a first serve on a host with no server folder is given up as a stalled download after two minutes without a line', async () => {
     const {seen, outcome, ended} = await firstServing(holding(false));
     seen.clock.advance(119_999);
     await settled();
@@ -2054,14 +2054,14 @@ describe("the composition's CLI path", () => {
     );
   });
 
-  it('F-3902 AC-25: a first serve on a host that has the server folder is never given up as a stalled download', async () => {
+  it('card #4082: a first serve on a host that has the server folder is never given up as a stalled download', async () => {
     const {seen, ended} = await firstServing(holding(true));
     seen.clock.advance(1_500_000);
     await settled();
     deepStrictEqual(ended(), false);
   });
 
-  it('F-3902 AC-25: a download line of the CLI every 100 s keeps a first serve from stalling, and two minutes after the last one it does', async () => {
+  it('card #4082: a download line of the CLI every 100 s keeps a first serve from stalling, and two minutes after the last one it does', async () => {
     const {seen, peer, outcome, ended} = await firstServing(holding(false));
     for (const percent of [1, 2, 3]) {
       seen.clock.advance(100_000);
@@ -2205,7 +2205,7 @@ describe("the composition's CLI path", () => {
     );
   });
 
-  it("F-3902 AC-25: a percentage in the supervisor's log every 100 s keeps a first serve from stalling, and 120 s after the last one it does", async () => {
+  it("card #4082: a percentage in the supervisor's log every 100 s keeps a first serve from stalling, and 120 s after the last one it does", async () => {
     const {ports, seen} = portsOf();
     const steps = stepsOf(ports);
     await steps.locateClient(inputFor('dev'));

@@ -897,7 +897,7 @@ describe("the connect's CLI path: a first resolve shows the server's setup while
     deepStrictEqual(setupStages(recording.phases), ['settingUpTunnel']);
   });
 
-  it('F-3902 AC-25: a first serve whose download stalled fails the connect on the download, with the S043 reason and the stall in the log', async () => {
+  it('card #4082: a first serve whose download stalled fails the connect on the download, with the S043 reason and the stall in the log', async () => {
     const {result, messages} = await connectOverCli(
       MISSING,
       firstServing([], {kind: 'downloadStalled'}),

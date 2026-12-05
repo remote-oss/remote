@@ -146,7 +146,7 @@ describe('a connect to a host that can fetch nothing, over the CLI (cards #4082,
     deepStrictEqual(seen, {settingUnset: relayed, settingOff: relayed});
   });
 
-  it('F-3902 AC-25 (c4082-offline): when the server never comes, the connect ends in the failure dialog with the download reason, and the setup notification ended before it', async () => {
+  it('card #4082 (c4082-offline): when the server never comes, the connect ends in the failure dialog with the download reason, and the setup notification ended before it', async () => {
     await keepingSettings(async () => {
       await offlineHostWithCli();
       const second = 'c4082-offline';
