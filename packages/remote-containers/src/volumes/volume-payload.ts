@@ -4,6 +4,7 @@
  * those the volume flows have always written, so an Open Recent entry of an earlier session still reads.
  */
 
+import {decodeAuthority} from 'lib-authority';
 import {engineOf, pinnedSettingsOf} from '../authority/payload.ts';
 import type {PinnedEngine} from '../engine/effective-engine.ts';
 import {recordOf} from '../json-record.ts';
@@ -99,4 +100,18 @@ export function volumeTargetOf(
     ...(record.recovery === true ? {recovery: true as const} : {}),
     ...engine,
   };
+}
+
+/** Whether the window of `authority` explores a volume, which has no host folder to reopen. */
+export function windowExplores(authority: string | undefined): boolean {
+  if (authority === undefined) {
+    return false;
+  }
+  const decoded = decodeAuthority(authority);
+  return (
+    !('malformed' in decoded) &&
+    decoded.family === 'dev-container' &&
+    'payload' in decoded.target &&
+    volumeTargetOf(decoded.target.payload)?.inspectVolume === true
+  );
 }

@@ -233,4 +233,5 @@ export {
   cliServerFolderOf,
   type S045Event,
   s045EventOf,
+  s045EventOfPhase,
 } from './cli-control/progress.ts';

@@ -586,6 +586,7 @@ const LAUNCH_ORDER = [
   'ssh-downloaders',
   'ssh-containers',
   'no-proposals',
+  'ssh-standdown',
   'wsl-linux',
   'wsl-linux-web',
   'wsl-linux-standdown',
@@ -602,6 +603,7 @@ const LAUNCH_ORDER = [
   'explorer-stand-in',
   'trust',
   'trust-terminal',
+  'trust-terminal-drawn',
   'web-ui',
   'web-ui-trust',
   ...['containers-a', 'containers-b', 'containers-standdown'],
@@ -1737,6 +1739,11 @@ describe('acceptance', () => {
             client: 'vscodium',
           },
           containersOnly('ssh-containers'),
+          {
+            folder: path.join('/run', 'extensions-ssh-standdown'),
+            files: ['/dist/remote-ssh.vsix', '/run/window-agent.vsix'],
+            client: 'vscodium',
+          },
           ...['wsl-linux', 'wsl-linux-web', 'wsl'].map(wslOnly),
           containersOnly('containers-wsl'),
           containersOnly('containers-desktop'),
@@ -4136,6 +4143,20 @@ describe('acceptance', () => {
           process.env.VSCODE_GALLERY_SERVICE_URL = saved;
         }
       }
+    });
+
+    it("#3961: every VSCodium window launch's settings turn the editor's own update check off, so that no newer editor replaces the run's pinned one", () => {
+      deepStrictEqual(
+        launchesOf(REPOSITORY_ROOT)
+          .filter(
+            launch =>
+              launch.kind === 'plain' &&
+              launch.client !== 'vscode' &&
+              settingsOfLaunch(launch)['update.mode'] !== 'none',
+          )
+          .map(launch => launch.label),
+        [],
+      );
     });
 
     it("#3444: every VSCodium window launch's settings turn the extension update check off, unless the launch's own settings say otherwise, and a genuine launch's own settings are not changed", () => {
