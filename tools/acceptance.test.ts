@@ -311,8 +311,14 @@ class FakeHarness implements HarnessDependencies {
     return Promise.resolve('\nHost winhost\n  HostName 127.0.0.1\n');
   };
 
-  readonly macHostBlock = (runFolder: string): Promise<string> => {
-    this.calls.push(`mac host block ${path.basename(runFolder)}`);
+  readonly macHostBlock = (
+    environment: unknown,
+    platform: unknown,
+    knownHosts: string,
+  ): Promise<string> => {
+    this.calls.push(
+      `mac host block ${path.basename(path.dirname(knownHosts))}`,
+    );
     return Promise.resolve('\nHost mac-self\n  HostName localhost\n');
   };
 

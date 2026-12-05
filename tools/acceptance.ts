@@ -447,9 +447,9 @@ export interface HarnessDependencies {
   /** The `winhost` block of the run's ssh_config for the Windows SSH host of the platform workflow, on a Windows client only. */
   windowsHostBlock: (runFolder: string) => Promise<string>;
   /** The `mac-self` block of the run's ssh_config for the client's own sshd, on a macOS client only. */
-  macHostBlock: (runFolder: string) => Promise<string>;
+  macHostBlock: typeof macHostBlock;
   /** Logs in to `mac-self` through the run's ssh_config at `configFile`, and throws with ssh's verbose lines when it is refused. */
-  macHostLogin: (configFile: string) => void;
+  macHostLogin: typeof macHostLogin;
   /** Publishes the run's templates into the registry at `address` and writes the run's index; the run's dev container image names its `mini` template; gives the templates' registry. */
   prepareTemplates: (
     root: string,
@@ -1365,7 +1365,14 @@ async function prepare(
     appendFileSync(configFile, await dependencies.windowsHostBlock(runFolder));
   }
   if (chosen.some(launch => launch.macHost === true)) {
-    appendFileSync(configFile, await dependencies.macHostBlock(runFolder));
+    appendFileSync(
+      configFile,
+      await dependencies.macHostBlock(
+        process.env,
+        process.platform,
+        path.join(runFolder, 'known_hosts'),
+      ),
+    );
     dependencies.macHostLogin(configFile);
   }
   writeUserSettings(runFolder, configFile);
@@ -3287,15 +3294,8 @@ if (isMainModule(import.meta.url)) {
             process.platform,
             path.join(runFolder, 'known_hosts'),
           ),
-        macHostBlock: runFolder =>
-          macHostBlock(
-            process.env,
-            process.platform,
-            path.join(runFolder, 'known_hosts'),
-          ),
-        macHostLogin: configFile => {
-          macHostLogin(configFile);
-        },
+        macHostBlock,
+        macHostLogin,
         pinnedSshClient: () =>
           pinnedSshClient(
             runCommand,

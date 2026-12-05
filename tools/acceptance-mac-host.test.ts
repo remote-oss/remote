@@ -115,4 +115,19 @@ describe('the macOS SSH host of the mac-host launch (card #4112)', () => {
       ],
     );
   });
+
+  it("#4112: the login's own ssh refuses a config file that is not there, and the launch fails with its output", () => {
+    let message = 'not refused';
+    try {
+      macHostLogin('/no/such/ssh_config');
+    } catch (error) {
+      message = error instanceof Error ? error.message : 'other';
+    }
+    deepStrictEqual(
+      message.startsWith(
+        "the mac-host launch cannot log in to mac-self through the run's ssh_config (ssh exited ",
+      ),
+      true,
+    );
+  });
 });
