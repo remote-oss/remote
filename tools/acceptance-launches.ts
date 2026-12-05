@@ -380,6 +380,11 @@ const GENUINE_CONTAINERS_LAUNCH: PlainLaunch = {
   label: 'genuine-containers',
   suite: 'genuine-containers',
   withExtensions: ['remote-oss.remote-containers'],
+  environment: {
+    ...GENUINE_LAUNCH.environment,
+    // The pull request lookup of Clone GitHub Pull Request in Container Volume goes to the download host's stand-in.
+    REMOTE_OSS_GITHUB_API: '${HARNESS_DOWNLOADS_LOCAL}/github',
+  },
   settings: {
     ...GENUINE_LAUNCH.settings,
     // The folder dialog is the in-window one, which the renderer helpers can type into.
@@ -1483,7 +1488,12 @@ export function launchesOf(root: string): Launch[] {
       registry: true,
       templates: true,
       // The dialogs are the in-window ones, which the renderer helpers can read and answer.
-      settings: {...RENDERER_LAUNCH.settings, 'window.dialogStyle': 'custom'},
+      // The host's platform is given, so a Windows client does not ask for it in a pick that closes at once unanswered.
+      settings: {
+        ...RENDERER_LAUNCH.settings,
+        'window.dialogStyle': 'custom',
+        'remote.SSH.remotePlatform': {harness: 'linux'},
+      },
     },
     {
       label: 'no-proposals',
@@ -1842,8 +1852,15 @@ export function launchesOf(root: string): Launch[] {
       ...CONTAINERS_LAUNCH,
       label: 'containers-volume',
       suite: 'containers-volume',
+      // The pull request lookup of Clone GitHub Pull Request in Container Volume goes to the download host's stand-in.
+      environment: {
+        REMOTE_OSS_GITHUB_API: '${HARNESS_DOWNLOADS_LOCAL}/github',
+      },
       files: [
+        'clone-pull-request.test.ts',
         'clone.test.ts',
+        'history.test.ts',
+        'ownership.test.ts',
         'recovery.test.ts',
         'uri-handler.test.ts',
         'volume.test.ts',

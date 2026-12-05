@@ -911,7 +911,11 @@ describe('Reopen in Container', () => {
         [
           [
             authority.slice('dev-container+'.length),
-            {removeExistingContainer: true, buildNoCache: false},
+            {
+              removeExistingContainer: true,
+              buildNoCache: false,
+              hostId: 'host',
+            },
           ],
         ],
         [
