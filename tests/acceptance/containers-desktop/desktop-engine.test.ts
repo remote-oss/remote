@@ -20,7 +20,7 @@ import {
   removeContainers,
   setUserSetting,
 } from '../windows/folder-windows.ts';
-import {sampled, sampling} from '../windows/sampling.ts';
+import {sampling} from '../windows/sampling.ts';
 import {
   composeFolder,
   dockerRun,
@@ -32,7 +32,6 @@ import {
   answerDialog,
   answerDialogAt,
   chooseQuickPickRow,
-  dialogOf,
   pressEscape,
   quickPickRows,
   rememberPage,
@@ -80,14 +79,10 @@ async function watchedUntilDialog(
   start: () => void,
 ): Promise<Watched> {
   const surfaces = sampling(name);
-  const dialogs = sampled(
-    async () => ({takenAt: Date.now(), dialog: await dialogOf(name)}),
-    250,
-  );
   start();
   const dialog = await waitForDialog(name, 180_000);
+  const dialogAt = Date.now();
   const taken = await surfaces.stop();
-  const shown = (await dialogs.stop()).find(each => each.dialog !== undefined);
   return {
     toasts: taken.map(sample => ({
       takenAt: sample.takenAt,
@@ -98,7 +93,7 @@ async function watchedUntilDialog(
       takenAt: sample.takenAt,
       text: sample.indicator,
     })),
-    dialogAt: shown?.takenAt ?? 0,
+    dialogAt,
     dialog: {
       message: dialog.message,
       details: dialog.details,
@@ -216,6 +211,7 @@ describe('Dev Containers on Docker Desktop for Windows: the engine and the progr
       );
       deepStrictEqual(
         {
+          desktopRunning: processesBefore > 0,
           processes: [processesBefore, desktopProcesses()],
           startingButtons:
             starting?.buttons[starting.messages.indexOf(STARTING)],
@@ -231,6 +227,7 @@ describe('Dev Containers on Docker Desktop for Windows: the engine and the progr
           dialog: watched.dialog,
         },
         {
+          desktopRunning: true,
           processes: [processesBefore, processesBefore],
           startingButtons: ['Cancel'],
           startingWithinFiveSeconds: true,
@@ -274,6 +271,7 @@ describe('Dev Containers on Docker Desktop for Windows: the engine and the progr
       );
       deepStrictEqual(
         {
+          desktopRunning: processesBefore > 0,
           processes: [processesBefore, desktopProcesses()],
           startingShown: watched.toasts.some(sample =>
             sample.messages.includes(STARTING),
@@ -290,6 +288,7 @@ describe('Dev Containers on Docker Desktop for Windows: the engine and the progr
           buttons: watched.dialog.buttons,
         },
         {
+          desktopRunning: true,
           processes: [processesBefore, processesBefore],
           startingShown: false,
           connectingSeconds: 3,
@@ -314,7 +313,7 @@ describe('Dev Containers on Docker Desktop for Windows: the engine and the progr
   it('F-0413 AC-63 (c4111-compose-windows): a Compose folder named F0413Win.Caps runs both services under project f0413wincaps, with app from its own image and no -uid image, an override file under the global storage, labels with Windows paths, and both containers Exited (137) within 30 seconds of Close Remote Connection', async () => {
     const folder = composeFolder({
       name: 'F0413Win.Caps',
-      place: 'devcontainer',
+      place: 'workspace',
     });
     try {
       const opened = await openedCompose(folder);
@@ -371,7 +370,7 @@ describe('Dev Containers on Docker Desktop for Windows: the engine and the progr
           exited: (await statesOf(opened.project)).length,
         },
         {
-          project: 'f0413wincaps_devcontainer',
+          project: 'f0413wincaps',
           services: ['app', 'db'],
           ownImage: true,
           uidImages: [],

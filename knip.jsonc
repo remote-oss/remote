@@ -187,6 +187,7 @@
     "pgrep",
     "pwsh",
     "reg",
+    "tasklist",
     "shellcheck",
     "ssh-add",
     "ssh-agent",
