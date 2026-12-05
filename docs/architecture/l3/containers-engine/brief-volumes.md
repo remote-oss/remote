@@ -201,9 +201,10 @@ F-0705 (§5), F-0707 and F-0708 (§6) sit beside it.
 ## 6. F-0707 and F-0708
 
 - **F-0707 is dormant by spec** (BR-7). The two commands and two `continueEditSession` entries are declared exactly
-  (BR-1 to BR-4, palette `when: false`). `contribEditSessions` stays declared with the other six (F-0101 BR-8), and
-  one grant covers them all (F-0101 BR-9). So the entries are read, as the reference's are, and their dormancy rests on
-  their `when` clauses (BR-3, BR-4). Corrected on #2040 (athena). No probing for Remote Repositories. Rows assert the
+  (BR-1 to BR-4, palette `when: false`). `contribEditSessions` is **not** declared (F-0101 BR-9, F-0707 BR-8: our route
+  requests no such grant; BR-8's seven are the reference's list), so core never reads the `continueEditSession`
+  entries in any editor, and the entries stay dormant whatever `remoteHub:hasVirtualFolders` says (AC-8). Ruled on
+  #1978 after a measurement (#4253), which supersedes #2040's note that kept it declared. No probing for Remote Repositories. Rows assert the
   dormancy.
 - **F-0708, C15:**
   - the "I/O performance" row (S199, S425) under each bind mount in Details, only when the Windows-side Docker CLI

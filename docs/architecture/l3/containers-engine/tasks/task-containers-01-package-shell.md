@@ -18,6 +18,8 @@ Builder: hestia. Size: about 2 agent-days. Depends on nothing beyond main. Patte
 Design check: athena (section 9, row 1).
 
 **What this card declares:** the identity, the one activation event, the capabilities and the seven proposals.
+
+> Superseded in part (#1978, #4253): `contribEditSessions` was later dropped, so the extension now declares six proposals. This card's text records what it built at the time.
 **What it doesn't:** commands, settings, menus, views. Each later card adds its own (section 2.3).
 
 ## 1. Package and file boundary
