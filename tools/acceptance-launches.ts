@@ -1860,6 +1860,7 @@ export function launchesOf(root: string): Launch[] {
         'clone-pull-request.test.ts',
         'clone.test.ts',
         'history.test.ts',
+        'ownership.test.ts',
         'recovery.test.ts',
         'uri-handler.test.ts',
         'volume.test.ts',

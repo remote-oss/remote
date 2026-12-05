@@ -47,7 +47,7 @@ function shortOf(argv: readonly string[]): string {
       argv.includes('clone'),
       argv.includes('protocol.allow=never') ? 'clone pinned' : 'clone',
     ],
-    [argv.includes('mkdir'), 'mkdir'],
+    [script.includes('mkdir'), 'mkdir'],
     [argv.includes('cat'), 'cat'],
     [
       argv.includes('test'),

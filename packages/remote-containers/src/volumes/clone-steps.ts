@@ -58,9 +58,19 @@ function folderHoldsArguments(container: string, folder: string): string[] {
   ];
 }
 
-/** The arguments that make the folder, owned by the container's root, if it isn't there. */
-function folderMakeArguments(container: string, folder: string): string[] {
-  return ['exec', container, 'mkdir', '-p', folder];
+/** The arguments that make the folder, owned by the container's root and under umask 022, if it isn't there. */
+export function folderMakeArguments(
+  container: string,
+  folder: string,
+): string[] {
+  return [
+    'exec',
+    container,
+    '/bin/sh',
+    '-c',
+    'umask 022 && mkdir -p -- "$0"',
+    folder,
+  ];
 }
 
 /** The arguments that remove everything in the folder and keep the folder itself. */
