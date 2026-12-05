@@ -147,7 +147,7 @@ describe('the windows the shipped manifest offers each command in', () => {
     );
   });
 
-  it('offers the other commands of the family where the reference does: the file wizard and the features in a dev container window too, Open Folder in any window that holds a container, the rebuilds only in a dev container window', () => {
+  it('offers the other commands of the family as they are until their own parts widen them: the file wizard and Open Folder in a local and a dev container window, the features in a dev container window too, the rebuilds only in a dev container window', () => {
     deepStrictEqual(
       [
         'remote-containers.createDevContainerFile',
@@ -158,9 +158,9 @@ describe('the windows the shipped manifest offers each command in', () => {
         'remote-containers.openRepositoryInUniqueVolume',
       ].map(offeredIn),
       [
-        [true, true, true, false, true, false],
+        [true, false, false, false, true, false],
         [true, true, true, true, true, false],
-        [true, true, true, false, true, true],
+        [true, false, false, false, true, false],
         [false, false, false, false, true, false],
         [false, false, false, false, true, false],
         [true, true, true, true, true, true],

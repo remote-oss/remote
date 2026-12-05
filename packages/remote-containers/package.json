@@ -319,7 +319,7 @@
         },
         {
           "command": "remote-containers.openFolder",
-          "when": "!hideConnectCommands && remoteName =~ /^(dev-container|attached-container|exec|k8s-container|apple-container|ssh-remote|tunnel)?$/ && !remote-containers:standingDown"
+          "when": "!hideConnectCommands && remoteName =~ /^(dev-container)?$/ && !remote-containers:standingDown"
         },
         {
           "command": "remote-containers.switchContainer",
@@ -327,7 +327,7 @@
         },
         {
           "command": "remote-containers.createDevContainerFile",
-          "when": "remoteName =~ /^(dev-container|ssh-remote|tunnel)?$/ && !virtualWorkspace && !remote-containers:standingDown"
+          "when": "remoteName =~ /^(dev-container)?$/ && !virtualWorkspace && !remote-containers:standingDown"
         },
         {
           "command": "remote-containers.configureContainerFeatures",
@@ -679,7 +679,7 @@
         {
           "command": "remote-containers.createDevContainerFile",
           "group": "remote_30_dev-container_2_actions@4",
-          "when": "workspaceFolderCount != 0 && remoteName =~ /^(ssh-remote|tunnel)?$/ && !virtualWorkspace && !remote-containers:standingDown"
+          "when": "workspaceFolderCount != 0 && !remoteName && !virtualWorkspace && !remote-containers:standingDown"
         },
         {
           "command": "remote-containers.configureContainerFeatures",
