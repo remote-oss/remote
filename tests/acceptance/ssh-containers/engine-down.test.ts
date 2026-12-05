@@ -26,6 +26,11 @@ import {
   waitForDialog,
 } from '../windows/renderer.ts';
 
+/** The dialog's buttons in the order the platform's dialog shows them: Windows puts the default one first. */
+const BUTTONS =
+  process.platform === 'win32'
+    ? ['Retry', 'Close Remote', 'More Actions...']
+    : ['Close Remote', 'More Actions...', 'Retry'];
 const COMMAND = 'remote-containers.inspectVolume';
 const NAME = 'c3991-remote-down';
 const MORE = 'c3991-remote-more';
@@ -86,7 +91,7 @@ describe('Explore a Volume in a window on an SSH host with Docker down (card #39
         Array.from({length: 2}, () => ({
           message: '',
           details: DETAIL,
-          buttons: ['Close Remote', 'More Actions...', 'Retry'],
+          buttons: BUTTONS,
         })),
       );
     });
