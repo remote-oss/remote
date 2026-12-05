@@ -32,16 +32,19 @@ import {
 const execFileAsync = promisify(execFile);
 
 /** The run's dev container image with `git`, which the copy needs in the container: the image of the launches has none. */
-async function imageWithGit(withSsh = true): Promise<string> {
-  const imageTag = `remote-oss-c181-${withSsh ? 'git' : 'plain-git'}:${variable('HARNESS_RUN_ID')}`;
+async function imageWithGit(
+  variant: 'ssh' | 'plain' | 'user' = 'ssh',
+): Promise<string> {
+  const withSsh = variant !== 'plain';
+  const imageTag = `remote-oss-c181-${variant}:${variable('HARNESS_RUN_ID')}`;
   const context = path.join(
     variable('HARNESS_RUN_FOLDER'),
-    withSsh ? 'c181-image' : 'c181-image-no-ssh',
+    `c181-image-${variant}`,
   );
   mkdirSync(context, {recursive: true});
   writeFileSync(
     path.join(context, 'Dockerfile'),
-    `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}\nRUN apk add --no-cache git${withSsh ? ' openssh-client' : ''}\n`,
+    `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}\nRUN apk add --no-cache git${withSsh ? ' openssh-client' : ''}\n${variant === 'user' ? 'RUN adduser -D dev\n' : ''}`,
   );
   await execFileAsync('docker', [
     'build',
@@ -151,6 +154,40 @@ async function errorNaming(mark: number, file: string): Promise<boolean> {
 
 /** A copy that holds the extension's helper and nothing else: one `[credential]` section with one `helper` line. */
 const HELPER_ONLY = '[credential]\n\thelper = <helper>\n';
+
+/** What `script` prints when run in the container as `user`, empty when it fails. */
+async function asUser(
+  containerId: string,
+  user: string,
+  script: string,
+): Promise<string> {
+  return execFileAsync('docker', [
+    'exec',
+    '--user',
+    user,
+    containerId,
+    'sh',
+    '-c',
+    script,
+  ]).then(
+    ({stdout}) => stdout,
+    () => '',
+  );
+}
+
+/** The text of `file` in the container, once it is there. */
+async function waitForCopy(containerId: string, file: string): Promise<string> {
+  let text = '';
+  await waitFor(
+    `${file} to be copied`,
+    async () => {
+      text = (await fileIn(containerId, file)) ?? '';
+      return text !== '';
+    },
+    60_000,
+  );
+  return text;
+}
 
 /** The container of `name`. */
 async function containerOf(name: string): Promise<string> {
@@ -634,7 +671,7 @@ describe('the copy of the host’s Git configuration into the container (card co
     writeHostConfig(SIGNERS_HOST);
     writeHostAllowList('ssh-ed25519 AAAAhostone host@example.test\n');
     await connectedWith('c181-allow-list-no-ssh', {
-      image: await imageWithGit(false),
+      image: await imageWithGit('plain'),
       remoteUser: 'root',
     });
     const copy = await copiedTo('c181-allow-list-no-ssh');
@@ -748,5 +785,39 @@ describe('the copy of the host’s Git configuration into the container (card co
         'edited\n',
       ],
     );
+  });
+
+  it('F-1001 AC-41 (c181-allow-list-unwritable-part): an allow-list file outside the host home whose mirrored folder the remote user cannot create in is not copied, and the rest of the copy is normal', async () => {
+    const signers = path.join(
+      variable('HARNESS_RUN_FOLDER'),
+      'c181-signers',
+      'allowed_signers',
+    );
+    mkdirSync(path.dirname(signers), {recursive: true});
+    writeFileSync(signers, 'ssh-ed25519 AAAAhostone host@example.test\n');
+    writeHostConfig(
+      `[user]\n\tname = Host User\n[gpg "ssh"]\n\tallowedSignersFile = ${signers}\n[core]\n\teditor = vim\n`,
+    );
+    await connectedWith('c181-unwritable', {
+      image: await imageWithGit('user'),
+      remoteUser: 'dev',
+    });
+    const containerId = await containerOf('c181-unwritable');
+    const copy = await waitForCopy(containerId, '/home/dev/.gitconfig');
+    deepStrictEqual(
+      [
+        // The mirror is /home/c181-signers: the precondition is that dev cannot make it. The trace line that names the
+        // folder is not read: the copy writes none.
+        await asUser(containerId, 'dev', 'test ! -w /home && echo yes'),
+        withHelperNamed(copy),
+        await statIn(containerId, '/home/c181-signers'),
+      ],
+      [
+        'yes\n',
+        `[user]\n\tname = Host User\n[gpg "ssh"]\n\tallowedSignersFile = ${signers}\n[credential]\n\thelper = <helper>\n`,
+        undefined,
+      ],
+    );
+    rmSync(path.dirname(signers), {recursive: true, force: true});
   });
 });
