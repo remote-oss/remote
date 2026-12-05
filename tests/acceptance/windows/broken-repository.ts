@@ -1,4 +1,5 @@
 import {execFile} from 'node:child_process';
+import {networkInterfaces} from 'node:os';
 import {promisify} from 'node:util';
 
 const execFileAsync = promisify(execFile);
@@ -109,20 +110,37 @@ async function engineHostAddress(): Promise<string> {
   return stdout.trim().split(' ')[0] ?? '';
 }
 
+/** The first non-internal IPv4 address of this machine, which a macOS client and the containers of its engine both reach. */
+function clientAddress(): string {
+  return (
+    Object.values(networkInterfaces())
+      .flat()
+      .find(each => each?.family === 'IPv4' && !each.internal)?.address ?? ''
+  );
+}
+
+/** Whether the engine's bridge is out of the client's reach, so that the daemon is published on a port. */
+const PUBLISHED = process.platform === 'win32' || process.platform === 'darwin';
+
 /**
  * Where the repositories of the container `name` are served from, as the host's `git` and a container both reach it:
- * the bridge address of the container, and on a Windows client the engine host's address with the port the daemon is
- * published on.
+ * the bridge address of the container, and on a Windows or macOS client, whose engine runs in a virtual machine, an
+ * address of the client's side with the port the daemon is published on: the engine host's address on Windows, the
+ * client's own on macOS.
  */
 async function serverAddressOf(name: string): Promise<string> {
-  if (process.platform === 'win32') {
+  if (PUBLISHED) {
     const {stdout} = await execFileAsync('docker', [
       'port',
       name,
       `${DAEMON_PORT}/tcp`,
     ]);
     const port = stdout.trim().split('\n')[0]?.split(':').at(-1) ?? '';
-    return `${await engineHostAddress()}:${port}`;
+    const address =
+      process.platform === 'win32'
+        ? await engineHostAddress()
+        : clientAddress();
+    return `${address}:${port}`;
   }
   const {stdout} = await execFileAsync('docker', [
     'inspect',
@@ -131,6 +149,27 @@ async function serverAddressOf(name: string): Promise<string> {
     name,
   ]);
   return stdout.trim();
+}
+
+/** The longest the client's own `git` gets to list the served repository, which a reachable address answers at once. */
+const REACH_SECONDS = 10;
+
+/**
+ * Fails, naming the address, the port and the platform, unless the client's own `git` lists the repository at `url`: a
+ * served address the client cannot reach is a fault of the harness, which the product's access check (F-0701) would
+ * otherwise report as its own refusal.
+ */
+async function requireReach(url: string): Promise<void> {
+  try {
+    await execFileAsync('git', ['ls-remote', url], {
+      timeout: REACH_SECONDS * 1000,
+    });
+  } catch (failure) {
+    throw new Error(
+      `the harness's repository at ${url} (address and port) is not reachable from the ${process.platform} client's git within ${String(REACH_SECONDS)} s: ${String(failure)}`,
+      {cause: failure},
+    );
+  }
 }
 
 /**
@@ -149,7 +188,7 @@ async function startServing(
     '--name',
     name,
     '--read-only',
-    ...(process.platform === 'win32' ? ['--publish', DAEMON_PORT] : []),
+    ...(PUBLISHED ? ['--publish', DAEMON_PORT] : []),
     '--tmpfs',
     '/tmp',
     '--tmpfs',
@@ -172,9 +211,17 @@ async function startServing(
     '-c',
     serveScript(repositories),
   ]);
-  await waitForDaemon(name, String(repositories.at(-1)?.name));
+  const lastRepository = String(repositories.at(-1)?.name);
+  await waitForDaemon(name, lastRepository);
+  const address = await serverAddressOf(name);
+  try {
+    await requireReach(`git://${address}/${lastRepository}.git`);
+  } catch (failure) {
+    await execFileAsync('docker', ['rm', '-f', name]);
+    throw failure;
+  }
   return {
-    address: await serverAddressOf(name),
+    address,
     stop: async () => {
       await execFileAsync('docker', ['rm', '-f', name]);
     },
