@@ -10,9 +10,20 @@ const GIT_IMAGE =
 /** The Dockerfile of the broken repository: its build always fails. */
 const BROKEN_DOCKERFILE = 'FROM alpine:3.20\\nRUN exit 1\\n';
 
+/** The access hook: it counts the connections to `history-refused.git` and refuses every one after the second, which the host's access check and the shallow clone use. */
+const ACCESS_HOOK = [
+  '#!/bin/sh',
+  '[ "$2" = /srv/history-refused.git ] || exit 0',
+  'count=$(cat /tmp/count 2>/dev/null || echo 0)',
+  'echo $((count + 1)) > /tmp/count',
+  '[ $((count + 1)) -le 2 ]',
+].join('\\n');
+
 /** What the container runs: a repository whose dev container can't be built, served read-only over `git://`. */
 const SERVE = [
   'set -e',
+  `printf '${ACCESS_HOOK}\\n' > /tmp/hook`,
+  'chmod +x /tmp/hook',
   'git init -q -b main /tmp/work',
   'cd /tmp/work',
   'mkdir .devcontainer',
@@ -22,7 +33,16 @@ const SERVE = [
   'git commit -q -m broken',
   'git clone -q --bare /tmp/work /srv/broken.git',
   'git clone -q --bare /tmp/work /srv/broken-two.git',
-  'exec git daemon --base-path=/srv --export-all --reuseaddr --listen=0.0.0.0',
+  `printf '{"image": "${GIT_IMAGE}"}\\n' > .devcontainer/devcontainer.json`,
+  'git rm -q .devcontainer/Dockerfile',
+  'git add -A',
+  'git commit -q -m image',
+  'git tag light',
+  'git tag -a -m annotated annotated',
+  'for number in 2 3 4; do echo $number > history; git add history; git commit -q -m "history $number"; done',
+  'git clone -q --bare /tmp/work /srv/history.git',
+  'git clone -q --bare /tmp/work /srv/history-refused.git',
+  'exec git daemon --base-path=/srv --export-all --reuseaddr --listen=0.0.0.0 --access-hook=/tmp/hook',
 ].join('; ');
 
 /** A repository whose clone succeeds and whose dev container build then fails, served from a container of the run. */
@@ -31,6 +51,12 @@ export interface BrokenRepository {
   url: string;
   /** The same repository again under another name, for a second clone and its own volume. */
   otherUrl: string;
+  /** A repository of five commits and two tags, whose dev container is a plain image. */
+  historyUrl: string;
+  /** The same five commits, whose server refuses every connection after the second: the clone is shallow, the deepening refused. */
+  refusedUrl: string;
+  /** Forgets the connections the server counted, so that `refusedUrl` answers its first two again. */
+  allowAgain(): Promise<void>;
   /** Removes the serving container. */
   stop(): Promise<void>;
 }
@@ -120,7 +146,7 @@ export async function startBrokenRepository(): Promise<BrokenRepository> {
     '--read-only',
     ...(process.platform === 'win32' ? ['--publish', DAEMON_PORT] : []),
     '--tmpfs',
-    '/tmp',
+    '/tmp:exec',
     '--tmpfs',
     '/srv',
     '--env',
@@ -146,6 +172,11 @@ export async function startBrokenRepository(): Promise<BrokenRepository> {
   return {
     url: `git://${address}/broken.git`,
     otherUrl: `git://${address}/broken-two.git`,
+    historyUrl: `git://${address}/history.git`,
+    refusedUrl: `git://${address}/history-refused.git`,
+    allowAgain: async () => {
+      await execFileAsync('docker', ['exec', name, 'rm', '-f', '/tmp/count']);
+    },
     stop: async () => {
       await execFileAsync('docker', ['rm', '-f', name]);
     },

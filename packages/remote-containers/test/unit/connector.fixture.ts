@@ -51,6 +51,7 @@ import type {
   RelayKind,
 } from '../../src/relays/relay-host.ts';
 import {fakeEngine, type ProcessScript, type SpawnPlan} from './fake-engine.ts';
+import {spawnedFrom} from './engine-script.fixture.ts';
 
 /** The extension's global storage folder of the fixture: nothing is ever created in it. */
 export const FIXTURE_STORAGE = '/storage-of-the-fixture';
@@ -376,6 +377,7 @@ function volumeDependenciesOf(
         text: '{}',
       });
     },
+    deepenStallMilliseconds: 120_000,
     showShallow: repository => {
       scene.volumeCalls.push(`showShallow ${repository}`);
     },
@@ -623,6 +625,9 @@ export function sceneOf(
     },
     spawn: (argv, options) => {
       scene.engineCalls.push({argv, environment: options.environment});
+      if (argv.includes('--progress')) {
+        return Promise.resolve(spawnedFrom(runAnswer(argv)));
+      }
       return kills.spawn(argv, options);
     },
   };

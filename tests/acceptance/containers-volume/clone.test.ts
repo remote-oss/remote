@@ -7,30 +7,26 @@ import {
   hexOf,
   inWindow,
   openEmptyWindows,
-  startInWindow,
   waitFor,
   windowState,
 } from '../windows/harness.ts';
-import {openMemoryWindow} from '../windows/folder-windows.ts';
 import {
   ALPINE_OPTION,
   takeFeatureScreen,
   takeOptionScreen,
 } from '../windows/authoring-support.ts';
 import {
+  CLONE_WARNING,
   clonedVolumes,
   containersWith,
   dockerLines,
   removeClone,
+  startClone,
 } from './volume-clones.ts';
 import {
-  acceptQuickPick,
   answerDialog,
   chooseQuickPickRow,
-  dialogOf,
   pressEscape,
-  quickPickOf,
-  typeInQuickPick,
   waitForDialog,
   waitForQuickPick,
 } from '../windows/renderer.ts';
@@ -53,10 +49,6 @@ const BARE_FOLDER = 'Hello-World';
 /** The repository's configuration in its volume, as the container's `devcontainer.config_file` label names it. */
 const CONFIG_IN_VOLUME = `/workspaces/${FOLDER}/.devcontainer/devcontainer.json`;
 
-/** The text of the clone warning, which shows once in the profile. */
-const CLONE_WARNING =
-  'Cloning a repository in a Dev Container may execute arbitrary code.';
-
 /** The URI of a window of the repository's clone, as a link or a recent entry of another profile opens it. */
 const CLONE_URI = `vscode-remote://dev-container+${hexOf({
   repositoryPath: REPOSITORY,
@@ -75,27 +67,6 @@ function bootstrapContainers(): Promise<string[]> {
     '--filter',
     'ancestor=vsc-volume-bootstrap:latest',
   );
-}
-
-/**
- * Runs the command in a new memory-folder window with `source` typed into its pick, giving the warning its Got It when
- * it shows (the first time in the profile).
- */
-async function startClone(source: string): Promise<void> {
-  const local = await openMemoryWindow();
-  await startInWindow(local, 'remote-containers.openRepositoryInUniqueVolume');
-  await waitFor(
-    'the clone warning or the source pick',
-    async () =>
-      (await dialogOf(local)) !== undefined ||
-      (await quickPickOf(local)) !== undefined,
-    60_000,
-  );
-  if ((await dialogOf(local))?.message === CLONE_WARNING) {
-    await answerDialog(local, 'Got It');
-  }
-  await typeInQuickPick(local, source);
-  await acceptQuickPick(local);
 }
 
 /** Lists the folder `folder` of volume `volume` in a throwaway container: its entries, or `missing`. */
