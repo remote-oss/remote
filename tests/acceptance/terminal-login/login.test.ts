@@ -1063,7 +1063,12 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
 
   it('F-2308 AC-14 (c82-proxy-false): in the local server mode a ProxyCommand that asks on the terminal fails the connect at once with the dialog, with the setting false', function () {
     skipWhereNoLocalServer(this);
-    return proxyAskAsserted(false, 'c82-proxy-false');
+    this.timeout(1_200_000);
+    return (async () => {
+      for (let attempt = 0; attempt < 20; attempt += 1) {
+        await proxyAskAsserted(false, 'c82-proxy-false');
+      }
+    })();
   });
 
   /** A terminal-mode window on the ProxyCommand that asks before the handshake, with the setting off, once its progress shows. */
