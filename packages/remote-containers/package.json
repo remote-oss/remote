@@ -237,6 +237,11 @@
         "icon": "$(clear-all)"
       },
       {
+        "command": "remote-containers.inspectInBasicDevContainer",
+        "title": "%commands.inspectInBasicDevContainer.title%",
+        "category": "Dev Containers"
+      },
+      {
         "command": "remote-containers.inspectVolume",
         "title": "%commands.inspectVolume.title%",
         "category": "Dev Containers"
@@ -436,6 +441,10 @@
         {
           "command": "remote-containers.inspectVolume",
           "when": "!remote-containers:standingDown"
+        },
+        {
+          "command": "remote-containers.inspectInBasicDevContainer",
+          "when": "false"
         },
         {
           "command": "remote-containers.openRepositoryInUniqueVolume",
@@ -643,6 +652,11 @@
           "command": "remote-containers.attachToK8sContainerFromViewlet",
           "group": "2@4",
           "when": "!hideConnectCommands && view == extension.vsKubernetesExplorer && viewItem =~ /vsKubernetes\\.resource\\.pod/i && !remote-containers:standingDown"
+        },
+        {
+          "command": "remote-containers.inspectInBasicDevContainer",
+          "group": "1_volume@2",
+          "when": "view == devVolumes && viewItem =~ /(^| )(devVolume|uniqueDevVolume)( |$)/ && !remote-containers:standingDown"
         }
       ],
       "statusBar/remoteIndicator": [
