@@ -10,6 +10,7 @@ import {
   acceptedKeyLogins,
   appendScript,
   closeWindow,
+  connected,
   connectedWithin,
   connectionLog,
   inWindow,
@@ -18,12 +19,14 @@ import {
   recordLines,
   rendererLines,
   readUserSettings,
+  reloadWindow,
   restoreUserSettings,
   signal,
   userSettings,
   variable,
   waitFor,
 } from '../windows/harness.ts';
+import {activations} from '../windows/folder-windows.ts';
 import {
   DATA_FOLDER,
   INSTALL_MILLISECONDS,
@@ -178,11 +181,13 @@ describe('the install location the user setting picks (card #2487)', function ()
 
   it('F-2407 AC-1 (c2487-install): a writable absolute folder for the host gets the server, and the window connects with no message that names the folder', async () => {
     const folder = `${HOME}/cust1`;
+    const other = 'c2487-install-default';
     await keepingSettings(async () => {
       await freshHost();
       await setting(SETTING, value(folder));
       const name = 'c2487-install';
       appendScript(dismissals(name));
+      appendScript(dismissals(other));
       try {
         await openConnected(name, INSTALL_MILLISECONDS);
         await waitFor(
@@ -191,21 +196,37 @@ describe('the install location the user setting picks (card #2487)', function ()
             (await listed(`${folder}/${SERVER_NAME}/bin`)) !== undefined,
           60_000,
         );
-        deepStrictEqual(
-          {
-            server: await serverAt(folder),
-            binary:
-              (await listed(`${folder}/${SERVER_NAME}/bin`)) !== undefined,
-            homeBinary:
-              (await listed(`${HOME}/${SERVER_NAME}/bin`)) !== undefined,
-            messages: (await notifications(name)).filter(text =>
-              text.includes(folder),
-            ).length,
-          },
-          {server: true, binary: true, homeBinary: false, messages: 0},
+        // The texts of this connect, read before the comparison install below touches the host.
+        const measured = {
+          server: await serverAt(folder),
+          binary: (await listed(`${folder}/${SERVER_NAME}/bin`)) !== undefined,
+          homeBinary:
+            (await listed(`${HOME}/${SERVER_NAME}/bin`)) !== undefined,
+          progress: recordLines('progress', name).map(line => line.question),
+          messages: await notifications(name),
+        };
+        await closeWindow(name).catch(() => undefined);
+        // A default install made the same way: its progress texts and notifications are what the row compares
+        // against, so "the same progress texts" and "no extra message" both read the product's own default.
+        await freshHost();
+        await setting(SETTING, undefined);
+        await openConnected(other, INSTALL_MILLISECONDS);
+        await waitFor(
+          'the server in the home folder',
+          async () =>
+            (await listed(`${HOME}/${SERVER_NAME}/bin`)) !== undefined,
+          60_000,
         );
+        deepStrictEqual(measured, {
+          server: true,
+          binary: true,
+          homeBinary: false,
+          progress: recordLines('progress', other).map(line => line.question),
+          messages: await notifications(other),
+        });
       } finally {
         await closeWindow(name).catch(() => undefined);
+        await closeWindow(other).catch(() => undefined);
         await setting(SETTING, undefined);
       }
     });
@@ -235,8 +256,19 @@ describe('the install location the user setting picks (card #2487)', function ()
             home: (await listed(HOME))?.filter(entry =>
               entry.startsWith('cust2'),
             ),
+            downloads: names
+              .slice(1)
+              .map(name =>
+                recordLines('progress', name).some(line =>
+                  line.question.includes('Downloading VS Code Server'),
+                ),
+              ),
           },
-          {entries: [SERVER_NAME], home: ['cust2']},
+          {
+            entries: [SERVER_NAME],
+            home: ['cust2'],
+            downloads: [false, false],
+          },
         );
       } finally {
         for (const name of names) {
@@ -296,14 +328,11 @@ describe('the install location the user setting picks (card #2487)', function ()
           ...PLATFORMS,
           ...(shape === undefined ? {} : {[SETTING]: shape}),
         });
-        if (index > 0) {
-          await runWith('local', 'opensshremotes.cleanLocalServer', [
-            pickHost('harness'),
-          ]);
-        }
+        // The home install of one shape would be reused by the next connect, so every shape meets a fresh host.
+        await freshHost();
         const name = names[index] ?? '';
         await openConnected(name, INSTALL_MILLISECONDS);
-        home.push(await serverAt(HOME));
+        home.push((await listed(`${HOME}/${SERVER_NAME}/bin`)) !== undefined);
         dialogs.push(recordLines('failureDialog', name).length);
         await closeWindow(name).catch(() => undefined);
       }
@@ -339,16 +368,13 @@ describe('the install location the user setting picks (card #2487)', function ()
           ...PLATFORMS,
           [SETTING]: {[key]: folder},
         });
-        if (index > 0) {
-          await runWith('local', 'opensshremotes.cleanLocalServer', [
-            pickHost('harness'),
-          ]);
-        }
+        // A leftover home install would be reused by the next connect, so every key meets a fresh host.
+        await freshHost();
         const name = `c2487-keys-${String(index)}`;
         appendScript(dismissals(name));
         await openConnected(name, INSTALL_MILLISECONDS);
         named.push(await serverAt(folder));
-        home.push(await serverAt(HOME));
+        home.push((await listed(`${HOME}/${SERVER_NAME}/bin`)) !== undefined);
         await closeWindow(name).catch(() => undefined);
       }
       deepStrictEqual(
@@ -420,7 +446,7 @@ describe('the install location the user setting picks (card #2487)', function ()
       }
       deepStrictEqual(
         {
-          details: values.map(invalidDetail),
+          details,
           buttons,
           logins: await acceptedKeyLogins(since),
         },
@@ -433,7 +459,7 @@ describe('the install location the user setting picks (card #2487)', function ()
     });
   });
 
-  it('F-2407 AC-8 (c2487-charset-part1): the dollars, quotes, backtick, semicolon, asterisk, at, comma, equals, percent, tilde, colon and sharp in an absolute value are all refused as in AC-7, with no SSH login', async () => {
+  it('F-2407 AC-8 (c2487-charset-a): the dollars, quotes, backtick, semicolon, asterisk, at, comma, equals, percent, tilde, colon and sharp in an absolute value are all refused as in AC-7, with no SSH login', async () => {
     await keepingSettings(async () => {
       const chars = [
         '$',
@@ -452,6 +478,7 @@ describe('the install location the user setting picks (card #2487)', function ()
       ];
       const since = new Date().toISOString();
       const details = [];
+      const buttons = [];
       const items = chars.map(each => `/c8${each}`);
       for (const [index, item] of items.entries()) {
         // A connect joining a running connection server reuses it without re-reading the value, so each
@@ -471,18 +498,23 @@ describe('the install location the user setting picks (card #2487)', function ()
           await openWindow('harness', name);
           const line = await refusedLine(name);
           details.push(line?.question ?? '');
+          buttons.push(line?.buttons);
         } finally {
           await closeWindow(name).catch(() => undefined);
         }
       }
       deepStrictEqual(
-        {details, logins: await acceptedKeyLogins(since)},
-        {details: items.map(invalidDetail), logins: 0},
+        {details, buttons, logins: await acceptedKeyLogins(since)},
+        {
+          details: items.map(invalidDetail),
+          buttons: items.map(() => FAILURE_BUTTONS),
+          logins: 0,
+        },
       );
     });
   });
 
-  it('F-2407 AC-8 (c2487-charset-part2): the bang, ampersand, brackets, braces, angle, pipe, question, caret, plus, backslash, tab and non-ASCII letter in an absolute value are all refused as in AC-7, with no SSH login', async () => {
+  it('F-2407 AC-8 (c2487-charset-b): the bang, ampersand, brackets, braces, angle, pipe, question, caret, plus, backslash, tab and non-ASCII letter in an absolute value are all refused as in AC-7, with no SSH login', async () => {
     await keepingSettings(async () => {
       const chars = [
         '!',
@@ -505,6 +537,7 @@ describe('the install location the user setting picks (card #2487)', function ()
       ];
       const since = new Date().toISOString();
       const details = [];
+      const buttons = [];
       const items = chars.map(each => `/c8${each}`);
       for (const [index, item] of items.entries()) {
         // A connect joining a running connection server reuses it without re-reading the value, so each
@@ -524,14 +557,16 @@ describe('the install location the user setting picks (card #2487)', function ()
           await openWindow('harness', name);
           const line = await refusedLine(name);
           details.push(line?.question ?? '');
+          buttons.push(line?.buttons);
         } finally {
           await closeWindow(name).catch(() => undefined);
         }
       }
       deepStrictEqual(
-        {details, logins: await acceptedKeyLogins(since)},
+        {details, buttons, logins: await acceptedKeyLogins(since)},
         {
           details: items.map(invalidDetail),
+          buttons: items.map(() => FAILURE_BUTTONS),
           logins: 0,
         },
       );
@@ -573,11 +608,13 @@ describe('the install location the user setting picks (card #2487)', function ()
           {
             first: lines[0]?.question,
             again: lines[1]?.question,
+            againButtons: lines[1]?.buttons,
             logins: await acceptedKeyLogins(since),
           },
           {
             first: invalidDetail(item),
             again: invalidDetail(item),
+            againButtons: FAILURE_BUTTONS,
             logins: 0,
           },
         );
@@ -686,7 +723,17 @@ describe('the install location the user setting picks (card #2487)', function ()
     await onHost('mkdir', `${HOME}/ro13`);
     await onHost('chmod', '0555', `${HOME}/ro13`);
     const name = 'c2487-failtable';
+    const homeName = 'c2487-failtable-home';
     appendScript(dismissals(name));
+    appendScript(dismissals(homeName));
+    async function readingOf(window: string) {
+      const table = await wholeTableOf(window);
+      return {
+        status: squeezed(columnOf(table, 0).join('')),
+        message: squeezed(columnOf(table, 1).join('')),
+        mitigations: squeezed(columnOf(table, 2).join('')),
+      };
+    }
     try {
       await userSettings({
         ...PLATFORMS,
@@ -695,26 +742,34 @@ describe('the install location the user setting picks (card #2487)', function ()
         [SETTING]: value(`${HOME}/ro13`),
       });
       await failedOn('harness', name);
-      const table = await wholeTableOf(name);
-      deepStrictEqual(
-        {
-          status: squeezed(columnOf(table, 0).join('')),
-          message: squeezed(columnOf(table, 1).join('')),
-          mitigations: squeezed(columnOf(table, 2).join('')),
-        },
-        {
-          status: 'CreateInstallDirFailed',
-          message: squeezed(
-            `The install directory on the remote host could not be created. By default this is the '$HOME' directory and can be overridden with the setting ${SETTING} (Failed to create the remote server's install directory)`,
-          ),
-          mitigations: squeezed(
-            `•Remove or edit setting ${SETTING}•Ensure that the parent directory exists•Ensure that the remote user has write permissions to the parent directory•Ensure there is sufficient free disk space on the remote machine`,
-          ),
-        },
-      );
-    } finally {
+      const failed = await readingOf(name);
+      // The Given lists AC-11's or AC-12's failure, so the row reads both: AC-12's is a home the remote user
+      // cannot write and no setting, and it draws the same table.
       await closeWindow(name).catch(() => undefined);
       await onHost('chmod', '0755', `${HOME}/ro13`).catch(() => undefined);
+      await setting(SETTING, undefined);
+      await freshHost();
+      await onHost('rm', '-rf', DATA_FOLDER);
+      await onHost('mkdir', '-p', `${HOME}/${homeName}`);
+      await onHost('chown', 'harness', `${HOME}/${homeName}`);
+      await onHost('chmod', '0555', HOME);
+      await failedOn('harness', homeName);
+      const home = await readingOf(homeName);
+      const expected = {
+        status: 'CreateInstallDirFailed',
+        message: squeezed(
+          `The install directory on the remote host could not be created. By default this is the '$HOME' directory and can be overridden with the setting ${SETTING} (Failed to create the remote server's install directory)`,
+        ),
+        mitigations: squeezed(
+          `•Remove or edit setting ${SETTING}•Ensure that the parent directory exists•Ensure that the remote user has write permissions to the parent directory•Ensure there is sufficient free disk space on the remote machine`,
+        ),
+      };
+      deepStrictEqual({failed, home}, {failed: expected, home: expected});
+    } finally {
+      await closeWindow(name).catch(() => undefined);
+      await closeWindow(homeName).catch(() => undefined);
+      await onHost('chmod', '0755', `${HOME}/ro13`).catch(() => undefined);
+      await onHost('chmod', '0755', HOME).catch(() => undefined);
       await setting(SETTING, undefined);
     }
   });
@@ -748,6 +803,7 @@ describe('the install location the user setting picks (card #2487)', function ()
       const held = recordLines('failureDialog', name).find(
         line => line.answer === 'held',
       );
+      const beforeRetry = activations(name);
       await onHost('chmod', '0755', `${HOME}/ro14`);
       signal(hold);
       await connectedWithin(name, INSTALL_MILLISECONDS);
@@ -755,12 +811,54 @@ describe('the install location the user setting picks (card #2487)', function ()
         {
           detail: held?.question,
           server: await serverAt(`${HOME}/ro14/inner`),
+          reloads: activations(name) - beforeRetry,
         },
-        {detail: DIR_DETAIL, server: true},
+        {detail: DIR_DETAIL, server: true, reloads: 1},
       );
     } finally {
       await closeWindow(name).catch(() => undefined);
       await onHost('chmod', '0755', `${HOME}/ro14`).catch(() => undefined);
+      await setting(SETTING, undefined);
+    }
+  });
+
+  it('F-2407 AC-15 (c2487-inertchange): a changed value at a connected window shows nothing and creates nothing, and a reload while the connection server runs keeps the old folder', async () => {
+    await freshHost();
+    const prior = `${HOME}/cust15`;
+    const now = `${HOME}/cust15b`;
+    const name = 'c2487-inertchange';
+    try {
+      await setting(SETTING, value(prior));
+      await openConnected(name, INSTALL_MILLISECONDS);
+      await setting(SETTING, value(now));
+      await new Promise(resolve => setTimeout(resolve, 8_000));
+      try {
+        // The reload ends the extension host before the command can answer, so the harness's own
+        // reloadWindow waits for the window's next activation instead of the command's answer.
+        await reloadWindow(name);
+      } catch (error) {
+        console.log(
+          `c2487-inertchange the reload failed; the open dialog of ${name}: ${JSON.stringify(await dialogOf(name))}`,
+        );
+        console.log(
+          `c2487-inertchange the failureDialog records of ${name}: ${JSON.stringify(recordLines('failureDialog', name))}`,
+        );
+        console.log(
+          `c2487-inertchange the recent records of ${name}: ${JSON.stringify(recordLines(undefined, name).slice(-6))}`,
+        );
+        throw error;
+      }
+      await connectedWithin(name, INSTALL_MILLISECONDS);
+      deepStrictEqual(
+        {
+          prior: await serverAt(prior),
+          now: await serverAt(now),
+          dialogs: recordLines('failureDialog', name).length,
+        },
+        {prior: true, now: false, dialogs: 0},
+      );
+    } finally {
+      await closeWindow(name).catch(() => undefined);
       await setting(SETTING, undefined);
     }
   });
@@ -770,7 +868,10 @@ describe('the install location the user setting picks (card #2487)', function ()
     const prior = `${HOME}/cust16`;
     const now = `${HOME}/cust16b`;
     const name = 'c2487-newvalue';
+    const removed = 'c2487-newvalue-removed';
+    appendScript(dismissals(removed));
     try {
+      // The changed value: the reconnect checks and uses the new value.
       await setting(SETTING, value(prior));
       await openConnected(name, INSTALL_MILLISECONDS);
       await setting(SETTING, value(now));
@@ -786,18 +887,50 @@ describe('the install location the user setting picks (card #2487)', function ()
             .some(line => line.startsWith('Server result: Ok, port ')),
         120_000,
       );
+      const serverOk = connectionLog()
+        .slice(mark)
+        .some(line => line.startsWith('Server result: Ok, port '));
+      const priorKept = await serverAt(prior);
+      const nowUsed = await serverAt(now);
+      await closeWindow(name).catch(() => undefined);
+      // The removed value: AC-15's change is "changes or removes the value", so the row carries the removal
+      // too. With no setting, the reconnect installs into the home folder, and the old folder stays.
+      await freshHost();
+      await setting(SETTING, value(prior));
+      await openConnected(removed, INSTALL_MILLISECONDS);
+      await setting(SETTING, undefined);
+      const mark2 = connectionLog().length;
+      await runWith('local', 'opensshremotes.cleanLocalServer', [
+        pickHost('harness'),
+      ]);
+      await waitFor(
+        `the home folder's server result of ${removed}`,
+        () =>
+          connectionLog()
+            .slice(mark2)
+            .some(line => line.startsWith('Server result: Ok, port ')),
+        120_000,
+      );
       deepStrictEqual(
         {
-          serverOk: connectionLog()
-            .slice(mark)
-            .some(line => line.startsWith('Server result: Ok, port ')),
-          prior: await serverAt(prior),
-          now: await serverAt(now),
+          serverOk,
+          priorKept,
+          nowUsed,
+          homeAfterRemoval:
+            (await listed(`${HOME}/${SERVER_NAME}/bin`)) !== undefined,
+          priorStill: await serverAt(prior),
         },
-        {serverOk: true, prior: true, now: true},
+        {
+          serverOk: true,
+          priorKept: true,
+          nowUsed: true,
+          homeAfterRemoval: true,
+          priorStill: true,
+        },
       );
     } finally {
       await closeWindow(name).catch(() => undefined);
+      await closeWindow(removed).catch(() => undefined);
       await setting(SETTING, undefined);
     }
   });
@@ -809,7 +942,9 @@ describe('the install location the user setting picks (card #2487)', function ()
     // connect meets a fresh host.
     await freshHost();
     const name = 'c2487-hints';
+    const dirName = 'c2487-hints-dir';
     appendScript(dismissals(name));
+    appendScript(dismissals(dirName));
     try {
       await setting(SETTING, value(item));
       await openWindow('harness', name);
@@ -822,15 +957,40 @@ describe('the install location the user setting picks (card #2487)', function ()
           ),
         60_000,
       );
-      const hint = hintRecords()
+      const refused = hintRecords()
         .at(-1)
-        ?.hints.find(each => each.kind === 'error');
+        ?.hints.find(hint => hint.kind === 'error');
+      // The Given lists AC-7's or AC-11's failure, so the row reads both: the install directory failure stores
+      // its own hint, with the section 7.2 texts.
+      await closeWindow(name).catch(() => undefined);
+      await setting(SETTING, undefined);
+      await inWindow('local', 'opensshremotes.clearAllSessionHints');
+      await onHost('mkdir', '-p', `${HOME}/ro17`);
+      await onHost('chmod', '0555', `${HOME}/ro17`);
+      await freshHost();
+      await setting(SETTING, value(`${HOME}/ro17/inner`));
+      await openWindow('harness', dirName);
+      await waitForRecords(
+        'the install directory hint',
+        () =>
+          hintRecords().some(record =>
+            record.hints.some(hint => hint.status === 'CreateInstallDirFailed'),
+          ),
+        60_000,
+      );
+      const dirHint = hintRecords()
+        .flatMap(record => record.hints)
+        .find(hint => hint.status === 'CreateInstallDirFailed');
       deepStrictEqual(
         {
-          status: hint?.status,
-          message: hint?.message,
-          details: hint?.details,
-          mitigations: hint?.mitigations,
+          status: refused?.status,
+          message: refused?.message,
+          details: refused?.details,
+          mitigations: refused?.mitigations,
+          dirStatus: dirHint?.status,
+          dirMessage: dirHint?.message,
+          dirDetails: dirHint?.details,
+          dirMitigations: dirHint?.mitigations,
         },
         {
           status: 'InvalidCustomServerPath',
@@ -842,10 +1002,23 @@ describe('the install location the user setting picks (card #2487)', function ()
             `Do not use variables, double quotes, or other non-path characters when setting ${SETTING}`,
             'Delete the setting for this host to use the default path in the user home directory',
           ],
+          dirStatus: 'CreateInstallDirFailed',
+          dirMessage:
+            "The install directory on the remote host could not be created. By default this is the '$HOME' directory and can be overridden with the setting remote.SSH.serverInstallPath",
+          dirDetails: "Failed to create the remote server's install directory",
+          dirMitigations: [
+            `Remove or edit setting ${SETTING}`,
+            'Ensure that the parent directory exists',
+            'Ensure that the remote user has write permissions to the parent directory',
+            'Ensure there is sufficient free disk space on the remote machine',
+          ],
         },
       );
     } finally {
       await closeWindow(name).catch(() => undefined);
+      await closeWindow(dirName).catch(() => undefined);
+      await onHost('chmod', '0755', `${HOME}/ro17`).catch(() => undefined);
+      await onHost('rm', '-rf', `${HOME}/ro17`).catch(() => undefined);
       await setting(SETTING, undefined);
     }
   });
@@ -859,26 +1032,34 @@ describe('the install location the user setting picks (card #2487)', function ()
     const since = new Date().toISOString();
     try {
       await openWindow('harness', name);
-      await waitFor(
-        `the outcome of ${name}`,
-        async () =>
-          (await dialogOf(name)) !== undefined || (await serverAt(HOME)),
-        120_000,
+      // The entry is not text, so it counts as none: the connect installs into the home folder. 7.E4 allows either
+      // branch, and the row pins the measured one — a stuck window fails the connection, not a page read.
+      const usable = await connectedWithin(name, INSTALL_MILLISECONDS).then(
+        () => true,
+        () => false,
       );
-      // The dialog of 7.E4, when it comes, comes within two seconds of the window starting: give it time.
-      await new Promise(resolve => setTimeout(resolve, 15_000));
-      const shown = await dialogOf(name);
-      const homeInstall = await serverAt(HOME);
-      console.log(
-        `c2487-nonstring the open dialog's detail: ${JSON.stringify(shown?.details ?? null)}; the home install: ${String(homeInstall)}`,
-      );
+      const stray =
+        (await listed(HOME))?.filter(
+          entry => entry.includes('undefined') || entry === '42',
+        ) ?? [];
       deepStrictEqual(
         {
           logins: await acceptedKeyLogins(since),
           unchanged: readUserSettings() === afterWrite,
-          usable: (await pageText(name)).length > 0,
+          homeInstall:
+            (await listed(`${HOME}/${SERVER_NAME}/bin`)) !== undefined,
+          dialogs: recordLines('failureDialog', name).length,
+          stray,
+          usable,
         },
-        {logins: homeInstall ? 1 : 0, unchanged: true, usable: true},
+        {
+          logins: 1,
+          unchanged: true,
+          homeInstall: true,
+          dialogs: 0,
+          stray: [],
+          usable: true,
+        },
       );
     } finally {
       await closeWindow(name).catch(() => undefined);
@@ -897,7 +1078,6 @@ describe('the install location the user setting picks (card #2487)', function ()
         30_000,
       );
       const entry = await settingRow('local');
-      const local = await pageText('local');
       await openConnected(remote, INSTALL_MILLISECONDS);
       await inWindow(remote, 'workbench.action.openSettings', SETTING);
       await waitFor(
@@ -905,8 +1085,8 @@ describe('the install location the user setting picks (card #2487)', function ()
         async () => (await settingsTabs(remote)).length > 0,
         30_000,
       );
-      // The editor takes its query a moment after the tabs draw, and a tab clicked before the answer never
-      // settles: wait for the query on the page, then give each tab's rows time after the click.
+      // The row's first read came too early, before the editor took its query (the card's measurement, comment
+      // 7437627294): wait for the query on the page, then give each tab's rows time after the click.
       await waitFor(
         'the Settings editor of the remote window to hold its query',
         async () => (await pageText(remote)).includes(SETTING),
@@ -951,11 +1131,7 @@ describe('the install location the user setting picks (card #2487)', function ()
         {
           title: entry?.lines[0],
           description: entry?.lines[2] === settingDescription(),
-          table: [
-            local.includes('Item'),
-            local.includes('Value'),
-            local.includes('Add Item'),
-          ],
+          table: entry?.lines.slice(3),
           section: entry?.section,
           count: entry?.count,
           tabs: (await settingsTabs(remote)).map(each => each.label),
@@ -967,7 +1143,7 @@ describe('the install location the user setting picks (card #2487)', function ()
         {
           title: 'Remote.SSH: Server Install Path',
           description: true,
-          table: [true, true, true],
+          table: ['Item', 'Value', 'Add Item'],
           section: 'User',
           count: 1,
           tabs: ['User', 'Remote [SSH: harness]', 'Workspace'],
@@ -1014,6 +1190,7 @@ describe('the install location the user setting picks (card #2487)', function ()
       const held = recordLines('failureDialog', name).find(
         line => line.answer === 'held',
       );
+      const beforeRetry = activations(name);
       await setting(SETTING, value(fixed));
       signal(hold);
       await waitFor(
@@ -1023,8 +1200,12 @@ describe('the install location the user setting picks (card #2487)', function ()
       );
       await connectedWithin(name, INSTALL_MILLISECONDS);
       deepStrictEqual(
-        {detail: held?.question, fixed: await serverAt(fixed)},
-        {detail: invalidDetail(item), fixed: true},
+        {
+          detail: held?.question,
+          fixed: await serverAt(fixed),
+          reloads: activations(name) - beforeRetry,
+        },
+        {detail: invalidDetail(item), fixed: true, reloads: 1},
       );
     } finally {
       await closeWindow(name).catch(() => undefined);
@@ -1071,7 +1252,9 @@ describe('the install location the user setting picks (card #2487)', function ()
     });
   });
 
-  it('F-2407 AC-22 (c2487-space): an absolute value holding a space either installs and connects or is refused as in AC-7, and never ends with a partly filled folder and the install failure', async () => {
+  it('F-2407 AC-22 (c2487-space): an absolute value holding a space gets the server installed in the folder it names and the window connects, never ending with a partly filled folder and the install failure', async () => {
+    // Decision F-2407 Q1 (remote-ssh#52): a value holding a space is accepted and installs correctly; the row
+    // pins that branch, as AC-18 pins its measured one.
     const item = `${HOME}/with space`;
     await keepingSettings(async () => {
       const since = new Date().toISOString();
@@ -1080,21 +1263,26 @@ describe('the install location the user setting picks (card #2487)', function ()
       appendScript(dismissals(name));
       try {
         await openWindow('harness', name);
+        // The outcome is read once it has happened — a connected window or the failure dialog — not the folder
+        // while it fills: on the reference's 7.E3 path the folder appears about 5 s before the failure.
         await waitFor(
           `the outcome of ${name}`,
           async () =>
-            (await dialogOf(name)) !== undefined || (await serverAt(item)),
-          90_000,
+            recordLines('failureDialog', name).length > 0 ||
+            (await connected(name)),
+          120_000,
         );
         const shown = await dialogOf(name);
         const detail = shown?.details ?? '';
         deepStrictEqual(
           {
             refused: detail === invalidDetail(item),
-            installed: (await serverAt(item)) && detail === '',
+            connected: await connected(name),
+            installed: await serverAt(item),
             partlyFilled:
-              (await listed(item))?.some(entry => entry.startsWith('code-')) ??
-              false,
+              (await listed(`${item}/${SERVER_NAME}`))?.some(entry =>
+                entry.startsWith('code-'),
+              ) ?? false,
             installFailed: detail.includes(
               'Failed to install the VS Code Server',
             ),
@@ -1102,6 +1290,7 @@ describe('the install location the user setting picks (card #2487)', function ()
           },
           {
             refused: false,
+            connected: true,
             installed: true,
             partlyFilled: false,
             installFailed: false,
@@ -1180,6 +1369,53 @@ describe('the install location the user setting picks (card #2487)', function ()
       );
     } finally {
       await closeWindow(name).catch(() => undefined);
+      await setting(SETTING, undefined);
+    }
+  });
+
+  it('F-2407 AC-24 (c2487-tilde): the value `~` or `~/…` connects with the leading `~` replaced by the home folder, the server installed in that folder and no 7.E1 dialog', async () => {
+    // The product branches on the two forms — `~` alone, then `~/…` — so the criterion takes one case per form.
+    await freshHost();
+    await setting(SETTING, value('~'));
+    const alone = 'c2487-tilde';
+    const named = 'c2487-tilde-folder';
+    appendScript(dismissals(alone));
+    appendScript(dismissals(named));
+    try {
+      await openConnected(alone, INSTALL_MILLISECONDS);
+      // The expansion shows: the window stands on the home folder — no 7.E1 dialog, the home's bin fresh after
+      // freshHost, and no folder literally named `~`.
+      const aloneHome =
+        (await listed(`${HOME}/${SERVER_NAME}/bin`)) !== undefined;
+      const aloneDialogs = recordLines('failureDialog', alone).length;
+      const tildeFolder = (await listed(HOME))?.includes('~') ?? false;
+      await closeWindow(alone).catch(() => undefined);
+      // The second form names a folder of the home; a fresh connection server reads the new value and installs
+      // into the folder it names.
+      await runWith('local', 'opensshremotes.cleanLocalServer', [
+        pickHost('harness'),
+      ]);
+      await setting(SETTING, value('~/c2487-tilde'));
+      await openConnected(named, INSTALL_MILLISECONDS);
+      deepStrictEqual(
+        {
+          aloneHome,
+          aloneDialogs,
+          tildeFolder,
+          installed: await serverAt(`${HOME}/c2487-tilde`),
+          dialogs: recordLines('failureDialog', named).length,
+        },
+        {
+          aloneHome: true,
+          aloneDialogs: 0,
+          tildeFolder: false,
+          installed: true,
+          dialogs: 0,
+        },
+      );
+    } finally {
+      await closeWindow(alone).catch(() => undefined);
+      await closeWindow(named).catch(() => undefined);
       await setting(SETTING, undefined);
     }
   });

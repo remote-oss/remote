@@ -324,7 +324,7 @@ describeHostScriptRuns('the POSIX bootstrap script', () => {
         ['.server-data', 'bin', 'abc1230000000000000000000000000000000000'],
       ],
     ] as const) {
-      it(`F-2407 AC-7 (ruling-1277-tilde): the install root ${root} stands for the host's home folder`, () => {
+      it(`F-2407 AC-24 (ruling-1277-tilde): the install root ${root} stands for the host's home folder`, () => {
         deepStrictEqual(
           statusAndFacts(
             host,
@@ -340,7 +340,7 @@ describeHostScriptRuns('the POSIX bootstrap script', () => {
       });
     }
 
-    it('F-2407 AC-7 (ruling-1277-tilde): a ~ that is not the start of the install root stays as written', () => {
+    it('F-2407 AC-24 (ruling-1277-tilde): a ~ that is not the start of the install root stays as written', () => {
       deepStrictEqual(
         statusAndFacts(
           host,
