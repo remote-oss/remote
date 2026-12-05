@@ -282,7 +282,6 @@ import {cacheVolumeOf} from './lifecycle/cache-volume.ts';
 import {moveInstallIfLocal} from './extensions/install-if-local.ts';
 import {composeResolverOf} from './compose/resolver.ts';
 import {MOUNT_PERFORMANCE_PAGE} from './surfaces/recovery-presenter.ts';
-import {cloneableRemoteOf} from './open/git-remote.ts';
 
 import {containerLifecycleOf} from './lifecycle/container-lifecycle.ts';
 import {createAttemptLog, writeAttemptLog} from './connect/attempt-log.ts';
@@ -1247,23 +1246,6 @@ export async function activate(
         },
         global: context.globalState,
         workspace: context.workspaceState,
-        ...(process.platform === 'linux'
-          ? {}
-          : {
-              cloning: {
-                remoteOf: async folder =>
-                  cloneableRemoteOf(
-                    await readFile(`${folder}/.git/config`, 'utf8').catch(
-                      () => '',
-                    ),
-                  ),
-                start: remote =>
-                  vscode.commands.executeCommand(
-                    commands.openRepositoryInUniqueVolume.id,
-                    remote,
-                  ),
-              },
-            }),
         configurationKind: async (folder, external) => {
           if (
             external &&
