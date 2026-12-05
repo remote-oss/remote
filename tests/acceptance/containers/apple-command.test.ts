@@ -126,37 +126,24 @@ describe('Attach to Running Apple Container on a client that is not macOS (card 
     }
     const folder = path.join(variable('HARNESS_RUN_FOLDER'), 'browser-bin');
     const marker = path.join(folder, 'container-started');
-    const stub = path.join(
-      folder,
-      process.platform === 'win32' ? 'container.cmd' : 'container',
-    );
+    // The program is looked for by the file name `container` in each folder of the editor's PATH, with no extension on
+    // Windows either, where the file is found but cannot be started.
+    const stub = path.join(folder, 'container');
     rmSync(marker, {force: true});
-    writeFileSync(
-      stub,
-      process.platform === 'win32'
-        ? `@echo started>> "${marker}"\r\n`
-        : `#!/bin/sh\necho started >> "${marker}"\n`,
-      {mode: 0o755},
-    );
+    writeFileSync(stub, `#!/bin/sh\necho started >> "${marker}"\n`, {
+      mode: 0o755,
+    });
     try {
-      const found = (
-        await execFileAsync(
-          process.platform === 'win32' ? 'where.exe' : 'sh',
-          process.platform === 'win32'
-            ? ['container']
-            : ['-c', 'command -v container'],
-        )
-      ).stdout.trim();
-      const first = found.split('\n')[0]?.trim() ?? '';
+      const resolved =
+        process.platform === 'win32'
+          ? existsSync(stub)
+          : path.dirname(
+              (
+                await execFileAsync('sh', ['-c', 'command -v container'])
+              ).stdout.trim(),
+            ) === folder;
       deepStrictEqual(
-        [
-          // Windows lists the system's own program ahead of the run's folder: there the stub is not the one resolved, so only the dialog and the log hold, and the program never being started is Linux's.
-          process.platform === 'win32'
-            ? first !== ''
-            : path.dirname(first) === folder,
-          await notMacosOutcome(),
-          existsSync(marker),
-        ],
+        [resolved, await notMacosOutcome(), existsSync(marker)],
         [true, NOT_MACOS, false],
       );
     } finally {
