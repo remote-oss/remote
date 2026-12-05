@@ -1987,7 +1987,7 @@ describe('the WSL settings (card #3680, containers-203 #2156)', () => {
     );
   });
 
-  it('F-0605 AC-1, AC-12, BR-1: the Apple container command is in the palette alone, while its experimental setting is on, and the setting is off by default', () => {
+  it('F-0605 AC-1, AC-12: the Apple container command is in the palette alone, while its experimental setting is on, and the setting is off by default', () => {
     const contributes = MANIFEST.contributes as {
       commands: Array<Record<string, unknown>>;
       menus: Record<string, Array<Record<string, unknown>>>;
