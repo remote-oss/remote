@@ -96,7 +96,7 @@ export function folderPresentation(
   platform: ClientPlatform,
 ): FolderPresentation {
   const name = baseName(path);
-  const description = shownPath(path, platform);
+  const description = shownPath(path, 'linux');
   const tooltip = `'${description}' on ${alias}`;
   return {
     label: isWorkspacePath(path)
