@@ -8,12 +8,11 @@
 import type {Logger} from 'lib-log';
 import {filled} from '../surfaces/filled.ts';
 import type {Translate} from '../surfaces/engine-dialogs.ts';
-import {CONFIG_TEMPLATES, type ConfigSurfaces} from './choose-configuration.ts';
 import {
-  decodeConfiguration,
-  labelOf,
-  parseConfiguration,
-} from './configuration-text.ts';
+  CONFIG_TEMPLATES,
+  type ConfigSurfaces,
+  pickRowsOf,
+} from './choose-configuration.ts';
 import {
   type Candidate,
   type ConfigFiles,
@@ -83,20 +82,8 @@ export async function openConfigurationFile(
     await ports.useTemplate(folder);
     return {kind: 'wizard'};
   }
-  const rows = await Promise.all(
-    candidates.map(async candidate => {
-      const bytes = await files.read(candidate.file);
-      const parsed =
-        bytes === 'unreadable'
-          ? undefined
-          : parseConfiguration(decodeConfiguration(bytes));
-      return {
-        label: labelOf(candidate.place, parsed, translate),
-        description: outside.has(candidate.file)
-          ? candidate.file
-          : candidate.relative,
-      };
-    }),
+  const rows = await pickRowsOf(candidates, files, translate, candidate =>
+    outside.has(candidate.file) ? candidate.file : candidate.relative,
   );
   const answer = await surfaces.pick(
     rows,

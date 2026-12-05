@@ -308,21 +308,10 @@ export async function chooseConfiguration(
   async function picked(
     candidates: readonly Candidate[],
   ): Promise<Candidate | undefined> {
-    const rows = await Promise.all(
-      candidates.map(async candidate => {
-        const bytes = await files.read(candidate.file);
-        const parsed =
-          bytes === 'unreadable'
-            ? undefined
-            : parseConfiguration(decodeConfiguration(bytes));
-        return {
-          label: labelOf(candidate.place, parsed, translate),
-          description:
-            candidate.file === request.switching?.current
-              ? `${candidate.relative} ${textOf(translate, CONFIG_TEMPLATES.S001)}`
-              : candidate.relative,
-        };
-      }),
+    const rows = await pickRowsOf(candidates, files, translate, candidate =>
+      candidate.file === request.switching?.current
+        ? `${candidate.relative} ${textOf(translate, CONFIG_TEMPLATES.S001)}`
+        : candidate.relative,
     );
     if (!(await engineAllows())) {
       return undefined;
@@ -504,4 +493,26 @@ export async function chooseConfiguration(
           ),
         }),
   };
+}
+
+/** The rows of the picker over `candidates`: the label read from each file, and the description `describe` gives. */
+export function pickRowsOf(
+  candidates: readonly Candidate[],
+  files: ConfigFiles,
+  translate: Translate,
+  describe: (candidate: Candidate) => string,
+): Promise<Array<{label: string; description: string}>> {
+  return Promise.all(
+    candidates.map(async candidate => {
+      const bytes = await files.read(candidate.file);
+      const parsed =
+        bytes === 'unreadable'
+          ? undefined
+          : parseConfiguration(decodeConfiguration(bytes));
+      return {
+        label: labelOf(candidate.place, parsed, translate),
+        description: describe(candidate),
+      };
+    }),
+  );
 }
