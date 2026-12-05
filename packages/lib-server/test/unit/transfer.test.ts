@@ -161,6 +161,8 @@ interface Setup {
   token?: string;
   /** Replaces the commit of the script parameters. */
   commit?: string;
+  /** Makes the install a tree-only one into a tree. */
+  treeOnly?: boolean;
   bounds?: DownloadBounds;
   /** Makes the download port take the request and never answer. */
   downloadNever?: boolean;
@@ -188,6 +190,8 @@ interface Setup {
   sessionLock?: boolean;
   /** The user's archive of a manual bootstrap. */
   bootstrapArchive?: string;
+  /** Paths where an entry that is not a file is, such as a folder. */
+  entries?: string[];
   /** How staging that archive ends; it fails when absent. */
   staged?: {kind: 'staged'; archive: string} | {kind: 'failed'; detail: string};
 }
@@ -217,6 +221,9 @@ async function runTransfer(setup: Setup = {}): Promise<TransferRun> {
       parameters: {
         ...parametersFor(),
         ...(setup.commit === undefined ? {} : {commit: setup.commit}),
+        ...(setup.treeOnly === true
+          ? {installTree: '/v/bin/linux-x64/abc', treeOnly: true}
+          : {}),
       },
       clientFolder: CLIENT_FOLDER,
       downloadBounds: setup.bounds ?? BOUNDS,
@@ -269,6 +276,11 @@ async function runTransfer(setup: Setup = {}): Promise<TransferRun> {
           Promise.resolve(
             (setup.existing?.includes(file) ?? false) ||
               (renames.length > 0 && setup.appearsAfterRename === file),
+          ),
+        entryExists: file =>
+          Promise.resolve(
+            (setup.existing?.includes(file) ?? false) ||
+              (setup.entries?.includes(file) ?? false),
           ),
         size: file => Promise.resolve(setup.sizes?.[file] ?? 0),
         sha256: file => Promise.resolve(setup.digests?.[file] ?? ''),
@@ -733,6 +745,27 @@ describe('a download on the client (F-2405.BR-3, BR-5)', () => {
     deepStrictEqual(
       scriptsOf(channel).map(script => script.includes("ARCHIVE_PATH=''")),
       [false],
+    );
+  });
+
+  it('#3700: a tree-only install is given the client’s SHA-256 of the file it copied, and another install is given none', async () => {
+    const digest = 'd'.repeat(64);
+    const treeOnly = await runTransfer({
+      plan: CLIENT,
+      treeOnly: true,
+      digests: {[LOCAL_FILE]: digest},
+    });
+    const plain = await runTransfer({
+      plan: CLIENT,
+      digests: {[LOCAL_FILE]: digest},
+    });
+    deepStrictEqual(
+      [treeOnly.channel, plain.channel].map(channel =>
+        installsOf(channel).map(script =>
+          script.includes(`ARCHIVE_SHA256='${digest}'`),
+        ),
+      ),
+      [[true], [false]],
     );
   });
 
@@ -2214,6 +2247,24 @@ describe('a manual bootstrap (F-2406, ruling-2878-manual-bootstrap)', () => {
         },
         calls: 0,
       },
+    );
+  });
+
+  it("F-2406 BR-4, 7.E3 (card #2949): a folder at the archive's path is staged and copied as any file is, not refused as missing", async () => {
+    const bootstrapped = await runTransfer({
+      plan: {where: 'client', clientFallback: false},
+      bootstrapArchive: ARCHIVE,
+      entries: [ARCHIVE],
+      staged: {kind: 'staged', archive: STAGED},
+    });
+    deepStrictEqual(
+      {
+        kind: bootstrapped.outcome.kind,
+        copied: bootstrapped.channel.calls.flatMap(call =>
+          call.operation === 'copyToHost' ? [call.request.localFile] : [],
+        ),
+      },
+      {kind: 'transferred', copied: [STAGED]},
     );
   });
 

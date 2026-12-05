@@ -203,9 +203,14 @@ export function openConnectionStep(
         socksPort: outcome.socksPort,
         startedLogin,
         storedRecord: outcome.sharedRecord ?? undefined,
+        startedHelper: connection.startedByMe,
         storeSharedRecord: record => {
           token = record.connectionToken;
           return connection.storeSharedRecord(record);
+        },
+        storeSharedCli: (record, replacing) => {
+          token = record.connectionToken;
+          return connection.storeSharedCli(record, replacing);
         },
         onNotice: listener => connection.onNotice(listener),
         answer: (promptId, text) => connection.answer(promptId, text),

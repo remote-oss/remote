@@ -96,9 +96,11 @@ The design is the **SSH questions** that `ssh` asks through the Docker CLI, and 
    - with our S067 as the title and S068 as the placeholder;
    - S295 and S245 are git-base's own labels;
    - no item without git-base and a GitHub provider.
-2. **`brief-compose.md` §6.2:** `(reading-1912-primary-in-use)`, ruled on #2053.
-   - **The rule:** when another live connection is *connected to* the closing scope's primary container, the close
-     kills nothing of its scope and remembers the scope's services as skipped.
-   - **Pending:** F-0417 BR-7 says otherwise, and the question is with metis (remote-containers#133).
+2. **`brief-compose.md` §6.2:** `(reading-1912-primary-in-use)`, ruled on #2053, **retired** by F-0417's republished
+   AC-15 (BR-7; athena's 2026-11-03 ruling).
+   - **The old rule:** when another live connection was *connected to* the closing scope's primary container, the
+     close killed nothing of its scope and remembered the scope's services as skipped.
+   - **Now:** a close kills every container of its scope that no other live connection uses, even when its primary
+     is in use and kept running (#3741).
 3. **`brief-explorer-increment-2.md` §7 row 2:** "after a window start with `collapseRecentFolders` on, every host row
    starts collapsed; Refresh keeps a row's current expansion (F-5104 BR-7 to BR-9)". Ruled on #1809.

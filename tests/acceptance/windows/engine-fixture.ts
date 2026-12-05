@@ -576,16 +576,35 @@ export async function refresh(window = 'local'): Promise<void> {
   );
 }
 
-/** Whether the view of window `window`, refreshed, lists a container whose row is labelled with `marker`. */
+/** How long one refresh of the view is given to show its rows before the view is refreshed again. */
+const REFRESH_READ_MILLISECONDS = 3000;
+
+/**
+ * Whether the view of window `window`, refreshed, lists a container whose row is labelled with `marker` within 20 s. The
+ * view is refreshed again every few seconds: a change of a settings file is used at the next refresh after the editor
+ * has taken it, and a refresh sent right after the file was written can come before that, so a single refresh could
+ * leave the view on the old settings for the whole wait (#3441).
+ */
 export async function lists(
   marker: string,
   window = 'local',
 ): Promise<boolean> {
   try {
-    await refresh(window);
-    await rowsWhen(
-      window,
-      rows => rows.some(each => each.label.startsWith(marker)),
+    await waitFor(
+      `the view of window ${window} to list ${marker}`,
+      async () => {
+        await refresh(window);
+        try {
+          await rowsWhen(
+            window,
+            rows => rows.some(each => each.label.startsWith(marker)),
+            REFRESH_READ_MILLISECONDS,
+          );
+          return true;
+        } catch {
+          return false;
+        }
+      },
       20_000,
     );
     return true;

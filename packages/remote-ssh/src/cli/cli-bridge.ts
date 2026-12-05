@@ -1,7 +1,8 @@
 /**
  * @fileoverview The window's local bridge on the CLI path: a listener on this machine's loopback whose every connection
- * is one server socket of the CLI. The first connection runs `serve`, which installs and starts the server; each later
- * one runs `openSocket`. Bytes go both ways as `servermsg` frames over the one control connection.
+ * is one server socket of the CLI. The first `serve`, which installs and starts the server, runs once: when the connect
+ * asks for it before the window resolves, or else at the first connection. The first connection takes its socket, and
+ * each later one runs `openSocket`. Bytes go both ways as `servermsg` frames over the one control connection.
  */
 
 import type {Duplex, LocalPort} from 'lib-forwarding';
@@ -18,6 +19,8 @@ import type {
 /** Why the bridge stopped serving the window. */
 export type CliBridgeLoss =
   | {kind: 'serveFailed'; error: CliServeError; errorLine: string | undefined}
+  /** The first `serve`'s download of the server was given up: it settled `stalled` before the `serve` answered. */
+  | {kind: 'downloadStalled'}
   | {kind: 'controlClosed'};
 
 /** The bridge the window connects to. */
@@ -25,10 +28,18 @@ export interface CliBridge {
   /** The listener the editor connects to. */
   readonly address: {host: '127.0.0.1'; port: number};
   /**
-   * Called once when the bridge stops: `serveFailed` when a `serve` failed, which a retry would repeat, and
-   * `controlClosed` when the control connection ended or a `serve` outlasted its bound. Never after `close`.
+   * Called once when the bridge stops: `serveFailed` when a `serve` failed, which a retry would repeat,
+   * `downloadStalled` when the first `serve` was given up as a stalled download, and `controlClosed` when the control connection ended or a `serve` outlasted its bound. Never after `close`.
    */
   onLost(listener: (cause: CliBridgeLoss) => void): void;
+  /**
+   * Runs the first `serve` if it hasn't run, and gives how it ended: `serving`, or the loss it is. The socket it opens
+   * stays for the first connection. When `stalled` settles before the `serve` answers, the control connection is closed
+   * and the loss is `downloadStalled`.
+   */
+  firstServe(options?: {
+    stalled: Promise<void>;
+  }): Promise<{kind: 'serving'} | CliBridgeLoss>;
   close(): void;
 }
 
@@ -45,7 +56,10 @@ export interface CliBridgeDependencies {
 }
 
 /** The outcome of one socket's `serve`, or the bound that ran out first. */
-type Served = Awaited<ReturnType<CliControl['serve']>> | {kind: 'outlasted'};
+type Served =
+  | Awaited<ReturnType<CliControl['serve']>>
+  | {kind: 'outlasted'}
+  | {kind: 'stalled'};
 
 /**
  * Opens the bridge's listener over `control`, which has authenticated. `onControlEnded` registers for the end of the
@@ -67,6 +81,7 @@ export async function openCliBridge(
   const lossListeners: Array<(cause: CliBridgeLoss) => void> = [];
   const connections = new Set<Duplex>();
   let firstServe: Promise<Served> | undefined;
+  let firstSocketTaken = false;
   let ended = false;
   let loss: CliBridgeLoss | undefined;
 
@@ -88,21 +103,37 @@ export async function openCliBridge(
     events.onServeLog(line);
   }
 
-  async function serveOnce(): Promise<Served> {
+  /** The first `serve`, bounded, started at the first call; `stalled` settling before it answers ends it. */
+  function startFirstServe(stalled?: Promise<void>): Promise<Served> {
     if (firstServe === undefined) {
-      firstServe = bounded(
+      const answered = bounded(
         control.serve(serveParams, line => {
           onLog(line);
           events.onFirstServeLog(line);
         }),
         dependencies.firstServeMilliseconds,
       );
+      firstServe =
+        stalled === undefined
+          ? answered
+          : Promise.race([
+              answered,
+              stalled.then((): Served => ({kind: 'stalled'})),
+            ]);
       void firstServe.then(() => {
         events.onFirstServeEnded();
       });
-      return firstServe;
     }
-    const before = await firstServe;
+    return firstServe;
+  }
+
+  async function serveOnce(): Promise<Served> {
+    const first = startFirstServe();
+    if (!firstSocketTaken) {
+      firstSocketTaken = true;
+      return first;
+    }
+    const before = await first;
     if (before.kind !== 'serving') {
       return before;
     }
@@ -129,14 +160,17 @@ export async function openCliBridge(
   }
 
   function failureLoss(
-    failure: CliControlFailure | {kind: 'outlasted'},
+    failure: CliControlFailure | {kind: 'outlasted'} | {kind: 'stalled'},
   ): CliBridgeLoss {
-    return failure.kind === 'serveFailed'
-      ? {
-          kind: 'serveFailed',
-          error: failure.error,
-          errorLine: failure.errorLine,
-        }
+    if (failure.kind === 'serveFailed') {
+      return {
+        kind: 'serveFailed',
+        error: failure.error,
+        errorLine: failure.errorLine,
+      };
+    }
+    return failure.kind === 'stalled'
+      ? {kind: 'downloadStalled'}
       : {kind: 'controlClosed'};
   }
 
@@ -168,7 +202,7 @@ export async function openCliBridge(
     void serveOnce().then(outcome => {
       if (outcome.kind !== 'serving') {
         connection.close();
-        if (outcome.kind === 'outlasted') {
+        if (outcome.kind === 'outlasted' || outcome.kind === 'stalled') {
           control.close();
         }
         lose(failureLoss(outcome));
@@ -212,6 +246,12 @@ export async function openCliBridge(
     address: {host: '127.0.0.1', port: dependencies.port},
     onLost: listener => {
       lossListeners.push(listener);
+    },
+    firstServe: async options => {
+      const outcome = await startFirstServe(options?.stalled);
+      return outcome.kind === 'serving'
+        ? {kind: 'serving'}
+        : failureLoss(outcome);
     },
     close: () => {
       if (ended) {

@@ -61,6 +61,9 @@ import {
   serveSliceEndpoints,
 } from './companion/slice-endpoints.ts';
 import {pushActiveFolders} from './companion/active-folders.ts';
+import {historyStoreOf} from './companion/folder-history.ts';
+import {type HintEvents, hintEventsOf} from './diagnostics/hint-store.ts';
+import {newSession, NODE_EVENT_FILES} from 'lib-state';
 import {serveHistoryEndpoints} from './companion/history-endpoints.ts';
 import {signalHostsChanged} from './companion/hosts-changed.ts';
 import {
@@ -108,7 +111,7 @@ import {
   progressFor,
   windowNameFor,
 } from './surfaces/scripted-adapters.ts';
-import {loginTerminalsOf} from './surfaces/login-terminal.ts';
+import {loginTerminalsOf, nodeStatusFiles} from './surfaces/login-terminal.ts';
 import {
   linkTerminalsOf,
   terminalEnvironmentOf,
@@ -306,6 +309,14 @@ export async function activate(
   if (vscode.env.remoteName !== 'ssh-remote') {
     result.writeWindowStart();
   }
+  const session = newSession();
+  const hintEvents = hintEventsOf({
+    folder: path.join(context.globalStorageUri.fsPath, 'connection-hints'),
+    session,
+    files: NODE_EVENT_FILES,
+    earlier: context.globalState,
+    now: Date.now,
+  });
   const connect = await registerConnectOf(
     context,
     manifest,
@@ -326,6 +337,7 @@ export async function activate(
       hostsChanged,
     },
     adapters,
+    hintEvents,
   );
   context.subscriptions.push({
     dispose: () => {
@@ -343,14 +355,21 @@ export async function activate(
   hostsSignal.send = () => {
     signalHostsChanged(companion);
   };
-  const history = serveHistoryEndpoints(companion, context.globalState);
+  const historyStore = historyStoreOf({
+    folder: path.join(context.globalStorageUri.fsPath, 'folder-history'),
+    session,
+    files: NODE_EVENT_FILES,
+    legacy: context.globalState,
+    now: Date.now,
+  });
+  const history = serveHistoryEndpoints(companion, historyStore);
   const firstResolve = {
     onFirstResolveSettled: (listener: () => void) => {
       connect.onFirstResolveSettled(listener);
     },
     lastResolve: () => connect.activeConnection()?.lastResolve ?? 'none',
   } as const;
-  recordOnFirstResolve(firstResolve, workspaceOf(vscode), context.globalState);
+  recordOnFirstResolve(firstResolve, workspaceOf(vscode), historyStore);
   pushActiveFolders({
     hasWorkspace: () =>
       vscode.workspace.workspaceFile !== undefined ||
@@ -413,7 +432,11 @@ async function surfaceAdapters(): Promise<EditorAdapters> {
     process.env,
     {
       prompts: promptEditorOf(vscode, translate),
-      terminals: loginTerminalsOf(vscode, homedir()),
+      terminals: loginTerminalsOf(
+        vscode,
+        homedir(),
+        nodeStatusFiles(process.platform),
+      ),
       linkTerminals: linkTerminalsOf(vscode),
       failureDialog: failureDialogOf(vscode),
       licenceDialog: licenceDialogOf(vscode),
@@ -456,6 +479,7 @@ async function registerConnectOf(
   host: ReturnType<typeof identifierHost>,
   served: ServedActivation,
   adapters: EditorAdapters,
+  hintEvents: HintEvents,
 ): Promise<ConnectRegistration> {
   const window = {alias: (): string => ''};
   const troubleshootingEditor = troubleshootingEditorOf(vscode, () => {
@@ -492,7 +516,7 @@ async function registerConnectOf(
         path.join(context.globalStorageUri.fsPath, 'preconnect-confirmations'),
       ),
       noticeState: context.globalState,
-      hintState: context.globalState,
+      hintEvents,
       documentation: () => helpLinksOf(manifest).documentation,
       troubleshooting: {
         enabled: () =>
@@ -588,7 +612,10 @@ async function registerConnectOf(
         resolverEditorOf(vscode, {
           detailsCommand: runtimeCommands.showDetails,
           detailsTitle: stage => {
-            const title = detailsTitleOf(stage, terminalModeOf(host));
+            const title = detailsTitleOf(
+              stage,
+              terminalModeOf(host, clientPlatformOf(process.platform)),
+            );
             return title === undefined ? undefined : ownText(title, translate);
           },
           candidatePortSource: 'output',
@@ -609,7 +636,7 @@ async function registerConnectOf(
       openExternal: address =>
         vscode.env.openExternal(vscode.Uri.parse(address)),
       translate,
-      globalState: context.globalState,
+      hintEvents,
       logger: served.logger,
       notice: adapters.notice,
       addHost: {

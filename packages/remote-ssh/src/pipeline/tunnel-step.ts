@@ -446,27 +446,48 @@ async function openTerminalTunnel(
 }
 
 /**
- * The script that tells whether the server's port is in the listening state on the host, from the kernel's own tables:
- * it prints one line, with a marker that no `ssh` output carries.
+ * The script that tells whether the server's port is in the listening state on one of the addresses `ipv4Addresses` or `ipv6Addresses` name
+ * (extended regular expressions over the addresses as the kernel's tables write them: a word each, the bytes of an IPv4
+ * address reversed), from `/proc/net/tcp` and `/proc/net/tcp6`. It prints one line, with a marker that no `ssh` output
+ * carries.
  */
-const LISTEN_SCRIPT = [
-  'hex=$(printf "%04X" "$SERVER_PORT")',
-  'if grep -qiE "^ *[0-9]+: [0-9A-F]+:$hex [0-9A-F]+:[0-9A-F]+ 0A " /proc/net/tcp /proc/net/tcp6 2>/dev/null; then',
-  '  echo remote-oss-listening=yes',
-  'else',
-  '  echo remote-oss-listening=no',
-  'fi',
-  '',
-].join('\n');
+function listenScriptOf(ipv4Addresses: string, ipv6Addresses: string): string {
+  return [
+    'hex=$(printf "%04X" "$SERVER_PORT")',
+    'listening="^ *[0-9]+: (%s):$hex [0-9A-F]+:[0-9A-F]+ 0A "',
+    `if grep -qiE "$(printf "$listening" "${ipv4Addresses}")" /proc/net/tcp 2>/dev/null ||`,
+    `   grep -qiE "$(printf "$listening" "${ipv6Addresses}")" /proc/net/tcp6 2>/dev/null; then`,
+    '  echo remote-oss-listening=yes',
+    'else',
+    '  echo remote-oss-listening=no',
+    'fi',
+    '',
+  ].join('\n');
+}
+
+/** Whether the server is up on the host at all: its port listens on any address, which is what a refused forward needs to be told from a gone server. */
+export const LISTEN_ANYWHERE_SCRIPT = listenScriptOf('[0-9A-F]+', '[0-9A-F]+');
+
+/**
+ * Whether the server listens on an address that `127.0.0.1:<port>` reaches: the IPv4 loopback and the IPv4 wildcard in
+ * `tcp`, and in `tcp6` the wildcard and the IPv4-mapped loopback (a dual-stack listener takes IPv4 connections). A
+ * server that listens on another address only, the one `remote.SSH.bindHost` names, is not one the second ssh's forward
+ * reaches: its connections close because of that address, not because the host forbids forwarding.
+ */
+export const LISTEN_REACHABLE_SCRIPT = listenScriptOf(
+  '0100007F|00000000',
+  '00000000000000000000000000000000|0000000000000000FFFF00000100007F',
+);
 
 /** Whether the host says that `port` listens; undefined when the check could not be run. */
 async function serverListens(
   channel: HostChannel,
   port: number,
   cancellation: AbortSignal,
+  script: string,
 ): Promise<boolean | undefined> {
   const lines = await linesOfScript(channel, {
-    script: LISTEN_SCRIPT,
+    script,
     interpreter: 'posixShell',
     environment: {SERVER_PORT: String(port)},
     input: {kind: 'text', text: ''},
@@ -504,6 +525,7 @@ async function secondSshRefusal(
     lease.channel,
     portOf(server),
     AbortSignal.any([cancellation, bound.signal]),
+    LISTEN_REACHABLE_SCRIPT,
   ).catch(() => undefined);
   timer();
   dependencies.logger.info(
@@ -587,7 +609,12 @@ export function openTunnelStep(
         confirmRefusal: async cause => {
           const fact =
             cause === 'closedBeforeReply'
-              ? await serverListens(lease.channel, portOf(server), cancellation)
+              ? await serverListens(
+                  lease.channel,
+                  portOf(server),
+                  cancellation,
+                  LISTEN_ANYWHERE_SCRIPT,
+                )
               : !connectionLost;
           dependencies.logger.info(refusalLine(cause, fact, portOf(server)));
           return fact === true;

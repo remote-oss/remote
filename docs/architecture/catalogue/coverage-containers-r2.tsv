@@ -40,6 +40,65 @@ F-0103.AC-7	todo
 F-0103.AC-8	todo	
 F-0103.AC-9	unit	
 F-0103.AC-10	todo	
+F-0104.AC-1	todo	
+F-0104.AC-1b	todo	
+F-0104.AC-1c	todo	
+F-0104.AC-2	todo	
+F-0104.AC-3	todo	
+F-0104.AC-4	todo	
+F-0104.AC-5	todo	
+F-0104.AC-6	todo	
+F-0104.AC-7	todo	
+F-0104.AC-8	todo	
+F-0104.AC-9	todo	
+F-0104.AC-9b	todo	
+F-0104.AC-10	todo	
+F-0104.AC-11	todo	
+F-0104.AC-12	todo	
+F-0104.AC-13	todo	
+F-0104.AC-14	todo	
+F-0104.AC-15	todo	
+F-0104.AC-16	todo	
+F-0104.AC-16b	todo	
+F-0104.AC-16c	todo	
+F-0104.AC-16d	todo	
+F-0104.AC-17	todo	
+F-0104.AC-18	todo	
+F-0104.AC-19	todo	
+F-0104.AC-20	todo	
+F-0104.AC-21	todo	
+F-0104.AC-22	todo	
+F-0104.AC-23	todo	
+F-0104.AC-24	todo	
+F-0104.AC-25	todo	
+F-0104.AC-26	todo	
+F-0104.AC-27	todo	
+F-0105.AC-1	todo	
+F-0105.AC-2	todo	
+F-0105.AC-3	todo	
+F-0105.AC-4	todo	
+F-0105.AC-5	todo	
+F-0105.AC-6	todo	
+F-0105.AC-7	todo	
+F-0105.AC-8	todo	
+F-0105.AC-9	todo	
+F-0105.AC-10	todo	
+F-0105.AC-11	todo	
+F-0105.AC-12	todo	
+F-0105.AC-13	todo	
+F-0105.AC-14	todo	
+F-0105.AC-15	todo	
+F-0105.AC-16	todo	
+F-0105.AC-17	todo	
+F-0105.AC-18	todo	
+F-0105.AC-19	todo	
+F-0105.AC-20	todo	
+F-0105.AC-21	todo	
+F-0105.AC-22	todo	
+F-0105.AC-23	todo	
+F-0105.AC-24	todo	
+F-0105.AC-25	todo	
+F-0105.AC-26	todo	
 F-0107.AC-1	todo	
 F-0107.AC-2	todo	
 F-0107.AC-3	todo	
@@ -147,9 +206,9 @@ F-0202.AC-19	todo
 F-0202.AC-20	todo	
 F-0202.AC-21	todo	
 F-0202.AC-22	todo	
-F-0202.AC-23	deferred	host: macOS (Docker Desktop on a macOS client; card #2195)
-F-0202.AC-24	deferred	host: macOS (Docker Desktop on a macOS client; card #2195)
-F-0202.AC-25	deferred	host: macOS (Docker Desktop on a macOS client; card #2195)
+F-0202.AC-23	todo	
+F-0202.AC-24	todo	
+F-0202.AC-25	todo	
 F-0202.AC-27	todo	
 F-0202.AC-28	todo	
 F-0202.AC-29	todo	
@@ -170,13 +229,13 @@ F-0202.AC-43	todo
 F-0202.AC-44	todo	
 F-0202.AC-45	todo	
 F-0202.AC-46	todo	
-F-0202.AC-47	deferred	host: windows (Docker Desktop on a Windows client; card #2195)
+F-0202.AC-47	todo	
 F-0202.AC-48	todo	
 F-0202.AC-49	todo	
 F-0202.AC-50	todo	
 F-0202.AC-51	todo	
 F-0202.AC-52	todo	
-F-0202.AC-53	deferred	host: windows (Docker Desktop on a Windows client; card #2195)
+F-0202.AC-53	todo	
 F-0202.AC-54	todo	
 F-0202.AC-55	todo	
 F-0202.AC-56	todo	
@@ -655,12 +714,12 @@ F-0413.AC-25	todo
 F-0413.AC-26	acceptance	
 F-0413.AC-27	todo	
 F-0413.AC-28	todo	
-F-0413.AC-29	deferred	host: macOS (Docker Desktop on a macOS client)
+F-0413.AC-29	todo	
 F-0413.AC-30	todo	
 F-0413.AC-31	todo	
-F-0413.AC-32	deferred	host: windows (Docker Desktop or WSL on a Windows client)
-F-0413.AC-33	deferred	host: windows (Docker Desktop or WSL on a Windows client)
-F-0413.AC-34	deferred	host: windows (Docker Desktop or WSL on a Windows client)
+F-0413.AC-32	todo	
+F-0413.AC-33	todo	
+F-0413.AC-34	todo	
 F-0413.AC-35	todo	
 F-0413.AC-36	todo	
 F-0413.AC-37	todo	
@@ -689,7 +748,7 @@ F-0413.AC-59	todo
 F-0413.AC-60	todo	
 F-0413.AC-61	acceptance	
 F-0413.AC-62	todo	
-F-0413.AC-63	deferred	host: windows (Docker Desktop or WSL on a Windows client)
+F-0413.AC-63	todo	
 F-0413.AC-64	todo	
 F-0413.AC-65	todo	
 F-0413.AC-66	todo	
@@ -816,10 +875,10 @@ F-0601.AC-24	todo
 F-0601.AC-25	todo	
 F-0601.AC-26	acceptance	
 F-0601.AC-27	todo	
-F-0601.AC-28	deferred	host: windows (Docker Desktop or WSL on a Windows client)
-F-0601.AC-29	deferred	host: windows (Docker Desktop or WSL on a Windows client)
-F-0601.AC-30	deferred	host: windows (Docker Desktop or WSL on a Windows client)
-F-0601.AC-31	deferred	host: windows (Docker Desktop or WSL on a Windows client)
+F-0601.AC-28	todo	
+F-0601.AC-29	todo	
+F-0601.AC-30	todo	
+F-0601.AC-31	todo	
 F-0601.AC-32	todo	
 F-0601.AC-33	todo	
 F-0601.AC-34	todo	
@@ -858,6 +917,7 @@ F-0601.AC-66	todo
 F-0601.AC-67	todo	
 F-0601.AC-68	todo	
 F-0601.AC-69	todo	
+F-0601.AC-70	todo	
 F-0602.AC-1	todo	
 F-0602.AC-2	todo	
 F-0602.AC-3	todo	
@@ -912,6 +972,9 @@ F-0602.AC-51	todo
 F-0602.AC-52	todo	
 F-0602.AC-53	todo	
 F-0602.AC-54	todo	
+F-0602.AC-55	todo	
+F-0602.AC-56	todo	
+F-0602.AC-57	todo	
 F-0603.AC-1	todo	
 F-0603.AC-2	todo	
 F-0603.AC-3	todo	
@@ -984,12 +1047,12 @@ F-0605.AC-9	todo
 F-0605.AC-10	todo	
 F-0605.AC-11	todo	
 F-0605.AC-12	todo	
-F-0605.AC-13	deferred	host: macOS (the Apple container family needs an Apple-silicon Mac with Apple's container tool; the hosted arm64 Macs run no virtualization)
-F-0605.AC-14	deferred	host: macOS (the Apple container family needs an Apple-silicon Mac with Apple's container tool; the hosted arm64 Macs run no virtualization)
-F-0605.AC-15	deferred	host: macOS (the Apple container family needs an Apple-silicon Mac with Apple's container tool; the hosted arm64 Macs run no virtualization)
-F-0605.AC-16	deferred	host: macOS (the Apple container family needs an Apple-silicon Mac with Apple's container tool; the hosted arm64 Macs run no virtualization)
-F-0605.AC-17	deferred	host: macOS (the Apple container family needs an Apple-silicon Mac with Apple's container tool; the hosted arm64 Macs run no virtualization)
-F-0605.AC-18	deferred	host: macOS (the Apple container family needs an Apple-silicon Mac with Apple's container tool; the hosted arm64 Macs run no virtualization)
+F-0605.AC-13	todo	
+F-0605.AC-14	todo	
+F-0605.AC-15	todo	
+F-0605.AC-16	todo	
+F-0605.AC-17	todo	
+F-0605.AC-18	todo	
 F-0605.AC-19	todo	
 F-0701.AC-1	todo	
 F-0701.AC-2	todo	
@@ -1293,6 +1356,7 @@ F-0806.AC-33	todo
 F-0806.AC-34	todo	
 F-0806.AC-35	todo	
 F-0806.AC-36	todo	
+F-0806.AC-37	todo	
 F-0807.AC-1	acceptance	
 F-0807.AC-2	todo	
 F-0807.AC-3	acceptance	
@@ -1384,6 +1448,8 @@ F-0808.AC-19	todo
 F-0808.AC-20	todo	
 F-0808.AC-21	todo	
 F-0808.AC-22	todo	
+F-0808.AC-23	todo	
+F-0808.AC-24	todo	
 F-0809.AC-1	todo	
 F-0809.AC-2	todo	
 F-0809.AC-3	todo	
@@ -1479,6 +1545,7 @@ F-0810.AC-45	todo
 F-0810.AC-46	todo	
 F-0810.AC-47	todo	
 F-0810.AC-48	todo	
+F-0810.AC-49	todo	
 F-0811.AC-1	todo	
 F-0811.AC-2	todo	
 F-0811.AC-3	todo	
@@ -1610,8 +1677,8 @@ F-0905.AC-24	acceptance
 F-0905.AC-25	acceptance	
 F-0905.AC-26	acceptance	
 F-0905.AC-27	acceptance	
-F-0905.AC-28	deferred	host: windows (Docker Desktop or WSL on a Windows client)
-F-0905.AC-29	deferred	host: windows (Docker Desktop or WSL on a Windows client)
+F-0905.AC-28	todo	
+F-0905.AC-29	todo	
 F-0905.AC-30	acceptance	
 F-0905.AC-31	acceptance	
 F-0905.AC-32	acceptance	
@@ -1694,6 +1761,8 @@ F-1002.AC-34	todo
 F-1002.AC-35	todo	
 F-1002.AC-36	todo	
 F-1002.AC-37	todo	
+F-1002.AC-38	todo	
+F-1002.AC-39	todo	
 F-1003.AC-1	todo	
 F-1003.AC-2	todo	
 F-1003.AC-3	todo	
@@ -1722,6 +1791,7 @@ F-1003.AC-25	todo
 F-1003.AC-26	todo	
 F-1003.AC-27	todo	
 F-1003.AC-28	todo	
+F-1003.AC-29	todo	
 F-1004.AC-1	todo	
 F-1004.AC-2	todo	
 F-1004.AC-3	todo	
@@ -1807,7 +1877,7 @@ F-1006.AC-5	todo
 F-1006.AC-6	todo	
 F-1006.AC-7	todo	
 F-1006.AC-8	todo	
-F-1006.AC-9	todo	
+F-1006.AC-9	recorded	
 F-1006.AC-10	todo	
 F-1006.AC-11	todo	
 F-1006.AC-12	todo	
@@ -1827,6 +1897,7 @@ F-1006.AC-25	todo
 F-1006.AC-26	todo	
 F-1006.AC-27	todo	
 F-1006.AC-28	todo	
+F-1006.AC-29	todo	
 F-1007.AC-1	todo	
 F-1007.AC-2	todo	
 F-1007.AC-3	todo	
@@ -1865,6 +1936,8 @@ F-1007.AC-36	todo
 F-1007.AC-37	todo	
 F-1007.AC-38	todo	
 F-1007.AC-39	todo	
+F-1007.AC-40	todo	
+F-1007.AC-41	todo	
 F-1008.AC-1	todo	
 F-1008.AC-2	todo	
 F-1008.AC-3	todo	
@@ -1966,8 +2039,8 @@ F-1201.AC-36	todo
 F-1201.AC-37	todo	
 F-1201.AC-38	todo	
 F-1201.AC-39	todo	
-F-1201.AC-40	deferred	host: windows (the launcher on a Windows client, from PowerShell and cmd; the hosted windows-2025 rows run it without Docker Desktop)
-F-1201.AC-41	deferred	host: macOS (the launcher on a macOS client)
+F-1201.AC-40	todo	
+F-1201.AC-41	todo	
 F-1201.AC-42	todo	
 F-1201.AC-43	todo	
 F-1201.AC-44	todo	
@@ -1976,7 +2049,7 @@ F-1201.AC-46	todo
 F-1201.AC-47	todo	
 F-1201.AC-48	todo	
 F-1201.AC-49	todo	
-F-1201.AC-50	deferred	host: windows (the launcher on a Windows client, from PowerShell and cmd; the hosted windows-2025 rows run it without Docker Desktop)
+F-1201.AC-50	todo	
 F-1201.AC-51	todo	
 F-1201.AC-52	todo	
 F-1201.AC-53	todo	
@@ -1988,6 +2061,30 @@ F-1201.AC-58	todo
 F-1201.AC-59	todo	
 F-1201.AC-60	todo	
 F-1201.AC-61	todo	
+F-1201.AC-62	todo	
+F-1201.AC-63	todo	
+F-1201.AC-64	todo	
+F-1201.AC-65	todo	
+F-1201.AC-66	todo	
+F-1201.AC-67	todo	
+F-1202.AC-1	todo	
+F-1202.AC-2	todo	
+F-1202.AC-3	todo	
+F-1202.AC-4	todo	
+F-1202.AC-5	todo	
+F-1202.AC-6	todo	
+F-1202.AC-7	todo	
+F-1202.AC-8	todo	
+F-1202.AC-9	todo	
+F-1202.AC-10	todo	
+F-1202.AC-11	todo	
+F-1202.AC-12	todo	
+F-1202.AC-13	todo	
+F-1202.AC-15	todo	
+F-1202.AC-16	todo	
+F-1202.AC-17	todo	
+F-1202.AC-18	todo	
+F-1202.AC-19	todo	
 F-1301.AC-1	todo	
 F-1301.AC-2	todo	
 F-1301.AC-3	todo	

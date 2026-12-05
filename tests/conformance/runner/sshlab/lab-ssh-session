@@ -1,0 +1,33 @@
+#!/bin/sh
+# lab-ssh-session: the forced command on every key line of an sshtarget's authorized_keys (R-42 SSH amendment,
+# docs/sshtarget.md §1), as on the lab's own SSH host (kit/bin/lab-ssh-session). Every session presents the lab HOME and
+# a rebuilt environment: nothing a client sends beyond terminal, locale and SSH variables reaches it (no token
+# variables), and the original command runs unchanged through the user's own login shell, as sshd would run it.
+LH=$(getent passwd "$(id -un)" 2>/dev/null | cut -d: -f6); LH=${LH:-/home/lab}
+[ -d "$LH" ] || { echo "lab-ssh-session: $LH is missing" >&2; exit 1; }
+cd "$LH" || exit 1
+sh_=${SHELL:-/bin/sh}
+set --
+for v in TERM LANG LC_ALL LC_CTYPE SSH_CONNECTION SSH_CLIENT SSH_TTY SSH_AUTH_SOCK XDG_RUNTIME_DIR XDG_SESSION_ID; do
+  if val=$(printenv "$v"); then set -- "$@" "$v=$val"; fi
+done
+set -- LAB_SESSION=lab-ssh-session HOME="$LH" USER="$(id -un)" LOGNAME="$(id -un)" SHELL="$sh_" \
+  PATH=/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin "$@"
+sftp=
+for p in /usr/lib/openssh/sftp-server /usr/libexec/openssh/sftp-server /usr/lib/ssh/sftp-server /usr/libexec/sftp-server; do
+  [ -x "$p" ] && { sftp=$p; break; }
+done
+# A subsystem request arrives as its command line. OpenSSH 9.6 (Ubuntu 24.04) sends "internal-sftp " with a trailing
+# space, which an exact match missed (the session then ran `internal-sftp` as a shell command and closed): compare the
+# whole trimmed line, so a command with arguments, such as `sftp host`, stays a
+# command.
+oc=${SSH_ORIGINAL_COMMAND-}
+while :; do case "$oc" in [[:space:]]*) oc=${oc#?} ;; *[[:space:]]) oc=${oc%?} ;; *) break ;; esac; done
+[ -z "${SSH_ORIGINAL_COMMAND-}" ] && exec env -i "$@" "$sh_" -l
+case "$oc" in
+  *[[:space:]]*) ;;
+  internal-sftp|sftp|*/sftp-server)
+    [ -n "$sftp" ] || { echo "lab-ssh-session: no sftp-server" >&2; exit 1; }
+    exec env -i "$@" "$sftp" ;;
+esac
+exec env -i "$@" "$sh_" -c "$SSH_ORIGINAL_COMMAND"

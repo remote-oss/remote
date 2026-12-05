@@ -64,8 +64,14 @@ describe('check-layout', () => {
     writePackage('helpers');
     writeSolution([...EXTENSION_FOLDERS, 'helpers']);
     deepStrictEqual(checkLayout(workspace.root), [
-      'packages/helpers is neither an extension nor a lib-<name> folder',
+      'packages/helpers is neither an extension, a lib-<name> folder nor a service',
     ]);
+  });
+
+  it('accepts a service folder by its name', () => {
+    writePackage('tunnel-relay');
+    writeSolution([...EXTENSION_FOLDERS, 'tunnel-relay']);
+    deepStrictEqual(checkLayout(workspace.root), []);
   });
 
   it('reports the missing files of a package folder', () => {
@@ -152,6 +158,34 @@ describe('check-layout', () => {
     deepStrictEqual(checkLayout(workspace.root), [
       'packages/remote-ssh/.vscodeignore leaves LICENSE out of the package',
     ]);
+  });
+
+  it('reports a .vscodeignore that leaves out a CHANGELOG.md the package has, beside the licence, and accepts one that keeps both', () => {
+    workspace.writeManifest('remote-ssh', {
+      publisher: 'remote-oss',
+      engines: {vscode: '^1.125.0'},
+    });
+    workspace.write('packages/remote-ssh/LICENSE', 'text\n');
+    workspace.write('packages/remote-ssh/CHANGELOG.md', '# Changelog\n');
+    const ignore = 'packages/remote-ssh/.vscodeignore';
+    workspace.write(ignore, '**\n!LICENSE\n');
+    const changelogLeftOut = checkLayout(workspace.root);
+    workspace.write(ignore, '**\n');
+    const bothLeftOut = checkLayout(workspace.root);
+    workspace.write(ignore, '**\n!LICENSE\n!CHANGELOG.md\n');
+    deepStrictEqual(
+      [changelogLeftOut, bothLeftOut, checkLayout(workspace.root)],
+      [
+        [
+          'packages/remote-ssh/.vscodeignore leaves CHANGELOG.md out of the package',
+        ],
+        [
+          'packages/remote-ssh/.vscodeignore leaves LICENSE out of the package',
+          'packages/remote-ssh/.vscodeignore leaves CHANGELOG.md out of the package',
+        ],
+        [],
+      ],
+    );
   });
 
   it('reports a repository without vsce or a lockfile', () => {

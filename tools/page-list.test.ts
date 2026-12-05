@@ -6,15 +6,26 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {NoAnswerError} from '../tests/acceptance/windows/page-protocol.ts';
 import {
+  activatedSinceDeactivation,
+  agentDescription,
+  answerOf,
+  askedState,
   type DebugTarget,
   type CloseAttempt,
   closeUntilGone,
+  leftoverNote,
   lingeringPageNote,
   listedPages,
   listedTargets,
   localPageAmong,
+  logTail,
   pagesDescription,
+  pagesOfNoOpenWindow,
   portIn,
+  restartDescription,
+  stateOrComeBack,
+  watchUntil,
+  newPageAmong,
   waitUntilPageLeft,
 } from '../tests/acceptance/windows/page-list.ts';
 
@@ -111,6 +122,262 @@ describe('the pages a failure names (card #2890)', () => {
       ),
       '[] #local-pa remembered by local; [c2623-labels [SSH: harness]] #labels-p remembered by none; [] #fresh-pa remembered by empty-6 (closed)',
     );
+  });
+});
+
+describe('what a failure says of the window’s agent (card #2432)', () => {
+  it('#2432: the activations and deactivations the agent reported, and whether it gave its state to the page choice', () => {
+    deepStrictEqual(
+      [
+        agentDescription(
+          ['activated', 'deactivated', 'progress', 'activated'],
+          'gave no state',
+        ),
+        agentDescription([], 'not asked'),
+      ],
+      [
+        'its agent: activated 2, deactivated 1, gave no state',
+        'its agent: activated 0, deactivated 0, not asked',
+      ],
+    );
+  });
+});
+
+describe('what a failure says of the window’s restart (card #2432)', () => {
+  it('#2432: the windows whose agent activated after this one’s last deactivation, by name, and none when it never deactivated', () => {
+    const own = [
+      {event: 'activated', time: 1},
+      {event: 'deactivated', time: 10},
+      {event: 'activated', time: 12},
+    ];
+    const others = new Map([
+      ['empty', [{event: 'activated', time: 11}]],
+      ['old', [{event: 'activated', time: 5}]],
+      ['quiet', [{event: 'deactivated', time: 20}]],
+    ]);
+    deepStrictEqual(
+      [
+        activatedSinceDeactivation(own, others),
+        activatedSinceDeactivation([{event: 'activated', time: 1}], others),
+      ],
+      [['empty'], []],
+    );
+  });
+
+  it('#2432: only an activation after the last of several deactivations counts, and one at the very moment of it does not', () => {
+    const own = [
+      {event: 'deactivated', time: 10},
+      {event: 'activated', time: 15},
+      {event: 'deactivated', time: 30},
+    ];
+    const others = new Map([
+      ['between', [{event: 'activated', time: 20}]],
+      ['tied', [{event: 'activated', time: 30}]],
+      ['after', [{event: 'activated', time: 31}]],
+    ]);
+    deepStrictEqual(activatedSinceDeactivation(own, others), ['after']);
+  });
+
+  it('#2432: a token of 32 characters in the log prints [redacted] in the tail, and a short word and a commit id stay', () => {
+    const token = 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6';
+    const commit = '0123456789abcdef0123456789abcdef01234567';
+    deepStrictEqual(
+      logTail(`started with token ${token}\nat ${commit} pid 4242\n`),
+      `started with token [redacted] | at ${commit} pid 4242`,
+    );
+  });
+
+  it('#2432: the restart reads exthost.log in the folder above the one the last activation reported, and says so when there is none', () => {
+    const asked: string[] = [];
+    const own = [
+      {event: 'activated', time: 1, logFolder: '/old/window1/exthost/agent'},
+      {event: 'deactivated', time: 10},
+      {event: 'activated', time: 12, logFolder: '/run/window3/exthost/agent'},
+    ];
+    const others = new Map([['empty', [{event: 'activated', time: 11}]]]);
+    deepStrictEqual(
+      [
+        restartDescription(own, others, file => {
+          asked.push(file);
+          return 'host started\n';
+        }),
+        restartDescription(own, others, () => undefined),
+        restartDescription([{event: 'deactivated', time: 10}], others, () => {
+          throw new Error('no folder, no read');
+        }),
+        asked,
+      ],
+      [
+        'activated since its last deactivation: ["empty"]; its extension host log: host started',
+        'activated since its last deactivation: ["empty"]; its extension host log: not found',
+        'activated since its last deactivation: ["empty"]; its extension host log: not found',
+        ['/run/window3/exthost/exthost.log'],
+      ],
+    );
+  });
+
+  it('#2432: a state that came is the agent giving its state, and none is the agent giving no state', () => {
+    deepStrictEqual(
+      [answerOf({folders: []}), answerOf(undefined)],
+      ['gave its state', 'gave no state'],
+    );
+  });
+
+  it('#2432: the tail of a log is its last twelve lines, each cut at 200 characters, joined by a bar', () => {
+    const lines = Array.from({length: 15}, (unused, index) =>
+      index === 14 ? 'word '.repeat(50) : `line ${String(index)}`,
+    );
+    deepStrictEqual(
+      logTail(`${lines.join('\n')}\n`),
+      [...lines.slice(3, 14), `${'word '.repeat(40)}…`].join(' | '),
+    );
+  });
+});
+
+describe('the watch for a window that comes back while its agent is asked (card #2432)', () => {
+  it('#2432: the watch turns the first time the condition holds when checked, and checks no more after it', async () => {
+    let checks = 0;
+    const watch = watchUntil(() => {
+      checks += 1;
+      return checks >= 3;
+    }, 5);
+    const turned = await watch.turned;
+    await new Promise(resolve => setTimeout(resolve, 40));
+    deepStrictEqual([turned, checks], [true, 3]);
+  });
+
+  it('#2432: a condition that never holds never turns the watch, and a stopped watch checks no more', async () => {
+    let checks = 0;
+    const watch = watchUntil(() => {
+      checks += 1;
+      return false;
+    }, 5);
+    const outcome = await Promise.race([
+      watch.turned.then(() => 'turned'),
+      new Promise<string>(resolve => setTimeout(resolve, 40, 'waited')),
+    ]);
+    watch.stop();
+    const stoppedAt = checks;
+    await new Promise(resolve => setTimeout(resolve, 40));
+    deepStrictEqual(
+      [outcome, stoppedAt > 0, checks === stoppedAt],
+      ['waited', true, true],
+    );
+  });
+});
+
+describe('the page choice that asks the agent and watches the window (card #2432)', () => {
+  it('#2432: the state wins when it arrives first, the window coming back wins when it turns first, and the time wins when neither does', async () => {
+    function never<Value>(): Promise<Value> {
+      return new Promise<Value>(() => undefined);
+    }
+    const arrived = await stateOrComeBack(
+      Promise.resolve({folders: []}),
+      200,
+      watchUntil(() => false, 5),
+    );
+    const back = await stateOrComeBack(
+      never<object>(),
+      200,
+      watchUntil(() => true, 5),
+    );
+    const started = Date.now();
+    const late = await stateOrComeBack(never<object>(), 30, undefined);
+    const waited = Date.now() - started;
+    deepStrictEqual(
+      [arrived, back, late, waited >= 25 && waited < 500],
+      [{folders: []}, 'came back', undefined, true],
+    );
+  });
+
+  it('#2432: the watch is stopped when the wait ends, whichever ended it', async () => {
+    let checks = 0;
+    const watch = watchUntil(() => {
+      checks += 1;
+      return false;
+    }, 5);
+    await stateOrComeBack(Promise.resolve({}), 200, watch);
+    const stoppedAt = checks;
+    await new Promise(resolve => setTimeout(resolve, 40));
+    deepStrictEqual(checks, stoppedAt);
+  });
+});
+
+describe('the state a page choice goes on with (card #2432)', () => {
+  /** A state that never arrives. */
+  function never(): Promise<object> {
+    return new Promise<object>(() => undefined);
+  }
+
+  /** A window that is open or not as `states` say, one answer to each question, the last one kept, and the names asked about. */
+  function windowOf(states: readonly boolean[]): {
+    open: (window: string) => boolean;
+    asked: string[];
+  } {
+    const asked: string[] = [];
+    return {
+      asked,
+      open(window) {
+        asked.push(window);
+        return states[Math.min(asked.length, states.length) - 1] ?? true;
+      },
+    };
+  }
+
+  it('#2432: a window that is open when the wait begins is not watched, and the state is what the choice goes on with', async () => {
+    const window = windowOf([true]);
+    const state = await askedState(
+      () => Promise.resolve({folders: []}),
+      'c71',
+      window.open,
+      1000,
+    );
+    await new Promise(resolve => setTimeout(resolve, 450));
+    deepStrictEqual([state, window.asked], [{folders: []}, ['c71']]);
+  });
+
+  it('#2432: a window between two hosts that comes back before the state does ends the wait at once, with nothing, and the window asked about is the row’s', async () => {
+    const window = windowOf([false, false, true]);
+    const started = Date.now();
+    const state = await askedState(never, 'c71', window.open, 5000);
+    deepStrictEqual(
+      [
+        state,
+        Date.now() - started < 2000,
+        window.asked.every(each => each === 'c71'),
+        window.asked.length,
+      ],
+      [undefined, true, true, 3],
+    );
+  });
+
+  it('#2432: a window that stays away and an agent that never answers end the wait at its bound, with nothing, and no more questions after it', async () => {
+    const window = windowOf([false]);
+    const started = Date.now();
+    const state = await askedState(never, 'c71', window.open, 700);
+    const waited = Date.now() - started;
+    const askedThen = window.asked.length;
+    await new Promise(resolve => setTimeout(resolve, 450));
+    deepStrictEqual(
+      [
+        state,
+        waited >= 650 && waited < 1500,
+        askedThen >= 2,
+        window.asked.length === askedThen,
+      ],
+      [undefined, true, true, true],
+    );
+  });
+
+  it('#2432: a window that stays away and a state that arrives is the state', async () => {
+    const window = windowOf([false]);
+    const state = await askedState(
+      () => new Promise(resolve => setTimeout(resolve, 50, {folders: ['a']})),
+      'c71',
+      window.open,
+      2000,
+    );
+    deepStrictEqual(state, {folders: ['a']});
   });
 });
 
@@ -403,6 +670,121 @@ describe('the close that is sent again while the page stays and the window is op
     deepStrictEqual(
       [await closeUntilGone(attempt, () => true, 2), counted.runs],
       [{last: stayed('second'), tried: 2, notes: ['first', 'second']}, 2],
+    );
+  });
+
+  it('#2936: the pages of no open window are those that no open window remembers: a closed window’s page and a page nobody remembers are left over, a page of an open window or of local is not', () => {
+    function open(window: string): boolean {
+      return window !== 'closed';
+    }
+    deepStrictEqual(
+      pagesOfNoOpenWindow(
+        [
+          page('open-page-0001', '[c1]'),
+          page('closed-page-0002', '[c2]'),
+          page('local-page-0003', '[]'),
+          page('nobody-page-0004', '[c4]'),
+        ],
+        new Map([
+          ['w1', 'open-page-0001'],
+          ['closed', 'closed-page-0002'],
+          ['local', 'local-page-0003'],
+        ]),
+        open,
+      ).map(each => each.id),
+      ['closed-page-0002', 'nobody-page-0004'],
+    );
+  });
+
+  it('#2936: the one `[]` page nobody remembers is the local window’s, as the suites that never remember it have it, and two such pages are both told', () => {
+    function open(): boolean {
+      return true;
+    }
+    const withLocal = pagesOfNoOpenWindow(
+      [page('local-page-0001', '[]'), page('window-page-0002', '[c1]')],
+      new Map([['w1', 'window-page-0002']]),
+      open,
+    ).map(each => each.id);
+    const ambiguous = pagesOfNoOpenWindow(
+      [page('first-page-0001', '[]'), page('second-page-0002', '[]')],
+      new Map(),
+      open,
+    ).map(each => each.id);
+    deepStrictEqual(
+      [withLocal, ambiguous],
+      [[], ['first-page-0001', 'second-page-0002']],
+    );
+  });
+
+  it('#2936: the note of the pages that stay is said once for the same pages, again when they change or come back after none, and never for none', () => {
+    function open(window: string): boolean {
+      return window !== 'closed';
+    }
+    const remembered = new Map([['closed', 'closed-page-0001']]);
+    const single = [page('closed-page-0001', '[c1]')];
+    const pair = [...single, page('other-page-0002', '[c2]')];
+    const first = leftoverNote(single, remembered, open, '');
+    const again = leftoverNote(single, remembered, open, first.told);
+    const changed = leftoverNote(pair, remembered, open, again.told);
+    const none = leftoverNote([], remembered, open, changed.told);
+    const back = leftoverNote(single, remembered, open, none.told);
+    deepStrictEqual(
+      [
+        first,
+        again,
+        changed.note?.startsWith('2 pages'),
+        none,
+        back.note === first.note,
+      ],
+      [
+        {
+          note: "1 pages of the editor's list that no open window remembers: [c1] #closed-p remembered by closed (closed)",
+          told: 'closed-page-0001',
+        },
+        {note: undefined, told: 'closed-page-0001'},
+        true,
+        {note: undefined, told: ''},
+        true,
+      ],
+    );
+  });
+});
+
+describe('newPageAmong (card #2471)', () => {
+  it('#2471: the one page that the list gained is the window’s', () => {
+    deepStrictEqual(
+      newPageAmong(
+        [page('local', '[]')],
+        [page('local', '[]'), page('opened', 'memfs')],
+      )?.id,
+      'opened',
+    );
+  });
+
+  it('#2471: no new page yet gives nothing', () => {
+    deepStrictEqual(
+      newPageAmong([page('local', '[]')], [page('local', '[]')]),
+      undefined,
+    );
+  });
+
+  it('#2471: two new pages give nothing, since neither can be told to be the window’s', () => {
+    deepStrictEqual(
+      newPageAmong(
+        [page('local', '[]')],
+        [page('local', '[]'), page('one', 'a'), page('two', 'b')],
+      ),
+      undefined,
+    );
+  });
+
+  it('#2471: a new target that is not a page is not a window', () => {
+    deepStrictEqual(
+      newPageAmong(
+        [page('local', '[]')],
+        [page('local', '[]'), {...page('worker', 'w'), type: 'service_worker'}],
+      ),
+      undefined,
     );
   });
 });

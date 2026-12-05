@@ -138,6 +138,7 @@ export function dependencies(
     }),
     useExecServer: true,
     override: OVERRIDE,
+    redirectHosts: undefined,
     overridePolicy: {
       settingKey: 'remote.SSH.serverDownloadUrlTemplate',
       layers: ['defaultProfileUser'],
@@ -219,7 +220,9 @@ export function leaseOn(channel: RecordingChannel): ConnectionLease {
     socksPort: 1080,
     startedLogin: true,
     storedRecord: undefined,
+    startedHelper: true,
     storeSharedRecord: () => Promise.resolve(true),
+    storeSharedCli: () => Promise.resolve({kind: 'stored'}),
     onNotice: () => () => undefined,
     answer: () => Promise.resolve(false),
     refuse: () => Promise.resolve(false),

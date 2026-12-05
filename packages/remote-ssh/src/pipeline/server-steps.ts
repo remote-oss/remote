@@ -15,47 +15,50 @@ import {
   type LicenceFacts,
   type OverrideValue,
   type ProductProfile,
+  type RedirectSetting,
   resolveServerArchive,
+  userRedirectHosts,
 } from 'lib-product';
+import {settings as settingIds} from '../identifiers.generated.ts';
 import {
   type AcceptanceStore,
   addressForLog,
   type ArchiveCache,
-  type ClientFilePort,
   classifyServerLicence,
   cleanup,
-  type DownloadBounds,
-  type DirectReason,
+  type ClientFilePort,
+  type CliServerSource,
   type CredentialsPort,
+  type DirectReason,
+  type DownloadBounds,
   type DownloadPort,
   ensureAccepted,
-  installExtensions,
+  heldServer,
+  hostAlias,
   type HostLockLoop,
   installCli,
+  installExtensions,
   kill,
   type LicenceModal,
   type Plan,
   plan,
-  type ProbedHost,
   type PlanInput,
   probe,
+  type ProbedHost,
   type ScriptParameters,
   type ServerPolicyRecord,
   startCli,
   type StartFailure,
   startOrReuse,
   stopCli,
+  stopCliScript,
   templatePlatformOf,
   transfer,
   type TransferFailure,
   uninstall,
 } from 'lib-server';
 import {validateTarget} from 'lib-ssh';
-import {
-  hostAlias,
-  sshTargetOf,
-  type HostServerSettings,
-} from './host-settings.ts';
+import {sshTargetOf, type HostServerSettings} from './host-settings.ts';
 import {
   type ParameterInput,
   runtimeOptionsFor,
@@ -77,6 +80,8 @@ export interface ServerStepDependencies {
   useExecServer: boolean;
   /** The user's download override and where it came from, when one is set. */
   override: OverrideValue | undefined;
+  /** The user's own value of `remote.SSH.serverDownloadRedirectHosts`, as written. */
+  redirectHosts: unknown;
   overridePolicy: OverridePolicy;
   /**
    * Tells the user that the host's bind host entry is not valid and the loopback address is used; `configured` is the
@@ -143,6 +148,25 @@ type BoundedStop = (
 /** The maintenance of a host's server that each action of the `maintain` step runs. */
 const MAINTENANCE = {kill, uninstall, cleanup} as const;
 
+/**
+ * The parameters with `dataFolder`, a data folder a shared record names, in place of the settings' own: its parent as
+ * the install root and its last name as the data folder's name. None given keeps the parameters as they are.
+ */
+function inDataFolder(
+  parameters: ScriptParameters,
+  dataFolder: string | undefined,
+): ScriptParameters {
+  if (dataFolder === undefined) {
+    return parameters;
+  }
+  const split = dataFolder.lastIndexOf('/');
+  return {
+    ...parameters,
+    installRoot: dataFolder.slice(0, split),
+    dataFolderName: dataFolder.slice(split + 1),
+  };
+}
+
 type ServerStepNames =
   | 'checkStartSettings'
   | 'validate'
@@ -156,7 +180,10 @@ type ServerStepNames =
   | 'installCli'
   | 'startCli'
   | 'maintain'
-  | 'installExtensions';
+  | 'heldServer'
+  | 'certainlyDirect'
+  | 'installExtensions'
+  | 'stopCliScript';
 
 /** The archive source the planner reads, from what the resolution found. */
 function sourceOf(resolution: ArchiveResolution): PlanInput['source'] {
@@ -235,6 +262,8 @@ export function createServerSteps(
   let licenceFacts: LicenceFacts = {...noLicenceFacts, step: 'reuse'};
   /** The CLI archive's address for this connect's host, once the plan has read it. */
   let cliAddress: string | undefined;
+  /** The server the CLI is told to install, once the plan has resolved the source. */
+  let cliServerSource: CliServerSource | undefined;
 
   function parametersFor(
     changes: Partial<ParameterInput>,
@@ -283,6 +312,30 @@ export function createServerSteps(
     return (
       placement.kind === 'hostFirst' && placement.mode === 'manualBootstrap'
     );
+  }
+
+  /** The hosts the user adds in `remote.SSH.serverDownloadRedirectHosts`, read when a download needs them. */
+  function redirectSetting(): RedirectSetting {
+    return {
+      hosts: userRedirectHosts(dependencies.redirectHosts).hosts,
+      settingKey: settingIds.serverDownloadRedirectHosts.id,
+    };
+  }
+
+  /** Logs the hosts the user's list adds, and the entries it ignores. */
+  function logRedirectHosts(): void {
+    const {hosts, ignored} = userRedirectHosts(dependencies.redirectHosts);
+    const key = settingIds.serverDownloadRedirectHosts.id;
+    if (ignored.length > 0) {
+      dependencies.logger.warn(
+        `${key} ignores ${ignored.join(', ')}: not a host name`,
+      );
+    }
+    if (hosts.length > 0) {
+      dependencies.logger.info(
+        `server download: ${key} also allows redirects to ${hosts.join(', ')}`,
+      );
+    }
   }
 
   /** The CLI archive's address, which a CLI plan always comes with: asking for it before such a plan is a defect. */
@@ -379,12 +432,29 @@ export function createServerSteps(
     },
     probe: (input, lease, cancellation) =>
       probe(lease.channel, parametersFor({}), cancellation),
-    maintain: (input, lease, action, cancellation, host) =>
+    maintain: (input, lease, action, cancellation, host, dataFolder) =>
       MAINTENANCE[action](
         lease.channel,
-        parametersFor({hostOperatingSystem: host?.operatingSystem}),
+        inDataFolder(
+          parametersFor({hostOperatingSystem: host?.operatingSystem}),
+          dataFolder,
+        ),
         cancellation,
       ),
+    heldServer: (input, lease, host, dataFolder, cancellation) =>
+      heldServer(
+        lease.channel,
+        inDataFolder(
+          parametersFor({hostOperatingSystem: host.operatingSystem}),
+          dataFolder,
+        ),
+        cancellation,
+      ),
+    certainlyDirect: (input, host) =>
+      !dependencies.useExecServer ||
+      dependencies.socketMode() ||
+      manualBootstrap() ||
+      cliAddressOf(profile, templatePlatformOf(host)).kind !== 'address',
     plan: (input, host, options) => {
       const platform = templatePlatformOf(host);
       const resolution = resolveServerArchive(
@@ -392,7 +462,17 @@ export function createServerSteps(
         platform,
         dependencies.overridePolicy,
         dependencies.override,
+        redirectSetting(),
       );
+      logRedirectHosts();
+      cliServerSource =
+        resolution.kind === 'resolved'
+          ? {
+              template: resolution.cliServerTemplate,
+              commit: names.commit,
+              quality: profile.quality,
+            }
+          : undefined;
       const cliSource = cliAddressOf(profile, platform);
       if (cliSource.kind === 'unusable') {
         dependencies.logger.info(
@@ -595,7 +675,11 @@ export function createServerSteps(
         {
           plan: cliPlan,
           address: plannedCliAddress(),
-          redirect: cliRedirectRule(profile, plannedCliAddress()),
+          redirect: cliRedirectRule(
+            profile,
+            plannedCliAddress(),
+            redirectSetting(),
+          ),
           transfer: {
             clientFolder: dependencies.clientFolder,
             cache: dependencies.archiveCache,
@@ -625,6 +709,7 @@ export function createServerSteps(
         lease.channel,
         cliParametersFor(cliPlan, host),
         controlToken,
+        cliServerSource,
         cancellation,
       ),
     stopCli: async (input, lease, host, cliPlan, processId, cancellation) => {
@@ -640,10 +725,12 @@ export function createServerSteps(
         );
       }
     },
-    installExtensions: async (input, lease, cancellation) => {
+    stopCliScript: (input, lease, host, cliPlan, processId) =>
+      stopCliScript(lease.channel, cliParametersFor(cliPlan, host), processId),
+    installExtensions: async (input, lease, cancellation, dataFolder) => {
       await installExtensions(
         lease.channel,
-        parametersFor({}),
+        inDataFolder(parametersFor({}), dataFolder),
         settings.defaultExtensions,
         dependencies.logger,
         cancellation,

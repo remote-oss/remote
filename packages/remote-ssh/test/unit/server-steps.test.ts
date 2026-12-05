@@ -163,6 +163,99 @@ describe('the server steps: maintain', () => {
   });
 });
 
+/**
+ * Whether the script `runStep` sends runs in the held server's folder: for a data folder given, and for none, when it runs
+ * in the settings' folder.
+ */
+async function runsInHeldFolder(
+  runStep: (
+    channel: ReturnType<typeof channelAnswering>,
+    dataFolder: string | undefined,
+  ) => Promise<unknown>,
+): Promise<boolean[]> {
+  async function rootOf(dataFolder: string | undefined): Promise<boolean> {
+    const channel = channelAnswering(lines('Ok'));
+    await runStep(channel, dataFolder);
+    const call = channel.calls[0];
+    return (
+      call?.operation === 'runScript' &&
+      call.request.script.includes("INSTALL_ROOT='/srv/held'")
+    );
+  }
+  return [await rootOf('/srv/held/.server-data'), await rootOf(undefined)];
+}
+
+describe('the server steps: the held server', () => {
+  /** The script a step sent to a host that answered with `answer`, and the outcome. */
+  async function heldIn(
+    answer: readonly string[],
+  ): Promise<{outcome: unknown; script: string}> {
+    const channel = channelAnswering(answer);
+    const outcome = await createServerSteps(dependencies()).heldServer(
+      INPUT,
+      leaseOn(channel),
+      HOST,
+      '/srv/held/.server-data',
+      new AbortController().signal,
+    );
+    const call = channel.calls[0];
+    return {
+      outcome,
+      script: call?.operation === 'runScript' ? call.request.script : '',
+    };
+  }
+
+  it("ruling-2995-held-server: the check runs in the record's data folder, not the settings', and reads the port", async () => {
+    const {outcome, script} = await heldIn(
+      lines('Ok', 'server.alive=yes', 'server.port=4321'),
+    );
+    deepStrictEqual(
+      [
+        outcome,
+        script.includes("INSTALL_ROOT='/srv/held'"),
+        script.includes("DATA_FOLDER='.server-data'"),
+      ],
+      [{kind: 'alive', port: 4321}, true, true],
+    );
+  });
+
+  it("ruling-2995-takeup-cleanup: a clean-up given a data folder runs there, and without one in the settings' folder", async () => {
+    deepStrictEqual(
+      await runsInHeldFolder((channel, dataFolder) =>
+        createServerSteps(dependencies()).maintain(
+          INPUT,
+          leaseOn(channel),
+          'cleanup',
+          new AbortController().signal,
+          HOST,
+          dataFolder,
+        ),
+      ),
+      [true, false],
+    );
+  });
+});
+
+describe('the server steps: the default extensions', () => {
+  it("ruling-2995-takeup-cleanup (1): the install of the default extensions runs in a given data folder, and without one in the settings' folder", async () => {
+    deepStrictEqual(
+      await runsInHeldFolder((channel, dataFolder) =>
+        createServerSteps(
+          dependencies({
+            settings: settingsWith({defaultExtensions: ['pub.ext']}),
+          }),
+        ).installExtensions(
+          INPUT,
+          leaseOn(channel),
+          new AbortController().signal,
+          dataFolder,
+        ),
+      ),
+      [true, false],
+    );
+  });
+});
+
 describe('the server steps: plan', () => {
   it('downloads from the address the override gives, for the host platform', () => {
     const steps = createServerSteps(dependencies());
@@ -195,7 +288,71 @@ describe('the server steps: plan', () => {
       'plan' in result && result.plan.kind === 'download'
         ? result.plan.redirect
         : result,
-      {kind: 'hosts', hosts: ['product.invalid', 'cdn.product.invalid']},
+      {
+        kind: 'hosts',
+        hosts: ['product.invalid', 'cdn.product.invalid'],
+        settingKey: 'remote.SSH.serverDownloadRedirectHosts',
+      },
+    );
+  });
+
+  it('card #3738: the user’s redirect hosts join the rule of a product template, the table and the override stays any', () => {
+    const templated = {
+      ...PROFILE,
+      serverDownloadUrlTemplate:
+        'https://product.invalid/${os}-${arch}-${commit}.tar.gz',
+    };
+    const redirects = [
+      dependencies({
+        override: undefined,
+        profile: templated,
+        redirectHosts: ['Mirror.Example.net', 'https://bad.example.net'],
+      }),
+      dependencies({redirectHosts: ['mirror.example.net']}),
+    ].map(each => {
+      const result = createServerSteps(each).plan(INPUT, HOST);
+      return 'plan' in result && result.plan.kind === 'download'
+        ? result.plan.redirect
+        : result;
+    });
+    deepStrictEqual(redirects, [
+      {
+        kind: 'hosts',
+        hosts: ['product.invalid', 'mirror.example.net'],
+        settingKey: 'remote.SSH.serverDownloadRedirectHosts',
+      },
+      {kind: 'any'},
+    ]);
+  });
+
+  it('card #3738: the plan logs the hosts the list adds and warns once of an entry that is no host name', () => {
+    const sink = new MemorySink();
+    createServerSteps(
+      dependencies({
+        override: undefined,
+        profile: {
+          ...PROFILE,
+          serverDownloadUrlTemplate:
+            'https://product.invalid/${os}-${arch}-${commit}.tar.gz',
+        },
+        redirectHosts: ['mirror.example.net', 'https://bad.example.net'],
+        logger: createLogger(sink, {minimumLevel: () => 'info'}),
+      }),
+    ).plan(INPUT, HOST);
+    deepStrictEqual(
+      sink.lines
+        .filter(line => line.message.includes('serverDownloadRedirectHosts'))
+        .map(line => [line.level, line.message]),
+      [
+        [
+          'warn',
+          'remote.SSH.serverDownloadRedirectHosts ignores https://bad.example.net: not a host name',
+        ],
+        [
+          'info',
+          'server download: remote.SSH.serverDownloadRedirectHosts also allows redirects to mirror.example.net',
+        ],
+      ],
     );
   });
 
@@ -354,6 +511,48 @@ describe('the server steps: plan, the CLI path', () => {
     deepStrictEqual('plan' in result ? result.plan.kind : result, 'download');
   });
 
+  it('ruling-2995-takeup-mode: wherever a connect is certainly direct, its plan is the direct install; and it is not certain where the plan is the CLI', () => {
+    const installed = {
+      ...HOST,
+      installed: true,
+      installFolder: '/home/u/.server/bin/abc123',
+    };
+    const cases: Array<
+      [string, Parameters<typeof dependencies>[0], typeof HOST]
+    > = [
+      [CLI_TEMPLATE, {}, HOST],
+      [CLI_TEMPLATE, {useExecServer: false}, HOST],
+      [CLI_TEMPLATE, {useExecServer: false}, installed],
+      [CLI_TEMPLATE, {socketMode: () => true}, HOST],
+      [CLI_TEMPLATE, {policy: sshPolicyFor('manualBootstrap')}, HOST],
+      ['', {}, HOST],
+      ['not a url ${os}', {}, HOST],
+    ];
+    const judged = cases.map(([template, changes, host]) => {
+      const steps = createServerSteps(
+        dependencies({
+          profile: {...PROFILE, cliDownloadUrlTemplate: template},
+          ...changes,
+        }),
+      );
+      const result = steps.plan(INPUT, host);
+      const kind = 'plan' in result ? result.plan.kind : 'failed';
+      return [
+        steps.certainlyDirect(INPUT, host),
+        kind === 'cli' ? 'cli' : 'not the CLI',
+      ];
+    });
+    deepStrictEqual(judged, [
+      [false, 'cli'],
+      [true, 'not the CLI'],
+      [true, 'not the CLI'],
+      [true, 'not the CLI'],
+      [true, 'not the CLI'],
+      [true, 'not the CLI'],
+      [true, 'not the CLI'],
+    ]);
+  });
+
   it('brief §2 row 3: an unusable template is logged once, with its reason', () => {
     const {messages} = planned('not a url ${os}');
     deepStrictEqual(cliPathLines(messages), [
@@ -435,10 +634,21 @@ describe("the server steps: the CLI's install and start", () => {
     'https://example.invalid/cli-${os}-${arch}-${version}.tar.gz';
 
   /** The steps for a product with a CLI template, and the CLI plan they make for HOST. */
-  function cliSteps() {
+  function cliSteps(
+    changes: {
+      override?: undefined;
+      serverDownloadUrlTemplate?: string;
+    } = {},
+  ) {
+    const {serverDownloadUrlTemplate = '', ...rest} = changes;
     const steps = createServerSteps(
       dependencies({
-        profile: {...PROFILE, cliDownloadUrlTemplate: CLI_TEMPLATE},
+        ...rest,
+        profile: {
+          ...PROFILE,
+          cliDownloadUrlTemplate: CLI_TEMPLATE,
+          serverDownloadUrlTemplate,
+        },
       }),
     );
     const result = steps.plan(INPUT, HOST);
@@ -486,7 +696,13 @@ describe("the server steps: the CLI's install and start", () => {
     );
     deepStrictEqual(
       requests.map(request => request.redirect),
-      [{kind: 'hosts', hosts: ['example.invalid', 'cdn.example.invalid']}],
+      [
+        {
+          kind: 'hosts',
+          hosts: ['example.invalid', 'cdn.example.invalid'],
+          settingKey: 'remote.SSH.serverDownloadRedirectHosts',
+        },
+      ],
     );
   });
 
@@ -530,8 +746,8 @@ describe("the server steps: the CLI's install and start", () => {
   });
 
   /** The scripts of a start with the control token `control-token-1`. */
-  async function startScripts() {
-    const {steps, cliPlan} = cliSteps();
+  async function startScripts(changes?: Parameters<typeof cliSteps>[0]) {
+    const {steps, cliPlan} = cliSteps(changes);
     const channel = channelAnswering(
       lines(
         'Ok',
@@ -551,10 +767,34 @@ describe("the server steps: the CLI's install and start", () => {
     return scriptsOf(channel);
   }
 
-  it('contracts S10: the CLI is started with the control token in its environment', async () => {
+  it('contracts S10: the CLI is started with the control token in its environment, and the source of the override', async () => {
     deepStrictEqual((await startScripts())[0]?.environment, {
       VSCODE_CLI_REQUIRE_TOKEN: 'control-token-1',
+      VSCODE_CLI_SERVER_DOWNLOAD_URL_TEMPLATE:
+        'https://example.invalid/server-${os}-${arch}-abc123.tar.gz',
+      VSCODE_CLI_COMMIT: 'abc123',
+      VSCODE_CLI_QUALITY: 'stable',
     });
+  });
+
+  it("F-3902 rule 5 (i): the CLI is told the product's template when no override applies", async () => {
+    deepStrictEqual(
+      (
+        await startScripts({
+          override: undefined,
+          serverDownloadUrlTemplate:
+            'https://product.invalid/${os}-${arch}-${quality}-${commit}.tar.gz',
+        })
+      )[0]?.environment.VSCODE_CLI_SERVER_DOWNLOAD_URL_TEMPLATE,
+      'https://product.invalid/${os}-${arch}-stable-abc123.tar.gz',
+    );
+  });
+
+  it('F-3902 rule 5 (i): a CLI planned where no source resolves is told only its token', async () => {
+    deepStrictEqual(
+      (await startScripts({override: undefined}))[0]?.environment,
+      {VSCODE_CLI_REQUIRE_TOKEN: 'control-token-1'},
+    );
   });
 
   it('contracts S10: the control token is in no script text', async () => {
@@ -639,8 +879,21 @@ describe("the server steps: the CLI's stop", () => {
       channel,
       bound: bound.signal,
       messages: sink.lines.map(line => line.message),
+      steps,
+      plan: result.plan,
     };
   }
+
+  it('ruling-3028-shared-cli: the stop script the connection server keeps is the one the stop runs', async () => {
+    const {channel, steps, plan} = await stopped(
+      lines('Ok', 'cli.stopped=yes'),
+    );
+    const [call] = channel.calls;
+    deepStrictEqual(
+      steps.stopCliScript(INPUT, leaseOn(channel), HOST, plan, 88),
+      call?.operation === 'runScript' ? call.request.script : '',
+    );
+  });
 
   it("themis on #458: the stop names the CLI's process", async () => {
     const {channel} = await stopped(lines('Ok', 'cli.stopped=yes'));
@@ -1545,7 +1798,9 @@ describe('the manual bootstrap (F-2406, ruling-2878-manual-bootstrap)', () => {
   ): ServerStepDependencies['files'] {
     return {
       remove: () => Promise.resolve(),
-      exists: file => Promise.resolve(present && file === BOOTSTRAP_ARCHIVE),
+      exists: () => Promise.resolve(false),
+      entryExists: file =>
+        Promise.resolve(present && file === BOOTSTRAP_ARCHIVE),
       size: () => Promise.resolve(0),
       sha256: () => Promise.resolve(''),
       rename: () => Promise.resolve({kind: 'renamed'}),

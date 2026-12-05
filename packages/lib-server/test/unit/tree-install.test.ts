@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import {createHash} from 'node:crypto';
 import {
   chmodSync,
   existsSync,
@@ -8,12 +9,13 @@ import {
   readFileSync,
   readlinkSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import path from 'node:path';
-import {scriptFor} from '../../src/index.ts';
+import {parseResult, scriptFor} from '../../src/index.ts';
 import {
   blockOf,
   callsOf,
@@ -498,4 +500,307 @@ describe('the scripts of a server without a tree (card containers-05)', () => {
       deepStrictEqual(text.split("'--use-host-proxy'").length - 1, count);
     });
   }
+});
+
+/** The parameters of the install of the tree alone, with a lock of its own named `lockName`. */
+function treeOnlyParameters(
+  host: FakeHost,
+  archive = host.archive,
+  lockName = 'tree',
+) {
+  const parameters = treeParameters(host, archive);
+  parameters.treeOnly = true;
+  parameters.archiveSha256 = sha256Of(archive);
+  parameters.lock.filePrefix = `${parameters.lock.filePrefix}.${lockName}`;
+  return parameters;
+}
+
+/** The SHA-256 of a file, as the client gives it. */
+function sha256Of(file: string): string {
+  return createHash('sha256').update(readFileSync(file)).digest('hex');
+}
+
+/** A copy of `archive` staged where root's transfer leaves it, which the install removes. */
+function stagedCopy(host: FakeHost, archive: string): string {
+  const staged = path.join(path.dirname(treeOf(host)), 'server-staged.tar.gz');
+  mkdirSync(path.dirname(staged), {recursive: true});
+  writeFileSync(staged, readFileSync(archive));
+  return staged;
+}
+
+/** Every entry under `folder`, the folder included, but for symbolic links. */
+function treeEntries(folder: string): string[] {
+  return [
+    folder,
+    ...readdirSync(folder, {recursive: true, encoding: 'utf8'}).map(entry =>
+      path.join(folder, entry),
+    ),
+  ].filter(entry => !lstatSync(entry).isSymbolicLink());
+}
+
+/** An archive whose server folder, launcher and files are open to every user to write. */
+function openArchive(host: FakeHost): string {
+  const source = path.join(host.home, 'open-source');
+  const server = path.join(source, 'server');
+  mkdirSync(path.join(server, 'bin'), {recursive: true});
+  writeFileSync(path.join(server, LAUNCHER), '#!/bin/sh\n');
+  writeFileSync(
+    path.join(server, 'product.json'),
+    `{\n  "commit": "${COMMIT}"\n}\n`,
+  );
+  for (const entry of [server, path.join(server, 'bin')]) {
+    chmodSync(entry, 0o777);
+  }
+  chmodSync(path.join(server, LAUNCHER), 0o777);
+  chmodSync(path.join(server, 'product.json'), 0o666);
+  const archive = path.join(path.dirname(host.home), 'open.tar.gz');
+  spawnSync('tar', ['-czf', archive, '-C', source, 'server']);
+  rmSync(source, {recursive: true});
+  return archive;
+}
+
+/** An archive whose files and folders the installing user alone can read: a 0600 manifest, a 0700 folder and a 0600 file in it. */
+function closedArchive(host: FakeHost, linkTarget?: string): string {
+  const source = path.join(host.home, 'closed-source');
+  const server = path.join(source, 'server');
+  mkdirSync(path.join(server, 'bin'), {recursive: true});
+  mkdirSync(path.join(server, 'extensions', 'demo'), {recursive: true});
+  mkdirSync(path.join(server, 'extensions', 'private'), {recursive: true});
+  writeFileSync(path.join(server, LAUNCHER), '#!/bin/sh\n');
+  writeFileSync(
+    path.join(server, 'product.json'),
+    `{\n  "commit": "${COMMIT}"\n}\n`,
+  );
+  writeFileSync(path.join(server, 'extensions', 'demo', 'package.json'), '{}');
+  writeFileSync(
+    path.join(server, 'extensions', 'private', 'package.json'),
+    '{}',
+  );
+  chmodSync(path.join(server, LAUNCHER), 0o700);
+  chmodSync(path.join(server, 'extensions', 'demo', 'package.json'), 0o600);
+  chmodSync(path.join(server, 'extensions', 'private', 'package.json'), 0o600);
+  chmodSync(path.join(server, 'extensions', 'private'), 0o700);
+  if (linkTarget !== undefined) {
+    symlinkSync(linkTarget, path.join(server, 'extensions', 'outside.json'));
+  }
+  const archive = path.join(path.dirname(host.home), 'closed.tar.gz');
+  spawnSync('tar', ['-czf', archive, '-C', source, 'server']);
+  rmSync(source, {recursive: true});
+  return archive;
+}
+
+describe('the install of the tree alone (card #3604)', () => {
+  let host: FakeHost;
+
+  beforeEach(() => {
+    host = fakeHost();
+  });
+
+  it('F-0419 AC-37: the tree is installed complete, and the home is left without a data folder, a link or a lock', () => {
+    const facts = serverFacts(host, 'install', treeOnlyParameters(host));
+    deepStrictEqual(
+      [
+        facts.treeInstalled,
+        facts.installDir,
+        existsSync(path.join(treeOf(host), LAUNCHER)),
+        entries(host.home),
+      ],
+      ['yes', treeOf(host), true, ['volume']],
+    );
+  });
+
+  it('F-0419 AC-37: every file of the tree is the installing user’s and writable by no other user, whatever modes the archive gives', () => {
+    const parameters = treeOnlyParameters(host, openArchive(host));
+    const status = blockOf(host, single('install'), parameters, {
+      rewriteScript: script => `umask 000\n${script}`,
+    });
+    const open = treeEntries(treeOf(host)).filter(entry => {
+      const facts = statSync(entry);
+      return facts.uid !== process.getuid?.() || (facts.mode & 0o022) !== 0;
+    });
+    deepStrictEqual(
+      [status === 'none' ? status : status.status, open],
+      ['Ok', []],
+    );
+  });
+
+  it('card #3850: every file of the tree is readable by every user and every folder searchable, whatever modes the archive gives, so a server run by another user reads its built-in extensions', () => {
+    const parameters = treeOnlyParameters(host, closedArchive(host));
+    const status = blockOf(host, single('install'), parameters, {
+      rewriteScript: script => `umask 077\n${script}`,
+    });
+    const closed = treeEntries(treeOf(host)).filter(entry => {
+      const mode = statSync(entry).mode;
+      return statSync(entry).isDirectory()
+        ? (mode & 0o005) !== 0o005
+        : (mode & 0o004) === 0;
+    });
+    deepStrictEqual(
+      [status === 'none' ? status : status.status, closed],
+      ['Ok', []],
+    );
+  });
+
+  it('card #3850: the read and search permission is added to the modes the archive gives and takes none away: a launcher the archive made executable stays executable for its owner', () => {
+    const parameters = treeOnlyParameters(host, closedArchive(host));
+    blockOf(host, single('install'), parameters);
+    const modes = [
+      path.join('bin', 'launcher'),
+      path.join('extensions', 'demo', 'package.json'),
+      path.join('extensions', 'private'),
+    ].map(entry => statSync(path.join(treeOf(host), entry)).mode & 0o777);
+    deepStrictEqual(
+      modes.map(mode => mode.toString(8)),
+      ['755', '644', '755'],
+    );
+  });
+
+  it('card #3850: a link in the tree and the file it names outside the tree are left as they are', () => {
+    const outside = path.join(path.dirname(host.home), 'outside.json');
+    writeFileSync(outside, '{}');
+    chmodSync(outside, 0o600);
+    const archive = closedArchive(host, outside);
+    blockOf(host, single('install'), treeOnlyParameters(host, archive));
+    const link = path.join(treeOf(host), 'extensions', 'outside.json');
+    deepStrictEqual(
+      [
+        lstatSync(link).isSymbolicLink(),
+        readlinkSync(link),
+        (statSync(outside).mode & 0o777).toString(8),
+      ],
+      [true, outside, '600'],
+    );
+  });
+
+  it('card #3850: only the install of the tree alone seals and opens the tree: the install into the data folder (SSH, WSL) and the install into a tree with its link do not', () => {
+    const scripts = [
+      scriptFor(single('install'), 'posixShell', parametersFor()),
+      scriptFor(single('install'), 'posixShell', treeParameters(host)),
+      scriptFor(single('install'), 'posixShell', treeOnlyParameters(host)),
+    ];
+    deepStrictEqual(
+      scripts.map(script => script.includes('TREE_SEALED=yes')),
+      [false, false, true],
+    );
+  });
+
+  it('F-0503 BR-6: two installs of one commit at once, as two containers on one volume, both end Ok with one complete tree and no sibling', () => {
+    const scripts = ['first', 'second'].map(name => {
+      const file = path.join(path.dirname(host.home), `${name}.sh`);
+      writeFileSync(
+        file,
+        scriptFor(
+          single('install'),
+          'posixShell',
+          treeOnlyParameters(host, host.archive, name),
+        ),
+      );
+      return file;
+    });
+    const together = scripts.map(file => `sh '${file}' >'${file}.out' &`);
+    spawnSync('/bin/sh', ['-c', `${together.join(' ')} wait`], {
+      env: host.environment,
+    });
+    const statuses = scripts.map(file => {
+      const parsed = parseResult(
+        readFileSync(`${file}.out`, 'utf8').split('\n'),
+      );
+      return 'block' in parsed ? parsed.block.status : 'none';
+    });
+    deepStrictEqual(
+      [
+        statuses,
+        existsSync(path.join(treeOf(host), LAUNCHER)),
+        entries(path.dirname(treeOf(host))),
+      ],
+      [['Ok', 'Ok'], true, [COMMIT]],
+    );
+  });
+
+  it('#3700: a staged archive with the client’s hash is unpacked and then removed', () => {
+    const staged = stagedCopy(host, host.archive);
+    const parameters = {
+      ...treeOnlyParameters(host, staged),
+      archiveSha256: sha256Of(host.archive),
+      removeArchive: true,
+    };
+    deepStrictEqual(
+      [
+        statusOf(host, 'install', parameters),
+        existsSync(path.join(treeOf(host), LAUNCHER)),
+        existsSync(staged),
+      ],
+      ['Ok', true, false],
+    );
+  });
+
+  it('#3700: an archive swapped after the client hashed it, one with another hash, and one given no hash are each refused, name no tree, and are removed', () => {
+    const outcomes = [];
+    for (const shape of ['swapped', 'other', 'none'] as const) {
+      const staged = stagedCopy(
+        host,
+        shape === 'swapped' ? openArchive(host) : host.archive,
+      );
+      const parameters = {
+        ...treeOnlyParameters(host, staged),
+        archiveSha256:
+          shape === 'none'
+            ? ''
+            : shape === 'other'
+              ? 'f'.repeat(64)
+              : sha256Of(host.archive),
+        removeArchive: true,
+      };
+      outcomes.push([
+        statusOf(host, 'install', parameters),
+        existsSync(treeOf(host)),
+        existsSync(staged),
+      ]);
+    }
+    deepStrictEqual(outcomes, [
+      ['UnpackFailed', false, false],
+      ['UnpackFailed', false, false],
+      ['UnpackFailed', false, false],
+    ]);
+  });
+
+  it('#3700: a tree-only install given no hash on a host with no sha256sum unpacks nothing, though both read as empty', () => {
+    rmSync(path.join(host.tools, 'sha256sum'));
+    const staged = stagedCopy(host, host.archive);
+    deepStrictEqual(
+      [
+        statusOf(host, 'install', {
+          ...treeOnlyParameters(host, staged),
+          archiveSha256: '',
+          removeArchive: true,
+        }),
+        existsSync(treeOf(host)),
+      ],
+      ['UnpackFailed', false],
+    );
+  });
+
+  it('#3700: a host with no sha256sum unpacks no tree-only archive', () => {
+    rmSync(path.join(host.tools, 'sha256sum'));
+    deepStrictEqual(
+      [
+        statusOf(host, 'install', treeOnlyParameters(host)),
+        existsSync(treeOf(host)),
+      ],
+      ['UnpackFailed', false],
+    );
+  });
+
+  it('F-0503 BR-6: an archive that does not unpack is UnpackFailed, names no tree and leaves the home empty', () => {
+    const broken = path.join(path.dirname(host.home), 'broken.tar.gz');
+    writeFileSync(broken, 'not an archive');
+    deepStrictEqual(
+      [
+        statusOf(host, 'install', treeOnlyParameters(host, broken)),
+        existsSync(treeOf(host)),
+        entries(host.home),
+      ],
+      ['UnpackFailed', false, ['volume']],
+    );
+  });
 });

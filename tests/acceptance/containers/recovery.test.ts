@@ -23,6 +23,7 @@ import {
 import {
   answerDialog,
   dialogDetailLines,
+  dialogHasMessageLine,
   dialogOf,
   editorGroups,
   pressEscape,
@@ -190,6 +191,29 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
       {
         title: '[recover-title [Dev Container]]',
         indicator: 'Disconnected from Dev Container',
+      },
+    );
+  });
+
+  it('F-0410 AC-5 (named): a window whose container started before its onCreateCommand failed keeps the container’s name in the title and the disconnected indicator after More Actions...', async () => {
+    const folder = folderOf('recover-named', {
+      name: 'Named Fail',
+      onCreateCommand: 'exit 1',
+    });
+    const {name} = await failed(folder);
+    await answerDialog(name, 'More Actions...');
+    await waitForQuickPick(name, 30_000);
+    await pressEscape(name);
+    deepStrictEqual(
+      {
+        title: await windowTitle(name),
+        indicator: (await statusItem(name, 'status.host')).text,
+        containers: (await devContainersOf(folder)).length,
+      },
+      {
+        title: '[recover-named [Dev Container: Named Fail]]',
+        indicator: 'Disconnected from Dev Container: Named Fail',
+        containers: 1,
       },
     );
   });
@@ -501,17 +525,20 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     await setUserSetting('dev.containers.dockerPath', wrapper);
     try {
       const before = await dockerObjects();
-      const states: Array<[string, string, string[], string, string, boolean]> =
-        [];
+      const states: Array<
+        [string, string, boolean, string[], string, string, boolean]
+      > = [];
       for (let attempt = 0; attempt < 2; attempt += 1) {
         const running = inWindow(name, 'remote-containers.reopenInContainer');
         running.catch(() => undefined);
         const dialog = await waitForDialog(name, 60_000);
+        const messageLine = await dialogHasMessageLine(name);
         await answerDialog(name, 'Cancel');
         await running.catch(() => undefined);
         states.push([
           dialog.message,
           dialog.details,
+          messageLine,
           [...dialog.buttons],
           String((await windowState(name)).remoteName),
           await windowTitle(name),
@@ -521,6 +548,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
       const expected: (typeof states)[number] = [
         "Current user does not have permission to run 'docker'.",
         "Try adding the user to the 'docker' group.",
+        true,
         ['Cancel', 'Documentation'],
         'null',
         `[${name}]`,

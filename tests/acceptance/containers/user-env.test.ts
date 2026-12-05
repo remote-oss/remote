@@ -16,6 +16,7 @@ import {
   relaunch,
   reopenInContainer,
   terminalBuffer,
+  terminalNames,
   variable,
   waitFor,
   windowEvents,
@@ -169,6 +170,19 @@ function printingAtStart(label: string, variables: readonly string[]): string {
     .join('; ');
 }
 
+/**
+ * Closes window `name`'s terminals and waits until it reports none, so that a restart or a reload that keeps the
+ * running server leaves no earlier shell for the editor to reconnect: such a shell keeps the environment it started with.
+ */
+async function withoutTerminals(name: string): Promise<void> {
+  await inWindow(name, 'workbench.action.terminal.killAll');
+  await waitFor(
+    'the window to have no terminal',
+    async () => (await terminalNames(name)).length === 0,
+    30_000,
+  );
+}
+
 /** What `printing(label, variables)` printed in a terminal of `name`, one value per variable. */
 async function printed(
   name: string,
@@ -228,6 +242,31 @@ function reconnectPath(lines: readonly string[]): string[] {
   );
 }
 
+/** The command that prints each of `variables` on a line of its own, `<label><index>:<value>`, the word `unset` where the variable has none. */
+function printingUnset(label: string, variables: readonly string[]): string {
+  return variables
+    .map(
+      (each, index) =>
+        `printf '${label}${String(index)}:%s\\n' "\${${each}-unset}"`,
+    )
+    .join('; ');
+}
+
+/** What `printingUnset(label, variables)` printed in a terminal of `name`, one value per variable: the value, or `unset` where it has none. */
+async function printedUnset(
+  name: string,
+  label: string,
+  variables: readonly string[],
+): Promise<string[]> {
+  await inWindow(name, 'workbench.action.terminal.new');
+  await typeInTerminal(name, `${printingUnset(label, variables)}\n`);
+  const values: string[] = [];
+  for (const index of variables.keys()) {
+    values.push(await resultAfter(name, `${label}${String(index)}`));
+  }
+  return values;
+}
+
 describe('F-0416 the remote environment (card containers-42, group B)', function () {
   this.timeout(900_000);
 
@@ -241,13 +280,13 @@ describe('F-0416 the remote environment (card containers-42, group B)', function
       const home = await printed(name, 'home', ['HOME']);
       const plain = await execEnvOf(containerId, 'HOME');
       deepStrictEqual(
-        [home, plain, await dialogOf(name), await notifications(name)],
         [
-          ['/custom/home/dir'],
-          await execEnvOf(containerId, 'HOME'),
-          undefined,
-          [],
+          home,
+          plain !== '/custom/home/dir',
+          await dialogOf(name),
+          await notifications(name),
         ],
+        [['/custom/home/dir'], true, undefined, []],
       );
       await closeWindow(name);
     } finally {
@@ -314,7 +353,7 @@ describe('F-0416 the remote environment (card containers-42, group B)', function
     });
     try {
       const name = await reopened(folder);
-      const terminal = await printed(name, 'unset', [
+      const terminal = await printedUnset(name, 'unset', [
         'MY_CONTAINER_VAR2',
         'MY_REMOTE_VAR3',
       ]);
@@ -340,6 +379,7 @@ describe('F-0416 the remote environment (card containers-42, group B)', function
       const containerId = await containerOf(folder);
       const names = ['MY_CONTAINER_VAR2', 'MY_REMOTE_VAR3'];
       const before = await printed(name, 'before', names);
+      await withoutTerminals(name);
       const mark = containersLog().length;
       await relaunch(name, {environment: {F0416_LOCAL_VAR: 'changed-local'}});
       await connectedToContainer(name);
@@ -552,6 +592,15 @@ describe('F-0416 the remote environment (card containers-42, group B)', function
     });
     try {
       const name = await reopened(folder);
+      const containerId = await containerOf(folder);
+      const shellEntry = await docker(
+        'exec',
+        containerId,
+        'grep',
+        '^tester:',
+        '/etc/passwd',
+      );
+      const shell = shellEntry.split(':').at(-1)?.trim() ?? '';
       await inWindow(name, 'workbench.action.terminal.new');
       let prompt = '';
       await waitFor(
@@ -571,6 +620,7 @@ describe('F-0416 the remote environment (card containers-42, group B)', function
           {cause: caught},
         );
       });
+      deepStrictEqual([shell, prompt.includes('@')], ['/bin/sh', false]);
       await closeWindow(name);
     } finally {
       await cleanUp(folder);
@@ -596,6 +646,7 @@ describe('F-0416 the remote environment (card containers-42, group B)', function
         file,
         JSON.stringify({...configuration, userEnvProbe: 'none'}),
       );
+      await withoutTerminals(name);
       await reloadWindow(name);
       await connectedToContainer(name);
       deepStrictEqual(
