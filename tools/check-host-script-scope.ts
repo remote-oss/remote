@@ -62,11 +62,29 @@ export const SHELL_RUNNERS: readonly ShellRunner[] = [
   },
   {module: 'lib-server/testing/local-exec-server', name: 'localExecServer'},
   {module: 'packages/lib-ssh/src/index.ts', name: 'nodeProcessSpawner'},
-  {module: 'node:child_process', name: 'execFile'},
-  {module: 'node:child_process', name: 'execFileSync'},
-  {module: 'node:child_process', name: 'spawn'},
-  {module: 'node:child_process', name: 'spawnSync'},
   {module: 'tools/acceptance-clients.ts'},
+];
+
+/** The functions of `node:child_process` that start a program: a runner only through a call that starts a shell. */
+export const PROCESS_STARTERS: readonly string[] = [
+  'execFile',
+  'execFileSync',
+  'spawn',
+  'spawnSync',
+];
+
+/** The programs a call of a process starter names, as a literal, to start a shell. */
+export const SHELL_PROGRAMS: readonly string[] = ['sh', '/bin/sh', 'bash'];
+
+/**
+ * The product's host scripts that a container runs with Node.js: a call of a process starter with `process.execPath`
+ * is a runner in a file that imports one of them.
+ */
+export const NODE_HOST_SCRIPTS: readonly ShellRunner[] = [
+  {
+    module: 'packages/remote-containers/src/relays/relay-host-script.ts',
+    name: 'RELAY_HOST_SCRIPT',
+  },
 ];
 
 /** A file that skips on a Windows client in another way, the count of its forms, and the issue that keeps them. */
@@ -293,11 +311,12 @@ function isWindowsSkippedSuite(node: typescript.Node): boolean {
   );
 }
 
-/** Whether the import `declaration` of `file` brings in one of the shell runners. */
-function importsRunner(
+/** The local names under which the import `declaration` of `file` brings in one of `exports`. */
+function importedNames(
   file: string,
   declaration: typescript.ImportDeclaration,
-): boolean {
+  exports: readonly ShellRunner[],
+): string[] {
   const specifier = (declaration.moduleSpecifier as typescript.StringLiteral)
     .text;
   const module = specifier.startsWith('.')
@@ -305,16 +324,29 @@ function importsRunner(
     : specifier;
   const bindings = declaration.importClause?.namedBindings;
   if (bindings === undefined || !typescript.isNamedImports(bindings)) {
-    return false;
+    return [];
   }
-  return bindings.elements.some(element =>
-    SHELL_RUNNERS.some(
-      runner =>
-        runner.module === module &&
-        (runner.name === undefined ||
-          runner.name === (element.propertyName ?? element.name).text),
-    ),
-  );
+  return bindings.elements
+    .filter(element =>
+      exports.some(
+        runner =>
+          runner.module === module &&
+          (runner.name === undefined ||
+            runner.name === (element.propertyName ?? element.name).text),
+      ),
+    )
+    .map(element => element.name.text);
+}
+
+/** The program a call names first: a literal's text, `process.execPath`, or undefined for anything else. */
+function programOf(call: typescript.CallExpression): string | undefined {
+  const program = call.arguments[0];
+  if (program !== undefined && typescript.isStringLiteralLike(program)) {
+    return program.text;
+  }
+  return program?.getText() === 'process.execPath'
+    ? 'process.execPath'
+    : undefined;
 }
 
 /** What the unit test file `file`, a repository path, holds, from its text. */
@@ -350,9 +382,30 @@ export function scopeOf(file: string, text: string): FileScope {
       );
     }
   }
+  const starters = new Set<string>();
+  let importsHostScript = false;
+  const programs: string[] = [];
   for (const node of descendantsOf(source)) {
-    if (typescript.isImportDeclaration(node) && importsRunner(file, node)) {
-      scope.runnerImported = true;
+    if (typescript.isImportDeclaration(node)) {
+      if (importedNames(file, node, SHELL_RUNNERS).length > 0) {
+        scope.runnerImported = true;
+      }
+      for (const name of importedNames(
+        file,
+        node,
+        PROCESS_STARTERS.map(name => ({module: 'node:child_process', name})),
+      )) {
+        starters.add(name);
+      }
+      importsHostScript ||=
+        importedNames(file, node, NODE_HOST_SCRIPTS).length > 0;
+    }
+    if (
+      typescript.isCallExpression(node) &&
+      typescript.isIdentifier(node.expression) &&
+      starters.has(node.expression.text)
+    ) {
+      programs.push(programOf(node) ?? '');
     }
     if (isHelperCall(node, HOST_SCRIPT_HELPER)) {
       scope.hostScriptCalls += 1;
@@ -387,6 +440,11 @@ export function scopeOf(file: string, text: string): FileScope {
       report(node, 'a return under a platform test in a suite, row or hook');
     }
   }
+  scope.runnerImported ||= programs.some(
+    program =>
+      SHELL_PROGRAMS.includes(program) ||
+      (importsHostScript && program === 'process.execPath'),
+  );
   return scope;
 }
 
@@ -566,7 +624,7 @@ export function problemsOf(
       hostRows[scope.file] = scope.hostScriptRows;
       if (!scope.runnerImported) {
         problems.push(
-          `${scope.file}: uses ${HOST_SCRIPT_HELPER} but imports no shell runner (${SHELL_RUNNERS.map(runner => runner.name ?? runner.module).join(', ')})`,
+          `${scope.file}: uses ${HOST_SCRIPT_HELPER} but imports no shell runner (${SHELL_RUNNERS.map(runner => runner.name ?? runner.module).join(', ')}) and starts no shell (${SHELL_PROGRAMS.join(', ')}) through node:child_process, nor a host script of the product (${NODE_HOST_SCRIPTS.map(script => script.name ?? script.module).join(', ')}) through process.execPath`,
         );
       }
     }
