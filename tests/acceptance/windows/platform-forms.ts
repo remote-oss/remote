@@ -265,6 +265,25 @@ export function ioPerformanceRows(
     : [];
 }
 
+/** The sentence the reopen notification adds on a host that is not Linux, for a folder with a Git remote: the offer to clone in a volume (card #3518). */
+const CLONE_OFFER =
+  ' Or: Clone repository in Docker volume for better I/O performance.';
+
+/** The words and links of the reopen notification of a folder with a Git remote on `platform`: the offer to clone in a volume joins off Linux, with its own link. */
+export function reopenNoticeForms(
+  message: string,
+  links: ReadonlyArray<{text: string; href: string}>,
+  offerPage: string,
+  platform: string = process.platform,
+): {message: string; links: Array<{text: string; href: string}>} {
+  return platform === 'linux'
+    ? {message, links: [...links]}
+    : {
+        message: `${message}${CLONE_OFFER}`,
+        links: [...links, {text: 'better I/O performance', href: offerPage}],
+      };
+}
+
 /**
  * The placeholder of core's Open Recent picker, as the platform's core writes it [oss]
  * (src/vs/workbench/browser/actions/windowActions.ts, the openRecent pick): macOS names the Cmd-key and the
