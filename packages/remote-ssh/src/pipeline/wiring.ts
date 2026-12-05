@@ -24,7 +24,10 @@ import {
   cliServerFolderOf,
   hostAlias,
   type LocalDownloadMode,
+  type RelaySink,
+  type S045Event,
   s045EventOf,
+  s045EventOfPhase,
   sshPolicyFor,
 } from 'lib-server';
 import {
@@ -625,7 +628,15 @@ export function stepsOf(
         return undefined;
       }
     },
-    openBridge: async (control, serveParams, events, cliDataFolder) => {
+    delegatedArchive: (input, ...rest) =>
+      serverSteps(input).delegatedArchive(input, ...rest),
+    openBridge: async (
+      control,
+      serveParams,
+      events,
+      cliDataFolder,
+      archive,
+    ) => {
       const chosen = await ports.cliPath.chooseLocalPort();
       if ('busyRange' in chosen) {
         return {busyRange: chosen.busyRange};
@@ -640,9 +651,27 @@ export function stepsOf(
         SERVER_DOWNLOAD_STALL_MILLISECONDS,
       );
       let watching = false;
+      function onProgress(event: S045Event): void {
+        progress.onEvent(event);
+        stall.onEvent(event);
+      }
+      // The program downloads nothing itself when it delegates, so the relay's shares are the download's progress.
+      const delegatedDownload = archive && {
+        address: archive.address,
+        relay: (sink: RelaySink) => {
+          onProgress(s045EventOfPhase({kind: 'downloading'}));
+          return archive.relay(sink, percent => {
+            onProgress(
+              s045EventOfPhase({kind: 'progress', step: 'download', percent}),
+            );
+          });
+        },
+      };
       const bridge = await openCliBridge(
         control,
-        serveParams,
+        delegatedDownload === undefined
+          ? serveParams
+          : {...serveParams, delegatedDownload},
         {
           ...events,
           onFirstServeLog: line => {
@@ -694,10 +723,7 @@ export function stepsOf(
             ),
             commit: serveParams.commit,
             scheduler: ports.cliPath.scheduler,
-            onEvent: event => {
-              progress.onEvent(event);
-              stall.onEvent(event);
-            },
+            onEvent: onProgress,
             writeLog: line => {
               ports.logger.info(line);
             },

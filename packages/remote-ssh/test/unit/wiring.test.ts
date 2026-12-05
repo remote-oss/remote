@@ -44,7 +44,7 @@ import {HeldClientLocks} from '../../src/pipeline/client-lock-step.ts';
 import {clientLockPath, lockIdFor} from 'lib-server';
 import type {RawServerSettings} from '../../src/pipeline/host-settings.ts';
 import {CONNECT_WAIT_TIMEOUT} from '../../src/pipeline/failure.ts';
-import type {ConnectSteps} from '../../src/pipeline/steps.ts';
+import type {ConnectSteps, DelegatedArchive} from '../../src/pipeline/steps.ts';
 import type {ServerStepDependencies} from '../../src/pipeline/server-steps.ts';
 import type {ConnectInput, StepFailure} from '../../src/pipeline/steps.ts';
 import type {PhaseEvent} from '../../src/pipeline/connect.ts';
@@ -725,6 +725,17 @@ describe("the composition's forwarding to this connect's server steps", () => {
     deepStrictEqual(
       (await steps.gate(inputFor('dev'), new AbortController().signal)).kind,
       'cleared',
+    );
+  });
+
+  it("F-3902 AC-25: the archive the CLI may delegate is this connect's server steps' archive", () => {
+    const {ports} = portsOf();
+    const steps = stepsOf(ports);
+    steps.plan(inputFor('dev'), host);
+    deepStrictEqual(
+      steps.delegatedArchive(inputFor('dev'), new AbortController().signal)
+        ?.address,
+      'https://example.invalid/server-linux-x64-abc123.tar.gz',
     );
   });
 });
@@ -1885,6 +1896,7 @@ describe("the composition's CLI path", () => {
   async function bridged(
     changes: Parameters<typeof portsOf>[0] = {},
     script: CliScript = downloading,
+    archive?: DelegatedArchive,
   ) {
     const {ports, seen} = portsOf(changes);
     const steps = stepsOf(ports);
@@ -1895,6 +1907,7 @@ describe("the composition's CLI path", () => {
       SERVE_PARAMS,
       {onServeLog: () => undefined, onControlEnded: () => undefined},
       '/home/dev/.server/cli',
+      archive,
     );
     return {seen, peer, bridge};
   }
@@ -2014,8 +2027,8 @@ describe("the composition's CLI path", () => {
   }
 
   /** Starts the first `serve` of a bridge over `script` and lets the watch begin. */
-  async function firstServing(script: CliScript) {
-    const made = await bridged({}, script);
+  async function firstServing(script: CliScript, archive?: DelegatedArchive) {
+    const made = await bridged({}, script, archive);
     if (made.bridge === undefined || !('firstServe' in made.bridge)) {
       throw new Error('no bridge');
     }
@@ -2060,6 +2073,78 @@ describe("the composition's CLI path", () => {
           level: 2,
         },
       });
+      await settled();
+    }
+    const before = ended();
+    seen.clock.advance(120_000);
+    deepStrictEqual(
+      [before, await outcome],
+      [false, {kind: 'downloadStalled'}],
+    );
+  });
+
+  const ARCHIVE_ADDRESS = 'https://update.example.invalid/server-linux-x64';
+
+  /** An archive whose relay starts a 200 answer and then waits, reporting the shares a row gives it. */
+  function heldRelay() {
+    const shares: Array<(percent: number) => void> = [];
+    const archive: DelegatedArchive = {
+      address: ARCHIVE_ADDRESS,
+      relay: (sink, onPercent) => {
+        shares.push(onPercent);
+        sink.start(200, []);
+        return new Promise(() => undefined);
+      },
+    };
+    return {
+      archive,
+      share: (percent: number) => {
+        for (const onPercent of shares) {
+          onPercent(percent);
+        }
+      },
+    };
+  }
+
+  /** The program's request for the archive, as the CLI makes it while the first serve waits. */
+  const ARCHIVE_REQUEST = {
+    id: null,
+    method: 'makehttpreq',
+    params: {url: ARCHIVE_ADDRESS, method: 'GET', req_id: 7},
+  };
+
+  it("F-3902 AC-25: the first serve's request for the plan's archive is relayed, and the relay's shares move S045", async () => {
+    const {archive, share} = heldRelay();
+    const {seen, peer} = await firstServing(holding(false), archive);
+    peer.send(ARCHIVE_REQUEST);
+    await settled();
+    share(30);
+    share(100);
+    deepStrictEqual(
+      [
+        seen.progress,
+        peer.requests
+          .filter(request => request.method === 'httpheaders')
+          .map(request => request.params),
+      ],
+      [
+        ['show S045', 'report 30', 'report 100'],
+        [{req_id: 7, status_code: 200, headers: []}],
+      ],
+    );
+  });
+
+  it('F-3902 AC-25: a relayed share every 100 s keeps a first serve from stalling, and two minutes after the last one it does', async () => {
+    const {archive, share} = heldRelay();
+    const {seen, peer, outcome, ended} = await firstServing(
+      holding(false),
+      archive,
+    );
+    peer.send(ARCHIVE_REQUEST);
+    await settled();
+    for (const percent of [1, 2, 3]) {
+      seen.clock.advance(100_000);
+      share(percent);
       await settled();
     }
     const before = ended();

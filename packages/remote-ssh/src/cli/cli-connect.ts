@@ -454,6 +454,9 @@ export async function connectOverCli(
     useLocalDownload: false,
   };
   const resolving = !context.input.isReconnection;
+  const archive = resolving
+    ? steps.delegatedArchive(context.input, context.cancellation)
+    : undefined;
   const bridge = await steps.openBridge(
     control,
     serveParams,
@@ -464,6 +467,7 @@ export async function connectOverCli(
       onControlEnded: opened.onControlEnded,
     },
     context.plan.cliDataFolder,
+    archive,
   );
   if (bridge !== undefined && 'busyRange' in bridge) {
     await abandon();

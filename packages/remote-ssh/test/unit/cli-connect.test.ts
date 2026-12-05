@@ -13,7 +13,7 @@ import {
   type Connection,
   type TransportEvent,
 } from '../../src/pipeline/connect.ts';
-import type {ConnectSteps} from '../../src/pipeline/steps.ts';
+import type {ConnectSteps, DelegatedArchive} from '../../src/pipeline/steps.ts';
 import {
   anyToken,
   type Bridged,
@@ -212,6 +212,35 @@ describe("the connect's CLI path: the window resolves", () => {
         bridged.serveParams?.useLocalDownload,
       ],
       ['c1', 'insider', false],
+    );
+  });
+
+  /** The server archive the plan resolved, which the CLI may ask the window to download. */
+  const ARCHIVE: DelegatedArchive = {
+    address: 'https://update.example.invalid/server-linux-x64',
+    relay: () => Promise.resolve({kind: 'relayed'}),
+  };
+
+  it("F-3902 AC-25: the first serve may delegate the plan's archive to the window", async () => {
+    const {bridged} = await connectOverCli(undefined, () => ({
+      delegatedArchive: () => ARCHIVE,
+    }));
+    deepStrictEqual(bridged.archive, ARCHIVE);
+  });
+
+  it('F-3902 AC-25: a reconnection delegates no archive', async () => {
+    const {recording, options} = setup();
+    const bridged: Bridged = {controlEndings: 0};
+    await connect(
+      {...CLI_INPUT, attempt: 2, isReconnection: true},
+      cliSteps(recording, bridged, undefined, () => ({
+        delegatedArchive: () => ARCHIVE,
+      })),
+      options,
+    );
+    deepStrictEqual(
+      [recording.calls.includes('openBridge'), bridged.archive],
+      [true, undefined],
     );
   });
 

@@ -10,7 +10,10 @@ import {
 import type {ConnectInput} from '../../src/pipeline/steps.ts';
 import {
   type ProbedHost,
+  type RelayRequest,
+  type RelaySink,
   type ServerPolicyRecord,
+  SSH_POLICY,
   sshPolicyFor,
 } from 'lib-server';
 import {
@@ -252,6 +255,72 @@ describe('the server steps: the default extensions', () => {
         ),
       ),
       [true, false],
+    );
+  });
+});
+
+describe('the server steps: the archive the CLI may delegate (F-3902 AC-25)', () => {
+  const SINK: RelaySink = {start: () => undefined, write: () => undefined};
+
+  it('F-3902 AC-25: before a plan, and after a plan that resolved no source, there is no archive', () => {
+    const steps = createServerSteps(dependencies({override: undefined}));
+    const before = steps.delegatedArchive(INPUT, NEVER_CANCELLED);
+    steps.plan(INPUT, HOST);
+    deepStrictEqual(
+      [before, steps.delegatedArchive(INPUT, NEVER_CANCELLED)],
+      [undefined, undefined],
+    );
+  });
+
+  it("F-3902 AC-25: the archive is the plan's address, relayed with its redirect rule and the client download's bounds", async () => {
+    const requests: RelayRequest[] = [];
+    const sinks: RelaySink[] = [];
+    const percents: number[] = [];
+    const steps = createServerSteps(
+      dependencies({
+        download: {
+          download: () => Promise.reject(new Error('not downloaded')),
+          relay: (request, sink) => {
+            requests.push(request);
+            sinks.push(sink);
+            request.onPercent(100);
+            return Promise.resolve({kind: 'relayed'});
+          },
+        },
+      }),
+    );
+    steps.plan(INPUT, HOST);
+    const archive = steps.delegatedArchive(INPUT, NEVER_CANCELLED);
+    const outcome = await archive?.relay(SINK, percent => {
+      percents.push(percent);
+    });
+    deepStrictEqual(
+      [
+        archive?.address,
+        outcome,
+        requests.map(request => [
+          request.address,
+          request.redirect,
+          request.deadlineMilliseconds,
+          request.stallMilliseconds,
+        ]),
+        sinks,
+        percents,
+      ],
+      [
+        'https://example.invalid/server-linux-x64-abc123.tar.gz',
+        {kind: 'relayed'},
+        [
+          [
+            'https://example.invalid/server-linux-x64-abc123.tar.gz',
+            {kind: 'any'},
+            60_000,
+            SSH_POLICY.downloadStallMilliseconds,
+          ],
+        ],
+        [SINK],
+        [100],
+      ],
     );
   });
 });

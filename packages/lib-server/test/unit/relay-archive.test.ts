@@ -29,8 +29,8 @@ const SINK: RelaySink = {start: () => undefined, write: () => undefined};
 
 interface RelayRun {
   outcome: RelayOutcome;
-  request: RelayRequest;
-  sink: RelaySink;
+  requests: RelayRequest[];
+  sinks: RelaySink[];
   percents: number[];
 }
 
@@ -68,7 +68,7 @@ async function runRelay(
       percents.push(percent);
     },
   );
-  return {outcome, request: requests[0], sink: sinks[0], percents};
+  return {outcome, requests, sinks, percents};
 }
 
 /** Settles once the request's signal aborts. */
@@ -82,27 +82,33 @@ function aborted(request: RelayRequest): Promise<RelayOutcome> {
 
 describe('an archive relayed to the editor (card #4086)', () => {
   it('relays the address with its rule, its bounds and the netrc authorization, to the sink given', async () => {
-    const {request, sink} = await runRelay({});
+    const {requests, sinks} = await runRelay({});
     deepStrictEqual(
       [
-        request.address,
-        request.redirect,
-        request.deadlineMilliseconds,
-        request.stallMilliseconds,
-        request.maximumBytes,
-        request.authorizationFor(ADDRESS),
-        request.authorizationFor('https://other.example.invalid/a'),
-        sink,
+        requests.map(request => [
+          request.address,
+          request.redirect,
+          request.deadlineMilliseconds,
+          request.stallMilliseconds,
+          request.maximumBytes,
+          request.authorizationFor(ADDRESS),
+          request.authorizationFor('https://other.example.invalid/a'),
+        ]),
+        sinks,
       ],
       [
-        ADDRESS,
-        SOURCE_ONLY,
-        BOUNDS.deadlineMilliseconds,
-        BOUNDS.stallMilliseconds,
-        BOUNDS.maximumBytes,
-        `Basic ${Buffer.from('alice:s3cret-pw').toString('base64')}`,
-        undefined,
-        SINK,
+        [
+          [
+            ADDRESS,
+            SOURCE_ONLY,
+            BOUNDS.deadlineMilliseconds,
+            BOUNDS.stallMilliseconds,
+            BOUNDS.maximumBytes,
+            `Basic ${Buffer.from('alice:s3cret-pw').toString('base64')}`,
+            undefined,
+          ],
+        ],
+        [SINK],
       ],
     );
   });
@@ -127,19 +133,24 @@ describe('an archive relayed to the editor (card #4086)', () => {
   });
 
   it('stops the relay at the deadline of its bounds', async () => {
-    const {outcome, request} = await runRelay(
+    const {outcome, requests} = await runRelay(
       {downloadBounds: {...BOUNDS, deadlineMilliseconds: 20}},
       aborted,
     );
     deepStrictEqual(
-      [outcome, (request.cancellation.reason as DOMException).name],
-      [{kind: 'cut', ending: 'stalled'}, 'TimeoutError'],
+      [
+        outcome,
+        requests.map(
+          request => (request.cancellation.reason as DOMException).name,
+        ),
+      ],
+      [{kind: 'cut', ending: 'stalled'}, ['TimeoutError']],
     );
   });
 
   it("stops the relay when the editor's cancellation fires", async () => {
     const controller = new AbortController();
-    const {request} = await runRelay(
+    const {requests} = await runRelay(
       {cancellation: controller.signal},
       request => {
         const stopped = aborted(request);
@@ -147,6 +158,9 @@ describe('an archive relayed to the editor (card #4086)', () => {
         return stopped;
       },
     );
-    deepStrictEqual((request.cancellation.reason as Error).message, 'closed');
+    deepStrictEqual(
+      requests.map(request => (request.cancellation.reason as Error).message),
+      ['closed'],
+    );
   });
 });
