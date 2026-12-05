@@ -16,6 +16,7 @@ import {
   waitFor,
   windowEvents,
 } from '../windows/harness.ts';
+import {daemonDownExe} from '../windows/docker-exe-stand-in.ts';
 import {setUserSetting} from '../windows/folder-windows.ts';
 import {
   allQuickPickRows,
@@ -30,10 +31,13 @@ const NAME = 'c3991-remote-down';
 const MORE = 'c3991-remote-more';
 const CLOSE = 'c3991-remote-close';
 
-/** A `docker` for `dev.containers.dockerPath` that says the daemon is not there. */
+/** A `docker` (a `docker.exe` on Windows, where an extensionless script cannot be spawned) for `dev.containers.dockerPath` that says the daemon is not there. */
 function daemonDownProgram(): string {
   const folder = path.join(variable('HARNESS_RUN_FOLDER'), NAME);
   mkdirSync(folder, {recursive: true});
+  if (process.platform === 'win32') {
+    return daemonDownExe(folder);
+  }
   const program = path.join(folder, 'docker');
   writeFileSync(
     program,
