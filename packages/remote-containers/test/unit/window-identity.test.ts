@@ -31,6 +31,24 @@ describe('the suffix of a dev container window (card containers-08)', () => {
     );
   });
 
+  it('F-1302 AC-23: the SSH host follows the name like a context, and a context wins over it', () => {
+    function named(identity: Parameters<typeof workspaceSuffixOf>[0]): string {
+      return workspaceSuffixOf(identity, template => template);
+    }
+    deepStrictEqual(
+      [
+        named({name: 'Proj', context: undefined, sshHost: 'devbox'}),
+        named({name: undefined, context: undefined, sshHost: 'devbox'}),
+        named({name: 'Proj', context: 'f0504ctx', sshHost: 'devbox'}),
+      ],
+      [
+        'Dev Container: Proj @ devbox',
+        'Dev Container @ devbox',
+        'Dev Container: Proj @ f0504ctx',
+      ],
+    );
+  });
+
   it('F-0504 BR-2: before the first connect there is no identity, and the text is plain', () => {
     deepStrictEqual(
       workspaceSuffixOf(undefined, template => template),

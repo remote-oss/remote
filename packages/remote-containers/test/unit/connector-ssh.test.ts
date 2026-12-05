@@ -35,6 +35,7 @@ function sshScene(failure?: string) {
             return Promise.resolve({kind: 'failed' as const, detail: failure});
           }
           const host: SshHost = {
+            alias: 'devbox',
             engineFor: dockerPath => {
               seen.dockerPaths.push(dockerPath);
               return engine;
@@ -92,6 +93,20 @@ describe('the connector nested in an SSH window (card #3245)', () => {
           .length,
       ],
       [[], true, 1],
+    );
+  });
+
+  it('F-1302 AC-23: a connect over the SSH host names the host in the window’s identity, and the same connect on this machine names none', async () => {
+    const {scene} = sshScene();
+    await scene.connector.connect(nestedInput({}));
+    const local = sceneOf();
+    await local.connector.connect(inputOf(PAYLOAD));
+    deepStrictEqual(
+      [
+        scene.connector.heldIdentity()?.sshHost,
+        local.connector.heldIdentity()?.sshHost,
+      ],
+      ['devbox', undefined],
     );
   });
 

@@ -41,6 +41,8 @@ export interface SshConnectPorts {
 
 /** The engine and the CLI of one resolve on the SSH host. */
 export interface SshHost {
+  /** The host as the settings and the window's title name it. */
+  alias: string;
   /** The `docker` named `dockerPath` on the host. */
   engineFor(dockerPath: string): EngineHost;
   /** Whether a file or a folder exists on the host. */
@@ -138,6 +140,7 @@ export async function sshHostOf(
   }
 
   return {
+    alias,
     engineFor: dockerPath => execServerEngineHost(server, dockerPath),
     pathExists: place =>
       server.fs.stat(place).then(
