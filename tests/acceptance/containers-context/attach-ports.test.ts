@@ -48,14 +48,18 @@ function imageFolder(): string {
   );
 }
 
+/** The node inspect port: core's notice heuristic skips it, though it is below 10000. */
+const NODE_INSPECT_PORT = 9229;
+
 /**
  * A port below 10000 that no process of the host listens on: core shows the notice of `notify` only for such a port (or
- * a multiple of 1000), and a port the harness picks at random is far above it.
+ * a multiple of 1000), and a port the harness picks at random is far above it. Never the node inspect port, which
+ * core's heuristic skips.
  */
 async function lowPort(taken: readonly number[] = []): Promise<number> {
   for (let attempt = 0; attempt < 50; attempt += 1) {
     const port = 9000 + Math.floor(Math.random() * 900);
-    if (taken.includes(port)) {
+    if (port === NODE_INSPECT_PORT || taken.includes(port)) {
       continue;
     }
     const free = await new Promise<boolean>(resolve => {
