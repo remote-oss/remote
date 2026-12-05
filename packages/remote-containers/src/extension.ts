@@ -244,7 +244,18 @@ import {
   type K8sPicker,
 } from './attach/k8s-command.ts';
 import {kubectlHostOf} from './engine/kubectl-host.ts';
-import {k8sWindowOpenerOf} from './attach/k8s-window.ts';
+import {k8sWindowOpenerOf, type K8sWindowPorts} from './attach/k8s-window.ts';
+import {
+  type ApplePickItem,
+  appleAttachCommandOf,
+} from './attach/apple-command.ts';
+import {
+  appleListingOf,
+  appleProgramIn,
+  isExecutableFile,
+  appleSearchFolders,
+} from './attach/apple-containers.ts';
+import {appleWindowOpenerOf} from './attach/apple-window.ts';
 import {idRecordOf} from './attach/id-record.ts';
 import {wslRootOf} from './attach/payload.ts';
 import type {Translate} from './surfaces/engine-dialogs.ts';
@@ -483,6 +494,39 @@ function extensionIdOf(extension: unknown): string | undefined {
       ? (identifier as Record<string, unknown>).id
       : undefined;
   return typeof written === 'string' && written !== '' ? written : undefined;
+}
+
+/** The buttons of a modal as items whose first one closes it, so that the editor adds no Cancel of its own. */
+function closingFirst(buttons: readonly string[]): vscode.MessageItem[] {
+  return buttons.map((title, index) => ({
+    title,
+    isCloseAffordance: index === 0,
+  }));
+}
+
+/** The ports every attach family's window opener shares: the label, the recorded pick and the new window. */
+function newWindowPorts(
+  context: vscode.ExtensionContext,
+  recordPick: (key: string) => Promise<void>,
+): Pick<K8sWindowPorts, 'openWindow' | 'recordPick' | 'registerLabel'> {
+  return {
+    registerLabel: (decoded, suffix) => {
+      context.subscriptions.push(
+        registerAuthorityLabel(vscode.workspace, decoded, suffix),
+      );
+    },
+    recordPick,
+    openWindow: authority =>
+      openRemote(
+        {
+          executeCommand: (command, ...parameters) =>
+            vscode.commands.executeCommand(command, ...parameters),
+          addressOf: parts => vscode.Uri.from(parts),
+        },
+        authority,
+        {pathKind: 'folder', target: 'new'},
+      ),
+  };
 }
 
 /** What the attach warning needs of the editor, over the profile whose global state is `memento`. */
@@ -2198,23 +2242,47 @@ export async function activate(
           logChannel?.show(true);
         },
         attach: k8sWindowOpenerOf({
-          registerLabel: (decoded, suffix) => {
-            context.subscriptions.push(
-              registerAuthorityLabel(vscode.workspace, decoded, suffix),
-            );
-          },
-          recordPick: key => recordPickForNewWindow(key),
-          openWindow: authority =>
-            openRemote(
-              {
-                executeCommand: (command, ...parameters) =>
-                  vscode.commands.executeCommand(command, ...parameters),
-                addressOf: parts => vscode.Uri.from(parts),
-              },
-              authority,
-              {pathKind: 'folder', target: 'new'},
-            ),
+          ...newWindowPorts(context, recordPickForNewWindow),
           translate,
+          logger: served.logger,
+        }),
+        translate,
+        logger: served.logger,
+      });
+      const appleAttach = appleAttachCommandOf({
+        warning: () => attachWarningAsked(context.globalState),
+        platform: process.platform,
+        findProgram: () =>
+          appleProgramIn(
+            appleSearchFolders(process.env.PATH, path.delimiter),
+            isExecutableFile,
+          ),
+        list: (program, cancellation) =>
+          appleListingOf(nodeEngineHost(program), cancellation),
+        pick: async (placeholder, items) => {
+          const picker = quickPickerOf<ApplePickItem>(placeholder);
+          picker.fill(items);
+          return (await picker.chosen)?.value;
+        },
+        showError: async (message, detail, buttons) =>
+          (
+            await vscode.window.showErrorMessage(
+              ...modalArguments(message, detail === '' ? undefined : detail),
+              ...closingFirst(buttons),
+            )
+          )?.title,
+        showInformation: async (detail, buttons) =>
+          (
+            await vscode.window.showInformationMessage(
+              ...modalArguments('', detail),
+              ...closingFirst(buttons),
+            )
+          )?.title,
+        revealLog: () => {
+          logChannel?.show(true);
+        },
+        attach: appleWindowOpenerOf({
+          ...newWindowPorts(context, recordPickForNewWindow),
           logger: served.logger,
         }),
         translate,
@@ -2431,6 +2499,7 @@ export async function activate(
           execute: argument => removeRecentFolder(argument),
         },
         attachToK8sContainer: {execute: () => kubernetes.fromPalette()},
+        attachToAppleContainer: {execute: () => appleAttach()},
         attachToK8sContainerFromViewlet: {
           execute: (argument?: unknown) => kubernetes.fromViewlet(argument),
         },
