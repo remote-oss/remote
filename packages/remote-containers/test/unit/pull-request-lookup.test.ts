@@ -13,6 +13,7 @@ function github(
   const asked: Array<[string, string | undefined]> = [];
   const ports: PullRequestLookupPorts = {
     apiBase: 'https://api.test',
+    timeoutSignal: () => new AbortController().signal,
     get: (url, token) => {
       asked.push([url.replace('https://api.test/repos/', ''), token]);
       const path = url.replace('https://api.test/repos/', '');
@@ -147,6 +148,39 @@ describe('the lookup of a pull request (F-0703 5.0 step 6, card #1975)', () => {
         head: {kind: 'same', branch: 'topic'},
       },
     });
+  });
+
+  it('F-0703 7.E3, card #1975: each request is bounded by 30 s on the clock: a request still waiting then counts as failed, so the sign-in follows and the lookup ends not found', async () => {
+    const clock = new AbortController();
+    const asked: number[] = [];
+    const ports: PullRequestLookupPorts = {
+      apiBase: 'https://api.test',
+      timeoutSignal: milliseconds => {
+        asked.push(milliseconds);
+        return clock.signal;
+      },
+      get: (...given) =>
+        new Promise(resolve => {
+          const signal = given[2];
+          function failed(): void {
+            resolve({status: 0, body: undefined});
+          }
+          if (signal.aborted) {
+            failed();
+          }
+          signal.addEventListener('abort', failed);
+        }),
+      signIn: () => {
+        clock.abort();
+        return Promise.resolve('session-token');
+      },
+    };
+    const lookup = lookupPullRequest(ports, REPOSITORY, '1', SIGNAL);
+    clock.abort();
+    deepStrictEqual(
+      [await lookup, [...new Set(asked)]],
+      [{kind: 'notFound'}, [30_000]],
+    );
   });
 
   it('F-0703 AC-17, 7.E4: a head repository the session can’t read is headInaccessible; a missing head repository is found', async () => {

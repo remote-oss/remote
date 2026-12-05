@@ -23,7 +23,7 @@ const CLONE_TEMPLATES = {
   S213: 'Invalid pull request url',
   S075: 'Cloning a repository in a Dev Container may execute arbitrary code.',
   S252: 'Only clone a repository in a Dev Container if you trust its authors.',
-  S422: 'e.g. https://github.com/microsoft/vscode/pull/123',
+  S422: 'e.g. https://github.com/owner/repo/pull/123',
   S414: 'You must select a container configuration since the repository does not contain a dev container configuration. Without a dev container configuration the container cannot be started.',
   gotIt: 'Got It',
   learnMore: 'Learn More',

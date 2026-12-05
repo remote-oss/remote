@@ -1451,6 +1451,9 @@ function cachedX64ServerArchives(cache: string): Record<string, string> {
   };
 }
 
+/** The macOS server's archive, as the run names it for arm64. */
+const macHostPlatformArchive = serverArchiveName('darwin-arm64');
+
 /** The checksums an arm64 run pins for its two server archives, and the bytes the fake download answers for each. */
 function armServerArchives(): {
   pinned: Record<string, string>;
@@ -1543,18 +1546,81 @@ async function servedCliOf(
   }
 }
 
+/** A download that notes each file's name in `asked` and answers `answers` for it, else `fallback` for a macOS archive and nothing. */
+function recordedDownload(
+  answers: Record<string, string>,
+  asked: string[],
+  macos = '',
+): (address: string) => Promise<Uint8Array> {
+  return address => {
+    asked.push(path.basename(address));
+    return Promise.resolve(
+      Buffer.from(
+        answers[path.basename(address)] ??
+          (address.includes('darwin') ? macos : ''),
+      ),
+    );
+  };
+}
+
 describe('the download host in the run', () => {
+  it('#4112: a run with a macOS SSH host also serves the macOS server for its architecture, fetched like the others, and a run without fetches none', async () => {
+    const {root, runFolder} = temporaryRun();
+    try {
+      const {pinned, answers} = armServerArchives();
+      const archives = {
+        ...pinned,
+        'darwin-arm64': createHash('sha256').update('macos').digest('hex'),
+      };
+      const asked: string[] = [];
+      const download = recordedDownload(answers, asked, 'macos');
+      const without = await startRunDownloads(
+        gateway,
+        download,
+        root,
+        runFolder,
+        'arm64',
+        archives,
+      );
+      await without.stop();
+      const withoutAsked = [...asked];
+      asked.length = 0;
+      const downloads = await startRunDownloads(
+        gateway,
+        download,
+        root,
+        runFolder,
+        'arm64',
+        archives,
+        undefined,
+        undefined,
+        process.platform,
+        false,
+        true,
+      );
+      const port = Number(
+        /:(\d+)$/.exec(downloads.variables.HARNESS_DOWNLOADS_LOCAL ?? '')?.[1],
+      );
+      const served = (
+        await getFrom('127.0.0.1', port, '/ok/darwin-arm64/0123')
+      ).toString();
+      await downloads.stop();
+      deepStrictEqual(
+        [withoutAsked.includes(macHostPlatformArchive), asked, served],
+        [false, [macHostPlatformArchive], 'macos'],
+      );
+    } finally {
+      rmSync(root, {recursive: true, force: true});
+      rmSync(runFolder, {recursive: true, force: true});
+    }
+  });
+
   it('tooling-111: a run given CLI pins serves the pinned platform under /cli/, and one given none downloads no CLI', async () => {
     const {root, runFolder} = temporaryRun();
     try {
       const {pinned, answers} = armServerArchives();
       const asked: string[] = [];
-      function download(address: string): Promise<Uint8Array> {
-        asked.push(path.basename(address));
-        return Promise.resolve(
-          Buffer.from(answers[path.basename(address)] ?? ''),
-        );
-      }
+      const download = recordedDownload(answers, asked);
       const downloads = await startRunDownloads(
         gateway,
         download,

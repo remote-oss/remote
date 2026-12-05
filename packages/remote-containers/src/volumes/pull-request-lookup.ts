@@ -28,6 +28,8 @@ export interface PullRequestLookupPorts {
     token: string | undefined,
     cancellation: AbortSignal,
   ): Promise<{status: number; body: unknown}>;
+  /** A signal that aborts after `milliseconds`, which bounds each request. */
+  timeoutSignal(milliseconds: number): AbortSignal;
   /** The access token of the editor's GitHub session, asking for it with the editor's own dialog; rejects when declined. */
   signIn(): Promise<string>;
 }
@@ -42,6 +44,9 @@ export type PullRequestLookup =
   | {kind: 'headInaccessible'}
   /** Not even the signed-in lookup found it. */
   | {kind: 'notFound'};
+
+/** How long one request to GitHub may take before it counts as failed (status 0). */
+const REQUEST_TIMEOUT_MILLISECONDS = 30_000;
 
 /** The API's base: the harness's own while its switch is on and it names one, else GitHub's. */
 export function githubApiOf(
@@ -80,6 +85,17 @@ function pullRequestOf(
   };
 }
 
+/** The signal of one request: the command's cancellation, or the request's own time running out. */
+function boundedBy(
+  ports: PullRequestLookupPorts,
+  cancellation: AbortSignal,
+): AbortSignal {
+  return AbortSignal.any([
+    cancellation,
+    ports.timeoutSignal(REQUEST_TIMEOUT_MILLISECONDS),
+  ]);
+}
+
 /** One lookup: found, or the reason it was not, with `token` when the session is there. */
 async function lookupWith(
   ports: PullRequestLookupPorts,
@@ -91,7 +107,7 @@ async function lookupWith(
   const answer = await ports.get(
     `${ports.apiBase}/repos/${path}`,
     token,
-    cancellation,
+    boundedBy(ports, cancellation),
   );
   const pullRequest =
     answer.status === 200 ? pullRequestOf(answer.body, typed) : undefined;
@@ -102,7 +118,7 @@ async function lookupWith(
     const head = await ports.get(
       `${ports.apiBase}/repos/${pullRequest.headRepository}`,
       token,
-      cancellation,
+      boundedBy(ports, cancellation),
     );
     if (head.status === 403 || head.status === 404) {
       return {kind: 'headInaccessible'};

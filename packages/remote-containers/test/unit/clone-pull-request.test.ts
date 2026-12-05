@@ -63,6 +63,7 @@ async function runWith(
     },
     lookup: {
       apiBase: 'https://api.test',
+      timeoutSignal: () => new AbortController().signal,
       get: url => {
         const token = url.includes('/pulls/') ? 'pull' : 'head';
         calls.push(`get ${token}`);
