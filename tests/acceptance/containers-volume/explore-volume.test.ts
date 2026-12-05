@@ -1,7 +1,7 @@
 /**
  * @fileoverview Explore a Volume in a Dev Container (card containers-155, part B): a volume is opened in the shared
- * Alpine definition, found again by its labels, untrusted, and left stopped when its window goes. Rows are prefixed
- * `c155-`.
+ * Alpine definition, or the configured bootstrap image's, found again by its labels, untrusted, and left stopped when its
+ * window goes. Rows are prefixed `c155-` and `c4200-`.
  */
 
 import {deepStrictEqual} from 'node:assert';
@@ -18,11 +18,15 @@ import {
   isOpen,
   isTrusted,
   nextEmptyWindow,
+  openEmptyWindows,
   openWindowNames,
+  readUserSettings,
   reloadWindow,
   reloadingCommand,
+  restoreUserSettings,
   runScopedName,
   startInWindow,
+  userSettings,
   variable,
   waitFor,
   windowNames,
@@ -79,13 +83,18 @@ async function explorersOf(volumeName: string): Promise<string[]> {
   return output === '' ? [] : output.split('\n');
 }
 
-/** Opens the explore window of `volumeName` and waits until it is connected. */
-async function explored(volumeName: string): Promise<void> {
+/** Opens the explore window of `volumeName`. */
+async function exploreOpened(volumeName: string): Promise<void> {
   await inWindow(
     'local',
     'acceptance.agent.openWindow',
     exploreUri(volumeName),
   );
+}
+
+/** Opens the explore window of `volumeName` and waits until it is connected. */
+async function explored(volumeName: string): Promise<void> {
+  await exploreOpened(volumeName);
   await connectedToContainer(WINDOW, 900_000);
 }
 
@@ -100,6 +109,27 @@ async function exploreNext(previous: string, next: string): Promise<void> {
     120_000,
   );
   await connectedToContainer(WINDOW, 900_000);
+}
+
+/** A glibc image the registry serves, in which the server runs, and which no definition of ours names. */
+const WORKING_IMAGE = 'debian:bookworm-slim';
+
+/** An image that no registry serves: nothing listens on port 9 of the loopback address. */
+const ABSENT_IMAGE = '127.0.0.1:9/c4200-absent:1';
+
+/** A socket path other than the default, which neither definition mounts. */
+const OTHER_SOCKET = '/tmp/c4200-socket/docker.sock';
+
+/** The detail of F-0410's generic dialog (S034). */
+const SETUP_FAILED = 'An error occurred setting up the container.';
+
+/** Sets the helpers' settings for one row, and returns the user settings to restore after it. */
+async function helperSettings(
+  values: Record<string, unknown>,
+): Promise<string | undefined> {
+  const before = readUserSettings();
+  await userSettings(values);
+  return before;
 }
 
 describe('Explore a Volume in a Dev Container (card containers-155)', function () {
@@ -532,6 +562,78 @@ describe('Explore a Volume in a Dev Container (card containers-155)', function (
       60_000,
     );
     deepStrictEqual(await stateOf(container ?? ''), 'exited');
+  });
+
+  it('F-0705 AC-15 (c4200-working-image): with a working bootstrap image, its pull on and another socket path, the explore container runs from the configured image and mounts no Docker socket', async () => {
+    const name = runScopedName('c4200-working');
+    volumes.push(name);
+    await docker('volume', 'create', name);
+    const before = await helperSettings({
+      'dev.containers.bootstrapImage': WORKING_IMAGE,
+      'dev.containers.bootstrapImagePull': true,
+      'dev.containers.dockerSocketPath': OTHER_SOCKET,
+    });
+    await explored(name).finally(() => {
+      restoreUserSettings(before);
+    });
+    const [container] = await explorersOf(name);
+    const inspected = JSON.parse(
+      await docker('inspect', container ?? '', '--format', '{{json .}}'),
+    ) as {
+      Config: {Image: string};
+      Mounts: Array<{Source?: string; Destination: string}>;
+    };
+    deepStrictEqual(
+      {
+        image: inspected.Config.Image,
+        socket: inspected.Mounts.filter(mount =>
+          [mount.Source, mount.Destination].some(
+            place => place === '/var/run/docker.sock' || place === OTHER_SOCKET,
+          ),
+        ),
+      },
+      {image: WORKING_IMAGE, socket: []},
+    );
+  });
+
+  it('F-0705 AC-15 (c4200-absent-image): with a bootstrap image that cannot be found or pulled, exploring shows S034 and creates no explore container', async () => {
+    const name = runScopedName('c4200-absent');
+    volumes.push(name);
+    const known = openEmptyWindows();
+    const before = await helperSettings({
+      'dev.containers.bootstrapImage': ABSENT_IMAGE,
+    });
+    await exploreOpened(name);
+    const dialog = await waitForDialog(WINDOW, 300_000).finally(() => {
+      restoreUserSettings(before);
+    });
+    const shown = {
+      detail: dialog.details,
+      explorers: await explorersOf(name),
+      fromImage: await docker(
+        'ps',
+        '-a',
+        '-q',
+        '--filter',
+        `ancestor=${ABSENT_IMAGE}`,
+      ),
+    };
+    await answerDialog(WINDOW, 'Close Remote');
+    let left = '';
+    await waitFor(
+      'an empty local window',
+      () => {
+        left = openEmptyWindows().find(each => !known.includes(each)) ?? '';
+        return left !== '';
+      },
+      60_000,
+    );
+    await closeWindow(left);
+    deepStrictEqual(shown, {
+      detail: SETUP_FAILED,
+      explorers: [],
+      fromImage: '',
+    });
   });
 
   it('F-0705 AC-8b (c155-vscode): exploring the vscode volume itself mounts it at /volume and at /vscode', async () => {

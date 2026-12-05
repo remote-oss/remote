@@ -1514,6 +1514,19 @@ export async function rowMenuAction(
   }
 }
 
+/** The text in the Extensions view's search box of window `name`; none when the view is not drawn. */
+export async function extensionsSearchText(
+  name: string,
+): Promise<string | undefined> {
+  return evaluate<string | null>(
+    name,
+    `(() => {
+  const box = document.querySelector('.extensions-viewlet .suggest-input-container .monaco-editor .view-lines');
+  return box === null ? null : (box.textContent ?? '').replaceAll('\\u00a0', ' ');
+})()`,
+  ).then(text => text ?? undefined);
+}
+
 /** One section of the Extensions view: its title and the display names of its entries. */
 export interface ExtensionsSection {
   title: string;
@@ -4207,6 +4220,14 @@ export async function editorGroups(name: string): Promise<EditorTab[][]> {
   );
 }
 
+/** The full names the tabs of window `name` carry as their `aria-label` and as their tooltip, in the order shown. */
+export async function editorTabNames(name: string): Promise<string[][]> {
+  return evaluate<string[][]>(
+    name,
+    `[...document.querySelectorAll('.editor-group-container .tabs-container .tab')].map(tab => [tab.getAttribute('aria-label') ?? '', tab.getAttribute('title') ?? '', tab.querySelector('.monaco-icon-label')?.getAttribute('title') ?? ''])`,
+  );
+}
+
 /** The tab labels of each editor group of window `name`, the groups in the order shown. */
 export async function editorGroupLabels(name: string): Promise<string[][]> {
   return (await editorGroups(name)).map(group =>
@@ -5202,6 +5223,16 @@ export async function quickPickChrome(
         okShown: ok !== null && ok !== undefined && ok.getBoundingClientRect().width > 0,
       };
     })()`,
+  );
+}
+
+/** The labels of the footer buttons of the multi-select quick pick open in window `name`, in the order they are drawn. */
+export async function quickPickFooter(name: string): Promise<string[]> {
+  return evaluate<string[]>(
+    name,
+    `[...document.querySelectorAll('${QUICK_WIDGET} .quick-input-action .monaco-button')]
+      .filter(button => button.getBoundingClientRect().width > 0)
+      .map(button => button.textContent ?? '')`,
   );
 }
 

@@ -202,6 +202,8 @@ take_start_lock_or_finish() {
 }
 lock_release() {
   [ -n "${LOCK_HELD:-}" ] || return 0
+  [ -z "${FETCH_PID:-}" ] || kill "$FETCH_PID" 2>/dev/null
+  [ -z "${FETCH_RESPONSE:-}" ] || rm -f "$FETCH_RESPONSE"
   if [ "$(lock_method)" = flock ]; then
     exec 9>&-
   else
@@ -215,22 +217,49 @@ wget_is_busybox() {
 fetch_archive() {
   FETCH_ERROR=''
   FETCH_STATUS=0
+  FETCH_RESPONSE=$( (umask 077; mktemp "${TMPDIR:-/tmp}/remote-oss-fetch-response.XXXXXX") 2>/dev/null ) || FETCH_RESPONSE=$2.response
+  [ -f "$FETCH_RESPONSE" ] && [ ! -L "$FETCH_RESPONSE" ] || FETCH_RESPONSE=$2.response
   if have wget; then
     if wget_is_busybox; then
-      FETCH_ERROR=$(wget -q -T "$DOWNLOAD_SECONDS" -O "$2" "$1" </dev/null 2>&1) || FETCH_STATUS=$?
+      wget -q -S -T "$DOWNLOAD_SECONDS" -O "$2" "$1" </dev/null 2>"$FETCH_RESPONSE" 3>&- &
     elif [ "$USE_CONFIGURATION_FILES" = yes ]; then
-      FETCH_ERROR=$(wget -q -S -T "$DOWNLOAD_SECONDS" -O "$2" "$1" </dev/null 2>&1) || FETCH_STATUS=$?
+      wget -q -S -T "$DOWNLOAD_SECONDS" -O "$2" "$1" </dev/null 2>"$FETCH_RESPONSE" 3>&- &
     else
-      FETCH_ERROR=$(wget --no-config -q -S -T "$DOWNLOAD_SECONDS" -O "$2" "$1" </dev/null 2>&1) || FETCH_STATUS=$?
+      wget --no-config -q -S -T "$DOWNLOAD_SECONDS" -O "$2" "$1" </dev/null 2>"$FETCH_RESPONSE" 3>&- &
     fi
   elif have curl; then
     if [ "$USE_CONFIGURATION_FILES" = yes ]; then
-      FETCH_ERROR=$(curl -fsSL --max-time "$DOWNLOAD_SECONDS" -o "$2" "$1" </dev/null 2>&1) || FETCH_STATUS=$?
+      curl -fsSL --max-time "$DOWNLOAD_SECONDS" -D "$FETCH_RESPONSE" -o "$2" "$1" </dev/null 2>>"$FETCH_RESPONSE" 3>&- &
     else
-      FETCH_ERROR=$(curl -q -fsSL --max-time "$DOWNLOAD_SECONDS" -o "$2" "$1" </dev/null 2>&1) || FETCH_STATUS=$?
+      curl -q -fsSL --max-time "$DOWNLOAD_SECONDS" -D "$FETCH_RESPONSE" -o "$2" "$1" </dev/null 2>>"$FETCH_RESPONSE" 3>&- &
     fi
   else
+    rm -f "$FETCH_RESPONSE"
     return 127
+  fi
+  FETCH_PID=$!
+  if [ -n "${FETCH_PROGRESS:-}" ]; then
+    progress download 0
+    FETCH_LAST=0
+    while kill -0 "$FETCH_PID" 2>/dev/null; do
+      sleep 1
+      FETCH_TOTAL=$(grep -i 'content-length:' "$FETCH_RESPONSE" 2>/dev/null | tail -n 1 | tr -dc '0-9')
+      FETCH_BYTES=$(wc -c <"$2" 2>/dev/null | tr -d " ")
+      if [ -n "$FETCH_TOTAL" ] && [ "$FETCH_TOTAL" -gt 0 ]; then
+        FETCH_PERCENT=$(( ${FETCH_BYTES:-0} * 100 / FETCH_TOTAL ))
+        if [ "$FETCH_PERCENT" -lt 100 ] && [ $((FETCH_PERCENT - FETCH_LAST)) -ge 5 ]; then
+          progress download "$FETCH_PERCENT"
+          FETCH_LAST=$FETCH_PERCENT
+        fi
+      fi
+    done
+  fi
+  wait "$FETCH_PID" || FETCH_STATUS=$?
+  FETCH_PID=
+  FETCH_ERROR=$(cat "$FETCH_RESPONSE" 2>/dev/null)
+  rm -f "$FETCH_RESPONSE"
+  if [ "$FETCH_STATUS" = 0 ] && [ -n "${FETCH_PROGRESS:-}" ]; then
+    progress download 100
   fi
   [ "$FETCH_STATUS" = 0 ] && return 0
   LAST_RESPONSE=$(printf '%s\n' "$FETCH_ERROR" | grep -o 'HTTP/1\.[01] [0-9][0-9][0-9]' | tail -n 1)
@@ -345,7 +374,7 @@ archive_checked() {
 }
 seal_tree() {
   chown -R -h "$(id -u):$(id -g)" "$1" || return 1
-  find "$1" ! -type l -exec chmod go-w {} + || return 1
+  find "$1" ! -type l -exec chmod go-w,a+rX {} + || return 1
 }
 ensure_install_link() {
   if [ -L "$INSTALL_DIR" ]; then
@@ -371,6 +400,11 @@ ensure_install_link() {
   }
   fact server.installLink made
 }
+fill_tree_staging() {
+  unpack_into "$1" "$TREE_STAGING" || return 1
+  [ -x "$TREE_STAGING/$LAUNCHER" ] || return 1
+  [ "${TREE_SEALED:-}" != yes ] || seal_tree "$TREE_STAGING"
+}
 install_tree() {
   TREE_SUFFIX=$STAGING_SUFFIX
   TREE_TRIES=1
@@ -380,17 +414,18 @@ install_tree() {
     TREE_SUFFIX=$((TREE_SUFFIX + 1))
   done
   TREE_STAGING=${INSTALL_TREE}_$TREE_SUFFIX
-  unpack_into "$1" "$TREE_STAGING" || return 1
-  [ -x "$TREE_STAGING/$LAUNCHER" ] || return 1
-  [ "${TREE_SEALED:-}" != yes ] || seal_tree "$TREE_STAGING" || return 1
+  fill_tree_staging "$1" || {
+    rm -rf "$TREE_STAGING" "$TREE_STAGING.stage.$$"
+    return 1
+  }
   if [ -x "$INSTALL_TREE/$LAUNCHER" ]; then
     rm -rf "$TREE_STAGING"
     return 0
   fi
   mv "$TREE_STAGING" "$INSTALL_TREE" || {
-    [ -x "$INSTALL_TREE/$LAUNCHER" ] || return 1
     rm -rf "$TREE_STAGING"
-    return 0
+    [ -x "$INSTALL_TREE/$LAUNCHER" ]
+    return
   }
   rm -rf "${INSTALL_TREE:?}/${TREE_STAGING##*/}"
   [ -x "$INSTALL_TREE/$LAUNCHER" ]

@@ -26,6 +26,7 @@ import {
   type Launch,
 } from './acceptance-launches.ts';
 import {withBrowserStandIn} from './browser-stand-in.ts';
+import {type CommandRunner, runCommand} from './command-runner.ts';
 import {productFileOf} from './acceptance-cli-editor.ts';
 import {resolveBinary} from './repository.ts';
 import {windowNameOf} from '../tests/acceptance/window-agent/src/window-name.ts';
@@ -195,6 +196,7 @@ export function editorArguments(
   runFolder: string,
   proposedApi = true,
   launch?: Launch,
+  platform: string = process.platform,
 ): string[] {
   const ownExtensions =
     launch?.kind === 'plain' ? (launch.withExtensions ?? []) : [];
@@ -217,6 +219,15 @@ export function editorArguments(
     // VS Code reports crashes to its publisher when ~/.vscode/argv.json enables it, as its first run writes; the switch
     // wins over the file, which stays the user's own. VSCodium's build has no reporter and accepts the switch.
     '--disable-crash-reporter',
+    // On macOS a window another window covers counts as hidden, and a hidden page's timers run once in 20 s or more,
+    // which stalls the walk of a list in a window the test is not looking at.
+    ...(platform === 'darwin'
+      ? [
+          '--disable-renderer-backgrounding',
+          '--disable-backgrounding-occluded-windows',
+          '--disable-background-timer-throttling',
+        ]
+      : []),
   ];
 }
 
@@ -572,10 +583,93 @@ async function waitUntil(
   return true;
 }
 
-/** Starts a program detached, in a group of its own, so that stopping it stops the processes it started too. */
+/** What stopping a program's process tree takes on Windows, where signals do not reach a group. */
+export interface WindowsTree {
+  /** The ids of every process below `processId`, as they are now. */
+  descendants(processId: number): number[];
+  /** Asks `processId` to close its windows and quit, or with `force` ends it at once. */
+  end(processId: number, force: boolean): void;
+  /** Whether `processId` is still a process. */
+  alive(processId: number): boolean;
+}
+
+/** The ids and parents of the processes there are, read by PowerShell as `<id> <parent>` lines. */
+const PROCESS_LISTING =
+  'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId)" }';
+
+/**
+ * The tree over `command`, the runner of programs: `taskkill` and PowerShell's `Get-CimInstance`, which every Windows
+ * machine has. A `taskkill` that fails means the process is gone already.
+ */
+export function windowsTreeOver(
+  command: CommandRunner = runCommand,
+): WindowsTree {
+  return {
+    descendants: processId => {
+      const listing = command('powershell', [
+        '-NoProfile',
+        '-Command',
+        PROCESS_LISTING,
+      ]);
+      if (listing.status !== 0) {
+        throw new Error(
+          `the process listing failed (${String(listing.status)}): ${listing.stderr.trim()}`,
+        );
+      }
+      const parents = new Map<number, number[]>();
+      for (const line of listing.stdout.split(/\r?\n/)) {
+        const [child, parent] = line.trim().split(' ').map(Number);
+        if (
+          child !== undefined &&
+          parent !== undefined &&
+          !Number.isNaN(child)
+        ) {
+          parents.set(parent, [...(parents.get(parent) ?? []), child]);
+        }
+      }
+      const found: number[] = [];
+      const pending = [processId];
+      for (const current of pending) {
+        for (const child of parents.get(current) ?? []) {
+          if (child !== processId && !found.includes(child)) {
+            found.push(child);
+            pending.push(child);
+          }
+        }
+      }
+      return found;
+    },
+    end: (processId, force) => {
+      command('taskkill', [
+        '/PID',
+        String(processId),
+        ...(force ? ['/F'] : []),
+      ]);
+    },
+    alive: processId => {
+      try {
+        process.kill(processId, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  };
+}
+
+/** The tree of this machine. */
+const WINDOWS_TREE = windowsTreeOver();
+
+/**
+ * Starts a program detached, in a group of its own, so that stopping it stops the processes it started too. Where
+ * processes have no group (Windows), the tree below the program as it is when it is stopped stands for the group.
+ */
 export function startDetached(
   program: Program,
   timing: StopTiming = STOP_TIMING,
+  windows: WindowsTree | undefined = process.platform === 'win32'
+    ? WINDOWS_TREE
+    : undefined,
 ): Started {
   // The editor's state folder exists before it starts.
   const logsFolder = program.environment.HARNESS_EDITOR_LOGS;
@@ -602,12 +696,26 @@ export function startDetached(
       if (groupId === undefined) {
         return;
       }
+      const group: number = groupId;
+      // The tree is read while the program is there to be read from: its children outlive it, and nothing then says whose they were.
+      const tree = windows?.descendants(group) ?? [];
+      // The ones the program left standing are found again before they are ended: a number that is no longer a
+      // descendant by then belongs to another process, which the system gave it after its first owner ended.
+      let standing = tree;
+      function ended(): boolean {
+        return (
+          exited &&
+          (windows === undefined
+            ? !timing.groupAlive(group)
+            : !standing.some(each => windows.alive(each)))
+        );
+      }
       // The program first, alone: an editor whose GPU and zygote processes go down with it aborts instead of quitting,
       // and leaves its main socket behind. Its group follows it when it quits.
-      signal(groupId, 'SIGTERM', false);
-      const group: number = groupId;
-      function ended(): boolean {
-        return exited && !timing.groupAlive(group);
+      if (windows === undefined) {
+        signal(groupId, 'SIGTERM', false);
+      } else {
+        windows.end(groupId, false);
       }
       if (
         await waitUntil(
@@ -618,7 +726,15 @@ export function startDetached(
       ) {
         return;
       }
-      signal(groupId, 'SIGKILL', true);
+      if (windows === undefined) {
+        signal(groupId, 'SIGKILL', true);
+      } else {
+        const found = windows.descendants(group);
+        standing = tree.filter(each => found.includes(each));
+        for (const each of [groupId, ...standing]) {
+          windows.end(each, true);
+        }
+      }
       if (
         !(await waitUntil(
           ended,

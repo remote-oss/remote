@@ -597,6 +597,11 @@ describe('manifest (card remote-ssh-01 table)', () => {
           spec: 'F-2403',
         },
         {
+          id: 'remote.SSH.serverDownloadRedirectHosts',
+          kind: 'settings',
+          spec: 'F-2403',
+        },
+        {
           id: 'opensshremotes.standingDown',
           kind: 'contextKeys',
           spec: 'F-2001',

@@ -5,7 +5,15 @@
 
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
-import {waitFor} from '../windows/harness.ts';
+import {openMemoryWindow} from '../windows/folder-windows.ts';
+import {startInWindow, waitFor} from '../windows/harness.ts';
+import {
+  acceptQuickPick,
+  answerDialog,
+  dialogOf,
+  quickPickOf,
+  typeInQuickPick,
+} from '../windows/renderer.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -91,4 +99,45 @@ export async function removeClone(repository: string): Promise<void> {
   for (const volume of volumes) {
     await execFileAsync('docker', ['volume', 'rm', '-f', volume]);
   }
+}
+
+/** The text of the clone warning, which shows once in the profile. */
+export const CLONE_WARNING =
+  'Cloning a repository in a Dev Container may execute arbitrary code.';
+
+/**
+ * Runs the command in a new memory-folder window with `source` typed into its pick, giving the warning its Got It when
+ * it shows (the first time in the profile).
+ */
+export async function startClone(source: string): Promise<void> {
+  const local = await openMemoryWindow();
+  await startInWindow(local, 'remote-containers.openRepositoryInUniqueVolume');
+  await waitFor(
+    'the clone warning or the source pick',
+    async () =>
+      (await dialogOf(local)) !== undefined ||
+      (await quickPickOf(local)) !== undefined,
+    60_000,
+  );
+  if ((await dialogOf(local))?.message === CLONE_WARNING) {
+    await answerDialog(local, 'Got It');
+  }
+  await typeInQuickPick(local, source);
+  await acceptQuickPick(local);
+}
+
+/** The bootstrap containers, in any state, by the image they run. */
+export function bootstrapContainers(): Promise<string[]> {
+  return dockerLines(
+    'ps',
+    '-a',
+    '-q',
+    '--filter',
+    'ancestor=vsc-volume-bootstrap:latest',
+  );
+}
+
+/** The name of the one volume the clone of `repository` made. */
+export async function volumeOf(repository: string): Promise<string> {
+  return String((await clonedVolumes(repository))[0]?.split(' ')[0]);
 }
