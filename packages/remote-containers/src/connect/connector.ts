@@ -73,6 +73,7 @@ import {
   engineHostOf,
   originWindowOf,
 } from '../engine/engine-host-of.ts';
+import {wslEngineHost} from '../engine/wsl-engine-host.ts';
 import type {RegisteredDistro} from '../engine/wsl-distro-check.ts';
 import {type DistroPaths, distroPathsOf} from '../engine/distro-paths.ts';
 import {
@@ -246,6 +247,10 @@ export interface HeldConnection {
   remoteWorkspaceFolder: string;
   /** The engine the connection was made with, whatever `dev.containers.dockerPath` says now. */
   engine: EngineHost;
+  /** The `sh` of the host the engine runs on: the program the engine's `docker` is, started in its place. */
+  shell: EngineHost;
+  /** The user the connection works as. */
+  remoteUser: string;
   /** The local path of the configuration file the connection was made for. */
   configFile: string;
   /** Whether this connection created the container: a first build, a rebuild, or a build after it was removed. */
@@ -578,6 +583,8 @@ interface Tools {
   dockerPath: string;
   configFile: string;
   engine: EngineHost;
+  /** The `sh` of the host the engine runs on. */
+  shell: EngineHost;
   bridge: CliBridge;
   /** The paths the CLI is given in a distro, and the folder its label names; none on the local host. */
   distroPaths?: DistroPaths | undefined;
@@ -589,6 +596,7 @@ type ChosenHost =
   | {
       kind: 'distro';
       engine: EngineHost;
+      shell: EngineHost;
       cliFor(
         environment: Readonly<Record<string, string | undefined>>,
       ): CliBridge;
@@ -664,6 +672,7 @@ interface ChannelTarget {
     | 'remoteWorkspaceFolder'
     | 'containerId'
     | 'engine'
+    | 'shell'
     | 'configFile'
     | 'created'
     | 'serviceDockerfile'
@@ -684,6 +693,8 @@ interface Held {
   containerId: string;
   startedAt: string;
   engine: EngineHost;
+  shell: EngineHost;
+  remoteUser: string;
   /** Reads the state of the target the connection holds: a container's, or a pod's. */
   inspect: (cancellation: AbortSignal) => Promise<Inspected>;
   /** The local path of the configuration file the connection was made for. */
@@ -1411,6 +1422,7 @@ export function containerConnectorOf(
     return {
       kind: 'distro',
       engine: resolved.engine,
+      shell: wslEngineHost(wslHosts.runner, resolved.distro, 'sh'),
       cliFor: environment => wslHosts.cliFor(resolved.distro, environment),
       paths,
       environment: wslHosts.engineSettings(),
@@ -1447,6 +1459,7 @@ export function containerConnectorOf(
           dockerPath,
           configFile,
           engine,
+          shell: dependencies.engineFor('sh'),
           bridge: dependencies.cliFor(environment),
         }
       : {
@@ -1454,6 +1467,7 @@ export function containerConnectorOf(
           dockerPath,
           configFile,
           engine,
+          shell: host.shell,
           bridge: host.cliFor(host.environment),
           distroPaths: host.paths,
         };
@@ -1841,6 +1855,7 @@ export function containerConnectorOf(
         payload,
         prepared,
         engine,
+        shell: tools.shell,
         bridge,
         cliTarget: cliTargetOf(folder, tools),
         settings,
@@ -1860,6 +1875,8 @@ export function containerConnectorOf(
     payload: string;
     prepared: Extract<ContainerOutcome, {kind: 'ready'}>;
     engine: EngineHost;
+    /** The `sh` of the host the engine runs on. */
+    shell: EngineHost;
     /** The CLI and its target for the reads after `up`. */
     bridge: CliBridge;
     cliTarget: CliTarget;
@@ -2062,6 +2079,7 @@ export function containerConnectorOf(
           remoteWorkspaceFolder: prepared.remoteWorkspaceFolder,
           containerId: prepared.containerId,
           engine,
+          shell: context.shell,
           configFile: context.configFile,
           created: prepared.created,
           serviceDockerfile: prepared.serviceDockerfile,
@@ -2215,6 +2233,7 @@ export function containerConnectorOf(
     held = {
       payload: tail.payload,
       ...tail.target,
+      remoteUser: tail.remoteUser,
       startedAt:
         started === 'missing' || started === 'unreachable'
           ? ''
@@ -2383,6 +2402,7 @@ export function containerConnectorOf(
         payload,
         prepared,
         engine,
+        shell: dependencies.engineFor('sh'),
         bridge,
         cliTarget: {
           workspaceFolder: definition.folder,
@@ -2639,6 +2659,7 @@ export function containerConnectorOf(
         payload,
         prepared: resolution.outcome,
         engine,
+        shell: dependencies.engineFor('sh'),
         bridge: pass.bridge,
         cliTarget: pass.target,
         settings,
@@ -2831,6 +2852,7 @@ export function containerConnectorOf(
           remoteWorkspaceFolder: '',
           containerId: container.id,
           engine,
+          shell: dependencies.engineFor('sh'),
           configFile: step.configFile ?? '',
           created: false,
           serviceDockerfile: undefined,
@@ -2948,6 +2970,7 @@ export function containerConnectorOf(
           remoteWorkspaceFolder: '',
           containerId: identity,
           engine: pods.kubectl,
+          shell: pods.kubectl,
           configFile: '',
           created: false,
           serviceDockerfile: undefined,
@@ -3091,6 +3114,8 @@ export function containerConnectorOf(
             hostPath: held.hostPath,
             remoteWorkspaceFolder: held.remoteWorkspaceFolder,
             engine: held.engine,
+            shell: held.shell,
+            remoteUser: held.remoteUser,
             configFile: held.configFile,
             created: held.created,
             ...(held.serviceDockerfile === undefined
