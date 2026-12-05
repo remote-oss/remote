@@ -39,10 +39,10 @@ export function portAttributeSettings(merged: unknown): MachineSettings {
   ].filter(isRecord);
   // The CLI gives a merged configuration an empty `portsAttributes` when no layer has one, which is no attribute.
   const entries = named.flatMap(attributes => forwardedEntries(attributes));
-  return {
+  return JSON.parse(JSON.stringify({
     ...(entries.length === 0
       ? {}
       : {[PORTS_SETTING]: Object.fromEntries(entries)}),
     ...(others.length === 0 ? {} : {[OTHER_PORTS_SETTING]: others.at(-1)}),
-  };
+  }, (key, value) => (key === 'requireLocalPort' ? undefined : value)));
 }
