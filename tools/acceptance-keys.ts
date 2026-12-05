@@ -122,8 +122,7 @@ export function writeAskpass(
 ): string {
   if (platform === 'win32') {
     const batch = path.join(runFolder, 'askpass-passphrase.cmd');
-    // The batch's `type` reads the path as cmd spells it, so the contract form's `/` becomes native in the file.
-    writeFileSync(batch, `@type "${passphraseFile.split('/').join('\\')}"\r\n`);
+    writeFileSync(batch, `@type "${passphraseFile}"\r\n`);
     return batch;
   }
   const script = path.join(runFolder, 'askpass-passphrase');
@@ -206,7 +205,7 @@ export function makeRunKeys(
   command: CommandRunner,
   runFolder: string,
 ): RunKeys {
-  const passphraseFile = `${runFolder}/passphrase`;
+  const passphraseFile = path.join(runFolder, 'passphrase');
   writeFileSync(passphraseFile, newPassword(), {mode: 0o600});
   const passphraseAskpass = writeAskpass(runFolder, passphraseFile);
   const passphraseKey = path.join(runFolder, 'id_passphrase');

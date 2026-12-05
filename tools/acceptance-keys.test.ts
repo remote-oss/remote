@@ -453,17 +453,9 @@ describe('the run agent', function () {
 
   it('tooling-118: the askpass is a shell script elsewhere and a batch file on Windows, each printing the passphrase file', () => {
     const folder = mkdtempSync(path.join(tmpdir(), 'askpass-'));
-    const contractFolder = mkdtempSync(
-      path.join(tmpdir(), 'askpass-contract-'),
-    );
     try {
       const script = writeAskpass(folder, '/run/passphrase', 'linux');
       const batch = writeAskpass(folder, 'C:\\run\\passphrase', 'win32');
-      const batchFromContract = writeAskpass(
-        contractFolder,
-        'C:/run/passphrase',
-        'win32',
-      );
       deepStrictEqual(
         [
           path.basename(script),
@@ -471,7 +463,6 @@ describe('the run agent', function () {
           statSync(script).mode & 0o777,
           path.basename(batch),
           readFileSync(batch, 'utf8'),
-          readFileSync(batchFromContract, 'utf8'),
         ],
         [
           'askpass-passphrase',
@@ -479,12 +470,10 @@ describe('the run agent', function () {
           0o700,
           'askpass-passphrase.cmd',
           '@type "C:\\run\\passphrase"\r\n',
-          '@type "C:\\run\\passphrase"\r\n',
         ],
       );
     } finally {
       rmSync(folder, {recursive: true, force: true});
-      rmSync(contractFolder, {recursive: true, force: true});
     }
   });
 

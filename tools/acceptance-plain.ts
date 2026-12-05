@@ -40,8 +40,8 @@ const PROPOSED_API_EXTENSIONS: readonly string[] = [
 export function extensionsFolderOf(runFolder: string, launch?: Launch): string {
   return launch?.kind === 'plain' &&
     (launch.withExtensions !== undefined || launch.client !== undefined)
-    ? `${runFolder}/extensions-${launch.label}`
-    : `${runFolder}/extensions`;
+    ? path.join(runFolder, `extensions-${launch.label}`)
+    : path.join(runFolder, 'extensions');
 }
 
 /**
@@ -50,8 +50,8 @@ export function extensionsFolderOf(runFolder: string, launch?: Launch): string {
  */
 export function userDataFolderOf(runFolder: string, launch?: Launch): string {
   return launch?.kind === 'plain'
-    ? `${runFolder}/user-data-${launch.label}`
-    : `${runFolder}/user-data`;
+    ? path.join(runFolder, `user-data-${launch.label}`)
+    : path.join(runFolder, 'user-data');
 }
 
 /**
@@ -59,7 +59,7 @@ export function userDataFolderOf(runFolder: string, launch?: Launch): string {
  * the launch's own in the run's folder, so no two runs share one.
  */
 export function stateFolderOf(runFolder: string, label: string): string {
-  return `${runFolder}/${label}/state`;
+  return path.join(runFolder, label, 'state');
 }
 
 /**
@@ -78,7 +78,7 @@ export function editorLogsEnvironment(
   return {
     XDG_STATE_HOME: state,
     HARNESS_EDITOR_LOGS:
-      platform === 'linux' ? state : `${userDataFolder}/logs`,
+      platform === 'linux' ? state : path.join(userDataFolder, 'logs'),
   };
 }
 
@@ -202,7 +202,7 @@ export function editorArguments(
   return [
     `--user-data-dir=${userDataFolderOf(runFolder, launch)}`,
     // Core keeps trust decisions and the recent list in a folder of the user's home that every run would share.
-    `--shared-data-dir=${runFolder}/shared-data`,
+    `--shared-data-dir=${path.join(runFolder, 'shared-data')}`,
     `--extensions-dir=${extensionsFolderOf(runFolder, launch)}`,
     ...(proposedApi
       ? [...PROPOSED_API_EXTENSIONS, ...ownExtensions].map(
@@ -249,10 +249,10 @@ export function launchFiles(
   containersLogFile: string;
 } {
   return {
-    script: `${runFolder}/${label}-script.json`,
-    record: `${runFolder}/${label}-record.jsonl`,
-    logFile: `${runFolder}/${label}-log.txt`,
-    containersLogFile: `${runFolder}/${label}-containers-log.txt`,
+    script: path.join(runFolder, `${label}-script.json`),
+    record: path.join(runFolder, `${label}-record.jsonl`),
+    logFile: path.join(runFolder, `${label}-log.txt`),
+    containersLogFile: path.join(runFolder, `${label}-containers-log.txt`),
   };
 }
 
@@ -809,7 +809,12 @@ export async function runPlainLaunch(
     ...(needsDevContainerImage(launch)
       ? {REMOTE_OSS_ACCEPTANCE_CONTAINERS_LOG: files.containersLogFile}
       : {}),
-    REMOTE_OSS_ACCEPTANCE_WINDOWS: `${session.runFolder}/${launch.label}/agent/pids`,
+    REMOTE_OSS_ACCEPTANCE_WINDOWS: path.join(
+      session.runFolder,
+      launch.label,
+      'agent',
+      'pids',
+    ),
     REMOTE_OSS_ACCEPTANCE_SIGNALS: path.join(session.runFolder, 'signals'),
     HARNESS_EDITOR_EXECUTABLE: session.executable,
     ...(launch.kind === 'plain' &&

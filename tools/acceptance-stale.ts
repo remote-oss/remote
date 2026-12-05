@@ -68,10 +68,7 @@ export function staleProblem(
 
 /** `changed` with its file named relative to `root`. */
 function relativeTo(root: string, changed: Changed): Changed {
-  return {
-    ...changed,
-    file: path.relative(root, changed.file).split(path.sep).join('/'),
-  };
+  return {...changed, file: path.relative(root, changed.file)};
 }
 
 /** The refusal for `root`'s run with `vsixFiles`, the packaged extensions it would install, or nothing; paths are `root`'s. */

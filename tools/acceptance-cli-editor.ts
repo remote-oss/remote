@@ -150,7 +150,7 @@ export function productFileOf(
   executable: string,
   platform: NodeJS.Platform = process.platform,
 ): string {
-  return path.posix.join(
+  return path.join(
     path.dirname(executable),
     ...(platform === 'darwin' ? ['..', 'Resources'] : ['resources']),
     'app',
