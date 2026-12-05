@@ -374,6 +374,11 @@ const GENUINE_CONTAINERS_LAUNCH: PlainLaunch = {
   label: 'genuine-containers',
   suite: 'genuine-containers',
   withExtensions: ['remote-oss.remote-containers'],
+  environment: {
+    ...GENUINE_LAUNCH.environment,
+    // The pull request lookup of Clone GitHub Pull Request in Container Volume goes to the download host's stand-in.
+    REMOTE_OSS_GITHUB_API: '${HARNESS_DOWNLOADS_LOCAL}/github',
+  },
   settings: {
     ...GENUINE_LAUNCH.settings,
     // The folder dialog is the in-window one, which the renderer helpers can type into.

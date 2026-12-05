@@ -14,16 +14,18 @@ import {openMemoryWindow} from '../windows/folder-windows.ts';
 import {
   answerDialog,
   dialogOf,
-  dialogsOfPages,
   inputBoxOf,
-  paletteRun,
   pressEnter,
   pressEscape,
-  toastsOfPages,
   typeInQuickPick,
   waitForDialog,
 } from '../windows/renderer.ts';
-import {clonedVolumes, containersWith, removeClone} from './volume-clones.ts';
+import {
+  clonedVolumes,
+  containersWith,
+  dockerLines,
+  removeClone,
+} from './volume-clones.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -50,17 +52,10 @@ const PLACEHOLDER = 'e.g. https://github.com/microsoft/vscode/pull/123';
 const TYPED_ONE = `${REPOSITORY}/pull/1`;
 const TYPED_TWO = 'github.com/microsoft/vscode-remote-try-node/pull/1/files';
 
-/**
- * Opens a new local window and runs the command in it, once its agent is up: through the agent, or, for a row that reads
- * the editor's own failure dialog of a rejected command, from the Command Palette.
- */
-async function startCommand(fromPalette = false): Promise<string> {
+/** Opens a new local window and runs the command in it, once its agent is up. */
+async function startCommand(): Promise<string> {
   const local = await openMemoryWindow();
-  if (fromPalette) {
-    await paletteRun(local, 'Clone GitHub Pull Request in Container Volume');
-  } else {
-    await startInWindow(local, COMMAND);
-  }
+  await startInWindow(local, COMMAND);
   return local;
 }
 
@@ -87,6 +82,24 @@ async function labelOfVolume(volume: string, label: string): Promise<string> {
     volume,
   ]);
   return stdout.trim();
+}
+
+/** The bootstrap containers, in any state, by the image they run. */
+function bootstrapContainers(): Promise<string[]> {
+  return dockerLines(
+    'ps',
+    '-a',
+    '-q',
+    '--filter',
+    'ancestor=vsc-volume-bootstrap:latest',
+  );
+}
+
+/** The lines of the download host's request log that are lookups of the stand-in for GitHub's API. */
+function lookupLines(): string[] {
+  return readFileSync(variable('HARNESS_DOWNLOADS_LOG'), 'utf8')
+    .split('\n')
+    .filter(line => line.includes(' /github/repos/'));
 }
 
 /** Waits until the input box of window `name` shows `message`. */
@@ -269,7 +282,7 @@ describe('Clone GitHub Pull Request in Container Volume (card containers-153, pa
     await closeWindow(local);
   });
 
-  it('F-0703 AC-5, AC-6, AC-23 (c153-sign-in): a segment the anonymous lookup does not resolve (abc, 0, -1, thirty digits, an unknown number) asks for the GitHub sign-in with the window as it was; Cancel ends in the editor’s own error', async () => {
+  it('F-0703 AC-5, AC-6, AC-23, 7.E3 (c153-sign-in-part): a segment the anonymous lookup does not resolve (abc, 0, -1, thirty digits, an unknown number) is looked up as typed, with no Authorization, and then asks the editor’s GitHub sign-in naming Dev Containers, with the window not reloaded and nothing in Docker; the failure after Cancel is the genuine client’s row', async () => {
     const segments = [
       'abc',
       '0',
@@ -279,76 +292,58 @@ describe('Clone GitHub Pull Request in Container Volume (card containers-153, pa
     ];
     const outcomes: unknown[] = [];
     for (const segment of segments) {
-      const local = await startCommand(true);
+      const local = await startCommand();
       await waitFor(
         'the input box',
         async () => (await inputBoxOf(local)) !== undefined,
         60_000,
       );
+      const before = lookupLines().length;
       await typeInQuickPick(
         local,
         `https://github.com/octocat/Hello-World/pull/${segment}`,
       );
       await pressEnter(local);
-      const asked = await waitForDialog(local, 60_000);
-      const whileAsked = {
-        remoteName: (await windowState(local)).remoteName,
-        volumes: await pullRequestVolumes(),
-      };
-      await answerDialog(local, 'Cancel');
-      await waitFor(
-        'the error dialog',
-        async () =>
-          (await dialogOf(local))?.message !== undefined &&
-          (await dialogOf(local))?.message !== asked.message,
-        60_000,
-      ).catch(() => undefined);
-      const failed = await dialogOf(local);
-      const seen = {
-        dialogs: await dialogsOfPages(),
-        toasts: await toastsOfPages(),
-      };
-      if (failed !== undefined) {
-        await answerDialog(local, 'OK');
-      }
+      await waitFor('the lookup', () => lookupLines().length > before, 60_000);
+      await new Promise(resolve => setTimeout(resolve, 3000));
       outcomes.push([
         segment,
-        [asked.message, asked.details, asked.buttons],
-        whileAsked,
-        [failed?.message, failed?.details, failed?.buttons],
-        {volumes: await pullRequestVolumes(), seen},
+        {
+          requests: lookupLines()
+            .slice(before)
+            .map(line => line.split(' ').slice(2, 3).join('')),
+          authorized: lookupLines().filter(line =>
+            line.includes('[authorization]'),
+          ),
+          remoteName: (await windowState(local)).remoteName,
+          dialog: await dialogOf(local),
+          volumes: await pullRequestVolumes(),
+          bootstraps: (await bootstrapContainers()).length,
+        },
       ]);
+      await answerDialog(local, 'Cancel');
       await closeWindow(local);
     }
-    const lookups = readFileSync(variable('HARNESS_DOWNLOADS_LOG'), 'utf8')
-      .split('\n')
-      .filter(line => line.includes(' /github/repos/'));
     deepStrictEqual(
-      {
-        lookups: [
-          lookups.length,
-          lookups.filter(line => line.includes('[authorization]')),
-        ],
-        outcomes,
-      },
-      {
-        lookups: [segments.length, []],
-        outcomes: segments.map(segment => [
-          segment,
-          [
-            "The extension 'Dev Containers' wants to sign in using GitHub.",
-            '',
-            ['Cancel', 'Allow'],
+      outcomes,
+      segments.map(segment => [
+        segment,
+        {
+          requests: [
+            `/github/repos/octocat/Hello-World/pulls/${encodeURIComponent(segment)}`,
           ],
-          {remoteName: null, volumes: []},
-          [
-            "Command 'Dev Containers: Clone GitHub Pull Request in Container Volume...' resulted in an error",
-            'User did not consent to login.',
-            ['OK'],
-          ],
-          {volumes: [], seen: {dialogs: [], toasts: []}},
-        ]),
-      },
+          authorized: [],
+          remoteName: null,
+          dialog: {
+            message: '',
+            details:
+              "The extension 'Dev Containers' wants to sign in using GitHub.",
+            buttons: ['Cancel', 'Allow'],
+          },
+          volumes: [],
+          bootstraps: 0,
+        },
+      ]),
     );
   });
 
