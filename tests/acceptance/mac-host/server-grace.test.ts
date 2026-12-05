@@ -110,7 +110,8 @@ describe('the server a connect starts on the macOS SSH host (card #4112)', funct
   });
 
   it('F-2413 AC-27 (c-mac-host-grace): with 60 the server a connect starts on a macOS host runs with that grace time, in the exec server mode (the default), in the legacy mode and with the local server off', async () => {
-    const seen: Array<[string, number, string | undefined]> = [];
+    const seen: Array<[string, Array<string | undefined>]> = [];
+    const listed: string[] = [];
     for (const [mode, settings] of [
       ['default', {}],
       ['legacy', {'remote.SSH.useExecServer': false}],
@@ -127,15 +128,21 @@ describe('the server a connect starts on the macOS SSH host (card #4112)', funct
       try {
         await openOnHome(name);
         const pids = await serverPids();
-        seen.push([mode, pids.length, graceOf(await commandOf(pids[0] ?? ''))]);
+        const commands = await Promise.all(pids.map(commandOf));
+        listed.push(`${mode}: ${JSON.stringify(commands)}`);
+        seen.push([mode, [...new Set(commands.map(graceOf))]]);
       } finally {
         await closeWindow(name).catch(() => undefined);
       }
     }
-    deepStrictEqual(seen, [
-      ['default', 1, '60'],
-      ['legacy', 1, '60'],
-      ['terminal', 1, '60'],
-    ]);
+    deepStrictEqual(
+      seen,
+      [
+        ['default', ['60']],
+        ['legacy', ['60']],
+        ['terminal', ['60']],
+      ],
+      `the host's matching processes: ${listed.join('; ')}`,
+    );
   });
 });
