@@ -155,6 +155,24 @@ describeHostScriptRuns('the Wayland wiring of a session (F-1008)', () => {
     );
   });
 
+  it('F-1008 AC-24: a folder that holds the mount itself, such as /tmp, needs no link and gets none', async () => {
+    deepStrictEqual(
+      [
+        await waylandVariablesOf(
+          localChannel({identity: 'here', platform: 'linux'}),
+          `${folder}/vscode-wayland-ab.sock`,
+          {XDG_RUNTIME_DIR: folder},
+          NEVER,
+        ),
+        existsSync(path.join(folder, 'vscode-wayland-ab.sock')),
+      ],
+      [
+        {WAYLAND_DISPLAY: 'vscode-wayland-ab.sock', XDG_RUNTIME_DIR: folder},
+        false,
+      ],
+    );
+  });
+
   it('F-1008 AC-24: a folder that is not there leaves the session with no Wayland variables', async () => {
     deepStrictEqual(
       await wiredWith({XDG_RUNTIME_DIR: path.join(folder, 'missing')}),

@@ -70,7 +70,7 @@ const WIRE_SCRIPT = [
   '  mkdir -p "$folder" || exit 3',
   'fi',
   '[ -d "$folder" ] && [ -w "$folder" ] || exit 4',
-  'ln -sf "$WAYLAND_TARGET" "$folder/$WAYLAND_NAME" || exit 5',
+  '[ "$folder/$WAYLAND_NAME" = "$WAYLAND_TARGET" ] || ln -sf "$WAYLAND_TARGET" "$folder/$WAYLAND_NAME" || exit 5',
   'printf "%s\\n" "$folder"',
 ].join('\n');
 
