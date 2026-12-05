@@ -192,6 +192,9 @@ import {startRelayHost} from './relays/relay-host.ts';
 import {ownText} from './surfaces/own-strings.ts';
 import {modalArguments} from './surfaces/modal-arguments.ts';
 import {cloneText} from './volumes/clone-strings.ts';
+import {clonePullRequestInUniqueVolume} from './volumes/clone-pull-request.ts';
+import {githubApiOf} from './volumes/pull-request-lookup.ts';
+import {passesLiveShape} from './volumes/pull-request-url.ts';
 import {linkRequestOf} from './volumes/clone-link.ts';
 import type {ClonePromptSurface} from './volumes/git-prompts.ts';
 import {runHostProgram} from './volumes/host-program.ts';
@@ -266,7 +269,6 @@ import {cacheVolumeOf} from './lifecycle/cache-volume.ts';
 import {moveInstallIfLocal} from './extensions/install-if-local.ts';
 import {composeResolverOf} from './compose/resolver.ts';
 import {MOUNT_PERFORMANCE_PAGE} from './surfaces/recovery-presenter.ts';
-import {cloneableRemoteOf} from './open/git-remote.ts';
 
 import {containerLifecycleOf} from './lifecycle/container-lifecycle.ts';
 import {createAttemptLog, writeAttemptLog} from './connect/attempt-log.ts';
@@ -917,14 +919,17 @@ export async function activate(
   );
   const collate = new Intl.Collator(undefined, {sensitivity: 'accent'}).compare;
   /** What a window leaves for the one that follows its reload: files of the extension's own storage, taken once. */
-  const rebuildHandoffs = handoffKindOf({
-    storageFolder: context.globalStorageUri.fsPath,
-    name: 'rebuild-intent',
-    earlier: context.globalState,
-    earlierKey: REBUILD_INTENTS_KEY,
-    isValue: isIntentValue,
-    now: Date.now,
-  });
+  const rebuildHandoffs = {
+    ...handoffKindOf({
+      storageFolder: context.globalStorageUri.fsPath,
+      name: 'rebuild-intent',
+      earlier: context.globalState,
+      earlierKey: REBUILD_INTENTS_KEY,
+      isValue: isIntentValue,
+      now: Date.now,
+    }),
+    hostId: randomUUID(),
+  };
   const attachPickHandoffs = handoffKindOf({
     storageFolder: context.globalStorageUri.fsPath,
     name: 'attach-pick',
@@ -1197,23 +1202,6 @@ export async function activate(
         },
         global: context.globalState,
         workspace: context.workspaceState,
-        ...(process.platform === 'linux'
-          ? {}
-          : {
-              cloning: {
-                remoteOf: async folder =>
-                  cloneableRemoteOf(
-                    await readFile(`${folder}/.git/config`, 'utf8').catch(
-                      () => '',
-                    ),
-                  ),
-                start: remote =>
-                  vscode.commands.executeCommand(
-                    commands.openRepositoryInUniqueVolume.id,
-                    remote,
-                  ),
-              },
-            }),
         configurationKind: async (folder, external) => {
           if (
             external &&
@@ -1439,6 +1427,101 @@ export async function activate(
             );
           },
           logger: served.logger,
+        };
+      }
+      /**
+       * The input box of Clone GitHub Pull Request in Container Volume: S422 for its placeholder and S164 for its
+       * message, which S213 replaces while the text fails the live check, with Enter a no-op meanwhile; the text
+       * entered, or nothing when it was closed.
+       */
+      function askPullRequestUrl(): Promise<string | undefined> {
+        const inputBox = vscode.window.createInputBox();
+        inputBox.placeholder = cloneText('S422', translate);
+        inputBox.prompt = cloneText('S164', translate);
+        inputBox.onDidChangeValue(value => {
+          inputBox.validationMessage = passesLiveShape(value)
+            ? undefined
+            : {
+                message: cloneText('S213', translate),
+                severity: vscode.InputBoxValidationSeverity.Error,
+              };
+        });
+        return new Promise(resolve => {
+          inputBox.onDidAccept(() => {
+            if (passesLiveShape(inputBox.value)) {
+              resolve(inputBox.value);
+              inputBox.dispose();
+            }
+          });
+          inputBox.onDidHide(() => {
+            resolve(undefined);
+            inputBox.dispose();
+          });
+          inputBox.show();
+        });
+      }
+      /** Clone GitHub Pull Request in Container Volume's command, over the editor, GitHub's API and this machine. */
+      function pullRequestCommand(): CommandHandler {
+        let engine: PinnedEngine = {};
+        return {
+          execute: async () => {
+            engine = await windowPinnedEngine();
+            const ports = clonePortsOf(() => engine);
+            await clonePullRequestInUniqueVolume(
+              {
+                trust: ports.trust,
+                engineReady: () => ports.engineReady(),
+                askUrl: askPullRequestUrl,
+                invalidUrl: async text => {
+                  await vscode.window.showInformationMessage(
+                    ...modalArguments('', cloneText('S212', translate, [text])),
+                  );
+                },
+                headInaccessible: async () => {
+                  await vscode.window.showInformationMessage(
+                    ...modalArguments('', cloneText('S051', translate)),
+                  );
+                },
+                lookup: {
+                  apiBase: githubApiOf(process.env),
+                  timeoutSignal: milliseconds =>
+                    AbortSignal.timeout(milliseconds),
+                  get: async (url, token, cancellation) => {
+                    try {
+                      const response = await fetch(url, {
+                        headers: {
+                          accept: 'application/vnd.github+json',
+                          ...(token === undefined
+                            ? {}
+                            : {authorization: `Bearer ${token}`}),
+                        },
+                        signal: cancellation,
+                      });
+                      const body: unknown = await response
+                        .json()
+                        .catch((): unknown => undefined);
+                      return {status: response.status, body};
+                    } catch {
+                      return {status: 0, body: undefined};
+                    }
+                  },
+                  signIn: async () =>
+                    (
+                      await vscode.authentication.getSession(
+                        'github',
+                        ['repo'],
+                        {createIfNone: true},
+                      )
+                    ).accessToken,
+                },
+                currentRepository: () => ports.currentRepository(),
+                engine: () => ports.engine(),
+                reload: uri => ports.reload(uri),
+                logger: ports.logger,
+              },
+              new AbortController().signal,
+            );
+          },
         };
       }
       /** Explore a Volume in a Dev Container: the picker of the daemon's volumes, and the window of the one picked. */
@@ -2482,6 +2565,7 @@ export async function activate(
           },
         },
         openRepositoryInUniqueVolume: cloneCommand(),
+        openPullRequestInVolume: pullRequestCommand(),
         showReopenInContainerNotificationReset: {
           execute: () =>
             resetReopenNotification(context.globalState, Date.now()),
@@ -2845,10 +2929,18 @@ export async function activate(
           await writeFile(written, text, {flag: 'wx'});
           await rename(written, file);
         },
-        showShallow: repository => {
-          void vscode.window.showWarningMessage(
-            ownText('historyNotFetched', [repository], translate),
-          );
+        deepenStallMilliseconds: 120_000,
+        showShallow: () => {
+          const showLog = ownText('historyShowLog', [], translate);
+          void (async () => {
+            const chosen = await vscode.window.showWarningMessage(
+              ownText('historyNotFetched', [], translate),
+              showLog,
+            );
+            if (chosen === showLog) {
+              logChannel?.show(true);
+            }
+          })();
         },
       },
       lifecycleFor: (engine, bridge, presenter, backgroundStage) =>

@@ -4,6 +4,7 @@
  * loopback into it, and holds the connection until the window ends or connects again.
  */
 
+import {handCloneTo} from '../volumes/clone-owner.ts';
 import {join} from 'node:path';
 import type {
   ConnectInput,
@@ -345,6 +346,8 @@ export interface VolumeConnectDependencies {
   writeRecoveryFile(file: string, text: string): Promise<void>;
   /** Shows that only the latest commits of `repository` were cloned. */
   showShallow(repository: string): void;
+  /** How long the deepening of a clone may print nothing before it is given up. */
+  deepenStallMilliseconds: number;
   /**
    * Has the user add a configuration to the clone in `folder` of the bootstrap container `bootstrap`, through `engine`'s
    * program; when the user leaves, the window goes back to a local one.
@@ -2594,17 +2597,31 @@ export function containerConnectorOf(
           },
         },
       );
-      return lifecycle.prepare(
+      const outcome = await lifecycle.prepare(
         volumeRequestOf(request, settings, rebuild),
         logStep,
         logCliEvent,
         cancellation,
       );
+      if (
+        outcome.kind === 'ready' &&
+        outcome.created &&
+        target.recovery !== true
+      ) {
+        await handCloneTo(
+          {engine, options: {cancellation}, logger},
+          outcome.containerId,
+          outcome.remoteUser,
+          outcome.remoteWorkspaceFolder,
+        );
+      }
+      return outcome;
     }
     const stepPorts = {
       engine,
       options: {cancellation},
       logger,
+      deepenStallMilliseconds: volumes.deepenStallMilliseconds,
       settings: () => volumes.bootstrapSettings(),
       buildContext: () => volumes.buildContext(),
     };

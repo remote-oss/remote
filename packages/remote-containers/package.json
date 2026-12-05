@@ -258,6 +258,11 @@
         "category": "Dev Containers"
       },
       {
+        "command": "remote-containers.openPullRequestInVolume",
+        "title": "%commands.Openpullrequestinvolume.title%",
+        "category": "Dev Containers"
+      },
+      {
         "command": "remote-containers.openInformationAboutMountPerformance",
         "title": "%commands.openInformationAboutMountPerformance.title%",
         "category": "Dev Containers",
@@ -423,6 +428,10 @@
         },
         {
           "command": "remote-containers.openRepositoryInUniqueVolume",
+          "when": "!hideConnectCommands && remoteName =~ /^(dev-container|attached-container|exec|k8s-container|apple-container|wsl|ssh-remote|tunnel)?$/ && !remote-containers:standingDown"
+        },
+        {
+          "command": "remote-containers.openPullRequestInVolume",
           "when": "!hideConnectCommands && remoteName =~ /^(dev-container|attached-container|exec|k8s-container|apple-container|wsl|ssh-remote|tunnel)?$/ && !remote-containers:standingDown"
         },
         {
