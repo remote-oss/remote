@@ -294,10 +294,10 @@ describe('multi-root workspaces (card coverage-104)', function () {
     try {
       await startInWindow(window, 'remote-containers.reopenInContainer');
       await waitForQuickPick(window, 180_000);
-      const seen = [
-        (await quickPickFacts(window))?.title,
-        await rowsOf(window),
-      ];
+      const seen: [
+        string | undefined,
+        Array<[string, string, string, boolean]>,
+      ] = [(await quickPickFacts(window))?.title, await rowsOf(window)];
       await closeScreen(window);
       facts = [
         ...seen,
@@ -374,7 +374,7 @@ describe('multi-root workspaces (card coverage-104)', function () {
         WORKSPACE_NOTICE_START,
         "Don't Show Again...",
       );
-      const followUp = [
+      const followUp: [boolean, string[]] = [
         await shownAfterAnswer(window, WORKSPACE_FOLLOW_UP),
         await notificationButtons(window, WORKSPACE_FOLLOW_UP),
       ];
