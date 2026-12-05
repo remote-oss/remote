@@ -99,6 +99,40 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  diag-probe:
+    name: colima diagnostics probe (macos-15-intel)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-15-intel
+    timeout-minutes: 40
+    steps:
+      - name: Docker for linux/x86_64 through colima, as platform.yml's macOS job starts it
+        timeout-minutes: 25
+        run: |
+          brew install colima docker docker-buildx docker-compose >/dev/null
+          mkdir -p ~/.docker && printf '{"cliPluginsExtraDirs": ["%s/lib/docker/cli-plugins"]}\n' "$(brew --prefix)" > ~/.docker/config.json
+          mkdir -p /tmp/colima
+          colima start --cpu 3 --memory 8 --mount "$HOME:w" --mount /tmp/colima:w
+          sudo ln -sf "$HOME/.colima/default/docker.sock" /var/run/docker.sock
+          docker context use default
+          docker version --format '{{.Server.Os}}/{{.Server.Arch}} {{.Server.Version}}'
+      - name: One container ended by the kernel for its memory
+        timeout-minutes: 5
+        run: |
+          set +e
+          docker run --rm --memory 64m --memory-swap 64m mirror.gcr.io/library/alpine:3.22 sh -c 'x=y; while :; do x="$x$x"; done'
+          echo "the container's exit status: $?"
+          exit 0
+      - name: The colima VM after a failed launch, the step of ci/4321-colima-diagnostics word for word
+        timeout-minutes: 3
+        run: |
+          echo "the VM kernel's out-of-memory lines:"
+          colima ssh -- sudo dmesg -T | grep -i -E 'out of memory|oom-kill|killed process' | tail -n 40 || true
+          echo "the VM's memory:"
+          colima ssh -- free -m || true
+          echo "the VM's disks:"
+          colima ssh -- df -h -x tmpfs -x devtmpfs -x overlay -x virtiofs || true
+          echo "the engine's disk use:"
+          docker system df || true
   # The jobs on GitHub's runners pin ubuntu-24.04. On 2026-10-25 ubuntu-latest moved to ubuntu-26.04, whose coreutils
   # are uutils, and a unit row that read GNU mkdir's wording turned every pull request red at once. image-canary.yml
   # runs the same checks and unit tests on ubuntu-latest once a day, so the next image move shows there first (#1379).
