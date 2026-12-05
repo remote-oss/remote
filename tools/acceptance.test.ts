@@ -72,6 +72,7 @@ import {
   vscodiumConfigurations,
   vscodiumCliOf,
   vscodiumExecutableOf,
+  waitForHost,
   withRetries,
   markDownloadRequests,
   writeUserSettings,
@@ -2703,6 +2704,90 @@ describe('acceptance', () => {
         runAcceptance(workspace.root, harness),
       );
       deepStrictEqual([status, lines], [1, ['acceptance: no space']]);
+    });
+  });
+
+  describe('waitForHost', () => {
+    /** A harness for the rows of `waitForHost`: its command and sleep from the row, every other dependency throws. */
+    function onlyHostSteps(
+      command: CommandRunner,
+      sleep: Sleeper,
+    ): HarnessDependencies {
+      function unreachable(): never {
+        throw new Error('waitForHost reached a dependency it does not use');
+      }
+      return {
+        command,
+        sleep,
+        bundleSuite: unreachable,
+        editorCli: unreachable,
+        vscodiumExecutable: unreachable,
+        cliEditor: unreachable,
+        vscodeExecutable: unreachable,
+        runTests: unreachable,
+        windowAgentVsix: unreachable,
+        languagePackVsix: unreachable,
+        runPlain: unreachable,
+        startDownloads: unreachable,
+        startAgent: unreachable,
+        startRegistry: unreachable,
+        startCluster: unreachable,
+        prepareWslDistros: unreachable,
+        pinnedSshClient: unreachable,
+        windowsHostBlock: unreachable,
+        prepareTemplates: unreachable,
+      };
+    }
+
+    it('#4062: every ssh attempt is given the timeout that ends a wait for the host', async () => {
+      const timeouts: Array<number | undefined> = [];
+      const harness = onlyHostSteps(
+        (program, programArguments, timeoutMilliseconds) => {
+          timeouts.push(timeoutMilliseconds);
+          return {status: 0, stdout: '', stderr: ''};
+        },
+        () => Promise.resolve(),
+      );
+      await waitForHost(harness, '/run/ssh_config');
+      deepStrictEqual(timeouts, [12_000]);
+    });
+
+    it('#4062: an attempt that timed out counts as failed and is retried, half a second apart', async () => {
+      const waits: number[] = [];
+      let attempts = 0;
+      const harness = onlyHostSteps(
+        () => {
+          attempts += 1;
+          return attempts < 3
+            ? {status: 1, stdout: '', stderr: 'spawnSync ssh ETIMEDOUT'}
+            : {status: 0, stdout: '', stderr: ''};
+        },
+        milliseconds => {
+          waits.push(milliseconds);
+          return Promise.resolve();
+        },
+      );
+      await waitForHost(harness, '/run/ssh_config');
+      deepStrictEqual([attempts, waits], [3, [500, 500]]);
+    });
+
+    it('#4062: a host that never answers fails after the last attempt, naming the timeout', async () => {
+      let attempts = 0;
+      const harness = onlyHostSteps(
+        () => {
+          attempts += 1;
+          return {status: 1, stdout: '', stderr: 'spawnSync ssh ETIMEDOUT'};
+        },
+        () => Promise.resolve(),
+      );
+      const failure = await waitForHost(harness, '/run/ssh_config').catch(
+        (error: unknown) =>
+          error instanceof Error ? error.message : String(error),
+      );
+      deepStrictEqual(
+        [attempts, failure],
+        [40, 'the host did not accept SSH: spawnSync ssh ETIMEDOUT'],
+      );
     });
   });
 
