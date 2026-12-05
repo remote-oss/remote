@@ -408,7 +408,7 @@ describe('public-surface', () => {
     it('reads every README and CHANGELOG of the repository’s extensions', () => {
       const expected = EXTENSION_FOLDERS.flatMap(folder =>
         ['CHANGELOG.md', 'README.md']
-          .map(name => path.join('packages', folder, name))
+          .map(name => `packages/${folder}/${name}`)
           .filter(file => existsSync(path.join(REPOSITORY_ROOT, file))),
       );
       deepStrictEqual(

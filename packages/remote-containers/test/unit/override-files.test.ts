@@ -3,6 +3,7 @@ import {existsSync, mkdtempSync, readFileSync, rmSync, statSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {overrideStoreOf} from '../../src/cli/override-files.ts';
+import {whereModesAreKept} from '../../../../tools/platform-scope.ts';
 
 describe('the override file store (card containers-04)', () => {
   let folder = '';
@@ -19,12 +20,19 @@ describe('the override file store (card containers-04)', () => {
     const file = await overrideStoreOf(folder).write('{"a": 1}');
     deepStrictEqual(
       [
-        (statSync(path.dirname(file)).mode & 0o777).toString(8),
-        (statSync(file).mode & 0o777).toString(8),
+        whereModesAreKept(
+          (statSync(path.dirname(file)).mode & 0o777).toString(8),
+        ),
+        whereModesAreKept((statSync(file).mode & 0o777).toString(8)),
         readFileSync(file, 'utf8'),
         path.dirname(file),
       ],
-      ['700', '600', '{"a": 1}', path.join(folder, 'cli-overrides')],
+      [
+        whereModesAreKept('700'),
+        whereModesAreKept('600'),
+        '{"a": 1}',
+        path.join(folder, 'cli-overrides'),
+      ],
     );
   });
 
