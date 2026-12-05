@@ -398,6 +398,15 @@ archive's file was run from the server folder under its commit-keyed name: the s
 the case's outcome is `any`. Where a run also
 names the `cli-path` launch, whose pins give real CLI archives for the host's downloader, the copy's template names the host's own base (`downloads`) and the host serves those archives for the platforms they cover.
 
+The `cli-licence` launch starts a licence copy of the editor in a folder of its own (`<run>/licence-editor`): the CLI-source
+copy that also lists licence lines of the run's own (`serverLicense`, a placeholder that says it is no publisher's) and names
+their terms on the download host (`serverLicenseUrl`, the run's `/licence/terms` page), with the client's loopback as its base
+and no CLI archive ever asked for. Its script is empty, so the licence dialog is the real one, drawn in the window, and its row
+answers it with Accept and Continue as a user does; a server the setting sends to the download host is then one whose terms
+the user must accept first (rule 11 (ii)). The launch marker `fixtureLicence` is what lets that suite accept the licence
+outside the genuine group (the gate of D-104), and no launch may carry it beside `publisherDownloads`, the VS Code client or a
+genuine launch. The `cli-path` copy has no licence lines and its suite never accepts one.
+
 A case that keeps what an earlier connect left (`keepServer`, `keepFiles`) names a primer in `needs`: the case listed right
 before it with `primer: true`, whose connect makes that state. The primer's launch is `named only` and a part of the
 case's launch, so a selection that names the case runs the primer right before it, and none runs the primer alone; the
