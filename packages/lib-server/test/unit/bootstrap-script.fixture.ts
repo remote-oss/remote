@@ -81,7 +81,7 @@ export function lockInTemporaryFolder(
 ): string {
   parameters.lock.inTemporaryFolder = true;
   parameters.lock.filePrefix = `boot-lock.${path.basename(path.dirname(host.home))}`;
-  return `/tmp/${parameters.lock.filePrefix}.abc1230000000000000000000000000000000000`;
+  return `/tmp/${parameters.lock.filePrefix}-${String(process.getuid?.())}/${parameters.lock.filePrefix}.abc1230000000000000000000000000000000000`;
 }
 
 /** Another window's link lock on the baseline install: both names exist. Returns the lock file's path. */

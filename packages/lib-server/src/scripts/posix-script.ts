@@ -739,7 +739,7 @@ export function lockPathScript(parameters: ScriptParameters): string {
     ...POSIX_FUNCTIONS.common,
     ...POSIX_FUNCTIONS.lock,
     'LOCK_CANDIDATE=$(lock_path "$COMMIT")',
-    'mkdir -p "${LOCK_CANDIDATE%/*}" 2>/dev/null || true',
+    'if [ "$LOCK_IN_TEMPORARY" = yes ]; then lock_folder_ready || true; else mkdir -p "${LOCK_CANDIDATE%/*}" 2>/dev/null || true; fi',
     `printf '${LOCK_METHOD_LINE}%s\\n' "$(lock_method)"`,
     `printf '${LOCK_PATH_LINE}%s\\n' "$LOCK_CANDIDATE"`,
     '',

@@ -1,6 +1,18 @@
 import {deepStrictEqual} from 'node:assert';
-import {type ChildProcess, spawn} from 'node:child_process';
-import {mkdtempSync, rmSync, statSync, writeFileSync} from 'node:fs';
+import {type ChildProcess, spawn, spawnSync} from 'node:child_process';
+import {
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import {
+  PLANTED_KINDS,
+  plantAt,
+  plantedStays,
+} from 'lib-host/testing/planted-paths';
 import {connect, type Socket} from 'node:net';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
@@ -29,7 +41,7 @@ async function until(check: () => boolean): Promise<void> {
 
 describe('the relay host in the container (card containers-179)', function () {
   this.timeout(20_000);
-  describeHostScriptRuns('run as the container runs it', () => {
+  describeHostScriptRuns('outcome as the container runs it', () => {
     let folder = '';
     let host: ChildProcess;
     const frames: Frame[] = [];
@@ -84,6 +96,36 @@ describe('the relay host in the container (card containers-179)', function () {
           frames: ['ready 0', 'open 1 ssh-agent', 'data 1 question', 'close 1'],
           received: ['answer'],
         },
+      );
+    });
+
+    for (const kind of PLANTED_KINDS) {
+      it(`#4140 (b9f3c08): ${kind} at a socket path is never taken over: the program ends with an error and leaves it as it is`, () => {
+        const planted = path.join(folder, 'planted.sock');
+        plantAt(kind, planted);
+        const outcome = spawnSync(
+          process.execPath,
+          [path.join(folder, 'relay-host.js'), `gpg=${planted}`],
+          {timeout: 5000, input: ''},
+        );
+        deepStrictEqual(
+          [outcome.status !== 0, plantedStays(kind, planted)],
+          [true, true],
+        );
+      });
+    }
+
+    it('#4140 (b9f3c08): a folder at a socket path is never taken over: the program ends with an error and leaves it as it is', () => {
+      const planted = path.join(folder, 'planted.sock');
+      mkdirSync(planted);
+      const outcome = spawnSync(
+        process.execPath,
+        [path.join(folder, 'relay-host.js'), `gpg=${planted}`],
+        {timeout: 5000, input: ''},
+      );
+      deepStrictEqual(
+        [outcome.status !== 0, lstatSync(planted).isDirectory()],
+        [true, true],
       );
     });
 

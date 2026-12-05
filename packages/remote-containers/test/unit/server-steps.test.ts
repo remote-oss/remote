@@ -262,6 +262,8 @@ function dependenciesOf(
     downloadFolder: options.downloadFolder,
     redirectHosts: options.redirectHosts,
     temporaryFolder: '/tmp',
+    defaultCacheFolder: () => '/tmp/vscode-remote-containers',
+    archiveHashes: {read: () => '00', record: () => Promise.resolve()},
     store: options.store ?? {
       isAccepted: () => false,
       accept: () => Promise.resolve(),
@@ -277,6 +279,7 @@ function dependenciesOf(
     files,
     clock: options.clock ?? new FakeClock(),
     newTemporaryToken: () => 'token',
+    ownFile: () => Promise.resolve(true),
     queryGallery: () => Promise.resolve(options.galleryAnswer),
     readText: file =>
       Promise.resolve(file.endsWith('.sha256') ? options.checksum : undefined),

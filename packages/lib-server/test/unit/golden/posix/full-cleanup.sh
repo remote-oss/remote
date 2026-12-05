@@ -80,10 +80,17 @@ lock_method() {
 }
 lock_path() {
   if [ "$LOCK_IN_TEMPORARY" = yes ]; then
-    echo "/tmp/$LOCK_PREFIX.$1"
+    echo "/tmp/$LOCK_PREFIX-$(id -u)/$LOCK_PREFIX.$1"
   else
     echo "$DATA_DIR/bin/$1/$LOCK_PREFIX.$1"
   fi
+}
+lock_folder_ready() {
+  LOCK_FOLDER=${LOCK_CANDIDATE%/*}
+  mkdir -m 700 "$LOCK_FOLDER" 2>/dev/null
+  [ -n "$(find "$LOCK_FOLDER" -maxdepth 0 -type d -user "$(id -u)" -perm 700 2>/dev/null)" ] && return 0
+  LOCK_ERROR='not a folder of the user alone'
+  return 2
 }
 lock_link() {
   if LOCK_ERROR=$(ln "$LOCK_CANDIDATE" "$LOCK_CANDIDATE.target" 2>&1); then
@@ -115,6 +122,7 @@ lock_take() {
   LOCK_CANDIDATE=$(lock_path "$1")
   LOCK_ERROR=''
   if [ "$LOCK_IN_TEMPORARY" = yes ]; then
+    lock_folder_ready || return 2
     if [ -L "$LOCK_CANDIDATE" ] || { [ -e "$LOCK_CANDIDATE" ] && [ ! -f "$LOCK_CANDIDATE" ]; }; then
       LOCK_ERROR='not a regular file'
       return 2

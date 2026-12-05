@@ -13,6 +13,7 @@ import type {ForwardingPlans} from '../../src/environment/forwarding.ts';
 import {forwardingEnvironment} from '../../src/environment/forwarding.ts';
 import {
   type ForwardingDependencies,
+  LINK_COMMAND,
   LINK_TERMINAL_NAME,
   linkAgent,
   planForwarding,
@@ -503,7 +504,7 @@ describe('the agent link of a connect', () => {
         command: [
           '/bin/sh',
           '-c',
-          'ln -sfn -- "$1" "$2" 2>/dev/null; exit 0',
+          LINK_COMMAND,
           'sh',
           AGENT_SOCKET,
           '/tmp/vscode-ssh-auth-sock-42',

@@ -2,7 +2,7 @@
   "rows": {
     "packages/lib-host/test/unit/channel-rules.test.ts": 6,
     "packages/lib-server/test/unit/bootstrap-script-identity.test.ts": 5,
-    "packages/lib-server/test/unit/bootstrap-script-lock.test.ts": 57,
+    "packages/lib-server/test/unit/bootstrap-script-lock.test.ts": 61,
     "packages/lib-server/test/unit/bootstrap-script-maintenance.test.ts": 24,
     "packages/lib-server/test/unit/bootstrap-script-probe-install.test.ts": 86,
     "packages/lib-server/test/unit/bootstrap-script-start.test.ts": 63,
@@ -15,8 +15,9 @@
     "packages/lib-server/test/unit/runtime.test.ts": 10,
     "packages/lib-ssh/test/unit/shared-channel-contract.test.ts": 1,
     "packages/remote-containers/test/unit/exec-server-cli-host.test.ts": 1,
-    "packages/remote-containers/test/unit/relay-host-script.test.ts": 2,
+    "packages/remote-containers/test/unit/relay-host-script.test.ts": 4,
     "packages/remote-containers/test/unit/volume-folders.test.ts": 20,
+    "packages/remote-ssh/test/unit/link-command.test.ts": 7,
     "packages/remote-ssh/test/unit/listen-script.test.ts": 5
   },
   "posixClientPaths": {}
