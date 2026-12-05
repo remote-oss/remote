@@ -4,8 +4,11 @@
  */
 
 import {execFile} from 'node:child_process';
+import {mkdirSync, writeFileSync} from 'node:fs';
+import path from 'node:path';
 import {promisify} from 'node:util';
 import {dockerWrapper} from './dev-containers-view.ts';
+import {setUserSetting} from './folder-windows.ts';
 import {
   runLabelArguments,
   startInWindow,
@@ -19,6 +22,7 @@ import {
 import {
   answerDialog,
   chooseQuickPickRow,
+  pressEscape,
   quickPickRows,
   rememberPage,
   waitForDialog,
@@ -190,4 +194,50 @@ export async function closedWindowsBut(
     },
     300_000,
   );
+}
+
+/** The folder of the image files in the extension's global storage. */
+function imageFolder(): string {
+  return path.join(
+    variable('HARNESS_USER_DATA'),
+    'User',
+    'globalStorage',
+    'remote-oss.remote-containers',
+    'imageConfigs',
+  );
+}
+
+/**
+ * Starts the container `name` of the group `group` with `label` as its image metadata label, writes `file` as the attach
+ * file of its image, attaches to it, and gives the window, the container's id and the image file.
+ */
+export async function attachedWithFile(
+  name: string,
+  group: string,
+  label: readonly unknown[],
+  file: Readonly<Record<string, unknown>>,
+): Promise<{window: string; containerId: string; imageFile: string}> {
+  const before = windowNames();
+  const containerId = await started(
+    name,
+    group,
+    variable('HARNESS_DEVCONTAINER_IMAGE'),
+    [`devcontainer.metadata=${JSON.stringify(label)}`],
+  );
+  await setUserSetting('dev.containers.dockerPath', listingOnly(name, group));
+  const image = await docker('inspect', '--format', '{{.Config.Image}}', name);
+  const imageFile = path.join(
+    imageFolder(),
+    `${image.replaceAll(':', '%3a').replaceAll('/', '%2f')}.json`,
+  );
+  mkdirSync(imageFolder(), {recursive: true});
+  writeFileSync(imageFile, JSON.stringify(file));
+  const window = await attachedWindow(name, before);
+  return {window, containerId, imageFile};
+}
+
+/** What every row that attaches does after itself in the local window: closes what is open and gives the Docker setting back. */
+export async function leftAttachRow(): Promise<void> {
+  await pressEscape('local').catch(() => undefined);
+  await setUserSetting('dev.containers.dockerPath', undefined);
 }

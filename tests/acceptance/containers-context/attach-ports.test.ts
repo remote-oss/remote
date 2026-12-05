@@ -1,25 +1,16 @@
 import {deepStrictEqual} from 'node:assert';
-import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
+import {readFileSync} from 'node:fs';
 import {createServer} from 'node:net';
-import path from 'node:path';
 import {
-  attachedWindow,
+  attachedWithFile,
   closedWindowsBut,
   docker,
-  listingOnly,
+  leftAttachRow,
   removeGroup,
-  started,
 } from '../windows/attach-support.ts';
-import {setUserSetting} from '../windows/folder-windows.ts';
-import {
-  openWindowNames,
-  variable,
-  waitFor,
-  windowNames,
-} from '../windows/harness.ts';
+import {openWindowNames, waitFor} from '../windows/harness.ts';
 import {
   notificationCentre,
-  pressEscape,
   rememberPage,
   statusItem,
 } from '../windows/renderer.ts';
@@ -36,17 +27,6 @@ const NAME = 'c3829-ports';
 /** The remote user's machine settings file in the container, as the server of the profile keeps it. */
 const MACHINE_SETTINGS =
   '/root/.vscodium-server-insiders/data/Machine/settings.json';
-
-/** The folder of the image files in the extension's global storage. */
-function imageFolder(): string {
-  return path.join(
-    variable('HARNESS_USER_DATA'),
-    'User',
-    'globalStorage',
-    'remote-oss.remote-containers',
-    'imageConfigs',
-  );
-}
 
 /** The node inspect port: core's notice heuristic skips it, though it is below 10000. */
 const NODE_INSPECT_PORT = 9229;
@@ -121,45 +101,7 @@ describe('The port attributes of an attach file (card #3829, F-0602)', function 
 
   before(() => rememberPage('local'));
 
-  afterEach(async () => {
-    await pressEscape('local').catch(() => undefined);
-    await setUserSetting('dev.containers.dockerPath', undefined);
-  });
-
-  /**
-   * Starts the container `NAME` with `label` as its image metadata label, writes `file` as the attach file of its
-   * image, attaches to it, and gives the window, the container's id and the image file.
-   */
-  async function attachedWith(
-    label: readonly unknown[],
-    file: Readonly<Record<string, unknown>>,
-  ): Promise<{window: string; containerId: string; imageFile: string}> {
-    const before = windowNames();
-    const containerId = await started(
-      NAME,
-      'ports',
-      variable('HARNESS_DEVCONTAINER_IMAGE'),
-      [`devcontainer.metadata=${JSON.stringify(label)}`],
-    );
-    await setUserSetting(
-      'dev.containers.dockerPath',
-      listingOnly(NAME, 'ports'),
-    );
-    const image = await docker(
-      'inspect',
-      '--format',
-      '{{.Config.Image}}',
-      NAME,
-    );
-    const imageFile = path.join(
-      imageFolder(),
-      `${image.replaceAll(':', '%3a').replaceAll('/', '%2f')}.json`,
-    );
-    mkdirSync(imageFolder(), {recursive: true});
-    writeFileSync(imageFile, JSON.stringify(file));
-    const window = await attachedWindow(NAME, before);
-    return {window, containerId, imageFile};
-  }
+  afterEach(leftAttachRow);
 
   /** The `remote.portsAttributes` the container's machine settings hold once they do. */
   async function portsAttributes(): Promise<unknown> {
@@ -188,7 +130,9 @@ describe('The port attributes of an attach file (card #3829, F-0602)', function 
     const kept = await lowPort([port]);
     const open = openWindowNames();
     try {
-      const {window, containerId} = await attachedWith(
+      const {window, containerId} = await attachedWithFile(
+        NAME,
+        'ports',
         [
           {
             portsAttributes: {
@@ -242,12 +186,17 @@ describe('The port attributes of an attach file (card #3829, F-0602)', function 
     const other = await lowPort([silent, ignored]);
     const open = openWindowNames();
     try {
-      const {window, containerId, imageFile} = await attachedWith([], {
-        portsAttributes: {
-          [String(silent)]: {onAutoForward: 'silent'},
-          [String(ignored)]: {onAutoForward: 'ignore'},
+      const {window, containerId, imageFile} = await attachedWithFile(
+        NAME,
+        'ports',
+        [],
+        {
+          portsAttributes: {
+            [String(silent)]: {onAutoForward: 'silent'},
+            [String(ignored)]: {onAutoForward: 'ignore'},
+          },
         },
-      });
+      );
       for (const port of [silent, ignored, other]) {
         await ensureListening(containerId, port, () =>
           listenInTerminal(window, containerId, port),
