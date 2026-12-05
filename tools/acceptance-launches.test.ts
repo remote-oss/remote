@@ -491,7 +491,11 @@ describe('the launches of the VSCodium run', () => {
     deepStrictEqual(
       launches.find(launch => launch.label === 'ssh-containers-engine')
         ?.environment,
-      {PATH: '<run>/ssh-only-bin', VSCODE_CLI: '1'},
+      {
+        PATH: '<run>/ssh-only-bin',
+        HARNESS_RUN_PATH: '<path>',
+        VSCODE_CLI: '1',
+      },
     );
   });
 

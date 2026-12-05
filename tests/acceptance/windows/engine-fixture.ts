@@ -279,7 +279,7 @@ export async function secondEngine(
 export const SSH_DEAD = 'ssh://engine@127.0.0.1:9';
 
 /** The image of the SSH Docker host, built from `tests/acceptance/ssh-engine` on the pinned second engine image. */
-const SSH_ENGINE_IMAGE = 'remote-oss-acceptance-ssh-engine:2';
+const SSH_ENGINE_IMAGE = 'remote-oss-acceptance-ssh-engine:3';
 
 /** The accounts of the SSH Docker host, each logging in one way (`tests/acceptance/ssh-engine/Dockerfile`). */
 export type EngineAccount =
@@ -422,6 +422,15 @@ export async function writeSshClient(): Promise<void> {
     await realProgram('docker'),
     path.join(dockerOnlyFolder(), 'docker'),
   );
+}
+
+/** Puts the PATH the run started with back on this process: the launch gave the editor the `ssh-only-bin` folder alone, and the rows' own calls (`sh`, `docker`) need the run's. */
+export function putRunPathBack(): void {
+  const runPath = process.env.HARNESS_RUN_PATH ?? '';
+  if (runPath === '') {
+    throw new Error('the launch names no run PATH');
+  }
+  process.env.PATH = runPath;
 }
 
 /** The programs of the SSH client that the editor of `ssh-containers-engine` finds on its `PATH`, and nothing else. */
