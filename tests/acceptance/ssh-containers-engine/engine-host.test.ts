@@ -12,7 +12,7 @@ import {deepStrictEqual} from 'node:assert';
 import {
   editorEngine,
   logged,
-  putRunPathBack,
+  putRunEnvironmentBack,
   type SshEngineHost,
   sshEngineHost,
   writeSshOnlyFolder,
@@ -34,7 +34,7 @@ describe('a Remote - SSH window on an SSH host that is also an engine (card #432
   let host: SshEngineHost | undefined;
 
   before(async () => {
-    await logged('engine-host: the run PATH back', putRunPathBack);
+    await logged('engine-host: the run's PATH and DOCKER_HOST back', putRunEnvironmentBack);
     await logged('engine-host: the ssh-only folder', writeSshOnlyFolder);
     host = await logged('engine-host: the engine host', sshEngineHost);
   });

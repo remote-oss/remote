@@ -424,13 +424,23 @@ export async function writeSshClient(): Promise<void> {
   );
 }
 
-/** Puts the PATH the run started with back on this process: the launch gave the editor the `ssh-only-bin` folder alone, and the rows' own calls (`sh`, `docker`) need the run's. */
-export function putRunPathBack(): void {
+/**
+ * Puts the PATH and the `DOCKER_HOST` the run started with back on this process: the launch gave the editor, and so
+ * the rows' process, the `ssh-only-bin` folder alone and an empty `DOCKER_HOST`, and the rows' own calls (`sh`,
+ * `docker`, which on a Windows runner needs the run's engine stand-in) need the run's.
+ */
+export function putRunEnvironmentBack(): void {
   const runPath = process.env.HARNESS_RUN_PATH ?? '';
   if (runPath === '') {
     throw new Error('the launch names no run PATH');
   }
   process.env.PATH = runPath;
+  const engineHost = process.env.HARNESS_ENGINE_HOST ?? '';
+  if (engineHost === '') {
+    delete process.env.DOCKER_HOST;
+  } else {
+    process.env.DOCKER_HOST = engineHost;
+  }
 }
 
 /** The programs of the SSH client that the editor of `ssh-containers-engine` finds on its `PATH`, and nothing else. */
