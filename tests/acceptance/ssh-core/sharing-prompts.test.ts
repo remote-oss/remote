@@ -27,6 +27,30 @@ async function closed(...names: readonly string[]): Promise<void> {
   }
 }
 
+/**
+ * Runs `body`, then closes the windows `names` that are open. When the body failed, its error stands and a failed
+ * close is logged, so the close never hides why the row failed.
+ */
+async function withWindows(
+  names: readonly string[],
+  body: () => Promise<void>,
+): Promise<void> {
+  let failed = false;
+  try {
+    await body();
+  } catch (caught) {
+    failed = true;
+    throw caught;
+  } finally {
+    await closed(...names).catch((closing: unknown) => {
+      if (!failed) {
+        throw closing;
+      }
+      console.log(`closing after the row failed: ${String(closing)}`);
+    });
+  }
+}
+
 describe('connection sharing at a host’s prompts (card #3867, F-2102)', function () {
   this.timeout(300_000);
 
@@ -49,7 +73,7 @@ describe('connection sharing at a host’s prompts (card #3867, F-2102)', functi
         window: joiner,
       },
     ]);
-    try {
+    await withWindows([owner, joiner], async () => {
       await openWindow(PASSWORD_HOST, owner);
       await waitFor(
         'the first window to wait at its password input',
@@ -57,8 +81,10 @@ describe('connection sharing at a host’s prompts (card #3867, F-2102)', functi
         60_000,
       );
       await openWindow(PASSWORD_HOST, joiner);
-      await connectedWithin(owner, 120_000);
+      // The joiner answers the password, so it is probed first: a probe of the owner while it still waits there would wait
+      // with it.
       await connectedWithin(joiner, 120_000);
+      await connectedWithin(owner, 120_000);
       deepStrictEqual(
         {
           // The notification's title is its first progress line, and each phase a line after it.
@@ -82,8 +108,6 @@ describe('connection sharing at a host’s prompts (card #3867, F-2102)', functi
           accepted: 1,
         },
       );
-    } finally {
-      await closed(owner, joiner);
-    }
+    });
   });
 });
