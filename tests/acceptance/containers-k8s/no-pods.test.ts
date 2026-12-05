@@ -15,8 +15,8 @@ import {
   answerDialog,
   dialogOf,
   pressEscape,
+  quickPickOf,
   rememberPage,
-  waitForDialog,
 } from '../windows/renderer.ts';
 
 /** The namespace the row makes and the command that attaches to a pod. */
@@ -47,7 +47,7 @@ describe('the Kubernetes attach command in a namespace with no pods (card #4235)
     kubectl('delete', 'namespace', EMPTY_NAMESPACE, '--ignore-not-found');
   });
 
-  it('F-0604 AC-5 (c4235-no-pods): an empty namespace shows "No pods found." with exactly Cancel and Show Log', async () => {
+  it('F-0604 AC-5 (c4235-no-pods): an empty namespace shows "No pods found." with exactly Cancel and Show Log, and no pod picker is shown at any time', async () => {
     kubectl('create', 'namespace', EMPTY_NAMESPACE);
     kubectl(
       'config',
@@ -56,15 +56,28 @@ describe('the Kubernetes attach command in a namespace with no pods (card #4235)
       `--namespace=${EMPTY_NAMESPACE}`,
     );
     await startInWindow('local', COMMAND);
-    let shown = await waitForDialog('local', 120_000);
-    if (shown.message.startsWith('Attaching to a container')) {
-      await answerDialog('local', 'Got It');
-      shown = await waitForDialog('local', 120_000);
+    const pickers: unknown[] = [];
+    const deadline = Date.now() + 120_000;
+    let shown = await dialogOf('local');
+    while (shown?.details !== 'No pods found.' && Date.now() < deadline) {
+      pickers.push(await quickPickOf('local'));
+      if (shown?.message.startsWith('Attaching to a container') === true) {
+        await answerDialog('local', 'Got It');
+      }
+      await new Promise(resolve => setTimeout(resolve, 50));
+      shown = await dialogOf('local');
     }
+    pickers.push(await quickPickOf('local'));
     await answerDialog('local', 'Cancel');
     deepStrictEqual(
-      [shown.message, shown.details, shown.buttons, await dialogOf('local')],
-      ['', 'No pods found.', ['Cancel', 'Show Log'], undefined],
+      [
+        shown?.message,
+        shown?.details,
+        shown?.buttons,
+        pickers.every(picker => picker === undefined),
+        await dialogOf('local'),
+      ],
+      ['', 'No pods found.', ['Cancel', 'Show Log'], true, undefined],
     );
   });
 });

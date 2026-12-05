@@ -44,6 +44,9 @@ interface Scene {
   pickers: PickerRecord[];
   selections: K8sSelection[];
   listed: Array<PodRequest | undefined>;
+  /** The titles of the progress notifications shown, and Cancel on the last one. */
+  progress: string[];
+  cancelProgress(): void;
   /** Settles the listing that is pending. */
   answerListing(listing: PodListing): void;
   aborted(): boolean[];
@@ -63,6 +66,8 @@ function sceneOf(
   const selections: K8sSelection[] = [];
   const listed: Array<PodRequest | undefined> = [];
   const signals: AbortSignal[] = [];
+  const progress: string[] = [];
+  const controllers: AbortController[] = [];
   let answer: ((listing: PodListing) => void) | undefined;
   const ports: K8sAttachPorts = {
     warning: () => {
@@ -84,6 +89,12 @@ function sceneOf(
     },
     currentContext: () =>
       Promise.resolve(options.context ?? {kind: 'context', name: 'kind-lab'}),
+    showProgress: (title, task) => {
+      progress.push(title);
+      const controller = new AbortController();
+      controllers.push(controller);
+      return task(controller.signal);
+    },
     openPicker: <Value>(placeholder: string) => {
       const gate: {settle: (value: Value | undefined) => void} = {
         settle: () => undefined,
@@ -143,6 +154,10 @@ function sceneOf(
     pickers,
     selections,
     listed,
+    progress,
+    cancelProgress: () => {
+      controllers.at(-1)?.abort();
+    },
     answerListing: listing => answer?.(listing),
     aborted: () => signals.map(signal => signal.aborted),
   };
@@ -250,20 +265,20 @@ describe('Attach to Running Kubernetes Container (card containers-190, #2116)', 
     );
   });
 
-  it('F-0604 AC-4, AC-23 (c190-failed): a listing that fails closes the picker, shows S173 with the detail and one OK, then reveals the log', async () => {
+  it('F-0604 AC-4, AC-23 (c190-failed): a listing that fails shows no picker, shows S173 with the detail and one OK, then reveals the log', async () => {
     const scene = sceneOf({
       listing: {kind: 'failed', detail: 'spawn kubectl ENOENT'},
     });
     await k8sAttachCommandsOf(scene.ports).fromPalette();
     deepStrictEqual(
-      [scene.events, scene.pickers[0]?.closed, scene.selections],
+      [scene.events, scene.pickers.length, scene.selections],
       [
         [
           'warning',
           'error Error while attaching to Kubernetes container. | spawn kubectl ENOENT | OK',
           'log',
         ],
-        true,
+        0,
         [],
       ],
     );
@@ -281,29 +296,49 @@ describe('Attach to Running Kubernetes Container (card containers-190, #2116)', 
     await k8sAttachCommandsOf(shown.ports).fromPalette();
     await k8sAttachCommandsOf(cancelled.ports).fromPalette();
     deepStrictEqual(
-      [shown.events, shown.pickers[0]?.closed, cancelled.events],
+      [shown.events, shown.pickers.length, cancelled.events],
       [
         ['warning', 'information No pods found. | Cancel, Show Log', 'log'],
-        true,
+        0,
         ['warning', 'information No pods found. | Cancel, Show Log'],
       ],
     );
   });
 
-  it('F-0604 AC-29, AC-19 (c190-wait): the picker is open before kubectl answers, Escape cancels the listing, and nothing is shown after', async () => {
+  it('F-0604 AC-29, AC-5 (c190-wait): while kubectl has not answered a progress is shown and no picker, and the picker opens only when the listing holds a pod', async () => {
     const scene = sceneOf();
     const done = k8sAttachCommandsOf(scene.ports).fromPalette();
     await settle();
-    const before = [scene.pickers.length, scene.pickers[0]?.items];
+    const before = [scene.progress, scene.pickers.length];
+    scene.answerListing({kind: 'listed', pods: [WEB_POD]});
+    await settle();
+    const after = scene.pickers.length;
     scene.pickers[0]?.settle(undefined);
     await done;
+    deepStrictEqual([before, after], [[['Select pod'], 0], 1]);
+  });
+
+  it('F-0604 AC-19 (c190-cancel): Cancel on the progress aborts the listing and nothing is shown after', async () => {
+    const scene = sceneOf();
+    const done = k8sAttachCommandsOf(scene.ports).fromPalette();
+    await settle();
+    scene.cancelProgress();
+    await done;
     deepStrictEqual(
-      [before, scene.aborted(), scene.events, scene.selections],
-      [[1, undefined], [true], ['warning'], []],
+      [scene.aborted(), scene.events, scene.pickers.length, scene.selections],
+      [[true], ['warning'], 0, []],
     );
   });
 
-  it('F-0604 AC-30 (c190-second-invocation): a second invocation while one is pending shows the same picker, lists once and attaches once', async () => {
+  it('F-0604 AC-5 (c190-no-picker): neither an empty listing nor a failed one opens a picker', async () => {
+    const empty = sceneOf({listing: {kind: 'listed', pods: []}});
+    const failed = sceneOf({listing: {kind: 'failed', detail: 'x'}});
+    await k8sAttachCommandsOf(empty.ports).fromPalette();
+    await k8sAttachCommandsOf(failed.ports).fromPalette();
+    deepStrictEqual([empty.pickers.length, failed.pickers.length], [0, 0]);
+  });
+
+  it('F-0604 AC-30 (c190-second-invocation): a second invocation while one is pending joins it: one progress, one picker, one listing, one attach', async () => {
     const scene = sceneOf();
     const commands = k8sAttachCommandsOf(scene.ports);
     const first = commands.fromPalette();
@@ -317,12 +352,12 @@ describe('Attach to Running Kubernetes Container (card containers-190, #2116)', 
     deepStrictEqual(
       {
         pickers: scene.pickers.length,
-        reveals: scene.pickers[0]?.reveals,
+        progress: scene.progress.length,
         listings: scene.listed.length,
         warnings: scene.events.filter(each => each === 'warning').length,
         attached: scene.selections.length,
       },
-      {pickers: 1, reveals: 1, listings: 1, warnings: 1, attached: 1},
+      {pickers: 1, progress: 1, listings: 1, warnings: 1, attached: 1},
     );
   });
 

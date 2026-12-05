@@ -1,7 +1,7 @@
 /**
- * @fileoverview Attach to Running Kubernetes Container: the warning, the listing of the pods that fills a picker which
- * is open and busy from the start, the pick of a container, and the selection handed on. A second invocation while one
- * is pending shows the same picker.
+ * @fileoverview Attach to Running Kubernetes Container: the warning, the listing of the pods under a cancellable
+ * progress, the pod picker that opens only when the listing holds a pod, the pick of a container, and the selection
+ * handed on. A second invocation while one is pending joins it.
  */
 
 import type {Logger} from 'lib-log';
@@ -60,6 +60,11 @@ export interface K8sAttachPorts {
     cancellation: AbortSignal,
   ): Promise<PodListing>;
   currentContext(cancellation: AbortSignal): Promise<ContextAnswer>;
+  /** Shows a cancellable progress titled `title` while `task` runs; Cancel aborts the signal `task` is given. */
+  showProgress<Result>(
+    title: string,
+    task: (cancellation: AbortSignal) => Promise<Result>,
+  ): Promise<Result>;
   /** Opens a picker with `placeholder`, empty and busy. */
   openPicker<Value>(placeholder: string): K8sPicker<Value>;
   /** Shows a modal error with a detail and one button. */
@@ -151,27 +156,18 @@ export function k8sAttachCommandsOf(ports: K8sAttachPorts): {
 
   /** The Command Palette's route, with the warning accepted. */
   async function pickPod(record: {reveal: () => void}): Promise<void> {
-    const picker = ports.openPicker<K8sPod>(translate(K8S_TEMPLATES.S314));
-    record.reveal = () => {
-      picker.reveal();
-    };
-    const listing = new AbortController();
-    void picker.chosen.then(picked => {
-      if (picked === undefined) {
-        listing.abort();
-      }
-    });
-    const listed = await ports.listPods(undefined, listing.signal);
+    const listed = await ports.showProgress(
+      translate(K8S_TEMPLATES.S314),
+      cancellation => ports.listPods(undefined, cancellation),
+    );
     if (listed.kind === 'cancelled') {
       return;
     }
     if (listed.kind === 'failed') {
-      picker.close();
       await listingFailed(listed.detail);
       return;
     }
     if (listed.pods.length === 0) {
-      picker.close();
       logger.info('the current namespace has no pods');
       const answer = await ports.showInformation(
         translate(K8S_TEMPLATES.S241),
@@ -182,6 +178,10 @@ export function k8sAttachCommandsOf(ports: K8sAttachPorts): {
       }
       return;
     }
+    const picker = ports.openPicker<K8sPod>(translate(K8S_TEMPLATES.S314));
+    record.reveal = () => {
+      picker.reveal();
+    };
     picker.fill(
       listed.pods.map(each => ({
         label: each.name,
@@ -191,7 +191,11 @@ export function k8sAttachCommandsOf(ports: K8sAttachPorts): {
     );
     const picked = await picker.chosen;
     if (picked !== undefined) {
-      await selected(picked, translate(K8S_TEMPLATES.S312), listing.signal);
+      await selected(
+        picked,
+        translate(K8S_TEMPLATES.S312),
+        new AbortController().signal,
+      );
     }
   }
 
