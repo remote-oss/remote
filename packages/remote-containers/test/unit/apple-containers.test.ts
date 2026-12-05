@@ -11,6 +11,7 @@ import path from 'node:path';
 import {
   APPLE_LIST_ARGUMENTS,
   appleContainersOf,
+  appleEngineHostOf,
   appleListCommand,
   appleListingOf,
   appleProgramIn,
@@ -196,5 +197,53 @@ describe('the Apple container CLI (card #3033)', () => {
         [true, !KEEPS_MODES, false, false],
       );
     });
+  });
+});
+
+describe('the container program as an engine (card 3033, second part)', () => {
+  /** An engine that records the program it was made for and answers every call. */
+  function hostsOf(made: string[]): (program: string) => EngineHost {
+    return program => {
+      made.push(program);
+      return {
+        // eslint-disable-next-line id-length -- the port's method is named run
+        run: () =>
+          Promise.resolve({kind: 'ran', status: 0, stdout: 'ran', stderr: ''}),
+        spawn: () => Promise.resolve({kind: 'failed', detail: 'spawned'}),
+      };
+    };
+  }
+  const never = {cancellation: new AbortController().signal};
+
+  it('F-0605 PRE-4: the program is looked for at each call, and a call runs the one found then', async () => {
+    const made: string[] = [];
+    const found = ['/a/container', '/usr/local/bin/container'];
+    const host = appleEngineHostOf(
+      () => Promise.resolve(found.shift()),
+      hostsOf(made),
+    );
+    await host.run(['ls'], {kind: 'none'}, never);
+    await host.spawn(['exec'], never);
+    deepStrictEqual(made, ['/a/container', '/usr/local/bin/container']);
+  });
+
+  it('F-0605 PRE-4: with no program found a run and a spawn fail with the reason, and nothing is made', async () => {
+    const made: string[] = [];
+    const host = appleEngineHostOf(
+      () => Promise.resolve(undefined),
+      hostsOf(made),
+    );
+    deepStrictEqual(
+      [
+        await host.run(['ls'], {kind: 'none'}, never),
+        await host.spawn([], never),
+        made,
+      ],
+      [
+        {kind: 'failed', detail: 'the container program was not found'},
+        {kind: 'failed', detail: 'the container program was not found'},
+        [],
+      ],
+    );
   });
 });
