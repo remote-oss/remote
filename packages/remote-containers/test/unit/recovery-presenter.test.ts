@@ -347,7 +347,9 @@ describe('the failure presenter C8 (card containers-11)', () => {
   });
 
   it('F-0202 AC-27: in a window reached through SSH the dialog offers Edit in SSH in Edit Locally’s place, in the same order', async () => {
-    const {calls} = await present(containerSetupFailed(), {sshHost: SSH_AUTHORITY});
+    const {calls} = await present(containerSetupFailed(), {
+      sshHost: SSH_AUTHORITY,
+    });
     deepStrictEqual(
       calls[0],
       `showError |An error occurred setting up the container.|Retry,${EDIT_IN_SSH},More Actions... (close)`,
