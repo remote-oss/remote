@@ -11,6 +11,7 @@ import type {
   PodRequest,
 } from '../engine/kubectl-host.ts';
 import type {Translate} from '../surfaces/engine-dialogs.ts';
+import {ownText} from '../surfaces/own-strings.ts';
 import {type K8sContainer, type K8sPod, podArgumentOf} from './k8s-pods.ts';
 
 /** The English templates of the dialogs and pickers this command shows. */
@@ -157,7 +158,7 @@ export function k8sAttachCommandsOf(ports: K8sAttachPorts): {
   /** The Command Palette's route, with the warning accepted. */
   async function pickPod(record: {reveal: () => void}): Promise<void> {
     const listed = await ports.showProgress(
-      translate(K8S_TEMPLATES.S314),
+      ownText('listingPods', [], translate),
       cancellation => ports.listPods(undefined, cancellation),
     );
     if (listed.kind === 'cancelled') {

@@ -315,7 +315,7 @@ describe('Attach to Running Kubernetes Container (card containers-190, #2116)', 
     const after = scene.pickers.length;
     scene.pickers[0]?.settle(undefined);
     await done;
-    deepStrictEqual([before, after], [[['Select pod'], 0], 1]);
+    deepStrictEqual([before, after], [[['Listing pods…'], 0], 1]);
   });
 
   it('F-0604 AC-19 (c190-cancel): Cancel on the progress aborts the listing and nothing is shown after', async () => {

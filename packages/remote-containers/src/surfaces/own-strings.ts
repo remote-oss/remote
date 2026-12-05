@@ -9,6 +9,7 @@ const OWN_TEMPLATES = {
   startContainer: 'Start Container',
   chooseContainer: 'Choose Container',
   errorPrefixed: 'Error: {0}',
+  listingPods: 'Listing pods…',
   historyNotFetched:
     "Only the latest commits of {0} were cloned: fetching the repository's full history and tags failed. Run 'git fetch --unshallow --tags' in the container to try again.",
   noServerSource:
