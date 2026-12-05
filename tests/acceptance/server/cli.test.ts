@@ -90,6 +90,7 @@ describe('V7a the CLI on a real host', function () {
 
   /** The CLI archive reaches the host by the client fallback: the "download" copies the local archive. */
   const download: DownloadPort = {
+    relay: () => Promise.reject(new Error('not relayed')),
     download: request => {
       copyFileSync(ARCHIVE, request.destination);
       return Promise.resolve({
