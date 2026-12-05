@@ -22,6 +22,11 @@ import {
 } from '../containers-ports/ports-support.ts';
 import {setUserSetting} from '../windows/folder-windows.ts';
 import {
+  dialogOf,
+  notificationCentre,
+  notifications,
+} from '../windows/renderer.ts';
+import {
   containersLogStampedSince,
   devContainersOf,
   runLabelArguments,
@@ -442,11 +447,23 @@ describe('the copy of the host’s Git configuration into the container (card co
     );
   });
 
-  it('F-1001 AC-9 (c181-no-host-file): a host with no ~/.gitconfig at all gives the helper-only file', async () => {
-    await connectedWith('c181-no-host-file', {image, remoteUser: 'root'});
+  it('F-1001 AC-9 (c181-no-host-file): a host with no ~/.gitconfig at all gives the helper-only file, and no dialog, toast or notification appears', async () => {
+    const window = await connectedWith('c181-no-host-file', {
+      image,
+      remoteUser: 'root',
+    });
+    const copy = withHelperNamed(await copiedTo('c181-no-host-file'));
     deepStrictEqual(
-      withHelperNamed(await copiedTo('c181-no-host-file')),
-      HELPER_ONLY,
+      [
+        copy,
+        await dialogOf(window),
+        await notifications(window),
+        // Core's own progress item for the extensions' activation is not a notice of the copy.
+        (await notificationCentre(window)).filter(
+          text => text !== 'Activating Extensions...',
+        ),
+      ],
+      [HELPER_ONLY, undefined, [], []],
     );
   });
 
