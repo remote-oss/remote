@@ -65,6 +65,7 @@ export const SHELL_RUNNERS: readonly ShellRunner[] = [
   {module: 'node:child_process', name: 'execFile'},
   {module: 'node:child_process', name: 'execFileSync'},
   {module: 'node:child_process', name: 'spawn'},
+  {module: 'node:child_process', name: 'spawnSync'},
   {module: 'tools/acceptance-clients.ts'},
 ];
 
