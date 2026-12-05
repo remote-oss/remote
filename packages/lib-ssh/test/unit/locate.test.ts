@@ -282,7 +282,7 @@ describe('the Windows-bundled client (card #4300)', () => {
     deepStrictEqual(
       [
         windowsBundled(
-          makeCandidate(BUNDLED, 'setting'),
+          makeCandidate('ssh.exe', 'setting'),
           environment,
           'windows',
           existing(BUNDLED),
