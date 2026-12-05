@@ -97,8 +97,9 @@ function isKey(line: string, name: string): boolean {
 
 /**
  * The text of the main file for the container: every `editor` key of every `[core]` section is removed, with the lines
- * its value continues on, and a `[core]` section that holds no key afterwards goes with its header (its comments stay).
- * A key on the header's own line (`[core] editor = vim`) goes too, and the line becomes the bare header. All else is
+ * its value continues on, and a `[core]` section left with no key and no comment goes with its header (blank lines
+ * stay); a section that still holds a comment line, or a comment on its header line, keeps its header. A key on the
+ * header's own line (`[core] editor = vim`) goes too, and the line becomes the bare header. All else is
  * kept byte for byte: other sections, comments, blank lines, indentation and line ends.
  */
 export function withoutCoreEditor(text: string): string {
@@ -108,10 +109,11 @@ export function withoutCoreEditor(text: string): string {
   let headerAt = -1;
   let removed = false;
   let keyLeft = false;
+  let commentLeft = false;
   let goingOn: ValueScan | undefined;
   let dropping = false;
   function closeSection(): void {
-    if (section === 'core' && removed && !keyLeft) {
+    if (section === 'core' && removed && !keyLeft && !commentLeft) {
       kept.splice(headerAt, 1);
     }
   }
@@ -133,6 +135,7 @@ export function withoutCoreEditor(text: string): string {
       removed = false;
       keyLeft = false;
       const rest = header?.rest ?? '';
+      commentLeft = rest.trim() !== '' && isBlankOrComment(rest);
       if (header?.name === 'core' && !isBlankOrComment(rest)) {
         if (isKey(rest.trimStart(), 'editor')) {
           removed = true;
@@ -156,6 +159,8 @@ export function withoutCoreEditor(text: string): string {
     if (!isBlankOrComment(line.text)) {
       keyLeft = true;
       goingOn = scanKeyLine(line.text);
+    } else if (line.text.trim() !== '') {
+      commentLeft = true;
     }
     kept.push(line);
   }

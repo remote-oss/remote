@@ -61,15 +61,29 @@ describe('the main file on its way into the container (card containers-181, F-10
     deepStrictEqual(withoutCoreEditor(text), text);
   });
 
-  it('F-1001 BR-12 (c181-copy-part): a core section left with only a comment loses its header and keeps the comment, and a file with no core editor is returned as it is', () => {
+  it('F-1001 BR-12, AC-44 (c181-copy-part): a core section left with a comment keeps its header and its comments in their order, with the other keys too, and a file with no core editor is returned as it is', () => {
     deepStrictEqual(
       [
         withoutCoreEditor('[core]\n\t# why\n\teditor = vim\n'),
+        withoutCoreEditor('[core]\n\t# before\n\teditor = vim\n\t; after\n'),
+        withoutCoreEditor(
+          '[core]\n\t# before\n\teditor = vim\n\t; after\n\tpager = less\n',
+        ),
         withoutCoreEditor('[user]\n\tname = A\n'),
         withoutCoreEditor(''),
       ],
-      ['\t# why\n', '[user]\n\tname = A\n', ''],
+      [
+        '[core]\n\t# why\n',
+        '[core]\n\t# before\n\t; after\n',
+        '[core]\n\t# before\n\t; after\n\tpager = less\n',
+        '[user]\n\tname = A\n',
+        '',
+      ],
     );
+  });
+
+  it('F-1001 BR-12 (c181-copy-part): a core section left with only blank lines loses its header and keeps them', () => {
+    deepStrictEqual(withoutCoreEditor('[core]\n\n\teditor = vim\n'), '\n');
   });
 
   it('F-1001 BR-12 (c181-copy-part): a key on the header line is recognized: the line becomes the bare header, and the section goes when no key is left', () => {
@@ -87,7 +101,7 @@ describe('the main file on its way into the container (card containers-181, F-10
         '[Core]\r\n\tpager = less\r\n',
         '[user]\n\tname = A\n',
         '[core] pager = less\n',
-        '',
+        '[core] # note\n',
         '',
       ],
     );
