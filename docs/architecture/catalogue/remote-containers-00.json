@@ -704,7 +704,7 @@
   "candidateLibrary": "lib-identifiers",
   "area": "C",
   "reuse": [],
-  "errorPaths": 5,
+  "errorPaths": 7,
   "notes": "Manifest catalogue of 43 keys plus a small read-time migration layer: legacy and new keys with per-key precedence, dotfiles trio reversed, empty legacy value ignored. Read at each connect or rebuild.",
   "questions": [
    "Should a single settings-read helper with legacy fallback live in lib-identifiers or in containers only?",
