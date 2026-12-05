@@ -9,7 +9,12 @@ import {engineSettingsAre} from '../windows/engine-fixture.ts';
 import {setUserSetting} from '../windows/folder-windows.ts';
 import {readUserSettings, restoreUserSettings} from '../windows/harness.ts';
 import {windowTitle} from '../windows/renderer.ts';
-import {freePort, portsWindows, rowsWhen, showPorts} from './ports-support.ts';
+import {
+  freePort,
+  portsWindows,
+  rowsWhen,
+  showPorts,
+} from '../containers-ports/ports-support.ts';
 
 describe('the ports of a dev container through a Docker context, with DOCKER_HOST unset (card #4110)', function () {
   this.timeout(900_000);

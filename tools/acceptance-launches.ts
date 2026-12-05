@@ -30,6 +30,8 @@ interface LaunchCommon {
   earlierServerArchive?: boolean;
   /** Variables added to the extension host's environment for this launch only. */
   environment?: Readonly<Record<string, string>>;
+  /** Variables of the run's own environment that this launch's editor does not get. */
+  withoutVariables?: readonly string[];
   /** Whether the editor is started with the proposed API enabled for the extensions under test; true when absent. */
   proposedApi?: boolean;
   /**
@@ -1891,6 +1893,18 @@ export function launchesOf(root: string): Launch[] {
       // port in the browser opens nothing on the machine.
       environment: {PATH: '<run>/xdg-bin:<path>'},
       // The other Dev Containers, installed and disabled, as in `containers`: the Ports view's rows are core's.
+      standIns: ['ms-vscode-remote.remote-containers'],
+      disabledExtensions: ['ms-vscode-remote.remote-containers'],
+    },
+    // The rows of F-1101 AC-41 need an editor with no DOCKER_HOST, which the Windows job sets for the whole run: the editor
+    // of this launch does not get it, and the rows reach the run's engine through a Docker context they make.
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-ports-context',
+      suite: 'containers-ports-context',
+      registry: true,
+      environment: {PATH: '<run>/xdg-bin:<path>'},
+      withoutVariables: ['DOCKER_HOST'],
       standIns: ['ms-vscode-remote.remote-containers'],
       disabledExtensions: ['ms-vscode-remote.remote-containers'],
     },

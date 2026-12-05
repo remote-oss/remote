@@ -2355,6 +2355,9 @@ export function vscodiumConfiguration(
       : {}),
     ...launchEnvironment,
   };
+  for (const name of launch.withoutVariables ?? []) {
+    env[name] = undefined;
+  }
   return {
     label: launch.label,
     // A launch of a case with a stand-in CLI starts the run's CLI-source copy; the run makes the copy only when it chose
