@@ -14,12 +14,30 @@ import {
 const root = fileURLToPath(new URL('../..', import.meta.url));
 
 /** The configurations of the run's editor. */
-export default defineConfig(
+const configurations =
   process.env.HARNESS_EDITOR === 'vscodium'
     ? vscodiumConfigurations(
         root,
         process.env,
         process.env.HARNESS_VSCODIUM_EXECUTABLE ?? '',
       )
-    : acceptanceConfiguration(root, process.env),
+    : acceptanceConfiguration(root, process.env);
+
+// 4217 diagnostic: the Docker variables each launch hands its editor, and those test-cli itself has.
+console.log(
+  'DIAGNOSTIC 4217',
+  JSON.stringify({
+    own: Object.keys(process.env).filter(name => /docker/i.test(name)),
+    launches: [configurations].flat().map(each => [
+      each.label,
+      Object.entries(each.env ?? {})
+        .filter(([name]) => /docker/i.test(name))
+        .map(([name, value]) => [
+          name,
+          value === undefined ? 'undefined' : 'set',
+        ]),
+    ]),
+  }),
 );
+
+export default defineConfig(configurations);
