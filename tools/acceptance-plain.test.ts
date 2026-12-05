@@ -1337,24 +1337,41 @@ describe('startDetached', function () {
     deepStrictEqual(await stopWritten(started), [true, 1, true]);
   });
 
-  /** A tree over a runner that records the programs it is asked to run and answers the listing with `listing`. */
-  function recordedTree(listing: string) {
+  /** A tree over a runner that records the programs it is asked to run and answers them with `answer`. */
+  function recordedTree(
+    listing: string,
+    answer: {status: number; stderr: string} = {status: 0, stderr: ''},
+  ) {
     const asked: string[][] = [];
     const tree = windowsTreeOver((program, programArguments) => {
       asked.push([program, ...programArguments]);
-      return {status: 0, stdout: listing, stderr: ''};
+      return {...answer, stdout: listing};
     });
     return {tree, asked};
   }
 
   it('tooling-51: the Windows tree reads every process below the program from the listing, parents before their children, and leaves the rest', () => {
     const {tree, asked} = recordedTree(
-      '100 1\r\n101 100\r\n\r\n102 101\r\nnot a line\r\n103 1\r\n104 102\r\n',
+      '100 1\r\n101 100\r\n\r\n102 101\r\nnot a line\r\n103 1\r\n104 102\r\n105 100\r\n',
     );
     deepStrictEqual(
       [tree.descendants(100), tree.descendants(999), asked[0]?.slice(0, 3)],
-      [[101, 102, 104], [], ['powershell', '-NoProfile', '-Command']],
+      [[101, 105, 102, 104], [], ['powershell', '-NoProfile', '-Command']],
     );
+  });
+
+  it('tooling-51: the Windows tree names the program only once when a listing is cyclic or repeats a process, and takes no line that is no number as a process', () => {
+    const {tree} = recordedTree(
+      '101 100\r\n100 101\r\n101 100\r\nabc 101\r\n102 101\r\n',
+    );
+    deepStrictEqual(tree.descendants(100), [101, 102]);
+  });
+
+  it('tooling-51: the Windows tree fails with the listing’s own error when PowerShell cannot list the processes', () => {
+    const {tree} = recordedTree('', {status: 1, stderr: 'Access denied\r\n'});
+    throws(() => tree.descendants(100), {
+      message: 'the process listing failed (1): Access denied',
+    });
   });
 
   it('tooling-51: the Windows tree asks taskkill to close a process, and with /F to end it', () => {

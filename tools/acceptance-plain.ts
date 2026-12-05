@@ -606,12 +606,18 @@ export function windowsTreeOver(
 ): WindowsTree {
   return {
     descendants: processId => {
-      const parents = new Map<number, number[]>();
-      for (const line of command('powershell', [
+      const listing = command('powershell', [
         '-NoProfile',
         '-Command',
         PROCESS_LISTING,
-      ]).stdout.split(/\r?\n/)) {
+      ]);
+      if (listing.status !== 0) {
+        throw new Error(
+          `the process listing failed (${String(listing.status)}): ${listing.stderr.trim()}`,
+        );
+      }
+      const parents = new Map<number, number[]>();
+      for (const line of listing.stdout.split(/\r?\n/)) {
         const [child, parent] = line.trim().split(' ').map(Number);
         if (
           child !== undefined &&
