@@ -47,6 +47,7 @@
     "onResolveRemoteAuthority:dev-container",
     "onResolveRemoteAuthority:attached-container",
     "onResolveRemoteAuthority:k8s-container",
+    "onResolveRemoteAuthority:apple-container",
     "onStartupFinished"
   ],
   "enabledApiProposals": [
@@ -284,6 +285,11 @@
         "category": "Dev Containers"
       },
       {
+        "command": "remote-containers.attachToAppleContainer",
+        "title": "%commands.attachToAppleContainer.title%",
+        "category": "Dev Containers"
+      },
+      {
         "command": "remote-containers.openRepositoryFromRemoteHubWithEditSession",
         "title": "%commands.openRepositoryFromRemoteHubWithEditSession.title%",
         "category": "Dev Containers",
@@ -449,6 +455,10 @@
         {
           "command": "remote-containers.attachToK8sContainerFromViewlet",
           "when": "false"
+        },
+        {
+          "command": "remote-containers.attachToAppleContainer",
+          "when": "!hideConnectCommands && config.dev.containers.experimentalAppleContainerSupport && remoteName =~ /^(dev-container|attached-container|exec|k8s-container|apple-container|wsl|ssh-remote|tunnel)?$/ && !remote-containers:standingDown"
         },
         {
           "command": "remote-containers.openRepositoryFromRemoteHubWithEditSession",
@@ -838,6 +848,47 @@
             "%setting.GpuAvailability.none%"
           ],
           "description": "%setting.GpuAvailability.description%"
+        },
+        "dev.containers.experimentalAppleContainerSupport": {
+          "type": "boolean",
+          "default": false,
+          "scope": "application",
+          "tags": [
+            "experimental"
+          ],
+          "markdownDescription": "%setting.ExperimentalAppleContainerSupport.description%"
+        },
+        "dev.containers.copyGitConfig": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "description": "%setting.CopyGitConfig.description%"
+        },
+        "remote.containers.copyGitConfig": {
+          "scope": "machine",
+          "deprecationMessage": "%setting.CopyGitConfig.deprecationMessage%",
+          "markdownDeprecationMessage": "%setting.CopyGitConfig.markdownDeprecationMessage%"
+        },
+        "dev.containers.gitCredentialHelperConfigLocation": {
+          "type": "string",
+          "default": "global",
+          "scope": "machine",
+          "enum": [
+            "system",
+            "global",
+            "none"
+          ],
+          "enumDescriptions": [
+            "%setting.GitCredentialHelperConfigLocation.system%",
+            "%setting.GitCredentialHelperConfigLocation.global%",
+            "%setting.GitCredentialHelperConfigLocation.none%"
+          ],
+          "description": "%setting.GitCredentialHelperConfigLocation.description%"
+        },
+        "remote.containers.gitCredentialHelperConfigLocation": {
+          "scope": "machine",
+          "deprecationMessage": "%setting.GitCredentialHelperConfigLocation.deprecationMessage%",
+          "markdownDeprecationMessage": "%setting.GitCredentialHelperConfigLocation.markdownDeprecationMessage%"
         },
         "dev.containers.experimentalMountGitWorktreeCommonDir": {
           "type": "boolean",
