@@ -314,6 +314,10 @@ class FakeHarness implements HarnessDependencies {
     return Promise.resolve('\nHost mac-self\n  HostName localhost\n');
   };
 
+  readonly macHostLogin = (configFile: string): void => {
+    this.calls.push(`mac host login ${path.basename(configFile)}`);
+  };
+
   readonly pinnedSshClient = (): string => {
     this.calls.push('pinned ssh client built');
     return '/cache/remote-oss/openssh-10.6p2-9ae44872090c/bin/ssh';
@@ -2021,22 +2025,25 @@ describe('acceptance', () => {
       );
     });
 
-    it('#4112: a run with mac-host asks for the mac-self block once, for its ssh_config, and the macOS server from the download host; a run without asks for neither', async () => {
+    it('#4112: a run with mac-host asks for the mac-self block once, for its ssh_config, a login through that file and the macOS server from the download host; a run without asks for none of them', async () => {
       await runAcceptance(workspace.root, harness, 'vscodium', ['local']);
       const without = [
-        harness.calls.filter(call => call.startsWith('mac host block')),
+        harness.calls.filter(call => call.startsWith('mac host ')),
         [...harness.macHostAsked],
       ];
       await runAcceptance(workspace.root, harness, 'vscodium', ['mac-host']);
       deepStrictEqual(
         [
           without,
-          harness.calls.filter(call => call.startsWith('mac host block')),
+          harness.calls.filter(call => call.startsWith('mac host ')),
           harness.macHostAsked.slice(1),
         ],
         [
           [[], [false]],
-          [`mac host block ${path.basename(harness.runFolder)}`],
+          [
+            `mac host block ${path.basename(harness.runFolder)}`,
+            'mac host login ssh_config',
+          ],
           [true],
         ],
       );

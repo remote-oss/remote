@@ -23,7 +23,6 @@ import {
   windowEvents,
   windowState,
 } from '../windows/harness.ts';
-import {closeAllButLocal} from '../windows/maintenance.ts';
 import {matchesOf} from '../windows/process-matches.ts';
 
 const execFileAsync = promisify(execFile);
@@ -106,9 +105,8 @@ describe('the server a connect starts on the macOS SSH host (card #4112)', funct
     saved = readUserSettings();
   });
 
-  afterEach(async () => {
+  afterEach(() => {
     restoreUserSettings(saved);
-    await closeAllButLocal();
   });
 
   it('F-2413 AC-27 (c-mac-host-grace): with 60 the server a connect starts on a macOS host runs with that grace time, in the exec server mode (the default), in the legacy mode and with the local server off', async () => {

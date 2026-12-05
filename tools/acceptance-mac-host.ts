@@ -5,6 +5,7 @@
  * `mac-self`, whose platform the launch stores, and refuses the launch where there is no such server.
  */
 
+import {spawnSync} from 'node:child_process';
 import {answersOn, sshHostBlock} from './acceptance-windows-host.ts';
 
 /** The alias the `mac-host` launch's windows open: the client's own machine, as a macOS host. */
@@ -18,6 +19,26 @@ export interface MacHostVariables {
   HARNESS_MACHOST_PORT?: string;
   HARNESS_MACHOST_USER?: string;
   HARNESS_MACHOST_IDENTITY?: string;
+}
+
+/** How many of the last lines of a refused login's verbose output the refusal names. */
+const LOGIN_OUTPUT_LINES = 30;
+
+/** What a login to the host ended with: its exit status and what ssh wrote. */
+export interface LoginResult {
+  status: number | null;
+  output: string;
+}
+
+/** Logs in to the host with `ssh` and the arguments, as a plain `ssh` of this machine; replaced by a test. */
+export type Login = (sshArguments: readonly string[]) => LoginResult;
+
+function sshLogin(sshArguments: readonly string[]): LoginResult {
+  const result = spawnSync('ssh', sshArguments, {
+    encoding: 'utf8',
+    timeout: 60_000,
+  });
+  return {status: result.status, output: `${result.stdout}${result.stderr}`};
 }
 
 /**
@@ -58,4 +79,20 @@ export async function macHostBlock(
     knownHosts,
     platform,
   });
+}
+
+/**
+ * Logs in to `mac-self` through the run's own ssh_config `configFile`, as the launch's windows will, and refuses the
+ * launch with the last lines of ssh's verbose output when the login fails: the block and the server are tested together.
+ */
+export function macHostLogin(
+  configFile: string,
+  login: Login = sshLogin,
+): void {
+  const attempt = login(['-v', '-F', configFile, MAC_HOST_ALIAS, 'true']);
+  if (attempt.status !== 0) {
+    throw new Error(
+      `the mac-host launch cannot log in to ${MAC_HOST_ALIAS} through the run's ssh_config (ssh exited ${String(attempt.status)}), its last ${String(LOGIN_OUTPUT_LINES)} lines:\n${attempt.output.trimEnd().split('\n').slice(-LOGIN_OUTPUT_LINES).join('\n')}`,
+    );
+  }
 }

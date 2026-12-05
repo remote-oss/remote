@@ -1,5 +1,15 @@
 import {deepStrictEqual} from 'node:assert';
-import {macHostBlock, type MacHostVariables} from './acceptance-mac-host.ts';
+import {
+  type LoginResult,
+  macHostBlock,
+  macHostLogin,
+  type MacHostVariables,
+} from './acceptance-mac-host.ts';
+
+/** A login that succeeds. */
+function loggedIn(): LoginResult {
+  return {status: 0, output: ''};
+}
 
 const VARIABLES: MacHostVariables = {
   HARNESS_MACHOST_USER: 'runner',
@@ -76,6 +86,32 @@ describe('the macOS SSH host of the mac-host launch (card #4112)', () => {
         `the mac-host launch needs HARNESS_MACHOST_USER and HARNESS_MACHOST_IDENTITY, and a valid HARNESS_MACHOST_PORT if any, which the platform workflow's macOS job sets; this run has ${JSON.stringify({HARNESS_MACHOST_IDENTITY: '/key'})}`,
         `the mac-host launch needs HARNESS_MACHOST_USER and HARNESS_MACHOST_IDENTITY, and a valid HARNESS_MACHOST_PORT if any, which the platform workflow's macOS job sets; this run has ${JSON.stringify({...VARIABLES, HARNESS_MACHOST_PORT: 'x'})}`,
         "the mac-host launch needs the client's own sshd on port 22, and nothing answers there",
+      ],
+    );
+  });
+
+  it("#4112: the login goes through the run's ssh_config and the mac-self alias, and a refused one fails the launch with the last lines of what ssh wrote", () => {
+    const asked: string[][] = [];
+    function refused(sshArguments: readonly string[]): LoginResult {
+      asked.push([...sshArguments]);
+      return {
+        status: 255,
+        output: `${'noise\n'.repeat(40)}debug1: Offering public key\nPermission denied (publickey).\n`,
+      };
+    }
+    let message = 'not refused';
+    try {
+      macHostLogin('/run/ssh_config', refused);
+    } catch (error) {
+      message = error instanceof Error ? error.message : 'other';
+    }
+    macHostLogin('/run/ssh_config', loggedIn);
+    deepStrictEqual(
+      [message.split('\n').length, message.split('\n').slice(-2), asked],
+      [
+        31,
+        ['debug1: Offering public key', 'Permission denied (publickey).'],
+        [['-v', '-F', '/run/ssh_config', 'mac-self', 'true']],
       ],
     );
   });

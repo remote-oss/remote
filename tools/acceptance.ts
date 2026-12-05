@@ -165,7 +165,7 @@ import {
   writeStandIns,
 } from './acceptance-plain.ts';
 import {knownRedsJudge} from './known-reds.ts';
-import {macHostBlock} from './acceptance-mac-host.ts';
+import {macHostBlock, macHostLogin} from './acceptance-mac-host.ts';
 import {windowsHostBlock} from './acceptance-windows-host.ts';
 import {
   isMainModule,
@@ -441,6 +441,8 @@ export interface HarnessDependencies {
   windowsHostBlock: (runFolder: string) => Promise<string>;
   /** The `mac-self` block of the run's ssh_config for the client's own sshd, on a macOS client only. */
   macHostBlock: (runFolder: string) => Promise<string>;
+  /** Logs in to `mac-self` through the run's ssh_config at `configFile`, and throws with ssh's verbose lines when it is refused. */
+  macHostLogin: (configFile: string) => void;
   /** Publishes the run's templates into the registry at `address` and writes the run's index; the run's dev container image names its `mini` template; gives the templates' registry. */
   prepareTemplates: (
     root: string,
@@ -1351,6 +1353,7 @@ async function prepare(
   }
   if (chosen.some(launch => launch.macHost === true)) {
     appendFileSync(configFile, await dependencies.macHostBlock(runFolder));
+    dependencies.macHostLogin(configFile);
   }
   writeUserSettings(runFolder, configFile);
   await step('the host answering', () => waitForHost(dependencies, configFile));
@@ -3233,6 +3236,9 @@ if (isMainModule(import.meta.url)) {
             process.platform,
             path.join(runFolder, 'known_hosts'),
           ),
+        macHostLogin: configFile => {
+          macHostLogin(configFile);
+        },
         pinnedSshClient: () =>
           pinnedSshClient(
             runCommand,
