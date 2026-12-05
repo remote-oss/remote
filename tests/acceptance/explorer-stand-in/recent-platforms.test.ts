@@ -50,9 +50,12 @@ interface Entry {
   kind: 'folder' | 'workspace';
 }
 
+/** The first entry of the POSIX history, the folder the new-window row opens. */
+const BRAVO: Entry = {path: '/home/u/w/bravo', kind: 'folder'};
+
 /** The POSIX history, most recently used first, and the rows it gives on every client: label and description. */
 const POSIX: ReadonlyArray<readonly [Entry, string]> = [
-  [{path: '/home/u/w/bravo', kind: 'folder'}, 'bravo'],
+  [BRAVO, 'bravo'],
   [{path: '/home/u/w/zz/aaa-label', kind: 'folder'}, 'aaa-label'],
   [{path: '/home/u/w/alpha', kind: 'folder'}, 'alpha'],
   [{path: '/home/u/w/ws.code-workspace', kind: 'workspace'}, 'ws (Workspace)'],
@@ -143,7 +146,7 @@ async function shown(
 ): Promise<void> {
   await inWindow(LOCAL, 'remoteTargets.focus');
   await titleAction(LOCAL, VIEW, REFRESH);
-  await foldersSettled(LOCAL, alias, descriptions);
+  await foldersSettled(LOCAL, alias, [...descriptions]);
 }
 
 /**
@@ -188,7 +191,7 @@ function mainProcesses(): number[] {
 describe('the recent folders on each client system (card #4265, F-5104)', function () {
   this.timeout(300_000);
 
-  it('F-5104 AC-50 AC-51 (c265-posix): a history of POSIX paths gives this client the Linux labels, descriptions, tooltips, context menu and both sort orders', async () => {
+  it('F-5104 AC-50, AC-51 (c265-posix): a history of POSIX paths gives this client the Linux labels, descriptions, tooltips, context menu and both sort orders', async () => {
     const saved = readUserSettings();
     answerHistory(
       POSIX_HOST,
@@ -268,10 +271,10 @@ describe('the recent folders on each client system (card #4265, F-5104)', functi
     if (process.platform !== 'darwin') {
       this.skip();
     }
-    answerHistory(POSIX_HOST, [POSIX[0][0]], {
+    answerHistory(POSIX_HOST, [BRAVO], {
       'remote-internal.openRemoteSshTarget': {openWindow: true},
     });
-    await shown(POSIX_HOST, [POSIX[0][0].path]);
+    await shown(POSIX_HOST, [BRAVO.path]);
     const before = {windows: windowsOpened(), mains: mainProcesses()};
     await rowAction(LOCAL, VIEW, 'bravo', IN_NEW);
     await waitFor(
