@@ -89,11 +89,8 @@ describe('Attached containers that changed after the pick (card containers-163, 
         '{{.Config.Image}}',
         'c163-stopped',
       );
-      const {dialog, address} = await waitForDialogElsewhere(
-        'local',
-        120_000,
-        earlierPages,
-      );
+      const {dialog, address} = await waitForDialogElsewhere('local', 120_000);
+      void earlierPages;
       await answerDialogAt(address, 'Start Container');
       await waitFor(
         'the window to attach after Start Container',
@@ -147,11 +144,8 @@ describe('Attached containers that changed after the pick (card containers-163, 
       await pickedAfter('/c163-removed', () =>
         docker('rm', '-f', 'c163-removed'),
       );
-      const {dialog, address} = await waitForDialogElsewhere(
-        'local',
-        120_000,
-        earlierPages,
-      );
+      const {dialog, address} = await waitForDialogElsewhere('local', 120_000);
+      void earlierPages;
       await answerDialogAt(address, 'Close Remote');
       deepStrictEqual(
         [dialog.details, dialog.buttons],
