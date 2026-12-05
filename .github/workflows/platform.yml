@@ -364,11 +364,18 @@ jobs:
           key="$RUNNER_TEMP/machost/id_ed25519"
           mkdir -p "$(dirname "$key")"
           ssh-keygen -q -t ed25519 -N '' -C mac-host-launch -f "$key"
+          # the image's ~/.ssh is 0777 (probe 47446691604), and sshd's StrictModes refuses a key under it
           mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          # a file that doesn't end in a newline would join the key to its last line
+          if [ -s ~/.ssh/authorized_keys ] && [ -n "$(tail -c 1 ~/.ssh/authorized_keys)" ]; then echo >> ~/.ssh/authorized_keys; fi
           cat "$key.pub" >> ~/.ssh/authorized_keys
           chmod 600 ~/.ssh/authorized_keys
           sudo systemsetup -setremotelogin on
           nc -z -w 5 localhost 22
+          # what a refused key depends on, for the log
+          ls -ld ~ ~/.ssh ~/.ssh/authorized_keys
+          sudo sshd -T | grep -iE '^(authorizedkeysfile|pubkeyauthentication|strictmodes|allowusers|allowgroups|authenticationmethods) ' || true
           echo "HARNESS_MACHOST_USER=$(id -un)" >> "$GITHUB_ENV"
           echo "HARNESS_MACHOST_IDENTITY=$key" >> "$GITHUB_ENV"
       - name: The launches
