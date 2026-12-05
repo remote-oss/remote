@@ -774,7 +774,7 @@ function firstServing(
 function placingTheCli(): ReturnType<Changes> {
   return {
     installCli: (input, lease, host, plan, onPhase) => {
-      onPhase({kind: 'downloading'});
+      onPhase({kind: 'progress', step: 'download', percent: 0});
       onPhase({kind: 'installing'});
       return Promise.resolve({
         kind: 'placed',

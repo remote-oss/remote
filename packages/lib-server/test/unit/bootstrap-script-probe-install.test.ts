@@ -35,6 +35,7 @@ import {
   single,
   type Stub,
 } from './fake-host.ts';
+import {downloadPercents, unpackPercents} from './progress-rows.ts';
 import {
   holdLinkLock,
   installHostHooks,
@@ -51,12 +52,11 @@ function downloadersCalled(host: FakeHost): string[] {
     .map(call => call.split(' ')[0] ?? '');
 }
 
-/** The unpack percents a run printed, in order. */
-function unpackPercents(lines: readonly string[]): number[] {
-  return lines.flatMap(line => {
-    const match = /^remote-oss-server-progress unpack (\d+)$/.exec(line);
-    return match?.[1] === undefined ? [] : [Number(match[1])];
-  });
+/** The `.response` files the fetch left in the install folder. */
+function leftoverResponses(host: FakeHost): string[] {
+  return readdirSync(installFolder(host)).filter(file =>
+    file.endsWith('.response'),
+  );
 }
 
 /** The smallest step between consecutive percents, ignoring the closing 100. */
@@ -523,6 +523,23 @@ describe('the POSIX bootstrap script', () => {
               block.cliFacts,
             ]).includes('SECRET123'),
         false,
+      );
+    });
+
+    it("#4012: the install step's own fetch reports no download progress", () => {
+      const lines = runScript(host, single('install'), parametersFor(), {
+        environment: {
+          STUB_CONTENT_LENGTH: String(statSync(host.archive).size),
+          STUB_FETCH_STEPS: '4',
+        },
+      });
+      deepStrictEqual(
+        [
+          downloadPercents(lines),
+          unpackPercents(lines).length > 0,
+          leftoverResponses(host),
+        ],
+        [[], true, []],
       );
     });
 
