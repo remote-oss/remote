@@ -24,6 +24,7 @@ import {
   cliServerFolderOf,
   hostAlias,
   type LocalDownloadMode,
+  type RelayOutcome,
   type RelaySink,
   type S045Event,
   s045EventOf,
@@ -275,6 +276,17 @@ function windowEnvironment(
     extensionHostEnv: forwardingEnvironment(plans),
     environmentTunnels: tunnels,
   };
+}
+
+/** The log line of a relay of the server archive for the CLI: how it ended, and the last share the window showed. */
+function relayLine(outcome: RelayOutcome, percent: number): string {
+  const ending =
+    outcome.kind === 'relayed'
+      ? 'relayed'
+      : outcome.kind === 'refused'
+        ? `refused (HTTP ${String(outcome.status)})`
+        : `cut (${outcome.ending})`;
+  return `the server archive for the CLI: ${ending} at ${String(percent)} %`;
 }
 
 /**
@@ -658,13 +670,18 @@ export function stepsOf(
       // The program downloads nothing itself when it delegates, so the relay's shares are the download's progress.
       const delegatedDownload = archive && {
         address: archive.address,
-        relay: (sink: RelaySink) => {
+        relay: async (sink: RelaySink) => {
+          ports.logger.info('the CLI asks the window for the server archive');
           onProgress(s045EventOfPhase({kind: 'downloading'}));
-          return archive.relay(sink, percent => {
+          let shown = 0;
+          const outcome = await archive.relay(sink, percent => {
+            shown = percent;
             onProgress(
               s045EventOfPhase({kind: 'progress', step: 'download', percent}),
             );
           });
+          ports.logger.info(relayLine(outcome, shown));
+          return outcome;
         },
       };
       const bridge = await openCliBridge(

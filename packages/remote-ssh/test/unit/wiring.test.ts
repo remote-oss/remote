@@ -41,7 +41,7 @@ import {
   type LoginLease,
 } from '../../src/pipeline/connection-step.ts';
 import {HeldClientLocks} from '../../src/pipeline/client-lock-step.ts';
-import {clientLockPath, lockIdFor} from 'lib-server';
+import {clientLockPath, lockIdFor, type RelayOutcome} from 'lib-server';
 import type {RawServerSettings} from '../../src/pipeline/host-settings.ts';
 import {CONNECT_WAIT_TIMEOUT} from '../../src/pipeline/failure.ts';
 import type {ConnectSteps, DelegatedArchive} from '../../src/pipeline/steps.ts';
@@ -2130,6 +2130,56 @@ describe("the composition's CLI path", () => {
       [
         ['show S045', 'report 30', 'report 100'],
         [{req_id: 7, status_code: 200, headers: []}],
+      ],
+    );
+  });
+
+  /** The relay lines a first serve logs when its relay reports `percents` and ends with `outcome`. */
+  async function relayLinesOf(
+    outcome: RelayOutcome,
+    percents: readonly number[],
+  ): Promise<string[]> {
+    const archive: DelegatedArchive = {
+      address: ARCHIVE_ADDRESS,
+      relay: (sink, onPercent) => {
+        sink.start(200, []);
+        for (const percent of percents) {
+          onPercent(percent);
+        }
+        return Promise.resolve(outcome);
+      },
+    };
+    const {seen, peer} = await firstServing(holding(false), archive);
+    peer.send(ARCHIVE_REQUEST);
+    await settled();
+    return messagesOf(seen).filter(message =>
+      message.includes('the server archive'),
+    );
+  }
+
+  it('F-3902 AC-25: the log tells when the CLI asks for the archive, and how the relay ended at which share', async () => {
+    deepStrictEqual(
+      [
+        await relayLinesOf({kind: 'relayed'}, [50, 100]),
+        await relayLinesOf(
+          {kind: 'refused', status: 404, detail: 'HTTP 404'},
+          [],
+        ),
+        await relayLinesOf({kind: 'cut', ending: 'stalled'}, [40]),
+      ],
+      [
+        [
+          'the CLI asks the window for the server archive',
+          'the server archive for the CLI: relayed at 100 %',
+        ],
+        [
+          'the CLI asks the window for the server archive',
+          'the server archive for the CLI: refused (HTTP 404) at 0 %',
+        ],
+        [
+          'the CLI asks the window for the server archive',
+          'the server archive for the CLI: cut (stalled) at 40 %',
+        ],
       ],
     );
   });
