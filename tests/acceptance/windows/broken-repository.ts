@@ -10,6 +10,46 @@ const GIT_IMAGE =
 /** The Dockerfile of the broken repository: its build always fails. */
 const BROKEN_DOCKERFILE = 'FROM alpine:3.20\\nRUN exit 1\\n';
 
+/** A repository with five commits, a lightweight tag and an annotated one, and a dev container on a plain image (F-0704 AC-15). */
+const HISTORY_SCRIPT = [
+  'rm -rf /tmp/history',
+  'git init -q -b main /tmp/history',
+  'cd /tmp/history',
+  'mkdir .devcontainer',
+  `printf '{"name": "c0704-history", "image": "alpine:3.20"}\\n' > .devcontainer/devcontainer.json`,
+  'git add -A',
+  'git commit -q -m one',
+  'for step in two three four five; do echo $step > $step.txt; git add -A; git commit -q -m $step; done',
+  'git tag light HEAD~3',
+  'git tag -a annotated -m annotated HEAD~1',
+  'git clone -q --bare /tmp/history /srv/history.git',
+  'cd /tmp/work',
+].join('; ');
+
+/** A repository whose only configuration is a root `.devcontainer.json` (F-0704 AC-16). */
+const ROOT_CONFIG_SCRIPT = [
+  'rm -rf /tmp/root-config',
+  'git init -q -b main /tmp/root-config',
+  'cd /tmp/root-config',
+  `printf '{"name": "c0704-root-config", "image": "alpine:3.20"}\\n' > .devcontainer.json`,
+  'git add -A',
+  'git commit -q -m root',
+  'git clone -q --bare /tmp/root-config /srv/root-config.git',
+  'cd /tmp/work',
+].join('; ');
+
+/** A repository with no dev container configuration (F-0704 AC-16, AC-31). */
+const BARE_SCRIPT = [
+  'rm -rf /tmp/no-config',
+  'git init -q -b main /tmp/no-config',
+  'cd /tmp/no-config',
+  'echo readme > README',
+  'git add -A',
+  'git commit -q -m bare',
+  'git clone -q --bare /tmp/no-config /srv/no-config.git',
+  'cd /tmp/work',
+].join('; ');
+
 /** What the container runs: a repository whose dev container can't be built, served read-only over `git://`. */
 const SERVE = [
   'set -e',
@@ -22,6 +62,9 @@ const SERVE = [
   'git commit -q -m broken',
   'git clone -q --bare /tmp/work /srv/broken.git',
   'git clone -q --bare /tmp/work /srv/broken-two.git',
+  HISTORY_SCRIPT,
+  ROOT_CONFIG_SCRIPT,
+  BARE_SCRIPT,
   'exec git daemon --base-path=/srv --export-all --reuseaddr --listen=0.0.0.0',
 ].join('; ');
 
@@ -31,6 +74,12 @@ export interface BrokenRepository {
   url: string;
   /** The same repository again under another name, for a second clone and its own volume. */
   otherUrl: string;
+  /** A repository of five commits and two tags whose configuration builds at once, and its commit count. */
+  historyUrl: string;
+  /** A repository whose only configuration is a root `.devcontainer.json` named `c0704-root-config`. */
+  rootConfigUrl: string;
+  /** A repository with no configuration. */
+  noConfigUrl: string;
   /** Removes the serving container. */
   stop(): Promise<void>;
 }
@@ -146,6 +195,9 @@ export async function startBrokenRepository(): Promise<BrokenRepository> {
   return {
     url: `git://${address}/broken.git`,
     otherUrl: `git://${address}/broken-two.git`,
+    historyUrl: `git://${address}/history.git`,
+    rootConfigUrl: `git://${address}/root-config.git`,
+    noConfigUrl: `git://${address}/no-config.git`,
     stop: async () => {
       await execFileAsync('docker', ['rm', '-f', name]);
     },
