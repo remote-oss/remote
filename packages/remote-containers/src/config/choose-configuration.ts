@@ -38,7 +38,7 @@ import {
 import {joinedCandidates} from './candidates.ts';
 
 /** The English templates of the texts of the picker and its dialogs, by their string ids. */
-const CONFIG_TEMPLATES = {
+export const CONFIG_TEMPLATES = {
   S303: 'Select a devcontainer.json file.',
   S299: 'Select Configuration',
   S001: '(Current)',
