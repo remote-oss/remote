@@ -14,6 +14,7 @@ import {
   noticesOnceSettled,
   paletteRows,
   pressEscape,
+  quickPickOf,
   quickPickRows,
   rememberPage,
 } from '../windows/renderer.ts';
@@ -87,6 +88,12 @@ describe('the edit-session entries are dormant (card containers-156)', function 
         );
         const indicator = await indicatorMenu(window);
         const palette = await paletteRows(window, CONTINUE_ROW);
+        // The palette the last read left may still be closing: the pick is read only once no quick input is open, so that its rows are the pick's.
+        await waitFor(
+          'the quick input to close',
+          async () => (await quickPickOf(window)) === undefined,
+          10_000,
+        );
         // The pick is read last, and a pick that never opens is no failure of the row: the entries of the other two surfaces are the measure then.
         void inWindow(
           window,
@@ -100,11 +107,12 @@ describe('the edit-session entries are dormant (card containers-156)', function 
           () => true,
           () => false,
         );
+        const shown = opened ? await quickPickOf(window) : undefined;
         const pick = opened
           ? (await quickPickRows(window)).map(entry => entry.label)
           : [];
         console.log(
-          `c156-key-true: the pick opened: ${String(opened)}, its rows: ${JSON.stringify(pick)}`,
+          `c156-key-true: the pick opened: ${String(opened)}, its placeholder: ${JSON.stringify(shown?.placeholder)}, its rows: ${JSON.stringify(pick)}`,
         );
         if (opened) {
           await pressEscape(window);
