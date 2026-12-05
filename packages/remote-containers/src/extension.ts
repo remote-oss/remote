@@ -39,7 +39,11 @@ import {
 } from 'lib-helper';
 import {type CommandHandler, identifierHost} from 'lib-identifiers';
 import type {Logger, RevealableChannel} from 'lib-log';
-import {type OverrideValue, profileOf} from 'lib-product';
+import {
+  type OverrideValue,
+  profileOf,
+  serverDataFolderNameOrDefault,
+} from 'lib-product';
 import {
   createPathMapper,
   createWslRunner,
@@ -223,6 +227,7 @@ import {
   type AttachRow,
   attachSourceOf,
 } from './attach/containers.ts';
+import {writeBackOf} from './attach/write-back.ts';
 import {
   type ConfigPickItem,
   attachConfigCommandsOf,
@@ -478,10 +483,17 @@ function configurationEditPortsOf(): ConfigurationEditPorts {
         Promise.resolve(
           files.writeFile(uriOf(uri), new TextEncoder().encode(text)),
         ),
-      rename: (from, target) =>
-        Promise.resolve(
-          files.rename(uriOf(from), uriOf(target), {overwrite: true}),
-        ),
+      // The editor's own overwrite deletes the target before it renames, so a file is missing in between: a file of
+      // the disk is renamed over its target in one step.
+      rename: async (from, target) => {
+        const source = uriOf(from);
+        const destination = uriOf(target);
+        if (source.scheme === 'file' && destination.scheme === 'file') {
+          await rename(source.fsPath, destination.fsPath);
+          return;
+        }
+        await files.rename(source, destination, {overwrite: true});
+      },
       delete: uri => Promise.resolve(files.delete(uriOf(uri))),
     },
     realPath: uri => realpath(uri.fsPath),
@@ -3503,18 +3515,60 @@ export async function activate(
         );
       });
     }
+    const attachWrites = writeBackOf({
+      storage: context.globalStorageUri.fsPath,
+      exists: file =>
+        stat(file).then(
+          () => true,
+          () => false,
+        ),
+      edit: configurationEditPortsOf(),
+      logger,
+    });
+    /** Writes the one folder this window has open into the attach file of its container; a window of a workspace file or of several folders writes none. */
+    function writeBackFolderLogged(): void {
+      const attached = windowTarget.attached();
+      const folders = vscode.workspace.workspaceFolders ?? [];
+      const [folder] = folders;
+      if (
+        attached === undefined ||
+        folder === undefined ||
+        folders.length !== 1 ||
+        vscode.workspace.workspaceFile !== undefined
+      ) {
+        return;
+      }
+      void attachWrites.folder(attached, folder.uri.path);
+    }
+    /** The remote user's machine settings file as the editor addresses it, under the server's data folder. */
+    const machineSettingsEnd = `/${serverDataFolderNameOrDefault(profile)}/data/Machine/settings.json`;
+    context.subscriptions.push(
+      vscode.workspace.onDidSaveTextDocument(document => {
+        const attached = windowTarget.attached();
+        if (
+          attached !== undefined &&
+          document.uri.scheme === 'vscode-remote' &&
+          document.uri.path.endsWith(machineSettingsEnd)
+        ) {
+          void attachWrites.settings(attached, document.getText());
+        }
+      }),
+    );
     context.subscriptions.push(
       {
         dispose: connector.onHeldChanged(() => {
           recordAttachedFoldersLogged();
+          writeBackFolderLogged();
         }),
       },
       vscode.workspace.onDidChangeWorkspaceFolders(() => {
         recordAttachedFoldersLogged();
+        writeBackFolderLogged();
       }),
     );
     // A connection made before these listeners were registered gave no change to hear.
     recordAttachedFoldersLogged();
+    writeBackFolderLogged();
     if (configWatch !== undefined) {
       const stopListening = connector.onHeldChanged(() => {
         const held = connector.heldConnection();
