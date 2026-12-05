@@ -202,7 +202,7 @@ F-0705 (§5), F-0707 and F-0708 (§6) sit beside it.
 
 - **F-0707 is dormant by spec** (BR-7). The two commands and two `continueEditSession` entries are declared exactly
   (BR-1 to BR-4, palette `when: false`). `contribEditSessions` is **not** declared (F-0101 BR-9, F-0707 BR-8: our route
-  requests no such grant; BR-8's seven are the reference's list). Core reads the `continueEditSession` extension
+  requests no such grant; F-0101 BR-8's seven are the reference's list). Core reads the `continueEditSession` extension
   point only for an extension with that proposal enabled, and the manifest rows assert the declaration absent (the
   guard). With `remoteHub:hasVirtualFolders` true, no entry shows on the indicator menu or the palette, as measured in
   VSCodium, which has no Continue Working On pick; genuine VS Code wasn't measured (AC-8). Ruled on #1978 after
