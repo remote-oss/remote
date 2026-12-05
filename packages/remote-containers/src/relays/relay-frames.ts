@@ -8,7 +8,7 @@
 /** The frame types: a stream opens with its kind, carries data, or closes; `ready` says every socket listens. */
 type FrameType = 'open' | 'data' | 'close' | 'ready';
 
-/** One frame. `payload` is the kind's name for `open`, the bytes for `data`, and empty for `close` and `ready`; `ready` is on stream 0. */
+/** One frame. `payload` is the kind's name for `open`, the bytes for `data`, the folder of the sockets for `ready` and empty for `close`; `ready` is on stream 0. */
 export interface Frame {
   type: FrameType;
   stream: number;
@@ -105,8 +105,10 @@ function faultOf(
   if (length > MAX_PAYLOAD_BYTES) {
     return 'oversized';
   }
-  const empty = type === 'close' || type === 'ready';
-  if ((type === 'open' && length === 0) || (empty && length > 0)) {
+  if (
+    ((type === 'open' || type === 'ready') && length === 0) ||
+    (type === 'close' && length > 0)
+  ) {
     return 'malformed';
   }
   return (type === 'ready') === (stream === 0) ? undefined : 'malformed';
