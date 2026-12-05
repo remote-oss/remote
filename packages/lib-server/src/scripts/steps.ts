@@ -449,7 +449,7 @@ export function startWordsOf(start: StartParameters): readonly StartWord[] {
     'off',
     '--enable-remote-auto-shutdown',
     ...(start.licenceAccepted ? ['--accept-server-license-terms'] : []),
-    ...(start.graceSeconds > 0
+    ...(false
       ? ['--reconnection-grace-time', String(start.graceSeconds)]
       : []),
     ...start.extensions.flatMap(extension => [
