@@ -487,13 +487,14 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
-  it('#4327: the ssh-containers-engine launch gives the editor the run’s ssh-only folder as its whole PATH, and tells it it was started from a command line so that it does not put the login shell’s PATH back', () => {
+  it('#4327: the ssh-containers-engine launch gives the editor the run’s ssh-only folder as its whole PATH, an empty DOCKER_HOST, and tells it it was started from a command line so that it does not put the login shell’s PATH back', () => {
     deepStrictEqual(
       launches.find(launch => launch.label === 'ssh-containers-engine')
         ?.environment,
       {
         PATH: '<run>/ssh-only-bin',
         HARNESS_RUN_PATH: '<path>',
+        DOCKER_HOST: '',
         VSCODE_CLI: '1',
       },
     );

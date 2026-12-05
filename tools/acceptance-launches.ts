@@ -1529,6 +1529,9 @@ export function launchesOf(root: string): Launch[] {
       environment: {
         PATH: `${RUN_FOLDER_TOKEN}/ssh-only-bin`,
         HARNESS_RUN_PATH: RUN_PATH_TOKEN,
+        // Empty, which the Docker CLI reads as unset: a run that starts with a DOCKER_HOST (the engine stand-in of a Windows
+        // runner) does not hand it to this editor, which has no engine.
+        DOCKER_HOST: '',
         VSCODE_CLI: '1',
       },
     },

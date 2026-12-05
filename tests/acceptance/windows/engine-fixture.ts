@@ -473,15 +473,16 @@ export async function writeSshOnlyFolder(): Promise<void> {
   }
 }
 
-/** What the editor of window `window` has of an engine: its `DOCKER_HOST` and the `docker` programs on its `PATH`. */
+/** What the editor of window `window` has of an engine: its `DOCKER_HOST` (an empty one is none, as the Docker CLI reads it) and the `docker` programs on its `PATH`. */
 export async function editorEngine(
   window = 'local',
 ): Promise<{dockerHost: string | null; dockerPrograms: string[]}> {
   const searched = ((await environmentOf(window, 'PATH')) ?? '')
     .split(path.delimiter)
     .filter(entry => entry !== '');
+  const dockerHost = await environmentOf(window, 'DOCKER_HOST');
   return {
-    dockerHost: await environmentOf(window, 'DOCKER_HOST'),
+    dockerHost: dockerHost === '' ? null : dockerHost,
     dockerPrograms: searched.filter(
       entry =>
         existsSync(path.join(entry, 'docker')) ||
