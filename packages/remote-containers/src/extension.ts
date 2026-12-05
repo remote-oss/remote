@@ -2842,10 +2842,18 @@ export async function activate(
           await writeFile(written, text, {flag: 'wx'});
           await rename(written, file);
         },
-        showShallow: repository => {
-          void vscode.window.showWarningMessage(
-            ownText('historyNotFetched', [repository], translate),
-          );
+        deepenStallMilliseconds: 120_000,
+        showShallow: () => {
+          const showLog = ownText('historyShowLog', [], translate);
+          void (async () => {
+            const chosen = await vscode.window.showWarningMessage(
+              ownText('historyNotFetched', [], translate),
+              showLog,
+            );
+            if (chosen === showLog) {
+              logChannel?.show(true);
+            }
+          })();
         },
       },
       lifecycleFor: (engine, bridge, presenter, backgroundStage) =>
