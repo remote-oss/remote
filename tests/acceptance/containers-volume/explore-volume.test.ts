@@ -83,6 +83,11 @@ async function explorersOf(volumeName: string): Promise<string[]> {
   return output === '' ? [] : output.split('\n');
 }
 
+/** The time at which the container `container` last started, as the engine reports it. */
+async function startedAtOf(container: string): Promise<string> {
+  return docker('inspect', container, '--format', '{{.State.StartedAt}}');
+}
+
 /** Opens the explore window of `volumeName`. */
 async function exploreOpened(volumeName: string): Promise<void> {
   await inWindow(
@@ -564,6 +569,69 @@ describe('Explore a Volume in a Dev Container (card containers-155)', function (
     deepStrictEqual(await stateOf(container ?? ''), 'exited');
   });
 
+  it('F-0705 AC-38 (c155-outside-stop): a container stopped from outside leaves the window on core’s reconnect dialog; Cancel keeps the window as it is, and exploring the same volume again changes nothing visible for a minute and leaves the container exited, not removed and the only one of the volume', async () => {
+    const name = runScopedName('c155-outside-stop');
+    volumes.push(name);
+    await docker('volume', 'create', name);
+    await explored(name);
+    const [container] = await explorersOf(name);
+    const title = await windowTitle(WINDOW);
+    await docker('stop', '--time', '1', container ?? '');
+    const dialog = await waitForDialog(WINDOW, 120_000);
+    await waitFor(
+      'the Disconnected indicator',
+      async () =>
+        (await statusBarText(WINDOW, 'status.host')).startsWith('Disconnected'),
+      60_000,
+    );
+    const facts = {
+      details: dialog.details,
+      buttons: [...dialog.buttons].sort(),
+      indicator: await statusBarText(WINDOW, 'status.host'),
+    };
+    await answerDialog(WINDOW, 'Cancel');
+    const afterCancel = {
+      title: await windowTitle(WINDOW),
+      state: await stateOf(container ?? ''),
+      containers: await explorersOf(name),
+    };
+    await startInWindow(WINDOW, EXPLORE);
+    const picker = await waitForQuickPick(WINDOW, 30_000).then(
+      () => true,
+      () => false,
+    );
+    if (picker) {
+      await chooseQuickPickRow(WINDOW, ` ${name}`);
+    }
+    await new Promise(resolve => setTimeout(resolve, 60_000));
+    deepStrictEqual(
+      {
+        facts,
+        afterCancel,
+        notifications: await notifications(WINDOW),
+        dialog: await dialogOf(WINDOW),
+        title: await windowTitle(WINDOW),
+        indicator: await statusBarText(WINDOW, 'status.host'),
+        state: await stateOf(container ?? ''),
+        containers: await explorersOf(name),
+      },
+      {
+        facts: {
+          details: 'Cannot reconnect. Please reload the window.',
+          buttons: ['Cancel', 'Reload Window'],
+          indicator: 'Disconnected from Inspect Volume',
+        },
+        afterCancel: {title, state: 'exited', containers: [container]},
+        notifications: [],
+        dialog: undefined,
+        title,
+        indicator: 'Disconnected from Inspect Volume',
+        state: 'exited',
+        containers: [container],
+      },
+    );
+  });
+
   it('F-0705 AC-15 (c4200-working-image): with a working bootstrap image, its pull on and another socket path, the explore container runs from the configured image and mounts no Docker socket', async () => {
     const name = runScopedName('c4200-working');
     volumes.push(name);
@@ -698,18 +766,20 @@ describe('Explore a Volume in a Dev Container (card containers-155)', function (
     await closeWindow(empty);
   });
 
-  it('F-0705 AC-32 (c155-reload): Reload Window keeps the container running and reconnects the window as the volume, and closing the window then leaves the container exited and not removed within about 30 s', async () => {
+  it('F-0705 AC-32 (c155-reload): Reload Window keeps the same container running, started at the same time, and reconnects the window as the volume, and closing the window then leaves the container exited and not removed within about 30 s', async () => {
     const name = runScopedName('c155-reload');
     volumes.push(name);
     await docker('volume', 'create', name);
     await explored(name);
     const [container] = await explorersOf(name);
+    const startedAt = await startedAtOf(container ?? '');
     await reloadWindow(WINDOW);
     await connectedToContainer(WINDOW, 300_000);
     const afterReload = {
       state: await stateOf(container ?? ''),
       title: await windowTitle(WINDOW),
       containers: await explorersOf(name),
+      startedAt: await startedAtOf(container ?? ''),
     };
     await closeWindow(WINDOW);
     await waitFor(
@@ -724,6 +794,7 @@ describe('Explore a Volume in a Dev Container (card containers-155)', function (
           state: 'running',
           title: '[volume [Inspect Volume]]',
           containers: [container],
+          startedAt,
         },
         'exited',
         [container],
@@ -970,8 +1041,10 @@ describe('the picker of Explore a Volume in a Dev Container (card containers-155
           '--filter',
           `label=vsch.local.volume=${name}`,
         ),
+        await notifications('local'),
+        await dialogOf('local'),
       ],
-      [windows, ''],
+      [windows, '', [], undefined],
     );
   });
 
