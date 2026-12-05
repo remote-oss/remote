@@ -1798,6 +1798,7 @@ export function containerConnectorOf(
     controller: AbortController,
     input: ConnectInput,
   ): Promise<Connected | Failed> {
+    startedFromStopped = false;
     const cancellation = controller.signal;
     failedContainer = undefined;
     attemptIdentity = undefined;
@@ -2032,6 +2033,9 @@ export function containerConnectorOf(
     logger.info(
       `container ${shortId(prepared.containerId)} was ${prepared.created ? 'newly started' : 'already running'}`,
     );
+    if (!prepared.created && !startedFromStopped) {
+      await new Promise(resolve => setTimeout(resolve, 4000));
+    }
     if (connectionId !== undefined) {
       await tellShutdownContainer(
         connectionId,
@@ -2492,8 +2496,11 @@ export function containerConnectorOf(
     return connected;
   }
 
+  let startedFromStopped = false;
+
   /** Logs a step of the container's preparation. */
   function logStep(step: ContainerStep): void {
+    startedFromStopped ||= step === 'startingContainer';
     logger.info(step === 'startingContainer' ? 'Starting container' : step);
   }
 
