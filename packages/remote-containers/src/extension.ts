@@ -120,7 +120,11 @@ import {
   type SshConnectDependencies,
   type WslConnectDependencies,
 } from './connect/connector.ts';
-import {packagedClientCli, placeCli} from './cli/placed-cli.ts';
+import {
+  packagedClientCli,
+  placeCli,
+  type PlaceRequest,
+} from './cli/placed-cli.ts';
 import {type SshConnectPorts, sshHostOf} from './connect/ssh-connect.ts';
 import {openHostRelay} from './connect/host-relay.ts';
 import {recentLabelPortsOf} from './connect/recent-editor.ts';
@@ -2749,6 +2753,25 @@ export async function activate(
       };
     }
 
+    /** What a window needs to place the dev container CLI on a remote host: its place, its packaged copy, the extension's version and a token. */
+    function cliPlacementPorts() {
+      return {
+        place: (request: PlaceRequest) =>
+          placeCli(
+            serverStepDependenciesOf(
+              serverDownloadSettingsOf(vscode.workspace.getConfiguration()),
+            ),
+            request,
+          ),
+        clientCli: () =>
+          packagedClientCli(context.extensionPath, file =>
+            readFile(file, 'utf8'),
+          ),
+        version: manifest.version,
+        newToken: () => randomBytes(8).toString('hex'),
+      };
+    }
+
     /** What the server's steps need, with the download settings `serverSettings` of the connect. */
     function serverStepDependenciesOf(serverSettings: {
       serverDownloadBaseUrl: OverrideValue | undefined;
@@ -2821,19 +2844,7 @@ export async function activate(
             executeInWSLDistro: typeof distro === 'string' ? distro : '',
           };
         },
-        place: request =>
-          placeCli(
-            serverStepDependenciesOf(
-              serverDownloadSettingsOf(vscode.workspace.getConfiguration()),
-            ),
-            request,
-          ),
-        clientCli: () =>
-          packagedClientCli(context.extensionPath, file =>
-            readFile(file, 'utf8'),
-          ),
-        version: manifest.version,
-        newToken: () => randomBytes(8).toString('hex'),
+        ...cliPlacementPorts(),
         readText: file => readFile(file, 'utf8'),
         logger,
       });
@@ -2842,19 +2853,7 @@ export async function activate(
     /** The SSH side of the connector: a window nested in an SSH window runs its engine and CLI on the SSH host. */
     function sshHostsOf(): SshConnectDependencies {
       const ports: SshConnectPorts = {
-        place: request =>
-          placeCli(
-            serverStepDependenciesOf(
-              serverDownloadSettingsOf(vscode.workspace.getConfiguration()),
-            ),
-            request,
-          ),
-        clientCli: () =>
-          packagedClientCli(context.extensionPath, file =>
-            readFile(file, 'utf8'),
-          ),
-        version: manifest.version,
-        newToken: () => randomBytes(8).toString('hex'),
+        ...cliPlacementPorts(),
         installSetting: () =>
           vscode.workspace
             .getConfiguration('remote.SSH')
