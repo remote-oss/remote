@@ -171,6 +171,9 @@ describeHostScriptRuns('the Wayland wiring of a session (F-1008)', () => {
     );
   }
 
+  /** The line a wiring that was refused for an untrusted folder logs. */
+  const REFUSED = 'no Wayland link was made (status 6)';
+
   /** The user's id as `id -u` says it. */
   const OWN_ID = String(process.getuid?.());
 
@@ -267,6 +270,85 @@ describeHostScriptRuns('the Wayland wiring of a session (F-1008)', () => {
         Array.from({length: 4}, () => 'no Wayland link was made (status 6)'),
         false,
       ],
+    );
+  });
+
+  it('F-1008 AC-24: a base that the group or others can write to without the sticky bit, or that is a link, or that another user owns, is not used: no variables', async () => {
+    const stand = path.join(folder, 'stand');
+    mkdirSync(stand);
+    writeFileSync(path.join(stand, 'id'), '#!/bin/sh\necho 4242\n', {
+      mode: 0o755,
+    });
+    const base = path.join(folder, 'base');
+    mkdirSync(path.join(base, OWN_ID), {recursive: true, mode: 0o700});
+    const results = [];
+    for (const mode of [0o770, 0o707, 0o777]) {
+      chmodSync(base, mode);
+      results.push(await wiredWith({}));
+    }
+    chmodSync(base, 0o1777);
+    results.push(
+      (await wiredWith({})).XDG_RUNTIME_DIR,
+      (await wiredWith({}, standingIn(stand))).XDG_RUNTIME_DIR,
+    );
+    chmodSync(base, 0o755);
+    results.push((await wiredWith({})).XDG_RUNTIME_DIR);
+    chmodSync(base, 0o770 | 0o1000);
+    results.push((await wiredWith({})).XDG_RUNTIME_DIR);
+    const real = path.join(folder, 'real');
+    mkdirSync(path.join(real, OWN_ID), {recursive: true, mode: 0o700});
+    const linked = path.join(folder, 'linked');
+    symlinkSync(real, linked);
+    results.push(await wiredWith({}, undefined, linked));
+    deepStrictEqual(
+      [results, lines],
+      [
+        [
+          {},
+          {},
+          {},
+          path.join(base, OWN_ID),
+          undefined,
+          path.join(base, OWN_ID),
+          path.join(base, OWN_ID),
+          {},
+        ],
+        [
+          REFUSED,
+          REFUSED,
+          REFUSED,
+          `XDG_RUNTIME_DIR is not set for the container: the Wayland link is in ${path.join(base, OWN_ID)}`,
+          REFUSED,
+          `XDG_RUNTIME_DIR is not set for the container: the Wayland link is in ${path.join(base, OWN_ID)}`,
+          `XDG_RUNTIME_DIR is not set for the container: the Wayland link is in ${path.join(base, OWN_ID)}`,
+          REFUSED,
+        ],
+      ],
+    );
+  });
+
+  it('F-1008 AC-24: a base that root owns is used, one that another user owns is not, and a base that is a plain file is not', async () => {
+    const stand = path.join(folder, 'stand');
+    mkdirSync(stand);
+    const base = path.join(folder, 'base');
+    mkdirSync(path.join(base, OWN_ID), {recursive: true, mode: 0o700});
+    chmodSync(base, 0o755);
+    function owned(owner: number): void {
+      writeFileSync(
+        path.join(stand, 'ls'),
+        `#!/bin/sh\n/bin/ls "$@" | awk '$NF ~ /\\/base$/ {$3 = ${String(owner)}} {print}'\n`,
+        {mode: 0o755},
+      );
+    }
+    owned(0);
+    const root = (await wiredWith({}, standingIn(stand))).XDG_RUNTIME_DIR;
+    owned(4242);
+    const other = await wiredWith({}, standingIn(stand));
+    const plain = path.join(folder, 'plain');
+    writeFileSync(plain, '', {mode: 0o644});
+    deepStrictEqual(
+      [root, other, await wiredWith({}, undefined, plain), lines.slice(1)],
+      [path.join(base, OWN_ID), {}, {}, [REFUSED, REFUSED]],
     );
   });
 

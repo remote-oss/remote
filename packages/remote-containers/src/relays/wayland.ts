@@ -64,7 +64,8 @@ export function waylandMountOf(
 /**
  * Makes the folder the session's `XDG_RUNTIME_DIR` is and the link in it to the mount, as the channel's user, and prints
  * the folder. The folder the user's id names under `$WAYLAND_BASE` is made private, and used only when it is a real
- * folder of the user's own that no group or other can write to (exit 6 otherwise); a folder the configuration names is
+ * folder of the user's own that no group or other can write to; the base itself must be a real folder of root's or the
+ * user's that no group or other can write to unless it is sticky (exit 6 otherwise); a folder the configuration names is
  * only used.
  */
 const WIRE_SCRIPT = [
@@ -73,6 +74,9 @@ const WIRE_SCRIPT = [
   '  uid=$(id -u) || exit 3',
   '  folder="$WAYLAND_BASE/$uid"',
   '  [ -d "$WAYLAND_BASE" ] || mkdir -m 1777 "$WAYLAND_BASE" 2>/dev/null',
+  '  set -- $(ls -ldn "$WAYLAND_BASE") || exit 6',
+  '  case "$1" in d????-??-*|d????????[tT]*) ;; *) exit 6 ;; esac',
+  '  [ "$3" = 0 ] || [ "$3" = "$uid" ] || exit 6',
   '  [ -d "$folder" ] || mkdir -m 700 "$folder" || exit 3',
   '  set -- $(ls -ldn "$folder") || exit 6',
   '  case "$1" in d????-??-*) ;; *) exit 6 ;; esac',
