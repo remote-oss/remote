@@ -209,7 +209,7 @@
   "id": "F-0504",
   "issue": 36,
   "title": "Window title, remote indicator and labels",
-  "acCount": 32,
+  "acCount": 33,
   "surfaces": {
    "commands": [
     "remote-containers.openDevContainerFile",

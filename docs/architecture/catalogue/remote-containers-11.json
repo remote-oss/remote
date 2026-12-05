@@ -110,7 +110,7 @@
   "label": "spec:reviewed",
   "title": "Dev Containers view",
   "epic": "E09",
-  "acCount": 58,
+  "acCount": 59,
   "surfaces": {
    "commands": [
     "remote-containers.explorerTargetsRefresh"
