@@ -8,6 +8,7 @@ import {
   inputOf,
   preparedAroundRegister,
   leaveRebuildIntent,
+  READY,
   type Scene,
   sceneOf,
 } from './connector.fixture.ts';
@@ -662,6 +663,87 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
         unchecked.volumeCalls,
       ],
       [['engineCheckFailed', 'engineCheckFailed'], ['consent'], ['consent']],
+    );
+  });
+
+  /** The answers that tell the ids of the user `node`: 1000 and 1001. */
+  function idsOfNode(argv: readonly string[]): EngineRunOutcome | undefined {
+    if (argv[1] === '-u' && argv.includes('id')) {
+      return exited(0, argv.includes('-g') ? '1001\n' : '1000\n');
+    }
+    return undefined;
+  }
+
+  /** The calls the connect made as root in the dev container. */
+  function asRootLines(scene: Scene): string[] {
+    return linesOf(scene).filter(line => line.startsWith('exec -u root'));
+  }
+
+  it('F-0701 BR-19: a dev container made for the clone gives /workspaces and the clone to the remote user and its group, links not followed, before any lifecycle command runs', async () => {
+    const scene = volumeScene(plainPass(idsOfNode));
+    const result = await scene.connector.connect(inputOf(VOLUME_PAYLOAD));
+    deepStrictEqual(
+      [
+        'connectionToken' in result,
+        asRootLines(scene),
+        linesOf(scene).findLastIndex(line => line.startsWith('exec -u root')) <
+          (scene.callsBeforeBlocking[0] ?? 0),
+        scene.sink.lines
+          .map(line => line.message)
+          .filter(message => message.includes('now belongs')),
+      ],
+      [
+        true,
+        [
+          'exec -u root c1c1c1c1c1c1c1c1 id -u -- node',
+          'exec -u root c1c1c1c1c1c1c1c1 id -g -- node',
+          'exec -u root c1c1c1c1c1c1c1c1 chown -h 1000:1001 -- /workspaces',
+          'exec -u root c1c1c1c1c1c1c1c1 chown -hR 1000:1001 -- /workspaces/proj',
+        ],
+        true,
+        ['/workspaces/proj now belongs to node (1000:1001)'],
+      ],
+    );
+  });
+
+  it('F-0701 BR-19: a container the connect found and started is left as it is, with no call as root', async () => {
+    const scene = volumeScene(plainPass(idsOfNode));
+    scene.outcome = {...READY, created: false};
+    await scene.connector.connect(inputOf(VOLUME_PAYLOAD));
+    deepStrictEqual(asRootLines(scene), []);
+  });
+
+  it('F-0701 BR-19: ids that can’t be read, or a chown that fails, are logged and the connect still goes on', async () => {
+    const unread = volumeScene(
+      plainPass(argv => (argv.includes('id') ? exited(1, '') : undefined)),
+    );
+    const refused = volumeScene(
+      plainPass(argv =>
+        argv.includes('chown')
+          ? {kind: 'ran', status: 1, stdout: '', stderr: 'read-only'}
+          : idsOfNode(argv),
+      ),
+    );
+    const results = [
+      await unread.connector.connect(inputOf(VOLUME_PAYLOAD)),
+      await refused.connector.connect(inputOf(VOLUME_PAYLOAD)),
+    ];
+    const warnings = [unread, refused].map(scene =>
+      scene.sink.lines
+        .filter(line => line.level === 'warn')
+        .map(line => line.message),
+    );
+    deepStrictEqual(
+      [results.map(result => 'connectionToken' in result), warnings],
+      [
+        [true, true],
+        [
+          [
+            'the owner of /workspaces/proj was not changed: the ids of node could not be read: docker exec exited with 1',
+          ],
+          ['the owner of /workspaces was not changed: read-only'],
+        ],
+      ],
     );
   });
 
