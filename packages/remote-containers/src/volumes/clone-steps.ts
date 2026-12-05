@@ -8,6 +8,7 @@ import type {Logger} from 'lib-log';
 import type {CloneOrigin} from './clone-source.ts';
 import {type EngineStepPorts, stepOf} from './engine-step.ts';
 import {
+  type CloneRelay,
   type CloneRequest,
   cloneArguments,
   commitCheckoutArguments,
@@ -100,10 +101,11 @@ async function checkedOutCommit(
   commitSha: string,
   origin: CloneOrigin,
   folder: string,
+  relay: CloneRelay | undefined,
 ): Promise<boolean> {
   const fetched = await stepOf(
     ports,
-    commitFetchArguments(container, commitSha, origin, folder),
+    commitFetchArguments(container, commitSha, origin, folder, relay),
   );
   const checkedOut = fetched.succeeded
     ? await stepOf(ports, commitCheckoutArguments(container, commitSha, folder))
@@ -125,6 +127,7 @@ export async function cloneIntoVolume(
   request: CloneRequest,
   origin: CloneOrigin,
   name: string,
+  relay?: CloneRelay,
 ): Promise<CloneOutcome> {
   const folder = `${VOLUME_ROOT}/${name}`;
   if (
@@ -142,7 +145,10 @@ export async function cloneIntoVolume(
   }
   const made = await stepOf(ports, folderMakeArguments(container, folder));
   const cloned = made.succeeded
-    ? await stepOf(ports, cloneArguments(container, request, origin, folder))
+    ? await stepOf(
+        ports,
+        cloneArguments(container, request, origin, folder, relay),
+      )
     : made;
   if (!cloned.succeeded) {
     return {kind: 'cloneFailed', detail: cloned.detail};
@@ -155,6 +161,7 @@ export async function cloneIntoVolume(
       String(request.ref),
       origin,
       folder,
+      relay,
     ))
   ) {
     return {kind: 'checkoutFailed'};
@@ -162,7 +169,7 @@ export async function cloneIntoVolume(
   const configuration = await configurationIn(ports, container, folder);
   const deepened = await stepOf(
     ports,
-    deepenArguments(container, origin, folder),
+    deepenArguments(container, origin, folder, relay),
   );
   if (!deepened.succeeded) {
     ports.logger.info(

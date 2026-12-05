@@ -37,14 +37,32 @@ export type CloneRequest = Pick<CloneSource, 'urlToClone' | 'ref' | 'commit'>;
 /** The depth git reads as the whole history, for a fetch that works on shallow and complete repositories alike. */
 const WHOLE_HISTORY = 2147483647;
 
+/**
+ * How a git call that reaches the network gets the host's credentials: the variables of the relay it asks, and the
+ * `-c` options that name the helper, so that nothing is written to a Git file of the bootstrap container.
+ */
+export interface CloneRelay {
+  environment: Readonly<Record<string, string>>;
+  helperArguments: readonly string[];
+}
+
 /** A git call in the bootstrap container, with no terminal prompt for credentials it can't answer. */
-function gitInContainer(container: string, gitArguments: string[]): string[] {
+function gitInContainer(
+  container: string,
+  gitArguments: string[],
+  relay?: CloneRelay,
+): string[] {
   return [
     'exec',
     '--env',
     'GIT_TERMINAL_PROMPT=0',
+    ...Object.entries(relay?.environment ?? {}).flatMap(([name, value]) => [
+      '--env',
+      `${name}=${value}`,
+    ]),
     container,
     'git',
+    ...(relay?.helperArguments ?? []),
     ...gitArguments,
   ];
 }
@@ -55,21 +73,26 @@ export function cloneArguments(
   request: CloneRequest,
   origin: CloneOrigin,
   folder: string,
+  relay?: CloneRelay,
 ): string[] {
   const branch =
     request.ref === undefined || request.commit === true
       ? []
       : [`--branch=${request.ref}`];
-  return gitInContainer(container, [
-    ...protocolOptions(origin),
-    'clone',
-    '--depth=1',
-    '--no-single-branch',
-    ...branch,
-    '--',
-    request.urlToClone,
-    folder,
-  ]);
+  return gitInContainer(
+    container,
+    [
+      ...protocolOptions(origin),
+      'clone',
+      '--depth=1',
+      '--no-single-branch',
+      ...branch,
+      '--',
+      request.urlToClone,
+      folder,
+    ],
+    relay,
+  );
 }
 
 /** The fetch of a commit's SHA into the clone at `folder`. */
@@ -78,16 +101,21 @@ export function commitFetchArguments(
   commitSha: string,
   origin: CloneOrigin,
   folder: string,
+  relay?: CloneRelay,
 ): string[] {
-  return gitInContainer(container, [
-    ...protocolOptions(origin),
-    '-C',
-    folder,
-    'fetch',
-    '--depth=1',
-    'origin',
-    commitSha,
-  ]);
+  return gitInContainer(
+    container,
+    [
+      ...protocolOptions(origin),
+      '-C',
+      folder,
+      'fetch',
+      '--depth=1',
+      'origin',
+      commitSha,
+    ],
+    relay,
+  );
 }
 
 /** The checkout of a fetched commit, as a detached HEAD. */
@@ -110,14 +138,19 @@ export function deepenArguments(
   container: string,
   origin: CloneOrigin,
   folder: string,
+  relay?: CloneRelay,
 ): string[] {
-  return gitInContainer(container, [
-    ...protocolOptions(origin),
-    '-C',
-    folder,
-    'fetch',
-    `--depth=${String(WHOLE_HISTORY)}`,
-    '--tags',
-    'origin',
-  ]);
+  return gitInContainer(
+    container,
+    [
+      ...protocolOptions(origin),
+      '-C',
+      folder,
+      'fetch',
+      `--depth=${String(WHOLE_HISTORY)}`,
+      '--tags',
+      'origin',
+    ],
+    relay,
+  );
 }
