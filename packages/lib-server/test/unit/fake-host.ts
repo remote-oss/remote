@@ -45,6 +45,7 @@ const REAL_TOOLS = [
   'ls',
   'readlink',
   'mkdir',
+  'mktemp',
   'mv',
   'nohup',
   'ps',
@@ -100,7 +101,8 @@ function downloader(name: string, outputFlag: string): string {
     'done',
     '[ -z "${STUB_OBSERVE_RESPONSE:-}" ] || {',
     '  echo "install-folder-responses=$(ls -A "$(dirname "$OUT")" | grep -c "\\.response$")" >>"$STUB_LOG"',
-    '  echo "tmp-responses=$(ls -A "${TMPDIR:-/tmp}" | grep -c "^remote-oss-fetch-response")" >>"$STUB_LOG"',
+    '  echo "tmp-responses=$(ls -A "${TMPDIR:-/tmp}" 2>/dev/null | grep -c "^remote-oss-fetch-response\\.")" >>"$STUB_LOG"',
+    '  echo "tmp-response=$(find "${TMPDIR:-/tmp}" -maxdepth 1 -name "remote-oss-fetch-response.??????" -type f -perm 600 -print 2>/dev/null | head -n 1)" >>"$STUB_LOG"',
     '}',
     '[ -z "$STUB_FETCH_SLEEP" ] || sleep "$STUB_FETCH_SLEEP"',
     '[ "${STUB_FETCH_FAILS:-no}" = yes ] && exit 1',
@@ -329,6 +331,12 @@ export interface RunOptions {
   input?: Buffer;
   /** Changes the script text before it runs, for a test that points an absolute path into the fake host. */
   rewriteScript?: (script: string) => string;
+  /**
+   * When set, the run is killed after this many milliseconds, for rows that prove a fetch cannot block. The kill
+   * is SIGKILL, because the script traps SIGTERM and a shell waits out a trapped signal until its foreground
+   * child ends.
+   */
+  timeoutMs?: number;
 }
 
 /** Runs a script for a request on the fake host and returns its output lines. */
@@ -349,10 +357,14 @@ export function runScript(
           input: script,
           env: environment,
           encoding: 'utf8',
+          timeout: options.timeoutMs,
+          killSignal: 'SIGKILL',
         })
       : spawnSync(shell, ['-c', script], {
           input: options.input,
           env: environment,
+          timeout: options.timeoutMs,
+          killSignal: 'SIGKILL',
         });
   return String(result.stdout).split('\n');
 }

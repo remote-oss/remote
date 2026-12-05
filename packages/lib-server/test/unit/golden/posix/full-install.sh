@@ -217,8 +217,8 @@ wget_is_busybox() {
 fetch_archive() {
   FETCH_ERROR=''
   FETCH_STATUS=0
-  FETCH_RESPONSE=${TMPDIR:-/tmp}/remote-oss-fetch-response
-  ( set -C; umask 077; : >"$FETCH_RESPONSE" ) 2>/dev/null || FETCH_RESPONSE=$2.response
+  FETCH_RESPONSE=$( (umask 077; mktemp "${TMPDIR:-/tmp}/remote-oss-fetch-response.XXXXXX") 2>/dev/null ) || FETCH_RESPONSE=$2.response
+  [ -f "$FETCH_RESPONSE" ] && [ ! -L "$FETCH_RESPONSE" ] || FETCH_RESPONSE=$2.response
   if have wget; then
     if wget_is_busybox; then
       wget -q -S -T "$DOWNLOAD_SECONDS" -O "$2" "$1" </dev/null 2>"$FETCH_RESPONSE" 3>&- &
