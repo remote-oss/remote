@@ -274,6 +274,21 @@
         "category": "Dev Containers"
       },
       {
+        "command": "remote-containers.openAttachConfigByNameFile",
+        "title": "%commands.openAttachConfigByNameFile.title%",
+        "category": "Dev Containers"
+      },
+      {
+        "command": "remote-containers.openAttachDevContainerFile",
+        "title": "%commands.openAttachDevContainerFile.title%",
+        "category": "Dev Containers"
+      },
+      {
+        "command": "remote-containers.openDevContainerFile",
+        "title": "%commands.openDevContainerFile.title%",
+        "category": "Dev Containers"
+      },
+      {
         "command": "remote-containers.openRepositoryFromRemoteHubWithEditSession",
         "title": "%commands.openRepositoryFromRemoteHubWithEditSession.title%",
         "category": "Dev Containers",
@@ -423,6 +438,18 @@
         {
           "command": "remote-containers.attachToRunningContainer",
           "when": "!hideConnectCommands && remoteName =~ /^(dev-container|attached-container|exec|k8s-container|apple-container|wsl|ssh-remote|tunnel)?$/ && !remote-containers:standingDown"
+        },
+        {
+          "command": "remote-containers.openAttachConfigByNameFile",
+          "when": "remoteName == attached-container && !remote-containers:standingDown"
+        },
+        {
+          "command": "remote-containers.openAttachDevContainerFile",
+          "when": "remoteName =~ /^(dev-container|attached-container|exec|k8s-container|apple-container|wsl|ssh-remote|tunnel)?$/ && !remote-containers:standingDown"
+        },
+        {
+          "command": "remote-containers.openDevContainerFile",
+          "when": "remoteName == attached-container && !remote-containers:standingDown"
         },
         {
           "command": "remote-containers.attachToK8sContainer",
@@ -892,6 +919,16 @@
         "remoteGroup": "remote_30_dev-container_2_actions@8",
         "qualifiedName": "%continueEditSession.qualifiedName%",
         "when": "git.state == initialized && gitOpenRepositoryCount != 0 && remoteName =~ /(codespaces*.*|tunnel)/ && false && !remote-containers:standingDown"
+      }
+    ],
+    "jsonValidation": [
+      {
+        "fileMatch": "%APP_SETTINGS_HOME%/globalStorage/remote-oss.remote-containers/imageConfigs/*.json",
+        "url": "./resources/attach-config.schema.json"
+      },
+      {
+        "fileMatch": "%APP_SETTINGS_HOME%/globalStorage/remote-oss.remote-containers/nameConfigs/*.json",
+        "url": "./resources/attach-config.schema.json"
       }
     ]
   },
