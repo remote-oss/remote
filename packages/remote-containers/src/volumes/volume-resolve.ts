@@ -23,6 +23,7 @@ import {
   mountFieldOf,
 } from './bootstrap.ts';
 import {type BuildContext, startBootstrap} from './bootstrap-start.ts';
+import type {BootstrapRelay} from './bootstrap-relay.ts';
 import {bootstrapFilesOf} from './bootstrap-files.ts';
 import {cloneSourceOf} from './clone-source.ts';
 import {cloneIntoVolume, configurationIn, VOLUME_ROOT} from './clone-steps.ts';
@@ -50,6 +51,11 @@ export interface VolumeResolvePorts extends EngineStepPorts {
   /** The bootstrap settings, read for this start. */
   settings(): BootstrapSettings;
   buildContext(): Promise<BuildContext>;
+  /**
+   * Starts the credential relay in the bootstrap container `bootstrap` for the clone's git calls; none when it did not
+   * start, which the port has logged.
+   */
+  startRelay(bootstrap: string): Promise<BootstrapRelay | undefined>;
   /** Whether our record says the source of `payload` was typed. */
   typed(payload: string): boolean;
   /** The text of the editor's file URI of the POSIX path `posixPath`. */
@@ -169,13 +175,20 @@ export async function resolveVolume(
     return {kind: 'failed', failure: containerSetupFailed()};
   }
   const bootstrap = started.container;
-  const cloned = await cloneIntoVolume(
-    ports,
-    bootstrap,
-    source,
-    origin,
-    target.folder,
-  );
+  const relay = await ports.startRelay(bootstrap);
+  let cloned: Awaited<ReturnType<typeof cloneIntoVolume>>;
+  try {
+    cloned = await cloneIntoVolume(
+      ports,
+      bootstrap,
+      source,
+      origin,
+      target.folder,
+      relay,
+    );
+  } finally {
+    relay?.dispose();
+  }
   if (cloned.kind !== 'ready') {
     await removeBootstrap(ports, bootstrap);
     return {

@@ -29,6 +29,9 @@ export function cliPathsOf(extensionPath: string, appRoot: string): CliPaths {
   };
 }
 
+/** The program that runs Node in the bootstrap container: the image's own, found on its `PATH`. */
+export const BOOTSTRAP_NODE = 'node';
+
 /** Where the bootstrap image of a clone in a volume keeps the dev container CLI the extension bundles, and the preload the CLI runs with. */
 export const BOOTSTRAP_CLI = {
   entry: '/usr/local/share/remote-oss/devcontainers-cli/devcontainer.js',

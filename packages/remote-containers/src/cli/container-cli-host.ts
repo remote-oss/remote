@@ -4,7 +4,7 @@
  * so no value is on a command line, and the editor's own environment stays out of it.
  */
 
-import {BOOTSTRAP_CLI} from './cli-paths.ts';
+import {BOOTSTRAP_CLI, BOOTSTRAP_NODE} from './cli-paths.ts';
 import type {CliHost} from './cli-host.ts';
 import {nodeCliHost} from './node-cli-host.ts';
 import type {NodeCliPorts} from './node-cli-ports.ts';
@@ -18,7 +18,7 @@ export function containerCliHost(
 ): CliHost {
   return nodeCliHost(
     {
-      node: 'node',
+      node: BOOTSTRAP_NODE,
       entry: BOOTSTRAP_CLI.entry,
       preload: BOOTSTRAP_CLI.preload,
       editorModules: '',

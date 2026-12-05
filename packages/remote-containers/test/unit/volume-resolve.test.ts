@@ -66,6 +66,8 @@ function plainPass(short: string): ReturnType<EngineScript> {
 /** What a scene did. */
 interface SceneRecord {
   calls: string[];
+  /** Every engine call whole, in order. */
+  argv: string[][];
   logLines: string[];
   record: string[];
   requests: VolumeContainerRequest[];
@@ -81,13 +83,19 @@ async function sceneOf(
     outcome?: ContainerOutcome;
     /** What the user does when the clone has no configuration. */
     added?: 'written' | 'left';
+    /** Whether the credential relay starts. */
+    relay?: boolean;
   } = {},
 ): Promise<SceneRecord> {
   const sink = new MemorySink();
   const record: string[] = [];
   const requests: VolumeContainerRequest[] = [];
+  const argv: string[][] = [];
   const scripted = scriptedEngine(
-    shortOf,
+    call => {
+      argv.push([...call]);
+      return shortOf(call);
+    },
     short => options.script?.(short) ?? plainPass(short),
     short => {
       if (short === 'run --detach') {
@@ -117,6 +125,23 @@ async function sceneOf(
         return Promise.resolve();
       },
       onCloning: () => record.push('cloning'),
+      startRelay: bootstrap => {
+        scripted.calls.push(`relay in ${bootstrap}`);
+        return Promise.resolve(
+          options.relay === true
+            ? {
+                environment: {REMOTE_CONTAINERS_IPC: '/tmp/r/ipc.sock'},
+                helperArguments: [
+                  '-c',
+                  'credential.helper=!node /x git-credential',
+                ],
+                dispose: () => {
+                  scripted.calls.push('relay ended');
+                },
+              }
+            : undefined,
+        );
+      },
       addConfiguration: (bootstrap, folder) => {
         record.push(`add in ${bootstrap} ${folder}`);
         return Promise.resolve(options.added ?? 'written');
@@ -132,6 +157,7 @@ async function sceneOf(
   );
   return {
     calls: scripted.calls,
+    argv,
     logLines: sink.lines.map(line => line.message),
     record,
     requests,
@@ -183,6 +209,7 @@ describe('the resolve of a clone in a volume (card containers-151)', () => {
           'tool node',
           'tool ssh',
           'tool git-lfs',
+          'relay in boot1',
           'holds',
           'mkdir',
           'clone',
@@ -330,6 +357,41 @@ describe('the resolve of a clone in a volume (card containers-151)', () => {
           ],
         },
       ],
+    );
+  });
+
+  it('F-1002 6.4 step 5 (card containers-181): the relay starts in the bootstrap after the tool checks and before the clone, the clone’s git calls carry it, and it ends when the clone does, before up', async () => {
+    const scene = await sceneOf({relay: true});
+    const relayed = scene.argv.filter(call =>
+      call.includes('REMOTE_CONTAINERS_IPC=/tmp/r/ipc.sock'),
+    );
+    const names = scene.calls;
+    deepStrictEqual(
+      [
+        names.indexOf('relay in boot1') > names.indexOf('tool git'),
+        names.indexOf('relay in boot1') < names.indexOf('holds'),
+        names.filter(name => name === 'relay ended').length,
+        names.indexOf('relay ended') > names.indexOf('deepen'),
+        names.indexOf('relay ended') < names.indexOf('cat'),
+        relayed.map(call => call.includes('clone') || call.includes('--tags')),
+      ],
+      [true, true, 1, true, true, [true, true]],
+    );
+  });
+
+  it('F-1002 6.4 step 5 (card containers-181): with no relay the clone is the plain one, and a failed clone ends the relay before the bootstrap is removed', async () => {
+    const plain = await sceneOf();
+    const failed = await sceneOf({
+      relay: true,
+      script: short =>
+        short === 'clone' ? exited(128, '', 'fatal: no') : undefined,
+    });
+    deepStrictEqual(
+      [
+        plain.argv.some(call => call.join(' ').includes('credential')),
+        failed.calls.slice(-2),
+      ],
+      [false, ['relay ended', 'rm --force']],
     );
   });
 
