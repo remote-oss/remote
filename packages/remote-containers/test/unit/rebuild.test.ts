@@ -41,7 +41,7 @@ async function reopened(
   calls = 1,
 ): Promise<string[]> {
   const sink = new MemorySink();
-  const held = rebuildHandoffsOn(new MemoryFiles());
+  const held = rebuildHandoffsOn(new MemoryFiles(), undefined, 'host');
   const handler = rebuildContainer(
     {
       window: {
@@ -91,7 +91,16 @@ describe('Rebuild Container', () => {
     deepStrictEqual(
       [state.updates, state.reloads, lines],
       [
-        [['payload', {removeExistingContainer: true, buildNoCache: false}]],
+        [
+          [
+            'payload',
+            {
+              removeExistingContainer: true,
+              buildNoCache: false,
+              hostId: 'host',
+            },
+          ],
+        ],
         1,
         ['info: rebuilding the dev container (no cache: false)'],
       ],
@@ -125,7 +134,10 @@ describe('Rebuild Container', () => {
     const state = setup();
     await reopened(state, {buildNoCache: true});
     deepStrictEqual(state.updates, [
-      ['payload', {removeExistingContainer: true, buildNoCache: true}],
+      [
+        'payload',
+        {removeExistingContainer: true, buildNoCache: true, hostId: 'host'},
+      ],
     ]);
   });
 
