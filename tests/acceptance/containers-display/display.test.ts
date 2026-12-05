@@ -93,6 +93,9 @@ socket.on('error', error => {
   process.stdout.write('error ' + error.code);
 });`;
 
+/** A user other than the remote user, which has no right to the relay's socket: nobody, by its id. */
+const OTHER_USER = '65534';
+
 /** The client of a Wayland socket, which prints what the server behind it echoes of 'ping'. */
 const WAYLAND_CLIENT = `const net = require('net');
 const socket = net.connect(process.argv[1], () => socket.write('ping'));
@@ -242,6 +245,29 @@ describe('Dev Containers: display forwarding (card containers-184, F-1008)', fun
             X_CLIENT,
             '/tmp/.X11-unix/X0',
           ),
+          x11Entry: await printed(
+            containerId,
+            'node',
+            'stat',
+            '-c',
+            '%F %a %U',
+            '/tmp/.X11-unix/X0',
+          ),
+          otherUserRuns: await printed(
+            containerId,
+            OTHER_USER,
+            node,
+            '-e',
+            'process.stdout.write("runs")',
+          ),
+          otherUserAnswer: await printed(
+            containerId,
+            OTHER_USER,
+            node,
+            '-e',
+            X_CLIENT,
+            '/tmp/.X11-unix/X0',
+          ),
           mountSource: mount?.Source,
           mountPath: /^\/tmp\/vscode-wayland-[0-9a-f-]{36}\.sock$/.test(
             mount?.Destination ?? '',
@@ -270,6 +296,9 @@ describe('Dev Containers: display forwarding (card containers-184, F-1008)', fun
       sockets: '["/tmp/.X11-unix/X0"]',
       isSocket: 'yes',
       x11Answer: '1',
+      x11Entry: 'socket 600 node',
+      otherUserRuns: 'runs',
+      otherUserAnswer: 'error EACCES',
       mountSource: wayland,
       mountPath: true,
       waylandDisplay: true,
@@ -519,6 +548,14 @@ describe('Dev Containers: display forwarding (card containers-184, F-1008)', fun
             'cat',
             '/tmp/.X11-unix/X0',
           ),
+          relay: await printed(
+            containerId,
+            'node',
+            'stat',
+            '-c',
+            '%F %a %U',
+            '/tmp/.X11-unix/X1',
+          ),
         };
       },
     );
@@ -526,6 +563,7 @@ describe('Dev Containers: display forwarding (card containers-184, F-1008)', fun
       display: ':1',
       socket: '/tmp/.X11-unix/X1',
       original: 'image',
+      relay: 'socket 600 node',
     });
   });
 

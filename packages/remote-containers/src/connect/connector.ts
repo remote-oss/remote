@@ -2218,6 +2218,9 @@ export function containerConnectorOf(
         waylandTarget,
         containerEnv,
         cancellation,
+        line => {
+          logger.info(line);
+        },
       );
     }
     if (started.kind === 'failed') {

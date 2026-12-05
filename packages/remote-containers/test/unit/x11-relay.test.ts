@@ -1,5 +1,4 @@
 import {deepStrictEqual} from 'node:assert';
-import {RecordingChannel} from 'lib-host/testing/recording-channel';
 import {x11RelayKindOf} from '../../src/relays/x11-relay.ts';
 import type {HostEnd} from '../../src/relays/relay-session.ts';
 
@@ -15,49 +14,13 @@ async function failureOf(attempt: Promise<unknown>): Promise<string> {
   }
 }
 
-/** A channel whose script prints `lines` and ends with `status`. */
-function channelPrinting(lines: string[], status = 0): RecordingChannel {
-  return new RecordingChannel({
-    identity: 'c1',
-    platformHint: 'linux',
-    scripts: [
-      {
-        interpreter: 'posixShell',
-        matches: () => true,
-        lines,
-        ending: {kind: 'exit', status},
-      },
-    ],
-  });
-}
-
-/** What the kind makes of a folder that answers with `lines` and `status`. */
-async function reserved(lines: string[], status = 0) {
-  const kind = x11RelayKindOf(':0', {
-    connect: () => Promise.reject(new Error('unused')),
-    unreachable: () => undefined,
-  });
-  return kind.reserveAlias?.(channelPrinting(lines, status), NEVER);
-}
-
 describe('the x11 relay kind (F-1008)', () => {
-  it('F-1008 AC-1, AC-9, AC-26: the socket is the number the folder’s script reserves, in /tmp/.X11-unix', async () => {
-    deepStrictEqual(
-      [await reserved(['0']), await reserved(['1']), await reserved(['12'])],
-      ['/tmp/.X11-unix/X0', '/tmp/.X11-unix/X1', '/tmp/.X11-unix/X12'],
-    );
-  });
-
-  it('F-1008 AC-21: a folder that cannot be written, or an answer that is no number, leaves X11 out, silently', async () => {
-    deepStrictEqual(
-      [
-        await reserved([], 4),
-        await reserved([], 3),
-        await reserved(['no'], 0),
-        await reserved([], 0),
-      ],
-      [undefined, undefined, undefined, undefined],
-    );
+  it('F-1008 AC-1, AC-9, AC-26: the socket is of its own, at the lowest free number in /tmp/.X11-unix', () => {
+    const kind = x11RelayKindOf(':0', {
+      connect: () => Promise.reject(new Error('unused')),
+      unreachable: () => undefined,
+    });
+    deepStrictEqual(kind.ownPath, '/tmp/.X11-unix/X');
   });
 
   it('F-1008 AC-1, AC-27: the session’s variables are DISPLAY of the relay’s own number and the socket’s path, and the socket is listed', () => {

@@ -1,11 +1,10 @@
 /**
- * @fileoverview The `x11` relay kind: a socket `/tmp/.X11-unix/X<N>` in the container, numbered by the lowest
- * name the folder has no entry for, whose connections go to the X server the connecting process's `DISPLAY` names. The
- * session's `DISPLAY` is `:<N>`, the relay's own number. A relay that cannot be made leaves X11 out of the connection,
- * silently.
+ * @fileoverview The `x11` relay kind: a plain socket file `/tmp/.X11-unix/X<N>` in the container, bound by the relay host
+ * as the remote user, mode 0600, at the lowest number the folder has no entry for, whose connections go to the X server
+ * the host's `DISPLAY` names. The session's `DISPLAY` is `:<N>`, the relay's own number. A relay that cannot be bound
+ * leaves X11 out of the connection, silently.
  */
 
-import type {HostChannel} from 'lib-host';
 import {type DisplayTarget, displayTargetOf} from './host-display.ts';
 import type {RelayKind} from './relay-host.ts';
 import type {HostEnd} from './relay-session.ts';
@@ -15,23 +14,6 @@ const X11_FOLDER = '/tmp/.X11-unix';
 
 /** The variable that carries the relay's socket path to the commands and the terminals of a session. */
 const DISPLAY_SOCKET_VARIABLE = 'REMOTE_CONTAINERS_DISPLAY_SOCK';
-
-/**
- * The script that takes the lowest number with no entry in the folder: it makes the folder when it's missing, needs it
- * writable, and reserves the number by creating the name, which the relay host replaces with its socket. It prints the
- * number.
- */
-const RESERVE_SCRIPT = [
-  `folder=${X11_FOLDER}`,
-  '[ -d "$folder" ] || mkdir "$folder" || exit 3',
-  '[ -w "$folder" ] && [ -x "$folder" ] || exit 4',
-  'number=0',
-  'until (set -C; : > "$folder/X$number") 2>/dev/null; do',
-  '  number=$((number + 1))',
-  '  [ "$number" -lt 4096 ] || exit 5',
-  'done',
-  'echo "$number"',
-].join('\n');
 
 /** What the relay needs of this machine and the editor. */
 export interface X11RelayPorts {
@@ -44,30 +26,6 @@ export interface X11RelayPorts {
 /** The number a reserved socket path carries. */
 function numberOf(path: string): string {
   return path.slice(path.lastIndexOf('/X') + 2);
-}
-
-/** Reserves the relay's name in the container as the channel's user, or none when the folder can't take one. */
-async function reserveName(
-  channel: HostChannel,
-  cancellation: AbortSignal,
-): Promise<string | undefined> {
-  const lines: string[] = [];
-  const outcome = await channel.runScript(
-    {
-      script: RESERVE_SCRIPT,
-      interpreter: 'posixShell',
-      environment: {},
-      input: {kind: 'text', text: ''},
-      cancellation,
-    },
-    line => lines.push(line),
-  );
-  const number = lines.at(-1)?.trim() ?? '';
-  return outcome.kind !== 'failed' &&
-    outcome.status === 0 &&
-    /^\d+$/.test(number)
-    ? `${X11_FOLDER}/X${number}`
-    : undefined;
 }
 
 /** The `x11` kind for the host display `display`, which is not empty. */
@@ -83,7 +41,7 @@ export function x11RelayKindOf(
       DISPLAY: `:${numberOf(path)}`,
       [DISPLAY_SOCKET_VARIABLE]: path,
     }),
-    reserveAlias: reserveName,
+    ownPath: `${X11_FOLDER}/X`,
     connect: async cancellation => {
       const target = displayTargetOf(display);
       try {

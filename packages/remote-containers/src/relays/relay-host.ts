@@ -28,21 +28,12 @@ export interface RelayKind {
   /** Whether the socket is listed in `REMOTE_CONTAINERS_SOCKETS`, the JSON array of the session's forwarded sockets. */
   listed?: boolean;
   /**
-   * An address of its own for the socket, besides the file in the connection's folder: it is reserved as the remote
-   * user before the relay host starts (none leaves the kind out of the connection) and linked to the socket once it
-   * listens. Absent, the session reaches the socket in the folder.
+   * A socket of its own, `<ownPath><N>` for the lowest number `N` the relay host can bind it at exclusively, besides
+   * the folder: the kind is left out of the connection when none can be bound. Absent, the socket is `<kind>.sock` in
+   * the connection's folder.
    */
-  reserveAlias?(
-    channel: HostChannel,
-    cancellation: AbortSignal,
-  ): Promise<string | undefined>;
+  ownPath?: string;
   connect(cancellation: AbortSignal): Promise<HostEnd>;
-}
-
-/** A kind of a connection and the address reserved for it, if it has one. */
-interface ChosenKind {
-  relay: RelayKind;
-  alias?: string;
 }
 
 /** Where the relay host runs, and the kinds it carries. */
@@ -86,10 +77,38 @@ const NO_RELAY_HOST: RelayHost = {
 /** The folder the relay host names: one the relay host makes under `/tmp`, in a form no path of a frame can bend. */
 const SOCKET_FOLDER = /^\/tmp\/remote-oss-[A-Za-z0-9]{6}$/u;
 
-/** A socket the session reaches: its kind, the socket in the connection's folder and the path the session uses. */
+/** What a ready frame says: the connection's folder, and the socket each kind of its own bound. */
+interface Readiness {
+  directory: string;
+  own: ReadonlyMap<string, string>;
+}
+
+/** The ready frame's payload: the folder, then a line `<kind>=<path>` for each socket of its own; none if it is not well formed. */
+function readinessOf(payload: string): Readiness | undefined {
+  const [directory = '', ...lines] = payload.split('\n');
+  return SOCKET_FOLDER.test(directory)
+    ? {
+        directory,
+        own: new Map(lines.map(line => line.split('=') as [string, string])),
+      }
+    : undefined;
+}
+
+/** The socket of `relay`'s own that the relay host named, if it is one `relay` asked for: its prefix and a number. */
+function ownSocketOf(
+  relay: RelayKind,
+  readiness: Readiness,
+): string | undefined {
+  const path = readiness.own.get(relay.kind) ?? '';
+  const prefix = relay.ownPath ?? '';
+  return path.startsWith(prefix) && /^\d{1,4}$/u.test(path.slice(prefix.length))
+    ? path
+    : undefined;
+}
+
+/** A socket the session reaches: its kind and its path. */
 interface ReachedSocket {
   relay: RelayKind;
-  socket: string;
   path: string;
 }
 
@@ -116,41 +135,12 @@ function variablesOf(
   };
 }
 
-/** Links `alias` to `socket` as the remote user, over the file the reservation left there; whether it was linked. */
-async function linked(
-  request: RelayHostRequest,
-  socket: string,
-  alias: string,
-): Promise<boolean> {
-  const outcome = await request.channel.runScript(
-    {
-      script: 'ln -sf "$RELAY_SOCKET" "$RELAY_ALIAS"',
-      interpreter: 'posixShell',
-      environment: {RELAY_SOCKET: socket, RELAY_ALIAS: alias},
-      input: {kind: 'text', text: ''},
-      cancellation: request.cancellation,
-    },
-    () => undefined,
-  );
-  return outcome.kind !== 'failed' && outcome.status === 0;
-}
-
 /** Starts the relay host of `request`'s kinds, and waits until its sockets listen, within the connect bound. */
 export async function startRelayHost(
   dependencies: RelayHostDependencies,
   request: RelayHostRequest,
 ): Promise<RelayHostStart> {
-  const chosen: ChosenKind[] = [];
-  for (const relay of request.kinds) {
-    const alias = await relay.reserveAlias?.(
-      request.channel,
-      request.cancellation,
-    );
-    if (relay.reserveAlias === undefined || alias !== undefined) {
-      chosen.push({relay, ...(alias === undefined ? {} : {alias})});
-    }
-  }
-  if (chosen.length === 0) {
+  if (request.kinds.length === 0) {
     return {kind: 'started', host: NO_RELAY_HOST};
   }
   const installed = await installRelayHostScript(
@@ -168,7 +158,9 @@ export async function startRelayHost(
       request.remoteUser,
       request.nodePath,
       relayHostScriptPath(request.dataFolder),
-      chosen.map(each => each.relay.kind),
+      request.kinds.map(({kind, ownPath}) =>
+        ownPath === undefined ? kind : `${kind}@${ownPath}`,
+      ),
     ),
     {cancellation: lease.signal},
   );
@@ -177,14 +169,14 @@ export async function startRelayHost(
   }
   const {process} = spawned;
   process.stdin.on('error', () => undefined);
-  let tellReady: (directory: string | undefined) => void;
-  const readiness = new Promise<string | undefined>(resolve => {
+  let tellReady: (readiness: Readiness | undefined) => void;
+  const readiness = new Promise<Readiness | undefined>(resolve => {
     tellReady = resolve;
   });
   const session = relaySession({
     connectors: new Map(
-      chosen.map(
-        ({relay}) =>
+      request.kinds.map(
+        relay =>
           [
             relay.kind,
             (cancellation: AbortSignal) => relay.connect(cancellation),
@@ -203,8 +195,8 @@ export async function startRelayHost(
     endHost: () => {
       lease.abort();
     },
-    ready: directory => {
-      tellReady(SOCKET_FOLDER.test(directory) ? directory : undefined);
+    ready: payload => {
+      tellReady(readinessOf(payload));
     },
     setTimer: (milliseconds, callback) =>
       dependencies.setTimer(milliseconds, callback),
@@ -232,10 +224,10 @@ export async function startRelayHost(
   if (request.cancellation.aborted) {
     cancelled();
   }
-  const directory = await readiness;
+  const reached = await readiness;
   stopTimer();
   request.cancellation.removeEventListener('abort', cancelled);
-  if (directory === undefined) {
+  if (reached === undefined) {
     lease.abort();
     return {
       kind: 'failed',
@@ -243,14 +235,15 @@ export async function startRelayHost(
     };
   }
   const sockets: ReachedSocket[] = [];
-  for (const {relay, alias} of chosen) {
-    const socket = `${directory}/${relay.kind}.sock`;
-    if (alias === undefined || (await linked(request, socket, alias))) {
-      sockets.push({relay, socket, path: alias ?? socket});
+  for (const relay of request.kinds) {
+    const socket =
+      relay.ownPath === undefined
+        ? `${reached.directory}/${relay.kind}.sock`
+        : ownSocketOf(relay, reached);
+    if (socket === undefined) {
+      dependencies.logger.info(`the ${relay.kind} socket could not be bound`);
     } else {
-      dependencies.logger.info(
-        `the ${relay.kind} socket could not be linked at ${alias}`,
-      );
+      sockets.push({relay, path: socket});
     }
   }
   dependencies.logger.info(

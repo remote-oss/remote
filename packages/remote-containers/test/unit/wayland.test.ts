@@ -1,15 +1,18 @@
 import {deepStrictEqual} from 'node:assert';
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
   readlinkSync,
   rmSync,
+  symlinkSync,
+  writeFileSync,
 } from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {localChannel} from 'lib-host';
+import {type HostChannel, localChannel} from 'lib-host';
 import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 import {
   mountWaylandSocketOf,
@@ -72,6 +75,25 @@ describe('the Wayland mount of a container (F-1008)', () => {
     );
   });
 
+  it('F-1008 AC-2: a comma or a quote in the host path is CSV-quoted, so that it adds no mount field', () => {
+    deepStrictEqual(
+      [
+        mountOf({XDG_RUNTIME_DIR: '/run/user/1000'}, [
+          '/run/user/1000/wayland-0',
+        ]),
+        mountOf({WAYLAND_DISPLAY: '/tmp/a,readonly/sock'}, [
+          '/tmp/a,readonly/sock',
+        ]),
+        mountOf({WAYLAND_DISPLAY: '/tmp/a"b/sock'}, ['/tmp/a"b/sock']),
+      ],
+      [
+        `type=bind,source=/run/user/1000/wayland-0,${TARGET}`,
+        `type=bind,"source=/tmp/a,readonly/sock",${TARGET}`,
+        `type=bind,"source=/tmp/a""b/sock",${TARGET}`,
+      ],
+    );
+  });
+
   it('F-1008 AC-13, AC-4: a name that is no socket, or a relative name with no XDG_RUNTIME_DIR, gives no mount', () => {
     deepStrictEqual(
       [
@@ -105,30 +127,61 @@ describe('the Wayland mount of a container (F-1008)', () => {
 
 describeHostScriptRuns('the Wayland wiring of a session (F-1008)', () => {
   let folder = '';
+  let lines: string[] = [];
   beforeEach(() => {
     folder = mkdtempSync(path.join(tmpdir(), 'wayland-'));
+    lines = [];
   });
   afterEach(() => {
     rmSync(folder, {recursive: true, force: true});
   });
 
+  /** A channel that runs for real with the folder `stand` first on its PATH, where there may be an `id` of a user's choosing. */
+  function standingIn(stand: string): HostChannel {
+    const real = localChannel({identity: 'here', platform: 'linux'});
+    return {
+      ...real,
+      runScript: (request, onLine) =>
+        real.runScript(
+          {
+            ...request,
+            environment: {
+              ...request.environment,
+              PATH: `${stand}:${process.env.PATH ?? ''}`,
+            },
+          },
+          onLine,
+        ),
+    };
+  }
+
   /** The wiring of a mount at `/tmp/vscode-wayland-ab.sock` for a configuration that sets `containerEnv`, run for real. */
-  function wiredWith(containerEnv: Record<string, unknown>) {
+  function wiredWith(
+    containerEnv: Record<string, unknown>,
+    channel: HostChannel = localChannel({identity: 'here', platform: 'linux'}),
+    runtimeBase = path.join(folder, 'base'),
+  ) {
     return waylandVariablesOf(
-      localChannel({identity: 'here', platform: 'linux'}),
+      channel,
       '/tmp/vscode-wayland-ab.sock',
       containerEnv,
       NEVER,
+      line => lines.push(line),
+      runtimeBase,
     );
   }
 
-  it('F-1008 AC-24: a folder the configuration names as XDG_RUNTIME_DIR holds the link, and the session keeps that folder', async () => {
+  /** The user's id as `id -u` says it. */
+  const OWN_ID = String(process.getuid?.());
+
+  it('F-1008 AC-24: a folder the configuration names as XDG_RUNTIME_DIR holds the link, the link points at the mount, and the session keeps that folder', async () => {
     const named = path.join(folder, 'runtime');
     mkdirSync(named);
     deepStrictEqual(
       [
         await wiredWith({XDG_RUNTIME_DIR: named}),
         readlinkSync(path.join(named, 'vscode-wayland-ab.sock')),
+        lines,
       ],
       [
         {
@@ -136,7 +189,154 @@ describeHostScriptRuns('the Wayland wiring of a session (F-1008)', () => {
           XDG_RUNTIME_DIR: named,
         },
         '/tmp/vscode-wayland-ab.sock',
+        [],
       ],
+    );
+  });
+
+  it('F-1008 AC-24: a link of an earlier session is made again over, and a folder the configuration names is used as it is, whatever its mode', async () => {
+    const named = path.join(folder, 'runtime');
+    mkdirSync(named, {mode: 0o777});
+    symlinkSync('/tmp/old.sock', path.join(named, 'vscode-wayland-ab.sock'));
+    chmodSync(named, 0o777);
+    deepStrictEqual(
+      [
+        (await wiredWith({XDG_RUNTIME_DIR: named})).XDG_RUNTIME_DIR,
+        readlinkSync(path.join(named, 'vscode-wayland-ab.sock')),
+      ],
+      [named, '/tmp/vscode-wayland-ab.sock'],
+    );
+  });
+
+  it('F-1008 AC-24: with no XDG_RUNTIME_DIR the folder under the base named for the user’s id is made, mode 700, the user’s, a base that is not there is made open to every user and sticky, and one line names the folder', async () => {
+    const variables = await wiredWith({});
+    const user = path.join(folder, 'base', OWN_ID);
+    deepStrictEqual(
+      [
+        variables,
+        (lstatSync(user).mode & 0o777).toString(8),
+        (lstatSync(path.join(folder, 'base')).mode & 0o7777).toString(8),
+        readlinkSync(path.join(user, 'vscode-wayland-ab.sock')),
+        lines,
+      ],
+      [
+        {WAYLAND_DISPLAY: 'vscode-wayland-ab.sock', XDG_RUNTIME_DIR: user},
+        '700',
+        '1777',
+        '/tmp/vscode-wayland-ab.sock',
+        [
+          `XDG_RUNTIME_DIR is not set for the container: the Wayland link is in ${user}`,
+        ],
+      ],
+    );
+  });
+
+  it('F-1008 AC-24: a folder of the user’s own that is there already, mode 700 or 755, is used again, with the link made over', async () => {
+    const user = path.join(folder, 'base', OWN_ID);
+    mkdirSync(user, {recursive: true});
+    chmodSync(user, 0o755);
+    const first = await wiredWith({});
+    const second = await wiredWith({});
+    deepStrictEqual(
+      [first.XDG_RUNTIME_DIR, second.XDG_RUNTIME_DIR],
+      [user, user],
+    );
+  });
+
+  it('F-1008 AC-24: a folder the group or others can write to, or a link in its place, is not used: no variables, and the reason logged', async () => {
+    const user = path.join(folder, 'base', OWN_ID);
+    mkdirSync(user, {recursive: true});
+    const results = [];
+    for (const mode of [0o770, 0o707, 0o777]) {
+      chmodSync(user, mode);
+      results.push(await wiredWith({}));
+    }
+    rmSync(user, {recursive: true});
+    const elsewhere = path.join(folder, 'elsewhere');
+    mkdirSync(elsewhere, {mode: 0o700});
+    symlinkSync(elsewhere, user);
+    results.push(await wiredWith({}));
+    deepStrictEqual(
+      [
+        results,
+        lines,
+        existsSync(path.join(elsewhere, 'vscode-wayland-ab.sock')),
+      ],
+      [
+        [{}, {}, {}, {}],
+        Array.from({length: 4}, () => 'no Wayland link was made (status 6)'),
+        false,
+      ],
+    );
+  });
+
+  it('F-1008 AC-24: a folder another user owns is not used, though its mode is 700: no variables', async () => {
+    const stand = path.join(folder, 'stand');
+    mkdirSync(stand);
+    writeFileSync(path.join(stand, 'id'), '#!/bin/sh\necho 4242\n', {
+      mode: 0o755,
+    });
+    mkdirSync(path.join(folder, 'base', '4242'), {recursive: true});
+    deepStrictEqual(
+      [await wiredWith({}, standingIn(stand)), lines],
+      [{}, ['no Wayland link was made (status 6)']],
+    );
+  });
+
+  it('F-1008 AC-24: a base that cannot be written, with no folder of the user’s in it, leaves the session with no variables', async function () {
+    if (process.getuid?.() === 0) {
+      this.skip();
+    }
+    const base = path.join(folder, 'base');
+    mkdirSync(base, {mode: 0o555});
+    deepStrictEqual(
+      [await wiredWith({}), lines],
+      [{}, ['no Wayland link was made (status 3)']],
+    );
+  });
+
+  it('F-1008 AC-24: a named folder that cannot be written ends with its status, a link that cannot be made with another, and neither leaves variables', async function () {
+    if (process.getuid?.() === 0) {
+      this.skip();
+    }
+    const closed = path.join(folder, 'closed');
+    mkdirSync(closed, {mode: 0o555});
+    deepStrictEqual(
+      [
+        await wiredWith({XDG_RUNTIME_DIR: closed}),
+        await waylandVariablesOf(
+          localChannel({identity: 'here', platform: 'linux'}),
+          `/tmp/${'a'.repeat(300)}`,
+          {XDG_RUNTIME_DIR: folder},
+          NEVER,
+          line => lines.push(line),
+        ),
+        lines,
+      ],
+      [
+        {},
+        {},
+        [
+          'no Wayland link was made (status 4)',
+          'no Wayland link was made (status 5)',
+        ],
+      ],
+    );
+  });
+
+  it('F-1008 AC-24: a link of an earlier session that points at a folder is replaced, and nothing is made inside that folder', async () => {
+    const named = path.join(folder, 'runtime');
+    const earlier = path.join(folder, 'earlier');
+    mkdirSync(named);
+    mkdirSync(earlier);
+    symlinkSync(earlier, path.join(named, 'vscode-wayland-ab.sock'));
+    await wiredWith({XDG_RUNTIME_DIR: named});
+    deepStrictEqual(
+      [
+        readlinkSync(path.join(named, 'vscode-wayland-ab.sock')),
+        existsSync(path.join(earlier, 'vscode-wayland-ab.sock')),
+      ],
+      ['/tmp/vscode-wayland-ab.sock', false],
     );
   });
 
@@ -163,6 +363,7 @@ describeHostScriptRuns('the Wayland wiring of a session (F-1008)', () => {
           `${folder}/vscode-wayland-ab.sock`,
           {XDG_RUNTIME_DIR: folder},
           NEVER,
+          () => undefined,
         ),
         existsSync(path.join(folder, 'vscode-wayland-ab.sock')),
       ],

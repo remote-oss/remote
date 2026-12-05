@@ -5,7 +5,11 @@
 
 import path from 'node:path';
 import type {HostChannel} from 'lib-host';
+import {mountFieldOf} from '../volumes/bootstrap.ts';
 import type {ContainerEnvironment} from './container-environment.ts';
+
+/** The folder whose subfolder named for the user's id is the session's `XDG_RUNTIME_DIR` when the configuration names none. */
+const RUNTIME_BASE = '/tmp/user';
 
 /** The socket a Wayland server listens on when `WAYLAND_DISPLAY` names none. */
 const DEFAULT_SOCKET = 'wayland-0';
@@ -53,24 +57,29 @@ export function waylandMountOf(
   }
   const source = hostSocketOf(request.environment);
   return source !== undefined && request.isSocket(source)
-    ? `type=bind,source=${source},target=/tmp/vscode-wayland-${request.randomName()}.sock`
+    ? `type=bind,${mountFieldOf('source', source)},target=/tmp/vscode-wayland-${request.randomName()}.sock`
     : undefined;
 }
 
 /**
  * Makes the folder the session's `XDG_RUNTIME_DIR` is and the link in it to the mount, as the channel's user, and prints
- * the folder. The folder the user's id names under `/tmp/user` is made private; a folder the configuration names is
+ * the folder. The folder the user's id names under `$WAYLAND_BASE` is made private, and used only when it is a real
+ * folder of the user's own that no group or other can write to (exit 6 otherwise); a folder the configuration names is
  * only used.
  */
 const WIRE_SCRIPT = [
-  'umask 077',
   'folder="$WAYLAND_FOLDER"',
   'if [ -z "$folder" ]; then',
-  '  folder="/tmp/user/$(id -u)"',
-  '  mkdir -p "$folder" || exit 3',
+  '  uid=$(id -u) || exit 3',
+  '  folder="$WAYLAND_BASE/$uid"',
+  '  [ -d "$WAYLAND_BASE" ] || mkdir -m 1777 "$WAYLAND_BASE" 2>/dev/null',
+  '  [ -d "$folder" ] || mkdir -m 700 "$folder" || exit 3',
+  '  set -- $(ls -ldn "$folder") || exit 6',
+  '  case "$1" in d????-??-*) ;; *) exit 6 ;; esac',
+  '  [ "$3" = "$uid" ] || exit 6',
   'fi',
   '[ -d "$folder" ] && [ -w "$folder" ] || exit 4',
-  '[ "$folder/$WAYLAND_NAME" = "$WAYLAND_TARGET" ] || ln -sf "$WAYLAND_TARGET" "$folder/$WAYLAND_NAME" || exit 5',
+  '[ "$folder/$WAYLAND_NAME" = "$WAYLAND_TARGET" ] || ln -sfn "$WAYLAND_TARGET" "$folder/$WAYLAND_NAME" || exit 5',
   'printf "%s\\n" "$folder"',
 ].join('\n');
 
@@ -78,13 +87,16 @@ const WIRE_SCRIPT = [
  * The variables of a session in a container that carries the Wayland mount at `mountTarget`: `WAYLAND_DISPLAY` is the
  * mount's own name and `XDG_RUNTIME_DIR` the folder the link is in, which the configuration's `containerEnv` may name.
  * A configuration that names its own `WAYLAND_DISPLAY` gets no wiring. A link that cannot be made leaves the session
- * without Wayland variables.
+ * without Wayland variables. One log line says where the link went when the configuration names no folder, and one why
+ * there is no wiring when the script fails.
  */
 export async function waylandVariablesOf(
   channel: HostChannel,
   mountTarget: string,
   containerEnv: ContainerEnvironment,
   cancellation: AbortSignal,
+  logLine: (line: string) => void,
+  runtimeBase = RUNTIME_BASE,
 ): Promise<Readonly<Record<string, string>>> {
   const own = containerEnv.WAYLAND_DISPLAY;
   if (typeof own === 'string' && own !== '') {
@@ -98,6 +110,7 @@ export async function waylandVariablesOf(
       script: WIRE_SCRIPT,
       interpreter: 'posixShell',
       environment: {
+        WAYLAND_BASE: runtimeBase,
         WAYLAND_FOLDER: typeof runtime === 'string' ? runtime : '',
         WAYLAND_TARGET: mountTarget,
         WAYLAND_NAME: name,
@@ -108,10 +121,21 @@ export async function waylandVariablesOf(
     line => lines.push(line),
   );
   const folder = lines.at(-1)?.trim();
-  return outcome.kind !== 'failed' &&
-    outcome.status === 0 &&
-    folder !== undefined &&
-    folder !== ''
-    ? {WAYLAND_DISPLAY: name, XDG_RUNTIME_DIR: folder}
-    : {};
+  if (
+    outcome.kind === 'failed' ||
+    outcome.status !== 0 ||
+    folder === undefined ||
+    folder === ''
+  ) {
+    logLine(
+      `no Wayland link was made (${outcome.kind === 'failed' ? outcome.kind : `status ${String(outcome.status)}`})`,
+    );
+    return {};
+  }
+  if (typeof runtime !== 'string' || runtime === '') {
+    logLine(
+      `XDG_RUNTIME_DIR is not set for the container: the Wayland link is in ${folder}`,
+    );
+  }
+  return {WAYLAND_DISPLAY: name, XDG_RUNTIME_DIR: folder};
 }
