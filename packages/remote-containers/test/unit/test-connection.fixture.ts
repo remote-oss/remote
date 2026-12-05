@@ -5,10 +5,11 @@ import type {
   EngineSpawn,
 } from '../../src/engine/engine-host.ts';
 
-/** How a scripted shell behaves: it answers each probe, never answers, or ends at once with a status and a message. */
+/** How a scripted shell behaves: it answers each probe, holds each answer until it is released, never answers, or ends at once with a status and a message. */
 export type ShellScript =
   | {kind: 'answers'}
   | {kind: 'silent'}
+  | {kind: 'held'}
   | {kind: 'ends'; status: number | undefined; stderr: string}
   | {kind: 'refused'; detail: string};
 
@@ -17,8 +18,11 @@ export function scriptedHost(script: ShellScript): {
   host: EngineHost;
   spawned: string[][];
   killed: number;
+  /** Gives every probe a held shell has been sent its answer. */
+  release: () => void;
 } {
   const record = {spawned: [] as string[][], killed: 0};
+  const held: Array<() => void> = [];
   const host: EngineHost = {
     // eslint-disable-next-line id-length -- the port's method is named run
     run: () => {
@@ -44,10 +48,14 @@ export function scriptedHost(script: ShellScript): {
       stdin.on('data', () => {
         if (script.kind === 'answers') {
           stdout.write('ok\n\n');
+        } else if (script.kind === 'held') {
+          held.push(() => {
+            stdout.write('ok\n\n');
+          });
         }
       });
       stdin.on('end', () => {
-        if (script.kind === 'answers') {
+        if (script.kind === 'answers' || script.kind === 'held') {
           finish(0);
         }
       });
@@ -72,6 +80,11 @@ export function scriptedHost(script: ShellScript): {
   };
   return {
     host,
+    release: () => {
+      held.splice(0).forEach(answer => {
+        answer();
+      });
+    },
     spawned: record.spawned,
     get killed() {
       return record.killed;

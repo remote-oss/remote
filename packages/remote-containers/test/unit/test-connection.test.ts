@@ -1,4 +1,5 @@
 import {deepStrictEqual, rejects} from 'node:assert';
+import {mock} from 'node:test';
 import {testConnectionOf} from '../../src/diagnostics/test-connection.ts';
 import {scriptedHost, type ShellScript} from './test-connection.fixture.ts';
 
@@ -15,12 +16,13 @@ function steppingClock(): () => number {
 function commandOver(
   container: ShellScript,
   host: ShellScript,
-  options: {user?: string; held?: boolean; boundMilliseconds?: number} = {},
+  options: {user?: string; held?: boolean} = {},
 ): {
   execute: () => Promise<void>;
   lines: string[];
   containerSpawns: string[][];
   hostSpawns: string[][];
+  releaseContainer: () => void;
 } {
   const inContainer = scriptedHost(container);
   const onHost = scriptedHost(host);
@@ -39,15 +41,15 @@ function commandOver(
       lines.push(line);
     },
     now: steppingClock(),
-    ...(options.boundMilliseconds === undefined
-      ? {}
-      : {boundMilliseconds: options.boundMilliseconds}),
   });
   return {
     execute,
     lines,
     containerSpawns: inContainer.spawned,
     hostSpawns: onHost.spawned,
+    releaseContainer: () => {
+      inContainer.release();
+    },
   };
 }
 
@@ -174,16 +176,42 @@ describe('Test Connection (F-1202)', () => {
     );
   });
 
-  it('F-1202 BR-6, ruling-2042-test-connection-bound: a round trip that is held and never answered ends the command at the bound, saying so', async () => {
-    const {execute} = commandOver(
-      {kind: 'silent'},
-      {kind: 'answers'},
-      {boundMilliseconds: 30},
-    );
-    await rejects(
-      execute,
-      new Error('the round trip did not answer within 30 ms'),
-    );
+  it('F-1202 BR-6: a round trip that is held back for an hour of the clock is still waited for, with no bound of the command’s own, and completes when the reply comes', async () => {
+    mock.timers.enable({apis: ['setTimeout']});
+    try {
+      const {execute, lines, releaseContainer} = commandOver(
+        {kind: 'held'},
+        {kind: 'answers'},
+      );
+      let outcome = 'waiting';
+      const running = execute().then(
+        () => {
+          outcome = 'done';
+        },
+        (caught: unknown) => {
+          outcome = caught instanceof Error ? caught.message : 'failed';
+        },
+      );
+      await new Promise(resolve => setImmediate(resolve));
+      mock.timers.tick(60 * 60 * 1000);
+      await new Promise(resolve => setImmediate(resolve));
+      const duringHold = outcome;
+      while (outcome === 'waiting') {
+        releaseContainer();
+        await new Promise(resolve => setImmediate(resolve));
+      }
+      await running;
+      deepStrictEqual(
+        [
+          duringHold,
+          outcome,
+          lines.filter(line => line.startsWith('Roundtrip')).length,
+        ],
+        ['waiting', 'done', 6],
+      );
+    } finally {
+      mock.timers.reset();
+    }
   });
 
   it('F-1202 BR-2, AC-19: a second run while the first waits starts its own shells at once, and both complete', async () => {
