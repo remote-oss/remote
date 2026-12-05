@@ -8,6 +8,7 @@ import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {drive} from './display.ts';
+import {hostSnapshot} from './host-snapshot.ts';
 import {promisify} from 'node:util';
 import {
   closeWindow,
@@ -57,6 +58,10 @@ async function openLocalWindow(target: string, name: string): Promise<string> {
     ),
   ];
   const before = candidates.map(candidate => activations(candidate));
+  // #4260 probe (never merges): the client's processes and handles at every open.
+  console.log(
+    `probe-4260 ${new Date().toISOString()} opening ${target === 'memfs:/' ? target : path.basename(target)} as ${name}, activations ${JSON.stringify(before)}: ${await hostSnapshot()}`,
+  );
   const pagesBefore = await listedPagesNow();
   await inWindow(
     'local',
@@ -83,8 +88,10 @@ async function openLocalWindow(target: string, name: string): Promise<string> {
     const screen = await displayTitles().catch(
       (failure: unknown) => `no list: ${String(failure)}`,
     );
+    const host = await hostSnapshot();
+    console.log(`probe-4260 ${new Date().toISOString()} TIMEOUT ${name}: ${host}`);
     throw new Error(
-      `${caught instanceof Error ? caught.message : String(caught)}; opening ${target}; the candidates' activations before: ${JSON.stringify(before)}; the windows now: ${windowTable(candidates)}; the display's windows: ${screen}`,
+      `${caught instanceof Error ? caught.message : String(caught)}; opening ${target}; the candidates' activations before: ${JSON.stringify(before)}; the windows now: ${windowTable(candidates)}; the display's windows: ${screen}; the host (#4260 probe): ${host}`,
       {cause: caught},
     );
   }
