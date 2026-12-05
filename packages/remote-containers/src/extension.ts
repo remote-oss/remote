@@ -188,6 +188,7 @@ import {bootstrapAuthoringFiles} from './volumes/bootstrap-authoring-files.ts';
 import {configurationAdded} from './volumes/volume-configuration.ts';
 import {containerCliHost} from './cli/container-cli-host.ts';
 import {harnessRelayKindsOf} from './relays/echo-relay.ts';
+import {hostGitConfigOf} from './personalization/host-git-config.ts';
 import {credentialRelayKind} from './relays/credential-relay.ts';
 import {runHostGitCredential} from './relays/host-git-credential.ts';
 import {startRelayHost} from './relays/relay-host.ts';
@@ -2978,6 +2979,12 @@ export async function activate(
             }),
         }),
       randomName: () => randomBytes(8).toString('hex'),
+      hostGitConfig: () =>
+        hostGitConfigOf({
+          home: os.homedir(),
+          environment: process.env,
+          windows: process.platform === 'win32',
+        }),
       startRelayHost: request =>
         startRelayHost(
           {

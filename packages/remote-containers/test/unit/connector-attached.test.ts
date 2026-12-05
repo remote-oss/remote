@@ -80,6 +80,13 @@ describe('the connector of an attached container (card containers-163, #2030)', 
     );
   });
 
+  it('F-1001 AC-3, AC-4 (card containers-181): an attach runs the Git configuration copy in phase P, as for a dev container', async () => {
+    const scene = attachedScene('running');
+    await scene.connector.connect(inputOf(PAYLOAD));
+    await scene.personalize();
+    deepStrictEqual([scene.hostConfigAsked, scene.copyScripts.length], [1, 2]);
+  });
+
   it('F-0601 AC-12, F-0602 BR-4 (c163-connector-server): the server is installed for the merged remote user with no volume, the extensions once for each user and the preview line always; the container keeps no label, mount or volume', async () => {
     const scene = attachedScene('running');
     scene.setUpResult = {

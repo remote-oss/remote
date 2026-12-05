@@ -141,6 +141,7 @@ import {
   probedEnvironmentOf,
   probeModeOf,
   probeScriptOf,
+  containerXdgHomeOf,
   remoteEnvironmentOf,
 } from './remote-environment.ts';
 import {
@@ -189,6 +190,11 @@ import type {
 } from './server-steps.ts';
 import {IPC_VARIABLE} from '../relays/credential-relay.ts';
 import {
+  copyGitConfig,
+  type GitConfigCopyOutcome,
+  type HostGitConfig,
+} from '../personalization/git-config-copy.ts';
+import {
   credentialWrapperText,
   remoteUserId,
   setSystemHelper,
@@ -228,6 +234,8 @@ interface RelayLease {
   personalization?: PersonalizationSettings;
   /** The `credential.helper` value that names this connection's helper, once phase E has installed it. */
   credentialHelper?: string;
+  /** What the Git configuration copy told the steps after it. */
+  gitConfig?: GitConfigCopyOutcome;
 }
 
 /** The variables of the relays a connect set up: none when it started no relay host. */
@@ -498,6 +506,8 @@ export interface ContainerConnectorDependencies {
   credentialRelayKind(): RelayKind;
   /** A fresh random name part, for a file of one connection. */
   randomName(): string;
+  /** This machine's Git configuration files and Git, which the personalization copies from. */
+  hostGitConfig(): HostGitConfig;
   /** Starts a connection's relay host (`relays/relay-host.ts`). */
   startRelayHost(request: RelayHostRequest): Promise<RelayHostStart>;
   /** The server's steps over the channel, which the lib-server composition provides. */
@@ -696,8 +706,14 @@ interface ChannelTarget {
     | 'serviceDockerfile'
     | 'podWindow'
   >;
-  /** Runs once the connection is held: the background lifecycle commands, with the relay variables. */
-  afterConnect: (relays: Readonly<Record<string, string>>) => void;
+  /**
+   * Runs once the connection is held: the background lifecycle commands, with the relay variables and the
+   * personalization that goes between `postCreateCommand` and `postStartCommand`.
+   */
+  afterConnect: (
+    relays: Readonly<Record<string, string>>,
+    personalize: () => Promise<void>,
+  ) => void;
 }
 
 /** The connection the window holds. */
@@ -2093,8 +2109,8 @@ export function containerConnectorOf(
           created: prepared.created,
           serviceDockerfile: prepared.serviceDockerfile,
         },
-        afterConnect: relays => {
-          lifecycle?.startBackground(relays, () => Promise.resolve());
+        afterConnect: (relays, personalize) => {
+          lifecycle?.startBackground(relays, personalize);
         },
       },
       cancellation,
@@ -2222,6 +2238,31 @@ export function containerConnectorOf(
       logger.info('the system Git credential helper is set');
     } else {
       logger.warn(outcome.detail);
+    }
+  }
+
+  /**
+   * Phase P, between `postCreateCommand` and `postStartCommand`: the Git configuration copy, as the remote user. It
+   * never rejects; a step that fails is logged.
+   */
+  async function personalizeAfterHooks(
+    tail: ChannelTarget,
+    relays: RelayLease,
+    cancellation: AbortSignal,
+  ): Promise<void> {
+    if (relays.personalization?.copyGitConfig !== true) {
+      return;
+    }
+    try {
+      relays.gitConfig = await copyGitConfig({
+        channel: tail.channel,
+        host: dependencies.hostGitConfig(),
+        containerXdgHome: containerXdgHomeOf(tail.merged),
+        logger,
+        cancellation,
+      });
+    } catch (error) {
+      logger.warn(`the Git configuration was not copied: ${String(error)}`);
     }
   }
 
@@ -2378,7 +2419,9 @@ export function containerConnectorOf(
       },
       {once: true},
     );
-    tail.afterConnect(relayVariablesOf(relays));
+    tail.afterConnect(relayVariablesOf(relays), () =>
+      personalizeAfterHooks(tail, relays, cancellation),
+    );
     return connected;
   }
 
@@ -2958,8 +3001,8 @@ export function containerConnectorOf(
           created: false,
           serviceDockerfile: undefined,
         },
-        afterConnect: relays => {
-          lifecycle?.startBackground(relays, () => Promise.resolve());
+        afterConnect: (relays, personalize) => {
+          lifecycle?.startBackground(relays, personalize);
         },
       },
       cancellation,
