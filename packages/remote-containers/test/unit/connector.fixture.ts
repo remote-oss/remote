@@ -11,6 +11,7 @@ import {
   type DevContainerFolder,
 } from '../../src/authority/payload.ts';
 import type {CliTarget} from '../../src/cli/cli-arguments.ts';
+import type {ContainerEnvironment} from '../../src/relays/container-environment.ts';
 import type {CliBridge} from '../../src/cli/cli-bridge.ts';
 import {markerInspectArguments} from '../../src/cli/cli-markers.ts';
 import type {BackgroundStage} from '../../src/lifecycle/container-lifecycle.ts';
@@ -133,7 +134,7 @@ interface EngineCall {
 /** The relay kind of Git credentials, as the fixture's dependencies give it. */
 export const IPC_KIND: RelayKind = {
   kind: 'ipc',
-  variable: 'REMOTE_CONTAINERS_IPC',
+  variables: path => ({REMOTE_CONTAINERS_IPC: path}),
   connect: () => Promise.reject(new Error('unused')),
 };
 
@@ -187,8 +188,20 @@ export interface Scene {
   markersRan: boolean;
   /** The scripts the markers' root step was run with. */
   markerScripts: string[];
+  /** The scripts that wired the host's Wayland socket into the container. */
+  waylandScripts: string[];
+  /** The folder the wiring script prints, which the session's `XDG_RUNTIME_DIR` is. */
+  waylandFolder: string;
+  /** The exit status of the wiring script. */
+  waylandStatus: number;
   /** The relay kinds the connector sets up; none by default. */
   relayKinds: RelayKind[];
+  /** The `containerEnv` of each ask for the relay kinds, in order. */
+  relayKindsAsked: ContainerEnvironment[];
+  /** The display mounts a container the connector creates gets; none by default. */
+  displayMounts: string[];
+  /** Whether the engine was the machine's own, at each ask for the display mounts. */
+  displayMountsAsked: boolean[];
   /** How many random names the connector asked for. */
   names: number;
   /** The relay host requests, and how starting one ends: started with no variables by default. */
@@ -457,7 +470,13 @@ export function sceneOf(
     markerInspect: '"2026-11-12T00:00:00.5Z"\n["PATH=/bin"]',
     markersRan: false,
     markerScripts: [],
+    waylandScripts: [],
+    waylandFolder: '/tmp/user/1000',
+    waylandStatus: 0,
     relayKinds: [],
+    relayKindsAsked: [],
+    displayMounts: [],
+    displayMountsAsked: [],
     names: 0,
     relayHostRequests: [],
     relayHostStart: {
@@ -555,6 +574,12 @@ export function sceneOf(
       if (script.trim() === 'id -u && id -G') {
         process.print(`${scene.remoteUserId}\n${scene.remoteGroups}\n`);
         process.exit(0);
+        return;
+      }
+      if (script.includes('WAYLAND_TARGET')) {
+        scene.waylandScripts.push(script);
+        process.print(`${scene.waylandFolder}\n`);
+        process.exit(scene.waylandStatus);
         return;
       }
       if (script.includes('git config --system')) {
@@ -941,7 +966,14 @@ export function sceneOf(
       scene.trustCalls.push(`reopenLocally ${hostPath}`);
       return Promise.resolve();
     },
-    relayKinds: () => scene.relayKinds,
+    relayKinds: containerEnv => {
+      scene.relayKindsAsked.push(containerEnv);
+      return scene.relayKinds;
+    },
+    displayMounts: engineLocal => {
+      scene.displayMountsAsked.push(engineLocal);
+      return scene.displayMounts;
+    },
     credentialRelayKind: () => IPC_KIND,
     randomName: () => `n${String((scene.names += 1))}`,
     startRelayHost: request => {

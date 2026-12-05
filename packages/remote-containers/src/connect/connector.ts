@@ -67,6 +67,7 @@ import {
 } from '../cli/cli-lines.ts';
 import {featureFailureOf, requestedFeaturesOf} from '../cli/failing-feature.ts';
 import type {PathMapper, WslRunner} from 'lib-wsl';
+import {recordOf} from '../json-record.ts';
 import type {EngineHost} from '../engine/engine-host.ts';
 import {
   type EngineWslSettings,
@@ -187,7 +188,9 @@ import type {
   ServerResult,
   StartedContainerServer,
 } from './server-steps.ts';
+import type {ContainerEnvironment} from '../relays/container-environment.ts';
 import {IPC_VARIABLE} from '../relays/credential-relay.ts';
+import {waylandVariablesOf} from '../relays/wayland.ts';
 import {
   credentialWrapperText,
   remoteUserId,
@@ -224,17 +227,33 @@ import {
 /** The relay host one connect started, if any: held while the connect runs, then by the connection. */
 interface RelayLease {
   host?: RelayHost;
+  /** The variables of the host's Wayland socket, when the container carries it. */
+  wayland?: Readonly<Record<string, string>>;
   /** The machine settings this connection's personalization follows, once phase E has read them. */
   personalization?: PersonalizationSettings;
   /** The `credential.helper` value that names this connection's helper, once phase E has installed it. */
   credentialHelper?: string;
 }
 
+/** What the configuration read sets in the container's environment: nothing when it could not be read or sets none. */
+function containerEnvOf(configuration: {
+  kind: string;
+  configuration?: Readonly<Record<string, unknown>>;
+}): ContainerEnvironment {
+  return (
+    recordOf(
+      configuration.kind === 'configuration'
+        ? configuration.configuration?.containerEnv
+        : undefined,
+    ) ?? {}
+  );
+}
+
 /** The variables of the relays a connect set up: none when it started no relay host. */
 function relayVariablesOf(
   relays: RelayLease,
 ): Readonly<Record<string, string>> {
-  return relays.host?.variables ?? {};
+  return {...relays.wayland, ...relays.host?.variables};
 }
 /** The CLI's levels for an info, a warning and an error event. */
 const CLI_INFO_LEVEL = 3;
@@ -492,8 +511,16 @@ export interface ContainerConnectorDependencies {
   /** What the second check needs besides the engine and the program. */
   preflight: Omit<PreflightDependencies, 'engineFor' | 'dockerPath'>;
   editorEnvironment: Readonly<Record<string, string | undefined>>;
-  /** The relay kinds a connect sets up: none until a personalization asks for one, the harness's own when it's on. */
-  relayKinds(): readonly RelayKind[];
+  /**
+   * The relay kinds a connect sets up for a container whose configuration names `containerEnv`: the harness's own when
+   * it's on, and the personalizations that apply.
+   */
+  relayKinds(containerEnv: ContainerEnvironment): readonly RelayKind[];
+  /**
+   * The `--mount` values of the display sockets a container this connect creates gets: the host's Wayland socket, when
+   * there is one, the setting allows it, and the engine `engineLocal` says is the machine's own can bind its path.
+   */
+  displayMounts(engineLocal: boolean): readonly string[];
   /** The relay kind of Git credential requests, answered by this machine's Git (`relays/credential-relay.ts`). */
   credentialRelayKind(): RelayKind;
   /** A fresh random name part, for a file of one connection. */
@@ -667,7 +694,14 @@ interface ChannelTarget {
   /** Whether the target is one the window attached to, whose credential helper location is always `global`. */
   attached?: boolean;
   /** Where phase E runs the connection's relay host, as the remote user; none for a target `docker exec` can't reach. */
-  relayHost?: {engine: EngineHost; containerId: string};
+  relayHost?: {
+    engine: EngineHost;
+    containerId: string;
+    /** What the window's own `devcontainer.json` sets in the container's environment. */
+    containerEnv: ContainerEnvironment;
+    /** Where the container carries the host's Wayland socket, when it does. */
+    waylandTarget?: string;
+  };
   /**
    * Runs once the server's files are in place, phase E has run and before the server starts: the blocking commands, with
    * the relay variables; a failure ends the connect.
@@ -1813,6 +1847,9 @@ export function containerConnectorOf(
         dockerPath,
         logLevel: 'info',
         cacheVolume: settings.cacheVolume(),
+        extraMounts: dependencies.displayMounts(
+          engineIsLocal({dockerHost: folder.host}),
+        ),
         windowsClient: dependencies.clientPlatform === 'win32',
         ...engineSettingsOf(settings),
         mountGitWorktreeCommonDir: mountGitWorktreeCommonDirOf(
@@ -2039,7 +2076,14 @@ export function containerConnectorOf(
         pinned: context.pinned,
         name,
         explored: context.explored === true,
-        relayHost: {engine, containerId: prepared.containerId},
+        relayHost: {
+          engine,
+          containerId: prepared.containerId,
+          containerEnv: containerEnvOf(configuration),
+          ...(prepared.waylandTarget === undefined
+            ? {}
+            : {waylandTarget: prepared.waylandTarget}),
+        },
         beforeStart: relays =>
           blockingHooks(
             relays,
@@ -2155,18 +2199,30 @@ export function containerConnectorOf(
       return;
     }
     const credentials = personalization.credentialHelperLocation !== 'none';
+    const {containerEnv, waylandTarget, ...target} = tail.relayHost;
     const started = await dependencies.startRelayHost({
-      ...tail.relayHost,
+      ...target,
       channel: tail.channel,
       remoteUser: tail.remoteUser,
       nodePath: files.nodePath,
       dataFolder: files.dataFolder,
       kinds: [
-        ...dependencies.relayKinds(),
+        ...dependencies.relayKinds(containerEnv),
         ...(credentials ? [dependencies.credentialRelayKind()] : []),
       ],
       cancellation,
     });
+    if (waylandTarget !== undefined) {
+      relays.wayland = await waylandVariablesOf(
+        tail.channel,
+        waylandTarget,
+        containerEnv,
+        cancellation,
+        line => {
+          logger.info(line);
+        },
+      );
+    }
     if (started.kind === 'failed') {
       logger.warn(`the relay host did not start: ${started.detail}`);
       return;
@@ -2392,6 +2448,7 @@ export function containerConnectorOf(
     request: VolumeContainerRequest,
     settings: Tools['settings'],
     rebuild: {buildNoCache: boolean} | undefined,
+    pinned: PinnedEngine,
   ): ContainerRequest {
     return {
       folder: request.folder,
@@ -2403,6 +2460,9 @@ export function containerConnectorOf(
       dockerPath: 'docker',
       logLevel: 'info',
       cacheVolume: settings.cacheVolume(),
+      extraMounts: dependencies.displayMounts(
+        engineIsLocal({dockerHost: pinned.host}),
+      ),
       ...engineSettingsOf(settings),
       mountGitWorktreeCommonDir: false,
       features: featureSettingsOf(
@@ -2697,7 +2757,7 @@ export function containerConnectorOf(
         },
       );
       return lifecycle.prepare(
-        volumeRequestOf(request, settings, rebuild),
+        volumeRequestOf(request, settings, rebuild, target),
         logStep,
         logCliEvent,
         cancellation,
@@ -2935,7 +2995,7 @@ export function containerConnectorOf(
         name: undefined,
         explored: false,
         attached: true,
-        relayHost: {engine, containerId: container.id},
+        relayHost: {engine, containerId: container.id, containerEnv: {}},
         beforeStart: relays => blockingHooks(relays, cancellation),
         openRelay: (server, onConnectionClosed) =>
           dependencies.openRelay({
