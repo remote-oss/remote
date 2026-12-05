@@ -265,18 +265,18 @@ export function ioPerformanceRows(
     : [];
 }
 
-/** The sentence the reopen notification adds on a host that is not Linux, for a folder with a Git remote: the offer to clone in a volume (card #3518). */
+/** The sentence the reopen notification adds on a Windows host, for a folder with a Git remote: the offer to clone in a volume (card #3518). */
 const CLONE_OFFER =
   ' Or: Clone repository in Docker volume for better I/O performance.';
 
-/** The words and links of the reopen notification of a folder with a Git remote on `platform`: the offer to clone in a volume joins off Linux, with its own link. */
+/** The words and links of the reopen notification of a folder with a Git remote on `platform`: the offer to clone in a volume joins on Windows only, with its own link (F-0402 decides macOS has none). */
 export function reopenNoticeForms(
   message: string,
   links: ReadonlyArray<{text: string; href: string}>,
   offerPage: string,
   platform: string = process.platform,
 ): {message: string; links: Array<{text: string; href: string}>} {
-  return platform === 'linux'
+  return platform !== 'win32'
     ? {message, links: [...links]}
     : {
         message: `${message}${CLONE_OFFER}`,

@@ -312,7 +312,7 @@ describe('ioPerformanceRows (#2828)', () => {
 });
 
 describe('reopenNoticeForms (#3518)', () => {
-  it('#3518: the clone offer and its link join the reopen notification off Linux only', () => {
+  it('#3518: the clone offer and its link join the reopen notification on Windows only', () => {
     const links = [{text: 'learn more', href: 'https://example.test/a'}];
     const offered = {
       message:
@@ -331,7 +331,11 @@ describe('reopenNoticeForms (#3518)', () => {
           platform,
         ),
       ),
-      [{message: 'Reopen (learn more).', links}, offered, offered],
+      [
+        {message: 'Reopen (learn more).', links},
+        {message: 'Reopen (learn more).', links},
+        offered,
+      ],
     );
   });
 });

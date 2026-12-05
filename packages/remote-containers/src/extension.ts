@@ -1195,7 +1195,7 @@ export async function activate(
         },
         global: context.globalState,
         workspace: context.workspaceState,
-        ...(process.platform === 'linux'
+        ...(process.platform !== 'win32'
           ? {}
           : {
               cloning: {

@@ -59,8 +59,8 @@ export interface ReopenNotificationPorts {
     external: boolean,
   ): Promise<'none' | 'folder' | 'external'>;
   /**
-   * The clone in a volume that the notification offers a folder with a Git remote, on a host that is not Linux; none on
-   * a Linux host. It names the remote a folder can be cloned from, and starts the clone of that remote.
+   * The clone in a volume that the notification offers a folder with a Git remote, on a Windows host; none on
+   * a Linux or macOS host. It names the remote a folder can be cloned from, and starts the clone of that remote.
    */
   cloning?: {
     remoteOf(folder: string): Promise<string | undefined>;
