@@ -62,7 +62,7 @@ const EXTERNAL_NOTICE =
 const INTRODUCTION =
   'https://github.com/remote-oss/remote/blob/main/packages/remote-containers/README.md';
 
-/** The page the clone offer's link opens off Linux. */
+/** The page the clone offer's link opens on Windows. */
 const MOUNT_PERFORMANCE_PAGE = `${INTRODUCTION}#mount-performance-and-container-volumes`;
 
 /** The title of the pick that asks where to create a configuration, which a lookup that finds nothing ends in. */
