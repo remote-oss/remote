@@ -71,14 +71,22 @@ describe('the definition Explore a Volume opens a volume in (card containers-155
   it('F-0705 BR-4: the definition is written once, in the folder of its version, and an edit of it stays', async () => {
     const {files, ports} = storeOf();
     const first = await ensureExploreDefinition(ports, '');
+    const written = [...files.values()];
     files.set(first.configFile, '{"edited": true}');
     const second = await ensureExploreDefinition(ports, '');
     deepStrictEqual(
-      [first.folder, first.configFile, second.configFile, [...files.values()]],
+      [
+        first.folder,
+        first.configFile,
+        second.configFile,
+        written,
+        [...files.values()],
+      ],
       [
         '/storage/u/inspect-volume/2',
         '/storage/u/inspect-volume/2/.devcontainer/devcontainer.json',
         '/storage/u/inspect-volume/2/.devcontainer/devcontainer.json',
+        [exploreDefinitionText()],
         ['{"edited": true}'],
       ],
     );
@@ -88,6 +96,7 @@ describe('the definition Explore a Volume opens a volume in (card containers-155
     const {files, ports} = storeOf();
     const custom = await ensureExploreDefinition(ports, 'alpine:3.20');
     const plain = await ensureExploreDefinition(ports, '');
+    const written = Object.fromEntries(files);
     files.set(custom.configFile, '{"edited": "custom"}');
     files.set(plain.configFile, '{"edited": "default"}');
     await ensureExploreDefinition(ports, 'other:1');
@@ -96,6 +105,7 @@ describe('the definition Explore a Volume opens a volume in (card containers-155
       {
         folders: [custom.folder, plain.folder],
         text: JSON.parse(customExploreDefinitionText()) as unknown,
+        written,
         files: Object.fromEntries(files),
       },
       {
@@ -106,6 +116,12 @@ describe('the definition Explore a Volume opens a volume in (card containers-155
         text: {
           ...(JSON.parse(exploreDefinitionText()) as Record<string, unknown>),
           image: `\${localEnv:${EXPLORE_IMAGE_VARIABLE}}`,
+        },
+        written: {
+          '/storage/u/inspect-volume/2/custom/.devcontainer/devcontainer.json':
+            customExploreDefinitionText(),
+          '/storage/u/inspect-volume/2/.devcontainer/devcontainer.json':
+            exploreDefinitionText(),
         },
         files: {
           '/storage/u/inspect-volume/2/custom/.devcontainer/devcontainer.json':
