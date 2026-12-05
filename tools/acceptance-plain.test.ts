@@ -43,6 +43,7 @@ import {
   type PlainLaunch,
 } from './acceptance-launches.ts';
 import {acceptanceRunId} from './acceptance-run.ts';
+import {HAS_PROCESS_GROUPS} from './platform-scope.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
 import {TemporaryWorkspace} from './temporary-workspace.ts';
 
@@ -1123,15 +1124,22 @@ describe('startDetached', () => {
       .filter(line => line !== '');
   }
 
-  /** Whether the process `processId` still runs: a zombie waiting for a parent to reap it doesn't. */
+  /**
+   * Whether the process `processId` still runs: a zombie waiting for a parent to reap it doesn't, where the system says
+   * so, and a process the system knows no more does not either.
+   */
   function alive(processId: number): boolean {
     try {
-      return !/^\d+ \(.*\) Z /.test(
-        readFileSync(`/proc/${String(processId)}/stat`, 'utf8'),
-      );
+      process.kill(processId, 0);
     } catch {
       return false;
     }
+    return !(
+      HAS_PROCESS_GROUPS &&
+      /^\d+ \(.*\) Z /.test(
+        readFileSync(`/proc/${String(processId)}/stat`, 'utf8'),
+      )
+    );
   }
 
   const QUICK = {
@@ -1156,7 +1164,11 @@ describe('startDetached', () => {
     const lines = readFileSync(file, 'utf8')
       .split('\n')
       .filter(line => line !== '');
-    deepStrictEqual([lines.slice(1), alive(child)], [['exited'], false]);
+    // Where there are no signals the program is not told to exit, and the tree is ended for it.
+    deepStrictEqual(
+      [lines.slice(1), alive(child)],
+      [HAS_PROCESS_GROUPS ? ['exited'] : [], false],
+    );
   });
 
   it('tooling-51: a program that ignores SIGTERM has its group killed once the grace has passed, and not before', async () => {
@@ -1167,9 +1179,45 @@ describe('startDetached', () => {
     await started.stop();
     const took = Date.now() - began;
     deepStrictEqual(
-      [alive(child), took >= 400, took < 3000],
+      [alive(child), took >= 400, took < (HAS_PROCESS_GROUPS ? 3000 : 20_000)],
       [false, true, true],
     );
+  });
+
+  /** A program whose child leaves its group: the child writes its pid to `file` and runs on. */
+  function leaver(file: string): Program {
+    const childScript = [
+      "const fs = require('node:fs');",
+      `fs.appendFileSync(${JSON.stringify(file)}, 'child ' + process.pid + '\\n');`,
+      'setInterval(() => undefined, 1000);',
+    ].join(' ');
+    return {
+      file: process.execPath,
+      programArguments: [
+        '-e',
+        [
+          `require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(childScript)}], {detached: true, stdio: 'ignore'}).unref();`,
+          'setInterval(() => undefined, 1000);',
+        ].join(' '),
+      ],
+      environment: {},
+    };
+  }
+
+  it("tooling-51: a child that left the program's group outlives the stop where a group is the means, and is ended where the tree is", async () => {
+    const file = path.join(workspace.root, 'leaver');
+    const started = startDetached(leaver(file), QUICK);
+    const child = Number((await linesOnceStarted(file))[0]?.split(' ')[1]);
+    try {
+      await started.stop();
+      strictEqual(alive(child), HAS_PROCESS_GROUPS);
+    } finally {
+      try {
+        process.kill(child, 'SIGKILL');
+      } catch {
+        // It is already gone.
+      }
+    }
   });
 
   /**
@@ -1291,7 +1339,10 @@ describe('startDetached', () => {
     );
   });
 
-  it('tooling-51: a group still there after SIGKILL ends the wait after its bound, with a line on stderr', async () => {
+  it('tooling-51: a group still there after SIGKILL ends the wait after its bound, with a line on stderr', async function () {
+    if (!HAS_PROCESS_GROUPS) {
+      this.skip();
+    }
     const started = startDetached(writer(path.join(workspace.root, 'ticks')), {
       ...QUICK,
       groupAlive: () => true,
