@@ -103,6 +103,17 @@ function stubLink(host: FakeHost, mode: 'real' | 'taken' | 'refused'): void {
   chmodSync(link, 0o755);
 }
 
+/**
+ * Replaces the host's `mktemp` with a stand-in that prints the given path instead of making a fresh file, so the
+ * fetch's response file becomes the item the row plants there and the guard's refusal of it is what the row tests.
+ */
+function stubMktemp(host: FakeHost, answer: string): void {
+  const mktemp = path.join(host.tools, 'mktemp');
+  unlinkSync(mktemp);
+  writeFileSync(mktemp, ['#!/bin/sh', `printf '%s\\n' '${answer}'`].join('\n'));
+  chmodSync(mktemp, 0o755);
+}
+
 describe('the POSIX bootstrap script', () => {
   let host: FakeHost;
   const useHost = installHostHooks(made => {
@@ -834,6 +845,92 @@ describe('the POSIX bootstrap script', () => {
           process.kill(-reader.pid, 'SIGKILL');
         }
       }
+    });
+
+    it("#4012: a stand-in mktemp handing out a planted FIFO's name is refused by the guard, the response goes beside the archive, the FIFO stays unopened and the 404 fact still comes", () => {
+      useHost(['wget']);
+      const tmpFolder = path.join(path.dirname(host.callsFile), 'fetch-tmp');
+      mkdirSync(tmpFolder);
+      const planted = path.join(tmpFolder, 'planted-fifo');
+      const fifoStatus = spawnSync('mkfifo', [planted]).status;
+      stubMktemp(host, planted);
+      deepStrictEqual(
+        [
+          fifoStatus,
+          statusAndFacts(
+            host,
+            single('install'),
+            parametersFor(),
+            ['server.downloadStatus'],
+            {
+              environment: {
+                TMPDIR: tmpFolder,
+                STUB_OBSERVE_RESPONSE: 'yes',
+                STUB_FETCH_ERROR: '  HTTP/1.1 404 Not Found',
+              },
+              timeoutMs: 30000,
+            },
+          ),
+          isFifo(planted),
+          readdirSync(tmpFolder),
+          callsOf(host).filter(call =>
+            call.startsWith('install-folder-responses='),
+          ),
+          leftoverResponses(host),
+        ],
+        [
+          0,
+          {status: 'ServerDownloadFailed', 'server.downloadStatus': '404'},
+          true,
+          ['planted-fifo'],
+          ['install-folder-responses=1'],
+          [],
+        ],
+      );
+    });
+
+    it('#4012: a stand-in mktemp handing out a symlink to /dev/null is refused by the guard, the response goes beside the archive, the device is untouched and the 404 fact still comes', () => {
+      useHost(['wget']);
+      const tmpFolder = path.join(path.dirname(host.callsFile), 'fetch-tmp');
+      mkdirSync(tmpFolder);
+      const planted = path.join(tmpFolder, 'planted-link');
+      symlinkSync('/dev/null', planted);
+      const deviceBefore = statSync('/dev/null');
+      stubMktemp(host, planted);
+      deepStrictEqual(
+        [
+          statusAndFacts(
+            host,
+            single('install'),
+            parametersFor(),
+            ['server.downloadStatus'],
+            {
+              environment: {
+                TMPDIR: tmpFolder,
+                STUB_OBSERVE_RESPONSE: 'yes',
+                STUB_FETCH_ERROR: '  HTTP/1.1 404 Not Found',
+              },
+            },
+          ),
+          callsOf(host).filter(call =>
+            call.startsWith('install-folder-responses='),
+          ),
+          existsSync(planted),
+          existsSync(planted) ? readlinkSync(planted) : '<gone>',
+          statSync('/dev/null').isCharacterDevice(),
+          statSync('/dev/null').rdev,
+          leftoverResponses(host),
+        ],
+        [
+          {status: 'ServerDownloadFailed', 'server.downloadStatus': '404'},
+          ['install-folder-responses=1'],
+          true,
+          '/dev/null',
+          true,
+          deviceBefore.rdev,
+          [],
+        ],
+      );
     });
 
     it('#4012: two fetches in a row make their response files under different fresh names, and neither is left behind', () => {
