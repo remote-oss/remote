@@ -141,7 +141,7 @@ describe('the container’s machine settings narrow the user’s values (card co
     );
   });
 
-  it('brief-personalization §5 (ruling-2044-machine-narrows, F-1002 BR-6): the user’s none wins over the container’s value, and any other user value yields to it', () => {
+  it('brief-personalization §5 (ruling-2044-machine-narrows, F-1002 BR-6): the user’s none wins over the container’s value, and the container’s global narrows the user’s system', () => {
     deepStrictEqual(
       [
         settingsOf(
@@ -156,20 +156,43 @@ describe('the container’s machine settings narrow the user’s values (card co
           {gitCredentialHelperConfigLocation: 'system'},
           {[LOCATION]: 'global'},
         ),
-        settingsOf({}, {[LOCATION]: 'system'}),
         settingsOf({gitCredentialHelperConfigLocation: 'none'}, {}),
       ].map(settings => settings.credentialHelperLocation),
-      ['none', 'none', 'global', 'system', 'none'],
+      ['none', 'none', 'global', 'none'],
     );
   });
 
-  it('brief-personalization §5 (ruling-2044-machine-narrows, F-1002 3.2): a container value outside the enum acts as system', () => {
+  it('brief-personalization §5 (ruling-2044-machine-narrows): the container’s system never widens the user’s global, set or by default', () => {
     deepStrictEqual(
-      settingsOf(
-        {gitCredentialHelperConfigLocation: 'global'},
-        {[LOCATION]: 'bogus'},
-      ).credentialHelperLocation,
-      'system',
+      [
+        settingsOf(
+          {gitCredentialHelperConfigLocation: 'global'},
+          {[LOCATION]: 'system'},
+        ),
+        settingsOf({}, {[LOCATION]: 'system'}),
+        settingsOf({}, {[LOCATION]: 'global'}),
+        settingsOf(
+          {gitCredentialHelperConfigLocation: 'system'},
+          {[LOCATION]: 'system'},
+        ),
+      ].map(settings => settings.credentialHelperLocation),
+      ['global', 'global', 'global', 'system'],
+    );
+  });
+
+  it('brief-personalization §5 (ruling-2044-machine-narrows, F-1002 3.2): a container value outside the enum acts as system, so it narrows a user system to nothing and never widens a global', () => {
+    deepStrictEqual(
+      [
+        settingsOf(
+          {gitCredentialHelperConfigLocation: 'global'},
+          {[LOCATION]: 'bogus'},
+        ),
+        settingsOf(
+          {gitCredentialHelperConfigLocation: 'system'},
+          {[LOCATION]: 'bogus'},
+        ),
+      ].map(settings => settings.credentialHelperLocation),
+      ['global', 'system'],
     );
   });
 });

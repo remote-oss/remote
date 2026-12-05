@@ -65,9 +65,25 @@ export function machineValuesOf(
     : (value as Record<string, unknown>);
 }
 
+/** How much of the host's credentials a location sends into the container: none, the user's files, every account's. */
+const REACH: Readonly<Record<CredentialHelperLocation, number>> = {
+  none: 0,
+  global: 1,
+  system: 2,
+};
+
+/** The one of two locations that sends less. */
+function narrower(
+  first: CredentialHelperLocation,
+  second: CredentialHelperLocation,
+): CredentialHelperLocation {
+  return REACH[second] < REACH[first] ? second : first;
+}
+
 /**
- * The settings a connection follows. The copy is off when either place says `false`. The location is `none` when the
- * user's value says so; otherwise the container's value applies, when it holds one.
+ * The settings a connection follows. The copy is off when either place says `false`. The location is the narrower of
+ * the user's and the container's, ordered `none`, `global`, `system`: the container's file can move it toward `none`
+ * and never away.
  */
 export function personalizationSettingsOf(
   local: LocalPersonalizationSettings,
@@ -87,9 +103,9 @@ export function personalizationSettingsOf(
   return {
     copyGitConfig: userCopy !== false && machine[COPY_GIT_CONFIG_KEY] !== false,
     credentialHelperLocation:
-      userLocation === 'none' || machineLocation === undefined
+      machineLocation === undefined
         ? userLocation
-        : locationOf(machineLocation),
+        : narrower(userLocation, locationOf(machineLocation)),
   };
 }
 
