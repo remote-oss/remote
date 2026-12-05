@@ -85,7 +85,7 @@ describe('the Apple container CLI (card #3033)', () => {
     );
   });
 
-  it('F-0605 AC-17: the command of a failed listing is the program and its arguments', () => {
+  it('F-0605 AC-13, AC-15, AC-17: the listing is `ls --format json`, with no --all, so only running containers are listed, and a failed listing names that command', () => {
     deepStrictEqual(
       [appleListCommand('/usr/local/bin/container'), APPLE_LIST_ARGUMENTS],
       ['/usr/local/bin/container ls --format json', ['ls', '--format', 'json']],
