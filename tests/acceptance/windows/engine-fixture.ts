@@ -535,6 +535,8 @@ export async function sshEngine(
     password2?: string;
     shared?: string;
     hostPort?: number;
+    /** Whether the run's own client reaches the daemon as `ssh://`, and the marker container is made there; not on a client that has no `ssh` of the run's (Windows). */
+    overSsh?: boolean;
   } = {},
 ): Promise<SshEngine> {
   await logged('the SSH client of the run', writeSshClient);
@@ -630,22 +632,39 @@ export async function sshEngine(
         .some(line => line.startsWith(`[127.0.0.1]:${port} `));
     }
     trustHostKey(true);
-    const client = {...sshClientEnvironment(), DOCKER_HOST: address('engine')};
-    await logged(`the daemon in ${name} over SSH`, () =>
-      waitFor(
-        `the daemon in ${name} over SSH`,
-        async () => {
-          try {
-            await dockerWith(client, 'info');
-            return true;
-          } catch {
-            return false;
-          }
-        },
-        120_000,
-      ),
-    );
-    await logged('the marker container', () => holdMarker(client, marker));
+    if (options.overSsh ?? true) {
+      const client = {
+        ...sshClientEnvironment(),
+        DOCKER_HOST: address('engine'),
+      };
+      await logged(`the daemon in ${name} over SSH`, () =>
+        waitFor(
+          `the daemon in ${name} over SSH`,
+          async () => {
+            try {
+              await dockerWith(client, 'info');
+              return true;
+            } catch {
+              return false;
+            }
+          },
+          120_000,
+        ),
+      );
+      await logged('the marker container', () => holdMarker(client, marker));
+    } else {
+      await logged(`the daemon in ${name}`, () =>
+        waitFor(
+          `the daemon in ${name}`,
+          () =>
+            ownEngineDocker('exec', name, 'docker', 'info').then(
+              () => true,
+              () => false,
+            ),
+          120_000,
+        ),
+      );
+    }
     return {
       address,
       marker,
@@ -836,7 +855,7 @@ const ENGINE_HOST_ALIAS = 'engine-host';
  * has the host's own engine, the one the account runs `docker` on, and its folders are on the host's own file system.
  */
 export async function sshEngineHost(): Promise<SshEngineHost> {
-  const engine = await sshEngine();
+  const engine = await sshEngine({overSsh: false});
   const config = variable('HARNESS_SSH_CONFIG');
   const original = readFileSync(config, 'utf8');
   const folder = variable('HARNESS_RUN_FOLDER').replaceAll('\\', '/');
