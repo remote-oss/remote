@@ -88,7 +88,7 @@ function dependenciesOf(seen: Seen): ServerStepDependencies {
     temporaryFolder: '/tmp',
     store: {isAccepted: () => false, accept: () => Promise.resolve()},
     modal: {askUser: () => Promise.resolve('accept')},
-    download: {download: unused},
+    download: {download: unused, relay: unused},
     credentials: {readNetrc: () => Promise.resolve(undefined)},
     files: {
       remove: () => Promise.resolve(),

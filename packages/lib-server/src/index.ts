@@ -137,12 +137,17 @@ export type {
   DownloadPort,
   DownloadRequest,
   DownloadResult,
+  RelayOutcome,
+  RelayRequest,
+  RelaySink,
 } from './transfer/ports.ts';
 export {
   addressForLog,
   type ArchiveCache,
+  type ArchiveRelay,
   DISCARD_DEADLINE_MILLISECONDS,
   type DownloadPlan,
+  relayArchive,
   transfer,
   type TransferDependencies,
   type TransferFailure,
@@ -177,14 +182,7 @@ export {
 } from './cli-path/decision.ts';
 export {CLI_PLATFORMS} from './cli-path/platforms.ts';
 export {type CliServeError, parseCliServeError} from './cli-path/cli-output.ts';
-export {
-  downloadPortOf,
-  type HttpGet,
-  relayDownload,
-  type RelayOutcome,
-  type RelayRequest,
-  type RelaySink,
-} from './transfer/http-download.ts';
+export {downloadPortOf, type HttpGet} from './transfer/http-download.ts';
 export {CLIENT_DOWNLOAD_BOUNDS} from './policy/bounds.ts';
 export {nodeClientFiles, sha256Of} from './transfer/node-files.ts';
 export {nodeCredentialsPort} from './transfer/node-netrc.ts';

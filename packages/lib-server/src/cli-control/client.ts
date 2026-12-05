@@ -7,7 +7,8 @@
 import {createHash} from 'node:crypto';
 import {encode} from '@msgpack/msgpack';
 import {parseCliServeError} from '../cli-path/cli-output.ts';
-import {REFUSED_STATUS, type RelaySink} from '../transfer/http-download.ts';
+import {REFUSED_STATUS} from '../transfer/http-download.ts';
+import type {RelaySink} from '../transfer/ports.ts';
 import type {ByteStream, CliControlFailure} from './control-types.ts';
 import {
   delegatedRequestOf,

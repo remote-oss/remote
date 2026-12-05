@@ -1,6 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
 import {
-  relayDownload,
+  downloadPortOf,
   type RelayOutcome,
   type RelayRequest,
 } from '../../src/index.ts';
@@ -37,7 +37,7 @@ async function relayed(
   async function httpGet(address: string): Promise<Response> {
     return answer(address);
   }
-  const outcome = await relayDownload(httpGet, relayRequest(parts), {
+  const outcome = await downloadPortOf(httpGet).relay(relayRequest(parts), {
     start: (status, headers) => {
       sink.push(['start', status, headers]);
     },

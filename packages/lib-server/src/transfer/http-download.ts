@@ -10,7 +10,15 @@ import path from 'node:path';
 import {Readable, Writable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
 import {type RedirectRule, redirectAllows} from 'lib-product';
-import type {DownloadPort, DownloadRequest, DownloadResult} from './ports.ts';
+import type {
+  BodyCut,
+  DownloadPort,
+  DownloadRequest,
+  DownloadResult,
+  RelayOutcome,
+  RelayRequest,
+  RelaySink,
+} from './ports.ts';
 
 /** The one HTTP call the download makes: a GET that follows no redirect by itself. */
 export type HttpGet = (
@@ -86,7 +94,7 @@ function announcedLengthOf(header: string | null): number | undefined {
 }
 
 /** How a body's reading ended. */
-type BodyEnding = 'done' | 'stalled' | 'tooLarge';
+type BodyEnding = 'done' | BodyCut;
 
 /** The bounds and the progress of a body's reading. */
 type BodyBounds = Pick<
@@ -209,26 +217,9 @@ export function downloadPortOf(httpGet: HttpGet): DownloadPort {
             };
       }
     },
+    relay: (request, sink) => relayDownload(httpGet, request, sink),
   };
 }
-
-/** Where a relayed download goes: its status and headers once, then the body's segments. */
-export interface RelaySink {
-  start(
-    status: number,
-    headers: ReadonlyArray<readonly [string, string]>,
-  ): void;
-  write(segment: Uint8Array): void;
-}
-
-/** One relayed download: a download whose body goes to a sink, not to a file. */
-export type RelayRequest = Omit<DownloadRequest, 'destination'>;
-
-/** How a relayed download ended. */
-export type RelayOutcome =
-  | {kind: 'relayed'}
-  | {kind: 'refused'; status: number; detail: string}
-  | {kind: 'cut'; ending: Exclude<BodyEnding, 'done'>};
 
 /** The status of a refused relay: a redirect the rule refuses, or a delegated request the client does not answer. */
 export const REFUSED_STATUS = 403;
@@ -241,7 +232,7 @@ const FAILED_STATUS = 502;
  * redirect the rule refuses, a final status other than success and a request that fails each start the sink with an
  * error status and no body; a body the bounds cut ends early, which the receiver sees as a short archive.
  */
-export async function relayDownload(
+async function relayDownload(
   httpGet: HttpGet,
   request: RelayRequest,
   sink: RelaySink,

@@ -675,6 +675,7 @@ describe("the server steps: the CLI's install and start", () => {
           serverDownloadRedirectHosts: ['cdn.example.invalid'],
         },
         download: {
+          relay: () => Promise.reject(new Error('not relayed')),
           download: request => {
             requests.push(request);
             return Promise.resolve({kind: 'failed', detail: 'stop here'});
@@ -1549,6 +1550,7 @@ describe('the host download that is refused with local download off (card connec
       {
         policy,
         download: {
+          relay: () => Promise.reject(new Error('not relayed')),
           download: () =>
             Promise.resolve({kind: 'failed' as const, detail: 'offline'}),
         },
@@ -1628,6 +1630,7 @@ describe('the hints of an install folder the host cannot create and a download t
     await transferWith(
       {
         download: {
+          relay: () => Promise.reject(new Error('not relayed')),
           download: () =>
             Promise.resolve({kind: 'failed' as const, detail: 'offline'}),
         },
@@ -1674,6 +1677,7 @@ describe('the hints of an install folder the host cannot create and a download t
       {
         policy: sshPolicyFor('always'),
         download: {
+          relay: () => Promise.reject(new Error('not relayed')),
           download: () =>
             Promise.resolve({kind: 'failed' as const, detail: 'offline'}),
         },
@@ -1758,6 +1762,7 @@ describe('the stall bounds of the transfer (card connect-122)', () => {
       {
         policy,
         download: {
+          relay: () => Promise.reject(new Error('not relayed')),
           download: request => {
             asked.push(request.stallMilliseconds);
             return Promise.resolve({

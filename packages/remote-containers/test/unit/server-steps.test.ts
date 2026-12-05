@@ -221,6 +221,7 @@ function dependenciesOf(
 ): ServerStepDependencies {
   const downloads = [...(options.downloads ?? [])];
   const download: DownloadPort = {
+    relay: () => Promise.reject(new Error('not relayed')),
     download: request => {
       seen.downloads.push(request);
       for (const percent of options.percents ?? []) {
