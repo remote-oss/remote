@@ -340,6 +340,8 @@ export interface VolumeConnectDependencies {
   writeRecoveryFile(file: string, text: string): Promise<void>;
   /** Shows that only the latest commits of `repository` were cloned. */
   showShallow(repository: string): void;
+  /** How long the deepening of a clone may print nothing before it is given up. */
+  deepenStallMilliseconds: number;
   /**
    * Has the user add a configuration to the clone in `folder` of the bootstrap container `bootstrap`, through `engine`'s
    * program; when the user leaves, the window goes back to a local one.
@@ -2585,6 +2587,7 @@ export function containerConnectorOf(
       engine,
       options: {cancellation},
       logger,
+      deepenStallMilliseconds: volumes.deepenStallMilliseconds,
       settings: () => volumes.bootstrapSettings(),
       buildContext: () => volumes.buildContext(),
     };

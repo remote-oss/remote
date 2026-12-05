@@ -6,7 +6,6 @@
  */
 
 import type {Failed} from 'lib-authority';
-import type {Logger} from 'lib-log';
 import type {VolumeWorkspace} from '../cli/override-pre-pass.ts';
 import {
   bootstrapToolMissing,
@@ -30,9 +29,14 @@ import {
   cloneSourceOf,
   type SourceRefusal,
 } from './clone-source.ts';
-import {cloneIntoVolume, configurationIn, VOLUME_ROOT} from './clone-steps.ts';
+import {
+  type CloneStepPorts,
+  cloneIntoVolume,
+  configurationIn,
+  VOLUME_ROOT,
+} from './clone-steps.ts';
 import {uniqueVolumeLabelsOf} from './clone-volume.ts';
-import {type EngineStepPorts, stepOf} from './engine-step.ts';
+import {stepOf} from './engine-step.ts';
 import {type DevContainerVolume, UNIQUE_VOLUME} from './volume-payload.ts';
 import {uniqueVolumeName} from './volume-name.ts';
 
@@ -50,8 +54,7 @@ export interface VolumeContainerRequest {
 }
 
 /** What the resolve needs of the engine, the editor and the lifecycle. */
-export interface VolumeResolvePorts extends EngineStepPorts {
-  logger: Logger;
+export interface VolumeResolvePorts extends CloneStepPorts {
   /** The bootstrap settings, read for this start. */
   settings(): BootstrapSettings;
   buildContext(): Promise<BuildContext>;
@@ -255,6 +258,6 @@ export async function resolveVolume(
     volumeName,
     request,
     configText,
-    shallow: cloned.cloned && !cloned.deepened,
+    shallow: cloned.shallow,
   };
 }

@@ -105,17 +105,23 @@ export function commitCheckoutArguments(
   ]);
 }
 
-/** The fetch of the whole history and every tag into the shallow clone at `folder`. */
+/**
+ * The fetch of the whole history and every tag into the shallow clone at `folder`, whose owner is not the user git runs
+ * as on a reused volume, and which reports its progress so that a stall can be told from a long fetch.
+ */
 export function deepenArguments(
   container: string,
   origin: CloneOrigin,
   folder: string,
 ): string[] {
   return gitInContainer(container, [
+    '-c',
+    `safe.directory=${folder}`,
     ...protocolOptions(origin),
     '-C',
     folder,
     'fetch',
+    '--progress',
     `--depth=${String(WHOLE_HISTORY)}`,
     '--tags',
     'origin',
