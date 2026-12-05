@@ -7,7 +7,7 @@
   "label": "spec:draft",
   "title": "Activation, extension kind and workspace trust",
   "epic": "E20",
-  "acCount": 28,
+  "acCount": 30,
   "surfaces": {
    "commands": [
     "remote-internal.getSshFoldersHistory",
@@ -246,7 +246,7 @@
   "label": "spec:draft",
   "title": "Help, Get Started, Provide Feedback and Settings commands; remote help links",
   "epic": "E20",
-  "acCount": 16,
+  "acCount": 26,
   "surfaces": {
    "commands": [
     "opensshremotes.getHelp",
@@ -385,7 +385,7 @@
   "label": "spec:draft",
   "title": "Command catalogue: palette visibility and out-of-context invocation",
   "epic": "E20",
-  "acCount": 26,
+  "acCount": 24,
   "surfaces": {
    "commands": [
     "opensshremotes.addNewSshHost",
