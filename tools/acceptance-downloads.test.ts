@@ -59,6 +59,7 @@ import {
   STAND_IN_CLI_SCRIPT,
 } from './acceptance-cli-editor.ts';
 import {type CommandResult, runCommand} from './command-runner.ts';
+import {KEEPS_MODES} from './platform-scope.ts';
 
 /** What a request got: the status, the declared length, the body received, and whether the connection broke. */
 interface Received {
@@ -727,9 +728,13 @@ describe('the download host', function () {
   });
 
   it('tooling-27: the key file is readable by its owner only', () => {
-    strictEqual(
-      statSync(path.join(folder, 'downloads-key.pem')).mode & 0o777,
-      0o600,
+    deepStrictEqual(
+      [
+        KEEPS_MODES
+          ? statSync(path.join(folder, 'downloads-key.pem')).mode & 0o777
+          : undefined,
+      ],
+      [KEEPS_MODES ? 0o600 : undefined],
     );
   });
 });
@@ -1574,10 +1579,10 @@ describe('the download host in the run', () => {
           archive.startsWith(runFolder),
           path.basename(archive),
           listed.split('\n').length,
-          listed.startsWith('-rwx'),
+          KEEPS_MODES ? listed.startsWith('-rwx') : undefined,
           listed.endsWith(` ${STAND_IN_CLI_NAME}`),
         ],
-        [true, 'cli-linux-x64.tar.gz', 1, true, true],
+        [true, 'cli-linux-x64.tar.gz', 1, KEEPS_MODES ? true : undefined, true],
       );
     } finally {
       rmSync(runFolder, {recursive: true, force: true});

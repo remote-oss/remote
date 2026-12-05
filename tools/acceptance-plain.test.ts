@@ -42,6 +42,7 @@ import {
   type PlainLaunch,
 } from './acceptance-launches.ts';
 import {acceptanceRunId} from './acceptance-run.ts';
+import {describePosixClientPaths} from './platform-scope.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
 import {TemporaryWorkspace} from './temporary-workspace.ts';
 
@@ -1147,28 +1148,30 @@ describe('startDetached', () => {
     },
   };
 
-  it('tooling-51: SIGTERM goes to the program alone, never to its group, and stop waits until the group has ended', async () => {
-    const file = path.join(workspace.root, 'signals');
-    const started = startDetached(family(file), QUICK);
-    const child = Number((await linesOnceStarted(file))[0]?.split(' ')[1]);
-    await started.stop();
-    const lines = readFileSync(file, 'utf8')
-      .split('\n')
-      .filter(line => line !== '');
-    deepStrictEqual([lines.slice(1), alive(child)], [['exited'], false]);
-  });
+  describePosixClientPaths('SIGTERM and process groups', () => {
+    it('tooling-51: SIGTERM goes to the program alone, never to its group, and stop waits until the group has ended', async () => {
+      const file = path.join(workspace.root, 'signals');
+      const started = startDetached(family(file), QUICK);
+      const child = Number((await linesOnceStarted(file))[0]?.split(' ')[1]);
+      await started.stop();
+      const lines = readFileSync(file, 'utf8')
+        .split('\n')
+        .filter(line => line !== '');
+      deepStrictEqual([lines.slice(1), alive(child)], [['exited'], false]);
+    });
 
-  it('tooling-51: a program that ignores SIGTERM has its group killed once the grace has passed, and not before', async () => {
-    const file = path.join(workspace.root, 'signals');
-    const started = startDetached(family(file, true), QUICK);
-    const child = Number((await linesOnceStarted(file))[0]?.split(' ')[1]);
-    const began = Date.now();
-    await started.stop();
-    const took = Date.now() - began;
-    deepStrictEqual(
-      [alive(child), took >= 400, took < 3000],
-      [false, true, true],
-    );
+    it('tooling-51: a program that ignores SIGTERM has its group killed once the grace has passed, and not before', async () => {
+      const file = path.join(workspace.root, 'signals');
+      const started = startDetached(family(file, true), QUICK);
+      const child = Number((await linesOnceStarted(file))[0]?.split(' ')[1]);
+      const began = Date.now();
+      await started.stop();
+      const took = Date.now() - began;
+      deepStrictEqual(
+        [alive(child), took >= 400, took < 3000],
+        [false, true, true],
+      );
+    });
   });
 
   it('tooling-51: a group still there after SIGKILL ends the wait after its bound, with a line on stderr', async () => {

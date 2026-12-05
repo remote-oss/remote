@@ -22,6 +22,7 @@ import {
   writeAskpass,
 } from './acceptance-keys.ts';
 import {type CommandRunner, runCommand} from './command-runner.ts';
+import {describePosixClientPaths, KEEPS_MODES} from './platform-scope.ts';
 
 /** Runs a program with extra variables and gives its status and both outputs. */
 function runProgram(
@@ -79,11 +80,11 @@ describe('makeRunKeys', function () {
   it('tooling-29: the passphrase file and its askpass script are private to the owner', () => {
     deepStrictEqual(
       [
-        statSync(keys.passphraseFile).mode & 0o777,
-        statSync(keys.passphraseAskpass).mode & 0o777,
+        KEEPS_MODES ? statSync(keys.passphraseFile).mode & 0o777 : undefined,
+        KEEPS_MODES ? statSync(keys.passphraseAskpass).mode & 0o777 : undefined,
         readFileSync(keys.passphraseFile, 'utf8').length,
       ],
-      [0o600, 0o700, 24],
+      [KEEPS_MODES ? 0o600 : undefined, KEEPS_MODES ? 0o700 : undefined, 24],
     );
   });
 
@@ -162,11 +163,11 @@ describe('makeRunKeys', function () {
   it('tooling-29: the loose key is a copy of the second key that anyone may read', () => {
     deepStrictEqual(
       [
-        statSync(keys.looseKey).mode & 0o777,
+        KEEPS_MODES ? statSync(keys.looseKey).mode & 0o777 : undefined,
         readFileSync(keys.looseKey, 'utf8') ===
           readFileSync(keys.secondKey, 'utf8'),
       ],
-      [0o644, true],
+      [KEEPS_MODES ? 0o644 : undefined, true],
     );
   });
 
@@ -240,55 +241,59 @@ function publicKeyOf(file: string): string {
 describe('the run agent', function () {
   this.timeout(30000);
 
-  it("tooling-29: the agent listens in the run's folder when that path is short enough", () => {
-    strictEqual(agentSocketPath('/tmp/run'), '/tmp/run/agent.sock');
-  });
+  describePosixClientPaths("the agent's socket path", () => {
+    it("tooling-29: the agent listens in the run's folder when that path is short enough", () => {
+      strictEqual(agentSocketPath('/tmp/run'), '/tmp/run/agent.sock');
+    });
 
-  it('tooling-29: a run folder too deep for a Unix socket moves the agent to a short folder', () => {
-    strictEqual(
-      agentSocketPath(
-        `/${'d'.repeat(SOCKET_PATH_LIMIT)}`,
-        () => '/tmp/agent-x',
-      ),
-      '/tmp/agent-x/agent.sock',
-    );
-  });
+    it('tooling-29: a run folder too deep for a Unix socket moves the agent to a short folder', () => {
+      strictEqual(
+        agentSocketPath(
+          `/${'d'.repeat(SOCKET_PATH_LIMIT)}`,
+          () => '/tmp/agent-x',
+        ),
+        '/tmp/agent-x/agent.sock',
+      );
+    });
 
-  it('tooling-29: the short folder is made under /tmp', () => {
-    const socket = agentSocketPath(`/${'d'.repeat(SOCKET_PATH_LIMIT)}`);
-    rmSync(path.dirname(socket), {recursive: true, force: true});
-    strictEqual(socket.startsWith('/tmp/agent-'), true);
+    it('tooling-29: the short folder is made under /tmp', () => {
+      const socket = agentSocketPath(`/${'d'.repeat(SOCKET_PATH_LIMIT)}`);
+      rmSync(path.dirname(socket), {recursive: true, force: true});
+      strictEqual(socket.startsWith('/tmp/agent-'), true);
+    });
   });
 
   it("coverage-16: the control sockets are in the run's folder when their longest name fits a Unix socket path", () => {
     strictEqual(controlFolderOf('/tmp/run'), '/tmp/run');
   });
 
-  it("coverage-16: a runner's deep run folder moves the control sockets to a short folder", () => {
-    strictEqual(
-      controlFolderOf(
-        '/home/runner/work/_temp/acceptance-38551981192-1-vscodium-AbCdEf',
-        () => '/tmp/control-x',
-      ),
-      '/tmp/control-x',
-    );
-  });
+  describePosixClientPaths("the control sockets' folder", () => {
+    it("coverage-16: a runner's deep run folder moves the control sockets to a short folder", () => {
+      strictEqual(
+        controlFolderOf(
+          '/home/runner/work/_temp/acceptance-38551981192-1-vscodium-AbCdEf',
+          () => '/tmp/control-x',
+        ),
+        '/tmp/control-x',
+      );
+    });
 
-  it('coverage-16: a folder whose longest socket name is exactly at the limit stays, and one byte more moves', () => {
-    const fits = `/${'d'.repeat(SOCKET_PATH_LIMIT - 1 - 68 - 1)}`;
-    strictEqual(
-      [
-        controlFolderOf(fits, () => 'short'),
-        controlFolderOf(`${fits}d`, () => 'short'),
-      ].join(),
-      `${fits},short`,
-    );
-  });
+    it('coverage-16: a folder whose longest socket name is exactly at the limit stays, and one byte more moves', () => {
+      const fits = `/${'d'.repeat(SOCKET_PATH_LIMIT - 1 - 68 - 1)}`;
+      strictEqual(
+        [
+          controlFolderOf(fits, () => 'short'),
+          controlFolderOf(`${fits}d`, () => 'short'),
+        ].join(),
+        `${fits},short`,
+      );
+    });
 
-  it('coverage-16: the short control folder is made under /tmp', () => {
-    const folder = controlFolderOf(`/${'d'.repeat(SOCKET_PATH_LIMIT)}`);
-    rmSync(folder, {recursive: true, force: true});
-    strictEqual(folder.startsWith('/tmp/control-'), true);
+    it('coverage-16: the short control folder is made under /tmp', () => {
+      const folder = controlFolderOf(`/${'d'.repeat(SOCKET_PATH_LIMIT)}`);
+      rmSync(folder, {recursive: true, force: true});
+      strictEqual(folder.startsWith('/tmp/control-'), true);
+    });
   });
 
   it("tooling-118: on Windows the agent is the service's pipe, and no short folder is made", () => {
@@ -400,38 +405,38 @@ describe('the run agent', function () {
     );
   });
 
-  it("tooling-118: a loosened key is readable by anyone, mode 0644 elsewhere and Everyone's read on Windows, and ssh-keygen refuses it", () => {
-    const folder = mkdtempSync(path.join(tmpdir(), 'loose-key-'));
-    const file = path.join(folder, 'id_loose');
+  it("tooling-118: on Windows loosening a key grants Everyone's read with icacls, and ssh-keygen refuses it", () => {
     const commands: string[] = [];
-    try {
-      runCommand('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', file]);
-      loosenKey(runCommand, file, 'linux');
-      loosenKey(
-        (program, programArguments) => {
-          commands.push([program, ...programArguments].join(' '));
-          return {
-            status: program === 'ssh-keygen' ? 255 : 0,
-            stdout: '',
-            stderr: '',
-          };
-        },
-        'C:\\run\\id_loose',
-        'win32',
-      );
-      deepStrictEqual(
-        [statSync(file).mode & 0o777, commands],
-        [
-          0o644,
-          [
-            'icacls C:\\run\\id_loose /grant *S-1-1-0:R',
-            'ssh-keygen -y -f C:\\run\\id_loose',
-          ],
-        ],
-      );
-    } finally {
-      rmSync(folder, {recursive: true, force: true});
-    }
+    loosenKey(
+      (program, programArguments) => {
+        commands.push([program, ...programArguments].join(' '));
+        return {
+          status: program === 'ssh-keygen' ? 255 : 0,
+          stdout: '',
+          stderr: '',
+        };
+      },
+      'C:\\run\\id_loose',
+      'win32',
+    );
+    deepStrictEqual(commands, [
+      'icacls C:\\run\\id_loose /grant *S-1-1-0:R',
+      'ssh-keygen -y -f C:\\run\\id_loose',
+    ]);
+  });
+
+  describePosixClientPaths("the loosened key's mode", () => {
+    it('tooling-118: elsewhere loosening a key makes it mode 0644, and ssh-keygen refuses it', () => {
+      const folder = mkdtempSync(path.join(tmpdir(), 'loose-key-'));
+      const file = path.join(folder, 'id_loose');
+      try {
+        runCommand('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', file]);
+        loosenKey(runCommand, file, 'linux');
+        strictEqual(statSync(file).mode & 0o777, 0o644);
+      } finally {
+        rmSync(folder, {recursive: true, force: true});
+      }
+    });
   });
 
   it('tooling-118: a loosened key that ssh-keygen still reads stops the run', () => {
@@ -455,14 +460,14 @@ describe('the run agent', function () {
         [
           path.basename(script),
           readFileSync(script, 'utf8'),
-          statSync(script).mode & 0o777,
+          KEEPS_MODES ? statSync(script).mode & 0o777 : undefined,
           path.basename(batch),
           readFileSync(batch, 'utf8'),
         ],
         [
           'askpass-passphrase',
           "#!/bin/sh\ncat '/run/passphrase'\n",
-          0o700,
+          KEEPS_MODES ? 0o700 : undefined,
           'askpass-passphrase.cmd',
           '@type "C:\\run\\passphrase"\r\n',
         ],
