@@ -199,7 +199,7 @@
   "label": "spec:draft",
   "title": "Attached container configuration files",
   "epic": "E06",
-  "acCount": 57,
+  "acCount": 58,
   "surfaces": {
    "commands": [
     "remote-containers.openAttachConfigByNameFile",
