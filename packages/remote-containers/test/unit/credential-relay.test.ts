@@ -129,6 +129,30 @@ describe('the host end of the credential relay (card containers-181)', () => {
     deepStrictEqual([results, host.seen.length], [cases.map(() => ['', 1]), 0]);
   });
 
+  it('F-1002 BR-19 (c181-host-end-part): a request whose operation is not fill, approve or reject, spelled as Git’s other subcommands, options or other cases, is closed with no answer and no run', async () => {
+    const host = hostOf();
+    const results: Array<[string, number]> = [];
+    for (const operation of [
+      'get',
+      'erase',
+      'store',
+      '--help',
+      'FILL',
+      'fill ',
+      '',
+      'constructor',
+    ]) {
+      const stream = await opened(host.kind);
+      stream.end.write(REQUEST(operation, 'host=example.com\n'));
+      await settled();
+      results.push([stream.answer(), stream.state.closed]);
+    }
+    deepStrictEqual(
+      [results, host.seen.length],
+      [Array.from({length: 8}, () => ['', 1]), 0],
+    );
+  });
+
   it('brief-personalization §2: a request over the size cap with no line end is closed, and runs nothing', async () => {
     const host = hostOf();
     const stream = await opened(host.kind);

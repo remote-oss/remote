@@ -338,6 +338,60 @@ describe('the system credential helper of a connection (card containers-181)', (
       );
     });
 
+    /** A folder of stand-in programs put first on `PATH` while `body` runs: each is a script `name` with its text. */
+    async function withStandIns(
+      programs: Record<string, string>,
+      body: () => Promise<void>,
+    ): Promise<void> {
+      const standIns = path.join(folder, 'stand-ins');
+      mkdirSync(standIns);
+      for (const [name, text] of Object.entries(programs)) {
+        writeFileSync(path.join(standIns, name), `#!/bin/sh\n${text}\n`);
+        chmodSync(path.join(standIns, name), 0o755);
+      }
+      const original = process.env.PATH;
+      process.env.PATH = `${standIns}:${original ?? ''}`;
+      try {
+        await body();
+      } finally {
+        process.env.PATH = original;
+      }
+    }
+
+    /** What the step does with a wrappers' folder that is as private as can be, under `programs` as the step's tools. */
+    async function refusedUnder(programs: Record<string, string>) {
+      mkdirSync(wrappers, {recursive: true});
+      chmodSync(wrappers, 0o700);
+      let outcome: Awaited<ReturnType<typeof setHelper>> | undefined;
+      await withStandIns(programs, async () => {
+        outcome = await setHelper('n1');
+      });
+      return [
+        outcome?.kind,
+        outcome?.kind === 'failed' && outcome.detail.includes('not private'),
+        existsSync(path.join(wrappers, 'git-credential-n1.sh')),
+        existsSync(path.join(folder, 'gitconfig')),
+      ];
+    }
+
+    it('F-1002 BR-22 (c181-system-part): a folder that belongs to another user than the step’s is refused, with the folder as private as can be: no wrapper, no helper', async () => {
+      deepStrictEqual(await refusedUnder({id: 'echo 4242'}), [
+        'failed',
+        true,
+        false,
+        false,
+      ]);
+    });
+
+    it('F-1002 BR-22 (c181-system-part): a folder whose state cannot be read is taken as unsafe: no wrapper, no helper', async () => {
+      deepStrictEqual(await refusedUnder({stat: 'exit 1'}), [
+        'failed',
+        true,
+        false,
+        false,
+      ]);
+    });
+
     it('F-1002 AC-10 (c181-system-part): with no git in the container the step writes nothing and ends cleanly', async () => {
       const original = process.env.PATH;
       process.env.PATH = '/nonexistent';
