@@ -30,6 +30,8 @@ import {
   plainTestsOf,
   type Program,
   runPlainLaunch,
+  type Started,
+  type StopTiming,
   startDetached,
   type WindowsTree,
   stateFolderOf,
@@ -1018,7 +1020,10 @@ describe('runPlainLaunch', () => {
   });
 });
 
-describe('startDetached', () => {
+describe('startDetached', function () {
+  // The Windows stop lists the tree twice, about 3 s each on a busy runner, past mocha's 10 s.
+  this.timeout(60_000);
+
   let workspace: TemporaryWorkspace;
 
   beforeEach(() => {
@@ -1046,22 +1051,48 @@ describe('startDetached', () => {
     return new Promise(resolve => setTimeout(resolve, milliseconds));
   }
 
-  it('D-85: a started program runs until it is stopped', async function () {
-    // The Windows stop lists the tree twice, about 3 s each on a busy runner, past mocha's 10 s.
-    this.timeout(60_000);
+  /** The windowless writer of `file`, started with `timing` and `tree` and given `milliseconds` to run. */
+  async function runningWriter(
+    milliseconds: number,
+    timing: StopTiming = QUICK,
+    tree?: WindowsTree,
+  ) {
     const file = path.join(workspace.root, 'ticks');
-    const started = startDetached(writer(file), QUICK);
-    await pause(400);
+    const started = startDetached(writer(file), timing, tree);
+    await pause(milliseconds);
+    return {file, started};
+  }
+
+  /** How a stop that the force did not finish went: whether it ended within the bound, and what it wrote on stderr. */
+  async function stopWritten(
+    started: Started,
+  ): Promise<[boolean, number, boolean | undefined]> {
+    const written: string[] = [];
+    const original = console.error;
+    console.error = (message: unknown) => {
+      written.push(String(message));
+    };
+    const began = Date.now();
+    try {
+      await started.stop();
+    } finally {
+      console.error = original;
+    }
+    return [
+      Date.now() - began < 3000,
+      written.length,
+      written[0]?.includes('still there after SIGKILL'),
+    ];
+  }
+
+  it('D-85: a started program runs until it is stopped', async () => {
+    const {file, started} = await runningWriter(400);
     await started.stop();
     strictEqual(existsSync(file), true);
   });
 
-  it('D-85: stopping a program ends it', async function () {
-    // The Windows stop lists the tree twice, about 3 s each on a busy runner, past mocha's 10 s.
-    this.timeout(60_000);
-    const file = path.join(workspace.root, 'ticks');
-    const started = startDetached(writer(file), QUICK);
-    await pause(400);
+  it('D-85: stopping a program ends it', async () => {
+    const {file, started} = await runningWriter(400);
     await started.stop();
     const before = statSync(file).size;
     await pause(300);
@@ -1079,14 +1110,8 @@ describe('startDetached', () => {
     });
   });
 
-  it('D-85: stopping a program twice is harmless', async function () {
-    // The Windows stop lists the tree twice, about 3 s each on a busy runner, past mocha's 10 s.
-    this.timeout(60_000);
-    const started = startDetached(
-      writer(path.join(workspace.root, 'ticks')),
-      QUICK,
-    );
-    await pause(200);
+  it('D-85: stopping a program twice is harmless', async () => {
+    const {started} = await runningWriter(200);
     await started.stop();
     await started.stop();
   });
@@ -1276,24 +1301,14 @@ describe('startDetached', () => {
 
   it('tooling-51: on Windows the program is asked to end alone, and a tree that has gone with it is not ended again', async () => {
     const {tree, calls} = fakeTree('quits');
-    const started = startDetached(
-      writer(path.join(workspace.root, 'ticks')),
-      QUICK,
-      tree,
-    );
-    await pause(200);
+    const {started} = await runningWriter(200, QUICK, tree);
     await started.stop();
     deepStrictEqual(calls, [['program', false]]);
   });
 
   it('tooling-51: on Windows a tree still there after the grace is ended by force, the program first and then each process below it', async () => {
     const {tree, calls} = fakeTree('stays');
-    const started = startDetached(
-      writer(path.join(workspace.root, 'ticks')),
-      QUICK,
-      tree,
-    );
-    await pause(200);
+    const {started} = await runningWriter(200, QUICK, tree);
     await started.stop();
     deepStrictEqual(calls, [
       ['program', false],
@@ -1305,12 +1320,7 @@ describe('startDetached', () => {
 
   it('tooling-51: on Windows only a process found below the program both when it was stopped and before the force is ended: a number the system gave to another process is left alone', async () => {
     const {tree, calls} = fakeTree('stays', [[901, 902], [901]]);
-    const started = startDetached(
-      writer(path.join(workspace.root, 'ticks')),
-      QUICK,
-      tree,
-    );
-    await pause(200);
+    const {started} = await runningWriter(200, QUICK, tree);
     await started.stop();
     deepStrictEqual(calls, [
       ['program', false],
@@ -1321,61 +1331,19 @@ describe('startDetached', () => {
 
   it('tooling-51: on Windows a tree that is still there after the force ends the wait after its bound, with a line on stderr', async () => {
     const {tree} = fakeTree('never');
-    const started = startDetached(
-      writer(path.join(workspace.root, 'ticks')),
-      QUICK,
-      tree,
-    );
-    await pause(200);
-    const written: string[] = [];
-    const original = console.error;
-    console.error = (message: unknown) => {
-      written.push(String(message));
-    };
-    const began = Date.now();
-    try {
-      await started.stop();
-    } finally {
-      console.error = original;
-    }
-    deepStrictEqual(
-      [
-        Date.now() - began < 3000,
-        written.length,
-        written[0]?.includes('still there after SIGKILL'),
-      ],
-      [true, 1, true],
-    );
+    const {started} = await runningWriter(200, QUICK, tree);
+    deepStrictEqual(await stopWritten(started), [true, 1, true]);
   });
 
   it('tooling-51: a group still there after SIGKILL ends the wait after its bound, with a line on stderr', async function () {
     if (!HAS_PROCESS_GROUPS) {
       this.skip();
     }
-    const started = startDetached(writer(path.join(workspace.root, 'ticks')), {
+    const {started} = await runningWriter(100, {
       ...QUICK,
       groupAlive: () => true,
     });
-    await pause(100);
-    const written: string[] = [];
-    const original = console.error;
-    console.error = (message: unknown) => {
-      written.push(String(message));
-    };
-    const began = Date.now();
-    try {
-      await started.stop();
-    } finally {
-      console.error = original;
-    }
-    deepStrictEqual(
-      [
-        Date.now() - began < 3000,
-        written.length,
-        written[0]?.includes('still there after SIGKILL'),
-      ],
-      [true, 1, true],
-    );
+    deepStrictEqual(await stopWritten(started), [true, 1, true]);
   });
 });
 
