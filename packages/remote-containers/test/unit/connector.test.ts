@@ -68,6 +68,19 @@ async function connected(scene: Scene) {
   return result;
 }
 
+/** The CLI's answer for a configuration whose merged form is `merged`. */
+function configurationOf(
+  merged: Record<string, unknown>,
+): Scene['configuration'] {
+  return {
+    kind: 'configuration',
+    configuration: {name: 'Proj'},
+    workspaceFolder: '/workspaces/proj',
+    workspaceMount: undefined,
+    mergedConfiguration: merged,
+  };
+}
+
 /** The CLI's answer for a configuration whose layers list these extensions. */
 function withMerged(extensions: string[]): Scene['configuration'] {
   return {
@@ -3492,6 +3505,91 @@ describe('the container connector: the extensions cache after the start (#1810)'
         'connectionToken' in result,
       ],
       [['the system credential helper was not set (exit 1)'], true],
+    );
+  });
+
+  it('brief-personalization §4.2 (card containers-181): phase P copies the Git configuration once, as the remote user, after the first background run; the main file goes in without core.editor', async () => {
+    const scene = sceneOf();
+    await connected(scene);
+    await scene.personalize();
+    const [probe = '', write = ''] = scene.copyScripts;
+    deepStrictEqual(
+      [
+        scene.copyScripts.length,
+        scene.hostConfigAsked,
+        probe.includes('REMOTE_OSS_XDG'),
+        write.includes(
+          `main ${Buffer.from('[user]\n\tname = A\n').toString('base64')}\n`,
+        ),
+        scene.sink.lines.some(
+          line => line.message === 'the Git configuration was copied: main',
+        ),
+        scene.lifecycleRuns.some(stage => stage.startsWith('background')),
+      ],
+      [2, 1, true, true, true, true],
+    );
+  });
+
+  it('F-1001 AC-5, AC-6 (card containers-181): with copyGitConfig off, in either key, nothing of the host is asked and nothing is run', async () => {
+    const current = sceneOf();
+    current.personalization.copyGitConfig = false;
+    const deprecated = sceneOf();
+    deprecated.personalization.deprecatedCopyGitConfig = false;
+    const scenes = [current, deprecated];
+    for (const scene of scenes) {
+      await connected(scene);
+      await scene.personalize();
+    }
+    deepStrictEqual(
+      scenes.map(scene => [scene.hostConfigAsked, scene.copyScripts.length]),
+      [
+        [0, 0],
+        [0, 0],
+      ],
+    );
+  });
+
+  it('F-1001 AC-43 (card containers-181): the container XDG_CONFIG_HOME the configuration gives, remoteEnv before containerEnv, is the one the copy tests and writes', async () => {
+    const byContainer = sceneOf();
+    byContainer.configuration = configurationOf({
+      containerEnv: {XDG_CONFIG_HOME: '/home/node/.xdgc'},
+    });
+    const byRemote = sceneOf();
+    byRemote.configuration = configurationOf({
+      containerEnv: {XDG_CONFIG_HOME: '/home/node/.xdgc'},
+      remoteEnv: {XDG_CONFIG_HOME: '/home/node/.xdgr'},
+    });
+    const scenes = [byContainer, byRemote];
+    for (const scene of scenes) {
+      await connected(scene);
+      await scene.personalize();
+    }
+    deepStrictEqual(
+      scenes.map(scene => [
+        scene.copyEnvironments[0]?.includes(
+          '"REMOTE_OSS_XDG":"/home/node/.xdgc"',
+        ),
+        scene.copyEnvironments[0]?.includes(
+          '"REMOTE_OSS_XDG":"/home/node/.xdgr"',
+        ),
+      ]),
+      [
+        [true, false],
+        [false, true],
+      ],
+    );
+  });
+
+  it('brief-personalization §3.6 (card containers-181): a host that cannot be read ends the copy with a warn line, never the connect', async () => {
+    const scene = sceneOf();
+    scene.hostSourcesFail = true;
+    await connected(scene);
+    await scene.personalize();
+    deepStrictEqual(
+      scene.sink.lines
+        .filter(line => line.level === 'warn')
+        .map(line => line.message),
+      ['the Git configuration was not copied: Error: the host files are gone'],
     );
   });
 

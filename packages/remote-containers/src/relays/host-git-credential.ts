@@ -49,21 +49,37 @@ export function runHostGitCredential(
   operation: CredentialOperation,
   input: string,
   cancellation: AbortSignal,
-  host: {
-    /** The user's home folder, where the request runs. */
-    home: string;
-    environment: Readonly<Record<string, string | undefined>>;
-  },
+  host: HostGit,
+): Promise<CredentialRun> {
+  return runHostGit(['credential', operation], input, cancellation, {
+    ...host,
+    milliseconds: HOST_GIT_MILLISECONDS,
+  });
+}
+
+/** Where and how a request to the host's Git runs. */
+export interface HostGit {
+  /** The user's home folder, where the request runs. */
+  home: string;
+  environment: Readonly<Record<string, string | undefined>>;
+}
+
+/** Runs the host's `git` with `gitArguments` and `input`, bounded by `milliseconds`; it never rejects. */
+export function runHostGit(
+  gitArguments: readonly string[],
+  input: string,
+  cancellation: AbortSignal,
+  host: HostGit & {milliseconds: number},
 ): Promise<CredentialRun> {
   return new Promise(resolve => {
     let stdout = '';
     let stderr = '';
-    const child = spawn('git', ['credential', operation], {
+    const child = spawn('git', gitArguments, {
       cwd: host.home,
       env: hostGitEnvironment(host.environment),
       signal: AbortSignal.any([
         cancellation,
-        AbortSignal.timeout(HOST_GIT_MILLISECONDS),
+        AbortSignal.timeout(host.milliseconds),
       ]),
       stdio: ['pipe', 'pipe', 'pipe'],
     });
