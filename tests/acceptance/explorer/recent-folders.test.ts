@@ -14,6 +14,7 @@ import {
   inWindow,
   isOpen,
   moveFocusAway,
+  nextEmptyWindow,
   onHost,
   readUserSettings,
   recordLines,
@@ -2383,51 +2384,52 @@ describe('the recent folders under a target (card coverage-122)', function () {
     const newer = `${HOME}/c122-kinds-b`;
     let emptyLocal = '';
     let emptySsh = '';
+    const scope = `${HOME}/c122-kinds-`;
     /** The folder rows of the host and the actions and menu of one of its folder rows in window `name`. */
     async function rowsAndActions(
       name: string,
     ): Promise<[string[], string[], string[]]> {
       await showRemoteView(name);
       await titleAction(name, VIEW, REFRESH);
-      const rows = (await folderRowsOf(name, 'harness')).map(
-        entry => entry.description,
-      );
+      await foldersSettled(name, 'harness', [newer, older], scope);
+      const rows = (await folderRowsOf(name, 'harness'))
+        .map(entry => entry.description)
+        .filter(description => description.startsWith(scope));
       await hoverRow(name, VIEW, 'c122-kinds-b');
       const actions = await shownRowActionTitles(name, VIEW, 'c122-kinds-b');
       const menu = await rowContextMenu(name, VIEW, 'c122-kinds-b');
       return [rows, actions, menu];
     }
-    /** Opens a window on `address` from the driver and returns its name, waiting for its agent. */
-    async function openFrom(
-      address: string,
-      before: string[],
-    ): Promise<string> {
-      await inWindow(driver, 'acceptance.agent.openWindow', address);
-      await waitFor(
-        `a window on ${address} to activate its agent`,
-        () => windowNames().some(name => !before.includes(name)),
-        120_000,
+    /**
+     * Opens a window on `address` from the driver and returns its name, waiting for its agent among the open empty
+     * windows: a relaunch frees the names the stopped editor's windows claimed, so the new window can take a name
+     * whose events file already stands, and a wait on names that never stood would never see it.
+     */
+    function openEmptyFrom(address: string): Promise<string> {
+      return nextEmptyWindow(() =>
+        inWindow(driver, 'acceptance.agent.openWindow', address),
       );
-      return windowNames().find(name => !before.includes(name)) ?? '';
     }
     try {
       await recordVisit('harness', older, 'c122-kinds-a');
       await recordVisit('harness', newer, 'c122-kinds-b');
-      await titleAction(window, VIEW, REFRESH);
-      await foldersSettled(
-        window,
-        'harness',
-        [newer, older],
-        `${HOME}/c122-kinds-`,
-      );
       const stood = await rowsAndActions(window);
-      const beforeLocal = windowNames();
-      emptyLocal = await openFrom('vscode-remote://', beforeLocal);
+      emptyLocal = await openEmptyFrom('vscode-remote://');
       const local = await rowsAndActions(emptyLocal);
-      const beforeSsh = windowNames();
-      emptySsh = await openFrom(
-        'vscode-remote://ssh-remote+harness',
-        beforeSsh,
+      emptySsh = await openEmptyFrom('vscode-remote://ssh-remote+harness');
+      await waitFor(
+        `window ${emptySsh} to resolve harness`,
+        async () => {
+          try {
+            return (
+              (await windowState(emptySsh)).remoteAuthority ===
+              'ssh-remote+harness'
+            );
+          } catch {
+            return false;
+          }
+        },
+        120_000,
       );
       const sshRows = await rowsAndActions(emptySsh);
       // The folder rows are the two recorded folders, most recent first, in every window; the actions of a folder row
