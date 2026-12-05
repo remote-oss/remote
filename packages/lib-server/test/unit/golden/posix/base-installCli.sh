@@ -203,6 +203,7 @@ take_start_lock_or_finish() {
 lock_release() {
   [ -n "${LOCK_HELD:-}" ] || return 0
   [ -z "${FETCH_PID:-}" ] || kill "$FETCH_PID" 2>/dev/null
+  [ -z "${FETCH_RESPONSE:-}" ] || rm -f "$FETCH_RESPONSE"
   if [ "$(lock_method)" = flock ]; then
     exec 9>&-
   else
@@ -216,21 +217,24 @@ wget_is_busybox() {
 fetch_archive() {
   FETCH_ERROR=''
   FETCH_STATUS=0
+  FETCH_RESPONSE=${TMPDIR:-/tmp}/remote-oss-fetch-response.$$
+  ( umask 077; : >"$FETCH_RESPONSE" ) 2>/dev/null || FETCH_RESPONSE=$2.response
   if have wget; then
     if wget_is_busybox; then
-      wget -q -S -T "$DOWNLOAD_SECONDS" -O "$2" "$1" </dev/null 2>"$2.response" 3>&- &
+      wget -q -S -T "$DOWNLOAD_SECONDS" -O "$2" "$1" </dev/null 2>"$FETCH_RESPONSE" 3>&- &
     elif [ "$USE_CONFIGURATION_FILES" = yes ]; then
-      wget -q -S -T "$DOWNLOAD_SECONDS" -O "$2" "$1" </dev/null 2>"$2.response" 3>&- &
+      wget -q -S -T "$DOWNLOAD_SECONDS" -O "$2" "$1" </dev/null 2>"$FETCH_RESPONSE" 3>&- &
     else
-      wget --no-config -q -S -T "$DOWNLOAD_SECONDS" -O "$2" "$1" </dev/null 2>"$2.response" 3>&- &
+      wget --no-config -q -S -T "$DOWNLOAD_SECONDS" -O "$2" "$1" </dev/null 2>"$FETCH_RESPONSE" 3>&- &
     fi
   elif have curl; then
     if [ "$USE_CONFIGURATION_FILES" = yes ]; then
-      curl -fsSL --max-time "$DOWNLOAD_SECONDS" -D "$2.response" -o "$2" "$1" </dev/null 2>>"$2.response" 3>&- &
+      curl -fsSL --max-time "$DOWNLOAD_SECONDS" -D "$FETCH_RESPONSE" -o "$2" "$1" </dev/null 2>>"$FETCH_RESPONSE" 3>&- &
     else
-      curl -q -fsSL --max-time "$DOWNLOAD_SECONDS" -D "$2.response" -o "$2" "$1" </dev/null 2>>"$2.response" 3>&- &
+      curl -q -fsSL --max-time "$DOWNLOAD_SECONDS" -D "$FETCH_RESPONSE" -o "$2" "$1" </dev/null 2>>"$FETCH_RESPONSE" 3>&- &
     fi
   else
+    rm -f "$FETCH_RESPONSE"
     return 127
   fi
   FETCH_PID=$!
@@ -239,7 +243,7 @@ fetch_archive() {
     FETCH_LAST=0
     while kill -0 "$FETCH_PID" 2>/dev/null; do
       sleep 1
-      FETCH_TOTAL=$(grep -i 'content-length:' "$2.response" 2>/dev/null | tail -n 1 | tr -dc '0-9')
+      FETCH_TOTAL=$(grep -i 'content-length:' "$FETCH_RESPONSE" 2>/dev/null | tail -n 1 | tr -dc '0-9')
       FETCH_BYTES=$(wc -c <"$2" 2>/dev/null | tr -d " ")
       if [ -n "$FETCH_TOTAL" ] && [ "$FETCH_TOTAL" -gt 0 ]; then
         FETCH_PERCENT=$(( ${FETCH_BYTES:-0} * 100 / FETCH_TOTAL ))
@@ -252,8 +256,8 @@ fetch_archive() {
   fi
   wait "$FETCH_PID" || FETCH_STATUS=$?
   FETCH_PID=
-  FETCH_ERROR=$(cat "$2.response" 2>/dev/null)
-  rm -f "$2.response"
+  FETCH_ERROR=$(cat "$FETCH_RESPONSE" 2>/dev/null)
+  rm -f "$FETCH_RESPONSE"
   if [ "$FETCH_STATUS" = 0 ] && [ -n "${FETCH_PROGRESS:-}" ]; then
     progress download 100
   fi

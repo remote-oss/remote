@@ -543,6 +543,45 @@ describe('the POSIX bootstrap script', () => {
       );
     });
 
+    it('#4012: while the fetch runs, its response file is in TMPDIR and not in the install folder', () => {
+      useHost(['wget']);
+      const tmpFolder = path.join(path.dirname(host.callsFile), 'fetch-tmp');
+      mkdirSync(tmpFolder);
+      const environment = {TMPDIR: tmpFolder, STUB_OBSERVE_RESPONSE: 'yes'};
+      deepStrictEqual(
+        [
+          statusOf(host, single('install'), parametersFor(), {environment}),
+          callsOf(host).filter(
+            call =>
+              call.startsWith('install-folder-responses=') ||
+              call.startsWith('tmp-responses='),
+          ),
+          readdirSync(tmpFolder),
+          leftoverResponses(host),
+        ],
+        ['Ok', ['install-folder-responses=0', 'tmp-responses=1'], [], []],
+      );
+    });
+
+    it('#4012: when TMPDIR is unusable, the response file falls back beside the archive and the 404 fact still comes', () => {
+      useHost(['wget']);
+      deepStrictEqual(
+        statusAndFacts(
+          host,
+          single('install'),
+          parametersFor(),
+          ['server.downloadStatus'],
+          {
+            environment: {
+              TMPDIR: path.join(path.dirname(host.callsFile), 'no-such-folder'),
+              STUB_FETCH_ERROR: '  HTTP/1.1 404 Not Found',
+            },
+          },
+        ),
+        {status: 'ServerDownloadFailed', 'server.downloadStatus': '404'},
+      );
+    });
+
     it('F-2403.BR-7: a failed download is ServerDownloadFailed', () => {
       deepStrictEqual(
         statusOf(host, single('install'), parametersFor(), {
