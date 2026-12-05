@@ -6,17 +6,22 @@
  */
 
 import {deepStrictEqual} from 'node:assert';
-import {execFileSync} from 'node:child_process';
+import {execFile, execFileSync} from 'node:child_process';
 import {chmodSync, mkdirSync, rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
+import {promisify} from 'node:util';
 import {
   activeEditorOf,
   closeWindow,
   dockerContainers,
   dockerImages,
+  devContainersOf,
   dockerVolumes,
+  inWindow,
   readUserSettings,
   reloadWindow,
+  reopenInContainer,
+  runLabelArguments,
   startInWindow,
   variable,
   waitFor,
@@ -42,8 +47,12 @@ import {
   pressEscape,
   quickPickFacts,
   quickPickOf,
+  viewRows,
   waitForQuickPick,
 } from '../windows/renderer.ts';
+import {editorFolderOf} from '../windows/editor-folder.ts';
+
+const execFileAsync = promisify(execFile);
 
 const COMMAND = 'remote-containers.openDevContainerFile';
 const SETTING = 'dev.containers.repositoryConfigurationPaths';
@@ -239,19 +248,25 @@ describe('Open Container Configuration File over the places of a configuration (
     );
   });
 
-  it('F-0812 AC-13 (c4295-remote-shapes-part): an origin of the http:// kind finds no mirrored file and the command goes on to the wizard, while the same host and path as https://, user@host:path and, by F-0302 Q2, git:// and ssh:// opens it', async () => {
+  it('F-0812 AC-13 (c4295-remote-shapes): an origin of the http:// kind finds no mirrored file and the command goes on to the wizard, while the same host and path as https://, user@host:path and, by F-0302 Q2 (a deviation from the reference), git:// and ssh://, with a port too, opens it', async () => {
     const shapes: Array<[string, string]> = [
       ['git', 'git://github.com/o/'],
       ['ssh', 'ssh://git@github.com/o/'],
       ['http', 'http://github.com/o/'],
       ['https', 'https://github.com/o/'],
       ['scp', 'git@github.com:o/'],
+      ['ssh-port', 'ssh://git@github.com:2222/o/'],
     ];
     const outcomes: Array<[string, string]> = [];
     for (const [shape, prefix] of shapes) {
       const name = `c4295-shape-${shape}`;
       const folder = repository(name, `${prefix}${name}.git`);
-      const {root} = mirroredRoot(`${name}-root`, name, 'Mirror');
+      const {root} = mirroredRoot(
+        `${name}-root`,
+        name,
+        'Mirror',
+        shape === 'ssh-port' ? 'github.com/2222' : 'github.com',
+      );
       await setUserSetting(SETTING, [root]);
       const window = await windowOn(folder);
       await startInWindow(window, COMMAND);
@@ -280,6 +295,7 @@ describe('Open Container Configuration File over the places of a configuration (
       ['http', 'wizard'],
       ['https', 'mirrored file'],
       ['scp', 'mirrored file'],
+      ['ssh-port', 'mirrored file'],
     ]);
   });
 
@@ -458,6 +474,51 @@ describe('Open Container Configuration File over the places of a configuration (
       [true, false, true],
       [false, true, false],
     ]);
+  });
+
+  it('F-0812 AC-29 (c4295-mirrored-container): in a window connected to a container built from a mirrored configuration the command opens that same mirrored file, the Details view’s Configuration row names it, and the mirrored folder is not mounted in the container', async () => {
+    const name = 'c4295-mirrored-container';
+    const folder = repository(name, `https://github.com/o/${name}.git`);
+    const {root, file} = mirroredRoot(`${name}-root`, name, 'Mirrored');
+    writeFileSync(
+      file,
+      JSON.stringify({
+        name: 'Mirrored',
+        image: variable('HARNESS_DEVCONTAINER_IMAGE'),
+        runArgs: runLabelArguments(),
+      }),
+    );
+    await setUserSetting(SETTING, [root]);
+    const window = await windowOn(folder);
+    await reopenInContainer(window);
+    const [container = ''] = await devContainersOf(folder);
+    const {stdout: mounts} = await execFileAsync('docker', [
+      'inspect',
+      '-f',
+      '{{range .Mounts}}{{.Source}}\n{{end}}',
+      container,
+    ]);
+    await inWindow(window, 'workbench.view.remote');
+    const section = path.basename(folder);
+    await waitFor(
+      'the Details section',
+      async () => ((await viewRows(window, section)) ?? []).length > 0,
+      60_000,
+    );
+    const configuration = (await viewRows(window, section))?.find(
+      entry => entry.label === 'Configuration',
+    )?.description;
+    await startInWindow(window, COMMAND);
+    const tabs = await previewTabs(window);
+    deepStrictEqual(
+      [
+        mounts.split('\n').some(source => source.startsWith(root)),
+        configuration,
+        tabs,
+        (await activeEditorOf(window))?.endsWith(file),
+      ],
+      [false, editorFolderOf(file), ['devcontainer.json, preview'], true],
+    );
   });
 
   it('F-0301 AC-28 (c4295-created-later): a configuration made after the window opened gives no notice at once, the command finds it, and after a reload the notice shows', async () => {
