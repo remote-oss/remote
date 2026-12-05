@@ -253,6 +253,48 @@ describe('the machine settings of a new container (card #3990, F-0506)', functio
     }
   });
 
+  it('F-0506 AC-1 (c3990-earlier-version-part): a container an earlier version made, with no marker and a file of port keys only, gets the configured settings on its next connect, and the marker', async () => {
+    const folder = devContainerFolder('c3990-earlier-version', {
+      name: 'c3990-earlier-version',
+      customizations: {vscode: {settings: {'editor.fontSize': 23}}},
+      portsAttributes: {'3000': {label: 'web'}},
+    });
+    const name = await openFolderWindow(folder);
+    try {
+      await reopenInContainer(name);
+      const container = await onlyContainerOf(folder);
+      const written = (await machineSettingsOf(container)) as Record<
+        string,
+        unknown
+      >;
+      const portKeys = Object.fromEntries(
+        Object.entries(written).filter(([key]) => key.startsWith('remote.')),
+      );
+      await inContainer(
+        container,
+        `rm '${settingsMarker()}' && printf '%s' '${JSON.stringify(portKeys)}' > '${settingsFile()}'`,
+      );
+      const earlier = await machineSettingsOf(container);
+      await reloadWindow(name);
+      await connectedToContainer(name);
+      deepStrictEqual(
+        [
+          Object.keys(portKeys),
+          earlier,
+          await machineSettingsOf(container),
+          await inContainer(
+            container,
+            `test -f '${settingsMarker()}' && echo made`,
+          ),
+        ],
+        [['remote.portsAttributes'], portKeys, written, 'made'],
+      );
+    } finally {
+      await closeWindow(name);
+      await removeContainers(folder);
+    }
+  });
+
   it('F-0506 AC-15 (c3990-home-volume-part): with the home on a named volume a rebuild writes nothing new and the marker keeps its time, and with an anonymous volume on the server folder too it writes the current value', async () => {
     const volume = 'c3990-home';
     await docker('volume', 'rm', '--force', volume).catch(() => undefined);
