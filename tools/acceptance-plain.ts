@@ -7,7 +7,7 @@
 
 import {HARNESS_SUITE_VARIABLE} from './acceptance-display-reporter.ts';
 import {OUTCOME_VARIABLE, outcomeFileOf} from './known-reds.ts';
-import {execFileSync, spawn, spawnSync} from 'node:child_process';
+import {spawn, spawnSync} from 'node:child_process';
 import {
   cpSync,
   existsSync,
@@ -26,6 +26,7 @@ import {
   type Launch,
 } from './acceptance-launches.ts';
 import {withBrowserStandIn} from './browser-stand-in.ts';
+import {type CommandRunner, runCommand} from './command-runner.ts';
 import {productFileOf} from './acceptance-cli-editor.ts';
 import {resolveBinary} from './repository.ts';
 import {windowNameOf} from '../tests/acceptance/window-agent/src/window-name.ts';
@@ -596,52 +597,62 @@ export interface WindowsTree {
 const PROCESS_LISTING =
   'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId)" }';
 
-/** The tree over `taskkill` and `Get-CimInstance`, which every Windows machine has. */
-const WINDOWS_TREE: WindowsTree = {
-  descendants: processId => {
-    const parents = new Map<number, number[]>();
-    for (const line of execFileSync(
-      'powershell',
-      ['-NoProfile', '-Command', PROCESS_LISTING],
-      {encoding: 'utf8'},
-    ).split(/\r?\n/)) {
-      const [child, parent] = line.trim().split(' ').map(Number);
-      if (child !== undefined && parent !== undefined && !Number.isNaN(child)) {
-        parents.set(parent, [...(parents.get(parent) ?? []), child]);
-      }
-    }
-    const found: number[] = [];
-    const pending = [processId];
-    for (const current of pending) {
-      for (const child of parents.get(current) ?? []) {
-        if (child !== processId && !found.includes(child)) {
-          found.push(child);
-          pending.push(child);
+/**
+ * The tree over `command`, the runner of programs: `taskkill` and PowerShell's `Get-CimInstance`, which every Windows
+ * machine has. A `taskkill` that fails means the process is gone already.
+ */
+export function windowsTreeOver(
+  command: CommandRunner = runCommand,
+): WindowsTree {
+  return {
+    descendants: processId => {
+      const parents = new Map<number, number[]>();
+      for (const line of command('powershell', [
+        '-NoProfile',
+        '-Command',
+        PROCESS_LISTING,
+      ]).stdout.split(/\r?\n/)) {
+        const [child, parent] = line.trim().split(' ').map(Number);
+        if (
+          child !== undefined &&
+          parent !== undefined &&
+          !Number.isNaN(child)
+        ) {
+          parents.set(parent, [...(parents.get(parent) ?? []), child]);
         }
       }
-    }
-    return found;
-  },
-  end: (processId, force) => {
-    try {
-      execFileSync(
-        'taskkill',
-        ['/PID', String(processId), ...(force ? ['/F'] : [])],
-        {stdio: 'ignore'},
-      );
-    } catch {
-      // It is already gone.
-    }
-  },
-  alive: processId => {
-    try {
-      process.kill(processId, 0);
-      return true;
-    } catch {
-      return false;
-    }
-  },
-};
+      const found: number[] = [];
+      const pending = [processId];
+      for (const current of pending) {
+        for (const child of parents.get(current) ?? []) {
+          if (child !== processId && !found.includes(child)) {
+            found.push(child);
+            pending.push(child);
+          }
+        }
+      }
+      return found;
+    },
+    end: (processId, force) => {
+      command('taskkill', [
+        '/PID',
+        String(processId),
+        ...(force ? ['/F'] : []),
+      ]);
+    },
+    alive: processId => {
+      try {
+        process.kill(processId, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  };
+}
+
+/** The tree of this machine. */
+const WINDOWS_TREE = windowsTreeOver();
 
 /**
  * Starts a program detached, in a group of its own, so that stopping it stops the processes it started too. Where
