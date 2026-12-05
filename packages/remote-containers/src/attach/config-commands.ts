@@ -10,6 +10,10 @@ import type {Translate} from '../surfaces/engine-dialogs.ts';
 import type {Logger} from 'lib-log';
 import type {OpenFileOutcome} from '../config/open-configuration-file.ts';
 import {
+  recoveryCloneConfigOf,
+  recoveryConfigFileHeld,
+} from '../volumes/recovery-container.ts';
+import {
   attachConfigFilesOf,
   applicableConfigOf,
   attachFileOf,
@@ -27,10 +31,21 @@ const COMMAND_TEMPLATES = {
 /** The remote kind of a window attached to a Docker container. */
 const ATTACHED = 'attached-container';
 
+/** The remote kind of a window connected to a dev container. */
+const DEV_CONTAINER = 'dev-container';
+
 /** The container a window is attached to. */
 interface AttachedContainer {
   image: string;
   name: string;
+}
+
+/** The configuration the window's dev container was made from, as its connection holds it. */
+export interface HeldConfig {
+  /** The local path of the configuration file the connection was made for. */
+  configFile: string;
+  /** The folder the container shows the workspace at. */
+  workspaceFolder: string;
 }
 
 /** One entry of the picker. */
@@ -64,6 +79,10 @@ export interface AttachConfigCommandPorts {
   createUnlessThere(file: string, text: string): Promise<void>;
   /** Shows `file` as a preview tab. */
   reveal(file: string): PromiseLike<unknown>;
+  /** The configuration the dev container of this window was made from, none while the window holds no connection. */
+  held(): HeldConfig | undefined;
+  /** Shows `file`, a path inside the window's container, as a preview tab. */
+  revealInContainer(file: string): PromiseLike<unknown>;
   /** Opens the picker, with `placeholder`. */
   openPicker(placeholder: string): ConfigPicker;
   /** Shows a modal information with one button. */
@@ -108,7 +127,7 @@ export function imageLabelOf(fileName: string): string {
 export function attachConfigCommandsOf(ports: AttachConfigCommandPorts): {
   /** "Open Named Container Configuration File". */
   openNamed(): Promise<AttachConfigOutcome>;
-  /** "Open Container Configuration File": the folder's file in a local, WSL, SSH or tunnel window, the attach file in an attached one, and nothing, silently, in any other. */
+  /** "Open Container Configuration File": the folder's file in a local, WSL, SSH or tunnel window, the configuration the connection holds in a dev-container window (the clone's own in a recovery window), the attach file in an attached one, and nothing, silently, in any other. */
   openApplicable(): Promise<AttachConfigOutcome>;
   /** "Open Attached Container Configuration File...". */
   openPicked(): Promise<AttachConfigOutcome>;
@@ -177,6 +196,22 @@ export function attachConfigCommandsOf(ports: AttachConfigCommandPorts): {
         return result === undefined
           ? {kind: 'outOfContext'}
           : {kind: 'folder', result};
+      }
+      if (remote === DEV_CONTAINER) {
+        const held = ports.held();
+        if (held === undefined) {
+          logger.warn(
+            'Open Container Configuration File: the window holds no connection yet',
+          );
+          return {kind: 'outOfContext'};
+        }
+        if (recoveryConfigFileHeld(ports.storage, held.configFile)) {
+          const file = recoveryCloneConfigOf(held.workspaceFolder);
+          await ports.revealInContainer(file);
+          return {kind: 'opened', file, created: false};
+        }
+        await ports.reveal(held.configFile);
+        return {kind: 'opened', file: held.configFile, created: false};
       }
       const container = containerOf('Open Container Configuration File');
       if (container === undefined) {
