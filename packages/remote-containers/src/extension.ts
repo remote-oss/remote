@@ -117,9 +117,11 @@ import {overrideStoreOf} from './cli/override-files.ts';
 import {
   containerConnectorOf,
   noEngineProgramOf,
+  type SshConnectDependencies,
   type WslConnectDependencies,
 } from './connect/connector.ts';
 import {packagedClientCli, placeCli} from './cli/placed-cli.ts';
+import {type SshConnectPorts, sshHostOf} from './connect/ssh-connect.ts';
 import {openHostRelay} from './connect/host-relay.ts';
 import {recentLabelPortsOf} from './connect/recent-editor.ts';
 import {
@@ -2752,7 +2754,37 @@ export async function activate(
       });
     }
 
+    /** The SSH side of the connector: a window nested in an SSH window runs its engine and CLI on the SSH host. */
+    function sshHostsOf(): SshConnectDependencies {
+      const ports: SshConnectPorts = {
+        place: request =>
+          placeCli(
+            serverStepDependenciesOf(
+              serverDownloadSettingsOf(vscode.workspace.getConfiguration()),
+            ),
+            request,
+          ),
+        clientCli: () =>
+          packagedClientCli(context.extensionPath, file =>
+            readFile(file, 'utf8'),
+          ),
+        version: manifest.version,
+        newToken: () => randomBytes(8).toString('hex'),
+        installSetting: () =>
+          vscode.workspace
+            .getConfiguration('remote.SSH')
+            .get('serverInstallPath'),
+        logger,
+      };
+      return {
+        hostOf: (server, outer) => sshHostOf(ports, server, outer),
+        engineSettings: () =>
+          engineEnvironment({...engineSources(), processEnvironment: {}}),
+      };
+    }
+
     const connector = containerConnectorOf({
+      sshHosts: sshHostsOf(),
       ...(process.platform === 'win32' ? {wslHosts: wslHostsOf()} : {}),
       pods: {...gate, kubectl: kubectl.engine},
       attached: {

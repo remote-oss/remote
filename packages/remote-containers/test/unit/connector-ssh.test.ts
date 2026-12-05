@@ -1,0 +1,115 @@
+import {deepStrictEqual} from 'node:assert';
+import type {Connected, DecodedTarget, Failed} from 'lib-authority';
+import type {ExecServer} from 'lib-server';
+import type {SshHost} from '../../src/connect/ssh-connect.ts';
+import {inputOf, PAYLOAD, sceneOf} from './connector.fixture.ts';
+
+/** What a connect's failure is, or `connected`. */
+function failedKind(result: Connected | Failed): string {
+  return 'kind' in result ? result.kind : 'connected';
+}
+
+const OUTER: DecodedTarget = {
+  family: 'ssh-remote',
+  target: {kind: 'plain', text: 'devbox'},
+  rawHostString: 'devbox',
+};
+
+/** What a scene's SSH side saw: the exec servers it was handed, and the docker files its engines were made for. */
+interface Seen {
+  servers: unknown[];
+  dockerPaths: string[];
+}
+
+/** A scene whose SSH side makes a host of each exec server it is given, or fails with `failure`. */
+function sshScene(failure?: string) {
+  const seen: Seen = {servers: [], dockerPaths: []};
+  const hostFolders: {exists: boolean} = {exists: true};
+  const scene = sceneOf(
+    {},
+    {
+      sshHosts: (engine, bridge) => ({
+        hostOf: (server: ExecServer) => {
+          seen.servers.push(server);
+          if (failure !== undefined) {
+            return Promise.resolve({kind: 'failed' as const, detail: failure});
+          }
+          const host: SshHost = {
+            engineFor: dockerPath => {
+              seen.dockerPaths.push(dockerPath);
+              return engine;
+            },
+            pathExists: () => Promise.resolve(hostFolders.exists),
+            cliFor: () => bridge,
+          };
+          return Promise.resolve(host);
+        },
+        engineSettings: () => ({}),
+      }),
+    },
+  );
+  return {scene, seen, hostFolders};
+}
+
+/** A connect of the folder's payload nested in `outer`, handed `execServer`. */
+function nestedInput(execServer: object | undefined, outer = OUTER) {
+  return {
+    ...inputOf(PAYLOAD),
+    target: {payload: PAYLOAD, outer},
+    ...(execServer === undefined ? {} : {execServer}),
+  };
+}
+
+describe('the connector nested in an SSH window (card #3245)', () => {
+  it('F-1302 R-89: every resolve takes the exec server it is given, and none is kept: a second resolve uses the second', async () => {
+    const {scene, seen} = sshScene();
+    const first = {name: 'first'};
+    const second = {name: 'second'};
+    await scene.connector.connect(nestedInput(first));
+    await scene.connector.connect(nestedInput(second));
+    deepStrictEqual([seen.servers, scene.engineFiles], [[first, second], []]);
+  });
+
+  it('F-1302 BR-5: the engine and the CLI of a connect are the SSH host’s, made for the docker the settings name, and the local engine is never asked', async () => {
+    const {scene, seen} = sshScene();
+    const result = await scene.connector.connect(nestedInput({}));
+    deepStrictEqual(
+      ['connectionToken' in result, seen.dockerPaths, scene.engineFiles],
+      [true, ['docker'], []],
+    );
+  });
+
+  it('F-1302 BR-4: a folder that is not on the SSH host fails the connect, whatever this machine has', async () => {
+    const {scene, hostFolders} = sshScene();
+    hostFolders.exists = false;
+    const result = await scene.connector.connect(nestedInput({}));
+    deepStrictEqual(failedKind(result), 'containerSetupFailed');
+  });
+
+  it('F-1302 7.E1: a resolve with no exec server is the remote-engine failure, and no host is made', async () => {
+    const {scene, seen} = sshScene();
+    const result = await scene.connector.connect(nestedInput(undefined));
+    deepStrictEqual([failedKind(result), seen.servers], ['remoteEngine', []]);
+  });
+
+  it('F-1302 7.E1: a host that could not be made fails the connect with the setup failure', async () => {
+    const {scene} = sshScene('the SSH host names no user');
+    const result = await scene.connector.connect(nestedInput({}));
+    deepStrictEqual(failedKind(result), 'containerSetupFailed');
+  });
+
+  it('F-1302: an outer hop that is no SSH host is still the remote-engine failure, with no host made', async () => {
+    const {scene, seen} = sshScene();
+    const result = await scene.connector.connect(
+      nestedInput(
+        {},
+        {
+          family: 'wsl',
+          target: {distro: 'Ubuntu'},
+          rawHostString: 'Ubuntu',
+        },
+      ),
+    );
+    deepStrictEqual([failedKind(result), seen.servers], ['remoteEngine', []]);
+  });
+});

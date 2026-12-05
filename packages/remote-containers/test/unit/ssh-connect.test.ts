@@ -1,0 +1,233 @@
+import {deepStrictEqual} from 'node:assert';
+import type {DecodedTarget} from 'lib-authority';
+import {createLogger} from 'lib-log';
+import {MemorySink} from 'lib-log/testing/memory-sink';
+import type {ExecServer} from 'lib-server';
+import type {CliTarget} from '../../src/cli/cli-arguments.ts';
+import type {PlaceRequest, PlaceResult} from '../../src/cli/placed-cli.ts';
+import {sshHostOf} from '../../src/connect/ssh-connect.ts';
+
+const NEVER = new AbortController().signal;
+
+const TARGET: CliTarget = {
+  workspaceFolder: '/home/dev/proj',
+  configFile: '/home/dev/proj/.devcontainer/devcontainer.json',
+  dockerPath: 'docker',
+  idLabels: [],
+  mountWorkspaceGitRoot: true,
+  mountGitWorktreeCommonDir: false,
+  features: {defaultFeatures: {}, lockfile: true},
+  mounts: [],
+  logLevel: 'info',
+};
+
+const OUTER: DecodedTarget = {
+  family: 'ssh-remote',
+  target: {kind: 'plain', text: 'devbox'},
+  rawHostString: 'devbox',
+};
+
+const CLIENT = {
+  cliFolder: '/ext/dist/devcontainers-cli',
+  preload: '/ext/dist/cli-preload.js',
+  hashes: {'devcontainer.js': 'a'.repeat(64)},
+};
+
+/** An exec server that answers `env` with `environment` (or refuses it) and has `files`. */
+function serverOf(
+  environment: Record<string, string> | Error,
+  files: Record<string, string> = {},
+  osPlatform = 'linux',
+  reads: string[] = [],
+): ExecServer {
+  return {
+    env: () =>
+      environment instanceof Error
+        ? Promise.reject(environment)
+        : Promise.resolve({env: environment, osPlatform, osRelease: ''}),
+    // eslint-disable-next-line id-length -- the exec server's member is named fs
+    fs: {
+      stat: (place: string) =>
+        place in files
+          ? Promise.resolve({})
+          : Promise.reject(new Error('no such file')),
+      read: (place: string) => {
+        reads.push(place);
+        const text = files[place] ?? '';
+        return Promise.resolve({
+          onDidReceiveMessage: (listener: (data: Uint8Array) => void) => {
+            listener(Buffer.from(text.slice(0, 3)));
+            listener(Buffer.from(text.slice(3)));
+            return {dispose: () => undefined};
+          },
+          onEnd: Promise.resolve(),
+        });
+      },
+    },
+  } as unknown as ExecServer;
+}
+
+/** The SSH side over `server`, with its records: the placements asked and the log. */
+function composed(
+  server: ExecServer,
+  options: {
+    client?: PlaceRequest['client'] | undefined;
+    placement?: PlaceResult;
+    setting?: unknown;
+    outer?: DecodedTarget | undefined;
+  } = {},
+) {
+  const placements: PlaceRequest[] = [];
+  const sink = new MemorySink();
+  const made = sshHostOf(
+    {
+      place: request => {
+        placements.push(request);
+        request.onPhase('installing');
+        request.onDownloadPercent(50);
+        return Promise.resolve(
+          options.placement ?? {
+            kind: 'failed',
+            failure: {
+              kind: 'cliNotPlaced',
+            } as unknown as Extract<PlaceResult, {kind: 'failed'}>['failure'],
+          },
+        );
+      },
+      clientCli: () =>
+        Promise.resolve('client' in options ? options.client : CLIENT),
+      version: '1.0.0',
+      newToken: () => 'token',
+      installSetting: () => options.setting,
+      logger: createLogger(sink, {minimumLevel: () => 'debug'}),
+    },
+    server,
+    'outer' in options ? options.outer : OUTER,
+  );
+  return {made, placements, sink};
+}
+
+/** The host, which the row expects to have been made. */
+async function hostOf(made: ReturnType<typeof composed>['made']) {
+  const host = await made;
+  if ('kind' in host) {
+    throw new Error(host.detail);
+  }
+  return host;
+}
+
+describe('the SSH side of the connector (card #3245)', () => {
+  it('F-1302 7.E1: an exec server that cannot give its environment, or whose host names no user, makes no host and says why', async () => {
+    const refused = await composed(serverOf(new Error('closed'))).made;
+    const nobody = await composed(serverOf({PATH: '/usr/bin'})).made;
+    deepStrictEqual(
+      [refused, nobody],
+      [
+        {kind: 'failed', detail: 'closed'},
+        {kind: 'failed', detail: 'the SSH host names no user'},
+      ],
+    );
+  });
+
+  it('F-1302 BR-4: a file exists on the host when the exec server can stat it', async () => {
+    const server = serverOf(
+      {USER: 'dev'},
+      {
+        '/home/dev/proj': '',
+        '/home/dev/proj/.devcontainer/devcontainer.json': '{"image":"alpine"}',
+      },
+    );
+    const host = await hostOf(composed(server).made);
+    deepStrictEqual(
+      [
+        await host.pathExists('/home/dev/proj'),
+        await host.pathExists('/home/other'),
+      ],
+      [true, false],
+    );
+  });
+
+  it('F-1302 BR-3: a read reads the configuration from the host, places the CLI for the host’s user, over a channel named for the SSH alias, with the install folder the setting names for it', async () => {
+    const reads: string[] = [];
+    const {made, placements} = composed(
+      serverOf(
+        {LOGNAME: 'dev'},
+        {[TARGET.configFile]: '{"image":"alpine"}'},
+        'linux',
+        reads,
+      ),
+      {setting: {devbox: '/data/servers'}},
+    );
+    const host = await hostOf(made);
+    const result = await host
+      .cliFor({})
+      .readConfiguration(TARGET, undefined, () => undefined, NEVER);
+    deepStrictEqual(
+      [
+        reads,
+        result.kind,
+        placements.map(each => [
+          each.remoteUser,
+          each.version,
+          each.installRoot,
+          each.client,
+          each.channel.identity(),
+          each.channel.platformHint(),
+        ]),
+      ],
+      [
+        [TARGET.configFile],
+        'spawnFailed',
+        [['dev', '1.0.0', '/data/servers', CLIENT, 'devbox', 'linux']],
+      ],
+    );
+  });
+
+  it('F-1302: a macOS host and a window with no outer hop give their own hint and name; an unknown platform gives none', async () => {
+    const hints: string[] = [];
+    for (const [platform, outer] of [
+      ['darwin', OUTER],
+      ['freebsd', undefined],
+    ] as const) {
+      const {made, placements} = composed(
+        serverOf({USER: 'dev'}, {}, platform),
+        {outer},
+      );
+      await (
+        await hostOf(made)
+      )
+        .cliFor({})
+        .readConfiguration(TARGET, undefined, () => undefined, NEVER);
+      hints.push(
+        `${placements[0]?.channel.platformHint() ?? ''} ${placements[0]?.channel.identity() ?? ''}`,
+      );
+    }
+    deepStrictEqual(hints, ['macOS devbox', 'unknown the SSH host']);
+  });
+
+  it('F-1302 7.E3: a CLI whose hashes cannot be read, and a placement that fails, are a spawn that failed, each with its line in the log', async () => {
+    const noHashes = composed(serverOf({USER: 'dev'}), {client: undefined});
+    const failed = composed(serverOf({USER: 'dev'}));
+    const kinds: string[] = [];
+    for (const scene of [noHashes, failed]) {
+      const result = await (
+        await hostOf(scene.made)
+      )
+        .cliFor({})
+        .readConfiguration(TARGET, undefined, () => undefined, NEVER);
+      kinds.push(result.kind);
+    }
+    deepStrictEqual(
+      [
+        kinds,
+        noHashes.sink.lines.map(line => line.message),
+        failed.sink.lines.map(line => line.message),
+      ],
+      [
+        ['spawnFailed', 'spawnFailed'],
+        ["the dev container CLI's packaged hashes could not be read"],
+        ['the dev container CLI was not placed on the SSH host devbox'],
+      ],
+    );
+  });
+});
