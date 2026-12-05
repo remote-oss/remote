@@ -284,11 +284,12 @@
     },
     {
       "label": "template-placeholder",
-      "cite": "F-3902 AC-5 (template-placeholder)",
+      "cite": "F-3902 AC-5, AC-25 (template-placeholder)",
       "settings": {
         "remote.SSH.serverDownloadUrlTemplate": "${HARNESS_DOWNLOADS_HTTP}/ok/${platform}"
       },
       "outcome": "dialog",
+      "dialog": "The value of remote.SSH.serverDownloadUrlTemplate is not a usable server download URL template: the placeholder ${platform} is not known.",
       "dialogIncludes": ["remote.SSH.serverDownloadUrlTemplate", "${platform}"],
       "requests": {
         "count": 0
