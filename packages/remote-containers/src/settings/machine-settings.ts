@@ -37,12 +37,12 @@ export type MachineSettingsWrite =
   {kind: 'unchanged'} | {kind: 'written'} | {kind: 'failed'; detail: string};
 
 /** The file, in the server's data folder as the editor's server reads it. */
-function settingsFileOf(dataFolder: string): string {
+export function settingsFileOf(dataFolder: string): string {
   return `${dataFolder}/data/Machine/settings.json`;
 }
 
 /** Reads the file as the lines of its base64, which survive the line-by-line output; a missing file gives none. */
-async function readSettingsFile(
+export async function readSettingsFile(
   channel: HostChannel,
   file: string,
   cancellation: AbortSignal,

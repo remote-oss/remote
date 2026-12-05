@@ -4,6 +4,7 @@ import {
   RecordingChannel,
   type ScriptAnswer,
 } from 'lib-host/testing/recording-channel';
+import {reading} from './machine-file.fixture.ts';
 import {
   machineSettingsText,
   writeMachineSettings,
@@ -13,16 +14,6 @@ const NEVER = new AbortController().signal;
 
 const FOLDER = '/home/node/.vscodium-server';
 const FILE = `${FOLDER}/data/Machine/settings.json`;
-
-/** An answer to the reading script, which prints the file's base64 as one line, or nothing for a missing file. */
-function reading(text: string | undefined, status = 0): ScriptAnswer {
-  return {
-    interpreter: 'posixShell',
-    matches: script => script.includes('base64 <'),
-    lines: text === undefined ? [] : [Buffer.from(text).toString('base64')],
-    ending: {kind: 'exit', status},
-  };
-}
 
 /** An answer to the writing script. */
 function writing(status = 0): ScriptAnswer {

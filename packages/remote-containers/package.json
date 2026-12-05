@@ -821,6 +821,38 @@
           ],
           "description": "%setting.GpuAvailability.description%"
         },
+        "dev.containers.copyGitConfig": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "description": "%setting.CopyGitConfig.description%"
+        },
+        "remote.containers.copyGitConfig": {
+          "scope": "machine",
+          "deprecationMessage": "%setting.CopyGitConfig.deprecationMessage%",
+          "markdownDeprecationMessage": "%setting.CopyGitConfig.markdownDeprecationMessage%"
+        },
+        "dev.containers.gitCredentialHelperConfigLocation": {
+          "type": "string",
+          "default": "global",
+          "scope": "machine",
+          "enum": [
+            "system",
+            "global",
+            "none"
+          ],
+          "enumDescriptions": [
+            "%setting.GitCredentialHelperConfigLocation.system%",
+            "%setting.GitCredentialHelperConfigLocation.global%",
+            "%setting.GitCredentialHelperConfigLocation.none%"
+          ],
+          "description": "%setting.GitCredentialHelperConfigLocation.description%"
+        },
+        "remote.containers.gitCredentialHelperConfigLocation": {
+          "scope": "machine",
+          "deprecationMessage": "%setting.GitCredentialHelperConfigLocation.deprecationMessage%",
+          "markdownDeprecationMessage": "%setting.GitCredentialHelperConfigLocation.markdownDeprecationMessage%"
+        },
         "dev.containers.experimentalMountGitWorktreeCommonDir": {
           "type": "boolean",
           "default": false,

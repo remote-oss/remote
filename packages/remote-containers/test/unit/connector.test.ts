@@ -2273,7 +2273,7 @@ describe('the container connector: cancelling (card containers-08)', () => {
           resolve(STARTED_SERVER);
         };
       });
-    const result = await cancelledConnect(scene, gate, 2);
+    const result = await cancelledConnect(scene, gate, 4);
     deepStrictEqual(
       [failedKind(result), scene.relayRequests.length],
       ['cancelled', 0],
@@ -3419,6 +3419,64 @@ describe('the container connector: the extensions cache after the start (#1810)'
       'server start',
       'background {"ECHO_SOCK":"/tmp/e.sock"}',
     ]);
+  });
+
+  /** The info lines of a connect, which say the Git credential helper is not enabled. */
+  function notEnabledLines(scene: Scene): string[] {
+    return scene.sink.lines
+      .filter(line => line.level === 'info')
+      .map(line => line.message)
+      .filter(message => message.includes('credential helper'));
+  }
+
+  it('brief-personalization §5 (card containers-181): phase E reads the container’s machine settings file under the server’s data folder, once', async () => {
+    const scene = sceneOf();
+    await connected(scene);
+    deepStrictEqual(
+      scene.machineReads.map(script =>
+        script.includes('/home/node/.server/data/Machine/settings.json'),
+      ),
+      [true],
+    );
+  });
+
+  it('brief-personalization §5 (card containers-181): a container’s none, or the user’s, is logged as the helper not enabled; the default says nothing', async () => {
+    const byContainer = sceneOf();
+    byContainer.machineSettingsFile =
+      '{"dev.containers.gitCredentialHelperConfigLocation": "none"}';
+    byContainer.personalization.gitCredentialHelperConfigLocation = 'global';
+    await connected(byContainer);
+    const byUser = sceneOf();
+    byUser.personalization.gitCredentialHelperConfigLocation = 'none';
+    await connected(byUser);
+    const byDefault = sceneOf();
+    await connected(byDefault);
+    deepStrictEqual([byContainer, byUser, byDefault].map(notEnabledLines), [
+      ['the Git credential helper is not enabled'],
+      ['the Git credential helper is not enabled'],
+      [],
+    ]);
+  });
+
+  it('brief-personalization §5 (card containers-181): a machine settings file that cannot be read is logged at warn, and the user’s values apply', async () => {
+    const scene = sceneOf();
+    scene.machineReadStatus = 2;
+    scene.personalization.gitCredentialHelperConfigLocation = 'none';
+    await connected(scene);
+    deepStrictEqual(
+      [
+        scene.sink.lines
+          .filter(line => line.level === 'warn')
+          .map(line => line.message),
+        notEnabledLines(scene),
+      ],
+      [
+        [
+          "the container's machine settings were not read: settings file not read (exit 2)",
+        ],
+        ['the Git credential helper is not enabled'],
+      ],
+    );
   });
 
   it('brief-personalization §2 (#2086): a relay host that does not start is logged at warn, and the connect goes on with no relay variables', async () => {

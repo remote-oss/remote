@@ -45,6 +45,7 @@ import type {
 import {MemoryFiles} from 'lib-state/testing/memory-files';
 import {storeRebuildIntent} from '../../src/open/rebuild-intent.ts';
 import {rebuildHandoffsOn} from './handoff-kinds.fixture.ts';
+import type {LocalPersonalizationSettings} from '../../src/settings/personalization-settings.ts';
 import type {
   RelayHostRequest,
   RelayHostStart,
@@ -231,6 +232,13 @@ export interface Scene {
   lockfile: unknown;
   defaultExtensions: unknown;
   deprecatedDefaultExtensions: unknown;
+  /** The user's values of the machine settings the personalization follows. */
+  personalization: LocalPersonalizationSettings;
+  /** The text of the container's machine settings file, and the scripts that read it. */
+  machineSettingsFile: string;
+  machineReads: string[];
+  /** The exit status of the reading script. */
+  machineReadStatus: number;
   /** The exit statuses of the next `kill -0` runs. */
   killStatuses: number[];
   /** What the runs over the channel were given on their input, as text. */
@@ -470,6 +478,15 @@ export function sceneOf(
     lockfile: undefined,
     defaultExtensions: undefined,
     deprecatedDefaultExtensions: undefined,
+    personalization: {
+      copyGitConfig: undefined,
+      deprecatedCopyGitConfig: undefined,
+      gitCredentialHelperConfigLocation: undefined,
+      deprecatedGitCredentialHelperConfigLocation: undefined,
+    },
+    machineSettingsFile: '',
+    machineReads: [],
+    machineReadStatus: 0,
     killStatuses: [],
     killScripts: [],
     probe: process => {
@@ -508,6 +525,14 @@ export function sceneOf(
       if (script.includes('remote-oss-env-probe-begin')) {
         scene.probeScripts.push(script);
         await scene.probe(process);
+        return;
+      }
+      if (script.includes('Machine/settings.json')) {
+        scene.machineReads.push(script);
+        process.print(
+          `${Buffer.from(scene.machineSettingsFile, 'utf8').toString('base64')}\n`,
+        );
+        process.exit(scene.machineReadStatus);
         return;
       }
       if (script.includes('markers:ran')) {
@@ -785,6 +810,7 @@ export function sceneOf(
       mountGitWorktreeCommonDir: scene.mountGitWorktreeCommonDir,
       defaultExtensions: scene.defaultExtensions,
       deprecatedDefaultExtensions: scene.deprecatedDefaultExtensions,
+      personalization: scene.personalization,
     }),
     preflight: {
       platform: 'linux',
