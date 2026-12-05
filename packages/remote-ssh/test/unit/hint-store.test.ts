@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import path from 'node:path';
 import {
   type HintEvents,
   hintEventsOf,
@@ -207,7 +208,9 @@ describe('what a window’s file keeps', () => {
     await recordAll(files, events, first, second, third, fourth);
     await events.clear('2026-10-08T12:30:00Z');
     await events.clear('2026-10-08T12:45:00Z');
-    const written = JSON.parse(files.read(`${FOLDER}/aaaa.json`) ?? '{}') as {
+    const written = JSON.parse(
+      files.read(path.join(FOLDER, 'aaaa.json')) ?? '{}',
+    ) as {
       events: Array<{kind: string; time: number}>;
     };
     deepStrictEqual(written.events.map(each => each.kind).sort(), [
@@ -303,7 +306,7 @@ describe('the files of other windows that are not hint events', () => {
       ],
     ];
     for (const [name, text] of written) {
-      files.files.set(`${FOLDER}/${name}`, {text, modified: files.clock});
+      files.files.set(path.join(FOLDER, name), {text, modified: files.clock});
     }
     deepStrictEqual(windowOn(files, 'cccc').read(), {records: [first]});
   });
