@@ -50,8 +50,8 @@ describe('the GitHub sign-in of Clone GitHub Pull Request in Container Volume, i
         {
           warning: CLONE_WARNING,
           signIn: [
-            "The extension 'Dev Containers' wants to sign in using GitHub.",
             '',
+            "The extension 'Dev Containers' wants to sign in using GitHub.",
             ['Cancel', 'Allow'],
           ],
           failure: [
