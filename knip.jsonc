@@ -105,6 +105,7 @@
         "containers-env-host/*.test.ts",
         "containers-env-ctx/*.test.ts",
         "containers-env-socket/*.test.ts",
+        "containers-ports-ctx/*.test.ts",
         "containers-ssh-engine/*.test.ts",
         "containers-ssh-env-host/*.test.ts",
         "containers-ssh-noclient/*.test.ts",

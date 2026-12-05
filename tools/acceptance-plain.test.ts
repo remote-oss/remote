@@ -649,6 +649,44 @@ describe('runPlainLaunch', () => {
     );
   });
 
+  it('#4217: a launch that drops a variable gives neither its editor nor its tests any spelling of it, and one that drops none keeps the run’s', async () => {
+    const withHost = {
+      ...plainRun,
+      environment: {
+        ...plainRun.environment,
+        DOCKER_HOST: 'tcp://127.0.0.1:2375',
+        Docker_Host: 'tcp://127.0.0.1:2375',
+      },
+    };
+    const dropping = recordingSteps('pass');
+    await runPlainLaunch(
+      '/repo',
+      withHost,
+      {...LAUNCH, withoutVariables: ['DOCKER_HOST']},
+      dropping.steps,
+    );
+    const keeping = recordingSteps('pass');
+    await runPlainLaunch('/repo', withHost, LAUNCH, keeping.steps);
+    deepStrictEqual(
+      [dropping.programs, keeping.programs].map(programs =>
+        programs.map(program => [
+          program.environment.DOCKER_HOST,
+          program.environment.Docker_Host,
+        ]),
+      ),
+      [
+        [
+          [undefined, undefined],
+          [undefined, undefined],
+        ],
+        [
+          ['tcp://127.0.0.1:2375', 'tcp://127.0.0.1:2375'],
+          ['tcp://127.0.0.1:2375', 'tcp://127.0.0.1:2375'],
+        ],
+      ],
+    );
+  });
+
   it("tooling-96: the launch's editor and tests are told its extensions folder, its own when it has one and the run's otherwise", async () => {
     const {steps, programs} = recordingSteps('pass');
     await runPlainLaunch('/repo', plainRun, LAUNCH, steps);
