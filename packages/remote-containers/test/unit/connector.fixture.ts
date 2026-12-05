@@ -255,12 +255,18 @@ export interface Scene {
   systemHelperStatus: number;
   /** The exit status of the script that writes the relay's client. */
   clientStatus: number;
+  /** The scripts that set the remote user's global credential helper, each with its docker exec command line. */
+  globalScripts: string[];
+  /** The exit status of the global helper's script. */
+  globalHelperStatus: number;
   /** What the phase after the first background run was handed; call it to run phase P. */
   personalize: () => Promise<void>;
   /** How many times the connector asked for the host's Git configuration. */
   hostConfigAsked: number;
   /** Whether the host's files fail to be read with an error. */
   hostSourcesFail: boolean;
+  /** Whether the host's main file exists and can't be read. */
+  hostMainUnreadable: boolean;
   /** The probe and write scripts of the Git configuration copy, in order, with the input each was given. */
   copyScripts: string[];
   /** The command line of the docker exec of each probe, which carries its environment. */
@@ -525,9 +531,12 @@ export function sceneOf(
     helperScripts: [],
     systemHelperStatus: 0,
     clientStatus: 0,
+    globalScripts: [],
+    globalHelperStatus: 0,
     personalize: () => Promise.resolve(),
     hostConfigAsked: 0,
     hostSourcesFail: false,
+    hostMainUnreadable: false,
     copyScripts: [],
     copyEnvironments: [],
     remoteUserId: '1000',
@@ -591,6 +600,13 @@ export function sceneOf(
       if (script.trim() === 'id -u && id -G') {
         process.print(`${scene.remoteUserId}\n${scene.remoteGroups}\n`);
         process.exit(0);
+        return;
+      }
+      if (script.includes('git config --global --replace-all')) {
+        scene.globalScripts.push(
+          `${script}\n${process.argv.join(' ')} ${JSON.stringify(process.environment)}`,
+        );
+        process.exit(scene.globalHelperStatus);
         return;
       }
       if (script.includes('git config --system')) {
@@ -996,6 +1012,16 @@ export function sceneOf(
         sources: () => {
           if (scene.hostSourcesFail) {
             return Promise.reject(new Error('the host files are gone'));
+          }
+          if (scene.hostMainUnreadable) {
+            return Promise.resolve({
+              main: {
+                kind: 'unreadable' as const,
+                file: '/host/home/.gitconfig',
+                detail: 'EACCES',
+              },
+              xdgFile: {kind: 'absent' as const},
+            });
           }
           return Promise.resolve({
             main: {

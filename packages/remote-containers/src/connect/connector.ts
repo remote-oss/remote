@@ -205,6 +205,7 @@ import {
   type GitConfigCopyOutcome,
   type HostGitConfig,
 } from '../personalization/git-config-copy.ts';
+import {setGlobalHelper} from '../personalization/git-global-helper.ts';
 import {
   credentialWrapperText,
   remoteUserId,
@@ -2263,27 +2264,57 @@ export function containerConnectorOf(
   }
 
   /**
-   * Phase P, between `postCreateCommand` and `postStartCommand`: the Git configuration copy, as the remote user. It
-   * never rejects; a step that fails is logged.
+   * Phase P, between `postCreateCommand` and `postStartCommand`: the Git configuration copy and then the global
+   * credential helper, as the remote user. It never rejects; a step that fails is logged.
    */
   async function personalizeAfterHooks(
     tail: ChannelTarget,
     relays: RelayLease,
     cancellation: AbortSignal,
   ): Promise<void> {
-    if (relays.personalization?.copyGitConfig !== true) {
-      return;
+    if (relays.personalization?.copyGitConfig === true) {
+      try {
+        relays.gitConfig = await copyGitConfig({
+          channel: tail.channel,
+          host: dependencies.hostGitConfig(),
+          containerXdgHome: containerXdgHomeOf(tail.merged),
+          logger,
+          cancellation,
+        });
+      } catch (error) {
+        logger.warn(`the Git configuration was not copied: ${String(error)}`);
+      }
     }
+    if (
+      relays.personalization?.credentialHelperLocation === 'global' &&
+      relays.credentialHelper !== undefined &&
+      relays.gitConfig?.helperAllowed !== false
+    ) {
+      await globalCredentialHelper(tail, relays.credentialHelper, cancellation);
+    }
+  }
+
+  /** Git credentials, global level: the remote user's global `credential.helper` names the connection's helper. */
+  async function globalCredentialHelper(
+    tail: ChannelTarget,
+    helper: string,
+    cancellation: AbortSignal,
+  ): Promise<void> {
     try {
-      relays.gitConfig = await copyGitConfig({
-        channel: tail.channel,
-        host: dependencies.hostGitConfig(),
-        containerXdgHome: containerXdgHomeOf(tail.merged),
-        logger,
+      const outcome = await setGlobalHelper(
+        tail.channel,
+        {helper, containerXdgHome: containerXdgHomeOf(tail.merged)},
         cancellation,
-      });
+      );
+      if (outcome.kind === 'set') {
+        logger.info('the global Git credential helper is set');
+      } else {
+        logger.warn(outcome.detail);
+      }
     } catch (error) {
-      logger.warn(`the Git configuration was not copied: ${String(error)}`);
+      logger.warn(
+        `the global Git credential helper was not set: ${String(error)}`,
+      );
     }
   }
 
