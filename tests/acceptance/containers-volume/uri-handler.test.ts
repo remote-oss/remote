@@ -283,7 +283,7 @@ describe('the "Open in Dev Containers" link (card containers-154)', function () 
     );
   });
 
-  it('F-0706 AC-15, 7.E1 (c154-repeated-unreachable): a url given twice with unreachable values shows S052 naming the first, with OK only, and no warning', async () => {
+  it('F-0706 AC-15 (c154-repeated-unreachable): 7.E1, a url given twice with unreachable values shows S052 naming the first, with OK only, and no warning', async () => {
     await openAccepted(
       `/cloneInVolume?url=${encodeURIComponent('https://no-such-host-c154.invalid/a')}&url=${encodeURIComponent('https://no-such-host-c154.invalid/b')}`,
     );
