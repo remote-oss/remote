@@ -80,7 +80,7 @@ export const SHELL_PROGRAMS: readonly string[] = ['sh', '/bin/sh', 'bash'];
  * The product's host scripts that a container runs with Node.js: a call of a process starter with `process.execPath`
  * is a runner in a file that imports one of them.
  */
-export const NODE_HOST_SCRIPTS: readonly ShellRunner[] = [
+export const NODE_HOST_SCRIPTS: ReadonlyArray<Required<ShellRunner>> = [
   {
     module: 'packages/remote-containers/src/relays/relay-host-script.ts',
     name: 'RELAY_HOST_SCRIPT',
@@ -624,7 +624,7 @@ export function problemsOf(
       hostRows[scope.file] = scope.hostScriptRows;
       if (!scope.runnerImported) {
         problems.push(
-          `${scope.file}: uses ${HOST_SCRIPT_HELPER} but imports no shell runner (${SHELL_RUNNERS.map(runner => runner.name ?? runner.module).join(', ')}) and starts no shell (${SHELL_PROGRAMS.join(', ')}) through node:child_process, nor a host script of the product (${NODE_HOST_SCRIPTS.map(script => script.name ?? script.module).join(', ')}) through process.execPath`,
+          `${scope.file}: uses ${HOST_SCRIPT_HELPER} but imports no shell runner (${SHELL_RUNNERS.map(runner => runner.name ?? runner.module).join(', ')}) and starts no shell (${SHELL_PROGRAMS.join(', ')}) through node:child_process, nor a host script of the product (${NODE_HOST_SCRIPTS.map(script => script.name).join(', ')}) through process.execPath`,
         );
       }
     }
