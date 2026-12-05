@@ -79,18 +79,31 @@ export function expand(
   values: PlaceholderValues,
   allowedNames: readonly PlaceholderName[],
 ): Expansion {
+  const {text, unknown} = fill(template, values, allowedNames);
+  if (unknown !== undefined) {
+    return {kind: 'unknownPlaceholder', name: unknown};
+  }
+  return isHttpUrl(text)
+    ? {kind: 'url', address: text}
+    : {kind: 'notHttpUrl', value: text};
+}
+
+/**
+ * `template` with each placeholder of `allowedNames` replaced by its value, and the first other name, if any. A value
+ * is never scanned again, so one that holds a placeholder keeps it.
+ */
+export function fill(
+  template: string,
+  values: PlaceholderValues,
+  allowedNames: readonly PlaceholderName[],
+): {readonly text: string; readonly unknown: string | undefined} {
   let unknown: string | undefined;
-  const address = template.replace(PLACEHOLDER, (matchedText, name: string) => {
+  const text = template.replace(PLACEHOLDER, (matchedText, name: string) => {
     if (isAllowed(name, allowedNames)) {
       return values[fieldOf(name)];
     }
     unknown ??= name;
     return matchedText;
   });
-  if (unknown !== undefined) {
-    return {kind: 'unknownPlaceholder', name: unknown};
-  }
-  return isHttpUrl(address)
-    ? {kind: 'url', address}
-    : {kind: 'notHttpUrl', value: address};
+  return {text, unknown};
 }

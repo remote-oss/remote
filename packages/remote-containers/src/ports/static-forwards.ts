@@ -15,24 +15,15 @@ function isPort(port: number): boolean {
   return Number.isInteger(port) && port >= 1 && port <= 65535;
 }
 
-/** The `unix://` address of a local socket, or no address at all, is this machine's engine. */
-function isLocalSocket(dockerHost: string | undefined): boolean {
-  return (
-    dockerHost === undefined ||
-    dockerHost === '' ||
-    dockerHost.startsWith('unix://')
-  );
-}
-
 /**
- * Whether the engine the connection uses is on this machine: no Docker context is named, and `DOCKER_HOST` is unset or
- * a local socket. A named context may point anywhere, so it does not count.
+ * Whether the engine the connection uses is on this machine, which is the case when `DOCKER_HOST` is unset or empty: any
+ * value, the engine's own unix socket and Docker Desktop's default pipe included, names an engine to reach. A Docker
+ * context, the current one or one named in `DOCKER_CONTEXT`, does not decide it.
  */
 export function engineIsLocal(options: {
-  context: string | undefined;
   dockerHost: string | undefined;
 }): boolean {
-  return options.context === undefined && isLocalSocket(options.dockerHost);
+  return (options.dockerHost ?? '') === '';
 }
 
 /** The `appPort` of a configuration; nothing for a Compose configuration, which publishes no port of its own. */
