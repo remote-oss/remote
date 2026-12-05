@@ -37,6 +37,9 @@ export type CloneRequest = Pick<CloneSource, 'urlToClone' | 'ref' | 'commit'>;
 /** The depth git reads as the whole history, for a fetch that works on shallow and complete repositories alike. */
 const WHOLE_HISTORY = 2147483647;
 
+/** The shell text that runs the program of its arguments under the umask that leaves files the group and the others can read but not write. */
+const UMASK_SCRIPT = 'umask 022 && exec "$@"';
+
 /**
  * How a git call that reaches the network gets the host's credentials: the variables of the relay it asks, and the
  * `-c` options that name the helper, so that nothing is written to a Git file of the bootstrap container.
@@ -46,7 +49,11 @@ export interface CloneRelay {
   helperArguments: readonly string[];
 }
 
-/** A git call in the bootstrap container, with no terminal prompt for credentials it can't answer. */
+/**
+ * A git call in the bootstrap container, with no terminal prompt for credentials it can't answer, run under umask 022:
+ * `docker exec` runs under the engine's own umask, which is 000 on some engines, and the clone it makes would be
+ * world-writable. A call that reaches the network takes the relay's variables and helper options.
+ */
 function gitInContainer(
   container: string,
   gitArguments: string[],
@@ -61,6 +68,10 @@ function gitInContainer(
       `${name}=${value}`,
     ]),
     container,
+    '/bin/sh',
+    '-c',
+    UMASK_SCRIPT,
+    'sh',
     'git',
     ...(relay?.helperArguments ?? []),
     ...gitArguments,
@@ -133,7 +144,10 @@ export function commitCheckoutArguments(
   ]);
 }
 
-/** The fetch of the whole history and every tag into the shallow clone at `folder`. */
+/**
+ * The fetch of the whole history and every tag into the shallow clone at `folder`, whose owner is not the user git runs
+ * as on a reused volume, and which reports its progress so that a stall can be told from a long fetch.
+ */
 export function deepenArguments(
   container: string,
   origin: CloneOrigin,
@@ -143,10 +157,13 @@ export function deepenArguments(
   return gitInContainer(
     container,
     [
+      '-c',
+      `safe.directory=${folder}`,
       ...protocolOptions(origin),
       '-C',
       folder,
       'fetch',
+      '--progress',
       `--depth=${String(WHOLE_HISTORY)}`,
       '--tags',
       'origin',

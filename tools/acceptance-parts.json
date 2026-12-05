@@ -44,6 +44,7 @@
     "config-files": {"config-files.test.ts": 2.4},
     "containers-a": {
       "attach-command.test.ts": 1.7,
+      "attach-container-apple.test.ts": 0.2,
       "authoring-compose.test.ts": 0.7,
       "authoring-container.test.ts": 1.1,
       "authoring-feature-options.test.ts": 2.8,
@@ -148,6 +149,7 @@
     "containers-env-ctx": {"engine-env.test.ts": 0.1},
     "containers-env-host": {"engine-env.test.ts": 1.6},
     "containers-env-socket": {"own-socket.test.ts": 1.5},
+    "containers-git": {"git-copy.test.ts": 0.3},
     "containers-explorer": {
       "explorer-rows.test.ts": 1.7,
       "gate.test.ts": 0.3,
@@ -229,7 +231,10 @@
       "targets-view.test.ts": 0.3
     },
     "containers-volume": {
+      "clone-pull-request.test.ts": 15,
       "clone.test.ts": 1.9,
+      "history.test.ts": 8,
+      "ownership.test.ts": 8,
       "recovery.test.ts": 18.4,
       "uri-handler.test.ts": 5.2,
       "volume.test.ts": 2.9
