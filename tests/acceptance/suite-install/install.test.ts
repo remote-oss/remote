@@ -34,6 +34,8 @@ interface InstallCase {
   outcome: 'connected' | 'dialog' | 'any';
   dialog?: string;
   dialogIncludes?: string[];
+  /** The failure dialog's buttons, in the order the product passes them; unchecked when absent. */
+  buttons?: string[];
   stages?: string[];
   noStages?: string[];
   noRecordText?: string[];
@@ -82,6 +84,11 @@ function dialogQuestion(): string | undefined {
   return recordLines('failureDialog').at(0)?.question;
 }
 
+/** The buttons of the window's failure dialog, as the product passed them; none when no dialog was shown. */
+function dialogButtons(): string[] {
+  return recordLines('failureDialog').at(0)?.buttons ?? [];
+}
+
 /** The texts of the window's `progress` lines, in order. */
 function progressTexts(): string[] {
   return recordLines('progress').map(line => line.question);
@@ -116,15 +123,16 @@ describe(`the install case "${installCase?.label ?? 'unknown'}" of the VSCodium 
   }
 
   if (installCase?.outcome === 'dialog') {
-    const {dialog, dialogIncludes} = installCase;
+    const {dialog, dialogIncludes, buttons} = installCase;
     it(`${cite}: the connect ended as the case says`, () => {
       const question = dialogQuestion() ?? '';
       deepStrictEqual(
         [
           dialog ?? question,
           (dialogIncludes ?? []).filter(text => !question.includes(text)),
+          buttons ?? dialogButtons(),
         ],
-        [question, []],
+        [question, [], dialogButtons()],
       );
     });
 

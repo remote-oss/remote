@@ -32,6 +32,9 @@ const WGETRC =
 const DOWNLOAD_FAILED =
   'Could not establish connection to "harness": Downloading VS Code Server failed. Please try again later.';
 
+/** The buttons of that dialog, in the order the product passes them. */
+const DOWNLOAD_FAILED_BUTTONS = ['Close Remote', 'Retry', 'More Actions...'];
+
 /** The requests of the download host so far, one text each: its time, the path and the user agent. */
 function requests(): string[] {
   return readFileSync(variable('HARNESS_DOWNLOADS_LOG'), 'utf8')
@@ -52,7 +55,7 @@ async function connectedFrom(
   name: string,
   source: string,
   settings: Readonly<Record<string, unknown>> = {},
-): Promise<{outcome: string; agents: string[]}> {
+): Promise<{outcome: string; buttons: string[]; agents: string[]}> {
   const saved = readUserSettings();
   try {
     await freshHost();
@@ -76,6 +79,7 @@ async function connectedFrom(
     const dialog = recordLines('failureDialog', name)[0]?.question;
     return {
       outcome: dialog ?? 'connected',
+      buttons: recordLines('failureDialog', name)[0]?.buttons ?? [],
       agents: agentsAfter(mark, `/${source}/`),
     };
   } finally {
@@ -171,7 +175,10 @@ describe('the host’s download tools on the Ubuntu 26.04 host (card #3868)', fu
     const seen = await connectedFrom('c3868-wgetrc-used', 'ok', {
       'remote.SSH.useCurlAndWgetConfigurationFiles': true,
     });
-    deepStrictEqual([seen.outcome, seen.agents], [DOWNLOAD_FAILED, []]);
+    deepStrictEqual(
+      [seen.outcome, seen.buttons, seen.agents],
+      [DOWNLOAD_FAILED, DOWNLOAD_FAILED_BUTTONS, []],
+    );
   });
 });
 
