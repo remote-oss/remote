@@ -21,8 +21,6 @@ const COMMAND_TEMPLATES = {
   S065: 'Choose a configuration file',
   S235: 'No configuration found.',
   confirm: 'OK',
-  openNotPossible:
-    "'Dev Containers: Open Container Configuration File' is not possible in the current context.",
 } as const;
 
 /** The remote kind of a window attached to a Docker container. */
@@ -69,8 +67,6 @@ export interface AttachConfigCommandPorts {
   openPicker(placeholder: string): ConfigPicker;
   /** Shows a modal information with one button. */
   showModal(detail: string, button: string): PromiseLike<unknown>;
-  /** Shows a notification without buttons. */
-  notify(message: string): void;
   /** The order of the entries' labels. */
   compare(first: string, second: string): number;
   translate: Translate;
@@ -104,7 +100,7 @@ export function imageLabelOf(fileName: string): string {
 export function attachConfigCommandsOf(ports: AttachConfigCommandPorts): {
   /** "Open Named Container Configuration File". */
   openNamed(): Promise<AttachConfigOutcome>;
-  /** "Open Container Configuration File" in an attached window; the other windows are still to come. */
+  /** "Open Container Configuration File": opens the attach file in an attached window, and does nothing, silently, in any other. */
   openApplicable(): Promise<AttachConfigOutcome>;
   /** "Open Attached Container Configuration File...". */
   openPicked(): Promise<AttachConfigOutcome>;
@@ -164,9 +160,6 @@ export function attachConfigCommandsOf(ports: AttachConfigCommandPorts): {
     async openApplicable() {
       const container = containerOf('Open Container Configuration File');
       if (container === undefined) {
-        if (ports.remoteName() !== ATTACHED) {
-          ports.notify(translate(COMMAND_TEMPLATES.openNotPossible));
-        }
         return {kind: 'outOfContext'};
       }
       const files = attachConfigFilesOf(
