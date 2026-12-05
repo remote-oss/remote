@@ -557,12 +557,12 @@ describe('The bootstrap container of a clone into a volume (card #4185, F-0704)'
       );
       deepStrictEqual(
         {
-          detail: shown.detail.includes(S344),
+          detail: shown.detail,
           buttons: shown.buttons,
           gone: (await bootstrapsOf('c0704-no-docker')).length,
           volume: await folderOfVolume(shown.volume, '.'),
         },
-        {detail: true, buttons: FOUR_BUTTONS, gone: 0, volume: ''},
+        {detail: ` ${S344}`, buttons: FOUR_BUTTONS, gone: 0, volume: ''},
       );
     });
 
@@ -575,11 +575,11 @@ describe('The bootstrap container of a clone into a volume (card #4185, F-0704)'
       );
       deepStrictEqual(
         {
-          detail: shown.detail.includes(S345),
+          detail: shown.detail,
           buttons: shown.buttons,
           volume: await folderOfVolume(shown.volume, '.'),
         },
-        {detail: true, buttons: FOUR_BUTTONS, volume: ''},
+        {detail: ` ${S345}`, buttons: FOUR_BUTTONS, volume: ''},
       );
     });
 
@@ -704,12 +704,12 @@ describe('The bootstrap container of a clone into a volume (card #4185, F-0704)'
       const sightings = await watch.stop();
       deepStrictEqual(
         {
-          detail: shown.detail.includes(S034),
+          detail: shown.detail,
           buttons: shown.buttons,
           containers: sightings.length,
           volumes: (await clonedVolumes(repositories.historyUrl)).length,
         },
-        {detail: true, buttons: FOUR_BUTTONS, containers: 0, volumes: 1},
+        {detail: ` ${S034}`, buttons: FOUR_BUTTONS, containers: 0, volumes: 1},
       );
     });
 
@@ -727,7 +727,7 @@ describe('The bootstrap container of a clone into a volume (card #4185, F-0704)'
       const volume = await volumeOf(repositories.historyUrl);
       deepStrictEqual(
         {
-          detail: `${dialog.message} ${dialog.details}`.includes(S034),
+          detail: `${dialog.message} ${dialog.details}`,
           docker: lines.some(line => line.includes('docker found')),
           error: lines.some(line =>
             line.includes('unix:///var/run/docker.sock'),
@@ -746,7 +746,7 @@ describe('The bootstrap container of a clone into a volume (card #4185, F-0704)'
           clone: (await folderOfVolume(volume, 'history')).includes('five.txt'),
         },
         {
-          detail: true,
+          detail: ` ${S034}`,
           docker: true,
           error: true,
           directory: 'directory',
