@@ -787,7 +787,7 @@ describe('the copy of the host’s Git configuration into the container (card co
     );
   });
 
-  it('F-1001 AC-41 (c181-allow-list-unwritable-part): an allow-list file outside the host home whose mirrored folder the remote user cannot create in is not copied, and the rest of the copy is normal', async () => {
+  it('F-1001 AC-41 (c181-allow-list-unwritable): an allow-list file outside the host home whose mirrored folder the remote user cannot create in is not copied, and the rest of the copy is normal', async () => {
     const signers = path.join(
       variable('HARNESS_RUN_FOLDER'),
       'c181-signers',
@@ -798,6 +798,7 @@ describe('the copy of the host’s Git configuration into the container (card co
     writeHostConfig(
       `[user]\n\tname = Host User\n[gpg "ssh"]\n\tallowedSignersFile = ${signers}\n[core]\n\teditor = vim\n`,
     );
+    const mark = containersLogStampedSince(0).length;
     await connectedWith('c181-unwritable', {
       image: await imageWithGit('user'),
       remoteUser: 'dev',
@@ -806,16 +807,21 @@ describe('the copy of the host’s Git configuration into the container (card co
     const copy = await waitForCopy(containerId, '/home/dev/.gitconfig');
     deepStrictEqual(
       [
-        // The mirror is /home/c181-signers: the precondition is that dev cannot make it. The trace line that names the
-        // folder is not read: the copy writes none.
+        // The mirror is /home/c181-signers: the precondition is that dev cannot make it.
         await asUser(containerId, 'dev', 'test ! -w /home && echo yes'),
         withHelperNamed(copy),
         await statIn(containerId, '/home/c181-signers'),
+        containersLogStampedSince(mark)
+          .filter(line => line.includes('the allow-list file was not copied'))
+          .map(line => line.replace(/^\S+\s+/u, '')),
       ],
       [
         'yes\n',
         `[user]\n\tname = Host User\n[gpg "ssh"]\n\tallowedSignersFile = ${signers}\n[credential]\n\thelper = <helper>\n`,
         undefined,
+        [
+          '[info] the allow-list file was not copied: /home/c181-signers is not writable',
+        ],
       ],
     );
     rmSync(path.dirname(signers), {recursive: true, force: true});
