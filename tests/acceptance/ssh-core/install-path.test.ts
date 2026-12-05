@@ -375,11 +375,10 @@ describe('the install location the user setting picks (card #2487)', function ()
           ...PLATFORMS,
           [SETTING]: value(written),
         });
-        if (index > 0) {
-          await runWith('local', 'opensshremotes.cleanLocalServer', [
-            pickHost('harness'),
-          ]);
-        }
+        // A connect joining a running connection server installs nothing new, so every shape meets a fresh host.
+        await runWith('local', 'opensshremotes.cleanLocalServer', [
+          pickHost('harness'),
+        ]);
         const name = `c2487-shapes-${String(index)}`;
         appendScript(dismissals(name));
         await openConnected(name, INSTALL_MILLISECONDS);
@@ -397,12 +396,10 @@ describe('the install location the user setting picks (card #2487)', function ()
       const details = [];
       const buttons = [];
       for (const [index, item] of values.entries()) {
+        // A connect joining a running connection server reuses it without re-reading the value, so each
+        // refused connect meets a fresh host.
+        await freshHost();
         await setting(SETTING, value(item));
-        if (index > 0) {
-          await runWith('local', 'opensshremotes.cleanLocalServer', [
-            pickHost('harness'),
-          ]);
-        }
         const name = `c2487-invalid-${String(index)}`;
         appendScript([
           {
@@ -457,12 +454,10 @@ describe('the install location the user setting picks (card #2487)', function ()
       const details = [];
       const items = chars.map(each => `/c8${each}`);
       for (const [index, item] of items.entries()) {
+        // A connect joining a running connection server reuses it without re-reading the value, so each
+        // refused connect meets a fresh host.
+        await freshHost();
         await setting(SETTING, value(item));
-        if (index > 0) {
-          await runWith('local', 'opensshremotes.cleanLocalServer', [
-            pickHost('harness'),
-          ]);
-        }
         const name = `c2487-charset-${String(index)}`;
         appendScript([
           {
@@ -512,12 +507,10 @@ describe('the install location the user setting picks (card #2487)', function ()
       const details = [];
       const items = chars.map(each => `/c8${each}`);
       for (const [index, item] of items.entries()) {
+        // A connect joining a running connection server reuses it without re-reading the value, so each
+        // refused connect meets a fresh host.
+        await freshHost();
         await setting(SETTING, value(item));
-        if (index > 0) {
-          await runWith('local', 'opensshremotes.cleanLocalServer', [
-            pickHost('harness'),
-          ]);
-        }
         const name = `c2487-charset2-${String(index)}`;
         appendScript([
           {
@@ -549,6 +542,9 @@ describe('the install location the user setting picks (card #2487)', function ()
     const item = 'relative/inst';
     await keepingSettings(async () => {
       const since = new Date().toISOString();
+      // A connect joining a running connection server reuses it without re-reading the value, so the refused
+      // connect meets a fresh host.
+      await freshHost();
       await setting(SETTING, value(item));
       const name = 'c2487-retry';
       appendScript([
@@ -603,12 +599,10 @@ describe('the install location the user setting picks (card #2487)', function ()
       const details = [];
       const buttons = [];
       for (const [index, item] of values.entries()) {
+        // A connect joining a running connection server reuses it without re-reading the value, so each
+        // refused connect meets a fresh host.
+        await freshHost();
         await setting(SETTING, value(item));
-        if (index > 0) {
-          await runWith('local', 'opensshremotes.cleanLocalServer', [
-            pickHost('harness'),
-          ]);
-        }
         const name = `c2487-dircannot-${String(index)}`;
         appendScript([
           {
@@ -811,6 +805,9 @@ describe('the install location the user setting picks (card #2487)', function ()
   it('F-2407 AC-17 (c2487-hints): a refused connect stores the error hint with the section 7 message, its mitigations in order and its details', async () => {
     const item = 'relative/inst';
     await inWindow('local', 'opensshremotes.clearAllSessionHints');
+    // A connect joining a running connection server reuses it without re-reading the value, so the refused
+    // connect meets a fresh host.
+    await freshHost();
     const name = 'c2487-hints';
     appendScript(dismissals(name));
     try {
