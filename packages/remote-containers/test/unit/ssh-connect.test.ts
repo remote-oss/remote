@@ -221,10 +221,10 @@ describe('the SSH side of the connector (card #3245)', () => {
       .engineFor('/opt/bin/docker')
       .run(['ps', '-a'], {kind: 'none'}, {cancellation: NEVER});
     deepStrictEqual(
-      [outcome, spawned.map(each => each.slice(-2))],
+      [outcome, spawned.map(each => each.slice(-3))],
       [
         {kind: 'failed', detail: 'the host refused the spawn'},
-        [['/opt/bin/docker', 'ps', '-a'].slice(-2)],
+        [['/opt/bin/docker', 'ps', '-a']],
       ],
     );
   });
