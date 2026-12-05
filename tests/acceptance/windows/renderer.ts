@@ -4220,6 +4220,14 @@ export async function editorGroups(name: string): Promise<EditorTab[][]> {
   );
 }
 
+/** The full names the tabs of window `name` carry as their `aria-label` and as their tooltip, in the order shown. */
+export async function editorTabNames(name: string): Promise<string[][]> {
+  return evaluate<string[][]>(
+    name,
+    `[...document.querySelectorAll('.editor-group-container .tabs-container .tab')].map(tab => [tab.getAttribute('aria-label') ?? '', tab.getAttribute('title') ?? '', tab.querySelector('.monaco-icon-label')?.getAttribute('title') ?? ''])`,
+  );
+}
+
 /** The tab labels of each editor group of window `name`, the groups in the order shown. */
 export async function editorGroupLabels(name: string): Promise<string[][]> {
   return (await editorGroups(name)).map(group =>
