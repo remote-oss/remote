@@ -5,7 +5,8 @@ import {
   rejects,
   strictEqual,
 } from 'node:assert';
-import {execFileSync, spawnSync} from 'node:child_process';
+import {execFile, execFileSync, spawnSync} from 'node:child_process';
+import {promisify} from 'node:util';
 import {createHash, X509Certificate} from 'node:crypto';
 import {
   chmodSync,
@@ -591,12 +592,12 @@ describe('the download host', function () {
     gitRun('-C', source, 'commit', '-q', '-m', 'one');
     gitRun('clone', '-q', '--bare', source, bare);
     const cloned = path.join(folder, 'git-cloned');
-    gitRun(
+    await promisify(execFile)('git', [
       'clone',
       '-q',
       `http://127.0.0.1:${String(host.httpPort)}/git/o/r`,
       cloned,
-    );
+    ]);
     const answers = await Promise.all(
       [
         '/git/o/other/info/refs?service=git-upload-pack',
