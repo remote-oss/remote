@@ -345,7 +345,7 @@ function sourcesUnder(root: string, folder: string): string[] {
       return;
     }
     for (const entry of readdirSync(absolute, {withFileTypes: true})) {
-      const child = path.join(relative, entry.name);
+      const child = path.posix.join(relative, entry.name);
       if (entry.isDirectory()) {
         if (!SKIPPED_FOLDER.test(entry.name)) {
           visit(child);
@@ -403,12 +403,16 @@ function importersOf(
 ): string[] {
   const own = stem(target);
   const names =
-    path.basename(own) === 'index' ? [own, path.dirname(own)] : [own];
+    path.posix.basename(own) === 'index'
+      ? [own, path.posix.dirname(own)]
+      : [own];
   return sources.filter(source =>
     specifiersOf(read(source)).some(
       specifier =>
         isRelative(specifier) &&
-        names.includes(stem(path.join(path.dirname(source), specifier))),
+        names.includes(
+          stem(path.posix.join(path.posix.dirname(source), specifier)),
+        ),
     ),
   );
 }
@@ -422,7 +426,7 @@ export function testsOfHelper(
   helper: string,
   outside: readonly string[] = ['tests', 'tools', 'packages'],
 ): string[] | undefined {
-  const folder = path.dirname(helper);
+  const folder = path.posix.dirname(helper);
   const sources = outside.flatMap(each => sourcesUnder(root, each));
   const tests = new Set<string>();
   const seen = new Set<string>();
@@ -436,7 +440,7 @@ export function testsOfHelper(
     for (const importer of importersOf(sources, current, source =>
       readFileSync(path.join(root, source), 'utf8'),
     )) {
-      if (path.dirname(importer) !== folder) {
+      if (path.posix.dirname(importer) !== folder) {
         return undefined;
       }
       if (importer.endsWith('.test.ts')) {
@@ -484,8 +488,9 @@ export function withDeletedAsImporters(
         ) {
           return [file];
         }
-        const own = path.basename(stem(file));
-        const name = own === 'index' ? path.basename(path.dirname(file)) : own;
+        const own = path.posix.basename(stem(file));
+        const name =
+          own === 'index' ? path.posix.basename(path.posix.dirname(file)) : own;
         const named = gitOutput(root, [
           'grep',
           '-l',
@@ -539,7 +544,7 @@ export function withHelpersAsTests(
         if (
           !SUITE_HELPER.test(file) ||
           file.endsWith('.test.ts') ||
-          !suites.has(path.basename(path.dirname(file)))
+          !suites.has(path.posix.basename(path.posix.dirname(file)))
         ) {
           return [file];
         }
@@ -668,7 +673,7 @@ export function sourceGraph(root: string): SourceGraph | undefined {
       readFileSync(path.join(root, source), 'utf8'),
     )) {
       const target = isRelative(specifier)
-        ? path.join(path.dirname(source), specifier)
+        ? path.posix.join(path.posix.dirname(source), specifier)
         : undefined;
       if (target !== undefined) {
         addTo(graph.importers, stem(target), source);
@@ -722,8 +727,8 @@ function testReach(
     const own = stem(current);
     const importers = [
       ...(graph.importers.get(own) ?? []),
-      ...(path.basename(own) === 'index'
-        ? (graph.importers.get(path.dirname(own)) ?? [])
+      ...(path.posix.basename(own) === 'index'
+        ? (graph.importers.get(path.posix.dirname(own)) ?? [])
         : []),
     ];
     if (importers.some(importer => !isInside(ACCEPTANCE, importer))) {
@@ -773,7 +778,7 @@ export function packageReach(
       continue;
     }
     seen.add(current);
-    const name = path.basename(current);
+    const name = path.posix.basename(current);
     const extension = PACKAGE_EXTENSIONS.get(name);
     if (extension !== undefined) {
       for (const label of labelsWhere(launches, launch =>
@@ -804,7 +809,7 @@ export function packageReach(
   }
   if (labels.size === 0) {
     // A service runs on its own, so no launch shows it; anything else that no launch shows reaches every launch.
-    return isServiceFolder(path.basename(folder)) ? [] : undefined;
+    return isServiceFolder(path.posix.basename(folder)) ? [] : undefined;
   }
   return labelsWhere(launches, launch => labels.has(launch.label));
 }
@@ -1250,7 +1255,8 @@ function namesImportedFrom(
       specifier !== undefined &&
       typescript.isStringLiteral(specifier) &&
       isRelative(specifier.text) &&
-      stem(path.join(path.dirname(source), specifier.text)) === stem(target)
+      stem(path.posix.join(path.posix.dirname(source), specifier.text)) ===
+        stem(target)
     );
   }
   const taken: {names: string[]; every: boolean} = {names: [], every: false};
