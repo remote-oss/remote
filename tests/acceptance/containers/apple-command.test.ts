@@ -1,8 +1,9 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
-import {existsSync, rmSync, writeFileSync} from 'node:fs';
+import {copyFileSync, existsSync, rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
+import {callsIn, dockerExeStandIn} from '../windows/docker-exe-stand-in.ts';
 import {setUserSetting} from '../windows/folder-windows.ts';
 import {coreButtons} from '../windows/platform-forms.ts';
 import {
@@ -127,28 +128,47 @@ describe('Attach to Running Apple Container on a client that is not macOS (card 
     const folder = path.join(variable('HARNESS_RUN_FOLDER'), 'browser-bin');
     const marker = path.join(folder, 'container-started');
     // The program is looked for by the file name `container` in each folder of the editor's PATH, with no extension on
-    // Windows either, where the file is found but cannot be started.
+    // Windows either. There node cannot start a script of that name, so the stub is the recording `docker.exe` of the
+    // docker rows, copied to it, that records each call in the file `calls` and hands it on to `whoami.exe`.
     const stub = path.join(folder, 'container');
+    const windows = process.platform === 'win32';
+    const standIn = path.join(folder, 'container-stand-in');
+    function started(): boolean {
+      return windows ? callsIn(folder).length > 0 : existsSync(marker);
+    }
     rmSync(marker, {force: true});
-    writeFileSync(stub, `#!/bin/sh\necho started >> "${marker}"\n`, {
-      mode: 0o755,
-    });
+    rmSync(path.join(folder, 'calls'), {force: true});
+    if (windows) {
+      const handedOn = path.join(
+        process.env.WINDIR ?? 'C:\\Windows',
+        'System32',
+        'whoami.exe',
+      );
+      copyFileSync(dockerExeStandIn(standIn, handedOn).program, stub);
+      writeFileSync(path.join(folder, 'real'), handedOn);
+    } else {
+      writeFileSync(stub, `#!/bin/sh\necho started >> "${marker}"\n`, {
+        mode: 0o755,
+      });
+    }
     try {
-      const resolved =
-        process.platform === 'win32'
-          ? existsSync(stub)
-          : path.dirname(
-              (
-                await execFileAsync('sh', ['-c', 'command -v container'])
-              ).stdout.trim(),
-            ) === folder;
+      const resolved = windows
+        ? existsSync(stub)
+        : path.dirname(
+            (
+              await execFileAsync('sh', ['-c', 'command -v container'])
+            ).stdout.trim(),
+          ) === folder;
       deepStrictEqual(
-        [resolved, await notMacosOutcome(), existsSync(marker)],
+        [resolved, await notMacosOutcome(), started()],
         [true, NOT_MACOS, false],
       );
     } finally {
       rmSync(stub, {force: true});
       rmSync(marker, {force: true});
+      rmSync(path.join(folder, 'real'), {force: true});
+      rmSync(path.join(folder, 'calls'), {force: true});
+      rmSync(standIn, {recursive: true, force: true});
     }
   });
 });
