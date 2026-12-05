@@ -1,7 +1,7 @@
 /**
  * @fileoverview The stand-in for GitHub's git hosting that the download host serves under `/git/`: the bare repositories
  * of a folder, `<owner>/<repo>.git`, over git's smart HTTP protocol, answered by `git http-backend`. A clone of
- * `<base>/git/<owner>/<repo>` reads `<folder>/<owner>/<repo>.git`; every other path is 404.
+ * `<base>/git/<owner>/<repo>`, with or without `.git`, reads `<folder>/<owner>/<repo>.git`; every other path is 404.
  */
 
 import {spawn} from 'node:child_process';
@@ -11,7 +11,7 @@ import path from 'node:path';
 
 /** The path of a request: `/git/<owner>/<repo>/<rest>`, owner and repository one plain name each. */
 const GIT_PATH =
-  /^\/git\/([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+)\/([^?]*)(?:\?(.*))?$/;
+  /^\/git\/([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+?)(?:\.git)?\/([^?]*)(?:\?(.*))?$/;
 
 /** The CGI headers `git http-backend` writes before its body: the status line's code, and the rest as headers. */
 function cgiHeadOf(head: string): {

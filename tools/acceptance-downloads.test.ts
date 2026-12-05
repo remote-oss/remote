@@ -598,6 +598,13 @@ describe('the download host', function () {
       `http://127.0.0.1:${String(host.httpPort)}/git/o/r`,
       cloned,
     ]);
+    const clonedWithSuffix = path.join(folder, 'git-cloned-suffix');
+    await promisify(execFile)('git', [
+      'clone',
+      '-q',
+      `http://127.0.0.1:${String(host.httpPort)}/git/o/r.git`,
+      clonedWithSuffix,
+    ]);
     const answers = await Promise.all(
       [
         '/git/o/other/info/refs?service=git-upload-pack',
@@ -608,9 +615,10 @@ describe('the download host', function () {
     deepStrictEqual(
       [
         readFileSync(path.join(cloned, 'file.txt'), 'utf8'),
+        readFileSync(path.join(clonedWithSuffix, 'file.txt'), 'utf8'),
         answers.map(answer => answer.status),
       ],
-      ['served', [404, 404, 404]],
+      ['served', 'served', [404, 404, 404]],
     );
   });
 
