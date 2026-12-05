@@ -32,6 +32,8 @@ const CLONE_CONFIGURATIONS = [
 /** What the clone needs of the engine. */
 export interface CloneStepPorts extends EngineStepPorts {
   logger: Logger;
+  /** Where GitHub's repositories are cloned from: GitHub's address, or the harness's own. */
+  cloneBase: string;
 }
 
 /**
@@ -123,12 +125,21 @@ async function checkedOutCommit(
   return false;
 }
 
+/** The address a fork is cloned from: GitHub's own, or under `cloneBase` when the harness names one. */
+function cloneUrlOf(cloneUrl: string, cloneBase: string): string {
+  const github = 'https://github.com';
+  return cloneUrl.startsWith(`${github}/`)
+    ? `${cloneBase}${cloneUrl.slice(github.length)}`
+    : cloneUrl;
+}
+
 /** The steps of a head branch, in order, each an engine call: none for a head that is gone. */
 function headStepsOf(
   container: string,
   checkout: PullRequestCheckout,
   origin: CloneOrigin,
   folder: string,
+  cloneBase: string,
 ): string[][] | undefined {
   const {head} = checkout;
   function ownerNumber(branch: string): string[] {
@@ -152,7 +163,12 @@ function headStepsOf(
     return undefined;
   }
   return [
-    remoteAddArguments(container, head.login, head.cloneUrl, folder),
+    remoteAddArguments(
+      container,
+      head.login,
+      cloneUrlOf(head.cloneUrl, cloneBase),
+      folder,
+    ),
     headFetchArguments(container, origin, head.login, head.branch, folder),
     headCheckoutArguments(container, head.login, head.branch, folder),
     configSetArguments(
@@ -177,7 +193,13 @@ async function headCheckedOut(
   origin: CloneOrigin,
   folder: string,
 ): Promise<boolean> {
-  const steps = headStepsOf(container, checkout, origin, folder);
+  const steps = headStepsOf(
+    container,
+    checkout,
+    origin,
+    folder,
+    ports.cloneBase,
+  );
   if (steps === undefined) {
     ports.logger.info('the head of the pull request cannot be checked out');
     return false;

@@ -105,6 +105,7 @@ async function sceneOf(
     {
       ...scripted,
       logger: createLogger(sink, {minimumLevel: () => 'info'}),
+      cloneBase: 'https://github.com',
       settings: () => ({
         image: '',
         pull: false,

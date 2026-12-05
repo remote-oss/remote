@@ -74,14 +74,25 @@ function emptyFolder(short: string): ReturnType<EngineScript> {
 async function sceneOf(
   script: EngineScript,
   request: CloneRequest = {urlToClone: REPOSITORY_URL},
+  cloneBase = 'https://github.com',
+  remoteUrls: string[] = [],
 ): Promise<SceneRecord> {
   const sink = new MemorySink();
   const scripted = scriptedEngine(
-    shortOf,
+    argv => {
+      if (argv.includes('remote')) {
+        remoteUrls.push(String(argv.at(-1)));
+      }
+      return shortOf(argv);
+    },
     short => script(short) ?? emptyFolder(short),
   );
   const outcome = await cloneIntoVolume(
-    {...scripted, logger: createLogger(sink, {minimumLevel: () => 'info'})},
+    {
+      ...scripted,
+      logger: createLogger(sink, {minimumLevel: () => 'info'}),
+      cloneBase,
+    },
     'c1',
     request,
     'typed',
@@ -429,6 +440,24 @@ describe('the clone in the bootstrap container (card containers-151)', () => {
         'config',
         ...TAIL,
       ]);
+    });
+
+    it('F-0703 BR-4: a fork’s remote is at its own GitHub address, or under the base the harness names', async () => {
+      const published: string[] = [];
+      const named: string[] = [];
+      const request = {
+        urlToClone: REPOSITORY_URL,
+        pullRequestCheckout: {...BASE, head: FORK},
+      };
+      await sceneOf(() => undefined, request, 'https://github.com', published);
+      await sceneOf(() => undefined, request, 'http://10.0.0.1:80/git', named);
+      deepStrictEqual(
+        [published, named],
+        [
+          ['https://github.com/fork/r.git'],
+          ['http://10.0.0.1:80/git/fork/r.git'],
+        ],
+      );
     });
 
     it('F-0703 AC-9, BR-5: the base repository’s own branch is checked out tracking origin, with one key and no remote', async () => {

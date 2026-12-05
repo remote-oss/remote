@@ -53,6 +53,8 @@ export interface VolumeContainerRequest {
 /** What the resolve needs of the engine, the editor and the lifecycle. */
 export interface VolumeResolvePorts extends EngineStepPorts {
   logger: Logger;
+  /** Where GitHub's repositories are cloned from: GitHub's address, or the harness's own. */
+  cloneBase: string;
   /** The bootstrap settings, read for this start. */
   settings(): BootstrapSettings;
   buildContext(): Promise<BuildContext>;
