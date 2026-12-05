@@ -578,21 +578,20 @@ describe('the download host', function () {
     const source = path.join(folder, 'git-work');
     const bare = path.join(folder, 'git', 'o', 'r.git');
     mkdirSync(path.dirname(bare), {recursive: true});
-    const git = (...gitArguments: string[]): string =>
-      execFileSync(
+    function gitRun(...gitArguments: string[]): string {
+      return execFileSync(
         'git',
         ['-c', 'user.name=t', '-c', 'user.email=t@t', ...gitArguments],
-        {
-          encoding: 'utf8',
-        },
+        {encoding: 'utf8'},
       );
-    git('init', '-q', '-b', 'main', source);
+    }
+    gitRun('init', '-q', '-b', 'main', source);
     writeFileSync(path.join(source, 'file.txt'), 'served');
-    git('-C', source, 'add', '-A');
-    git('-C', source, 'commit', '-q', '-m', 'one');
-    git('clone', '-q', '--bare', source, bare);
+    gitRun('-C', source, 'add', '-A');
+    gitRun('-C', source, 'commit', '-q', '-m', 'one');
+    gitRun('clone', '-q', '--bare', source, bare);
     const cloned = path.join(folder, 'git-cloned');
-    git(
+    gitRun(
       'clone',
       '-q',
       `http://127.0.0.1:${String(host.httpPort)}/git/o/r`,

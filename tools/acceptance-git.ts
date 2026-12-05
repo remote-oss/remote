@@ -44,7 +44,7 @@ export function answerGit(
 ): void {
   const parsed = GIT_PATH.exec(String(request.url));
   const repository =
-    parsed === null ? undefined : `${parsed[1]}/${parsed[2]}.git`;
+    parsed === null ? undefined : `${parsed[1] ?? ''}/${parsed[2] ?? ''}.git`;
   if (
     parsed === null ||
     repository === undefined ||
@@ -82,8 +82,8 @@ export function answerGit(
     if (end === -1) {
       return;
     }
-    const cgi = cgiHeadOf(head.subarray(0, end).toString('latin1'));
-    response.writeHead(cgi.status, cgi.headers);
+    const answer = cgiHeadOf(head.subarray(0, end).toString('latin1'));
+    response.writeHead(answer.status, answer.headers);
     response.write(head.subarray(end + 4));
     sent = true;
   });
