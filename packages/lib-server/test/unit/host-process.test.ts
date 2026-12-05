@@ -11,6 +11,7 @@ import {
   sceneOf,
   settled,
 } from '../../src/testing/fake-exec-host.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 
 const NEVER = new AbortController().signal;
 
@@ -286,56 +287,59 @@ describe('a process on the exec server’s host', () => {
   });
 });
 
-describe('a process on a host with a POSIX shell, run for real', () => {
-  it('the reporting script starts the command with its input, reports the id the command then has, and passes its status back', async () => {
-    const spawned = await spawnOnHost(localExecServer(HOST_BASE), {
-      ...requestOf(),
-      command: ['sh', '-c', 'cat; exit 7'],
-    });
-    if (spawned.kind !== 'spawned') {
-      throw new Error('the spawn failed');
-    }
-    spawned.process.stdin.end('hello');
-    deepStrictEqual(
-      [await textOf(spawned.process.stdout), await spawned.process.exited],
-      ['hello', 7],
-    );
-  });
-
-  it('ending the tree ends the command and the children it started, with no word from the shell about it, and a tree already gone is no failure', async () => {
-    const server = localExecServer(HOST_BASE);
-    const spawned = await spawnOnHost(server, {
-      ...requestOf(),
-      command: ['sh', '-c', 'sleep 61 & sleep 62 & wait'],
-    });
-    if (spawned.kind !== 'spawned') {
-      throw new Error('the spawn failed');
-    }
-    const {processId} = spawned.process;
-    async function membersOf(): Promise<string[]> {
-      const table = await textOf(
-        spawn('ps', ['-A', '-o', 'pid=,ppid=,stat='], {
-          stdio: ['ignore', 'pipe', 'ignore'],
-        }).stdout,
+describeHostScriptRuns(
+  'a process on a host with a POSIX shell, run for real',
+  () => {
+    it('the reporting script starts the command with its input, reports the id the command then has, and passes its status back', async () => {
+      const spawned = await spawnOnHost(localExecServer(HOST_BASE), {
+        ...requestOf(),
+        command: ['sh', '-c', 'cat; exit 7'],
+      });
+      if (spawned.kind !== 'spawned') {
+        throw new Error('the spawn failed');
+      }
+      spawned.process.stdin.end('hello');
+      deepStrictEqual(
+        [await textOf(spawned.process.stdout), await spawned.process.exited],
+        ['hello', 7],
       );
-      return table
-        .split('\n')
-        .map(line => line.trim().split(/\s+/u))
-        .filter(
-          ([member, parent, state]) =>
-            (member === String(processId) || parent === String(processId)) &&
-            !(state ?? '').startsWith('Z'),
-        )
-        .map(([member]) => member ?? '');
-    }
-    const before = (await membersOf()).length;
-    await endTree(server, processId);
-    const status = await spawned.process.exited;
-    const after = await membersOf();
-    await endTree(server, processId);
-    deepStrictEqual(
-      [before, status, after, await textOf(spawned.process.stderr)],
-      [3, 1, [], ''],
-    );
-  });
-});
+    });
+
+    it('ending the tree ends the command and the children it started, with no word from the shell about it, and a tree already gone is no failure', async () => {
+      const server = localExecServer(HOST_BASE);
+      const spawned = await spawnOnHost(server, {
+        ...requestOf(),
+        command: ['sh', '-c', 'sleep 61 & sleep 62 & wait'],
+      });
+      if (spawned.kind !== 'spawned') {
+        throw new Error('the spawn failed');
+      }
+      const {processId} = spawned.process;
+      async function membersOf(): Promise<string[]> {
+        const table = await textOf(
+          spawn('ps', ['-A', '-o', 'pid=,ppid=,stat='], {
+            stdio: ['ignore', 'pipe', 'ignore'],
+          }).stdout,
+        );
+        return table
+          .split('\n')
+          .map(line => line.trim().split(/\s+/u))
+          .filter(
+            ([member, parent, state]) =>
+              (member === String(processId) || parent === String(processId)) &&
+              !(state ?? '').startsWith('Z'),
+          )
+          .map(([member]) => member ?? '');
+      }
+      const before = (await membersOf()).length;
+      await endTree(server, processId);
+      const status = await spawned.process.exited;
+      const after = await membersOf();
+      await endTree(server, processId);
+      deepStrictEqual(
+        [before, status, after, await textOf(spawned.process.stderr)],
+        [3, 1, [], ''],
+      );
+    });
+  },
+);

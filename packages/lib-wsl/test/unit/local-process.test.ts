@@ -6,7 +6,7 @@ import {
   localFiles,
   localSession,
   localSpawner,
-} from '../../src/process/local-process.ts';
+} from '../../src/local-process.ts';
 
 /** Runs a Node script as a child, feeds it `input`, and collects what it gave back. */
 async function runScript(
