@@ -1176,16 +1176,23 @@ describe('startDetached', () => {
    * A Windows tree whose processes below the program are the ids 901 and 902, which the fake ends as `scenario` says;
    * the program itself is a real process and ends for real when it is asked to or ended.
    */
-  function fakeTree(scenario: 'quits' | 'stays' | 'never'): {
+  function fakeTree(
+    scenario: 'quits' | 'stays' | 'never',
+    reads: number[][] = [[901, 902]],
+  ): {
     tree: WindowsTree;
     calls: Array<[number | string, boolean]>;
   } {
     const calls: Array<[number | string, boolean]> = [];
     const alive = new Set([901, 902]);
+    let read = 0;
     return {
       calls,
       tree: {
-        descendants: () => [901, 902],
+        descendants: () => {
+          read += 1;
+          return reads[Math.min(read, reads.length) - 1] ?? [];
+        },
         end: (processId, force) => {
           calls.push([
             processId === 901 || processId === 902 ? processId : 'program',
@@ -1236,6 +1243,22 @@ describe('startDetached', () => {
       ['program', true],
       [901, true],
       [902, true],
+    ]);
+  });
+
+  it('tooling-51: on Windows only a process found below the program both when it was stopped and before the force is ended: a number the system gave to another process is left alone', async () => {
+    const {tree, calls} = fakeTree('stays', [[901, 902], [901]]);
+    const started = startDetached(
+      writer(path.join(workspace.root, 'ticks')),
+      QUICK,
+      tree,
+    );
+    await pause(200);
+    await started.stop();
+    deepStrictEqual(calls, [
+      ['program', false],
+      ['program', true],
+      [901, true],
     ]);
   });
 

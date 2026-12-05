@@ -682,12 +682,15 @@ export function startDetached(
       const group: number = groupId;
       // The tree is read while the program is there to be read from: its children outlive it, and nothing then says whose they were.
       const tree = windows?.descendants(group) ?? [];
+      // The ones the program left standing are found again before they are ended: a number that is no longer a
+      // descendant by then belongs to another process, which the system gave it after its first owner ended.
+      let standing = tree;
       function ended(): boolean {
         return (
           exited &&
           (windows === undefined
             ? !timing.groupAlive(group)
-            : !tree.some(each => windows.alive(each)))
+            : !standing.some(each => windows.alive(each)))
         );
       }
       // The program first, alone: an editor whose GPU and zygote processes go down with it aborts instead of quitting,
@@ -709,7 +712,9 @@ export function startDetached(
       if (windows === undefined) {
         signal(groupId, 'SIGKILL', true);
       } else {
-        for (const each of [groupId, ...tree]) {
+        const found = windows.descendants(group);
+        standing = tree.filter(each => found.includes(each));
+        for (const each of [groupId, ...standing]) {
           windows.end(each, true);
         }
       }
