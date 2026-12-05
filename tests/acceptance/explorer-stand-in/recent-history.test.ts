@@ -174,7 +174,7 @@ describe('the history the stand-in answers with, as the view renders it (card co
               entries: [{path: '/srv/alias-two/only', kind: 'folder'}],
             },
             {
-              hostKey: 'C122-ALIAS-ONE',
+              hostKey: 'ALIAS-ONE',
               entries: [
                 {path: '/srv/case-key/one', kind: 'folder'},
                 {path: '/srv/case-key/two', kind: 'folder'},
