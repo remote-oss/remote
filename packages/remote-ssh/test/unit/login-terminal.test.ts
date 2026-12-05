@@ -4,7 +4,7 @@ import {existsSync, writeFileSync} from 'node:fs';
 import {idleGroupLeader} from 'lib-host/testing/idle-leader';
 import type * as vscode from 'vscode';
 import type {Invocation, TerminalEnd} from 'lib-ssh';
-import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
+import {describePosixClientPaths} from '../../../../tools/platform-scope.ts';
 import {
   LOGIN_WRAPPER,
   loginTerminalsOf,
@@ -357,7 +357,7 @@ describe('the status of a login terminal’s ssh (card #3820: no exit alert)', (
   });
 });
 
-describeHostScriptRuns(
+describePosixClientPaths(
   'the wrapper of a login terminal’s ssh (card #3820)',
   () => {
     it('runs the wrapper with the status of ssh: 255 for a failing command, 0 for a good one, the arguments unchanged', () => {

@@ -17,8 +17,15 @@
     "packages/remote-containers/test/unit/exec-server-cli-host.test.ts": 1,
     "packages/remote-containers/test/unit/relay-host-script.test.ts": 2,
     "packages/remote-containers/test/unit/volume-folders.test.ts": 20,
-    "packages/remote-ssh/test/unit/listen-script.test.ts": 5,
-    "packages/remote-ssh/test/unit/login-terminal.test.ts": 1
+    "packages/remote-ssh/test/unit/listen-script.test.ts": 5
   },
-  "posixClientPaths": {}
+  "posixClientPaths": {
+    "packages/remote-ssh/test/unit/login-terminal.test.ts": {
+      "rows": 1,
+      "windowsBranch": [
+        "runs ssh as the terminal’s own process where there is no status file, as on Windows",
+        "gives no status file and reads no status where ssh is the terminal’s own process, as on Windows, whatever file it is asked for"
+      ]
+    }
+  }
 }
