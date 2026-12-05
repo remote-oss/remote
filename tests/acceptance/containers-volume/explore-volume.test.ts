@@ -39,6 +39,7 @@ import {
   chooseQuickPickRow,
   clickButton,
   detailedQuickPickRows,
+  editorTabNames,
   folderDialogFacts,
   folderDialogOpen,
   dialogOf,
@@ -81,6 +82,20 @@ async function explorersOf(volumeName: string): Promise<string[]> {
     `label=vsch.local.volume=${volumeName}`,
   );
   return output === '' ? [] : output.split('\n');
+}
+
+/** "Within about 30 seconds" of a close, as a row measures it: the 30 s of the criterion and a margin for the polling. */
+const ABOUT_30_SECONDS = 35_000;
+
+/** What the remote indicator of window `name` reads, once it has left `Opening Remote...`. */
+async function indicatorOf(name: string): Promise<string> {
+  await waitFor(
+    'the remote indicator to settle',
+    async () =>
+      !(await statusBarText(name, 'status.host')).includes('Opening Remote'),
+    30_000,
+  );
+  return statusBarText(name, 'status.host');
 }
 
 /** The time at which the container `container` last started, as the engine reports it. */
@@ -560,13 +575,21 @@ describe('Explore a Volume in a Dev Container (card containers-155)', function (
     await docker('volume', 'create', name);
     await explored(name);
     const [container] = await explorersOf(name);
+    const closedAt = Date.now();
     await closeWindow(WINDOW);
     await waitFor(
       'the explore container to exit',
       async () => (await stateOf(container ?? '')) === 'exited',
       60_000,
     );
-    deepStrictEqual(await stateOf(container ?? ''), 'exited');
+    deepStrictEqual(
+      [
+        await stateOf(container ?? ''),
+        Date.now() - closedAt <= ABOUT_30_SECONDS,
+        await explorersOf(name),
+      ],
+      ['exited', true, [container]],
+    );
   });
 
   it('F-0705 AC-38 (c155-outside-stop): a container stopped from outside leaves the window on core’s reconnect dialog; Cancel keeps the window as it is, and exploring the same volume again changes nothing visible for a minute and leaves the container exited, not removed and the only one of the volume', async () => {
@@ -780,7 +803,11 @@ describe('Explore a Volume in a Dev Container (card containers-155)', function (
       title: await windowTitle(WINDOW),
       containers: await explorersOf(name),
       startedAt: await startedAtOf(container ?? ''),
+      indicator: await indicatorOf(WINDOW),
+      dialog: await dialogOf(WINDOW),
+      notifications: await notifications(WINDOW),
     };
+    const closedAt = Date.now();
     await closeWindow(WINDOW);
     await waitFor(
       'the explore container to exit',
@@ -788,15 +815,24 @@ describe('Explore a Volume in a Dev Container (card containers-155)', function (
       60_000,
     );
     deepStrictEqual(
-      [afterReload, await stateOf(container ?? ''), await explorersOf(name)],
+      [
+        afterReload,
+        await stateOf(container ?? ''),
+        Date.now() - closedAt <= ABOUT_30_SECONDS,
+        await explorersOf(name),
+      ],
       [
         {
           state: 'running',
           title: '[volume [Inspect Volume]]',
           containers: [container],
           startedAt,
+          indicator: 'Inspect Volume',
+          dialog: undefined,
+          notifications: [],
         },
         'exited',
+        true,
         [container],
       ],
     );
@@ -1021,6 +1057,7 @@ describe('the picker of Explore a Volume in a Dev Container (card containers-155
     await docker('volume', 'create', name);
     volumes.push(name);
     const windows = otherWindows();
+    const before = [await windowTitle('local'), await editorTabNames('local')];
     await openPicker();
     void inWindow('local', 'workbench.action.focusFirstEditorGroup').catch(
       () => undefined,
@@ -1043,8 +1080,9 @@ describe('the picker of Explore a Volume in a Dev Container (card containers-155
         ),
         await notifications('local'),
         await dialogOf('local'),
+        [await windowTitle('local'), await editorTabNames('local')],
       ],
-      [windows, '', [], undefined],
+      [windows, '', [], undefined, before],
     );
   });
 
