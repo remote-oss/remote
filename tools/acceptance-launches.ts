@@ -1853,7 +1853,7 @@ export function launchesOf(root: string): Launch[] {
     // with: the other volume rows give it.
     {
       ...CONTAINERS_LAUNCH,
-      label: 'containers-volume-warning',
+      label: 'containers-first-clone',
       suite: 'containers-volume',
       files: ['clone-warning.test.ts'],
     },
