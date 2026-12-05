@@ -692,6 +692,45 @@ describe("the assembled ports' settings", () => {
     );
   });
 
+  it('F-2101 AC-22: the Windows client warning is off only where the setting is switched on', () => {
+    const written = assemblyInputs({
+      'remote.SSH.suppressWindowsSshWarning': true,
+    });
+    const unset = assemblyInputs();
+    deepStrictEqual(
+      [written, unset].map(inputs =>
+        wiringPortsOf(
+          inputs.surfaces,
+          inputs.machine,
+          loggerOf(inputs.recorded),
+        ).locate.windowsWarningSuppressed(),
+      ),
+      [true, false],
+    );
+  });
+
+  it('F-2101 AC-22: the Windows client warning is a warning notice through the surfaces', async () => {
+    const {surfaces, machine, recorded} = assemblyInputs();
+    const warned: string[] = [];
+    wiringPortsOf(
+      {
+        ...surfaces,
+        notice: {
+          showInformation: () => Promise.resolve(undefined),
+          showWarning: message => {
+            warned.push(message);
+            return Promise.resolve(undefined);
+          },
+          showError: () => Promise.resolve(undefined),
+        },
+      },
+      machine,
+      loggerOf(recorded),
+    ).locate.warnWindowsBundled();
+    await new Promise(resolve => setImmediate(resolve));
+    deepStrictEqual(warned.length, 1);
+  });
+
   it("connect-14: the processes get the editor's environment without its unset entries", () => {
     const {surfaces, machine, recorded} = assemblyInputs();
     deepStrictEqual(
