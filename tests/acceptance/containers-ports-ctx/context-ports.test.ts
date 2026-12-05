@@ -7,7 +7,11 @@ import {deepStrictEqual} from 'node:assert';
 import {CONTEXT, contextDocker} from '../windows/context-docker.ts';
 import {engineSettingsAre} from '../windows/engine-fixture.ts';
 import {setUserSetting} from '../windows/folder-windows.ts';
-import {readUserSettings, restoreUserSettings} from '../windows/harness.ts';
+import {
+  environmentOf,
+  readUserSettings,
+  restoreUserSettings,
+} from '../windows/harness.ts';
 import {windowTitle} from '../windows/renderer.ts';
 import {
   freePort,
@@ -43,10 +47,15 @@ describe('the ports of a dev container through a Docker context, with DOCKER_HOS
       });
       await showPorts(window);
       const rows = await rowsWhen(window, shown => shown.length > 1);
+      const title = await windowTitle(window);
       return {
-        titleNamesContext: (await windowTitle(window)).includes(
-          ` @ ${CONTEXT}]`,
-        ),
+        titleNamesContext: title.includes(` @ ${CONTEXT}]`),
+        note: JSON.stringify({
+          title,
+          editorDockerHost: await environmentOf(window, 'DOCKER_HOST'),
+          contextEndpoint: docker.endpoint,
+          calls: docker.calls().slice(0, 40),
+        }),
         rows: rows.map(shown => [shown.port, shown.origin]).sort(),
         expected: [
           [String(published), 'Statically Forwarded'],
@@ -67,6 +76,7 @@ describe('the ports of a dev container through a Docker context, with DOCKER_HOS
     deepStrictEqual(
       {titleNamesContext: seen.titleNamesContext, rows: seen.rows},
       {titleNamesContext: true, rows: seen.expected},
+      seen.note,
     );
   });
 
@@ -84,6 +94,7 @@ describe('the ports of a dev container through a Docker context, with DOCKER_HOS
     deepStrictEqual(
       {titleNamesContext: seen.titleNamesContext, rows: seen.rows},
       {titleNamesContext: true, rows: seen.expected},
+      seen.note,
     );
   });
 });

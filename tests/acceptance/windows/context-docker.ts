@@ -6,7 +6,11 @@
 import {chmodSync, mkdirSync, rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
-import {dockerExeStandIn, realDockerExe} from './docker-exe-stand-in.ts';
+import {
+  callsIn,
+  dockerExeStandIn,
+  realDockerExe,
+} from './docker-exe-stand-in.ts';
 import {variable} from './harness.ts';
 
 /** The Docker context the rows connect through. */
@@ -22,6 +26,9 @@ interface ContextDocker {
   program: string;
   makeCurrent(context: string | undefined): void;
   breakDefault(broken: boolean): void;
+  /** The endpoint of {@link CONTEXT}, and the calls a Windows stand-in recorded; none for the shell script's. */
+  endpoint: string;
+  calls(): string[];
   remove(): void;
 }
 
@@ -46,6 +53,8 @@ function windowsContextDocker(): ContextDocker {
   );
   return {
     program: standIn.program,
+    endpoint: host,
+    calls: () => callsIn(base).map(call => call.text),
     makeCurrent: context => {
       writeFileSync(
         path.join(config, 'config.json'),
@@ -91,6 +100,8 @@ export function contextDocker(): ContextDocker {
   chmodSync(program, 0o755);
   return {
     program,
+    endpoint: endpoint(),
+    calls: () => [],
     makeCurrent: context => {
       writeFileSync(
         path.join(config, 'config.json'),
