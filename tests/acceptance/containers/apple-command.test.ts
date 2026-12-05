@@ -1,10 +1,15 @@
 import {deepStrictEqual} from 'node:assert';
+import {execFile} from 'node:child_process';
+import {existsSync, rmSync, writeFileSync} from 'node:fs';
+import path from 'node:path';
+import {promisify} from 'node:util';
 import {setUserSetting} from '../windows/folder-windows.ts';
 import {coreButtons} from '../windows/platform-forms.ts';
 import {
   containersLog,
   containersLogSince,
   startInWindow,
+  variable,
 } from '../windows/harness.ts';
 import {
   answerDialog,
@@ -20,6 +25,31 @@ import {
 const COMMAND = 'remote-containers.attachToAppleContainer';
 const TITLE = 'Attach to Running Apple Container';
 const SETTING = 'dev.containers.experimentalAppleContainerSupport';
+
+const execFileAsync = promisify(execFile);
+
+/** What the command ends as on a client that is not macOS: the dialog as read, none left, and nothing logged. */
+const NOT_MACOS = [
+  ['', 'Apple Containerization is only available on macOS.', ['OK'], undefined],
+  undefined,
+  [],
+];
+
+/** Runs the command past the attach warning and reads the dialog it ends with, answering it OK. */
+async function notMacosOutcome(): Promise<unknown> {
+  await setUserSetting(SETTING, true);
+  const logged = containersLog().length;
+  await startInWindow('local', COMMAND);
+  let shown = await waitForDialog('local', 60_000);
+  if (shown.message.startsWith('Attaching to a container')) {
+    await answerDialog('local', 'Got It');
+    shown = await waitForDialog('local', 60_000);
+  }
+  const picker = await quickPickOf('local');
+  const outcome = [shown.message, shown.details, shown.buttons, picker];
+  await answerDialog('local', 'OK');
+  return [outcome, await dialogOf('local'), containersLogSince(logged)];
+}
 
 describe('Attach to Running Apple Container on a client that is not macOS (card #3033)', function () {
   this.timeout(600_000);
@@ -87,30 +117,47 @@ describe('Attach to Running Apple Container on a client that is not macOS (card 
     if (process.platform === 'darwin') {
       this.skip();
     }
-    await setUserSetting(SETTING, true);
-    const logged = containersLog().length;
-    await startInWindow('local', COMMAND);
-    let shown = await waitForDialog('local', 60_000);
-    const warned = shown.message.startsWith('Attaching to a container');
-    if (warned) {
-      await answerDialog('local', 'Got It');
-      shown = await waitForDialog('local', 60_000);
+    deepStrictEqual(await notMacosOutcome(), NOT_MACOS);
+  });
+
+  it('F-0605 AC-8 (c3033-stub-on-path): a container program that is resolvable on the editor’s PATH changes nothing: the same dialog, nothing in the log, and the program is never started', async function () {
+    if (process.platform === 'darwin') {
+      this.skip();
     }
-    const picker = await quickPickOf('local');
-    const outcome = [shown.message, shown.details, shown.buttons, picker];
-    await answerDialog('local', 'OK');
-    deepStrictEqual(
-      [outcome, await dialogOf('local'), containersLogSince(logged)],
-      [
-        [
-          '',
-          'Apple Containerization is only available on macOS.',
-          ['OK'],
-          undefined,
-        ],
-        undefined,
-        [],
-      ],
+    const folder = path.join(variable('HARNESS_RUN_FOLDER'), 'browser-bin');
+    const marker = path.join(folder, 'container-started');
+    const stub = path.join(
+      folder,
+      process.platform === 'win32' ? 'container.cmd' : 'container',
     );
+    rmSync(marker, {force: true});
+    writeFileSync(
+      stub,
+      process.platform === 'win32'
+        ? `@echo started>> "${marker}"\r\n`
+        : `#!/bin/sh\necho started >> "${marker}"\n`,
+      {mode: 0o755},
+    );
+    try {
+      const found = (
+        await execFileAsync(
+          process.platform === 'win32' ? 'where.exe' : 'sh',
+          process.platform === 'win32'
+            ? ['container']
+            : ['-c', 'command -v container'],
+        )
+      ).stdout.trim();
+      deepStrictEqual(
+        [
+          path.dirname(found.split('\n')[0] ?? ''),
+          await notMacosOutcome(),
+          existsSync(marker),
+        ],
+        [folder, NOT_MACOS, false],
+      );
+    } finally {
+      rmSync(stub, {force: true});
+      rmSync(marker, {force: true});
+    }
   });
 });
