@@ -115,6 +115,10 @@ export {
   type ModalAnswer,
 } from './gate/licence-gate.ts';
 export {
+  type AcceptanceState,
+  acceptanceStoreOf,
+} from './gate/acceptance-store.ts';
+export {
   type Clock,
   type ClientLockOptions,
   clientLockPath,
@@ -149,6 +153,7 @@ export {
 export {
   type CliInstallOutcome,
   type CliPlacement,
+  type CliServerSource,
   type CliStopOutcome,
   installCli,
   startCli,
@@ -226,7 +231,10 @@ export {
   spawnOnHost,
 } from './cli-control/host-process.ts';
 export {
+  agentHostLogOf,
   cliServerFolderOf,
   type S045Event,
   s045EventOf,
+  s045EventOfAgentHostLine,
+  s045EventOfPhase,
 } from './cli-control/progress.ts';

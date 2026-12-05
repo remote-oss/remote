@@ -4,12 +4,18 @@
  */
 
 import {createHash} from 'node:crypto';
+import path from 'node:path';
 import type {MemoryFiles} from 'lib-state/testing/memory-files';
 import {
   isIntentValue,
   REBUILD_INTENTS_KEY,
   type RebuildHandoffs,
 } from '../../src/open/rebuild-intent.ts';
+import {
+  ATTACH_PICK_HANDOFFS_KEY,
+  type AttachPickHandoffs,
+  isPickValue,
+} from '../../src/attach/pick-handoff.ts';
 import {
   isPendingEdit,
   PENDING_EDITS_KEY,
@@ -21,11 +27,11 @@ import type {IntentMemento} from '../../src/state/timed-store.ts';
 /** The extension's storage folder in the rows. */
 const STORAGE = '/profile/globalStorage/remote-oss.remote-containers';
 
-/** The folder of the handoffs named `name`. */
+/** The folder of the handoffs named `name`, as the client's path module writes it: the extension joins it with `path.join`. */
 export function handoffFolderOf(
-  name: 'pending-edit' | 'rebuild-intent',
+  name: 'attach-pick' | 'pending-edit' | 'rebuild-intent',
 ): string {
-  return `${STORAGE}/handoffs/${name}`;
+  return path.join(STORAGE, 'handoffs', name);
 }
 
 /** A memento that holds nothing, which is what the global state of a profile that never ran an earlier version is. */
@@ -45,6 +51,19 @@ export function rebuildHandoffsOn(
     earlier,
     earlierKey: REBUILD_INTENTS_KEY,
     isValue: isIntentValue,
+    now: () => files.clock,
+    files,
+  });
+}
+
+/** The attach picks in `files`. */
+export function attachPickHandoffsOn(files: MemoryFiles): AttachPickHandoffs {
+  return handoffKindOf({
+    storageFolder: STORAGE,
+    name: 'attach-pick',
+    earlier: EMPTY,
+    earlierKey: ATTACH_PICK_HANDOFFS_KEY,
+    isValue: isPickValue,
     now: () => files.clock,
     files,
   });
@@ -74,5 +93,5 @@ export function writeRawHandoff(
   text: string,
 ): void {
   const name = createHash('sha256').update(key).digest('hex');
-  files.write(`${handoffFolderOf(kind)}/${name}.json`, text);
+  files.write(path.join(handoffFolderOf(kind), `${name}.json`), text);
 }

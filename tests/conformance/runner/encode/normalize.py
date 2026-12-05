@@ -24,14 +24,14 @@ NORM_VERSION = 18  # 2: ${FIXTURES_WS}; 3: ${bind.<name>}; 4: R-34 command lines
 #                 13: ${SSH_TARGET_FINGERPRINT} and ${SSH_TARGET_FINGERPRINT_NEW}, the per-case target's own host key
 #                     fingerprints, bound per run (athena on #198: a pattern would let a wrong fingerprint pass)
 #                 14: ${SSH_HOST}, ${SSH_HOST_UPPER} and ${SSH_TARGET_ADDR} also before a sentence's full stop ("... on
-#                     <alias>."): a '.' ends the token unless a name character follows it (dirty-side, F-2601 AC-23/29)
+#                     <alias>."): a '.' ends the token unless a name character follows it (F-2601 AC-23/29)
 #                 15: the remote indicator's label cut by core ("SSH: " + the alias's first 35 characters + "…", F-2502
 #                     BR-9) is "SSH: ${SSH_HOST}", the uncut form; any other cut stays literal (athena on #229)
 #                 16: a notification's determinate progress is `determinate: true`, not its run-dependent `percent`
 #                     (athena on kit #241: F-2403 AC3-1/AC4-2 recorded 1 and 4 where runs read 1, 6 and 18)
 #                 17: Docker Compose's own container label com.docker.compose.version is <COMPOSE_VERSION>, not the
-#                     engine fixture's Compose plugin version (dirty-side, 2026-10-14: 5.5.1 in the arm64 captures, 5.6.0
-#                     in the pinned x86_64 one; the reference extension never sets it)
+#                     engine fixture's Compose plugin version (the engine fixtures of the two architectures carry
+#                     different ones; the reference extension never sets it)
 #                 18: ${PORT_<NAME>}, a client port the case's fixture.client_ports made (kit #289, K1): a whole number,
 #                     never part of a longer one (only runs with client ports; nothing an older expect holds changes)
 # athena on kit #236: the versions whose rules RENAME a placeholder an older expect already holds, so "an older version
@@ -193,7 +193,7 @@ ENV_NOISE_BUTTONS = [
     ("env-noise-core-recommendation", ("Install", "Show Recommendations"),
      "VS Code core's extension-recommendation prompt: the editor's own default, not the extension under test"),
 ]
-# Cases whose subject IS such a prompt keep it (R-106 guard a; dirty-side's scan): exempt from the button rule only.
+# Cases whose subject IS such a prompt keep it (R-106 guard a): exempt from the button rule only.
 R106_EXEMPT = frozenset({
     "F-1406-AC3-2",   # Dev Containers, reference-only: core recommends the extension for the folder and devcontainer.json
 })
@@ -298,9 +298,24 @@ def _fingerprints(ctx):
     return [(k, v) for k in FINGERPRINT_KEYS for v in str(ctx.get(k) or "").split() if v]
 
 
+def reimplementation_equivalents(ident):
+    """identity.yaml's reimplementation.equivalents (athena on remote#3767): [{ours, reference, why}], a text the build
+    under test shows where the reference shows another by a standing rule, longest first. A replaying runner reads each
+    `ours` in an observed string as its `reference` before any other rule; the kit reads none."""
+    entries = (ident.get("reimplementation") or {}).get("equivalents") or []
+    if not isinstance(entries, list) or not all(
+            isinstance(e, dict) and all(isinstance(e.get(k), str) and e[k] for k in ("ours", "reference", "why"))
+            for e in entries):
+        raise ValueError("identity.yaml: reimplementation.equivalents wants a list of {ours, reference, why}, each a text")
+    return sorted(((e["ours"], e["reference"]) for e in entries), key=lambda pair: -len(pair[0]))
+
+
 def norm_str(s, ctx, key=None):
     if key == COMPOSE_LABEL:   # v17: a container's labels mapping
         return COMPOSE_PLACEHOLDER
+    ident = ctx.get("_identity") or identity_config()
+    for ours, reference in reimplementation_equivalents(ident):   # before every rule, as the reference's own text
+        s = s.replace(ours, reference)
     s = redact.redact_captured(s)   # R-34: command lines first, so replays compare redacted to redacted
     for name, value in _fingerprints(ctx):   # first: exact values, before any pattern can cut into one
         s = re.sub(r"(?<![A-Za-z0-9+/:=])" + re.escape(value) + r"(?![A-Za-z0-9+/:=])", "${" + name + "}", s)
@@ -309,7 +324,6 @@ def norm_str(s, ctx, key=None):
     # The extension id before the bound values (remote-oss/remote#72, F-4003-AC14-1): a bound publisher name can lie
     # inside the id ("remote-oss" in "remote-oss.remote-ssh-edit") and would split it. Bound values are matched with
     # the id already replaced in them too, so a value that contains the id still matches.
-    ident = ctx.get("_identity") or identity_config()
     eids = [e for e in ((ident.get(side) or {}).get("extension_id") for side in ("reference", "reimplementation")) if e]
     for eid in eids:
         s = s.replace(eid, "${EXT_ID}")

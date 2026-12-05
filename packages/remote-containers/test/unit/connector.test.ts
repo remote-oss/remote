@@ -979,17 +979,64 @@ describe('the container connector: the connect (card containers-08)', () => {
     deepStrictEqual(actions, ['stop', 'none', 'stop']);
   });
 
-  it('F-0417 AC-60, BR-8, BR-5: a connect that fails after its container is ready has told the helper which container the window holds, and then that the connection ends, since a failed window holds nothing', async () => {
+  it('F-0417 AC-60, BR-8, BR-9 (#3779): a connect that fails after its container started has told the helper that container first, then that it failed, and does not leave, since a failure is not an ending', async () => {
     const scene = sceneOf();
     scene.server = failedServer();
     await scene.connector.connect(inputOf(PAYLOAD));
     deepStrictEqual(
       scene.shutdownSent.map(request => request.type),
-      ['register', 'container', 'leave'],
+      ['register', 'container', 'failed'],
     );
   });
 
-  it('F-0417 BR-8: a retry or a reconnection is the same connection and registers nothing again, and after a failed connect the next one is a new connection', async () => {
+  it('F-0409 AC-13, F-0417 BR-9 (#3779): a connect that fails before it named a container, a paused one, tells the helper it failed and does not leave', async () => {
+    const scene = sceneOf();
+    scene.outcome = {kind: 'unusable', containerId: 'p1', status: 'paused'};
+    await scene.connector.connect(inputOf(PAYLOAD));
+    deepStrictEqual(scene.shutdownSent.slice(1), [
+      {type: 'failed', connectionId: 'connection-1'},
+    ]);
+  });
+
+  it('F-0417 BR-4, BR-8 (#3779): a Compose connect that fails after its project was told says it failed after the project, and does not leave', async () => {
+    const scene = sceneOf();
+    scene.outcome = () => {
+      scene.prepared[0]?.composeIdentified?.({
+        project: 'proj',
+        service: 'app',
+        scope: ['app', 'db'],
+      });
+      return Promise.resolve({kind: 'buildFailed', message: 'db failed'});
+    };
+    await scene.connector.connect(inputOf(PAYLOAD));
+    deepStrictEqual(
+      scene.shutdownSent.map(request => request.type),
+      ['register', 'compose', 'failed'],
+    );
+  });
+
+  it('F-0417 BR-9 (#3779): only a connect’s own failure says failed: the window’s leave, a hand-over and its release after it send their own requests', async () => {
+    const scene = sceneOf();
+    scene.outcome = {kind: 'discoveryFailed', detail: 'no engine'};
+    await scene.connector.connect(inputOf(PAYLOAD));
+    await scene.connector.leaveShutdown();
+    await scene.connector.handOverShutdown(PAYLOAD);
+    await scene.connector.releaseHandOverShutdown();
+    deepStrictEqual(
+      scene.shutdownSent.map(
+        request => `${request.type} ${request.connectionId}`,
+      ),
+      [
+        'register connection-1',
+        'failed connection-1',
+        'leave connection-1',
+        'register connection-2',
+        'leave connection-2',
+      ],
+    );
+  });
+
+  it('F-0417 BR-8, 6.8 (#3779): a retry or a reconnection is the same connection and registers nothing again, and after a failed connect the next one, a Retry, ends the failed connection before it registers its own', async () => {
     const scene = sceneOf();
     await scene.connector.connect(inputOf(PAYLOAD));
     await scene.connector.connect(inputOf(PAYLOAD, {attempt: 2}));
@@ -1012,6 +1059,7 @@ describe('the container connector: the connect (card containers-08)', () => {
         ],
         [
           'register connection-1',
+          'failed connection-1',
           'leave connection-1',
           'register connection-2',
           'container connection-2',
@@ -2670,6 +2718,64 @@ describe('the container connector: the canonical path (card containers-22)', () 
     );
   });
 
+  it('F-0106 6.11, F-0411 AC-4: a workspace folder written with a trailing slash maps the folder, written with or without it, and a file under it', async () => {
+    const scene = sceneOf();
+    scene.configuration = {
+      kind: 'configuration',
+      configuration: {name: 'Proj'},
+      workspaceFolder: '/srv/app/',
+      workspaceMount: undefined,
+      mergedConfiguration: undefined,
+    };
+    deepStrictEqual(
+      await pathsOf(scene, ['/srv/app', '/srv/app/', '/srv/app/a.ts']),
+      ['/work/proj', '/work/proj', '/work/proj/a.ts'],
+    );
+  });
+
+  it('F-0106 6.11: a workspace folder that is the root of the container maps the root and everything under it', async () => {
+    const scene = sceneOf();
+    scene.configuration = {
+      kind: 'configuration',
+      configuration: {name: 'Proj'},
+      workspaceFolder: '/',
+      workspaceMount: undefined,
+      mergedConfiguration: undefined,
+    };
+    deepStrictEqual(await pathsOf(scene, ['/', '/a/b']), [
+      '/work/proj',
+      '/work/proj/a/b',
+    ]);
+  });
+
+  it('F-0106 6.11 (athena on #3804): a configuration that cannot be read leaves the window’s root folder to stand for the workspace folder: it maps to the host path, what is under it relatively, and anything else to nothing', async () => {
+    const scene = sceneOf();
+    scene.configuration = {kind: 'configurationFailed', message: 'not found'};
+    scene.windowRoot = '/srv/app/';
+    deepStrictEqual(
+      await pathsOf(scene, ['/srv/app', '/srv/app/sub/a.ts', '/etc', '/srv']),
+      ['/work/proj', '/work/proj/sub/a.ts', undefined, undefined],
+    );
+  });
+
+  it('F-0106 6.11 (athena on #3804): with no readable configuration and no root folder in the window nothing is mapped, and no default folder is guessed', async () => {
+    const scene = sceneOf();
+    scene.configuration = {kind: 'configurationFailed', message: 'not found'};
+    deepStrictEqual(
+      await pathsOf(scene, ['/workspaces/proj', '/workspaces/proj/a']),
+      [undefined, undefined],
+    );
+  });
+
+  it('F-0106 6.11 (athena on #3804): a readable configuration still decides the root, whatever the window shows', async () => {
+    const scene = sceneOf();
+    scene.windowRoot = '/srv/app';
+    deepStrictEqual(await pathsOf(scene, ['/workspaces/proj', '/srv/app']), [
+      '/work/proj',
+      undefined,
+    ]);
+  });
+
   it("contracts §3.2: another family's authority and a payload that isn't a folder map nothing", async () => {
     const scene = sceneOf();
     await connected(scene);
@@ -3141,6 +3247,35 @@ describe('the container connector: the appPort rows (card containers-74)', () =>
     const scene = sceneOf();
     scene.configuration = configurationWith({appPort: [8080]});
     deepStrictEqual(await remoteEngineTunnels(scene), []);
+  });
+
+  /** The tunnels a connect hands core for the engine pinned as `pinned`, for an `appPort` of one port. */
+  async function tunnelsOver(pinned: Partial<typeof FOLDER>): Promise<unknown> {
+    const scene = sceneOf();
+    scene.configuration = configurationWith({appPort: [8080]});
+    const connection = await scene.connector.connect(
+      inputOf(devContainerPayloadOf({...FOLDER, ...pinned})),
+    );
+    return 'environmentTunnels' in connection
+      ? connection.environmentTunnels
+      : connection;
+  }
+
+  it('F-1101 AC-41: a Docker context, the current one or a named one, with no DOCKER_HOST gives the static rows', async () => {
+    const rows = [
+      {
+        remoteAddress: {host: '0.0.0.0', port: 8080},
+        localAddress: '127.0.0.1:8080',
+      },
+    ];
+    deepStrictEqual(await tunnelsOver({context: 'desktop-linux'}), rows);
+  });
+
+  it("F-1101 AC-41: a DOCKER_HOST naming the engine's own socket gives none", async () => {
+    deepStrictEqual(
+      await tunnelsOver({host: 'unix:///var/run/docker.sock'}),
+      [],
+    );
   });
 
   it('F-1101 BR-14: a configuration that cannot be read hands core none', async () => {

@@ -1,7 +1,9 @@
 /**
  * @fileoverview A fake host for the bootstrap script tests: a folder of stand-in tools on the script's PATH, a home
  * folder, and a server archive, so a script runs for real under `sh` without touching the network or the machine.
- * Every folder a host makes is removed after each test.
+ * Every folder a host makes is removed after each test, by the root hook of `root-hooks.ts` (named by `.mocharc.json` and
+ * by this package's coverage.json, since a hook this module registered itself would run only for the first file a
+ * parallel worker loads).
  */
 
 import {spawnSync} from 'node:child_process';
@@ -181,8 +183,6 @@ export function removeFakeHosts(): void {
   }
   madeSinceCleanup.length = 0;
 }
-
-afterEach(removeFakeHosts);
 
 /** Builds the server archive: one top folder holding the launcher under `bin/`. */
 function buildArchive(folder: string): string {

@@ -20,6 +20,7 @@ import {
   type ContainerConnector,
   type ContainerConnectorDependencies,
   type VolumeConnectDependencies,
+  type WslConnectDependencies,
   containerConnectorOf,
   noEngineProgramOf,
 } from '../../src/connect/connector.ts';
@@ -132,6 +133,8 @@ interface EngineCall {
 
 /** What a test steers and reads: the fakes, their answers and what they recorded. */
 export interface Scene {
+  /** The path of the window's own root folder, or none. */
+  windowRoot: string | undefined;
   /** Whether the folder the payload names exists on the machine. */
   folderExists: boolean;
   /** Whether the configuration file exists on this machine. */
@@ -390,7 +393,14 @@ function volumeDependenciesOf(
 /** The connector over fakes, and the knobs that steer them. */
 export function sceneOf(
   overrides: Partial<Pick<Scene, 'dockerPath'>> = {},
-  options: {volumes?: boolean; attached?: boolean; pods?: EngineHost} = {},
+  options: {
+    volumes?: boolean;
+    attached?: boolean;
+    pods?: EngineHost;
+    /** The WSL engine hosts, made over the scene's own CLI bridge. */
+    wslHosts?: (bridge: CliBridge) => WslConnectDependencies;
+    clientPlatform?: string;
+  } = {},
 ): Scene {
   const sink = new MemorySink();
   const scene: Scene = {
@@ -438,6 +448,7 @@ export function sceneOf(
     outcome: READY,
     steps: [],
     cliEvents: [],
+    windowRoot: undefined,
     configuration: {
       kind: 'configuration',
       configuration: {name: 'Proj'},
@@ -689,7 +700,11 @@ export function sceneOf(
   let connections = 0;
   const dependencies: ContainerConnectorDependencies = {
     noEngineProgram: noEngineProgramOf(FIXTURE_STORAGE),
-    clientPlatform: 'linux',
+    clientPlatform: options.clientPlatform ?? 'linux',
+    ...(options.wslHosts === undefined
+      ? {}
+      : {wslHosts: options.wslHosts(bridge)}),
+    windowRoot: () => scene.windowRoot,
     pathExists: place =>
       Promise.resolve(
         place.endsWith('.json')

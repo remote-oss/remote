@@ -1,4 +1,4 @@
-import {deepStrictEqual, throws} from 'node:assert';
+import {deepStrictEqual, strictEqual, throws} from 'node:assert';
 import {runCommand, spawnedCommandOf} from './command-runner.ts';
 
 /** The editor's command-line wrapper on a Windows runner, and the arguments of one install. */
@@ -69,5 +69,13 @@ describe('the command runner', () => {
       stdout: '',
       stderr: 'spawnSync /nonexistent/program ENOENT',
     });
+  });
+
+  it('#4062: a started command reads no stdin: its file descriptor 0 is the null device', () => {
+    const result = runCommand(process.execPath, [
+      '-e',
+      'process.stdout.write(String(require("node:fs").fstatSync(0).isCharacterDevice()))',
+    ]);
+    strictEqual(result.stdout, 'true');
   });
 });
