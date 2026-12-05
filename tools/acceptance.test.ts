@@ -2375,7 +2375,7 @@ describe('acceptance', () => {
         `${origins.program} ${origins.programArguments[0] ?? ''}`,
         {
           status: 0,
-          stdout: '4242 4100 started: chrome --new-window\n',
+          stdout: '4242 4100 started: chrome\n',
           stderr: '',
         },
       );
@@ -2393,7 +2393,7 @@ describe('acceptance', () => {
           1,
           [
             'acceptance: a real browser started during the run, so a link reached it past the recording one: 4242 chrome',
-            'acceptance: where they came from (process, parent, start, command line):\n4242 4100 started: chrome --new-window',
+            'acceptance: where they came from (process, parent, start, program):\n4242 4100 started: chrome',
           ],
         ],
       );

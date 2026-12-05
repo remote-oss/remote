@@ -195,7 +195,7 @@ describe('the recording browser every launch has on its PATH (card #3545)', () =
           '-Filter "ProcessId=1964 or ProcessId=6400"',
         ),
         windows.programArguments[2]?.includes('$_.ParentProcessId'),
-        windows.programArguments[2]?.includes('$_.CommandLine'),
+        windows.programArguments[2]?.includes('$_.ExecutablePath'),
         posix,
         browserOriginsCommand('darwin', ['7 "; rm -rf x']).programArguments,
       ],
@@ -208,12 +208,12 @@ describe('the recording browser every launch has on its PATH (card #3545)', () =
           program: 'ps',
           programArguments: [
             '-o',
-            'pid=,ppid=,lstart=,args=',
+            'pid=,ppid=,lstart=,comm=',
             '-p',
             '1964,6400',
           ],
         },
-        ['-o', 'pid=,ppid=,lstart=,args=', '-p', '7'],
+        ['-o', 'pid=,ppid=,lstart=,comm=', '-p', '7'],
       ],
     );
   });

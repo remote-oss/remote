@@ -2199,7 +2199,7 @@ export async function runAcceptance(
       );
       const origins = browserOriginsCommand(process.platform, browsers);
       console.error(
-        `acceptance: where they came from (process, parent, start, command line):\n${dependencies.command(origins.program, origins.programArguments).stdout.trim()}`,
+        `acceptance: where they came from (process, parent, start, program):\n${dependencies.command(origins.program, origins.programArguments).stdout.trim()}`,
       );
     }
     exitCode =

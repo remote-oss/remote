@@ -172,7 +172,7 @@ export function browsersStartedIn(
 
 /**
  * The command that says where the browsers `started` (lines of `browsersStartedIn`: `<pid> <name>`) came from: each
- * one's parent, its start time and its command line, so that a sighting names the program that started it.
+ * one's parent, its start time and the program's own name and folder, never its arguments (a link's path and query would show in a public log), so that a sighting names the program that started it.
  */
 export function browserOriginsCommand(
   platform: NodeJS.Platform,
@@ -188,7 +188,7 @@ export function browserOriginsCommand(
           [
             `Get-CimInstance Win32_Process -Filter "${numbers.map(number => `ProcessId=${number}`).join(' or ')}" | ForEach-Object {`,
             '$parent = Get-Process -Id $_.ParentProcessId -ErrorAction SilentlyContinue;',
-            '"{0} parent {1} {2} started {3:o}: {4}" -f $_.ProcessId, $_.ParentProcessId, $parent.ProcessName, $_.CreationDate, $_.CommandLine }',
+            '"{0} parent {1} {2} started {3:o}: {4}" -f $_.ProcessId, $_.ParentProcessId, $parent.ProcessName, $_.CreationDate, $_.ExecutablePath }',
           ].join(' '),
         ],
       }
@@ -196,7 +196,7 @@ export function browserOriginsCommand(
         program: 'ps',
         programArguments: [
           '-o',
-          'pid=,ppid=,lstart=,args=',
+          'pid=,ppid=,lstart=,comm=',
           '-p',
           numbers.join(','),
         ],
