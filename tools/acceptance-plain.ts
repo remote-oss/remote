@@ -665,6 +665,8 @@ export function startDetached(
     ? WINDOWS_TREE
     : undefined,
 ): Started {
+  // proof branch only (#4159 mutation): the win32 branch ignored
+  windows = undefined;
   // The editor's state folder exists before it starts.
   const logsFolder = program.environment.HARNESS_EDITOR_LOGS;
   if (logsFolder !== undefined) {
