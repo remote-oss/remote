@@ -169,3 +169,36 @@ export function browsersStartedIn(
       : [];
   });
 }
+
+/**
+ * The command that says where the browsers `started` (lines of `browsersStartedIn`: `<pid> <name>`) came from: each
+ * one's parent, its start time and its command line, so that a sighting names the program that started it.
+ */
+export function browserOriginsCommand(
+  platform: NodeJS.Platform,
+  started: readonly string[],
+): {program: string; programArguments: string[]} {
+  const numbers = started.map(line => String(Number.parseInt(line, 10)));
+  return platform === 'win32'
+    ? {
+        program: 'powershell.exe',
+        programArguments: [
+          '-NoProfile',
+          '-Command',
+          [
+            `Get-CimInstance Win32_Process -Filter "${numbers.map(number => `ProcessId=${number}`).join(' or ')}" | ForEach-Object {`,
+            '$parent = Get-Process -Id $_.ParentProcessId -ErrorAction SilentlyContinue;',
+            '"{0} parent {1} {2} started {3:o}: {4}" -f $_.ProcessId, $_.ParentProcessId, $parent.ProcessName, $_.CreationDate, $_.CommandLine }',
+          ].join(' '),
+        ],
+      }
+    : {
+        program: 'ps',
+        programArguments: [
+          '-o',
+          'pid=,ppid=,lstart=,args=',
+          '-p',
+          numbers.join(','),
+        ],
+      };
+}

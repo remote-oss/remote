@@ -104,7 +104,10 @@ import type {RunCluster} from './acceptance-kubernetes.ts';
 import {runDistros, type RunWslDistros} from './acceptance-wsl.ts';
 import {STOP_PROGRAM} from './acceptance-helper-stop.ts';
 import {acceptanceRunId, devContainerImageOf} from './acceptance-run.ts';
-import {processListingCommand} from './browser-stand-in.ts';
+import {
+  browserOriginsCommand,
+  processListingCommand,
+} from './browser-stand-in.ts';
 import type {CommandRunner} from './command-runner.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
 import {TemporaryWorkspace} from './temporary-workspace.ts';
@@ -2367,15 +2370,30 @@ describe('acceptance', () => {
           stderr: '',
         },
       );
+      const origins = browserOriginsCommand(process.platform, ['4242 chrome']);
+      harness.answers.set(
+        `${origins.program} ${origins.programArguments[0] ?? ''}`,
+        {
+          status: 0,
+          stdout: '4242 4100 started: chrome --new-window\n',
+          stderr: '',
+        },
+      );
       const {result, lines} = await withErrorLines(() =>
         runAcceptance(workspace.root, harness),
       );
       deepStrictEqual(
-        [result, lines.filter(line => line.includes('real browser'))],
+        [
+          result,
+          lines.filter(
+            line => line.includes('real browser') || line.includes('came from'),
+          ),
+        ],
         [
           1,
           [
             'acceptance: a real browser started during the run, so a link reached it past the recording one: 4242 chrome',
+            'acceptance: where they came from (process, parent, start, command line):\n4242 4100 started: chrome --new-window',
           ],
         ],
       );

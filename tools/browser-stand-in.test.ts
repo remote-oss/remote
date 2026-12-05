@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   browserFolderOf,
+  browserOriginsCommand,
   browsersStartedIn,
   processListingCommand,
   withBrowserStandIn,
@@ -180,6 +181,40 @@ describe('the recording browser every launch has on its PATH (card #3545)', () =
         browsersStartedIn(`${String(process.pid)} 0-00:00:03 chrome`, 60),
       ],
       [1, true, [`${String(process.pid)} chrome`]],
+    );
+  });
+
+  it('#3545: the command that says where browsers came from names each process, and only by its number', () => {
+    const started = ['1964 firefox', '6400 firefox'];
+    const windows = browserOriginsCommand('win32', started);
+    const posix = browserOriginsCommand('linux', started);
+    deepStrictEqual(
+      [
+        windows.program,
+        windows.programArguments[2]?.includes(
+          '-Filter "ProcessId=1964 or ProcessId=6400"',
+        ),
+        windows.programArguments[2]?.includes('$_.ParentProcessId'),
+        windows.programArguments[2]?.includes('$_.CommandLine'),
+        posix,
+        browserOriginsCommand('darwin', ['7 "; rm -rf x']).programArguments,
+      ],
+      [
+        'powershell.exe',
+        true,
+        true,
+        true,
+        {
+          program: 'ps',
+          programArguments: [
+            '-o',
+            'pid=,ppid=,lstart=,args=',
+            '-p',
+            '1964,6400',
+          ],
+        },
+        ['-o', 'pid=,ppid=,lstart=,args=', '-p', '7'],
+      ],
     );
   });
 });
