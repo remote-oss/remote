@@ -510,6 +510,18 @@ export interface SshEngine {
 /** Builds the SSH Docker host's image once per process; a later build of an unchanged folder is Docker's cache. */
 let imageBuilt: Promise<string> | undefined;
 
+/** Runs `step` and prints a line before and after it, so that a hook that hangs shows in the log which step it was in. */
+export async function logged<Result>(
+  name: string,
+  step: () => Promise<Result> | Result,
+): Promise<Result> {
+  const started = Date.now();
+  console.log(`acceptance: ${name}...`);
+  const result = await step();
+  console.log(`acceptance: ${name} took ${String(Date.now() - started)} ms`);
+  return result;
+}
+
 /**
  * Starts an SSH Docker host of the run: the second engine's daemon with OpenSSH's server, in a privileged container of
  * the run, sshd published on 127.0.0.1. Its accounts are `ACCOUNT_KEYS`'s, `engine-pw` and `engine-pw2` with the
@@ -525,8 +537,8 @@ export async function sshEngine(
     hostPort?: number;
   } = {},
 ): Promise<SshEngine> {
-  await writeSshClient();
-  await engineImageHeld();
+  await logged('the SSH client of the run', writeSshClient);
+  await logged('the engine image', engineImageHeld);
   imageBuilt ??= ownEngineDocker(
     'build',
     '--quiet',
@@ -536,7 +548,7 @@ export async function sshEngine(
     SSH_ENGINE_IMAGE,
     path.join(import.meta.dirname, '..', 'ssh-engine'),
   );
-  await imageBuilt;
+  await logged('the SSH engine image build', () => imageBuilt);
   started += 1;
   const name = runScopedName(`c205-ssh${String(started)}`);
   const marker = runScopedName(`c205ssh${String(started)}only`);
@@ -545,30 +557,32 @@ export async function sshEngine(
   function keyOf(file: string): string {
     return readFileSync(path.join(runFolder, `${file}.pub`), 'utf8').trim();
   }
-  await ownEngineDocker(
-    'run',
-    '-d',
-    '--rm',
-    '--privileged',
-    '--name',
-    name,
-    ...runLabelArguments(),
-    '-e',
-    'DOCKER_TLS_CERTDIR=',
-    '-e',
-    `ENGINE_KEY=${keyOf('id_ed25519')}`,
-    '-e',
-    `ENGINE_ENC_KEY=${keyOf('id_passphrase')}`,
-    '-e',
-    `ENGINE_PASSWORD=${options.password ?? 'engine-password'}`,
-    '-e',
-    `ENGINE_PASSWORD_2=${options.password2 ?? 'engine-password-2'}`,
-    ...(options.shared === undefined
-      ? []
-      : ['-v', `${options.shared}:${options.shared}`]),
-    '-p',
-    `127.0.0.1:${options.hostPort === undefined ? '' : String(options.hostPort)}:22`,
-    SSH_ENGINE_IMAGE,
+  await logged('the SSH engine container start', () =>
+    ownEngineDocker(
+      'run',
+      '-d',
+      '--rm',
+      '--privileged',
+      '--name',
+      name,
+      ...runLabelArguments(),
+      '-e',
+      'DOCKER_TLS_CERTDIR=',
+      '-e',
+      `ENGINE_KEY=${keyOf('id_ed25519')}`,
+      '-e',
+      `ENGINE_ENC_KEY=${keyOf('id_passphrase')}`,
+      '-e',
+      `ENGINE_PASSWORD=${options.password ?? 'engine-password'}`,
+      '-e',
+      `ENGINE_PASSWORD_2=${options.password2 ?? 'engine-password-2'}`,
+      ...(options.shared === undefined
+        ? []
+        : ['-v', `${options.shared}:${options.shared}`]),
+      '-p',
+      `127.0.0.1:${options.hostPort === undefined ? '' : String(options.hostPort)}:22`,
+      SSH_ENGINE_IMAGE,
+    ),
   );
   async function stop(): Promise<void> {
     await ownEngineDocker('rm', '-f', name).catch(() => undefined);
@@ -583,19 +597,21 @@ export async function sshEngine(
       return `ssh://${account}@127.0.0.1:${port}`;
     }
     let knownHostsLine = '';
-    await waitFor(
-      `sshd in ${name}`,
-      async () => {
-        const key = await ownEngineDocker(
-          'exec',
-          name,
-          'cat',
-          '/etc/ssh/ssh_host_ed25519_key.pub',
-        ).catch(() => '');
-        knownHostsLine = `[127.0.0.1]:${port} ${key.split(' ').slice(0, 2).join(' ')}`;
-        return key !== '';
-      },
-      60_000,
+    await logged(`sshd in ${name}`, () =>
+      waitFor(
+        `sshd in ${name}`,
+        async () => {
+          const key = await ownEngineDocker(
+            'exec',
+            name,
+            'cat',
+            '/etc/ssh/ssh_host_ed25519_key.pub',
+          ).catch(() => '');
+          knownHostsLine = `[127.0.0.1]:${port} ${key.split(' ').slice(0, 2).join(' ')}`;
+          return key !== '';
+        },
+        60_000,
+      ),
     );
     /** Makes the host's key known to the run's client, or unknown again. */
     function trustHostKey(known: boolean): void {
@@ -615,19 +631,21 @@ export async function sshEngine(
     }
     trustHostKey(true);
     const client = {...sshClientEnvironment(), DOCKER_HOST: address('engine')};
-    await waitFor(
-      `the daemon in ${name} over SSH`,
-      async () => {
-        try {
-          await dockerWith(client, 'info');
-          return true;
-        } catch {
-          return false;
-        }
-      },
-      120_000,
+    await logged(`the daemon in ${name} over SSH`, () =>
+      waitFor(
+        `the daemon in ${name} over SSH`,
+        async () => {
+          try {
+            await dockerWith(client, 'info');
+            return true;
+          } catch {
+            return false;
+          }
+        },
+        120_000,
+      ),
     );
-    await holdMarker(client, marker);
+    await logged('the marker container', () => holdMarker(client, marker));
     return {
       address,
       marker,

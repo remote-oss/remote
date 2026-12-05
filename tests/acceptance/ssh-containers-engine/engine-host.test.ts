@@ -11,6 +11,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {
   editorEngine,
+  logged,
   putRunPathBack,
   type SshEngineHost,
   sshEngineHost,
@@ -25,14 +26,17 @@ import {
 
 const FOLDER = 'c4327-engine-host';
 
+/** How long a window on the engine host may take to read its folder: the server's download and install come first. */
+const WINDOW_READS_FOLDER_MILLISECONDS = 240_000;
+
 describe('a Remote - SSH window on an SSH host that is also an engine (card #4327)', function () {
   this.timeout(600_000);
   let host: SshEngineHost | undefined;
 
   before(async () => {
-    putRunPathBack();
-    await writeSshOnlyFolder();
-    host = await sshEngineHost();
+    await logged('engine-host: the run PATH back', putRunPathBack);
+    await logged('engine-host: the ssh-only folder', writeSshOnlyFolder);
+    host = await logged('engine-host: the engine host', sshEngineHost);
   });
 
   after(async () => {
@@ -54,7 +58,7 @@ describe('a Remote - SSH window on an SSH host that is also an engine (card #432
             () => true,
             () => false,
           ),
-        60_000,
+        WINDOW_READS_FOLDER_MILLISECONDS,
       );
       const editor = await editorEngine(FOLDER);
       deepStrictEqual(
