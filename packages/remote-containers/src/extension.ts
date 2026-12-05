@@ -2397,6 +2397,9 @@ export async function activate(
                 ...modalArguments('', message),
                 ...buttons,
               ),
+            informModal: text => reopenPorts.informModal(text),
+            readWorkspaceFile: file => reopenPorts.readWorkspaceFile(file),
+            confirmModal: text => reopenPorts.confirmModal(text),
             openFolder: () =>
               vscode.commands.executeCommand(
                 'workbench.action.files.openFolder',
