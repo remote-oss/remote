@@ -630,3 +630,12 @@ export function failedWith(
     diagnostics: context.diagnostics,
   };
 }
+
+/** The failure of a first `serve` whose download of the server made no progress for `seconds`. */
+export function ofCliDownloadStalled(seconds: number): FailureDetail {
+  return logged(
+    'serverDownload',
+    `the CLI's download of the server made no progress for ${String(seconds)} s`,
+    DOWNLOAD_FAILED,
+  );
+}
