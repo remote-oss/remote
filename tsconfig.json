@@ -329,6 +329,9 @@
       "path": "tests/acceptance/containers-env-socket"
     },
     {
+      "path": "tests/acceptance/containers-git"
+    },
+    {
       "path": "tests/acceptance/containers-ssh-engine"
     },
     {
