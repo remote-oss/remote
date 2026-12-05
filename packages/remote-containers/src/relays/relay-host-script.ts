@@ -1,7 +1,8 @@
 /**
  * @fileoverview The relay host: a Node program of ours that runs in the container, for one connection, with the
  * installed server's own `node`. It listens on the Unix sockets its arguments name (`<kind>=<path>`), each mode 0600,
- * and carries every connection to them as a numbered stream of frames on its standard streams. Once every socket
+ * and carries every connection to them as a numbered stream of frames on its standard streams. A path that already
+ * exists, of any kind, is never taken over: the listen fails and the program ends with an error. Once every socket
  * listens it sends a `ready` frame. It ends when its standard input does.
  */
 
@@ -37,7 +38,6 @@ function send(bytes) {
   }
 }
 function serve(kind, socketPath, onListening) {
-  try { fs.unlinkSync(socketPath); } catch (error) {}
   const server = net.createServer(socket => {
     const stream = next++;
     sockets.set(stream, socket);
