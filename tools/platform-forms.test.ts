@@ -16,6 +16,7 @@ import {
   checksMillisecondsOf,
   recentPlaceholder,
   shownLabel,
+  extensionlessScriptSpawns,
   userIdSyncs,
 } from '../tests/acceptance/windows/platform-forms.ts';
 
@@ -285,6 +286,15 @@ describe('userIdSyncs (#2828)', () => {
     deepStrictEqual(
       ['linux', 'darwin', 'win32'].map(platform => userIdSyncs(platform)),
       [true, false, false],
+    );
+  });
+
+  it('#4090: node spawns an extensionless shell script on Linux and macOS and not on Windows', () => {
+    deepStrictEqual(
+      ['linux', 'darwin', 'win32'].map(platform =>
+        extensionlessScriptSpawns(platform),
+      ),
+      [true, true, false],
     );
   });
 
