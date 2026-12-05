@@ -6,6 +6,7 @@ import type {EngineProcess} from '../../src/engine/engine-host.ts';
 import {
   type CloneOutcome,
   cloneIntoVolume,
+  folderMakeArguments,
   shallowCheckArguments,
 } from '../../src/volumes/clone-steps.ts';
 import {
@@ -33,7 +34,7 @@ function shortOf(argv: readonly string[]): string {
   if (script.includes('find')) {
     return 'empty';
   }
-  if (argv.includes('mkdir')) {
+  if (script.includes('mkdir')) {
     return 'mkdir';
   }
   if (argv.includes('test')) {
@@ -52,7 +53,7 @@ function shortOf(argv: readonly string[]): string {
 
 /** The two words after `git` in a call: its first `-c` option. */
 function pinnedOf(argv: string[]): string[] {
-  return argv.slice(5, 7);
+  return argv.slice(9, 11);
 }
 
 /** What a scene did: the steps run, the log, and the outcome. */
@@ -115,6 +116,10 @@ describe('the clone in the bootstrap container (card containers-151)', () => {
           '--env',
           'GIT_TERMINAL_PROMPT=0',
           'c1',
+          '/bin/sh',
+          '-c',
+          'umask 022 && exec "$@"',
+          'sh',
           'git',
           'clone',
           '--depth=1',
@@ -129,6 +134,10 @@ describe('the clone in the bootstrap container (card containers-151)', () => {
           '--env',
           'GIT_TERMINAL_PROMPT=0',
           'c1',
+          '/bin/sh',
+          '-c',
+          'umask 022 && exec "$@"',
+          'sh',
           'git',
           '-c',
           'safe.directory=/w/r',
@@ -144,6 +153,19 @@ describe('the clone in the bootstrap container (card containers-151)', () => {
     );
   });
 
+  it('F-0701 BR-19: the folder is made and git runs under umask 022, so no engine’s own umask leaves the clone writable by all', () => {
+    deepStrictEqual(
+      [
+        folderMakeArguments('c1', '/w/r').slice(2),
+        deepenArguments('c1', 'typed', '/w/r').slice(4, 8),
+      ],
+      [
+        ['/bin/sh', '-c', 'umask 022 && mkdir -p -- "$0"', '/w/r'],
+        ['/bin/sh', '-c', 'umask 022 && exec "$@"', 'sh'],
+      ],
+    );
+  });
+
   it('F-0701 6.9: a commit is cloned without a branch, then fetched and checked out detached', () => {
     deepStrictEqual(
       [
@@ -153,8 +175,8 @@ describe('the clone in the bootstrap container (card containers-151)', () => {
           'typed',
           '/w/r',
         ).includes(`--branch=${COMMIT_SHA}`),
-        commitFetchArguments('c1', COMMIT_SHA, 'typed', '/w/r').slice(5),
-        commitCheckoutArguments('c1', COMMIT_SHA, '/w/r').slice(5),
+        commitFetchArguments('c1', COMMIT_SHA, 'typed', '/w/r').slice(9),
+        commitCheckoutArguments('c1', COMMIT_SHA, '/w/r').slice(9),
       ],
       [
         false,
@@ -171,7 +193,7 @@ describe('the clone in the bootstrap container (card containers-151)', () => {
           cloneArguments('c1', {urlToClone: REPOSITORY_URL}, 'link', '/w/r'),
         ),
         pinnedOf(commitFetchArguments('c1', COMMIT_SHA, 'link', '/w/r')),
-        deepenArguments('c1', 'link', '/w/r').slice(7, 9),
+        deepenArguments('c1', 'link', '/w/r').slice(11, 13),
       ],
       Array.from({length: 3}, () => ['-c', 'protocol.allow=never']),
     );

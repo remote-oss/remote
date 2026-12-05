@@ -136,3 +136,8 @@ export function bootstrapContainers(): Promise<string[]> {
     'ancestor=vsc-volume-bootstrap:latest',
   );
 }
+
+/** The name of the one volume the clone of `repository` made. */
+export async function volumeOf(repository: string): Promise<string> {
+  return String((await clonedVolumes(repository))[0]?.split(' ')[0]);
+}
