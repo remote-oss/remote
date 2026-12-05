@@ -3264,6 +3264,7 @@ export async function activate(
     );
     // A connection made before these listeners were registered gave no change to hear.
     recordAttachedFoldersLogged();
+    writeBackFolderLogged();
     if (configWatch !== undefined) {
       const stopListening = connector.onHeldChanged(() => {
         const held = connector.heldConnection();
