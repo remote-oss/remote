@@ -53,6 +53,11 @@ describe('the warning about the Windows-bundled ssh client (card #4300)', () => 
     deepStrictEqual(shown, [[MESSAGE, [BUTTON]]]);
   });
 
+  it('F-2101.AC-22: the log says the warning is shown, so a missing toast can be told from a missing call', async () => {
+    const {logged} = await warned(Promise.resolve(undefined));
+    deepStrictEqual(logged, ['the Windows ssh client warning is shown']);
+  });
+
   it('F-2101.AC-24: the button writes true to remote.SSH.suppressWindowsSshWarning in the user settings', async () => {
     const {written} = await warned(Promise.resolve(BUTTON));
     deepStrictEqual(written, [['remote.SSH.suppressWindowsSshWarning', true]]);
@@ -66,6 +71,7 @@ describe('the warning about the Windows-bundled ssh client (card #4300)', () => 
   it('F-2101.AC-22: a notice that fails is logged and never thrown', async () => {
     const {logged} = await warned(Promise.reject(new Error('no window')));
     deepStrictEqual(logged, [
+      'the Windows ssh client warning is shown',
       'the Windows ssh client warning did not work: no window',
     ]);
   });
@@ -75,6 +81,7 @@ describe('the warning about the Windows-bundled ssh client (card #4300)', () => 
       Promise.reject(new Error('read-only')),
     );
     deepStrictEqual(logged, [
+      'the Windows ssh client warning is shown',
       'the Windows ssh client warning did not work: read-only',
     ]);
   });

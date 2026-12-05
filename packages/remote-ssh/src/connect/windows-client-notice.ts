@@ -31,6 +31,7 @@ export function warnWindowsBundledClient(
   const button = ownText({id: 'S039', values: []}, translate);
   void (async () => {
     try {
+      logger.info('the Windows ssh client warning is shown');
       const taken = await notice.showWarning(message, [button]);
       if (taken === button) {
         await writeUserSetting(settings.suppressWindowsSshWarning.id, true);
