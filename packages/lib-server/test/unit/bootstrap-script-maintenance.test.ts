@@ -28,6 +28,7 @@ import {
   serverFactsOf,
   statusOf,
 } from './bootstrap-script.fixture.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 
 /** Whether the process is still running after up to 5 s: a signal returns before the process has exited. */
 async function stillRunning(processId: number): Promise<boolean> {
@@ -43,6 +44,36 @@ async function stillRunning(processId: number): Promise<boolean> {
 }
 
 describe('the POSIX bootstrap script', () => {
+  describe('delivery and the other interpreter', () => {
+    it('F-2701: the PowerShell script is a failure that says it is not available yet', () => {
+      const text = scriptFor(
+        {installMode: 'stepwise', step: 'prepare'},
+        'powershell',
+        parametersFor(),
+      );
+      deepStrictEqual(text.includes('status=ServerFailedToStart'), true);
+    });
+
+    it('F-2701: the PowerShell stand-in is far below the command-line limit', () => {
+      const text = scriptFor(
+        {installMode: 'stepwise', step: 'prepare'},
+        'powershell',
+        parametersFor(),
+      );
+      deepStrictEqual(text.length < 8192, true);
+    });
+
+    it('R-86: nothing in the POSIX script names a bash feature', () => {
+      const text = scriptFor(single('install'), 'posixShell', parametersFor());
+      deepStrictEqual(
+        /\[\[(?!:[a-z]+:\])|\bshopt\b|\bdeclare\b|\blocal\b/.test(text),
+        false,
+      );
+    });
+  });
+});
+
+describeHostScriptRuns('the POSIX bootstrap script', () => {
   let host: FakeHost;
   installHostHooks(made => {
     host = made;
@@ -488,32 +519,6 @@ describe('the POSIX bootstrap script', () => {
           shell: '/bin/dash',
         }),
         'Ok',
-      );
-    });
-
-    it('F-2701: the PowerShell script is a failure that says it is not available yet', () => {
-      const text = scriptFor(
-        {installMode: 'stepwise', step: 'prepare'},
-        'powershell',
-        parametersFor(),
-      );
-      deepStrictEqual(text.includes('status=ServerFailedToStart'), true);
-    });
-
-    it('F-2701: the PowerShell stand-in is far below the command-line limit', () => {
-      const text = scriptFor(
-        {installMode: 'stepwise', step: 'prepare'},
-        'powershell',
-        parametersFor(),
-      );
-      deepStrictEqual(text.length < 8192, true);
-    });
-
-    it('R-86: nothing in the POSIX script names a bash feature', () => {
-      const text = scriptFor(single('install'), 'posixShell', parametersFor());
-      deepStrictEqual(
-        /\[\[(?!:[a-z]+:\])|\bshopt\b|\bdeclare\b|\blocal\b/.test(text),
-        false,
       );
     });
   });
