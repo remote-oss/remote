@@ -6,6 +6,7 @@
 import {applyEdits, modify} from 'jsonc-parser';
 import {type HostChannel, posixQuote} from 'lib-host';
 import {writeHostFile} from '../exec/host-file.ts';
+import {runScriptLines} from '../exec/script-lines.ts';
 
 /** The settings this extension writes into the container's machine settings, by key. */
 export type MachineSettings = Readonly<Record<string, unknown>>;
@@ -47,28 +48,24 @@ export async function readSettingsFile(
   file: string,
   cancellation: AbortSignal,
 ): Promise<{kind: 'read'; text: string} | {kind: 'failed'; detail: string}> {
-  const lines: string[] = [];
-  const outcome = await channel.runScript(
-    {
-      script: `if [ -f ${posixQuote(file)} ]; then base64 < ${posixQuote(file)}; fi`,
-      interpreter: 'posixShell',
-      environment: {},
-      input: {kind: 'text', text: ''},
-      cancellation,
-    },
-    line => lines.push(line),
-  );
-  if (outcome.kind === 'failed') {
-    return {kind: 'failed', detail: outcome.failure.detail};
+  const ended = await runScriptLines(channel, {
+    script: `if [ -f ${posixQuote(file)} ]; then base64 < ${posixQuote(file)}; fi`,
+    interpreter: 'posixShell',
+    environment: {},
+    input: {kind: 'text', text: ''},
+    cancellation,
+  });
+  if (ended.kind === 'failed') {
+    return ended;
   }
-  return outcome.status === 0
+  return ended.status === 0
     ? {
         kind: 'read',
-        text: Buffer.from(lines.join(''), 'base64').toString('utf8'),
+        text: Buffer.from(ended.lines.join(''), 'base64').toString('utf8'),
       }
     : {
         kind: 'failed',
-        detail: `settings file not read (exit ${String(outcome.status)})`,
+        detail: `settings file not read (exit ${String(ended.status)})`,
       };
 }
 

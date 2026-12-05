@@ -41,8 +41,8 @@ describe('the relay host in the container (card containers-179)', function () {
       const reader = new FrameReader();
       host = spawn(process.execPath, [
         path.join(folder, 'relay-host.js'),
-        `ssh-agent=${path.join(folder, 'agent.sock')}`,
-        `gpg=${path.join(folder, 'gpg.sock')}`,
+        'ssh-agent',
+        'gpg',
       ]);
       host.stdout?.on('data', (chunk: Buffer) => {
         frames.push(...reader.push(new Uint8Array(chunk)).frames);
@@ -52,14 +52,32 @@ describe('the relay host in the container (card containers-179)', function () {
     afterEach(() => {
       host.kill();
       rmSync(folder, {recursive: true, force: true});
+      for (const frame of frames) {
+        if (frame.type === 'ready') {
+          rmSync(new TextDecoder().decode(frame.payload), {
+            recursive: true,
+            force: true,
+          });
+        }
+      }
     });
 
-    it('once both its sockets listen, mode 0600, it says ready; a connection to one is a stream of frames both ways, and its end closes the stream', async () => {
-      const socketPath = path.join(folder, 'agent.sock');
+    /** The folder the relay host named in its ready frame. */
+    function socketFolder(): string {
+      const ready = frames.find(frame => frame.type === 'ready');
+      return new TextDecoder().decode(ready?.payload);
+    }
+
+    it('once both its sockets listen, mode 0600 in a folder of its own, mode 0700 and the user’s, it says ready and names the folder; a connection to one is a stream of frames both ways, and its end closes the stream', async () => {
       await until(() => frames.length >= 1);
-      const modes = ['agent.sock', 'gpg.sock'].map(name =>
-        (statSync(path.join(folder, name)).mode & 0o777).toString(8),
-      );
+      const directory = socketFolder();
+      const socketPath = path.join(directory, 'ssh-agent.sock');
+      const modes = [
+        directory,
+        socketPath,
+        path.join(directory, 'gpg.sock'),
+      ].map(name => (statSync(name).mode & 0o777).toString(8));
+      const owner = statSync(directory).uid === process.getuid?.();
       const client: Socket = connect(socketPath);
       const received: string[] = [];
       client.on('data', (chunk: Buffer) => received.push(chunk.toString()));
@@ -74,14 +92,20 @@ describe('the relay host in the container (card containers-179)', function () {
       deepStrictEqual(
         {
           modes,
-          frames: frames.map(each =>
-            `${each.type} ${String(each.stream)} ${new TextDecoder().decode(each.payload)}`.trim(),
-          ),
+          owner,
+          named: /^\/tmp\/remote-oss-[A-Za-z0-9]{6}$/u.test(directory),
+          frames: frames
+            .slice(1)
+            .map(each =>
+              `${each.type} ${String(each.stream)} ${new TextDecoder().decode(each.payload)}`.trim(),
+            ),
           received,
         },
         {
-          modes: ['600', '600'],
-          frames: ['ready 0', 'open 1 ssh-agent', 'data 1 question', 'close 1'],
+          modes: ['700', '600', '600'],
+          owner: true,
+          named: true,
+          frames: ['open 1 ssh-agent', 'data 1 question', 'close 1'],
           received: ['answer'],
         },
       );
@@ -89,7 +113,7 @@ describe('the relay host in the container (card containers-179)', function () {
 
     it('the extension’s close ends the connection, and the end of its input ends the relay host', async () => {
       await until(() => frames.length >= 1);
-      const client = connect(path.join(folder, 'agent.sock'));
+      const client = connect(path.join(socketFolder(), 'ssh-agent.sock'));
       let closed = false;
       client.on('close', () => {
         closed = true;

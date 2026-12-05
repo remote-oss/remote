@@ -13,6 +13,7 @@ import {
 } from '../../src/authority/payload.ts';
 import {
   FIXTURE_STORAGE,
+  IPC_KIND,
   FOLDER,
   containerReadsFail,
   inputOf,
@@ -3396,11 +3397,132 @@ describe('the container connector: the extensions cache after the start (#1810)'
         request?.dataFolder,
       ],
       [
-        [echo],
+        [echo, IPC_KIND],
         'c1c1c1c1c1c1c1c1',
         'node',
         '/home/node/.server/bin/abc/node',
         '/home/node/.server',
+      ],
+    );
+  });
+
+  /** A scene whose relay host started with the `ipc` variable. */
+  function withIpc(): Scene {
+    const scene = sceneOf();
+    scene.relayHostStart = {
+      kind: 'started',
+      host: {
+        variables: {REMOTE_CONTAINERS_IPC: '/tmp/i.sock'},
+        dispose: () => undefined,
+      },
+    };
+    return scene;
+  }
+
+  it('brief-personalization §3.3 (card containers-181): the connect’s kinds hold ipc unless the helper location is none, whether the user’s or the container’s', async () => {
+    const byDefault = sceneOf();
+    const byUser = sceneOf();
+    byUser.personalization.gitCredentialHelperConfigLocation = 'none';
+    const byContainer = sceneOf();
+    byContainer.machineSettingsFile =
+      '{"dev.containers.gitCredentialHelperConfigLocation": "none"}';
+    const scenes = [byDefault, byUser, byContainer];
+    for (const scene of scenes) {
+      await connected(scene);
+    }
+    deepStrictEqual(
+      scenes.map(scene =>
+        scene.relayHostRequests[0]?.kinds.map(kind => kind.kind),
+      ),
+      [['ipc'], [], []],
+    );
+  });
+
+  it('brief-personalization §3.3 (card containers-181): with the ipc socket up, phase E writes the client as the remote user, then, as root, this connection’s wrapper for that user’s id and sets the system helper, once each', async () => {
+    const scene = withIpc();
+    scene.remoteUserId = '1234';
+    await connected(scene);
+    const system = scene.helperScripts[1] ?? '';
+    deepStrictEqual(
+      [
+        scene.helperScripts.length,
+        scene.helperScripts[0]?.includes('relay-ipc-'),
+        system.includes('git config --system --replace-all credential.helper'),
+        system.includes(`[ "$(id -u)" = '1234' ] || exit 0`),
+        system.includes(`exec '/home/node/.server/bin/abc/node' `),
+        scene.lifecycleRuns.slice(0, 3),
+        scene.sink.lines.filter(
+          line => line.message === 'the system Git credential helper is set',
+        ).length,
+      ],
+      [
+        2,
+        true,
+        true,
+        true,
+        true,
+        [
+          'server files',
+          'relay host',
+          'blocking {"REMOTE_CONTAINERS_IPC":"/tmp/i.sock"}',
+        ],
+        1,
+      ],
+    );
+  });
+
+  it('brief-personalization §3.3 (card containers-181): with the helper location none, or no ipc socket, nothing is written and no system step runs', async () => {
+    const none = withIpc();
+    none.personalization.gitCredentialHelperConfigLocation = 'none';
+    const noSocket = sceneOf();
+    await connected(none);
+    await connected(noSocket);
+    deepStrictEqual([none.helperScripts, noSocket.helperScripts], [[], []]);
+  });
+
+  it('brief-personalization §3.6 (card containers-181): a system step that fails is logged at warn, and the connect goes on', async () => {
+    const scene = withIpc();
+    scene.systemHelperStatus = 1;
+    const result = await connected(scene);
+    deepStrictEqual(
+      [
+        scene.sink.lines
+          .filter(line => line.level === 'warn')
+          .map(line => line.message),
+        'connectionToken' in result,
+      ],
+      [['the system credential helper was not set (exit 1)'], true],
+    );
+  });
+
+  it('brief-personalization §3.6 (card containers-181): a client that is not written, or a remote user whose id is not read, is logged at warn, the system step is not run, and the connect goes on', async () => {
+    const noClient = withIpc();
+    noClient.clientStatus = 1;
+    const noId = withIpc();
+    noId.remoteUserId = '';
+    const results = [await connected(noClient), await connected(noId)];
+    deepStrictEqual(
+      [
+        noClient.sink.lines
+          .filter(line => line.level === 'warn')
+          .map(line => line.message),
+        noId.sink.lines
+          .filter(line => line.level === 'warn')
+          .map(line => line.message),
+        noClient.helperScripts.length,
+        noId.helperScripts.length,
+        results.map(result => 'connectionToken' in result),
+      ],
+      [
+        [
+          'the Git credential helper was not written: relay-ipc script not written (exit 1)',
+        ],
+        [
+          "the Git credential helper was not written: the remote user's id was not read (exit 0)",
+        ],
+        1,
+        1,
+        [true, true],
       ],
     );
   });

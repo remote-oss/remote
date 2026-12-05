@@ -1,0 +1,185 @@
+import {deepStrictEqual} from 'node:assert';
+import {createLogger} from 'lib-log';
+import {
+  type CredentialOperation,
+  type CredentialRelayDependencies,
+  type CredentialRun,
+  credentialRelayKind,
+  IPC_VARIABLE,
+  MAX_REQUEST_BYTES,
+} from '../../src/relays/credential-relay.ts';
+import type {HostEnd} from '../../src/relays/relay-session.ts';
+
+const NEVER = new AbortController().signal;
+
+/** A fake host: the requests it seen, and its logged lines; `answer` is what `git credential` gave. */
+function hostOf(answer: CredentialRun = {status: 0, stdout: '', stderr: ''}) {
+  const seen: Array<[CredentialOperation, string]> = [];
+  const lines: string[] = [];
+  const dependencies: CredentialRelayDependencies = {
+    logger: createLogger(
+      {write: line => lines.push(line.message)},
+      {minimumLevel: () => 'debug'},
+    ),
+    runCredential: (operation, input) => {
+      seen.push([operation, input]);
+      return Promise.resolve(answer);
+    },
+  };
+  return {seen, lines, kind: credentialRelayKind(dependencies)};
+}
+
+/** A stream's host end with what it sent back, and whether it closed. */
+async function opened(kind: ReturnType<typeof credentialRelayKind>) {
+  const end: HostEnd = await kind.connect(NEVER);
+  const received: Buffer[] = [];
+  const state = {closed: 0};
+  end.onData(bytes => received.push(Buffer.from(bytes)));
+  end.onClose(() => {
+    state.closed += 1;
+  });
+  return {
+    end,
+    state,
+    answer: () => Buffer.concat(received).toString('utf8'),
+  };
+}
+
+/** Lets the pending promises settle. */
+function settled(): Promise<void> {
+  return new Promise(resolve => setImmediate(resolve));
+}
+
+/** The bytes of a request line. */
+function REQUEST(operation: string, input: string): Buffer {
+  return Buffer.from(`${JSON.stringify({operation, input})}
+`);
+}
+
+describe('the host end of the credential relay (card containers-181)', () => {
+  it('F-1002 BR-11 (c181-host-end-part): the kind is ipc, with the variable REMOTE_CONTAINERS_IPC', () => {
+    const {kind} = hostOf();
+    deepStrictEqual(
+      [kind.kind, kind.variable, IPC_VARIABLE],
+      ['ipc', 'REMOTE_CONTAINERS_IPC', 'REMOTE_CONTAINERS_IPC'],
+    );
+  });
+
+  it('F-1002 AC-22 (c181-host-end-part): a request runs the host’s git credential for its operation, and the answer is one line of its standard output and error output, after which the stream closes', async () => {
+    const host = hostOf({
+      status: 0,
+      stdout: 'username=u\npassword=p\n',
+      stderr: 'note\n',
+    });
+    const stream = await opened(host.kind);
+    stream.end.write(REQUEST('fill', 'protocol=https\nhost=example.invalid\n'));
+    await settled();
+    deepStrictEqual(
+      [host.seen, JSON.parse(stream.answer()), stream.state.closed],
+      [
+        [['fill', 'protocol=https\nhost=example.invalid\n']],
+        {stdout: 'username=u\npassword=p\n', stderr: 'note\n'},
+        1,
+      ],
+    );
+  });
+
+  it('F-1002 AC-22 (c181-host-end-part): approve and reject are run as such', async () => {
+    const host = hostOf();
+    for (const operation of ['approve', 'reject']) {
+      const stream = await opened(host.kind);
+      stream.end.write(REQUEST(operation, 'host=h\n'));
+      await settled();
+    }
+    deepStrictEqual(
+      host.seen.map(([operation]) => operation),
+      ['approve', 'reject'],
+    );
+  });
+
+  it('brief-personalization §2: a request that arrives in pieces is run once, when its line is complete', async () => {
+    const host = hostOf();
+    const stream = await opened(host.kind);
+    const request = REQUEST('fill', 'host=h\n');
+    stream.end.write(request.subarray(0, 5));
+    await settled();
+    const before = host.seen.length;
+    stream.end.write(request.subarray(5));
+    await settled();
+    deepStrictEqual([before, host.seen.length], [0, 1]);
+  });
+
+  it('brief-personalization §2: a request that is not a line of the protocol is closed with no answer and no run', async () => {
+    const host = hostOf();
+    const cases = [
+      'not json\n',
+      '[]\n',
+      '{"op": "fill"}\n',
+      '{"op": "delete", "input": ""}\n',
+      '{"op": "fill", "input": 5}\n',
+      'null\n',
+    ];
+    const results: Array<[string, number]> = [];
+    for (const line of cases) {
+      const stream = await opened(host.kind);
+      stream.end.write(Buffer.from(line));
+      await settled();
+      results.push([stream.answer(), stream.state.closed]);
+    }
+    deepStrictEqual([results, host.seen.length], [cases.map(() => ['', 1]), 0]);
+  });
+
+  it('brief-personalization §2: a request over the size cap with no line end is closed, and runs nothing', async () => {
+    const host = hostOf();
+    const stream = await opened(host.kind);
+    stream.end.write(Buffer.alloc(MAX_REQUEST_BYTES + 1, 0x61));
+    await settled();
+    deepStrictEqual(
+      [
+        stream.state.closed,
+        host.seen.length,
+        host.lines.some(line => line.includes('size cap')),
+      ],
+      [1, 0, true],
+    );
+  });
+
+  it('brief-personalization §2: a stream the relay ends before the answer gets none, and later bytes run nothing', async () => {
+    const host = hostOf();
+    const stream = await opened(host.kind);
+    stream.end.write(REQUEST('fill', 'host=h\n'));
+    stream.end.end();
+    await settled();
+    stream.end.write(REQUEST('fill', 'host=again\n'));
+    await settled();
+    deepStrictEqual([stream.answer(), host.seen.length], ['', 1]);
+  });
+
+  it('F-1002 BR-19 (c181-host-end-part): the log names the operation and its status, and none of the request or the answer', async () => {
+    const host = hostOf({
+      status: 128,
+      stdout: 'password=secret-value\n',
+      stderr: 'fatal: could not read Username\n',
+    });
+    const stream = await opened(host.kind);
+    stream.end.write(REQUEST('fill', 'host=h\npassword=secret-value\n'));
+    await settled();
+    deepStrictEqual(host.lines, [
+      'a credential request (fill) ended with status 128',
+    ]);
+  });
+
+  it('F-1002 7.E4 (c181-host-end-part): a run that ended with no status is told as such, and still answers with what it printed', async () => {
+    const host = hostOf({status: null, stdout: '', stderr: 'spawn git ENOENT'});
+    const stream = await opened(host.kind);
+    stream.end.write(REQUEST('fill', 'host=h\n'));
+    await settled();
+    deepStrictEqual(
+      [host.lines, JSON.parse(stream.answer())],
+      [
+        ['a credential request (fill) ended with no status'],
+        {stdout: '', stderr: 'spawn git ENOENT'},
+      ],
+    );
+  });
+});
