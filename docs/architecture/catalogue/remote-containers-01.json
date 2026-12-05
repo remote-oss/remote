@@ -254,7 +254,7 @@
   "label": "spec:reviewed",
   "title": "Docker daemon availability and automatic start",
   "epic": "E02",
-  "acCount": 63,
+  "acCount": 70,
   "surfaces": {
    "commands": [
     "remote-containers.revealLogTerminal"
@@ -344,7 +344,7 @@
   "label": "spec:reviewed",
   "title": "Host requirements and GPU availability",
   "epic": "E02",
-  "acCount": 52,
+  "acCount": 53,
   "surfaces": {
    "commands": [],
    "settings": [

@@ -81,6 +81,7 @@ import {
   vscodiumConfigurations,
   vscodiumCliOf,
   vscodiumExecutableOf,
+  waitForHost,
   withRetries,
   markDownloadRequests,
   writeUserSettings,
@@ -558,6 +559,7 @@ const CONFIGURATION_LABELS = [
   'slow',
   'remote-ubuntu',
   'client-unset',
+  'ssh-config',
   'ports-probe',
   'install-probe',
   'platform-probe',
@@ -587,6 +589,7 @@ const LAUNCH_ORDER = [
   'login-shells',
   'login-shells-ubuntu',
   'preconnect',
+  'ssh-config',
   'config-files',
   'secrets',
   'agent-notmp',
@@ -641,6 +644,7 @@ const LAUNCH_ORDER = [
   'containers-context',
   'containers-env-host',
   'containers-env-ctx',
+  'containers-env-socket',
   'containers-ssh-engine',
   'containers-ssh-env-host',
   'containers-ssh-noclient',
@@ -1902,6 +1906,7 @@ describe('acceptance', () => {
             'containers-context',
             'containers-env-host',
             'containers-env-ctx',
+            'containers-env-socket',
             'containers-ssh-engine',
             'containers-ssh-env-host',
             'containers-ssh-noclient',
@@ -2723,6 +2728,90 @@ describe('acceptance', () => {
         runAcceptance(workspace.root, harness),
       );
       deepStrictEqual([status, lines], [1, ['acceptance: no space']]);
+    });
+  });
+
+  describe('waitForHost', () => {
+    /** A harness for the rows of `waitForHost`: its command and sleep from the row, every other dependency throws. */
+    function onlyHostSteps(
+      command: CommandRunner,
+      sleep: Sleeper,
+    ): HarnessDependencies {
+      function unreachable(): never {
+        throw new Error('waitForHost reached a dependency it does not use');
+      }
+      return {
+        command,
+        sleep,
+        bundleSuite: unreachable,
+        editorCli: unreachable,
+        vscodiumExecutable: unreachable,
+        cliEditor: unreachable,
+        vscodeExecutable: unreachable,
+        runTests: unreachable,
+        windowAgentVsix: unreachable,
+        languagePackVsix: unreachable,
+        runPlain: unreachable,
+        startDownloads: unreachable,
+        startAgent: unreachable,
+        startRegistry: unreachable,
+        startCluster: unreachable,
+        prepareWslDistros: unreachable,
+        pinnedSshClient: unreachable,
+        windowsHostBlock: unreachable,
+        prepareTemplates: unreachable,
+      };
+    }
+
+    it('#4062: every ssh attempt is given the timeout that ends a wait for the host', async () => {
+      const timeouts: Array<number | undefined> = [];
+      const harness = onlyHostSteps(
+        (program, programArguments, timeoutMilliseconds) => {
+          timeouts.push(timeoutMilliseconds);
+          return {status: 0, stdout: '', stderr: ''};
+        },
+        () => Promise.resolve(),
+      );
+      await waitForHost(harness, '/run/ssh_config');
+      deepStrictEqual(timeouts, [12_000]);
+    });
+
+    it('#4062: an attempt that timed out counts as failed and is retried, half a second apart', async () => {
+      const waits: number[] = [];
+      let attempts = 0;
+      const harness = onlyHostSteps(
+        () => {
+          attempts += 1;
+          return attempts < 3
+            ? {status: 1, stdout: '', stderr: 'spawnSync ssh ETIMEDOUT'}
+            : {status: 0, stdout: '', stderr: ''};
+        },
+        milliseconds => {
+          waits.push(milliseconds);
+          return Promise.resolve();
+        },
+      );
+      await waitForHost(harness, '/run/ssh_config');
+      deepStrictEqual([attempts, waits], [3, [500, 500]]);
+    });
+
+    it('#4062: a host that never answers fails after the last attempt, naming the timeout', async () => {
+      let attempts = 0;
+      const harness = onlyHostSteps(
+        () => {
+          attempts += 1;
+          return {status: 1, stdout: '', stderr: 'spawnSync ssh ETIMEDOUT'};
+        },
+        () => Promise.resolve(),
+      );
+      const failure = await waitForHost(harness, '/run/ssh_config').catch(
+        (error: unknown) =>
+          error instanceof Error ? error.message : String(error),
+      );
+      deepStrictEqual(
+        [attempts, failure],
+        [40, 'the host did not accept SSH: spawnSync ssh ETIMEDOUT'],
+      );
     });
   });
 
@@ -4492,7 +4581,7 @@ describe('acceptance', () => {
         configurations().map(
           configuration => configuration.useInstallation.fromPath,
         ),
-        Array.from({length: 17}, () => EXECUTABLE),
+        Array.from({length: 18}, () => EXECUTABLE),
       );
     });
 
@@ -4503,7 +4592,7 @@ describe('acceptance', () => {
             '--enable-proposed-api=remote-oss.remote-ssh',
           ),
         ),
-        Array.from({length: 17}, () => true),
+        Array.from({length: 18}, () => true),
       );
     });
 
@@ -4528,6 +4617,7 @@ describe('acceptance', () => {
           ['slow', 'dist-slow/**/*.test.cjs'],
           ['remote-ubuntu', 'dist-remote/**/*.test.cjs'],
           ['client-unset', 'dist-client/**/*.test.cjs'],
+          ['ssh-config', 'dist-ssh-config/**/*.test.cjs'],
           ['ports-probe', 'dist-ports/**/*.test.cjs'],
           ['install-probe', 'dist-install/**/*.test.cjs'],
           ['platform-probe', 'dist-platform/**/*.test.cjs'],
@@ -4796,7 +4886,11 @@ describe('acceptance', () => {
     it('#253 Q14: every remote launch uses the workspace-kind runner', () => {
       deepStrictEqual(
         configurations()
-          .slice(1)
+          .filter(
+            configuration =>
+              configuration.label !== 'local' &&
+              configuration.label !== 'ssh-config',
+          )
           .map(
             configuration => [configuration.extensionDevelopmentPath].flat()[0],
           ),
@@ -5820,6 +5914,7 @@ describe('acceptance', () => {
       workspace.write('tests/acceptance/suite-terminal/window.test.ts', '');
       workspace.write('tests/acceptance/suite-socket/window.test.ts', '');
       workspace.write('tests/acceptance/suite-socket-prime/window.test.ts', '');
+      workspace.write('tests/acceptance/suite-ssh-config/window.test.ts', '');
       workspace.write('tests/acceptance/suite-slow/window.test.ts', '');
       workspace.write('tests/acceptance/suite-ports/window.test.ts', '');
       workspace.write('tests/acceptance/suite-platform/window.test.ts', '');

@@ -59,6 +59,11 @@ function filesBelow(directory: string): string[] {
   });
 }
 
+/** A path as a finding names it: `/`-separated on every client, so the text of a finding does not change with the machine. */
+function findingPath(file: string): string {
+  return file.split(path.sep).join('/');
+}
+
 /** The shipped and user-facing files under `root`, as paths relative to it. */
 function surfaceFiles(root: string): string[] {
   const absolute: string[] = [];
@@ -106,7 +111,7 @@ function surfaceFiles(root: string): string[] {
   }
   return absolute
     .filter(file => !THIRD_PARTY_FILE.test(path.basename(file)))
-    .map(file => path.relative(root, file));
+    .map(file => findingPath(path.relative(root, file)));
 }
 
 /** An address on the short-link service of another vendor, which no shipped text may send a user to. */
@@ -148,7 +153,7 @@ export function chatUsages(root: string): string[] {
   const problems: string[] = [];
   for (const folder of NO_CHAT_PACKAGES) {
     for (const file of filesBelow(path.join(root, 'packages', folder, 'src'))) {
-      const relative = path.relative(root, file);
+      const relative = findingPath(path.relative(root, file));
       const text = readFileSync(file, 'utf8');
       for (const form of CHAT_SOURCE_FORMS) {
         for (const match of text.matchAll(form.pattern)) {
@@ -172,7 +177,7 @@ export function chatUsages(root: string): string[] {
           const line =
             text.split('\n').findIndex(each => each.includes(`"${name}":`)) + 1;
           problems.push(
-            `${path.relative(root, manifest)}:${String(line)}: '${name}' (F-3907: no chat or language-model use)`,
+            `${findingPath(path.relative(root, manifest))}:${String(line)}: '${name}' (F-3907: no chat or language-model use)`,
           );
         }
       }
@@ -205,7 +210,7 @@ export function marketplaceTexts(root: string): string[] {
     .flatMap(folder =>
       sortedEntries(path.join(root, 'packages', folder))
         .filter(entry => entry.isFile() && MARKETPLACE_FILES.test(entry.name))
-        .map(entry => path.join('packages', folder, entry.name)),
+        .map(entry => findingPath(path.join('packages', folder, entry.name))),
     );
 }
 

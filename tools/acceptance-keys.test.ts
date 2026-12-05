@@ -1,4 +1,4 @@
-import {deepStrictEqual, strictEqual, throws} from 'node:assert';
+import {deepStrictEqual, doesNotThrow, strictEqual, throws} from 'node:assert';
 import {spawnSync} from 'node:child_process';
 import {existsSync, mkdtempSync, readFileSync, rmSync, statSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -499,6 +499,49 @@ describe('the run agent', function () {
           "ssh-keygen wrote /run/id_passphrase without the run's passphrase: it did not use the askpass",
       },
     );
+  });
+
+  it('#4062: the probes that are expected to fail are given the timeout that ends one waiting for a passphrase', () => {
+    const folder = mkdtempSync(path.join(tmpdir(), 'probe-timeout-'));
+    const file = path.join(folder, 'id_probe');
+    const timeouts: Array<number | undefined> = [];
+    try {
+      runCommand('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', file]);
+      function refusing(
+        program: string,
+        programArguments: readonly string[],
+        timeoutMilliseconds?: number,
+      ) {
+        timeouts.push(timeoutMilliseconds);
+        return {status: 1, stdout: '', stderr: ''};
+      }
+      checkProtected(refusing, file);
+      loosenKey(refusing, file, 'linux');
+      deepStrictEqual(timeouts, [10_000, 10_000]);
+    } finally {
+      rmSync(folder, {recursive: true, force: true});
+    }
+  });
+
+  it('#4062: a probe that timed out counts as refused and does not stop the run', () => {
+    const folder = mkdtempSync(path.join(tmpdir(), 'probe-timed-out-'));
+    const file = path.join(folder, 'id_probe');
+    try {
+      runCommand('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', file]);
+      function timedOut(): CommandRunner {
+        return () => ({
+          status: 1,
+          stdout: '',
+          stderr: 'spawnSync ssh-keygen ETIMEDOUT',
+        });
+      }
+      doesNotThrow(() => {
+        checkProtected(timedOut(), file);
+        loosenKey(timedOut(), file, 'linux');
+      });
+    } finally {
+      rmSync(folder, {recursive: true, force: true});
+    }
   });
 
   it('tooling-29: the agent sees no variable through which it could ask', () => {

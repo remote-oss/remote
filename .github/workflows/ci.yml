@@ -278,6 +278,7 @@ jobs:
       - run: pnpm check-known-reds
         env:
           GH_TOKEN: ${{ github.token }}
+      - run: pnpm check-host-script-scope # unit rows skip on Windows through tools/platform-scope.ts alone (#4120)
       - run: pnpm typecheck
       # eslint's heap is 6 GiB (package.json); the runner's cgroup cap must stay above it (8 GiB since #692)
       - run: echo "runner memory.max $(cat /sys/fs/cgroup/memory.max)"
