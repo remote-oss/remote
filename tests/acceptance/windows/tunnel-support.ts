@@ -14,6 +14,7 @@ import {
 } from './harness.ts';
 import {REQUEST} from './forward-support.ts';
 import {password} from './maintenance.ts';
+import {connectedIndicator} from './renderer.ts';
 
 /** A listening socket of the runner, with the program that holds it. */
 export interface Listener {
@@ -118,6 +119,7 @@ export async function connectedWith(
   appendScript([1, 2, 3].map(() => ({...password(), window: name})));
   await openWindow(alias, name);
   await connectedWithin(name, 90_000);
+  await connectedIndicator(name);
   await new Promise(resolve => setTimeout(resolve, 2000));
   return {
     prompts: recordLines('maskedInput', name).filter(
