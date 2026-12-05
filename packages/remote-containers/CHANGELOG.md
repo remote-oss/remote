@@ -2,6 +2,10 @@
 
 ## Next release
 
+- **Settings from `customizations.vscode.settings` now apply in the container.** A container created by an earlier
+  version gets them on its next connect. They are written once for each container, so an edit applies at the next
+  Rebuild Container, and a failed write now ends the connect with an error instead of passing silently.
+
 ### Known issues
 
 - **On Windows with Docker Desktop, Clone Repository in Container Volume fails when the repository's

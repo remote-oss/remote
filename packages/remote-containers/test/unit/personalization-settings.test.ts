@@ -252,10 +252,26 @@ describe('the read of the container’s machine settings (card containers-181)',
     );
   });
 
+  it('brief-personalization §5: a reading that answers with the write-once marker is no file, and is reported', async () => {
+    deepStrictEqual(
+      await readMachineValues(
+        channelOf({
+          interpreter: 'posixShell',
+          matches: () => true,
+          lines: ['marker:present'],
+          ending: {kind: 'exit', status: 0},
+        }),
+        '/s',
+        NEVER,
+      ),
+      {kind: 'failed', detail: 'the reading found a marker, not the file'},
+    );
+  });
+
   it('brief-personalization §5: a read that fails is reported, with no value', async () => {
     deepStrictEqual(
       await readMachineValues(channelOf(reading(undefined, 3)), '/s', NEVER),
-      {kind: 'failed', detail: 'settings file not read (exit 3)'},
+      {kind: 'failed', detail: '/s/data/Machine/settings.json is not a file'},
     );
   });
 });
