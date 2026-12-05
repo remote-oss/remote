@@ -338,32 +338,47 @@ export async function labelsChangedSince(
  * JavaScript, outside the installed packages, the build outputs and the hidden folders (the type checker's `.tsc`).
  */
 function sourcesUnder(root: string, folder: string): string[] {
-  const absolute = path.join(root, folder);
-  if (!existsSync(absolute)) {
-    return [];
+  const found: string[] = [];
+  function visit(relative: string): void {
+    const absolute = path.join(root, relative);
+    if (!existsSync(absolute)) {
+      return;
+    }
+    for (const entry of readdirSync(absolute, {withFileTypes: true})) {
+      const child = path.posix.join(relative, entry.name);
+      if (entry.isDirectory()) {
+        if (!SKIPPED_FOLDER.test(entry.name)) {
+          visit(child);
+        }
+      } else if (entry.isFile() && SCRIPT_FILE.test(entry.name)) {
+        found.push(child);
+      }
+    }
   }
-  return readdirSync(absolute, {withFileTypes: true, recursive: true})
-    .filter(entry => entry.isFile())
-    .map(entry =>
-      path
-        .relative(root, path.join(entry.parentPath, entry.name))
-        .split(path.sep)
-        .join('/'),
-    )
-    .filter(isScriptSource);
+  visit(folder);
+  return found;
 }
+
+/** The folders no source is read from: the installed packages, the build outputs and the hidden folders. */
+const SKIPPED_FOLDER = /^(node_modules|dist.*|\..+)$/;
+
+/** The files a source file could import. */
+const SCRIPT_FILE = /\.(ts|mts|cts|js|mjs|cjs)$/;
 
 /** Whether a path (relative to the root) is a source a file could import: a script outside installed packages, build outputs and hidden folders. */
 function isScriptSource(file: string): boolean {
   return (
-    /\.(ts|mts|cts|js|mjs|cjs)$/.test(file) &&
-    !/(^|\/)(node_modules|dist[^/]*|\.[^/]+)(\/|$)/.test(path.dirname(file))
+    SCRIPT_FILE.test(file) &&
+    !path
+      .dirname(file)
+      .split(/[\\/]/)
+      .some(segment => SKIPPED_FOLDER.test(segment))
   );
 }
 
 /** A path without its script extension. */
 function stem(file: string): string {
-  return file.replace(/\.(ts|mts|cts|js|mjs|cjs)$/, '');
+  return file.replace(SCRIPT_FILE, '');
 }
 
 /** The modules a source's text names by a string: imports, re-exports, side-effect and dynamic imports, requires. */
@@ -388,12 +403,16 @@ function importersOf(
 ): string[] {
   const own = stem(target);
   const names =
-    path.basename(own) === 'index' ? [own, path.dirname(own)] : [own];
+    path.posix.basename(own) === 'index'
+      ? [own, path.posix.dirname(own)]
+      : [own];
   return sources.filter(source =>
     specifiersOf(read(source)).some(
       specifier =>
         isRelative(specifier) &&
-        names.includes(stem(path.join(path.dirname(source), specifier))),
+        names.includes(
+          stem(path.posix.join(path.posix.dirname(source), specifier)),
+        ),
     ),
   );
 }
@@ -407,7 +426,7 @@ export function testsOfHelper(
   helper: string,
   outside: readonly string[] = ['tests', 'tools', 'packages'],
 ): string[] | undefined {
-  const folder = path.dirname(helper);
+  const folder = path.posix.dirname(helper);
   const sources = outside.flatMap(each => sourcesUnder(root, each));
   const tests = new Set<string>();
   const seen = new Set<string>();
@@ -421,7 +440,7 @@ export function testsOfHelper(
     for (const importer of importersOf(sources, current, source =>
       readFileSync(path.join(root, source), 'utf8'),
     )) {
-      if (path.dirname(importer) !== folder) {
+      if (path.posix.dirname(importer) !== folder) {
         return undefined;
       }
       if (importer.endsWith('.test.ts')) {
@@ -469,8 +488,9 @@ export function withDeletedAsImporters(
         ) {
           return [file];
         }
-        const own = path.basename(stem(file));
-        const name = own === 'index' ? path.basename(path.dirname(file)) : own;
+        const own = path.posix.basename(stem(file));
+        const name =
+          own === 'index' ? path.posix.basename(path.posix.dirname(file)) : own;
         const named = gitOutput(root, [
           'grep',
           '-l',
@@ -524,7 +544,7 @@ export function withHelpersAsTests(
         if (
           !SUITE_HELPER.test(file) ||
           file.endsWith('.test.ts') ||
-          !suites.has(path.basename(path.dirname(file)))
+          !suites.has(path.posix.basename(path.posix.dirname(file)))
         ) {
           return [file];
         }
@@ -653,7 +673,7 @@ export function sourceGraph(root: string): SourceGraph | undefined {
       readFileSync(path.join(root, source), 'utf8'),
     )) {
       const target = isRelative(specifier)
-        ? path.join(path.dirname(source), specifier)
+        ? path.posix.join(path.posix.dirname(source), specifier)
         : undefined;
       if (target !== undefined) {
         addTo(graph.importers, stem(target), source);
@@ -707,8 +727,8 @@ function testReach(
     const own = stem(current);
     const importers = [
       ...(graph.importers.get(own) ?? []),
-      ...(path.basename(own) === 'index'
-        ? (graph.importers.get(path.dirname(own)) ?? [])
+      ...(path.posix.basename(own) === 'index'
+        ? (graph.importers.get(path.posix.dirname(own)) ?? [])
         : []),
     ];
     if (importers.some(importer => !isInside(ACCEPTANCE, importer))) {
@@ -758,7 +778,7 @@ export function packageReach(
       continue;
     }
     seen.add(current);
-    const name = path.basename(current);
+    const name = path.posix.basename(current);
     const extension = PACKAGE_EXTENSIONS.get(name);
     if (extension !== undefined) {
       for (const label of labelsWhere(launches, launch =>
@@ -789,7 +809,7 @@ export function packageReach(
   }
   if (labels.size === 0) {
     // A service runs on its own, so no launch shows it; anything else that no launch shows reaches every launch.
-    return isServiceFolder(path.basename(folder)) ? [] : undefined;
+    return isServiceFolder(path.posix.basename(folder)) ? [] : undefined;
   }
   return labelsWhere(launches, launch => labels.has(launch.label));
 }
@@ -1235,7 +1255,8 @@ function namesImportedFrom(
       specifier !== undefined &&
       typescript.isStringLiteral(specifier) &&
       isRelative(specifier.text) &&
-      stem(path.join(path.dirname(source), specifier.text)) === stem(target)
+      stem(path.posix.join(path.posix.dirname(source), specifier.text)) ===
+        stem(target)
     );
   }
   const taken: {names: string[]; every: boolean} = {names: [], every: false};
