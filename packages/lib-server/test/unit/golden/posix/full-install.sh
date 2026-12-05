@@ -93,17 +93,29 @@ lock_method() {
 }
 lock_path() {
   if [ "$LOCK_IN_TEMPORARY" = yes ]; then
-    echo "/tmp/$LOCK_PREFIX-$(id -u)/$LOCK_PREFIX.$1"
+    echo "/tmp/$LOCK_PREFIX.$1"
   else
     echo "$DATA_DIR/bin/$1/$LOCK_PREFIX.$1"
   fi
 }
-lock_folder_ready() {
-  LOCK_FOLDER=${LOCK_CANDIDATE%/*}
-  mkdir -m 700 "$LOCK_FOLDER" 2>/dev/null
-  [ -n "$(find "$LOCK_FOLDER" -maxdepth 0 -type d -user "$(id -u)" -perm 700 2>/dev/null)" ] && return 0
-  LOCK_ERROR='not a folder of the user alone'
-  return 2
+lock_owned() {
+  [ -n "$(find -L "$1" -maxdepth 0 -user "$(id -u)" 2>/dev/null)" ]
+}
+lock_file_is_ours() {
+  [ "$LOCK_IN_TEMPORARY" = yes ] || return 0
+  if [ -L "$LOCK_CANDIDATE" ] || [ ! -f "$LOCK_CANDIDATE" ] || ! lock_owned "$LOCK_CANDIDATE"; then
+    LOCK_ERROR='not a file of the user alone'
+    return 1
+  fi
+}
+lock_opened_is_ours() {
+  [ "$LOCK_IN_TEMPORARY" = yes ] || return 0
+  if [ ! -L "$LOCK_CANDIDATE" ] && [ "$LOCK_CANDIDATE" -ef /dev/fd/9 ] && [ -f /dev/fd/9 ] && lock_owned /dev/fd/9; then
+    return 0
+  fi
+  exec 9>&-
+  LOCK_ERROR='not a file of the user alone'
+  return 1
 }
 lock_link() {
   if LOCK_ERROR=$(ln "$LOCK_CANDIDATE" "$LOCK_CANDIDATE.target" 2>&1); then
@@ -119,7 +131,10 @@ lock_descriptor() {
     LOCK_TRIES=$((LOCK_TRIES + 1))
     if LOCK_ERROR=$(flock -n 9 2>&1); then
       LOCK_ERROR=''
-      [ "$LOCK_CANDIDATE" -ef /dev/fd/9 ] && return 0
+      if [ "$LOCK_CANDIDATE" -ef /dev/fd/9 ]; then
+        lock_opened_is_ours || return 2
+        return 0
+      fi
       LOCK_SESSION=
       [ -d "${LOCK_CANDIDATE%/*}" ] || mkdir -p "${LOCK_CANDIDATE%/*}" 2>/dev/null
       LOCK_ERROR=$( ( exec 9>>"$LOCK_CANDIDATE" ) 2>&1 ) || return 2
@@ -135,9 +150,12 @@ lock_take() {
   LOCK_CANDIDATE=$(lock_path "$1")
   LOCK_ERROR=''
   if [ "$LOCK_IN_TEMPORARY" = yes ]; then
-    lock_folder_ready || return 2
     if [ -L "$LOCK_CANDIDATE" ] || { [ -e "$LOCK_CANDIDATE" ] && [ ! -f "$LOCK_CANDIDATE" ]; }; then
       LOCK_ERROR='not a regular file'
+      return 2
+    fi
+    if [ -e "$LOCK_CANDIDATE" ] && ! lock_owned "$LOCK_CANDIDATE"; then
+      LOCK_ERROR='not a file of the user alone'
       return 2
     fi
   fi
@@ -149,12 +167,14 @@ lock_take() {
       [ -d "${LOCK_CANDIDATE%/*}" ] || mkdir -p "${LOCK_CANDIDATE%/*}" 2>/dev/null
       LOCK_ERROR=$( ( exec 9>>"$LOCK_CANDIDATE" ) 2>&1 ) || return 2
       exec 9>>"$LOCK_CANDIDATE"
+      lock_opened_is_ours || return 2
     fi
     lock_descriptor || return $?
     [ -z "$LOCK_SESSION" ] || fact server.lockHeld yes
   else
     for LOCK_ATTEMPT in 1 2; do
       LOCK_ERROR=$( { true >>"$LOCK_CANDIDATE"; } 2>&1 ) || return 2
+      lock_file_is_ours || return 2
       lock_link
       LOCK_STATUS=$?
       [ "$LOCK_STATUS" = 2 ] || break

@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -64,6 +65,18 @@ describe('a client file that is the user’s own to use (card #4140)', () => {
     deepStrictEqual(
       checked,
       KEEPS_MODES ? [true, false, false, false] : [true, true, true, true],
+    );
+  });
+
+  it('#4140 (b9f3c08): a link to a file of the user does not pass, whatever it points at', async () => {
+    const plain = path.join(folder, 'plain');
+    writeFileSync(plain, 'x');
+    chmodSync(plain, 0o644);
+    const link = path.join(folder, 'link');
+    symlinkSync(plain, link);
+    deepStrictEqual(
+      await nodeOwnFile('linux', process.getuid?.())(link),
+      !KEEPS_MODES,
     );
   });
 });

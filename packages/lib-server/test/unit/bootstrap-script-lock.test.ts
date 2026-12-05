@@ -10,6 +10,7 @@ import {
   existsSync,
   openSync,
   symlinkSync,
+  unlinkSync,
   mkdirSync,
   mkdtempSync,
   utimesSync,
@@ -623,10 +624,9 @@ describeHostScriptRuns('the POSIX bootstrap script', () => {
       writeFileSync(victim, 'keep me');
       const parameters = parametersFor();
       const link = lockInTemporaryFolder(host, parameters);
-      mkdirSync(path.dirname(link), {mode: 0o700});
       symlinkSync(victim, link);
       const block = blockOf(host, single('install'), parameters);
-      rmSync(path.dirname(link), {recursive: true, force: true});
+      unlinkSync(link);
       return {
         status: block === 'none' ? block : block.status,
         facts: block === 'none' ? {} : block.serverFacts,
@@ -693,101 +693,66 @@ describeHostScriptRuns('the POSIX bootstrap script', () => {
       deepStrictEqual(readFileSync(outcome.victim, 'utf8'), 'keep me');
     });
 
-    /** An install with the lock in the temporary folder, whose folder `prepare` sets up first; the folder goes after. */
-    function installWithLockFolder(
-      prepare: (folder: string, parameters: ScriptParameters) => void,
+    /** Runs an install whose /tmp lock path `prepare` has set up first; the lock path is cleared afterwards. */
+    function installOverPlanted(
+      prepare: (lock: string) => void,
+      method: 'flock' | 'link' = 'flock',
     ): {
       status: string;
       facts: Record<string, string>;
-      mode: number | undefined;
+      content: string | undefined;
     } {
       const parameters = parametersFor();
-      const folder = path.dirname(lockInTemporaryFolder(host, parameters));
+      parameters.lock.method = method;
+      const lock = lockInTemporaryFolder(host, parameters);
       try {
-        prepare(folder, parameters);
+        prepare(lock);
         const block = blockOf(host, single('install'), parameters);
         return {
           status: block === 'none' ? block : block.status,
           facts: block === 'none' ? {} : block.serverFacts,
-          mode: existsSync(folder) ? statSync(folder).mode & 0o777 : undefined,
+          content: statSync(lock).isFile()
+            ? readFileSync(lock, 'utf8')
+            : undefined,
         };
       } finally {
-        rmSync(folder, {recursive: true, force: true});
+        rmSync(lock, {recursive: true, force: true});
+        rmSync(`${lock}.target`, {force: true});
       }
     }
 
-    /** Puts a stand-in `id` first on the PATH that reports another user's number. */
+    /** Puts a stand-in `id` first on the PATH that reports another user's number, so that the user's own file looks foreign. */
     function actAsAnotherUser(): void {
       const stand = path.join(host.tools, 'id');
       rmSync(stand, {force: true});
-      writeFileSync(
-        stand,
-        '#!/bin/sh\ncase $1 in -u) echo 4242 ;; *) echo someoneelse ;; esac\n',
-      );
+      writeFileSync(stand, '#!/bin/sh\necho 4242\n');
       chmodSync(stand, 0o755);
     }
 
-    it('F-2408.BR-4 (#4140): a lock in the temporary folder is taken in a folder of the user alone, made with mode 700 when it is missing', () => {
-      const outcome = installWithLockFolder(() => undefined);
-      deepStrictEqual([outcome.status, outcome.mode], ['Ok', 0o700]);
-    });
-
-    it('F-2408.BR-4 (#4140): a folder of the user alone with mode 700 that is already there is used', () => {
-      const outcome = installWithLockFolder(folder => {
-        mkdirSync(folder, {mode: 0o700});
-      });
-      deepStrictEqual(outcome.status, 'Ok');
-    });
-
-    for (const [name, prepare] of [
-      [
-        'a folder with mode 777',
-        (folder: string) => {
-          mkdirSync(folder);
-          chmodSync(folder, 0o777);
-        },
-      ],
-      [
-        'a folder with mode 755',
-        (folder: string) => {
-          mkdirSync(folder);
-          chmodSync(folder, 0o755);
-        },
-      ],
-      [
-        'a symlink to a folder of the user alone',
-        (folder: string) => {
-          const target = `${folder}.target-folder`;
-          mkdirSync(target, {mode: 0o700});
-          symlinkSync(target, folder);
-        },
-      ],
-      [
-        'a plain file',
-        (folder: string) => {
-          writeFileSync(folder, '');
-        },
-      ],
-    ] as const) {
-      it(`F-2408.BR-4 (#4140): ${name} at the lock folder's name is refused, never used, and the lock is not made`, () => {
-        const outcome = installWithLockFolder(prepare);
-        deepStrictEqual(
-          [outcome.status, outcome.facts.writeFailedError],
-          ['CreateInstallDirFailed', 'not a folder of the user alone'],
-        );
-      });
-    }
-
-    it("F-2408.BR-4 (#4140): a folder another user owns at the lock folder's name is refused", () => {
-      const outcome = installWithLockFolder(folder => {
-        mkdirSync(folder, {mode: 0o700});
-        actAsAnotherUser();
+    it('#4140 (b9f3c08): a directory at the lock path of the temporary folder is refused as not a regular file, and is left as it is', () => {
+      const outcome = installOverPlanted(lock => {
+        mkdirSync(lock);
+        writeFileSync(path.join(lock, 'inside'), 'keep me');
       });
       deepStrictEqual(
         [outcome.status, outcome.facts.writeFailedError],
-        ['CreateInstallDirFailed', 'not a folder of the user alone'],
+        ['CreateInstallDirFailed', 'not a regular file'],
       );
     });
+
+    for (const method of ['flock', 'link'] as const) {
+      it(`#4140 (b9f3c08): a file another user owns at the lock path of the temporary folder is refused under ${method}, and is left as it is`, () => {
+        useHost(method === 'flock' ? ['wget', 'flock'] : ['wget']);
+        const outcome = installOverPlanted(lock => {
+          writeFileSync(lock, 'keep me');
+          actAsAnotherUser();
+        }, method);
+        deepStrictEqual(
+          [outcome.status, outcome.facts.writeFailedError, outcome.content],
+          ['CreateInstallDirFailed', 'not a file of the user alone', 'keep me'],
+        );
+      });
+    }
 
     it('F-2411.BR-3: kill leaves a process alone whose pid is only recorded', () => {
       runScript(host, single('install'), parametersFor());

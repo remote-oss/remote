@@ -1,5 +1,12 @@
 import {deepStrictEqual} from 'node:assert';
-import {mkdtempSync, rmSync, statSync, writeFileSync} from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {NODE_CACHE_FOLDER_FILES} from '../../src/connect/client-cache-folder.ts';
@@ -42,5 +49,13 @@ describe('the cache folder on files of this machine (card #4140)', () => {
       [made.startsWith(prefix), statSync(made).isDirectory()],
       [true, true],
     );
+  });
+
+  it('#4140 (b9f3c08): a link to a folder of the user is no folder, whatever it points at', () => {
+    const target = path.join(folder, 'target');
+    mkdirSync(target, {mode: 0o700});
+    const link = path.join(folder, 'link');
+    symlinkSync(target, link, 'junction');
+    deepStrictEqual(NODE_CACHE_FOLDER_FILES.inspect(link)?.isFolder, false);
   });
 });
