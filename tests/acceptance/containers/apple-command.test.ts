@@ -150,7 +150,7 @@ describe('Attach to Running Apple Container on a client that is not macOS (card 
       const first = found.split('\n')[0]?.trim() ?? '';
       deepStrictEqual(
         [
-          // Windows lists the system's own program ahead of the run's folder, so there only resolvability is asserted.
+          // Windows lists the system's own program ahead of the run's folder: there the stub is not the one resolved, so only the dialog and the log hold, and the program never being started is Linux's.
           process.platform === 'win32'
             ? first !== ''
             : path.dirname(first) === folder,
