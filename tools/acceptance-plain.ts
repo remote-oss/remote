@@ -7,7 +7,7 @@
 
 import {HARNESS_SUITE_VARIABLE} from './acceptance-display-reporter.ts';
 import {OUTCOME_VARIABLE, outcomeFileOf} from './known-reds.ts';
-import {spawn, spawnSync} from 'node:child_process';
+import {execFileSync, spawn, spawnSync} from 'node:child_process';
 import {
   cpSync,
   existsSync,
@@ -582,10 +582,77 @@ async function waitUntil(
   return true;
 }
 
-/** Starts a program detached, in a group of its own, so that stopping it stops the processes it started too. */
+/** What stopping a program's process tree takes on Windows, where signals do not reach a group. */
+export interface WindowsTree {
+  /** The ids of every process below `processId`, as they are now. */
+  descendants(processId: number): number[];
+  /** Asks `processId` to close its windows and quit, or with `force` ends it at once. */
+  end(processId: number, force: boolean): void;
+  /** Whether `processId` is still a process. */
+  alive(processId: number): boolean;
+}
+
+/** The ids and parents of the processes there are, read by PowerShell as `<id> <parent>` lines. */
+const PROCESS_LISTING =
+  'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId)" }';
+
+/** The tree over `taskkill` and `Get-CimInstance`, which every Windows machine has. */
+const WINDOWS_TREE: WindowsTree = {
+  descendants: processId => {
+    const parents = new Map<number, number[]>();
+    for (const line of execFileSync(
+      'powershell',
+      ['-NoProfile', '-Command', PROCESS_LISTING],
+      {encoding: 'utf8'},
+    ).split(/\r?\n/)) {
+      const [child, parent] = line.trim().split(' ').map(Number);
+      if (child !== undefined && parent !== undefined && !Number.isNaN(child)) {
+        parents.set(parent, [...(parents.get(parent) ?? []), child]);
+      }
+    }
+    const found: number[] = [];
+    const pending = [processId];
+    for (const current of pending) {
+      for (const child of parents.get(current) ?? []) {
+        if (child !== processId && !found.includes(child)) {
+          found.push(child);
+          pending.push(child);
+        }
+      }
+    }
+    return found;
+  },
+  end: (processId, force) => {
+    try {
+      execFileSync(
+        'taskkill',
+        ['/PID', String(processId), ...(force ? ['/F'] : [])],
+        {stdio: 'ignore'},
+      );
+    } catch {
+      // It is already gone.
+    }
+  },
+  alive: processId => {
+    try {
+      process.kill(processId, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  },
+};
+
+/**
+ * Starts a program detached, in a group of its own, so that stopping it stops the processes it started too. Where
+ * processes have no group (Windows), the tree below the program as it is when it is stopped stands for the group.
+ */
 export function startDetached(
   program: Program,
   timing: StopTiming = STOP_TIMING,
+  windows: WindowsTree | undefined = process.platform === 'win32'
+    ? WINDOWS_TREE
+    : undefined,
 ): Started {
   // The editor's state folder exists before it starts.
   const logsFolder = program.environment.HARNESS_EDITOR_LOGS;
@@ -612,12 +679,23 @@ export function startDetached(
       if (groupId === undefined) {
         return;
       }
+      const group: number = groupId;
+      // The tree is read while the program is there to be read from: its children outlive it, and nothing then says whose they were.
+      const tree = windows?.descendants(group) ?? [];
+      function ended(): boolean {
+        return (
+          exited &&
+          (windows === undefined
+            ? !timing.groupAlive(group)
+            : !tree.some(each => windows.alive(each)))
+        );
+      }
       // The program first, alone: an editor whose GPU and zygote processes go down with it aborts instead of quitting,
       // and leaves its main socket behind. Its group follows it when it quits.
-      signal(groupId, 'SIGTERM', false);
-      const group: number = groupId;
-      function ended(): boolean {
-        return exited && !timing.groupAlive(group);
+      if (windows === undefined) {
+        signal(groupId, 'SIGTERM', false);
+      } else {
+        windows.end(groupId, false);
       }
       if (
         await waitUntil(
@@ -628,7 +706,13 @@ export function startDetached(
       ) {
         return;
       }
-      signal(groupId, 'SIGKILL', true);
+      if (windows === undefined) {
+        signal(groupId, 'SIGKILL', true);
+      } else {
+        for (const each of [groupId, ...tree]) {
+          windows.end(each, true);
+        }
+      }
       if (
         !(await waitUntil(
           ended,

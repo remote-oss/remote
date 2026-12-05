@@ -31,6 +31,7 @@ import {
   type Program,
   runPlainLaunch,
   startDetached,
+  type WindowsTree,
   stateFolderOf,
   userDataFolderOf,
   writeStandIns,
@@ -1168,6 +1169,102 @@ describe('startDetached', () => {
     deepStrictEqual(
       [alive(child), took >= 400, took < 3000],
       [false, true, true],
+    );
+  });
+
+  /**
+   * A Windows tree whose processes below the program are the ids 901 and 902, which the fake ends as `scenario` says;
+   * the program itself is a real process and ends for real when it is asked to or ended.
+   */
+  function fakeTree(scenario: 'quits' | 'stays' | 'never'): {
+    tree: WindowsTree;
+    calls: Array<[number | string, boolean]>;
+  } {
+    const calls: Array<[number | string, boolean]> = [];
+    const alive = new Set([901, 902]);
+    return {
+      calls,
+      tree: {
+        descendants: () => [901, 902],
+        end: (processId, force) => {
+          calls.push([
+            processId === 901 || processId === 902 ? processId : 'program',
+            force,
+          ]);
+          if (processId !== 901 && processId !== 902) {
+            try {
+              process.kill(processId, 'SIGTERM');
+            } catch {
+              // The program is already gone.
+            }
+          }
+          if (scenario === 'quits' || (scenario === 'stays' && force)) {
+            alive.delete(processId);
+            if (processId !== 901 && processId !== 902) {
+              alive.clear();
+            }
+          }
+        },
+        alive: processId => scenario === 'never' || alive.has(processId),
+      },
+    };
+  }
+
+  it('tooling-51: on Windows the program is asked to end alone, and a tree that has gone with it is not ended again', async () => {
+    const {tree, calls} = fakeTree('quits');
+    const started = startDetached(
+      writer(path.join(workspace.root, 'ticks')),
+      QUICK,
+      tree,
+    );
+    await pause(200);
+    await started.stop();
+    deepStrictEqual(calls, [['program', false]]);
+  });
+
+  it('tooling-51: on Windows a tree still there after the grace is ended by force, the program first and then each process below it', async () => {
+    const {tree, calls} = fakeTree('stays');
+    const started = startDetached(
+      writer(path.join(workspace.root, 'ticks')),
+      QUICK,
+      tree,
+    );
+    await pause(200);
+    await started.stop();
+    deepStrictEqual(calls, [
+      ['program', false],
+      ['program', true],
+      [901, true],
+      [902, true],
+    ]);
+  });
+
+  it('tooling-51: on Windows a tree that is still there after the force ends the wait after its bound, with a line on stderr', async () => {
+    const {tree} = fakeTree('never');
+    const started = startDetached(
+      writer(path.join(workspace.root, 'ticks')),
+      QUICK,
+      tree,
+    );
+    await pause(200);
+    const written: string[] = [];
+    const original = console.error;
+    console.error = (message: unknown) => {
+      written.push(String(message));
+    };
+    const began = Date.now();
+    try {
+      await started.stop();
+    } finally {
+      console.error = original;
+    }
+    deepStrictEqual(
+      [
+        Date.now() - began < 3000,
+        written.length,
+        written[0]?.includes('still there after SIGKILL'),
+      ],
+      [true, 1, true],
     );
   });
 
