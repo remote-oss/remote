@@ -57,6 +57,29 @@ describe('the connector of an attached container (card containers-163, #2030)', 
     );
   });
 
+  it('F-1002 BR-16 (card containers-181): an attach ignores the helper location: the ipc kind is set up and the system helper is written whatever the user’s value, and nothing says it is not enabled', async () => {
+    const scene = attachedScene('running');
+    scene.personalization.gitCredentialHelperConfigLocation = 'none';
+    scene.relayHostStart = {
+      kind: 'started',
+      host: {
+        variables: {REMOTE_CONTAINERS_IPC: '/tmp/i.sock'},
+        dispose: () => undefined,
+      },
+    };
+    await scene.connector.connect(inputOf(PAYLOAD));
+    deepStrictEqual(
+      [
+        scene.relayHostRequests[0]?.kinds.map(kind => kind.kind),
+        scene.helperScripts.length,
+        scene.sink.lines.filter(line =>
+          line.message.includes('credential helper is not enabled'),
+        ),
+      ],
+      [['ipc'], 2, []],
+    );
+  });
+
   it('F-0601 AC-12, F-0602 BR-4 (c163-connector-server): the server is installed for the merged remote user with no volume, the extensions once for each user and the preview line always; the container keeps no label, mount or volume', async () => {
     const scene = attachedScene('running');
     scene.setUpResult = {

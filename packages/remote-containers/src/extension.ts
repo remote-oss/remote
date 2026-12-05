@@ -189,6 +189,8 @@ import {bootstrapAuthoringFiles} from './volumes/bootstrap-authoring-files.ts';
 import {configurationAdded} from './volumes/volume-configuration.ts';
 import {containerCliHost} from './cli/container-cli-host.ts';
 import {harnessRelayKindsOf} from './relays/echo-relay.ts';
+import {credentialRelayKind} from './relays/credential-relay.ts';
+import {runHostGitCredential} from './relays/host-git-credential.ts';
 import {startRelayHost} from './relays/relay-host.ts';
 import {ownText} from './surfaces/own-strings.ts';
 import {modalArguments} from './surfaces/modal-arguments.ts';
@@ -3140,11 +3142,20 @@ export async function activate(
       },
       preflight: served.preflight,
       relayKinds: () => harnessRelayKindsOf(process.env),
+      credentialRelayKind: () =>
+        credentialRelayKind({
+          logger: served.logger,
+          runCredential: (operation, input, cancellation) =>
+            runHostGitCredential(operation, input, cancellation, {
+              home: os.homedir(),
+              environment: process.env,
+            }),
+        }),
+      randomName: () => randomBytes(8).toString('hex'),
       startRelayHost: request =>
         startRelayHost(
           {
             logger: served.logger,
-            randomName: () => randomBytes(8).toString('hex'),
             setTimer: (milliseconds, callback) =>
               served.preflight.setTimer(milliseconds, callback),
           },

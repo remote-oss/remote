@@ -86,6 +86,10 @@ export const NODE_HOST_SCRIPTS: ReadonlyArray<Required<ShellRunner>> = [
     module: 'packages/remote-containers/src/relays/relay-host-script.ts',
     name: 'RELAY_HOST_SCRIPT',
   },
+  {
+    module: 'packages/remote-containers/src/relays/relay-ipc-script.ts',
+    name: 'RELAY_IPC_SCRIPT',
+  },
 ];
 
 /** A file that skips on a Windows client in another way, the count of its forms, and the issue that keeps them. */
