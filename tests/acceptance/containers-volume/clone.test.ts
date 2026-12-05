@@ -235,6 +235,29 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
     await removeClone(REPOSITORY);
   });
 
+  it('F-0416 AC-41 (c4099-uid-true-clone): by the platform table, a clone whose configuration asks for the account id update connects, and its account keeps its own ids, from no -uid image', async () => {
+    const repository = await startUidUpdateRepository();
+    try {
+      await removeClone(repository.url);
+      await startClone(repository.url);
+      await connectedToContainer(UID_FOLDER, 900_000);
+      const volume = String(
+        (await clonedVolumes(repository.url))[0]?.split(' ')[0],
+      );
+      deepStrictEqual(
+        {
+          remoteName: (await windowState(UID_FOLDER)).remoteName,
+          ...(await accountOf(volume)),
+        },
+        {remoteName: 'dev-container', uidImage: false, accountIds: '1000:1000'},
+      );
+      await closeWindow(UID_FOLDER);
+    } finally {
+      await removeClone(repository.url);
+      await repository.stop();
+    }
+  });
+
   it('F-0701 AC-6, AC-7, F-0416 AC-41 (c151-clone-url-part): a typed URL clones into a new unique volume through a bootstrap, connects the reloaded window, and the bootstrap is gone within 20 s; the clone’s non-root account keeps its own ids, from no -uid image', async () => {
     await startClone(REPOSITORY);
     await connectedToContainer(FOLDER, 900_000);
@@ -488,28 +511,5 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
       {readme: true, configuration: true, remoteName: 'dev-container'},
     );
     await closeWindow(BARE_FOLDER);
-  });
-
-  it('F-0416 AC-41 (c4099-uid-true-clone): by the platform table, a clone whose configuration asks for the account id update connects, and its account keeps its own ids, from no -uid image', async () => {
-    const repository = await startUidUpdateRepository();
-    try {
-      await removeClone(repository.url);
-      await startClone(repository.url);
-      await connectedToContainer(UID_FOLDER, 900_000);
-      const volume = String(
-        (await clonedVolumes(repository.url))[0]?.split(' ')[0],
-      );
-      deepStrictEqual(
-        {
-          remoteName: (await windowState(UID_FOLDER)).remoteName,
-          ...(await accountOf(volume)),
-        },
-        {remoteName: 'dev-container', uidImage: false, accountIds: '1000:1000'},
-      );
-      await closeWindow(UID_FOLDER);
-    } finally {
-      await removeClone(repository.url);
-      await repository.stop();
-    }
   });
 });
