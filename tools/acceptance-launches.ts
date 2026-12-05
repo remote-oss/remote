@@ -1833,6 +1833,7 @@ export function launchesOf(root: string): Launch[] {
       },
       files: [
         'clone-pull-request.test.ts',
+        'clone-pull-request-head.test.ts',
         'clone.test.ts',
         'recovery.test.ts',
         'uri-handler.test.ts',

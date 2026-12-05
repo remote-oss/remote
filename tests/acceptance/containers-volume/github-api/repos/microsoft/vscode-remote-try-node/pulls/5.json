@@ -1,0 +1,19 @@
+{
+  "number": 5,
+  "state": "open",
+  "head": {
+    "ref": "gone",
+    "repo": null
+  },
+  "base": {
+    "ref": "main",
+    "repo": {
+      "name": "vscode-remote-try-node",
+      "full_name": "microsoft/vscode-remote-try-node",
+      "owner": {
+        "login": "microsoft"
+      },
+      "clone_url": "https://github.com/microsoft/vscode-remote-try-node.git"
+    }
+  }
+}
