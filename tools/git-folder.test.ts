@@ -18,7 +18,7 @@ describe('the search path without Git for Windows (card #4300)', () => {
   it('the letter case and a trailing separator do not matter, and the folder Git itself is taken off', () => {
     strictEqual(
       withoutGit(
-        'c:\\program files\\git;C:\\PROGRAM FILES\\GIT\\bin\;C:\\Tools',
+        'c:\\program files\\git;C:\\PROGRAM FILES\\GIT\\bin\\;C:\\Tools',
         'win32',
         PROGRAM_FILES,
       ),

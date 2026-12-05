@@ -226,7 +226,7 @@ describe('scpProgram (the scp beside an accepted ssh)', () => {
 describe('the Windows-bundled client (card #4300)', () => {
   const SYSTEM_ROOT = 'C:\\Windows';
   const BUNDLED = 'C:\\Windows\\System32\\OpenSSH\\ssh.exe';
-  const GIT = 'C:\\Program Files\\Git\\usr\\bin\\ssh.exe';
+  const GIT_SSH = 'C:\\Program Files\\Git\\usr\\bin\\ssh.exe';
   const SEARCH_PATH = 'C:\\Windows\\System32;C:\\Windows\\System32\\OpenSSH';
 
   /** The answer of a file check that finds exactly `files`. */
@@ -271,7 +271,7 @@ describe('the Windows-bundled client (card #4300)', () => {
           SYSTEM_ROOT,
         ),
         'windows',
-        existing(GIT, BUNDLED),
+        existing(GIT_SSH, BUNDLED),
       ),
       false,
     );
@@ -288,10 +288,10 @@ describe('the Windows-bundled client (card #4300)', () => {
           existing(BUNDLED),
         ),
         windowsBundled(
-          makeCandidate(GIT, 'gitForWindows'),
+          makeCandidate(GIT_SSH, 'gitForWindows'),
           environment,
           'windows',
-          existing(GIT, BUNDLED),
+          existing(GIT_SSH, BUNDLED),
         ),
         windowsBundled(
           makeCandidate('ssh.exe', 'path'),
