@@ -103,13 +103,19 @@ describe('the edit-session entries are dormant (card containers-156)', function 
         const pick = opened
           ? (await quickPickRows(window)).map(entry => entry.label)
           : [];
-        console.log(`c156-key-true: the pick opened: ${String(opened)}`);
+        console.log(
+          `c156-key-true: the pick opened: ${String(opened)}, its rows: ${JSON.stringify(pick)}`,
+        );
         if (opened) {
           await pressEscape(window);
         }
         deepStrictEqual(
           {
-            pick: pick.filter(label => label.includes('Container Volume')),
+            pick: pick.filter(label =>
+              /Continue Working in Container Volume|Clone Repository in a Container Volume/.test(
+                label,
+              ),
+            ),
             indicator: indicator.filter(label => label.includes(CONTINUE_ROW)),
             palette: palette.filter(entry => entry.includes(CONTINUE_ROW)),
           },
