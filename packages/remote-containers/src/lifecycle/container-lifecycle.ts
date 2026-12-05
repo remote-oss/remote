@@ -88,11 +88,8 @@ export interface ContainerRequest {
   composeIdentified?: (membership: ComposeMembership) => void;
   /** Takes, once, the retry the failure dialog left for the paused container `containerId`; whether there was one. */
   pausedRetry: (containerId: string) => Promise<boolean>;
-  /**
-   * The account's id update: `off` is the default when the configuration names none, `never` holds whatever it names;
-   * absent leaves the CLI its own default.
-   */
-  updateRemoteUserUidDefault?: 'off' | 'never';
+  /** `never` holds off the account's id update whatever the configuration names; absent leaves the CLI its own. */
+  updateRemoteUserUidDefault?: 'never';
 }
 
 /** How the preparation ended. */

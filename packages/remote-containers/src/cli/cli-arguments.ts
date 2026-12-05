@@ -37,11 +37,8 @@ export interface CliTarget {
   userDataFolder?: string;
   /** Variables added to the editor's environment for the CLI's process, such as `COMPOSE_PROJECT_NAME`. */
   environment?: Readonly<Record<string, string>>;
-  /**
-   * The account's id update: `off` is the default when the configuration names none, `never` holds whatever it names;
-   * absent leaves the CLI its own default.
-   */
-  updateRemoteUserUidDefault?: 'off' | 'never';
+  /** `never` holds off the account's id update whatever the configuration names; absent leaves the CLI its own. */
+  updateRemoteUserUidDefault?: 'never';
 }
 
 /** What `up` may be asked to do beyond the target. */

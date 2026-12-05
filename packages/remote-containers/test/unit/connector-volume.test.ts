@@ -71,17 +71,6 @@ function linesOf(scene: Scene): string[] {
 }
 
 describe('the connector of a clone in a volume (card containers-151)', () => {
-  it('F-0416 AC-41: a clone into a volume asks for its container with the account id update defaulting to off', async () => {
-    const scene = volumeScene();
-    await scene.connector.connect(inputOf(VOLUME_PAYLOAD));
-    await new Promise(setImmediate);
-    scene.backgroundStages[0]?.ended();
-    deepStrictEqual(
-      scene.prepared.map(request => request.updateRemoteUserUidDefault),
-      ['off'],
-    );
-  });
-
   /** The account id update a clone into a volume asks for on a client of `clientPlatform`. */
   async function uidUpdateOn(clientPlatform: string): Promise<unknown[]> {
     const scene = volumeScene(plainPass(), {}, clientPlatform);
@@ -91,12 +80,15 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
     return scene.prepared.map(request => request.updateRemoteUserUidDefault);
   }
 
-  it('F-0416 platform table (#4107): a clone into a volume on a Windows client asks for no account id update at all, even when its configuration asks for one', async () => {
-    deepStrictEqual(await uidUpdateOn('win32'), ['never']);
-  });
-
-  it('F-0416 platform table (#4107): a clone into a volume on a macOS client asks for no account id update at all, even when its configuration asks for one', async () => {
-    deepStrictEqual(await uidUpdateOn('darwin'), ['never']);
+  it('F-0416 AC-41, platform table (#4107): a clone into a volume asks for no account id update at all, even when its configuration asks for one, on Windows, macOS and Linux clients alike', async () => {
+    deepStrictEqual(
+      [
+        await uidUpdateOn('win32'),
+        await uidUpdateOn('darwin'),
+        await uidUpdateOn('linux'),
+      ],
+      [['never'], ['never'], ['never']],
+    );
   });
 
   it('F-0302 AC-16: the volume request carries the URI label and the former labels, and the labels the lifecycle chose stay on the up target', async () => {
