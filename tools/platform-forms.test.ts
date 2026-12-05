@@ -16,7 +16,6 @@ import {
   preReloadNoticeSampled,
   checksMillisecondsOf,
   recentPlaceholder,
-  reopenNoticeForms,
   shownLabel,
   extensionlessScriptSpawns,
   userIdSyncs,
@@ -307,35 +306,6 @@ describe('ioPerformanceRows (#2828)', () => {
     deepStrictEqual(
       ['linux', 'darwin', 'win32'].map(platform => ioPerformanceRows(platform)),
       [[], [], ['3 I/O performance: reduced by bridging OSes']],
-    );
-  });
-});
-
-describe('reopenNoticeForms (#3518)', () => {
-  it('#3518: the clone offer and its link join the reopen notification on Windows only', () => {
-    const links = [{text: 'learn more', href: 'https://example.test/a'}];
-    const offered = {
-      message:
-        'Reopen (learn more). Or: Clone repository in Docker volume for better I/O performance.',
-      links: [
-        ...links,
-        {text: 'better I/O performance', href: 'https://example.test/b'},
-      ],
-    };
-    deepStrictEqual(
-      ['linux', 'darwin', 'win32'].map(platform =>
-        reopenNoticeForms(
-          'Reopen (learn more).',
-          links,
-          'https://example.test/b',
-          platform,
-        ),
-      ),
-      [
-        {message: 'Reopen (learn more).', links},
-        {message: 'Reopen (learn more).', links},
-        offered,
-      ],
     );
   });
 });

@@ -29,7 +29,6 @@ import {
   setUserSetting,
 } from '../windows/folder-windows.ts';
 import {editorFolderOf} from '../windows/editor-folder.ts';
-import {reopenNoticeForms} from '../windows/platform-forms.ts';
 import {
   dialogOf,
   type NotificationLink,
@@ -61,9 +60,6 @@ const EXTERNAL_NOTICE =
 /** The page the notification's last link opens. */
 const INTRODUCTION =
   'https://github.com/remote-oss/remote/blob/main/packages/remote-containers/README.md';
-
-/** The page the clone offer's link opens on Windows. */
-const MOUNT_PERFORMANCE_PAGE = `${INTRODUCTION}#mount-performance-and-container-volumes`;
 
 /** The title of the pick that asks where to create a configuration, which a lookup that finds nothing ends in. */
 const WHERE_TITLE = 'Add Dev Container Configuration Files';
@@ -431,11 +427,6 @@ describe('configurations outside the repository (card containers-161, F-0302)', 
       },
       {text: 'learn more', href: INTRODUCTION},
     ];
-    const offered = reopenNoticeForms(
-      EXTERNAL_NOTICE,
-      links,
-      MOUNT_PERFORMANCE_PAGE,
-    );
     deepStrictEqual(
       [
         Object.entries(outcomes).map(([key, each]) => [key, each.shown]),
@@ -454,10 +445,10 @@ describe('configurations outside the repository (card containers-161, F-0302)', 
           ['env', false],
           ['tilde', false],
         ],
-        [offered.message],
-        [offered.message],
-        offered.links,
-        offered.links,
+        [EXTERNAL_NOTICE],
+        [EXTERNAL_NOTICE],
+        links,
+        links,
       ],
     );
   });
