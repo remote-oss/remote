@@ -4,6 +4,7 @@
  */
 
 import type {ConnectInput, Failed} from 'lib-authority';
+import {readSetting} from 'lib-identifiers';
 import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
 import {
@@ -34,6 +35,7 @@ import type {
   EngineRunOutcome,
 } from '../../src/engine/engine-host.ts';
 import {cacheVolumeOf} from '../../src/lifecycle/cache-volume.ts';
+import {settings} from '../../src/identifiers.generated.ts';
 import type {ShutdownRequest} from '../../src/shutdown/protocol.ts';
 import {metadataArguments} from '../../src/shutdown/recorded-metadata.ts';
 import type {
@@ -220,17 +222,15 @@ export interface Scene {
   /** What the settings' `inspect` answers for the two `cacheVolume` settings; nothing, when the scene leaves it absent. */
   cacheVolumeInspect:
     {globalValue?: unknown; workspaceValue?: unknown} | undefined;
-  /** The user's values of the workspace mount's consistency, of its deprecated twin and of the worktree setting. */
+  /** The effective values of the workspace mount's consistency and of the worktree setting. */
   workspaceMountConsistency: unknown;
-  legacyWorkspaceMountConsistency: unknown;
   /** The value of `dev.containers.gpuAvailability`. */
   gpuAvailability: unknown;
   mountGitWorktreeCommonDir: unknown;
-  /** The user's values of the setting for the extensions of a new container, and of its deprecated twin. */
+  /** The effective values of the settings for the features and the extensions of a new container. */
   defaultFeatures: unknown;
   lockfile: unknown;
   defaultExtensions: unknown;
-  deprecatedDefaultExtensions: unknown;
   /** The exit statuses of the next `kill -0` runs. */
   killStatuses: number[];
   /** What the runs over the channel were given on their input, as text. */
@@ -463,13 +463,11 @@ export function sceneOf(
     dockerPath: 'docker',
     cacheVolumeInspect: undefined,
     workspaceMountConsistency: undefined,
-    legacyWorkspaceMountConsistency: undefined,
     gpuAvailability: undefined,
     mountGitWorktreeCommonDir: undefined,
     defaultFeatures: undefined,
     lockfile: undefined,
     defaultExtensions: undefined,
-    deprecatedDefaultExtensions: undefined,
     killStatuses: [],
     killScripts: [],
     probe: process => {
@@ -776,15 +774,20 @@ export function sceneOf(
       lockfile: scene.lockfile,
       cacheVolume: () =>
         cacheVolumeOf(
-          scene.cacheVolumeInspect?.globalValue,
-          scene.cacheVolumeInspect?.globalValue,
+          readSetting(
+            {
+              inspectSetting: () => ({
+                defaultValue: true,
+                ...scene.cacheVolumeInspect,
+              }),
+            },
+            settings.cacheVolume,
+          ),
         ),
       workspaceMountConsistency: scene.workspaceMountConsistency,
-      legacyWorkspaceMountConsistency: scene.legacyWorkspaceMountConsistency,
       gpuAvailability: scene.gpuAvailability,
       mountGitWorktreeCommonDir: scene.mountGitWorktreeCommonDir,
       defaultExtensions: scene.defaultExtensions,
-      deprecatedDefaultExtensions: scene.deprecatedDefaultExtensions,
     }),
     preflight: {
       platform: 'linux',
