@@ -172,7 +172,7 @@ export function browsersStartedIn(
 
 /**
  * The command that says where the browsers `started` (lines of `browsersStartedIn`: `<pid> <name>`) came from: each
- * one's parent, its start time and the program's own name and folder, never its arguments (a link's path and query would show in a public log), so that a sighting names the program that started it.
+ * one's process, parent, start time and command line, in the form `reducedOrigins` reads.
  */
 export function browserOriginsCommand(
   platform: NodeJS.Platform,
@@ -188,7 +188,7 @@ export function browserOriginsCommand(
           [
             `Get-CimInstance Win32_Process -Filter "${numbers.map(number => `ProcessId=${number}`).join(' or ')}" | ForEach-Object {`,
             '$parent = Get-Process -Id $_.ParentProcessId -ErrorAction SilentlyContinue;',
-            '"{0} parent {1} {2} started {3:o}: {4}" -f $_.ProcessId, $_.ParentProcessId, $parent.ProcessName, $_.CreationDate, $_.ExecutablePath }',
+            '"{0}`t{1}`t{2}`t{3:o}`t{4}" -f $_.ProcessId, $_.ParentProcessId, $parent.ProcessName, $_.CreationDate, $_.CommandLine }',
           ].join(' '),
         ],
       }
@@ -196,9 +196,69 @@ export function browserOriginsCommand(
         program: 'ps',
         programArguments: [
           '-o',
-          'pid=,ppid=,lstart=,comm=',
+          'pid=,ppid=,lstart=,args=',
           '-p',
           numbers.join(','),
         ],
       };
+}
+
+/** The scheme and authority of a URL-looking word, without its user, path, query or fragment; `file:` alone for a file URL. */
+function addressOf(word: string): string | undefined {
+  const match =
+    /^"?([a-z][a-z0-9+.-]*):(?:\/\/(?:[^/?#"\s@]*@)?([^/?#"\s]+))?/iu.exec(
+      word,
+    );
+  if (match === null) {
+    return undefined;
+  }
+  const [, scheme = '', authority] = match;
+  if (scheme.toLowerCase() === 'file') {
+    return 'file:';
+  }
+  return authority === undefined ? undefined : `${scheme}://${authority}`;
+}
+
+/** The words of a command line, a double-quoted run being one word. */
+function wordsOf(commandLine: string): string[] {
+  return [...commandLine.matchAll(/"[^"]*"|\S+/gu)].map(each => each[0]);
+}
+
+/** One origin line of `browserOriginsCommand`'s answer, reduced to what a public log may hold. */
+function reducedOrigin(line: string, platform: NodeJS.Platform): string {
+  const fields =
+    platform === 'win32'
+      ? line.split('\t')
+      : (/^\s*(\d+)\s+(\d+)\s+(\S+\s+\S+\s+\d+\s+[\d:]+\s+\d{4})\s+(.*)$/u
+          .exec(line)
+          ?.slice(1) ?? []);
+  const [processId, parentId, ...rest] = fields;
+  const commandLine = rest.at(-1) ?? '';
+  const middle = rest.slice(0, -1);
+  const [program = '', ...others] = wordsOf(commandLine);
+  const addresses = others.flatMap(word => addressOf(word) ?? []);
+  return [
+    `${processId ?? '?'} parent ${parentId ?? '?'}`,
+    ...middle,
+    `program ${program.replaceAll('"', '')}`,
+    ...addresses.map(address => `address ${address}`),
+  ].join(' ');
+}
+
+/**
+ * What `browserOriginsCommand` printed, reduced for a public log: for each process its id, its parent's id (and name on
+ * Windows), its start time and its program, and of its arguments only the scheme and host (with the port) of a URL, or
+ * `file:` for a file URL. No other argument, and no path, query, fragment or user of a URL, is kept: a link can carry an
+ * OAuth code and state.
+ */
+export function reducedOrigins(
+  platform: NodeJS.Platform,
+  answer: string,
+): string {
+  return answer
+    .split('\n')
+    .map(line => line.replace(/\r$/u, ''))
+    .filter(line => line.trim() !== '')
+    .map(line => reducedOrigin(line, platform))
+    .join('\n');
 }

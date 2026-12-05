@@ -2375,7 +2375,10 @@ describe('acceptance', () => {
         `${origins.program} ${origins.programArguments[0] ?? ''}`,
         {
           status: 0,
-          stdout: '4242 4100 started: chrome\n',
+          stdout:
+            process.platform === 'win32'
+              ? '4242\t4100\texplorer\t2026-12-05T13:45:19.0000000Z\tchrome https://x.test/a?code=1\n'
+              : '4242 4100 Sat Dec  5 13:45:19 2026 chrome https://x.test/a?code=1\n',
           stderr: '',
         },
       );
@@ -2393,7 +2396,7 @@ describe('acceptance', () => {
           1,
           [
             'acceptance: a real browser started during the run, so a link reached it past the recording one: 4242 chrome',
-            'acceptance: where they came from (process, parent, start, program):\n4242 4100 started: chrome',
+            `acceptance: where they came from (process, parent, start, program, hosts):\n${process.platform === 'win32' ? '4242 parent 4100 explorer 2026-12-05T13:45:19.0000000Z' : '4242 parent 4100 Sat Dec  5 13:45:19 2026'} program chrome address https://x.test`,
           ],
         ],
       );
