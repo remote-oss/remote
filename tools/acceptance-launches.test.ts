@@ -224,6 +224,7 @@ const CONTAINERS_LAUNCHES = [
   'containers-context',
   'containers-env-host',
   'containers-env-ctx',
+  'containers-env-socket',
   'containers-ssh-engine',
   'containers-ssh-env-host',
   'containers-ssh-noclient',
@@ -457,6 +458,7 @@ describe('the launches of the VSCodium run', () => {
         'login-shells',
         'login-shells-ubuntu',
         'preconnect',
+        'ssh-config',
         'config-files',
         'secrets',
         'agent-notmp',
@@ -487,6 +489,16 @@ describe('the launches of the VSCodium run', () => {
         .filter(launch => launch.environment?.HOME === '<run>/add-host-home')
         .map(launch => [launch.label, launch.suite]),
       [['add-host', 'add-host']],
+    );
+  });
+
+  it("coverage-119: the ssh-config launch runs the F-2203 rows in a window whose HOME is the run's own, with its own script and record", () => {
+    const launch = runnerLaunches(launches).find(
+      each => each.label === 'ssh-config',
+    );
+    deepStrictEqual(
+      [launch?.runner, launch?.suite, launch?.ownScript, launch?.environment],
+      ['runner', 'suite-ssh-config', true, {HOME: '<run>/home'}],
     );
   });
 
@@ -751,6 +763,12 @@ describe('the launches of the VSCodium run', () => {
           true,
           undefined,
         ],
+        [
+          'containers-env-socket',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
         ...[
           'containers-ssh-engine',
           'containers-ssh-env-host',
@@ -969,6 +987,13 @@ describe('the launches of the VSCodium run', () => {
         [
           'containers-env-ctx',
           'containers-env-ctx',
+          shared,
+          undefined,
+          undefined,
+        ],
+        [
+          'containers-env-socket',
+          'containers-env-socket',
           shared,
           undefined,
           undefined,
@@ -2784,6 +2809,7 @@ describe('the platform cases (card coverage-12)', () => {
             DOCKER_CONTEXT: 'c133-env-dead',
           },
         ],
+        ['containers-env-socket', {DOCKER_HOST: 'unix:///var/run/docker.sock'}],
         [
           'containers-ssh-engine',
           {

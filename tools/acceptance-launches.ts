@@ -309,6 +309,9 @@ const TRUST_LAUNCH = {...RENDERER_LAUNCH, workspaceTrust: true} as const;
 /** The address the rows of `containers-env-host` publish their daemon on, which the editor of that launch has as `DOCKER_HOST`. */
 export const ENGINE_HOST_ADDRESS = 'tcp://127.0.0.1:23760';
 
+/** The endpoint of the engine's own socket, which the editor of `containers-env-socket` has as `DOCKER_HOST`. */
+export const ENGINE_OWN_SOCKET = 'unix:///var/run/docker.sock';
+
 /** The context that the editor of `containers-env-host` has as `DOCKER_CONTEXT`, which its rows make. */
 export const ENGINE_HOST_CONTEXT = 'c133-env-conflict';
 
@@ -1046,7 +1049,7 @@ function forwardingLaunch(
  * Explorer extension's id; `trust` and `trust-terminal` do the same with workspace trust on and no extension of their own, the
  * first with core's startup trust prompt on, the second with core's defaults and `remote.SSH.useLocalServer` off;
  * `containers`, `containers-standdown`, `containers-no-proposals`, `containers-trust`, `containers-volume`,
- * `containers-explorer`, `containers-ports`, `containers-features`, `containers-shutdown`, `containers-view`, `containers-context`, `containers-env-host`, `containers-env-ctx` and the two `containers-index-…` launches do the same with Dev Containers installed, the second with a stand-in carrying the other Dev
+ * `containers-explorer`, `containers-ports`, `containers-features`, `containers-shutdown`, `containers-view`, `containers-context`, `containers-env-host`, `containers-env-ctx`, `containers-env-socket` and the two `containers-index-…` launches do the same with Dev Containers installed, the second with a stand-in carrying the other Dev
  * Containers extension's id, the third without the proposed API, the fourth with workspace trust on and core's startup
  * prompt off, the fifth for the rows that clear the `vscode` volume's server folder and the sixth with the Remote
  * Explorer installed beside it, and the seventh for the rows that read core's Ports view, with the other Dev Containers
@@ -1280,6 +1283,15 @@ export function launchesOf(root: string): Launch[] {
       suite: 'preconnect',
       // A variable of the editor's environment, which the script of a row reports it received.
       environment: {REMOTE_OSS_F2108_VARIABLE: 'f2108-<run>'},
+    },
+    {
+      // The SSH configuration file rows write the account's own config file, so the window's editor has a home of
+      // the run's own; each row answers from the launch's own script and record.
+      label: 'ssh-config',
+      runner: 'runner',
+      suite: 'suite-ssh-config',
+      ownScript: true,
+      environment: {HOME: '<run>/home'},
     },
     {
       label: 'config-files',
@@ -1953,6 +1965,13 @@ export function launchesOf(root: string): Launch[] {
         DOCKER_CONFIG: `${RUN_FOLDER_TOKEN}/docker-config`,
         DOCKER_CONTEXT: ENGINE_CONTEXT_NAME,
       },
+    },
+    // The editor starts with a DOCKER_HOST that names the engine's own socket, and nothing else of the engine's.
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-env-socket',
+      suite: 'containers-env-socket',
+      environment: {DOCKER_HOST: ENGINE_OWN_SOCKET},
     },
     // A Docker daemon reached over SSH (tooling-123): a Docker configuration of its own for the contexts its rows make,
     // and the run's own `ssh` first on the editor's PATH, which reads the run's ssh_config and known hosts file, never the

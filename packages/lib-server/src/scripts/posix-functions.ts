@@ -354,7 +354,8 @@ const SIBLING_TRIES = 100;
  * with `mkdir`, so it is this install's own: a name another install holds, at the same millisecond or left by an
  * interrupted one, is never reused, and the next millisecond is tried, a bounded number of times. A rename that fails
  * because another container's complete tree landed first, between the check and the rename, ends as the check would
- * have: the own sibling is removed and the tree is used.
+ * have: the own sibling is removed and the tree is used. An install that fails after making its sibling removes the
+ * sibling and the unpack's stage beside it, and leaves alone every sibling it did not make.
  */
 const TREE_FUNCTIONS: readonly string[] = [
   // A tree-only install unpacks only the archive whose hash the client gave, read right before the unpack.
@@ -394,6 +395,11 @@ const TREE_FUNCTIONS: readonly string[] = [
   '  }',
   '  fact server.installLink made',
   '}',
+  'fill_tree_staging() {',
+  '  unpack_into "$1" "$TREE_STAGING" || return 1',
+  '  [ -x "$TREE_STAGING/$LAUNCHER" ] || return 1',
+  '  [ "${TREE_SEALED:-}" != yes ] || seal_tree "$TREE_STAGING"',
+  '}',
   'install_tree() {',
   '  TREE_SUFFIX=$STAGING_SUFFIX',
   '  TREE_TRIES=1',
@@ -403,17 +409,18 @@ const TREE_FUNCTIONS: readonly string[] = [
   '    TREE_SUFFIX=$((TREE_SUFFIX + 1))',
   '  done',
   '  TREE_STAGING=${INSTALL_TREE}_$TREE_SUFFIX',
-  '  unpack_into "$1" "$TREE_STAGING" || return 1',
-  '  [ -x "$TREE_STAGING/$LAUNCHER" ] || return 1',
-  '  [ "${TREE_SEALED:-}" != yes ] || seal_tree "$TREE_STAGING" || return 1',
+  '  fill_tree_staging "$1" || {',
+  '    rm -rf "$TREE_STAGING" "$TREE_STAGING.stage.$$"',
+  '    return 1',
+  '  }',
   '  if [ -x "$INSTALL_TREE/$LAUNCHER" ]; then',
   '    rm -rf "$TREE_STAGING"',
   '    return 0',
   '  fi',
   '  mv "$TREE_STAGING" "$INSTALL_TREE" || {',
-  '    [ -x "$INSTALL_TREE/$LAUNCHER" ] || return 1',
   '    rm -rf "$TREE_STAGING"',
-  '    return 0',
+  '    [ -x "$INSTALL_TREE/$LAUNCHER" ]',
+  '    return',
   '  }',
   '  rm -rf "${INSTALL_TREE:?}/${TREE_STAGING##*/}"',
   '  [ -x "$INSTALL_TREE/$LAUNCHER" ]',

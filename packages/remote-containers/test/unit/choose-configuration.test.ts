@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import path from 'node:path';
 import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
 import type {CliFailure, ConfigurationResult} from '../../src/cli/cli-lines.ts';
@@ -167,9 +168,11 @@ async function choose(
               : Buffer.from(content),
           );
         },
-        exists: path => {
-          scene.calls.push(`exists ${path.slice(FOLDER.length + 1)}`);
-          return Promise.resolve(scene.existing.includes(path));
+        exists: file => {
+          scene.calls.push(
+            `exists ${path.relative(FOLDER, file).split(path.sep).join('/')}`,
+          );
+          return Promise.resolve(scene.existing.includes(file));
         },
       },
       surfaces: {
@@ -1088,7 +1091,7 @@ describe('choosing the configuration while the engine is checked (card container
   });
 
   const MISSING = '{"name":"x","build":{"dockerfile":"Missing"}}';
-  const MISSING_DETAIL = '"/w/p/.devcontainer/Missing" does not exist.';
+  const MISSING_DETAIL = `"${path.resolve('/w/p/.devcontainer/Missing')}" does not exist.`;
   const BUTTON = 'Open devcontainer.json';
 
   it('F-0412 AC-18, AC-32: a missing build.dockerfile (7.E3) shows S004 with the absolute path and the button, and goes no further', async () => {
@@ -1141,7 +1144,7 @@ describe('choosing the configuration while the engine is checked (card container
       '.devcontainer/sub/devcontainer.json':
         '{"name":"x","build":{"dockerfile":"../Dockerfile"}}',
     });
-    nested.existing = ['/w/p/.devcontainer/Dockerfile'];
+    nested.existing = [path.resolve('/w/p/.devcontainer/Dockerfile')];
     const choice = await choose(nested);
     const dotfile = sceneOf({
       '.devcontainer.json': '{"name":"x","dockerFile":"Missing"}',
@@ -1334,7 +1337,7 @@ describe('choosing the configuration while the engine is checked (card container
 
   it('F-0412 5.1: an existing Dockerfile goes on to the read', async () => {
     const scene = sceneOf({[ONLY]: MISSING});
-    scene.existing = ['/w/p/.devcontainer/Missing'];
+    scene.existing = [path.resolve('/w/p/.devcontainer/Missing')];
     const choice = await choose(scene);
     deepStrictEqual(
       [choice.kind, scene.calls.includes('readConfiguration')],

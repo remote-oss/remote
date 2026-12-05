@@ -27,6 +27,7 @@ import {
   classifyServerLicence,
   cleanup,
   type ClientFilePort,
+  type CliServerSource,
   type CredentialsPort,
   type DirectReason,
   type DownloadBounds,
@@ -261,6 +262,8 @@ export function createServerSteps(
   let licenceFacts: LicenceFacts = {...noLicenceFacts, step: 'reuse'};
   /** The CLI archive's address for this connect's host, once the plan has read it. */
   let cliAddress: string | undefined;
+  /** The server the CLI is told to install, once the plan has resolved the source. */
+  let cliServerSource: CliServerSource | undefined;
 
   function parametersFor(
     changes: Partial<ParameterInput>,
@@ -462,6 +465,14 @@ export function createServerSteps(
         redirectSetting(),
       );
       logRedirectHosts();
+      cliServerSource =
+        resolution.kind === 'resolved'
+          ? {
+              template: resolution.cliServerTemplate,
+              commit: names.commit,
+              quality: profile.quality,
+            }
+          : undefined;
       const cliSource = cliAddressOf(profile, platform);
       if (cliSource.kind === 'unusable') {
         dependencies.logger.info(
@@ -698,6 +709,7 @@ export function createServerSteps(
         lease.channel,
         cliParametersFor(cliPlan, host),
         controlToken,
+        cliServerSource,
         cancellation,
       ),
     stopCli: async (input, lease, host, cliPlan, processId, cancellation) => {

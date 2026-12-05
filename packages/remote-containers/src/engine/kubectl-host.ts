@@ -8,7 +8,7 @@ import {
   probeScriptOf,
 } from '../connect/remote-environment.ts';
 import {type K8sPod, podsOf} from '../attach/k8s-pods.ts';
-import type {EngineHost} from './engine-host.ts';
+import {definedEntries, type EngineHost} from './engine-host.ts';
 
 /**
  * How long a pod listing may take before it ends as the listing's failure: above the 160 s `kubectl` itself took to
@@ -129,17 +129,6 @@ function startFailureOf(
   return ports.platform === 'win32' && detail.includes('ENOENT')
     ? `Exectuable 'kubectl' not found on PATH '${pathOf(environment)}'.`
     : detail;
-}
-
-/** The entries of `environment` that have a value. */
-function definedEntries(
-  environment: Readonly<Record<string, string | undefined>>,
-): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(environment).filter(
-      (entry): entry is [string, string] => entry[1] !== undefined,
-    ),
-  );
 }
 
 /** The kubectl host of one window: its environment is probed once, and its listings are bounded. */
