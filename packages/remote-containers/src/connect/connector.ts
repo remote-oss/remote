@@ -29,7 +29,7 @@ import {
   bootstrapRemoveArguments,
   type BootstrapSettings,
 } from '../volumes/bootstrap.ts';
-import type {BuildContext} from '../volumes/bootstrap-start.ts';
+import {type BuildContext, readyImage} from '../volumes/bootstrap-start.ts';
 import {attachedContainerStep} from '../attach/connect-step.ts';
 import {attachPickKeyOf} from '../attach/pick-record.ts';
 import {type IdRecord, startAttachedContainer} from '../attach/find.ts';
@@ -47,6 +47,7 @@ import {volumeInspectArguments} from '../volumes/clone-volume.ts';
 import {
   EXPLORE_WORKSPACE_MOUNT,
   type ExploreDefinition,
+  EXPLORE_IMAGE_VARIABLE,
   EXPLORE_VOLUME_VARIABLE,
   exploredVolumeNameValid,
   exploreIdLabels,
@@ -324,8 +325,11 @@ export interface VolumeConnectDependencies {
   ): CliBridge;
   /** A fresh, empty folder on the host that the CLI is given as its workspace folder there. */
   standIn(): Promise<{folder: string; dispose(): Promise<void>}>;
-  /** The definition Explore a Volume opens a volume in, written when it is not there. */
-  exploreDefinition(): Promise<ExploreDefinition>;
+  /**
+   * The definition Explore a Volume opens a volume in, written when it is not there: the default one, or with a
+   * configured bootstrap image (`image` not empty) the custom one.
+   */
+  exploreDefinition(image: string): Promise<ExploreDefinition>;
   /**
    * The clone's trust confirmation of the profile: given already, or asked now; when refused, the window goes back to
    * a local one.
@@ -2335,10 +2339,29 @@ export function containerConnectorOf(
         ? `the volume ${target.volumeName} exists`
         : `the volume ${target.volumeName} does not exist yet, so the mount creates it`,
     );
-    const definition = await volumes.exploreDefinition();
+    const bootstrap = volumes.bootstrapSettings();
+    if (bootstrap.image !== '') {
+      const ready = await readyImage(
+        {
+          engine,
+          options: {cancellation},
+          logger,
+          buildContext: () => volumes.buildContext(),
+        },
+        bootstrap,
+      );
+      if (!ready.succeeded) {
+        logger.info(`the explore image is not ready: ${ready.detail}`);
+        return containerSetupFailed();
+      }
+    }
+    const definition = await volumes.exploreDefinition(bootstrap.image);
     const bridge = dependencies.cliFor({
       ...cliEnvironment,
       [EXPLORE_VOLUME_VARIABLE]: target.volumeName,
+      ...(bootstrap.image === ''
+        ? {}
+        : {[EXPLORE_IMAGE_VARIABLE]: bootstrap.image}),
     });
     const idLabels = exploreIdLabels(target.volumeName, definition.configFile);
     lifecycle = dependencies.lifecycleFor(

@@ -1,7 +1,9 @@
 import {deepStrictEqual} from 'node:assert';
 import {
+  customExploreDefinitionText,
   ensureExploreDefinition,
   EXPLORE_BASE_IMAGE,
+  EXPLORE_IMAGE_VARIABLE,
   EXPLORE_VOLUME_VARIABLE,
   exploreDefinitionText,
   exploreIdLabels,
@@ -56,9 +58,9 @@ describe('the definition Explore a Volume opens a volume in (card containers-155
         return Promise.resolve();
       },
     };
-    const first = await ensureExploreDefinition(ports);
+    const first = await ensureExploreDefinition(ports, '');
     files.set(first.configFile, '{"edited": true}');
-    const second = await ensureExploreDefinition(ports);
+    const second = await ensureExploreDefinition(ports, '');
     deepStrictEqual(
       [first.folder, first.configFile, second.configFile, [...files.values()]],
       [
@@ -67,6 +69,48 @@ describe('the definition Explore a Volume opens a volume in (card containers-155
         '/storage/u/inspect-volume/2/.devcontainer/devcontainer.json',
         ['{"edited": true}'],
       ],
+    );
+  });
+
+  it('F-0705 BR-6 (card #4200): with a configured image the custom definition is the default one with the image read from its variable of the run, written once in its own folder beside the default, and an edit of either stays', async () => {
+    const files = new Map<string, string>();
+    const ports = {
+      storageFolder: '/storage/u',
+      join: (...parts: string[]) => parts.join('/'),
+      exists: (file: string) => Promise.resolve(files.has(file)),
+      write: (file: string, text: string) => {
+        files.set(file, text);
+        return Promise.resolve();
+      },
+    };
+    const custom = await ensureExploreDefinition(ports, 'alpine:3.20');
+    const plain = await ensureExploreDefinition(ports, '');
+    files.set(custom.configFile, '{"edited": "custom"}');
+    files.set(plain.configFile, '{"edited": "default"}');
+    await ensureExploreDefinition(ports, 'other:1');
+    await ensureExploreDefinition(ports, '');
+    deepStrictEqual(
+      {
+        folders: [custom.folder, plain.folder],
+        text: JSON.parse(customExploreDefinitionText()) as unknown,
+        files: Object.fromEntries(files),
+      },
+      {
+        folders: [
+          '/storage/u/inspect-volume/2/custom',
+          '/storage/u/inspect-volume/2',
+        ],
+        text: {
+          ...(JSON.parse(exploreDefinitionText()) as Record<string, unknown>),
+          image: `\${localEnv:${EXPLORE_IMAGE_VARIABLE}}`,
+        },
+        files: {
+          '/storage/u/inspect-volume/2/custom/.devcontainer/devcontainer.json':
+            '{"edited": "custom"}',
+          '/storage/u/inspect-volume/2/.devcontainer/devcontainer.json':
+            '{"edited": "default"}',
+        },
+      },
     );
   });
 

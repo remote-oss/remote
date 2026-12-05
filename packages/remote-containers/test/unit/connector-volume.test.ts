@@ -446,6 +446,68 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
     );
   });
 
+  it('F-0705 BR-6, AC-15 (card #4200): with the bootstrap setting unset an explored volume makes no image ready and opens the default definition with no image in the variables of the run', async () => {
+    const scene = volumeScene();
+    await scene.connector.connect(inputOf(EXPLORED_PAYLOAD));
+    deepStrictEqual(
+      {
+        calls: scene.volumeCalls,
+        images: linesOf(scene).filter(
+          line => line.startsWith('build') || line.startsWith('pull'),
+        ),
+        variable: scene.cliEnvironments.at(-1)?.REMOTE_OSS_INSPECT_IMAGE,
+      },
+      {calls: ['exploreDefinition'], images: [], variable: undefined},
+    );
+  });
+
+  it('F-0705 BR-6, AC-15 (card #4200): with a configured bootstrap image an explored volume pulls it when the pull setting asks, then opens the custom definition with the image in the variables of the run', async () => {
+    const scene = volumeScene();
+    scene.bootstrapSettings = {
+      image: 'alpine:3.20',
+      pull: true,
+      socketPath: '/var/run/docker.sock',
+    };
+    await scene.connector.connect(inputOf(EXPLORED_PAYLOAD));
+    deepStrictEqual(
+      {
+        calls: scene.volumeCalls,
+        pulls: linesOf(scene).filter(line => line.startsWith('pull')),
+        variable: scene.cliEnvironments.at(-1)?.REMOTE_OSS_INSPECT_IMAGE,
+        prepared: scene.prepared.length,
+      },
+      {
+        calls: ['exploreDefinition alpine:3.20'],
+        pulls: ['pull -- alpine:3.20'],
+        variable: 'alpine:3.20',
+        prepared: 1,
+      },
+    );
+  });
+
+  it('F-0705 7.E, AC-15 (card #4200): a configured bootstrap image whose pull fails ends an explored volume with S034 before the definition or any container, and the log says why', async () => {
+    const scene = volumeScene(
+      plainPass(argv => (argv[0] === 'pull' ? exited(1) : undefined)),
+    );
+    scene.bootstrapSettings = {
+      image: '127.0.0.1:9/absent:1',
+      pull: true,
+      socketPath: '/var/run/docker.sock',
+    };
+    const failed = await scene.connector.connect(inputOf(EXPLORED_PAYLOAD));
+    deepStrictEqual(
+      {
+        reason: 'reason' in failed ? failed.reason : undefined,
+        calls: scene.volumeCalls,
+        prepared: scene.prepared.length,
+        logged: scene.sink.lines.some(line =>
+          line.message.startsWith('the explore image is not ready: '),
+        ),
+      },
+      {reason: {id: 'S034'}, calls: [], prepared: 0, logged: true},
+    );
+  });
+
   it('F-0705 5.0 (card containers-155): an explored volume that exists is said to exist, and one that does not is said to be created by the mount', async () => {
     const present = volumeScene(
       plainPass(argv =>
