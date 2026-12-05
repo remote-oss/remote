@@ -1,5 +1,6 @@
 {
   "spec": ["tools/**/*.test.ts", "packages/*/test/unit/**/*.test.ts"],
   "extension": ["ts"],
-  "timeout": 10000
+  "timeout": 10000,
+  "require": ["packages/lib-server/test/unit/root-hooks.ts"]
 }

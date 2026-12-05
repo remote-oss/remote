@@ -20,10 +20,13 @@ import {
 import {request as httpRequest} from 'node:http';
 import {request as httpsRequest} from 'node:https';
 import {connect, createSecureContext} from 'node:tls';
+import {FIXTURE_LICENCE_LINES} from './acceptance-cli-editor.ts';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {
   bridgeGateway,
+  brokenCliArchiveOf,
+  CLI_MODE_PATH,
   BROKEN_INDEX_TEXT,
   clientReachOf,
   CLI_ARCHIVES,
@@ -161,6 +164,7 @@ describe('the download host', function () {
     writeFileSync(path.join(folder, 'glibc.tar.gz'), glibcArchive);
     writeFileSync(path.join(folder, 'earlier-glibc.tar.gz'), 'earlier glibc');
     writeFileSync(path.join(folder, 'cli-glibc.tar.gz'), 'cli glibc');
+    writeFileSync(path.join(folder, 'cli-broken.tar.gz'), 'cli broken');
     logFile = path.join(folder, 'requests.log');
     tlsLogFile = path.join(folder, 'tls.log');
     writeFileSync(logFile, '');
@@ -178,6 +182,7 @@ describe('the download host', function () {
       cliArchiveFiles: {
         'linux-x64': path.join(folder, 'cli-glibc.tar.gz'),
       },
+      brokenCliArchiveFile: path.join(folder, 'cli-broken.tar.gz'),
       defaultPlatform: 'alpine-x64',
       ...certificate,
       logFile,
@@ -308,6 +313,57 @@ describe('the download host', function () {
     ]);
   });
 
+  it('F-3902 AC-21, AC-22: a request to the CLI mode path sets what /cli/ answers, an empty 404 for `missing` and the broken archive for `broken`, the run’s own for `run`; any other mode is a 404 that changes nothing', async () => {
+    async function asked(): Promise<Array<number | string>> {
+      const received = await get(
+        'http',
+        host.httpPort,
+        '/cli/linux-x64/cli-linux-x64.tar.gz',
+      );
+      return [received.status, received.body.toString()];
+    }
+    async function setTo(mode: string): Promise<number> {
+      return (await get('http', host.httpPort, `${CLI_MODE_PATH}${mode}`))
+        .status;
+    }
+    try {
+      const outcomes = [await asked()];
+      for (const mode of ['missing', 'broken', 'sideways', 'run']) {
+        outcomes.push([await setTo(mode), ...(await asked())]);
+      }
+      deepStrictEqual(outcomes, [
+        [200, 'cli glibc'],
+        [204, 404, ''],
+        [204, 200, 'cli broken'],
+        [404, 200, 'cli broken'],
+        [204, 200, 'cli glibc'],
+      ]);
+    } finally {
+      await setTo('run');
+    }
+  });
+
+  it('F-3902 AC-22: the broken CLI archive is a gzipped tar of one file under the CLI’s name whose bytes are every byte value, in the run folder', () => {
+    const {runFolder} = temporaryRun();
+    try {
+      const archive = brokenCliArchiveOf(runCommand, runFolder);
+      const listed = runCommand('tar', ['-tzvf', archive]).stdout.trim();
+      const content = runCommand('tar', ['-xzOf', archive, STAND_IN_CLI_NAME]);
+      deepStrictEqual(
+        [
+          archive.startsWith(runFolder),
+          listed.split('\n').length,
+          listed.endsWith(` ${STAND_IN_CLI_NAME}`),
+          content.status,
+          Buffer.byteLength(content.stdout, 'latin1') >= 256,
+        ],
+        [true, 1, true, 0, true],
+      );
+    } finally {
+      rmSync(runFolder, {recursive: true, force: true});
+    }
+  });
+
   it('tooling-68: a path that names no platform gets the Alpine archive, as before', async () => {
     const received = await get('http', host.httpPort, '/ok/size/check');
     strictEqual(received.body.equals(archive), true);
@@ -417,6 +473,14 @@ describe('the download host', function () {
         [200, false],
         [200, true],
       ],
+    );
+  });
+
+  it('#3902 AC-23: the licence page gives the run’s own placeholder terms as text, and says so', async () => {
+    const received = await get('http', host.httpPort, '/licence/terms');
+    deepStrictEqual(
+      [received.status, received.body.toString('utf8')],
+      [200, `${FIXTURE_LICENCE_LINES.join('\n')}\n`],
     );
   });
 

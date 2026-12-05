@@ -634,10 +634,21 @@ describe("the server steps: the CLI's install and start", () => {
     'https://example.invalid/cli-${os}-${arch}-${version}.tar.gz';
 
   /** The steps for a product with a CLI template, and the CLI plan they make for HOST. */
-  function cliSteps() {
+  function cliSteps(
+    changes: {
+      override?: undefined;
+      serverDownloadUrlTemplate?: string;
+    } = {},
+  ) {
+    const {serverDownloadUrlTemplate = '', ...rest} = changes;
     const steps = createServerSteps(
       dependencies({
-        profile: {...PROFILE, cliDownloadUrlTemplate: CLI_TEMPLATE},
+        ...rest,
+        profile: {
+          ...PROFILE,
+          cliDownloadUrlTemplate: CLI_TEMPLATE,
+          serverDownloadUrlTemplate,
+        },
       }),
     );
     const result = steps.plan(INPUT, HOST);
@@ -735,8 +746,8 @@ describe("the server steps: the CLI's install and start", () => {
   });
 
   /** The scripts of a start with the control token `control-token-1`. */
-  async function startScripts() {
-    const {steps, cliPlan} = cliSteps();
+  async function startScripts(changes?: Parameters<typeof cliSteps>[0]) {
+    const {steps, cliPlan} = cliSteps(changes);
     const channel = channelAnswering(
       lines(
         'Ok',
@@ -756,10 +767,34 @@ describe("the server steps: the CLI's install and start", () => {
     return scriptsOf(channel);
   }
 
-  it('contracts S10: the CLI is started with the control token in its environment', async () => {
+  it('contracts S10: the CLI is started with the control token in its environment, and the source of the override', async () => {
     deepStrictEqual((await startScripts())[0]?.environment, {
       VSCODE_CLI_REQUIRE_TOKEN: 'control-token-1',
+      VSCODE_CLI_SERVER_DOWNLOAD_URL_TEMPLATE:
+        'https://example.invalid/server-${os}-${arch}-abc123.tar.gz',
+      VSCODE_CLI_COMMIT: 'abc123',
+      VSCODE_CLI_QUALITY: 'stable',
     });
+  });
+
+  it("F-3902 rule 5 (i): the CLI is told the product's template when no override applies", async () => {
+    deepStrictEqual(
+      (
+        await startScripts({
+          override: undefined,
+          serverDownloadUrlTemplate:
+            'https://product.invalid/${os}-${arch}-${quality}-${commit}.tar.gz',
+        })
+      )[0]?.environment.VSCODE_CLI_SERVER_DOWNLOAD_URL_TEMPLATE,
+      'https://product.invalid/${os}-${arch}-stable-abc123.tar.gz',
+    );
+  });
+
+  it('F-3902 rule 5 (i): a CLI planned where no source resolves is told only its token', async () => {
+    deepStrictEqual(
+      (await startScripts({override: undefined}))[0]?.environment,
+      {VSCODE_CLI_REQUIRE_TOKEN: 'control-token-1'},
+    );
   });
 
   it('contracts S10: the control token is in no script text', async () => {

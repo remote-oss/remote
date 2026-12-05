@@ -64,9 +64,10 @@ function suiteAccepts(root: string, suite: string): boolean {
 
 /**
  * What breaks D-104's terms in `table`, one line per launch and term: a launch that names a publisher host or whose
- * suite under `root` accepts the licence without `publisherDownloads`, a launch with it outside the genuine group or on
- * a host base of its own (the run unpins the harness host only), and a genuine launch whose telemetry or update check
- * is on.
+ * suite under `root` accepts the licence without `publisherDownloads` or `fixtureLicence` (the run's own placeholder
+ * licence on its own host: it may accept, and may not be a genuine or publisher launch), a launch with it outside the
+ * genuine group or on a host base of its own (the run unpins the harness host only), and a genuine launch whose
+ * telemetry or update check is on.
  */
 function publisherBreaches(
   table: readonly Launch[],
@@ -77,13 +78,22 @@ function publisherBreaches(
       JSON.stringify(launch).includes(host),
     );
     const genuine = launchGroupOf(launch) === 'genuine';
+    const fixture = launch.kind === 'plain' && launch.fixtureLicence === true;
     const settings = settingsOfLaunch(launch);
     return [
       ...(named.length > 0 && launch.publisherDownloads !== true
         ? [`${launch.label} names ${named.join(', ')}`]
         : []),
-      ...(launch.publisherDownloads !== true && suiteAccepts(root, launch.suite)
+      ...(launch.publisherDownloads !== true &&
+      !fixture &&
+      suiteAccepts(root, launch.suite)
         ? [`${launch.label} accepts the licence`]
+        : []),
+      ...(fixture &&
+      (launch.publisherDownloads === true ||
+        genuine ||
+        launch.client === 'vscode')
+        ? [`${launch.label} has a fixture licence on a publisher launch`]
         : []),
       ...(launch.publisherDownloads === true && !genuine
         ? [`${launch.label} is no genuine launch`]
@@ -215,6 +225,7 @@ const CONTAINERS_LAUNCHES = [
   'containers-context',
   'containers-env-host',
   'containers-env-ctx',
+  'containers-env-socket',
   'containers-ssh-engine',
   'containers-ssh-env-host',
   'containers-ssh-noclient',
@@ -357,7 +368,7 @@ describe('the launches of the VSCodium run', () => {
 
   const launches = launchesOf(REPOSITORY_ROOT);
 
-  it('tooling-70, tooling-34: remote-ubuntu is the remote launch on the Ubuntu 26.04 host, and secrets and agent-notmp are the launches on another host with a host setup', () => {
+  it('tooling-70, tooling-34: remote-ubuntu is the remote launch on the Ubuntu 26.04 host, and secrets, agent-notmp and the host cases install-default-source and install-template-zip (F-3902 AC-1, AC-26, which name their host base) are the launches on another host with a host setup', () => {
     const remote = launches.find(launch => launch.label === 'remote');
     deepStrictEqual(
       [
@@ -368,10 +379,19 @@ describe('the launches of the VSCodium run', () => {
               launch.hostBase !== undefined && launch.hostSetup !== undefined,
           )
           .map(launch => launch.label),
+        ['install-default-source', 'install-template-zip'].map(
+          label => launches.find(launch => launch.label === label)?.hostBase,
+        ),
       ],
       [
         {...remote, label: 'remote-ubuntu', hostBase: 'ubuntu-26.04'},
-        ['secrets', 'agent-notmp'],
+        [
+          'secrets',
+          'agent-notmp',
+          'install-default-source',
+          'install-template-zip',
+        ],
+        ['debian-12', 'debian-12'],
       ],
     );
   });
@@ -457,6 +477,7 @@ describe('the launches of the VSCodium run', () => {
         'no-proposals',
         'ssh-standdown',
         'cli-path',
+        'cli-licence',
         ...labelsFromExplorer(),
       ],
     );
@@ -567,6 +588,7 @@ describe('the launches of the VSCodium run', () => {
         ['ssh-containers', ['remote-oss.remote-containers'], true, undefined],
         ['ssh-standdown', ['remote-oss.remote-ssh'], true, undefined],
         ['cli-path', undefined, true, undefined],
+        ['cli-licence', undefined, true, undefined],
         ['wsl-linux', ['remote-oss.remote-wsl'], true, undefined],
         ['wsl-linux-web', ['remote-oss.remote-wsl'], true, undefined],
         ['wsl', ['remote-oss.remote-wsl'], true, undefined],
@@ -728,6 +750,12 @@ describe('the launches of the VSCodium run', () => {
         ],
         [
           'containers-env-ctx',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
+        [
+          'containers-env-socket',
           ['remote-oss.remote-containers'],
           true,
           undefined,
@@ -950,6 +978,13 @@ describe('the launches of the VSCodium run', () => {
         [
           'containers-env-ctx',
           'containers-env-ctx',
+          shared,
+          undefined,
+          undefined,
+        ],
+        [
+          'containers-env-socket',
+          'containers-env-socket',
           shared,
           undefined,
           undefined,
@@ -1268,6 +1303,7 @@ describe('the launches of the VSCodium run', () => {
       [
         'socket-prime',
         'cli-path',
+        'cli-licence',
         'wsl',
         'windows-host',
         'mac-host',
@@ -1381,6 +1417,23 @@ describe('the launches of the VSCodium run', () => {
           },
         };
       }
+      /** A launch with the fixture licence on a suite that accepts, with the fields of `extra`. */
+      function fixture(
+        label: string,
+        extra: {client?: 'vscode'; publisherDownloads?: true},
+      ): Launch {
+        return {
+          label,
+          kind: 'plain',
+          suite: 'accepts',
+          fixtureLicence: true,
+          settings: {
+            'telemetry.telemetryLevel': 'off',
+            'update.mode': 'none',
+          },
+          ...extra,
+        };
+      }
       deepStrictEqual(
         publisherBreaches(
           [
@@ -1389,10 +1442,19 @@ describe('the launches of the VSCodium run', () => {
             plain('cancels', 'cancels'),
             plain('missing', 'missing'),
             {...plain('marked', 'accepts'), publisherDownloads: true},
+            fixture('fixture', {}),
+            fixture('fixture-on-vscode', {client: 'vscode'}),
+            fixture('fixture-with-publisher', {publisherDownloads: true}),
           ],
           workspace.root,
         ),
-        ['accepts accepts the licence', 'accepts-by-name accepts the licence'],
+        [
+          'accepts accepts the licence',
+          'accepts-by-name accepts the licence',
+          'fixture-on-vscode has a fixture licence on a publisher launch',
+          'fixture-with-publisher has a fixture licence on a publisher launch',
+          'fixture-with-publisher is no genuine launch',
+        ],
       );
     } finally {
       workspace.remove();
@@ -1613,6 +1675,7 @@ describe('the launches of the VSCodium run', () => {
         'ssh-containers',
         'ssh-standdown',
         'cli-path',
+        'cli-licence',
         ...labelsFromExplorer(),
       ],
     );
@@ -2738,6 +2801,7 @@ describe('the platform cases (card coverage-12)', () => {
             DOCKER_CONTEXT: 'c133-env-dead',
           },
         ],
+        ['containers-env-socket', {DOCKER_HOST: 'unix:///var/run/docker.sock'}],
         [
           'containers-ssh-engine',
           {

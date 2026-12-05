@@ -299,6 +299,9 @@
       "path": "tests/acceptance/cli-path"
     },
     {
+      "path": "tests/acceptance/cli-licence"
+    },
+    {
       "path": "tests/acceptance/containers"
     },
     {
@@ -321,6 +324,9 @@
     },
     {
       "path": "tests/acceptance/containers-env-ctx"
+    },
+    {
+      "path": "tests/acceptance/containers-env-socket"
     },
     {
       "path": "tests/acceptance/containers-ssh-engine"

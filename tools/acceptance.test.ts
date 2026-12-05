@@ -5,6 +5,7 @@ import {
   strictEqual,
   throws,
 } from 'node:assert';
+import type {FixtureLicence} from './acceptance-cli-editor.ts';
 import {PASSKEY_VARIANTS, passkeyCopies} from './acceptance-keys.ts';
 import type {PortHolder} from './acceptance-occupy.ts';
 import {spawnSync} from 'node:child_process';
@@ -71,6 +72,7 @@ import {
   vscodiumConfigurations,
   vscodiumCliOf,
   vscodiumExecutableOf,
+  waitForHost,
   withRetries,
   markDownloadRequests,
   writeUserSettings,
@@ -434,9 +436,18 @@ class FakeHarness implements HarnessDependencies {
     executable: string,
     runFolder: string,
     template: string,
+    licence?: FixtureLicence,
   ): string => {
-    this.calls.push(`cli editor of ${executable}: ${template}`);
-    return path.join(runFolder, 'cli-editor', executable);
+    this.calls.push(
+      licence === undefined
+        ? `cli editor of ${executable}: ${template}`
+        : `licence editor of ${executable}: ${template} (terms ${licence.url})`,
+    );
+    return path.join(
+      runFolder,
+      licence === undefined ? 'cli-editor' : 'licence-editor',
+      executable,
+    );
   };
 
   readonly vscodeExecutable = (version: string): Promise<string> => {
@@ -636,6 +647,7 @@ const LAUNCH_ORDER = [
   'containers-context',
   'containers-env-host',
   'containers-env-ctx',
+  'containers-env-socket',
   'containers-ssh-engine',
   'containers-ssh-env-host',
   'containers-ssh-noclient',
@@ -1886,6 +1898,7 @@ describe('acceptance', () => {
             'containers-context',
             'containers-env-host',
             'containers-env-ctx',
+            'containers-env-socket',
             'containers-ssh-engine',
             'containers-ssh-env-host',
             'containers-ssh-noclient',
@@ -2731,6 +2744,90 @@ describe('acceptance', () => {
         runAcceptance(workspace.root, harness),
       );
       deepStrictEqual([status, lines], [1, ['acceptance: no space']]);
+    });
+  });
+
+  describe('waitForHost', () => {
+    /** A harness for the rows of `waitForHost`: its command and sleep from the row, every other dependency throws. */
+    function onlyHostSteps(
+      command: CommandRunner,
+      sleep: Sleeper,
+    ): HarnessDependencies {
+      function unreachable(): never {
+        throw new Error('waitForHost reached a dependency it does not use');
+      }
+      return {
+        command,
+        sleep,
+        bundleSuite: unreachable,
+        editorCli: unreachable,
+        vscodiumExecutable: unreachable,
+        cliEditor: unreachable,
+        vscodeExecutable: unreachable,
+        runTests: unreachable,
+        windowAgentVsix: unreachable,
+        languagePackVsix: unreachable,
+        runPlain: unreachable,
+        startDownloads: unreachable,
+        startAgent: unreachable,
+        startRegistry: unreachable,
+        startCluster: unreachable,
+        prepareWslDistros: unreachable,
+        pinnedSshClient: unreachable,
+        windowsHostBlock: unreachable,
+        prepareTemplates: unreachable,
+      };
+    }
+
+    it('#4062: every ssh attempt is given the timeout that ends a wait for the host', async () => {
+      const timeouts: Array<number | undefined> = [];
+      const harness = onlyHostSteps(
+        (program, programArguments, timeoutMilliseconds) => {
+          timeouts.push(timeoutMilliseconds);
+          return {status: 0, stdout: '', stderr: ''};
+        },
+        () => Promise.resolve(),
+      );
+      await waitForHost(harness, '/run/ssh_config');
+      deepStrictEqual(timeouts, [12_000]);
+    });
+
+    it('#4062: an attempt that timed out counts as failed and is retried, half a second apart', async () => {
+      const waits: number[] = [];
+      let attempts = 0;
+      const harness = onlyHostSteps(
+        () => {
+          attempts += 1;
+          return attempts < 3
+            ? {status: 1, stdout: '', stderr: 'spawnSync ssh ETIMEDOUT'}
+            : {status: 0, stdout: '', stderr: ''};
+        },
+        milliseconds => {
+          waits.push(milliseconds);
+          return Promise.resolve();
+        },
+      );
+      await waitForHost(harness, '/run/ssh_config');
+      deepStrictEqual([attempts, waits], [3, [500, 500]]);
+    });
+
+    it('#4062: a host that never answers fails after the last attempt, naming the timeout', async () => {
+      let attempts = 0;
+      const harness = onlyHostSteps(
+        () => {
+          attempts += 1;
+          return {status: 1, stdout: '', stderr: 'spawnSync ssh ETIMEDOUT'};
+        },
+        () => Promise.resolve(),
+      );
+      const failure = await waitForHost(harness, '/run/ssh_config').catch(
+        (error: unknown) =>
+          error instanceof Error ? error.message : String(error),
+      );
+      deepStrictEqual(
+        [attempts, failure],
+        [40, 'the host did not accept SSH: spawnSync ssh ETIMEDOUT'],
+      );
     });
   });
 
@@ -3847,6 +3944,37 @@ describe('acceptance', () => {
           [
             'cli editor of codium-insiders: http://downloads:8080/cli/${os}-${arch}/${commit}/cli-${os}-${arch}.tar.gz',
           ],
+        ],
+      );
+    });
+
+    it('#3902 AC-23: only a run that chooses cli-licence makes the licence editor, with its template and its terms on the client’s loopback base, asks for no CLI archive and gives the launch the copy', async () => {
+      await runAcceptance(workspace.root, harness, 'vscodium');
+      const plainRun = harness.calls.filter(call => call.includes('editor of'));
+      harness.calls.length = 0;
+      await runAcceptance(workspace.root, harness, 'vscodium', ['cli-licence']);
+      deepStrictEqual(
+        [
+          plainRun,
+          harness.cliAsked,
+          harness.standInAsked,
+          harness.calls.filter(call => call.includes('editor of')),
+          harness.variables?.HARNESS_LICENCE_EDITOR_EXECUTABLE,
+          harness.variables?.HARNESS_CLI_EDITOR_EXECUTABLE,
+        ],
+        [
+          [],
+          [false, false],
+          [false, false],
+          [
+            'licence editor of codium-insiders: http://127.0.0.1:8080/cli/${os}-${arch}/${commit}/cli-${os}-${arch}.tar.gz (terms http://127.0.0.1:8080/licence/terms)',
+          ],
+          path.join(
+            harness.variables?.HARNESS_RUN_FOLDER ?? '',
+            'licence-editor',
+            'codium-insiders',
+          ),
+          undefined,
         ],
       );
     });
@@ -5482,15 +5610,16 @@ describe('acceptance', () => {
       );
     });
 
-    it('tooling-51, tooling-111: the executable of a launch is VS Code’s for a launch of that client, the CLI-source copy’s for cli-path and VSCodium’s for any other', () => {
+    it('tooling-51, tooling-111: the executable of a launch is VS Code’s for a launch of that client, the CLI-source copy’s for cli-path, the licence copy’s for cli-licence and VSCodium’s for any other', () => {
       const variables: Partial<HarnessVariables> = {
         HARNESS_VSCODE_EXECUTABLE: '/vscode/code',
         HARNESS_VSCODIUM_EXECUTABLE: '/vscodium/codium',
         HARNESS_CLI_EDITOR_EXECUTABLE: '/run/cli-editor/codium',
+        HARNESS_LICENCE_EDITOR_EXECUTABLE: '/run/licence-editor/codium',
       };
       const launches = launchesOf(REPOSITORY_ROOT);
       deepStrictEqual(
-        ['genuine', 'cli-path', 'windows', 'local'].map(label =>
+        ['genuine', 'cli-path', 'cli-licence', 'windows', 'local'].map(label =>
           editorExecutableOf(
             variables as HarnessVariables,
             launchLabelled(launches, label),
@@ -5499,6 +5628,7 @@ describe('acceptance', () => {
         [
           '/vscode/code',
           '/run/cli-editor/codium',
+          '/run/licence-editor/codium',
           '/vscodium/codium',
           '/vscodium/codium',
         ],
