@@ -507,6 +507,27 @@ describe('the scripts of a server without a tree (card containers-05)', () => {
       deepStrictEqual(text.split("'--use-host-proxy'").length - 1, count);
     });
   }
+
+  it('card #3850: only the install of the tree alone seals and opens the tree: the install into the data folder (SSH, WSL) and the install into a tree with its link do not', () => {
+    const intoTree = {
+      ...parametersFor(),
+      installTree: '/volume/tree',
+      archivePath: '/volume/server.tar.gz',
+    };
+    const scripts = [
+      scriptFor(single('install'), 'posixShell', parametersFor()),
+      scriptFor(single('install'), 'posixShell', intoTree),
+      scriptFor(single('install'), 'posixShell', {
+        ...intoTree,
+        treeOnly: true,
+        archiveSha256: '0'.repeat(64),
+      }),
+    ];
+    deepStrictEqual(
+      scripts.map(script => script.includes('TREE_SEALED=yes')),
+      [false, false, true],
+    );
+  });
 });
 
 /** The parameters of the install of the tree alone, with a lock of its own named `lockName`. */
@@ -676,18 +697,6 @@ describeHostScriptRuns('the install of the tree alone (card #3604)', () => {
         (statSync(outside).mode & 0o777).toString(8),
       ],
       [true, outside, '600'],
-    );
-  });
-
-  it('card #3850: only the install of the tree alone seals and opens the tree: the install into the data folder (SSH, WSL) and the install into a tree with its link do not', () => {
-    const scripts = [
-      scriptFor(single('install'), 'posixShell', parametersFor()),
-      scriptFor(single('install'), 'posixShell', treeParameters(host)),
-      scriptFor(single('install'), 'posixShell', treeOnlyParameters(host)),
-    ];
-    deepStrictEqual(
-      scripts.map(script => script.includes('TREE_SEALED=yes')),
-      [false, false, true],
     );
   });
 
