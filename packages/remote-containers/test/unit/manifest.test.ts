@@ -930,7 +930,7 @@ describe('the manifest', () => {
     );
   });
 
-  it('F-0101 AC-14 (athena, decisions 17344ac): the manifest declares the eight activation events, extensionKind ui, the virtual workspaces and limited untrusted workspaces capabilities and the six enabled API proposals, and not contribEditSessions', () => {
+  it('F-0101.AC-14 (athena, decisions 17344ac): the manifest declares the eight activation events, extensionKind ui, the virtual workspaces and limited untrusted workspaces capabilities and the six enabled API proposals, and not contribEditSessions', () => {
     deepStrictEqual(
       [
         MANIFEST.activationEvents,
