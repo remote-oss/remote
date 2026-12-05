@@ -56,6 +56,7 @@
   "setting.WorkspaceMountConsistency.delegated": "The container’s view is authoritative.",
   "setting.WorkspaceMountConsistency.deprecationMessage": "Use 'dev.containers.workspaceMountConsistency' instead.",
   "setting.WorkspaceMountConsistency.markdownDeprecationMessage": "Use `#dev.containers.workspaceMountConsistency#` instead.",
+  "setting.ExperimentalAppleContainerSupport.description": "**Experimental:** Enable support for attaching to Apple Containerization containers. Requires the `container` command to be available on macOS.",
   "setting.MountGitWorktreeCommonDir.description": "Mount the Git worktree common dir for Git operations to work in the container. This requires the worktree to be created with relative paths (`git worktree add --relative-paths`).",
   "views.targetsContainers.name": "Dev Containers",
   "viewsWelcome.targetsContainers.needsDockerStartOrInstall": {
@@ -94,6 +95,7 @@
   "commands.attachToRunningContainer.title": "Attach to Running Container...",
   "commands.attachToK8sContainer.title": "Attach to Running Kubernetes Container...",
   "commands.attachToK8sContainerFromViewlet.title": "Attach Visual Studio Code",
+  "commands.attachToAppleContainer.title": "Attach to Running Apple Container...",
   "commands.openRepositoryFromRemoteHubWithEditSession.title": "Clone Repository in a Container Volume",
   "commands.openRepositoryFromGitWithEditSession.title": "Clone Repository in a Container Volume",
   "continueEditSession.qualifiedName": "Continue Working in Container Volume",

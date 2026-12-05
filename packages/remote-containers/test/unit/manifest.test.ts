@@ -1986,4 +1986,54 @@ describe('the WSL settings (card #3680, containers-203 #2156)', () => {
       ],
     );
   });
+
+  it('F-0605 AC-1, AC-12, BR-1: the Apple container command is in the palette alone, while its experimental setting is on, and the setting is off by default', () => {
+    const contributes = MANIFEST.contributes as {
+      commands: Array<Record<string, unknown>>;
+      menus: Record<string, Array<Record<string, unknown>>>;
+      configuration: {properties: Record<string, unknown>};
+    };
+    const command = 'remote-containers.attachToAppleContainer';
+    const inMenus = Object.entries(contributes.menus)
+      .filter(([, entries]) => entries.some(entry => entry.command === command))
+      .map(([menu]) => menu);
+    deepStrictEqual(
+      [
+        contributes.commands.find(entry => entry.command === command),
+        readJson('package.nls.json')['commands.attachToAppleContainer.title'],
+        contributes.menus.commandPalette?.find(
+          entry => entry.command === command,
+        ),
+        inMenus,
+        contributes.configuration.properties[
+          'dev.containers.experimentalAppleContainerSupport'
+        ],
+        readJson('package.nls.json')[
+          'setting.ExperimentalAppleContainerSupport.description'
+        ],
+      ],
+      [
+        {
+          command,
+          title: '%commands.attachToAppleContainer.title%',
+          category: 'Dev Containers',
+        },
+        'Attach to Running Apple Container...',
+        {
+          command,
+          when: '!hideConnectCommands && config.dev.containers.experimentalAppleContainerSupport && remoteName =~ /^(dev-container|attached-container|exec|k8s-container|apple-container|wsl|ssh-remote|tunnel)?$/ && !remote-containers:standingDown',
+        },
+        ['commandPalette'],
+        {
+          type: 'boolean',
+          default: false,
+          scope: 'application',
+          tags: ['experimental'],
+          markdownDescription:
+            '%setting.ExperimentalAppleContainerSupport.description%',
+        },
+        '**Experimental:** Enable support for attaching to Apple Containerization containers. Requires the `container` command to be available on macOS.',
+      ],
+    );
+  });
 });
