@@ -1,10 +1,17 @@
 {
   "extends": "../../../tsconfig.base.json",
   "compilerOptions": {
+    // The seed script imports the product's store, whose files stand above this project's root.
+    "rootDir": "../../..",
     "types": ["node", "mocha"],
     "tsBuildInfoFile": "${configDir}/.tsc/windows.tsbuildinfo"
   },
-  "include": ["${configDir}"],
+  "include": [
+    "${configDir}",
+    "../../../packages/lib-companion/src/payloads.ts",
+    "../../../packages/lib-state/src/event-files.ts",
+    "../../../packages/remote-ssh/src/companion/folder-history.ts"
+  ],
   "references": [
     {
       "path": "../../../tools"
@@ -29,6 +36,15 @@
     },
     {
       "path": "../../../packages/lib-ssh"
+    },
+    {
+      "path": "../../../packages/lib-companion"
+    },
+    {
+      "path": "../../../packages/lib-state"
+    },
+    {
+      "path": "../../../packages/remote-ssh"
     },
     {
       "path": "../../../packages/lib-authority/tsconfig.test.json"
