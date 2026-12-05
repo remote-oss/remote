@@ -106,6 +106,18 @@ describe('the port attributes as machine settings (card containers-73)', () => {
     });
   });
 
+  it('F-0506 BR-11: an empty portsAttributes, as the CLI gives a configuration without one, and one whose every key is dashed write no ports key', () => {
+    deepStrictEqual(
+      [
+        portAttributeSettings(merged({portsAttributes: {}})),
+        portAttributeSettings(
+          merged({portsAttributes: {'-3000': {label: 'No'}}}),
+        ),
+      ],
+      [{}, {}],
+    );
+  });
+
   it('F-1101 BR-24: values that are not objects, layers that are not objects and a missing configuration give nothing', () => {
     deepStrictEqual(
       [

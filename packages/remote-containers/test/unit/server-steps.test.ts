@@ -134,6 +134,25 @@ function isDiscard(script: string): boolean {
   return script.includes("ARCHIVE_REMOVE='yes'");
 }
 
+function isSettingsRead(script: string): boolean {
+  return script.includes('echo marker:present');
+}
+
+function isSettingsMark(script: string): boolean {
+  return script.includes('.writeMachineSettingsMarker.part');
+}
+
+function isSettingsWrite(script: string): boolean {
+  return script.includes('Machine/settings.json.part');
+}
+
+/** The machine settings of a first start: no marker and no file, then the file written and the marker made. */
+const FIRST_START: readonly ScriptAnswer[] = [
+  answer(isSettingsRead, []),
+  answer(isSettingsWrite, []),
+  answer(isSettingsMark, []),
+];
+
 const COPIED: CopyAnswer = {matches: () => true, ending: {kind: 'copied'}};
 
 /** The channel of a container whose probe finds `libc`, with the answers of a fresh install. */
@@ -179,6 +198,7 @@ function channelOf(
       answer(isStart, options.start ?? LAUNCHED, options.startStatus ?? 0),
       answer(isInstall, options.install ?? blockOf('Ok')),
       ...(options.extra ?? []),
+      ...FIRST_START,
     ],
     copies: options.copies ?? [COPIED],
   });
@@ -742,13 +762,29 @@ describe('the server steps of a connect (card containers-08)', () => {
   it('contracts §5.2: with the volume the first probe has no tree and the second has the tree of the first probe’s platform, and every later script has it', async () => {
     const channel = channelOf({volume: true});
     await runSteps(channel, {volume: true});
-    deepStrictEqual(treesOf(channel), ['', TREE, 'none', TREE]);
+    deepStrictEqual(treesOf(channel), [
+      '',
+      TREE,
+      'none',
+      'none',
+      'none',
+      'none',
+      TREE,
+    ]);
   });
 
   it('contracts §5.2: without the volume there is one probe and no script has a tree', async () => {
     const channel = channelOf();
     await runSteps(channel);
-    deepStrictEqual(treesOf(channel), ['', 'none', '', '']);
+    deepStrictEqual(treesOf(channel), [
+      '',
+      'none',
+      'none',
+      'none',
+      'none',
+      '',
+      '',
+    ]);
   });
 
   /** The log lines of a run on a container with `libc` that this connect `created` or not, that tell a preview platform. */
@@ -1022,6 +1058,7 @@ describe('the server steps of a connect (card containers-08)', () => {
       scripts: [
         answer(isProbe, blockOf('Ok', ...first)),
         answer(isRelay, []),
+        ...FIRST_START,
         answer(isStart, REUSED),
       ],
     });
@@ -1710,6 +1747,7 @@ describe('the server steps of a connect (card containers-08)', () => {
       scripts: [
         answer(isFirstProbe, blockOf('Ok', ...hostFacts('glibc', undefined))),
         answer(isRelay, []),
+        ...FIRST_START,
         answer(isStart, STARTED),
         {
           interpreter: 'posixShell',
@@ -1764,16 +1802,15 @@ describe('the server steps of a connect (card containers-08)', () => {
   });
 });
 
-describe('the server steps write the machine settings (card containers-73)', () => {
-  const READ: ScriptAnswer = answer(script => script.includes('base64 <'), []);
+describe('the server steps write the machine settings once (card containers-73, #3990)', () => {
   const WRITE: ScriptAnswer = answer(
     script => script.includes('Machine/settings.json.part'),
     [],
   );
   const SETTINGS = {'remote.otherPortsAttributes': {label: 'Other'}};
 
-  it('F-1101 BR-23: the file is read and written after the relay script and before the server starts', async () => {
-    const channel = channelOf({extra: [READ, WRITE]});
+  it('F-1101 BR-23, F-0506 BR-9: the file is read, written and marked after the relay script and before the server starts', async () => {
+    const channel = channelOf({extra: [WRITE]});
     const {result} = await runSteps(channel, {machineSettings: SETTINGS});
     const scripts = scriptsOf(channel);
     function positionOf(matches: (script: string) => boolean): number {
@@ -1782,34 +1819,40 @@ describe('the server steps write the machine settings (card containers-73)', () 
     deepStrictEqual(
       [
         result.kind,
-        positionOf(isRelay) < positionOf(script => script.includes('base64 <')),
+        positionOf(isRelay) < positionOf(isSettingsRead),
+        positionOf(isSettingsRead) <
+          positionOf(script => script.includes('Machine/settings.json.part')),
         positionOf(script => script.includes('Machine/settings.json.part')) <
-          positionOf(isStart),
+          positionOf(isSettingsMark),
+        positionOf(isSettingsMark) < positionOf(isStart),
       ],
-      ['started', true, true],
+      ['started', true, true, true, true],
     );
   });
 
-  it('F-1101 BR-23: a write that fails logs one line and the connect goes on', async () => {
+  it('F-0506 BR-13, 7.E5: a write that fails logs one line and fails the connect with the setup failure, before the server starts', async () => {
     const channel = channelOf({
       extra: [
-        READ,
         answer(script => script.includes('Machine/settings.json.part'), [], 1),
       ],
     });
     const {result, seen} = await runSteps(channel, {machineSettings: SETTINGS});
     deepStrictEqual(
       [
-        result.kind,
+        failureKind(result),
         seen.sink.lines
           .map(line => line.message)
           .filter(message => message.startsWith('the machine settings')),
+        scriptsOf(channel).some(isStart),
+        scriptsOf(channel).some(isSettingsMark),
       ],
       [
-        'started',
+        'containerSetupFailed',
         [
           'the machine settings were not written: settings file not written (exit 1)',
         ],
+        false,
+        false,
       ],
     );
   });
@@ -1973,7 +2016,7 @@ describe("the server steps with the volume's root step (card containers-25)", ()
       [
         'started',
         [],
-        [false, false, false, false],
+        [false, false, false, false, false, false, false],
         [
           "the server is installed in node's own folder, not the volume's shared tree, since the container ran no command as root: the root step gave no result (exit 126: unable to find user root)",
         ],
