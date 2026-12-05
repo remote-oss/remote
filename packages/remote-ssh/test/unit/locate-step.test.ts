@@ -234,6 +234,24 @@ describe('the warning about the Windows-bundled client (card #4300)', () => {
     deepStrictEqual([result.kind, warnings], ['done', 1]);
   });
 
+  it('F-2101.AC-22: the log names the origin, the first ssh.exe on the search path and SystemRoot, so a missing warning can be told from its cause', async () => {
+    const found = await located(WINDOWS);
+    const unset = await located({...WINDOWS, systemRoot: ''});
+    deepStrictEqual(
+      [found, unset].map(each =>
+        each.searched.filter(line => line.startsWith('Windows client check')),
+      ),
+      [
+        [
+          'Windows client check: origin path, first ssh.exe on the search path C:\\Windows\\System32\\OpenSSH\\ssh.exe, SystemRoot C:\\Windows',
+        ],
+        [
+          'Windows client check: origin path, first ssh.exe on the search path C:\\Windows\\System32\\OpenSSH\\ssh.exe, SystemRoot unset',
+        ],
+      ],
+    );
+  });
+
   it('F-2101.AC-23: the setting being on shows no warning', async () => {
     const {result, warnings} = await located({...WINDOWS, suppressed: true});
     deepStrictEqual([result.kind, warnings], ['done', 0]);

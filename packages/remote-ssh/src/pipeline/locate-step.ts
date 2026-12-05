@@ -21,6 +21,7 @@ import {
   type ProcessSpawner,
   scpProgram,
   VERSION_ARGUMENTS,
+  firstOnSearchPath,
   windowsBundled,
 } from 'lib-ssh';
 import type {Logger} from 'lib-log';
@@ -292,6 +293,11 @@ export function locateClientStep(
       }
       if (await accepted(candidate, dependencies)) {
         dependencies.logger.info(usingLine(candidate.program));
+        if (dependencies.platform === 'windows') {
+          dependencies.logger.info(
+            `Windows client check: origin ${candidate.origin}, first ${candidate.program} on the search path ${firstOnSearchPath(candidate, dependencies.environment, dependencies.fileExists) ?? 'none'}, SystemRoot ${dependencies.environment.systemRootFolder === '' ? 'unset' : dependencies.environment.systemRootFolder}`,
+          );
+        }
         if (
           !warned &&
           !dependencies.windowsWarningSuppressed() &&

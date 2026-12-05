@@ -91,11 +91,7 @@ export function windowsBundled(
   ) {
     return false;
   }
-  const first = environment.searchPath
-    .split(';')
-    .filter(folder => folder !== '')
-    .map(folder => path.win32.join(folder, accepted.program))
-    .find(fileExists);
+  const first = firstOnSearchPath(accepted, environment, fileExists);
   return (
     first !== undefined &&
     windowsKey(first) ===
@@ -103,6 +99,19 @@ export function windowsBundled(
         path.win32.join(environment.systemRootFolder, ...WINDOWS_BUNDLED_SSH),
       )
   );
+}
+
+/** The first `program` along the `;`-split search path that exists (told by `fileExists`), or undefined. */
+export function firstOnSearchPath(
+  accepted: ClientCandidate,
+  environment: ClientEnvironment,
+  fileExists: (file: string) => boolean,
+): string | undefined {
+  return environment.searchPath
+    .split(';')
+    .filter(folder => folder !== '')
+    .map(folder => path.win32.join(folder, accepted.program))
+    .find(fileExists);
 }
 
 /**
