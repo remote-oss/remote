@@ -7,6 +7,7 @@
 import {spawnSync} from 'node:child_process';
 import {mkdirSync, readFileSync, readdirSync} from 'node:fs';
 import path from 'node:path';
+import {UNREACHABLE_GALLERY} from '../../../tools/acceptance-launches.ts';
 import {variable} from '../windows/harness.ts';
 
 /** The repository's root folder. */
@@ -24,15 +25,6 @@ export const PACK_VERSION = (
     ),
   ) as {version: string}
 ).version;
-
-/** The editor's gallery variables pointed at a closed port, as the launch has them for the editor itself. */
-const UNREACHABLE_GALLERY = {
-  VSCODE_GALLERY_SERVICE_URL: 'http://127.0.0.1:1',
-  VSCODE_GALLERY_ITEM_URL: 'http://127.0.0.1:1',
-  VSCODE_GALLERY_CONTROL_URL: 'http://127.0.0.1:1',
-  VSCODE_GALLERY_RESOURCE_URL_TEMPLATE:
-    'http://127.0.0.1:1/{publisher}/{name}/{version}/{path}',
-};
 
 /** The folders of one command-line profile: its extensions, its user data and its logs, under the run's folder. */
 export function profileOf(name: string) {

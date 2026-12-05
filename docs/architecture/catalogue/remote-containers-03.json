@@ -306,7 +306,7 @@
   "label": "spec:reviewed",
   "title": "Existing container discovery, reuse and state handling",
   "epic": "E04",
-  "acCount": 47,
+  "acCount": 46,
   "surfaces": {
    "commands": [],
    "settings": [

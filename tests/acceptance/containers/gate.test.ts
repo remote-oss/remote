@@ -25,13 +25,15 @@ import {
   notificationButtons,
   notificationCentre,
   notifications,
-  primaryButtonOf,
   statusItem,
   waitForDialog,
+  waitForDialogReading,
   waitForQuickPick,
   welcomeText,
   windowTitle,
 } from '../windows/renderer.ts';
+import {recoveryDialog, type DialogReading} from '../windows/dialog-reading.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 import {VIEW} from '../windows/dev-containers-view.ts';
 import {folderWrapper, recordedCalls} from '../windows/folder-wrapper.ts';
 import {
@@ -78,7 +80,7 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
       for (let attempt = 0; attempt < 2; attempt += 1) {
         // The command waits on its dialog, so it's answered before the command is awaited.
         const running = inWindow(name, 'remote-containers.reopenInContainer');
-        const dialog = await waitForDialog(name);
+        const dialog = await waitForDialogReading(name);
         shown.push(dialog);
         await answerDialog(name, 'Cancel');
         await running;
@@ -86,18 +88,16 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
       console.log(
         `containers-09 row 8: the dialog's buttons in DOM order: ${JSON.stringify(shown[0]?.buttons)}`,
       );
-      const expectedDialog = [
-        'Docker version 17.12.0 or later required.',
-        `Command not found: '${bogus}'. Check the license for details.`,
-        ['Cancel', 'Install', 'License'],
-      ];
+      const expectedDialog: DialogReading = {
+        message: 'Docker version 17.12.0 or later required.',
+        details: `Command not found: '${bogus}'. Check the license for details.`,
+        buttons: coreButtons(['License', 'Cancel', 'Install']),
+        primary: 'Install',
+        kind: 'error',
+      };
       deepStrictEqual(
         {
-          dialogs: shown.map(dialog => [
-            dialog.message,
-            dialog.details,
-            [...dialog.buttons].sort(),
-          ]),
+          dialogs: shown,
           activated: activations(name),
           remoteName: (await windowState(name)).remoteName,
           containers: await devContainersOf(folder),
@@ -206,8 +206,7 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
     const name = await openFolderWindow(folder);
     try {
       await reopenStarted(name);
-      const dialog = await waitForDialog(name, 300_000);
-      const primary = await primaryButtonOf(name);
+      const dialog = await waitForDialogReading(name, 300_000);
       const title = await windowTitle(name);
       const indicator = (await statusItem(name, 'status.host')).text;
       const containers = await devContainersOf(folder);
@@ -215,20 +214,14 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
       const pick = await waitForQuickPick(name, 30_000);
       deepStrictEqual(
         {
-          dialog: [dialog.message, dialog.details, [...dialog.buttons].sort()],
-          primary,
+          dialog,
           title,
           indicator,
           containers,
           pick,
         },
         {
-          dialog: [
-            '',
-            'An error occurred setting up the container.',
-            ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
-          ],
-          primary: 'Retry',
+          dialog: recoveryDialog('An error occurred setting up the container.'),
           title: '[gate-build]',
           indicator: 'Opening Remote...',
           containers: [],
@@ -448,7 +441,11 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
         const recorded = recordedCalls(calls);
         connectedWith.push([
           (await windowState(name)).remoteName ?? '',
-          recorded.some(call => call.startsWith('version')),
+          // Both checks went through the wrapper: the client and structured version queries of the first, the plain version
+          // query of the second.
+          ['--version', 'version --format {{json .}}', 'version'].every(call =>
+            recorded.includes(call),
+          ),
           recorded.some(call => call.startsWith('run ')),
           (await dialogOf(name))?.message,
         ]);

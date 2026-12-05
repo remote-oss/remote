@@ -93,7 +93,7 @@ export const CONTAINERS_RELEASE_ONE_FEATURES: readonly string[] = [
   'F-1406',
 ];
 
-/** The features of Remote - Containers release 2, the 54 reviewed families no release had taken yet. */
+/** The features of Remote - Containers release 2, the 60 families no release had taken yet: 54 reviewed and 6 draft. */
 export const CONTAINERS_RELEASE_TWO_FEATURES: readonly string[] = [
   'F-0102',
   'F-0103',
@@ -147,6 +147,7 @@ export const CONTAINERS_RELEASE_TWO_FEATURES: readonly string[] = [
   'F-1005',
   'F-1006',
   'F-1007',
+  'F-1008',
   'F-1103',
   'F-1201',
   'F-1202',
@@ -308,6 +309,43 @@ export const SSH_EDIT_RELEASE_ONE_SCOPE: CoverageScope = {
   repository: 'remote-ssh-edit',
 };
 
+/** The features of Remote - WSL release 1: the 25 with published criteria, the one decision among them; the four pending features stay out until they publish criteria. */
+export const WSL_RELEASE_ONE_FEATURES: readonly string[] = [
+  'F-6001',
+  'F-6002',
+  'F-6003',
+  'F-6004',
+  'F-6005',
+  'F-6102',
+  'F-6103',
+  'F-6201',
+  'F-6203',
+  'F-6204',
+  'F-6205',
+  'F-6206',
+  'F-6207',
+  'F-6208',
+  'F-6301',
+  'F-6302',
+  'F-6303',
+  'F-6304',
+  'F-6401',
+  'F-6402',
+  'F-6503',
+  'F-6601',
+  'F-6602',
+  'F-6701',
+  'F-7902',
+];
+
+/** The coverage file of Remote - WSL release 1. */
+export const WSL_RELEASE_ONE_SCOPE: CoverageScope = {
+  name: 'wsl-r1',
+  file: path.join(CATALOGUE_FOLDER, 'coverage-wsl-r1.tsv'),
+  features: WSL_RELEASE_ONE_FEATURES,
+  repository: 'remote-wsl',
+};
+
 /** Every coverage file the check reads. */
 export const COVERAGE_SCOPES: readonly CoverageScope[] = [
   SLICE_ONE_SCOPE,
@@ -317,6 +355,7 @@ export const COVERAGE_SCOPES: readonly CoverageScope[] = [
   CONTAINERS_RELEASE_TWO_SCOPE,
   EXPLORER_RELEASE_TWO_SCOPE,
   EXTENSIONPACK_RELEASE_TWO_SCOPE,
+  WSL_RELEASE_ONE_SCOPE,
   SSH_RELEASE_TWO_SCOPE,
   SSH_EDIT_RELEASE_ONE_SCOPE,
 ];

@@ -20,6 +20,7 @@ remote/
 │   ├── remote-extensionpack/ extension remote-oss.vscode-remote-extensionpack
 │   ├── lib-<name>/          shared libraries (candidates below)
 │   ├── tunnel-agent/        service    the tunnel host agent (ADR-0016)
+│   ├── tunnel-proxy/        service    the Remote - Tunnels local proxy (ruling-3340-proxy-package)
 │   └── tunnel-relay/        service    the tunnel relay (ADR-0015)
 ├── tests/
 │   └── conformance/
@@ -39,7 +40,8 @@ remote/
 4. **A library never imports an extension**, and the library graph has no cycles.
 5. **A service is a third kind**, named in `SERVICE_FOLDERS` (`tools/repository.ts`): a workspace package that runs on
    its own, outside the editor, with no extension manifest, publisher or engine floor. `tunnel-relay` (ADR-0015;
-   ruling-3062-service-kind) and `tunnel-agent` (ADR-0016) are the two. A service imports libraries by package name
+   ruling-3062-service-kind), `tunnel-agent` (ADR-0016) and `tunnel-proxy` (`ruling-3340-proxy-package`: its bundle is
+   copied into `remote-server`'s `dist/proxy.js` by the build) are the three. A service imports libraries by package name
    and is imported by nothing. The extensions' network rule (contracts §5: an extension's HTTP goes through the
    editor's `fetch`) binds code that runs in the extension host, so it leaves a service out.
 
@@ -67,5 +69,5 @@ it never ships (ruled 2026-10-08, card tooling-04).
 
 Confirmed by the container view (`c4-l2-containers.md` §1, 2026-10-06): `lib-log`, `lib-identifiers`,
 `lib-standdown`, `lib-product`, `lib-authority`, `lib-companion`, `lib-host`, `lib-ssh`, `lib-server`, `lib-wsl` (no milestone; cards wsl-00..06, 2026-10-09),
-`lib-forwarding`. A library exists only with at least two consumers; the import graph in the container view is the
+`lib-forwarding`, `lib-state` (card #3100, `ruling-3099-lib-state`: the event files of the folder history and of the session hints, and the reload handoffs). `lib-tunnels` (card #3340, `ruling-3340-proxy-package`): the protocol between a Remote - Tunnels window and the profile's local proxy, messages and readers only, imported by `remote-server` and the `tunnel-proxy` service. A library exists only with at least two consumers; the import graph in the container view is the
 one the lint enforces. Folders are created by the coding worker of the first package that needs them.

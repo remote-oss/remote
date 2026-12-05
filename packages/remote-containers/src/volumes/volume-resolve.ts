@@ -6,7 +6,6 @@
  */
 
 import type {Failed} from 'lib-authority';
-import type {Logger} from 'lib-log';
 import type {VolumeWorkspace} from '../cli/override-pre-pass.ts';
 import {
   bootstrapToolMissing,
@@ -16,7 +15,7 @@ import {
   volumeLeft,
 } from '../connect/failures.ts';
 import type {ContainerOutcome} from '../lifecycle/container-lifecycle.ts';
-import {volumeIdLabels} from '../lifecycle/labels.ts';
+import {formerVolumeIdLabels, volumeIdLabels} from '../lifecycle/labels.ts';
 import {
   type BootstrapSettings,
   bootstrapRemoveArguments,
@@ -24,10 +23,20 @@ import {
 } from './bootstrap.ts';
 import {type BuildContext, startBootstrap} from './bootstrap-start.ts';
 import {bootstrapFilesOf} from './bootstrap-files.ts';
-import {cloneSourceOf} from './clone-source.ts';
-import {cloneIntoVolume, configurationIn, VOLUME_ROOT} from './clone-steps.ts';
+import {
+  type CloneOrigin,
+  type CloneSource,
+  cloneSourceOf,
+  type SourceRefusal,
+} from './clone-source.ts';
+import {
+  type CloneStepPorts,
+  cloneIntoVolume,
+  configurationIn,
+  VOLUME_ROOT,
+} from './clone-steps.ts';
 import {uniqueVolumeLabelsOf} from './clone-volume.ts';
-import {type EngineStepPorts, stepOf} from './engine-step.ts';
+import {stepOf} from './engine-step.ts';
 import {type DevContainerVolume, UNIQUE_VOLUME} from './volume-payload.ts';
 import {uniqueVolumeName} from './volume-name.ts';
 
@@ -39,17 +48,20 @@ export interface VolumeContainerRequest {
   folder: string;
   configFile: string;
   idLabels: readonly string[];
+  /** The labels Dev Containers 0.1.0 found the same container by; none for a container that never had them. */
+  formerIdLabels?: readonly string[];
   workspace: VolumeWorkspace;
 }
 
 /** What the resolve needs of the engine, the editor and the lifecycle. */
-export interface VolumeResolvePorts extends EngineStepPorts {
-  logger: Logger;
+export interface VolumeResolvePorts extends CloneStepPorts {
   /** The bootstrap settings, read for this start. */
   settings(): BootstrapSettings;
   buildContext(): Promise<BuildContext>;
   /** Whether our record says the source of `payload` was typed. */
   typed(payload: string): boolean;
+  /** The text of the editor's file URI of the POSIX path `posixPath`. */
+  fileUriText(posixPath: string): string;
   clearTyped(payload: string): Promise<void>;
   /** Told when the volume and the clone begin. */
   onCloning(): void;
@@ -99,6 +111,25 @@ export function plainFolder(folder: string): boolean {
   return !['', '.', '..'].includes(folder) && !FOLDER_REFUSED.test(folder);
 }
 
+/**
+ * The source of the volume target `target`: a pull request's base repository, cloned from the address its payload
+ * carries as a link, which the typed text of the window's authority keeps for the label and the digest; any other
+ * target's own text, read as `origin`.
+ */
+function sourceOfTarget(
+  target: DevContainerVolume,
+  origin: CloneOrigin,
+): CloneSource | {refused: SourceRefusal} {
+  const pullRequestId = target.cloneInfo?.pullRequestId;
+  if (target.cloneInfo === undefined || pullRequestId === undefined) {
+    return cloneSourceOf(target.repositoryPath, origin);
+  }
+  const base = cloneSourceOf(target.cloneInfo.urlToClone, 'link');
+  return 'refused' in base
+    ? base
+    : {...base, repositoryPath: target.repositoryPath, pullRequestId};
+}
+
 /** Removes the bootstrap container; the outcome is only logged. */
 async function removeBootstrap(
   ports: VolumeResolvePorts,
@@ -139,8 +170,11 @@ export async function resolveVolume(
     );
     return {kind: 'failed', failure: containerSetupFailed()};
   }
-  const origin = ports.typed(payload) ? 'typed' : 'link';
-  const source = cloneSourceOf(target.repositoryPath, origin);
+  const origin =
+    target.cloneInfo?.pullRequestId === undefined && ports.typed(payload)
+      ? 'typed'
+      : 'link';
+  const source = sourceOfTarget(target, origin);
   if ('refused' in source || !plainFolder(target.folder)) {
     ports.logger.info(
       `the window's source can't be cloned: ${'refused' in source ? source.refused : 'folder'}`,
@@ -192,16 +226,18 @@ export async function resolveVolume(
     return {kind: 'failed', failure: configuration};
   }
   const configFile = `${folder}/${configuration}`;
+  const identity = {
+    repositoryPath: source.repositoryPath,
+    volumeName,
+    folder: target.folder,
+    configFile,
+  };
   const request: VolumeContainerRequest = {
     volumeName,
     folder,
     configFile,
-    idLabels: volumeIdLabels({
-      repositoryPath: source.repositoryPath,
-      volumeName,
-      folder: target.folder,
-      configFile,
-    }),
+    idLabels: volumeIdLabels(identity, ports.fileUriText(configFile)),
+    formerIdLabels: formerVolumeIdLabels(identity),
     workspace: {
       workspaceMount: `type=volume,${mountFieldOf('source', volumeName)},target=${VOLUME_ROOT}`,
       workspaceFolder: folder,
@@ -222,6 +258,6 @@ export async function resolveVolume(
     volumeName,
     request,
     configText,
-    shallow: cloned.cloned && !cloned.deepened,
+    shallow: cloned.shallow,
   };
 }

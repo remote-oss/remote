@@ -8,17 +8,22 @@ import {filled} from '../surfaces/filled.ts';
 
 /** The English template of each text, by the id of the editor's string table, or by a name of ours. */
 const CLONE_TEMPLATES = {
+  S051: 'Cannot access the head repository of the Pull Request.',
   S052: "Cannot access the repository '{0}'.",
   S067: 'Choose a repository to clone in a Container Volume',
   S068: 'Choose which repository to clone',
   S071: 'Clone a repository from {0} in a Container Volume',
   S072: 'Clone git repository from URL',
   S096: 'Could not analyze the URL.',
+  S164: 'Enter a GitHub pull request url',
   S178: "Failed to handle the URI '{0}' expected a 'url' query parameter.",
   S180: 'Failed to parse scheme of URI',
   S210: 'Invalid URI',
+  S212: "Invalid pull request URL '{0}'.",
+  S213: 'Invalid pull request url',
   S075: 'Cloning a repository in a Dev Container may execute arbitrary code.',
   S252: 'Only clone a repository in a Dev Container if you trust its authors.',
+  S422: 'e.g. https://github.com/owner/repo/pull/123',
   S414: 'You must select a container configuration since the repository does not contain a dev container configuration. Without a dev container configuration the container cannot be started.',
   gotIt: 'Got It',
   learnMore: 'Learn More',

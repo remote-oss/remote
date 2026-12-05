@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import path from 'node:path';
 import {
   newSlot,
   slotOf,
@@ -8,7 +9,14 @@ import {
   type StoreFiles,
 } from '../../src/authoring/user-data-store.ts';
 
-/** A store over a map of files; the folders are the first segments below `/store/configs`. */
+/** The configs folder of the fake store, and a file below it, written as the client's path module writes them. */
+const STORE_CONFIGS = path.join('/store', 'configs');
+
+function stored(...segments: string[]): string {
+  return path.join(STORE_CONFIGS, ...segments);
+}
+
+/** A store over a map of files; the folders are the first segments below the configs folder. */
 function storeOf(initial: Readonly<Record<string, string>> = {}): {
   files: StoreFiles;
   written: Map<string, string>;
@@ -21,7 +29,10 @@ function storeOf(initial: Readonly<Record<string, string>> = {}): {
         Promise.resolve([
           ...new Set(
             [...written.keys()].map(file =>
-              file.slice('/store/configs/'.length).split('/', 1).join(''),
+              file
+                .slice(STORE_CONFIGS.length + 1)
+                .split(path.sep, 1)
+                .join(''),
             ),
           ),
         ]),
@@ -42,11 +53,11 @@ describe('the store of configurations outside the workspace (card containers-91)
     deepStrictEqual(
       [ROOT, await newSlot(ROOT, '/home/a/app', storeOf().files)],
       [
-        '/store/configs',
+        STORE_CONFIGS,
         {
           name: 'app',
-          folder: '/store/configs/app',
-          configFile: '/store/configs/app/.devcontainer/devcontainer.json',
+          folder: stored('app'),
+          configFile: stored('app', '.devcontainer', 'devcontainer.json'),
         },
       ],
     );
@@ -65,7 +76,7 @@ describe('the store of configurations outside the workspace (card containers-91)
       [...store.written],
       [
         [
-          '/store/configs/app/.devcontainer/.devcontainer-internal.json',
+          stored('app', '.devcontainer', '.devcontainer-internal.json'),
           '// Maintained by the Dev Container extension\n{"rootFolder":"/home/a/app"}\n',
         ],
       ],
@@ -74,9 +85,9 @@ describe('the store of configurations outside the workspace (card containers-91)
 
   it('F-0302 BR-4: the slot of a folder is found by the folder its marker names, with the comment lines dropped', async () => {
     const store = storeOf({
-      '/store/configs/app/.devcontainer/.devcontainer-internal.json':
+      [stored('app', '.devcontainer', '.devcontainer-internal.json')]:
         markerOf('/home/a/app'),
-      '/store/configs/app-2/.devcontainer/.devcontainer-internal.json':
+      [stored('app-2', '.devcontainer', '.devcontainer-internal.json')]:
         markerOf('/home/b/app'),
     });
     deepStrictEqual(
@@ -88,12 +99,31 @@ describe('the store of configurations outside the workspace (card containers-91)
     );
   });
 
+  it('F-0302 BR-4: a Windows folder finds its slot whatever the case and the separators its marker was written with, and a POSIX folder only exactly', async () => {
+    const store = storeOf({
+      [stored('proj', '.devcontainer', '.devcontainer-internal.json')]:
+        markerOf('C:\\Users\\U\\Proj'),
+      [stored('app', '.devcontainer', '.devcontainer-internal.json')]:
+        markerOf('/home/a/App'),
+    });
+    deepStrictEqual(
+      [
+        (await slotOf(ROOT, 'c:\\Users\\u\\proj', store.files))?.name,
+        (await slotOf(ROOT, 'c:/Users/u/proj', store.files))?.name,
+        await slotOf(ROOT, 'c:\\Users\\u\\other', store.files),
+        await slotOf(ROOT, '/home/a/app', store.files),
+        (await slotOf(ROOT, '/home/a/App', store.files))?.name,
+      ],
+      ['proj', 'proj', undefined, undefined, 'app'],
+    );
+  });
+
   it('F-0302 BR-4: a slot whose marker is missing, is not JSON or names no folder belongs to no folder', async () => {
     const store = storeOf({
-      '/store/configs/none/x': '',
-      '/store/configs/bad/.devcontainer/.devcontainer-internal.json': '{',
-      '/store/configs/empty/.devcontainer/.devcontainer-internal.json': 'null',
-      '/store/configs/number/.devcontainer/.devcontainer-internal.json':
+      [stored('none', 'x')]: '',
+      [stored('bad', '.devcontainer', '.devcontainer-internal.json')]: '{',
+      [stored('empty', '.devcontainer', '.devcontainer-internal.json')]: 'null',
+      [stored('number', '.devcontainer', '.devcontainer-internal.json')]:
         '{"rootFolder":3}',
     });
     const found = await Promise.all(
@@ -106,12 +136,12 @@ describe('the store of configurations outside the workspace (card containers-91)
 
   it('F-0801 AC-17: a name taken by another folder gives -2 and then -3, and the other slots are not changed', async () => {
     const store = storeOf({
-      '/store/configs/app/.devcontainer/.devcontainer-internal.json':
+      [stored('app', '.devcontainer', '.devcontainer-internal.json')]:
         markerOf('/home/a/app'),
     });
     const second = (await newSlot(ROOT, '/home/b/app', store.files)).name;
     store.written.set(
-      '/store/configs/app-2/.devcontainer/.devcontainer-internal.json',
+      stored('app-2', '.devcontainer', '.devcontainer-internal.json'),
       markerOf('/home/b/app'),
     );
     const third = (await newSlot(ROOT, '/home/c/app', store.files)).name;
@@ -120,7 +150,7 @@ describe('the store of configurations outside the workspace (card containers-91)
         second,
         third,
         store.written.get(
-          '/store/configs/app/.devcontainer/.devcontainer-internal.json',
+          stored('app', '.devcontainer', '.devcontainer-internal.json'),
         ),
       ],
       ['app-2', 'app-3', markerOf('/home/a/app')],
@@ -137,11 +167,11 @@ describe('the store of configurations outside the workspace (card containers-91)
         tildePath('/home/a/..hidden/x', '/home/a'),
       ],
       [
-        '~/.config/x/devcontainer.json',
+        path.join('~', '.config', 'x', 'devcontainer.json'),
         '/home/a',
         '/home/ab/x',
         '/opt/x',
-        '~/..hidden/x',
+        path.join('~', '..hidden', 'x'),
       ],
     );
   });

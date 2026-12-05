@@ -149,6 +149,7 @@ function contextSetOn(
 
 function portsOf(scene: Scene): DetailsViewPorts {
   return {
+    platform: 'linux',
     editor: {
       commandIds: () => Promise.resolve(scene.commands),
       setContext: (key, value) => contextSetOn(scene, key, value),
@@ -320,6 +321,66 @@ describe('the Details view (card containers-33)', () => {
     );
   });
 
+  /** A pod window's connection, whose engine is a kubectl that records what it's asked to run. */
+  function podConnectionOf(scene: Scene): {
+    held: HeldConnection;
+    kubectlRuns: string[][];
+  } {
+    const kubectlRuns: string[][] = [];
+    return {
+      held: {
+        ...connectionOf(scene),
+        engine: {
+          // eslint-disable-next-line id-length -- the port's method is named run
+          run: argv => {
+            kubectlRuns.push([...argv]);
+            return Promise.resolve({
+              kind: 'ran',
+              status: 1,
+              stdout: '',
+              stderr: '',
+            });
+          },
+          spawn: (argv, options) => scene.docker.spawn(argv, options),
+        },
+        podWindow: true,
+      },
+      kubectlRuns,
+    };
+  }
+
+  it('#3776, F-0903 AC-37: a pod window has no Details section: the key stays false, also after a Refresh, and nothing is read', async () => {
+    const scene = sceneOf();
+    const {held, kubectlRuns} = podConnectionOf(scene);
+    scene.held = held;
+    const {view, provider} = await shown(scene);
+    await view.refresh();
+    deepStrictEqual(
+      [scene.contexts, kubectlRuns, scene.runs, await labelsOf(provider)],
+      [
+        [
+          [SHOW_KEY, false],
+          [SHOW_KEY, false],
+        ],
+        [],
+        [],
+        [],
+      ],
+    );
+  });
+
+  it('#3776, F-0903 AC-37: in a pod window Show Details of a listed container reads it through the local engine, as in an unconnected window, never through kubectl', async () => {
+    const scene = sceneOf();
+    const {held, kubectlRuns} = podConnectionOf(scene);
+    scene.held = held;
+    const {view, provider} = await shown(scene);
+    await view.showContainer(OTHER, 'My App');
+    deepStrictEqual(
+      [kubectlRuns, scene.runs, (await labelsOf(provider)).slice(0, 1)],
+      [[], [['inspect', '--type', 'container', OTHER]], ['Attributes']],
+    );
+  });
+
   it('F-0903 BR-6: with no connection the key is false, the title is the registered name and there is nothing to show', async () => {
     const scene = sceneOf();
     const {provider} = await shown(scene);
@@ -397,6 +458,44 @@ describe('the Details view (card containers-33)', () => {
         ['Attributes'],
       ],
     );
+  });
+
+  it('F-0903 AC-19 (c165-shown-registered): the view that waits for core says nothing is shown before it is registered, and which container it shows once it is', async () => {
+    const scene = sceneOf();
+    scene.commands = [];
+    const view = showDetailsWhenRegistered(portsOf(scene));
+    await settled();
+    const before = view.shownContainerId();
+    scene.commands = [`${views.detailsContainers}.focus`];
+    scene.timers[0]?.callback();
+    await settled();
+    await view.showContainer(OTHER, 'My App');
+    const after = view.shownContainerId();
+    view.dispose();
+    deepStrictEqual([before, after], [undefined, OTHER]);
+  });
+
+  it("F-0903 AC-19 (c165-shown): the view says which container it shows: the window's own, then the chosen one, and none in a window that holds nothing", async () => {
+    const held = sceneOf();
+    held.held = connectionOf(held);
+    const {view: ownView} = await shown(held);
+    const before = ownView.shownContainerId();
+    await ownView.showContainer(OTHER, 'My App');
+    const chosen = ownView.shownContainerId();
+    const empty = sceneOf();
+    empty.held = undefined;
+    const {view: emptyView} = await shown(empty);
+    deepStrictEqual(
+      [before, chosen, emptyView.shownContainerId()],
+      [held.held.containerId, OTHER, undefined],
+    );
+  });
+
+  it('F-0903 AC-19 (c165-shown-held): a window that holds a connection and has chosen nothing shows its own container, and the id says so', async () => {
+    const scene = sceneOf();
+    scene.held = connectionOf(scene);
+    const {view} = await shown(scene);
+    deepStrictEqual(view.shownContainerId(), scene.held.containerId);
   });
 
   it('F-0902 AC-28: Show Details again on the same row leaves the one tree, reads it again and focuses again', async () => {

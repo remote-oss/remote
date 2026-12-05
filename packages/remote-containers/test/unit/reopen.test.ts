@@ -1,10 +1,8 @@
 import {deepStrictEqual} from 'node:assert';
+import path from 'node:path';
 import {devContainerTargetOf} from '../../src/authority/payload.ts';
 import {reopenHandlersOf} from '../../src/open/reopen.ts';
-import {
-  REBUILD_INTENTS_KEY,
-  type RebuildOptions,
-} from '../../src/open/rebuild-intent.ts';
+import {type RebuildOptions} from '../../src/open/rebuild-intent.ts';
 import type {ReopenPorts} from '../../src/open/reopen-ports.ts';
 import {pendingOf, settled} from './pending.ts';
 import {
@@ -83,6 +81,9 @@ const READING = [
   'info: Reading configuration: 0 ms',
 ];
 
+/** What the log says when the progress of the checks closes, with the fake clock that never moves. */
+const CHECKS_TOOK = 'info: the checks before the reload took 0 ms';
+
 /** The host path the dev-container authority of the first open command names. */
 function hostPathOpened(state: Setup): string | undefined {
   const authority = (state.commands[0]?.parameters[0] as {authority: string})
@@ -142,7 +143,7 @@ describe('Reopen in Container', () => {
     );
   });
 
-  it('F-0417 BR-9: the window tells the shutdown helper that it leaves, once and just before the reload; a flow that stops before the reload tells nothing', async () => {
+  it('F-0417 BR-9, BR-5 (#3440): the window hands the reopened container over as soon as the configuration is chosen, tells the shutdown helper that it leaves just before the reload, and hands the same container over again then; a flow that stops before the choice tells nothing and takes back what it may hold', async () => {
     const reloaded = setup();
     await reopened(reloaded);
     await settled();
@@ -151,12 +152,16 @@ describe('Reopen in Container', () => {
     await reopened(stopped);
     deepStrictEqual(
       [
-        [reloaded.left, reloaded.order.filter(step => step !== 'store')],
-        [stopped.left, stopped.commands.length],
+        [
+          reloaded.left,
+          reloaded.handedOver.length,
+          reloaded.order.filter(step => step !== 'store'),
+        ],
+        [stopped.left, stopped.handedOver.length, stopped.commands.length],
       ],
       [
-        [1, ['leave', 'open']],
-        [0, 0],
+        [1, 2, ['handOver', 'leave', 'handOver', 'open']],
+        [0, 0, 0],
       ],
     );
   });
@@ -323,7 +328,7 @@ describe('Reopen in Container', () => {
       ),
       {
         confirms: [
-          "The workspace could fail to open in a container: Folder '/w/sibling' is not a subfolder of shared root folder '/w/p'.",
+          `The workspace could fail to open in a container: Folder '${path.resolve('/w/sibling')}' is not a subfolder of shared root folder '${path.join('/w/p')}'.`,
         ],
         opened: ['vscode.openFolder'],
         checked: true,
@@ -545,7 +550,7 @@ describe('Reopen in Container', () => {
     );
   });
 
-  it('F-0410 AC-13, F-0414 AC-9: a merged read that fails with requirements met or absent shows no dialog and the window reloads, where the resolve shows the failure', async () => {
+  it('F-0410 AC-13: a merged read that fails with requirements met or absent shows no dialog and the window reloads, where the resolve shows the failure', async () => {
     const state = setup();
     state.readQueue = [{kind: 'configurationFailed', message: 'no image'}];
     await reopened(state);
@@ -607,10 +612,42 @@ describe('Reopen in Container', () => {
         state.timers.map(timer => timer.milliseconds),
       ],
       [
-        [`progress shown ${START}`, 'leave', 'progress closed', 'open'],
+        [
+          `progress shown ${START}`,
+          'handOver',
+          'progress closed',
+          'leave',
+          'handOver',
+          'open',
+        ],
         [2000, 500],
       ],
     );
+  });
+
+  it('F-0408 5.0 step 2, BR-13, AC-6: the progress closes when the reading ends, while the engine has not answered yet and nothing has opened', async () => {
+    const state = setup();
+    const reading = pendingOf<undefined>();
+    const engine = pendingOf<undefined>();
+    state.waitOnRead = reading.promise;
+    state.waitOnEngine = engine.promise;
+    const {ports} = portsOf(state);
+    const running = handlerOf(ports)();
+    await settled();
+    state.timers[1]?.callback();
+    reading.resolve(undefined);
+    await settled();
+    const whileAsked = [
+      [...state.calls].includes('pinnedEngine'),
+      [...state.order],
+    ];
+    engine.resolve(undefined);
+    await running;
+    await settled();
+    deepStrictEqual(whileAsked, [
+      true,
+      [`progress shown ${START}`, 'handOver', 'progress closed'],
+    ]);
   });
 
   it('F-0408 AC-7: Cancel on the progress ends Reopen with no reload, no other notification and a line in the log', async () => {
@@ -683,6 +720,7 @@ describe('Reopen in Container', () => {
           'info: Reading configuration',
           'info: no dev container configuration in /w/p',
           'info: Reading configuration: 0 ms',
+          CHECKS_TOOK,
           'info: Reopen in Container found no configuration in /w/p',
         ],
       ],
@@ -779,6 +817,7 @@ describe('Reopen in Container', () => {
           'info: Reading configuration',
           'warn: the merged configuration could not be read (buildFailed: no build); the configuration is read without it',
           'warn: the configuration could not be read: buildFailed: no build',
+          CHECKS_TOOK,
           'info: Reading configuration: 0 ms',
         ],
         1,
@@ -794,21 +833,16 @@ describe('Reopen in Container', () => {
       'info: Reading configuration',
       'warn: the merged configuration could not be read (noResult); the configuration is read without it',
       'warn: the configuration could not be read: noResult',
+      CHECKS_TOOK,
       'info: Reading configuration: 0 ms',
     ]);
   });
 
-  it('contracts §6: a read the CLI was cancelled in opens nothing and logs only the reading step', async () => {
+  it('contracts §6: a read the CLI was cancelled in opens nothing and logs only the reading step and the time the checks took', async () => {
     const state = setup();
     state.read = {kind: 'cancelled'};
     const {lines} = await reopened(state);
-    deepStrictEqual(
-      [state.commands, lines],
-      [
-        [],
-        ['info: Reading configuration', 'info: Reading configuration: 0 ms'],
-      ],
-    );
+    deepStrictEqual([state.commands, lines], [[], [...READING, CHECKS_TOOK]]);
   });
 
   it('F-0401 BR-1: an editor that refuses the open is logged with its reason', async () => {
@@ -818,6 +852,7 @@ describe('Reopen in Container', () => {
     deepStrictEqual(lines, [
       'info: Reading configuration',
       'info: Reading configuration: 0 ms',
+      CHECKS_TOOK,
       'warn: Reopen in Container was refused: x',
     ]);
   });
@@ -878,12 +913,11 @@ describe('Reopen in Container', () => {
       [
         [
           [
-            REBUILD_INTENTS_KEY,
+            authority.slice('dev-container+'.length),
             {
-              [authority.slice('dev-container+'.length)]: {
-                storedAt: 1000,
-                value: {removeExistingContainer: true, buildNoCache: false},
-              },
+              removeExistingContainer: true,
+              buildNoCache: false,
+              hostId: 'host',
             },
           ],
         ],
@@ -938,8 +972,22 @@ describe('Reopen in Container', () => {
       seen.push([state.commands, lines]);
     }
     deepStrictEqual(seen, [
-      [[], [...READING, 'warn: the rebuild intent could not be stored: disk']],
-      [[], [...READING, 'warn: the rebuild intent could not be stored: gone']],
+      [
+        [],
+        [
+          ...READING,
+          CHECKS_TOOK,
+          'warn: the rebuild intent could not be stored: disk',
+        ],
+      ],
+      [
+        [],
+        [
+          ...READING,
+          CHECKS_TOOK,
+          'warn: the rebuild intent could not be stored: gone',
+        ],
+      ],
     ]);
   });
 
@@ -1052,6 +1100,56 @@ describe('Reopen in Container', () => {
         },
       };
     }
+
+    it('F-0417 BR-5 (#3440): each way the command ends after the choice without the reload takes the hand-over back: Cancel on the Feature warning, a store that fails, a refused reload, an error', async () => {
+      const ends: Array<(state: Setup) => void> = [
+        state => {
+          state.manifest = DISALLOWED;
+          state.read = askingFor('ghcr.io/o/features/bad:1');
+        },
+        state => {
+          state.intentFailure = new Error('disk');
+        },
+        state => {
+          state.rejects = 'refused';
+        },
+        state => {
+          state.engineFailure = new Error('no engine');
+        },
+      ];
+      const seen = [];
+      for (const end of ends) {
+        const state = setup();
+        end(state);
+        await reopened(state, {buildNoCache: false}).catch(() => undefined);
+        seen.push([state.handedOver.length > 0, state.released > 0]);
+      }
+      deepStrictEqual(seen, [
+        [true, true],
+        [true, true],
+        [true, true],
+        [true, true],
+      ]);
+    });
+
+    it('F-0417 BR-5 (#3440): a command stopped before the choice hands nothing over, and a reload that goes through takes nothing back', async () => {
+      const stopped = setup();
+      stopped.check = 'stopped';
+      await reopened(stopped);
+      const reloaded = setup();
+      await reopened(reloaded);
+      await settled();
+      deepStrictEqual(
+        [
+          [stopped.handedOver.length, stopped.commands.length],
+          [reloaded.handedOver.length > 0, reloaded.released],
+        ],
+        [
+          [0, 0],
+          [true, 0],
+        ],
+      );
+    });
 
     it('F-0414 AC-17: a requested Feature the manifest disallows is told with S059 and S275, Cancel and Learn More, and the window is not reloaded', async () => {
       const state = setup();

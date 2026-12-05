@@ -10,9 +10,12 @@ import {mkdirSync, rmSync, writeFileSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {promisify} from 'node:util';
+import {redact} from 'lib-log';
 import {
   closeWindow,
   connectedToContainer,
+  containersLog,
+  containersLogSince,
   runLabelArguments,
   startInWindow,
   variable,
@@ -25,6 +28,7 @@ import {
   removeContainers,
   setUserSetting,
 } from '../windows/folder-windows.ts';
+import {editorFolderOf} from '../windows/editor-folder.ts';
 import {
   dialogOf,
   type NotificationLink,
@@ -61,6 +65,14 @@ const INTRODUCTION =
 const WHERE_TITLE = 'Add Dev Container Configuration Files';
 
 const MAIN = '.devcontainer/devcontainer.json';
+
+/**
+ * `text` as the log has it: the logger masks a run of 32 or more word characters, which a CI run's folder name is
+ * (`acceptance-<run>-<attempt>-<job>-<suffix>`), so a path under it is logged with that folder as `[redacted]`.
+ */
+function logged(text: string): string {
+  return redact(text, []);
+}
 
 /** The configuration a row connects with: the run's image and the labels the run's clean-up finds it by. */
 function connectable(
@@ -226,8 +238,8 @@ describe('configurations outside the repository (card containers-161, F-0302)', 
         [
           {
             title: true,
-            configFile: file,
-            localFolder: folder,
+            configFile: editorFolderOf(file),
+            localFolder: editorFolderOf(folder),
             seed: 'from the mirrored folder\n',
             mounts: [`${folder} -> /workspaces/${name}`],
             pick: undefined,
@@ -455,6 +467,45 @@ describe('configurations outside the repository (card containers-161, F-0302)', 
       deepStrictEqual(
         [title, await dialogOf(window)],
         [WHERE_TITLE, undefined],
+      );
+    } finally {
+      await closeWindow(window).catch(() => undefined);
+    }
+  });
+
+  it('F-0302 AC-32 (c161-reopen-log): Reopen in Container on a folder with an origin remote and roots with no mirrored file for it ends in the pick that asks where to create a configuration, and the Dev Containers log names the candidate path checked under each root', async () => {
+    const name = 'c161-reopen-log';
+    const folder = freshFolder(name);
+    execFileSync('git', ['init', '-q', folder]);
+    execFileSync('git', [
+      '-C',
+      folder,
+      'remote',
+      'add',
+      'origin',
+      `https://github.com/o/${name}.git`,
+    ]);
+    const root = freshFolder(`${name}-root`);
+    const other = freshFolder(`${name}-other-root`);
+    await setUserSetting(SETTING, [root, other]);
+    const window = await openFolderWindow(folder);
+    try {
+      const mark = containersLog().length;
+      await startInWindow(window, REOPEN);
+      await waitForQuickPick(window, 180_000);
+      await closeScreen(window);
+      const lines = containersLogSince(mark).filter(line =>
+        line.includes('looking for a configuration in'),
+      );
+      deepStrictEqual(
+        [root, other].map(each =>
+          lines.some(line =>
+            line.endsWith(
+              `looking for a configuration in ${logged(path.join(each, 'github.com', 'o', name))}`,
+            ),
+          ),
+        ),
+        [true, true],
       );
     } finally {
       await closeWindow(window).catch(() => undefined);

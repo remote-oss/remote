@@ -9,6 +9,22 @@
       "decision": "F-0202 BR-3: contributed, read by nothing"
     },
     {
+      "package": "remote-server",
+      "kind": "module",
+      "key": "src/proxy/lease.ts",
+      "card": "#3340",
+      "slice": "tunnels client",
+      "decision": "the window-side lease the proxy client gives; the resolver (#3344) and the proxy client consume it"
+    },
+    {
+      "package": "remote-server",
+      "kind": "module",
+      "key": "src/proxy/proxy-client.ts",
+      "card": "#3340",
+      "slice": "tunnels client",
+      "decision": "the window's way to the local proxy; the resolver (#3344) and the activation (#3339) consume it"
+    },
+    {
       "package": "remote-ssh",
       "kind": "settings",
       "key": "enhancedSessionLogs",
@@ -79,46 +95,6 @@
       "card": "#2064",
       "slice": "part A",
       "decision": "part A of the SSH question relay: pure slices, wired by part B (after #2063)"
-    },
-    {
-      "package": "remote-containers",
-      "kind": "module",
-      "key": "src/engine/engine-host-of.ts",
-      "card": "#2156",
-      "slice": "containers release 2",
-      "decision": "F-0207 BR-18 (2026-11-04): the engine host choice per command; the adapter and the wiring in the next commits of the card consume it"
-    },
-    {
-      "package": "remote-containers",
-      "kind": "module",
-      "key": "src/engine/wsl-engine-host.ts",
-      "card": "#2156",
-      "slice": "containers release 2",
-      "decision": "F-0207 BR-15 (2026-11-04): the WSL adapter of the engine host; the wiring of engineHostOf into the commands consumes it in the next commits of the card"
-    },
-    {
-      "package": "remote-containers",
-      "kind": "module",
-      "key": "src/engine/wsl-distro-check.ts",
-      "card": "#2156",
-      "slice": "containers release 2",
-      "decision": "F-0207 BR-3, BR-17 (2026-11-04): the check of a typed distro against WSL's list; the wiring of engineHostOf into the commands consumes it in the next commits of the card"
-    },
-    {
-      "package": "remote-containers",
-      "kind": "settings",
-      "key": "executeInWSLDistro",
-      "card": "#2156",
-      "slice": "containers release 2",
-      "decision": "F-0207 BR-3 (2026-11-04): contributed, read by the wiring of engineHostOf into the commands, the next part of the card"
-    },
-    {
-      "package": "remote-containers",
-      "kind": "settings",
-      "key": "forwardWSLServices",
-      "card": "#2156",
-      "slice": "containers release 2",
-      "decision": "F-0207 BR-14 (2026-11-04): contributed; its effect belongs to the relays' cards (F-1003, F-1007, F-1008)"
     },
     {
       "package": "remote-wsl",
@@ -233,14 +209,6 @@
       "decision": "tgt-2 (#2394) registers the WSL Targets tree and removes this entry"
     },
     {
-      "package": "remote-containers",
-      "kind": "module",
-      "key": "src/engine/exec-server-engine-host.ts",
-      "card": "#2071",
-      "slice": "containers release 1",
-      "decision": "brief-remote-ssh-engines §3.1 (2026-11-04): part (a)'s engine host over the exec server; the nested resolve wires it"
-    },
-    {
       "package": "remote-wsl",
       "kind": "contextKeys",
       "key": "wslFeatureInstalled",
@@ -249,18 +217,20 @@
       "decision": "core sets it on a Windows desktop, and only D9b (the outer-context module, tgt-4 #2396) may set it in the extension (ruling-2348-shared-context-key); D9b isn't built, so nothing in the package sets it yet"
     },
     {
-      "package": "tunnel-agent",
+      "package": "remote-containers",
       "kind": "module",
-      "key": "src/state.ts",
-      "card": "#3161",
-      "slice": "tunnels release 1"
+      "key": "src/authority/reopen-in-wsl.ts",
+      "card": "#3077",
+      "slice": "containers release 2",
+      "decision": "F-0207 AC-38, AC-53 (2026-12-04): canReopenInWSL for a payload that names a distro or a folder on a WSL share; it is set only under F-0406's rule (the WSL extension installed), which #3077 wires"
     },
     {
-      "package": "tunnel-agent",
+      "package": "lib-log",
       "kind": "module",
-      "key": "src/config.ts",
-      "card": "#3160",
-      "slice": "tunnels release 1"
+      "key": "src/sinks/acceptance-terminal.ts",
+      "card": "#2361",
+      "slice": "wsl release 2",
+      "decision": "the harness's terminal mirror (brief-remote-wsl §4 item 1): test-only until pkg-3 (#2367) wires remote-wsl's composition root"
     }
   ]
 }

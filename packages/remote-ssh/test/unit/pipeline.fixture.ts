@@ -34,6 +34,7 @@ import type {
   ConnectionTerms,
   ConnectSteps,
   ConnectWaits,
+  DelegatedArchive,
   TunnelOpening,
 } from '../../src/pipeline/steps.ts';
 
@@ -126,6 +127,8 @@ export interface Recording {
   releasesAtCheck: number[];
   tunnelCloses: number;
   records: SharedRecord[];
+  /** What each offer of a started program named as the program it replaces, in order. */
+  replacing: Array<string | null>;
   phases: PhaseEvent[];
   /** The fake CLI the last control connection reached. */
   program?: FakeCli;
@@ -269,6 +272,11 @@ export function leaseOf(recording: Recording): ConnectionLease {
       recording.records.push(record);
       return Promise.resolve(true);
     },
+    storeSharedCli: (record, replacing) => {
+      recording.records.push(record);
+      recording.replacing.push(replacing);
+      return Promise.resolve({kind: 'stored'});
+    },
     onNotice: listener => {
       recording.notice = listener;
       return () => {
@@ -361,10 +369,13 @@ export function steps(
         }),
       ),
     startCli: () => Promise.resolve(note('startCli', CLI_STARTED)),
+    stopCliScript: (input, lease, host, plan, processId) =>
+      `stop the CLI ${String(processId)}`,
     stopCli: (input, lease, host, plan, processId) => {
       note(`stopCli ${String(processId)}`, undefined);
       return Promise.resolve();
     },
+    delegatedArchive: () => undefined,
     connectControl: () => {
       const program = fakeCli(requiringToken(CONTROL_TOKEN));
       recording.program = program;
@@ -432,6 +443,7 @@ export function emptyRecording(): Recording {
     releasesAtCheck: [],
     tunnelCloses: 0,
     records: [],
+    replacing: [],
     phases: [],
     presented: [],
     secrets: 0,
@@ -458,6 +470,7 @@ export function setup(level: Level = 'info'): {
       },
       maximumReconnectionAttempts: null,
       preconnectMilliseconds: 1000,
+      cliTakeUpMilliseconds: 50,
       logger: createLogger(logSink, {minimumLevel: () => level}),
       serve: {commit: 'c1', quality: 'insider'},
       useExecServer: true,
@@ -524,6 +537,7 @@ export const DIRECT_PLAN = {
 /** What the fixture's `openBridge` was given, and the events it can raise. */
 export interface Bridged {
   serveParams?: CliServeParams;
+  archive?: DelegatedArchive | undefined;
   onServeLog?: (line: ServerLogLine) => void;
   /** How often the end of the control connection reached the bridge. */
   controlEndings: number;
@@ -561,15 +575,22 @@ export function cliSteps(
       recording.calls.push('connectControl');
       return Promise.resolve(program.stream);
     },
-    openBridge: async (control, serveParams, events) => {
+    openBridge: async (
+      control,
+      serveParams,
+      events,
+      cliDataFolder,
+      archive,
+    ) => {
       bridged.serveParams = serveParams;
+      bridged.archive = archive;
       bridged.onServeLog = line => {
         events.onServeLog(line);
       };
       events.onControlEnded(() => {
         bridged.controlEndings += 1;
       });
-      return base.openBridge(control, serveParams, events);
+      return base.openBridge(control, serveParams, events, cliDataFolder);
     },
     ...changes(recording),
   });

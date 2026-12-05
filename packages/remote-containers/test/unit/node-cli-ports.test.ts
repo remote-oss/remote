@@ -1,5 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
-import {systemCliPorts} from '../../src/cli/node-cli-ports.ts';
+import {HAS_PROCESS_GROUPS} from '../../../../tools/platform-scope.ts';
+import {killGroupOn, systemCliPorts} from '../../src/cli/node-cli-ports.ts';
 
 const OPTIONS: Parameters<typeof systemCliPorts.spawn>[2] = {
   shell: false,
@@ -48,7 +49,11 @@ describe('the system ports of the CLI host (card containers-04)', () => {
       throw new Error('the program should start');
     }
     systemCliPorts.killGroup(started.process.processId, 'SIGTERM');
-    deepStrictEqual(await started.process.exited, null);
+    const status = await started.process.exited;
+    deepStrictEqual(
+      HAS_PROCESS_GROUPS ? status : typeof status,
+      HAS_PROCESS_GROUPS ? null : 'number',
+    );
   });
 
   it('C3: a signal to a group that is gone throws', async () => {
@@ -68,6 +73,21 @@ describe('the system ports of the CLI host (card containers-04)', () => {
     } catch {
       thrown = true;
     }
-    deepStrictEqual(thrown, true);
+    // Without process groups the signal is a fire-and-forget end of the tree, so a program that is gone is no error.
+    deepStrictEqual(thrown, HAS_PROCESS_GROUPS);
+  });
+
+  it('#3504: on Windows, which has no process groups, the first signal ends the CLI’s whole process tree, and a later one does nothing', () => {
+    const ended: number[] = [];
+    const killGroup = killGroupOn({
+      posix: false,
+      killTree: leader => {
+        ended.push(leader);
+      },
+    });
+    killGroup(4321, 'SIGTERM');
+    const afterTerm = [...ended];
+    killGroup(4321, 'SIGKILL');
+    deepStrictEqual([afterTerm, ended], [[4321], [4321]]);
   });
 });

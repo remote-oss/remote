@@ -38,7 +38,10 @@ export interface RegistryPorts {
   ): Promise<DockerResult>;
   /** Runs `callback` once after `milliseconds`; the result cancels it. */
   setTimer(milliseconds: number, callback: () => void): () => void;
+  /** A problem: a run that failed, a request that was refused. */
   logLine(line: string): void;
+  /** A decision: a connection registered, held a container, ended, and what its check did. */
+  logDecision(line: string): void;
 }
 
 /** The registry's decisions; each request method answers as the helper replies. */
@@ -61,14 +64,30 @@ export interface ShutdownRegistry {
   ): ShutdownReply;
   /** Ends the connection: the window left its container without the lease closing. */
   leave(request: Extract<ShutdownRequest, {type: 'leave'}>): ShutdownReply;
+  /** Records that the connection's connect failed: it no longer counts, and owns nothing when it named no container. */
+  fail(request: Extract<ShutdownRequest, {type: 'failed'}>): ShutdownReply;
   /** Ends every live connection whose lease is not among `liveLeases`. */
   leasesChanged(liveLeases: readonly number[]): void;
   /** Resolves when no check or lookup is pending. */
   drain(): Promise<void>;
 }
 
+/**
+ * How long a hand-over holds its container after its window's lease ended: as long as the reloaded window's connect
+ * waits for its own register's answer.
+ */
+export const HANDOVER_MILLISECONDS = 38_000;
+
 /** What the registry knows of one connection. */
 interface Connection {
+  connectionId: string;
+  /** A window about to reload into the container announced it: it holds the container until the reload registers. */
+  handover: boolean;
+  /**
+   * For a hand-over: the checks it held, by the connection whose check each is. A hand-over that goes with no reloaded
+   * window taking it over runs them again, so that what it held is stopped as it would have been.
+   */
+  heldChecks: Map<string, () => Promise<void>>;
   leaseId: number;
   identity: ContainerIdentity;
   engine: EngineCoordinates;
@@ -77,6 +96,8 @@ interface Connection {
   action: 'stop' | 'none' | undefined;
   /** Whether the connection's end stops the container, unless it is in use. */
   owning: boolean;
+  /** Whether its connect failed: it then holds nothing for any check. */
+  failed: boolean;
   live: boolean;
   /**
    * Whether the connection's window closed or reloaded and its own check, which may stop the container, has not run yet:
@@ -132,12 +153,33 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
 
   /** Whether `other` holds what it uses: it is live, or its window closed or reloaded and its own check is still to come. */
   function holds(other: Connection): boolean {
-    return other.live || other.ending;
+    return !other.failed && (other.live || other.ending);
   }
 
-  /** Whether another live connection holds the container: by its id, or by the identity it is for. */
-  function inUse(connection: Connection, containerId: string): boolean {
-    return [...connections.values()].some(
+  /** Whether the container is paused, which a check leaves as it is; a failed read counts as not paused. */
+  async function isPaused(
+    connection: Connection,
+    containerId: string,
+  ): Promise<boolean> {
+    const result = await ports.runDocker(connection.engine, [
+      'inspect',
+      '-f',
+      '{{.State.Status}}',
+      containerId,
+    ]);
+    if (result.status !== 0 || result.stdout.trim() !== 'paused') {
+      return false;
+    }
+    ports.logLine(`container ${containerId} is paused and stays as it is`);
+    return true;
+  }
+
+  /** Another live connection that holds the container, by its id or by the identity it is for; none when none does. */
+  function holderOf(
+    connection: Connection,
+    containerId: string,
+  ): Connection | undefined {
+    return [...connections.values()].find(
       other =>
         other !== connection &&
         holds(other) &&
@@ -151,19 +193,38 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
     connection: Connection,
     containerId: string,
   ): Promise<void> {
-    if (inUse(connection, containerId)) {
+    const holder = holderOf(connection, containerId);
+    if (holder !== undefined) {
+      if (holder.handover) {
+        holder.heldChecks.set(connection.connectionId, () =>
+          stopUnused(connection, containerId),
+        );
+      }
       ports.logLine(`container ${containerId} is in use and stays running`);
+      ports.logDecision(
+        `the check of connection ${connection.connectionId}: container ${containerId} is held by connection ${holder.connectionId}`,
+      );
       return;
     }
-    const done = ports
-      .runDocker(connection.engine, ['stop', containerId])
-      .then(result => {
-        if (result.status !== 0) {
-          ports.logLine(
-            `docker stop ${containerId} failed with status ${String(result.status)}`,
-          );
-        }
-      });
+    // The state read belongs to the stop, so a register for the identity that comes during it waits for its end.
+    const done = isPaused(connection, containerId).then(async paused => {
+      if (paused) {
+        return;
+      }
+      ports.logDecision(
+        `the check of connection ${connection.connectionId} stops container ${containerId}`,
+      );
+      const result = await ports.runDocker(connection.engine, [
+        'stop',
+        containerId,
+      ]);
+      if (result.status !== 0) {
+        ports.logLine(
+          `docker stop ${containerId} failed with status ${String(result.status)}`,
+        );
+      }
+      ports.logDecision(`the stop of container ${containerId} ended`);
+    });
     const stop = {identity: connection.identity, done};
     stopping.add(stop);
     try {
@@ -174,13 +235,13 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
   }
 
   /** Whether another live connection of the project holds the service's container, by its id or by naming the service. */
-  function composeInUse(
+  function composeHolderOf(
     connection: Connection,
     compose: ComposeMembership,
     container: {id: string; service: string},
-  ): boolean {
+  ): Connection | undefined {
     const key = engineKeyOf(connection.engine);
-    return [...connections.values()].some(
+    return [...connections.values()].find(
       other =>
         other !== connection &&
         holds(other) &&
@@ -197,8 +258,10 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
     connection: Connection,
     project: string,
   ): Promise<Array<{id: string; service: string}> | undefined> {
+    // The whole ids: the windows tell the helper the ids Docker gives in full, and `docker ps` shortens them without this.
     const result = await ports.runDocker(connection.engine, [
       'ps',
+      '--no-trunc',
       '--filter',
       `label=${PROJECT_LABEL}=${project}`,
       '--format',
@@ -237,9 +300,8 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
 
   /**
    * Kills the running containers of the connection's scope that no other live connection uses, and at the last close of
-   * the project those of the services that earlier closes left running. When another live connection is connected to the
-   * primary service's container (an attach window, or a window on the same primary service), nothing of the scope is
-   * killed and its running services count as skipped. A failure is one line and is not retried.
+   * the project those of the services that earlier closes left running. A container another live connection uses stays
+   * running and is remembered, the primary service's too. A failure is one line and is not retried.
    */
   async function stopComposeScope(
     connection: Connection,
@@ -252,38 +314,25 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
     const memory = `${engineKeyOf(connection.engine)} ${compose.project}`;
     const remembered = skipped.get(memory) ?? new Set<string>();
     const last = lastOfProject(connection, compose);
-    const primaryInUse = running.some(
-      container =>
-        container.service === compose.service &&
-        [...connections.values()].some(
-          other =>
-            other !== connection &&
-            holds(other) &&
-            other.containerId === container.id,
-        ),
-    );
-    if (primaryInUse) {
-      ports.logLine(
-        `the primary service ${compose.service} of ${compose.project} is in use: nothing of its scope is stopped`,
-      );
-      for (const container of running) {
-        if (compose.scope.includes(container.service)) {
-          remembered.add(container.service);
-        }
-      }
-      skipped.set(memory, remembered);
-      return;
-    }
     for (const container of running) {
       const inScope = compose.scope.includes(container.service);
       if (!inScope && !(last && remembered.has(container.service))) {
         continue;
       }
-      if (composeInUse(connection, compose, container)) {
+      const holder = composeHolderOf(connection, compose, container);
+      if (holder !== undefined) {
+        if (holder.handover) {
+          holder.heldChecks.set(connection.connectionId, () =>
+            stopComposeScope(connection, compose),
+          );
+        }
         ports.logLine(
           `container ${container.id} of ${container.service} is in use and stays running`,
         );
         remembered.add(container.service);
+        continue;
+      }
+      if (await isPaused(connection, container.id)) {
         continue;
       }
       const result = await ports.runDocker(connection.engine, [
@@ -306,9 +355,11 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
     connection: Connection,
     attempt: number,
   ): Promise<void> {
+    // The whole id: another window tells the helper the whole ids of its container, and it is compared with this one.
     const result = await ports.runDocker(connection.engine, [
       'ps',
       '-q',
+      '--no-trunc',
       ...identityFilters(connection.identity),
     ]);
     if (result.status !== 0) {
@@ -334,6 +385,16 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
     await later(CHECK_MILLISECONDS, () => lookUp(connection, attempt + 1));
   }
 
+  /** Runs again, as pending work, each check the hand-over `handover` held, now that it went with no reload taking it over. */
+  function checkAgain(handover: Connection): void {
+    for (const [checkedId, check] of handover.heldChecks) {
+      ports.logDecision(
+        `the check of connection ${checkedId} runs again: the hand-over of connection ${handover.connectionId} that held it went`,
+      );
+      void later(0, check);
+    }
+  }
+
   /**
    * Ends a live connection, once, and schedules what its end owes. `closed` is true when its window closed or reloaded;
    * a connection whose end may stop the container then holds it until its own check runs.
@@ -343,9 +404,40 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
       return;
     }
     connection.live = false;
-    if (!connection.owning || connection.action === 'none') {
+    if (connection.handover && !closed) {
+      connections.delete(connection.connectionId);
+      ports.logDecision(
+        `the hand-over of connection ${connection.connectionId} was taken back`,
+      );
+      checkAgain(connection);
       return;
     }
+    if (connection.handover) {
+      connection.ending = true;
+      ports.logDecision(
+        `the hand-over of connection ${connection.connectionId} holds its container for ${String(HANDOVER_MILLISECONDS / 1000)} s, until the reloaded window registers`,
+      );
+      // Not a pending obligation: a helper that ends drops the hand-over with everything else it holds.
+      ports.setTimer(HANDOVER_MILLISECONDS, () => {
+        if (connections.get(connection.connectionId) === connection) {
+          connections.delete(connection.connectionId);
+          ports.logDecision(
+            `the hand-over of connection ${connection.connectionId} expired`,
+          );
+          checkAgain(connection);
+        }
+      });
+      return;
+    }
+    if (!connection.owning || connection.action === 'none') {
+      ports.logDecision(
+        `connection ${connection.connectionId} ended, and its end stops nothing`,
+      );
+      return;
+    }
+    ports.logDecision(
+      `connection ${connection.connectionId} ended (${closed ? 'its window closed' : 'it left its container'}); its check runs in ${String(CHECK_MILLISECONDS / 1000)} s`,
+    );
     connection.ending = closed;
     /** Runs `work` at the connection's check, once it no longer holds anything. */
     function atCheck(work: () => Promise<void>): void {
@@ -371,7 +463,23 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
       if (connections.has(request.connectionId)) {
         return {accepted: false, problem: 'connection already registered'};
       }
+      if (request.handover !== true) {
+        for (const [handedOverId, other] of connections) {
+          if (
+            other.handover &&
+            sameIdentity(other.identity, request.identity)
+          ) {
+            connections.delete(handedOverId);
+            ports.logDecision(
+              `connection ${request.connectionId} takes over the hand-over of connection ${handedOverId}`,
+            );
+          }
+        }
+      }
       connections.set(request.connectionId, {
+        connectionId: request.connectionId,
+        handover: request.handover === true,
+        heldChecks: new Map(),
         leaseId,
         identity: request.identity,
         engine: request.engine,
@@ -379,9 +487,13 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
         containerId: undefined,
         action: undefined,
         owning: request.owning !== false,
+        failed: false,
         live: true,
         ending: false,
       });
+      ports.logDecision(
+        `connection ${request.connectionId} registered for ${identityLabel(request.identity)} on lease ${String(leaseId)}${request.handover === true ? ', as a hand-over' : ''}`,
+      );
       const running = [...stopping].filter(stop =>
         sameIdentity(stop.identity, request.identity),
       );
@@ -410,6 +522,9 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
       }
       connection.containerId = request.containerId;
       connection.action = request.action;
+      ports.logDecision(
+        `connection ${request.connectionId} holds container ${request.containerId}`,
+      );
       return {accepted: true};
     },
     leave: request => {
@@ -418,6 +533,27 @@ export function createShutdownRegistry(ports: RegistryPorts): ShutdownRegistry {
         return unknown;
       }
       end(connection, false);
+      return {accepted: true};
+    },
+    fail: request => {
+      const connection = connections.get(request.connectionId);
+      if (connection === undefined) {
+        return unknown;
+      }
+      connection.failed = true;
+      if (
+        connection.containerId === undefined &&
+        connection.compose === undefined
+      ) {
+        connection.owning = false;
+        ports.logDecision(
+          `connection ${request.connectionId} failed before it named a container; it holds none`,
+        );
+      } else {
+        ports.logDecision(
+          `connection ${request.connectionId} failed; it no longer counts, and its end still owes its check`,
+        );
+      }
       return {accepted: true};
     },
     leasesChanged: liveLeases => {

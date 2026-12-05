@@ -338,6 +338,15 @@ leave() {
   lock_release
   finish "$1"
 }
+archive_checked() {
+  [ "${ARCHIVE_CHECK:-}" = yes ] || return 0
+  [ -n "$ARCHIVE_SHA256" ] || return 1
+  [ "$(sha256sum <"$1" 2>/dev/null | cut -d " " -f 1)" = "$ARCHIVE_SHA256" ]
+}
+seal_tree() {
+  chown -R -h "$(id -u):$(id -g)" "$1" || return 1
+  find "$1" ! -type l -exec chmod go-w,a+rX {} + || return 1
+}
 ensure_install_link() {
   if [ -L "$INSTALL_DIR" ]; then
     if [ "$(readlink "$INSTALL_DIR")" = "$INSTALL_TREE" ]; then
@@ -362,6 +371,11 @@ ensure_install_link() {
   }
   fact server.installLink made
 }
+fill_tree_staging() {
+  unpack_into "$1" "$TREE_STAGING" || return 1
+  [ -x "$TREE_STAGING/$LAUNCHER" ] || return 1
+  [ "${TREE_SEALED:-}" != yes ] || seal_tree "$TREE_STAGING"
+}
 install_tree() {
   TREE_SUFFIX=$STAGING_SUFFIX
   TREE_TRIES=1
@@ -371,16 +385,18 @@ install_tree() {
     TREE_SUFFIX=$((TREE_SUFFIX + 1))
   done
   TREE_STAGING=${INSTALL_TREE}_$TREE_SUFFIX
-  unpack_into "$1" "$TREE_STAGING" || return 1
-  [ -x "$TREE_STAGING/$LAUNCHER" ] || return 1
+  fill_tree_staging "$1" || {
+    rm -rf "$TREE_STAGING" "$TREE_STAGING.stage.$$"
+    return 1
+  }
   if [ -x "$INSTALL_TREE/$LAUNCHER" ]; then
     rm -rf "$TREE_STAGING"
     return 0
   fi
   mv "$TREE_STAGING" "$INSTALL_TREE" || {
-    [ -x "$INSTALL_TREE/$LAUNCHER" ] || return 1
     rm -rf "$TREE_STAGING"
-    return 0
+    [ -x "$INSTALL_TREE/$LAUNCHER" ]
+    return
   }
   rm -rf "${INSTALL_TREE:?}/${TREE_STAGING##*/}"
   [ -x "$INSTALL_TREE/$LAUNCHER" ]
@@ -401,7 +417,7 @@ else
     fetch_archive "$ARCHIVE_URL" "$ARCHIVE" || leave ServerDownloadFailed
   fi
   DOWNLOADED_AT=$(now_seconds)
-  install_tree "$ARCHIVE" || UNPACK_FAILED=yes
+  archive_checked "$ARCHIVE" && install_tree "$ARCHIVE" || UNPACK_FAILED=yes
   [ -n "$ARCHIVE_PATH" ] || rm -f "$ARCHIVE"
   [ -z "${UNPACK_FAILED:-}" ] || leave_unpack_failed
   rewrite_identity "$INSTALL_TREE" || leave UnpackFailed

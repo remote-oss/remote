@@ -33,14 +33,10 @@ jobs:
       containers-parts: ${{ steps.select.outputs.containers-parts }}
       cli-parts: ${{ steps.select.outputs.cli-parts }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .node-version
-          cache: pnpm
+      - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
       - id: select
         env:
@@ -50,7 +46,9 @@ jobs:
         run: |
           plan=$(node tools/acceptance-select.ts --base "$BASE" --head "$HEAD" --pull-request $([ "$FULL" = true ] && echo --full))
           echo "plan: $plan"
-          printf '%s\n' "**VSCodium parts:** $(printf '%s' "$plan" | jq -r '[.parts[].name] | join(", ") | if . == "" then "none" else . end')" >> "$GITHUB_STEP_SUMMARY"
+          # every part with its launches: a part's name moves as the table changes, its launches find it again at
+          # another head (a `parts` dispatch of ci.yml, #3879)
+          printf '%s' "$plan" | jq -c '.parts' | node tools/acceptance-plan.ts --summary >> "$GITHUB_STEP_SUMMARY"
           # a part that starts the CLI-source editor goes to run-cli, which never takes the pool
           parts=$(printf '%s' "$plan" | jq -c '.parts' | node tools/fetch-cli-archives.ts --mark-parts)
           echo "parts=$(printf '%s' "$parts" | jq -c '[.[] | select((.cliArchives | not) and (.launches | contains("containers") | not)) | del(.cliArchives)]')" >> "$GITHUB_OUTPUT"
@@ -72,12 +70,8 @@ jobs:
       fromJSON(format('["{0}","X64","ephemeral"]', vars.CI_POOL_RUNS_ON)) || 'ubuntu-24.04' }}
     timeout-minutes: ${{ matrix.part.minutes }}
     steps: &launch-steps
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .node-version
-          cache: pnpm
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
       # the pinned VSCodium archives, the editor's and the servers', in the run's download cache, cached under a digest of
       # their pins (tools/vscodium-pins-key.ts): a pin change misses, every other run finds them there and checks their
@@ -85,7 +79,7 @@ jobs:
       # repository's, and a fork's pull request can restore a cache (tools/check-workflow-tokens.ts)
       - id: vscodium-pins
         run: node tools/vscodium-pins-key.ts >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             .vscode-test/downloads/VSCodium-*
@@ -109,7 +103,7 @@ jobs:
       # the pinned OpenSSH client of the ssh-newclient launch (tools/install-openssh), cached under its version and digest;
       # the harness finds it built, and builds it itself when this step did not run
       - if: contains(matrix.part.launches, 'ssh-newclient') || contains(matrix.part.launches, '@ssh')
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/remote-oss
           key: openssh-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/install-openssh') }}
@@ -124,15 +118,16 @@ jobs:
       - if: always()
         run: pnpm acceptance:clean
 
-  # the parts with a containers launch, on GitHub's ubuntu-24.04, at most eight at once, so that one pull request's
-  # parts keep some of the organisation's 20 runners free for the others' legs, genuine and ci-gate
+  # the parts with a containers launch, on GitHub's ubuntu-24.04, at most 24 at once: the Team plan's 60 hosted jobs bound
+  # a full gate's first wave, and 24 lets the containers parts take the slots the other parts free as they end, rather
+  # than waiting in eights
   run-containers:
     name: acceptance (vscodium, ${{ matrix.part.name }})
     needs: select
     if: needs.select.outputs.containers-parts != '[]'
     strategy:
       fail-fast: false
-      max-parallel: 8
+      max-parallel: 24
       matrix:
         part: ${{ fromJSON(needs.select.outputs.containers-parts) }}
     runs-on: ubuntu-24.04
@@ -153,12 +148,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ matrix.part.minutes }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .node-version
-          cache: pnpm
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
       # the pinned VSCodium archives, the editor's and the servers', in the run's download cache, cached under a digest of
       # their pins (tools/vscodium-pins-key.ts): a pin change misses, every other run finds them there and checks their
@@ -166,7 +157,7 @@ jobs:
       # repository's, and a fork's pull request can restore a cache (tools/check-workflow-tokens.ts)
       - id: vscodium-pins
         run: node tools/vscodium-pins-key.ts >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             .vscode-test/downloads/VSCodium-*
@@ -190,7 +181,7 @@ jobs:
       # the pinned OpenSSH client of the ssh-newclient launch (tools/install-openssh), cached under its version and digest;
       # the harness finds it built, and builds it itself when this step did not run
       - if: contains(matrix.part.launches, 'ssh-newclient') || contains(matrix.part.launches, '@ssh')
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/remote-oss
           key: openssh-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/install-openssh') }}

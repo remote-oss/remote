@@ -2,80 +2,25 @@
  * @fileoverview The run's Windows SSH host (card #2652): `winhost`, Windows' OpenSSH Server on 127.0.0.1, which the
  * platform workflow's Windows job starts with key authentication and Windows PowerShell as its shell. The first row
  * reaches it with plain `ssh` through the run's ssh_config, as the product's windows will; the second opens a window on
- * `winhost-unknown`, which has no platform stored, and the third on `winhost`, whose platform the launch stores as Windows;
- * the launch permits pseudo-terminals, so no row writes a setting.
+ * `winhost-unknown`, which has no platform stored, and on a Windows client asks it in the platform pick (ruling-3943-windows-asks-platform), and the third on `winhost`, whose platform the launch stores as Windows;
+ * the launch permits pseudo-terminals, so no row writes a setting except to put back the platform that the pick stored.
  */
 
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
+import {appendScript, recordLines, variable} from '../windows/harness.ts';
 import {
-  closeWindow,
-  connectionLog,
-  openWindow,
-  recordLines,
-  variable,
-  waitFor,
-  windowState,
-} from '../windows/harness.ts';
+  platformAnswer,
+  setting,
+  storedPlatform,
+} from '../windows/maintenance.ts';
+import {connectedOnWinhost} from './winhost-support.ts';
 
 const execFileAsync = promisify(execFile);
 
-/** The command lines of this machine's `ssh` processes that forward a SOCKS port: the connection helpers' clients. */
-async function helperSshCommands(): Promise<string[]> {
-  const {stdout} = await execFileAsync('powershell', [
-    '-NoProfile',
-    '-Command',
-    'Get-CimInstance Win32_Process -Filter "Name=\'ssh.exe\'" | ForEach-Object { $_.CommandLine }',
-  ]);
-  return stdout.split(/\r?\n/).filter(line => line.includes(' -D 127.0.0.1:'));
-}
-
-/** Waits until no connection helper's `ssh` runs, so that the next window starts its own. */
-function noHelperSsh(): Promise<void> {
-  return waitFor(
-    'no connection helper ssh to run',
-    async () => (await helperSshCommands()).length === 0,
-    60_000,
-  );
-}
-
-/**
- * Opens window `name` on `alias` of the run's Windows host and waits until its connect resolved, with a helper's `ssh` seen meanwhile, and `ready`
- * holds; gives the helpers' `ssh` command lines and the log lines since the open, with the window closed again. A
- * window on a remote authority names the remote at once, before its connect resolves, so that alone says nothing.
- */
-async function connectedOnWinhost(
-  alias: string,
-  name: string,
-  ready: (logged: readonly string[]) => boolean,
-): Promise<{commands: string[]; logged: string[]}> {
-  await noHelperSsh();
-  const mark = connectionLog().length;
-  const commands = new Set<string>();
-  try {
-    await openWindow(alias, name);
-    await waitFor(
-      `${name} to be on the remote`,
-      async () => {
-        for (const command of await helperSshCommands()) {
-          commands.add(command);
-        }
-        const logged = connectionLog().slice(mark);
-        return (
-          (await windowState(name)).remoteName === 'ssh-remote' &&
-          logged.some(line => line.startsWith('Resolved ssh-remote+')) &&
-          commands.size > 0 &&
-          ready(logged)
-        );
-      },
-      480_000,
-    );
-    return {commands: [...commands], logged: connectionLog().slice(mark)};
-  } finally {
-    await closeWindow(name).catch(() => undefined);
-  }
-}
+/** The part of the log line that says the host reported its platform as Windows when the stored entry was none. */
+const REPORTED = 'the host reports windows';
 
 describe('the Windows SSH host of the run (card #2652)', function () {
   this.timeout(60_000);
@@ -90,20 +35,51 @@ describe('the Windows SSH host of the run (card #2652)', function () {
     deepStrictEqual(stdout.trim(), 'Desktop');
   });
 
-  it('F-2701 AC-1 (c1835-windows-detect): with no platform stored, a window on winhost-unknown asks no platform pick, the opening finds Windows, the log names it, and the window is on the remote', async function () {
-    this.timeout(600_000);
-    const {logged} = await connectedOnWinhost(
-      'winhost-unknown',
-      'c1835-win',
-      lines => lines.includes('Platform: windows'),
-    );
-    deepStrictEqual(
-      [
-        recordLines('platformPick', 'c1835-win'),
-        logged.filter(line => line.startsWith('Platform: ')),
-      ],
-      [[], ['Platform: windows']],
-    );
+  it('ruling-3943-windows-asks-platform (c1835-win): on a Windows client the first window on winhost-unknown, with no platform stored, shows the platform pick, Windows connects it and the log says the host reports it, the choice is stored for the host, and a second window on it asks nothing', async function () {
+    this.timeout(900_000);
+    const before = storedPlatform();
+    appendScript([{...platformAnswer('windows'), window: 'c1835-win'}]);
+    try {
+      const {logged} = await connectedOnWinhost(
+        'winhost-unknown',
+        'c1835-win',
+        lines => lines.some(line => line.includes(REPORTED)),
+      );
+      const stored = storedPlatform();
+      await connectedOnWinhost(
+        'winhost-unknown',
+        'c1835-win-again',
+        () => true,
+      );
+      deepStrictEqual(
+        {
+          picks: recordLines('platformPick', 'c1835-win').map(line => [
+            line.question,
+            line.items,
+            line.answer,
+          ]),
+          reported: logged.some(line => line.includes(REPORTED)),
+          stored: (stored as Record<string, string> | undefined)?.[
+            'winhost-unknown'
+          ],
+          again: recordLines('platformPick', 'c1835-win-again'),
+        },
+        {
+          picks: [
+            [
+              'Select the platform of the remote host "winhost-unknown"',
+              ['Linux', 'Windows', 'macOS'],
+              'windows',
+            ],
+          ],
+          reported: true,
+          stored: 'windows',
+          again: [],
+        },
+      );
+    } finally {
+      await setting('remote.SSH.remotePlatform', before);
+    }
   });
 
   it('F-2106 AC-14 (ruling-1606-no-tty-warning): on a host decided as Windows, with the setting on and no RequestTTY in the shared mode, the connection command has no -T, ssh writes no warning, and the window connects', async function () {

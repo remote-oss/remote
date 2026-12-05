@@ -32,6 +32,7 @@ function connectorOptions(
   return {
     maximumReconnectionAttempts: options.maximumReconnectionAttempts,
     preconnectMilliseconds: options.preconnectMilliseconds,
+    cliTakeUpMilliseconds: 50,
     logger: options.logger,
     serve: options.serve,
     useExecServer: options.useExecServer,
@@ -969,6 +970,22 @@ describe('the connector over the connect pipeline', () => {
         connectorFor().connector.heldHost(),
       ],
       [undefined, undefined, undefined, undefined],
+    );
+  });
+
+  it('F-2304 AC-34: a connect is in progress from its start to its end, and not before or after', async () => {
+    const seen: boolean[] = [];
+    const {connector, recording} = connectorFor({
+      decideTerms: (...given) => {
+        seen.push(connector.connecting());
+        return steps(recording).decideTerms(...given);
+      },
+    });
+    const before = connector.connecting();
+    await connector.connect(HOST_INPUT);
+    deepStrictEqual(
+      [before, seen, connector.connecting()],
+      [false, [true], false],
     );
   });
 

@@ -14,6 +14,7 @@ import {MemorySink} from 'lib-log/testing/memory-sink';
 import {k8sPayloadOf} from '../../src/attach/k8s-payload.ts';
 import {attachedPayloadOf} from '../../src/attach/payload.ts';
 import {devContainerPayloadOf} from '../../src/authority/payload.ts';
+import {volumePayloadOf} from '../../src/volumes/volume-payload.ts';
 import {
   containerSetupFailed,
   containerUnusable,
@@ -80,6 +81,8 @@ async function registered(
   const requests: ProgressRequest[] = [];
   let portsViewCalls = 0;
   const formatters: ResourceLabelFormatter[] = [];
+  /** The suffixes registered when each connect began. */
+  const suffixesAtConnect: string[][] = [];
   const disposed: string[] = [];
   const recentAdded: string[] = [];
   const commands = new Map<string, () => unknown>();
@@ -89,6 +92,9 @@ async function registered(
   const connector: ContainerConnector = {
     connect: () => {
       connectCount += 1;
+      suffixesAtConnect.push(
+        formatters.map(formatter => formatter.formatting.workspaceSuffix),
+      );
       for (const listener of listeners) {
         listener({name: 'installing'});
       }
@@ -106,6 +112,8 @@ async function registered(
     heldConnection: () => undefined,
     announceShutdown: () => undefined,
     leaveShutdown: () => Promise.resolve(),
+    handOverShutdown: () => Promise.resolve(),
+    releaseHandOverShutdown: () => Promise.resolve(),
     attachedContainer: () => undefined,
     startAttachedContainer: () => Promise.resolve(false),
     failedContainer: () => options.failedContainer,
@@ -242,6 +250,7 @@ async function registered(
   });
   return {
     connects: () => connectCount,
+    suffixesAtConnect,
     thrown,
     result,
     events,
@@ -487,6 +496,52 @@ describe('the registration of the container connector (card containers-08)', () 
         formatter.formatting.workspaceSuffix,
       ]),
       [['dev-container+7b7d', 'Dev Container: Proj']],
+    );
+  });
+
+  /** The authority of a volume window; `inspectVolume` says whether it explores the volume. */
+  function volumeAuthorityOf(inspectVolume: boolean): string {
+    const payload = volumePayloadOf({
+      kind: 'volume',
+      repositoryPath: '',
+      volumeName: 'data',
+      folder: 'volume',
+      inspectVolume,
+    });
+    return encodeAuthority({
+      family: 'dev-container',
+      target: {payload},
+      rawHostString: payload,
+    });
+  }
+
+  it('F-0705 AC-7 (card #3988): a window that explores a volume is labelled Inspect Volume when its resolve begins, before the connect reports anything', async () => {
+    const seen = await registered();
+    await settledResolve(seen, 1, volumeAuthorityOf(true));
+    deepStrictEqual(seen.suffixesAtConnect, [['Inspect Volume']]);
+  });
+
+  it('F-0705 AC-7 (card #3988): a volume window that does not explore, and a folder window, have no label when their resolve begins', async () => {
+    const clone = await registered();
+    await settledResolve(clone, 1, volumeAuthorityOf(false));
+    const folder = await registered();
+    await settledResolve(folder, 1, FOLDER_AUTHORITY);
+    deepStrictEqual(
+      [clone.suffixesAtConnect, folder.suffixesAtConnect],
+      [[[]], [[]]],
+    );
+  });
+
+  it('F-0705 AC-7 (card #3988): a second resolve of an exploring window removes the label of the first before it registers its own', async () => {
+    const seen = await registered({failure: containerSetupFailed()});
+    await settledResolve(seen, 1, volumeAuthorityOf(true));
+    await settledResolve(seen, 2, volumeAuthorityOf(true));
+    deepStrictEqual(
+      [
+        seen.formatters.length,
+        seen.disposed.filter(each => each === 'label').length,
+      ],
+      [2, 1],
     );
   });
 

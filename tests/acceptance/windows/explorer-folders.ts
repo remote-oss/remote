@@ -218,6 +218,21 @@ export function appearsAfter(name: string, before: number): Promise<void> {
   );
 }
 
+/**
+ * Shows the Remotes view in window `name`, and says the command again until the view is there: a window whose Remote
+ * Explorer container is not contributed yet when the command runs (a slow machine) stays on the Explorer.
+ */
+export async function showRemoteView(name: string): Promise<void> {
+  await waitFor(
+    `the Remotes view in window ${name}`,
+    async () => {
+      await inWindow(name, 'workbench.view.remote');
+      return (await viewRows(name, VIEW)) !== undefined;
+    },
+    120_000,
+  );
+}
+
 /** A local window on a new folder `label` of the run, showing the Remotes view; its name. */
 export async function viewWindow(label: string): Promise<string> {
   const folder = path.join(
@@ -227,7 +242,7 @@ export async function viewWindow(label: string): Promise<string> {
   );
   mkdirSync(folder, {recursive: true});
   const window = await openFolderWindow(folder);
-  await inWindow(window, 'workbench.view.remote');
+  await showRemoteView(window);
   return window;
 }
 

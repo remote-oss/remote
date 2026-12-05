@@ -19,6 +19,8 @@ import {
   type ContainerConnector,
   type ContainerConnectorDependencies,
   type VolumeConnectDependencies,
+  type SshConnectDependencies,
+  type WslConnectDependencies,
   containerConnectorOf,
   noEngineProgramOf,
 } from '../../src/connect/connector.ts';
@@ -41,13 +43,16 @@ import type {
   ContainerRequest,
   ContainerStep,
 } from '../../src/lifecycle/container-lifecycle.ts';
+import {MemoryFiles} from 'lib-state/testing/memory-files';
 import {storeRebuildIntent} from '../../src/open/rebuild-intent.ts';
+import {rebuildHandoffsOn} from './handoff-kinds.fixture.ts';
 import type {
   RelayHostRequest,
   RelayHostStart,
   RelayKind,
 } from '../../src/relays/relay-host.ts';
 import {fakeEngine, type ProcessScript, type SpawnPlan} from './fake-engine.ts';
+import {spawnedFrom} from './engine-script.fixture.ts';
 
 /** The extension's global storage folder of the fixture: nothing is ever created in it. */
 export const FIXTURE_STORAGE = '/storage-of-the-fixture';
@@ -128,6 +133,8 @@ interface EngineCall {
 
 /** What a test steers and reads: the fakes, their answers and what they recorded. */
 export interface Scene {
+  /** The path of the window's own root folder, or none. */
+  windowRoot: string | undefined;
   /** Whether the folder the payload names exists on the machine. */
   folderExists: boolean;
   /** Whether the configuration file exists on this machine. */
@@ -144,9 +151,12 @@ export interface Scene {
   /** What the version query answers: its status and stderr. */
   version: {status: number; stderr: string};
   prepared: ContainerRequest[];
-  /** What the extension's store holds under the rebuild key, and the error its reading throws, if any. */
-  intentStore: unknown;
+  /** The rebuild intents the extension's storage holds, and the error taking one throws, if any. */
+  files: MemoryFiles;
   intentError: Error | undefined;
+  /** What the global state holds of the paused retries, and the error its reading throws, if any. */
+  retryStore: unknown;
+  retryError: Error | undefined;
   configurationReads: Array<{
     target: CliTarget;
     containerId: string | undefined;
@@ -161,6 +171,10 @@ export interface Scene {
   stopped: number;
   /** The lifecycle's runs after `prepare`, in order: `blocking`, then `background`. */
   lifecycleRuns: string[];
+  /** How many engine calls had been made when each blocking lifecycle command run began. */
+  callsBeforeBlocking: number[];
+  /** The `postStartStage` flags `adopt` was called with, in order. */
+  adoptedStages: boolean[];
   /** What the blocking run gives; done by default. */
   blockingResult: Awaited<ReturnType<ContainerLifecycle['runBlocking']>>;
   /** What the engine answers the inspect that reads the container's creation time and environment; `fails` for an error. */
@@ -306,6 +320,7 @@ function volumeDependenciesOf(
   bridge: CliBridge,
 ): VolumeConnectDependencies {
   return {
+    fileUriText: posixPath => `file://${posixPath}`,
     bootstrapSettings: () => ({
       image: '',
       pull: false,
@@ -365,6 +380,7 @@ function volumeDependenciesOf(
         text: '{}',
       });
     },
+    deepenStallMilliseconds: 120_000,
     showShallow: repository => {
       scene.volumeCalls.push(`showShallow ${repository}`);
     },
@@ -382,7 +398,19 @@ function volumeDependenciesOf(
 /** The connector over fakes, and the knobs that steer them. */
 export function sceneOf(
   overrides: Partial<Pick<Scene, 'dockerPath'>> = {},
-  options: {volumes?: boolean; attached?: boolean; pods?: EngineHost} = {},
+  options: {
+    volumes?: boolean;
+    attached?: boolean;
+    pods?: EngineHost;
+    /** The WSL engine hosts, made over the scene's own CLI bridge. */
+    wslHosts?: (bridge: CliBridge) => WslConnectDependencies;
+    /** The SSH side, made over the scene's own engine and CLI bridge. */
+    sshHosts?: (
+      engine: EngineHost,
+      bridge: CliBridge,
+    ) => SshConnectDependencies;
+    clientPlatform?: string;
+  } = {},
 ): Scene {
   const sink = new MemorySink();
   const scene: Scene = {
@@ -397,14 +425,18 @@ export function sceneOf(
     inspect: {answer: {status: 'running', startedAt: '2026-10-14T10:00:00Z'}},
     version: {status: 0, stderr: ''},
     prepared: [],
-    intentStore: undefined,
+    files: new MemoryFiles(),
     intentError: undefined,
+    retryStore: undefined,
+    retryError: undefined,
     configurationReads: [],
     serverRequests: [],
     relayRequests: [],
     relays: [],
     stopped: 0,
     lifecycleRuns: [],
+    callsBeforeBlocking: [],
+    adoptedStages: [],
     blockingResult: {kind: 'done'},
     markerInspect: '"2026-11-12T00:00:00.5Z"\n["PATH=/bin"]',
     markersRan: false,
@@ -427,6 +459,7 @@ export function sceneOf(
     outcome: READY,
     steps: [],
     cliEvents: [],
+    windowRoot: undefined,
     configuration: {
       kind: 'configuration',
       configuration: {name: 'Proj'},
@@ -601,6 +634,9 @@ export function sceneOf(
     },
     spawn: (argv, options) => {
       scene.engineCalls.push({argv, environment: options.environment});
+      if (argv.includes('--progress')) {
+        return Promise.resolve(spawnedFrom(runAnswer(argv)));
+      }
       return kills.spawn(argv, options);
     },
   };
@@ -646,10 +682,12 @@ export function sceneOf(
         ? scene.outcome()
         : scene.outcome;
     },
-    adopt: containerId => {
+    adopt: (containerId, target, onCliEvent, postStartStage) => {
       scene.lifecycleRuns.push(`adopt ${containerId}`);
+      scene.adoptedStages.push(postStartStage);
     },
     runBlocking: remoteEnvironment => {
+      scene.callsBeforeBlocking.push(scene.engineCalls.length);
       scene.lifecycleRuns.push(`blocking ${JSON.stringify(remoteEnvironment)}`);
       return Promise.resolve(scene.blockingResult);
     },
@@ -679,7 +717,14 @@ export function sceneOf(
   let connections = 0;
   const dependencies: ContainerConnectorDependencies = {
     noEngineProgram: noEngineProgramOf(FIXTURE_STORAGE),
-    clientPlatform: 'linux',
+    clientPlatform: options.clientPlatform ?? 'linux',
+    ...(options.wslHosts === undefined
+      ? {}
+      : {wslHosts: options.wslHosts(bridge)}),
+    ...(options.sshHosts === undefined
+      ? {}
+      : {sshHosts: options.sshHosts(engine, bridge)}),
+    windowRoot: () => scene.windowRoot,
     pathExists: place =>
       Promise.resolve(
         place.endsWith('.json')
@@ -744,6 +789,7 @@ export function sceneOf(
       dockerPath: scene.dockerPath,
       serverDownloadBaseUrl: undefined,
       serverDownloadFolder: undefined,
+      serverDownloadRedirectHosts: undefined,
       defaultFeatures: scene.defaultFeatures,
       lockfile: scene.lockfile,
       cacheVolume: () =>
@@ -759,6 +805,7 @@ export function sceneOf(
       deprecatedDefaultExtensions: scene.deprecatedDefaultExtensions,
     }),
     preflight: {
+      platform: 'linux',
       logger: createLogger(sink, {minimumLevel: () => 'debug'}),
       searchPath: () => '/usr/bin',
       clock: () => scene.clockNow,
@@ -779,14 +826,26 @@ export function sceneOf(
       };
     },
     intents: {
+      ...rebuildHandoffsOn(scene.files),
+      store: {
+        ...rebuildHandoffsOn(scene.files).store,
+        take: key => {
+          if (scene.intentError !== undefined) {
+            throw scene.intentError;
+          }
+          return rebuildHandoffsOn(scene.files).store.take(key);
+        },
+      },
+    },
+    pausedRetries: {
       get: () => {
-        if (scene.intentError !== undefined) {
-          throw scene.intentError;
+        if (scene.retryError !== undefined) {
+          throw scene.retryError;
         }
-        return scene.intentStore;
+        return scene.retryStore;
       },
       update: (key, value) => {
-        scene.intentStore = value;
+        scene.retryStore = value;
         return Promise.resolve();
       },
     },
@@ -924,18 +983,9 @@ export async function leaveRebuildIntent(
   scene: Scene,
   payload: string,
 ): Promise<void> {
-  await storeRebuildIntent(
-    {
-      get: () => scene.intentStore,
-      update: (key, value) => {
-        scene.intentStore = value;
-        return Promise.resolve();
-      },
-    },
-    payload,
-    {buildNoCache: true},
-    0,
-  );
+  await storeRebuildIntent(rebuildHandoffsOn(scene.files), payload, {
+    buildNoCache: true,
+  });
 }
 
 /**

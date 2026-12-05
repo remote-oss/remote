@@ -47,7 +47,7 @@ function shortOf(argv: readonly string[]): string {
       argv.includes('clone'),
       argv.includes('protocol.allow=never') ? 'clone pinned' : 'clone',
     ],
-    [argv.includes('mkdir'), 'mkdir'],
+    [script.includes('mkdir'), 'mkdir'],
     [argv.includes('cat'), 'cat'],
     [
       argv.includes('test'),
@@ -81,13 +81,18 @@ async function sceneOf(
     outcome?: ContainerOutcome;
     /** What the user does when the clone has no configuration. */
     added?: 'written' | 'left';
+    /** Collects each engine call's arguments, as given. */
+    argvs?: string[][];
   } = {},
 ): Promise<SceneRecord> {
   const sink = new MemorySink();
   const record: string[] = [];
   const requests: VolumeContainerRequest[] = [];
   const scripted = scriptedEngine(
-    shortOf,
+    argv => {
+      options.argvs?.push([...argv]);
+      return shortOf(argv);
+    },
     short => options.script?.(short) ?? plainPass(short),
     short => {
       if (short === 'run --detach') {
@@ -99,6 +104,7 @@ async function sceneOf(
   const resolution = await resolveVolume(
     {
       ...scripted,
+      deepenStallMilliseconds: 60_000,
       logger: createLogger(sink, {minimumLevel: () => 'info'}),
       settings: () => ({
         image: '',
@@ -107,6 +113,7 @@ async function sceneOf(
       }),
       buildContext: () =>
         Promise.resolve({folder: '/ctx', dispose: () => Promise.resolve()}),
+      fileUriText: posixPath => `uri:${posixPath}`,
       typed: payload => {
         record.push(`read ${payload}`);
         return options.typed ?? true;
@@ -161,6 +168,9 @@ describe('the resolve of a clone in a volume (card containers-151)', () => {
           idLabels: request?.idLabels.map(label =>
             label.replace(volumeName, 'VOLUME'),
           ),
+          formerIdLabels: request?.formerIdLabels?.map(label =>
+            label.replace(volumeName, 'VOLUME'),
+          ),
         },
         named: UNIQUE_NAME.test(volumeName),
         resolution:
@@ -200,6 +210,12 @@ describe('the resolve of a clone in a volume (card containers-151)', () => {
             'vsch.local.repository=https://github.com/o/r',
             'vsch.local.repository.volume=VOLUME',
             'vsch.local.repository.folder=r',
+            'devcontainer.config_file=uri:/workspaces/r/.devcontainer/devcontainer.json',
+          ],
+          formerIdLabels: [
+            'vsch.local.repository=https://github.com/o/r',
+            'vsch.local.repository.volume=VOLUME',
+            'vsch.local.repository.folder=r',
             'devcontainer.config_file=/workspaces/r/.devcontainer/devcontainer.json',
           ],
           workspace: {
@@ -218,6 +234,87 @@ describe('the resolve of a clone in a volume (card containers-151)', () => {
           shallow: false,
         },
       },
+    );
+  });
+
+  it('F-0703 AC-7, BR-2: a pull request’s volume is named and labelled from the segment as typed, and holds a clone of the base repository', async () => {
+    const argvs: string[][] = [];
+    const typed = 'HTTPS://github.com/o/r/pull/1abc/files';
+    const scene = await sceneOf({
+      argvs,
+      target: {
+        ...TARGET,
+        repositoryPath: typed,
+        cloneInfo: {
+          urlToClone: 'https://github.com/o/r',
+          pullRequestId: '1abc',
+        },
+      },
+    });
+    const created = argvs.find(argv => argv[1] === 'create') ?? [];
+    const cloned = argvs.find(argv => argv.includes('clone')) ?? [];
+    deepStrictEqual(
+      [
+        created.filter(argument => argument.includes('=')),
+        /^r-pull-1abc-[0-9a-f]{64}$/.test(created.at(-1) ?? ''),
+        cloned.includes('https://github.com/o/r'),
+        scene.calls.includes('clone pinned'),
+        scene.record[0],
+      ],
+      [
+        [
+          `vsch.local.repository=${typed}`,
+          'vsch.local.repository.unique=true',
+          'vsch.local.repository.pullRequestId=1abc',
+        ],
+        true,
+        true,
+        true,
+        'cloning',
+      ],
+    );
+  });
+
+  it('F-0703 AC-25: the same pull request typed two ways is two volumes, each with its own digest', async () => {
+    const names = await Promise.all(
+      ['https://github.com/o/r/pull/161', 'github.com/o/r/pull/161'].map(
+        async repositoryPath => {
+          const argvs: string[][] = [];
+          await sceneOf({
+            argvs,
+            target: {
+              ...TARGET,
+              repositoryPath,
+              cloneInfo: {
+                urlToClone: 'https://github.com/o/r',
+                pullRequestId: '161',
+              },
+            },
+          });
+          return (argvs.find(argv => argv[1] === 'create') ?? []).at(-1) ?? '';
+        },
+      ),
+    );
+    deepStrictEqual(
+      [
+        names.every(name => /^r-pull-161-[0-9a-f]{64}$/.test(name)),
+        new Set(names).size,
+      ],
+      [true, 2],
+    );
+  });
+
+  it('F-0703: a pull request payload whose base address is refused as a link is refused before any step', async () => {
+    const scene = await sceneOf({
+      target: {
+        ...TARGET,
+        repositoryPath: 'github.com/o/r/pull/1',
+        cloneInfo: {urlToClone: 'file:///etc', pullRequestId: '1'},
+      },
+    });
+    deepStrictEqual(
+      [scene.calls, reasonOf(scene.resolution)],
+      [[], {id: 'S034'}],
     );
   });
 

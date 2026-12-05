@@ -78,6 +78,39 @@ describe('the discovery of configurations (card containers-13)', () => {
     ]);
   });
 
+  it("F-0301 AC-47, BR-2: a Windows UI's local folder has its files and its listed folders joined with backslashes, and the relative paths keep slashes", async () => {
+    const folder = 'c:\\Users\\u\\proj';
+    const found = await discoverConfigurations(
+      folder,
+      filesOf({
+        [folder]: [
+          ['.devcontainer.json', 'file'],
+          ['.devcontainer', 'folder'],
+        ],
+        [`${folder}\\.devcontainer`]: [
+          ['a', 'folder'],
+          ['devcontainer.json', 'file'],
+        ],
+        [`${folder}\\.devcontainer\\a`]: [['devcontainer.json', 'file']],
+      }),
+      english,
+    );
+    deepStrictEqual(
+      found.map(candidate => [candidate.file, candidate.relative]),
+      [
+        [`${folder}\\.devcontainer.json`, '.devcontainer.json'],
+        [
+          `${folder}\\.devcontainer\\devcontainer.json`,
+          '.devcontainer/devcontainer.json',
+        ],
+        [
+          `${folder}\\.devcontainer\\a\\devcontainer.json`,
+          '.devcontainer/a/devcontainer.json',
+        ],
+      ],
+    );
+  });
+
   it('F-0301 AC-32: subfolders are ordered by the collator, not by code units or by numbers (BR-2)', async () => {
     const found = await discoverConfigurations(
       FOLDER,

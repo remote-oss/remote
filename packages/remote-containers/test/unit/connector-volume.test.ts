@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import path from 'node:path';
 import {REGISTER_WAIT_MILLISECONDS} from '../../src/shutdown/helper-request.ts';
 import type {CliTarget} from '../../src/cli/cli-arguments.ts';
 import type {EngineRunOutcome} from '../../src/engine/engine-host.ts';
@@ -7,6 +8,7 @@ import {
   inputOf,
   preparedAroundRegister,
   leaveRebuildIntent,
+  READY,
   type Scene,
   sceneOf,
 } from './connector.fixture.ts';
@@ -70,6 +72,51 @@ function linesOf(scene: Scene): string[] {
 }
 
 describe('the connector of a clone in a volume (card containers-151)', () => {
+  it('F-0416 AC-41: a clone into a volume asks for its container with the account id update defaulting to off', async () => {
+    const scene = volumeScene();
+    await scene.connector.connect(inputOf(VOLUME_PAYLOAD));
+    await new Promise(setImmediate);
+    scene.backgroundStages[0]?.ended();
+    deepStrictEqual(
+      scene.prepared.map(request => request.updateRemoteUserUidDefault),
+      ['off'],
+    );
+  });
+
+  it('F-0302 AC-16: the volume request carries the URI label and the former labels, and the labels the lifecycle chose stay on the up target', async () => {
+    const scene = volumeScene();
+    await scene.connector.connect(inputOf(VOLUME_PAYLOAD));
+    await new Promise(setImmediate);
+    const stage = scene.backgroundStages[0];
+    const chosen = ['vsch.local.repository.volume=old'];
+    const request = scene.prepared[0];
+    stage?.ended();
+    deepStrictEqual(
+      {
+        current: request?.idLabels?.at(-1),
+        former: request?.formerIdLabels?.at(-1),
+        kept: stage?.targetOf({
+          workspaceFolder: '/workspaces/r',
+          configFile: '/workspaces/r/.devcontainer/devcontainer.json',
+          dockerPath: 'docker',
+          idLabels: chosen,
+          mountWorkspaceGitRoot: true,
+          mountGitWorktreeCommonDir: false,
+          features: {defaultFeatures: {}, lockfile: true},
+          mounts: [],
+          logLevel: 'info',
+        }).idLabels,
+      },
+      {
+        current:
+          'devcontainer.config_file=file:///workspaces/r/.devcontainer/devcontainer.json',
+        former:
+          'devcontainer.config_file=/workspaces/r/.devcontainer/devcontainer.json',
+        kept: chosen,
+      },
+    );
+  });
+
   it('F-0701 5.0, ADR-0009: a typed source clones in the bootstrap, reads on the host CLI, connects trusted, registers its volume with the shutdown helper, and removes the bootstrap', async () => {
     const scene = volumeScene();
     const connected = await scene.connector.connect(inputOf(VOLUME_PAYLOAD));
@@ -135,7 +182,7 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
         read: [
           [
             '/tmp/stand-in',
-            '/tmp/stand-in/.devcontainer/devcontainer.json',
+            path.join('/tmp/stand-in', '.devcontainer', 'devcontainer.json'),
             'docker',
           ],
         ],
@@ -564,7 +611,7 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
     );
   });
 
-  it('a container that isn’t ready fails as a folder’s does, and the bootstrap is removed', async () => {
+  it('F-0417 BR-9 (#3779): a container that isn’t ready fails as a folder’s does, the bootstrap is removed, and the connection, which named no container, says it failed', async () => {
     const scene = volumeScene();
     scene.outcome = {
       kind: 'setupFailed',
@@ -578,8 +625,9 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
         'reason' in failed ? failed.reason : undefined,
         linesOf(scene).includes('rm --force -- boot1'),
         scene.volumeCalls.at(-1),
+        scene.shutdownSent.map(request => request.type),
       ],
-      [{id: 'S034'}, true, 'standIn disposed'],
+      [{id: 'S034'}, true, 'standIn disposed', ['register', 'failed']],
     );
   });
 
@@ -615,6 +663,87 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
         unchecked.volumeCalls,
       ],
       [['engineCheckFailed', 'engineCheckFailed'], ['consent'], ['consent']],
+    );
+  });
+
+  /** The answers that tell the ids of the user `node`: 1000 and 1001. */
+  function idsOfNode(argv: readonly string[]): EngineRunOutcome | undefined {
+    if (argv[1] === '-u' && argv.includes('id')) {
+      return exited(0, argv.includes('-g') ? '1001\n' : '1000\n');
+    }
+    return undefined;
+  }
+
+  /** The calls the connect made as root in the dev container. */
+  function asRootLines(scene: Scene): string[] {
+    return linesOf(scene).filter(line => line.startsWith('exec -u root'));
+  }
+
+  it('F-0701 BR-19: a dev container made for the clone gives /workspaces and the clone to the remote user and its group, links not followed, before any lifecycle command runs', async () => {
+    const scene = volumeScene(plainPass(idsOfNode));
+    const result = await scene.connector.connect(inputOf(VOLUME_PAYLOAD));
+    deepStrictEqual(
+      [
+        'connectionToken' in result,
+        asRootLines(scene),
+        linesOf(scene).findLastIndex(line => line.startsWith('exec -u root')) <
+          (scene.callsBeforeBlocking[0] ?? 0),
+        scene.sink.lines
+          .map(line => line.message)
+          .filter(message => message.includes('now belongs')),
+      ],
+      [
+        true,
+        [
+          'exec -u root c1c1c1c1c1c1c1c1 id -u -- node',
+          'exec -u root c1c1c1c1c1c1c1c1 id -g -- node',
+          'exec -u root c1c1c1c1c1c1c1c1 chown -h 1000:1001 -- /workspaces',
+          'exec -u root c1c1c1c1c1c1c1c1 chown -hR 1000:1001 -- /workspaces/proj',
+        ],
+        true,
+        ['/workspaces/proj now belongs to node (1000:1001)'],
+      ],
+    );
+  });
+
+  it('F-0701 BR-19: a container the connect found and started is left as it is, with no call as root', async () => {
+    const scene = volumeScene(plainPass(idsOfNode));
+    scene.outcome = {...READY, created: false};
+    await scene.connector.connect(inputOf(VOLUME_PAYLOAD));
+    deepStrictEqual(asRootLines(scene), []);
+  });
+
+  it('F-0701 BR-19: ids that can’t be read, or a chown that fails, are logged and the connect still goes on', async () => {
+    const unread = volumeScene(
+      plainPass(argv => (argv.includes('id') ? exited(1, '') : undefined)),
+    );
+    const refused = volumeScene(
+      plainPass(argv =>
+        argv.includes('chown')
+          ? {kind: 'ran', status: 1, stdout: '', stderr: 'read-only'}
+          : idsOfNode(argv),
+      ),
+    );
+    const results = [
+      await unread.connector.connect(inputOf(VOLUME_PAYLOAD)),
+      await refused.connector.connect(inputOf(VOLUME_PAYLOAD)),
+    ];
+    const warnings = [unread, refused].map(scene =>
+      scene.sink.lines
+        .filter(line => line.level === 'warn')
+        .map(line => line.message),
+    );
+    deepStrictEqual(
+      [results.map(result => 'connectionToken' in result), warnings],
+      [
+        [true, true],
+        [
+          [
+            'the owner of /workspaces/proj was not changed: the ids of node could not be read: docker exec exited with 1',
+          ],
+          ['the owner of /workspaces was not changed: read-only'],
+        ],
+      ],
     );
   });
 

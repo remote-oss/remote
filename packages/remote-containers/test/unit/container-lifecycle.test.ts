@@ -26,6 +26,7 @@ import type {
 } from '../../src/engine/engine-host.ts';
 import {
   containerLifecycleOf,
+  hasPostStartStage,
   type ContainerOutcome,
   type ContainerRequest,
   type ContainerStep,
@@ -38,6 +39,7 @@ import {
   idLabels,
   labelsDiscoveryArguments,
   legacyDiscoveryArguments,
+  formerVolumeIdLabels,
   volumeIdLabels,
   legacyIdLabels,
 } from '../../src/lifecycle/labels.ts';
@@ -254,11 +256,20 @@ function fakeBridge(): FakeBridge {
  */
 async function prepareAndStart(
   lifecycle: ContainerLifecycle,
-  ...given: Parameters<ContainerLifecycle['prepare']>
+  request: ContainerRequest,
+  onStep: (step: ContainerStep) => void,
+  onCliEvent: (event: CliEvent) => void,
+  cancellation: AbortSignal,
+  personalize: () => Promise<void> = () => Promise.resolve(),
 ): Promise<ContainerOutcome> {
-  const outcome = await lifecycle.prepare(...given);
+  const outcome = await lifecycle.prepare(
+    request,
+    onStep,
+    onCliEvent,
+    cancellation,
+  );
   if (outcome.kind === 'ready') {
-    lifecycle.startBackground({}, () => Promise.resolve());
+    lifecycle.startBackground({}, personalize);
   }
   return outcome;
 }
@@ -338,6 +349,39 @@ function skipWarningsOf(sink: MemorySink): string[] {
   return sink.lines
     .filter(line => line.level === 'warn' && line.message.includes('skipped'))
     .map(line => line.message);
+}
+
+/** A bridge whose `up` gives the merged configuration `merged`; `undefined` is none. */
+function bridgeWithMerged(
+  merged: Record<string, unknown> | undefined,
+): FakeBridge {
+  const bridge = fakeBridge();
+  bridge.upResult = {
+    kind: 'up',
+    containerId: NEW,
+    remoteUser: 'vscode',
+    remoteWorkspaceFolder: '/workspaces/a',
+    ...(merged === undefined ? {} : {mergedConfiguration: merged}),
+  };
+  return bridge;
+}
+
+/** The options of the run-user-commands the background run makes for the merged configuration `merged`. */
+async function backgroundRuns(
+  merged: Record<string, unknown> | undefined,
+): Promise<Array<RunUserCommandsOptions | undefined>> {
+  const bridge = bridgeWithMerged(merged);
+  const {lifecycle} = lifecycleOver(bridge);
+  await prepareAndStart(
+    lifecycle,
+    REQUEST,
+    () => undefined,
+    () => undefined,
+    new AbortController().signal,
+  );
+  await settle();
+  await settle();
+  return bridge.runs.map(run => run.options);
 }
 
 /** A lifecycle over `bridge` after one `prepare` whose background run waits for `settleFirst`. */
@@ -520,6 +564,30 @@ describe('containerLifecycleOf', () => {
     );
   });
 
+  it('F-0416 AC-41: a request whose id update defaults to off gives up a target with that default, and one with none gives up a target without it', async () => {
+    function engine(): EngineHost {
+      return scriptedEngine({
+        ...EMPTY_LISTING,
+        [`inspect --type container ${NEW}`]: [
+          ran(inspected([[NEW, 'running']])),
+        ],
+      });
+    }
+    const off = await prepared(engine(), fakeBridge(), undefined, {
+      ...REQUEST,
+      updateRemoteUserUidDefault: 'off',
+    });
+    const none = await prepared(engine());
+    deepStrictEqual(
+      [
+        off.bridge.ups[0]?.target.updateRemoteUserUidDefault,
+        none.bridge.ups[0] !== undefined &&
+          'updateRemoteUserUidDefault' in none.bridge.ups[0].target,
+      ],
+      ['off', false],
+    );
+  });
+
   it('uses a running container of the pair and reports it as not created', async () => {
     const result = await prepared(runningPairEngine());
     deepStrictEqual(result.outcome, {
@@ -532,7 +600,7 @@ describe('containerLifecycleOf', () => {
     });
   });
 
-  it('F-0408 AC-14: the configuration and the merged configuration that up gave come out with the ready container, and none when up gave none', async () => {
+  it('the configuration and the merged configuration that up gave come out with the ready container, and none when up gave none', async () => {
     const withConfiguration = fakeBridge();
     withConfiguration.upResult = {
       ...UP,
@@ -2054,6 +2122,34 @@ describe('containerLifecycleOf', () => {
     };
   }
 
+  it('F-0207 BR-15, F-0411 AC-25: a CLI in a WSL distro is given its own folder, finds and labels the container by the request’s pair, and keeps its data where it chooses', async () => {
+    const bridge = fakeBridge();
+    const {lifecycle} = composeLifecycle({kind: 'none'}, bridge);
+    const outcome = await prepareOf(lifecycle, undefined, {
+      ...REQUEST,
+      distroFolder: '/mnt/c/w/a',
+    });
+    deepStrictEqual(
+      [
+        outcome.kind,
+        bridge.ups[0]?.target.workspaceFolder,
+        bridge.ups[0]?.target.configFile,
+        bridge.ups[0]?.target.idLabels,
+        bridge.ups[0] !== undefined && 'userDataFolder' in bridge.ups[0].target,
+      ],
+      [
+        'ready',
+        '/mnt/c/w/a',
+        CONFIG,
+        [
+          `devcontainer.local_folder=${FOLDER}`,
+          `devcontainer.config_file=${CONFIG}`,
+        ],
+        false,
+      ],
+    );
+  });
+
   it('F-0413 AC-8: the CLI runs with the project name in its environment and the data folder, for up and for the background commands', async () => {
     const bridge = fakeBridge();
     const {lifecycle} = composeLifecycle(composeReady('proj'), bridge);
@@ -2796,12 +2892,17 @@ describe('containerLifecycleOf', () => {
 
 describe('the container of a clone in a volume (card containers-151)', () => {
   const VOLUME_CONFIG = '/workspaces/r/.devcontainer/devcontainer.json';
-  const VOLUME_LABELS = volumeIdLabels({
+  const VOLUME_IDENTITY = {
     repositoryPath: 'https://github.com/o/r',
     volumeName: 'r-1',
     folder: 'r',
     configFile: VOLUME_CONFIG,
-  });
+  };
+  const VOLUME_LABELS = volumeIdLabels(
+    VOLUME_IDENTITY,
+    `file://${VOLUME_CONFIG}`,
+  );
+  const FORMER_LABELS = formerVolumeIdLabels(VOLUME_IDENTITY);
   const VOLUME_LISTING = labelsDiscoveryArguments(VOLUME_LABELS).join(' ');
   const VOLUME_REQUEST: ContainerRequest = {
     ...REQUEST,
@@ -2857,6 +2958,35 @@ describe('the container of a clone in a volume (card containers-151)', () => {
       [false, NEW, VOLUME_LABELS],
     );
   });
+  it('F-0302 AC-16: a 0.1.0 volume container labelled with the plain path is found and reused, and up is given its own labels', async () => {
+    const formerListing = labelsDiscoveryArguments(FORMER_LABELS).join(' ');
+    const labels = Object.fromEntries(
+      FORMER_LABELS.map(label => label.split('=', 2)),
+    ) as Record<string, string>;
+    const engine = scriptedEngine({
+      [VOLUME_LISTING]: [ran('')],
+      [formerListing]: [ran(`${NEW}\n`)],
+      [`inspect --type container ${NEW}`]: [
+        ran(inspected([[NEW, 'exited']], false, labels)),
+      ],
+    });
+    const result = await prepared(
+      engine,
+      fakeBridge(),
+      new AbortController().signal,
+      {...VOLUME_REQUEST, formerIdLabels: FORMER_LABELS},
+    );
+    deepStrictEqual(
+      [
+        queriesOf(engine),
+        result.outcome.kind === 'ready' && result.outcome.created,
+        result.outcome.kind === 'ready' && result.outcome.containerId,
+        targetIdLabels(result),
+      ],
+      [[VOLUME_LISTING, formerListing], false, NEW, FORMER_LABELS],
+    );
+  });
+
   it('F-0701, ADR-0009: the background run goes to its own bridge with its own target, and its end is told once', async () => {
     const upBridge = fakeBridge();
     const backgroundBridge = fakeBridge();
@@ -2922,7 +3052,7 @@ describe('the container of a clone in a volume (card containers-151)', () => {
       mounts: [],
       logLevel: 'info',
     };
-    lifecycle.adopt('adopted', target, () => undefined);
+    lifecycle.adopt('adopted', target, () => undefined, true);
     const done = await lifecycle.runBlocking({}, new AbortController().signal);
     deepStrictEqual(
       [done, bridge.runs.map(run => [run.containerId, run.target])],
@@ -2931,5 +3061,89 @@ describe('the container of a clone in a volume (card containers-151)', () => {
         [['adopted', {...target, terminalSize: {rows: 30, columns: 100}}]],
       ],
     );
+  });
+});
+
+describe('the post-start stage of the background run (card #3718, F-0415 AC-28 BR-9)', () => {
+  it('hasPostStartStage keeps undefined and an empty read, and runs on a non-empty postStartCommands or postAttachCommands alone', () => {
+    deepStrictEqual(
+      [
+        hasPostStartStage(undefined),
+        hasPostStartStage({}),
+        hasPostStartStage({postStartCommands: ['x']}),
+        hasPostStartStage({postAttachCommands: ['y']}),
+        hasPostStartStage({postStartCommands: [], postAttachCommands: []}),
+        hasPostStartStage({postStartCommands: 'x', postAttachCommands: 'y'}),
+      ],
+      [true, false, true, true, false, false],
+    );
+  });
+
+  it('a merged configuration with neither command runs one run-user-commands and logs the skip', async () => {
+    const bridge = bridgeWithMerged({remoteUser: 'vscode'});
+    const {calls, lifecycle, sink} = lifecycleOver(bridge);
+    await prepareAndStart(
+      lifecycle,
+      REQUEST,
+      () => undefined,
+      () => undefined,
+      new AbortController().signal,
+      () => {
+        calls.push('personalize');
+        return Promise.resolve();
+      },
+    );
+    await settle();
+    await settle();
+    deepStrictEqual(
+      [
+        bridge.runs.map(run => run.options),
+        calls.filter(
+          call =>
+            call === 'started' ||
+            call === 'attach-stdin' ||
+            call === 'personalize' ||
+            call === 'ended',
+        ),
+        sink.lines
+          .filter(
+            line => line.level === 'info' && line.message.includes('skipped'),
+          )
+          .map(line => line.message),
+      ],
+      [
+        [{stopForPersonalization: true, remoteEnvironment: {}}],
+        ['attach-stdin', 'started', 'attach-stdin', 'personalize', 'ended'],
+        [
+          'the post-start commands were skipped: the configuration sets neither postStartCommand nor postAttachCommand',
+        ],
+      ],
+    );
+  });
+
+  it('a non-empty postStartCommands or postAttachCommands runs both run-user-commands', async () => {
+    deepStrictEqual(
+      [
+        await backgroundRuns({postStartCommands: ['x']}),
+        await backgroundRuns({postAttachCommands: ['y']}),
+      ],
+      [
+        [
+          {stopForPersonalization: true, remoteEnvironment: {}},
+          {remoteEnvironment: {}},
+        ],
+        [
+          {stopForPersonalization: true, remoteEnvironment: {}},
+          {remoteEnvironment: {}},
+        ],
+      ],
+    );
+  });
+
+  it('no merged configuration runs both run-user-commands', async () => {
+    deepStrictEqual(await backgroundRuns(undefined), [
+      {stopForPersonalization: true, remoteEnvironment: {}},
+      {remoteEnvironment: {}},
+    ]);
   });
 });

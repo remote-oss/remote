@@ -126,6 +126,12 @@ const ROW_ACTION_ENTRIES = [
   ['openFolderInContainerInCurrentWindow', 'inline@1', 'openFolder', false],
   ['openFolderInContainerInNewWindow', 'inline@2', 'openFolder', false],
   ['removeContainer', 'inline@3', 'remove', false],
+  ['attachToContainerInCurrentWindow', '1_container@1', 'attach', false],
+  ['attachToContainerInCurrentWindow', 'inline@1', 'attach', false],
+  ['attachToContainerInNewWindow', '1_container@2', 'attach', false],
+  ['attachToContainerInNewWindow', 'inline@2', 'attach', false],
+  ['removeRecentFolder', '1_folder@3', 'removeFolder', false],
+  ['removeRecentFolder', 'inline@3', 'removeFolder', false],
 ].map(([command, group, token, later]) => ({
   command: `remote-containers.${String(command)}`,
   group: String(group),
@@ -224,12 +230,6 @@ const ENGLISH = {
   'commands.Rebuildwithoutcacheandreopenincontainer.title':
     'Rebuild Without Cache and Reopen in Container',
   'commands.Settings.title': 'Settings',
-  'setting.Executeinwsl.description':
-    'Controls whether CLI commands should always be executed in WSL. The default is to only execute in WSL for workspace folders in WSL. This setting has no effect on other platforms than Windows.',
-  'setting.Executeinwsldistro.markdownDescription':
-    'WSL distro to use when not reopening a WSL folder. The default is to use the default WSL distro (see `wsl -l`). This setting has no effect when `#dev.containers.executeInWSL#` is not enabled or on other platforms than Windows.',
-  'setting.Forwardwslservices.description':
-    'Controls whether services in WSL (SSH agent, GPG agent, X display, Wayland display) are forwarded into the container. This setting has no effect on other platforms than Windows.',
   'setting.Dockerpath.description':
     'Docker (or Podman or WSLc) executable name or path.',
   'setting.ServerDownloadBaseUrl.description':
@@ -713,6 +713,18 @@ describe('the manifest', () => {
               scope: 'application',
               description: '%setting.ServerDownloadFolder.description%',
             },
+            'remote.serverDownloadRedirectHosts': {
+              type: 'array',
+              scope: 'application',
+              default: [],
+              items: {
+                type: 'string',
+                pattern:
+                  '^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$',
+              },
+              markdownDescription:
+                '%setting.ServerDownloadRedirectHosts.description%',
+            },
             'dev.containers.cacheVolume': {
               type: 'boolean',
               default: true,
@@ -779,6 +791,32 @@ describe('the manifest', () => {
       'tunnels',
       'workspaceTrust',
     ]);
+  });
+
+  it('card #3738: the redirect hosts are contributed under Dev Containers’ key only, not under Remote - SSH’s', () => {
+    const properties = (
+      MANIFEST.contributes as {
+        configuration: {properties: Record<string, Record<string, unknown>>};
+      }
+    ).configuration.properties;
+    deepStrictEqual(
+      [
+        'remote.serverDownloadRedirectHosts' in properties,
+        'remote.SSH.serverDownloadRedirectHosts' in properties,
+        properties['remote.serverDownloadRedirectHosts']?.scope,
+        (
+          JSON.parse(
+            readFileSync(path.join(PACKAGE, 'package.nls.json'), 'utf8'),
+          ) as Record<string, string>
+        )['setting.ServerDownloadRedirectHosts.description'],
+      ],
+      [
+        true,
+        false,
+        'application',
+        "Host names that a VS Code Server download may also be redirected to, besides the hosts the editor's product allows. Each entry is an exact host name in lower case, such as `downloads.example.com`, with no scheme, port, path or wildcard. A download from `#remote.serverDownloadBaseUrl#` may already be redirected to any host.",
+      ],
+    );
   });
 
   it('F-0419 3.2 and 6.1: both cache-volume settings are contributed, with their English texts', () => {
@@ -896,16 +934,16 @@ describe('the manifest', () => {
     ]);
   });
 
-  it('containers-01, containers-30: the manifest has no browser entry or icon, and contributes the commands, their menus, the view with its welcome texts, the settings and the two edit-session entries', () => {
+  it('containers-01, containers-30, #3361: the manifest has no browser entry, its icon is icon.png, and it contributes the commands, their menus, the view with its welcome texts, the settings and the two edit-session entries', () => {
     deepStrictEqual(
       [
         'browser' in MANIFEST,
-        'icon' in MANIFEST,
+        MANIFEST.icon,
         Object.keys(MANIFEST.contributes as object),
       ],
       [
         false,
-        false,
+        'icon.png',
         [
           'commands',
           'menus',
@@ -1438,7 +1476,7 @@ describe('the manifest', () => {
         clauses.every(clause => clause.endsWith(` && ${STANDING_DOWN}`)),
         JSON.stringify(VIEW_PARTS.views).includes('standingDown'),
       ],
-      [28, true, false],
+      [35, true, false],
     );
   });
 
@@ -1519,7 +1557,7 @@ describe('the manifest', () => {
     );
   });
 
-  it('F-0903 3.3: the Details view is in the remote container with the reference group, clause and remote names and no stand-down clause, its Refresh is out of the palette, and the toolbar has Rebuild then Refresh with the stand-down clause', () => {
+  it('F-0903 3.3: the Details view is in the remote container with the reference group, clause and remote names and no stand-down clause, its Refresh is out of the palette, and the toolbar has Rebuild, Refresh and Attach in New Window with the stand-down clause', () => {
     deepStrictEqual(
       [
         views.detailsContainers,
@@ -1549,6 +1587,11 @@ describe('the manifest', () => {
           {
             command: 'remote-containers.explorerDetailsRefresh',
             group: 'navigation@4',
+            when: DETAILS_TITLE_WHEN,
+          },
+          {
+            command: 'remote-containers.attachToContainerInNewWindow',
+            group: 'navigation@5',
             when: DETAILS_TITLE_WHEN,
           },
         ],
@@ -1791,6 +1834,12 @@ describe('the manifest', () => {
           spec: 'F-1406',
           date: '2026-10-14',
         },
+        {
+          id: 'remote.serverDownloadRedirectHosts',
+          kind: 'settings',
+          spec: 'F-1406',
+          date: '2026-12-03',
+        },
       ],
       settingPairs: [
         {
@@ -1910,7 +1959,7 @@ describe('where Switch Container is offered (F-0407 AC-1)', () => {
   });
 });
 
-describe('the WSL settings (card containers-203, F-0207 AC-1, AC-2)', () => {
+describe('the WSL settings (card #3680, containers-203 #2156)', () => {
   const properties = (
     MANIFEST.contributes as {
       configuration: {properties: Record<string, Record<string, unknown>>};
@@ -1918,42 +1967,23 @@ describe('the WSL settings (card containers-203, F-0207 AC-1, AC-2)', () => {
   ).configuration.properties;
   const wslKeys = Object.keys(properties).filter(key => key.includes('WSL'));
 
-  it('F-0207 AC-1: the three settings come in this order, each of application scope, with the texts the nls table holds', () => {
+  it('F-0207 AC-1, AC-2, #3680: executeInWSL and executeInWSLDistro are contributed, in that order and with application scope, now that a command routes through WSL; forwardWSLServices waits for its relays', () => {
     deepStrictEqual(
       wslKeys.map(key => [
         key,
         properties[key]?.scope,
-        properties[key]?.description ?? properties[key]?.markdownDescription,
+        properties[key]?.type,
+        properties[key]?.default,
       ]),
       [
-        [
-          'dev.containers.executeInWSL',
-          'application',
-          '%setting.Executeinwsl.description%',
-        ],
+        ['dev.containers.executeInWSL', 'application', 'boolean', false],
         [
           'dev.containers.executeInWSLDistro',
           'application',
-          '%setting.Executeinwsldistro.markdownDescription%',
-        ],
-        [
-          'dev.containers.forwardWSLServices',
-          'application',
-          '%setting.Forwardwslservices.description%',
+          'string',
+          undefined,
         ],
       ],
-    );
-  });
-
-  it('F-0207 AC-2: executeInWSL is off, forwardWSLServices is on, and the distro declares no default so core reads it as empty', () => {
-    deepStrictEqual(
-      [
-        wslKeys.map(key => properties[key]?.type),
-        properties['dev.containers.executeInWSL']?.default,
-        properties['dev.containers.forwardWSLServices']?.default,
-        'default' in (properties['dev.containers.executeInWSLDistro'] ?? {}),
-      ],
-      [['boolean', 'string', 'boolean'], false, true, false],
     );
   });
 });

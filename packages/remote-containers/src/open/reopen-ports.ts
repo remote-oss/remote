@@ -11,7 +11,9 @@ import type {ProblematicPorts} from '../features/problematic-check.ts';
 import type {ConfigurationPorts} from '../config/choose-configuration.ts';
 import type {Translate} from '../surfaces/engine-dialogs.ts';
 import type {EngineDialogPort, FirstCheckResult} from '../engine/preflight.ts';
-import type {IntentMemento} from '../state/timed-store.ts';
+import type {RebuildHandoffs} from './rebuild-intent.ts';
+import type {CommandChecksPorts} from './pre-reload.ts';
+import type {ReloadPorts} from './reload.ts';
 import type {TrustOutcome} from '../trust/trust-gate.ts';
 import type {PinnedEngine} from '../engine/effective-engine.ts';
 import type {AuthoringPort} from './author-first.ts';
@@ -53,8 +55,10 @@ export interface ReopenPorts extends AuthoringPort, WorkspaceFolderPorts {
   /** The trust check of the window's folder, which asks the editor's dialog when the folder isn't trusted yet. */
   ensureTrusted(commandTitle: string): Promise<TrustOutcome>;
   /** Where a rebuild leaves its intent for the resolve that follows the reload. */
-  intents: IntentMemento;
+  intents: RebuildHandoffs;
   now(): number;
+  /** The platform the Docker program runs on, which reads a relative `dockerPath` that has no folder to resolve against. */
+  platform: string;
   config: Omit<ConfigurationPorts, 'cli' | 'logger'>;
   settings: {
     dockerPath(): unknown;
@@ -82,6 +86,8 @@ export interface ReopenPorts extends AuthoringPort, WorkspaceFolderPorts {
   problematic: ProblematicPorts;
   opener: OpenerHost;
   /** Tells the shutdown helper that this window leaves the container it holds, before the window reloads elsewhere. */
-  shutdown: {leave(): Promise<void>};
+  shutdown: ReloadPorts['shutdown'];
+  /** Hands the chosen configuration's container over before the checks after the choice; see CommandChecksPorts. */
+  handOverChosen?: NonNullable<CommandChecksPorts['handOverChosen']>;
   logger: Logger;
 }

@@ -466,6 +466,19 @@ describe('acceptance-reach: what a change to a package reaches (card tooling-169
     rmSync(root, {recursive: true, force: true});
   });
 
+  it('tooling-169: the graph reads no source of an installed package, a build output or a hidden folder, whatever the separator of the paths', () => {
+    for (const folder of ['node_modules/dep', 'dist', 'dist-more', '.tsc']) {
+      write(`packages/lib-base/${folder}/skipped.ts`, "import 'lib-middle';");
+    }
+    write('packages/lib-base/src/read.ts', "import 'lib-middle';");
+    deepStrictEqual(
+      [...(sourceGraph(root)?.users.get('packages/lib-middle') ?? [])].map(
+        source => source.split(path.sep).join('/'),
+      ),
+      ['packages/lib-base/src/read.ts'],
+    );
+  });
+
   it("tooling-169: a library reaches the launches of the extensions that depend on it, through other libraries; the extension's own change the same", () => {
     deepStrictEqual(reachOf('lib-base', 'lib-middle', 'remote-containers'), [
       CONTAINERS,
@@ -613,10 +626,12 @@ describe('acceptance-reach: what a change to a package reaches (card tooling-169
   it("tooling-169: no source the graph holds (none but unit tests and the selection itself is left out) imports the selection's own modules, so they reach no launch", () => {
     const graph = sourceGraph(REPOSITORY_ROOT);
     deepStrictEqual(
-      ['tools/acceptance-select', 'tools/acceptance-reach'].map(module => [
-        ...(graph?.importers.get(module) ?? []),
-      ]),
-      [[], []],
+      [
+        'tools/acceptance-select',
+        'tools/acceptance-reach',
+        'tools/acceptance-plan',
+      ].map(module => [...(graph?.importers.get(module) ?? [])]),
+      [[], [], []],
     );
   });
 
@@ -868,6 +883,26 @@ describe("acceptance-reach: what a workflow file's change reaches (card tooling-
     );
   });
 
+  it('#3088: a job that makes no launch reaches no launch when it sets itself up with a local action; a job that calls a local workflow reaches every launch', () => {
+    deepStrictEqual(
+      [
+        reachOfCi(
+          edited(
+            'steps: [{run: pnpm lint}]',
+            'steps: [{uses: ./.github/actions/setup-pnpm}, {run: pnpm lint}]',
+          ),
+        ),
+        reachOfCi(
+          edited(
+            '  ci-gate:',
+            '  more:\n    uses: ./.github/workflows/platform.yml\n  ci-gate:',
+          ),
+        ),
+      ],
+      [[], undefined],
+    );
+  });
+
   it("tooling-177: a change to the job that makes a pull request's launches, to a job it needs, or to a new job that makes launches reaches every launch", () => {
     const needing = edited(
       '    uses: ./.github/workflows/acceptance-launches.yml',
@@ -1098,6 +1133,34 @@ describe('acceptance-reach: a source deleted or moved since the base (card tooli
 
   afterEach(() => {
     rmSync(root, {recursive: true, force: true});
+  });
+
+  it('tooling-191: a deleted helper stands for the tests that imported it at the base, never for a source the base held in an installed package, a build output or a hidden folder', () => {
+    write('tests/acceptance/windows/extra.ts', 'export const five = 5;\n');
+    write(
+      'tests/acceptance/alpha/e.test.ts',
+      "import {five} from '../windows/extra.ts';\n",
+    );
+    for (const folder of ['node_modules/dep', 'dist', '.tsc']) {
+      write(
+        `packages/x/${folder}/uses.ts`,
+        "import {five} from '../../../../tests/acceptance/windows/extra.ts';\n",
+      );
+    }
+    gitOf('add', '-A', '-f');
+    gitOf('commit', '-q', '-m', 'extra');
+    const extraBase = gitOf('rev-parse', 'HEAD').trim();
+    rmSync(path.join(root, 'tests/acceptance/windows/extra.ts'));
+    gitOf('add', '-A');
+    gitOf('commit', '-q', '-m', 'extra gone');
+    deepStrictEqual(
+      withDeletedAsImporters(
+        ['tests/acceptance/windows/extra.ts'],
+        extraBase,
+        root,
+      ),
+      ['tests/acceptance/alpha/e.test.ts'],
+    );
   });
 
   it("tooling-191: a helper moved out of the windows harness into its suite stands for its importers at the base, and the change reaches that suite's launches only", () => {
