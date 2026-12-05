@@ -2208,6 +2208,7 @@ export function containerConnectorOf(
       tail.rootChannel,
       {
         name: dependencies.randomName(),
+        groups: user.groups,
         text: credentialWrapperText({
           userId: user.id,
           nodePath: files.nodePath,

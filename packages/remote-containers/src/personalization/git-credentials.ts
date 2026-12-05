@@ -13,15 +13,15 @@ export const CREDENTIAL_WRAPPER_FOLDER = '/usr/local/share/remote-oss';
 
 /** How reading the remote user's id ended. */
 export type RemoteUserId =
-  {kind: 'id'; id: string} | {kind: 'failed'; detail: string};
+  {kind: 'id'; id: string; groups: string} | {kind: 'failed'; detail: string};
 
-/** Asks the channel, which runs as the remote user, for that user's numeric id. */
+/** Asks the channel, which runs as the remote user, for that user's numeric id and the ids of its groups. */
 export async function remoteUserId(
   channel: HostChannel,
   cancellation: AbortSignal,
 ): Promise<RemoteUserId> {
   const ended = await runScriptLines(channel, {
-    script: 'id -u',
+    script: 'id -u && id -G',
     interpreter: 'posixShell',
     environment: {},
     input: {kind: 'text', text: ''},
@@ -30,11 +30,11 @@ export async function remoteUserId(
   if (ended.kind === 'failed') {
     return ended;
   }
-  const digits = ended.lines
-    .map(line => line.trim())
-    .find(line => /^\d+$/u.test(line));
-  return ended.status === 0 && digits !== undefined
-    ? {kind: 'id', id: digits}
+  const [digits, groups] = ended.lines.map(line => line.trim());
+  return ended.status === 0 &&
+    /^\d+$/u.test(digits ?? '') &&
+    /^\d+( \d+)*$/u.test(groups ?? '')
+    ? {kind: 'id', id: digits ?? '', groups: groups ?? ''}
     : {
         kind: 'failed',
         detail: `the remote user's id was not read (exit ${String(ended.status)})`,
@@ -64,11 +64,13 @@ export type SystemHelperOutcome =
   {kind: 'set'; helper: string} | {kind: 'failed'; detail: string};
 
 /**
- * The step. With `git` in the container: the wrapper's folder is made, and must belong to the user the step runs as
- * and be writable by no one else; the wrapper (the step's input) is written there, mode 0755; and the system
- * configuration's `credential.helper` is set to the value in `REMOTE_OSS_HELPER`, replacing every earlier entry of the
- * plain `[credential]` section and leaving the rest. Git resolves the file from the container's own environment, so a
- * `GIT_CONFIG_SYSTEM` is honoured; a file that was there keeps its mode and owner.
+ * The step. With `git` in the container: the wrapper's folder is made, and it and every folder above it up to `/` must
+ * belong to the user the step runs as, be writable by no other user, and be group-writable only for a group that the
+ * remote user (`REMOTE_OSS_GROUPS`, the ids of its groups) isn't in, so the folder can't be swapped for another after
+ * the step; a folder that fails ends the step with status 3. The wrapper (the step's input) is written there, mode
+ * 0755; and the system configuration's `credential.helper` is set to the value in `REMOTE_OSS_HELPER`, replacing every
+ * earlier entry of the plain `[credential]` section and leaving the rest. Git resolves the file from the container's own
+ * environment, so a `GIT_CONFIG_SYSTEM` is honoured; a file that was there keeps its mode and owner.
  */
 const SYSTEM_HELPER_SCRIPT = [
   'set -e',
@@ -76,11 +78,31 @@ const SYSTEM_HELPER_SCRIPT = [
   'command -v git >/dev/null 2>&1 || exit 0',
   'folder="${REMOTE_OSS_WRAPPER%/*}"',
   'mkdir -p "$folder"',
-  `stat=$(stat -c '%u %a' "$folder")`,
-  'if [ "${stat% *}" != "$(id -u)" ] || [ $((0${stat#* } & 022)) -ne 0 ]; then',
-  '  echo "$folder is not private to the user of this step" >&2',
-  '  exit 3',
-  'fi',
+  'shared() {',
+  `  info=$(stat -c '%u %g %a' "$1") || return 0`,
+  '  owner="${info%% *}"',
+  '  rest="${info#* }"',
+  '  group="${rest%% *}"',
+  '  mode="${rest#* }"',
+  '  [ "$owner" = "$(id -u)" ] || return 0',
+  '  [ $((0$mode & 02)) -eq 0 ] || return 0',
+  '  if [ $((0$mode & 020)) -ne 0 ]; then',
+  '    for member in $REMOTE_OSS_GROUPS; do',
+  '      [ "$member" != "$group" ] || return 0',
+  '    done',
+  '  fi',
+  '  return 1',
+  '}',
+  'path="$folder"',
+  'while :; do',
+  '  if shared "$path"; then',
+  '    echo "$path is not private to the user of this step" >&2',
+  '    exit 3',
+  '  fi',
+  '  [ "$path" != "${REMOTE_OSS_CEILING:-/}" ] || break',
+  '  path="${path%/*}"',
+  '  [ -n "$path" ] || path=/',
+  'done',
   'cat > "$REMOTE_OSS_WRAPPER.part"',
   'chmod 0755 "$REMOTE_OSS_WRAPPER.part"',
   'mv -f "$REMOTE_OSS_WRAPPER.part" "$REMOTE_OSS_WRAPPER"',
@@ -96,11 +118,17 @@ const SYSTEM_HELPER_SCRIPT = [
 
 /**
  * Writes the wrapper `text` as `name` in the wrappers' folder and sets the system-level `credential.helper` to it,
- * through a channel that runs as root. `folder` is the wrappers' folder, root's own unless a test names another.
+ * through a channel that runs as root. `groups` is the ids of the remote user's groups. `folder` is the wrappers' folder, root's own unless a test names another, and `ceiling` the highest folder the step checks, `/` unless a test names another.
  */
 export async function setSystemHelper(
   rootChannel: HostChannel,
-  request: {name: string; text: string; folder?: string},
+  request: {
+    name: string;
+    text: string;
+    groups: string;
+    folder?: string;
+    ceiling?: string;
+  },
   cancellation: AbortSignal,
 ): Promise<SystemHelperOutcome> {
   const wrapper = `${request.folder ?? CREDENTIAL_WRAPPER_FOLDER}/git-credential-${request.name}.sh`;
@@ -108,7 +136,14 @@ export async function setSystemHelper(
   const ended = await runScriptLines(rootChannel, {
     script: SYSTEM_HELPER_SCRIPT,
     interpreter: 'posixShell',
-    environment: {REMOTE_OSS_WRAPPER: wrapper, REMOTE_OSS_HELPER: helper},
+    environment: {
+      REMOTE_OSS_WRAPPER: wrapper,
+      REMOTE_OSS_HELPER: helper,
+      REMOTE_OSS_GROUPS: request.groups,
+      ...(request.ceiling === undefined
+        ? {}
+        : {REMOTE_OSS_CEILING: request.ceiling}),
+    },
     input: {kind: 'text', text: request.text},
     cancellation,
   });

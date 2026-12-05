@@ -44,9 +44,9 @@ const WRAPPER = {
 
 describe('the system credential helper of a connection (card containers-181)', () => {
   it('F-1002 BR-22 (c181-system-part): the remote user’s id is what the user’s own `id -u` prints, and a channel that cannot say fails with the reason', async () => {
-    const said = recording(0, ['1234']);
+    const said = recording(0, ['1234', '1234 27 998']);
     const refused = recording(1);
-    const noisy = recording(0, ['no such thing']);
+    const noisy = recording(0, ['no such thing', 'x']);
     deepStrictEqual(
       [
         await remoteUserId(said.channel, NEVER),
@@ -55,8 +55,8 @@ describe('the system credential helper of a connection (card containers-181)', (
         await remoteUserId(noisy.channel, NEVER),
       ],
       [
-        {kind: 'id', id: '1234'},
-        ['id -u'],
+        {kind: 'id', id: '1234', groups: '1234 27 998'},
+        ['id -u && id -G'],
         {kind: 'failed', detail: "the remote user's id was not read (exit 1)"},
         {kind: 'failed', detail: "the remote user's id was not read (exit 0)"},
       ],
@@ -91,12 +91,12 @@ describe('the system credential helper of a connection (card containers-181)', (
     const {channel, requests} = recording();
     const first = await setSystemHelper(
       channel,
-      {name: 'aaaa', text: 'first'},
+      {name: 'aaaa', text: 'first', groups: '27'},
       NEVER,
     );
     const second = await setSystemHelper(
       channel,
-      {name: 'bbbb', text: 'second'},
+      {name: 'bbbb', text: 'second', groups: '27'},
       NEVER,
     );
     const [request] = requests();
@@ -125,6 +125,7 @@ describe('the system credential helper of a connection (card containers-181)', (
         {
           REMOTE_OSS_WRAPPER: `${CREDENTIAL_WRAPPER_FOLDER}/git-credential-aaaa.sh`,
           REMOTE_OSS_HELPER: `!'${CREDENTIAL_WRAPPER_FOLDER}/git-credential-aaaa.sh'`,
+          REMOTE_OSS_GROUPS: '27',
         },
         false,
         true,
@@ -137,12 +138,12 @@ describe('the system credential helper of a connection (card containers-181)', (
       [
         await setSystemHelper(
           recording(1).channel,
-          {name: 'x', text: ''},
+          {name: 'x', text: '', groups: '27'},
           NEVER,
         ),
         await setSystemHelper(
           recording(3, ['the folder is not private']).channel,
-          {name: 'x', text: ''},
+          {name: 'x', text: '', groups: '27'},
           NEVER,
         ),
       ],
@@ -170,7 +171,11 @@ describe('the system credential helper of a connection (card containers-181)', (
     deepStrictEqual(
       [
         await remoteUserId(failing(), NEVER),
-        await setSystemHelper(failing(), {name: 'x', text: ''}, NEVER),
+        await setSystemHelper(
+          failing(),
+          {name: 'x', text: '', groups: '27'},
+          NEVER,
+        ),
       ],
       [
         {kind: 'failed', detail: 'gone'},
@@ -186,7 +191,7 @@ describe('the system credential helper of a connection (card containers-181)', (
 
     beforeEach(() => {
       folder = mkdtempSync(path.join(tmpdir(), 'system-helper-'));
-      wrappers = path.join(folder, 'wrappers');
+      wrappers = path.join(folder, 'share', 'remote-oss');
       previous = process.env.GIT_CONFIG_SYSTEM;
       process.env.GIT_CONFIG_SYSTEM = path.join(folder, 'gitconfig');
     });
@@ -209,8 +214,12 @@ describe('the system credential helper of a connection (card containers-181)', (
     }
 
     /** Sets the helper `value`-named wrapper with `text`, in the scratch folder. */
-    function setHelper(name: string, text = 'wrapper') {
-      return setSystemHelper(channel(), {name, text, folder: wrappers}, NEVER);
+    function setHelper(name: string, text = 'wrapper', groups = '99999') {
+      return setSystemHelper(
+        channel(),
+        {name, text, groups, folder: wrappers, ceiling: folder},
+        NEVER,
+      );
     }
 
     it('F-1002 AC-27 (c181-system-part): an existing system file keeps its other sections in order, and its two helper entries become the one new value', async () => {
@@ -283,7 +292,7 @@ describe('the system credential helper of a connection (card containers-181)', (
     });
 
     it('F-1002 BR-22 (c181-system-part): a folder that others can write is refused: no wrapper, no helper, and the step says why', async () => {
-      mkdirSync(wrappers);
+      mkdirSync(wrappers, {recursive: true});
       chmodSync(wrappers, 0o777);
       const outcome = await setHelper('n1');
       deepStrictEqual(
@@ -294,6 +303,38 @@ describe('the system credential helper of a connection (card containers-181)', (
           outcome.kind === 'failed' && outcome.detail.includes('not private'),
         ],
         ['failed', false, false, true],
+      );
+    });
+
+    it('F-1002 BR-22 (c181-system-part): a folder above the wrappers’ that others can write, or that a group the remote user is in can write, is refused as the folder itself is; a group it is not in may', async () => {
+      const share = path.join(folder, 'share');
+      mkdirSync(wrappers, {recursive: true});
+      const ownGroup = String(process.getgid?.());
+      const refused: string[] = [];
+      for (const [mode, groups] of [
+        [0o777, '99999'],
+        [0o775, ownGroup],
+        [0o775, `99999 ${ownGroup}`],
+      ] as const) {
+        chmodSync(share, mode);
+        const outcome = await setHelper('n1', 'wrapper', groups);
+        refused.push(
+          `${mode.toString(8)} ${groups}: ${outcome.kind} ${String(existsSync(path.join(wrappers, 'git-credential-n1.sh')))}`,
+        );
+      }
+      chmodSync(share, 0o775);
+      const allowed = await setHelper('n2', 'wrapper', '99999');
+      deepStrictEqual(
+        [refused, allowed.kind, existsSync(path.join(folder, 'gitconfig'))],
+        [
+          [
+            '777 99999: failed false',
+            `775 ${ownGroup}: failed false`,
+            `775 99999 ${ownGroup}: failed false`,
+          ],
+          'set',
+          true,
+        ],
       );
     });
 

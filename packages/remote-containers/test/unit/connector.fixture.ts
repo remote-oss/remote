@@ -254,6 +254,8 @@ export interface Scene {
   clientStatus: number;
   /** What `id -u` prints for the remote user. */
   remoteUserId: string;
+  /** What `id -G` prints for the remote user. */
+  remoteGroups: string;
   /** The exit status of the reading script. */
   machineReadStatus: number;
   /** The exit statuses of the next `kill -0` runs. */
@@ -508,6 +510,7 @@ export function sceneOf(
     systemHelperStatus: 0,
     clientStatus: 0,
     remoteUserId: '1000',
+    remoteGroups: '1000 27',
     machineReadStatus: 0,
     killStatuses: [],
     killScripts: [],
@@ -549,8 +552,8 @@ export function sceneOf(
         await scene.probe(process);
         return;
       }
-      if (script.trim() === 'id -u') {
-        process.print(`${scene.remoteUserId}\n`);
+      if (script.trim() === 'id -u && id -G') {
+        process.print(`${scene.remoteUserId}\n${scene.remoteGroups}\n`);
         process.exit(0);
         return;
       }
