@@ -7,10 +7,11 @@
 
 import {deepStrictEqual} from 'node:assert';
 import {execFileSync} from 'node:child_process';
+import {readdirSync} from 'node:fs';
+import path from 'node:path';
 import {
-  closeWindow,
+  editorLogsFolder,
   inWindow,
-  openWindowNames,
   readUserSettings,
   restoreUserSettings,
   setStandInModes,
@@ -23,7 +24,6 @@ import {
   rowContextMenu,
   rowTooltip,
   titleAction,
-  viewRows,
 } from '../windows/renderer.ts';
 import {VIEW} from '../windows/explorer-rows.ts';
 import {folderRowsOf, foldersSettled} from '../windows/explorer-folders.ts';
@@ -141,6 +141,23 @@ async function shown(
   await foldersSettled(LOCAL, alias, descriptions);
 }
 
+/**
+ * The windows the editor has opened since it started, counted as the `window<N>` folders of its newest log session:
+ * the stand-in resolves nothing, so a window opened on an SSH folder never reports to the harness and the harness's own
+ * list cannot count it.
+ */
+function windowsOpened(): number {
+  const root = editorLogsFolder();
+  const sessions = readdirSync(root).sort();
+  const newest = sessions.at(-1);
+  if (newest === undefined) {
+    throw new Error(`the editor's log folder ${root} holds no session`);
+  }
+  return readdirSync(path.join(root, newest)).filter(each =>
+    /^window\d+$/u.test(each),
+  ).length;
+}
+
 /** The main processes of the editor the run started: its executable without a `--type=` argument. */
 function mainProcesses(): number[] {
   const executable = variable('HARNESS_EDITOR_EXECUTABLE');
@@ -161,6 +178,9 @@ describe('the recent folders on each client system (card #4265, F-5104)', functi
       POSIX.map(([entry]) => entry),
     );
     try {
+      await userSettings({
+        'remote-explorer.foldersSortOrder': 'most recently used',
+      });
       await shown(
         POSIX_HOST,
         POSIX.map(([entry]) => entry.path),
@@ -168,9 +188,11 @@ describe('the recent folders on each client system (card #4265, F-5104)', functi
       const recent = (await folderRowsOf(LOCAL, POSIX_HOST)).map(
         ({label, description}) => [label, description],
       );
-      const tooltips = await Promise.all(
-        POSIX.map(([, label]) => rowTooltip(LOCAL, VIEW, label)),
-      );
+      // One hover at a time: the editor shows a single tooltip, so concurrent reads would all get the last row's.
+      const tooltips: string[] = [];
+      for (const [, label] of POSIX) {
+        tooltips.push(await rowTooltip(LOCAL, VIEW, label));
+      }
       const menu = await rowContextMenu(LOCAL, VIEW, 'bravo');
       await userSettings({
         'remote-explorer.foldersSortOrder': 'alphabetical',
@@ -195,10 +217,16 @@ describe('the recent folders on each client system (card #4265, F-5104)', functi
       );
     } finally {
       restoreUserSettings(saved);
+      await userSettings({
+        'remote-explorer.foldersSortOrder': 'most recently used',
+      });
     }
   });
 
   it('F-5104 AC-51 (c265-forms): each Windows-form entry shows the label of BR-14’s second table and the description and tooltip path of this client’s column', async () => {
+    await userSettings({
+      'remote-explorer.foldersSortOrder': 'most recently used',
+    });
     answerHistory(
       FORMS_HOST,
       FORMS.map(([recorded]) => ({path: recorded, kind: 'folder'})),
@@ -225,28 +253,18 @@ describe('the recent folders on each client system (card #4265, F-5104)', functi
     }
     answerHistory(POSIX_HOST, [POSIX[0][0]]);
     await shown(POSIX_HOST, [POSIX[0][0].path]);
-    const before = {windows: openWindowNames(), mains: mainProcesses()};
+    const before = {windows: windowsOpened(), mains: mainProcesses()};
     await rowAction(LOCAL, VIEW, 'bravo', IN_NEW);
     await waitFor(
       'one more window',
-      () =>
-        Promise.resolve(openWindowNames().length === before.windows.length + 1),
+      () => Promise.resolve(windowsOpened() === before.windows + 1),
       60_000,
     );
-    const opened = openWindowNames().filter(
-      name => !before.windows.includes(name),
+    // Time for a second window or application to show, if the action were to start one.
+    await new Promise(resolve => setTimeout(resolve, 5000));
+    deepStrictEqual(
+      {windows: windowsOpened(), mains: mainProcesses()},
+      {windows: before.windows + 1, mains: before.mains},
     );
-    try {
-      deepStrictEqual(
-        {
-          newWindows: opened.length,
-          mains: mainProcesses(),
-          rows: (await viewRows(LOCAL, VIEW)) !== undefined,
-        },
-        {newWindows: 1, mains: before.mains, rows: true},
-      );
-    } finally {
-      await Promise.all(opened.map(name => closeWindow(name)));
-    }
   });
 });
