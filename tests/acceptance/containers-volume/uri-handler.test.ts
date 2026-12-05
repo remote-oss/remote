@@ -15,7 +15,6 @@ import {
   nextEmptyWindow,
   openEmptyWindows,
   openLink,
-  startInWindow,
   waitFor,
   windowState,
 } from '../windows/harness.ts';
@@ -26,7 +25,6 @@ import {
   removeClone,
 } from './volume-clones.ts';
 import {
-  acceptQuickPick,
   answerDialog,
   dialogOf,
   editorTabs,
@@ -34,7 +32,6 @@ import {
   pressEscape,
   quickPickOf,
   typeInFocus,
-  typeInQuickPick,
   waitForDialog,
 } from '../windows/renderer.ts';
 import {coreButtons} from '../windows/platform-forms.ts';
@@ -462,24 +459,16 @@ describe('the "Open in Dev Containers" link (card containers-154)', function () 
     await removeClone(REPOSITORY);
     try {
       await cloneByLink(REPOSITORY);
-      await startInWindow(FOLDER, 'workbench.action.quickOpen');
-      await typeInQuickPick(FOLDER, 'README.md');
-      await waitFor(
-        'README.md in the quick open list',
-        async () =>
-          (await quickPickOf(FOLDER))?.items.some(item =>
-            item.includes('README.md'),
-          ) === true,
-        30_000,
-      );
-      await acceptQuickPick(FOLDER);
+      await inWindow(FOLDER, 'acceptance.agent.openFile', 'README.md');
       await waitFor(
         'README.md in an editor',
         async () =>
           (await editorTabs(FOLDER)).some(tab => tab.label.includes('README')),
         30_000,
       );
+      await new Promise(resolve => setTimeout(resolve, 2000));
       await typeInFocus(FOLDER, 'x');
+      await new Promise(resolve => setTimeout(resolve, 1000));
       await waitFor(
         'the edit to show as unsaved',
         async () => (await editorTabs(FOLDER)).some(tab => tab.dirty),
