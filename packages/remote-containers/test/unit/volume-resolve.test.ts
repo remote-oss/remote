@@ -81,13 +81,18 @@ async function sceneOf(
     outcome?: ContainerOutcome;
     /** What the user does when the clone has no configuration. */
     added?: 'written' | 'left';
+    /** Collects each engine call's arguments, as given. */
+    argvs?: string[][];
   } = {},
 ): Promise<SceneRecord> {
   const sink = new MemorySink();
   const record: string[] = [];
   const requests: VolumeContainerRequest[] = [];
   const scripted = scriptedEngine(
-    shortOf,
+    argv => {
+      options.argvs?.push([...argv]);
+      return shortOf(argv);
+    },
     short => options.script?.(short) ?? plainPass(short),
     short => {
       if (short === 'run --detach') {
@@ -100,6 +105,7 @@ async function sceneOf(
     {
       ...scripted,
       logger: createLogger(sink, {minimumLevel: () => 'info'}),
+      cloneBase: 'https://github.com',
       settings: () => ({
         image: '',
         pull: false,
@@ -228,6 +234,87 @@ describe('the resolve of a clone in a volume (card containers-151)', () => {
           shallow: false,
         },
       },
+    );
+  });
+
+  it('F-0703 AC-7, BR-2: a pull request’s volume is named and labelled from the segment as typed, and holds a clone of the base repository', async () => {
+    const argvs: string[][] = [];
+    const typed = 'HTTPS://github.com/o/r/pull/1abc/files';
+    const scene = await sceneOf({
+      argvs,
+      target: {
+        ...TARGET,
+        repositoryPath: typed,
+        cloneInfo: {
+          urlToClone: 'https://github.com/o/r',
+          pullRequestId: '1abc',
+        },
+      },
+    });
+    const created = argvs.find(argv => argv[1] === 'create') ?? [];
+    const cloned = argvs.find(argv => argv.includes('clone')) ?? [];
+    deepStrictEqual(
+      [
+        created.filter(argument => argument.includes('=')),
+        /^r-pull-1abc-[0-9a-f]{64}$/.test(created.at(-1) ?? ''),
+        cloned.includes('https://github.com/o/r'),
+        scene.calls.includes('clone pinned'),
+        scene.record[0],
+      ],
+      [
+        [
+          `vsch.local.repository=${typed}`,
+          'vsch.local.repository.unique=true',
+          'vsch.local.repository.pullRequestId=1abc',
+        ],
+        true,
+        true,
+        true,
+        'cloning',
+      ],
+    );
+  });
+
+  it('F-0703 AC-25: the same pull request typed two ways is two volumes, each with its own digest', async () => {
+    const names = await Promise.all(
+      ['https://github.com/o/r/pull/161', 'github.com/o/r/pull/161'].map(
+        async repositoryPath => {
+          const argvs: string[][] = [];
+          await sceneOf({
+            argvs,
+            target: {
+              ...TARGET,
+              repositoryPath,
+              cloneInfo: {
+                urlToClone: 'https://github.com/o/r',
+                pullRequestId: '161',
+              },
+            },
+          });
+          return (argvs.find(argv => argv[1] === 'create') ?? []).at(-1) ?? '';
+        },
+      ),
+    );
+    deepStrictEqual(
+      [
+        names.every(name => /^r-pull-161-[0-9a-f]{64}$/.test(name)),
+        new Set(names).size,
+      ],
+      [true, 2],
+    );
+  });
+
+  it('F-0703: a pull request payload whose base address is refused as a link is refused before any step', async () => {
+    const scene = await sceneOf({
+      target: {
+        ...TARGET,
+        repositoryPath: 'github.com/o/r/pull/1',
+        cloneInfo: {urlToClone: 'file:///etc', pullRequestId: '1'},
+      },
+    });
+    deepStrictEqual(
+      [scene.calls, reasonOf(scene.resolution)],
+      [[], {id: 'S034'}],
     );
   });
 
@@ -435,5 +522,99 @@ describe('the resolve of a clone in a volume (card containers-151)', () => {
         [[], [], {id: 'S034'}],
       ],
     );
+  });
+  describe('the checkout and the forced extension of a pull request (F-0703, card #1975 part B)', () => {
+    const pullRequest = {
+      number: 7,
+      baseOwner: 'o',
+      baseName: 'r',
+      head: {
+        kind: 'fork',
+        login: 'fork',
+        cloneUrl: 'https://github.com/fork/r.git',
+        branch: 'topic',
+      },
+    } as const;
+    const target: DevContainerVolume = {
+      ...TARGET,
+      repositoryPath: 'https://github.com/o/r/pull/7',
+      cloneInfo: {
+        urlToClone: 'https://github.com/o/r',
+        pullRequestId: '7abc',
+        pullRequest,
+      },
+    };
+
+    it('F-0703 AC-8, BR-4: the fork’s remote, fetch and checkout run after the clone, with the keys the payload’s number gives', async () => {
+      const argvs: string[][] = [];
+      await sceneOf({argvs, target});
+      const config = argvs.filter(argv => argv.includes('config'));
+      deepStrictEqual(
+        [
+          argvs.filter(argv => argv.includes('remote')).length,
+          config.map(argv => argv.slice(-2)),
+        ],
+        [
+          1,
+          [
+            ['remote.fork.github-pr-remote', 'true'],
+            ['branch.topic.github-pr-owner-number', 'o#r#7abc'],
+          ],
+        ],
+      );
+    });
+
+    it('F-0703 BR-6: every pull request’s request forces the extension, and a plain clone forces none', async () => {
+      const [pull, plain] = await Promise.all([sceneOf({target}), sceneOf()]);
+      deepStrictEqual(
+        [
+          pull.requests.map(request => request.workspace.forcedExtensions),
+          plain.requests.map(request => request.workspace.forcedExtensions),
+        ],
+        [[['GitHub.vscode-pull-request-github']], [undefined]],
+      );
+    });
+
+    it('F-0703 AC-13, BR-7: the container’s id labels never hold the pull request’s label', async () => {
+      const scene = await sceneOf({target});
+      deepStrictEqual(
+        scene.requests
+          .flatMap(request => request.idLabels)
+          .filter(label => label.includes('pullRequestId')),
+        [],
+      );
+    });
+
+    it('F-0703 7.E5: a head branch that can’t be fetched is the checkout failure S193, removes the bootstrap and leaves the clone', async () => {
+      const argvs: string[][] = [];
+      const scene = await sceneOf({
+        argvs,
+        target,
+        script: short =>
+          short.includes(' fetch ') ? exited(128, '', 'no ref') : undefined,
+      });
+      deepStrictEqual(
+        [
+          reasonOf(scene.resolution),
+          scene.calls.at(-1),
+          argvs.some(
+            argv => argv.includes('-delete') || argv.join(' ').includes('find'),
+          ),
+        ],
+        [
+          {
+            id: 'S193',
+            values: [
+              {
+                id: 'errorPrefixed',
+                values: [{id: 'S176', values: ['https://github.com/o/r']}],
+              },
+            ],
+          },
+          'rm --force',
+          false,
+        ],
+      );
+    });
   });
 });

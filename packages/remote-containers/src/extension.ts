@@ -192,6 +192,9 @@ import {startRelayHost} from './relays/relay-host.ts';
 import {ownText} from './surfaces/own-strings.ts';
 import {modalArguments} from './surfaces/modal-arguments.ts';
 import {cloneText} from './volumes/clone-strings.ts';
+import {clonePullRequestInUniqueVolume} from './volumes/clone-pull-request.ts';
+import {githubApiOf, githubCloneBaseOf} from './volumes/pull-request-lookup.ts';
+import {passesLiveShape} from './volumes/pull-request-url.ts';
 import {linkRequestOf} from './volumes/clone-link.ts';
 import type {ClonePromptSurface} from './volumes/git-prompts.ts';
 import {runHostProgram} from './volumes/host-program.ts';
@@ -1439,6 +1442,102 @@ export async function activate(
           logger: served.logger,
         };
       }
+      /**
+       * The input box of Clone GitHub Pull Request in Container Volume: S422 for its placeholder and S164 for its
+       * message, which S213 replaces while the text fails the live check, with Enter a no-op meanwhile; the text
+       * entered, or nothing when it was closed.
+       */
+      function askPullRequestUrl(): Promise<string | undefined> {
+        const inputBox = vscode.window.createInputBox();
+        inputBox.placeholder = cloneText('S422', translate);
+        inputBox.prompt = cloneText('S164', translate);
+        inputBox.onDidChangeValue(value => {
+          inputBox.validationMessage = passesLiveShape(value)
+            ? undefined
+            : {
+                message: cloneText('S213', translate),
+                severity: vscode.InputBoxValidationSeverity.Error,
+              };
+        });
+        return new Promise(resolve => {
+          inputBox.onDidAccept(() => {
+            if (passesLiveShape(inputBox.value)) {
+              resolve(inputBox.value);
+              inputBox.dispose();
+            }
+          });
+          inputBox.onDidHide(() => {
+            resolve(undefined);
+            inputBox.dispose();
+          });
+          inputBox.show();
+        });
+      }
+      /** Clone GitHub Pull Request in Container Volume's command, over the editor, GitHub's API and this machine. */
+      function pullRequestCommand(): CommandHandler {
+        let engine: PinnedEngine = {};
+        return {
+          execute: async () => {
+            engine = await windowPinnedEngine();
+            const ports = clonePortsOf(() => engine);
+            await clonePullRequestInUniqueVolume(
+              {
+                trust: ports.trust,
+                cloneBase: githubCloneBaseOf(process.env),
+                engineReady: () => ports.engineReady(),
+                askUrl: askPullRequestUrl,
+                invalidUrl: async text => {
+                  await vscode.window.showInformationMessage(
+                    ...modalArguments('', cloneText('S212', translate, [text])),
+                  );
+                },
+                headInaccessible: async () => {
+                  await vscode.window.showInformationMessage(
+                    ...modalArguments('', cloneText('S051', translate)),
+                  );
+                },
+                lookup: {
+                  apiBase: githubApiOf(process.env),
+                  timeoutSignal: milliseconds =>
+                    AbortSignal.timeout(milliseconds),
+                  get: async (url, token, cancellation) => {
+                    try {
+                      const response = await fetch(url, {
+                        headers: {
+                          accept: 'application/vnd.github+json',
+                          ...(token === undefined
+                            ? {}
+                            : {authorization: `Bearer ${token}`}),
+                        },
+                        signal: cancellation,
+                      });
+                      const body: unknown = await response
+                        .json()
+                        .catch((): unknown => undefined);
+                      return {status: response.status, body};
+                    } catch {
+                      return {status: 0, body: undefined};
+                    }
+                  },
+                  signIn: async () =>
+                    (
+                      await vscode.authentication.getSession(
+                        'github',
+                        ['repo'],
+                        {createIfNone: true},
+                      )
+                    ).accessToken,
+                },
+                currentRepository: () => ports.currentRepository(),
+                engine: () => ports.engine(),
+                reload: uri => ports.reload(uri),
+                logger: ports.logger,
+              },
+              new AbortController().signal,
+            );
+          },
+        };
+      }
       /** Explore a Volume in a Dev Container: the picker of the daemon's volumes, and the window of the one picked. */
       async function exploreVolume(): Promise<void> {
         const engine = await windowPinnedEngine();
@@ -2479,6 +2578,7 @@ export async function activate(
           },
         },
         openRepositoryInUniqueVolume: cloneCommand(),
+        openPullRequestInVolume: pullRequestCommand(),
         showReopenInContainerNotificationReset: {
           execute: () =>
             resetReopenNotification(context.globalState, Date.now()),

@@ -26,6 +26,7 @@ import {
   type ServerResponse,
 } from 'node:http';
 import {createServer as createHttpsServer} from 'node:https';
+import {answerGit} from './acceptance-git.ts';
 import {createSecureContext} from 'node:tls';
 import type {AddressInfo, Socket} from 'node:net';
 import path from 'node:path';
@@ -624,6 +625,16 @@ export interface DownloadHostOptions {
   controlFolder: string;
   /** The folder whose `<name>.tgz` files the host serves under `/features/`, as a Feature's direct tarball. */
   featuresFolder: string;
+  /**
+   * The folder of the stand-in for GitHub's REST API, served under `/github/`: `repos/<owner>/<repo>/pulls/<number>.json`
+   * answers that pull request, and `repos/<owner>/<repo>/repository.json` that repository.
+   */
+  githubFolder: string;
+  /**
+   * The folder of the stand-in for GitHub's git hosting, served under `/git/` (`tools/acceptance-git.ts`): its bare
+   * repositories `<owner>/<repo>.git`, which a row writes before the clone it serves.
+   */
+  gitFolder: string;
 }
 
 /** A running download host. */
@@ -725,6 +736,56 @@ function answerFeatures(
   const body = readFileSync(file);
   response.writeHead(200, {
     'Content-Type': 'application/gzip',
+    'Content-Length': body.length,
+  });
+  response.end(body);
+}
+
+/**
+ * The answer under `/github/`, as GitHub's public REST API answers: a pull request is the one of the leading digits of
+ * its segment (`1abc` and `1.5` are pull request 1). A segment that doesn't start with a digit from 1 to 9 (`abc`, `0`,
+ * `-1`), a number the folder has no file for and a repository it has no file for are 404, with GitHub's own body.
+ */
+function answerGithub(
+  response: ServerResponse,
+  githubFolder: string,
+  url: string,
+): void {
+  const requested = url.split('?')[0] ?? '';
+  const pull =
+    /^\/github\/repos\/([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+)\/pulls\/([^/]*)$/.exec(
+      requested,
+    );
+  const repository =
+    /^\/github\/repos\/([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+)$/.exec(requested);
+  const digits = /^[1-9][0-9]{0,8}/.exec(pull?.[3] ?? '')?.[0];
+  const file =
+    pull !== null && digits !== undefined
+      ? path.join(
+          githubFolder,
+          'repos',
+          String(pull[1]),
+          String(pull[2]),
+          'pulls',
+          `${digits}.json`,
+        )
+      : repository === null
+        ? undefined
+        : path.join(
+            githubFolder,
+            'repos',
+            String(repository[1]),
+            String(repository[2]),
+            'repository.json',
+          );
+  if (file === undefined || !existsSync(file)) {
+    response.writeHead(404, {'Content-Type': 'application/json'});
+    response.end('{"message":"Not Found"}');
+    return;
+  }
+  const body = readFileSync(file);
+  response.writeHead(200, {
+    'Content-Type': 'application/json',
     'Content-Length': body.length,
   });
   response.end(body);
@@ -860,6 +921,8 @@ function answer(
     | 'templatesFolder'
     | 'controlFolder'
     | 'featuresFolder'
+    | 'githubFolder'
+    | 'gitFolder'
   >,
   held: Set<Socket>,
   cliMode: CliMode,
@@ -873,6 +936,12 @@ function answer(
       return;
     case 'features':
       answerFeatures(response, options.featuresFolder, String(request.url));
+      return;
+    case 'github':
+      answerGithub(response, options.githubFolder, String(request.url));
+      return;
+    case 'git':
+      answerGit(request, response, options.gitFolder);
       return;
     case 'ok':
     case 'cut':
@@ -1003,11 +1072,14 @@ function close(server: Server): Promise<void> {
   });
 }
 
-/** Appends one line for `request` to `logFile`: the time, the method, the path and the user agent. */
+/**
+ * Appends one line for `request` to `logFile`: the time, the method, the path and the user agent, and `[authorization]`
+ * after them when the request carries that header, whose value is never written.
+ */
 function logRequest(logFile: string, request: IncomingMessage): void {
   appendFileSync(
     logFile,
-    `${new Date().toISOString()} ${String(request.method)} ${String(request.url)} ${request.headers['user-agent'] ?? ''}\n`,
+    `${new Date().toISOString()} ${String(request.method)} ${String(request.url)} ${request.headers['user-agent'] ?? ''}${request.headers.authorization === undefined ? '' : ' [authorization]'}\n`,
   );
 }
 
@@ -1153,6 +1225,11 @@ export async function startDownloadHost(
 /** The Feature tarball of the run's fixture, by name under `/features/`: the CLI refuses any name but `devcontainer-feature-<id>.tgz`. */
 const FEATURE_TARBALL = 'devcontainer-feature-c92-tarball.tgz';
 
+/** Where the download host serves the stand-in git repositories from. */
+function servedGitFolder(runFolder: string): string {
+  return path.join(runFolder, 'downloads', 'git');
+}
+
 /** Where the download host serves Feature tarballs from. */
 function servedFeaturesFolder(runFolder: string): string {
   return path.join(runFolder, 'downloads', 'features');
@@ -1247,8 +1324,15 @@ export function downloadVariables(
     release: Pick<ServerRelease, 'tagName' | 'commit'>;
   },
   distroAddress?: string,
+  containerNumber?: string,
 ): Record<string, string> {
   return {
+    ...(containerNumber === undefined
+      ? {}
+      : {
+          // The base a container of the engine reaches the host at by its address, where no name is added to the container.
+          HARNESS_DOWNLOADS_BRIDGE: `http://${containerNumber}:${String(host.httpPort)}`,
+        }),
     ...(distroAddress === undefined
       ? {}
       : {
@@ -1328,6 +1412,8 @@ export interface ClientReach {
   containerAddress: string;
   /** The Windows side's address a WSL 2 distro reaches the host at, with the engine in that distro. */
   distroAddress?: string;
+  /** The address itself, where `containerAddress` is a name only Docker resolves; none when the engine gives no address. */
+  containerNumber?: string;
 }
 
 /** The harness host's own base image, by its digest, where the name lima gives the client is resolved. */
@@ -1373,7 +1459,11 @@ export function clientReachOf(
         `the engine's containers do not resolve host.lima.internal to an address (got ${JSON.stringify(lookup.trim())})`,
       );
     }
-    return {listen: ['127.0.0.1'], containerAddress: address};
+    return {
+      listen: ['127.0.0.1'],
+      containerAddress: address,
+      containerNumber: address,
+    };
   }
   if (platform === 'win32') {
     if (isDockerDesktop(command)) {
@@ -1397,11 +1487,14 @@ export function clientReachOf(
       listen: ['127.0.0.1', gateway],
       containerAddress: gateway,
       distroAddress: gateway,
+      containerNumber: gateway,
     };
   }
+  const gateway = bridgeGateway(command);
   return {
-    listen: ['127.0.0.1', bridgeGateway(command)],
+    listen: ['127.0.0.1', gateway],
     containerAddress: 'host-gateway',
+    containerNumber: gateway,
   };
 }
 
@@ -1522,6 +1615,14 @@ export async function startRunDownloads(
     templatesFolder: servedTemplatesFolder(runFolder),
     controlFolder: servedControlFolder(runFolder),
     featuresFolder: servedFeaturesFolder(runFolder),
+    githubFolder: path.join(
+      root,
+      'tests',
+      'acceptance',
+      'containers-volume',
+      'github-api',
+    ),
+    gitFolder: servedGitFolder(runFolder),
   });
   return {
     variables: downloadVariables(
@@ -1533,6 +1634,7 @@ export async function startRunDownloads(
         ? undefined
         : {platform: platforms[0], release: earlier},
       reach.distroAddress,
+      reach.containerNumber,
     ),
     containerAddress: reach.containerAddress,
     stop: () => host.stop(),
