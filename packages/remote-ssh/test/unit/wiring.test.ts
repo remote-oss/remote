@@ -728,7 +728,7 @@ describe("the composition's forwarding to this connect's server steps", () => {
     );
   });
 
-  it("F-3902 AC-25: the archive the CLI may delegate is this connect's server steps' archive", () => {
+  it("F-2403 AC-25: the archive the CLI may delegate is this connect's server steps' archive", () => {
     const {ports} = portsOf();
     const steps = stepsOf(ports);
     steps.plan(inputFor('dev'), host);
@@ -2113,7 +2113,7 @@ describe("the composition's CLI path", () => {
     params: {url: ARCHIVE_ADDRESS, method: 'GET', req_id: 7},
   };
 
-  it("F-3902 AC-25: the first serve's request for the plan's archive is relayed, and the relay's shares move S045", async () => {
+  it("F-2403 AC-25: the first serve's request for the plan's archive is relayed, and the relay's shares move S045", async () => {
     const {archive, share} = heldRelay();
     const {seen, peer} = await firstServing(holding(false), archive);
     peer.send(ARCHIVE_REQUEST);
@@ -2157,7 +2157,7 @@ describe("the composition's CLI path", () => {
     );
   }
 
-  it('F-3902 AC-25: the log tells when the CLI asks for the archive, and how the relay ended at which share', async () => {
+  it('F-2403 AC-25: the log tells when the CLI asks for the archive, and how the relay ended at which share', async () => {
     deepStrictEqual(
       [
         await relayLinesOf({kind: 'relayed'}, [50, 100]),
@@ -2184,7 +2184,7 @@ describe("the composition's CLI path", () => {
     );
   });
 
-  it('F-3902 AC-25: a relayed share every 100 s keeps a first serve from stalling, and two minutes after the last one it does', async () => {
+  it('F-2403 AC-25: a relayed share every 100 s keeps a first serve from stalling, and two minutes after the last one it does', async () => {
     const {archive, share} = heldRelay();
     const {seen, peer, outcome, ended} = await firstServing(
       holding(false),

@@ -1,5 +1,5 @@
 /**
- * @fileoverview A connect over the editor's command-line program to a host that can fetch nothing (F-3902 AC-25): the
+ * @fileoverview A connect over the editor's command-line program to a host that can fetch nothing: the
  * server's source is on the window's own loopback, which the host can't reach, so the program's first `serve` asks the
  * window for the archive. When the window can fetch it, the window relays it and connects (card #4086); when the source
  * never answers, the window gives the download up when it makes no progress, and ends in F-2601's dialog with the
@@ -122,7 +122,7 @@ describe('a connect to a host that can fetch nothing, over the CLI (cards #4082,
 
   after(hostBackOnline);
 
-  it('F-3902 AC-25 (c4086-answered): with the server reachable only from the window, the CLI asks the window for it, the window relays it to 100 % and connects, with remote.SSH.localServerDownload unset and "off"', async () => {
+  it('F-2403 AC-25 (c4086-answered): with the server reachable only from the window, the CLI asks the window for it, the window relays it to 100 % and connects, with remote.SSH.localServerDownload unset and "off"', async () => {
     const seen = await keepingSettings(async () => {
       await offlineHostWithCli();
       try {

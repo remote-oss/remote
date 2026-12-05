@@ -222,14 +222,14 @@ describe("the connect's CLI path: the window resolves", () => {
     relay: () => Promise.resolve({kind: 'relayed'}),
   };
 
-  it("F-3902 AC-25: the first serve may delegate the plan's archive to the window", async () => {
+  it("F-2403 AC-25: the first serve may delegate the plan's archive to the window", async () => {
     const {bridged} = await connectOverCli(undefined, () => ({
       delegatedArchive: () => ARCHIVE,
     }));
     deepStrictEqual(bridged.archive, ARCHIVE);
   });
 
-  it('F-3902 AC-25: the relay is told to stop once the first serve ended, and not before', async () => {
+  it('F-2403 AC-25: the relay is told to stop once the first serve ended, and not before', async () => {
     const signals: AbortSignal[] = [];
     const before: boolean[] = [];
     await connectOverCli(undefined, recording => ({
@@ -248,7 +248,7 @@ describe("the connect's CLI path: the window resolves", () => {
     );
   });
 
-  it('F-3902 AC-25: a reconnection delegates no archive', async () => {
+  it('F-2403 AC-25: a reconnection delegates no archive', async () => {
     const {recording, options} = setup();
     const bridged: Bridged = {controlEndings: 0};
     await connect(

@@ -259,10 +259,10 @@ describe('the server steps: the default extensions', () => {
   });
 });
 
-describe('the server steps: the archive the CLI may delegate (F-3902 AC-25)', () => {
+describe('the server steps: the archive the CLI may delegate (F-2403 AC-25)', () => {
   const SINK: RelaySink = {start: () => undefined, write: () => undefined};
 
-  it('F-3902 AC-25: before a plan, and after a plan that resolved no source, there is no archive', () => {
+  it('F-2403 AC-25: before a plan, and after a plan that resolved no source, there is no archive', () => {
     const steps = createServerSteps(dependencies({override: undefined}));
     const before = steps.delegatedArchive(INPUT, NEVER_CANCELLED);
     steps.plan(INPUT, HOST);
@@ -272,7 +272,7 @@ describe('the server steps: the archive the CLI may delegate (F-3902 AC-25)', ()
     );
   });
 
-  it("F-3902 AC-25: the archive is the plan's address, relayed with its redirect rule and the client download's bounds", async () => {
+  it("F-2403 AC-25: the archive is the plan's address, relayed with its redirect rule and the client download's bounds", async () => {
     const requests: RelayRequest[] = [];
     const sinks: RelaySink[] = [];
     const percents: number[] = [];
