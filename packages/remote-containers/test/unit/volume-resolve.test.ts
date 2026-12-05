@@ -540,7 +540,7 @@ describe('the resolve of a clone in a volume (card containers-151)', () => {
       repositoryPath: 'https://github.com/o/r/pull/7',
       cloneInfo: {
         urlToClone: 'https://github.com/o/r',
-        pullRequestId: '7',
+        pullRequestId: '7abc',
         pullRequest,
       },
     };
@@ -558,7 +558,7 @@ describe('the resolve of a clone in a volume (card containers-151)', () => {
           1,
           [
             ['remote.fork.github-pr-remote', 'true'],
-            ['branch.topic.github-pr-owner-number', 'o#r#7'],
+            ['branch.topic.github-pr-owner-number', 'o#r#7abc'],
           ],
         ],
       );

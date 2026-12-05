@@ -76,12 +76,16 @@ async function sceneOf(
   request: CloneRequest = {urlToClone: REPOSITORY_URL},
   cloneBase = 'https://github.com',
   remoteUrls: string[] = [],
+  ownerNumbers: string[] = [],
 ): Promise<SceneRecord> {
   const sink = new MemorySink();
   const scripted = scriptedEngine(
     argv => {
       if (argv.includes('remote')) {
         remoteUrls.push(String(argv.at(-1)));
+      }
+      if (String(argv.at(-2)).endsWith('github-pr-owner-number')) {
+        ownerNumbers.push(String(argv.at(-1)));
       }
       return shortOf(argv);
     },
@@ -417,6 +421,7 @@ describe('the clone in the bootstrap container (card containers-151)', () => {
     ) {
       return sceneOf(script, {
         urlToClone: REPOSITORY_URL,
+        pullRequestId: '7',
         pullRequestCheckout: {...BASE, head},
       });
     }
@@ -447,6 +452,7 @@ describe('the clone in the bootstrap container (card containers-151)', () => {
       const named: string[] = [];
       const request = {
         urlToClone: REPOSITORY_URL,
+        pullRequestId: '7',
         pullRequestCheckout: {...BASE, head: FORK},
       };
       await sceneOf(() => undefined, request, 'https://github.com', published);
@@ -457,6 +463,29 @@ describe('the clone in the bootstrap container (card containers-151)', () => {
           ['https://github.com/fork/r.git'],
           ['http://10.0.0.1:80/git/fork/r.git'],
         ],
+      );
+    });
+
+    it('F-0703 BR-5: the owner-number key ends with the segment as typed, never the number; a checkout with no segment is the checkout failure', async () => {
+      const typed: string[] = [];
+      const withoutSegment = await sceneOf(() => undefined, {
+        urlToClone: REPOSITORY_URL,
+        pullRequestCheckout: {...BASE, head: {kind: 'same', branch: 'topic'}},
+      });
+      await sceneOf(
+        () => undefined,
+        {
+          urlToClone: REPOSITORY_URL,
+          pullRequestId: '7abc',
+          pullRequestCheckout: {...BASE, head: {kind: 'same', branch: 'topic'}},
+        },
+        'https://github.com',
+        [],
+        typed,
+      );
+      deepStrictEqual(
+        [typed, withoutSegment.outcome.kind, withoutSegment.calls],
+        [['o#r#7abc'], 'checkoutFailed', ['holds', 'mkdir', 'clone']],
       );
     });
 
