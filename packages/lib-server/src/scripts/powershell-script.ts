@@ -446,7 +446,7 @@ const INSTALL_CLI_BODY: readonly string[] = [
   '  $Archive = $ARCHIVE_PATH',
   '} else {',
   "  $Archive = $CLI_STAGING + '.archive.' + $PID",
-  '  if ((Save-Archive $ARCHIVE_URL $Archive) -ne 0) {',
+  '  if ((Save-Archive $ARCHIVE_URL $Archive $true) -ne 0) {',
   '    Remove-Item -LiteralPath $Archive -Force -ErrorAction SilentlyContinue',
   '    Clear-Staging',
   "    Exit-Step 'ServerDownloadFailed'",

@@ -57,10 +57,6 @@ interface Scene {
   shown: Array<[string, readonly string[]]>;
   reopened: number;
   asked: string[];
-  /** The remote a folder can be cloned from, when the host offers a clone; none for a Linux host. */
-  cloning?: {remote: string | undefined};
-  cloned: string[];
-  remoteAsked: string[];
   sink: MemorySink;
 }
 
@@ -80,8 +76,6 @@ function sceneOf(): Scene {
     shown: [],
     reopened: 0,
     asked: [],
-    cloned: [],
-    remoteAsked: [],
     sink: new MemorySink(),
   };
 }
@@ -96,20 +90,6 @@ async function offered(
       window: scene.window,
       global: scene.global,
       workspace: scene.workspace,
-      ...(scene.cloning === undefined
-        ? {}
-        : {
-            cloning: {
-              remoteOf: folder => {
-                scene.remoteAsked.push(folder);
-                return Promise.resolve(scene.cloning?.remote);
-              },
-              start: remote => {
-                scene.cloned.push(remote);
-                return Promise.resolve();
-              },
-            },
-          }),
       configurationKind: (folder, external) => {
         scene.asked.push(folder);
         scene.askedExternal.push(external);
@@ -146,57 +126,10 @@ const S427_S368 =
   'There is a [Dev Container configuration](command:remote-containers.openDevContainerFile) available for this repository. Reopen workspace to develop in a container ([learn more](https://github.com/remote-oss/remote/blob/main/packages/remote-containers/README.md)).';
 
 describe('the reopen notification (card containers-23, F-0402)', () => {
-  it('F-0402 AC-1: a local folder with a configuration shows S426 with S186 and the two buttons', async () => {
+  it('F-0402 AC-1, AC-10: a local folder with a configuration shows S426 with S186 and the two buttons, and no sentence or button that offers to clone it in a volume, on any host', async () => {
     const scene = sceneOf();
     await offered(scene);
     deepStrictEqual(scene.shown, [[S426, [REOPEN, SUPPRESS]]]);
-  });
-
-  it('F-0708 6.4: a Git folder with a remote on a host that is not Linux has the clone sentence and the Clone in Volume button, and the button starts the clone of that remote', async () => {
-    const scene = sceneOf();
-    scene.cloning = {remote: 'https://example.com/a/b.git'};
-    scene.answers = ['Clone in Volume'];
-    await offered(scene);
-    deepStrictEqual(
-      [scene.shown, scene.remoteAsked, scene.cloned, scene.reopened],
-      [
-        [
-          [
-            `${S426} Or: Clone repository in Docker volume for [better I/O performance](https://github.com/remote-oss/remote/blob/main/packages/remote-containers/README.md#mount-performance-and-container-volumes).`,
-            [REOPEN, 'Clone in Volume', SUPPRESS],
-          ],
-        ],
-        ['/w/p'],
-        ['https://example.com/a/b.git'],
-        0,
-      ],
-    );
-  });
-
-  it('F-0708 6.4: no remote, a Linux host, or a window with a workspace file shows the plain notification and asks for no remote where it must not', async () => {
-    const withoutRemote = sceneOf();
-    withoutRemote.cloning = {remote: undefined};
-    await offered(withoutRemote);
-    const linux = sceneOf();
-    await offered(linux);
-    const saved = sceneOf();
-    saved.window = {...saved.window, workspace: 'saved'};
-    saved.cloning = {remote: 'https://example.com/a/b.git'};
-    await offered(saved);
-    deepStrictEqual(
-      [
-        withoutRemote.shown,
-        linux.shown,
-        saved.shown.map(each => each[1]),
-        saved.remoteAsked,
-      ],
-      [
-        [[S426, [REOPEN, SUPPRESS]]],
-        [[S426, [REOPEN, SUPPRESS]]],
-        [[REOPEN, SUPPRESS]],
-        [],
-      ],
-    );
   });
 
   it('F-0302 AC-5: the user data variant shows S368 with the same buttons, without asking the folder for a configuration', async () => {

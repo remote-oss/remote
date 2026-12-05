@@ -5,6 +5,7 @@ import {
   type ScriptAnswer,
 } from 'lib-host/testing/recording-channel';
 import {withGeneratedInstructions} from '../../src/settings/copilot-instructions.ts';
+import {reading} from './machine-file.fixture.ts';
 import {
   machineSettingsText,
   type MachineSettingsWrite,
@@ -16,19 +17,6 @@ const NEVER = new AbortController().signal;
 const FOLDER = '/home/node/.vscodium-server';
 const FILE = `${FOLDER}/data/Machine/settings.json`;
 const MARKER = `${FOLDER}/data/Machine/.writeMachineSettingsMarker`;
-
-/**
- * An answer to the reading script, which prints the marker's line for a marked folder, else the file's base64 as one
- * line, or nothing for a missing file.
- */
-function reading(text: string | undefined, status = 0): ScriptAnswer {
-  return {
-    interpreter: 'posixShell',
-    matches: script => script.includes('base64 <'),
-    lines: text === undefined ? [] : [Buffer.from(text).toString('base64')],
-    ending: {kind: 'exit', status},
-  };
-}
 
 /** The reading's answer for a folder whose marker is there. */
 const MARKED: ScriptAnswer = {
