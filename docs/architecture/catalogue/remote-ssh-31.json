@@ -99,7 +99,7 @@
   "label": "spec:draft",
   "title": "Decision: where the server comes from for SSH hosts",
   "epic": "E39",
-  "acCount": 18,
+  "acCount": 26,
   "surfaces": {
    "commands": [
     "workbench.action.openSettings (core, with query)"

@@ -123,8 +123,12 @@ export async function readMachineValues(
   const read = await readSettingsFile(
     channel,
     settingsFileOf(dataFolder),
+    undefined,
     cancellation,
   );
+  if (read.kind === 'marked') {
+    return {kind: 'failed', detail: 'the reading found a marker, not the file'};
+  }
   return read.kind === 'read'
     ? {kind: 'read', values: machineValuesOf(read.text)}
     : read;
