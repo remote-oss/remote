@@ -2931,6 +2931,19 @@ export async function activate(
           deprecatedDefaultExtensions: configuration.inspect(
             settings.defaultExtensions.legacyId,
           )?.globalValue,
+          personalization: {
+            copyGitConfig: configuration.inspect(settings.copyGitConfig.id)
+              ?.globalValue,
+            deprecatedCopyGitConfig: configuration.inspect(
+              settings.copyGitConfig.legacyId,
+            )?.globalValue,
+            gitCredentialHelperConfigLocation: configuration.inspect(
+              settings.gitCredentialHelperConfigLocation.id,
+            )?.globalValue,
+            deprecatedGitCredentialHelperConfigLocation: configuration.inspect(
+              settings.gitCredentialHelperConfigLocation.legacyId,
+            )?.globalValue,
+          },
         };
       },
       discoverConfigurations: folder =>

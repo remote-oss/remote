@@ -37,7 +37,7 @@ export type MachineSettingsWrite =
   {kind: 'unchanged'} | {kind: 'written'} | {kind: 'failed'; detail: string};
 
 /** The file, in the server's data folder as the editor's server reads it. */
-function settingsFileOf(dataFolder: string): string {
+export function settingsFileOf(dataFolder: string): string {
   return `${dataFolder}/data/Machine/settings.json`;
 }
 
@@ -57,12 +57,12 @@ const NOT_A_FILE = 3;
 
 /**
  * Reads the file as the lines of its base64, which survive the line-by-line output; a missing file gives none, and a
- * folder whose marker is there gives no text at all.
+ * folder whose `marker` is there gives no text at all (with no marker given, the file is read whatever the folder holds).
  */
-async function readSettingsFile(
+export async function readSettingsFile(
   channel: HostChannel,
   file: string,
-  marker: string,
+  marker: string | undefined,
   cancellation: AbortSignal,
 ): Promise<
   | {kind: 'marked'}
@@ -74,7 +74,9 @@ async function readSettingsFile(
     {
       script: [
         'umask 022',
-        `if [ -e ${posixQuote(marker)} ]; then echo ${MARKED}`,
+        marker === undefined
+          ? 'if false; then :'
+          : `if [ -e ${posixQuote(marker)} ]; then echo ${MARKED}`,
         `elif [ -f ${posixQuote(file)} ]; then base64 < ${posixQuote(file)}`,
         `elif [ -e ${posixQuote(file)} ]; then exit ${String(NOT_A_FILE)}; fi`,
       ].join('\n'),
