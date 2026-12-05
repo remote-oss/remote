@@ -6,7 +6,15 @@ import {
   throws,
 } from 'node:assert';
 import type {FixtureLicence} from './acceptance-cli-editor.ts';
-import {PASSKEY_VARIANTS, passkeyCopies} from './acceptance-keys.ts';
+import {
+  PASSKEY_VARIANTS,
+  passkeyCopies,
+  WINDOWS_AGENT_PIPE,
+} from './acceptance-keys.ts';
+import {
+  BROWSER_NAME,
+  BROWSER_SETTING,
+} from '../tests/acceptance/windows/external-browser.ts';
 import type {PortHolder} from './acceptance-occupy.ts';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
@@ -22,6 +30,7 @@ import {
 } from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {resolveCliPathFromVSCodeExecutablePath} from '@vscode/test-electron';
 import {
   acceptanceConfiguration,
   type AttemptResult,
@@ -924,9 +933,19 @@ describe('acceptance', () => {
   });
 
   /** The alias blocks of the host's other accounts, after the four failure aliases. */
-  function accountBlock(name: string): string {
+  function accountBlock(
+    name: string,
+    platform: NodeJS.Platform = process.platform,
+  ): string {
     return (
-      harnessSshConfig(49153, '/run', '/run/agent.sock', ROUTED_ADDRESS)
+      harnessSshConfig(
+        49153,
+        '/run',
+        '/run/agent.sock',
+        ROUTED_ADDRESS,
+        undefined,
+        platform,
+      )
         .split('\n\n')
         .find(block => block.startsWith(`Host ${name}\n`))
         ?.trimEnd() ?? ''
@@ -1111,7 +1130,7 @@ describe('acceptance', () => {
 
   it('coverage-82: Host proxy-ask-terminal asks on the terminal it has, before the handshake, and sets no ConnectTimeout', () => {
     strictEqual(
-      accountBlock('proxy-ask-terminal'),
+      accountBlock('proxy-ask-terminal', 'linux'),
       [
         'Host proxy-ask-terminal',
         '  HostName 127.0.0.1',
@@ -1471,6 +1490,7 @@ describe('acceptance', () => {
           '/run/agent.sock',
           ROUTED_ADDRESS,
           '/tmp/control-x',
+          'linux',
         )
           .split('\n\n')
           .find(block => block.startsWith(`Host ${alias}\n`))
@@ -1488,7 +1508,7 @@ describe('acceptance', () => {
 
   it('D-85: Host master is the password account behind a ControlMaster that starts on demand', () => {
     strictEqual(
-      accountBlock('master'),
+      accountBlock('master', 'linux'),
       [
         ...sharedLines('master', 'harness-pw'),
         ...PASSWORD_ALIAS_LINES,
@@ -1501,7 +1521,7 @@ describe('acceptance', () => {
 
   it('D-85: Host master-ask is the password account behind a ControlMaster that asks first', () => {
     strictEqual(
-      accountBlock('master-ask'),
+      accountBlock('master-ask', 'linux'),
       [
         ...sharedLines('master-ask', 'harness-pw'),
         ...PASSWORD_ALIAS_LINES,
@@ -1518,7 +1538,7 @@ describe('acceptance', () => {
   ] as const) {
     it(`coverage-16: Host ${alias} is the password account behind a ControlMaster that is ${mode}`, () => {
       strictEqual(
-        accountBlock(alias),
+        accountBlock(alias, 'linux'),
         [
           ...sharedLines(alias, 'harness-pw'),
           ...PASSWORD_ALIAS_LINES,
@@ -2142,6 +2162,9 @@ describe('acceptance', () => {
 
     it('tooling-51: a run given the genuine label makes it, with VS Code downloaded once and its folder installed with VS Code’s CLI', async () => {
       await runAcceptance(workspace.root, harness, 'vscodium', ['genuine']);
+      // The CLI's form is the resolver's on the platform: on Windows the resolved path names the current drive with
+      // it, which no fixed text can, so the row reads the form from the resolver itself.
+      const vscodeCli = resolveCliPathFromVSCodeExecutablePath('/vscode/code');
       deepStrictEqual(
         [
           harness.launched,
@@ -2149,7 +2172,7 @@ describe('acceptance', () => {
             .length,
           harness.calls.filter(
             call =>
-              call.startsWith('/vscode/bin/code ') &&
+              call.startsWith(`${vscodeCli} `) &&
               call.includes(
                 `--extensions-dir=${path.join(harness.runFolder, 'extensions-genuine')}`,
               ),
@@ -2800,6 +2823,10 @@ describe('acceptance', () => {
       'remote.SSH.configFile': '/run/ssh_config',
       'remote.SSH.preferredLocalPortRange': WINDOW_PORT_RANGE,
       'terminal.integrated.gpuAcceleration': 'off',
+      // settingsOfLaunch names the recording browser off Linux (#3545).
+      ...(process.platform === 'darwin' || process.platform === 'win32'
+        ? {[BROWSER_SETTING]: BROWSER_NAME}
+        : {}),
     };
     const TERMINAL: Launch = {
       label: 'terminal',
@@ -3758,9 +3785,9 @@ describe('acceptance', () => {
         [
           '1.139.1',
           [
-            '--user-data-dir=/run/user-data',
-            '--shared-data-dir=/run/shared-data',
-            '--extensions-dir=/run/extensions',
+            `--user-data-dir=${path.join('/run', 'user-data')}`,
+            `--shared-data-dir=${path.join('/run', 'shared-data')}`,
+            `--extensions-dir=${path.join('/run', 'extensions')}`,
             '--enable-proposed-api=remote-oss.remote-ssh',
             '--enable-proposed-api=remote-oss.acceptance-window-agent',
             '--disable-workspace-trust',
@@ -3785,7 +3812,12 @@ describe('acceptance', () => {
       ).env;
       deepStrictEqual(
         [XDG_STATE_HOME, HARNESS_EDITOR_LOGS],
-        ['/run/runner/state', '/run/runner/state'],
+        [
+          path.join('/run', 'runner', 'state'),
+          process.platform === 'linux'
+            ? path.join('/run', 'runner', 'state')
+            : path.join('/run', 'user-data', 'logs'),
+        ],
       );
     });
 
@@ -3793,7 +3825,7 @@ describe('acceptance', () => {
       strictEqual(
         acceptanceConfiguration('/repo', {HARNESS_RUN_FOLDER: '/run'}).env
           .HARNESS_USER_DATA,
-        '/run/user-data',
+        path.join('/run', 'user-data'),
       );
     });
   });
@@ -4154,7 +4186,12 @@ describe('acceptance', () => {
           containerRun.includes('CA_PUBLIC_KEY='),
           harness.calls.some(
             call =>
-              call.startsWith('agent started ') && call.endsWith('/agent.sock'),
+              call.startsWith('agent started ') &&
+              call.endsWith(
+                process.platform === 'win32'
+                  ? WINDOWS_AGENT_PIPE
+                  : '/agent.sock',
+              ),
           ),
         ],
         [true, true, true],
@@ -4165,10 +4202,14 @@ describe('acceptance', () => {
       await runAcceptance(workspace.root, harness, 'vscodium');
       deepStrictEqual(
         [
-          harness.variables?.SSH_AUTH_SOCK?.endsWith('/agent.sock'),
+          harness.variables?.SSH_AUTH_SOCK?.endsWith(
+            process.platform === 'win32' ? WINDOWS_AGENT_PIPE : '/agent.sock',
+          ),
           harness.variables?.HARNESS_AGENT_SOCKET ===
             harness.variables?.SSH_AUTH_SOCK,
-          harness.variables?.HARNESS_PASSPHRASE_FILE?.endsWith('/passphrase'),
+          harness.variables?.HARNESS_PASSPHRASE_FILE?.endsWith(
+            `${path.sep}passphrase`,
+          ),
         ],
         [true, true, true],
       );
@@ -4313,7 +4354,17 @@ describe('acceptance', () => {
             client: 'vscode',
           }),
         ],
-        [true, [], true, {'terminal.integrated.gpuAcceleration': 'off'}],
+        [
+          true,
+          [],
+          true,
+          {
+            'terminal.integrated.gpuAcceleration': 'off',
+            ...(process.platform === 'darwin' || process.platform === 'win32'
+              ? {[BROWSER_SETTING]: BROWSER_NAME}
+              : {}),
+          },
+        ],
       );
     });
 
@@ -4328,7 +4379,11 @@ describe('acceptance', () => {
               .map(call => call.split(' ')[0]),
           ),
         ],
-        [path.join('bin', 'codium-insiders')],
+        [
+          process.platform === 'win32'
+            ? path.join('bin', 'codium-insiders.cmd')
+            : path.join('bin', 'codium-insiders'),
+        ],
       );
     });
 
@@ -4625,14 +4680,20 @@ describe('acceptance', () => {
         ).env;
         return [XDG_STATE_HOME, HARNESS_EDITOR_LOGS];
       }
+      // Off Linux the editor writes its logs under the user-data folder (#2828).
+      function editorLogs(stateFolder: string): string {
+        return process.platform === 'linux'
+          ? stateFolder
+          : path.join('/run', 'user-data', 'logs');
+      }
       deepStrictEqual(
         [state({}), state({XDG_STATE_HOME: '<run>/xdg/state'})],
         [
           [
             path.join('/run', LAUNCH.label, 'state'),
-            path.join('/run', LAUNCH.label, 'state'),
+            editorLogs(path.join('/run', LAUNCH.label, 'state')),
           ],
-          ['/run/xdg/state', '/run/xdg/state'],
+          ['/run/xdg/state', editorLogs('/run/xdg/state')],
         ],
       );
     });
@@ -4685,7 +4746,11 @@ describe('acceptance', () => {
           ),
           HARNESS_USER_DATA: path.join('/run', 'user-data'),
           XDG_STATE_HOME: path.join('/run', 'extra', 'state'),
-          HARNESS_EDITOR_LOGS: path.join('/run', 'extra', 'state'),
+          // Off Linux the editor writes its logs under the user-data folder (#2828).
+          HARNESS_EDITOR_LOGS:
+            process.platform === 'linux'
+              ? path.join('/run', 'extra', 'state')
+              : path.join('/run', 'user-data', 'logs'),
           PATH: path.join('/run', 'browser-bin'),
         },
       );

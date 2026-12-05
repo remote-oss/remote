@@ -241,7 +241,10 @@ describe('the run agent', function () {
   this.timeout(30000);
 
   it("tooling-29: the agent listens in the run's folder when that path is short enough", () => {
-    strictEqual(agentSocketPath('/tmp/run'), '/tmp/run/agent.sock');
+    strictEqual(
+      agentSocketPath('/tmp/run', undefined, 'linux'),
+      '/tmp/run/agent.sock',
+    );
   });
 
   it('tooling-29: a run folder too deep for a Unix socket moves the agent to a short folder', () => {
@@ -249,6 +252,7 @@ describe('the run agent', function () {
       agentSocketPath(
         `/${'d'.repeat(SOCKET_PATH_LIMIT)}`,
         () => '/tmp/agent-x',
+        'linux',
       ),
       '/tmp/agent-x/agent.sock',
     );
@@ -261,7 +265,7 @@ describe('the run agent', function () {
   });
 
   it("coverage-16: the control sockets are in the run's folder when their longest name fits a Unix socket path", () => {
-    strictEqual(controlFolderOf('/tmp/run'), '/tmp/run');
+    strictEqual(controlFolderOf('/tmp/run', undefined, 'linux'), '/tmp/run');
   });
 
   it("coverage-16: a runner's deep run folder moves the control sockets to a short folder", () => {
@@ -269,6 +273,7 @@ describe('the run agent', function () {
       controlFolderOf(
         '/home/runner/work/_temp/acceptance-38551981192-1-vscodium-AbCdEf',
         () => '/tmp/control-x',
+        'linux',
       ),
       '/tmp/control-x',
     );
@@ -278,8 +283,8 @@ describe('the run agent', function () {
     const fits = `/${'d'.repeat(SOCKET_PATH_LIMIT - 1 - 68 - 1)}`;
     strictEqual(
       [
-        controlFolderOf(fits, () => 'short'),
-        controlFolderOf(`${fits}d`, () => 'short'),
+        controlFolderOf(fits, () => 'short', 'linux'),
+        controlFolderOf(`${fits}d`, () => 'short', 'linux'),
       ].join(),
       `${fits},short`,
     );

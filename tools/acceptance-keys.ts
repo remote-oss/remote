@@ -388,10 +388,10 @@ export function agentSocketPath(
   if (platform === 'win32') {
     return WINDOWS_AGENT_PIPE;
   }
-  const inRunFolder = path.join(runFolder, 'agent.sock');
+  const inRunFolder = path.posix.join(runFolder, 'agent.sock');
   return Buffer.byteLength(inRunFolder) <= SOCKET_PATH_LIMIT
     ? inRunFolder
-    : path.join(shortFolder(), 'agent.sock');
+    : path.posix.join(shortFolder(), 'agent.sock');
 }
 
 /**
