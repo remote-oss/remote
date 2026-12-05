@@ -153,6 +153,7 @@ export {
 export {
   type CliInstallOutcome,
   type CliPlacement,
+  type CliServerSource,
   type CliStopOutcome,
   installCli,
   startCli,
