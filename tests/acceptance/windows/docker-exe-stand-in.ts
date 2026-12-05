@@ -152,19 +152,12 @@ export function realDockerExe(
   return found;
 }
 
-/**
- * Compiles the stand-in into `folder` (made when missing) with the real docker.exe at `real`, and steers it with no
- * file: every call goes through at once to the real docker.
- */
-export function dockerExeStandIn(
-  folder: string,
-  real: string = realDockerExe(),
-): DockerExeStandIn {
+/** Compiles C# `text` into `folder` (made when missing) as `<name>.cs` and `docker.exe`, and returns the exe's path. */
+function compiled(folder: string, name: string, text: string): string {
   mkdirSync(folder, {recursive: true});
-  const source = path.join(folder, 'stand-in.cs');
+  const source = path.join(folder, `${name}.cs`);
   const program = path.join(folder, 'docker.exe');
-  writeFileSync(source, SOURCE);
-  writeFileSync(path.join(folder, 'real'), real);
+  writeFileSync(source, text);
   const compiler = path.join(
     process.env.WINDIR ?? 'C:\\Windows',
     'Microsoft.NET',
@@ -173,6 +166,35 @@ export function dockerExeStandIn(
     'csc.exe',
   );
   execFileSync(compiler, ['/nologo', '/optimize', `/out:${program}`, source]);
+  return program;
+}
+
+/** The source of a docker that says the daemon is not there, as the Linux one of the rows does. */
+const DAEMON_DOWN_SOURCE = `using System;
+
+static class DaemonDown {
+  static int Main() {
+    Console.Error.WriteLine("Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?");
+    return 1;
+  }
+}
+`;
+
+/** A `docker.exe` in `folder` whose every call fails as a stopped engine's does; it needs no real docker. */
+export function daemonDownExe(folder: string): string {
+  return compiled(folder, 'daemon-down', DAEMON_DOWN_SOURCE);
+}
+
+/**
+ * Compiles the stand-in into `folder` (made when missing) with the real docker.exe at `real`, and steers it with no
+ * file: every call goes through at once to the real docker.
+ */
+export function dockerExeStandIn(
+  folder: string,
+  real: string = realDockerExe(),
+): DockerExeStandIn {
+  const program = compiled(folder, 'stand-in', SOURCE);
+  writeFileSync(path.join(folder, 'real'), real);
   rmSync(path.join(folder, 'calls'), {force: true});
   return {
     program,
