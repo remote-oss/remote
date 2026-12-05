@@ -282,7 +282,7 @@ describe('Clone GitHub Pull Request in Container Volume (card containers-153, pa
     await closeWindow(local);
   });
 
-  it('F-0703 AC-5, AC-6, AC-23, 7.E3 (c153-sign-in-part): a segment the anonymous lookup does not resolve (abc, 0, -1, thirty digits, an unknown number) is looked up as typed, with no Authorization, and then asks the editor’s GitHub sign-in naming Dev Containers, with the window not reloaded and nothing in Docker; the failure after Cancel is the genuine client’s row', async () => {
+  it('F-0703 AC-5, AC-6, AC-23 (c153-sign-in-part): by 7.E3 a segment the anonymous lookup does not resolve (abc, 0, -1, thirty digits, an unknown number) is looked up as typed, with no Authorization, and then asks the editor’s GitHub sign-in naming Dev Containers, with the window not reloaded and nothing in Docker; the failure after Cancel is the genuine client’s row', async () => {
     const segments = [
       'abc',
       '0',
