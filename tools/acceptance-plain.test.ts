@@ -52,9 +52,9 @@ const LAUNCH: PlainLaunch = {label: 'windows', kind: 'plain', suite: 'windows'};
 describe('the editor arguments of a run', () => {
   it('D-85, tooling-33: they name the run’s own user-data, shared-data and extensions folders', () => {
     deepStrictEqual(editorArguments('/run').slice(0, 3), [
-      '--user-data-dir=/run/user-data',
-      '--shared-data-dir=/run/shared-data',
-      '--extensions-dir=/run/extensions',
+      `--user-data-dir=${path.join('/run', 'user-data')}`,
+      `--shared-data-dir=${path.join('/run', 'shared-data')}`,
+      `--extensions-dir=${path.join('/run', 'extensions')}`,
     ]);
   });
 
@@ -64,7 +64,7 @@ describe('the editor arguments of a run', () => {
       [undefined, ...launches].filter(
         launch =>
           !editorArguments('/run', true, launch).includes(
-            '--shared-data-dir=/run/shared-data',
+            `--shared-data-dir=${path.join('/run', 'shared-data')}`,
           ),
       ),
       [],
@@ -140,12 +140,12 @@ describe('the explorer and trust launches (cards tooling-30, tooling-33)', () =>
       ),
       [
         [
-          '--extensions-dir=/run/extensions',
+          `--extensions-dir=${path.join('/run', 'extensions')}`,
           '--enable-proposed-api=remote-oss.remote-ssh',
           '--enable-proposed-api=remote-oss.acceptance-window-agent',
         ],
         [
-          '--extensions-dir=/run/extensions',
+          `--extensions-dir=${path.join('/run', 'extensions')}`,
           '--enable-proposed-api=remote-oss.remote-ssh',
           '--enable-proposed-api=remote-oss.acceptance-window-agent',
         ],
@@ -161,7 +161,7 @@ describe('the explorer and trust launches (cards tooling-30, tooling-33)', () =>
           argument.startsWith('--enable-proposed-api'),
       ),
       [
-        '--extensions-dir=/run/extensions-explorer',
+        `--extensions-dir=${path.join('/run', 'extensions-explorer')}`,
         '--enable-proposed-api=remote-oss.remote-ssh',
         '--enable-proposed-api=remote-oss.acceptance-window-agent',
         '--enable-proposed-api=remote-oss.remote-explorer',
@@ -180,7 +180,9 @@ describe('the explorer and trust launches (cards tooling-30, tooling-33)', () =>
           argument.startsWith('--extensions-dir') ||
           argument.startsWith('--enable-proposed-api'),
       ),
-      ['--extensions-dir=/run/extensions-explorer-no-proposals'],
+      [
+        `--extensions-dir=${path.join('/run', 'extensions-explorer-no-proposals')}`,
+      ],
     );
   });
 
@@ -275,7 +277,11 @@ describe('the user-data folder of a launch', () => {
         }),
         userDataFolderOf('/run'),
       ],
-      ['/run/user-data-windows', '/run/user-data', '/run/user-data'],
+      [
+        path.join('/run', 'user-data-windows'),
+        path.join('/run', 'user-data'),
+        path.join('/run', 'user-data'),
+      ],
     );
   });
 
@@ -292,7 +298,10 @@ describe('the user-data folder of a launch', () => {
       ),
     );
     deepStrictEqual(
-      [folders.size, folders.has('--user-data-dir=/run/user-data')],
+      [
+        folders.size,
+        folders.has(`--user-data-dir=${path.join('/run', 'user-data')}`),
+      ],
       [plainCount + 1, true],
     );
   });
@@ -320,10 +329,10 @@ describe('the user-data folder of a launch', () => {
 describe('the files of a launch', () => {
   it('D-85: a launch has a script, a record and a log of its own, named by its label', () => {
     deepStrictEqual(launchFiles('/run', 'windows'), {
-      script: '/run/windows-script.json',
-      record: '/run/windows-record.jsonl',
-      logFile: '/run/windows-log.txt',
-      containersLogFile: '/run/windows-containers-log.txt',
+      script: path.join('/run', 'windows-script.json'),
+      record: path.join('/run', 'windows-record.jsonl'),
+      logFile: path.join('/run', 'windows-log.txt'),
+      containersLogFile: path.join('/run', 'windows-containers-log.txt'),
     });
   });
 });
@@ -334,48 +343,53 @@ describe('the state folder of a launch (card tooling-79)', () => {
       [
         stateFolderOf('/run', 'windows'),
         editorLogsEnvironment(
-          '/run/windows/state',
+          path.join('/run', 'windows', 'state'),
           undefined,
-          '/run/ud',
+          path.join('/run', 'ud'),
           'linux',
         ),
-        editorLogsEnvironment('/run/windows/state', {}, '/run/ud', 'linux'),
         editorLogsEnvironment(
-          '/run/windows/state',
+          path.join('/run', 'windows', 'state'),
+          {},
+          path.join('/run', 'ud'),
+          'linux',
+        ),
+        editorLogsEnvironment(
+          path.join('/run', 'windows', 'state'),
           {XDG_STATE_HOME: '/mine'},
-          '/run/ud',
+          path.join('/run', 'ud'),
           'linux',
         ),
         editorLogsEnvironment(
-          '/run/windows/state',
+          path.join('/run', 'windows', 'state'),
           undefined,
-          '/run/ud',
+          path.join('/run', 'ud'),
           'win32',
         ),
         editorLogsEnvironment(
-          '/run/windows/state',
+          path.join('/run', 'windows', 'state'),
           undefined,
-          '/run/ud',
+          path.join('/run', 'ud'),
           'darwin',
         ),
       ],
       [
-        '/run/windows/state',
+        path.join('/run', 'windows', 'state'),
         {
-          XDG_STATE_HOME: '/run/windows/state',
-          HARNESS_EDITOR_LOGS: '/run/windows/state',
+          XDG_STATE_HOME: path.join('/run', 'windows', 'state'),
+          HARNESS_EDITOR_LOGS: path.join('/run', 'windows', 'state'),
         },
         {
-          XDG_STATE_HOME: '/run/windows/state',
-          HARNESS_EDITOR_LOGS: '/run/windows/state',
+          XDG_STATE_HOME: path.join('/run', 'windows', 'state'),
+          HARNESS_EDITOR_LOGS: path.join('/run', 'windows', 'state'),
         },
         {XDG_STATE_HOME: '/mine', HARNESS_EDITOR_LOGS: '/mine'},
         {
-          XDG_STATE_HOME: '/run/windows/state',
+          XDG_STATE_HOME: path.join('/run', 'windows', 'state'),
           HARNESS_EDITOR_LOGS: path.join('/run/ud', 'logs'),
         },
         {
-          XDG_STATE_HOME: '/run/windows/state',
+          XDG_STATE_HOME: path.join('/run', 'windows', 'state'),
           HARNESS_EDITOR_LOGS: path.join('/run/ud', 'logs'),
         },
       ],
@@ -465,9 +479,9 @@ describe('the plain editor of a launch', () => {
         {},
       ).programArguments.slice(0, 3),
       [
-        '--user-data-dir=/run/user-data-windows',
-        '--shared-data-dir=/run/shared-data',
-        '--extensions-dir=/run/extensions',
+        `--user-data-dir=${path.join('/run', 'user-data-windows')}`,
+        `--shared-data-dir=${path.join('/run', 'shared-data')}`,
+        `--extensions-dir=${path.join('/run', 'extensions')}`,
       ],
     );
   });
@@ -606,6 +620,13 @@ describe('runPlainLaunch', () => {
     workspace.remove();
   });
 
+  /** Where the rows read the logs of the launch `LAUNCH`: its state folder on Linux, its user-data folder's `logs` elsewhere. */
+  function editorLogsOf(stateFolder: string): string {
+    return process.platform === 'linux'
+      ? stateFolder
+      : path.join(userDataFolderOf(runFolder, LAUNCH), 'logs');
+  }
+
   /** Steps that record what happened, with tests that end as `outcome` says. */
   function recordingSteps(outcome: 'pass' | 'fail' | 'throw') {
     const happened: string[] = [];
@@ -647,7 +668,10 @@ describe('runPlainLaunch', () => {
     await runPlainLaunch('/repo', plainRun, LAUNCH, steps);
     deepStrictEqual(
       programs.map(program => program.environment.HARNESS_USER_DATA),
-      [`${runFolder}/user-data-windows`, `${runFolder}/user-data-windows`],
+      [
+        path.join(runFolder, 'user-data-windows'),
+        path.join(runFolder, 'user-data-windows'),
+      ],
     );
   });
 
@@ -667,10 +691,10 @@ describe('runPlainLaunch', () => {
     deepStrictEqual(
       programs.map(program => program.environment.HARNESS_EXTENSIONS_FOLDER),
       [
-        `${runFolder}/extensions`,
-        `${runFolder}/extensions`,
-        `${runFolder}/extensions-containers-a`,
-        `${runFolder}/extensions-containers-a`,
+        path.join(runFolder, 'extensions'),
+        path.join(runFolder, 'extensions'),
+        path.join(runFolder, 'extensions-containers-a'),
+        path.join(runFolder, 'extensions-containers-a'),
       ],
     );
   });
@@ -684,8 +708,14 @@ describe('runPlainLaunch', () => {
         program.environment.HARNESS_EDITOR_LOGS,
       ]),
       [
-        [`${runFolder}/windows/state`, `${runFolder}/windows/state`],
-        [`${runFolder}/windows/state`, `${runFolder}/windows/state`],
+        [
+          path.join(runFolder, 'windows', 'state'),
+          editorLogsOf(path.join(runFolder, 'windows', 'state')),
+        ],
+        [
+          path.join(runFolder, 'windows', 'state'),
+          editorLogsOf(path.join(runFolder, 'windows', 'state')),
+        ],
       ],
     );
   });
@@ -704,8 +734,8 @@ describe('runPlainLaunch', () => {
         program.environment.HARNESS_EDITOR_LOGS,
       ]),
       [
-        [`${runFolder}/xdg/state`, `${runFolder}/xdg/state`],
-        [`${runFolder}/xdg/state`, `${runFolder}/xdg/state`],
+        [`${runFolder}/xdg/state`, editorLogsOf(`${runFolder}/xdg/state`)],
+        [`${runFolder}/xdg/state`, editorLogsOf(`${runFolder}/xdg/state`)],
       ],
     );
   });
@@ -800,8 +830,8 @@ describe('runPlainLaunch', () => {
     deepStrictEqual(
       programs.map(program => program.environment.REMOTE_OSS_ACCEPTANCE_RECORD),
       [
-        `${runFolder}/windows-record.jsonl`,
-        `${runFolder}/windows-record.jsonl`,
+        path.join(runFolder, 'windows-record.jsonl'),
+        path.join(runFolder, 'windows-record.jsonl'),
       ],
     );
   });
@@ -813,7 +843,10 @@ describe('runPlainLaunch', () => {
       programs.map(
         program => program.environment.REMOTE_OSS_ACCEPTANCE_WINDOWS,
       ),
-      [`${runFolder}/windows/agent/pids`, `${runFolder}/windows/agent/pids`],
+      [
+        path.join(runFolder, 'windows', 'agent', 'pids'),
+        path.join(runFolder, 'windows', 'agent', 'pids'),
+      ],
     );
   });
 
@@ -848,8 +881,8 @@ describe('runPlainLaunch', () => {
         program => program.environment.REMOTE_OSS_ACCEPTANCE_CONTAINERS_LOG,
       ),
       [
-        `${runFolder}/windows-containers-log.txt`,
-        `${runFolder}/windows-containers-log.txt`,
+        path.join(runFolder, 'windows-containers-log.txt'),
+        path.join(runFolder, 'windows-containers-log.txt'),
       ],
     );
   });
