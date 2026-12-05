@@ -1284,6 +1284,17 @@ export function containerConnectorOf(
     );
   }
 
+  /**
+   * The one place a connect over the SSH host's engine leaves the shutdown helper out: the helper is this machine's,
+   * with this machine's engine, so the container on the host is not stopped when the window closes.
+   */
+  function shutdownSkipped(): string | undefined {
+    logger.info(
+      "the container's engine is on the SSH host, so it is not stopped when the window closes",
+    );
+    return undefined;
+  }
+
   /** Tells the shutdown helper about this window's connection to the container of `identity`, once. */
   function registerConnection(
     identity: ContainerIdentity,
@@ -1813,7 +1824,9 @@ export function containerConnectorOf(
       return trustDeclined();
     }
     const connectionId =
-      route === undefined ? registerWithShutdown(folder, tools) : undefined;
+      route === undefined
+        ? registerWithShutdown(folder, tools)
+        : shutdownSkipped();
     if (connectionId !== undefined) {
       await afterShutdownRegister();
     }

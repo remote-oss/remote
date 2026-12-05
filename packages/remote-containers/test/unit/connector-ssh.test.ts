@@ -88,8 +88,10 @@ describe('the connector nested in an SSH window (card #3245)', () => {
       [
         scene.shutdownSent.map(request => request.type),
         local.shutdownSent.some(request => request.type === 'register'),
+        scene.sink.lines.filter(line => line.message.includes('not stopped'))
+          .length,
       ],
-      [[], true],
+      [[], true, 1],
     );
   });
 
