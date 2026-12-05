@@ -121,14 +121,16 @@ describe('the lookup of a pull request (F-0703 5.0 step 6, card #1975)', () => {
         asked.push(milliseconds);
         return clock.signal;
       },
-      get: (_url, _token, signal) =>
+      get: (...given) =>
         new Promise(resolve => {
-          if (signal.aborted) {
+          const signal = given[2];
+          const failed = (): void => {
             resolve({status: 0, body: undefined});
+          };
+          if (signal.aborted) {
+            failed();
           }
-          signal.addEventListener('abort', () =>
-            resolve({status: 0, body: undefined}),
-          );
+          signal.addEventListener('abort', failed);
         }),
       signIn: () => {
         clock.abort();
