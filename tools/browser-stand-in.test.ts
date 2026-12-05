@@ -251,4 +251,33 @@ describe('the recording browser every launch has on its PATH (card #3545)', () =
       [expected, []],
     );
   });
+
+  it('#3545: a tab in a command line, a backslash in an address and a second @ in its user keep nothing of the link past its host', () => {
+    function line(commandLine: string): string {
+      return `1964\t3000\texplorer\t2026-12-05T13:45:41.0000000Z\t${commandLine}`;
+    }
+    const shown = [
+      reducedOrigins(
+        'win32',
+        line('"C:\\firefox.exe" "https://tabhost/?code=TABSECRET\tTAILSECRET"'),
+      ),
+      reducedOrigins(
+        'win32',
+        line('"C:\\firefox.exe" https://slashhost\\cb\\BACKSECRET?code=x'),
+      ),
+      reducedOrigins(
+        'win32',
+        line('"C:\\firefox.exe" https://usr:PASSWD@SECOND@userhost/x'),
+      ),
+    ];
+    deepStrictEqual(
+      [
+        shown.map(text => text.split(' address ')[1]),
+        shown.filter(text =>
+          /TABSECRET|TAILSECRET|BACKSECRET|PASSWD|SECOND|code=/u.test(text),
+        ),
+      ],
+      [['https://tabhost', 'https://slashhost', 'https://userhost'], []],
+    );
+  });
 });

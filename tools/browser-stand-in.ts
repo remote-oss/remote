@@ -205,10 +205,7 @@ export function browserOriginsCommand(
 
 /** The scheme and authority of a URL-looking word, without its user, path, query or fragment; `file:` alone for a file URL. */
 function addressOf(word: string): string | undefined {
-  const match =
-    /^"?([a-z][a-z0-9+.-]*):(?:\/\/(?:[^/?#"\s@]*@)?([^/?#"\s]+))?/iu.exec(
-      word,
-    );
+  const match = /^"?([a-z][a-z0-9+.-]*):(?:\/\/([^/\\?#"\s]+))?/iu.exec(word);
   if (match === null) {
     return undefined;
   }
@@ -216,7 +213,10 @@ function addressOf(word: string): string | undefined {
   if (scheme.toLowerCase() === 'file') {
     return 'file:';
   }
-  return authority === undefined ? undefined : `${scheme}://${authority}`;
+  // A user and password come before the last `@` of the authority, whatever they hold.
+  return authority === undefined
+    ? undefined
+    : `${scheme}://${authority.slice(authority.lastIndexOf('@') + 1)}`;
 }
 
 /** The words of a command line, a double-quoted run being one word. */
@@ -226,15 +226,17 @@ function wordsOf(commandLine: string): string[] {
 
 /** One origin line of `browserOriginsCommand`'s answer, reduced to what a public log may hold. */
 function reducedOrigin(line: string, platform: NodeJS.Platform): string {
-  const fields =
+  const [processId, parentId, ...rest] =
     platform === 'win32'
       ? line.split('\t')
       : (/^\s*(\d+)\s+(\d+)\s+(\S+\s+\S+\s+\d+\s+[\d:]+\s+\d{4})\s+(.*)$/u
           .exec(line)
           ?.slice(1) ?? []);
-  const [processId, parentId, ...rest] = fields;
-  const commandLine = rest.at(-1) ?? '';
-  const middle = rest.slice(0, -1);
+  // Windows gives the parent's name and the start time before the command line, which may itself hold tabs.
+  const middle = platform === 'win32' ? rest.slice(0, 2) : rest.slice(0, 1);
+  const commandLine = (
+    platform === 'win32' ? rest.slice(2) : rest.slice(1)
+  ).join('\t');
   const [program = '', ...others] = wordsOf(commandLine);
   const addresses = others.flatMap(word => addressOf(word) ?? []);
   return [
