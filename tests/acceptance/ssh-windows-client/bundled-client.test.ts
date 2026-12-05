@@ -46,10 +46,13 @@ function assertBundledFound(mark: number): void {
   );
 }
 
+/** The text of S074 as a toast prints it: the editor renders the code span and drops its backticks. */
+const WARNING_ON_SCREEN = WARNING.replaceAll('`', '');
+
 /** The warnings on screen in window `name` that carry the text of S074. */
 async function warningsOf(name: string): Promise<string[]> {
   return (await toastDetails(name))
-    .filter(toast => toast.message === WARNING)
+    .filter(toast => toast.message === WARNING_ON_SCREEN)
     .map(toast => toast.buttons.join('|'));
 }
 
@@ -107,7 +110,7 @@ describe('the warning about the Windows-bundled ssh client (card #4300)', functi
         async () => (await warningsOf(name)).length > 0,
         60_000,
       );
-      await answerToast(name, WARNING, BUTTON);
+      await answerToast(name, WARNING_ON_SCREEN, BUTTON);
       await waitFor(
         'the user settings to hold the setting true',
         () =>
