@@ -16,8 +16,8 @@ const WEB_TARGET = {name: 'web-1', image: 'docker.io/library/nginx:1'};
 describe('the window of an Apple container (card #3033)', () => {
   it('F-0605 AC-14: the label is the name and the image reference in parentheses', () => {
     deepStrictEqual(
-      appleLabelOf(WEB_TARGET),
-      'web-1 (docker.io/library/nginx:1)',
+      [appleLabelOf(WEB_TARGET), appleLabelOf({name: 'bare', image: ''})],
+      ['web-1 (docker.io/library/nginx:1)', 'bare'],
     );
   });
 
