@@ -33,6 +33,7 @@ import {storePausedRetry} from '../../src/state/paused-retry.ts';
 import {handoffFolderOf} from './handoff-kinds.fixture.ts';
 import {settled} from './pending.ts';
 import {REQUEST_MILLISECONDS} from '../../src/shutdown/window-lease.ts';
+import {CREDENTIAL_WRAPPER_FOLDER} from '../../src/personalization/git-credentials.ts';
 
 function tick(): Promise<unknown> {
   return new Promise(resolve => setImmediate(resolve));
@@ -3576,6 +3577,89 @@ describe('the container connector: the extensions cache after the start (#1810)'
       [
         [true, false],
         [false, true],
+      ],
+    );
+  });
+
+  it('F-1002 5.3, BR-1 (card containers-181): phase P, after the copy, sets the global helper to the system step’s own value, once, as the remote user', async () => {
+    const scene = withIpc();
+    await connected(scene);
+    await scene.personalize();
+    const [global = ''] = scene.globalScripts;
+    deepStrictEqual(
+      [
+        scene.globalScripts.length,
+        global.includes(
+          `"REMOTE_OSS_HELPER":"!'${CREDENTIAL_WRAPPER_FOLDER}/git-credential-n1.sh'"`,
+        ),
+        scene.copyScripts.length,
+        scene.sink.lines.filter(
+          line => line.message === 'the global Git credential helper is set',
+        ).length,
+      ],
+      [1, true, 2, 1],
+    );
+  });
+
+  it('F-1002 BR-1 (card containers-181): with the location system or none the global file is not touched', async () => {
+    const system = withIpc();
+    system.personalization.gitCredentialHelperConfigLocation = 'system';
+    const none = withIpc();
+    none.personalization.gitCredentialHelperConfigLocation = 'none';
+    for (const scene of [system, none]) {
+      await connected(scene);
+      await scene.personalize();
+    }
+    deepStrictEqual([system.globalScripts, none.globalScripts], [[], []]);
+  });
+
+  it('F-1002 BR-5, 7.E1 (card containers-181): the global helper is set with copyGitConfig copyOff or a copy that threw, and not when the copy ended on an unreadable host file', async () => {
+    const copyOff = withIpc();
+    copyOff.personalization.copyGitConfig = false;
+    const threw = withIpc();
+    threw.hostSourcesFail = true;
+    const unreadable = withIpc();
+    unreadable.hostMainUnreadable = true;
+    for (const scene of [copyOff, threw, unreadable]) {
+      await connected(scene);
+      await scene.personalize();
+    }
+    deepStrictEqual(
+      [copyOff, threw, unreadable].map(scene => scene.globalScripts.length),
+      [1, 1, 0],
+    );
+  });
+
+  it('F-1002 6.12 (card containers-181): the container XDG_CONFIG_HOME of the configuration is handed to the step, and a failing step or no system helper is logged or skipped, never failing the connect', async () => {
+    const withXdg = withIpc();
+    withXdg.configuration = configurationOf({
+      containerEnv: {XDG_CONFIG_HOME: '/home/node/.xdgc'},
+    });
+    const failing = withIpc();
+    failing.globalHelperStatus = 1;
+    const noHelper = withIpc();
+    noHelper.systemHelperStatus = 1;
+    const results = [];
+    for (const scene of [withXdg, failing, noHelper]) {
+      results.push(await connected(scene));
+      await scene.personalize();
+    }
+    deepStrictEqual(
+      [
+        withXdg.globalScripts[0]?.includes(
+          '"REMOTE_OSS_XDG":"/home/node/.xdgc"',
+        ),
+        failing.sink.lines
+          .filter(line => line.level === 'warn')
+          .map(line => line.message),
+        noHelper.globalScripts.length,
+        results.map(result => 'connectionToken' in result),
+      ],
+      [
+        true,
+        ['the global credential helper was not set (exit 1)'],
+        0,
+        [true, true, true],
       ],
     );
   });

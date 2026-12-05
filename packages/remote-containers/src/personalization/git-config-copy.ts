@@ -78,6 +78,7 @@ const PROBE_SCRIPT = [
 const WRITE_SCRIPT = [
   'umask 022',
   'command -v git >/dev/null 2>&1 || exit 0',
+  '[ -z "$REMOTE_OSS_XDG" ] || export XDG_CONFIG_HOME="$REMOTE_OSS_XDG"',
   'xdg="${REMOTE_OSS_XDG:-$REMOTE_OSS_HOME/.config}"',
   'put() {',
   '  folder="${1%/*}"',
