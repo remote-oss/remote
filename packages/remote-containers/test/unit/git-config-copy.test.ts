@@ -25,6 +25,11 @@ import {
 } from '../../src/personalization/git-config-copy.ts';
 import type {GitConfigSources} from '../../src/personalization/git-config-sources.ts';
 import {endingChannel} from './ending-channel.fixture.ts';
+import {
+  addToolTo,
+  CONTAINER_VARIABLES,
+  setVariable,
+} from './container-tools.fixture.ts';
 import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 
 const NEVER = new AbortController().signal;
@@ -38,22 +43,6 @@ describe('the Git configuration copy into the container (card containers-181, F-
     let remote = '';
     let sink: MemorySink;
     const saved = new Map<string, string | undefined>();
-    const VARIABLES = [
-      'PATH',
-      'HOME',
-      'GIT_CONFIG_GLOBAL',
-      'GIT_CONFIG_NOSYSTEM',
-      'XDG_CONFIG_HOME',
-    ];
-
-    /** Sets a variable of this process, or removes it. */
-    function setVariable(name: string, value: string | undefined): void {
-      if (value === undefined) {
-        Reflect.deleteProperty(process.env, name);
-      } else {
-        process.env[name] = value;
-      }
-    }
 
     /** The folder of the container's tools: the ones the scripts use, as links, and a `getent` that names the home. */
     function toolsFolder(): string {
@@ -62,18 +51,7 @@ describe('the Git configuration copy into the container (card containers-181, F-
 
     /** Puts a program named `name` among the container's tools, as the real one found on this machine or as given. */
     function addTool(name: string, text?: string): void {
-      const file = path.join(toolsFolder(), name);
-      if (text !== undefined) {
-        writeFileSync(file, text);
-        chmodSync(file, 0o755);
-        return;
-      }
-      const found = ['/usr/bin', '/bin', '/usr/local/bin']
-        .map(each => path.join(each, name))
-        .find(each => existsSync(each));
-      if (found !== undefined) {
-        symlinkSync(found, file);
-      }
+      addToolTo(toolsFolder(), name, text);
     }
 
     beforeEach(() => {
@@ -101,7 +79,7 @@ describe('the Git configuration copy into the container (card containers-181, F-
         `#!/bin/sh\necho "user:x:1000:1000::${remote}:/bin/sh"\n`,
       );
       addTool('ssh', '#!/bin/sh\nexit 0\n');
-      for (const name of VARIABLES) {
+      for (const name of CONTAINER_VARIABLES) {
         saved.set(name, process.env[name]);
       }
       setVariable('PATH', toolsFolder());
@@ -113,7 +91,7 @@ describe('the Git configuration copy into the container (card containers-181, F-
     });
 
     afterEach(() => {
-      for (const name of VARIABLES) {
+      for (const name of CONTAINER_VARIABLES) {
         setVariable(name, saved.get(name));
       }
       rmSync(folder, {recursive: true, force: true});
