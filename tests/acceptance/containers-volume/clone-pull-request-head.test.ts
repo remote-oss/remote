@@ -281,7 +281,7 @@ describe('the head branch of a pull request clone (card containers-153, F-0703 p
     await removeClone(typed);
   });
 
-  it('F-0703 AC-8, AC-9, BR-5 (c4258-segment): the owner-number key ends with the segment as typed, 1abc, for the pull request of its leading digits', async () => {
+  it('F-0703 AC-8, AC-9 (c4258-segment): by BR-5 the owner-number key ends with the segment as typed, 1abc, for the pull request of its leading digits', async () => {
     const typed = `${BASE}/pull/1abc`;
     await removeClone(typed);
     await startPullRequest(typed);
