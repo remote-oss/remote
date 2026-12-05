@@ -915,9 +915,16 @@ describe('the install location the user setting picks (card #2487)', function ()
       await settingsTab(remote, 'Remote [SSH: harness]');
       await new Promise(resolve => setTimeout(resolve, 2_000));
       const remoteText = await pageText(remote);
+      // The clicked tab is the selected one, so the text read is the tab's own and not the one before it.
+      const remoteTab = (await settingsTabs(remote)).find(
+        each => each.label === 'Remote [SSH: harness]',
+      );
       await settingsTab(remote, 'Workspace');
       await new Promise(resolve => setTimeout(resolve, 2_000));
       const workspaceText = await pageText(remote);
+      const workspaceTab = (await settingsTabs(remote)).find(
+        each => each.label === 'Workspace',
+      );
       console.log(
         `c2487-settingseditor the entry's lines: ${JSON.stringify(entry?.lines ?? [])}`,
       );
@@ -954,6 +961,8 @@ describe('the install location the user setting picks (card #2487)', function ()
           tabs: (await settingsTabs(remote)).map(each => each.label),
           remote: remoteText.includes('No Settings Found'),
           workspace: workspaceText.includes('No Settings Found'),
+          remoteTabSelected: remoteTab?.selected === true,
+          workspaceTabSelected: workspaceTab?.selected === true,
         },
         {
           title: 'Remote.SSH: Server Install Path',
@@ -964,6 +973,8 @@ describe('the install location the user setting picks (card #2487)', function ()
           tabs: ['User', 'Remote [SSH: harness]', 'Workspace'],
           remote: true,
           workspace: true,
+          remoteTabSelected: true,
+          workspaceTabSelected: true,
         },
       );
     } finally {
