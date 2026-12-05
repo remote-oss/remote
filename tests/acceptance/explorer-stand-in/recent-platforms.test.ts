@@ -158,6 +158,18 @@ function windowsOpened(): number {
   ).length;
 }
 
+/** The editor's log folder and its newest session folder, listed for a failure to show what the count read. */
+function logListing(): string {
+  const root = editorLogsFolder();
+  const sessions = readdirSync(root).sort();
+  const newest = sessions.at(-1);
+  return JSON.stringify({
+    sessions,
+    newest:
+      newest === undefined ? [] : readdirSync(path.join(root, newest)).sort(),
+  });
+}
+
 /** The main processes of the editor the run started: its executable without a `--type=` argument. */
 function mainProcesses(): number[] {
   const executable = variable('HARNESS_EDITOR_EXECUTABLE');
@@ -201,7 +213,7 @@ describe('the recent folders on each client system (card #4265, F-5104)', functi
       await foldersSettled(
         LOCAL,
         POSIX_HOST,
-        POSIX.map(([entry]) => entry.path),
+        POSIX.map(([entry]) => entry.path).sort(),
       );
       const alphabetical = (await folderRowsOf(LOCAL, POSIX_HOST)).map(
         ({label}) => label,
@@ -259,7 +271,12 @@ describe('the recent folders on each client system (card #4265, F-5104)', functi
       'one more window',
       () => Promise.resolve(windowsOpened() === before.windows + 1),
       60_000,
-    );
+    ).catch((failure: unknown) => {
+      throw new Error(
+        `${(failure as Error).message}; the editor's log folder holds ${logListing()}`,
+        {cause: failure},
+      );
+    });
     // Time for a second window or application to show, if the action were to start one.
     await new Promise(resolve => setTimeout(resolve, 5000));
     deepStrictEqual(
