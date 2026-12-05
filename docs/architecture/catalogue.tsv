@@ -48,11 +48,11 @@ F-0505	37	remote-containers	feature	spec:reviewed	E05	Extensions in the containe
 F-0506	60	remote-containers	feature	spec:reviewed	E05	Machine settings and MCP servers in the container	C	containers.machine-settings-writer	lib-server	17	4	False	0	3	0	0			devcontainers-cli read-configuration;docker exec (file write)	devcontainers-cli	12
 F-0507	106	remote-containers	feature	spec:reviewed	E05	Extension host debugging in containers	B	containers.debug-activation	none	38	6	True	1	0	0	0					8
 F-0601	64	remote-containers	feature	spec:draft	E06	Attach to Running Container	C	containers.attach-running	lib-authority	70	12	True	1	0	0	2	attached-container	resolvers	docker;docker ps;docker inspect;docker exec;docker start;devcontainers CLI (set-up of existing container)	devcontainers-cli;editor-cli	25
-F-0602	85	remote-containers	feature	spec:draft	E06	Attached container configuration files	C	containers.attach-config-store	lib-identifiers	57	7	True	2	0	0	1	attached-container		docker exec (postAttachCommand, probe)	devcontainers-cli	17
+F-0602	85	remote-containers	feature	spec:draft	E06	Attached container configuration files	C	containers.attach-config-store	lib-identifiers	58	7	True	2	0	0	1	attached-container		docker exec (postAttachCommand, probe)	devcontainers-cli	17
 F-0603	83	remote-containers	feature	spec:reviewed	E06	Integration with the Docker and Container Tools extensions	C	containers.partner-menus	none	24	9	True	4	0	4	2			docker		16
 F-0604	110	remote-containers	feature	spec:reviewed	E06	Attach to Kubernetes containers	C	containers.k8s-attach	lib-authority	36	8	True	2	0	1	2	k8s-container	resolvers	kubectl	undecided kubectl-delegation	14
 F-0605	111	remote-containers	feature	spec:reviewed	E06	Attach to Apple containers (experimental)	C	containers.apple-attach	lib-authority	19	5	True	1	1	0	3	apple-container	resolvers	container (Apple Containerization CLI)		13
-F-0701	65	remote-containers	feature	spec:reviewed	E07	Clone Repository in Container Volume	C	containers.clone-volume-flow	none	75	12	False	1	0	1	3	dev-container;attached-container;exec;k8s-container;apple-container;wsl;ssh-remote;tunnel		docker;git;git ls-remote;wsl (Windows case);devcontainer build/up	devcontainers-cli;git;docker	35
+F-0701	65	remote-containers	feature	spec:reviewed	E07	Clone Repository in Container Volume	C	containers.clone-volume-flow	none	78	12	False	1	0	1	3	dev-container;attached-container;exec;k8s-container;apple-container;wsl;ssh-remote;tunnel		docker;git;git ls-remote;wsl (Windows case);devcontainer build/up	devcontainers-cli;git;docker	35
 F-0702	86	remote-containers	feature	spec:reviewed	E07	Clone Repository in Named Container Volume	C	containers.clone-named-volume	none	37	7	False	1	0	0	1	dev-container;attached-container;exec;k8s-container;apple-container;wsl;ssh-remote;tunnel		docker info;docker inspect;git clone (via bootstrap);wsl (Windows case)	docker	21
 F-0703	87	remote-containers	feature	spec:reviewed	E07	Clone GitHub Pull Request in Container Volume	C	containers.clone-pr-volume	none	28	6	False	2	0	1	3	dev-container;attached-container;exec;k8s-container;apple-container;wsl;ssh-remote;tunnel		docker;docker info;docker context;git remote;git (via bootstrap);gh;docker login	git;docker	25
 F-0704	70	remote-containers	feature	spec:reviewed	E07	Bootstrap container	C	containers.bootstrap-container	none	35	6	False	0	3	0	0			docker;docker images;docker events;docker inspect;docker ps;git;node;devcontainer up	docker;git	24
@@ -78,7 +78,7 @@ F-0903	94	remote-containers	feature	spec:reviewed	E09	Details (Containers) view	
 F-0904	99	remote-containers	feature	spec:reviewed	E09	Dev Volumes view	C	containers.volumes-view	none	42	7	False	3	2	1	2	dev-container;attached-container		docker (volume ls, volume rm, inspect, ps);git (clone inside helper container)	docker-cli;devcontainers-cli	17
 F-0905	100	remote-containers	feature	spec:reviewed	E09	Clean Up Dev Containers and Dev Volumes	C	containers.cleanup-commands	none	33	3	False	2	2	0	3			docker (ps, rm, volume ls, volume rm, inspect)	docker-cli	10
 F-0906	72	remote-containers	feature	spec:reviewed	E09	Remote Explorer integration	C	containers.remote-explorer-registration	lib-product	23	5	False	0	2	5	7	dev-container;attached-container;exec;k8s-container;apple-container	contribViewsRemote;contribRemoteHelp	docker (inspect/start via sibling flows)		19
-F-1001	54	remote-containers	feature	spec:reviewed	E10	Git configuration copy	C	containers.gitconfig-copier	lib-identifiers	41	5	True	0	2	0	0			git;docker exec	devcontainers-cli	19
+F-1001	54	remote-containers	feature	spec:reviewed	E10	Git configuration copy	C	containers.gitconfig-copier	lib-identifiers	42	5	True	0	2	0	0			git;docker exec	devcontainers-cli	19
 F-1002	77	remote-containers	feature	spec:reviewed	E10	Git credential forwarding	C	containers.git-credential-relay	lib-forwarding	39	4	True	0	2	0	0			git;git credential (host helper);docker exec	devcontainers-cli	18
 F-1003	79	remote-containers	feature	spec:reviewed	E10	SSH agent forwarding	C	containers.ssh-agent-relay	lib-forwarding	29	4	True	0	0	0	0			ssh-agent (host);socket relay	openssh	19
 F-1004	101	remote-containers	feature	spec:reviewed	E10	GPG agent forwarding	C	containers.gpg-agent-relay	lib-forwarding	31	8	True	0	1	0	0			gpg;gpgconf;gpg-agent	openssh	12
@@ -90,7 +90,7 @@ F-1101	42	remote-containers	feature	spec:reviewed	E11	Declared port forwarding	C
 F-1102	58	remote-containers	feature	spec:reviewed	E11	Port forwarding mechanism and automatic forwarding	A	containers.tunnels-declaration	lib-forwarding	31	3	True	0	6	1	0		tunnels;resolvers			7
 F-1103	113	remote-containers	feature	spec:reviewed	E11	Label port and update devcontainer.json	C	containers.port-label-writer	none	25	6	True	1	0	0	2	dev-container;attached-container				12
 F-1201	30	remote-containers	feature	spec:reviewed	E12	Install devcontainer CLI	C	containers.cli-launcher	none	66	10	False	1	0	0	0			devcontainer CLI (@devcontainers/cli);osascript;code --folder-uri	devcontainers-cli;editor-cli	9
-F-1202	114	remote-containers	feature	spec:draft	E12	Developer command Test Connection	C	containers.connection-probe	lib-log	18	3	False	1	3	0	1	dev-container;attached-container		docker exec shell in container;host-side shell		12
+F-1202	114	remote-containers	feature	spec:draft	E12	Developer command Test Connection	C	containers.connection-probe	lib-log	19	3	False	1	3	0	1	dev-container;attached-container		docker exec shell in container;host-side shell		12
 F-1301	115	remote-containers	feature	spec:reviewed	E13	Dev containers with WSL	D	containers.wsl-docker-selection	lib-authority	22	5	False	11	3	0	5	wsl;dev-container		docker in WSL distro;Docker Desktop;devcontainer CLI	devcontainers-cli	30
 F-1302	103	remote-containers	feature	spec:reviewed	E13	Dev containers on SSH hosts and tunnels	undecided	containers.remote-host-gating	lib-authority	25	4	False	14	0	0	8	ssh-remote;tunnel;dev-container		devcontainer CLI spawned on remote host extension host;docker on remote host	devcontainers-cli;openssh	19
 F-1401	38	remote-containers	decision	spec:reviewed	E14	Decision: extension identity and namespace compatibility	A	containers.identity-and-authority-names	lib-identifiers	0	1	False	0	0	0	0	dev-container;attached-container;exec;k8s-container;dev-container-family names kept			editor-cli	11
@@ -171,7 +171,7 @@ F-2404	49	remote-ssh	feature	spec:reviewed	E24	HTTP(S) proxy for the server inst
 F-2405	50	remote-ssh	feature	spec:draft	E24	Client-side download and transfer with scp	A	ssh.local-download-transfer	lib-server	28	12	True	0	5	0	0	ssh-remote		scp;ssh	openssh	21
 F-2406	51	remote-ssh	feature	spec:reviewed	E24	Manual local bootstrap of the server	A	ssh.manual-bootstrap	lib-server	30	7	True	0	3	0	0	ssh-remote	resolvers	scp	openssh	22
 F-2407	52	remote-ssh	feature	spec:reviewed	E24	Server install location: remote.SSH.serverInstallPath	A	ssh.install-path-resolver	lib-server	23	5	True	0	1	0	0	ssh-remote	resolvers	ssh		21
-F-2408	53	remote-ssh	feature	spec:reviewed	E24	Install lock files and concurrent connects	A	ssh.install-lock	lib-server	40	9	True	0	4	0	0	ssh-remote	resolvers	flock;ln;ssh	openssh	23
+F-2408	53	remote-ssh	feature	spec:reviewed	E24	Install lock files and concurrent connects	A	ssh.install-lock	lib-server	41	10	True	0	4	0	0	ssh-remote	resolvers	flock;ln;ssh	openssh	23
 F-2409	54	remote-ssh	feature	spec:draft	E24	Server start: ports, bind host and start failures	A	ssh.server-launcher	lib-server	30	12	True	0	2	0	0	ssh-remote	resolvers	ssh;VS Code CLI (exec server);VS Code Server launcher	editor-cli;openssh	21
 F-2410	55	remote-ssh	feature	spec:draft	E24	Server listening on a socket (multi-user hosts)	A	ssh.socket-endpoint	lib-forwarding	31	7	True	0	3	0	0	ssh-remote	resolvers	ssh (install/launch connection);ssh (forward to socket);VS Code CLI	openssh;editor-cli	16
 F-2411	56	remote-ssh	feature	spec:reviewed	E24	Kill VS Code Server on Host... and Kill Current VS Code Server	A	ssh.server-kill	lib-server	33	9	True	2	9	0	2	ssh-remote	resolvers	ssh;POSIX process listing and kill on host	openssh	26
@@ -220,11 +220,11 @@ F-6002	13	remote-wsl	feature	spec:reviewed	E60	The WSL log and debug logging	D	w
 F-6003	14	remote-wsl	feature	spec:reviewed	E60	Help, feedback and issue reporting	B	wsl.help-contrib	lib-identifiers	22	4	True	3	0	1	3		contribRemoteHelp			10
 F-6004	15	remote-wsl	feature	spec:reviewed	E60	Get Started walkthrough				29											
 F-6005	16	remote-wsl	feature	spec:reviewed	E60	Package identity, localization, documentation and telemetry names				14											
-F-6101	17	remote-wsl	feature	spec:pending	E61	WSL presence, version checks and distro enumeration				0											
+F-6101	17	remote-wsl	feature	spec:reviewed	E61	WSL presence, version checks and distro enumeration				21	5										
 F-6102	18	remote-wsl	feature	spec:reviewed	E61	Adding a distro				24											
 F-6103	19	remote-wsl	feature	spec:reviewed	E61	Default distro on old WSL builds				11											
 F-6201	20	remote-wsl	feature	spec:reviewed	E62	The wsl authority, resolver and connection lifecycle	A	wsl.resolver	lib-authority	29	9	False	1	6	0	0	wsl+<distro>;wsl+ (default distro);nested wsl+x@outer	resolvers	wsl.exe --list --verbose;wsl.exe -d <distro> (probe, start, relay per connection);VS Code Server in distro	wsl.exe;openssh (nested route only)	12
-F-6202	21	remote-wsl	feature	spec:pending	E62	Connect to WSL and the distro picker				0											
+F-6202	21	remote-wsl	feature	spec:reviewed	E62	Connect to WSL and the distro picker				23	5										
 F-6203	22	remote-wsl	feature	spec:reviewed	E62	Open Folder in WSL	D	wsl.open-folder	none	24	7	False	1	4	0	2	wsl+<distro>		wsl.exe --list --verbose	editor-cli (core openFolder)	13
 F-6204	23	remote-wsl	feature	spec:reviewed	E62	Reopen Folder in WSL and Reopen Folder in Windows	D	wsl.reopen-translate	none	41	10	False	2	3	0	4	wsl+<distro>		wsl.exe -d <distro>;wslpath	wslpath	15
 F-6205	24	remote-wsl	feature	spec:reviewed	E62	Window title, remote indicator and resource labels	D	wsl.label-formatters	lib-authority	21	3	True	0	2	0	0	wsl+*;wsl+<distro>	resolvers (registerResourceLabelFormatter);contribLabelFormatterWorkspaceTooltip (not needed)	wsl.exe --list --verbose		7
@@ -237,8 +237,8 @@ F-6303	30	remote-wsl	feature	spec:reviewed	E63	Server environment	A	wsl.server-e
 F-6304	31	remote-wsl	feature	spec:reviewed	E63	Server start methods				25											
 F-6401	32	remote-wsl	feature	spec:reviewed	E64	The code command in a WSL shell	D	wsl.shell-handoff	lib-server	45	9	True	0	3	0	0	wsl+<distro>	resolvers	code launcher (Windows);code server CLI in distro;wget;check-requirements.sh;wsl.exe	editor-cli;openssh	15
 F-6402	33	remote-wsl	feature	spec:reviewed	E64	Opening WSL windows from the Windows command line				34											
-F-6501	34	remote-wsl	feature	spec:pending	E65	WSL Targets view				0											
-F-6502	35	remote-wsl	feature	spec:pending	E65	Distro actions in the WSL Targets view				0											
+F-6501	34	remote-wsl	feature	spec:reviewed	E65	WSL Targets view				18	5										
+F-6502	35	remote-wsl	feature	spec:reviewed	E65	Distro actions in the WSL Targets view				15	5										
 F-6503	36	remote-wsl	feature	spec:reviewed	E65	Recent folders in the WSL Targets view	B	wsl.explorer-recent-folders	none	27	5	True	3	3	1	1	wsl+<distro>			editor-cli	9
 F-6601	37	remote-wsl	feature	spec:reviewed	E66	File watching in WSL				17											
 F-6602	38	remote-wsl	feature	spec:reviewed	E66	VS Code core behaviour in a WSL window				27											

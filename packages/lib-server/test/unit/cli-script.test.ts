@@ -4,6 +4,7 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -12,6 +13,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import {NOISE_LINES} from 'lib-host/testing/noise';
 import {
@@ -20,6 +22,7 @@ import {
   scriptFor,
   type ScriptParameters,
 } from '../../src/index.ts';
+import {POSIX_FUNCTIONS} from '../../src/scripts/posix-functions.ts';
 import {
   blockOf,
   fakeHost,
@@ -27,7 +30,14 @@ import {
   parametersFor,
   runScript,
   single,
+  type Stub,
 } from './fake-host.ts';
+import {
+  downloadPercents,
+  downloadShape,
+  downloadsBeforeUnpack,
+  failureOf,
+} from './progress-rows.ts';
 import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 
 /** The name of the CLI parameters' property, which the card fixes and is shorter than the identifier floor. */
@@ -612,6 +622,110 @@ describe('the CLI steps of the bootstrap script (card cli-03b, contracts V7a)', 
       );
     });
 
+    const PROGRESS_DOWNLOADERS: Array<
+      [string, readonly Stub[], Record<string, string>]
+    > = [
+      ['GNU wget', ['wget'], {}],
+      ['BusyBox wget', ['wget'], {STUB_WGET_HELP: 'BusyBox v1.36'}],
+      ['curl', ['curl'], {}],
+    ];
+    for (const [name, stubs, extra] of PROGRESS_DOWNLOADERS) {
+      it(`#4012: a ${name} CLI download reports its progress from 0 to 100`, () => {
+        const variant = fakeHost(stubs);
+        const archive = cliArchive(variant);
+        writeFileSync(
+          variant.environment.STUB_ARCHIVE ?? '',
+          readFileSync(archive),
+        );
+        const lines = runScript(
+          variant,
+          single('installCli'),
+          {
+            ...cliParameters(variant),
+            archiveUrl: 'https://example.invalid/cli.tar.gz',
+          },
+          {
+            environment: {
+              ...extra,
+              STUB_CONTENT_LENGTH: String(statSync(archive).size),
+              STUB_FETCH_STEPS: '4',
+            },
+          },
+        );
+        deepStrictEqual(
+          [
+            ...downloadShape(downloadPercents(lines)),
+            downloadsBeforeUnpack(lines),
+            ...failureOf(lines),
+            existsSync(path.join(dataFolder(variant), CLI_NAME)),
+          ],
+          [0, 100, true, true, true, true, 'Ok', undefined, true],
+        );
+      });
+    }
+
+    it('#4012: a CLI download with no Content-Length header reports only 0 and 100', () => {
+      writeFileSync(
+        host.environment.STUB_ARCHIVE ?? '',
+        readFileSync(cliArchive(host)),
+      );
+      const lines = runScript(
+        host,
+        single('installCli'),
+        {
+          ...cliParameters(host),
+          archiveUrl: 'https://example.invalid/cli.tar.gz',
+        },
+        {environment: {STUB_FETCH_STEPS: '4'}},
+      );
+      deepStrictEqual(downloadPercents(lines), [0, 100]);
+    });
+
+    it('#4012: the CLI download percents stay five apart on a download that advances under five points a second', function () {
+      this.timeout(60000);
+      writeFileSync(
+        host.environment.STUB_ARCHIVE ?? '',
+        readFileSync(cliArchive(host)),
+      );
+      const lines = runScript(
+        host,
+        single('installCli'),
+        {
+          ...cliParameters(host),
+          archiveUrl: 'https://example.invalid/cli.tar.gz',
+        },
+        {
+          environment: {
+            STUB_CONTENT_LENGTH: String(statSync(cliArchive(host)).size),
+            STUB_FETCH_STEPS: '25',
+          },
+        },
+      );
+      deepStrictEqual(downloadShape(downloadPercents(lines)), [
+        0,
+        100,
+        true,
+        true,
+        true,
+      ]);
+    });
+
+    it('#4012: a CLI download that answers 404 reports 0 and no 100, and still fails with the fact', () => {
+      const lines = runScript(
+        host,
+        single('installCli'),
+        {
+          ...cliParameters(host),
+          archiveUrl: 'https://example.invalid/cli.tar.gz',
+        },
+        {environment: {STUB_FETCH_ERROR: '  HTTP/1.1 404 Not Found'}},
+      );
+      deepStrictEqual(
+        [downloadPercents(lines), ...failureOf(lines)],
+        [[0], 'ServerDownloadFailed', '404'],
+      );
+    });
+
     it('F-2403.BR-7: a failed download is ServerDownloadFailed and leaves no staging folder', () => {
       const block = blockOf(host, single('installCli'), cliParameters(host), {
         environment: {STUB_FETCH_FAILS: 'yes'},
@@ -622,6 +736,36 @@ describe('the CLI steps of the bootstrap script (card cli-03b, contracts V7a)', 
           existsSync(path.join(dataFolder(host), 'cli-bin')),
         ],
         ['ServerDownloadFailed', false],
+      );
+    });
+
+    /** What `sh` prints after it runs `fetch_archive` over the script's own functions, with a stub `wget` that ends `status`. */
+    function fetchLeftovers(status: number): string {
+      const folder = mkdtempSync(path.join(os.tmpdir(), 'fetch-pid-'));
+      const stub = path.join(folder, 'wget');
+      writeFileSync(stub, `#!/bin/sh\nexit ${String(status)}\n`);
+      chmodSync(stub, 0o755);
+      const text = [
+        ...POSIX_FUNCTIONS.common,
+        ...POSIX_FUNCTIONS.busybox,
+        ...POSIX_FUNCTIONS.fetch,
+        `PATH='${folder}:$PATH'`,
+        'DOWNLOAD_SECONDS=30',
+        'USE_CONFIGURATION_FILES=no',
+        'FETCH_PROGRESS=',
+        `fetch_archive 'https://example.invalid/cli.tar.gz' '${path.join(folder, 'out.tar.gz')}'; rc=$?`,
+        'echo "rc=$rc"',
+        'echo "pid=[${FETCH_PID:-}]"',
+      ].join('\n');
+      return spawnSync('/bin/sh', ['-c', text], {
+        encoding: 'utf8',
+      }).stdout.trim();
+    }
+
+    it('#4012, proteus on #4097: fetch_archive leaves no fetch pid behind, a good download and a failed one alike', () => {
+      deepStrictEqual(
+        [fetchLeftovers(0), fetchLeftovers(1)],
+        ['rc=0\npid=[]', 'rc=1\npid=[]'],
       );
     });
 

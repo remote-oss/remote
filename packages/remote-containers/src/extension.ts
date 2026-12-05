@@ -39,7 +39,11 @@ import {
 } from 'lib-helper';
 import {type CommandHandler, identifierHost} from 'lib-identifiers';
 import type {Logger, RevealableChannel} from 'lib-log';
-import {type OverrideValue, profileOf} from 'lib-product';
+import {
+  type OverrideValue,
+  profileOf,
+  serverDataFolderNameOrDefault,
+} from 'lib-product';
 import {
   createPathMapper,
   createWslRunner,
@@ -124,6 +128,7 @@ import {openHostRelay} from './connect/host-relay.ts';
 import {recentLabelPortsOf} from './connect/recent-editor.ts';
 import {
   attachedContainerFamilyOf,
+  appleContainerFamilyOf,
   k8sContainerFamilyOf,
   registerAttachedResolver,
   registerContainerResolver,
@@ -188,10 +193,16 @@ import {bootstrapAuthoringFiles} from './volumes/bootstrap-authoring-files.ts';
 import {configurationAdded} from './volumes/volume-configuration.ts';
 import {containerCliHost} from './cli/container-cli-host.ts';
 import {harnessRelayKindsOf} from './relays/echo-relay.ts';
+import {hostGitConfigOf} from './personalization/host-git-config.ts';
+import {credentialRelayKind} from './relays/credential-relay.ts';
+import {runHostGitCredential} from './relays/host-git-credential.ts';
 import {startRelayHost} from './relays/relay-host.ts';
 import {ownText} from './surfaces/own-strings.ts';
 import {modalArguments} from './surfaces/modal-arguments.ts';
 import {cloneText} from './volumes/clone-strings.ts';
+import {clonePullRequestInUniqueVolume} from './volumes/clone-pull-request.ts';
+import {githubApiOf} from './volumes/pull-request-lookup.ts';
+import {passesLiveShape} from './volumes/pull-request-url.ts';
 import {linkRequestOf} from './volumes/clone-link.ts';
 import type {ClonePromptSurface} from './volumes/git-prompts.ts';
 import {runHostProgram} from './volumes/host-program.ts';
@@ -216,6 +227,11 @@ import {
   type AttachRow,
   attachSourceOf,
 } from './attach/containers.ts';
+import {writeBackOf} from './attach/write-back.ts';
+import {
+  type ConfigPickItem,
+  attachConfigCommandsOf,
+} from './attach/config-commands.ts';
 import {
   applicableConfigOf,
   attachConfigFilesOf,
@@ -244,7 +260,19 @@ import {
   type K8sPicker,
 } from './attach/k8s-command.ts';
 import {kubectlHostOf} from './engine/kubectl-host.ts';
-import {k8sWindowOpenerOf} from './attach/k8s-window.ts';
+import {k8sWindowOpenerOf, type K8sWindowPorts} from './attach/k8s-window.ts';
+import {
+  type ApplePickItem,
+  appleAttachCommandOf,
+} from './attach/apple-command.ts';
+import {
+  appleListingOf,
+  appleEngineHostOf,
+  appleProgramIn,
+  isExecutableFile,
+  appleSearchFolders,
+} from './attach/apple-containers.ts';
+import {appleWindowOpenerOf} from './attach/apple-window.ts';
 import {idRecordOf} from './attach/id-record.ts';
 import {wslRootOf} from './attach/payload.ts';
 import type {Translate} from './surfaces/engine-dialogs.ts';
@@ -266,7 +294,6 @@ import {cacheVolumeOf} from './lifecycle/cache-volume.ts';
 import {moveInstallIfLocal} from './extensions/install-if-local.ts';
 import {composeResolverOf} from './compose/resolver.ts';
 import {MOUNT_PERFORMANCE_PAGE} from './surfaces/recovery-presenter.ts';
-import {cloneableRemoteOf} from './open/git-remote.ts';
 
 import {containerLifecycleOf} from './lifecycle/container-lifecycle.ts';
 import {createAttemptLog, writeAttemptLog} from './connect/attempt-log.ts';
@@ -456,10 +483,17 @@ function configurationEditPortsOf(): ConfigurationEditPorts {
         Promise.resolve(
           files.writeFile(uriOf(uri), new TextEncoder().encode(text)),
         ),
-      rename: (from, target) =>
-        Promise.resolve(
-          files.rename(uriOf(from), uriOf(target), {overwrite: true}),
-        ),
+      // The editor's own overwrite deletes the target before it renames, so a file is missing in between: a file of
+      // the disk is renamed over its target in one step.
+      rename: async (from, target) => {
+        const source = uriOf(from);
+        const destination = uriOf(target);
+        if (source.scheme === 'file' && destination.scheme === 'file') {
+          await rename(source.fsPath, destination.fsPath);
+          return;
+        }
+        await files.rename(source, destination, {overwrite: true});
+      },
       delete: uri => Promise.resolve(files.delete(uriOf(uri))),
     },
     realPath: uri => realpath(uri.fsPath),
@@ -483,6 +517,39 @@ function extensionIdOf(extension: unknown): string | undefined {
       ? (identifier as Record<string, unknown>).id
       : undefined;
   return typeof written === 'string' && written !== '' ? written : undefined;
+}
+
+/** The buttons of a modal as items whose first one closes it, so that the editor adds no Cancel of its own. */
+function closingFirst(buttons: readonly string[]): vscode.MessageItem[] {
+  return buttons.map((title, index) => ({
+    title,
+    isCloseAffordance: index === 0,
+  }));
+}
+
+/** The ports every attach family's window opener shares: the label, the recorded pick and the new window. */
+function newWindowPorts(
+  context: vscode.ExtensionContext,
+  recordPick: (key: string) => Promise<void>,
+): Pick<K8sWindowPorts, 'openWindow' | 'recordPick' | 'registerLabel'> {
+  return {
+    registerLabel: (decoded, suffix) => {
+      context.subscriptions.push(
+        registerAuthorityLabel(vscode.workspace, decoded, suffix),
+      );
+    },
+    recordPick,
+    openWindow: authority =>
+      openRemote(
+        {
+          executeCommand: (command, ...parameters) =>
+            vscode.commands.executeCommand(command, ...parameters),
+          addressOf: parts => vscode.Uri.from(parts),
+        },
+        authority,
+        {pathKind: 'folder', target: 'new'},
+      ),
+  };
 }
 
 /** What the attach warning needs of the editor, over the profile whose global state is `memento`. */
@@ -916,14 +983,17 @@ export async function activate(
   );
   const collate = new Intl.Collator(undefined, {sensitivity: 'accent'}).compare;
   /** What a window leaves for the one that follows its reload: files of the extension's own storage, taken once. */
-  const rebuildHandoffs = handoffKindOf({
-    storageFolder: context.globalStorageUri.fsPath,
-    name: 'rebuild-intent',
-    earlier: context.globalState,
-    earlierKey: REBUILD_INTENTS_KEY,
-    isValue: isIntentValue,
-    now: Date.now,
-  });
+  const rebuildHandoffs = {
+    ...handoffKindOf({
+      storageFolder: context.globalStorageUri.fsPath,
+      name: 'rebuild-intent',
+      earlier: context.globalState,
+      earlierKey: REBUILD_INTENTS_KEY,
+      isValue: isIntentValue,
+      now: Date.now,
+    }),
+    hostId: randomUUID(),
+  };
   const attachPickHandoffs = handoffKindOf({
     storageFolder: context.globalStorageUri.fsPath,
     name: 'attach-pick',
@@ -1195,23 +1265,6 @@ export async function activate(
         },
         global: context.globalState,
         workspace: context.workspaceState,
-        ...(process.platform === 'linux'
-          ? {}
-          : {
-              cloning: {
-                remoteOf: async folder =>
-                  cloneableRemoteOf(
-                    await readFile(`${folder}/.git/config`, 'utf8').catch(
-                      () => '',
-                    ),
-                  ),
-                start: remote =>
-                  vscode.commands.executeCommand(
-                    commands.openRepositoryInUniqueVolume.id,
-                    remote,
-                  ),
-              },
-            }),
         configurationKind: async (folder, external) => {
           if (
             external &&
@@ -1437,6 +1490,101 @@ export async function activate(
             );
           },
           logger: served.logger,
+        };
+      }
+      /**
+       * The input box of Clone GitHub Pull Request in Container Volume: S422 for its placeholder and S164 for its
+       * message, which S213 replaces while the text fails the live check, with Enter a no-op meanwhile; the text
+       * entered, or nothing when it was closed.
+       */
+      function askPullRequestUrl(): Promise<string | undefined> {
+        const inputBox = vscode.window.createInputBox();
+        inputBox.placeholder = cloneText('S422', translate);
+        inputBox.prompt = cloneText('S164', translate);
+        inputBox.onDidChangeValue(value => {
+          inputBox.validationMessage = passesLiveShape(value)
+            ? undefined
+            : {
+                message: cloneText('S213', translate),
+                severity: vscode.InputBoxValidationSeverity.Error,
+              };
+        });
+        return new Promise(resolve => {
+          inputBox.onDidAccept(() => {
+            if (passesLiveShape(inputBox.value)) {
+              resolve(inputBox.value);
+              inputBox.dispose();
+            }
+          });
+          inputBox.onDidHide(() => {
+            resolve(undefined);
+            inputBox.dispose();
+          });
+          inputBox.show();
+        });
+      }
+      /** Clone GitHub Pull Request in Container Volume's command, over the editor, GitHub's API and this machine. */
+      function pullRequestCommand(): CommandHandler {
+        let engine: PinnedEngine = {};
+        return {
+          execute: async () => {
+            engine = await windowPinnedEngine();
+            const ports = clonePortsOf(() => engine);
+            await clonePullRequestInUniqueVolume(
+              {
+                trust: ports.trust,
+                engineReady: () => ports.engineReady(),
+                askUrl: askPullRequestUrl,
+                invalidUrl: async text => {
+                  await vscode.window.showInformationMessage(
+                    ...modalArguments('', cloneText('S212', translate, [text])),
+                  );
+                },
+                headInaccessible: async () => {
+                  await vscode.window.showInformationMessage(
+                    ...modalArguments('', cloneText('S051', translate)),
+                  );
+                },
+                lookup: {
+                  apiBase: githubApiOf(process.env),
+                  timeoutSignal: milliseconds =>
+                    AbortSignal.timeout(milliseconds),
+                  get: async (url, token, cancellation) => {
+                    try {
+                      const response = await fetch(url, {
+                        headers: {
+                          accept: 'application/vnd.github+json',
+                          ...(token === undefined
+                            ? {}
+                            : {authorization: `Bearer ${token}`}),
+                        },
+                        signal: cancellation,
+                      });
+                      const body: unknown = await response
+                        .json()
+                        .catch((): unknown => undefined);
+                      return {status: response.status, body};
+                    } catch {
+                      return {status: 0, body: undefined};
+                    }
+                  },
+                  signIn: async () =>
+                    (
+                      await vscode.authentication.getSession(
+                        'github',
+                        ['repo'],
+                        {createIfNone: true},
+                      )
+                    ).accessToken,
+                },
+                currentRepository: () => ports.currentRepository(),
+                engine: () => ports.engine(),
+                reload: uri => ports.reload(uri),
+                logger: ports.logger,
+              },
+              new AbortController().signal,
+            );
+          },
         };
       }
       /** Explore a Volume in a Dev Container: the picker of the daemon's volumes, and the window of the one picked. */
@@ -2144,6 +2292,49 @@ export async function activate(
           void vscode.window.showErrorMessage(message);
         },
       });
+      const attachConfigCommands = attachConfigCommandsOf({
+        remoteName: () => vscode.env.remoteName,
+        attached: () => windowTarget.attached(),
+        storage: context.globalStorageUri.fsPath,
+        platform: process.platform,
+        exists: file =>
+          stat(file).then(
+            () => true,
+            () => false,
+          ),
+        filesIn: async folder =>
+          (await readdir(folder, {withFileTypes: true}).catch(() => []))
+            .filter(entry => entry.isFile())
+            .map(entry => entry.name),
+        createUnlessThere: async (file, text) => {
+          await mkdir(path.dirname(file), {recursive: true});
+          await writeFile(file, text, {flag: 'wx'}).catch((caught: unknown) => {
+            if (!(
+              caught instanceof Error &&
+              'code' in caught &&
+              caught.code === 'EEXIST'
+            )) {
+              throw caught;
+            }
+          });
+        },
+        reveal: file =>
+          vscode.window.showTextDocument(vscode.Uri.file(file), {
+            preview: true,
+          }),
+        openPicker: placeholder => quickPickerOf<ConfigPickItem>(placeholder),
+        showModal: (detail, button) =>
+          vscode.window.showInformationMessage(...modalArguments('', detail), {
+            title: button,
+            isCloseAffordance: true,
+          }),
+        notify: message => {
+          void vscode.window.showInformationMessage(message);
+        },
+        compare: collate,
+        translate,
+        logger: served.logger,
+      });
       const configureFeatures = configureFeaturesOf({
         ...authoringBase,
         features: featuresRunOf({
@@ -2198,23 +2389,47 @@ export async function activate(
           logChannel?.show(true);
         },
         attach: k8sWindowOpenerOf({
-          registerLabel: (decoded, suffix) => {
-            context.subscriptions.push(
-              registerAuthorityLabel(vscode.workspace, decoded, suffix),
-            );
-          },
-          recordPick: key => recordPickForNewWindow(key),
-          openWindow: authority =>
-            openRemote(
-              {
-                executeCommand: (command, ...parameters) =>
-                  vscode.commands.executeCommand(command, ...parameters),
-                addressOf: parts => vscode.Uri.from(parts),
-              },
-              authority,
-              {pathKind: 'folder', target: 'new'},
-            ),
+          ...newWindowPorts(context, recordPickForNewWindow),
           translate,
+          logger: served.logger,
+        }),
+        translate,
+        logger: served.logger,
+      });
+      const appleAttach = appleAttachCommandOf({
+        warning: () => attachWarningAsked(context.globalState),
+        platform: process.platform,
+        findProgram: () =>
+          appleProgramIn(
+            appleSearchFolders(process.env.PATH, path.delimiter),
+            isExecutableFile,
+          ),
+        list: (program, cancellation) =>
+          appleListingOf(nodeEngineHost(program), cancellation),
+        pick: async (placeholder, items) => {
+          const picker = quickPickerOf<ApplePickItem>(placeholder);
+          picker.fill(items);
+          return (await picker.chosen)?.value;
+        },
+        showError: async (message, detail, buttons) =>
+          (
+            await vscode.window.showErrorMessage(
+              ...modalArguments(message, detail === '' ? undefined : detail),
+              ...closingFirst(buttons),
+            )
+          )?.title,
+        showInformation: async (detail, buttons) =>
+          (
+            await vscode.window.showInformationMessage(
+              ...modalArguments('', detail),
+              ...closingFirst(buttons),
+            )
+          )?.title,
+        revealLog: () => {
+          logChannel?.show(true);
+        },
+        attach: appleWindowOpenerOf({
+          ...newWindowPorts(context, recordPickForNewWindow),
           logger: served.logger,
         }),
         translate,
@@ -2379,6 +2594,21 @@ export async function activate(
             await addExtension(extensionId);
           },
         },
+        openAttachConfigByNameFile: {
+          execute: async () => {
+            await attachConfigCommands.openNamed();
+          },
+        },
+        openAttachDevContainerFile: {
+          execute: async () => {
+            await attachConfigCommands.openPicked();
+          },
+        },
+        openDevContainerFile: {
+          execute: async () => {
+            await attachConfigCommands.openApplicable();
+          },
+        },
         configureContainerFeatures: {
           execute: async () => {
             await configureFeatures();
@@ -2431,6 +2661,7 @@ export async function activate(
           execute: argument => removeRecentFolder(argument),
         },
         attachToK8sContainer: {execute: () => kubernetes.fromPalette()},
+        attachToAppleContainer: {execute: () => appleAttach()},
         attachToK8sContainerFromViewlet: {
           execute: (argument?: unknown) => kubernetes.fromViewlet(argument),
         },
@@ -2479,6 +2710,7 @@ export async function activate(
           },
         },
         openRepositoryInUniqueVolume: cloneCommand(),
+        openPullRequestInVolume: pullRequestCommand(),
         showReopenInContainerNotificationReset: {
           execute: () =>
             resetReopenNotification(context.globalState, Date.now()),
@@ -2671,6 +2903,17 @@ export async function activate(
     const connector = containerConnectorOf({
       ...(process.platform === 'win32' ? {wslHosts: wslHostsOf()} : {}),
       pods: {...gate, kubectl: kubectl.engine},
+      apple: {
+        ...gate,
+        container: appleEngineHostOf(
+          () =>
+            appleProgramIn(
+              appleSearchFolders(process.env.PATH, path.delimiter),
+              isExecutableFile,
+            ),
+          nodeEngineHost,
+        ),
+      },
       attached: {
         ...gate,
         record: idRecordOf(context.globalState),
@@ -2715,20 +2958,23 @@ export async function activate(
             socketPath: configuration.get(settings.dockerSocketPath.id),
           });
         },
-        exploreDefinition: () =>
-          ensureExploreDefinition({
-            storageFolder: context.globalStorageUri.fsPath,
-            join: (...parts) => path.join(...parts),
-            exists: file =>
-              stat(file).then(
-                () => true,
-                () => false,
-              ),
-            write: async (file, text) => {
-              await mkdir(path.dirname(file), {recursive: true});
-              await writeFile(file, text);
+        exploreDefinition: image =>
+          ensureExploreDefinition(
+            {
+              storageFolder: context.globalStorageUri.fsPath,
+              join: (...parts) => path.join(...parts),
+              exists: file =>
+                stat(file).then(
+                  () => true,
+                  () => false,
+                ),
+              write: async (file, text) => {
+                await mkdir(path.dirname(file), {recursive: true});
+                await writeFile(file, text);
+              },
             },
-          }),
+            image,
+          ),
         buildContext: () => {
           const cliFiles = cliPathsOf(
             context.extensionPath,
@@ -2842,10 +3088,18 @@ export async function activate(
           await writeFile(written, text, {flag: 'wx'});
           await rename(written, file);
         },
-        showShallow: repository => {
-          void vscode.window.showWarningMessage(
-            ownText('historyNotFetched', [repository], translate),
-          );
+        deepenStallMilliseconds: 120_000,
+        showShallow: () => {
+          const showLog = ownText('historyShowLog', [], translate);
+          void (async () => {
+            const chosen = await vscode.window.showWarningMessage(
+              ownText('historyNotFetched', [], translate),
+              showLog,
+            );
+            if (chosen === showLog) {
+              logChannel?.show(true);
+            }
+          })();
         },
       },
       lifecycleFor: (engine, bridge, presenter, backgroundStage) =>
@@ -2931,6 +3185,19 @@ export async function activate(
           deprecatedDefaultExtensions: configuration.inspect(
             settings.defaultExtensions.legacyId,
           )?.globalValue,
+          personalization: {
+            copyGitConfig: configuration.inspect(settings.copyGitConfig.id)
+              ?.globalValue,
+            deprecatedCopyGitConfig: configuration.inspect(
+              settings.copyGitConfig.legacyId,
+            )?.globalValue,
+            gitCredentialHelperConfigLocation: configuration.inspect(
+              settings.gitCredentialHelperConfigLocation.id,
+            )?.globalValue,
+            deprecatedGitCredentialHelperConfigLocation: configuration.inspect(
+              settings.gitCredentialHelperConfigLocation.legacyId,
+            )?.globalValue,
+          },
         };
       },
       discoverConfigurations: folder =>
@@ -2953,11 +3220,26 @@ export async function activate(
       },
       preflight: served.preflight,
       relayKinds: () => harnessRelayKindsOf(process.env),
+      credentialRelayKind: () =>
+        credentialRelayKind({
+          logger: served.logger,
+          runCredential: (operation, input, cancellation) =>
+            runHostGitCredential(operation, input, cancellation, {
+              home: os.homedir(),
+              environment: process.env,
+            }),
+        }),
+      randomName: () => randomBytes(8).toString('hex'),
+      hostGitConfig: () =>
+        hostGitConfigOf({
+          home: os.homedir(),
+          environment: process.env,
+          windows: process.platform === 'win32',
+        }),
       startRelayHost: request =>
         startRelayHost(
           {
             logger: served.logger,
-            randomName: () => randomBytes(8).toString('hex'),
             setTimer: (milliseconds, callback) =>
               served.preflight.setTimer(milliseconds, callback),
           },
@@ -3141,6 +3423,20 @@ export async function activate(
       },
       k8sContainerFamilyOf(translate),
     );
+    const registeredApple = await registerAttachedResolver(
+      registrationHost,
+      connector,
+      registrationServed,
+      {
+        chooseContainer: () =>
+          vscode.commands.executeCommand(commands.attachToAppleContainer.id),
+        picked: key => pickedOrHandedOver(key),
+        record: key => recordAttachPick(context.globalState, key),
+        confirm: () =>
+          attachWarningConfirmed(attachWarningPortsOf(context.globalState)),
+      },
+      appleContainerFamilyOf(),
+    );
     resolved.lastResolve = () => registered.lastResolve();
     windowTarget.attached = () => {
       const found = connector.attachedContainer();
@@ -3222,18 +3518,60 @@ export async function activate(
         );
       });
     }
+    const attachWrites = writeBackOf({
+      storage: context.globalStorageUri.fsPath,
+      exists: file =>
+        stat(file).then(
+          () => true,
+          () => false,
+        ),
+      edit: configurationEditPortsOf(),
+      logger,
+    });
+    /** Writes the one folder this window has open into the attach file of its container; a window of a workspace file or of several folders writes none. */
+    function writeBackFolderLogged(): void {
+      const attached = windowTarget.attached();
+      const folders = vscode.workspace.workspaceFolders ?? [];
+      const [folder] = folders;
+      if (
+        attached === undefined ||
+        folder === undefined ||
+        folders.length !== 1 ||
+        vscode.workspace.workspaceFile !== undefined
+      ) {
+        return;
+      }
+      void attachWrites.folder(attached, folder.uri.path);
+    }
+    /** The remote user's machine settings file as the editor addresses it, under the server's data folder. */
+    const machineSettingsEnd = `/${serverDataFolderNameOrDefault(profile)}/data/Machine/settings.json`;
+    context.subscriptions.push(
+      vscode.workspace.onDidSaveTextDocument(document => {
+        const attached = windowTarget.attached();
+        if (
+          attached !== undefined &&
+          document.uri.scheme === 'vscode-remote' &&
+          document.uri.path.endsWith(machineSettingsEnd)
+        ) {
+          void attachWrites.settings(attached, document.getText());
+        }
+      }),
+    );
     context.subscriptions.push(
       {
         dispose: connector.onHeldChanged(() => {
           recordAttachedFoldersLogged();
+          writeBackFolderLogged();
         }),
       },
       vscode.workspace.onDidChangeWorkspaceFolders(() => {
         recordAttachedFoldersLogged();
+        writeBackFolderLogged();
       }),
     );
     // A connection made before these listeners were registered gave no change to hear.
     recordAttachedFoldersLogged();
+    writeBackFolderLogged();
     if (configWatch !== undefined) {
       const stopListening = connector.onHeldChanged(() => {
         const held = connector.heldConnection();
@@ -3481,6 +3819,7 @@ export async function activate(
           registered.dispose();
           registeredAttached.dispose();
           registeredPods.dispose();
+          registeredApple.dispose();
         },
       },
       {

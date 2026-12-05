@@ -589,7 +589,7 @@
   "label": "spec:draft",
   "title": "Install lock files and concurrent connects",
   "epic": "E24",
-  "acCount": 40,
+  "acCount": 41,
   "surfaces": {
    "commands": [],
    "settings": [
@@ -662,7 +662,7 @@
   "reuse": [
    "openssh"
   ],
-  "errorPaths": 9,
+  "errorPaths": 10,
   "notes": "Two-level locking: client lock per alias (2 minute wait) and host lock (30 attempts) via flock or ln, in legacy mode only. Stale ln locks, crashed flock holders, NFS homes covered.",
   "questions": [
    "Should a stale ln lock be cleaned up automatically in the reimplementation?",
