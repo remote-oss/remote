@@ -22,6 +22,7 @@ import {
   hostCases,
   hostSetupOf,
   holderListeningCommand,
+  hostDockerConfig,
   portFreeCommand,
   type Launch,
   launchLabelled,
@@ -226,6 +227,7 @@ const CONTAINERS_LAUNCHES = [
   'containers-env-host',
   'containers-env-ctx',
   'containers-env-socket',
+  'containers-git',
   'containers-ssh-engine',
   'containers-ssh-env-host',
   'containers-ssh-noclient',
@@ -771,6 +773,7 @@ describe('the launches of the VSCodium run', () => {
           true,
           undefined,
         ],
+        ['containers-git', ['remote-oss.remote-containers'], true, undefined],
         ...[
           'containers-ssh-engine',
           'containers-ssh-env-host',
@@ -1000,6 +1003,7 @@ describe('the launches of the VSCodium run', () => {
           undefined,
           undefined,
         ],
+        ['containers-git', 'containers-git', shared, undefined, undefined],
         ...[
           'containers-ssh-engine',
           'containers-ssh-env-host',
@@ -2817,6 +2821,14 @@ describe('the platform cases (card coverage-12)', () => {
           },
         ],
         ['containers-env-socket', {DOCKER_HOST: 'unix:///var/run/docker.sock'}],
+        [
+          'containers-git',
+          {
+            HOME: '<run>/git-home',
+            XDG_CONFIG_HOME: '<run>/git-home/.config',
+            DOCKER_CONFIG: hostDockerConfig(),
+          },
+        ],
         [
           'containers-ssh-engine',
           {

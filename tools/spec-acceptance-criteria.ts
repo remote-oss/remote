@@ -309,16 +309,18 @@ export const SSH_EDIT_RELEASE_ONE_SCOPE: CoverageScope = {
   repository: 'remote-ssh-edit',
 };
 
-/** The features of Remote - WSL release 1: the 25 with published criteria, the one decision among them; the four pending features stay out until they publish criteria. */
+/** The features of Remote - WSL release 1: the 29 with published criteria, the one decision among them. */
 export const WSL_RELEASE_ONE_FEATURES: readonly string[] = [
   'F-6001',
   'F-6002',
   'F-6003',
   'F-6004',
   'F-6005',
+  'F-6101',
   'F-6102',
   'F-6103',
   'F-6201',
+  'F-6202',
   'F-6203',
   'F-6204',
   'F-6205',
@@ -331,6 +333,8 @@ export const WSL_RELEASE_ONE_FEATURES: readonly string[] = [
   'F-6304',
   'F-6401',
   'F-6402',
+  'F-6501',
+  'F-6502',
   'F-6503',
   'F-6601',
   'F-6602',
