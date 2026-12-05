@@ -254,7 +254,7 @@
   "label": "spec:reviewed",
   "title": "Docker daemon availability and automatic start",
   "epic": "E02",
-  "acCount": 62,
+  "acCount": 70,
   "surfaces": {
    "commands": [
     "remote-containers.revealLogTerminal"

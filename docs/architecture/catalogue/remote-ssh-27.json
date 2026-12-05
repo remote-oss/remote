@@ -169,7 +169,7 @@
   "label": "spec:draft",
   "title": "Server download and install on the host",
   "epic": "E24",
-  "acCount": 26,
+  "acCount": 27,
   "surfaces": {
    "commands": [],
    "settings": [

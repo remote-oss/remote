@@ -361,7 +361,7 @@
   "label": "spec:draft",
   "title": "Enhanced session logs and session hints",
   "epic": "E26",
-  "acCount": 25,
+  "acCount": 26,
   "surfaces": {
    "commands": [
     "opensshremotes.clearAllSessionHints"
