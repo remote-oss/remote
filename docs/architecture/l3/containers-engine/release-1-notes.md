@@ -34,13 +34,6 @@ the rulings stays here.
     wait at 180 s with the dialog "Error while attaching to Kubernetes container." (athena on #2110; ruling
     `ruling-2110-kubectl-bound`, card containers-190). A `kubectl` that answers in time is never cut.
 
-- **A round trip of "Dev Containers Developer: Test Connection" that gets no answer ends after 5 minutes.**
-  - F-1202 BR-6 has the command wait for an answer as long as it takes. Ours bounds each of the six round trips at
-    300000 ms (R-79): at the bound the log says that the round trip did not answer, and the run ends as a failed exec
-    does (core's command-error dialog, F-1202 7.E1). A held exec that is released within the bound, such as AC-19's of
-    at least 60 s, completes as before (athena on #2042; ruling `ruling-2042-test-connection-bound`, card #4289). Rows:
-    `ruling-2042-test-connection-bound` (unit, with a held exec), `c1202-held` (a hold of 60 s that is released).
-
 - **The notification that offers to reopen a folder in a container appears at once and does not wait for Docker.**
   - F-0101 AC-20 has the offer wait for the Docker CLI's answer (observed after 12.3 to 12.6 s with a CLI that waits
     12 s), while commands from the palette work meanwhile. Ours decides from the folder's files alone, so the offer shows

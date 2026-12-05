@@ -8,7 +8,7 @@
 
 - **New developer command "Dev Containers Developer: Test Connection".** In a window connected to a dev container or an
   attached container it logs three timed round trips to the container and three to the host in the Dev Containers log.
-  It shows nothing and changes nothing. A round trip that gets no answer ends after 5 minutes.
+  It shows nothing and changes nothing.
 
 ### Known issues
 
