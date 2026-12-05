@@ -85,15 +85,17 @@ async function runOf(options: {
   const ports: BootstrapCliPorts = {
     place: (request: PlaceRequest) => {
       calls.push(
-        `place ${request.remoteUser} root=${request.installRoot} ${request.version}`,
+        `place ${request.remoteUser} root=${request.installRoot} ${request.version} ${request.newToken()}`,
       );
+      request.onPhase('installing');
+      request.onDownloadPercent(50);
       return Promise.resolve(
         options.placed ?? {kind: 'placed', placed: SERVER_CLI},
       );
     },
     placeFiles: (request, folders: CliFolders) => {
       calls.push(
-        `files ${request.remoteUser} ${folders.cliFolder} ${folders.versionFolder}`,
+        `files ${request.remoteUser} ${folders.cliFolder} ${folders.versionFolder} ${request.newToken()}`,
       );
       return Promise.resolve(options.filesFailure);
     },
@@ -137,7 +139,7 @@ describe('the CLI in a custom bootstrap image (card #4183)', () => {
           },
         },
         calls: [
-          'files root /root/remote-oss-containers-cli /root/remote-oss-containers-cli/1.2.3',
+          'files root /root/remote-oss-containers-cli /root/remote-oss-containers-cli/1.2.3 token',
         ],
         scripts: 0,
       },
@@ -149,7 +151,7 @@ describe('the CLI in a custom bootstrap image (card #4183)', () => {
     deepStrictEqual(placement.outcome, {kind: 'failed', failure: cancelled()});
   });
 
-  it('F-0704 5.0 step 5, BR-12: an image with no node logs the install, gets the server for the running commit as root, and runs the CLI on the server’s node once it answers its version', async () => {
+  it('F-0704 5.0 step 5, BR-12: an image with no node logs the install, gets the server for the running commit as root, and runs the CLI on the server’s node once it answers its version; the placement gets a fresh token', async () => {
     const placement = await runOf({nodeFound: false});
     deepStrictEqual(
       {
@@ -163,7 +165,7 @@ describe('the CLI in a custom bootstrap image (card #4183)', () => {
       },
       {
         outcome: {kind: 'placed', placedCli: SERVER_CLI},
-        calls: ['place root root= 1.2.3'],
+        calls: ['place root root= 1.2.3 token'],
         logLines: ['Installing VS Code Server'],
         check: [['"$NODE" --version 2>&1\n', {NODE: SERVER_CLI.node}]],
       },
