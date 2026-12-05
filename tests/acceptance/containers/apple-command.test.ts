@@ -1,6 +1,10 @@
 import {deepStrictEqual} from 'node:assert';
 import {setUserSetting} from '../windows/folder-windows.ts';
-import {startInWindow} from '../windows/harness.ts';
+import {
+  containersLog,
+  containersLogSince,
+  startInWindow,
+} from '../windows/harness.ts';
 import {
   answerDialog,
   dialogOf,
@@ -59,8 +63,27 @@ describe('Attach to Running Apple Container on a client that is not macOS (card 
     );
   });
 
-  it('F-0605 AC-7 (c3033-not-macos): after Got It on the attach warning, a client that is not macOS gets the one OK dialog and no picker', async () => {
+  it('F-0605 AC-6 (c3033-learn-more): Learn More on the attach warning asks to open the external website, and Cancel there ends the command with no dialog and no picker', async () => {
     await setUserSetting(SETTING, true);
+    await startInWindow('local', COMMAND);
+    await waitForDialog('local', 60_000);
+    await answerDialog('local', 'Learn More');
+    const website = await waitForDialog('local', 60_000);
+    await answerDialog('local', 'Cancel');
+    await new Promise(resolve => setTimeout(resolve, 2000));
+    deepStrictEqual(
+      [
+        website.message.startsWith('Do you want'),
+        await dialogOf('local'),
+        await quickPickOf('local'),
+      ],
+      [true, undefined, undefined],
+    );
+  });
+
+  it('F-0605 AC-7 (c3033-not-macos): after Got It on the attach warning, a client that is not macOS gets the one OK dialog, no picker and nothing written to the log', async () => {
+    await setUserSetting(SETTING, true);
+    const logged = containersLog().length;
     await startInWindow('local', COMMAND);
     let shown = await waitForDialog('local', 60_000);
     const warned = shown.message.startsWith('Attaching to a container');
@@ -72,7 +95,7 @@ describe('Attach to Running Apple Container on a client that is not macOS (card 
     const outcome = [shown.message, shown.details, shown.buttons, picker];
     await answerDialog('local', 'OK');
     deepStrictEqual(
-      [outcome, await dialogOf('local')],
+      [outcome, await dialogOf('local'), containersLogSince(logged)],
       [
         [
           '',
@@ -81,6 +104,7 @@ describe('Attach to Running Apple Container on a client that is not macOS (card 
           undefined,
         ],
         undefined,
+        [],
       ],
     );
   });
