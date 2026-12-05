@@ -1893,6 +1893,7 @@ describe("the composition's CLI path", () => {
       openCliControl(peer.stream),
       SERVE_PARAMS,
       {onServeLog: () => undefined, onControlEnded: () => undefined},
+      '/home/dev/.server/cli',
     );
     return {seen, peer, bridge};
   }
@@ -1966,6 +1967,41 @@ describe("the composition's CLI path", () => {
     await settled();
     await settled();
     deepStrictEqual(seen.progress, ['show S045', 'close']);
+  });
+
+  /** A CLI with no server folder and no log, whose first `serve` answers with no line. */
+  function silent(request: Request): readonly unknown[] {
+    if (request.method === 'fs_stat') {
+      return [{id: request.id, result: {exists: false}}];
+    }
+    return downloading({...request, params: {socket_id: 0}}).slice(1);
+  }
+
+  it('F-2403 AC-3, AC-25: a first serve on a host with no server folder shows S045 at its start whatever the lines, and its reply closes it', async () => {
+    const {seen, bridge} = await bridged({}, silent);
+    if (bridge === undefined || !('firstServe' in bridge)) {
+      throw new Error('no bridge');
+    }
+    await bridge.firstServe();
+    deepStrictEqual(seen.progress, ['show S045', 'close']);
+  });
+
+  it('F-2403 AC-3: the supervisor’s log is looked at once more when the first serve answers, before the notification closes', async () => {
+    const {bridge, peer} = await bridged({}, silent);
+    if (bridge === undefined || !('firstServe' in bridge)) {
+      throw new Error('no bridge');
+    }
+    await bridge.firstServe();
+    deepStrictEqual(
+      peer.requests
+        .filter(request => request.method === 'fs_stat')
+        .map(request => (request.params as {path: string}).path),
+      [
+        '/home/dev/.server/cli/servers/Insiders-c1',
+        '/home/dev/.server/cli/agent-host-insider.log',
+        '/home/dev/.server/cli/agent-host-insider.log',
+      ],
+    );
   });
 
   it("themis on #431: a later serve is bounded by the connect's wait (30 s + 2 s)", async () => {
