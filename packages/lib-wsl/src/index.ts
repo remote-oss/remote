@@ -70,6 +70,7 @@ export {
   type PathMapper,
 } from './path-mapper.ts';
 export {wslProcessOf} from './child-process.ts';
+export {localFiles, localSession, localSpawner} from './local-process.ts';
 export {
   createWslHostChannel,
   type WslHostChannelPorts,

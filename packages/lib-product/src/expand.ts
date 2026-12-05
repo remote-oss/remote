@@ -48,6 +48,7 @@ export const BASE_PLACEHOLDERS: readonly PlaceholderName[] = [
 export type Expansion =
   | {readonly kind: 'url'; readonly address: string}
   | {readonly kind: 'unknownPlaceholder'; readonly name: string}
+  | {readonly kind: 'noValue'; readonly name: string}
   | {readonly kind: 'notHttpUrl'; readonly value: string};
 
 const PLACEHOLDER = /\$\{([^}]*)\}/g;
@@ -71,17 +72,32 @@ function isAllowed(
 
 /**
  * Replaces every `${name}` of `template` with its value. A name outside `allowedNames` gives
- * `unknownPlaceholder`; a result that is not an absolute http or https URL gives `notHttpUrl`. A template without
- * placeholders is one URL for every host.
+ * `unknownPlaceholder`; with `noValue` on, the first allowed placeholder in template order whose value is the empty
+ * string, `${release}` excepted, gives `noValue` before the URL check; a result that is not an absolute http or
+ * https URL gives `notHttpUrl`. A template without placeholders is one URL for every host.
  */
 export function expand(
   template: string,
   values: PlaceholderValues,
   allowedNames: readonly PlaceholderName[],
+  options: {readonly noValue?: boolean} = {},
 ): Expansion {
   const {text, unknown} = fill(template, values, allowedNames);
   if (unknown !== undefined) {
     return {kind: 'unknownPlaceholder', name: unknown};
+  }
+  if (options.noValue) {
+    for (const matched of template.matchAll(PLACEHOLDER)) {
+      const name = matched[1];
+      if (
+        name !== undefined &&
+        isAllowed(name, allowedNames) &&
+        name !== 'release' &&
+        values[fieldOf(name)] === ''
+      ) {
+        return {kind: 'noValue', name};
+      }
+    }
   }
   return isHttpUrl(text)
     ? {kind: 'url', address: text}

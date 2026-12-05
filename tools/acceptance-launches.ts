@@ -1285,6 +1285,15 @@ export function launchesOf(root: string): Launch[] {
       environment: {REMOTE_OSS_F2108_VARIABLE: 'f2108-<run>'},
     },
     {
+      // The SSH configuration file rows write the account's own config file, so the window's editor has a home of
+      // the run's own; each row answers from the launch's own script and record.
+      label: 'ssh-config',
+      runner: 'runner',
+      suite: 'suite-ssh-config',
+      ownScript: true,
+      environment: {HOME: '<run>/home'},
+    },
+    {
       label: 'config-files',
       kind: 'plain',
       suite: 'config-files',
