@@ -33,6 +33,7 @@ import {
 import {cloneIntoVolume, configurationIn, VOLUME_ROOT} from './clone-steps.ts';
 import {uniqueVolumeLabelsOf} from './clone-volume.ts';
 import {type EngineStepPorts, stepOf} from './engine-step.ts';
+import {PULL_REQUESTS_EXTENSION} from './pull-request-head.ts';
 import {type DevContainerVolume, UNIQUE_VOLUME} from './volume-payload.ts';
 import {uniqueVolumeName} from './volume-name.ts';
 
@@ -52,6 +53,8 @@ export interface VolumeContainerRequest {
 /** What the resolve needs of the engine, the editor and the lifecycle. */
 export interface VolumeResolvePorts extends EngineStepPorts {
   logger: Logger;
+  /** Where GitHub's repositories are cloned from: GitHub's address, or the harness's own. */
+  cloneBase: string;
   /** The bootstrap settings, read for this start. */
   settings(): BootstrapSettings;
   buildContext(): Promise<BuildContext>;
@@ -124,7 +127,14 @@ function sourceOfTarget(
   const base = cloneSourceOf(target.cloneInfo.urlToClone, 'link');
   return 'refused' in base
     ? base
-    : {...base, repositoryPath: target.repositoryPath, pullRequestId};
+    : {
+        ...base,
+        repositoryPath: target.repositoryPath,
+        pullRequestId,
+        ...(target.cloneInfo.pullRequest === undefined
+          ? {}
+          : {pullRequestCheckout: target.cloneInfo.pullRequest}),
+      };
 }
 
 /** Removes the bootstrap container; the outcome is only logged. */
@@ -238,6 +248,9 @@ export async function resolveVolume(
     workspace: {
       workspaceMount: `type=volume,${mountFieldOf('source', volumeName)},target=${VOLUME_ROOT}`,
       workspaceFolder: folder,
+      ...(source.pullRequestId === undefined
+        ? {}
+        : {forcedExtensions: [PULL_REQUESTS_EXTENSION]}),
     },
   };
   const configText = await bootstrapFilesOf(ports, bootstrap)

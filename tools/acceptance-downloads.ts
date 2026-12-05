@@ -26,6 +26,7 @@ import {
   type ServerResponse,
 } from 'node:http';
 import {createServer as createHttpsServer} from 'node:https';
+import {answerGit} from './acceptance-git.ts';
 import {createSecureContext} from 'node:tls';
 import type {AddressInfo, Socket} from 'node:net';
 import path from 'node:path';
@@ -629,6 +630,11 @@ export interface DownloadHostOptions {
    * answers that pull request, and `repos/<owner>/<repo>/repository.json` that repository.
    */
   githubFolder: string;
+  /**
+   * The folder of the stand-in for GitHub's git hosting, served under `/git/` (`tools/acceptance-git.ts`): its bare
+   * repositories `<owner>/<repo>.git`, which a row writes before the clone it serves.
+   */
+  gitFolder: string;
 }
 
 /** A running download host. */
@@ -916,6 +922,7 @@ function answer(
     | 'controlFolder'
     | 'featuresFolder'
     | 'githubFolder'
+    | 'gitFolder'
   >,
   held: Set<Socket>,
   cliMode: CliMode,
@@ -932,6 +939,9 @@ function answer(
       return;
     case 'github':
       answerGithub(response, options.githubFolder, String(request.url));
+      return;
+    case 'git':
+      answerGit(request, response, options.gitFolder);
       return;
     case 'ok':
     case 'cut':
@@ -1215,6 +1225,11 @@ export async function startDownloadHost(
 /** The Feature tarball of the run's fixture, by name under `/features/`: the CLI refuses any name but `devcontainer-feature-<id>.tgz`. */
 const FEATURE_TARBALL = 'devcontainer-feature-c92-tarball.tgz';
 
+/** Where the download host serves the stand-in git repositories from. */
+function servedGitFolder(runFolder: string): string {
+  return path.join(runFolder, 'downloads', 'git');
+}
+
 /** Where the download host serves Feature tarballs from. */
 function servedFeaturesFolder(runFolder: string): string {
   return path.join(runFolder, 'downloads', 'features');
@@ -1309,8 +1324,15 @@ export function downloadVariables(
     release: Pick<ServerRelease, 'tagName' | 'commit'>;
   },
   distroAddress?: string,
+  containerNumber?: string,
 ): Record<string, string> {
   return {
+    ...(containerNumber === undefined
+      ? {}
+      : {
+          // The base a container of the engine reaches the host at by its address, where no name is added to the container.
+          HARNESS_DOWNLOADS_BRIDGE: `http://${containerNumber}:${String(host.httpPort)}`,
+        }),
     ...(distroAddress === undefined
       ? {}
       : {
@@ -1390,6 +1412,8 @@ export interface ClientReach {
   containerAddress: string;
   /** The Windows side's address a WSL 2 distro reaches the host at, with the engine in that distro. */
   distroAddress?: string;
+  /** The address itself, where `containerAddress` is a name only Docker resolves; none when the engine gives no address. */
+  containerNumber?: string;
 }
 
 /** The harness host's own base image, by its digest, where the name lima gives the client is resolved. */
@@ -1435,7 +1459,11 @@ export function clientReachOf(
         `the engine's containers do not resolve host.lima.internal to an address (got ${JSON.stringify(lookup.trim())})`,
       );
     }
-    return {listen: ['127.0.0.1'], containerAddress: address};
+    return {
+      listen: ['127.0.0.1'],
+      containerAddress: address,
+      containerNumber: address,
+    };
   }
   if (platform === 'win32') {
     if (isDockerDesktop(command)) {
@@ -1459,11 +1487,14 @@ export function clientReachOf(
       listen: ['127.0.0.1', gateway],
       containerAddress: gateway,
       distroAddress: gateway,
+      containerNumber: gateway,
     };
   }
+  const gateway = bridgeGateway(command);
   return {
-    listen: ['127.0.0.1', bridgeGateway(command)],
+    listen: ['127.0.0.1', gateway],
     containerAddress: 'host-gateway',
+    containerNumber: gateway,
   };
 }
 
@@ -1591,6 +1622,7 @@ export async function startRunDownloads(
       'containers-volume',
       'github-api',
     ),
+    gitFolder: servedGitFolder(runFolder),
   });
   return {
     variables: downloadVariables(
@@ -1602,6 +1634,7 @@ export async function startRunDownloads(
         ? undefined
         : {platform: platforms[0], release: earlier},
       reach.distroAddress,
+      reach.containerNumber,
     ),
     containerAddress: reach.containerAddress,
     stop: () => host.stop(),
