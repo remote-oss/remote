@@ -1524,7 +1524,8 @@ export function launchesOf(root: string): Launch[] {
         'window.dialogStyle': 'custom',
         'remote.SSH.remotePlatform': {harness: 'linux', 'engine-host': 'linux'},
       },
-      environment: {PATH: `${RUN_FOLDER_TOKEN}/ssh-only-bin`},
+      // VSCODE_CLI: the editor keeps this PATH and does not put the login shell's back (as `containers-nodocker`).
+      environment: {PATH: `${RUN_FOLDER_TOKEN}/ssh-only-bin`, VSCODE_CLI: '1'},
     },
     {
       label: 'no-proposals',

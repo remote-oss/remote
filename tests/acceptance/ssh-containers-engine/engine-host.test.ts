@@ -4,8 +4,8 @@
  * that need a container really started on the SSH host use this host.
  *
  * Linux, Windows and macOS: the host is a Linux container of the job's own engine on all three, so the row holds on each
- * client. The client's `ssh` in `ssh-only-bin` is the image's own: OpenSSH from the Windows image's System32\OpenSSH, the
- * macOS runner's `/usr/bin/ssh`, and the distribution's on Linux.
+ * client. The client's programs in `ssh-only-bin` are the image's own: copies of the `.exe` files of the Windows image's
+ * System32\OpenSSH, links to the macOS runner's `/usr/bin/ssh` and the distribution's on Linux.
  */
 
 import {deepStrictEqual} from 'node:assert';
@@ -37,12 +37,12 @@ describe('a Remote - SSH window on an SSH host that is also an engine (card #432
     await host?.stop();
   });
 
-  it('F-1302 (c4327-engine-host): the editor has no engine, the window opens on the host, its folder is on the host’s own file system and the host’s own docker answers there', async () => {
+  it('tooling-4327 (engine-host): the editor has no engine, the window opens on the host, its folder is on the host’s own file system and the host’s own docker answers there', async () => {
     const engineHost = host;
     if (engineHost === undefined) {
       throw new Error('the engine host did not start');
     }
-    const editor = await editorEngine();
+    const harness = await editorEngine();
     await engineHost.open(FOLDER);
     try {
       await waitFor(
@@ -54,8 +54,10 @@ describe('a Remote - SSH window on an SSH host that is also an engine (card #432
           ),
         60_000,
       );
+      const editor = await editorEngine(FOLDER);
       deepStrictEqual(
         {
+          harness,
           editor,
           remote: (await windowState(FOLDER)).remoteName,
           folder: (
@@ -71,6 +73,7 @@ describe('a Remote - SSH window on an SSH host that is also an engine (card #432
           ).trim(),
         },
         {
+          harness: {dockerHost: null, dockerPrograms: []},
           editor: {dockerHost: null, dockerPrograms: []},
           remote: 'ssh-remote',
           folder: `/home/engine/${FOLDER}`,

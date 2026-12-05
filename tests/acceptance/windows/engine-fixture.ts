@@ -7,6 +7,7 @@ import {execFile} from 'node:child_process';
 import * as network from 'node:net';
 import {
   chmodSync,
+  copyFileSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -426,11 +427,36 @@ export async function writeSshClient(): Promise<void> {
 /** The programs of the SSH client that the editor of `ssh-containers-engine` finds on its `PATH`, and nothing else. */
 const SSH_CLIENT_PROGRAMS = ['ssh', 'ssh-add', 'ssh-keygen', 'scp'];
 
-/** Writes the folder that is the whole `PATH` of `ssh-containers-engine`'s editor: the run's SSH client programs, no `docker`. */
+/** Where the Windows image keeps its OpenSSH, which is where Remote - SSH looks for the `.exe` programs. */
+const WINDOWS_OPENSSH = ['System32', 'OpenSSH'];
+
+/** The `.exe` file of `program` in the Windows image's OpenSSH folder, or an empty text where the image has none. */
+function windowsProgram(program: string): string {
+  const file = path.win32.join(
+    process.env.SystemRoot ?? 'C:\\Windows',
+    ...WINDOWS_OPENSSH,
+    `${program}.exe`,
+  );
+  return existsSync(file) ? file : '';
+}
+
+/**
+ * Writes the folder that is the whole `PATH` of `ssh-containers-engine`'s editor: the run's SSH client programs, no
+ * `docker`. On Windows the folder holds copies of the `.exe` files of the image's OpenSSH, because Remote - SSH looks
+ * for `ssh.exe` and `scp.exe` there and Windows cannot start an extensionless link; elsewhere it holds links.
+ */
 export async function writeSshOnlyFolder(): Promise<void> {
   const folder = sshOnlyFolder();
   mkdirSync(folder, {recursive: true});
   for (const program of SSH_CLIENT_PROGRAMS) {
+    if (process.platform === 'win32') {
+      const found = windowsProgram(program);
+      const target = path.join(folder, `${program}.exe`);
+      if (found !== '' && !existsSync(target)) {
+        copyFileSync(found, target);
+      }
+      continue;
+    }
     const found = await realProgram(program).catch(() => '');
     if (found !== '' && !existsSync(path.join(folder, program))) {
       symlinkSync(found, path.join(folder, program));
