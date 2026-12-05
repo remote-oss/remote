@@ -25,6 +25,7 @@ function forwardedEntries(
  * top-level entry for that key whole, and the last layer's `otherPortsAttributes` replaces the top-level one whole.
  */
 export function portAttributeSettings(merged: unknown): MachineSettings {
+  return {};
   if (!isRecord(merged)) {
     return {};
   }
