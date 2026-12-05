@@ -125,6 +125,27 @@ export function packagedHashesOf(
     : undefined;
 }
 
+/**
+ * The CLI the extension carries, as a placement copies it: its folder and preload under the extension's `dist`, and the
+ * hashes it was packaged with, read through `readText`; none when the list can't be read or is not the packaged one.
+ */
+export async function packagedClientCli(
+  extensionPath: string,
+  readText: (file: string) => Promise<string>,
+): Promise<ClientCli | undefined> {
+  const dist = path.join(extensionPath, 'dist');
+  const hashes = packagedHashesOf(
+    await readText(path.join(dist, 'cli-hashes.json')).catch(() => ''),
+  );
+  return hashes === undefined
+    ? undefined
+    : {
+        cliFolder: path.join(dist, 'devcontainers-cli'),
+        preload: path.join(dist, PRELOAD_NAME),
+        hashes,
+      };
+}
+
 /** What a placement is asked to do. */
 export interface PlaceRequest {
   channel: HostChannel;
