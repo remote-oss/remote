@@ -72,18 +72,27 @@ describe('the pull request text of F-0703 (card #1975)', () => {
     ]);
   });
 
-  it('F-0703 AC-5, AC-7: the text keeps what was typed, trimmed, and the repository clones from the canonical address', () => {
+  it('F-0703 AC-5, AC-7: the text keeps exactly what was typed, trailing whitespace too, and the repository clones from the canonical address', () => {
     deepStrictEqual(
-      pullRequestTextOf(
-        '  HTTPS://GitHub.com/Octo/Hello-World/pull/1abc/files  ',
-      ),
+      pullRequestTextOf('HTTPS://GitHub.com/Octo/Hello-World/pull/1abc/files '),
       {
-        typed: 'HTTPS://GitHub.com/Octo/Hello-World/pull/1abc/files',
+        typed: 'HTTPS://GitHub.com/Octo/Hello-World/pull/1abc/files ',
         owner: 'Octo',
         repository: 'Hello-World',
         segment: '1abc',
         urlToClone: 'https://github.com/Octo/Hello-World',
       },
+    );
+  });
+
+  it('F-0703 BR-2: a text with a trailing space is its own text, with the segment as typed', () => {
+    deepStrictEqual(
+      [
+        pullRequestTextOf('https://github.com/o/r/pull/1')?.typed,
+        pullRequestTextOf('https://github.com/o/r/pull/1 ')?.typed,
+        pullRequestTextOf('https://github.com/o/r/pull/1 ')?.segment,
+      ],
+      ['https://github.com/o/r/pull/1', 'https://github.com/o/r/pull/1 ', '1 '],
     );
   });
 

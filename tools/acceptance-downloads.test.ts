@@ -190,6 +190,7 @@ describe('the download host', function () {
       templatesFolder: path.join(folder, 'templates'),
       controlFolder: path.join(folder, 'control'),
       featuresFolder: path.join(folder, 'features'),
+      githubFolder: path.join(folder, 'github'),
     });
   });
 
@@ -528,6 +529,82 @@ describe('the download host', function () {
     );
   });
 
+  it('#1975: the GitHub stand-in answers a pull request by the leading digits of its segment, a repository by its file, and anything else 404', async () => {
+    const pulls = path.join(folder, 'github', 'repos', 'o', 'r', 'pulls');
+    mkdirSync(pulls, {recursive: true});
+    writeFileSync(path.join(pulls, '1.json'), '{"number":1}');
+    writeFileSync(
+      path.join(folder, 'github', 'repos', 'o', 'r', 'repository.json'),
+      '{"full_name":"o/r"}',
+    );
+    const paths = [
+      '/github/repos/o/r/pulls/1',
+      '/github/repos/o/r/pulls/1abc',
+      '/github/repos/o/r/pulls/1.5',
+      '/github/repos/o/r/pulls/abc',
+      '/github/repos/o/r/pulls/0',
+      '/github/repos/o/r/pulls/-1',
+      '/github/repos/o/r/pulls/123456789012345678901234567890',
+      '/github/repos/o/r/pulls/2',
+      '/github/repos/o/r',
+      '/github/repos/o/other',
+      '/github/repos/o/r/pulls/1%2F..%2F..',
+      '/github/repos/..%2F../r/pulls/1',
+    ];
+    const answers = await Promise.all(
+      paths.map(pathName => get('https', host.httpsPort, pathName)),
+    );
+    deepStrictEqual(
+      answers.map(answer => [answer.status, answer.body.toString()]),
+      [
+        [200, '{"number":1}'],
+        [200, '{"number":1}'],
+        [200, '{"number":1}'],
+        [404, '{"message":"Not Found"}'],
+        [404, '{"message":"Not Found"}'],
+        [404, '{"message":"Not Found"}'],
+        [404, '{"message":"Not Found"}'],
+        [404, '{"message":"Not Found"}'],
+        [200, '{"full_name":"o/r"}'],
+        [404, '{"message":"Not Found"}'],
+        [200, '{"number":1}'],
+        [404, '{"message":"Not Found"}'],
+      ],
+    );
+  });
+
+  it('#1975: the request log marks a request that carries an Authorization header, never its value', async () => {
+    const before = readFileSync(logFile, 'utf8').split('\n').length;
+    await new Promise<void>((resolve, reject) => {
+      const outgoing = httpRequest(
+        {
+          host: '127.0.0.1',
+          port: host.httpPort,
+          path: '/github/repos/o/r',
+          headers: {authorization: 'Bearer secret-token', 'user-agent': 'unit'},
+        },
+        response => {
+          response.resume();
+          response.on('end', resolve);
+        },
+      );
+      outgoing.on('error', reject);
+      outgoing.end();
+    });
+    const lines = readFileSync(logFile, 'utf8')
+      .split('\n')
+      .slice(before - 1);
+    deepStrictEqual(
+      [
+        lines.some(line =>
+          line.endsWith('/github/repos/o/r unit [authorization]'),
+        ),
+        lines.some(line => line.includes('secret-token')),
+      ],
+      [true, false],
+    );
+  });
+
   it('tooling-92: Node accepts the run’s self-signed certificate as an extra authority for the names it holds, localhost included, and refuses any other name', async () => {
     const authority = readFileSync(
       path.join(folder, 'downloads-certificate.pem'),
@@ -750,6 +827,7 @@ describe('startDownloadHost', () => {
           templatesFolder: path.join(folder, 'templates'),
           controlFolder: path.join(folder, 'control'),
           featuresFolder: path.join(folder, 'features'),
+          githubFolder: path.join(folder, 'github'),
         }),
       );
     } finally {

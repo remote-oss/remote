@@ -25,7 +25,10 @@ interface Answers {
 }
 
 /** Runs the command over ports that answer as `changes` says, and gives what it did, in order. */
-async function runWith(changes: Partial<Answers> = {}): Promise<string[]> {
+async function runWith(
+  changes: Partial<Answers> = {},
+  sink = new MemorySink(),
+): Promise<string[]> {
   const answers: Answers = {
     accepted: true,
     trust: 'gotIt',
@@ -87,7 +90,7 @@ async function runWith(changes: Partial<Answers> = {}): Promise<string[]> {
       calls.push(`reload ${JSON.stringify(volumeTargetOf(payload))}`);
       return Promise.resolve();
     },
-    logger: createLogger(new MemorySink(), {minimumLevel: () => 'info'}),
+    logger: createLogger(sink, {minimumLevel: () => 'info'}),
   };
   await clonePullRequestInUniqueVolume(ports, new AbortController().signal);
   return calls;
@@ -181,6 +184,15 @@ describe('Clone GitHub Pull Request in Container Volume, before the reload (F-07
     await rejects(
       runWith({statuses: [404], signIn: 'declined'}),
       /User did not consent to login\./,
+    );
+  });
+
+  it('F-0703 7.E3: the session’s token is never logged', async () => {
+    const sink = new MemorySink();
+    await runWith({statuses: [404, 404]}, sink);
+    deepStrictEqual(
+      sink.lines.filter(line => line.message.includes('token')),
+      [],
     );
   });
 

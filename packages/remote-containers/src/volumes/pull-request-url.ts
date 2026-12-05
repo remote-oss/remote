@@ -13,7 +13,7 @@ const PULL_REQUEST_SHAPE =
 
 /** The pull request a typed text names. */
 export interface PullRequestText {
-  /** The text as typed, trimmed: the volume's `vsch.local.repository` label, and what its digest is over. */
+  /** The text exactly as typed, whitespace included: the volume's `vsch.local.repository` label, and what its digest is over. */
   typed: string;
   owner: string;
   repository: string;
@@ -30,8 +30,7 @@ export function passesLiveShape(text: string): boolean {
 
 /** The pull request `text` names, or undefined when its path doesn't continue `/<owner>/<repo>/pull/<something>`. */
 export function pullRequestTextOf(text: string): PullRequestText | undefined {
-  const typed = text.trim();
-  const match = PULL_REQUEST_SHAPE.exec(typed);
+  const match = PULL_REQUEST_SHAPE.exec(text);
   if (match === null) {
     return undefined;
   }
@@ -42,7 +41,7 @@ export function pullRequestTextOf(text: string): PullRequestText | undefined {
     string,
   ];
   return {
-    typed,
+    typed: text,
     owner,
     repository,
     segment,

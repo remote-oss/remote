@@ -240,14 +240,16 @@ describe('the unique volume’s name (card containers-151)', () => {
       uniqueVolumeName(source('https://github.com/o/r/pull/1abc', '1abc')),
       uniqueVolumeName(source('github.com/o/r/pull/1abc', '1abc')),
       uniqueVolumeName(source('https://github.com/o/r/pull/-1', '-1')),
+      uniqueVolumeName(source('https://github.com/o/r/pull/1abc ', '1abc')),
     ];
     deepStrictEqual(
       [
         /^r-pull-1abc-[0-9a-f]{64}$/.test(names[0] ?? ''),
         names[0] === names[1],
         /^r-pull--1-[0-9a-f]{64}$/.test(names[2] ?? ''),
+        names[0] === names[3],
       ],
-      [true, false, true],
+      [true, false, true, false],
     );
   });
 

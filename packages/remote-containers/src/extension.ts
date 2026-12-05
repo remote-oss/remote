@@ -1426,19 +1426,21 @@ export async function activate(
         };
       }
       /**
-       * The input box of Clone GitHub Pull Request in Container Volume: S422 for its placeholder, S164 for its message
-       * while the text passes the live check and S213 while it doesn't, with Enter a no-op meanwhile; the text entered,
-       * or nothing when it was closed.
+       * The input box of Clone GitHub Pull Request in Container Volume: S422 for its placeholder and S164 for its
+       * message, which S213 replaces while the text fails the live check, with Enter a no-op meanwhile; the text
+       * entered, or nothing when it was closed.
        */
       function askPullRequestUrl(): Promise<string | undefined> {
         const inputBox = vscode.window.createInputBox();
         inputBox.placeholder = cloneText('S422', translate);
         inputBox.prompt = cloneText('S164', translate);
         inputBox.onDidChangeValue(value => {
-          inputBox.prompt = cloneText(
-            passesLiveShape(value) ? 'S164' : 'S213',
-            translate,
-          );
+          inputBox.validationMessage = passesLiveShape(value)
+            ? undefined
+            : {
+                message: cloneText('S213', translate),
+                severity: vscode.InputBoxValidationSeverity.Error,
+              };
         });
         return new Promise(resolve => {
           inputBox.onDidAccept(() => {
