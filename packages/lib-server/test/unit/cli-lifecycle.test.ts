@@ -379,6 +379,7 @@ describe('the CLI on the host (card cli-03b, contracts V7a)', () => {
         channel,
         credentials: {readNetrc: () => Promise.resolve(undefined)},
         download: {
+          relay: () => Promise.reject(new Error('not relayed')),
           download: request => {
             downloads += 1;
             redirects.push(request.redirect);
