@@ -148,6 +148,17 @@ function get(
   });
 }
 
+/** The folders the download host serves its stand-ins from, all under `folder`. */
+function servedFoldersOf(folder: string) {
+  return {
+    templatesFolder: path.join(folder, 'templates'),
+    controlFolder: path.join(folder, 'control'),
+    featuresFolder: path.join(folder, 'features'),
+    githubFolder: path.join(folder, 'github'),
+    gitFolder: path.join(folder, 'git'),
+  };
+}
+
 describe('the download host', function () {
   this.timeout(30000);
   let folder = '';
@@ -188,11 +199,7 @@ describe('the download host', function () {
       ...certificate,
       logFile,
       tlsLogFile,
-      templatesFolder: path.join(folder, 'templates'),
-      controlFolder: path.join(folder, 'control'),
-      featuresFolder: path.join(folder, 'features'),
-      githubFolder: path.join(folder, 'github'),
-      gitFolder: path.join(folder, 'git'),
+      ...servedFoldersOf(folder),
     });
   });
 
@@ -873,11 +880,7 @@ describe('startDownloadHost', () => {
           ...certificate,
           logFile: path.join(folder, 'log'),
           tlsLogFile: path.join(folder, 'tls-log'),
-          templatesFolder: path.join(folder, 'templates'),
-          controlFolder: path.join(folder, 'control'),
-          featuresFolder: path.join(folder, 'features'),
-          githubFolder: path.join(folder, 'github'),
-          gitFolder: path.join(folder, 'git'),
+          ...servedFoldersOf(folder),
         }),
       );
     } finally {

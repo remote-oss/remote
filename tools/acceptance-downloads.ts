@@ -1226,7 +1226,7 @@ export async function startDownloadHost(
 const FEATURE_TARBALL = 'devcontainer-feature-c92-tarball.tgz';
 
 /** Where the download host serves the stand-in git repositories from. */
-export function servedGitFolder(runFolder: string): string {
+function servedGitFolder(runFolder: string): string {
   return path.join(runFolder, 'downloads', 'git');
 }
 
