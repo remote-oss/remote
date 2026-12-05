@@ -36,6 +36,11 @@ import {attachPickKeyOf} from '../attach/pick-record.ts';
 import {type IdRecord, startAttachedContainer} from '../attach/find.ts';
 import {type AttachedTarget, attachedTargetOf} from '../attach/payload.ts';
 import type {ListedContainer} from '../explorer/listed-containers.ts';
+import type {Dialer} from 'lib-forwarding';
+import {appleDialer, appleExecCommands} from '../attach/apple-exec.ts';
+import type {AppleContainer} from '../attach/apple-containers.ts';
+import {appleTargetOf, applePickKeyOf} from '../attach/apple-payload.ts';
+import {inspectedAppleContainer} from '../attach/apple-state.ts';
 import {k8sExecCommands, k8sDialer} from '../attach/k8s-exec.ts';
 import {type K8sTarget, k8sTargetOf} from '../attach/k8s-payload.ts';
 import {k8sPickKeyOf} from '../attach/k8s-pick-record.ts';
@@ -105,7 +110,11 @@ import {REGISTER_WAIT_MILLISECONDS} from '../shutdown/helper-request.ts';
 import type {ShutdownMessenger} from '../shutdown/window-lease.ts';
 import {sourceTypesValid} from '../config/source-types.ts';
 import {type PreflightDependencies, secondCheck} from '../engine/preflight.ts';
-import {execChannelOf, execChannelOver} from '../exec/exec-channel.ts';
+import {
+  type ExecCommands,
+  execChannelOf,
+  execChannelOver,
+} from '../exec/exec-channel.ts';
 import {
   hasPostStartStage,
   type BackgroundStage,
@@ -253,7 +262,7 @@ export interface HeldConnection {
   created: boolean;
   /** The Dockerfile the primary service of a Compose configuration builds from, absolute; none otherwise. */
   serviceDockerfile?: string;
-  /** Whether the connection holds a Kubernetes pod's container, which its engine, `kubectl`, reads and no Docker command does. */
+  /** Whether the connection holds a container of a family whose engine is its own program (a pod's `kubectl`, an Apple container's `container`) and no Docker command reads. */
   podWindow?: true;
 }
 
@@ -394,6 +403,12 @@ interface PodConnectDependencies extends PickGate {
   kubectl: EngineHost;
 }
 
+/** What a connect to an Apple container needs beyond a folder's. */
+interface AppleConnectDependencies extends PickGate {
+  /** The `container` program as an engine, looked for at each use. */
+  container: EngineHost;
+}
+
 /** What a command needs to run its engine and CLI in a WSL distro. */
 export interface WslConnectDependencies {
   runner: WslRunner;
@@ -421,6 +436,8 @@ export interface ContainerConnectorDependencies {
   attached?: AttachedConnectDependencies;
   /** What an attach to a Kubernetes pod needs; without it, a pod payload is no authority the connector reads. */
   pods?: PodConnectDependencies;
+  /** What an attach to an Apple container needs; without it, an Apple container payload is no authority the connector reads. */
+  apple?: AppleConnectDependencies;
   /** What a clone in a volume needs; without it, a volume payload is no authority the connector reads. */
   volumes?: VolumeConnectDependencies;
   /** Whether a file or a folder exists on this machine. */
@@ -2900,34 +2917,48 @@ export function containerConnectorOf(
     return outcome.kind === 'exited' && outcome.status === 0 ? user : undefined;
   }
 
+  /** What a connect to a container reached by its program's `exec` command is made from. */
+  interface ExecTargetConnect {
+    payload: string;
+    /** The name of the target in the record of picks. */
+    pickKey: string;
+    gate: PickGate;
+    /** The program that runs `exec`, as an engine. */
+    engine: EngineHost;
+    commands: ExecCommands;
+    /** What the log calls the target. */
+    described: string;
+    dialer(nodePath: string, relayScriptPath: string): Dialer;
+    inspect: (cancellation: AbortSignal) => Promise<Inspected>;
+  }
+
   /**
-   * Connects a pod's container: the channel is `kubectl exec`, everything runs as the container's own user, nothing is
-   * merged or set up, and nothing is registered with the shutdown helper, since a pod is not ours to stop.
+   * Connects a container reached by its program's `exec` command (a pod's, an Apple container's): the channel is that
+   * command, everything runs as the container's own user, nothing is merged or set up, and nothing is registered with
+   * the shutdown helper, since such a container is not ours to stop.
    */
-  async function connectPod(
-    pods: PodConnectDependencies,
-    payload: string,
-    target: K8sTarget,
+  async function connectExecTarget(
+    exec: ExecTargetConnect,
     controller: AbortController,
   ): Promise<Connected | Failed> {
     const cancellation = controller.signal;
     failedContainer = undefined;
     attemptIdentity = undefined;
-    if (!(await pickConfirmed(pods, k8sPickKeyOf(target)))) {
+    if (!(await pickConfirmed(exec.gate, exec.pickKey))) {
       return attachWarningRefused();
     }
     const settings = dependencies.settings();
     phases.tell({name: 'initializing'});
-    const channel = execChannelOver(pods.kubectl, k8sExecCommands(target));
+    const channel = execChannelOver(exec.engine, exec.commands);
     const remoteUser = await podUserOf(channel, cancellation);
     if (remoteUser === undefined) {
-      logger.info(`the user of ${target.podname} could not be told`);
+      logger.info(`the user of ${exec.described} could not be told`);
       return isAborted(cancellation) ? cancelled() : containerSetupFailed();
     }
-    const identity = k8sExecCommands(target).identity;
+    const {identity} = exec.commands;
     return connectChannel(
       {
-        payload,
+        payload: exec.payload,
         channel,
         rootChannel: channel,
         channelAs: () => channel,
@@ -2944,27 +2975,22 @@ export function containerConnectorOf(
         beforeStart: () => Promise.resolve(undefined),
         openRelay: (server, onConnectionClosed) =>
           dependencies.openRelay({
-            engine: pods.kubectl,
+            engine: exec.engine,
             containerId: identity,
             remoteUser,
             nodePath: server.nodePath,
             relayPath: server.relayPath,
             containerPort: server.port,
-            dialer: k8sDialer(
-              pods.kubectl,
-              target,
-              server.nodePath,
-              server.relayPath,
-            ),
+            dialer: exec.dialer(server.nodePath, server.relayPath),
             onConnectionClosed,
           }),
-        inspect: signal => inspectedPod(pods.kubectl, target, signal),
+        inspect: signal => exec.inspect(signal),
         tunnels: () => Promise.resolve([]),
         target: {
           hostPath: '',
           remoteWorkspaceFolder: '',
           containerId: identity,
-          engine: pods.kubectl,
+          engine: exec.engine,
           configFile: '',
           created: false,
           serviceDockerfile: undefined,
@@ -2973,6 +2999,53 @@ export function containerConnectorOf(
         afterConnect: () => undefined,
       },
       cancellation,
+    );
+  }
+
+  /** Connects a pod's container: the channel is `kubectl exec`. */
+  function connectPod(
+    pods: PodConnectDependencies,
+    payload: string,
+    target: K8sTarget,
+    controller: AbortController,
+  ): Promise<Connected | Failed> {
+    return connectExecTarget(
+      {
+        payload,
+        pickKey: k8sPickKeyOf(target),
+        gate: pods,
+        engine: pods.kubectl,
+        commands: k8sExecCommands(target),
+        described: target.podname,
+        dialer: (nodePath, relayScriptPath) =>
+          k8sDialer(pods.kubectl, target, nodePath, relayScriptPath),
+        inspect: signal => inspectedPod(pods.kubectl, target, signal),
+      },
+      controller,
+    );
+  }
+
+  /** Connects an Apple container: the channel is `container exec --interactive`, as the container's default user. */
+  function connectApple(
+    apple: AppleConnectDependencies,
+    payload: string,
+    target: AppleContainer,
+    controller: AbortController,
+  ): Promise<Connected | Failed> {
+    return connectExecTarget(
+      {
+        payload,
+        pickKey: applePickKeyOf(target),
+        gate: apple,
+        engine: apple.container,
+        commands: appleExecCommands(target),
+        described: target.name,
+        dialer: (nodePath, relayScriptPath) =>
+          appleDialer(apple.container, target, nodePath, relayScriptPath),
+        inspect: signal =>
+          inspectedAppleContainer(apple.container, target, signal),
+      },
+      controller,
     );
   }
 
@@ -3051,6 +3124,23 @@ export function containerConnectorOf(
           }
           if (podTarget.malformed === 'invalid') {
             logger.info(`the pod's ${podTarget.member} is not a valid name`);
+            return malformedAuthority();
+          }
+        }
+        if (dependencies.apple !== undefined) {
+          const appleTarget = appleTargetOf(target.payload);
+          if (!('malformed' in appleTarget)) {
+            return await connectApple(
+              dependencies.apple,
+              target.payload,
+              appleTarget,
+              controller,
+            );
+          }
+          if (appleTarget.malformed === 'invalid') {
+            logger.info(
+              `the Apple container's ${appleTarget.member} is not valid`,
+            );
             return malformedAuthority();
           }
         }

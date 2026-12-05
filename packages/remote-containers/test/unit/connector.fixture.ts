@@ -401,6 +401,7 @@ export function sceneOf(
     volumes?: boolean;
     attached?: boolean;
     pods?: EngineHost;
+    apple?: EngineHost;
     /** The WSL engine hosts, made over the scene's own CLI bridge. */
     wslHosts?: (bridge: CliBridge) => WslConnectDependencies;
     clientPlatform?: string;
@@ -751,6 +752,9 @@ export function sceneOf(
     ...(options.pods === undefined
       ? {}
       : {pods: {...gate, kubectl: options.pods}}),
+    ...(options.apple === undefined
+      ? {}
+      : {apple: {...gate, container: options.apple}}),
     ...(options.volumes === true
       ? {volumes: volumeDependenciesOf(scene, bridge)}
       : {}),
