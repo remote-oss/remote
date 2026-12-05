@@ -7,7 +7,7 @@
   "label": "spec:reviewed",
   "title": "Template catalogue and selection",
   "epic": "E08",
-  "acCount": 37,
+  "acCount": 38,
   "surfaces": {
    "commands": [],
    "settings": [],
@@ -350,7 +350,7 @@
   "label": "spec:reviewed",
   "title": "Feature picker",
   "epic": "E08",
-  "acCount": 29,
+  "acCount": 30,
   "surfaces": {
    "commands": [],
    "settings": [

@@ -550,6 +550,7 @@ const CONFIGURATION_LABELS = [
   'slow',
   'remote-ubuntu',
   'client-unset',
+  'ssh-config',
   'ports-probe',
   'install-probe',
   'platform-probe',
@@ -579,6 +580,7 @@ const LAUNCH_ORDER = [
   'login-shells',
   'login-shells-ubuntu',
   'preconnect',
+  'ssh-config',
   'config-files',
   'secrets',
   'agent-notmp',
@@ -4532,7 +4534,7 @@ describe('acceptance', () => {
         configurations().map(
           configuration => configuration.useInstallation.fromPath,
         ),
-        Array.from({length: 17}, () => EXECUTABLE),
+        Array.from({length: 18}, () => EXECUTABLE),
       );
     });
 
@@ -4543,7 +4545,7 @@ describe('acceptance', () => {
             '--enable-proposed-api=remote-oss.remote-ssh',
           ),
         ),
-        Array.from({length: 17}, () => true),
+        Array.from({length: 18}, () => true),
       );
     });
 
@@ -4568,6 +4570,7 @@ describe('acceptance', () => {
           ['slow', 'dist-slow/**/*.test.cjs'],
           ['remote-ubuntu', 'dist-remote/**/*.test.cjs'],
           ['client-unset', 'dist-client/**/*.test.cjs'],
+          ['ssh-config', 'dist-ssh-config/**/*.test.cjs'],
           ['ports-probe', 'dist-ports/**/*.test.cjs'],
           ['install-probe', 'dist-install/**/*.test.cjs'],
           ['platform-probe', 'dist-platform/**/*.test.cjs'],
@@ -4845,7 +4848,11 @@ describe('acceptance', () => {
     it('#253 Q14: every remote launch uses the workspace-kind runner', () => {
       deepStrictEqual(
         configurations()
-          .slice(1)
+          .filter(
+            configuration =>
+              configuration.label !== 'local' &&
+              configuration.label !== 'ssh-config',
+          )
           .map(
             configuration => [configuration.extensionDevelopmentPath].flat()[0],
           ),
@@ -5869,6 +5876,7 @@ describe('acceptance', () => {
       workspace.write('tests/acceptance/suite-terminal/window.test.ts', '');
       workspace.write('tests/acceptance/suite-socket/window.test.ts', '');
       workspace.write('tests/acceptance/suite-socket-prime/window.test.ts', '');
+      workspace.write('tests/acceptance/suite-ssh-config/window.test.ts', '');
       workspace.write('tests/acceptance/suite-slow/window.test.ts', '');
       workspace.write('tests/acceptance/suite-ports/window.test.ts', '');
       workspace.write('tests/acceptance/suite-platform/window.test.ts', '');

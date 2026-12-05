@@ -11,6 +11,9 @@ import {standDownHost} from 'lib-standdown';
 import {
   createDistroInventory,
   createWslRunner,
+  localFiles,
+  localSession,
+  localSpawner,
   windowsBuildFromRelease,
 } from 'lib-wsl';
 import {activateWsl} from './activation.ts';
@@ -18,11 +21,6 @@ import {RUNTIME_COMMAND_IDS} from './commands/runtime-commands.ts';
 import {pendingHandler, pendingHandlers} from './commands/pending-handlers.ts';
 import {presenceBoundMilliseconds} from './defaults.ts';
 import {commands, contextKeys, standDown} from './identifiers.generated.ts';
-import {
-  localFiles,
-  localSession,
-  localSpawner,
-} from './process/local-process.ts';
 import {STAND_DOWN_BUTTON, STAND_DOWN_WARNING} from './strings.ts';
 
 /** Called by the editor when the extension activates. */

@@ -144,6 +144,7 @@ export function dependencies(
       layers: ['defaultProfileUser'],
       acceptsBaseUrl: false,
       placeholders: BASE_PLACEHOLDERS,
+      refusesEmptyValues: false,
     },
     rejectBindHost: () => undefined,
     parseUri: () => undefined,

@@ -11,7 +11,7 @@ import {
 import {fixtureProfile} from './fixture.ts';
 
 function policyOf(
-  extension: 'remote-ssh' | 'remote-containers',
+  extension: 'remote-ssh' | 'remote-containers' | 'remote-wsl',
 ): OverridePolicy {
   const policy = OVERRIDE_POLICIES[extension];
   if (policy === undefined) {
@@ -22,6 +22,7 @@ function policyOf(
 
 const SSH_POLICY = policyOf('remote-ssh');
 const CONTAINERS_POLICY = policyOf('remote-containers');
+const WSL_POLICY = policyOf('remote-wsl');
 const LINUX_X64 = {operatingSystem: 'linux', architecture: 'x64'};
 
 const GITHUB_RULE = {
@@ -702,6 +703,131 @@ describe('resolveServerArchive', () => {
           ? resolution.settingKey
           : resolution.kind,
         'remote.serverDownloadBaseUrl',
+      );
+    });
+  });
+
+  describe('the remote-wsl policy (F-7902 rules 1 to 3)', () => {
+    it('counts a default-profile override whatever its value, and ignores every other layer', () => {
+      const layers = [
+        'profileUser',
+        'remote',
+        'workspace',
+        'workspaceFolder',
+      ] as const;
+      deepStrictEqual(
+        [
+          resolveServerArchive(
+            fixtureProfile('vscodium-reduced'),
+            LINUX_X64,
+            WSL_POLICY,
+            {
+              value: 'https://archives.example.invalid/x.tar.gz',
+              layer: 'defaultProfileUser',
+            },
+          ),
+          ...layers.map(layer =>
+            resolveServerArchive(
+              fixtureProfile('vscodium-reduced'),
+              LINUX_X64,
+              WSL_POLICY,
+              {value: 'https://archives.example.invalid/x.tar.gz', layer},
+            ),
+          ),
+        ].map(resolution =>
+          resolution.kind === 'resolved'
+            ? [resolution.step, hostOf(resolution)]
+            : resolution.kind,
+        ),
+        [
+          ['override', 'archives.example.invalid'],
+          ['productTemplate', 'github.com'],
+          ['productTemplate', 'github.com'],
+          ['productTemplate', 'github.com'],
+          ['productTemplate', 'github.com'],
+        ],
+      );
+    });
+
+    it('an override with an empty ${quality} is invalidOverride with noValue', () => {
+      deepStrictEqual(
+        resolveServerArchive(
+          fixtureProfile('vscodium-reduced', {quality: ''}),
+          LINUX_X64,
+          WSL_POLICY,
+          {
+            value: 'https://archives.example.invalid/${quality}/x.tar.gz',
+            layer: 'defaultProfileUser',
+          },
+        ),
+        {
+          kind: 'invalidOverride',
+          settingKey: 'remote.WSL.serverDownloadUrlTemplate',
+          problem: {kind: 'noValue', name: 'quality'},
+        },
+      );
+    });
+
+    it('skips a product template with an empty ${quality} and takes the built-in codium entry', () => {
+      const resolution = resolveServerArchive(
+        fixtureProfile('vscodium-reduced', {
+          quality: '',
+          serverDownloadUrlTemplate:
+            'https://mirror.example.invalid/${quality}/server.tar.gz',
+        }),
+        LINUX_X64,
+        WSL_POLICY,
+      );
+      deepStrictEqual(
+        resolution.kind === 'resolved'
+          ? [resolution.step, resolution.skipped, resolution.address]
+          : resolution.kind,
+        [
+          'builtInTable',
+          [
+            {
+              step: 'productTemplate',
+              problem: {kind: 'noValue', name: 'quality'},
+            },
+          ],
+          'https://github.com/VSCodium/vscodium/releases/download/1.135.06055/vscodium-reh-linux-x64-1.135.06055.tar.gz',
+        ],
+      );
+    });
+
+    it('gives code with no template no source, and never its update URL', () => {
+      const resolution = resolveServerArchive(
+        fixtureProfile('vscode-reduced'),
+        LINUX_X64,
+        WSL_POLICY,
+      );
+      deepStrictEqual(
+        [
+          resolution.kind,
+          resolution.kind === 'noSource'
+            ? resolution.settingKey
+            : resolution.kind,
+          JSON.stringify(resolution).includes('update.code.visualstudio.com'),
+        ],
+        ['noSource', 'remote.WSL.serverDownloadUrlTemplate', false],
+      );
+    });
+
+    it('an empty ${quality} is not a problem for the remote-ssh row', () => {
+      const resolution = resolveServerArchive(
+        fixtureProfile('vscodium-reduced', {
+          quality: '',
+          serverDownloadUrlTemplate:
+            'https://mirror.example.invalid/${quality}/server.tar.gz',
+        }),
+        LINUX_X64,
+        SSH_POLICY,
+      );
+      deepStrictEqual(
+        resolution.kind === 'resolved'
+          ? [resolution.step, resolution.address]
+          : resolution.kind,
+        ['productTemplate', 'https://mirror.example.invalid//server.tar.gz'],
       );
     });
   });

@@ -605,6 +605,16 @@ describe('the reading of each library failure (no library text is shown)', () =>
     );
   });
 
+  it('F-7902 rule 3: an empty placeholder gives the unknown-placeholder wording, the same value form', () => {
+    deepStrictEqual(
+      ofPlan({
+        kind: 'invalidOverride',
+        problem: {kind: 'noValue', name: 'quality'},
+      }).reason,
+      {id: 'templateUnknownPlaceholder', values: ['${quality}']},
+    );
+  });
+
   it('#299: a template that is not an http address gives its own reason and keeps the value out of it', () => {
     deepStrictEqual(
       ofPlan({

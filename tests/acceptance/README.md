@@ -109,6 +109,7 @@ own executable, which test-cli starts. test-cli runs once per label, in order:
 
 - `windows`: a launch with no runner (`kind: 'plain'`). The editor is started plainly, as a user starts it, with no test run in it, a user-data folder of its own (`<run>/user-data-<label>`, so nothing an earlier launch stored reaches it) and the run's extensions folder, which holds our VSIX files and the window agent's; a Node mocha run of `windows/*.test.ts` drives and observes it. See "Several windows".
 
+- `ssh-config`: `runner/` in a local window whose `HOME` is the run's own folder `<run>/home`, with the tests of `suite-ssh-config/` bundled into `dist-ssh-config/`: the F-2203 rows that write the account's SSH configuration file, answered by the launch's own script and record (`ownScript`).
 - `config-files`: a plain launch with a `HOME` of its own, `<run>/home` (the test's rows empty it before they run), an empty `SSH_AUTH_SOCK`, and the XDG folders under `<run>/xdg/`, so the editor's own files stay out of the account's folders and the launch's `HOME`; `config-files/*.test.ts` sets `remote.SSH.configFile` through the launch's user settings and reads the back through the host pick, the connects and the log. Its `PATH` starts with `<run>/ssh-bin`, whose `ssh` the run writes before the launch: a pass-through that notes each call's argv in `<run>/ssh-bin/invocations.txt`, one argument per line and a blank line after every call, and then execs the real ssh unchanged, so a row still sees the argv of an ssh that lived only milliseconds; the rows read the notes with `invocationNotesOf` of `tools/acceptance-clients.ts`.
 
 - `secrets`: a plain launch on the Ubuntu 26.04 host (`hostBase`) with a `HOME` of its own, `<run>/home-secrets`, for
@@ -883,3 +884,113 @@ launch gets `SSH_AUTH_SOCK` and `HARNESS_AGENT_SOCKET` naming it. It starts empt
 ## Relaunching the editor
 
 A row of a plain launch can restart the launch's editor with a changed environment: `relaunch(name, {environment})` in `windows/harness.ts`. The row writes a request to `request.json` in the folder `REMOTE_OSS_ACCEPTANCE_RELAUNCH` names (`<run>/<label>/relaunch/`); the harness, which started the editor, stops it (after the grace its group is killed), starts it again with the launch's own arguments and the environment merged with the request's, waits for the launch's own window to activate, and answers in `response.json`. The row then opens window `name` again from that window, on the folder or workspace file it showed, and waits for its agent to activate. A launch of the runner has no such variable, so `relaunch` fails there with `relaunch is for plain launches`. `environmentOf(name, variable)` reads a variable from a window's extension host.
+
+## A remote Windows or macOS target
+
+`node tools/remote-target.ts --target <name> --commit <sha> --launches <entry>[,<entry>...]` runs the VSCodium launches
+at a commit of the public repository on a Windows or macOS machine over SSH, in the desktop session of its account, and
+copies the run's logs back. **These runs are for iterating only: the evidence for a merge stays the hosted Actions runs.**
+
+The targets file is `REMOTE_TARGET_FILE`, else `~/.config/remote-target/targets.json`. It never lives in the
+repository, and nothing in the repository names a target's address or keys:
+
+```json
+{
+  "targets": {
+    "<name>": {
+      "system": "windows",
+      "host": "<address>",
+      "user": "<account>",
+      "hostKey": "ssh-ed25519 <base64>",
+      "identity": "<private key file>",
+      "bundle": "C:\\<folder>",
+      "imageVersionFile": "C:\\<file>",
+      "minutes": 90
+    }
+  }
+}
+```
+
+`system` is `windows` (the default) or `macos`; a macOS target has no `bundle`, and its `imageVersionFile` is an
+absolute path. A macOS target may name `engineImageSums`, the absolute path of its image's `SHA256SUMS` file, whose line
+for colima's cache pins the engine's disk image. The bundle folder is on the Windows target's image: `SHA256SUMS`, `ubuntu-24.04.rootfs.tar.gz`, `debs\` with Docker's engine
+and its dependencies, and `win\` with `docker.exe`, `docker-compose.exe` and the buildx release platform.yml pins.
+
+**Before any SSH,** the command refuses:
+- an environment with `GH_TOKEN`, `GITHUB_TOKEN` or any `*_TOKEN`;
+- a launch with a field a target does not set up yet: `needsDevContainerImage`, `runner-remote`, `wslDistros`,
+  `windowsHost`, `windowsClient`, `sshClient`, `engine` or `registry`;
+- a commit that is neither a tip on the public repository nor an ancestor of its main branch.
+
+**SSH** runs with a config file of the run's own: the target's pinned host key alone, batch mode, its key only, no agent,
+no forwarding and no environment sent. A changed host key is refused, and so is an account with no desktop: on Windows
+one with no Active console session (`query user`), on macOS one that does not own the console (`/dev/console` is
+root's at the login window).
+
+**On a Windows target** (`tools/remote-target/windows.ps1`):
+- **One run at a time:** `%USERPROFILE%\remote-target\run.lock` names the holding run's commit and start. A run whose
+  holder is gone is a crashed one, and the next run ends its process tree, scheduled task and distro first. A run also
+  removes every other run's leftover task, distro and copy of the script before it starts.
+- **The bundle's files** are checked against `SHA256SUMS`, and buildx against platform.yml's pin.
+- **The commit** is fetched into the account's clone with no credentials, and checked out detached. A file whose
+  working copy has CRLF where the repository has LF is checked out again, since a CRLF entrypoint ends the host
+  container at once; the run is refused if one remains.
+- **The launches run in the account's desktop session:**
+  - They run in a scheduled task of the run's own, made from an XML and read back: the account's interactive token with
+    no stored password, no power condition, the run's minutes as its limit, and one instance.
+  - The task imports a fresh WSL distro from the bundle, and installs its packages from the bundle's files with no apt
+    source.
+  - It starts the distro's engine on its private address (NAT mode only), and puts `tools/engine-stand-in.ts` in front
+    of it, as platform.yml does.
+  - It installs the repository's pnpm into the run's folder, prints the fidelity block, and runs
+    `pnpm test:acceptance:vscodium`.
+  - It keeps the logs of each container the run starts: a reader follows them from the engine's start event, since the
+    harness removes its containers with their logs, and the die event records the container's exit code.
+- **The run's end:** the task writes its exit code to a file, the run's SSH session streams its console until that file
+  appears, and the task and the distro are removed when the run ends, cancelled or not. Cancel and timeout end the
+  task's whole process tree, from the pid it writes. A cancel first ends the run's own phase on the target, from the pid
+  and start time in `run.lock`, so that a cancel during the fetch or the bundle check leaves no task behind.
+
+**On a macOS target** (`tools/remote-target/macos.sh`, for the system's own bash 3.2):
+- **One run at a time,** with `~/remote-target/run.lock` as on Windows. A crashed run's job, LaunchAgent and engine are
+  ended before the next run starts, and so is every other run's leftover LaunchAgent and copy of the script.
+- **The commit** is fetched into `~/remote-target/remote` with no credentials, checked out detached and cleaned.
+- **The launches run in the account's desktop session:**
+  - They run in a LaunchAgent of the run's own, written into the run's folder (never `~/Library/LaunchAgents`, which
+    loads again at login), bootstrapped into the account's `gui/<uid>` domain and read back: the Aqua session, started
+    at load and never again, no stored credential.
+  - With `engineImageSums`, the engine's disk image is checked against its pin twice, by the command before it copies
+    anything and by the job before colima starts, and the run is refused on a mismatch. After the start, the run is
+    refused if colima took any other disk image.
+  - The job starts colima's default engine afresh with the hosted macOS job's mounts (the home folder and `/tmp/colima`,
+    writable), and refuses the run when the engine does not see a file written under `/tmp/colima`, the harness's run
+    base.
+  - It installs the repository's pnpm into the run's folder, prints the fidelity block (with the engine's disk image's
+    digest, and its pin or `unpinned (downloaded)`), and runs `pnpm test:acceptance:vscodium` with
+    `HARNESS_RUN_BASE=/tmp/colima`.
+  - It keeps the logs of each container the run starts, as on Windows.
+- **The run's end:** the job writes its exit code to a file, the run's SSH session streams its console until that file
+  appears, and the LaunchAgent and the engine are removed when the run ends, cancelled or not. So is any job the editor
+  submitted to launchd from the clone, such as its updater's ShipIt, which launchd would start again after a kill, with
+  the update it would install. Cancel and timeout end the job's process tree from the pid and start time it writes, then
+  the editor, node, docker and git processes of the account that started after the run did and that launchd adopted;
+  the login session's own processes are older. A cancel first ends the run's own phase, as on Windows.
+
+**The logs** come back into `<runs>/<target>/<sha8>-<UTC time>/` (`REMOTE_TARGET_RUNS`, else `~/remote-target/runs`):
+`remote-target.log`, and `target/` with the run's `console.log`, `engine.log`, `engine-stand-in.log` and `task.xml`
+on Windows or `job.plist` on macOS, and `containers/` with each container's output and error logs (`died.txt` names each container that ended, with its exit
+code, and `watch.log` each one started).
+
+**Exit codes:** 0 when the launches passed, else one of these. The target never passes on the launches' own code, a
+count of failures, since it could read as one of the others.
+
+| Code | When |
+| --- | --- |
+| 1 | the launches failed, or the target's task or job failed before they ended |
+| 2 | refused before SSH, or for the host key or the session |
+| 65 | the target refused: its environment, its bundle, its clone, its task or job, its engine's disk image or its mounts |
+| 75 | another run holds `run.lock` |
+| 124 | the run passed its minutes |
+| 125 | the SSH session was lost |
+| 126 | the task or the job ended with no exit file |
+| 130 | cancelled here |

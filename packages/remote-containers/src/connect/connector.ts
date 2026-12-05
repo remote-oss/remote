@@ -66,19 +66,21 @@ import {
   withoutControlSequences,
 } from '../cli/cli-lines.ts';
 import {featureFailureOf, requestedFeaturesOf} from '../cli/failing-feature.ts';
-import type {WslRunner} from 'lib-wsl';
+import type {PathMapper, WslRunner} from 'lib-wsl';
 import type {EngineHost} from '../engine/engine-host.ts';
 import {
-  type EngineWindow,
   type EngineWslSettings,
   engineHostOf,
+  originWindowOf,
 } from '../engine/engine-host-of.ts';
 import type {RegisteredDistro} from '../engine/wsl-distro-check.ts';
+import {type DistroPaths, distroPathsOf} from '../engine/distro-paths.ts';
 import {
   type ResolvedEngineHost,
   resolvedHostOf,
 } from '../engine/wsl-host-resolve.ts';
 import {
+  type EngineEnvironment,
   environmentOfPinned,
   engineLabelOf,
   type PinnedEngine,
@@ -391,10 +393,15 @@ interface PodConnectDependencies extends PickGate {
 /** What a command needs to run its engine and CLI in a WSL distro. */
 export interface WslConnectDependencies {
   runner: WslRunner;
-  /** The window's remote and the distro a `wsl` window names. */
-  window(): EngineWindow;
   /** `executeInWSL` and `executeInWSLDistro`, each read through its legacy twin. */
   settings(): EngineWslSettings;
+  /**
+   * The engine variables the user's settings set, without the editor's environment: in a distro the engine is the
+   * distro's environment plus these, never the Windows environment a payload pinned.
+   */
+  engineSettings(): EngineEnvironment;
+  /** Gives a Windows path as a path in a distro. */
+  mapper: PathMapper;
   /** The CLI bridge in `distro`, for the environment its processes get. */
   cliFor(
     distro: RegisteredDistro,
@@ -571,6 +578,8 @@ interface Tools {
   configFile: string;
   engine: EngineHost;
   bridge: CliBridge;
+  /** The paths the CLI is given in a distro, and the folder its label names; none on the local host. */
+  distroPaths?: DistroPaths | undefined;
 }
 
 /** The host a command's engine and CLI run on: the local one, or a registered distro's. */
@@ -582,6 +591,9 @@ type ChosenHost =
       cliFor(
         environment: Readonly<Record<string, string | undefined>>,
       ): CliBridge;
+      paths: DistroPaths;
+      /** The engine variables that cross into the distro. */
+      environment: EngineEnvironment;
     };
 
 /** Why a command got no tools: its distro was refused before anything ran, or the command was cancelled meanwhile. */
@@ -590,7 +602,9 @@ type ToolsWithheld =
       withheld: 'refused';
       refusal: Extract<ResolvedEngineHost, {kind: 'refused'}>;
     }
-  | {withheld: 'cancelled'};
+  | {withheld: 'cancelled'}
+  /** A path of the command could not be given as a path in its distro. */
+  | {withheld: 'unmapped'; detail: string};
 
 /** What the last part of a connect needs once there is a channel into the target, whatever kind of target it is. */
 interface ChannelTarget {
@@ -1024,16 +1038,41 @@ export function containerConnectorOf(
     );
   }
 
+  /**
+   * The folder and configuration file a connect prepares the container of: in a distro, the pair the container's labels
+   * name, and the folder as the CLI there reads it.
+   */
+  function preparedPathsOf(
+    folder: DevContainerFolder,
+    tools: Pick<Tools, 'configFile' | 'distroPaths'>,
+  ): Pick<ContainerRequest, 'folder' | 'configFile' | 'distroFolder'> {
+    const {distroPaths} = tools;
+    return distroPaths === undefined
+      ? {folder: folder.hostPath, configFile: tools.configFile}
+      : {
+          folder: distroPaths.labelFolder,
+          configFile: distroPaths.configFile,
+          distroFolder: distroPaths.workspaceFolder,
+        };
+  }
+
   /** What the CLI is told to read the configuration of the container's folder. */
   function cliTargetOf(
     folder: DevContainerFolder,
-    tools: Pick<Tools, 'configFile' | 'dockerPath' | 'settings'>,
+    tools: Pick<
+      Tools,
+      'configFile' | 'dockerPath' | 'settings' | 'distroPaths'
+    >,
   ): CliTarget {
+    const {distroPaths} = tools;
     return {
-      workspaceFolder: folder.hostPath,
-      configFile: tools.configFile,
+      workspaceFolder: distroPaths?.workspaceFolder ?? folder.hostPath,
+      configFile: distroPaths?.configFile ?? tools.configFile,
       dockerPath: tools.dockerPath,
-      idLabels: idLabels(folder.hostPath, tools.configFile),
+      idLabels:
+        distroPaths === undefined
+          ? idLabels(folder.hostPath, tools.configFile)
+          : idLabels(distroPaths.labelFolder, distroPaths.configFile),
       mountWorkspaceGitRoot: true,
       mountGitWorktreeCommonDir: mountGitWorktreeCommonDirOf(
         tools.settings.mountGitWorktreeCommonDir,
@@ -1341,7 +1380,7 @@ export function containerConnectorOf(
     }
     const resolved = await resolvedHostOf(
       engineHostOf(
-        wslHosts.window(),
+        originWindowOf(folder.configFile),
         folder.hostPath,
         wslHosts.settings(),
         dependencies.clientPlatform,
@@ -1355,13 +1394,26 @@ export function containerConnectorOf(
     if (resolved.kind === 'refused') {
       return {withheld: 'refused', refusal: resolved};
     }
-    return resolved.kind === 'local'
-      ? {kind: 'local'}
-      : {
-          kind: 'distro',
-          engine: resolved.engine,
-          cliFor: environment => wslHosts.cliFor(resolved.distro, environment),
-        };
+    if (resolved.kind === 'local') {
+      return {kind: 'local'};
+    }
+    const paths = await distroPathsOf(
+      folder,
+      resolved.choice,
+      resolved.distro,
+      wslHosts.mapper,
+      cancellation,
+    );
+    if ('detail' in paths) {
+      return {withheld: 'unmapped', detail: paths.detail};
+    }
+    return {
+      kind: 'distro',
+      engine: resolved.engine,
+      cliFor: environment => wslHosts.cliFor(resolved.distro, environment),
+      paths,
+      environment: wslHosts.engineSettings(),
+    };
   }
 
   /**
@@ -1381,21 +1433,29 @@ export function containerConnectorOf(
       ...dependencies.editorEnvironment,
       ...environmentOfPinned(folder),
     };
-    return {
-      settings,
-      dockerPath,
-      configFile,
-      engine: withEnvironment(
-        host.kind === 'local'
-          ? dependencies.engineFor(dockerPath)
-          : host.engine,
-        () => environmentOfPinned(folder),
-      ),
-      bridge:
-        host.kind === 'local'
-          ? dependencies.cliFor(environment)
-          : host.cliFor(environment),
-    };
+    const engine =
+      host.kind === 'local'
+        ? withEnvironment(dependencies.engineFor(dockerPath), () =>
+            environmentOfPinned(folder),
+          )
+        : withEnvironment(host.engine, () => host.environment);
+    // In a distro only the settings' engine variables cross; the rest of the CLI's environment is the distro's own.
+    return host.kind === 'local'
+      ? {
+          settings,
+          dockerPath,
+          configFile,
+          engine,
+          bridge: dependencies.cliFor(environment),
+        }
+      : {
+          settings,
+          dockerPath,
+          configFile,
+          engine,
+          bridge: host.cliFor(host.environment),
+          distroPaths: host.paths,
+        };
   }
 
   /** The log line for a command whose tools were withheld. */
@@ -1403,6 +1463,12 @@ export function containerConnectorOf(
     folder: DevContainerFolder,
     withheld: ToolsWithheld,
   ): void {
+    if (withheld.withheld === 'unmapped') {
+      logger.error(
+        `the folder ${folder.hostPath} has no path in its WSL distro: ${withheld.detail}`,
+      );
+      return;
+    }
     if (withheld.withheld === 'cancelled') {
       logger.info(
         `the command for ${folder.hostPath} was cancelled while its distro was looked up`,
@@ -1426,7 +1492,8 @@ export function containerConnectorOf(
    * relative value of `dev.containers.dockerPath` is a file of the folder, which does not run before the window is
    * trusted: until then the read is given a program that does not exist and the CLI's preload answers its spawns with
    * nothing, so that the read consults no engine. Without a container id the CLI asks the engine only for the
-   * container of the folder, so it reads the configuration as for a folder that has none.
+   * container of the folder, so it reads the configuration as for a folder that has none. That read runs on this
+   * machine, with its own paths, whichever host the command's engine is on.
    */
   function readToolsOf(tools: Tools, folder: DevContainerFolder): Tools {
     const relative =
@@ -1447,6 +1514,7 @@ export function containerConnectorOf(
       ? {
           ...tools,
           dockerPath: dependencies.noEngineProgram,
+          distroPaths: undefined,
           bridge: dependencies.cliFor({
             ...dependencies.editorEnvironment,
             ...environmentOfPinned(folder),
@@ -1713,8 +1781,7 @@ export function containerConnectorOf(
     );
     const prepared = await lifecycle.prepare(
       {
-        folder: folder.hostPath,
-        configFile,
+        ...preparedPathsOf(folder, tools),
         dockerPath,
         logLevel: 'info',
         cacheVolume: settings.cacheVolume(),
