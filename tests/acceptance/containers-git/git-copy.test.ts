@@ -6,7 +6,13 @@
 
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
-import {chmodSync, mkdirSync, rmSync, writeFileSync} from 'node:fs';
+import {
+  chmodSync,
+  mkdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {folderOf, portsWindows} from '../containers-ports/ports-support.ts';
@@ -82,6 +88,24 @@ async function fileIn(
   );
 }
 
+/** The mode, the owner and the kind of `file` in the container, `undefined` when it is not there. */
+async function statIn(
+  containerId: string,
+  file: string,
+): Promise<string | undefined> {
+  return execFileAsync('docker', [
+    'exec',
+    containerId,
+    'stat',
+    '-c',
+    '%a %U %F',
+    file,
+  ]).then(
+    ({stdout}) => stdout.trim(),
+    () => undefined,
+  );
+}
+
 /**
  * Whether the Dev Containers log, after its first `mark` lines, holds an error entry that names `file`, once it does.
  * The log redacts a run of 32 or more name characters, which the run's folder can be, so `file` is the path below it.
@@ -101,6 +125,9 @@ async function errorNaming(mark: number, file: string): Promise<boolean> {
     () => false,
   );
 }
+
+/** A copy that holds the extension's helper and nothing else: one `[credential]` section with one `helper` line. */
+const HELPER_ONLY = '[credential]\n\thelper = <helper>\n';
 
 /** The container of `name`. */
 async function containerOf(name: string): Promise<string> {
@@ -153,7 +180,7 @@ const RICH_COPY = RICH_HOST.replace('\teditor = vim\n', '').replace(
 
 describe('the copy of the host’s Git configuration into the container (card containers-181, F-1001)', function () {
   this.timeout(900_000);
-  const {connectedWith} = portsWindows();
+  const {connectedWith, closeNow} = portsWindows();
   let image = '';
 
   before(async () => {
@@ -169,10 +196,14 @@ describe('the copy of the host’s Git configuration into the container (card co
       }
       rmSync(file, {force: true});
     }
-    await setUserSetting(
+    rmSync(path.join(hostHome(), 'real-gitconfig'), {force: true});
+    for (const setting of [
       'dev.containers.gitCredentialHelperConfigLocation',
-      undefined,
-    );
+      'dev.containers.copyGitConfig',
+      'remote.containers.copyGitConfig',
+    ]) {
+      await setUserSetting(setting, undefined);
+    }
   });
 
   it('F-1001 AC-44 (c181-core-comments): a [core] section that keeps a comment keeps its header, its comments in their order and indentation, and the other key, and only the editor line is gone', async () => {
@@ -313,6 +344,194 @@ describe('the copy of the host’s Git configuration into the container (card co
         await fileIn(containerId, '/root/.config/git/config'),
       ],
       [undefined, undefined],
+    );
+  });
+
+  it('F-1001 AC-5 (c181-copy-off): copyGitConfig false in the user settings copies nothing and gives the helper-only file, with no XDG file made even when the host has one', async () => {
+    writeHostConfig(RICH_HOST);
+    writeHostXdg('[custom]\n\tmarker = xdg\n');
+    await setUserSetting('dev.containers.copyGitConfig', false);
+    await connectedWith('c181-copy-off', {image, remoteUser: 'root'});
+    const containerId = await containerOf('c181-copy-off');
+    const copy = await copiedTo('c181-copy-off');
+    deepStrictEqual(
+      [
+        withHelperNamed(copy),
+        await statIn(containerId, '/root/.gitconfig'),
+        await fileIn(containerId, '/root/.config/git/config'),
+      ],
+      [HELPER_ONLY, '644 root regular file', undefined],
+    );
+  });
+
+  it('F-1001 AC-6 (c181-copy-off-deprecated): only the deprecated remote.containers.copyGitConfig false gives the same helper-only file', async () => {
+    writeHostConfig(RICH_HOST);
+    await setUserSetting('remote.containers.copyGitConfig', false);
+    await connectedWith('c181-copy-off-old', {image, remoteUser: 'root'});
+    deepStrictEqual(
+      withHelperNamed(await copiedTo('c181-copy-off-old')),
+      HELPER_ONLY,
+    );
+  });
+
+  it('F-1001 AC-9 (c181-no-host-file): a host with no ~/.gitconfig at all gives the helper-only file', async () => {
+    await connectedWith('c181-no-host-file', {image, remoteUser: 'root'});
+    deepStrictEqual(
+      withHelperNamed(await copiedTo('c181-no-host-file')),
+      HELPER_ONLY,
+    );
+  });
+
+  it('F-1001 AC-28 (c181-helper-none): with the helper location none, the copy is the host file with only core.editor removed, the host’s own helper kept, and no system file', async () => {
+    writeHostConfig(RICH_HOST);
+    await setUserSetting(
+      'dev.containers.gitCredentialHelperConfigLocation',
+      'none',
+    );
+    await connectedWith('c181-helper-none', {image, remoteUser: 'root'});
+    const copy = await copiedTo('c181-helper-none');
+    deepStrictEqual(
+      [
+        copy,
+        await fileIn(await containerOf('c181-helper-none'), '/etc/gitconfig'),
+      ],
+      [RICH_HOST.replace('\teditor = vim\n', ''), undefined],
+    );
+  });
+
+  it('F-1001 AC-29 (c181-helper-system): with the helper location system, the copy keeps the host’s own helper and the extension’s helper is in the root-owned /etc/gitconfig', async () => {
+    writeHostConfig(RICH_HOST);
+    await setUserSetting(
+      'dev.containers.gitCredentialHelperConfigLocation',
+      'system',
+    );
+    await connectedWith('c181-helper-system', {image, remoteUser: 'root'});
+    const copy = await copiedTo('c181-helper-system');
+    const containerId = await containerOf('c181-helper-system');
+    deepStrictEqual(
+      [
+        copy,
+        withHelperNamed((await fileIn(containerId, '/etc/gitconfig')) ?? ''),
+        (await statIn(containerId, '/etc/gitconfig'))?.split(' ')[1],
+      ],
+      [RICH_HOST.replace('\teditor = vim\n', ''), HELPER_ONLY, 'root'],
+    );
+  });
+
+  it('F-1001 AC-30 (c181-copy-off-location): with copyGitConfig false and the location system no .gitconfig is made but /etc/gitconfig is; with none neither is', async () => {
+    writeHostConfig(RICH_HOST);
+    await setUserSetting('dev.containers.copyGitConfig', false);
+    const seen: unknown[] = [];
+    for (const location of ['system', 'none']) {
+      await setUserSetting(
+        'dev.containers.gitCredentialHelperConfigLocation',
+        location,
+      );
+      const name = `c181-off-${location}`;
+      const window = await connectedWith(name, {image, remoteUser: 'root'});
+      const containerId = await containerOf(name);
+      await waitFor(
+        'the connection to settle',
+        async () => (await fileIn(containerId, '/etc/hostname')) !== undefined,
+        60_000,
+      );
+      if (location === 'system') {
+        await waitFor(
+          'the system file',
+          async () =>
+            (await fileIn(containerId, '/etc/gitconfig')) !== undefined,
+          60_000,
+        );
+      }
+      seen.push([
+        await fileIn(containerId, '/root/.gitconfig'),
+        await fileIn(containerId, '/root/.config/git/config'),
+        (await fileIn(containerId, '/etc/gitconfig')) !== undefined,
+      ]);
+      // The next setting is read by every open window: this one is closed first.
+      await closeNow(window);
+    }
+    deepStrictEqual(seen, [
+      [undefined, undefined, true],
+      [undefined, undefined, false],
+    ]);
+  });
+
+  it('F-1001 AC-31 (c181-core-only-editor): a [core] section that held only editor is dropped with its header; the path-shaped keys of a second file stay verbatim; a mode 600 host file gives a mode 644 file of the remote user', async () => {
+    await setUserSetting(
+      'dev.containers.gitCredentialHelperConfigLocation',
+      'none',
+    );
+    const second = [
+      '[core]\n\teditor = vim\n\tpager = less\n\texcludesFile = ~/.ignore\n\thooksPath = /hooks\n',
+      '[sequence]\n\teditor = vim\n',
+      '[gpg]\n\tprogram = /usr/bin/gpg\n',
+      '[commit]\n\ttemplate = ~/message\n',
+      '[safe]\n\tdirectory = /work\n',
+      '[http]\n\tsslCAInfo = /ca.pem\n',
+    ].join('');
+    const seen: unknown[] = [];
+    for (const [name, host] of [
+      [
+        'c181-only-editor',
+        '[user]\n\tname = Host User\n[core]\n\teditor = vim\n',
+      ],
+      ['c181-path-keys', second],
+    ] as const) {
+      writeHostConfig(host);
+      chmodSync(hostMain(), 0o600);
+      await connectedWith(name, {image, remoteUser: 'root'});
+      const copy = await copiedTo(name);
+      seen.push([
+        copy,
+        await statIn(await containerOf(name), '/root/.gitconfig'),
+      ]);
+    }
+    deepStrictEqual(seen, [
+      ['[user]\n\tname = Host User\n', '644 root regular file'],
+      [
+        second.replace('\teditor = vim\n\tpager', '\tpager'),
+        '644 root regular file',
+      ],
+    ]);
+  });
+
+  it('F-1001 AC-37 (c181-host-link): a host ~/.gitconfig that is a link is followed: a readable target is copied as a regular file, a dangling link is no host file, and an unreadable target is read as an unreadable file', async () => {
+    const target = path.join(hostHome(), 'real-gitconfig');
+    mkdirSync(hostHome(), {recursive: true});
+    symlinkSync('real-gitconfig', hostMain());
+    writeFileSync(target, RICH_HOST, {mode: 0o600});
+    await connectedWith('c181-link-read', {image, remoteUser: 'root'});
+    const read = [
+      withHelperNamed(await copiedTo('c181-link-read')),
+      await statIn(await containerOf('c181-link-read'), '/root/.gitconfig'),
+    ];
+    rmSync(target);
+    const mark = containersLogStampedSince(0).length;
+    await connectedWith('c181-link-dangling', {image, remoteUser: 'root'});
+    const dangling = withHelperNamed(await copiedTo('c181-link-dangling'));
+    const quiet = !containersLogStampedSince(mark).some(
+      line => line.includes('[error]') && line.includes('/git-home/.gitconfig'),
+    );
+    writeFileSync(target, RICH_HOST, {mode: 0o000});
+    const second = containersLogStampedSince(0).length;
+    await connectedWith('c181-link-unreadable', {image, remoteUser: 'root'});
+    const containerId = await containerOf('c181-link-unreadable');
+    deepStrictEqual(
+      [
+        read,
+        dangling,
+        quiet,
+        await fileIn(containerId, '/root/.gitconfig'),
+        await errorNaming(second, '/git-home/.gitconfig'),
+      ],
+      [
+        [RICH_COPY, '644 root regular file'],
+        HELPER_ONLY,
+        true,
+        undefined,
+        true,
+      ],
     );
   });
 });
