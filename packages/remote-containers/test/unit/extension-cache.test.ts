@@ -313,6 +313,7 @@ describe('the extensions cache', () => {
           queryGallery: () =>
             Promise.resolve(answerOf(versionEntry('1.2.0', 'universal'))),
           download: {
+            relay: () => Promise.reject(new Error('not relayed')),
             download: (request: DownloadRequest) => {
               downloads.push(request.address);
               request.onPercent(100);
@@ -921,6 +922,7 @@ describe('the extensions cache', () => {
         {
           ...ports,
           download: {
+            relay: () => Promise.reject(new Error('not relayed')),
             download: download =>
               new Promise(resolve => {
                 download.cancellation.addEventListener('abort', () => {
