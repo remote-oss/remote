@@ -239,10 +239,10 @@ describe("the connect's CLI path: the window resolves", () => {
     deepStrictEqual(connection.connected.trusted, false);
   });
 
-  it('F-2408 BR-6, BR-9 (card #2844): a connect over the CLI holds the client lock until its first serve has installed the server', async () => {
+  it('F-2408 BR-6, BR-9 (card #2844, #4031): a connect over the CLI holds the client lock from after the connection opens until its first serve has installed the server', async () => {
     const {recording} = await connectOverCli();
     deepStrictEqual(recording.clientLock, [
-      'held after locateClient',
+      'held after openConnection',
       'released after firstServe',
     ]);
   });
@@ -954,8 +954,9 @@ async function joining(
   changes: Changes = () => ({}),
 ) {
   return connectOverCli(script, recording => ({
-    openConnection: () =>
-      Promise.resolve({
+    openConnection: () => {
+      recording.calls.push('openConnection');
+      return Promise.resolve({
         kind: 'done',
         value: {
           ...leaseOf(recording),
@@ -968,7 +969,8 @@ async function joining(
             sharedCli: shared,
           },
         },
-      }),
+      });
+    },
     ...changes(recording),
   }));
 }
@@ -989,6 +991,22 @@ describe("the connect's CLI path: a later window takes up the connection's progr
         bridged.serveParams?.connectionToken,
       ],
       ['connected', false, [], 'shared-server-token'],
+    );
+  });
+
+  it('ruling-3305-shared-cli-cas (#4031): a window takes up the connection’s program inside the client lock: the lock is held after the connection opens, before the take-up reaches the program, and given back after its first serve', async () => {
+    const {recording} = await joining(SHARED_CLI);
+    /** Where `call` first comes among the connect's calls. */
+    function position(call: string): number {
+      return recording.calls.indexOf(call);
+    }
+    deepStrictEqual(
+      [
+        recording.clientLock,
+        position('openConnection') < position('connectControl') &&
+          position('connectControl') < position('firstServe'),
+      ],
+      [['held after openConnection', 'released after firstServe'], true],
     );
   });
 
