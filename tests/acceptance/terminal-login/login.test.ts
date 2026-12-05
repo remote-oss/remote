@@ -1012,27 +1012,48 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
     );
     const opened = Date.now();
     const dialog = await waitForDialog(name, 30_000);
-    const seconds = (Date.now() - opened) / 1000;
+    const seen = Date.now();
     await closeWindow(name);
     await setUserSetting(LOCAL_SERVER, false);
     return {
       shown: {details: dialog.details, buttons: [...dialog.buttons].sort()},
-      seconds,
+      seconds: (seen - opened) / 1000,
+      opened,
+      seen,
     };
   }
 
-  /** The AC-14 row's assertion for the setting `shown`. */
+  /**
+   * The AC-14 row's assertion for the setting `shown`. A late dialog fails with every line the connection log holds since
+   * the row began, with the log's own times, and the times the row took the window's state and the dialog at.
+   */
   async function proxyAskAsserted(shown: boolean, label: string) {
-    const {shown: dialog, seconds} = await proxyAskFails(shown, label);
-    deepStrictEqual(
-      {...dialog, withinTwoSeconds: seconds <= 2, seconds},
-      {
-        details: 'Could not establish connection to "proxy-ask".',
-        buttons: ['Close Remote', 'More Actions...', 'Retry'],
-        withinTwoSeconds: true,
+    const mark = connectionLog({withTimes: true}).length;
+    const times = {opened: 0, seen: 0};
+    try {
+      const {
+        shown: dialog,
         seconds,
-      },
-    );
+        opened,
+        seen,
+      } = await proxyAskFails(shown, label);
+      times.opened = opened;
+      times.seen = seen;
+      deepStrictEqual(
+        {...dialog, withinTwoSeconds: seconds <= 2, seconds},
+        {
+          details: 'Could not establish connection to "proxy-ask".',
+          buttons: ['Close Remote', 'More Actions...', 'Retry'],
+          withinTwoSeconds: true,
+          seconds,
+        },
+      );
+    } catch (caught) {
+      throw new Error(
+        `${String(caught)}\nthe row took the window's state at ${new Date(times.opened).toISOString()} and the dialog at ${new Date(times.seen).toISOString()}; the connection log since the row began, with its times:\n${connectionLog({withTimes: true}).slice(mark).join('\n')}`,
+        {cause: caught},
+      );
+    }
   }
 
   it('F-2308 AC-14 (c82-proxy-true): in the local server mode a ProxyCommand that asks on the terminal fails the connect at once with the dialog, with the setting true', function () {

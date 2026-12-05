@@ -7,7 +7,7 @@
   "label": "spec:draft",
   "title": "Connect to Host... (new window): the host picker and user@host input",
   "epic": "E23",
-  "acCount": 34,
+  "acCount": 35,
   "surfaces": {
    "commands": [
     "opensshremotes.openEmptyWindow"
@@ -153,7 +153,7 @@
   "label": "spec:draft",
   "title": "New Window on Active Host",
   "epic": "E23",
-  "acCount": 26,
+  "acCount": 27,
   "surfaces": {
    "commands": [
     "opensshremotes.openEmptyWindowOnCurrentHost"
@@ -229,7 +229,11 @@
   "label": "spec:draft",
   "title": "Connection progress, phases and cancel",
   "epic": "E23",
-  "acCount": 33,
+  "acCount": 32,
+  "referenceOnly": [
+   "F-2304.AC-24",
+   "F-2304.AC-35"
+  ],
   "surfaces": {
    "commands": [
     "opensshremotes.showDetails (runtime only, not contributed)"
@@ -502,7 +506,7 @@
   "label": "spec:draft",
   "title": "Keys, passphrases, certificates and the local SSH agent",
   "epic": "E23",
-  "acCount": 32,
+  "acCount": 33,
   "surfaces": {
    "commands": [],
    "settings": [

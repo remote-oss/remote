@@ -34,6 +34,7 @@ import {
   servedTemplatesFolder,
 } from './acceptance-templates.ts';
 import {
+  FIXTURE_LICENCE_LINES,
   STAND_IN_CLI_NAME,
   STAND_IN_CLI_SCRIPT,
 } from './acceptance-cli-editor.ts';
@@ -41,7 +42,7 @@ import {type CommandRunner, checked} from './command-runner.ts';
 
 /**
  * The VSCodium servers the download host serves: the release the client is pinned to, by platform, `alpine-<arch>`
- * (musl) or `linux-<arch>` (glibc).
+ * (musl), `linux-<arch>` (glibc) or `darwin-<arch>`, which only a run with a macOS SSH host fetches.
  */
 export const SERVER_ARCHIVE = {
   tagName: '1.140.06829-insider',
@@ -56,6 +57,10 @@ export const SERVER_ARCHIVE = {
       '397a7c3bd38a5ea7f004253b2b5c08b7bdaa79d1f93a0f7f64d04c826a21481f',
     'linux-x64':
       'bbc2ced95874d47e61958909ac7267205ba85469c2835666fb5b74746569b7cd',
+    'darwin-arm64':
+      'c627421a7ebf0d71299e30b190cd3c215bdc4a65046cbba63ba4a49b6926aceb',
+    'darwin-x64':
+      '71aa90cf452ce9b0865035ed7338764a8d48c7f7077873a91bf55637252818e3',
   },
 } as const;
 
@@ -166,6 +171,26 @@ const SLOW_TICK_MILLISECONDS = 100;
 /** The path that closes every connection `hang` holds. */
 export const DROP_HUNG_PATH = '/control/drop-hung';
 
+/**
+ * What `/cli/` answers: the run's archive (`run`), an empty 404 as a platform with no CLI build gets (`missing`), or an
+ * archive whose executable is no program (`broken`). A request to `/control/cli/<mode>` sets it for the requests after it,
+ * from a host-case launch's setup; `run` is the mode of a host that starts, and a case that sets another puts `run` back.
+ */
+type CliMode = 'run' | 'missing' | 'broken';
+
+/** The prefix of the control path that sets the `/cli/` mode. */
+export const CLI_MODE_PATH = '/control/cli/';
+
+/** The mode a request to `path` sets, or none for any other path. */
+function cliModeOf(path: string): CliMode | undefined {
+  const mode = path.startsWith(CLI_MODE_PATH)
+    ? path.slice(CLI_MODE_PATH.length)
+    : undefined;
+  return mode === 'run' || mode === 'missing' || mode === 'broken'
+    ? mode
+    : undefined;
+}
+
 /** The file name of the server archive for a platform (`alpine-x64`, `linux-x64`, …). */
 export function serverArchiveName(
   platform: string,
@@ -177,6 +202,11 @@ export function serverArchiveName(
 /** The platforms a run serves for an architecture: the Alpine server, which a request naming none gets, then glibc's. */
 export function servedPlatforms(architecture: string): [string, string] {
   return [`alpine-${architecture}`, `linux-${architecture}`];
+}
+
+/** The platform a run with a macOS SSH host serves besides `servedPlatforms`: the macOS server for an architecture. */
+function macHostPlatform(architecture: string): string {
+  return `darwin-${architecture}`;
 }
 
 /** A platform key: the operating system (`alpine` for musl) and the architecture. */
@@ -579,6 +609,8 @@ export interface DownloadHostOptions {
   earlierArchiveFiles?: Readonly<Record<string, string>>;
   /** The editor CLI's archives by platform, served under `/cli/<platform>/`; none when no launch asks or none is pinned. */
   cliArchiveFiles?: Readonly<Record<string, string>>;
+  /** The archive `/cli/` serves while its mode is `broken`: one executable that is no program; none when no launch asks for it. */
+  brokenCliArchiveFile?: string;
   defaultPlatform: string;
   certificateFile: string;
   keyFile: string;
@@ -823,12 +855,14 @@ function answer(
     | 'archiveFiles'
     | 'earlierArchiveFiles'
     | 'cliArchiveFiles'
+    | 'brokenCliArchiveFile'
     | 'defaultPlatform'
     | 'templatesFolder'
     | 'controlFolder'
     | 'featuresFolder'
   >,
   held: Set<Socket>,
+  cliMode: CliMode,
 ): void {
   switch (String(request.url).split('/')[1]) {
     case 'templates':
@@ -872,7 +906,11 @@ function answer(
       answerArchive(
         request,
         response,
-        namedArchiveOf(String(request.url), options.cliArchiveFiles),
+        cliMode === 'broken'
+          ? options.brokenCliArchiveFile
+          : cliMode === 'missing'
+            ? undefined
+            : namedArchiveOf(String(request.url), options.cliArchiveFiles),
         held,
       );
       return;
@@ -884,6 +922,15 @@ function answer(
         held,
       );
       return;
+    case 'licence': {
+      const terms = `${FIXTURE_LICENCE_LINES.join('\n')}\n`;
+      response.writeHead(200, {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Content-Length': Buffer.byteLength(terms),
+      });
+      response.end(terms);
+      return;
+    }
     case 'missing':
       response.writeHead(404, {'Content-Length': 0});
       response.end();
@@ -1037,8 +1084,16 @@ export async function startDownloadHost(
   options: DownloadHostOptions,
 ): Promise<DownloadHost> {
   const held = new Set<Socket>();
+  let cliMode: CliMode = 'run';
   function handle(request: IncomingMessage, response: ServerResponse): void {
     logRequest(options.logFile, request);
+    const setMode = cliModeOf(String(request.url));
+    if (setMode !== undefined) {
+      cliMode = setMode;
+      response.writeHead(204);
+      response.end();
+      return;
+    }
     if (request.url === DROP_HUNG_PATH) {
       for (const socket of held) {
         socket.destroy();
@@ -1048,7 +1103,7 @@ export async function startDownloadHost(
       response.end();
       return;
     }
-    answer(request, response, options, held);
+    answer(request, response, options, held, cliMode);
   }
   const secureOptions = {
     cert: readFileSync(options.certificateFile),
@@ -1146,6 +1201,26 @@ export function standInCliArchiveOf(
     mode: 0o755,
   });
   const archive = path.join(folder, `cli-${platform}.tar.gz`);
+  checked(command, 'tar', ['-czf', archive, '-C', folder, STAND_IN_CLI_NAME]);
+  return archive;
+}
+
+/**
+ * The archive of the editor's CLI that no host can run, for the `broken` mode of `/cli/`: a gzipped tar of one file under
+ * the CLI's name whose bytes are no program for any platform (every byte value, so a shell refuses it as a binary).
+ */
+export function brokenCliArchiveOf(
+  command: CommandRunner,
+  runFolder: string,
+): string {
+  const folder = path.join(runFolder, 'downloads', 'cli-broken');
+  mkdirSync(folder, {recursive: true});
+  writeFileSync(
+    path.join(folder, STAND_IN_CLI_NAME),
+    Buffer.from([...Array.from({length: 256}).keys()]),
+    {mode: 0o755},
+  );
+  const archive = path.join(folder, 'cli-broken.tar.gz');
   checked(command, 'tar', ['-czf', archive, '-C', folder, STAND_IN_CLI_NAME]);
   return archive;
 }
@@ -1344,7 +1419,7 @@ export interface RunDownloads {
  * `clientReachOf` gives for `clientPlatform`. With `earlier`, the archives of that release too, served under `/earlier/<platform>/`; with
  * `cliSource`, the editor CLI's archives its pins name for those platforms, fetched with its own download and served under
  * `/cli/<platform>/`; with `cliStandIn`, a stand-in archive of the CLI (`standInCliArchiveOf`) there for each platform
- * the pins give none.
+ * the pins give none; with `macHost`, the macOS server for the architecture too.
  */
 export async function startRunDownloads(
   command: CommandRunner,
@@ -1362,6 +1437,7 @@ export async function startRunDownloads(
   },
   clientPlatform: NodeJS.Platform = process.platform,
   cliStandIn = false,
+  macHost = false,
 ): Promise<RunDownloads> {
   const platforms = servedPlatforms(architecture);
   const archiveFiles: Record<string, string> = {};
@@ -1406,6 +1482,16 @@ export async function startRunDownloads(
       );
     }
   }
+  if (macHost) {
+    const platform = macHostPlatform(architecture);
+    archiveFiles[platform] = await serverArchiveOf(
+      path.join(root, '.vscode-test', 'downloads'),
+      platform,
+      download,
+      writeFileSync,
+      checksums,
+    );
+  }
   for (const file of removeStaleClientArchives(
     path.join(tmpdir(), 'vscode-remote-containers'),
     checksums,
@@ -1426,6 +1512,9 @@ export async function startRunDownloads(
     archiveFiles,
     earlierArchiveFiles,
     cliArchiveFiles,
+    ...(cliSource === undefined && !cliStandIn
+      ? {}
+      : {brokenCliArchiveFile: brokenCliArchiveOf(command, runFolder)}),
     defaultPlatform: platforms[0],
     ...certificate,
     logFile,

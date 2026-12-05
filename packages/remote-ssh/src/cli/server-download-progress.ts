@@ -4,7 +4,7 @@
  * closed when the `serve` that made it ends.
  */
 
-import {s045EventOf} from 'lib-server';
+import {type S045Event, s045EventOf} from 'lib-server';
 
 /** One notification with a percentage, as the editor shows it. */
 interface DownloadNotification {
@@ -22,6 +22,8 @@ export interface DownloadProgressPort {
 export interface ServerDownloadProgress {
   /** Reads one line the CLI logged. */
   onLine(line: {text: string; level: number}): void;
+  /** Applies one event of a source other than the `serve`'s own lines. */
+  onEvent(event: S045Event): void;
   /** The `serve` ended, however it ended. */
   end(): void;
 }
@@ -33,18 +35,21 @@ export function serverDownloadProgress(
 ): ServerDownloadProgress {
   let shown: DownloadNotification | undefined;
   let ended = false;
+  function apply(event: S045Event | undefined): void {
+    if (ended) {
+      return;
+    }
+    if (event?.kind === 'show') {
+      shown ??= port.show(title);
+    } else if (event?.kind === 'percent') {
+      shown?.report(event.value);
+    }
+  }
   return {
     onLine: line => {
-      if (ended) {
-        return;
-      }
-      const event = s045EventOf(line);
-      if (event?.kind === 'show') {
-        shown ??= port.show(title);
-      } else if (event?.kind === 'percent') {
-        shown?.report(event.value);
-      }
+      apply(s045EventOf(line));
     },
+    onEvent: apply,
     end: () => {
       ended = true;
       shown?.close();

@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import path from 'node:path';
 import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
 import type {EngineRunOutcome} from '../../src/engine/engine-host.ts';
@@ -7,6 +8,11 @@ import {
   type ComposeResolution,
   composeResolverOf,
 } from '../../src/compose/resolver.ts';
+
+/** The workspace folder of the rows and the files below it, as the client's path module writes them. */
+const WORKSPACE = path.resolve('/w');
+const CONFIG_FILE = path.join(WORKSPACE, '.devcontainer', 'devcontainer.json');
+const COMPOSE_FILE = path.join(WORKSPACE, '.devcontainer', 'compose.yml');
 
 /** What the fake client and Compose hold. */
 interface World {
@@ -34,7 +40,7 @@ async function resolve(world: World): Promise<{
   const sink = new MemorySink();
   const calls: string[][] = [];
   const files: Record<string, string> = {
-    '/w/.devcontainer/devcontainer.json': world.configuration,
+    [CONFIG_FILE]: world.configuration,
     ...world.files,
   };
   const resolution = await composeResolverOf({
@@ -50,8 +56,8 @@ async function resolve(world: World): Promise<{
     environment: world.environment ?? {},
     logger: createLogger(sink, {minimumLevel: () => 'info'}),
   })({
-    workspaceFolder: '/w',
-    configFile: '/w/.devcontainer/devcontainer.json',
+    workspaceFolder: WORKSPACE,
+    configFile: CONFIG_FILE,
     cancellation: new AbortController().signal,
   });
   return {resolution, calls, lines: sink.lines.map(line => line.message)};
@@ -74,7 +80,7 @@ describe('what a connect knows of a Compose configuration (F-0413, brief-compose
       ],
       [
         ['w_devcontainer', 'app', ['app', 'db']],
-        [['plugin', '-f', '/w/.devcontainer/compose.yml', 'config']],
+        [['plugin', '-f', COMPOSE_FILE, 'config']],
       ],
     );
   });
@@ -100,9 +106,9 @@ describe('what a connect knows of a Compose configuration (F-0413, brief-compose
       );
     }
     deepStrictEqual(found, [
-      '/w/.devcontainer/Df.app',
-      '/w/Dockerfile',
-      '/abs/Df',
+      path.join(WORKSPACE, '.devcontainer', 'Df.app'),
+      path.join(WORKSPACE, 'Dockerfile'),
+      path.resolve('/abs/Df'),
       undefined,
       undefined,
     ]);
@@ -120,7 +126,7 @@ describe('what a connect knows of a Compose configuration (F-0413, brief-compose
   });
 
   it('F-0413 AC-9: a name: in a compose file names the project, and the editor’s COMPOSE_PROJECT_NAME wins over it', async () => {
-    const files = {'/w/.devcontainer/compose.yml': 'name: declared\n'};
+    const files = {[COMPOSE_FILE]: 'name: declared\n'};
     const named = await resolve({
       configuration: COMPOSE_CONFIGURATION,
       files,
@@ -214,7 +220,7 @@ describe('what a connect knows of a Compose configuration (F-0413, brief-compose
       ],
       [
         ['wdevcontainer', '/opt/dc'],
-        [['/opt/dc', '-f', '/w/.devcontainer/compose.yml', 'config']],
+        [['/opt/dc', '-f', COMPOSE_FILE, 'config']],
       ],
     );
   });
