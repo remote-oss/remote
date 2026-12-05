@@ -2,6 +2,12 @@
 
 ## Next release
 
+- **X11 and Wayland forwarding.** On a Linux client whose editor has a display, a container opened from it gets an
+  X11 socket in `/tmp/.X11-unix` and `DISPLAY` set for its sessions, and a Wayland socket of the host's is mounted into
+  a container the connect creates, with `WAYLAND_DISPLAY` and `XDG_RUNTIME_DIR` set to match. A configuration that sets
+  its own `DISPLAY` is left alone. The new setting `dev.containers.mountWaylandSocket` (on by default) stops the Wayland
+  mount in containers created after it is turned off.
+
 ### Known issues
 
 - **On Windows with Docker Desktop, Clone Repository in Container Volume fails when the repository's
