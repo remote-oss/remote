@@ -15,6 +15,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
@@ -795,6 +796,14 @@ export async function runPlainLaunch(
     session.runFolder,
     session.environment.PATH ?? '',
   );
+  if (process.platform === 'darwin' && launchEnvironment.HOME !== undefined) {
+    // The editor keeps its keychain and its caches under the home's Library: a launch with a home of its own links it.
+    mkdirSync(launchEnvironment.HOME, {recursive: true});
+    const link = path.join(launchEnvironment.HOME, 'Library');
+    if (!existsSync(link)) {
+      symlinkSync(path.join(session.environment.HOME ?? '', 'Library'), link);
+    }
+  }
   const logs = editorLogsEnvironment(
     stateFolderOf(session.runFolder, launch.label),
     launchEnvironment,
