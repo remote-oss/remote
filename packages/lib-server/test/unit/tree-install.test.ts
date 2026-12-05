@@ -305,9 +305,10 @@ describe('the install into a shared tree (card containers-05)', () => {
   });
 
   it('containers-05 R4: a rename that fails with no complete tree at the target makes the install UnpackFailed and removes the sibling', () => {
+    const real = path.join(path.dirname(realTar(host)), 'mv');
     replaceTool(host, 'mv', [
       `case $1 in *_${SUFFIX}) exit 1 ;; esac`,
-      'exit 0',
+      `exec '${real}' "$@"`,
     ]);
     deepStrictEqual(
       [statusOf(host, 'install'), entries(path.dirname(treeOf(host)))],
