@@ -477,6 +477,7 @@ describe('the launches of the VSCodium run', () => {
         'ssh-locks',
         'ssh-downloaders',
         'ssh-containers',
+        'ssh-containers-engine',
         'no-proposals',
         'ssh-standdown',
         'cli-path',
@@ -599,6 +600,12 @@ describe('the launches of the VSCodium run', () => {
         ['ssh-locks', undefined, true, undefined],
         ['ssh-downloaders', undefined, true, undefined],
         ['ssh-containers', ['remote-oss.remote-containers'], true, undefined],
+        [
+          'ssh-containers-engine',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
         ['ssh-standdown', ['remote-oss.remote-ssh'], true, undefined],
         ['cli-path', undefined, true, undefined],
         ['cli-licence', undefined, true, undefined],
@@ -1090,6 +1097,7 @@ describe('the launches of the VSCodium run', () => {
       launches.filter(needsDevContainerImage).map(launch => launch.label),
       [
         'ssh-containers',
+        'ssh-containers-engine',
         'containers-wsl',
         'containers-desktop',
         ...CONTAINERS_LAUNCHES,
@@ -1688,6 +1696,7 @@ describe('the launches of the VSCodium run', () => {
         'ssh-locks',
         'ssh-downloaders',
         'ssh-containers',
+        'ssh-containers-engine',
         'ssh-standdown',
         'cli-path',
         'cli-licence',
@@ -2901,6 +2910,7 @@ describe('the platform cases (card coverage-12)', () => {
         .map(launch => launch.label),
       [
         'ssh-containers',
+        'ssh-containers-engine',
         'containers-a',
         'containers-b',
         'containers-trust',
@@ -2918,6 +2928,7 @@ describe('the platform cases (card coverage-12)', () => {
         .map(launch => launch.label),
       [
         'ssh-containers',
+        'ssh-containers-engine',
         'containers-a',
         'containers-b',
         'containers-trust',

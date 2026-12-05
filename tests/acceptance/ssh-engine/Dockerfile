@@ -6,13 +6,15 @@
 # - engine-enc: only the run's passphrase key (ENGINE_ENC_KEY at start);
 # - engine-refused: no key accepted and no password method;
 # - engine-tries: no key accepted, and two tries at most (MaxAuthTries 2).
+# libstdc++ is what a musl server's node needs to start here, and curl and GNU wget are the download tools the server install
+# looks for: a Remote - SSH window opens on this host as on tests/acceptance/host (card #4327).
 # The client's docker CLI runs `docker system dial-stdio` here, so docker is linked where sshd's PATH finds it.
 # The image's own OpenSSH client is upgraded with the server: Alpine's index holds only the newest revision of a
 # package, and a server of a newer revision than the client the image ships can't be installed beside it.
 ARG ENGINE_IMAGE
 FROM ${ENGINE_IMAGE}
 
-RUN apk add --no-cache --upgrade openssh-client-default openssh-server shadow \
+RUN apk add --no-cache --upgrade openssh-client-default openssh-server shadow libstdc++ curl wget \
   && ln -s /usr/local/bin/docker /usr/bin/docker \
   && (getent group docker >/dev/null || addgroup -S docker) \
   && for account in engine engine-pw engine-pw2 engine-enc engine-refused engine-tries; do \

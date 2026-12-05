@@ -1510,6 +1510,22 @@ export function launchesOf(root: string): Launch[] {
         'remote.SSH.remotePlatform': {harness: 'linux'},
       },
     },
+    // The same with an SSH host that is also an engine, and an editor whose PATH holds the SSH client and no
+    // `docker`, with no DOCKER_HOST: a container that starts can only have come from the host's own engine.
+    {
+      ...RENDERER_LAUNCH,
+      label: 'ssh-containers-engine',
+      suite: 'ssh-containers-engine',
+      withExtensions: ['remote-oss.remote-containers'],
+      registry: true,
+      templates: true,
+      settings: {
+        ...RENDERER_LAUNCH.settings,
+        'window.dialogStyle': 'custom',
+        'remote.SSH.remotePlatform': {harness: 'linux', 'engine-host': 'linux'},
+      },
+      environment: {PATH: `${RUN_FOLDER_TOKEN}/ssh-only-bin`},
+    },
     {
       label: 'no-proposals',
       kind: 'plain',

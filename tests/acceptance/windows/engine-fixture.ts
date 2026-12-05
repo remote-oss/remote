@@ -20,7 +20,10 @@ import {SECOND_ENGINE_IMAGE} from '../../../tools/acceptance-second-engine.ts';
 import {rowsWhen, VIEW} from './dev-containers-view.ts';
 import {pulledWithRetries, retryablePull} from './image-pull.ts';
 import {
+  environmentOf,
   inWindow,
+  onContainerAs,
+  openWindow,
   restoreUserSettings,
   runLabelArguments,
   runScopedName,
@@ -275,7 +278,7 @@ export async function secondEngine(
 export const SSH_DEAD = 'ssh://engine@127.0.0.1:9';
 
 /** The image of the SSH Docker host, built from `tests/acceptance/ssh-engine` on the pinned second engine image. */
-const SSH_ENGINE_IMAGE = 'remote-oss-acceptance-ssh-engine:1';
+const SSH_ENGINE_IMAGE = 'remote-oss-acceptance-ssh-engine:2';
 
 /** The accounts of the SSH Docker host, each logging in one way (`tests/acceptance/ssh-engine/Dockerfile`). */
 export type EngineAccount =
@@ -314,6 +317,11 @@ function sshWrapperFolder(): string {
 /** The folder that is the whole `PATH` of `containers-ssh-noclient`'s editor: `docker` and nothing else. */
 export function dockerOnlyFolder(): string {
   return path.join(variable('HARNESS_RUN_FOLDER'), 'docker-only-bin');
+}
+
+/** The folder that is the whole `PATH` of `ssh-containers-engine`'s editor: the SSH client and nothing that is an engine. */
+function sshOnlyFolder(): string {
+  return path.join(variable('HARNESS_RUN_FOLDER'), 'ssh-only-bin');
 }
 
 /** The known hosts file the run's SSH client reads for the engine. */
@@ -413,6 +421,38 @@ export async function writeSshClient(): Promise<void> {
     await realProgram('docker'),
     path.join(dockerOnlyFolder(), 'docker'),
   );
+}
+
+/** The programs of the SSH client that the editor of `ssh-containers-engine` finds on its `PATH`, and nothing else. */
+const SSH_CLIENT_PROGRAMS = ['ssh', 'ssh-add', 'ssh-keygen', 'scp'];
+
+/** Writes the folder that is the whole `PATH` of `ssh-containers-engine`'s editor: the run's SSH client programs, no `docker`. */
+export async function writeSshOnlyFolder(): Promise<void> {
+  const folder = sshOnlyFolder();
+  mkdirSync(folder, {recursive: true});
+  for (const program of SSH_CLIENT_PROGRAMS) {
+    const found = await realProgram(program).catch(() => '');
+    if (found !== '' && !existsSync(path.join(folder, program))) {
+      symlinkSync(found, path.join(folder, program));
+    }
+  }
+}
+
+/** What the editor of window `window` has of an engine: its `DOCKER_HOST` and the `docker` programs on its `PATH`. */
+export async function editorEngine(
+  window = 'local',
+): Promise<{dockerHost: string | null; dockerPrograms: string[]}> {
+  const searched = ((await environmentOf(window, 'PATH')) ?? '')
+    .split(path.delimiter)
+    .filter(entry => entry !== '');
+  return {
+    dockerHost: await environmentOf(window, 'DOCKER_HOST'),
+    dockerPrograms: searched.filter(
+      entry =>
+        existsSync(path.join(entry, 'docker')) ||
+        existsSync(path.join(entry, 'docker.exe')),
+    ),
+  };
 }
 
 /** An SSH Docker host of the run: a daemon in a container of its own, reached as `ssh://`, and the one container only it holds. */
@@ -719,4 +759,61 @@ export async function viewLabels(): Promise<string[] | undefined> {
     30_000,
   );
   return labels;
+}
+
+/** A host of a Remote - SSH window that is also the engine: the SSH Docker host, named in the run's ssh_config. */
+export interface SshEngineHost {
+  engine: SshEngine;
+  /** The `Host` name of the run's ssh_config that reaches the host as its docker account. */
+  alias: string;
+  /** Opens window `folder`, a folder of the account's home on the host, from the local window. */
+  open(folder: string): Promise<void>;
+  /** The output of `command` run on the host as its docker account. */
+  inHost(...command: string[]): Promise<string>;
+  /** Puts the run's ssh_config back and removes the host. */
+  stop(): Promise<void>;
+}
+
+/** The `Host` name `sshEngineHost` gives the SSH Docker host in the run's ssh_config. */
+const ENGINE_HOST_ALIAS = 'engine-host';
+
+/**
+ * Starts the SSH Docker host and adds a `Host` block for it to the run's ssh_config, the file the editor's Remote - SSH
+ * reads: its address, the run's key for the `engine` account and its own known hosts file. A window opened on the alias
+ * has the host's own engine, the one the account runs `docker` on, and its folders are on the host's own file system.
+ */
+export async function sshEngineHost(): Promise<SshEngineHost> {
+  const engine = await sshEngine();
+  const config = variable('HARNESS_SSH_CONFIG');
+  const original = readFileSync(config, 'utf8');
+  const folder = variable('HARNESS_RUN_FOLDER').replaceAll('\\', '/');
+  writeFileSync(
+    config,
+    `${original}${original.endsWith('\n') ? '' : '\n'}${[
+      `Host ${ENGINE_HOST_ALIAS}`,
+      '  HostName 127.0.0.1',
+      `  Port ${new URL(engine.address('engine')).port}`,
+      '  User engine',
+      `  IdentityFile ${folder}/id_ed25519`,
+      '  IdentitiesOnly yes',
+      '  IdentityAgent none',
+      '  StrictHostKeyChecking accept-new',
+      '  BatchMode yes',
+      '  ConnectTimeout 10',
+      `  UserKnownHostsFile ${folder}/known_hosts_engine_host`,
+      '',
+    ].join('\n')}`,
+  );
+  return {
+    engine,
+    alias: ENGINE_HOST_ALIAS,
+    open: window =>
+      openWindow(ENGINE_HOST_ALIAS, window, 'engine', engine.container),
+    inHost: (...command) =>
+      onContainerAs(engine.container, 'engine', ...command),
+    stop: async () => {
+      writeFileSync(config, original);
+      await engine.stop();
+    },
+  };
 }

@@ -449,6 +449,7 @@
       "configure-features.test.ts": 0.5,
       "engine-down.test.ts": 0.5
     },
+    "ssh-containers-engine": {"engine-host.test.ts": 3},
     "ssh-core": {
       "reconnect-loop.test.ts": 23,
       "sharing-prompts.test.ts": 3,

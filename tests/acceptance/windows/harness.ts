@@ -455,8 +455,9 @@ export function heldLines(window?: string): RecordLine[] {
   return recordLines(undefined, window).filter(line => line.held === true);
 }
 
-/** The output of a command run in the host container as `user`. */
-export async function onHostAs(
+/** The output of a command run in `container` as `user`. */
+export async function onContainerAs(
+  container: string,
   user: string,
   ...command: string[]
 ): Promise<string> {
@@ -464,10 +465,15 @@ export async function onHostAs(
     'exec',
     '--user',
     user,
-    variable('HARNESS_CONTAINER'),
+    container,
     ...command,
   ]);
   return stdout;
+}
+
+/** The output of `command` run in the SSH host's container as `user`. */
+export function onHostAs(user: string, ...command: string[]): Promise<string> {
+  return onContainerAs(variable('HARNESS_CONTAINER'), user, ...command);
 }
 
 /** The output of a command run in the host container as the user harness. */
@@ -933,19 +939,20 @@ export async function terminalNamed(
 }
 
 /**
- * Opens window `folder` (a folder of the home of `user`, harness by default, made first as that user) on `alias`, from
- * the local window.
+ * Opens window `folder` (a folder of the home of `user`, harness by default, made first as that user in `container`, the
+ * SSH host's by default) on `alias`, from the local window.
  */
 export async function openWindow(
   alias: string,
   folder: string,
   user = 'harness',
+  container = variable('HARNESS_CONTAINER'),
 ): Promise<void> {
   const home = `/home/${user}/${folder}`;
-  await onHostAs(user, 'mkdir', '-p', home);
+  await onContainerAs(container, user, 'mkdir', '-p', home);
   // A window may log in as another account than the folder's owner (the password aliases), and writes its probe here:
   // the folder must be writable by any account whatever umask `docker exec` runs with.
-  await onHostAs(user, 'chmod', '0777', home);
+  await onContainerAs(container, user, 'chmod', '0777', home);
   await inWindow(
     'local',
     'acceptance.agent.openWindow',
