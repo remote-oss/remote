@@ -229,7 +229,10 @@
       "targets-view.test.ts": 0.3
     },
     "containers-volume": {
+      "clone-pull-request.test.ts": 15,
       "clone.test.ts": 1.9,
+      "history.test.ts": 8,
+      "ownership.test.ts": 8,
       "recovery.test.ts": 18.4,
       "uri-handler.test.ts": 5.2,
       "volume.test.ts": 2.9
