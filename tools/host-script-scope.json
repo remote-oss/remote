@@ -21,10 +21,11 @@
   },
   "posixClientPaths": {
     "tools/acceptance-keys.test.ts": {
-      "rows": 2,
+      "rows": 3,
       "windowsBranch": [
         "tooling-118: on Windows the agent is the service's pipe, and no short folder is made",
-        "tooling-118: on Windows the control folder is the run's folder, however deep"
+        "tooling-118: on Windows the control folder is the run's folder, however deep",
+        "tooling-118: on Windows outside CI the opt-in lets the run empty the agent"
       ]
     }
   }

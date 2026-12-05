@@ -290,7 +290,7 @@ describe('the run agent', function () {
     );
   });
 
-  describePosixClientPaths('the short folders under /tmp', () => {
+  describePosixClientPaths('the short folders and the agent under /tmp', () => {
     it('tooling-29: the short folder of the agent is made under /tmp', () => {
       const socket = agentSocketPath(`/${'d'.repeat(SOCKET_PATH_LIMIT)}`);
       rmSync(path.dirname(socket), {recursive: true, force: true});
@@ -301,6 +301,28 @@ describe('the run agent', function () {
       const folder = controlFolderOf(`/${'d'.repeat(SOCKET_PATH_LIMIT)}`);
       rmSync(folder, {recursive: true, force: true});
       strictEqual(folder.startsWith('/tmp/control-'), true);
+    });
+
+    it('tooling-29: the run agent listens on its socket, starts empty and ends on stop', async () => {
+      const folder = mkdtempSync(path.join(tmpdir(), 'run-agent-'));
+      const socket = path.join(folder, 'agent.sock');
+      try {
+        const agent = startRunAgent(socket);
+        for (let attempt = 0; attempt < 50 && !existsSync(socket); attempt++) {
+          await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        const listed = runProgram('ssh-add', ['-l'], {SSH_AUTH_SOCK: socket});
+        await agent.stop();
+        for (let attempt = 0; attempt < 50 && existsSync(socket); attempt++) {
+          await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        deepStrictEqual(
+          [listed.status, listed.output.trim(), existsSync(socket)],
+          [1, 'The agent has no identities.', false],
+        );
+      } finally {
+        rmSync(folder, {recursive: true, force: true});
+      }
     });
   });
 
@@ -419,7 +441,7 @@ describe('the run agent', function () {
     const commands: string[] = [];
     try {
       runCommand('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', file]);
-      loosenKey(runCommand, file, 'linux');
+      loosenKey(runCommand, file);
       loosenKey(
         (program, programArguments) => {
           commands.push([program, ...programArguments].join(' '));
@@ -433,9 +455,9 @@ describe('the run agent', function () {
         'win32',
       );
       deepStrictEqual(
-        [statSync(file).mode & 0o777, commands],
+        [keptModeOf(file), commands],
         [
-          0o644,
+          whereModesAreKept(0o644),
           [
             'icacls C:\\run\\id_loose /grant *S-1-1-0:R',
             'ssh-keygen -y -f C:\\run\\id_loose',
@@ -553,27 +575,5 @@ describe('the run agent', function () {
       }),
       {PATH: '/bin'},
     );
-  });
-
-  it('tooling-29: the run agent listens on its socket, starts empty and ends on stop', async () => {
-    const folder = mkdtempSync(path.join(tmpdir(), 'run-agent-'));
-    const socket = path.join(folder, 'agent.sock');
-    try {
-      const agent = startRunAgent(socket);
-      for (let attempt = 0; attempt < 50 && !existsSync(socket); attempt++) {
-        await new Promise(resolve => setTimeout(resolve, 100));
-      }
-      const listed = runProgram('ssh-add', ['-l'], {SSH_AUTH_SOCK: socket});
-      await agent.stop();
-      for (let attempt = 0; attempt < 50 && existsSync(socket); attempt++) {
-        await new Promise(resolve => setTimeout(resolve, 100));
-      }
-      deepStrictEqual(
-        [listed.status, listed.output.trim(), existsSync(socket)],
-        [1, 'The agent has no identities.', false],
-      );
-    } finally {
-      rmSync(folder, {recursive: true, force: true});
-    }
   });
 });
