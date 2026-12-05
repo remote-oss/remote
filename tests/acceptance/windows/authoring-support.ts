@@ -407,7 +407,9 @@ export async function indicatorMenu(name: string): Promise<string[]> {
   );
   await waitFor(
     'the indicator menu',
-    async () => (await quickPickRows(name).catch(() => [])).length > 0,
+    async () =>
+      (await quickPickOf(name)) !== undefined &&
+      (await quickPickRows(name).catch(() => [])).length > 0,
     30_000,
   );
   const labels = (await quickPickRows(name)).map(entry => entry.label);

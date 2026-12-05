@@ -582,6 +582,7 @@ const CONTAINERS_B_FILES: readonly string[] = [
   'switch-container.test.ts',
   'targets-menus.test.ts',
   'template-catalogue.test.ts',
+  'test-connection.test.ts',
   'transport-token.test.ts',
   'ubuntu-base.test.ts',
   'user-env.test.ts',

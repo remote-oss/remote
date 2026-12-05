@@ -2388,6 +2388,33 @@ export async function paletteRows(
 }
 
 /**
+ * The labels of the rows the Command Palette of window `name` lists for `text`, filtered as {@link paletteRows} reads
+ * them, and the label of the row the list has focused. The palette is closed again with Escape.
+ */
+export async function paletteFocus(
+  name: string,
+  text: string,
+): Promise<{labels: string[]; focused: string | undefined}> {
+  const {labels, listed, before} = await openedPalette(
+    name,
+    text,
+    (listing, baseline) => filteredBy(listing, baseline),
+    PALETTE_LISTED_READS,
+    true,
+  );
+  const focused = (await quickPickRows(name)).find(
+    entry => entry.focused,
+  )?.label;
+  await pressEscape(name);
+  if (!listed) {
+    throw new Error(
+      `the Command Palette of window ${name} had not filtered by "${text}"; it listed ${JSON.stringify(labels)}, and before the typing ${JSON.stringify(before)}`,
+    );
+  }
+  return {labels: [...labels], focused};
+}
+
+/**
  * Runs the first command the Command Palette of window `name` lists for `text`, as Enter on it does, once a row names
  * it: a palette that has not listed it yet is waited for, and one that never does fails the call, so that Enter never
  * reaches the focused terminal or a row of what the palette listed before.
