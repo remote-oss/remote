@@ -60,6 +60,34 @@ export function s045EventOfPhase(phase: TransferPhase): S045Event {
     : {kind: 'hold'};
 }
 
+const AGENT_HOST_START = /^\[[^\]]*\] info Downloading server ([0-9a-f]{40})$/;
+const AGENT_HOST_PERCENT =
+  /^\[[^\]]*\] trace Downloading server: \d+\/\d+ \((\d+)%\)$/;
+
+/**
+ * The event of one line of the agent host supervisor's log, which downloads the server before the first `serve` on a
+ * host that has none: the line that starts the download of `commit`, and the lines that count its bytes. A line of
+ * another commit or another format changes nothing.
+ */
+export function s045EventOfAgentHostLine(
+  text: string,
+  commit: string,
+): S045Event | undefined {
+  const started = AGENT_HOST_START.exec(text)?.[1];
+  if (started !== undefined) {
+    return started === commit ? {kind: 'show'} : undefined;
+  }
+  const percent = AGENT_HOST_PERCENT.exec(text)?.[1];
+  return percent === undefined
+    ? undefined
+    : {kind: 'percent', value: Number(percent)};
+}
+
+/** The name of the supervisor's log under the program's data folder, for a `serve` naming `quality`. */
+export function agentHostLogOf(cliDataFolder: string, quality: string): string {
+  return `${cliDataFolder}/agent-host-${quality}.log`;
+}
+
 /** The folder name of each quality the program reads from a `serve` by name; it reads any other as insiders. */
 const QUALITY_FOLDERS: Readonly<Record<string, string>> = {
   stable: 'Stable',
