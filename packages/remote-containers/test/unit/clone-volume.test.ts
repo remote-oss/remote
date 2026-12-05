@@ -32,6 +32,21 @@ describe('the clone’s volume (card containers-151)', () => {
     );
   });
 
+  it('F-0703 BR-2: a pull request’s volume also carries the segment after pull as typed, as its pullRequestId', () => {
+    deepStrictEqual(
+      uniqueVolumeLabelsOf({
+        ...SOURCE,
+        repositoryPath: 'github.com/o/r/pull/1abc/files',
+        pullRequestId: '1abc',
+      }),
+      [
+        'vsch.local.repository=github.com/o/r/pull/1abc/files',
+        'vsch.local.repository.unique=true',
+        'vsch.local.repository.pullRequestId=1abc',
+      ],
+    );
+  });
+
   it('the volume is created with each label, and its name follows `--`', () => {
     deepStrictEqual(volumeCreateArguments('r-1', ['a=1', 'b=2']), [
       'volume',

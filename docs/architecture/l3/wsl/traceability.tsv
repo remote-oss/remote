@@ -4,9 +4,11 @@ F-6002	remote-wsl#13	wsl.log	D6; D7	31	0
 F-6003	remote-wsl#14	wsl.package		22	0
 F-6004	remote-wsl#15	wsl.package		29	0
 F-6005	remote-wsl#16	wsl.package		14	0
+F-6101	remote-wsl#17	D2	D1; wsl.package	21	0
 F-6102	remote-wsl#18	D12	D2; wsl.targets-view; wsl.package	24	0
 F-6103	remote-wsl#19	D2	D6	11	0
 F-6201	remote-wsl#20	wsl.resolver-front	wsl.failure-ui; D6	29	0
+F-6202	remote-wsl#21	D12	D2; wsl.resolver-front	23	0
 F-6203	remote-wsl#22	D12	D3; authority.window-opener; wsl.resolver-front; wsl.window-surfaces	24	0
 F-6204	remote-wsl#23	D3	D12; authority.window-opener; wsl.package	41	0
 F-6205	remote-wsl#24	wsl.window-surfaces		21	0
@@ -19,6 +21,8 @@ F-6303	remote-wsl#30	D7	V1; D11; D8; wsl.failure-ui	29	0
 F-6304	remote-wsl#31	D7	V1; V7; V8; D5; D5r; D9	25	0
 F-6401	remote-wsl#32	D8	D11; D7; D6	45	0
 F-6402	remote-wsl#33	D6	wsl.resolver-front; wsl.package; wsl.window-surfaces; D10	34	0
+F-6501	remote-wsl#34	wsl.targets-view	D2	18	0
+F-6502	remote-wsl#35	wsl.targets-view	D12; D2; D1	15	0
 F-6503	remote-wsl#36	wsl.targets-view	D6	27	0
 F-6601	remote-wsl#37	D7	V7; D6	17	0
 F-6602	remote-wsl#38	wsl.package	wsl.window-surfaces	27	0
