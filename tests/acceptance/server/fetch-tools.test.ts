@@ -314,6 +314,8 @@ for (const variant of fetchVariantsToRun(process.env)) {
             templatesFolder: path.join(folder, 'templates'),
             controlFolder: path.join(folder, 'control'),
             featuresFolder: path.join(folder, 'features'),
+            githubFolder: path.join(folder, 'github'),
+            gitFolder: path.join(folder, 'git'),
             logFile: path.join(folder, 'requests.log'),
             tlsLogFile: path.join(folder, 'tls.log'),
           });

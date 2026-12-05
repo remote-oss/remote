@@ -51,6 +51,7 @@ import {
   exploredVolumeNameValid,
   exploreIdLabels,
 } from '../volumes/explore-definition.ts';
+import {githubCloneBaseOf} from '../volumes/pull-request-lookup.ts';
 import {resolveRecovery} from '../volumes/recovery-resolve.ts';
 import {
   resolveVolume,
@@ -337,6 +338,8 @@ export interface VolumeConnectDependencies {
   recoveryConfigFile(volumeName: string): string;
   /** Writes `text` to `file`, replacing it and making its folder. */
   writeRecoveryFile(file: string, text: string): Promise<void>;
+  /** The text of the file `file` of the host, `undefined` when it is not there. */
+  readHostFile(file: string): Promise<string | undefined>;
   /** Shows that only the latest commits of `repository` were cloned. */
   showShallow(repository: string): void;
   /**
@@ -372,13 +375,11 @@ interface AttachedConnectDependencies extends PickGate {
 /** The settings the CLI's `up` takes: the workspace mount's consistency and the GPU availability, as the settings have them. */
 function engineSettingsOf(settings: {
   workspaceMountConsistency: unknown;
-  legacyWorkspaceMountConsistency: unknown;
   gpuAvailability: unknown;
 }): {workspaceMountConsistency: string; gpuAvailability: string} {
   return {
     workspaceMountConsistency: workspaceMountConsistencyOf(
       settings.workspaceMountConsistency,
-      settings.legacyWorkspaceMountConsistency,
     ),
     gpuAvailability: gpuAvailabilityOf(settings.gpuAvailability),
   };
@@ -450,10 +451,8 @@ export interface ContainerConnectorDependencies {
     /** The user's own value of `remote.serverDownloadRedirectHosts`, `undefined` when unset. */
     serverDownloadRedirectHosts: unknown;
     cacheVolume(): boolean;
-    /** The user's value of `dev.containers.workspaceMountConsistency`, `undefined` when unset. */
+    /** The effective value of `dev.containers.workspaceMountConsistency` (its deprecated twin counts when it is unset). */
     workspaceMountConsistency: unknown;
-    /** The user's value of the deprecated `remote.containers.workspaceMountConsistency`, `undefined` when unset. */
-    legacyWorkspaceMountConsistency: unknown;
     /** The value of `dev.containers.gpuAvailability`, `undefined` when unset. */
     gpuAvailability: unknown;
     /** The user's value of `dev.containers.experimentalMountGitWorktreeCommonDir`, `undefined` when unset. */
@@ -462,10 +461,8 @@ export interface ContainerConnectorDependencies {
     defaultFeatures: unknown;
     /** The user's value of `dev.containers.lockfile`, `undefined` when unset. */
     lockfile: unknown;
-    /** The user's value of `dev.containers.defaultExtensions`, `undefined` when unset. */
+    /** The effective value of `dev.containers.defaultExtensions` (its deprecated twin counts when it is unset). */
     defaultExtensions: unknown;
-    /** The user's value of the deprecated `remote.containers.defaultExtensions`, `undefined` when unset. */
-    deprecatedDefaultExtensions: unknown;
   };
   /** What the second check needs besides the engine and the program. */
   preflight: Omit<PreflightDependencies, 'engineFor' | 'dockerPath'>;
@@ -1093,10 +1090,7 @@ export function containerConnectorOf(
   ): string[] {
     const list = effectiveExtensions([
       ...configurationEntries(mergedConfiguration),
-      ...settingEntries(
-        settings.defaultExtensions,
-        settings.deprecatedDefaultExtensions,
-      ),
+      ...settingEntries(settings.defaultExtensions),
     ]);
     logger.info(
       list.length === 0
@@ -2501,7 +2495,8 @@ export function containerConnectorOf(
       request: VolumeContainerRequest,
       configText: string,
     ): {bridge: CliBridge; target: CliTarget} {
-      const recovery = target.recovery === true;
+      const recovery =
+        target.recovery === true || request.hostConfigFile === true;
       return {
         bridge: volumes.hostBridge(
           configText,
@@ -2605,6 +2600,7 @@ export function containerConnectorOf(
         : await resolveVolume(
             {
               ...stepPorts,
+              cloneBase: githubCloneBaseOf(process.env),
               typed: typedPayload => volumes.typed(typedPayload),
               fileUriText: posixPath => volumes.fileUriText(posixPath),
               clearTyped: typedPayload => volumes.clearTyped(typedPayload),
@@ -2617,6 +2613,10 @@ export function containerConnectorOf(
                 logger.info('Cloning Repository');
                 phases.tell({name: 'cloningRepository'});
               },
+              readHostFile: file => volumes.readHostFile(file),
+              standInFolder: standIn.folder,
+              prepareOnHost: (request, configText) =>
+                prepareContainer(undefined, request, configText),
               prepare: prepareContainer,
             },
             payload,

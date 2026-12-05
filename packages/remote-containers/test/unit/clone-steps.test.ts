@@ -10,8 +10,13 @@ import {
   cloneArguments,
   commitCheckoutArguments,
   commitFetchArguments,
+  configSetArguments,
   deepenArguments,
+  headCheckoutArguments,
+  headFetchArguments,
+  remoteAddArguments,
 } from '../../src/volumes/git-arguments.ts';
+import type {PullRequestHead} from '../../src/volumes/pull-request-head.ts';
 import {
   type EngineScript,
   exited,
@@ -40,7 +45,9 @@ function shortOf(argv: readonly string[]): string {
     return 'deepen';
   }
   return String(
-    argv.find(word => ['clone', 'fetch', 'checkout'].includes(word)),
+    argv.find(word =>
+      ['clone', 'fetch', 'checkout', 'remote', 'config'].includes(word),
+    ),
   );
 }
 
@@ -67,14 +74,25 @@ function emptyFolder(short: string): ReturnType<EngineScript> {
 async function sceneOf(
   script: EngineScript,
   request: CloneRequest = {urlToClone: REPOSITORY_URL},
+  cloneBase = 'https://github.com',
+  remoteUrls: string[] = [],
 ): Promise<SceneRecord> {
   const sink = new MemorySink();
   const scripted = scriptedEngine(
-    shortOf,
+    argv => {
+      if (argv.includes('remote')) {
+        remoteUrls.push(String(argv.at(-1)));
+      }
+      return shortOf(argv);
+    },
     short => script(short) ?? emptyFolder(short),
   );
   const outcome = await cloneIntoVolume(
-    {...scripted, logger: createLogger(sink, {minimumLevel: () => 'info'})},
+    {
+      ...scripted,
+      logger: createLogger(sink, {minimumLevel: () => 'info'}),
+      cloneBase,
+    },
     'c1',
     request,
     'typed',
@@ -322,5 +340,167 @@ describe('the clone in the bootstrap container (card containers-151)', () => {
         ['the whole history could not be fetched: early EOF'],
       ],
     );
+  });
+  it('F-0703 BR-4, BR-5: the git calls of a head branch: remote, refspec, tracking checkout and the two configuration keys', () => {
+    const gitCall = ['exec', '--env', 'GIT_TERMINAL_PROMPT=0', 'c1', 'git'];
+    const fetch = headFetchArguments('c1', 'link', 'fork', 'a/b', '/w/r');
+    deepStrictEqual(
+      [
+        remoteAddArguments(
+          'c1',
+          'fork',
+          'https://github.com/fork/r.git',
+          '/w/r',
+        ),
+        fetch.slice(5, 7),
+        fetch.slice(-5),
+        headCheckoutArguments('c1', 'fork', 'a/b', '/w/r'),
+        configSetArguments(
+          'c1',
+          'remote.fork.github-pr-remote',
+          'true',
+          '/w/r',
+        ),
+      ],
+      [
+        [
+          ...gitCall,
+          '-C',
+          '/w/r',
+          'remote',
+          'add',
+          'fork',
+          'https://github.com/fork/r.git',
+        ],
+        ['-c', 'protocol.allow=never'],
+        [
+          '-C',
+          '/w/r',
+          'fetch',
+          'fork',
+          '+refs/heads/a/b:refs/remotes/fork/a/b',
+        ],
+        [
+          ...gitCall,
+          '-C',
+          '/w/r',
+          'checkout',
+          '-B',
+          'a/b',
+          '--track',
+          'fork/a/b',
+        ],
+        [
+          ...gitCall,
+          '-C',
+          '/w/r',
+          'config',
+          'remote.fork.github-pr-remote',
+          'true',
+        ],
+      ],
+    );
+  });
+
+  describe('the head branch of a pull request, after the base clone and before the configuration lookup', () => {
+    const BASE = {number: 7, baseOwner: 'o', baseName: 'r'};
+    const TAIL = [
+      'test .devcontainer/devcontainer.json',
+      'test .devcontainer.json',
+      'deepen',
+    ];
+
+    /** The scene of a clone of the pull request whose head is `head`, with `script` answering the git steps. */
+    function headScene(
+      head: PullRequestHead,
+      script: EngineScript = () => undefined,
+    ) {
+      return sceneOf(script, {
+        urlToClone: REPOSITORY_URL,
+        pullRequestCheckout: {...BASE, head},
+      });
+    }
+
+    const FORK: PullRequestHead = {
+      kind: 'fork',
+      login: 'fork',
+      cloneUrl: 'https://github.com/fork/r.git',
+      branch: 'topic',
+    };
+
+    it('F-0703 AC-8, BR-4: a fork adds its remote, fetches and checks out its branch, and writes both keys', async () => {
+      deepStrictEqual((await headScene(FORK)).calls, [
+        'holds',
+        'mkdir',
+        'clone',
+        'remote',
+        'fetch',
+        'checkout',
+        'config',
+        'config',
+        ...TAIL,
+      ]);
+    });
+
+    it('F-0703 BR-4: a fork’s remote is at its own GitHub address, or under the base the harness names', async () => {
+      const published: string[] = [];
+      const named: string[] = [];
+      const request = {
+        urlToClone: REPOSITORY_URL,
+        pullRequestCheckout: {...BASE, head: FORK},
+      };
+      await sceneOf(() => undefined, request, 'https://github.com', published);
+      await sceneOf(() => undefined, request, 'http://10.0.0.1:80/git', named);
+      deepStrictEqual(
+        [published, named],
+        [
+          ['https://github.com/fork/r.git'],
+          ['http://10.0.0.1:80/git/fork/r.git'],
+        ],
+      );
+    });
+
+    it('F-0703 AC-9, BR-5: the base repository’s own branch is checked out tracking origin, with one key and no remote', async () => {
+      deepStrictEqual(
+        (await headScene({kind: 'same', branch: 'topic'})).calls,
+        ['holds', 'mkdir', 'clone', 'checkout', 'config', ...TAIL],
+      );
+    });
+
+    it('F-0703 AC-10, 6.2: a head repository that no longer exists adds nothing, and the clone is ready', async () => {
+      const scene = await headScene({kind: 'missing'});
+      deepStrictEqual(
+        [scene.calls, scene.outcome.kind],
+        [['holds', 'mkdir', 'clone', ...TAIL], 'ready'],
+      );
+    });
+
+    it('F-0703 7.E5: a branch that can’t be fetched leaves the clone as it is, with no emptying, and reports the checkout failed', async () => {
+      const scene = await headScene(FORK, short =>
+        short === 'fetch' ? exited(128) : undefined,
+      );
+      deepStrictEqual(
+        [scene.calls, scene.outcome.kind],
+        [['holds', 'mkdir', 'clone', 'remote', 'fetch'], 'checkoutFailed'],
+      );
+    });
+
+    it('F-0703 7.E5: a same-repository branch that can’t be checked out leaves the clone as it is', async () => {
+      const scene = await headScene({kind: 'same', branch: 'gone'}, short =>
+        short === 'checkout' ? exited(1) : undefined,
+      );
+      deepStrictEqual(
+        [scene.calls, scene.outcome.kind],
+        [['holds', 'mkdir', 'clone', 'checkout'], 'checkoutFailed'],
+      );
+    });
+
+    it('F-0703 7.E5: a head GitHub described unsafely runs no git step after the clone and reports the checkout failed', async () => {
+      const scene = await headScene({kind: 'unusable'});
+      deepStrictEqual(
+        [scene.calls, scene.outcome.kind],
+        [['holds', 'mkdir', 'clone'], 'checkoutFailed'],
+      );
+    });
   });
 });

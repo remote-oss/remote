@@ -5,7 +5,8 @@ import {
   rejects,
   strictEqual,
 } from 'node:assert';
-import {spawnSync} from 'node:child_process';
+import {execFile, execFileSync, spawnSync} from 'node:child_process';
+import {promisify} from 'node:util';
 import {createHash, X509Certificate} from 'node:crypto';
 import {
   chmodSync,
@@ -147,6 +148,17 @@ function get(
   });
 }
 
+/** The folders the download host serves its stand-ins from, all under `folder`. */
+function servedFoldersOf(folder: string) {
+  return {
+    templatesFolder: path.join(folder, 'templates'),
+    controlFolder: path.join(folder, 'control'),
+    featuresFolder: path.join(folder, 'features'),
+    githubFolder: path.join(folder, 'github'),
+    gitFolder: path.join(folder, 'git'),
+  };
+}
+
 describe('the download host', function () {
   this.timeout(30000);
   let folder = '';
@@ -187,9 +199,7 @@ describe('the download host', function () {
       ...certificate,
       logFile,
       tlsLogFile,
-      templatesFolder: path.join(folder, 'templates'),
-      controlFolder: path.join(folder, 'control'),
-      featuresFolder: path.join(folder, 'features'),
+      ...servedFoldersOf(folder),
     });
   });
 
@@ -528,6 +538,140 @@ describe('the download host', function () {
     );
   });
 
+  it('#1975: the GitHub stand-in answers a pull request by the leading digits of its segment, a repository by its file, and anything else 404', async () => {
+    const pulls = path.join(folder, 'github', 'repos', 'o', 'r', 'pulls');
+    mkdirSync(pulls, {recursive: true});
+    writeFileSync(path.join(pulls, '1.json'), '{"number":1}');
+    writeFileSync(
+      path.join(folder, 'github', 'repos', 'o', 'r', 'repository.json'),
+      '{"full_name":"o/r"}',
+    );
+    const paths = [
+      '/github/repos/o/r/pulls/1',
+      '/github/repos/o/r/pulls/1abc',
+      '/github/repos/o/r/pulls/1.5',
+      '/github/repos/o/r/pulls/abc',
+      '/github/repos/o/r/pulls/0',
+      '/github/repos/o/r/pulls/-1',
+      '/github/repos/o/r/pulls/123456789012345678901234567890',
+      '/github/repos/o/r/pulls/2',
+      '/github/repos/o/r',
+      '/github/repos/o/other',
+      '/github/repos/o/r/pulls/1%2F..%2F..',
+      '/github/repos/..%2F../r/pulls/1',
+    ];
+    const answers = await Promise.all(
+      paths.map(pathName => get('https', host.httpsPort, pathName)),
+    );
+    deepStrictEqual(
+      answers.map(answer => [answer.status, answer.body.toString()]),
+      [
+        [200, '{"number":1}'],
+        [200, '{"number":1}'],
+        [200, '{"number":1}'],
+        [404, '{"message":"Not Found"}'],
+        [404, '{"message":"Not Found"}'],
+        [404, '{"message":"Not Found"}'],
+        [404, '{"message":"Not Found"}'],
+        [404, '{"message":"Not Found"}'],
+        [200, '{"full_name":"o/r"}'],
+        [404, '{"message":"Not Found"}'],
+        [200, '{"number":1}'],
+        [404, '{"message":"Not Found"}'],
+      ],
+    );
+  });
+
+  it('#1975: the git stand-in serves a bare repository of its folder to a real clone by smart HTTP, and any other repository or path is 404', async () => {
+    const source = path.join(folder, 'git-work');
+    const bare = path.join(folder, 'git', 'o', 'r.git');
+    mkdirSync(path.dirname(bare), {recursive: true});
+    function gitRun(...gitArguments: string[]): string {
+      return execFileSync(
+        'git',
+        ['-c', 'user.name=t', '-c', 'user.email=t@t', ...gitArguments],
+        {encoding: 'utf8'},
+      );
+    }
+    gitRun('init', '-q', '-b', 'main', source);
+    writeFileSync(path.join(source, 'file.txt'), 'served');
+    gitRun('-C', source, 'add', '-A');
+    gitRun('-C', source, 'commit', '-q', '-m', 'one');
+    gitRun('clone', '-q', '--bare', source, bare);
+    gitRun('clone', '-q', '--bare', source, path.join(folder, 'outside.git'));
+    gitRun(
+      'clone',
+      '-q',
+      '--bare',
+      source,
+      path.join(folder, 'git', 'lone.git'),
+    );
+    const cloned = path.join(folder, 'git-cloned');
+    await promisify(execFile)('git', [
+      'clone',
+      '-q',
+      `http://127.0.0.1:${String(host.httpPort)}/git/o/r`,
+      cloned,
+    ]);
+    const clonedWithSuffix = path.join(folder, 'git-cloned-suffix');
+    await promisify(execFile)('git', [
+      'clone',
+      '-q',
+      `http://127.0.0.1:${String(host.httpPort)}/git/o/r.git`,
+      clonedWithSuffix,
+    ]);
+    const answers = await Promise.all(
+      [
+        '/git/o/other/info/refs?service=git-upload-pack',
+        '/git/o',
+        '/git/..%2F/r/info/refs',
+        '/git/../outside/info/refs?service=git-upload-pack',
+        '/git/./lone/info/refs?service=git-upload-pack',
+        '/git/o/../info/refs?service=git-upload-pack',
+      ].map(pathName => get('http', host.httpPort, pathName)),
+    );
+    deepStrictEqual(
+      [
+        readFileSync(path.join(cloned, 'file.txt'), 'utf8'),
+        readFileSync(path.join(clonedWithSuffix, 'file.txt'), 'utf8'),
+        answers.map(answer => answer.status),
+      ],
+      ['served', 'served', [404, 404, 404, 404, 404, 404]],
+    );
+  });
+
+  it('#1975: the request log marks a request that carries an Authorization header, never its value', async () => {
+    const before = readFileSync(logFile, 'utf8').split('\n').length;
+    await new Promise<void>((resolve, reject) => {
+      const outgoing = httpRequest(
+        {
+          host: '127.0.0.1',
+          port: host.httpPort,
+          path: '/github/repos/o/r',
+          headers: {authorization: 'Bearer secret-token', 'user-agent': 'unit'},
+        },
+        response => {
+          response.resume();
+          response.on('end', resolve);
+        },
+      );
+      outgoing.on('error', reject);
+      outgoing.end();
+    });
+    const lines = readFileSync(logFile, 'utf8')
+      .split('\n')
+      .slice(before - 1);
+    deepStrictEqual(
+      [
+        lines.some(line =>
+          line.endsWith('/github/repos/o/r unit [authorization]'),
+        ),
+        lines.some(line => line.includes('secret-token')),
+      ],
+      [true, false],
+    );
+  });
+
   it('tooling-92: Node accepts the run’s self-signed certificate as an extra authority for the names it holds, localhost included, and refuses any other name', async () => {
     const authority = readFileSync(
       path.join(folder, 'downloads-certificate.pem'),
@@ -747,9 +891,7 @@ describe('startDownloadHost', () => {
           ...certificate,
           logFile: path.join(folder, 'log'),
           tlsLogFile: path.join(folder, 'tls-log'),
-          templatesFolder: path.join(folder, 'templates'),
-          controlFolder: path.join(folder, 'control'),
-          featuresFolder: path.join(folder, 'features'),
+          ...servedFoldersOf(folder),
         }),
       );
     } finally {
@@ -1943,6 +2085,22 @@ describe('the download host in the run', () => {
     });
   });
 
+  it('#1975: a container address adds the base a container reaches the host at by its address, and no other variable changes', () => {
+    const baseArguments = [
+      {httpPort: 8080, httpsPort: 8443},
+      '/run/requests.log',
+      '/run/downloads-tls.log',
+      '/run/downloads/downloads-certificate.pem',
+    ] as const;
+    deepStrictEqual(
+      downloadVariables(...baseArguments, undefined, undefined, '172.17.0.1'),
+      {
+        ...downloadVariables(...baseArguments),
+        HARNESS_DOWNLOADS_BRIDGE: 'http://172.17.0.1:8080',
+      },
+    );
+  });
+
   it('tooling-200: a Windows path is carried with forward slashes, and a path that has none is unchanged', () => {
     deepStrictEqual(
       [
@@ -1996,7 +2154,11 @@ describe('the download host in the run', () => {
         asked.map(each => each[0]),
       ],
       [
-        {listen: ['127.0.0.1', '172.17.0.1'], containerAddress: 'host-gateway'},
+        {
+          listen: ['127.0.0.1', '172.17.0.1'],
+          containerAddress: 'host-gateway',
+          containerNumber: '172.17.0.1',
+        },
         ['docker'],
       ],
     );
@@ -2023,7 +2185,11 @@ describe('the download host in the run', () => {
         asked[0]?.slice(-3),
       ],
       [
-        {listen: ['127.0.0.1'], containerAddress: '192.168.5.2'},
+        {
+          listen: ['127.0.0.1'],
+          containerAddress: '192.168.5.2',
+          containerNumber: '192.168.5.2',
+        },
         ['getent', 'hosts', 'host.lima.internal'],
       ],
     );
@@ -2054,6 +2220,7 @@ describe('the download host in the run', () => {
           listen: ['127.0.0.1', '172.29.32.1'],
           containerAddress: '172.29.32.1',
           distroAddress: '172.29.32.1',
+          containerNumber: '172.29.32.1',
         },
         [
           ['docker', 'info', '--format', '{{.OperatingSystem}}'],

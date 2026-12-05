@@ -8,6 +8,10 @@ import {decodeAuthority} from 'lib-authority';
 import {engineOf, pinnedSettingsOf} from '../authority/payload.ts';
 import type {PinnedEngine} from '../engine/effective-engine.ts';
 import {recordOf} from '../json-record.ts';
+import {
+  checkoutOfPayload,
+  type PullRequestCheckout,
+} from './pull-request-head.ts';
 
 /** The marker that stands for a unique volume, named from its source when the clone runs. */
 export const UNIQUE_VOLUME = '__UNIQUE__';
@@ -22,7 +26,17 @@ export interface DevContainerVolume extends PinnedEngine {
   /** The folder under `/workspaces` the window opens. */
   folder: string;
   /** What to clone; absent for a volume opened only to be explored. */
-  cloneInfo?: {urlToClone: string; ref?: string};
+  cloneInfo?: {
+    urlToClone: string;
+    ref?: string;
+    pullRequestId?: string;
+    pullRequest?: PullRequestCheckout;
+  };
+  /**
+   * The file of the host, under a root of the user's `repositoryConfigurationPaths`, that the clone builds from when the
+   * repository holds no configuration of its own. Found when the command runs, so a reload builds from the same file.
+   */
+  externalConfiguration?: string;
   /** Whether the window explores the volume instead of opening a dev container in it. */
   inspectVolume: boolean;
   /** Whether the window is the recovery container of the volume, which edits the configuration and never clones or builds. */
@@ -36,6 +50,9 @@ export function volumePayloadOf(target: DevContainerVolume): string {
     volumeName: target.volumeName,
     folder: target.folder,
     ...(target.cloneInfo === undefined ? {} : {cloneInfo: target.cloneInfo}),
+    ...(target.externalConfiguration === undefined
+      ? {}
+      : {externalConfiguration: target.externalConfiguration}),
     inspectVolume: target.inspectVolume,
     ...(target.recovery === true ? {recovery: true} : {}),
     ...pinnedSettingsOf(target),
@@ -52,13 +69,31 @@ function cloneInfoOf(value: unknown): DevContainerVolume['cloneInfo'] | false {
   if (
     typeof record?.urlToClone !== 'string' ||
     record.urlToClone === '' ||
-    !(record.ref === undefined || typeof record.ref === 'string')
+    !(record.ref === undefined || typeof record.ref === 'string') ||
+    !(
+      record.pullRequestId === undefined ||
+      (typeof record.pullRequestId === 'string' && record.pullRequestId !== '')
+    )
+  ) {
+    return false;
+  }
+  const pullRequest =
+    record.pullRequest === undefined
+      ? undefined
+      : checkoutOfPayload(record.pullRequest);
+  if (
+    record.pullRequest !== undefined &&
+    (pullRequest === undefined || typeof record.pullRequestId !== 'string')
   ) {
     return false;
   }
   return {
     urlToClone: record.urlToClone,
     ...(typeof record.ref === 'string' ? {ref: record.ref} : {}),
+    ...(typeof record.pullRequestId === 'string'
+      ? {pullRequestId: record.pullRequestId}
+      : {}),
+    ...(pullRequest === undefined ? {} : {pullRequest}),
   };
 }
 
@@ -86,7 +121,12 @@ export function volumeTargetOf(
     typeof record.inspectVolume !== 'boolean' ||
     cloneInfo === false ||
     engine === false ||
-    !(record.recovery === undefined || record.recovery === true)
+    !(record.recovery === undefined || record.recovery === true) ||
+    !(
+      record.externalConfiguration === undefined ||
+      (typeof record.externalConfiguration === 'string' &&
+        record.externalConfiguration !== '')
+    )
   ) {
     return undefined;
   }
@@ -96,6 +136,9 @@ export function volumeTargetOf(
     volumeName: record.volumeName,
     folder: record.folder,
     ...(cloneInfo === undefined ? {} : {cloneInfo}),
+    ...(typeof record.externalConfiguration === 'string'
+      ? {externalConfiguration: record.externalConfiguration}
+      : {}),
     inspectVolume: record.inspectVolume,
     ...(record.recovery === true ? {recovery: true as const} : {}),
     ...engine,

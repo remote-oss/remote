@@ -317,9 +317,17 @@ const MOUNT_SETTINGS = {
     type: 'boolean',
     default: false,
     scope: 'application',
-    description: '%setting.MountGitWorktreeCommonDir.description%',
+    tags: ['experimental'],
+    markdownDescription: '%setting.MountGitWorktreeCommonDir.description%',
   },
 };
+
+/** The twins whose `dev.containers.*` side the extension already read (card #3827), with the replacement the twin names. */
+const LEGACY_TWINS = [
+  ['dockerPath', 'DockerPath'],
+  ['dockerComposePath', 'DockerComposePath'],
+  ['repositoryConfigurationPaths', 'RepositoryConfigurationPaths'],
+] as const;
 
 describe('the manifest', () => {
   it('F-0101 AC-4: the identity is ours, field by field, and the contributions the card lists are contributed with their values', () => {
@@ -861,6 +869,58 @@ describe('the manifest', () => {
     deepStrictEqual(
       Object.keys(MOUNT_SETTINGS).map(key => properties[key]),
       Object.values(MOUNT_SETTINGS),
+    );
+  });
+
+  it('F-0102 3.2, BR-1: each legacy twin of the docker program, the Compose program and the repository roots has the one shape the spec gives, naming its replacement, and its English texts', () => {
+    const properties = (
+      MANIFEST.contributes as {
+        configuration: {properties: Record<string, unknown>};
+      }
+    ).configuration.properties;
+    const english = readJson('package.nls.json');
+    deepStrictEqual(
+      LEGACY_TWINS.map(([name, message]) => [
+        properties[`remote.containers.${name}`],
+        english[`setting.${message}.deprecationMessage`],
+        english[`setting.${message}.markdownDeprecationMessage`],
+      ]),
+      LEGACY_TWINS.map(([name, message]) => [
+        {
+          scope: 'application',
+          deprecationMessage: `%setting.${message}.deprecationMessage%`,
+          markdownDeprecationMessage: `%setting.${message}.markdownDeprecationMessage%`,
+        },
+        `Use 'dev.containers.${name}' instead.`,
+        `Use \`#dev.containers.${name}#\` instead.`,
+      ]),
+    );
+  });
+
+  it('F-0102 3.2: the repository roots setting describes itself in markdown with the reference text, and the experimental worktree setting is tagged', () => {
+    const properties = (
+      MANIFEST.contributes as {
+        configuration: {properties: Record<string, Record<string, unknown>>};
+      }
+    ).configuration.properties;
+    deepStrictEqual(
+      [
+        properties['dev.containers.repositoryConfigurationPaths'],
+        readJson('package.nls.json')[
+          'setting.RepositoryConfigurationPaths.description'
+        ],
+      ],
+      [
+        {
+          type: 'array',
+          default: [],
+          scope: 'application',
+          items: {type: 'string'},
+          markdownDescription:
+            '%setting.RepositoryConfigurationPaths.description%',
+        },
+        'List of additional paths to search for [repository configurations](https://code.visualstudio.com/docs/devcontainers/create-dev-container#_alternative-repository-configuration-folders).',
+      ],
     );
   });
 
@@ -1857,6 +1917,11 @@ describe('the manifest', () => {
           legacy: 'remote.containers.workspaceMountConsistency',
           winner: 'current',
         },
+        ...LEGACY_TWINS.map(([name]) => ({
+          current: `dev.containers.${name}`,
+          legacy: `remote.containers.${name}`,
+          winner: 'current',
+        })),
       ],
       ungated: [],
     });
