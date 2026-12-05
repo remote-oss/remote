@@ -195,7 +195,7 @@ async function newEmptyWindow(known: readonly string[]): Promise<string> {
 describe('the head branch of a pull request clone (card containers-153, F-0703 part B)', function () {
   this.timeout(1_800_000);
 
-  it('F-0703 AC-8, AC-12, AC-13, BR-4, BR-6, BR-7 (c153-fork): a fork gets its remote, its branch checked out tracking it and both keys, and the dev container lists the Pull Requests extension and no pull request label', async () => {
+  it('F-0703 AC-8, AC-12, AC-13 (c153-fork): by BR-4, BR-6 and BR-7 a fork gets its remote, its branch checked out tracking it and both keys, and the dev container lists the Pull Requests extension and no pull request label', async () => {
     const typed = `${BARE}/pull/3`;
     await removeClone(typed);
     await startPullRequest(typed);
@@ -232,7 +232,7 @@ describe('the head branch of a pull request clone (card containers-153, F-0703 p
     await removeClone(typed);
   });
 
-  it('F-0703 AC-10, 6.2, BR-6 (c153-missing): a head repository that no longer exists shows no dialog, stays on the default branch with only origin, and still forces the extension', async () => {
+  it('F-0703 AC-10 (c153-missing): by 6.2 and BR-6 a head repository that no longer exists shows no dialog, stays on the default branch with only origin, and still forces the extension', async () => {
     const typed = `${BASE}/pull/5`;
     await removeClone(typed);
     await startPullRequest(typed);
@@ -267,7 +267,7 @@ describe('the head branch of a pull request clone (card containers-153, F-0703 p
     await removeClone(typed);
   });
 
-  it('F-0703 AC-9, AC-11, BR-5, 6.1 (c153-same-no-config): the base repository’s own branch is checked out tracking origin with one key, and a repository with no configuration opens the picker, Escape shows S414 and Cancel keeps the volume on that branch', async () => {
+  it('F-0703 AC-9, AC-11 (c153-same-no-config): by BR-5 and 6.1 the base repository’s own branch is checked out tracking origin with one key, and a repository with no configuration opens the picker, Escape shows S414 and Cancel keeps the volume on that branch', async () => {
     const typed = `${BARE}/pull/2`;
     await removeClone(typed);
     const known = openEmptyWindows();
@@ -308,7 +308,7 @@ describe('the head branch of a pull request clone (card containers-153, F-0703 p
     await removeClone(typed);
   });
 
-  it('F-0703 7.E5 (c153-deleted-fork-branch): a fork whose branch is gone fails with S193 and its four buttons, and the volume keeps the base repository’s default branch with the fork’s remote added', async () => {
+  it('F-0703 AC-26 (c153-deleted-fork-branch): by 7.E5 a fork whose branch is gone fails with S193 and its four buttons, and the volume keeps the base repository’s default branch with the fork’s remote added', async () => {
     const typed = `${BASE}/pull/6`;
     await removeClone(typed);
     const known = openEmptyWindows();
@@ -348,7 +348,7 @@ describe('the head branch of a pull request clone (card containers-153, F-0703 p
     await removeClone(typed);
   });
 
-  it('F-0703 7.E5 (c153-deleted-same-branch): a same-repository branch that is gone fails with S193, and the volume keeps the default branch with only origin', async () => {
+  it('F-0703 AC-26 (c153-deleted-same-branch): by 7.E5 a same-repository branch that is gone fails with S193, and the volume keeps the default branch with only origin', async () => {
     const typed = `${BASE}/pull/7`;
     await removeClone(typed);
     const known = openEmptyWindows();
