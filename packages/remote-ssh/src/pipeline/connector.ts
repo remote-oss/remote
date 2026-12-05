@@ -46,7 +46,7 @@ export interface ConnectorDependencies {
   /** The options of one connect, except its cancellation and its phase listener, which the connector supplies. */
   options: Omit<
     ConnectOptions,
-    'cancellation' | 'onPhase' | 'onHostReported' | 'onPlanned'
+    'cancellation' | 'onPhase' | 'onHostReported' | 'onWindowPortOpen'
   >;
   /** Reveals the connection's log: what the progress's details link shows. */
   revealLog(): void;
@@ -324,8 +324,9 @@ export function connectorOf(dependencies: ConnectorDependencies): SshConnector {
         told = phaseOf(event, terminalMode);
         phases.tell(told);
       }
-      // The label is told once: with the CLI path when the plan says so, before the server is ready; in the other flows
-      // only when the resolve has ended, whichever way, never for a cancel, so that the title and the indicator change in order.
+      // The label is told once, when the resolve has completed: on the CLI path once the window's port to the host's
+      // program is open, before the server is served; in the other flows when the connect succeeds. A failed or
+      // cancelled resolve tells none, so the editor keeps no host label for it.
       let labelHeld = false;
       function tellLabel(): void {
         if (!labelHeld) {
@@ -347,11 +348,7 @@ export function connectorOf(dependencies: ConnectorDependencies): SshConnector {
           onHostReported: () => {
             labelHeld = true;
           },
-          onPlanned: kind => {
-            if (kind === 'cli') {
-              tellLabel();
-            }
-          },
+          onWindowPortOpen: tellLabel,
         });
       } catch (caught) {
         dependencies.resolveEnded?.(
@@ -373,10 +370,7 @@ export function connectorOf(dependencies: ConnectorDependencies): SshConnector {
         result.release();
         return refusal(input, {kind: 'cancelled'});
       }
-      if (
-        !controller.signal.aborted &&
-        !('kind' in result && result.kind === 'cancelled')
-      ) {
+      if ('release' in result) {
         tellLabel();
       }
       return result;
