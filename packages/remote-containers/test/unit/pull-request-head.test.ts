@@ -50,6 +50,23 @@ describe('the head of a pull request (F-0703 BR-4, BR-5, 6.2, card #1975 part B)
       {ref: 'topic', repo: {...FORK, clone_url: 'file:///etc'}},
       {ref: 'topic', repo: {...FORK, clone_url: 'https://u:p@h/x'}},
       {ref: 'topic', repo: {...FORK, clone_url: 7}},
+      {
+        ref: 'topic',
+        repo: {...FORK, clone_url: 'http://github.com/fork/r.git'},
+      },
+      {
+        ref: 'topic',
+        repo: {...FORK, clone_url: 'https://github.com/fork/r?x=1'},
+      },
+      {
+        ref: 'topic',
+        repo: {...FORK, clone_url: 'https://github.com/fork/r#frag'},
+      },
+      {
+        ref: 'topic',
+        repo: {...FORK, clone_url: 'https://github.com/fork/r .git'},
+      },
+      {ref: 'topic', repo: {...FORK, clone_url: 'https://github.com/fork/r@x'}},
     ];
     deepStrictEqual(
       unsafe.map(head => headOf(head, 'o/r').kind),

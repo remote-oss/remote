@@ -13,6 +13,9 @@ import path from 'node:path';
 const GIT_PATH =
   /^\/git\/([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+?)(?:\.git)?\/([^?]*)(?:\?(.*))?$/;
 
+/** A name made of dots only, which is a folder step and no owner or repository. */
+const DOT_NAME = /^\.+$/;
+
 /** The CGI headers `git http-backend` writes before its body: the status line's code, and the rest as headers. */
 function cgiHeadOf(head: string): {
   status: number;
@@ -48,6 +51,8 @@ export function answerGit(
   if (
     parsed === null ||
     repository === undefined ||
+    DOT_NAME.test(parsed[1] ?? '') ||
+    DOT_NAME.test(parsed[2] ?? '') ||
     !existsSync(path.join(folder, repository))
   ) {
     response.writeHead(404, {'Content-Type': 'text/plain'});

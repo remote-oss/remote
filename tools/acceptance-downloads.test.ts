@@ -598,6 +598,14 @@ describe('the download host', function () {
     gitRun('-C', source, 'add', '-A');
     gitRun('-C', source, 'commit', '-q', '-m', 'one');
     gitRun('clone', '-q', '--bare', source, bare);
+    gitRun('clone', '-q', '--bare', source, path.join(folder, 'outside.git'));
+    gitRun(
+      'clone',
+      '-q',
+      '--bare',
+      source,
+      path.join(folder, 'git', 'lone.git'),
+    );
     const cloned = path.join(folder, 'git-cloned');
     await promisify(execFile)('git', [
       'clone',
@@ -617,6 +625,9 @@ describe('the download host', function () {
         '/git/o/other/info/refs?service=git-upload-pack',
         '/git/o',
         '/git/..%2F/r/info/refs',
+        '/git/../outside/info/refs?service=git-upload-pack',
+        '/git/./lone/info/refs?service=git-upload-pack',
+        '/git/o/../info/refs?service=git-upload-pack',
       ].map(pathName => get('http', host.httpPort, pathName)),
     );
     deepStrictEqual(
@@ -625,7 +636,7 @@ describe('the download host', function () {
         readFileSync(path.join(clonedWithSuffix, 'file.txt'), 'utf8'),
         answers.map(answer => answer.status),
       ],
-      ['served', 'served', [404, 404, 404]],
+      ['served', 'served', [404, 404, 404, 404, 404, 404]],
     );
   });
 
