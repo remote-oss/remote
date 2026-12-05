@@ -48,6 +48,7 @@
     "../tests/acceptance/windows/own-extensions.ts",
     "../tests/acceptance/windows/empty-probe.ts",
     "../tests/acceptance/windows/foreign-archive.ts",
+    "../tests/acceptance/windows/docker-exe-stand-in.ts",
     "../tests/acceptance/windows/platform-forms.ts",
     "../tests/acceptance/windows/indicator.ts",
     "../tests/acceptance/windows/row-windows.ts",
