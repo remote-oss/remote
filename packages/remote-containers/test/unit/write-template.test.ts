@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import path from 'node:path';
 import type {ApplyTemplateResult} from '../../src/cli/cli-lines.ts';
 import {
   type EntryKind,
@@ -68,8 +69,12 @@ class Scene {
           return Promise.resolve(this.folders.has(file) ? 'folder' : 'missing');
         },
         read: file => {
-          const content = file.startsWith(`${SCRATCH}/`)
-            ? this.scratchFiles.get(file.slice(SCRATCH.length + 1))
+          // The scratch folder is the client's own, so its files are named with the client's separator.
+          const scratchPrefix = `${path.join(SCRATCH)}${path.sep}`;
+          const content = file.startsWith(scratchPrefix)
+            ? this.scratchFiles.get(
+                file.slice(scratchPrefix.length).split(path.sep).join('/'),
+              )
             : this.target.get(file);
           return Promise.resolve(new TextEncoder().encode(content ?? ''));
         },

@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import path from 'node:path';
 import {REGISTER_WAIT_MILLISECONDS} from '../../src/shutdown/helper-request.ts';
 import type {CliTarget} from '../../src/cli/cli-arguments.ts';
 import type {EngineRunOutcome} from '../../src/engine/engine-host.ts';
@@ -180,7 +181,7 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
         read: [
           [
             '/tmp/stand-in',
-            '/tmp/stand-in/.devcontainer/devcontainer.json',
+            path.join('/tmp/stand-in', '.devcontainer', 'devcontainer.json'),
             'docker',
           ],
         ],

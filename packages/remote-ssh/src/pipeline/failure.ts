@@ -308,12 +308,13 @@ export function ofConnection(failure: ConnectionFailure): FailureDetail & {
 
 /** What is wrong with the user's download address template, in words of ours. */
 function templateReason(problem: TemplateProblem): FailureReason {
-  return problem.kind === 'unknownPlaceholder'
-    ? {
-        id: 'templateUnknownPlaceholder',
-        values: [`\${${problem.name}}`],
-      }
-    : {id: 'templateNotHttp', values: []};
+  if (problem.kind === 'unknownPlaceholder' || problem.kind === 'noValue') {
+    return {
+      id: 'templateUnknownPlaceholder',
+      values: [`\${${problem.name}}`],
+    };
+  }
+  return {id: 'templateNotHttp', values: []};
 }
 
 /** The failure of the install plan, which is made before the host is asked anything. */
