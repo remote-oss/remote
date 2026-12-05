@@ -267,6 +267,11 @@ describe('Clone GitHub Pull Request in Container Volume (card containers-153, pa
       async () => (await dialogOf(local)) === undefined,
       30_000,
     );
+    await waitFor(
+      'the input box to close',
+      async () => (await inputBoxOf(local)) === undefined,
+      30_000,
+    );
     deepStrictEqual(
       {
         dialog: [dialog.message, dialog.details, dialog.buttons],
