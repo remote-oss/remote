@@ -107,6 +107,7 @@ export {
   judge,
   scpProgram,
   VERSION_ARGUMENTS,
+  windowsBundled,
 } from './client/locate.ts';
 export {
   ConnectWait,

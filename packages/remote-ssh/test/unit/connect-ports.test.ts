@@ -132,7 +132,12 @@ function assemblyInputs(
       exists: () => Promise.resolve(false),
     },
     processEnvironment: {PATH: '/usr/bin', UNSET: undefined},
-    clientSearch: {searchPath: '/usr/bin', programFilesFolder: ''},
+    clientSearch: {
+      searchPath: '/usr/bin',
+      programFilesFolder: '',
+      systemRootFolder: '',
+    },
+    fileExists: () => false,
     spawner: spawnerOf(
       {[SSH_PROGRAM]: OPENSSH},
       {kind: 'exit', output: OPTIONS_TEXT, status: 0},

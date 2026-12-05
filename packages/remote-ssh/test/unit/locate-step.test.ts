@@ -37,6 +37,12 @@ interface Scenario {
   mode?: ConnectionMode;
   input?: ConnectInput;
   processEnvironment?: Readonly<Record<string, string>>;
+  /** The Windows `SystemRoot` of the environment; unset when none. */
+  systemRoot?: string;
+  /** The files that exist, as the search path's first `ssh.exe` is told. */
+  files?: readonly string[];
+  /** `remote.SSH.suppressWindowsSshWarning`. */
+  suppressed?: boolean;
 }
 
 /** Runs the step once and gives its result, what it kept, what the spawner saw, and the log. */
@@ -49,10 +55,13 @@ async function located(scenario: Scenario = {}): Promise<{
   logged: string[];
   /** The lines at info level: the client search. */
   searched: string[];
+  /** How many times the warning about the Windows-bundled client was shown. */
+  warnings: number;
 }> {
   const seen: Seen = {started: [], killed: [], environments: []};
   const state: ConnectState = {};
   const sink = new MemorySink();
+  let warnings = 0;
   const step = locateClientStep({
     settingValue: () => scenario.settingValue ?? '',
     ptySetting: () => scenario.ptySetting,
@@ -62,6 +71,12 @@ async function located(scenario: Scenario = {}): Promise<{
     environment: {
       searchPath: scenario.searchPath ?? '/usr/bin',
       programFilesFolder: '',
+      systemRootFolder: scenario.systemRoot ?? '',
+    },
+    fileExists: file => scenario.files?.includes(file) ?? false,
+    windowsWarningSuppressed: () => scenario.suppressed ?? false,
+    warnWindowsBundled: () => {
+      warnings += 1;
     },
     platform: scenario.platform ?? 'linux',
     homeFolder: '/home/a',
@@ -87,6 +102,7 @@ async function located(scenario: Scenario = {}): Promise<{
     searched: sink.lines
       .filter(line => line.level === 'info')
       .map(line => line.message),
+    warnings,
   };
 }
 
@@ -199,6 +215,70 @@ describe('the step that finds the ssh client', () => {
       lines.map(line => `${line.level} ${line.message}`),
       ['error remote.SSH.configFile is not an absolute path: "relcfg/x"'],
     );
+  });
+});
+
+describe('the warning about the Windows-bundled client (card #4300)', () => {
+  const BUNDLED = 'C:\\Windows\\System32\\OpenSSH\\ssh.exe';
+  const WINDOWS: Scenario = {
+    platform: 'windows',
+    searchPath: 'C:\\Windows\\System32\\OpenSSH',
+    systemRoot: 'C:\\Windows',
+    files: [BUNDLED],
+    checks: {'ssh.exe': OPENSSH},
+  };
+
+  it('F-2101.AC-22: the bundled client found on Windows is warned about once and the connect goes on', async () => {
+    const {result, warnings} = await located(WINDOWS);
+    deepStrictEqual([result.kind, warnings], ['done', 1]);
+  });
+
+  it('F-2101.AC-23: the setting being on shows no warning', async () => {
+    const {result, warnings} = await located({...WINDOWS, suppressed: true});
+    deepStrictEqual([result.kind, warnings], ['done', 0]);
+  });
+
+  it("F-2101.AC-22, BR-12: a client that is not the system's own shows no warning, nor does Linux with the setting off", async () => {
+    const other = await located({
+      ...WINDOWS,
+      files: ['C:\\Tools\\ssh.exe'],
+    });
+    const linux = await located({suppressed: false});
+    deepStrictEqual([other.warnings, linux.warnings], [0, 0]);
+  });
+
+  it('F-2101.AC-22: a lookup of the same run that finds the client again warns once only', async () => {
+    const seen: Seen = {started: [], killed: [], environments: []};
+    let warnings = 0;
+    const step = locateClientStep({
+      settingValue: () => '',
+      ptySetting: () => false,
+      configFile: () => '',
+      mode: () => 'shared',
+      connectTimeout: () => undefined,
+      environment: {
+        searchPath: WINDOWS.searchPath ?? '',
+        programFilesFolder: '',
+        systemRootFolder: 'C:\\Windows',
+      },
+      fileExists: file => file === BUNDLED,
+      windowsWarningSuppressed: () => false,
+      warnWindowsBundled: () => {
+        warnings += 1;
+      },
+      platform: 'windows',
+      homeFolder: 'C:\\Users\\a',
+      spawner: spawnerOf({'ssh.exe': OPENSSH}, LOOKUP, seen),
+      processEnvironment: {},
+      checkMilliseconds: 20,
+      state: {},
+      logger: createLogger(new MemorySink(), {
+        minimumLevel: (): Level => 'info',
+      }),
+    });
+    await step(INPUT);
+    await step(INPUT);
+    deepStrictEqual(warnings, 1);
   });
 });
 
@@ -655,7 +735,14 @@ describe('the scp the connect copies with (card connect-120)', () => {
       configFile: () => '',
       mode: () => 'shared',
       connectTimeout: () => undefined,
-      environment: {searchPath: '/usr/bin', programFilesFolder: ''},
+      environment: {
+        searchPath: '/usr/bin',
+        programFilesFolder: '',
+        systemRootFolder: '',
+      },
+      fileExists: () => false,
+      windowsWarningSuppressed: () => false,
+      warnWindowsBundled: () => undefined,
       platform: 'linux',
       homeFolder: '/home/a',
       spawner: spawnerOf(checks, LOOKUP, seen),

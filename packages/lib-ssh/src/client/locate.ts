@@ -23,10 +23,15 @@ export interface ClientEnvironment {
   searchPath: string;
   /** The Windows `ProgramFiles` folder; unused on other platforms. */
   programFilesFolder: string;
+  /** The Windows `SystemRoot` folder, where the system's own OpenSSH is; unused on other platforms. */
+  systemRootFolder: string;
 }
 
 /** Git for Windows' default place for its `ssh`, under the Program Files folder. */
 const GIT_FOR_WINDOWS_SSH = ['Git', 'usr', 'bin', 'ssh.exe'];
+
+/** The system's own OpenSSH client, under the `SystemRoot` folder. */
+const WINDOWS_BUNDLED_SSH = ['System32', 'OpenSSH', 'ssh.exe'];
 
 /** The only argument a candidate is checked with. */
 export const VERSION_ARGUMENTS: readonly string[] = ['-V'];
@@ -61,6 +66,43 @@ export function candidates(
     });
   }
   return list;
+}
+
+/** `file` in the form two spellings of the same Windows path share: normalised, in lower case. */
+function windowsKey(file: string): string {
+  return path.win32.normalize(file).toLowerCase();
+}
+
+/**
+ * Whether the accepted candidate is the Windows-bundled client: on Windows, one found by the search path whose first
+ * `ssh.exe` there (told by `fileExists`) is the one under `SystemRoot`, compared in any letter case. A configured
+ * program and Git for Windows' client are never the bundled one, and an unknown `SystemRoot` matches nothing.
+ */
+export function windowsBundled(
+  accepted: ClientCandidate,
+  environment: ClientEnvironment,
+  platform: ClientPlatform,
+  fileExists: (file: string) => boolean,
+): boolean {
+  if (
+    platform !== 'windows' ||
+    accepted.origin !== 'path' ||
+    environment.systemRootFolder === ''
+  ) {
+    return false;
+  }
+  const first = environment.searchPath
+    .split(';')
+    .filter(folder => folder !== '')
+    .map(folder => path.win32.join(folder, accepted.program))
+    .find(fileExists);
+  return (
+    first !== undefined &&
+    windowsKey(first) ===
+      windowsKey(
+        path.win32.join(environment.systemRootFolder, ...WINDOWS_BUNDLED_SSH),
+      )
+  );
 }
 
 /**

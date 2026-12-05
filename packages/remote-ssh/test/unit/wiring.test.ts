@@ -269,7 +269,14 @@ function portsOf(
       settingValue: () => '',
       ptySetting: () => false,
       mode: () => changes.mode ?? 'shared',
-      environment: {searchPath: '/usr/bin', programFilesFolder: ''},
+      environment: {
+        searchPath: '/usr/bin',
+        programFilesFolder: '',
+        systemRootFolder: '',
+      },
+      fileExists: () => false,
+      windowsWarningSuppressed: () => false,
+      warnWindowsBundled: () => undefined,
       platform: 'linux',
       homeFolder: '/home/a',
       spawner: spawnerOf(
