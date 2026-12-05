@@ -46,7 +46,7 @@ const MESSAGE_VALID =
 const MESSAGE_INVALID = 'Invalid pull request url';
 
 /** The placeholder of the input box. */
-const PLACEHOLDER = 'e.g. https://github.com/microsoft/vscode/pull/123';
+const PLACEHOLDER = 'e.g. https://github.com/owner/repo/pull/123';
 
 /** The pull request texts the rows clone, as typed. */
 const TYPED_ONE = `${REPOSITORY}/pull/1`;

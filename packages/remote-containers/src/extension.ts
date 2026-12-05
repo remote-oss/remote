@@ -1497,6 +1497,8 @@ export async function activate(
                 },
                 lookup: {
                   apiBase: githubApiOf(process.env),
+                  timeoutSignal: milliseconds =>
+                    AbortSignal.timeout(milliseconds),
                   get: async (url, token, cancellation) => {
                     try {
                       const response = await fetch(url, {

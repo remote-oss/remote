@@ -216,7 +216,7 @@
   "Enter a GitHub pull request url": "Enter a GitHub pull request url",
   "Invalid pull request URL '{0}'.": "Invalid pull request URL '{0}'.",
   "Invalid pull request url": "Invalid pull request url",
-  "e.g. https://github.com/microsoft/vscode/pull/123": "e.g. https://github.com/microsoft/vscode/pull/123",
+  "e.g. https://github.com/owner/repo/pull/123": "e.g. https://github.com/owner/repo/pull/123",
   "Clone git repository from URL": "Clone git repository from URL",
   "Cloning a repository in a Dev Container may execute arbitrary code.": "Cloning a repository in a Dev Container may execute arbitrary code.",
   "Only clone a repository in a Dev Container if you trust its authors.": "Only clone a repository in a Dev Container if you trust its authors.",

@@ -13,6 +13,7 @@ function github(
   const asked: Array<[string, string | undefined]> = [];
   const ports: PullRequestLookupPorts = {
     apiBase: 'https://api.test',
+    timeoutSignal: () => new AbortController().signal,
     get: (url, token) => {
       asked.push([url.replace('https://api.test/repos/', ''), token]);
       const path = url.replace('https://api.test/repos/', '');
@@ -108,6 +109,37 @@ describe('the lookup of a pull request (F-0703 5.0 step 6, card #1975)', () => {
     await rejects(
       lookupPullRequest(ports, REPOSITORY, '999999', SIGNAL),
       /User did not consent to login\./,
+    );
+  });
+
+  it('F-0703 7.E3, card #1975: each request is bounded by 30 s on the clock: a request still waiting then counts as failed, so the sign-in follows and the lookup ends not found', async () => {
+    const clock = new AbortController();
+    const asked: number[] = [];
+    const ports: PullRequestLookupPorts = {
+      apiBase: 'https://api.test',
+      timeoutSignal: milliseconds => {
+        asked.push(milliseconds);
+        return clock.signal;
+      },
+      get: (_url, _token, signal) =>
+        new Promise(resolve => {
+          if (signal.aborted) {
+            resolve({status: 0, body: undefined});
+          }
+          signal.addEventListener('abort', () =>
+            resolve({status: 0, body: undefined}),
+          );
+        }),
+      signIn: () => {
+        clock.abort();
+        return Promise.resolve('session-token');
+      },
+    };
+    const lookup = lookupPullRequest(ports, REPOSITORY, '1', SIGNAL);
+    clock.abort();
+    deepStrictEqual(
+      [await lookup, [...new Set(asked)]],
+      [{kind: 'notFound'}, [30_000]],
     );
   });
 
