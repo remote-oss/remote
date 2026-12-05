@@ -1039,6 +1039,9 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
       } = await proxyAskFails(shown, label);
       times.opened = opened;
       times.seen = seen;
+      process.stdout.write(
+        `proxy-ask ${label} dialog after ${String(seconds)} s\n`,
+      );
       deepStrictEqual(
         {...dialog, withinTwoSeconds: seconds <= 2, seconds},
         {
@@ -1066,6 +1069,7 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
     this.timeout(1_200_000);
     return (async () => {
       for (let attempt = 0; attempt < 20; attempt += 1) {
+        await proxyAskAsserted(true, 'c82-proxy-true');
         await proxyAskAsserted(false, 'c82-proxy-false');
       }
     })();
