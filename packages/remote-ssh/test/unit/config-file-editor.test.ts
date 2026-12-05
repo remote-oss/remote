@@ -9,6 +9,7 @@ import {
 } from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {KEEPS_MODES} from '../../../../tools/platform-scope.ts';
 import {writeAccessOf} from '../../../../tests/acceptance/windows/write-access.ts';
 import type {FileChoice, FileChoiceItem} from '../../src/config/file-choice.ts';
 import {buildFileChoice} from '../../src/config/file-choice.ts';
@@ -354,7 +355,7 @@ describe('the client files of the Open SSH Configuration File command (card remo
 
   /** The mode `asked` shows as: Windows keeps no permission bits, and a writable file shows as 0o666. */
   function shownAs(asked: number): number {
-    return process.platform === 'win32' ? 0o666 : asked;
+    return KEEPS_MODES ? asked : 0o666;
   }
 
   function modeOf(file: string): number {
