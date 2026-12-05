@@ -25,6 +25,7 @@ import {
   clonedVolumes,
   removeClone,
   startClone,
+  volumeOf,
 } from './volume-clones.ts';
 
 const execFileAsync = promisify(execFile);
@@ -75,11 +76,6 @@ async function headOf(
 ): Promise<Pick<History, 'shallow' | 'commits'>> {
   const {shallow, commits} = await historyOf(volume);
   return {shallow, commits};
-}
-
-/** The one volume the clone of `source` made. */
-async function volumeOf(source: string): Promise<string> {
-  return String((await clonedVolumes(source))[0]?.split(' ')[0]);
 }
 
 describe('The history of a clone (card 4184)', function () {
