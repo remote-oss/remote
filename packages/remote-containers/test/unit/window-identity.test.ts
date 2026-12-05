@@ -31,7 +31,7 @@ describe('the suffix of a dev container window (card containers-08)', () => {
     );
   });
 
-  it('F-1302 AC-23: the SSH host follows the name like a context, and a context wins over it', () => {
+  it('F-1302 AC-23: the SSH host follows the name like a context, and wins over the Docker context of a Docker Desktop host', () => {
     function named(identity: Parameters<typeof workspaceSuffixOf>[0]): string {
       return workspaceSuffixOf(identity, template => template);
     }
@@ -44,7 +44,7 @@ describe('the suffix of a dev container window (card containers-08)', () => {
       [
         'Dev Container: Proj @ devbox',
         'Dev Container @ devbox',
-        'Dev Container: Proj @ f0504ctx',
+        'Dev Container: Proj @ devbox',
       ],
     );
   });
