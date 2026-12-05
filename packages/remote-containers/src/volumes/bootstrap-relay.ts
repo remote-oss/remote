@@ -8,7 +8,6 @@
 
 import {type HostChannel, posixQuote} from 'lib-host';
 import type {Logger} from 'lib-log';
-import {BOOTSTRAP_NODE} from '../cli/cli-paths.ts';
 import type {EngineHost} from '../engine/engine-host.ts';
 import {IPC_VARIABLE} from '../relays/credential-relay.ts';
 import type {
@@ -38,10 +37,11 @@ export interface BootstrapRelay extends CloneRelay {
   dispose(): void;
 }
 
-/** Starts the relay in `bootstrap`; none when a step failed, which is logged. */
+/** Starts the relay in `bootstrap` on the program `node` there; none when a step failed, which is logged. */
 export async function startBootstrapRelay(
   dependencies: BootstrapRelayDependencies,
   bootstrap: string,
+  node: string,
   cancellation: AbortSignal,
 ): Promise<BootstrapRelay | undefined> {
   const {engine, logger} = dependencies;
@@ -62,7 +62,7 @@ export async function startBootstrapRelay(
     channel,
     containerId: bootstrap,
     remoteUser: 'root',
-    nodePath: BOOTSTRAP_NODE,
+    nodePath: node,
     dataFolder: RELAY_FOLDER,
     kinds: [dependencies.kind],
     cancellation,
@@ -81,7 +81,7 @@ export async function startBootstrapRelay(
     environment: host.variables,
     helperArguments: [
       '-c',
-      `credential.helper=!${BOOTSTRAP_NODE} ${posixQuote(client.path)} git-credential`,
+      `credential.helper=!${posixQuote(node)} ${posixQuote(client.path)} git-credential`,
     ],
     dispose: () => {
       host.dispose();

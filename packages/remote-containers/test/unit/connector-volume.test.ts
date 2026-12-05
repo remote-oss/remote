@@ -3,6 +3,7 @@ import path from 'node:path';
 import {REGISTER_WAIT_MILLISECONDS} from '../../src/shutdown/helper-request.ts';
 import type {CliTarget} from '../../src/cli/cli-arguments.ts';
 import type {EngineRunOutcome} from '../../src/engine/engine-host.ts';
+import {containerSetupFailed} from '../../src/connect/failures.ts';
 import {volumePayloadOf} from '../../src/volumes/volume-payload.ts';
 import {
   inputOf,
@@ -167,7 +168,7 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
           'buildContext',
           'clearTyped',
           'hostBridge {"image": "alpine"} type=volume,source=VOLUME,target=/workspaces',
-          'bootstrapBridge boot1 /workspaces/r docker',
+          'bootstrapBridge boot1 node /workspaces/r docker',
           'hostBridge {"image": "alpine"} type=volume,source=VOLUME,target=/workspaces',
           'standIn disposed',
         ],
@@ -202,6 +203,61 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
             action: 'stop',
           },
         ]),
+      },
+    );
+  });
+
+  it('card #4183 (F-0704 6.1): a custom image gets the CLI placed over its bootstrap’s channel after the tool check and before the clone, builds no image, and up runs on the placed node', async () => {
+    const scene = volumeScene();
+    scene.bootstrapSettings = {
+      ...scene.bootstrapSettings,
+      image: 'example/custom:1',
+    };
+    await scene.connector.connect(inputOf(VOLUME_PAYLOAD));
+    const lines = linesOf(scene);
+    deepStrictEqual(
+      {
+        calls: scene.volumeCalls.filter(
+          call => !call.startsWith('hostBridge') && !call.startsWith('standIn'),
+        ),
+        placedBeforeClone:
+          lines.findIndex(line => line.includes(' clone ')) >
+          lines.findIndex(line => line.includes('command -v')),
+      },
+      {
+        calls: [
+          'consent',
+          'typed 7b227265',
+          'bootstrapCli boot1 true',
+          'clearTyped',
+          'bootstrapBridge boot1 /root/.server/node /workspaces/r docker',
+        ],
+        placedBeforeClone: true,
+      },
+    );
+  });
+
+  it('card #4183 (F-0704 7.E3, BR-9a): a CLI that can’t be placed ends the attempt with its failure, removes the bootstrap, and clones and prepares nothing', async () => {
+    const scene = volumeScene();
+    scene.bootstrapSettings = {
+      ...scene.bootstrapSettings,
+      image: 'example/custom:1',
+    };
+    scene.bootstrapCli = {kind: 'failed', failure: containerSetupFailed()};
+    const failed = await scene.connector.connect(inputOf(VOLUME_PAYLOAD));
+    const lines = linesOf(scene);
+    deepStrictEqual(
+      {
+        failure: 'kind' in failed && failed.kind,
+        removed: lines.includes('rm --force -- boot1'),
+        cloned: lines.some(line => line.includes(' clone ')),
+        prepared: scene.prepared.length,
+      },
+      {
+        failure: 'containerSetupFailed',
+        removed: true,
+        cloned: false,
+        prepared: 0,
       },
     );
   });

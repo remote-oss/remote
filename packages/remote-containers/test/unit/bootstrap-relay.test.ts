@@ -23,6 +23,9 @@ import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 
 const NEVER = new AbortController().signal;
 
+/** A placed `node` whose path needs quoting in a shell command. */
+const PLACED_NODE = '/root/server data/node';
+
 const KIND: RelayKind = {
   kind: 'ipc',
   variable: 'REMOTE_CONTAINERS_IPC',
@@ -50,6 +53,7 @@ async function sceneOf(
   variables: Record<string, string> = {
     REMOTE_CONTAINERS_IPC: '/tmp/remote-oss-abc123/ipc.sock',
   },
+  node = PLACED_NODE,
 ): Promise<SceneRecord> {
   const sink = new MemorySink();
   const record: SceneRecord = {
@@ -79,6 +83,7 @@ async function sceneOf(
       logger: createLogger(sink, {minimumLevel: () => 'info'}),
     },
     'boot1',
+    node,
     NEVER,
   );
   record.warnings = sink.lines
@@ -88,7 +93,7 @@ async function sceneOf(
 }
 
 describe('the credential relay of a clone in a volume (card containers-181, F-1002 AC-9)', () => {
-  it('F-1002 6.4 step 5: one relay host with the ipc kind alone runs in the bootstrap as root, on the image’s own node, with the client in the image’s folder, and what a git call takes is the socket variable and a helper option', async () => {
+  it('F-1002 6.4 step 5: one relay host with the ipc kind alone runs in the bootstrap as root, on the node it is given, with the client in the image’s folder, and what a git call takes is the socket variable and a helper option', async () => {
     let disposed = 0;
     const scene = await sceneOf(
       endingChannel({kind: 'exit', status: 0}),
@@ -117,7 +122,7 @@ describe('the credential relay of a clone in a volume (card containers-181, F-10
         scene.relay?.helperArguments.length,
         scene.relay?.helperArguments[0],
         scene.relay?.helperArguments[1]?.startsWith(
-          "credential.helper=!node '/usr/local/share/remote-oss/relay-ipc-",
+          "credential.helper=!'/root/server data/node' '/usr/local/share/remote-oss/relay-ipc-",
         ),
         scene.relay?.helperArguments[1]?.endsWith(".js' git-credential"),
         disposed,
@@ -128,7 +133,7 @@ describe('the credential relay of a clone in a volume (card containers-181, F-10
         1,
         'boot1',
         'root',
-        'node',
+        PLACED_NODE,
         '/usr/local/share/remote-oss',
         ['ipc'],
         {REMOTE_CONTAINERS_IPC: '/tmp/remote-oss-abc123/ipc.sock'},
@@ -210,6 +215,8 @@ describe('the credential relay of a clone in a volume (card containers-181, F-10
       const relay = await sceneOf(
         endingChannel({kind: 'exit', status: 0}),
         started,
+        undefined,
+        process.execPath,
       );
       const option = (relay.relay?.helperArguments[1] ?? '').replace(
         '/usr/local/share/remote-oss',
@@ -222,7 +229,6 @@ describe('the credential relay of a clone in a volume (card containers-181, F-10
         HOME: folder,
         GIT_CONFIG_NOSYSTEM: '1',
         GIT_TERMINAL_PROMPT: '0',
-        PATH: `${path.dirname(process.execPath)}:${process.env.PATH ?? ''}`,
         ...(variable === undefined ? {} : {REMOTE_CONTAINERS_IPC: variable}),
       };
       return new Promise<{status: number | null; stdout: string}>(resolve => {
@@ -244,7 +250,7 @@ describe('the credential relay of a clone in a volume (card containers-181, F-10
       });
     }
 
-    it('F-1002 AC-9 (card containers-181): Git runs the relay’s helper option as a `!` command on the image’s node and the host’s answer is the credential; without the socket variable it has none', async () => {
+    it('F-1002 AC-9 (card containers-181): Git runs the relay’s helper option as a `!` command on the node it was given and the host’s answer is the credential; without the socket variable it has none', async () => {
       const socketPath = path.join(folder, 'ipc.sock');
       server = createServer(socket => {
         socket.on('data', () => {

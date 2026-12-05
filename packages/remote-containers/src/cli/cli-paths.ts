@@ -29,14 +29,19 @@ export function cliPathsOf(extensionPath: string, appRoot: string): CliPaths {
   };
 }
 
-/** The program that runs Node in the bootstrap container: the image's own, found on its `PATH`. */
-export const BOOTSTRAP_NODE = 'node';
-
 /** Where the bootstrap image of a clone in a volume keeps the dev container CLI the extension bundles, and the preload the CLI runs with. */
 export const BOOTSTRAP_CLI = {
   entry: '/usr/local/share/remote-oss/devcontainers-cli/devcontainer.js',
   preload: '/usr/local/share/remote-oss/cli-preload.js',
 } as const;
+
+/** The CLI of our built bootstrap image: the files its definition copies in, run on the image's own `node`. */
+export const BUILT_IN_BOOTSTRAP_CLI: PlacedCli = {
+  node: 'node',
+  entry: BOOTSTRAP_CLI.entry,
+  preload: BOOTSTRAP_CLI.preload,
+  editorModules: '',
+};
 
 /** The names in the bootstrap image's build context of the CLI's folder and the preload, which the image's definition copies in. */
 export const CONTEXT_NAMES = {

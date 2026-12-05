@@ -2,6 +2,8 @@ import {deepStrictEqual} from 'node:assert';
 import type {Failed} from 'lib-authority';
 import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
+import type {BootstrapCli} from '../../src/cli/bootstrap-cli.ts';
+import {containerSetupFailed} from '../../src/connect/failures.ts';
 import type {ContainerOutcome} from '../../src/lifecycle/container-lifecycle.ts';
 import {
   resolveVolume,
@@ -83,6 +85,10 @@ async function sceneOf(
     outcome?: ContainerOutcome;
     /** What the user does when the clone has no configuration. */
     added?: 'written' | 'left';
+    /** The `dev.containers.bootstrapImage` value; empty for our built image. */
+    image?: string;
+    /** How placing the CLI in a custom image's bootstrap ends. */
+    placed?: BootstrapCli;
     /** Whether the credential relay starts. */
     relay?: boolean;
     /** Collects each engine call's arguments, as given. */
@@ -113,7 +119,7 @@ async function sceneOf(
       deepenStallMilliseconds: 60_000,
       logger: createLogger(sink, {minimumLevel: () => 'info'}),
       settings: () => ({
-        image: '',
+        image: options.image ?? '',
         pull: false,
         socketPath: '/var/run/docker.sock',
       }),
@@ -129,8 +135,8 @@ async function sceneOf(
         return Promise.resolve();
       },
       onCloning: () => record.push('cloning'),
-      startRelay: bootstrap => {
-        scripted.calls.push(`relay in ${bootstrap}`);
+      startRelay: (bootstrap, node) => {
+        scripted.calls.push(`relay in ${bootstrap} on ${node}`);
         return Promise.resolve(
           options.relay === true
             ? {
@@ -150,8 +156,24 @@ async function sceneOf(
         record.push(`add in ${bootstrap} ${folder}`);
         return Promise.resolve(options.added ?? 'written');
       },
+      bootstrapCli: (bootstrap, nodeFound) => {
+        record.push(`place in ${bootstrap}, node found ${String(nodeFound)}`);
+        return Promise.resolve(
+          options.placed ?? {
+            kind: 'placed',
+            placedCli: {
+              node: '/root/.server/node',
+              entry: '/root/cli/devcontainer.js',
+              preload: '/root/cli/cli-preload.js',
+              editorModules: '/root/.server/node_modules',
+            },
+          },
+        );
+      },
       prepare: (bootstrap, request, configText) => {
-        record.push(`prepare in ${bootstrap} with ${configText}`);
+        record.push(
+          `prepare in ${bootstrap.container} on ${bootstrap.placedCli.node} with ${configText}`,
+        );
         requests.push(request);
         return Promise.resolve(options.outcome ?? READY);
       },
@@ -213,7 +235,7 @@ describe('the resolve of a clone in a volume (card containers-151)', () => {
           'tool node',
           'tool ssh',
           'tool git-lfs',
-          'relay in boot1',
+          'relay in boot1 on node',
           'holds',
           'mkdir',
           'clone',
@@ -225,7 +247,7 @@ describe('the resolve of a clone in a volume (card containers-151)', () => {
           'read payload1',
           'cloning',
           'cleared payload1',
-          'prepare in boot1 with {"image": "alpine"}',
+          'prepare in boot1 on node with {"image": "alpine"}',
         ],
         request: {
           volumeName,
@@ -403,6 +425,90 @@ describe('the resolve of a clone in a volume (card containers-151)', () => {
     );
   });
 
+  it('card #4183 (F-0704 5.0 steps 4 and 5, 6.1, BR-12): a custom image gets the CLI placed after the tool check and before the clone, told whether it has a node; our image gets none and runs on its own', async () => {
+    const [withNode, withoutNode, builtIn] = await Promise.all([
+      sceneOf({image: 'example/custom:1'}),
+      sceneOf({
+        image: 'example/custom:1',
+        script: short => (short === 'tool node' ? exited(1) : undefined),
+      }),
+      sceneOf(),
+    ]);
+    function order(scene: SceneRecord): string[] {
+      return scene.calls.filter(call =>
+        ['tool git-lfs', 'clone', 'build --tag', 'pull --'].includes(call),
+      );
+    }
+    deepStrictEqual(
+      {
+        withNode: [order(withNode), withNode.record.slice(1, 3)],
+        withoutNode: withoutNode.record.slice(1, 3),
+        builtIn: [order(builtIn), builtIn.record.slice(1, 3)],
+        prepared: withNode.record.at(-1),
+      },
+      {
+        withNode: [
+          ['tool git-lfs', 'clone'],
+          ['cloning', 'place in boot1, node found true'],
+        ],
+        withoutNode: ['cloning', 'place in boot1, node found false'],
+        builtIn: [
+          ['build --tag', 'tool git-lfs', 'clone'],
+          ['cloning', 'cleared payload1'],
+        ],
+        prepared:
+          'prepare in boot1 on /root/.server/node with {"image": "alpine"}',
+      },
+    );
+  });
+
+  it('card #4183 (F-0704 7.E3, BR-9a): a CLI that can’t be placed ends the resolve with its failure before the clone, and removes the bootstrap', async () => {
+    const scene = await sceneOf({
+      image: 'example/custom:1',
+      placed: {kind: 'failed', failure: containerSetupFailed()},
+    });
+    deepStrictEqual(
+      {
+        reason: reasonOf(scene.resolution),
+        tail: scene.calls.slice(-1),
+        cloned: scene.calls.includes('clone'),
+        prepared: scene.requests.length,
+      },
+      {
+        reason: {id: 'S034'},
+        tail: ['rm --force'],
+        cloned: false,
+        prepared: 0,
+      },
+    );
+  });
+
+  it('F-1002 6.4 step 5, card #4183: the credential relay runs on the node the CLI was placed with, our image’s own on it, and a CLI that can’t be placed starts no relay', async () => {
+    const [custom, builtIn, unplaced] = await Promise.all([
+      sceneOf({image: 'example/custom:1'}),
+      sceneOf(),
+      sceneOf({
+        image: 'example/custom:1',
+        placed: {kind: 'failed', failure: containerSetupFailed()},
+      }),
+    ]);
+    function relays(scene: SceneRecord): string[] {
+      return scene.calls.filter(call => call.startsWith('relay in '));
+    }
+    deepStrictEqual(
+      {
+        custom: relays(custom),
+        builtIn: relays(builtIn),
+        unplaced: relays(unplaced),
+      },
+      {
+        custom: ['relay in boot1 on /root/.server/node'],
+        builtIn: ['relay in boot1 on node'],
+        unplaced: [],
+      },
+    );
+  });
+
   it('F-0701 7.E2, 7.E3: a failed clone or checkout removes the bootstrap and keeps the record for a retry', async () => {
     const commit = {
       ...TARGET,
@@ -453,8 +559,8 @@ describe('the resolve of a clone in a volume (card containers-151)', () => {
     const names = scene.calls;
     deepStrictEqual(
       [
-        names.indexOf('relay in boot1') > names.indexOf('tool git'),
-        names.indexOf('relay in boot1') < names.indexOf('holds'),
+        names.indexOf('relay in boot1 on node') > names.indexOf('tool git'),
+        names.indexOf('relay in boot1 on node') < names.indexOf('holds'),
         names.filter(name => name === 'relay ended').length,
         names.indexOf('relay ended') > names.indexOf('deepen'),
         names.indexOf('relay ended') < names.indexOf('cat'),
