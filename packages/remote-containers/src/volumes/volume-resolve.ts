@@ -1,12 +1,14 @@
 /**
  * @fileoverview The resolve of a clone in a volume, up to its dev container: the source read again from the payload,
- * as one from a link unless our record says it was typed; the volume and a checked bootstrap container; the clone; and
- * `up` with the CLI inside the bootstrap. A failure removes the bootstrap at once; a container that is ready leaves it
+ * as one from a link unless our record says it was typed; the volume and a checked bootstrap container; the CLI placed
+ * in it when its image is a custom one; the clone; and `up` with the CLI inside the bootstrap. A failure removes the bootstrap at once; a container that is ready leaves it
  * to the caller, who removes it once connected.
  */
 
 import type {Failed} from 'lib-authority';
 import type {Logger} from 'lib-log';
+import type {BootstrapCli} from '../cli/bootstrap-cli.ts';
+import {BUILT_IN_BOOTSTRAP_CLI, type PlacedCli} from '../cli/cli-paths.ts';
 import type {VolumeWorkspace} from '../cli/override-pre-pass.ts';
 import {
   bootstrapToolMissing,
@@ -44,6 +46,12 @@ export interface VolumeContainerRequest {
   workspace: VolumeWorkspace;
 }
 
+/** The bootstrap container `up` runs in, and the CLI placed there. */
+export interface BootstrapPass {
+  container: string;
+  cli: PlacedCli;
+}
+
 /** What the resolve needs of the engine, the editor and the lifecycle. */
 export interface VolumeResolvePorts extends EngineStepPorts {
   logger: Logger;
@@ -65,9 +73,14 @@ export interface VolumeResolvePorts extends EngineStepPorts {
     bootstrap: string,
     folder: string,
   ): Promise<'written' | 'left'>;
-  /** Finds or creates the dev container, with the CLI in the bootstrap container `bootstrap`; `configText` is the file's. */
+  /**
+   * Places the CLI in the bootstrap container `bootstrap` of a custom image, whose tool check found a `node` or not,
+   * before the clone.
+   */
+  bootstrapCli(bootstrap: string, nodeFound: boolean): Promise<BootstrapCli>;
+  /** Finds or creates the dev container, with `bootstrap.cli` in its bootstrap container; `configText` is the file's. */
   prepare(
-    bootstrap: string,
+    bootstrap: BootstrapPass,
     request: VolumeContainerRequest,
     configText: string,
   ): Promise<ContainerOutcome>;
@@ -154,10 +167,11 @@ export async function resolveVolume(
   const unique = target.volumeName === UNIQUE_VOLUME;
   const volumeName = unique ? uniqueVolumeName(source) : target.volumeName;
   ports.onCloning();
+  const settings = ports.settings();
   const started = await startBootstrap(
     ports,
     {name: volumeName, labels: unique ? uniqueVolumeLabelsOf(source) : []},
-    ports.settings(),
+    settings,
   );
   if (started.kind === 'missingTool') {
     return {kind: 'failed', failure: bootstrapToolMissing(started.reason)};
@@ -169,6 +183,14 @@ export async function resolveVolume(
     return {kind: 'failed', failure: containerSetupFailed()};
   }
   const bootstrap = started.container;
+  const placed: BootstrapCli =
+    settings.image === ''
+      ? {kind: 'placed', cli: BUILT_IN_BOOTSTRAP_CLI}
+      : await ports.bootstrapCli(bootstrap, started.found.has('node'));
+  if (placed.kind === 'failed') {
+    await removeBootstrap(ports, bootstrap);
+    return {kind: 'failed', failure: placed.failure};
+  }
   const cloned = await cloneIntoVolume(
     ports,
     bootstrap,
@@ -216,7 +238,11 @@ export async function resolveVolume(
   const configText = await bootstrapFilesOf(ports, bootstrap)
     .readText(configFile)
     .catch(() => '');
-  const outcome = await ports.prepare(bootstrap, request, configText);
+  const outcome = await ports.prepare(
+    {container: bootstrap, cli: placed.cli},
+    request,
+    configText,
+  );
   if (outcome.kind !== 'ready') {
     await removeBootstrap(ports, bootstrap);
     return {kind: 'notReady', outcome};

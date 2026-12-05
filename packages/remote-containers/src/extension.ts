@@ -119,7 +119,15 @@ import {
   noEngineProgramOf,
   type WslConnectDependencies,
 } from './connect/connector.ts';
-import {packagedClientCli, placeCli} from './cli/placed-cli.ts';
+import {
+  bootstrapCliOf,
+  NODE_CHECK_MILLISECONDS,
+} from './cli/bootstrap-cli.ts';
+import {
+  packagedClientCli,
+  placeCli,
+  placeCliFiles,
+} from './cli/placed-cli.ts';
 import {openHostRelay} from './connect/host-relay.ts';
 import {recentLabelPortsOf} from './connect/recent-editor.ts';
 import {
@@ -2753,7 +2761,36 @@ export async function activate(
         clearTyped: payload =>
           clearTypedSource(context.globalState, payload, Date.now()),
         fileUriText: posixPath => vscode.Uri.file(posixPath).toString(),
-        bootstrapBridge: (bootstrap, workspace, environment, engine) => {
+        bootstrapCli: (channel, nodeFound, cancellation) =>
+          bootstrapCliOf(
+            {
+              place: request =>
+                placeCli(
+                  serverStepDependenciesOf(
+                    serverDownloadSettingsOf(
+                      vscode.workspace.getConfiguration(),
+                    ),
+                  ),
+                  request,
+                ),
+              placeFiles: (request, folders) =>
+                placeCliFiles(logger, request, folders),
+              clientCli: () =>
+                packagedClientCli(context.extensionPath, file =>
+                  readFile(file, 'utf8'),
+                ),
+              version: manifest.version,
+              newToken: () => randomBytes(8).toString('hex'),
+              nodeCheckMilliseconds: NODE_CHECK_MILLISECONDS,
+              logger,
+            },
+            {
+              channel,
+              nodeFound,
+              cancellation,
+            },
+          ),
+        bootstrapBridge: (bootstrap, cli, workspace, environment, engine) => {
           const steps = {
             engine: engine.host,
             options: {cancellation: new AbortController().signal},
@@ -2762,6 +2799,7 @@ export async function activate(
             containerCliHost(
               engine.dockerPath,
               bootstrap,
+              cli,
               environment,
               systemCliPorts,
             ),
