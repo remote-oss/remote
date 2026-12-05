@@ -257,8 +257,10 @@ jobs:
       - name: The SSH targets' images, for the systems the suite's profiles name
         id: targets
         run: |
-          systems=$(python3 -c 'import glob, sys, yaml; print(" ".join(sorted({e["variant"].split("+")[0] for f in glob.glob(sys.argv[1] + "/*.yaml") for e in yaml.safe_load(open(f)).get("environments") or [] if e.get("kind") == "sshtarget"})))' \
-            "$CONFORMANCE_SUITE/suite/profiles")
+          # each profile's system as the runner reads its variant (classify in encode/sshtarget.py): the variant's
+          # element that is one of the runner's systems, else debian; the variant fish is a shell on debian (#4372)
+          systems=$(python3 -c 'import glob, sys, yaml; sys.path.insert(0, sys.argv[1]); import sshtarget; print(" ".join(sorted({sshtarget.classify(e["variant"].split("+"))[0] for f in glob.glob(sys.argv[2] + "/*.yaml") for e in yaml.safe_load(open(f)).get("environments") or [] if e.get("kind") == "sshtarget"})))' \
+            tests/conformance/runner/encode "$CONFORMANCE_SUITE/suite/profiles")
           echo "systems=$systems" >> "$GITHUB_OUTPUT"
           [ -n "$systems" ] || exit 0
           # shellcheck disable=SC2086 # the systems are a space-separated list
