@@ -24,18 +24,39 @@ import {
 import {type CommandRunner, runCommand} from './command-runner.ts';
 import {describePosixClientPaths, KEEPS_MODES} from './platform-scope.ts';
 
+/** What a program did: its status (none when it was killed), whether the timeout killed it, and both outputs. */
+interface ProgramResult {
+  status: number | null;
+  timedOut: boolean;
+  output: string;
+}
+
+/** Whether the program ended by itself with a failure: a program the timeout killed has not refused anything. */
+function refused(result: ProgramResult): boolean {
+  return !result.timedOut && result.status !== null && result.status !== 0;
+}
+
 /** Runs a program with extra variables and gives its status and both outputs. */
 function runProgram(
   program: string,
   programArguments: readonly string[],
   variables: Record<string, string> = {},
-): {status: number | null; output: string} {
+  timeoutMilliseconds = 30_000,
+): ProgramResult {
   const result = spawnSync(program, programArguments, {
     encoding: 'utf8',
     env: {...process.env, ...variables},
     stdio: ['ignore', 'pipe', 'pipe'],
+    // On Windows, in a session whose console has no input (an ssh login), ssh-keygen with a wrong passphrase and a piped
+    // stderr never ends; the timeout turns that wait into a failure.
+    timeout: timeoutMilliseconds,
   });
-  return {status: result.status, output: `${result.stdout}${result.stderr}`};
+  return {
+    status: result.status,
+    timedOut:
+      (result.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT',
+    output: `${result.stdout}${result.stderr}`,
+  };
 }
 
 /** The command lines `recording` ran. */
@@ -96,6 +117,28 @@ describe('makeRunKeys', function () {
     );
   });
 
+  it('#4172: a program the timeout killed has not refused anything, and one that exited with a failure has', () => {
+    const killed = runProgram(
+      process.execPath,
+      ['-e', 'setTimeout(() => undefined, 6000)'],
+      {},
+      300,
+    );
+    const failed = runProgram(process.execPath, ['-e', 'process.exit(3)']);
+    const succeeded = runProgram(process.execPath, ['-e', '0']);
+    deepStrictEqual(
+      [killed, failed, succeeded].map(result => [
+        result.timedOut,
+        refused(result),
+      ]),
+      [
+        [true, false],
+        [false, true],
+        [false, false],
+      ],
+    );
+  });
+
   it("tooling-29: the passphrase key opens with the run's passphrase and not with an empty one", () => {
     const withPassphrase = runProgram(
       'ssh-keygen',
@@ -118,7 +161,7 @@ describe('makeRunKeys', function () {
         withPassphrase.status,
         withPassphrase.output.startsWith('ssh-ed25519 '),
         withPassphrase.output.trim().endsWith(PASSPHRASE_KEY_COMMENT),
-        withEmpty.status !== 0,
+        refused(withEmpty),
       ],
       [0, true, true, true],
     );
@@ -190,14 +233,15 @@ describe('makeRunKeys', function () {
   it('coverage-96: the certified passphrase key needs the passphrase, and its certificate is for harness-cert', () => {
     deepStrictEqual(
       {
-        opensWithout:
+        refusedWithout: refused(
           runProgram('ssh-keygen', [
             '-y',
             '-P',
             '',
             '-f',
             keys.certifiedPassphraseKey,
-          ]).status === 0,
+          ]),
+        ),
         principal: /Principals:\s+harness-cert/.test(
           runProgram('ssh-keygen', [
             '-L',
@@ -206,7 +250,7 @@ describe('makeRunKeys', function () {
           ]).output,
         ),
       },
-      {opensWithout: false, principal: true},
+      {refusedWithout: true, principal: true},
     );
   });
 
