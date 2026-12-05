@@ -34,6 +34,7 @@ import {
   single,
 } from './fake-host.ts';
 import {shellChannel} from './shell-channel.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 
 const NEVER_CANCELLED = new AbortController().signal;
 
@@ -634,7 +635,7 @@ describe('probe (V2)', () => {
   });
 });
 
-describe('the lifecycle over a real shell', () => {
+describeHostScriptRuns('the lifecycle over a real shell', () => {
   let host: FakeHost;
 
   beforeEach(() => {

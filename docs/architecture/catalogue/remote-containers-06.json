@@ -209,7 +209,7 @@
   "id": "F-0504",
   "issue": 36,
   "title": "Window title, remote indicator and labels",
-  "acCount": 32,
+  "acCount": 33,
   "surfaces": {
    "commands": [
     "remote-containers.openDevContainerFile",
@@ -526,7 +526,7 @@
   "id": "F-0506",
   "issue": 60,
   "title": "Machine settings and MCP servers in the container",
-  "acCount": 15,
+  "acCount": 17,
   "surfaces": {
    "commands": [],
    "settings": [
@@ -598,7 +598,7 @@
   "id": "F-0507",
   "issue": 106,
   "title": "Extension host debugging in containers",
-  "acCount": 36,
+  "acCount": 38,
   "surfaces": {
    "commands": [
     "workbench.action.debug.start"

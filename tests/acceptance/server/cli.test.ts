@@ -152,6 +152,7 @@ describe('V7a the CLI on a real host', function () {
       host.channel,
       parameters,
       token,
+      undefined,
       NEVER_CANCELLED,
     );
     if (outcome.kind === 'started') {
@@ -284,6 +285,7 @@ describe('V7a the CLI on a real host', function () {
       sessionHost.channel,
       parameters,
       TOKEN,
+      undefined,
       NEVER_CANCELLED,
     );
     const before = host.onHost('ps', '-o', 'args').includes('command-shell');
@@ -400,6 +402,7 @@ describe('V7a the CLI on a real host', function () {
       over.channel,
       parameters,
       TOKEN,
+      undefined,
       NEVER_CANCELLED,
     );
     const processId =

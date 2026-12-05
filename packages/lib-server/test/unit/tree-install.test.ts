@@ -107,6 +107,14 @@ function recordingTar(host: FakeHost, afterExtract = ''): string {
   return listing;
 }
 
+/** Puts a stand-in `name` on the host's PATH that runs `lines` in place of the real tool. */
+function replaceTool(host: FakeHost, name: string, lines: string[]): void {
+  const file = path.join(host.tools, name);
+  rmSync(file);
+  writeFileSync(file, ['#!/bin/sh', ...lines].join('\n'));
+  chmodSync(file, 0o755);
+}
+
 /** The entries of a folder, sorted. */
 function entries(folder: string): string[] {
   return existsSync(folder) ? readdirSync(folder).sort() : [];
@@ -177,18 +185,17 @@ describe('the install into a shared tree (card containers-05)', () => {
     );
   });
 
-  it('F-0503 BR-6: an archive that does not unpack is UnpackFailed, leaves its sibling and makes neither tree nor link', () => {
+  it('F-0503 BR-6: an archive that does not unpack is UnpackFailed, removes its sibling and the stage beside it, and makes neither tree nor link', () => {
     const broken = path.join(host.home, 'broken.tar.gz');
     writeFileSync(broken, 'not an archive');
     const parameters = treeParameters(host, broken);
     deepStrictEqual(
       [
         statusOf(host, 'install', parameters),
-        existsSync(treeOf(host)),
-        existsSync(`${treeOf(host)}_${SUFFIX}`),
+        entries(path.dirname(treeOf(host))),
         existsSync(installFolder(host)),
       ],
-      ['UnpackFailed', false, true, false],
+      ['UnpackFailed', [], false],
     );
   });
 
@@ -205,7 +212,7 @@ describe('the install into a shared tree (card containers-05)', () => {
     );
   });
 
-  it('F-0503 BR-6: an archive without the launcher is UnpackFailed and leaves neither a tree nor a link', () => {
+  it('F-0503 BR-6: an archive without the launcher is UnpackFailed and leaves neither a tree, a sibling nor a link', () => {
     const source = path.join(host.home, 'no-launcher');
     mkdirSync(path.join(source, 'server'), {recursive: true});
     writeFileSync(path.join(source, 'server', 'product.json'), '{}');
@@ -214,10 +221,10 @@ describe('the install into a shared tree (card containers-05)', () => {
     deepStrictEqual(
       [
         statusOf(host, 'install', treeParameters(host, archive)),
-        existsSync(treeOf(host)),
+        entries(path.dirname(treeOf(host))),
         existsSync(installFolder(host)),
       ],
-      ['UnpackFailed', false, false],
+      ['UnpackFailed', [], false],
     );
   });
 
@@ -297,19 +304,15 @@ describe('the install into a shared tree (card containers-05)', () => {
     );
   });
 
-  it('containers-05 R4: a rename that fails with no complete tree at the target makes the install UnpackFailed and keeps the sibling', () => {
-    const mvFile = path.join(host.tools, 'mv');
-    rmSync(mvFile);
-    writeFileSync(
-      mvFile,
-      ['#!/bin/sh', `case $1 in *_${SUFFIX}) exit 1 ;; esac`, 'exit 0'].join(
-        '\n',
-      ),
-    );
-    chmodSync(mvFile, 0o755);
+  it('containers-05 R4: a rename that fails with no complete tree at the target makes the install UnpackFailed and removes the sibling', () => {
+    const real = path.join(path.dirname(realTar(host)), 'mv');
+    replaceTool(host, 'mv', [
+      `case $1 in *_${SUFFIX}) exit 1 ;; esac`,
+      `exec '${real}' "$@"`,
+    ]);
     deepStrictEqual(
       [statusOf(host, 'install'), entries(path.dirname(treeOf(host)))],
-      ['UnpackFailed', [`${COMMIT}_${SUFFIX}`]],
+      ['UnpackFailed', []],
     );
   });
 
@@ -559,6 +562,36 @@ function openArchive(host: FakeHost): string {
   return archive;
 }
 
+/** An archive whose files and folders the installing user alone can read: a 0600 manifest, a 0700 folder and a 0600 file in it. */
+function closedArchive(host: FakeHost, linkTarget?: string): string {
+  const source = path.join(host.home, 'closed-source');
+  const server = path.join(source, 'server');
+  mkdirSync(path.join(server, 'bin'), {recursive: true});
+  mkdirSync(path.join(server, 'extensions', 'demo'), {recursive: true});
+  mkdirSync(path.join(server, 'extensions', 'private'), {recursive: true});
+  writeFileSync(path.join(server, LAUNCHER), '#!/bin/sh\n');
+  writeFileSync(
+    path.join(server, 'product.json'),
+    `{\n  "commit": "${COMMIT}"\n}\n`,
+  );
+  writeFileSync(path.join(server, 'extensions', 'demo', 'package.json'), '{}');
+  writeFileSync(
+    path.join(server, 'extensions', 'private', 'package.json'),
+    '{}',
+  );
+  chmodSync(path.join(server, LAUNCHER), 0o700);
+  chmodSync(path.join(server, 'extensions', 'demo', 'package.json'), 0o600);
+  chmodSync(path.join(server, 'extensions', 'private', 'package.json'), 0o600);
+  chmodSync(path.join(server, 'extensions', 'private'), 0o700);
+  if (linkTarget !== undefined) {
+    symlinkSync(linkTarget, path.join(server, 'extensions', 'outside.json'));
+  }
+  const archive = path.join(path.dirname(host.home), 'closed.tar.gz');
+  spawnSync('tar', ['-czf', archive, '-C', source, 'server']);
+  rmSync(source, {recursive: true});
+  return archive;
+}
+
 describe('the install of the tree alone (card #3604)', () => {
   let host: FakeHost;
 
@@ -591,6 +624,66 @@ describe('the install of the tree alone (card #3604)', () => {
     deepStrictEqual(
       [status === 'none' ? status : status.status, open],
       ['Ok', []],
+    );
+  });
+
+  it('card #3850: every file of the tree is readable by every user and every folder searchable, whatever modes the archive gives, so a server run by another user reads its built-in extensions', () => {
+    const parameters = treeOnlyParameters(host, closedArchive(host));
+    const status = blockOf(host, single('install'), parameters, {
+      rewriteScript: script => `umask 077\n${script}`,
+    });
+    const closed = treeEntries(treeOf(host)).filter(entry => {
+      const mode = statSync(entry).mode;
+      return statSync(entry).isDirectory()
+        ? (mode & 0o005) !== 0o005
+        : (mode & 0o004) === 0;
+    });
+    deepStrictEqual(
+      [status === 'none' ? status : status.status, closed],
+      ['Ok', []],
+    );
+  });
+
+  it('card #3850: the read and search permission is added to the modes the archive gives and takes none away: a launcher the archive made executable stays executable for its owner', () => {
+    const parameters = treeOnlyParameters(host, closedArchive(host));
+    blockOf(host, single('install'), parameters);
+    const modes = [
+      path.join('bin', 'launcher'),
+      path.join('extensions', 'demo', 'package.json'),
+      path.join('extensions', 'private'),
+    ].map(entry => statSync(path.join(treeOf(host), entry)).mode & 0o777);
+    deepStrictEqual(
+      modes.map(mode => mode.toString(8)),
+      ['755', '644', '755'],
+    );
+  });
+
+  it('card #3850: a link in the tree and the file it names outside the tree are left as they are', () => {
+    const outside = path.join(path.dirname(host.home), 'outside.json');
+    writeFileSync(outside, '{}');
+    chmodSync(outside, 0o600);
+    const archive = closedArchive(host, outside);
+    blockOf(host, single('install'), treeOnlyParameters(host, archive));
+    const link = path.join(treeOf(host), 'extensions', 'outside.json');
+    deepStrictEqual(
+      [
+        lstatSync(link).isSymbolicLink(),
+        readlinkSync(link),
+        (statSync(outside).mode & 0o777).toString(8),
+      ],
+      [true, outside, '600'],
+    );
+  });
+
+  it('card #3850: only the install of the tree alone seals and opens the tree: the install into the data folder (SSH, WSL) and the install into a tree with its link do not', () => {
+    const scripts = [
+      scriptFor(single('install'), 'posixShell', parametersFor()),
+      scriptFor(single('install'), 'posixShell', treeParameters(host)),
+      scriptFor(single('install'), 'posixShell', treeOnlyParameters(host)),
+    ];
+    deepStrictEqual(
+      scripts.map(script => script.includes('TREE_SEALED=yes')),
+      [false, false, true],
     );
   });
 
@@ -698,6 +791,17 @@ describe('the install of the tree alone (card #3604)', () => {
         existsSync(treeOf(host)),
       ],
       ['UnpackFailed', false],
+    );
+  });
+
+  it('F-0503 BR-6: a tree whose owners cannot be set is UnpackFailed and removes its sibling', () => {
+    replaceTool(host, 'chown', ['exit 1']);
+    deepStrictEqual(
+      [
+        statusOf(host, 'install', treeOnlyParameters(host)),
+        entries(path.dirname(treeOf(host))),
+      ],
+      ['UnpackFailed', []],
     );
   });
 

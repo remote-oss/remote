@@ -373,6 +373,8 @@ describe('startHostContainer (card tooling-10)', () => {
               'NET_ADMIN',
               '--sysctl',
               'net.ipv4.ip_local_port_range=47000 60999',
+              '--tmpfs',
+              '/mnt/small:rw,exec,size=150m,mode=1777',
               '--publish',
               '127.0.0.1::22',
               'remote-oss-acceptance-host:77-2',
