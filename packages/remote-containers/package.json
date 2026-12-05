@@ -279,6 +279,11 @@
         "category": "Dev Containers"
       },
       {
+        "command": "remote-containers.attachToAppleContainer",
+        "title": "%commands.attachToAppleContainer.title%",
+        "category": "Dev Containers"
+      },
+      {
         "command": "remote-containers.openRepositoryFromRemoteHubWithEditSession",
         "title": "%commands.openRepositoryFromRemoteHubWithEditSession.title%",
         "category": "Dev Containers",
@@ -440,6 +445,10 @@
         {
           "command": "remote-containers.attachToK8sContainerFromViewlet",
           "when": "false"
+        },
+        {
+          "command": "remote-containers.attachToAppleContainer",
+          "when": "!hideConnectCommands && config.dev.containers.experimentalAppleContainerSupport && remoteName =~ /^(dev-container|attached-container|exec|k8s-container|apple-container|wsl|ssh-remote|tunnel)?$/ && !remote-containers:standingDown"
         },
         {
           "command": "remote-containers.openRepositoryFromRemoteHubWithEditSession",
@@ -829,6 +838,15 @@
             "%setting.GpuAvailability.none%"
           ],
           "description": "%setting.GpuAvailability.description%"
+        },
+        "dev.containers.experimentalAppleContainerSupport": {
+          "type": "boolean",
+          "default": false,
+          "scope": "application",
+          "tags": [
+            "experimental"
+          ],
+          "markdownDescription": "%setting.ExperimentalAppleContainerSupport.description%"
         },
         "dev.containers.experimentalMountGitWorktreeCommonDir": {
           "type": "boolean",
