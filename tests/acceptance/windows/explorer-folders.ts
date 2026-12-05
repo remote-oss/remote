@@ -27,8 +27,9 @@ import {
   windowState,
 } from './harness.ts';
 import {activations, openFolderWindow} from './folder-windows.ts';
-import {statusBarText, viewRows} from './renderer.ts';
+import {pageOf, statusBarText, viewRows} from './renderer.ts';
 import {VIEW} from './explorer-rows.ts';
+import {evaluateAt} from './page-protocol.ts';
 
 /** The envelope of the companion interface 1.0, the argument every id of the companion takes. */
 export const ENVELOPE = {interfaceVersion: {major: 1, minor: 0}} as const;
@@ -146,6 +147,34 @@ export async function foldersSettled(
   );
 }
 
+/** The rows the pane of the view shows, with the index the list gives each: the virtualised list's own numbering. */
+export interface DrawnRow {
+  index: string;
+  level: number;
+  label: string;
+  description: string;
+}
+
+/** Reads the rows of the view in window `name`, as the list draws them: their index, level, label and description. */
+export async function drawnRows(name: string): Promise<DrawnRow[]> {
+  const page = await pageOf(name);
+  return (
+    (await evaluateAt<DrawnRow[] | null>(
+      page,
+      name,
+      `(() => {
+        const pane = [...document.querySelectorAll('.pane')].find(pane => pane.querySelector('.pane-header .title')?.textContent === ${JSON.stringify(VIEW)});
+        return [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].map(entry => ({
+          index: entry.getAttribute('data-index') ?? '',
+          level: Number(entry.getAttribute('aria-level') ?? '0'),
+          label: entry.querySelector('.label-name')?.textContent ?? '',
+          description: entry.querySelector('.label-description')?.textContent ?? '',
+        }));
+      })()`,
+    )) ?? []
+  );
+}
+
 /**
  * Waits until window `name` is connected to `alias`. The window carries the host's address from the start, so the
  * connect is over once its remote indicator no longer reads that it is opening.
@@ -216,6 +245,27 @@ export function appearsAfter(name: string, before: number): Promise<void> {
     () => activations(name) > before,
     90_000,
   );
+}
+
+/** How long `newWindowsSince` waits for a late window before it reads the windows as unchanged. */
+const WINDOW_WAIT_MILLISECONDS = 60_000;
+
+/**
+ * The names of the windows that appeared after `before` was taken. A window's agent reports late — sometimes a
+ * minute after the open command returns — so the helper polls until a new name appears or the wait runs out; a
+ * tree that opens no window answers the empty list after the wait.
+ */
+export async function newWindowsSince(
+  before: readonly string[],
+): Promise<string[]> {
+  const deadline = Date.now() + WINDOW_WAIT_MILLISECONDS;
+  for (;;) {
+    const fresh = windowNames().filter(name => !before.includes(name));
+    if (fresh.length > 0 || Date.now() > deadline) {
+      return fresh;
+    }
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
 }
 
 /**

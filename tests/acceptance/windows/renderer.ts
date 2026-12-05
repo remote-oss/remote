@@ -1409,6 +1409,37 @@ export async function shownRowActionTitles(
   );
 }
 
+/** The codicons of the inline actions shown on the row labelled `rowLabel` of view `viewName` in window `name`, in order. */
+export async function shownRowActionIcons(
+  name: string,
+  viewName: string,
+  rowLabel: string,
+): Promise<string[]> {
+  return settled(
+    () =>
+      `the one row labelled ${JSON.stringify(rowLabel)} of ${viewName} in window ${name}`,
+    async () => {
+      const icons = await evaluate<string[] | null>(
+        name,
+        `(() => {
+          const pane = ${paneExpression(viewName)};
+          const rows = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)});
+          return rows.length !== 1
+            ? null
+            : [...rows[0].querySelectorAll('.actions .action-label')]
+                .filter(label => label.getBoundingClientRect().width > 0 && getComputedStyle(label.closest('.actions')).display !== 'none')
+                .map(label => {
+                  const glyphs = [...label.classList, ...([...(label.querySelector('.codicon')?.classList ?? [])])];
+                  const glyph = glyphs.find(each => each.startsWith('codicon-') && each !== 'codicon-modifier-spin');
+                  return glyph?.slice('codicon-'.length) ?? '';
+                });
+        })()`,
+      );
+      return icons ?? undefined;
+    },
+  );
+}
+
 /** The titles of the title actions of view `viewName` in window `name`, in the order shown; none when the view is not there. */
 export async function titleActions(
   name: string,
@@ -1442,16 +1473,24 @@ export async function titleAction(
 
 /**
  * Clicks the twistie of the one row labelled `rowLabel` in view `viewName` of window `name`, which collapses or expands
- * it. It waits for the row to be drawn, so a row that is not drawn yet, or is mid-render, is found.
+ * it. The row is wheeled into the list's viewport first, since a virtualized list keeps only the rows of its viewport
+ * in the DOM; the look then waits for the row to be drawn, so a row that is not drawn yet, or is mid-render, is
+ * found, and a look that never finds it fails naming what the last look saw. The look counts the rows of the list,
+ * leaving the sticky (pinned) rows out — a pinned copy of the host row stands beside the real one whenever the list
+ * stands scrolled into the host's section.
  */
 export async function toggleRow(
   name: string,
   viewName: string,
   rowLabel: string,
 ): Promise<void> {
+  let lastLook = '';
+  await ensureRowDrawn(name, viewName, rowLabel);
   await settled(
     () =>
-      `the one row labelled ${JSON.stringify(rowLabel)} of ${viewName} in window ${name}`,
+      `the one row labelled ${JSON.stringify(rowLabel)} of ${viewName} in window ${name}${
+        lastLook === '' ? '' : ` (the last look: ${lastLook})`
+      }`,
     async () => {
       const missing = await evaluate<string | null>(
         name,
@@ -1460,7 +1499,7 @@ export async function toggleRow(
           if (pane === undefined) {
             return 'no view ' + ${JSON.stringify(viewName)};
           }
-          const rows = [...pane.querySelectorAll('[role="treeitem"]')].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)});
+          const rows = [...pane.querySelectorAll('[role="treeitem"]:not(.monaco-tree-sticky-row)')].filter(row => row.getAttribute('aria-level') !== null).filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)});
           if (rows.length !== 1) {
             return rows.length + ' rows labelled ' + ${JSON.stringify(JSON.stringify(rowLabel))};
           }
@@ -1468,6 +1507,7 @@ export async function toggleRow(
           return null;
         })()`,
       );
+      lastLook = missing ?? '';
       return missing === null ? 'clicked' : undefined;
     },
   );
@@ -2807,6 +2847,24 @@ export async function notifications(name: string): Promise<string[]> {
     name,
     `[...document.querySelectorAll('.notifications-toasts .notification-list-item-message')].map(each => each.textContent ?? '')`,
   );
+}
+
+/** How long `notificationsSettled` gives a late toast to be drawn before it reads the toasts on screen. */
+const NOTICE_WAIT_MILLISECONDS = 5_000;
+
+/**
+ * The notification toasts of window `name`, after a wait for the late ones: a toast the extension host shows reaches
+ * the page some time after the command that raised it has returned, so the read stands until one is drawn or the
+ * wait expires, and a notice that comes late is still read; with none shown it answers the empty list.
+ */
+export async function notificationsSettled(name: string): Promise<string[]> {
+  const deadline = Date.now() + NOTICE_WAIT_MILLISECONDS;
+  let shown = await notifications(name);
+  while (shown.length === 0 && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 200));
+    shown = await notifications(name);
+  }
+  return shown;
 }
 
 /** The state of a toast's progress bar, read in the page: core draws `infinite` on an indeterminate bar's `.monaco-progress-container` ([oss] `src/vs/base/browser/ui/progressbar/progressbar.ts`). */

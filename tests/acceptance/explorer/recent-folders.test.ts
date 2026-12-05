@@ -5,7 +5,13 @@
  */
 
 import {deepStrictEqual} from 'node:assert';
-import {existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {
@@ -38,6 +44,7 @@ import {
   enumOptionsOf,
   hoverRow,
   notifications,
+  notificationsSettled,
   pressControlAltF,
   pressEnter,
   pressEscape,
@@ -53,6 +60,7 @@ import {
   rowMenuAction,
   rowTooltip,
   selectedRows,
+  shownRowActionIcons,
   shownRowActionTitles,
   settingsItems,
   titleAction,
@@ -69,9 +77,12 @@ import {
   foldersSettled,
   HOME,
   historyOf,
+  newWindowsSince,
   showRemoteView,
 } from '../windows/explorer-folders.ts';
 import {stateKeyNames} from '../windows/global-state.ts';
+import {openMemoryWindow, writeMemoryFile} from '../windows/folder-windows.ts';
+import {readStateDatabase} from '../windows/state-database.ts';
 import {reloadedWindow} from './reloaded-window.ts';
 
 /** The view's actions and refresh, and the host of a second, reachable alias. */
@@ -261,18 +272,30 @@ describe('the recent folders under a target (card coverage-122)', function () {
       );
       await hoverRow(window, VIEW, 'c122-ws');
       const folderTitles = await shownRowActionTitles(window, VIEW, 'c122-ws');
+      const wsMenu = await rowContextMenu(window, VIEW, 'x (Workspace)');
+      const folderMenu = await rowContextMenu(window, VIEW, 'c122-ws');
       const detail = ((await rowDetails(window, VIEW)) ?? []).find(
         each => each.label === 'x (Workspace)',
       );
       const tooltip = await rowTooltip(window, VIEW, 'x (Workspace)');
       deepStrictEqual(
-        [detail?.description, detail?.icon, tooltip, wsTitles, folderTitles],
+        [
+          detail?.description,
+          detail?.icon,
+          tooltip,
+          wsTitles,
+          folderTitles,
+          wsMenu,
+          folderMenu,
+        ],
         [
           target,
           '',
           `'${target}' on harness`,
           [CURRENT, IN_NEW],
           [CURRENT, IN_NEW],
+          [CURRENT, IN_NEW, REMOVE],
+          [CURRENT, IN_NEW, REMOVE],
         ],
       );
     } finally {
@@ -316,9 +339,29 @@ describe('the recent folders under a target (card coverage-122)', function () {
         'c122-buttons-alpha',
         IN_NEW,
       );
+      // The focused case: the row a click focuses keeps its buttons once the mouse leaves.
+      await clickRowLabel(window, VIEW, 'c122-buttons-alpha');
+      await hoverRow(window, VIEW, undefined);
+      const focused = await shownRowActionTitles(
+        window,
+        VIEW,
+        'c122-buttons-alpha',
+      );
+      const icons = await shownRowActionIcons(
+        window,
+        VIEW,
+        'c122-buttons-alpha',
+      );
       deepStrictEqual(
-        [before, shown, currentTooltip, newTooltip],
-        [[], [CURRENT, IN_NEW], CURRENT, IN_NEW],
+        [before, shown, currentTooltip, newTooltip, focused, icons],
+        [
+          [],
+          [CURRENT, IN_NEW],
+          CURRENT,
+          IN_NEW,
+          [CURRENT, IN_NEW],
+          ['arrow-right', 'empty-window'],
+        ],
       );
     } finally {
       await closeWindow(window);
@@ -395,12 +438,14 @@ describe('the recent folders under a target (card coverage-122)', function () {
         const children = rows.filter(entry => entry.level > 2);
         deepStrictEqual(
           [
-            hosts.every(entry => entry.expanded === false) ||
-              refused?.expanded === true,
+            refused?.expanded === true,
+            hosts
+              .filter(entry => entry.label !== 'refused')
+              .every(entry => entry.expanded === false),
             children.length,
             (await folderRowsOf(window, 'refused')).length,
           ],
-          [true, 0, 0],
+          [true, true, 0, 0],
         );
       } finally {
         await closeWindow(window);
@@ -419,6 +464,19 @@ describe('the recent folders under a target (card coverage-122)', function () {
       await titleAction(window, VIEW, REFRESH);
       await foldersSettled(window, 'harness', [target], `${HOME}/c122-remove-`);
       await rowMenuAction(window, VIEW, 'c122-remove-1', REMOVE);
+      await foldersSettled(window, 'harness', [], `${HOME}/c122-remove-`);
+      // The acting window restarts itself: the entry stays gone in it.
+      await reloadWindow(window);
+      await inWindow(window, 'workbench.view.remote');
+      await waitFor(
+        `the harness host row in the restarted window ${window}`,
+        async () =>
+          ((await viewRows(window, VIEW)) ?? []).some(
+            entry => entry.level === 2 && entry.label === 'harness',
+          ),
+        60_000,
+      );
+      await titleAction(window, VIEW, REFRESH);
       await foldersSettled(window, 'harness', [], `${HOME}/c122-remove-`);
       const second = await viewWindowIn('c122-remove-2');
       try {
@@ -497,19 +555,123 @@ describe('the recent folders under a target (card coverage-122)', function () {
           'ssh-remote+harness',
         120_000,
       );
-      deepStrictEqual(
-        [
-          openBefore.includes(window),
-          isOpen(window),
-          windowNames().filter(
-            name => isOpen(name) && !openBefore.includes(name),
+      const firstCase = [
+        openBefore.includes(window),
+        isOpen(window),
+        windowNames().filter(
+          name => isOpen(name) && !openBefore.includes(name),
+        ),
+        await notifications('c122-current-a'),
+        await quickPickFacts('c122-current-a'),
+      ];
+      // The SSH window on another folder of the same host: the same reload, with no other window.
+      const second = `${HOME}/c122-current-b`;
+      await recordVisit('harness', second, 'c122-current-b');
+      const acting = `${HOME}/c122-current-other`;
+      await onHost('mkdir', '-p', acting);
+      await inWindow(
+        driver,
+        'acceptance.agent.openWindow',
+        `vscode-remote://ssh-remote+harness${acting}`,
+      );
+      await waitFor(
+        'window c122-current-other to activate its agent',
+        () =>
+          windowEvents('c122-current-other').some(
+            each => each.event === 'activated',
           ),
-          await notifications('c122-current-a'),
-          await quickPickFacts('c122-current-a'),
+        120_000,
+      );
+      await connectedTo('c122-current-other', 'harness');
+      await inWindow('c122-current-other', 'workbench.view.remote');
+      await titleAction('c122-current-other', VIEW, REFRESH);
+      await foldersSettled(
+        'c122-current-other',
+        'harness',
+        [acting, second, target],
+        `${HOME}/c122-current-`,
+      );
+      const beforeSecond = windowNames().filter(isOpen);
+      await rowAction('c122-current-other', VIEW, 'c122-current-b', CURRENT);
+      await waitFor(
+        'window c122-current-b to stand on ssh-remote+harness',
+        async () =>
+          windowNames().includes('c122-current-b') &&
+          (await windowState('c122-current-b')).remoteAuthority ===
+            'ssh-remote+harness',
+        120_000,
+      );
+      const newAfterSecond = windowNames().filter(
+        name => isOpen(name) && !beforeSecond.includes(name),
+      );
+      // The SSH window on another folder of another host: the same reload onto the other host's folder.
+      const third = `${HOME}/c122-current-c`;
+      await recordVisit('harness', third, 'c122-current-c');
+      const jumpedFolder = `${HOME}/c122-current-jumped`;
+      await onHost('mkdir', '-p', jumpedFolder);
+      await inWindow(
+        driver,
+        'acceptance.agent.openWindow',
+        `vscode-remote://ssh-remote+jumped${jumpedFolder}`,
+      );
+      await waitFor(
+        'window c122-current-jumped to activate its agent',
+        () =>
+          windowEvents('c122-current-jumped').some(
+            each => each.event === 'activated',
+          ),
+        120_000,
+      );
+      await connectedTo('c122-current-jumped', 'jumped');
+      await inWindow('c122-current-jumped', 'workbench.view.remote');
+      await titleAction('c122-current-jumped', VIEW, REFRESH);
+      // The window stands on the other host's folder, and the harness rows it lists are the ones its history holds.
+      await foldersSettled('c122-current-jumped', 'jumped', [jumpedFolder]);
+      await foldersSettled(
+        'c122-current-jumped',
+        'harness',
+        [third, second, acting, target],
+        `${HOME}/c122-current-`,
+      );
+      const beforeThird = windowNames().filter(isOpen);
+      await rowAction('c122-current-jumped', VIEW, 'c122-current-c', CURRENT);
+      await waitFor(
+        'window c122-current-c to stand on ssh-remote+harness',
+        async () =>
+          windowNames().includes('c122-current-c') &&
+          (await windowState('c122-current-c')).remoteAuthority ===
+            'ssh-remote+harness',
+        120_000,
+      );
+      const restCases = [
+        newAfterSecond,
+        (await windowState('c122-current-b')).folders.map(decodeURIComponent),
+        await notifications('c122-current-b'),
+        await quickPickFacts('c122-current-b'),
+        windowNames().filter(isOpen).length === beforeThird.length,
+        (await windowState('c122-current-c')).folders.map(decodeURIComponent),
+        await notifications('c122-current-c'),
+        await quickPickFacts('c122-current-c'),
+      ];
+      deepStrictEqual(
+        [firstCase, restCases],
+        [
+          [true, false, ['c122-current-a'], [], undefined],
+          [
+            ['c122-current-b'],
+            [`vscode-remote://ssh-remote+harness${second}`],
+            [],
+            undefined,
+            true,
+            [`vscode-remote://ssh-remote+harness${third}`],
+            [],
+            undefined,
+          ],
         ],
-        [true, false, ['c122-current-a'], [], undefined],
       );
     } finally {
+      await closeIfOpen('c122-current-b');
+      await closeIfOpen('c122-current-c');
       await closeIfOpen('c122-current-a');
       await closeIfOpen(window);
     }
@@ -530,26 +692,26 @@ describe('the recent folders under a target (card coverage-122)', function () {
         [newer, older],
         `${HOME}/c122-first-`,
       );
-      await rowAction(window, VIEW, 'c122-first-b', CURRENT);
+      await rowAction(window, VIEW, 'c122-first-a', CURRENT);
       await waitFor(
-        `window c122-first-b to stand on ssh-remote+harness`,
+        `window c122-first-a to stand on ssh-remote+harness`,
         async () =>
-          windowNames().includes('c122-first-b') &&
-          (await windowState('c122-first-b')).remoteAuthority ===
+          windowNames().includes('c122-first-a') &&
+          (await windowState('c122-first-a')).remoteAuthority ===
             'ssh-remote+harness',
         120_000,
       );
-      const reloaded = 'c122-first-b';
+      const reloaded = 'c122-first-a';
       await inWindow(reloaded, 'workbench.view.remote');
       await titleAction(reloaded, VIEW, REFRESH);
       await foldersSettled(
         reloaded,
         'harness',
-        [newer, older],
+        [older, newer],
         `${HOME}/c122-first-`,
       );
       const detail = ((await rowDetails(reloaded, VIEW)) ?? []).find(
-        each => each.label === 'c122-first-b',
+        each => each.label === 'c122-first-a',
       );
       deepStrictEqual(
         [
@@ -558,11 +720,12 @@ describe('the recent folders under a target (card coverage-122)', function () {
             .filter(each => each.startsWith(`${HOME}/c122-first-`)),
           detail?.icon,
           detail?.ariaLabel,
+          isOpen('c122-first-view'),
         ],
-        [[newer, older], '', `'${newer}' on harness, has actions`],
+        [[older, newer], '', `'${older}' on harness, has actions`, false],
       );
     } finally {
-      await closeIfOpen('c122-first-b');
+      await closeIfOpen('c122-first-a');
       await closeIfOpen(window);
     }
   });
@@ -623,15 +786,32 @@ describe('the recent folders under a target (card coverage-122)', function () {
       await foldersSettled(window, 'harness', [target], `${HOME}/c122-nwo-`);
       const before = windowNames();
       await rowAction(window, VIEW, 'c122-nwo-a', IN_NEW);
+      const firstCase = [
+        windowNames().filter(name => !before.includes(name)),
+        await notificationsSettled(window),
+        ((await historyOf(driver)).harness ?? [])
+          .map(entry => entry.path)
+          .filter(each => each.startsWith(`${HOME}/c122-nwo-`)),
+      ];
+      // The folder open in the acting window itself: the same nothing happens.
+      await inWindow(open, 'workbench.view.remote');
+      await titleAction(open, VIEW, REFRESH);
+      await foldersSettled(open, 'harness', [target], `${HOME}/c122-nwo-`);
+      const beforeSecond = windowNames();
+      await rowAction(open, VIEW, 'c122-nwo-a', IN_NEW);
+      const secondCase = [
+        windowNames().filter(name => !beforeSecond.includes(name)),
+        await notificationsSettled(open),
+        ((await historyOf(driver)).harness ?? [])
+          .map(entry => entry.path)
+          .filter(each => each.startsWith(`${HOME}/c122-nwo-`)),
+      ];
       deepStrictEqual(
+        [firstCase, secondCase],
         [
-          windowNames().filter(name => !before.includes(name)),
-          await notifications(window),
-          ((await historyOf(driver)).harness ?? [])
-            .map(entry => entry.path)
-            .filter(each => each.startsWith(`${HOME}/c122-nwo-`)),
+          [[], [], [target]],
+          [[], [], [target]],
         ],
-        [[], [], [target]],
       );
     } finally {
       await closeIfOpen(open);
@@ -668,6 +848,9 @@ describe('the recent folders under a target (card coverage-122)', function () {
         `${HOME}/c122-cs-`,
       );
       const before = windowNames();
+      const activatedBefore = windowEvents('c122-cs-a').filter(
+        each => each.event === 'activated',
+      ).length;
       await rowAction('c122-cs-a', VIEW, 'c122-cs-a', CURRENT);
       await foldersSettled(
         'c122-cs-a',
@@ -677,14 +860,16 @@ describe('the recent folders under a target (card coverage-122)', function () {
       );
       deepStrictEqual(
         [
-          windowNames().filter(name => !before.includes(name)),
+          await newWindowsSince(before),
+          windowEvents('c122-cs-a').filter(each => each.event === 'activated')
+            .length,
           await notifications('c122-cs-a'),
           (await windowState('c122-cs-a')).remoteAuthority,
           ((await historyOf(driver)).harness ?? [])
             .map(entry => entry.path)
             .filter(each => each.startsWith(`${HOME}/c122-cs-`)),
         ],
-        [[], [], 'ssh-remote+harness', [other, acted]],
+        [[], activatedBefore, [], 'ssh-remote+harness', [other, acted]],
       );
     } finally {
       await closeIfOpen('c122-cs-a');
@@ -722,11 +907,13 @@ describe('the recent folders under a target (card coverage-122)', function () {
           await windowTitle('c122-wsc'),
           state.workspaceFile,
           state.remoteAuthority,
+          isOpen('c122-wsc-view'),
         ],
         [
           '[y (Workspace) [SSH: harness]]SSH: harness',
           `vscode-remote://ssh-remote%2Bharness${target}`,
           'ssh-remote+harness',
+          false,
         ],
       );
     } finally {
@@ -735,7 +922,7 @@ describe('the recent folders under a target (card coverage-122)', function () {
     }
   });
 
-  it('F-5104 AC-14 (c122-sort-change): a changed sort order keeps standing until the next Refresh, then follows the new value in both directions', async function () {
+  it('F-5104 AC-14 (c122-sort-change): a changed sort order keeps standing until the next Refresh or a window start, then follows the new value in both directions', async function () {
     this.timeout(600_000);
     const saved = readUserSettings();
     const window = await viewWindowIn('c122-sort-change');
@@ -759,6 +946,18 @@ describe('the recent folders under a target (card coverage-122)', function () {
       const before = await orderOf();
       await userSettings({'remote-explorer.foldersSortOrder': 'alphabetical'});
       const unchanged = await orderOf();
+      // The window-start case: a window built after the change follows it at once, with no Refresh.
+      const started = await viewWindowIn('c122-sort-start');
+      await foldersSettled(
+        started,
+        'harness',
+        [first, second],
+        `${HOME}/c122-sc-`,
+      );
+      const atStart = (await folderRowsOf(started, 'harness'))
+        .map(entry => entry.description)
+        .filter(each => each.startsWith(`${HOME}/c122-sc-`));
+      await closeWindow(started);
       await titleAction(window, VIEW, REFRESH);
       await foldersSettled(
         window,
@@ -779,10 +978,11 @@ describe('the recent folders under a target (card coverage-122)', function () {
       );
       const back = await orderOf();
       deepStrictEqual(
-        [before, unchanged, alphabetical, back],
+        [before, unchanged, atStart, alphabetical, back],
         [
           [second, first],
           [second, first],
+          [first, second],
           [first, second],
           [second, first],
         ],
@@ -976,9 +1176,44 @@ describe('the recent folders under a target (card coverage-122)', function () {
         30_000,
       );
       const afterSecondRestart = await hostExpanded(window, 'refused');
+      // A host with history, expanded by hand under true: its rows show, the expansion keeps standing, and the
+      // restart brings the default back as for a host without history.
+      await toggleRow(window, VIEW, 'harness');
+      await waitFor(
+        `the manual expansion of harness in window ${window}`,
+        async () => (await hostExpanded(window, 'harness')) === true,
+        30_000,
+      );
+      await titleAction(window, VIEW, REFRESH);
+      await waitFor(
+        `harness to keep its manual expansion in window ${window}`,
+        async () => (await hostExpanded(window, 'harness')) === true,
+        30_000,
+      );
+      const keptHistory = await hostExpanded(window, 'harness');
+      const historyChildren = (await folderRowsOf(window, 'harness')).filter(
+        each => each.description.startsWith(`${HOME}/c122-cpr-`),
+      ).length;
+      // The restart of the with-history case: the default returns for a host with history too.
+      await closeWindow(window);
+      window = await viewWindowIn('c122-collapse-restart');
+      await waitFor(
+        `harness to stand collapsed again in window ${window}`,
+        async () => (await hostExpanded(window, 'harness')) === false,
+        30_000,
+      );
+      const afterThirdRestart = await hostExpanded(window, 'harness');
       deepStrictEqual(
-        [keptByRefresh, afterRestart, keptExpanded, afterSecondRestart],
-        [false, true, true, false],
+        [
+          keptByRefresh,
+          afterRestart,
+          keptExpanded,
+          afterSecondRestart,
+          keptHistory,
+          historyChildren,
+          afterThirdRestart,
+        ],
+        [false, true, true, false, true, 1, false],
       );
     } finally {
       restoreUserSettings(saved);
@@ -1066,7 +1301,6 @@ describe('the recent folders under a target (card coverage-122)', function () {
 
   it('F-5104 AC-23 (c122-remove-reconnect): a removed row stays gone on Refresh and comes back when its window reloads and reconnects', async function () {
     this.timeout(600_000);
-    const view = await viewWindowIn('c122-rer');
     const opened = 'c122-rer-a';
     const target = `${HOME}/c122-rer-a`;
     try {
@@ -1082,16 +1316,13 @@ describe('the recent folders under a target (card coverage-122)', function () {
         120_000,
       );
       await connectedTo(opened, 'harness');
-      await titleAction(view, VIEW, REFRESH);
-      await foldersSettled(view, 'harness', [target], `${HOME}/c122-rer-`);
-      await rowMenuAction(view, VIEW, 'c122-rer-a', REMOVE);
-      await foldersSettled(view, 'harness', [], `${HOME}/c122-rer-`);
-      await titleAction(view, VIEW, REFRESH);
-      await foldersSettled(view, 'harness', [], `${HOME}/c122-rer-`);
-      const afterRemove =
-        (await historyOf(driver)).harness?.filter(entry =>
-          entry.path.startsWith(`${HOME}/c122-rer-`),
-        ) ?? [];
+      await inWindow(opened, 'workbench.view.remote');
+      await titleAction(opened, VIEW, REFRESH);
+      await foldersSettled(opened, 'harness', [target], `${HOME}/c122-rer-`);
+      await rowMenuAction(opened, VIEW, 'c122-rer-a', REMOVE);
+      await foldersSettled(opened, 'harness', [], `${HOME}/c122-rer-`);
+      await titleAction(opened, VIEW, REFRESH);
+      await foldersSettled(opened, 'harness', [], `${HOME}/c122-rer-`);
       // The reload tears the window's agent down before the command can answer, so the harness's own
       // reloadWindow waits for the window's next activation instead of the command's answer.
       await reloadWindow(opened);
@@ -1109,25 +1340,16 @@ describe('the recent folders under a target (card coverage-122)', function () {
         },
         180_000,
       );
-      await waitFor(
-        `the history of harness to hold the reconnected folder`,
-        async () =>
-          (await historyOf(driver)).harness?.some(
-            entry => entry.path === target,
-          ) ?? false,
-        120_000,
-      );
+      await inWindow(opened, 'workbench.view.remote');
+      await titleAction(opened, VIEW, REFRESH);
+      await foldersSettled(opened, 'harness', [target], `${HOME}/c122-rer-`);
       const afterReload =
         (await historyOf(driver)).harness?.filter(entry =>
           entry.path.startsWith(`${HOME}/c122-rer-`),
         ) ?? [];
-      deepStrictEqual(
-        [afterRemove, afterReload],
-        [[], [{path: target, kind: 'folder'}]],
-      );
+      deepStrictEqual([afterReload], [[{path: target, kind: 'folder'}]]);
     } finally {
       await closeIfOpen(opened);
-      await closeWindow(view);
     }
   });
 
@@ -1168,6 +1390,8 @@ describe('the recent folders under a target (card coverage-122)', function () {
       }
       return [historyAt, viewAt];
     }
+    const acting = 'c122-tw-a';
+    let restarted = '';
     try {
       await recordVisit('harness', target, 'c122-tw-a');
       await titleAction(first, VIEW, REFRESH);
@@ -1175,51 +1399,59 @@ describe('the recent folders under a target (card coverage-122)', function () {
       const firstHas = (await folderRowsOf(first, 'harness')).some(
         each => each.description === target,
       );
+      // The opening is from one of the two windows: the first window reloads into the folder.
+      await rowAction(first, VIEW, 'c122-tw-a', CURRENT);
+      await waitFor(
+        `window ${acting} to stand on ssh-remote+harness`,
+        async () =>
+          windowNames().includes(acting) &&
+          (await windowState(acting)).remoteAuthority === 'ssh-remote+harness',
+        120_000,
+      );
+      await inWindow(acting, 'workbench.view.remote');
+      await titleAction(acting, VIEW, REFRESH);
+      await foldersSettled(acting, 'harness', [target], `${HOME}/c122-tw-`);
+      // The other window hears of the opening only at its Refresh or restart: after a wait it still lacks it.
+      await new Promise(resolve => setTimeout(resolve, 10_000));
       const secondNotYet = (await folderRowsOf(second, 'harness')).some(
         each => each.description === target,
       );
-      const [openInHistory, openInView] = await refreshMeasure(
-        second,
-        async () =>
-          (await historyOf(second)).harness?.some(
-            each => each.path === target,
-          ) ?? false,
-        async () =>
-          (await folderRowsOf(second, 'harness')).some(
-            each => each.description === target,
-          ),
+      // The restart case: the other window itself restarts, closed and reopened on its own folder, and shows
+      // the opening at once, with no Refresh.
+      await closeWindow(second);
+      restarted = await viewWindowIn('c122-tw-2');
+      await foldersSettled(restarted, 'harness', [target], `${HOME}/c122-tw-`);
+      const openByRestart = (await folderRowsOf(restarted, 'harness')).some(
+        each => each.description === target,
       );
-      console.log(
-        `AC-24: after window A opened ${target}, window B's own history answer first held it ` +
-          `at ${String(openInHistory)} s and its rows first showed it at ${String(openInView)} s ` +
-          `(B's Refresh at least every 5 s for up to 120 s)`,
-      );
-      await rowMenuAction(first, VIEW, 'c122-tw-a', REMOVE);
-      await foldersSettled(first, 'harness', [], `${HOME}/c122-tw-`);
-      const secondStillThere = (await folderRowsOf(second, 'harness')).some(
+      // The removal is from the acting window: the restarted window hears of it only at its Refresh or restart.
+      await rowMenuAction(acting, VIEW, 'c122-tw-a', REMOVE);
+      await foldersSettled(acting, 'harness', [], `${HOME}/c122-tw-`);
+      await new Promise(resolve => setTimeout(resolve, 10_000));
+      const secondStillThere = (await folderRowsOf(restarted, 'harness')).some(
         each => each.description === target,
       );
       const [removedInHistory, removedInView] = await refreshMeasure(
-        second,
+        restarted,
         async () => {
-          const entries = (await historyOf(second)).harness ?? [];
+          const entries = (await historyOf(restarted)).harness ?? [];
           return !entries.some(each => each.path === target);
         },
         async () =>
-          !(await folderRowsOf(second, 'harness')).some(
+          !(await folderRowsOf(restarted, 'harness')).some(
             each => each.description === target,
           ),
       );
       console.log(
-        `AC-24: after window A removed ${target}, window B's own history answer first lacked it ` +
-          `at ${String(removedInHistory)} s and its rows first lacked it at ${String(removedInView)} s ` +
-          `(B's Refresh at least every 5 s for up to 120 s)`,
+        `AC-24: after the acting window removed ${target}, the restarted window's own history ` +
+          `answer first lacked it at ${String(removedInHistory)} s and its rows first lacked it ` +
+          `at ${String(removedInView)} s (its Refresh at least every 5 s for up to 120 s)`,
       );
       deepStrictEqual(
         [
           firstHas,
           secondNotYet,
-          openInView !== -1,
+          openByRestart,
           secondStillThere,
           removedInView !== -1,
         ],
@@ -1227,7 +1459,9 @@ describe('the recent folders under a target (card coverage-122)', function () {
       );
     } finally {
       await closeIfOpen(second);
-      await closeWindow(first);
+      await closeIfOpen(restarted);
+      await closeIfOpen(acting);
+      await closeIfOpen(first);
     }
   }).timeout(900_000);
 
@@ -1448,6 +1682,50 @@ describe('the recent folders under a target (card coverage-122)', function () {
     const window = await viewWindowIn('c122-state');
     const target = `${HOME}/c122-state-a`;
     const saved = readUserSettings();
+    /** The extension's keys in the workspace state databases whose workspace.json names `folder`, if any. */
+    function workspaceKeyNames(folder: string, prefix: string): string[] {
+      const storage = path.join(
+        variable('HARNESS_USER_DATA'),
+        'User',
+        'workspaceStorage',
+      );
+      if (!existsSync(storage)) {
+        return [];
+      }
+      const keys: string[] = [];
+      for (const entry of readdirSync(storage)) {
+        const workspaceFile = path.join(storage, entry, 'workspace.json');
+        if (!existsSync(workspaceFile)) {
+          continue;
+        }
+        const recorded = JSON.parse(readFileSync(workspaceFile, 'utf8')) as {
+          folder?: string;
+          workspace?: string;
+        };
+        const source = [recorded.folder ?? '', recorded.workspace ?? ''].join(
+          ' ',
+        );
+        if (!source.includes(folder)) {
+          continue;
+        }
+        const database = path.join(storage, entry, 'state.vscdb');
+        if (!existsSync(database)) {
+          continue;
+        }
+        keys.push(
+          ...readStateDatabase(database, connection =>
+            (
+              connection.prepare('SELECT key FROM ItemTable').all() as Array<{
+                key: string;
+              }>
+            )
+              .map(each => each.key)
+              .filter(key => key.startsWith(prefix)),
+          ),
+        );
+      }
+      return keys;
+    }
     try {
       await recordVisit('harness', target, 'c122-state-a');
       await titleAction(window, VIEW, REFRESH);
@@ -1474,11 +1752,20 @@ describe('the recent folders under a target (card coverage-122)', function () {
             ),
           ),
           stateKeyNames('remote-oss.remote-explorer'),
+          workspaceKeyNames(
+            path.join(
+              variable('HARNESS_RUN_FOLDER'),
+              'explorer-folders',
+              'c122-state',
+            ),
+            'remote-oss.remote-explorer',
+          ),
+          workspaceKeyNames(target, 'remote-oss.remote-explorer'),
           readUserSettings(),
-          await notifications(window),
-          await notifications('c122-state-a'),
+          await notificationsSettled(window),
+          await notificationsSettled('c122-state-a'),
         ],
-        [false, [], saved, [], []],
+        [false, [], [], [], saved, [], []],
       );
     } finally {
       await closeIfOpen('c122-state-a');
@@ -1544,6 +1831,7 @@ describe('the recent folders under a target (card coverage-122)', function () {
     const second = await viewWindowIn('c122-stc-2');
     const opened = 'c122-stc-a';
     const target = `${HOME}/c122-stc-a`;
+    const acting = 'c122-stc-b';
     try {
       await recordVisit('harness', target, opened);
       await titleAction(first, VIEW, REFRESH);
@@ -1567,20 +1855,66 @@ describe('the recent folders under a target (card coverage-122)', function () {
         120_000,
       );
       const recorded = (await historyOf(driver)).harness ?? [];
+      const firstCase = [
+        windowNames().filter(
+          name => isOpen(name) && !openBefore.includes(name),
+        ),
+        await notifications(first),
+        recorded[0]?.path,
+        recorded.filter(entry => entry.path.startsWith(`${HOME}/c122-stc-`))
+          .length,
+      ];
+      // The Connect in Current Window case: the stale row connects the acting window into the folder itself.
+      const stcB = `${HOME}/c122-stc-b`;
+      await recordVisit('harness', stcB, 'c122-stc-b');
+      await titleAction(first, VIEW, REFRESH);
+      await titleAction(second, VIEW, REFRESH);
+      await foldersSettled(
+        first,
+        'harness',
+        [stcB, target],
+        `${HOME}/c122-stc-`,
+      );
+      await foldersSettled(
+        second,
+        'harness',
+        [stcB, target],
+        `${HOME}/c122-stc-`,
+      );
+      await rowMenuAction(second, VIEW, 'c122-stc-b', REMOVE);
+      await foldersSettled(second, 'harness', [target], `${HOME}/c122-stc-`);
+      const beforeSecond = windowNames().filter(isOpen);
+      await rowAction(first, VIEW, 'c122-stc-b', CURRENT);
+      await waitFor(
+        `window ${acting} to stand on ssh-remote+harness`,
+        async () =>
+          windowNames().includes(acting) &&
+          (await windowState(acting)).remoteAuthority === 'ssh-remote+harness',
+        120_000,
+      );
+      await waitFor(
+        `the history of harness to record ${stcB} at the front`,
+        async () => ((await historyOf(driver)).harness ?? [])[0]?.path === stcB,
+        120_000,
+      );
       deepStrictEqual(
         [
-          windowNames().filter(
-            name => isOpen(name) && !openBefore.includes(name),
-          ),
-          await notifications(first),
-          recorded[0]?.path,
-          recorded.filter(entry => entry.path.startsWith(`${HOME}/c122-stc-`))
-            .length,
+          firstCase,
+          [
+            windowNames().filter(isOpen).length === beforeSecond.length,
+            (await windowState(acting)).remoteAuthority,
+            ((await historyOf(driver)).harness ?? [])[0]?.path,
+            await notifications(acting),
+          ],
         ],
-        [[opened], [], target, 1],
+        [
+          [[opened], [], target, 1],
+          [true, 'ssh-remote+harness', stcB, []],
+        ],
       );
     } finally {
       await closeIfOpen(opened);
+      await closeIfOpen(acting);
       await closeIfOpen(first);
       await closeIfOpen(second);
     }
@@ -1649,19 +1983,21 @@ describe('the recent folders under a target (card coverage-122)', function () {
       await clickRowLabel(window, VIEW, 'c122-nm-b');
       const focusedBefore = await selectedRows(window, VIEW);
       await pressShiftArrow(window, 'ArrowDown');
+      const afterDown = await selectedRows(window, VIEW);
       await pressShiftArrow(window, 'ArrowUp');
-      const selectionAfter = await selectedRows(window, VIEW);
+      const afterUp = await selectedRows(window, VIEW);
       await rowMenuAction(window, VIEW, 'c122-nm-b', REMOVE);
       await foldersSettled(window, 'harness', [older], `${HOME}/c122-nm-`);
       deepStrictEqual(
         [
           focusedBefore,
-          selectionAfter,
+          afterDown,
+          afterUp,
           (await historyOf(driver)).harness
             ?.map(entry => entry.path)
             .filter(each => each.startsWith(`${HOME}/c122-nm-`)) ?? [],
         ],
-        [['c122-nm-b'], ['c122-nm-b'], [older]],
+        [['c122-nm-b'], ['c122-nm-b'], ['c122-nm-b'], [older]],
       );
     } finally {
       await closeWindow(window);
@@ -1882,25 +2218,70 @@ describe('the recent folders under a target (card coverage-122)', function () {
       const stateBefore = await windowState(window);
       await rowAction(window, VIEW, 'c122-xc-b', CURRENT);
       await new Promise(resolve => setTimeout(resolve, 5_000));
+      const firstCase = [
+        await newWindowsSince(before),
+        (await windowState(window)).remoteAuthority,
+        (await windowState(window)).folders,
+        await notifications(window),
+        (await historyOf(driver)).harness
+          ?.map(entry => entry.path)
+          .filter(each => each.startsWith(`${HOME}/c122-xc-`)) ?? [],
+      ];
+      // The acting window is an SSH window on another folder of the same host.
+      await inWindow(
+        driver,
+        'acceptance.agent.openWindow',
+        `vscode-remote://ssh-remote+harness${older}`,
+      );
+      await waitFor(
+        `window ${older} to activate its agent`,
+        () =>
+          windowEvents('c122-xc-a').some(each => each.event === 'activated'),
+        120_000,
+      );
+      await connectedTo('c122-xc-a', 'harness');
+      await inWindow('c122-xc-a', 'workbench.view.remote');
+      await titleAction('c122-xc-a', VIEW, REFRESH);
+      await foldersSettled(
+        'c122-xc-a',
+        'harness',
+        [older, target],
+        `${HOME}/c122-xc-`,
+      );
+      const beforeSecond = windowNames();
+      const stateBeforeSecond = await windowState('c122-xc-a');
+      await rowAction('c122-xc-a', VIEW, 'c122-xc-b', CURRENT);
+      await new Promise(resolve => setTimeout(resolve, 5_000));
+      const secondCase = [
+        await newWindowsSince(beforeSecond),
+        (await windowState('c122-xc-a')).remoteAuthority,
+        (await windowState('c122-xc-a')).folders,
+        await notifications('c122-xc-a'),
+        (await historyOf(driver)).harness
+          ?.map(entry => entry.path)
+          .filter(each => each.startsWith(`${HOME}/c122-xc-`)) ?? [],
+      ];
       deepStrictEqual(
+        [firstCase, secondCase],
         [
-          windowNames().filter(name => !before.includes(name)),
-          (await windowState(window)).remoteAuthority,
-          (await windowState(window)).folders,
-          await notifications(window),
-          (await historyOf(driver)).harness
-            ?.map(entry => entry.path)
-            .filter(each => each.startsWith(`${HOME}/c122-xc-`)) ?? [],
-        ],
-        [
-          [],
-          stateBefore.remoteAuthority,
-          stateBefore.folders,
-          [],
-          [older, target],
+          [
+            [],
+            stateBefore.remoteAuthority,
+            stateBefore.folders,
+            [],
+            [older, target],
+          ],
+          [
+            [],
+            stateBeforeSecond.remoteAuthority,
+            stateBeforeSecond.folders,
+            [],
+            [older, target],
+          ],
         ],
       );
     } finally {
+      await closeIfOpen('c122-xc-a');
       await closeIfOpen(opened);
       await closeWindow(window);
     }
@@ -2163,7 +2544,8 @@ describe('the recent folders under a target (card coverage-122)', function () {
     const lower = `${HOME}/c122-case/x.code-workspace`;
     const upper = `${HOME}/c122-case/UP.CODE-WORKSPACE`;
     const mixed = `${HOME}/c122-case/Mixed.Code-Workspace`;
-    let opened = '';
+    let upperWindow = '';
+    let mixedWindow = '';
     try {
       await onHost(
         'bash',
@@ -2195,6 +2577,7 @@ describe('the recent folders under a target (card coverage-122)', function () {
       const labels = (await folderRowsOf(window, 'harness')).map(
         each => each.label,
       );
+      const stateBefore = await windowState(window);
       const before = windowNames();
       await rowAction(window, VIEW, 'UP.CODE-WORKSPACE', IN_NEW);
       await waitFor(
@@ -2202,30 +2585,65 @@ describe('the recent folders under a target (card coverage-122)', function () {
         () => windowNames().some(name => !before.includes(name)),
         120_000,
       );
-      opened = windowNames().find(name => !before.includes(name)) ?? '';
+      upperWindow = windowNames().find(name => !before.includes(name)) ?? '';
       await waitFor(
-        `window ${opened} to stand on ssh-remote+harness`,
+        `window ${upperWindow} to stand on ssh-remote+harness`,
         async () =>
-          windowNames().includes(opened) &&
-          (await windowState(opened)).remoteAuthority === 'ssh-remote+harness',
+          windowNames().includes(upperWindow) &&
+          (await windowState(upperWindow)).remoteAuthority ===
+            'ssh-remote+harness',
+        120_000,
+      );
+      // The connect on the third entry: the mixed-cased workspace file opens its own window the same way.
+      await rowAction(window, VIEW, 'Mixed.Code-Workspace', IN_NEW);
+      await waitFor(
+        `the two new windows of ${window}`,
+        () => windowNames().filter(name => !before.includes(name)).length === 2,
+        120_000,
+      );
+      mixedWindow =
+        windowNames().find(
+          name => !before.includes(name) && name !== upperWindow,
+        ) ?? '';
+      await waitFor(
+        `window ${mixedWindow} to stand on ssh-remote+harness`,
+        async () =>
+          windowNames().includes(mixedWindow) &&
+          (await windowState(mixedWindow)).remoteAuthority ===
+            'ssh-remote+harness',
         120_000,
       );
       deepStrictEqual(
         [
           labels,
-          windowNames().filter(name => !before.includes(name)),
-          (await windowState(opened)).remoteAuthority,
+          windowNames()
+            .filter(name => !before.includes(name))
+            .sort(),
+          (await windowState(upperWindow)).workspaceFile === null,
+          (await windowState(mixedWindow)).workspaceFile === null,
+          [
+            (await windowState(window)).remoteAuthority,
+            (await windowState(window)).workspaceFile,
+            (await windowState(window)).folders,
+          ],
           await notifications(window),
         ],
         [
           ['x (Workspace)', 'UP.CODE-WORKSPACE', 'Mixed.Code-Workspace'],
-          [opened],
-          'ssh-remote+harness',
+          ['Mixed.Code-Workspace', 'UP.CODE-WORKSPACE'],
+          true,
+          true,
+          [
+            stateBefore.remoteAuthority,
+            stateBefore.workspaceFile,
+            stateBefore.folders,
+          ],
           [],
         ],
       );
     } finally {
-      await closeIfOpen(opened);
+      await closeIfOpen(upperWindow);
+      await closeIfOpen(mixedWindow);
       await closeIfOpen(window);
     }
   });
@@ -2233,24 +2651,22 @@ describe('the recent folders under a target (card coverage-122)', function () {
   it('F-5104 AC-30 (c122-memfs): the current-window connect of an untitled workspace window stands the save dialog first, Cancel keeps the window, and the discard button opens the remote folder in the same window', async function () {
     this.timeout(600_000);
     const saved = readUserSettings();
-    const window = await viewWindowIn('c122-memfs');
+    // The virtual workspace window of the criterion (set C5): the agent's memfs window, made untitled below.
+    const window = await openMemoryWindow();
     const target = `${HOME}/c122-memfs-a`;
-    const added = path.join(
-      variable('HARNESS_RUN_FOLDER'),
-      'explorer-folders',
-      'c122-memfs-b',
-    );
     const opened = 'c122-memfs-a';
     try {
-      mkdirSync(added, {recursive: true});
       await onHost('mkdir', '-p', target);
       await seedHistory(window, [
         {hostKey: 'harness', entries: [{path: target, kind: 'folder'}]},
       ]);
       // Core's dialog is drawn in the window, where the reader sees it.
       await userSettings({'window.dialogStyle': 'custom'});
-      // A second folder makes the window an untitled workspace, the virtual workspace of the criterion.
-      await inWindow(window, 'acceptance.agent.addFolder', added);
+      // A folder of the in-memory file system makes the window an untitled workspace; it must exist to be added.
+      await writeMemoryFile(window, '/c122-memfs-w/seed', 'x');
+      await inWindow(window, 'acceptance.agent.updateWorkspaceFolders', 1, 0, [
+        'memfs:/c122-memfs-w',
+      ]);
       await waitFor(
         `window ${window} to become an untitled workspace`,
         async () =>
@@ -2261,10 +2677,11 @@ describe('the recent folders under a target (card coverage-122)', function () {
       );
       await titleAction(window, VIEW, REFRESH);
       await foldersSettled(window, 'harness', [target]);
+      const initial = await windowState(window);
       const before = windowNames().filter(isOpen);
       await rowAction(window, VIEW, 'c122-memfs-a', CURRENT);
       const dialog = await waitForDialog(window, 60_000);
-      // The dialog stands first: the window is still the untitled workspace while it is up.
+      // The dialog stands first: the window keeps its workspace while it is up.
       const standing = await windowState(window);
       await clickDialogButton(window, 'Cancel');
       await waitFor(
@@ -2289,9 +2706,10 @@ describe('the recent folders under a target (card coverage-122)', function () {
           dialog.message,
           dialog.details,
           dialog.buttons,
-          standing.workspaceFile?.startsWith('untitled:'),
-          kept.workspaceFile?.startsWith('untitled:'),
-          kept.remoteAuthority,
+          standing.workspaceFile === initial.workspaceFile &&
+            kept.workspaceFile === initial.workspaceFile &&
+            kept.remoteAuthority === null &&
+            JSON.stringify(kept.folders) === JSON.stringify(initial.folders),
           second.message,
           state.workspaceFile,
           state.folders,
@@ -2304,8 +2722,6 @@ describe('the recent folders under a target (card coverage-122)', function () {
           'Save your workspace if you plan to open it again.',
           ["Don't Save", 'Cancel', 'Save'],
           true,
-          true,
-          null,
           'Do you want to save your workspace configuration as a file?',
           null,
           [`vscode-remote://ssh-remote%2Bharness${target}`],

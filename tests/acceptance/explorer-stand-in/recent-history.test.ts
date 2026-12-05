@@ -10,7 +10,11 @@ import {inWindow, setStandInModes, waitFor} from '../windows/harness.ts';
 import {pageOf, rowTooltip, viewRows} from '../windows/renderer.ts';
 import {dispatchAt, evaluateAt} from '../windows/page-protocol.ts';
 import {VIEW} from '../windows/explorer-rows.ts';
-import {folderRowsOf, foldersSettled} from '../windows/explorer-folders.ts';
+import {
+  drawnRows,
+  folderRowsOf,
+  foldersSettled,
+} from '../windows/explorer-folders.ts';
 
 /** The launch's first window and the view it shows. */
 const LOCAL = 'local';
@@ -22,61 +26,57 @@ const VERSION = {major: 1, minor: 0};
 const TABLE_HOST = 'c122-table-host';
 const SIXTY_HOST = 'c122-sixty-host';
 
-// The twelve entries of the table, in the order the row seeds them: each a path, the label and the description the
-// table gives it.
+/** Whether this client is the Windows one, whose column of the tables differs. */
+const WINDOWS = process.platform === 'win32';
+
+// The twelve entries of the table, in the order the row seeds them: each a path, its label, and the description and
+// tooltip path on a Linux client and on a Windows one.
 const TABLE: ReadonlyArray<
-  readonly [path: string, label: string, description: string]
+  readonly [path: string, label: string, linux: string, windows: string]
 > = [
-  ['/', '', '/'],
-  ['/tmp/trailing/', '', '/tmp/trailing/'],
-  ['', '', '/'],
-  ['~/tilde', 'tilde', '/~/tilde'],
-  ['C:\\Users\\x\\proj', 'proj', 'c:\\Users\\x\\proj'],
-  ['c:/Users/x/fwd', 'fwd', 'c:/Users/x/fwd'],
-  ['/srv/ünïcødé/Ω', 'Ω', '/srv/ünïcødé/Ω'],
-  ['/home/x/with space', 'with space', '/home/x/with space'],
-  ['/srv/proj.code-workspace', 'proj (Workspace)', '/srv/proj.code-workspace'],
-  ['/w/UP.CODE-WORKSPACE', 'UP.CODE-WORKSPACE', '/w/UP.CODE-WORKSPACE'],
+  ['/', '', '/', '/'],
+  ['/tmp/trailing/', '', '/tmp/trailing/', '/tmp/trailing/'],
+  ['', '', '/', '/'],
+  ['~/tilde', 'tilde', '/~/tilde', '/~/tilde'],
+  ['C:\\Users\\x\\proj', 'proj', 'c:\\Users\\x\\proj', 'c:\\Users\\x\\proj'],
+  ['c:/Users/x/fwd', 'fwd', 'c:/Users/x/fwd', 'c:\\Users\\x\\fwd'],
+  ['/srv/ünïcødé/Ω', 'Ω', '/srv/ünïcødé/Ω', '/srv/ünïcødé/Ω'],
+  [
+    '/home/x/with space',
+    'with space',
+    '/home/x/with space',
+    '/home/x/with space',
+  ],
+  [
+    '/srv/proj.code-workspace',
+    'proj (Workspace)',
+    '/srv/proj.code-workspace',
+    '/srv/proj.code-workspace',
+  ],
+  [
+    '/w/UP.CODE-WORKSPACE',
+    'UP.CODE-WORKSPACE',
+    '/w/UP.CODE-WORKSPACE',
+    '/w/UP.CODE-WORKSPACE',
+  ],
   [
     '/w/Mixed.Code-Workspace',
     'Mixed.Code-Workspace',
     '/w/Mixed.Code-Workspace',
+    '/w/Mixed.Code-Workspace',
   ],
-  ['/w/.code-workspace', '.code-workspace', '/w/.code-workspace'],
+  [
+    '/w/.code-workspace',
+    '.code-workspace',
+    '/w/.code-workspace',
+    '/w/.code-workspace',
+  ],
 ];
 
 /** The 60 paths of the second host, in the order the row seeds them. */
 const SIXTY: string[] = [];
 for (let position = 0; position < 60; position += 1) {
   SIXTY.push(`/srv/sixty/${String(position).padStart(2, '0')}`);
-}
-
-/** The rows the pane of the view shows, with the index the list gives each: the virtualised list's own numbering. */
-interface DrawnRow {
-  index: string;
-  level: number;
-  label: string;
-  description: string;
-}
-
-/** Reads the rows of the view in window `name`, as the list draws them: their index, level, label and description. */
-async function drawnRows(name: string): Promise<DrawnRow[]> {
-  const page = await pageOf(name);
-  return (
-    (await evaluateAt<DrawnRow[] | null>(
-      page,
-      name,
-      `(() => {
-        const pane = [...document.querySelectorAll('.pane')].find(pane => pane.querySelector('.pane-header .title')?.textContent === ${JSON.stringify(VIEW)});
-        return [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].map(entry => ({
-          index: entry.getAttribute('data-index') ?? '',
-          level: Number(entry.getAttribute('aria-level') ?? '0'),
-          label: entry.querySelector('.label-name')?.textContent ?? '',
-          description: entry.querySelector('.label-description')?.textContent ?? '',
-        }));
-      })()`,
-    )) ?? []
-  );
 }
 
 /**
@@ -240,7 +240,7 @@ describe('the history the stand-in answers with, as the view renders it (card co
     await foldersSettled(
       LOCAL,
       TABLE_HOST,
-      TABLE.map(([, , description]) => description),
+      TABLE.map(([, , linux, windows]) => (WINDOWS ? windows : linux)),
     );
     // The drawn rows carry the table's labels and descriptions, in the seeded order.
     const entries = (await drawnRows(LOCAL)).filter(each => each.level === 3);
@@ -287,9 +287,13 @@ describe('the history the stand-in answers with, as the view renders it (card co
     deepStrictEqual(
       {tableRows, tooltips, sixtyRows},
       {
-        tableRows: TABLE.map(([, label, description]) => [label, description]),
+        tableRows: TABLE.map(([, label, linux, windows]) => [
+          label,
+          WINDOWS ? windows : linux,
+        ]),
         tooltips: TABLE.map(
-          ([, , description]) => `'${description}' on ${TABLE_HOST}`,
+          ([, , linux, windows]) =>
+            `'${WINDOWS ? windows : linux}' on ${TABLE_HOST}`,
         ),
         sixtyRows: 60,
       },
