@@ -147,6 +147,7 @@
     "containers-env-ctx": {"engine-env.test.ts": 0.1},
     "containers-env-host": {"engine-env.test.ts": 1.6},
     "containers-env-socket": {"own-socket.test.ts": 1.5},
+    "containers-git": {"git-copy.test.ts": 0.3},
     "containers-explorer": {
       "explorer-rows.test.ts": 1.7,
       "gate.test.ts": 0.3,

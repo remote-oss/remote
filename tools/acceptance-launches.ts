@@ -4,6 +4,7 @@
  */
 
 import {readFileSync} from 'node:fs';
+import {homedir} from 'node:os';
 import path from 'node:path';
 import {type PathProbes, withoutDocker} from './docker-folder.ts';
 import {PASSKEY_VARIANTS, passkeyCopies} from './acceptance-keys.ts';
@@ -326,6 +327,18 @@ export const SSH_ENGINE_HOST_ADDRESS = 'ssh://engine@127.0.0.1:23722';
 
 /** The context that the editor of `containers-env-ctx` has as `DOCKER_CONTEXT`, which its row makes. */
 export const ENGINE_CONTEXT_NAME = 'c133-env-dead';
+
+/**
+ * The Docker configuration folder of the account that runs the acceptance, which the editor of `containers-git` keeps
+ * as its own: that editor's `HOME` is the run's, and an engine reached through a context of the account (macOS) would
+ * otherwise be lost with it.
+ */
+export function hostDockerConfig(
+  environment: NodeJS.ProcessEnv = process.env,
+  home: string = homedir(),
+): string {
+  return environment.DOCKER_CONFIG ?? path.join(home, '.docker');
+}
 
 const CONTAINERS_LAUNCH = {
   ...RENDERER_LAUNCH,
@@ -1055,7 +1068,7 @@ function forwardingLaunch(
  * Explorer extension's id; `trust` and `trust-terminal` do the same with workspace trust on and no extension of their own, the
  * first with core's startup trust prompt on, the second with core's defaults and `remote.SSH.useLocalServer` off;
  * `containers`, `containers-standdown`, `containers-no-proposals`, `containers-trust`, `containers-volume`,
- * `containers-explorer`, `containers-ports`, `containers-features`, `containers-shutdown`, `containers-view`, `containers-context`, `containers-env-host`, `containers-env-ctx`, `containers-env-socket` and the two `containers-index-…` launches do the same with Dev Containers installed, the second with a stand-in carrying the other Dev
+ * `containers-explorer`, `containers-ports`, `containers-features`, `containers-shutdown`, `containers-view`, `containers-context`, `containers-env-host`, `containers-env-ctx`, `containers-env-socket`, `containers-git` and the two `containers-index-…` launches do the same with Dev Containers installed, the second with a stand-in carrying the other Dev
  * Containers extension's id, the third without the proposed API, the fourth with workspace trust on and core's startup
  * prompt off, the fifth for the rows that clear the `vscode` volume's server folder and the sixth with the Remote
  * Explorer installed beside it, and the seventh for the rows that read core's Ports view, with the other Dev Containers
@@ -1991,6 +2004,18 @@ export function launchesOf(root: string): Launch[] {
       label: 'containers-env-socket',
       suite: 'containers-env-socket',
       environment: {DOCKER_HOST: ENGINE_OWN_SOCKET},
+    },
+    // The editor starts with a home of its own, so that the host's Git configuration a connection copies is the files its
+    // rows write there: `HOME` and `XDG_CONFIG_HOME` are the run's `git-home`.
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-git',
+      suite: 'containers-git',
+      environment: {
+        HOME: `${RUN_FOLDER_TOKEN}/git-home`,
+        XDG_CONFIG_HOME: `${RUN_FOLDER_TOKEN}/git-home/.config`,
+        DOCKER_CONFIG: hostDockerConfig(),
+      },
     },
     // A Docker daemon reached over SSH (tooling-123): a Docker configuration of its own for the contexts its rows make,
     // and the run's own `ssh` first on the editor's PATH, which reads the run's ssh_config and known hosts file, never the
