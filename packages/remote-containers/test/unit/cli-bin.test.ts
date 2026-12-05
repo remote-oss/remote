@@ -9,6 +9,7 @@ import {
 } from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {KEEPS_MODES} from './disk-modes.fixture.ts';
 import {nodeCliBinFs} from '../../src/cli-bin/node-cli-bin-fs.ts';
 import {
   refreshCliBin,
@@ -62,9 +63,6 @@ const FOLDER = path.join('/storage', 'cli-bin');
 function inFolder(name: string): string {
   return path.join(FOLDER, name);
 }
-
-/** Whether the client's disk keeps the mode bits the rows ask for; a Windows disk does not. */
-const KEEPS_MODES = process.platform !== 'win32';
 
 describe('the cli-bin folder (card containers-211)', () => {
   it('F-1201 AC-29, BR-15: a missing folder is made and written whole: the launchers, the four data files, nothing else', async () => {

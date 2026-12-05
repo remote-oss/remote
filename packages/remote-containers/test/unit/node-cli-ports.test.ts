@@ -1,6 +1,9 @@
 import {deepStrictEqual} from 'node:assert';
 import {killGroupOn, systemCliPorts} from '../../src/cli/node-cli-ports.ts';
 
+/** Whether this machine has process groups to signal; a Windows one ends the program's tree by its process id, with a status. */
+const HAS_PROCESS_GROUPS = process.platform !== 'win32';
+
 const OPTIONS: Parameters<typeof systemCliPorts.spawn>[2] = {
   shell: false,
   detached: true,
@@ -48,7 +51,11 @@ describe('the system ports of the CLI host (card containers-04)', () => {
       throw new Error('the program should start');
     }
     systemCliPorts.killGroup(started.process.processId, 'SIGTERM');
-    deepStrictEqual(await started.process.exited, null);
+    const status = await started.process.exited;
+    deepStrictEqual(
+      HAS_PROCESS_GROUPS ? status : typeof status,
+      HAS_PROCESS_GROUPS ? null : 'number',
+    );
   });
 
   it('C3: a signal to a group that is gone throws', async () => {
@@ -68,7 +75,8 @@ describe('the system ports of the CLI host (card containers-04)', () => {
     } catch {
       thrown = true;
     }
-    deepStrictEqual(thrown, true);
+    // Without process groups the signal is a fire-and-forget end of the tree, so a program that is gone is no error.
+    deepStrictEqual(thrown, HAS_PROCESS_GROUPS);
   });
 
   it('#3504: on Windows, which has no process groups, the first signal ends the CLI’s whole process tree, and a later one does nothing', () => {

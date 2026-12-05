@@ -2,6 +2,7 @@ import {deepStrictEqual} from 'node:assert';
 import {chmodSync, mkdtempSync, rmSync, symlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {KEEPS_MODES} from './disk-modes.fixture.ts';
 import {hostFiles} from '../../src/authoring/window-files.ts';
 
 /** Runs `body` over a folder of its own and removes it after. */
@@ -61,7 +62,7 @@ describe('the files of the machine the extension runs on (card coverage-118)', (
           .map(each => [each.name, each.kind] as const)
           .sort((left, right) => (left[0] < right[0] ? -1 : 1));
         deepStrictEqual(
-          [listed, await files.list(locked)],
+          [listed, KEEPS_MODES ? await files.list(locked) : []],
           [
             [
               ['broken', 'other'],
@@ -107,9 +108,16 @@ describe('the files of the machine the extension runs on (card coverage-118)', (
         deepStrictEqual(
           [
             await files.creationProblem(path.join(open, 'sub')),
-            await files.creationProblem(path.join(locked, 'sub')),
+            KEEPS_MODES
+              ? await files.creationProblem(path.join(locked, 'sub'))
+              : undefined,
           ],
-          [undefined, `EACCES: permission denied, access '${locked}'`],
+          [
+            undefined,
+            KEEPS_MODES
+              ? `EACCES: permission denied, access '${locked}'`
+              : undefined,
+          ],
         );
       } finally {
         chmodSync(locked, 0o755);
