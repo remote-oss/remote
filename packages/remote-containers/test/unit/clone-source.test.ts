@@ -228,6 +228,29 @@ describe('the unique volume’s name (card containers-151)', () => {
     );
   });
 
+  it('F-0703 BR-2: a pull request of F-0703 adds pull-<segment as typed>, whatever the segment is, and the digest follows the typed text', () => {
+    function source(repositoryPath: string, pullRequestId: string) {
+      return {
+        ...accepted('https://github.com/o/r'),
+        repositoryPath,
+        pullRequestId,
+      };
+    }
+    const names = [
+      uniqueVolumeName(source('https://github.com/o/r/pull/1abc', '1abc')),
+      uniqueVolumeName(source('github.com/o/r/pull/1abc', '1abc')),
+      uniqueVolumeName(source('https://github.com/o/r/pull/-1', '-1')),
+    ];
+    deepStrictEqual(
+      [
+        /^r-pull-1abc-[0-9a-f]{64}$/.test(names[0] ?? ''),
+        names[0] === names[1],
+        /^r-pull--1-[0-9a-f]{64}$/.test(names[2] ?? ''),
+      ],
+      [true, false, true],
+    );
+  });
+
   it('F-0701 BR-2, BR-15: a pull request adds pull-<n>, and whitespace around the input makes no other volume', () => {
     const name = uniqueVolumeName(accepted('https://github.com/o/r/pull/161'));
     deepStrictEqual(

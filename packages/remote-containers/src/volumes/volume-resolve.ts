@@ -24,7 +24,12 @@ import {
 } from './bootstrap.ts';
 import {type BuildContext, startBootstrap} from './bootstrap-start.ts';
 import {bootstrapFilesOf} from './bootstrap-files.ts';
-import {cloneSourceOf} from './clone-source.ts';
+import {
+  type CloneOrigin,
+  type CloneSource,
+  cloneSourceOf,
+  type SourceRefusal,
+} from './clone-source.ts';
 import {cloneIntoVolume, configurationIn, VOLUME_ROOT} from './clone-steps.ts';
 import {uniqueVolumeLabelsOf} from './clone-volume.ts';
 import {type EngineStepPorts, stepOf} from './engine-step.ts';
@@ -103,6 +108,25 @@ export function plainFolder(folder: string): boolean {
   return !['', '.', '..'].includes(folder) && !FOLDER_REFUSED.test(folder);
 }
 
+/**
+ * The source of the volume target `target`: a pull request's base repository, cloned from the address its payload
+ * carries as a link, which the typed text of the window's authority keeps for the label and the digest; any other
+ * target's own text, read as `origin`.
+ */
+function sourceOfTarget(
+  target: DevContainerVolume,
+  origin: CloneOrigin,
+): CloneSource | {refused: SourceRefusal} {
+  const pullRequestId = target.cloneInfo?.pullRequestId;
+  if (target.cloneInfo === undefined || pullRequestId === undefined) {
+    return cloneSourceOf(target.repositoryPath, origin);
+  }
+  const base = cloneSourceOf(target.cloneInfo.urlToClone, 'link');
+  return 'refused' in base
+    ? base
+    : {...base, repositoryPath: target.repositoryPath, pullRequestId};
+}
+
 /** Removes the bootstrap container; the outcome is only logged. */
 async function removeBootstrap(
   ports: VolumeResolvePorts,
@@ -143,8 +167,11 @@ export async function resolveVolume(
     );
     return {kind: 'failed', failure: containerSetupFailed()};
   }
-  const origin = ports.typed(payload) ? 'typed' : 'link';
-  const source = cloneSourceOf(target.repositoryPath, origin);
+  const origin =
+    target.cloneInfo?.pullRequestId === undefined && ports.typed(payload)
+      ? 'typed'
+      : 'link';
+  const source = sourceOfTarget(target, origin);
   if ('refused' in source || !plainFolder(target.folder)) {
     ports.logger.info(
       `the window's source can't be cloned: ${'refused' in source ? source.refused : 'folder'}`,
