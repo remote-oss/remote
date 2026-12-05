@@ -9,16 +9,16 @@ import type {CliHost} from './cli-host.ts';
 import {nodeCliHost} from './node-cli-host.ts';
 import type {NodeCliPorts} from './node-cli-ports.ts';
 
-/** The host whose runs are `docker exec` into `container` of `cli`, the Docker client run with `engineEnvironment`. */
+/** The host whose runs are `docker exec` into `container` of `placedCli`, the Docker client run with `engineEnvironment`. */
 export function containerCliHost(
   dockerPath: string,
   container: string,
-  cli: PlacedCli,
+  placedCli: PlacedCli,
   engineEnvironment: Readonly<Record<string, string | undefined>>,
   ports: NodeCliPorts,
 ): CliHost {
   return nodeCliHost(
-    cli,
+    placedCli,
     {},
     {
       spawn: (program, programArguments, options) =>

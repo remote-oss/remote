@@ -29,8 +29,8 @@ const SERVER_CLI = {
   editorModules: '/root/.server/bin/abc/node_modules',
 };
 
-/** How the fake's `node --version` ends: with a status, or only once its signal aborts. */
-type NodeAnswer = {status: number} | 'never';
+/** How the fake's `node --version` ends: with a status after printing `lines`, or only once its signal aborts. */
+type NodeAnswer = {status: number; lines?: string[]} | 'never';
 
 /** What a run did. */
 interface Run {
@@ -43,18 +43,21 @@ interface Run {
 /** A channel whose scripts end as `answer` says, recording each request. */
 function channelOf(answer: NodeAnswer, scripts: ScriptRequest[]): HostChannel {
   return {
-    runScript: request => {
+    runScript: (request, onLine) => {
       scripts.push(request);
       if (answer !== 'never') {
+        for (const line of answer.lines ?? []) {
+          onLine(line);
+        }
         return Promise.resolve({kind: 'exited', status: answer.status});
       }
       return new Promise<ScriptOutcome>(resolve => {
-        const end = (): void => {
+        function end(): void {
           resolve({
             kind: 'failed',
             failure: {kind: 'cancelled', detail: 'cancelled'},
           });
-        };
+        }
         if (request.cancellation.aborted) {
           end();
         }
@@ -116,13 +119,17 @@ async function runOf(options: {
 
 describe('the CLI in a custom bootstrap image (card #4183)', () => {
   it('F-0704 6.1: an image with its own node gets the CLI and its preload placed under root’s home for this version, and runs on that node with no server', async () => {
-    const run = await runOf({nodeFound: true});
+    const placement = await runOf({nodeFound: true});
     deepStrictEqual(
-      {outcome: run.outcome, calls: run.calls, scripts: run.scripts.length},
+      {
+        outcome: placement.outcome,
+        calls: placement.calls,
+        scripts: placement.scripts.length,
+      },
       {
         outcome: {
           kind: 'placed',
-          cli: {
+          placedCli: {
             node: 'node',
             entry: '/root/remote-oss-containers-cli/1.2.3/devcontainer.js',
             preload: '/root/remote-oss-containers-cli/1.2.3/cli-preload.js',
@@ -138,55 +145,70 @@ describe('the CLI in a custom bootstrap image (card #4183)', () => {
   });
 
   it('F-0704 6.1: a placement that fails ends with its failure', async () => {
-    const run = await runOf({nodeFound: true, filesFailure: cancelled()});
-    deepStrictEqual(run.outcome, {kind: 'failed', failure: cancelled()});
+    const placement = await runOf({nodeFound: true, filesFailure: cancelled()});
+    deepStrictEqual(placement.outcome, {kind: 'failed', failure: cancelled()});
   });
 
   it('F-0704 5.0 step 5, BR-12: an image with no node logs the install, gets the server for the running commit as root, and runs the CLI on the server’s node once it answers its version', async () => {
-    const run = await runOf({nodeFound: false});
+    const placement = await runOf({nodeFound: false});
     deepStrictEqual(
       {
-        outcome: run.outcome,
-        calls: run.calls,
-        logLines: run.logLines,
-        check: run.scripts.map(script => [script.script, script.environment]),
+        outcome: placement.outcome,
+        calls: placement.calls,
+        logLines: placement.logLines,
+        check: placement.scripts.map(script => [
+          script.script,
+          script.environment,
+        ]),
       },
       {
-        outcome: {kind: 'placed', cli: SERVER_CLI},
+        outcome: {kind: 'placed', placedCli: SERVER_CLI},
         calls: ['place root root= 1.2.3'],
         logLines: ['Installing VS Code Server'],
-        check: [['"$NODE" --version\n', {NODE: SERVER_CLI.node}]],
+        check: [['"$NODE" --version 2>&1\n', {NODE: SERVER_CLI.node}]],
       },
     );
   });
 
   it('F-0704 BR-9a, A2: an install that fails, the licence refused among them, ends with the install’s own failure and checks no node', async () => {
-    const run = await runOf({
+    const placement = await runOf({
       nodeFound: false,
       placed: {kind: 'failed', failure: cancelled()},
     });
-    deepStrictEqual([run.outcome, run.scripts.length], [
-      {kind: 'failed', failure: cancelled()},
-      0,
-    ]);
+    deepStrictEqual(
+      [placement.outcome, placement.scripts.length],
+      [{kind: 'failed', failure: cancelled()}, 0],
+    );
   });
 
-  it('F-0704 7.E3, AC-9: an installed node that fails its version, or doesn’t answer within the bound, ends the attempt with S034', async () => {
-    const [failing, silent] = await Promise.all([
-      runOf({nodeFound: false, node: {status: 127}}),
+  it('F-0704 7.E3, AC-9: an installed node that fails its version, with or without output, or doesn’t answer within the bound, ends the attempt with S034, and the log says which and what it printed', async () => {
+    const runs = await Promise.all([
+      runOf({
+        nodeFound: false,
+        node: {
+          status: 127,
+          lines: ['Error loading shared library libstdc++.so.6'],
+        },
+      }),
+      runOf({nodeFound: false, node: {status: 1}}),
       runOf({nodeFound: false, node: 'never'}),
     ]);
     deepStrictEqual(
-      {
-        failing: failing.outcome,
-        silent: silent.outcome,
-        line: silent.logLines.at(-1),
-      },
-      {
-        failing: {kind: 'failed', failure: containerSetupFailed()},
-        silent: {kind: 'failed', failure: containerSetupFailed()},
-        line: `the installed node ${SERVER_CLI.node} did not answer its version within 20 ms`,
-      },
+      runs.map(placement => [placement.outcome, placement.logLines.at(-1)]),
+      [
+        [
+          {kind: 'failed', failure: containerSetupFailed()},
+          `the installed node ${SERVER_CLI.node} exited with status 127: Error loading shared library libstdc++.so.6`,
+        ],
+        [
+          {kind: 'failed', failure: containerSetupFailed()},
+          `the installed node ${SERVER_CLI.node} exited with status 1`,
+        ],
+        [
+          {kind: 'failed', failure: containerSetupFailed()},
+          `the installed node ${SERVER_CLI.node} did not answer its version within 20 ms`,
+        ],
+      ],
     );
   });
 
@@ -198,19 +220,24 @@ describe('the CLI in a custom bootstrap image (card #4183)', () => {
       cancellation: controller.signal,
     });
     controller.abort();
-    deepStrictEqual((await running).outcome, {
-      kind: 'failed',
-      failure: containerSetupFailed(),
-    });
+    const placement = await running;
+    deepStrictEqual(
+      [placement.outcome, placement.logLines.at(-1)],
+      [
+        {kind: 'failed', failure: containerSetupFailed()},
+        `the installed node ${SERVER_CLI.node} could not be run: cancelled`,
+      ],
+    );
   });
 
   it('a package that holds no CLI places nothing and fails as cliNotPlaced', async () => {
-    const run = await runOf({nodeFound: true, client: undefined});
+    const placement = await runOf({nodeFound: true, client: undefined});
     deepStrictEqual(
       {
-        kind: run.outcome.kind === 'failed' && run.outcome.failure.kind,
-        calls: run.calls,
-        line: run.logLines.at(-1),
+        kind:
+          placement.outcome.kind === 'failed' && placement.outcome.failure.kind,
+        calls: placement.calls,
+        line: placement.logLines.at(-1),
       },
       {
         kind: 'cliNotPlaced',

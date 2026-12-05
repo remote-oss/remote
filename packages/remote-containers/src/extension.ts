@@ -119,15 +119,8 @@ import {
   noEngineProgramOf,
   type WslConnectDependencies,
 } from './connect/connector.ts';
-import {
-  bootstrapCliOf,
-  NODE_CHECK_MILLISECONDS,
-} from './cli/bootstrap-cli.ts';
-import {
-  packagedClientCli,
-  placeCli,
-  placeCliFiles,
-} from './cli/placed-cli.ts';
+import {bootstrapCliOf, NODE_CHECK_MILLISECONDS} from './cli/bootstrap-cli.ts';
+import {packagedClientCli, placeCli, placeCliFiles} from './cli/placed-cli.ts';
 import {openHostRelay} from './connect/host-relay.ts';
 import {recentLabelPortsOf} from './connect/recent-editor.ts';
 import {
@@ -2790,7 +2783,13 @@ export async function activate(
               cancellation,
             },
           ),
-        bootstrapBridge: (bootstrap, cli, workspace, environment, engine) => {
+        bootstrapBridge: (
+          bootstrap,
+          placedCli,
+          workspace,
+          environment,
+          engine,
+        ) => {
           const steps = {
             engine: engine.host,
             options: {cancellation: new AbortController().signal},
@@ -2799,7 +2798,7 @@ export async function activate(
             containerCliHost(
               engine.dockerPath,
               bootstrap,
-              cli,
+              placedCli,
               environment,
               systemCliPorts,
             ),

@@ -49,7 +49,7 @@ export interface VolumeContainerRequest {
 /** The bootstrap container `up` runs in, and the CLI placed there. */
 export interface BootstrapPass {
   container: string;
-  cli: PlacedCli;
+  placedCli: PlacedCli;
 }
 
 /** What the resolve needs of the engine, the editor and the lifecycle. */
@@ -78,7 +78,7 @@ export interface VolumeResolvePorts extends EngineStepPorts {
    * before the clone.
    */
   bootstrapCli(bootstrap: string, nodeFound: boolean): Promise<BootstrapCli>;
-  /** Finds or creates the dev container, with `bootstrap.cli` in its bootstrap container; `configText` is the file's. */
+  /** Finds or creates the dev container, with `bootstrap.placedCli` in its bootstrap container; `configText` is the file's. */
   prepare(
     bootstrap: BootstrapPass,
     request: VolumeContainerRequest,
@@ -185,7 +185,7 @@ export async function resolveVolume(
   const bootstrap = started.container;
   const placed: BootstrapCli =
     settings.image === ''
-      ? {kind: 'placed', cli: BUILT_IN_BOOTSTRAP_CLI}
+      ? {kind: 'placed', placedCli: BUILT_IN_BOOTSTRAP_CLI}
       : await ports.bootstrapCli(bootstrap, started.found.has('node'));
   if (placed.kind === 'failed') {
     await removeBootstrap(ports, bootstrap);
@@ -239,7 +239,7 @@ export async function resolveVolume(
     .readText(configFile)
     .catch(() => '');
   const outcome = await ports.prepare(
-    {container: bootstrap, cli: placed.cli},
+    {container: bootstrap, placedCli: placed.placedCli},
     request,
     configText,
   );

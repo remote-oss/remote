@@ -315,7 +315,7 @@ export interface VolumeConnectDependencies {
    */
   bootstrapBridge(
     bootstrap: string,
-    cli: PlacedCli,
+    placedCli: PlacedCli,
     workspace: VolumeWorkspace,
     environment: Readonly<Record<string, string | undefined>>,
     engine: {host: EngineHost; dockerPath: string},
@@ -2561,7 +2561,7 @@ export function containerConnectorOf(
           ? pass.bridge
           : volumes.bootstrapBridge(
               bootstrap.container,
-              bootstrap.cli,
+              bootstrap.placedCli,
               request.workspace,
               cliEnvironment,
               {

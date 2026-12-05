@@ -348,9 +348,9 @@ function volumeDependenciesOf(
       );
       return Promise.resolve(scene.bootstrapCli);
     },
-    bootstrapBridge: (bootstrap, cli, workspace, environment, engine) => {
+    bootstrapBridge: (bootstrap, placedCli, workspace, environment, engine) => {
       scene.volumeCalls.push(
-        `bootstrapBridge ${bootstrap} ${cli.node} ${workspace.workspaceFolder} ${engine.dockerPath}`,
+        `bootstrapBridge ${bootstrap} ${placedCli.node} ${workspace.workspaceFolder} ${engine.dockerPath}`,
       );
       return bridge;
     },
@@ -506,7 +506,7 @@ export function sceneOf(
     bootstrapImage: '',
     bootstrapCli: {
       kind: 'placed',
-      cli: {
+      placedCli: {
         node: '/root/.server/node',
         entry: '/root/cli/devcontainer.js',
         preload: '/root/cli/cli-preload.js',

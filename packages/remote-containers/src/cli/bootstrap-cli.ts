@@ -52,28 +52,40 @@ export interface BootstrapCliRequest {
 
 /** The CLI placed and the `node` that runs it, or why the attempt ends. */
 export type BootstrapCli =
-  {kind: 'placed'; cli: PlacedCli} | {kind: 'failed'; failure: Failed};
+  {kind: 'placed'; placedCli: PlacedCli} | {kind: 'failed'; failure: Failed};
 
-/** Whether `node` answers `--version` with status 0 within the bound. */
-async function nodeAnswers(
+/**
+ * Why `node` did not answer `--version` with status 0 within the bound, with what it printed; undefined when it did.
+ */
+async function nodeProblem(
   channel: HostChannel,
   node: string,
   bound: {cancellation: AbortSignal; milliseconds: number},
-): Promise<boolean> {
+): Promise<string | undefined> {
+  const timeout = AbortSignal.timeout(bound.milliseconds);
+  const lines: string[] = [];
   const outcome = await channel.runScript(
     {
-      script: '"$NODE" --version\n',
+      script: '"$NODE" --version 2>&1\n',
       interpreter: 'posixShell',
       environment: {NODE: node},
       input: {kind: 'text', text: ''},
-      cancellation: AbortSignal.any([
-        bound.cancellation,
-        AbortSignal.timeout(bound.milliseconds),
-      ]),
+      cancellation: AbortSignal.any([bound.cancellation, timeout]),
     },
-    () => undefined,
+    line => {
+      lines.push(line);
+    },
   );
-  return outcome.kind === 'exited' && outcome.status === 0;
+  if (outcome.kind === 'exited') {
+    if (outcome.status === 0) {
+      return undefined;
+    }
+    const printed = lines.length === 0 ? '' : `: ${lines.join(' ')}`;
+    return `exited with status ${String(outcome.status)}${printed}`;
+  }
+  return timeout.aborted
+    ? `did not answer its version within ${String(bound.milliseconds)} ms`
+    : `could not be run: ${outcome.failure.detail}`;
 }
 
 /** Places the CLI in the bootstrap container of a custom image, installing the server's `node` when it has none. */
@@ -84,7 +96,9 @@ export async function bootstrapCliOf(
   const {logger} = ports;
   const client = await ports.clientCli();
   if (client === undefined) {
-    logger.info('the extension holds no CLI to place in the bootstrap container');
+    logger.info(
+      'the extension holds no CLI to place in the bootstrap container',
+    );
     return {kind: 'failed', failure: cliNotPlaced()};
   }
   const placing = {
@@ -106,7 +120,7 @@ export async function bootstrapCliOf(
     return failure === undefined
       ? {
           kind: 'placed',
-          cli: {
+          placedCli: {
             node: 'node',
             entry: `${versionFolder}/devcontainer.js`,
             preload: `${versionFolder}/${path.basename(client.preload)}`,
@@ -120,16 +134,13 @@ export async function bootstrapCliOf(
   if (placed.kind === 'failed') {
     return placed;
   }
-  if (
-    !(await nodeAnswers(request.channel, placed.placed.node, {
-      cancellation: request.cancellation,
-      milliseconds: ports.nodeCheckMilliseconds,
-    }))
-  ) {
-    logger.info(
-      `the installed node ${placed.placed.node} did not answer its version within ${String(ports.nodeCheckMilliseconds)} ms`,
-    );
+  const problem = await nodeProblem(request.channel, placed.placed.node, {
+    cancellation: request.cancellation,
+    milliseconds: ports.nodeCheckMilliseconds,
+  });
+  if (problem !== undefined) {
+    logger.info(`the installed node ${placed.placed.node} ${problem}`);
     return {kind: 'failed', failure: containerSetupFailed()};
   }
-  return {kind: 'placed', cli: placed.placed};
+  return {kind: 'placed', placedCli: placed.placed};
 }

@@ -1,5 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
+import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {promisify} from 'node:util';
 import {
@@ -7,11 +8,14 @@ import {
   connectedToContainer,
   containersLog,
   containersLogSince,
+  openEmptyWindows,
   readUserSettings,
   restoreUserSettings,
   userSettings,
+  waitFor,
   windowState,
 } from '../windows/harness.ts';
+import {answerDialog, waitForDialog} from '../windows/renderer.ts';
 import {startClone} from './clone-start.ts';
 import {clonedVolumes, dockerLines, removeClone} from './volume-clones.ts';
 
@@ -53,6 +57,9 @@ const DOCKERFILES: ReadonlyArray<[string, string]> = [
 /** The step the log shows while the server's `node` is installed in the bootstrap container. */
 const INSTALLING = 'Installing VS Code Server';
 
+/** The detail of F-0410's generic dialog (S034). */
+const SETUP_FAILED = 'An error occurred setting up the container.';
+
 /** `docker build` of `dockerfile`, given on standard input, as `imageTag`. */
 async function buildTag(imageTag: string, dockerfile: string): Promise<void> {
   const running = execFileAsync('docker', ['build', '-t', imageTag, '-']);
@@ -78,19 +85,22 @@ async function nodeInImage(image: string): Promise<boolean> {
   }
 }
 
-/** The command names `docker top` lists for container `container`; none once it is gone. */
-async function processNames(container: string): Promise<string[]> {
+/**
+ * The programs `docker top` lists for container `container`, by the base name of each process's first argument; none
+ * once it is gone. `comm` would name the process's main thread, which Node.js names `MainThread`.
+ */
+async function processPrograms(container: string): Promise<string[]> {
   try {
     const {stdout} = await execFileAsync('docker', [
       'top',
       container,
       '-o',
-      'pid,user,comm',
+      'pid,user,args',
     ]);
     return stdout
       .split('\n')
       .slice(1)
-      .map(line => line.trim().split(/\s+/).at(-1) ?? '')
+      .map(line => path.posix.basename(line.trim().split(/\s+/)[2] ?? ''))
       .filter(name => name !== '');
   } catch {
     return [];
@@ -112,7 +122,7 @@ function nodeSampler(image: string): {stop(): Promise<boolean>} {
         '--filter',
         `ancestor=${image}`,
       )) {
-        seen ||= (await processNames(container)).includes('node');
+        seen ||= (await processPrograms(container)).includes('node');
       }
       await delay(250);
     }
@@ -126,36 +136,38 @@ function nodeSampler(image: string): {stop(): Promise<boolean>} {
   };
 }
 
-/** What a clone with `image` as the bootstrap image showed, once its window connected within `milliseconds`. */
-async function cloneWith(
-  image: string,
-  milliseconds: number,
-): Promise<{
-  nodeInImage: boolean;
-  nodeInBootstrap: boolean;
-  installLogged: boolean;
-  volumes: number;
-  remoteName: string | null;
-}> {
+/** A clone started with a bootstrap image: the log's length before it, its sampler, and the settings to restore. */
+interface Started {
+  mark: number;
+  sampler: {stop(): Promise<boolean>};
+  settingsBefore: string | undefined;
+}
+
+/** Starts a clone of the repository with `image` as the bootstrap image, sampling that image's containers. */
+async function startWith(image: string): Promise<Started> {
   const settingsBefore = readUserSettings();
   await userSettings({'dev.containers.bootstrapImage': image});
-  const mark = containersLog().length;
-  const sampler = nodeSampler(image);
-  try {
-    await startClone(REPOSITORY);
-    await connectedToContainer(FOLDER, milliseconds);
-  } finally {
-    restoreUserSettings(settingsBefore);
-  }
-  const shown = {
-    nodeInImage: await nodeInImage(image),
-    nodeInBootstrap: await sampler.stop(),
-    installLogged: containersLogSince(mark).includes(INSTALLING),
-    volumes: (await clonedVolumes(REPOSITORY)).length,
-    remoteName: (await windowState(FOLDER)).remoteName,
+  const started = {
+    mark: containersLog().length,
+    sampler: nodeSampler(image),
+    settingsBefore,
   };
-  await closeWindow(FOLDER);
-  return shown;
+  await startClone(REPOSITORY);
+  return started;
+}
+
+/** The entries at the root of volume `volume`, listed in a throwaway container. */
+async function volumeEntries(volume: string): Promise<string[]> {
+  return dockerLines(
+    'run',
+    '--rm',
+    '--volume',
+    `${volume}:/w`,
+    'alpine:3.20',
+    'ls',
+    '-A',
+    '/w',
+  );
 }
 
 describe('The bootstrap container of a custom image (card #4183)', function () {
@@ -172,7 +184,19 @@ describe('The bootstrap container of a custom image (card #4183)', function () {
   });
 
   it('F-0704 AC-8 (c0704-glibc): a glibc image with the Docker CLI and Git but no Node.js runs node in the bootstrap container, installed with the server before the clone, and the window connects', async () => {
-    deepStrictEqual(await cloneWith(GLIBC_IMAGE, 900_000), {
+    const started = await startWith(GLIBC_IMAGE);
+    await connectedToContainer(FOLDER, 900_000).finally(() => {
+      restoreUserSettings(started.settingsBefore);
+    });
+    const shown = {
+      nodeInImage: await nodeInImage(GLIBC_IMAGE),
+      nodeInBootstrap: await started.sampler.stop(),
+      installLogged: containersLogSince(started.mark).includes(INSTALLING),
+      volumes: (await clonedVolumes(REPOSITORY)).length,
+      remoteName: (await windowState(FOLDER)).remoteName,
+    };
+    await closeWindow(FOLDER);
+    deepStrictEqual(shown, {
       nodeInImage: false,
       nodeInBootstrap: true,
       installLogged: true,
@@ -181,13 +205,46 @@ describe('The bootstrap container of a custom image (card #4183)', function () {
     });
   });
 
-  it('F-0704 AC-9 (c0704-musl-no-node): a musl image with the Docker CLI and Git but no Node.js does not hang: a node that runs there is installed, and the window connects within 5 minutes', async () => {
-    deepStrictEqual(await cloneWith(MUSL_IMAGE, 300_000), {
+  it('F-0704 AC-9 (c0704-musl-no-node): a musl image with the Docker CLI and Git but no Node.js does not hang: the installed node does not run there, and within 5 minutes S034 shows with the volume left behind, empty, and no bootstrap container', async () => {
+    const known = openEmptyWindows();
+    const started = await startWith(MUSL_IMAGE);
+    const dialog = await waitForDialog(FOLDER, 300_000).finally(() => {
+      restoreUserSettings(started.settingsBefore);
+    });
+    const volumes = await clonedVolumes(REPOSITORY);
+    const shown = {
+      detail: dialog.details,
+      nodeInImage: await nodeInImage(MUSL_IMAGE),
+      installLogged: containersLogSince(started.mark).includes(INSTALLING),
+      volumes: volumes.length,
+      entries: await volumeEntries(String(volumes[0]?.split(' ')[0])),
+      bootstraps: await dockerLines(
+        'ps',
+        '-a',
+        '-q',
+        '--filter',
+        `ancestor=${MUSL_IMAGE}`,
+      ),
+    };
+    await started.sampler.stop();
+    await answerDialog(FOLDER, 'Close Remote');
+    let left = '';
+    await waitFor(
+      'an empty local window',
+      () => {
+        left = openEmptyWindows().find(each => !known.includes(each)) ?? '';
+        return left !== '';
+      },
+      60_000,
+    );
+    await closeWindow(left);
+    deepStrictEqual(shown, {
+      detail: SETUP_FAILED,
       nodeInImage: false,
-      nodeInBootstrap: true,
       installLogged: true,
       volumes: 1,
-      remoteName: 'dev-container',
+      entries: [],
+      bootstraps: [],
     });
   });
 });

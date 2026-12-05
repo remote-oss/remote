@@ -132,7 +132,7 @@ async function sceneOf(
         return Promise.resolve(
           options.placed ?? {
             kind: 'placed',
-            cli: {
+            placedCli: {
               node: '/root/.server/node',
               entry: '/root/cli/devcontainer.js',
               preload: '/root/cli/cli-preload.js',
@@ -143,7 +143,7 @@ async function sceneOf(
       },
       prepare: (bootstrap, request, configText) => {
         record.push(
-          `prepare in ${bootstrap.container} on ${bootstrap.cli.node} with ${configText}`,
+          `prepare in ${bootstrap.container} on ${bootstrap.placedCli.node} with ${configText}`,
         );
         requests.push(request);
         return Promise.resolve(options.outcome ?? READY);
@@ -322,34 +322,31 @@ describe('the resolve of a clone in a volume (card containers-151)', () => {
       }),
       sceneOf(),
     ]);
-    const order = (scene: SceneRecord): string[] =>
-      scene.calls.filter(call =>
+    function order(scene: SceneRecord): string[] {
+      return scene.calls.filter(call =>
         ['tool git-lfs', 'clone', 'build --tag', 'pull --'].includes(call),
       );
+    }
     deepStrictEqual(
       {
         withNode: [order(withNode), withNode.record.slice(1, 3)],
         withoutNode: withoutNode.record.slice(1, 3),
         builtIn: [order(builtIn), builtIn.record.slice(1, 3)],
+        prepared: withNode.record.at(-1),
       },
       {
         withNode: [
           ['tool git-lfs', 'clone'],
-          [
-            'cloning',
-            'place in boot1, node found true',
-          ],
+          ['cloning', 'place in boot1, node found true'],
         ],
         withoutNode: ['cloning', 'place in boot1, node found false'],
         builtIn: [
           ['build --tag', 'tool git-lfs', 'clone'],
           ['cloning', 'cleared payload1'],
         ],
+        prepared:
+          'prepare in boot1 on /root/.server/node with {"image": "alpine"}',
       },
-    );
-    deepStrictEqual(
-      withNode.record.at(-1),
-      'prepare in boot1 on /root/.server/node with {"image": "alpine"}',
     );
   });
 
