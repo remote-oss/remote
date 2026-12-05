@@ -66,9 +66,7 @@ export async function mirroredCandidatesOf(
         );
         continue;
       }
-      ports.logger.info(
-        `looking for a configuration in ${path.resolve(root, loggableRelativeOf(relative))}`,
-      );
+      ports.logger.info(`looking for a configuration in ${root}`);
       for (const candidate of await discoverConfigurations(
         place,
         ports,
