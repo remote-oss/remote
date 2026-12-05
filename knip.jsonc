@@ -73,6 +73,7 @@
         "explorer-alone/*.test.ts",
         "wsl/*.test.ts",
         "windows-host/*.test.ts",
+        "ssh-windows-client/*.test.ts",
         "mac-host/*.test.ts",
         "containers-wsl/*.test.ts",
         "containers-desktop/*.test.ts",
