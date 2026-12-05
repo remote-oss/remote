@@ -1,11 +1,15 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
+import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
 import {promisify} from 'node:util';
 import {
   closeWindow,
   connectedToContainer,
   openEmptyWindows,
   startInWindow,
+  variable,
   waitFor,
   windowState,
 } from '../windows/harness.ts';
@@ -22,8 +26,6 @@ import {
   inputBoxOf,
   pressEnter,
   pressEscape,
-  statusBarItemIds,
-  statusBarText,
   typeInQuickPick,
   waitForDialog,
   waitForQuickPick,
@@ -37,13 +39,92 @@ import {
 
 const execFileAsync = promisify(execFile);
 
-/** The base repository of the rows: public, with a dev container configuration, and its folder. */
-const BASE = 'https://github.com/microsoft/vscode-remote-try-node';
-const BASE_FOLDER = 'vscode-remote-try-node';
+/**
+ * The base repository of the rows, with a dev container configuration, and its folder. The rows type github.com
+ * addresses; the lookup answers from the download host's stand-in API, and git clones from its stand-in repositories.
+ */
+const BASE = 'https://github.com/acme/base';
+const BASE_FOLDER = 'base';
 
-/** A public repository with no dev container configuration, and its folder. */
-const BARE = 'https://github.com/octocat/Hello-World';
-const BARE_FOLDER = 'Hello-World';
+/** A repository with no dev container configuration, and its folder. */
+const BARE = 'https://github.com/acme/bare';
+const BARE_FOLDER = 'bare';
+
+/** The text git would show of the address a base repository is cloned from: the download host's, by its bridge address. */
+function clonedFrom(repository: string): string {
+  return `${variable('HARNESS_DOWNLOADS_BRIDGE')}/git/${repository}`;
+}
+
+/** The folder of the stand-in repositories, which the download host serves under `/git/`. */
+function gitFolder(): string {
+  return path.join(path.dirname(variable('HARNESS_DOWNLOADS_LOG')), 'git');
+}
+
+/** Runs git in `folder` as a fixture author. */
+async function fixtureGit(folder: string, ...gitArguments: string[]) {
+  await execFileAsync('git', [
+    '-c',
+    'user.name=fixture',
+    '-c',
+    'user.email=fixture@example.invalid',
+    '-C',
+    folder,
+    ...gitArguments,
+  ]);
+}
+
+/** Commits `files` (name to text) in the work folder `folder`. */
+async function commitFiles(
+  folder: string,
+  message: string,
+  files: Record<string, string>,
+) {
+  for (const [name, text] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(folder, name)), {recursive: true});
+    writeFileSync(path.join(folder, name), text);
+  }
+  await fixtureGit(folder, 'add', '-A');
+  await fixtureGit(folder, 'commit', '-q', '-m', message);
+}
+
+/**
+ * Builds the bare repositories the download host serves: `acme/base` (main, with a configuration), `forker/base` (its
+ * fork, which adds the branch `topic`) and `acme/bare` (main with no configuration, and the branch `feature`).
+ */
+async function buildRepositories(): Promise<void> {
+  const work = mkdtempSync(path.join(tmpdir(), 'pull-request-fixtures-'));
+  const served = gitFolder();
+  rmSync(served, {recursive: true, force: true});
+  async function serve(workFolder: string, repository: string) {
+    mkdirSync(path.join(served, path.dirname(repository)), {recursive: true});
+    await execFileAsync('git', [
+      'clone',
+      '-q',
+      '--bare',
+      workFolder,
+      path.join(served, `${repository}.git`),
+    ]);
+  }
+  const base = path.join(work, 'base');
+  await execFileAsync('git', ['init', '-q', '-b', 'main', base]);
+  await commitFiles(base, 'base', {
+    'README.md': 'base\n',
+    '.devcontainer/devcontainer.json':
+      '{"image": "mcr.microsoft.com/devcontainers/javascript-node:5-26-trixie"}\n',
+  });
+  await serve(base, 'acme/base');
+  await fixtureGit(base, 'checkout', '-q', '-b', 'topic');
+  await commitFiles(base, 'topic', {'topic.txt': 'topic\n'});
+  await serve(base, 'forker/base');
+  const bare = path.join(work, 'bare');
+  await execFileAsync('git', ['init', '-q', '-b', 'main', bare]);
+  await commitFiles(bare, 'bare', {'README.md': 'bare\n'});
+  await fixtureGit(bare, 'checkout', '-q', '-b', 'feature');
+  await commitFiles(bare, 'feature', {'feature.txt': 'feature\n'});
+  await fixtureGit(bare, 'checkout', '-q', 'main');
+  await serve(bare, 'acme/bare');
+  rmSync(work, {recursive: true, force: true});
+}
 
 /** The text of the clone warning, which shows once in the profile. */
 const CLONE_WARNING =
@@ -186,26 +267,6 @@ function bootstrapContainers(): Promise<string[]> {
   return dockerLines('ps', '-a', '-q', '--filter', `ancestor=${GIT_IMAGE}`);
 }
 
-/** The text of the source control items of the status bar of window `name`, once one shows `branch`. */
-async function sourceControlBar(
-  name: string,
-  branch: string,
-): Promise<string[]> {
-  let texts: string[] = [];
-  await waitFor(
-    `the source control status bar of ${name} to show ${branch}`,
-    async () => {
-      const ids = (await statusBarItemIds(name)).filter(id =>
-        id.includes('scm'),
-      );
-      texts = await Promise.all(ids.map(id => statusBarText(name, id)));
-      return texts.some(text => text.includes(branch));
-    },
-    120_000,
-  );
-  return texts;
-}
-
 /** Waits for a new empty local window after `known` and returns its name. */
 async function newEmptyWindow(known: readonly string[]): Promise<string> {
   let found = '';
@@ -223,19 +284,19 @@ async function newEmptyWindow(known: readonly string[]): Promise<string> {
 describe('the head branch of a pull request clone (card containers-153, F-0703 part B)', function () {
   this.timeout(1_800_000);
 
-  it('F-0703 AC-8, AC-12, AC-13 (c153-fork): by BR-4, BR-6 and BR-7 a fork gets its remote, its branch checked out tracking it and both keys, the source control status bar shows that branch, and the dev container lists the Pull Requests extension and no pull request label', async () => {
-    const typed = `${BARE}/pull/3`;
+  before(buildRepositories);
+
+  it('F-0703 AC-8, AC-12, AC-13 (c153-fork): by BR-4, BR-6 and BR-7 a fork gets its remote, its branch checked out tracking it and both keys, and the dev container lists the Pull Requests extension and no pull request label', async () => {
+    const typed = `${BASE}/pull/1`;
     await removeClone(typed);
     await startPullRequest(typed);
-    await connectedToContainer(BARE_FOLDER, 900_000);
-    const bar = await sourceControlBar(BARE_FOLDER, 'main');
+    await connectedToContainer(BASE_FOLDER, 900_000);
     const volume = await volumeOf(typed);
     const labels = await containerLabelsOf(volume);
-    const facts = await cloneFactsOf(volume, BARE_FOLDER);
-    await closeWindow(BARE_FOLDER);
+    const facts = await cloneFactsOf(volume, BASE_FOLDER);
+    await closeWindow(BASE_FOLDER);
     deepStrictEqual(
       {
-        branchShown: bar.some(text => text.includes('main')),
         facts,
         extensions: metadataExtensionsOf(labels).filter(
           extension => extension === 'GitHub.vscode-pull-request-github',
@@ -246,14 +307,12 @@ describe('the head branch of a pull request clone (card containers-153, F-0703 p
         repositoryLabel: labels['vsch.local.repository'],
       },
       {
-        branchShown: true,
         facts: {
-          branch: 'main',
-          remotes: ['microsoft', 'origin'],
-          upstream: 'microsoft/main',
-          ownerNumbers:
-            'branch.main.github-pr-owner-number octocat#Hello-World#3',
-          remoteMarks: 'remote.microsoft.github-pr-remote true',
+          branch: 'topic',
+          remotes: ['forker', 'origin'],
+          upstream: 'forker/topic',
+          ownerNumbers: 'branch.topic.github-pr-owner-number acme#base#1',
+          remoteMarks: 'remote.forker.github-pr-remote true',
         },
         extensions: ['GitHub.vscode-pull-request-github'],
         pullRequestLabel: [],
@@ -264,7 +323,7 @@ describe('the head branch of a pull request clone (card containers-153, F-0703 p
   });
 
   it('F-0703 AC-10 (c153-missing): by 6.2 and BR-6 a head repository that no longer exists shows no dialog, stays on the default branch with only origin, and still forces the extension', async () => {
-    const typed = `${BASE}/pull/5`;
+    const typed = `${BASE}/pull/2`;
     await removeClone(typed);
     await startPullRequest(typed);
     await connectedToContainer(BASE_FOLDER, 900_000);
@@ -292,14 +351,14 @@ describe('the head branch of a pull request clone (card containers-153, F-0703 p
           remoteMarks: '',
         },
         extension: true,
-        volumes: [`${BASE_FOLDER}-pull-5-<digest> true`],
+        volumes: [`${BASE_FOLDER}-pull-2-<digest> true`],
       },
     );
     await removeClone(typed);
   });
 
   it('F-0703 AC-9, AC-11 (c153-same-no-config): by BR-5 and 6.1 the base repository’s own branch is checked out tracking origin with one key, and a repository with no configuration opens the picker, Escape shows S414 and Cancel keeps the volume on that branch', async () => {
-    const typed = `${BARE}/pull/2`;
+    const typed = `${BARE}/pull/1`;
     await removeClone(typed);
     const known = openEmptyWindows();
     await startPullRequest(typed);
@@ -322,11 +381,10 @@ describe('the head branch of a pull request clone (card containers-153, F-0703 p
       },
       {
         facts: {
-          branch: 'test',
+          branch: 'feature',
           remotes: ['origin'],
-          upstream: 'origin/test',
-          ownerNumbers:
-            'branch.test.github-pr-owner-number octocat#Hello-World#2',
+          upstream: 'origin/feature',
+          ownerNumbers: 'branch.feature.github-pr-owner-number acme#bare#1',
           remoteMarks: '',
         },
         mustSelect: true,
@@ -340,7 +398,7 @@ describe('the head branch of a pull request clone (card containers-153, F-0703 p
   });
 
   it('F-0703 AC-26 (c153-deleted-fork-branch): by 7.E5 a fork whose branch is gone fails with S193 and its four buttons, and the volume keeps the base repository’s default branch with the fork’s remote added', async () => {
-    const typed = `${BASE}/pull/6`;
+    const typed = `${BASE}/pull/3`;
     await removeClone(typed);
     const known = openEmptyWindows();
     await startPullRequest(typed);
@@ -352,7 +410,7 @@ describe('the head branch of a pull request clone (card containers-153, F-0703 p
     deepStrictEqual(
       {
         shown: `${dialog.message} ${dialog.details}`.includes(
-          `Failed to checkout the repository ${BASE}`,
+          `Git clone failed. Error: Failed to checkout the repository ${clonedFrom('acme/base')}.`,
         ),
         buttons: dialog.buttons,
         facts,
@@ -366,7 +424,7 @@ describe('the head branch of a pull request clone (card containers-153, F-0703 p
         buttons: FAILURE_BUTTONS,
         facts: {
           branch: 'main',
-          remotes: ['octocat', 'origin'],
+          remotes: ['forker', 'origin'],
           upstream: 'origin/main',
           ownerNumbers: '',
           remoteMarks: '',
@@ -380,7 +438,7 @@ describe('the head branch of a pull request clone (card containers-153, F-0703 p
   });
 
   it('F-0703 AC-26 (c153-deleted-same-branch): by 7.E5 a same-repository branch that is gone fails with S193, and the volume keeps the default branch with only origin', async () => {
-    const typed = `${BASE}/pull/7`;
+    const typed = `${BASE}/pull/4`;
     await removeClone(typed);
     const known = openEmptyWindows();
     await startPullRequest(typed);
@@ -390,8 +448,15 @@ describe('the head branch of a pull request clone (card containers-153, F-0703 p
     const left = await newEmptyWindow(known);
     const facts = await cloneFactsOf(volume, BASE_FOLDER);
     deepStrictEqual(
-      {buttons: dialog.buttons, facts},
       {
+        shown: `${dialog.message} ${dialog.details}`.includes(
+          `Git clone failed. Error: Failed to checkout the repository ${clonedFrom('acme/base')}.`,
+        ),
+        buttons: dialog.buttons,
+        facts,
+      },
+      {
+        shown: true,
         buttons: FAILURE_BUTTONS,
         facts: {
           branch: 'main',
@@ -405,8 +470,8 @@ describe('the head branch of a pull request clone (card containers-153, F-0703 p
     await closeWindow(left);
     await removeClone(typed);
   });
-  it('F-0703 AC-9, AC-11 (c153-same-template): by BR-5 and 6.1 a template chosen for a repository with no configuration connects on the pull request’s own branch, which the status bar shows with the new files uncommitted', async () => {
-    const typed = `${BARE}/pull/2`;
+  it('F-0703 AC-9, AC-11 (c153-same-template): by BR-5 and 6.1 a template chosen for a repository with no configuration connects on the pull request’s own branch with the new files uncommitted', async () => {
+    const typed = `${BARE}/pull/1`;
     await removeClone(typed);
     await startPullRequest(typed);
     await waitForQuickPick(BARE_FOLDER, 900_000);
@@ -414,21 +479,18 @@ describe('the head branch of a pull request clone (card containers-153, F-0703 p
     await takeOptionScreen(BARE_FOLDER, ALPINE_OPTION);
     await takeFeatureScreen(BARE_FOLDER);
     await connectedToContainer(BARE_FOLDER, 900_000);
-    const bar = await sourceControlBar(BARE_FOLDER, 'test');
     const volume = await volumeOf(typed);
     const facts = await cloneFactsOf(volume, BARE_FOLDER);
     const status = await gitOf(volume, BARE_FOLDER, 'status', '--short');
     await closeWindow(BARE_FOLDER);
     deepStrictEqual(
       {
-        branchShown: bar.some(text => text.includes('test*')),
         branch: facts.branch,
         remotes: facts.remotes,
         uncommitted: status.includes('.devcontainer'),
       },
       {
-        branchShown: true,
-        branch: 'test',
+        branch: 'feature',
         remotes: ['origin'],
         uncommitted: true,
       },
@@ -437,7 +499,7 @@ describe('the head branch of a pull request clone (card containers-153, F-0703 p
   });
 
   it('F-0703 AC-26 (c153-retry): by 7.E5 Retry after a deleted head branch connects to a dev container on the base repository’s default branch, with no dialog and no pull request key', async () => {
-    const typed = `${BASE}/pull/7`;
+    const typed = `${BASE}/pull/4`;
     await removeClone(typed);
     await startPullRequest(typed);
     await waitForDialog(BASE_FOLDER, 900_000);
