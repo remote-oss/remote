@@ -241,3 +241,30 @@ export async function leftAttachRow(): Promise<void> {
   await pressEscape('local').catch(() => undefined);
   await setUserSetting('dev.containers.dockerPath', undefined);
 }
+
+/** The remote user's machine settings file in the container, as the server of the profile keeps it. */
+const MACHINE_SETTINGS =
+  '/root/.vscodium-server-insiders/data/Machine/settings.json';
+
+/** The value of the setting `key` that the machine settings of the container `name` hold once they hold it. */
+export async function machineSettingOf(
+  name: string,
+  key: string,
+): Promise<unknown> {
+  let text = '';
+  await waitFor(
+    `the machine settings to hold ${key}`,
+    async () => {
+      text = await docker(
+        'exec',
+        name,
+        'sh',
+        '-c',
+        `cat ${MACHINE_SETTINGS} 2>/dev/null || true`,
+      );
+      return text.includes(key);
+    },
+    60_000,
+  );
+  return (JSON.parse(text) as Record<string, unknown>)[key];
+}

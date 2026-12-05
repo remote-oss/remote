@@ -4,8 +4,8 @@ import {createServer} from 'node:net';
 import {
   attachedWithFile,
   closedWindowsBut,
-  docker,
   leftAttachRow,
+  machineSettingOf,
   removeGroup,
 } from '../windows/attach-support.ts';
 import {openWindowNames, waitFor} from '../windows/harness.ts';
@@ -23,10 +23,6 @@ import {
 } from '../containers-ports/ports-support.ts';
 
 const NAME = 'c3829-ports';
-
-/** The remote user's machine settings file in the container, as the server of the profile keeps it. */
-const MACHINE_SETTINGS =
-  '/root/.vscodium-server-insiders/data/Machine/settings.json';
 
 /** The node inspect port: core's notice heuristic skips it, though it is below 10000. */
 const NODE_INSPECT_PORT = 9229;
@@ -103,28 +99,6 @@ describe('The port attributes of an attach file (card #3829, F-0602)', function 
 
   afterEach(leftAttachRow);
 
-  /** The `remote.portsAttributes` the container's machine settings hold once they do. */
-  async function portsAttributes(): Promise<unknown> {
-    let text = '';
-    await waitFor(
-      'the machine settings to hold the port attributes',
-      async () => {
-        text = await docker(
-          'exec',
-          NAME,
-          'sh',
-          '-c',
-          `cat ${MACHINE_SETTINGS} 2>/dev/null || true`,
-        );
-        return text.includes('remote.portsAttributes');
-      },
-      60_000,
-    );
-    return (JSON.parse(text) as Record<string, unknown>)[
-      'remote.portsAttributes'
-    ];
-  }
-
   it('F-0602 AC-58 (c3829-port-replaced): a file’s entry for a port replaces the image label’s entry for that port whole: the connection gives the window the file’s entry alone, the notice carries no name, and the Ports view row shows no label', async () => {
     const port = await lowPort();
     const kept = await lowPort([port]);
@@ -143,7 +117,7 @@ describe('The port attributes of an attach file (card #3829, F-0602)', function 
         ],
         {portsAttributes: {[String(port)]: {onAutoForward: 'notify'}}},
       );
-      const attributes = await portsAttributes();
+      const attributes = await machineSettingOf(NAME, 'remote.portsAttributes');
       await ensureListening(containerId, port, () =>
         listenInTerminal(window, containerId, port),
       );

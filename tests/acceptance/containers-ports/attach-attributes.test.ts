@@ -10,18 +10,19 @@ import {
   attachedWithFile,
   closedWindowsBut,
   leftAttachRow,
+  machineSettingOf,
   removeGroup,
 } from '../windows/attach-support.ts';
 import {forwardByHand} from '../windows/forward-support.ts';
 import {openWindowNames} from '../windows/harness.ts';
 import {
+  answerDialog,
   dialogOf,
   editorTabs,
-  notificationCentre,
   portRowAction,
   portsRows,
   rememberPage,
-  statusItem,
+  waitForDialog,
 } from '../windows/renderer.ts';
 import {
   browserOpens,
@@ -38,6 +39,13 @@ import {
 
 const NAME = 'c4348-attrs';
 const GROUP = 'attrs';
+
+/** The machine settings the attach file's attributes reach the window as. */
+const PORTS_SETTING = 'remote.portsAttributes';
+const OTHER_SETTING = 'remote.otherPortsAttributes';
+
+/** How long after its start a window's tunnel model may show the could-not-be-used dialog again (core's 10 s), plus a margin. */
+const MISMATCH_COOLDOWN_MILLISECONDS = 12_000;
 
 /** The first local port that a user of the host may bind, as the kernel says. */
 function firstUnprivilegedPort(): number {
@@ -81,6 +89,7 @@ describe('the port attributes of an attach file act as the configuration’s (ca
         },
       },
       async ({window, containerId}) => {
+        const attributes = await machineSettingOf(NAME, PORTS_SETTING);
         await showPorts(window);
         const before = portsOf(
           await rowsWhen(window, shown => portsOf(shown).includes(column)),
@@ -95,11 +104,17 @@ describe('the port attributes of an attach file act as the configuration’s (ca
         const rows = await rowsWhen(window, () => true);
         deepStrictEqual(
           [
+            attributes,
             before,
             portsOf(rows),
             rows.some(each => each.runningProcess !== ''),
           ],
-          [[column], [column], true],
+          [
+            {[String(port)]: {label: 'Application', onAutoForward: 'notify'}},
+            [column],
+            [column],
+            true,
+          ],
         );
       },
     );
@@ -114,47 +129,80 @@ describe('the port attributes of an attach file act as the configuration’s (ca
         portsAttributes: {[String(port)]: {protocol: 'https'}},
       },
       async ({window}) => {
+        const attributes = await machineSettingOf(NAME, PORTS_SETTING);
         await showPorts(window);
         await rowsWhen(window, shown => shown.length > 0);
         await portRowAction(window, String(port), 'Open in Browser');
         await new Promise(resolve => setTimeout(resolve, 15_000));
         deepStrictEqual(
           {
+            attributes,
             opens: browserOpens(logFile),
             tabs: (await editorTabs(window))
               .map(entry => entry.label)
               .filter(label => label.startsWith('localhost:')),
           },
-          {opens: [`https://localhost:${String(port)}/`], tabs: []},
+          {
+            attributes: {[String(port)]: {protocol: 'https'}},
+            opens: [`https://localhost:${String(port)}/`],
+            tabs: [],
+          },
         );
       },
     );
   });
 
-  it('F-0602 AC-23 (c4348-require-local): a declared port whose local port is taken is silently forwarded to a different local port, with no dialog and no notification', async () => {
+  it('F-0602 AC-23 (c4348-require-local): a manually forwarded port whose local port is taken shows the core could-not-be-used modal with OK only, and the row takes the fallback local port', async () => {
     const port = await freePort();
     const release = await occupy(port);
     try {
       await attached(
-        {
-          forwardPorts: [port],
-          portsAttributes: {[String(port)]: {requireLocalPort: true}},
-        },
+        {otherPortsAttributes: {requireLocalPort: true}},
         async ({window}) => {
-          await showPorts(window);
-          await rowsWhen(window, shown => shown.length > 0);
+          const attributes = await machineSettingOf(NAME, OTHER_SETTING);
+          // Core shows this dialog at most once in 10 s, counted from when the window's tunnel model began, so a forward
+          // made in the first seconds of the window gets the fallback port and no dialog.
+          await new Promise(resolve =>
+            setTimeout(resolve, MISMATCH_COOLDOWN_MILLISECONDS),
+          );
+          await forwardByHand(window, port);
+          const dialog = await waitForDialog(window, 30_000).catch(
+            () => undefined,
+          );
+          if (dialog !== undefined) {
+            await answerDialog(window, 'OK');
+          }
           const local = await localPortOf(window, port);
-          const status = await statusItem(window, 'status.forwardedPorts');
+          const entry = (
+            await rowsWhen(window, shown =>
+              shown.some(each => each.port === String(port)),
+            )
+          ).find(each => each.port === String(port));
+          const message =
+            dialog === undefined ? undefined : dialog.message + dialog.details;
+          // The spec (6.3 step 3) records the rendering with or without the spaces between the three sentences.
+          const expected =
+            `Local port ${String(port)} could not be used for forwarding to remote port ${String(port)}` +
+            `.This usually happens when there is already another process using local port ${String(port)}` +
+            `.Port number ${String(local)} has been used instead.`;
           deepStrictEqual(
-            [
-              local === port,
-              await dialogOf(window),
-              (await notificationCentre(window)).filter(text =>
-                text.includes(String(port)),
-              ),
-              status.ariaLabel,
-            ],
-            [false, undefined, [], `Forwarded Ports: ${String(port)}`],
+            {
+              attributes,
+              buttons: dialog?.buttons ?? [],
+              message:
+                message === undefined
+                  ? undefined
+                  : message.replace(/\. /g, '.'),
+              fallbackTaken: local !== port,
+              origin: entry?.origin,
+            },
+            {
+              attributes: {requireLocalPort: true},
+              buttons: ['OK'],
+              message: expected,
+              fallbackTaken: true,
+              origin: 'User Forwarded',
+            },
           );
         },
       );
@@ -176,18 +224,29 @@ describe('the port attributes of an attach file act as the configuration’s (ca
         otherPortsAttributes: {elevateIfNeeded: true},
       },
       async ({window}) => {
+        const attributes = [
+          await machineSettingOf(NAME, PORTS_SETTING),
+          await machineSettingOf(NAME, OTHER_SETTING),
+        ];
         await showPorts(window);
         await rowsWhen(window, shown => shown.length > 0);
         await forwardByHand(window, 82);
         await rowsWhen(window, shown => shown.length > 1);
         deepStrictEqual(
           [
+            attributes,
             (await localPortOf(window, 81)) >= unprivileged,
             (await localPortOf(window, 82)) >= unprivileged,
             await dialogOf(window),
             (await portsRows(window)).map(shown => shown.origin).sort(),
           ],
-          [true, true, undefined, ['Dev Containers', 'User Forwarded']],
+          [
+            [{'81': {elevateIfNeeded: true}}, {elevateIfNeeded: true}],
+            true,
+            true,
+            undefined,
+            ['Dev Containers', 'User Forwarded'],
+          ],
         );
       },
     );
