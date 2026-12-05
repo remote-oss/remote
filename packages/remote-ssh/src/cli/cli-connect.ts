@@ -454,8 +454,13 @@ export async function connectOverCli(
     useLocalDownload: false,
   };
   const resolving = !context.input.isReconnection;
+  // A relay the first serve no longer waits for is of no use to the program.
+  const firstServeEnded = new AbortController();
   const archive = resolving
-    ? steps.delegatedArchive(context.input, context.cancellation)
+    ? steps.delegatedArchive(
+        context.input,
+        AbortSignal.any([context.cancellation, firstServeEnded.signal]),
+      )
     : undefined;
   const bridge = await steps.openBridge(
     control,
@@ -481,7 +486,9 @@ export async function connectOverCli(
     return {kind: 'fallback', cause: 'no local port for the bridge'};
   }
   if (resolving) {
-    const served = await bridge.firstServe();
+    const served = await bridge.firstServe().finally(() => {
+      firstServeEnded.abort();
+    });
     if (served.kind !== 'serving') {
       await abandon();
       return {kind: 'failed', failure: ofFirstServe(served)};

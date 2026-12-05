@@ -28,6 +28,7 @@ import {
   LINKED,
   requiringToken,
   setup,
+  steps,
   tunnelOf,
 } from './pipeline.fixture.ts';
 
@@ -226,6 +227,25 @@ describe("the connect's CLI path: the window resolves", () => {
       delegatedArchive: () => ARCHIVE,
     }));
     deepStrictEqual(bridged.archive, ARCHIVE);
+  });
+
+  it('F-3902 AC-25: the relay is told to stop once the first serve ended, and not before', async () => {
+    const signals: AbortSignal[] = [];
+    const before: boolean[] = [];
+    await connectOverCli(undefined, recording => ({
+      delegatedArchive: (input, cancellation) => {
+        signals.push(cancellation);
+        return ARCHIVE;
+      },
+      openBridge: (...given) => {
+        before.push(...signals.map(signal => signal.aborted));
+        return steps(recording).openBridge(...given);
+      },
+    }));
+    deepStrictEqual(
+      [before, signals.map(signal => signal.aborted)],
+      [[false], [true]],
+    );
   });
 
   it('F-3902 AC-25: a reconnection delegates no archive', async () => {
