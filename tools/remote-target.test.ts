@@ -22,6 +22,7 @@ import {launchesOf, type Launch} from './acceptance-launches.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
 import {
   commitRefusal,
+  consoleOwnerRefusal,
   consoleSessionOf,
   endOf,
   EXIT_CODES,
@@ -40,12 +41,30 @@ import {
 
 /** A target as a targets file gives it, with placeholders for its address and keys. */
 const ENTRY: TargetEntry = {
+  system: 'windows',
   host: 'target.example',
   user: 'runner',
   hostKey: 'ssh-ed25519 AAAAPLACEHOLDER',
   identity: '/keys/id_target',
   bundle: 'C:\\bundle\\wsl',
   minutes: 90,
+};
+
+/** A macOS target as a targets file gives it: no bundle, and its image's version file. */
+const MAC_ENTRY: TargetEntry = {
+  system: 'macos',
+  host: 'mac.example',
+  user: 'runner',
+  hostKey: 'ssh-ed25519 AAAAPLACEHOLDER',
+  identity: '/keys/id_target',
+  imageVersionFile: '/Library/lab/image-version.txt',
+  minutes: 90,
+};
+
+/** The macOS target with the file that pins its engine's disk image. */
+const PINNED_MAC_ENTRY: TargetEntry = {
+  ...MAC_ENTRY,
+  engineImageSums: '/Library/lab/SHA256SUMS',
 };
 
 /** `query user` on a target whose account `runner` is logged on at the console, and another user disconnected. */
@@ -91,7 +110,7 @@ function gitStandIn(
  * stand-ins for the console and for pnpm, whose code is each of $env:PROBE_COUNTS in turn, and prints the codes by name
  * and the task's code for each count, as JSON.
  */
-const SCRIPT_PROBE = [
+const WINDOWS_PROBE = [
   'Set-StrictMode -Version 2.0',
   '$tree = [Management.Automation.Language.Parser]::ParseFile($env:PROBE_SCRIPT, [ref]$null, [ref]$null)',
   '$codes = [ordered]@{}',
@@ -109,6 +128,41 @@ const SCRIPT_PROBE = [
   "$ends = @(foreach ($count in $env:PROBE_COUNTS -split ',') { $global:StandInCode = [int]$count; Invoke-Launches })",
   'ConvertTo-Json -Compress -InputObject @{codes = $codes; ends = $ends}',
 ].join('\n');
+
+/** bash that does the same for macos.sh: its readonly codes, and its run_launches with stand-ins for say and pnpm. */
+const MACOS_PROBE = [
+  'set -u',
+  'constants=$(grep -E \'^readonly [A-Z_]+=[0-9]+( [A-Z_]+=[0-9]+)*$\' "$PROBE_SCRIPT")',
+  'eval "$constants"',
+  'eval "$(sed -n \'/^run_launches() {$/,/^}$/p\' "$PROBE_SCRIPT")"',
+  'say() { :; }',
+  'pnpm() { return "$count"; }',
+  'launches=local',
+  "codes=$(echo \"${constants#readonly }\" | tr ' ' '\\n' | sed 's/^\\([A-Z_]*\\)=\\(.*\\)$/\"\\1\":\\2/' | paste -sd, -)",
+  "ends=''",
+  'for count in ${PROBE_COUNTS//,/ }; do',
+  '  run_launches',
+  '  end=$?',
+  '  ends=$ends${ends:+,}$end',
+  'done',
+  'printf \'{"codes":{%s},"ends":[%s]}\\n\' "$codes" "$ends"',
+].join('\n');
+
+/** Each target's script, and the shell that runs its probe. */
+const TARGET_SCRIPTS = [
+  {
+    script: 'windows.ps1',
+    shell: 'pwsh',
+    shellArguments: [
+      '-NoLogo',
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      WINDOWS_PROBE,
+    ],
+  },
+  {script: 'macos.sh', shell: 'bash', shellArguments: ['-c', MACOS_PROBE]},
+];
 
 /** A runner launch of the local suite with `fields` added. */
 function launchWith(fields: Partial<Launch>): Launch {
@@ -133,11 +187,29 @@ describe('remote-target (#3899)', () => {
   });
 
   describe('the targets file', () => {
-    it('gives the named target, with 90 minutes when it names none', () => {
-      const {minutes, ...named} = ENTRY;
+    it('gives the named target, a Windows one with 90 minutes when it names neither', () => {
+      const {minutes, system, ...named} = ENTRY;
       deepStrictEqual(
-        [minutes, targetOf(JSON.stringify({targets: {pilot: named}}), 'pilot')],
-        [90, ENTRY],
+        [
+          minutes,
+          system,
+          targetOf(JSON.stringify({targets: {pilot: named}}), 'pilot'),
+        ],
+        [90, 'windows', ENTRY],
+      );
+    });
+
+    it('gives a macOS target, which has no bundle and a macOS path to its version file', () => {
+      deepStrictEqual(
+        targetOf(JSON.stringify({targets: {pilot: MAC_ENTRY}}), 'pilot'),
+        MAC_ENTRY,
+      );
+    });
+
+    it("gives a macOS target with the file that pins its engine's disk image", () => {
+      deepStrictEqual(
+        targetOf(JSON.stringify({targets: {pilot: PINNED_MAC_ENTRY}}), 'pilot'),
+        PINNED_MAC_ENTRY,
       );
     });
 
@@ -167,6 +239,28 @@ describe('remote-target (#3899)', () => {
             (targetOf('{', 'pilot') as string).startsWith(
               'the targets file is not JSON: ',
             ),
+          targetOf(
+            JSON.stringify({targets: {pilot: {...ENTRY, system: 'linux'}}}),
+            'pilot',
+          ),
+          targetOf(
+            JSON.stringify({
+              targets: {pilot: {...MAC_ENTRY, imageVersionFile: 'C:\\v.txt'}},
+            }),
+            'pilot',
+          ),
+          targetOf(
+            JSON.stringify({
+              targets: {pilot: {...ENTRY, engineImageSums: '/SHA256SUMS'}},
+            }),
+            'pilot',
+          ),
+          targetOf(
+            JSON.stringify({
+              targets: {pilot: {...MAC_ENTRY, engineImageSums: 'SHA256SUMS'}},
+            }),
+            'pilot',
+          ),
         ],
         [
           "the targets file has no target 'pilot'",
@@ -175,6 +269,10 @@ describe('remote-target (#3899)', () => {
           "target 'pilot': minutes is not a whole number above 0",
           "target 'pilot': imageVersionFile is not a drive path",
           true,
+          'target \'pilot\': system is windows or macos, not "linux"',
+          "target 'pilot': imageVersionFile is not a macOS path",
+          "target 'pilot': engineImageSums is the absolute path of a file on a macOS target",
+          "target 'pilot': engineImageSums is the absolute path of a file on a macOS target",
         ],
       );
     });
@@ -362,6 +460,19 @@ describe('remote-target (#3899)', () => {
         ],
       );
     });
+
+    it("takes a Mac whose console is the account's, and refuses one at the login window or another user's", () => {
+      deepStrictEqual(
+        [
+          consoleOwnerRefusal('runner\n', 'runner'),
+          consoleOwnerRefusal('root\n', 'runner'),
+        ],
+        [
+          undefined,
+          "the console is root's, not the account runner's (root's at the login window), so there is no desktop for the editor",
+        ],
+      );
+    });
   });
 
   describe('the target', () => {
@@ -386,6 +497,27 @@ describe('remote-target (#3899)', () => {
       );
     });
 
+    it("runs a macOS target's phases with bash, its run phase with the commit, launches, version file and minutes", () => {
+      const fields = {
+        commit: MAIN_TIP,
+        launches: 'local',
+        target: 'mac',
+        entry: MAC_ENTRY,
+      };
+      const common =
+        '/bin/bash remote-target/incoming/20261203T224945Z-aaaaaaaa.sh';
+      deepStrictEqual(
+        [
+          targetCommand('run', '20261203T224945Z-aaaaaaaa', fields),
+          targetCommand('cancel', '20261203T224945Z-aaaaaaaa', fields),
+        ],
+        [
+          `${common} --phase run --run-id 20261203T224945Z-aaaaaaaa --commit ${MAIN_TIP} --launches 'local' --target mac --image-version-file '/Library/lab/image-version.txt' --engine-image-sums '' --minutes 90`,
+          `${common} --phase cancel --run-id 20261203T224945Z-aaaaaaaa`,
+        ],
+      );
+    });
+
     it("names the run by its UTC start and the commit's first eight characters", () => {
       strictEqual(
         runIdOf(MAIN_TIP, new Date('2026-12-03T22:49:45.123Z')),
@@ -398,7 +530,7 @@ describe('remote-target (#3899)', () => {
         {code: 0},
         {
           code: 1,
-          line: "the launches failed, or the target's task failed before they ended",
+          line: "the launches failed, or the target's task or job failed before they ended",
         },
         {
           code: EXIT_CODES.connectionLost,
@@ -416,18 +548,16 @@ describe('remote-target (#3899)', () => {
     });
   });
 
-  describe("the target's script, in pwsh", function () {
-    this.timeout(60_000);
+  for (const {script, shell, shellArguments} of TARGET_SCRIPTS) {
+    describe(`the target's ${script}, in ${shell}`, function () {
+      this.timeout(60_000);
 
-    /** The launches' codes the probe gives the stand-in pnpm: a pass, then counts of failures. */
-    const COUNTS = [0, 1, 2, 3, ...Object.values(EXIT_CODES), 255, 256];
-    let probe: {codes: Record<string, number>; ends: number[]};
+      /** The launches' codes the probe gives the stand-in pnpm: a pass, then counts of failures. */
+      const COUNTS = [0, 1, 2, 3, ...Object.values(EXIT_CODES), 255];
+      let probe: {codes: Record<string, number>; ends: number[]};
 
-    before(() => {
-      const outcome = spawnSync(
-        'pwsh',
-        ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', SCRIPT_PROBE],
-        {
+      before(() => {
+        const outcome = spawnSync(shell, shellArguments, {
           encoding: 'utf8',
           env: {
             ...process.env,
@@ -435,41 +565,41 @@ describe('remote-target (#3899)', () => {
               REPOSITORY_ROOT,
               'tools',
               'remote-target',
-              'windows.ps1',
+              script,
             ),
             PROBE_COUNTS: COUNTS.join(','),
           },
-        },
-      );
-      probe = JSON.parse(outcome.stdout) as typeof probe;
-    });
+        });
+        probe = JSON.parse(outcome.stdout) as typeof probe;
+      });
 
-    it("has the command's codes as its own", () => {
-      deepStrictEqual(probe.codes, {
-        LAUNCHES_FAILED: EXIT_CODES.launchesFailed,
-        REFUSED: EXIT_CODES.targetRefused,
-        BUSY: EXIT_CODES.busy,
-        TIMED_OUT: EXIT_CODES.timedOut,
-        NO_EXIT_FILE: EXIT_CODES.noExitFile,
+      it("has the command's codes as its own", () => {
+        deepStrictEqual(probe.codes, {
+          LAUNCHES_FAILED: EXIT_CODES.launchesFailed,
+          REFUSED: EXIT_CODES.targetRefused,
+          BUSY: EXIT_CODES.busy,
+          TIMED_OUT: EXIT_CODES.timedOut,
+          NO_EXIT_FILE: EXIT_CODES.noExitFile,
+        });
+      });
+
+      it('ends with 0 when the launches passed', () => {
+        strictEqual(probe.ends[0], 0);
+      });
+
+      it("ends with one code for any count of failed launches, a code none of the command's others take", () => {
+        deepStrictEqual(
+          {
+            ends: [...new Set(probe.ends.slice(1))],
+            others: Object.entries(EXIT_CODES)
+              .filter(([name]) => name !== 'launchesFailed')
+              .filter(([, code]) => code === EXIT_CODES.launchesFailed),
+          },
+          {ends: [EXIT_CODES.launchesFailed], others: []},
+        );
       });
     });
-
-    it('ends the task with 0 when the launches passed', () => {
-      strictEqual(probe.ends[0], 0);
-    });
-
-    it("ends the task with one code for any count of failed launches, a code none of the command's others take", () => {
-      deepStrictEqual(
-        {
-          ends: [...new Set(probe.ends.slice(1))],
-          others: Object.entries(EXIT_CODES)
-            .filter(([name]) => name !== 'launchesFailed')
-            .filter(([, code]) => code === EXIT_CODES.launchesFailed),
-        },
-        {ends: [EXIT_CODES.launchesFailed], others: []},
-      );
-    });
-  });
+  }
 
   describe('the command line', () => {
     it('takes the target, the commit and the launches, and refuses anything else', () => {
@@ -534,11 +664,72 @@ describe('remote-target (#3899)', () => {
           [
             `remote-target: run <run> of ${MAIN_TIP} on pilot: local`,
             'the launches ran',
-            "remote-target: the launches failed, or the target's task failed before they ended",
+            "remote-target: the launches failed, or the target's task or job failed before they ended",
             "remote-target: the run's folder is copied back to <runs>/pilot/aaaaaaaa-<time>/target",
             'remote-target: exit code 1',
           ],
           ['console.log'],
+        ],
+      );
+    });
+
+    it("runs the launches on a macOS target: its console's owner checked, bash's script copied, its run phase with bash", () => {
+      const outcome = commandRun({}, [], MAC_ENTRY);
+      deepStrictEqual(
+        [outcome.status, outcome.calls, outcome.logLines.at(-1)],
+        [
+          0,
+          [
+            'ssh -F <config> remote-target mkdir -p remote-target/incoming && stat -f%Su /dev/console',
+            'scp -F <config> -q <repository>/tools/remote-target/macos.sh remote-target:remote-target/incoming/<run>.sh',
+            `ssh -F <config> remote-target /bin/bash remote-target/incoming/<run>.sh --phase run --run-id <run> --commit ${MAIN_TIP} --launches 'local' --target pilot --image-version-file '/Library/lab/image-version.txt' --engine-image-sums '' --minutes 90`,
+            'scp -F <config> -q -r remote-target:remote-target/runs/<run> <runs>/pilot/aaaaaaaa-<time>/target',
+          ],
+          'remote-target: exit code 0',
+        ],
+      );
+    });
+
+    it("checks a pinned Mac's engine disk image against its pin before anything is copied, and passes the pin to the run", () => {
+      const outcome = commandRun({}, [], PINNED_MAC_ENTRY);
+      deepStrictEqual(
+        [outcome.status, outcome.calls.slice(1, 4), outcome.logLines[1]],
+        [
+          0,
+          [
+            "ssh -F <config> remote-target shasum -a 256 -c '/Library/lab/SHA256SUMS'",
+            'scp -F <config> -q <repository>/tools/remote-target/macos.sh remote-target:remote-target/incoming/<run>.sh',
+            `ssh -F <config> remote-target /bin/bash remote-target/incoming/<run>.sh --phase run --run-id <run> --commit ${MAIN_TIP} --launches 'local' --target pilot --image-version-file '/Library/lab/image-version.txt' --engine-image-sums '/Library/lab/SHA256SUMS' --minutes 90`,
+          ],
+          "remote-target: the engine's disk image matches its pin in /Library/lab/SHA256SUMS",
+        ],
+      );
+    });
+
+    it('refuses a Mac whose engine disk image does not match its pin, before anything is copied', () => {
+      const outcome = commandRun(
+        {STAND_IN_PIN: 'FAILED'},
+        [],
+        PINNED_MAC_ENTRY,
+      );
+      deepStrictEqual(
+        [outcome.status, outcome.calls.length, outcome.logLines.at(-1)],
+        [
+          EXIT_CODES.targetRefused,
+          2,
+          "remote-target: refused: the engine's disk image does not match its pin in /Library/lab/SHA256SUMS: /cache/image: FAILED",
+        ],
+      );
+    });
+
+    it('refuses a Mac at the login window, before anything is copied', () => {
+      const outcome = commandRun({STAND_IN_CONSOLE: 'root'}, [], MAC_ENTRY);
+      deepStrictEqual(
+        [outcome.status, outcome.calls.length, outcome.logLines.at(-1)],
+        [
+          EXIT_CODES.refused,
+          1,
+          "remote-target: refused: the console is root's, not the account runner's (root's at the login window), so there is no desktop for the editor",
         ],
       );
     });
@@ -760,8 +951,10 @@ const COMMAND_STAND_INS: Readonly<Record<string, string>> = Object.fromEntries([
       'if [ -n "$STAND_IN_UNREACHABLE" ]; then echo "ssh: connect to host remote-target port 22: Connection timed out" >&2; exit 255; fi',
       'case "$4" in',
       `  *"query user"*) printf ' USERNAME  SESSIONNAME  ID  STATE\\r\\n runner  console  1  %s  none\\r\\n' "\${STAND_IN_SESSION:-Active}";;`,
-      '  *"-Phase run"*) echo "the launches ran"; if [ -n "$STAND_IN_WAIT" ]; then echo waiting >"$STAND_IN_CALLS.waiting"; exec sleep 30; fi; exit "${STAND_IN_STATUS:-0}";;',
-      '  *"-Phase cancel"*) echo "remote-target: cancelled";;',
+      '  *"/dev/console"*) echo "${STAND_IN_CONSOLE:-runner}";;',
+      '  *"shasum -a 256 -c"*) echo "/cache/image: ${STAND_IN_PIN:-OK}"; [ -z "$STAND_IN_PIN" ];;',
+      '  *"-Phase run"*|*"--phase run"*) echo "the launches ran"; if [ -n "$STAND_IN_WAIT" ]; then echo waiting >"$STAND_IN_CALLS.waiting"; exec sleep 30; fi; exit "${STAND_IN_STATUS:-0}";;',
+      '  *"-Phase cancel"*|*"--phase cancel"*) echo "remote-target: cancelled";;',
       'esac',
     ].join('\n'),
   ],
@@ -791,6 +984,7 @@ interface CommandFolders {
 function commandFolders(
   added: Readonly<Record<string, string | undefined>>,
   extra: readonly string[],
+  entry: TargetEntry = ENTRY,
 ): CommandFolders {
   const base = mkdtempSync(path.join(tmpdir(), 'remote-target-row-'));
   const standIns = path.join(base, 'bin');
@@ -803,7 +997,7 @@ function commandFolders(
     );
     chmodSync(path.join(standIns, name), 0o755);
   }
-  const {minutes, ...named} = ENTRY;
+  const {minutes, ...named} = entry;
   writeFileSync(
     path.join(base, 'targets.json'),
     JSON.stringify({targets: {pilot: {...named, minutes}}}),
@@ -915,8 +1109,9 @@ function outcomeIn(
 function commandRun(
   added: Readonly<Record<string, string | undefined>>,
   extra: readonly string[] = [],
+  entry: TargetEntry = ENTRY,
 ): CommandOutcome {
-  const folders = commandFolders(added, extra);
+  const folders = commandFolders(added, extra, entry);
   const ended = spawnSync(process.execPath, folders.commandArguments, {
     env: folders.environment,
     encoding: 'utf8',
