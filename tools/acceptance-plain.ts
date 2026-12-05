@@ -18,6 +18,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
 import {build} from 'esbuild';
 import {
   needsDevContainerImage,
@@ -27,8 +28,9 @@ import {
 } from './acceptance-launches.ts';
 import {withBrowserStandIn} from './browser-stand-in.ts';
 import {productFileOf} from './acceptance-cli-editor.ts';
-import {resolveBinary} from './repository.ts';
+import {REPOSITORY_ROOT, resolveBinary} from './repository.ts';
 import {windowNameOf} from '../tests/acceptance/window-agent/src/window-name.ts';
+import type {HostHistory} from '../packages/lib-companion/src/payloads.ts';
 
 /** The extensions under test that use proposed API, enabled for them on the command line. */
 const PROPOSED_API_EXTENSIONS: readonly string[] = [
@@ -655,6 +657,88 @@ export interface RelaunchRequest {
   id: string;
   /** The variables to set; a `null` removes the launch's own. */
   environment: Record<string, string | null>;
+  /** The entries to write into the extension's entry of the profile's global state, between the stop and the start. */
+  globalState?: {extension: string; entries: Record<string, unknown>};
+  /** The hosts to seed into the SSH companion's folder history between the stop and the start, in order, each with its entries most recent first, as the store's `stored()` holds them. */
+  history?: HostHistory[];
+}
+
+/**
+ * Writes `entries` into the entry `extension` holds in the profile's global state, `state.vscdb` under `userData`,
+ * while no editor runs: it reads the entry's JSON (or starts from none), sets the entries, and writes it back in one
+ * transaction. It fails when the launch names no user data folder or the state database is not there.
+ */
+function seedGlobalState(
+  userData: string | undefined,
+  globalState: {extension: string; entries: Record<string, unknown>},
+): void {
+  if (userData === undefined) {
+    throw new Error('the relaunch names no user data folder to seed');
+  }
+  const file = path.join(userData, 'User', 'globalStorage', 'state.vscdb');
+  if (!existsSync(file)) {
+    throw new Error(`the profile's state database ${file} is not there`);
+  }
+  const database = new DatabaseSync(file);
+  try {
+    database.exec('BEGIN');
+    try {
+      const record = database
+        .prepare('SELECT value FROM ItemTable WHERE key = ?')
+        .get(globalState.extension) as {value: string} | undefined;
+      const stored =
+        record === undefined
+          ? {}
+          : (JSON.parse(record.value) as Record<string, unknown>);
+      for (const [key, value] of Object.entries(globalState.entries)) {
+        stored[key] = value;
+      }
+      database
+        .prepare('INSERT OR REPLACE INTO ItemTable (key, value) VALUES (?, ?)')
+        .run(globalState.extension, JSON.stringify(stored));
+      database.exec('COMMIT');
+    } catch (caught) {
+      database.exec('ROLLBACK');
+      throw caught;
+    }
+  } finally {
+    database.close();
+  }
+}
+
+/** The seed of a relaunch's folder history, run in its own process: the process that imports the product's store, which the driver must not. */
+const HISTORY_SEED_SCRIPT = path.join(
+  REPOSITORY_ROOT,
+  'tests',
+  'acceptance',
+  'windows',
+  'history-seed.ts',
+);
+
+/**
+ * Runs the seed of the companion's folder history in the relaunch's gap: the seed's own process reads the request
+ * from `folder` and writes it through the product's own store, keeping or clearing the earlier version's key as the
+ * request asks. It fails the answer with the seed's error when the seed does not stand.
+ */
+function seedFolderHistory(folder: string, userData: string | undefined): void {
+  if (userData === undefined) {
+    throw new Error(
+      'the relaunch names no user data folder to seed the history in',
+    );
+  }
+  const result = spawnSync(
+    process.execPath,
+    [HISTORY_SEED_SCRIPT, folder, userData],
+    {
+      stdio: 'pipe',
+    },
+  );
+  if (result.status !== 0) {
+    const output = String(result.stderr).trim();
+    throw new Error(
+      `the history seed failed${output === '' ? '' : `: ${output}`}`,
+    );
+  }
 }
 
 /** The harness's answer to a request. */
@@ -709,7 +793,17 @@ export async function answerRelaunch(
   try {
     const before = steps.activations(steps.ownWindow);
     await current.editor.stop();
-    current.editor = steps.start(programOf(request));
+    const program = programOf(request);
+    if (request.globalState !== undefined) {
+      seedGlobalState(
+        program.environment.HARNESS_USER_DATA,
+        request.globalState,
+      );
+    }
+    if (request.history !== undefined) {
+      seedFolderHistory(folder, program.environment.HARNESS_USER_DATA);
+    }
+    current.editor = steps.start(program);
     const activated = await waitUntil(
       () => steps.activations(steps.ownWindow) > before,
       steps.activationMilliseconds,

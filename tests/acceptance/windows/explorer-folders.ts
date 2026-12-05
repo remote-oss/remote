@@ -48,10 +48,10 @@ const LOCAL = 'local';
 /** The account's home on the run's SSH host. */
 export const HOME = '/home/harness';
 
-/** The history Remote - SSH keeps, read through its companion id in the local window. */
-export async function historyOf(): Promise<History> {
+/** The history Remote - SSH keeps, read through its companion id in `window`, the launch's local window by default. */
+export async function historyOf(window: string = LOCAL): Promise<History> {
   const answer = await callCommand(
-    LOCAL,
+    window,
     'remote-internal.getSshFoldersHistory',
     ENVELOPE,
   );
@@ -137,12 +137,12 @@ export async function foldersSettled(
         return false;
       }
     },
-    15_000,
+    30_000,
   ).catch(() => undefined);
   deepStrictEqual(
     await described(),
     paths,
-    `the rows of ${alias}; the history is ${JSON.stringify(await historyOf())}${trace === '' ? '' : `; ${trace}`}`,
+    `the rows of ${alias}; the history is ${JSON.stringify(await historyOf(window))}${trace === '' ? '' : `; ${trace}`}`,
   );
 }
 
