@@ -2,7 +2,7 @@
   "rows": {
     "packages/lib-host/test/unit/channel-rules.test.ts": 6,
     "packages/lib-server/test/unit/bootstrap-script-identity.test.ts": 5,
-    "packages/lib-server/test/unit/bootstrap-script-lock.test.ts": 61,
+    "packages/lib-server/test/unit/bootstrap-script-lock.test.ts": 60,
     "packages/lib-server/test/unit/bootstrap-script-maintenance.test.ts": 24,
     "packages/lib-server/test/unit/bootstrap-script-probe-install.test.ts": 86,
     "packages/lib-server/test/unit/bootstrap-script-start.test.ts": 63,
