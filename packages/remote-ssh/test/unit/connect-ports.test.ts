@@ -233,6 +233,31 @@ function assemblyOverFiles(
   );
 }
 
+/** The assembled ports over surfaces whose warning notice records its messages. */
+function portsWarningInto(): {
+  ports: ReturnType<typeof wiringPortsOf>;
+  warned: string[];
+} {
+  const {surfaces, machine, recorded} = assemblyInputs();
+  const warned: string[] = [];
+  const ports = wiringPortsOf(
+    {
+      ...surfaces,
+      notice: {
+        showInformation: () => Promise.resolve(undefined),
+        showWarning: message => {
+          warned.push(message);
+          return Promise.resolve(undefined);
+        },
+        showError: () => Promise.resolve(undefined),
+      },
+    },
+    machine,
+    loggerOf(recorded),
+  );
+  return {ports, warned};
+}
+
 describe('the Kill Local Connection Server of the assembled connect (card connect-21)', () => {
   /** The assembly over a helper client on a file port the test can read afterwards. */
   function killing(): {
@@ -710,23 +735,8 @@ describe("the assembled ports' settings", () => {
   });
 
   it('F-2101 AC-22: the Windows client warning is a warning notice through the surfaces', async () => {
-    const {surfaces, machine, recorded} = assemblyInputs();
-    const warned: string[] = [];
-    wiringPortsOf(
-      {
-        ...surfaces,
-        notice: {
-          showInformation: () => Promise.resolve(undefined),
-          showWarning: message => {
-            warned.push(message);
-            return Promise.resolve(undefined);
-          },
-          showError: () => Promise.resolve(undefined),
-        },
-      },
-      machine,
-      loggerOf(recorded),
-    ).locate.warnWindowsBundled();
+    const {ports, warned} = portsWarningInto();
+    ports.locate.warnWindowsBundled();
     await new Promise(resolve => setImmediate(resolve));
     deepStrictEqual(warned.length, 1);
   });
@@ -1542,23 +1552,7 @@ describe("the assembled ports' platform notice", () => {
 
 describe("the assembled ports' manual bootstrap (F-2406, ruling-2878-manual-bootstrap)", () => {
   it("BR-3, BR-4: the warning is STR:S088 through the surfaces' notice, and the archive is read from the home's bootstrap folder", async () => {
-    const {surfaces, machine, recorded} = assemblyInputs();
-    const warned: string[] = [];
-    const ports = wiringPortsOf(
-      {
-        ...surfaces,
-        notice: {
-          showInformation: () => Promise.resolve(undefined),
-          showWarning: message => {
-            warned.push(message);
-            return Promise.resolve(undefined);
-          },
-          showError: () => Promise.resolve(undefined),
-        },
-      },
-      machine,
-      loggerOf(recorded),
-    );
+    const {ports, warned} = portsWarningInto();
     ports.warnManualBootstrap();
     await new Promise(resolve => setImmediate(resolve));
     deepStrictEqual(
