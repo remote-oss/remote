@@ -3382,7 +3382,7 @@ describe('the container connector: the extensions cache after the start (#1810)'
     const scene = sceneOf();
     const echo: RelayKind = {
       kind: 'echo',
-      variable: 'ECHO_SOCK',
+      variables: path => ({ECHO_SOCK: path}),
       connect: () => Promise.reject(new Error('unused')),
     };
     scene.relayKinds = [echo];

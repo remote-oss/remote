@@ -187,7 +187,10 @@ import {volumeRewriteOf} from './volumes/volume-rewrite.ts';
 import {bootstrapAuthoringFiles} from './volumes/bootstrap-authoring-files.ts';
 import {configurationAdded} from './volumes/volume-configuration.ts';
 import {containerCliHost} from './cli/container-cli-host.ts';
+import {displayKindsOf} from './relays/display-kinds.ts';
+import {displayText} from './relays/display-strings.ts';
 import {harnessRelayKindsOf} from './relays/echo-relay.ts';
+import {connectToDisplay} from './relays/net-host-end.ts';
 import {credentialRelayKind} from './relays/credential-relay.ts';
 import {runHostGitCredential} from './relays/host-git-credential.ts';
 import {startRelayHost} from './relays/relay-host.ts';
@@ -2967,7 +2970,26 @@ export async function activate(
         }
       },
       preflight: served.preflight,
-      relayKinds: () => harnessRelayKindsOf(process.env),
+      relayKinds: containerEnv => [
+        ...harnessRelayKindsOf(process.env),
+        ...displayKindsOf({
+          display: process.env.DISPLAY,
+          containerEnv,
+          ports: {
+            connect: connectToDisplay,
+            unreachable: display => {
+              void vscode.window.showInformationMessage(
+                displayText('S097', translate, [
+                  displayText('x11Display', translate),
+                  displayText('localHost', translate),
+                  display,
+                ]),
+                displayText('S122', translate),
+              );
+            },
+          },
+        }),
+      ],
       credentialRelayKind: () =>
         credentialRelayKind({
           logger: served.logger,

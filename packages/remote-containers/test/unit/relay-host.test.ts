@@ -354,3 +354,69 @@ describe('the harness’s echo relay (card containers-179, part 2)', () => {
     deepStrictEqual([heard, accepted], [['one'], true]);
   });
 });
+
+describe('the sockets a kind chooses and the sockets a session lists (F-1008, card containers-184)', () => {
+  /** A kind that connects nothing, with the socket `socket` chosen as the remote user (none when it is `undefined`). */
+  function chosen(
+    kind: string,
+    socket: string | undefined,
+    listed = false,
+  ): RelayKind {
+    return {
+      kind,
+      listed,
+      variables: path => ({[`${kind.toUpperCase()}_SOCK`]: path}),
+      prepare: () => Promise.resolve(socket && {path: socket}),
+      connect: () => Promise.reject(new Error('unused')),
+    };
+  }
+
+  it('F-1008 AC-1, AC-27: the socket a kind chose is the one the relay host listens on, and a listed one is in REMOTE_CONTAINERS_SOCKETS', async () => {
+    const scene = await started({
+      kinds: [chosen('x11', '/tmp/.X11-unix/X0', true), chosen('plain', '/p')],
+    });
+    deepStrictEqual(
+      [
+        scene.process?.argv.slice(-2),
+        scene.start.kind === 'started' && scene.start.host.variables,
+      ],
+      [
+        ['x11=/tmp/.X11-unix/X0', 'plain=/p'],
+        {
+          X11_SOCK: '/tmp/.X11-unix/X0',
+          PLAIN_SOCK: '/p',
+          REMOTE_CONTAINERS_SOCKETS: '["/tmp/.X11-unix/X0"]',
+        },
+      ],
+    );
+  });
+
+  it('F-1008 AC-4, AC-7, AC-21: a kind that chose no socket is left out, and with no kind left nothing is written or run', async () => {
+    const channel = channelAnswering(0);
+    const scene = await started({
+      kinds: [chosen('x11', undefined, true)],
+      channel,
+    });
+    deepStrictEqual(
+      [
+        scene.start.kind === 'started' && scene.start.host.variables,
+        channel.calls.length,
+        scene.engine.processes.length,
+      ],
+      [{}, 0, 0],
+    );
+  });
+
+  it('F-1008 AC-9: a kind left out does not take the others with it', async () => {
+    const scene = await started({
+      kinds: [chosen('x11', undefined, true), chosen('plain', '/p')],
+    });
+    deepStrictEqual(
+      [
+        scene.process?.argv.slice(-1),
+        scene.start.kind === 'started' && scene.start.host.variables,
+      ],
+      [['plain=/p'], {PLAIN_SOCK: '/p'}],
+    );
+  });
+});
