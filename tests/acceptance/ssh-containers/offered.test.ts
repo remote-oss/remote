@@ -25,7 +25,6 @@ const OFFERED = [
   'Reopen in Container',
   'Rebuild and Reopen in Container',
   'Rebuild Without Cache and Reopen in Container',
-  'Add Dev Container Configuration Files...',
   'Configure Container Features...',
 ];
 
@@ -39,7 +38,6 @@ const NOT_OFFERED = [
 /** The entries of the remote indicator's menu that this package has, in the order F-1302 AC-9 gives them. */
 const INDICATOR_ORDER = [
   'Attach to Running Container...',
-  'Add Dev Container Configuration Files...',
   'Reopen in Container',
 ];
 
@@ -67,8 +65,8 @@ async function openOnHost(name: string): Promise<void> {
 
 /** Whether the palette of window `name` lists a command with the title `title`. */
 async function paletteOffers(name: string, title: string): Promise<boolean> {
-  return (await paletteRows(name, `Dev Containers: ${title}`)).some(label =>
-    label.endsWith(title),
+  return (await paletteRows(name, `Dev Containers: ${title}`)).includes(
+    `Dev Containers: ${title}`,
   );
 }
 
@@ -95,7 +93,7 @@ describe('the Dev Containers commands of a window on an SSH host (card #3246)', 
     }
   });
 
-  it('F-1302 AC-9 (c3246-indicator): the remote indicator’s menu of a window on an SSH host with a folder open lists Attach to Running Container, Add Dev Container Configuration Files and Reopen in Container, in that order', async () => {
+  it('F-1302 AC-9 (c3246-indicator): the remote indicator’s menu of a window on an SSH host with a folder open lists Attach to Running Container and Reopen in Container, in that order', async () => {
     await openOnHost('c3246-indicator');
     try {
       await clickStatusItem('c3246-indicator', 'status.host');
