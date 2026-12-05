@@ -2,10 +2,9 @@
 
 ## Next release
 
-- **On Windows with Docker Desktop, Clone Repository in Container Volume connects when the repository's
-  `devcontainer.json` sets `updateRemoteUserUID` to `true`.** A volume clone keeps its container user's ids as the
-  image has them, whatever the property says, so the window no longer shows "An error occurred setting up the
-  container."
+- **Clone Repository in Container Volume connects when the repository's `devcontainer.json` sets
+  `updateRemoteUserUID` to `true`.** A volume clone keeps its container user's ids as the image has them, whatever the
+  property says, so the window no longer shows "An error occurred setting up the container."
 
 ## 0.1.2
 
