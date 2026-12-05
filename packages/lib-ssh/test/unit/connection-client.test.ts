@@ -465,14 +465,42 @@ describe('the window side of the shared connection (S9)', () => {
   });
 
   it('does not show an open question twice to a window that was told again', async () => {
-    const {connection} = await connectFirst();
-    const heard = notices(connection);
+    await connectFirst();
+    const second = await acquired();
+    const heard = notices(second);
     await askAtEndpoint('password: ');
-    await acquired();
+    void second.connect(new AbortController().signal);
     await drive();
     deepStrictEqual(
       heard.map(notice => notice.type),
-      ['prompt'],
+      ['prompt', 'waitingForOtherWindow'],
+    );
+  });
+
+  it('F-2102 AC-9, AC-10: a window that joins while a question is open is shown it as it asks to connect, its login limit waits with the question, and its answer connects both windows', async () => {
+    const first = await connectFirst();
+    await askAtEndpoint('password: ');
+    const joining = await acquired();
+    const heard = notices(joining);
+    const waiting = joining.connect(new AbortController().signal);
+    await drive();
+    clock.advance(3 * LIMITS.loginMilliseconds);
+    const answered = await joining.answer(1, 'secret');
+    authenticate(sshRuns.started[0]);
+    await drive();
+    deepStrictEqual(
+      [
+        heard.map(notice => notice.type).filter(type => type !== 'sshLines'),
+        answered,
+        (await waiting).kind,
+        (await first.outcome).kind,
+      ],
+      [
+        ['prompt', 'waitingForOtherWindow', 'promptClosed'],
+        true,
+        'connected',
+        'connected',
+      ],
     );
   });
 

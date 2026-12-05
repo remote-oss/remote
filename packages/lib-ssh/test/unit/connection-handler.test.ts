@@ -1111,13 +1111,21 @@ describe('connection handler (contracts §4 S9)', () => {
       deepStrictEqual(wasKilled(), true);
     });
 
-    it('shows an open question again to a window that joins, and not to one that leaves', async () => {
+    it('F-2102 AC-9: shows the open questions to a window as it asks to connect, before its answer, and to no window as one joins or leaves', async () => {
       await askQuestion();
       handler.onLeasesChanged([1, 2, 3]);
       handler.onLeasesChanged([1, 2]);
+      const asking = send(2, {type: 'connect'});
+      const toldBeforeAnswer = notices.map(
+        notice => (notice as {type: string}).type,
+      );
       deepStrictEqual(
-        events.map(event => (event as {type: string}).type),
-        ['prompt', 'prompt'],
+        [toldBeforeAnswer, await asking, eventTypes()],
+        [
+          ['prompt'],
+          {type: 'refused', reason: 'alreadyConnecting'},
+          ['prompt'],
+        ],
       );
     });
 
