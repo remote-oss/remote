@@ -37,18 +37,14 @@ async function reserved(lines: string[], status = 0) {
     connect: () => Promise.reject(new Error('unused')),
     unreachable: () => undefined,
   });
-  return kind.prepare?.(channelPrinting(lines, status), NEVER);
+  return kind.reserveAlias?.(channelPrinting(lines, status), NEVER);
 }
 
 describe('the x11 relay kind (F-1008)', () => {
   it('F-1008 AC-1, AC-9, AC-26: the socket is the number the folder’s script reserves, in /tmp/.X11-unix', async () => {
     deepStrictEqual(
       [await reserved(['0']), await reserved(['1']), await reserved(['12'])],
-      [
-        {path: '/tmp/.X11-unix/X0'},
-        {path: '/tmp/.X11-unix/X1'},
-        {path: '/tmp/.X11-unix/X12'},
-      ],
+      ['/tmp/.X11-unix/X0', '/tmp/.X11-unix/X1', '/tmp/.X11-unix/X12'],
     );
   });
 

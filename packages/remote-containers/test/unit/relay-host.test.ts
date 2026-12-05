@@ -1,6 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
+import {RecordingChannel} from 'lib-host/testing/recording-channel';
 import {channelAnswering} from './answering-channel.ts';
 import {
   ECHO_VARIABLE,
@@ -43,6 +44,20 @@ function frameOf(
 function settle(): Promise<void> {
   return new Promise(resolve => {
     setImmediate(resolve);
+  });
+}
+
+/** A channel that answers each of its first `count` scripts with exit status 0. */
+function channelAnsweringTimes(count: number): RecordingChannel {
+  return new RecordingChannel({
+    identity: 'c1',
+    platformHint: 'linux',
+    scripts: Array.from({length: count}, () => ({
+      interpreter: 'posixShell' as const,
+      matches: () => true,
+      lines: [],
+      ending: {kind: 'exit' as const, status: 0},
+    })),
   });
 }
 
@@ -355,46 +370,69 @@ describe('the harness’s echo relay (card containers-179, part 2)', () => {
   });
 });
 
-describe('the sockets a kind chooses and the sockets a session lists (F-1008, card containers-184)', () => {
-  /** A kind that connects nothing, with the socket `socket` chosen as the remote user (none when it is `undefined`). */
-  function chosen(
+describe('the addresses a kind reserves and the sockets a session lists (F-1008, card containers-184)', () => {
+  /** A kind that connects nothing, with the address `alias` reserved as the remote user (none when it is `undefined`). */
+  function aliased(
     kind: string,
-    socket: string | undefined,
+    alias: string | undefined,
     listed = false,
   ): RelayKind {
     return {
       kind,
       listed,
       variables: path => ({[`${kind.toUpperCase()}_SOCK`]: path}),
-      prepare: () => Promise.resolve(socket && {path: socket}),
+      reserveAlias: () => Promise.resolve(alias),
       connect: () => Promise.reject(new Error('unused')),
     };
   }
 
-  it('F-1008 AC-1, AC-27: the socket a kind chose is the one the relay host listens on, and a listed one is in REMOTE_CONTAINERS_SOCKETS', async () => {
+  /** A kind with no address of its own: the session reaches its socket in the folder. */
+  function unaliased(kind: string): RelayKind {
+    return {
+      kind,
+      variables: path => ({[`${kind.toUpperCase()}_SOCK`]: path}),
+      connect: () => Promise.reject(new Error('unused')),
+    };
+  }
+
+  it('F-1008 AC-1, AC-27: a kind with an address is reached at it, linked to its socket in the folder, and a listed one is in REMOTE_CONTAINERS_SOCKETS', async () => {
+    const channel = channelAnsweringTimes(3);
     const scene = await started({
-      kinds: [chosen('x11', '/tmp/.X11-unix/X0', true), chosen('plain', '/p')],
+      kinds: [aliased('x11', '/tmp/.X11-unix/X0', true), unaliased('plain')],
+      channel,
     });
     deepStrictEqual(
       [
         scene.process?.argv.slice(-2),
         scene.start.kind === 'started' && scene.start.host.variables,
+        channel.calls.flatMap(call =>
+          call.operation === 'runScript' &&
+          'RELAY_ALIAS' in call.request.environment
+            ? [call.request.environment]
+            : [],
+        ),
       ],
       [
-        ['x11=/tmp/.X11-unix/X0', 'plain=/p'],
+        ['x11', 'plain'],
         {
+          PLAIN_SOCK: `${FOLDER}/plain.sock`,
           X11_SOCK: '/tmp/.X11-unix/X0',
-          PLAIN_SOCK: '/p',
           REMOTE_CONTAINERS_SOCKETS: '["/tmp/.X11-unix/X0"]',
         },
+        [
+          {
+            RELAY_SOCKET: `${FOLDER}/x11.sock`,
+            RELAY_ALIAS: '/tmp/.X11-unix/X0',
+          },
+        ],
       ],
     );
   });
 
-  it('F-1008 AC-4, AC-7, AC-21: a kind that chose no socket is left out, and with no kind left nothing is written or run', async () => {
+  it('F-1008 AC-4, AC-7, AC-21: a kind that reserved no address is left out, and with no kind left nothing is written or run', async () => {
     const channel = channelAnswering(0);
     const scene = await started({
-      kinds: [chosen('x11', undefined, true)],
+      kinds: [aliased('x11', undefined, true)],
       channel,
     });
     deepStrictEqual(
@@ -409,14 +447,15 @@ describe('the sockets a kind chooses and the sockets a session lists (F-1008, ca
 
   it('F-1008 AC-9: a kind left out does not take the others with it', async () => {
     const scene = await started({
-      kinds: [chosen('x11', undefined, true), chosen('plain', '/p')],
+      kinds: [aliased('x11', undefined, true), unaliased('plain')],
+      channel: channelAnsweringTimes(3),
     });
     deepStrictEqual(
       [
         scene.process?.argv.slice(-1),
         scene.start.kind === 'started' && scene.start.host.variables,
       ],
-      [['plain=/p'], {PLAIN_SOCK: '/p'}],
+      [['plain'], {PLAIN_SOCK: `${FOLDER}/plain.sock`}],
     );
   });
 });
