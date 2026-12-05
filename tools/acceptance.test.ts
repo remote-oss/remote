@@ -2775,6 +2775,8 @@ describe('acceptance', () => {
         prepareWslDistros: unreachable,
         pinnedSshClient: unreachable,
         windowsHostBlock: unreachable,
+        macHostBlock: unreachable,
+        macHostLogin: unreachable,
         prepareTemplates: unreachable,
       };
     }
