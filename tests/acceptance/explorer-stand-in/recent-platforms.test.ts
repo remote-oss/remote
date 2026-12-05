@@ -1,0 +1,252 @@
+/**
+ * @fileoverview The recent folders on the three client systems (card #4265, F-5104 AC-50 and AC-51): one history the
+ * stand-in companion answers, and the view each client builds from it. The rows assert the column of the system they
+ * run on, so the Linux runs prove the [linux-arm64] column, hosted Windows the [windows-x64] one and hosted macOS that
+ * its view is the Linux one and that "Connect in New Window..." stays in the running application.
+ */
+
+import {deepStrictEqual} from 'node:assert';
+import {execFileSync} from 'node:child_process';
+import {
+  closeWindow,
+  inWindow,
+  openWindowNames,
+  readUserSettings,
+  restoreUserSettings,
+  setStandInModes,
+  userSettings,
+  variable,
+  waitFor,
+} from '../windows/harness.ts';
+import {
+  rowAction,
+  rowContextMenu,
+  rowTooltip,
+  titleAction,
+  viewRows,
+} from '../windows/renderer.ts';
+import {VIEW} from '../windows/explorer-rows.ts';
+import {folderRowsOf, foldersSettled} from '../windows/explorer-folders.ts';
+
+/** The launch's first window. */
+const LOCAL = 'local';
+
+/** The interface version the explorer speaks, which the stand-in's answers carry. */
+const VERSION = {major: 1, minor: 0};
+
+const POSIX_HOST = 'c265-posix-host';
+const FORMS_HOST = 'c265-forms-host';
+const REFRESH = 'Refresh';
+const CURRENT = 'Connect in Current Window...';
+const IN_NEW = 'Connect in New Window...';
+const REMOVE = 'Remove from Recent List';
+
+/** Whether this client is the Windows one, whose column of the tables differs. */
+const WINDOWS = process.platform === 'win32';
+
+/** A history entry the stand-in answers: a path and its kind. */
+interface Entry {
+  path: string;
+  kind: 'folder' | 'workspace';
+}
+
+/** The POSIX history, most recently used first, and the rows it gives on every client: label and description. */
+const POSIX: ReadonlyArray<readonly [Entry, string]> = [
+  [{path: '/home/u/w/bravo', kind: 'folder'}, 'bravo'],
+  [{path: '/home/u/w/zz/aaa-label', kind: 'folder'}, 'aaa-label'],
+  [{path: '/home/u/w/alpha', kind: 'folder'}, 'alpha'],
+  [{path: '/home/u/w/ws.code-workspace', kind: 'workspace'}, 'ws (Workspace)'],
+  [{path: '/home/u/w/Charlie', kind: 'folder'}, 'Charlie'],
+  [{path: '/home/u/w/_under', kind: 'folder'}, '_under'],
+  [{path: '/home/u/w/UP.CODE-WORKSPACE', kind: 'folder'}, 'UP.CODE-WORKSPACE'],
+];
+
+/** The alphabetical order of the POSIX history, by the full paths. */
+const ALPHABETICAL = [
+  'Charlie',
+  'UP.CODE-WORKSPACE',
+  '_under',
+  'alpha',
+  'bravo',
+  'ws (Workspace)',
+  'aaa-label',
+];
+
+/**
+ * BR-14's second table under one alias: the recorded entry, its label, and the description and tooltip path on a
+ * [linux-arm64] client and on a [windows-x64] one.
+ */
+const FORMS: ReadonlyArray<
+  readonly [recorded: string, label: string, linux: string, windows: string]
+> = [
+  ['C:\\Users\\u\\proj', 'proj', 'c:\\Users\\u\\proj', 'c:\\Users\\u\\proj'],
+  [
+    'c:\\Users\\u\\lower',
+    'lower',
+    'c:\\Users\\u\\lower',
+    'c:\\Users\\u\\lower',
+  ],
+  ['C:/Users/u/fwd', 'fwd', 'c:/Users/u/fwd', 'c:\\Users\\u\\fwd'],
+  [
+    '/C:/Users/u/uri-upper',
+    'uri-upper',
+    'c:/Users/u/uri-upper',
+    'c:/Users/u/uri-upper',
+  ],
+  [
+    '/c:/Users/u/uri-lower',
+    'uri-lower',
+    'c:/Users/u/uri-lower',
+    'c:/Users/u/uri-lower',
+  ],
+  ['D:\\Data\\Beta', 'Beta', 'd:\\Data\\Beta', 'd:\\Data\\Beta'],
+  [
+    'C:\\Users\\u\\ws.code-workspace',
+    'ws (Workspace)',
+    'c:\\Users\\u\\ws.code-workspace',
+    'c:\\Users\\u\\ws.code-workspace',
+  ],
+  ['C:\\', '', 'c:\\', 'c:\\'],
+  [
+    'C:\\Users\\u\\trail\\',
+    '',
+    'c:\\Users\\u\\trail\\',
+    'c:\\Users\\u\\trail\\',
+  ],
+  ['\\\\srv\\share\\unc', 'unc', '/\\\\srv\\share\\unc', '//srv/share/unc'],
+];
+
+/** Answers the companion's two calls with `entries` under `alias`. */
+function answerHistory(alias: string, entries: readonly Entry[]): void {
+  setStandInModes({
+    'remote-internal.getConfiguredHostnames': {
+      answer: {interfaceVersion: VERSION, hostnames: [alias]},
+    },
+    'remote-internal.getSshFoldersHistory': {
+      answer: {
+        interfaceVersion: VERSION,
+        hosts: [{hostKey: alias, entries}],
+      },
+    },
+  });
+}
+
+/** Refreshes the view of the first window and waits for the folder rows `descriptions` of `alias`. */
+async function shown(
+  alias: string,
+  descriptions: readonly string[],
+): Promise<void> {
+  await inWindow(LOCAL, 'remoteTargets.focus');
+  await titleAction(LOCAL, VIEW, REFRESH);
+  await foldersSettled(LOCAL, alias, descriptions);
+}
+
+/** The main processes of the editor the run started: its executable without a `--type=` argument. */
+function mainProcesses(): number[] {
+  const executable = variable('HARNESS_EDITOR_EXECUTABLE');
+  return execFileSync('ps', ['-A', '-o', 'pid=,command='], {encoding: 'utf8'})
+    .split('\n')
+    .map(line => line.trim())
+    .filter(line => line.includes(executable) && !line.includes('--type='))
+    .map(line => Number(line.split(' ')[0]));
+}
+
+describe('the recent folders on each client system (card #4265, F-5104)', function () {
+  this.timeout(300_000);
+
+  it('F-5104 AC-50 AC-51 (c265-posix): a history of POSIX paths gives this client the Linux labels, descriptions, tooltips, context menu and both sort orders', async () => {
+    const saved = readUserSettings();
+    answerHistory(
+      POSIX_HOST,
+      POSIX.map(([entry]) => entry),
+    );
+    try {
+      await shown(
+        POSIX_HOST,
+        POSIX.map(([entry]) => entry.path),
+      );
+      const recent = (await folderRowsOf(LOCAL, POSIX_HOST)).map(
+        ({label, description}) => [label, description],
+      );
+      const tooltips = await Promise.all(
+        POSIX.map(([, label]) => rowTooltip(LOCAL, VIEW, label)),
+      );
+      const menu = await rowContextMenu(LOCAL, VIEW, 'bravo');
+      await userSettings({
+        'remote-explorer.foldersSortOrder': 'alphabetical',
+      });
+      await titleAction(LOCAL, VIEW, REFRESH);
+      await foldersSettled(
+        LOCAL,
+        POSIX_HOST,
+        POSIX.map(([entry]) => entry.path),
+      );
+      const alphabetical = (await folderRowsOf(LOCAL, POSIX_HOST)).map(
+        ({label}) => label,
+      );
+      deepStrictEqual(
+        {recent, tooltips, menu, alphabetical},
+        {
+          recent: POSIX.map(([entry, label]) => [label, entry.path]),
+          tooltips: POSIX.map(([entry]) => `'${entry.path}' on ${POSIX_HOST}`),
+          menu: [CURRENT, IN_NEW, REMOVE],
+          alphabetical: ALPHABETICAL,
+        },
+      );
+    } finally {
+      restoreUserSettings(saved);
+    }
+  });
+
+  it('F-5104 AC-51 (c265-forms): each Windows-form entry shows the label of BR-14’s second table and the description and tooltip path of this client’s column', async () => {
+    answerHistory(
+      FORMS_HOST,
+      FORMS.map(([recorded]) => ({path: recorded, kind: 'folder'})),
+    );
+    await shown(
+      FORMS_HOST,
+      FORMS.map(([, , linux, windows]) => (WINDOWS ? windows : linux)),
+    );
+    const rows = (await folderRowsOf(LOCAL, FORMS_HOST)).map(
+      ({label, description}) => [label, description],
+    );
+    deepStrictEqual(
+      rows,
+      FORMS.map(([, label, linux, windows]) => [
+        label,
+        WINDOWS ? windows : linux,
+      ]),
+    );
+  });
+
+  it('F-5104 AC-50 (c265-new-window): Connect in New Window... on a folder row opens one new window in the running application, with no second main process', async function () {
+    if (process.platform !== 'darwin') {
+      this.skip();
+    }
+    answerHistory(POSIX_HOST, [POSIX[0][0]]);
+    await shown(POSIX_HOST, [POSIX[0][0].path]);
+    const before = {windows: openWindowNames(), mains: mainProcesses()};
+    await rowAction(LOCAL, VIEW, 'bravo', IN_NEW);
+    await waitFor(
+      'one more window',
+      () =>
+        Promise.resolve(openWindowNames().length === before.windows.length + 1),
+      60_000,
+    );
+    const opened = openWindowNames().filter(
+      name => !before.windows.includes(name),
+    );
+    try {
+      deepStrictEqual(
+        {
+          newWindows: opened.length,
+          mains: mainProcesses(),
+          rows: (await viewRows(LOCAL, VIEW)) !== undefined,
+        },
+        {newWindows: 1, mains: before.mains, rows: true},
+      );
+    } finally {
+      await Promise.all(opened.map(name => closeWindow(name)));
+    }
+  });
+});
