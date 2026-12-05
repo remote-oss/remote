@@ -16,6 +16,7 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
+import {downloadHostArguments} from '../../../tools/acceptance-downloads.ts';
 import {SECOND_ENGINE_IMAGE} from '../../../tools/acceptance-second-engine.ts';
 import {rowsWhen, VIEW} from './dev-containers-view.ts';
 import {pulledWithRetries, retryablePull} from './image-pull.ts';
@@ -429,6 +430,8 @@ export interface SshEngine {
   hostKeyKnown(): boolean;
   /** The name of the container that runs the daemon and sshd. */
   container: string;
+  /** The port on this machine that reaches sshd. */
+  port: string;
   stop(): Promise<void>;
 }
 
@@ -440,7 +443,8 @@ let imageBuilt: Promise<string> | undefined;
  * the run, sshd published on 127.0.0.1. Its accounts are `ACCOUNT_KEYS`'s, `engine-pw` and `engine-pw2` with the
  * passwords given. It waits until `docker -H ssh://engine@…` answers through the run's client with the host's key
  * known, and creates the container only it holds. A `shared` folder is mounted at the same path, as for `secondEngine`,
- * and a `hostPort` fixes the port sshd is published on.
+ * and a `hostPort` fixes the port sshd is published on. With `downloads` it knows the download host's names, as the harness
+ * host does.
  */
 export async function sshEngine(
   options: {
@@ -448,6 +452,7 @@ export async function sshEngine(
     password2?: string;
     shared?: string;
     hostPort?: number;
+    downloads?: boolean;
   } = {},
 ): Promise<SshEngine> {
   await writeSshClient();
@@ -493,6 +498,7 @@ export async function sshEngine(
       : ['-v', `${options.shared}:${options.shared}`]),
     '-p',
     `127.0.0.1:${options.hostPort === undefined ? '' : String(options.hostPort)}:22`,
+    ...(options.downloads === true ? downloadHostArguments() : []),
     SSH_ENGINE_IMAGE,
   );
   async function stop(): Promise<void> {
@@ -560,6 +566,7 @@ export async function sshEngine(
       trustHostKey,
       hostKeyKnown,
       container: name,
+      port,
       stop,
     };
   } catch (error) {

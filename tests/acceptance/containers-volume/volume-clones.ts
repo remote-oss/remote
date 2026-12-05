@@ -110,7 +110,14 @@ export const CLONE_WARNING =
  * it shows (the first time in the profile).
  */
 export async function startClone(source: string): Promise<void> {
-  const local = await openMemoryWindow();
+  await startCloneIn(await openMemoryWindow(), source);
+}
+
+/** Runs the command in the open window `local`, as `startClone` does in a window of its own. */
+export async function startCloneIn(
+  local: string,
+  source: string,
+): Promise<void> {
   await startInWindow(local, 'remote-containers.openRepositoryInUniqueVolume');
   await waitFor(
     'the clone warning or the source pick',
