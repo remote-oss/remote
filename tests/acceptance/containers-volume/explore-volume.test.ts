@@ -5,16 +5,53 @@
  */
 
 import {deepStrictEqual} from 'node:assert';
+import {execFile} from 'node:child_process';
+import {chmodSync, existsSync, mkdirSync, writeFileSync} from 'node:fs';
+import {promisify} from 'node:util';
+import path from 'node:path';
 import {
   closeWindow,
   connectedToContainer,
+  editorProduct,
   hexOf,
   inWindow,
+  isOpen,
   isTrusted,
+  nextEmptyWindow,
+  openWindowNames,
+  reloadWindow,
+  reloadingCommand,
   runScopedName,
+  startInWindow,
+  variable,
   waitFor,
+  windowNames,
+  windowState,
 } from '../windows/harness.ts';
+import {openFolderWindow, setUserSetting} from '../windows/folder-windows.ts';
 import {docker, stateOf} from '../windows/dev-containers-view.ts';
+import {
+  answerDialog,
+  chooseQuickPickRow,
+  clickButton,
+  detailedQuickPickRows,
+  folderDialogFacts,
+  folderDialogOpen,
+  dialogOf,
+  hasStatusItem,
+  notificationProgress,
+  pageText,
+  statusBarText,
+  windowTitle,
+  inputBoxOf,
+  notifications,
+  pressEnter,
+  pressEscape,
+  quickPickFacts,
+  quickPickOf,
+  waitForDialog,
+  waitForQuickPick,
+} from '../windows/renderer.ts';
 
 /** The window of an explored volume is named after the folder `/volume`. */
 const WINDOW = 'volume';
@@ -52,6 +89,19 @@ async function explored(volumeName: string): Promise<void> {
   await connectedToContainer(WINDOW, 900_000);
 }
 
+/** Explores `next` from the window that explores another volume in `previous`: the first container stops, and the window connects to the second. */
+async function exploreNext(previous: string, next: string): Promise<void> {
+  await startInWindow(WINDOW, EXPLORE);
+  await waitForQuickPick(WINDOW, 60_000);
+  await chooseQuickPickRow(WINDOW, ` ${next}`);
+  await waitFor(
+    'the first container to stop',
+    async () => (await stateOf(previous)) === 'exited',
+    120_000,
+  );
+  await connectedToContainer(WINDOW, 900_000);
+}
+
 describe('Explore a Volume in a Dev Container (card containers-155)', function () {
   this.timeout(1_800_000);
   const volumes: string[] = [];
@@ -66,7 +116,7 @@ describe('Explore a Volume in a Dev Container (card containers-155)', function (
     }
   });
 
-  it('F-0705 AC-8, AC-11, AC-12, AC-17, AC-29 (c155-explore): a plain volume opens as root with the volume at /volume and no Docker socket, in Restricted Mode, the same volume again runs the same container, and another volume gets its own', async () => {
+  it('F-0705 AC-8, AC-11, AC-12, AC-17 (c155-explore): a plain volume opens as root with the volume at /volume and no Docker socket, in Restricted Mode, in a container with the base image’s labels and a last metadata entry that adds no Feature, the same volume again runs the same container, and another volume gets its own', async () => {
     const first = runScopedName('c155-first');
     const second = runScopedName('c155-second');
     volumes.push(first, second);
@@ -83,7 +133,7 @@ describe('Explore a Volume in a Dev Container (card containers-155)', function (
     const trusted = await isTrusted(WINDOW);
     const metadata = JSON.parse(
       inspected.Config.Labels['devcontainer.metadata'] ?? '[]',
-    ) as Array<{remoteUser?: string}>;
+    ) as Array<{id?: string; features?: unknown; remoteUser?: string}>;
     await closeWindow(WINDOW);
     await explored(first);
     const again = await explorersOf(first);
@@ -101,6 +151,14 @@ describe('Explore a Volume in a Dev Container (card containers-155)', function (
           mount.Destination.includes('docker.sock'),
         ),
         remoteUser: metadata.at(-1)?.remoteUser,
+        lastEntryAddsNoFeature:
+          metadata.at(-1)?.id === undefined &&
+          metadata.at(-1)?.features === undefined,
+        labels: [
+          'dev.containers.id',
+          'dev.containers.release',
+          'dev.containers.variant',
+        ].map(name => inspected.Config.Labels[name]),
         trusted,
         again: again.length === 1 && again[0] === container,
         other: (await explorersOf(second)).length,
@@ -110,10 +168,354 @@ describe('Explore a Volume in a Dev Container (card containers-155)', function (
         cache: [['volume', 'vscode']],
         socket: false,
         remoteUser: 'root',
+        lastEntryAddsNoFeature: true,
+        labels: ['base-alpine', 'v0.4.17', '3.20'],
         trusted: false,
         again: true,
         other: 1,
       },
+    );
+  });
+
+  it('F-0705 AC-31 (c155-trust-again): a volume whose window was trusted opens trusted again in a new container after its stopped container is removed, and another volume still opens in Restricted Mode', async () => {
+    const trusted = runScopedName('c155-trusted');
+    const other = runScopedName('c155-untrusted');
+    volumes.push(trusted, other);
+    await docker('volume', 'create', trusted);
+    await docker('volume', 'create', other);
+    await explored(trusted);
+    const [first = ''] = await explorersOf(trusted);
+    const before = await isTrusted(WINDOW);
+    await inWindow(WINDOW, 'workbench.trust.manage');
+    await waitFor(
+      'the Trust button of the trust editor',
+      async () =>
+        clickButton(WINDOW, 'Trust').then(
+          () => true,
+          () => false,
+        ),
+      30_000,
+    );
+    await waitFor(
+      'the folder to be trusted',
+      async () => (await isTrusted(WINDOW)) === true,
+      30_000,
+    );
+    await closeWindow(WINDOW);
+    await waitFor(
+      'the container to stop',
+      async () => (await stateOf(first)) !== 'running',
+      60_000,
+    );
+    await docker('rm', '-f', first);
+    await explored(trusted);
+    await new Promise(resolve => setTimeout(resolve, 8000));
+    const [second = ''] = await explorersOf(trusted);
+    const text = await pageText(WINDOW);
+    const again = {
+      newContainer: second !== '' && second !== first,
+      trusted: await isTrusted(WINDOW),
+      badge: await hasStatusItem(WINDOW, 'status.workspaceTrust'),
+      banner: ['Manage', 'Learn More'].map(label => text.includes(label)),
+    };
+    await closeWindow(WINDOW);
+    await explored(other);
+    deepStrictEqual(
+      [
+        before,
+        again,
+        await isTrusted(WINDOW),
+        await hasStatusItem(WINDOW, 'status.workspaceTrust'),
+      ],
+      [
+        false,
+        {
+          newContainer: true,
+          trusted: true,
+          badge: false,
+          banner: [false, false],
+        },
+        false,
+        true,
+      ],
+    );
+  });
+
+  it('F-0705 AC-14 (c155-mounted-elsewhere): a volume that another, unrelated running container mounts is explored with no warning or conflict, and that container keeps running', async () => {
+    const name = runScopedName('c155-shared');
+    const other = runScopedName('c155-other');
+    volumes.push(name);
+    await docker('volume', 'create', name);
+    await docker(
+      'run',
+      '-d',
+      '--name',
+      other,
+      '-v',
+      `${name}:/elsewhere`,
+      variable('HARNESS_DEVCONTAINER_IMAGE'),
+      'sleep',
+      '3600',
+    );
+    try {
+      await explored(name);
+      await new Promise(resolve => setTimeout(resolve, 8000));
+      deepStrictEqual(
+        [
+          await notifications(WINDOW),
+          await dialogOf(WINDOW),
+          await windowTitle(WINDOW),
+          await stateOf(other),
+          (await explorersOf(name)).length,
+        ],
+        [[], undefined, '[volume [Inspect Volume]]', 'running', 1],
+      );
+    } finally {
+      await closeWindow(WINDOW).catch(() => undefined);
+      await docker('rm', '-f', other).catch(() => undefined);
+    }
+  });
+
+  it('F-0705 AC-15 (c155-bootstrap-part): with the bootstrap image pull and the Docker socket path set to other values, the explore container mounts no socket and runs from the same inspect image as an Explore with default settings', async () => {
+    const name = runScopedName('c155-bootstrap');
+    volumes.push(name);
+    await docker('volume', 'create', name);
+    await setUserSetting('dev.containers.bootstrapImagePull', true);
+    await setUserSetting(
+      'dev.containers.dockerSocketPath',
+      '/tmp/c155-other.sock',
+    );
+    try {
+      await explored(name);
+      const [container = ''] = await explorersOf(name);
+      const configuredImage = await docker(
+        'inspect',
+        container,
+        '--format',
+        '{{.Config.Image}}',
+      );
+      const inspected = JSON.parse(
+        await docker('inspect', container, '--format', '{{json .}}'),
+      ) as {
+        Mounts: Array<{Source: string; Destination: string}>;
+      };
+      await setUserSetting('dev.containers.bootstrapImagePull', undefined);
+      await setUserSetting('dev.containers.dockerSocketPath', undefined);
+      const defaults = runScopedName('c155-bootstrap-default');
+      volumes.push(defaults);
+      await docker('volume', 'create', defaults);
+      await exploreNext(container, defaults);
+      const [defaultContainer = ''] = await explorersOf(defaults);
+      const defaultImage = await docker(
+        'inspect',
+        defaultContainer,
+        '--format',
+        '{{.Config.Image}}',
+      );
+      deepStrictEqual(
+        [
+          inspected.Mounts.filter(
+            mount =>
+              mount.Destination.includes('docker.sock') ||
+              mount.Source.includes('c155-other'),
+          ),
+          configuredImage === defaultImage,
+        ],
+        [[], true],
+      );
+    } finally {
+      await closeWindow(WINDOW).catch(() => undefined);
+      await setUserSetting('dev.containers.bootstrapImagePull', undefined);
+      await setUserSetting('dev.containers.dockerSocketPath', undefined);
+    }
+  });
+
+  it('F-0705 AC-18 (c155-same-image): two volumes each explored once from the same window run from the same image, and no image is removed', async () => {
+    const first = runScopedName('c155-image-a');
+    const second = runScopedName('c155-image-b');
+    volumes.push(first, second);
+    await docker('volume', 'create', first);
+    await docker('volume', 'create', second);
+    const before = (await docker('images', '-aq', '--no-trunc')).split('\n');
+    await explored(first);
+    const [leftContainer = ''] = await explorersOf(first);
+    await exploreNext(leftContainer, second);
+    const [rightContainer = ''] = await explorersOf(second);
+    const images = [
+      await docker('inspect', leftContainer, '--format', '{{.Config.Image}}'),
+      await docker('inspect', rightContainer, '--format', '{{.Config.Image}}'),
+    ];
+    const after = new Set(
+      (await docker('images', '-aq', '--no-trunc')).split('\n'),
+    );
+    deepStrictEqual(
+      [images[0] === images[1], before.filter(image => !after.has(image))],
+      [true, []],
+    );
+  });
+
+  it('F-0705 AC-21 (c155-stale-pick): a volume removed while the picker was open and then picked connects the window with no error, and a volume of that name exists again, empty, with no labels, mounted at /volume of the running explore container', async () => {
+    const name = runScopedName('c155-stale');
+    volumes.push(name);
+    await docker('volume', 'create', name);
+    const folder = path.join(
+      variable('HARNESS_RUN_FOLDER'),
+      'c155-stale-trigger',
+    );
+    mkdirSync(folder, {recursive: true});
+    const trigger = await openFolderWindow(folder);
+    await openPicker(trigger);
+    await docker('volume', 'rm', name);
+    await chooseQuickPickRow(trigger, ` ${name}`);
+    await waitFor(
+      'the explore window',
+      () => Promise.resolve(isOpen(WINDOW)),
+      120_000,
+    );
+    await connectedToContainer(WINDOW, 900_000);
+    await new Promise(resolve => setTimeout(resolve, 8000));
+    const [container = ''] = await explorersOf(name);
+    const created = JSON.parse(
+      await docker('volume', 'inspect', name, '--format', '{{json .Labels}}'),
+    ) as Record<string, string> | null;
+    deepStrictEqual(
+      [
+        await windowTitle(WINDOW),
+        await statusBarText(WINDOW, 'status.host'),
+        await notifications(WINDOW),
+        await dialogOf(WINDOW),
+        (await volumeNames()).includes(name),
+        created === null ? 0 : Object.keys(created).length,
+        await docker(
+          'run',
+          '--rm',
+          '-v',
+          `${name}:/probe`,
+          variable('HARNESS_DEVCONTAINER_IMAGE'),
+          'sh',
+          '-c',
+          'ls -A /probe | wc -l',
+        ),
+        await stateOf(container),
+        await docker(
+          'inspect',
+          container,
+          '--format',
+          '{{range .Mounts}}{{if eq .Destination "/volume"}}{{.Name}}{{end}}{{end}}',
+        ),
+      ],
+      [
+        '[volume [Inspect Volume]]',
+        'Inspect Volume',
+        [],
+        undefined,
+        true,
+        0,
+        '0',
+        'running',
+        name,
+      ],
+    );
+  });
+
+  it('F-0705 AC-19 (c155-multi-root): from an untitled multi-root workspace the picked volume first asks core’s question about saving the workspace: Cancel leaves the window as it was with no container, Don’t Save connects, and Save asks for the file and then connects', async () => {
+    const name = runScopedName('c155-multi');
+    volumes.push(name);
+    await docker('volume', 'create', name);
+    const first = path.join(variable('HARNESS_RUN_FOLDER'), 'c155-multi-a');
+    const second = path.join(variable('HARNESS_RUN_FOLDER'), 'c155-multi-b');
+    mkdirSync(first, {recursive: true});
+    mkdirSync(second, {recursive: true});
+    /** A new untitled multi-root window. */
+    async function untitledWindow(): Promise<string> {
+      const trigger = await openFolderWindow(first);
+      await inWindow(trigger, 'acceptance.agent.addFolder', second);
+      await waitFor(
+        'the window to become an untitled workspace',
+        async () =>
+          (
+            await windowState(trigger).catch(() => undefined)
+          )?.workspaceFile?.startsWith('untitled:') === true,
+        60_000,
+      );
+      return trigger;
+    }
+    /** Picks the volume in `trigger` and gives what core asks. */
+    async function pickedIn(trigger: string) {
+      await openPicker(trigger);
+      await chooseQuickPickRow(trigger, ` ${name}`);
+      return waitForDialog(trigger, 60_000);
+    }
+    const trigger = await untitledWindow();
+    const asked = await pickedIn(trigger);
+    await answerDialog(trigger, 'Cancel');
+    await new Promise(resolve => setTimeout(resolve, 8000));
+    const afterCancel = {
+      windows: openWindowNames().sort(),
+      containers: (await explorersOf(name)).length,
+      dialog: await dialogOf(trigger),
+      folders: (await windowState(trigger)).folders.length,
+    };
+    await pickedIn(trigger);
+    await answerDialog(trigger, "Don't Save");
+    await waitFor(
+      'the explore window',
+      () => Promise.resolve(isOpen(WINDOW)),
+      120_000,
+    );
+    await connectedToContainer(WINDOW, 900_000);
+    const afterDecline = await explorersOf(name);
+    await closeWindow(WINDOW);
+    const saving = await untitledWindow();
+    await pickedIn(saving);
+    await answerDialog(saving, 'Save');
+    await waitFor(
+      'the Save Workspace dialog',
+      () => folderDialogOpen(saving),
+      30_000,
+    );
+    await waitFor(
+      'the dialog to propose the workspace file',
+      async () =>
+        (await folderDialogFacts(saving)).value.endsWith('.code-workspace'),
+      15_000,
+    );
+    const saveDialog = await folderDialogFacts(saving);
+    await pressEnter(saving);
+    await waitFor(
+      'the explore window',
+      () => Promise.resolve(isOpen(WINDOW)),
+      120_000,
+    );
+    await connectedToContainer(WINDOW, 900_000);
+    deepStrictEqual(
+      [
+        [asked.message, asked.details, asked.buttons],
+        [
+          afterCancel.windows.includes(trigger),
+          afterCancel.containers,
+          afterCancel.dialog,
+          afterCancel.folders,
+        ],
+        afterDecline.length,
+        saveDialog.placeholder,
+        saveDialog.value.endsWith('.code-workspace'),
+        existsSync(saveDialog.value),
+        (await explorersOf(name)).length,
+      ],
+      [
+        [
+          'Do you want to save your workspace configuration as a file?',
+          'Save your workspace if you plan to open it again.',
+          ["Don't Save", 'Cancel', 'Save'],
+        ],
+        [true, 0, undefined, 2],
+        1,
+        'Folder path',
+        true,
+        true,
+        1,
+      ],
     );
   });
 
@@ -161,5 +563,496 @@ describe('Explore a Volume in a Dev Container (card containers-155)', function (
         await docker('rm', '-f', container).catch(() => undefined);
       }
     }
+  });
+
+  it('F-0705 AC-13 (c155-close): Close Remote Connection turns the window into a plain local one with no folder, no Restricted Mode and no other window, and within about 30 s the container is exited and not removed', async () => {
+    const name = runScopedName('c155-close');
+    volumes.push(name);
+    await docker('volume', 'create', name);
+    await explored(name);
+    const [container] = await explorersOf(name);
+    const windows = openWindowNames().filter(
+      each => each !== 'local' && each !== WINDOW,
+    );
+    const empty = await nextEmptyWindow(() =>
+      inWindow(WINDOW, 'workbench.action.remote.close'),
+    );
+    await waitFor(
+      'the explore container to exit',
+      async () => (await stateOf(container ?? '')) === 'exited',
+      60_000,
+    );
+    const state = await windowState(empty);
+    deepStrictEqual(
+      [
+        state.remoteName,
+        state.folders,
+        await isTrusted(empty),
+        openWindowNames().filter(each => each !== 'local' && each !== empty),
+        await stateOf(container ?? ''),
+      ],
+      [null, [], true, windows.filter(each => each !== WINDOW), 'exited'],
+    );
+    await closeWindow(empty);
+  });
+
+  it('F-0705 AC-32 (c155-reload): Reload Window keeps the container running and reconnects the window as the volume, and closing the window then leaves the container exited and not removed within about 30 s', async () => {
+    const name = runScopedName('c155-reload');
+    volumes.push(name);
+    await docker('volume', 'create', name);
+    await explored(name);
+    const [container] = await explorersOf(name);
+    await reloadWindow(WINDOW);
+    await connectedToContainer(WINDOW, 300_000);
+    const afterReload = {
+      state: await stateOf(container ?? ''),
+      title: await windowTitle(WINDOW),
+      containers: await explorersOf(name),
+    };
+    await closeWindow(WINDOW);
+    await waitFor(
+      'the explore container to exit',
+      async () => (await stateOf(container ?? '')) === 'exited',
+      60_000,
+    );
+    deepStrictEqual(
+      [afterReload, await stateOf(container ?? ''), await explorersOf(name)],
+      [
+        {
+          state: 'running',
+          title: '[volume [Inspect Volume]]',
+          containers: [container],
+        },
+        'exited',
+        [container],
+      ],
+    );
+  });
+
+  it('F-0705 AC-25 (c155-switch): from a window connected to a dev container the command and a picked volume connect the same window to the new volume, the container it left ends up stopped, and Close Remote Connection then gives a plain local window', async () => {
+    const first = runScopedName('c155-switch-a');
+    const second = runScopedName('c155-switch-b');
+    volumes.push(first, second);
+    await docker('volume', 'create', first);
+    await docker('volume', 'create', second);
+    await explored(first);
+    const [left] = await explorersOf(first);
+    await startInWindow(WINDOW, EXPLORE);
+    await waitForQuickPick(WINDOW, 60_000);
+    await chooseQuickPickRow(WINDOW, ` ${second}`);
+    await waitFor(
+      'the left container to stop',
+      async () => (await stateOf(left ?? '')) === 'exited',
+      120_000,
+    );
+    await connectedToContainer(WINDOW, 600_000);
+    const [entered] = await explorersOf(second);
+    const after = {
+      windows: openWindowNames().filter(each => each !== 'local'),
+      title: await windowTitle(WINDOW),
+      entered: await stateOf(entered ?? ''),
+    };
+    const empty = await nextEmptyWindow(() =>
+      inWindow(WINDOW, 'workbench.action.remote.close'),
+    );
+    deepStrictEqual(
+      [
+        after,
+        (await windowState(empty)).remoteName,
+        (await windowState(empty)).folders,
+      ],
+      [
+        {
+          windows: [WINDOW],
+          title: '[volume [Inspect Volume]]',
+          entered: 'running',
+        },
+        null,
+        [],
+      ],
+    );
+    await closeWindow(empty);
+  });
+
+  it('F-0705 AC-27 (c155-again): exploring a volume that is connected in a window from a second window creates no second container, and neither window changes', async () => {
+    const name = runScopedName('c155-again');
+    volumes.push(name);
+    await docker('volume', 'create', name);
+    await explored(name);
+    const [container] = await explorersOf(name);
+    const folder = path.join(variable('HARNESS_RUN_FOLDER'), 'c155-second');
+    mkdirSync(folder, {recursive: true});
+    const second = await openFolderWindow(folder);
+    const before = (await windowState(second)).folders;
+    await startInWindow(second, EXPLORE);
+    await waitForQuickPick(second, 60_000);
+    await chooseQuickPickRow(second, ` ${name}`);
+    await new Promise(resolve => setTimeout(resolve, 20_000));
+    deepStrictEqual(
+      [
+        await explorersOf(name),
+        (await windowState(WINDOW)).remoteName,
+        await stateOf(container ?? ''),
+        (await windowState(second)).remoteName,
+        (await windowState(second)).folders,
+      ],
+      [[container], 'dev-container', 'running', null, before],
+    );
+    await closeWindow(second);
+  });
+
+  it('F-0705 AC-28 (c155-rebuild-part): Rebuild Container reconnects the window as the volume to a new container, with the previous one gone', async () => {
+    const name = runScopedName('c155-rebuild');
+    volumes.push(name);
+    await docker('volume', 'create', name);
+    await explored(name);
+    const [previous] = await explorersOf(name);
+    await reloadingCommand(WINDOW, 'remote-containers.rebuildContainer');
+    await connectedToContainer(WINDOW, 900_000);
+    const [fresh] = await explorersOf(name);
+    deepStrictEqual(
+      [
+        fresh !== undefined && fresh !== previous,
+        await stateOf(previous ?? ''),
+        await explorersOf(name),
+        await windowTitle(WINDOW),
+      ],
+      [true, 'gone', [fresh], '[volume [Inspect Volume]]'],
+    );
+  });
+});
+
+const execFileAsync = promisify(execFile);
+
+/** The command of the picker, and its placeholder. */
+const EXPLORE = 'remote-containers.inspectVolume';
+const PLACEHOLDER = 'Select the volume to inspect with Visual Studio Code';
+
+/** The names of every volume of the daemon, as Docker lists them. */
+async function volumeNames(): Promise<string[]> {
+  const output = await docker('volume', 'ls', '-q');
+  return output === '' ? [] : output.split('\n');
+}
+
+/** The windows there are besides the local one, whose agent reports once a command has reached it. */
+function otherWindows(): string[] {
+  return windowNames().filter(name => name !== 'local');
+}
+
+/** Opens the picker in the local window and waits until it lists its rows. */
+async function openPicker(window = 'local') {
+  await startInWindow(window, EXPLORE);
+  return waitForQuickPick(window, 60_000);
+}
+
+describe('the picker of Explore a Volume in a Dev Container (card containers-155, part C)', function () {
+  this.timeout(600_000);
+  const volumes: string[] = [];
+
+  afterEach(async () => {
+    await setUserSetting(
+      'remote.serverDownloadBaseUrl',
+      `${variable('HARNESS_DOWNLOADS_LOCAL')}/ok`,
+    );
+    await pressEscape('local').catch(() => undefined);
+    for (const name of volumes.splice(0)) {
+      await docker('volume', 'rm', '-f', name).catch(() => undefined);
+    }
+  });
+
+  it('F-0705 AC-1, AC-2, AC-4 (c155-picker): the picker has the placeholder and no title, lists every volume as a folder icon and its name with the date it was created, sorted with digit runs by value and other characters by code, the first focused and no entry to create a volume, and Escape closes it with no window or container made', async () => {
+    const scope = runScopedName('c155-pick');
+    const names = ['vol-10', 'vol-2', 'A', 'a', 'b-x', 'b.x', 'b_x'].map(
+      each => `${scope}-${each}`,
+    );
+    for (const name of names) {
+      await docker('volume', 'create', name);
+      volumes.push(name);
+    }
+    const windows = otherWindows();
+    await openPicker();
+    const facts = await quickPickFacts('local');
+    const inputBox = await inputBoxOf('local');
+    const rows = await detailedQuickPickRows('local');
+    await pressEscape('local');
+    await waitFor(
+      'the picker to close',
+      async () => (await quickPickOf('local')) === undefined,
+      30_000,
+    );
+    const ours = rows.filter(entry => entry.label.trim().startsWith(scope));
+    const created = await Promise.all(
+      names.map(async name => [
+        name,
+        await docker('volume', 'inspect', '-f', '{{.CreatedAt}}', name),
+      ]),
+    );
+    deepStrictEqual(
+      [
+        [facts?.placeholder, inputBox?.title],
+        rows.map(entry => entry.label.trim()).sort(),
+        ours.map(entry => entry.label.trim().slice(scope.length + 1)),
+        ours.map(entry => entry.icons.includes('codicon-folder')),
+        ours.map(entry => entry.description),
+        rows.map(entry => entry.focused),
+        rows.some(entry => /create/i.test(entry.label)),
+        await quickPickOf('local'),
+        otherWindows(),
+      ],
+      [
+        [PLACEHOLDER, ''],
+        (await volumeNames()).sort(),
+        ['A', 'a', 'b-x', 'b.x', 'b_x', 'vol-2', 'vol-10'],
+        ours.map(() => true),
+        ['A', 'a', 'b-x', 'b.x', 'b_x', 'vol-2', 'vol-10'].map(each => {
+          const date = created.find(
+            ([name]) => name === `${scope}-${each}`,
+          )?.[1];
+          return `created at ${new Date(date ?? '').toDateString()}`;
+        }),
+        rows.map((unused, index) => index === 0),
+        false,
+        undefined,
+        windows,
+      ],
+    );
+  });
+
+  it('F-0705 AC-3 (c155-empty): with no volume the picker opens with the same placeholder and no entry, and no message or dialog follows', async () => {
+    await docker('volume', 'prune', '-a', '-f');
+    const left = await volumeNames();
+    if (left.length > 0) {
+      throw new Error(
+        `volumes the daemon still holds, in use: ${left.join(', ')}`,
+      );
+    }
+    await startInWindow('local', EXPLORE);
+    await waitFor(
+      'the empty picker',
+      async () => (await quickPickOf('local'))?.placeholder === PLACEHOLDER,
+      60_000,
+    );
+    await new Promise(resolve => setTimeout(resolve, 3000));
+    deepStrictEqual(
+      [
+        await quickPickOf('local'),
+        await notifications('local'),
+        await dialogOf('local'),
+      ],
+      [{placeholder: PLACEHOLDER, items: []}, [], undefined],
+    );
+  });
+
+  it('F-0705 AC-33 (c155-focus-out): the picker closes when focus moves to the editor, with no container created and no window changed', async () => {
+    const name = runScopedName('c155-blur');
+    await docker('volume', 'create', name);
+    volumes.push(name);
+    const windows = otherWindows();
+    await openPicker();
+    void inWindow('local', 'workbench.action.focusFirstEditorGroup').catch(
+      () => undefined,
+    );
+    await waitFor(
+      'the picker to close',
+      async () => (await quickPickOf('local')) === undefined,
+      30_000,
+    );
+    await new Promise(resolve => setTimeout(resolve, 2000));
+    deepStrictEqual(
+      [
+        otherWindows(),
+        await docker(
+          'ps',
+          '-a',
+          '-q',
+          '--filter',
+          `label=vsch.local.volume=${name}`,
+        ),
+      ],
+      [windows, ''],
+    );
+  });
+
+  /** Writes the program `name` of the run, a shell script of `lines`, and gives its path. */
+  function scriptOf(name: string, lines: readonly string[]): string {
+    const file = path.join(variable('HARNESS_RUN_FOLDER'), name);
+    writeFileSync(file, `#!/bin/sh\n${lines.join('\n')}\n`);
+    chmodSync(file, 0o755);
+    return file;
+  }
+
+  it('F-0705 AC-16 (c155-daemon-down): with the Docker daemon unreachable in a local window the command shows F-0202’s dialog and nothing of its own, and Cancel leaves no picker, notification or window', async function () {
+    if (process.platform === 'win32') {
+      this.skip();
+    }
+    const windows = otherWindows();
+    await setUserSetting(
+      'dev.containers.dockerPath',
+      scriptOf('c155-daemon-down', [
+        "echo 'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?' >&2",
+        'exit 1',
+      ]),
+    );
+    try {
+      await startInWindow('local', EXPLORE);
+      const dialog = await waitForDialog('local', 60_000);
+      const facts = {
+        message: dialog.message,
+        details: dialog.details,
+        buttons: [...dialog.buttons].sort(),
+      };
+      await answerDialog('local', 'Cancel');
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      deepStrictEqual(
+        [
+          facts,
+          await quickPickOf('local'),
+          await notifications('local'),
+          await dialogOf('local'),
+          otherWindows(),
+        ],
+        [
+          {
+            message: 'Docker returned an error.',
+            details: 'Make sure the Docker daemon is running.',
+            buttons: ['Cancel', 'Show Log'],
+          },
+          undefined,
+          [],
+          undefined,
+          windows,
+        ],
+      );
+    } finally {
+      await setUserSetting('dev.containers.dockerPath', undefined);
+    }
+  });
+
+  it('F-0705 AC-36 (c155-slow-listing): with a daemon that takes 10 s to list its volumes no picker, notification or dialog shows until the listing is in, an Escape pressed meanwhile does not prevent it, and then the filled picker appears', async function () {
+    if (process.platform === 'win32') {
+      this.skip();
+    }
+    const name = runScopedName('c155-slow');
+    await docker('volume', 'create', name);
+    volumes.push(name);
+    await setUserSetting(
+      'dev.containers.dockerPath',
+      scriptOf('c155-slow-listing', [
+        'if [ "$1" = volume ]; then sleep 10; fi',
+        'exec docker "$@"',
+      ]),
+    );
+    try {
+      await startInWindow('local', EXPLORE);
+      const waiting: unknown[] = [];
+      for (let reading = 0; reading < 3; reading += 1) {
+        await new Promise(resolve => setTimeout(resolve, 2000));
+        waiting.push([
+          await quickPickOf('local'),
+          await notifications('local'),
+          await dialogOf('local'),
+        ]);
+      }
+      await pressEscape('local');
+      const picker = await waitForQuickPick('local', 60_000);
+      deepStrictEqual(
+        [
+          waiting,
+          picker.placeholder,
+          picker.items.some(label => label.trim() === name),
+        ],
+        [
+          [
+            [undefined, [], undefined],
+            [undefined, [], undefined],
+            [undefined, [], undefined],
+          ],
+          PLACEHOLDER,
+          true,
+        ],
+      );
+    } finally {
+      await setUserSetting('dev.containers.dockerPath', undefined);
+    }
+  });
+
+  it('F-0705 AC-5, AC-6, AC-7b (c155-connect): a volume picked reconnects the same window, which at once shows the title of the volume and Connecting to Dev Container with indeterminate progress, then Installing server with determinate progress, and ends with Inspect Volume in the title and the status bar, Restricted Mode with its banner, and no notification', async () => {
+    const name = runScopedName('c155-connect');
+    await docker('volume', 'create', name);
+    volumes.push(name);
+    // A connect installs a server only on a miss in the shared vscode volume, and installs it slowly from the run's slow host.
+    await execFileAsync('docker', [
+      'run',
+      '--rm',
+      '-v',
+      'vscode:/vscode',
+      variable('HARNESS_DEVCONTAINER_IMAGE'),
+      'sh',
+      '-c',
+      `rm -rf /vscode/*/bin/*/${editorProduct().commit}`,
+    ]);
+    const downloads = path.join(variable('HARNESS_RUN_FOLDER'), 'c155-slow');
+    mkdirSync(downloads, {recursive: true});
+    await setUserSetting('remote.serverDownloadFolder', downloads);
+    await setUserSetting(
+      'remote.serverDownloadBaseUrl',
+      `${variable('HARNESS_DOWNLOADS_LOCAL')}/slow`,
+    );
+    // The pick reuses the window that ran the command, so the row runs it in a folder window of its own.
+    const folder = path.join(variable('HARNESS_RUN_FOLDER'), 'c155-trigger');
+    mkdirSync(folder, {recursive: true});
+    const trigger = await openFolderWindow(folder);
+    await openPicker(trigger);
+    await chooseQuickPickRow(trigger, ` ${name}`);
+    await waitFor(
+      'the explore window',
+      () => Promise.resolve(isOpen(WINDOW)),
+      120_000,
+    );
+    const titles: string[] = [];
+    const toasts = new Set<string>();
+    const limit = Date.now() + 600_000;
+    let indicator = '';
+    while (indicator !== 'Inspect Volume' && Date.now() < limit) {
+      const title = await windowTitle(WINDOW).catch(() => undefined);
+      if (title !== undefined && titles.at(-1) !== title) {
+        titles.push(title);
+      }
+      const toast = await notificationProgress(
+        WINDOW,
+        'Connecting to Dev Container',
+      ).catch(() => undefined);
+      if (toast !== undefined) {
+        toasts.add(`${toast.message} | ${toast.progress}`);
+      }
+      indicator = await statusBarText(WINDOW, 'status.host').catch(() => '');
+    }
+    await connectedToContainer(WINDOW, 300_000);
+    await new Promise(resolve => setTimeout(resolve, 8000));
+    const text = await pageText(WINDOW);
+    deepStrictEqual(
+      [
+        titles,
+        [...toasts],
+        await statusBarText(WINDOW, 'status.host'),
+        await isTrusted(WINDOW),
+        await hasStatusItem(WINDOW, 'status.workspaceTrust'),
+        ['Manage', 'Learn More'].map(label => text.includes(label)),
+        await notifications(WINDOW),
+      ],
+      [
+        ['[volume]', '[volume [Inspect Volume]]'],
+        [
+          'Connecting to Dev Container (show log) | infinite',
+          'Connecting to Dev Container (show log): Installing server | discrete',
+          'Connecting to Dev Container (show log): Starting server | discrete',
+        ],
+        'Inspect Volume',
+        false,
+        true,
+        [true, true],
+        [],
+      ],
+    );
   });
 });
