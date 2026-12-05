@@ -445,6 +445,11 @@ export function containersLogSince(mark: number): string[] {
   return containersLog().slice(mark);
 }
 
+/** The lines of the Dev Containers log after the first `mark` of them, with their stamps: the time, the level in brackets and the message. */
+export function containersLogStampedSince(mark: number): string[] {
+  return stampedLogLinesOf('REMOTE_OSS_ACCEPTANCE_CONTAINERS_LOG').slice(mark);
+}
+
 /** The waiting lines of the record, optionally of one window: a held entry's line while it waits for its signal. */
 export function heldLines(window?: string): RecordLine[] {
   return recordLines(undefined, window).filter(line => line.held === true);
