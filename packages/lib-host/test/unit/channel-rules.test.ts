@@ -67,10 +67,18 @@ async function running(processId: number): Promise<boolean> {
       String(processId),
     ]);
     return !stdout.trim().startsWith('Z');
-  } catch {
-    // `ps` exits 1 for a process that has gone since `kill -0` answered.
-    return false;
+  } catch (error) {
+    if (isNoSuchProcess(error)) {
+      return false;
+    }
+    throw error;
   }
+}
+
+/** Whether `error` is `ps` exiting 1 with no output, which is how it says the process has gone since `kill -0` answered. */
+function isNoSuchProcess(error: unknown): boolean {
+  const failure = error as {code?: unknown; stdout?: unknown};
+  return failure.code === 1 && failure.stdout === '';
 }
 
 /** Whether the process `processId` is running. */
