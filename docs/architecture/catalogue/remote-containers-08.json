@@ -448,7 +448,7 @@
   "label": "spec:reviewed",
   "title": "\"Open in Dev Containers\" URI handler",
   "epic": "E07",
-  "acCount": 22,
+  "acCount": 23,
   "surfaces": {
    "commands": [],
    "settings": [],
