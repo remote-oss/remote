@@ -1,6 +1,5 @@
 import {deepStrictEqual, rejects} from 'node:assert';
 import {
-  chmodSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -10,6 +9,7 @@ import {
 } from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {writeAccessOf} from '../../../../tests/acceptance/windows/write-access.ts';
 import type {FileChoice, FileChoiceItem} from '../../src/config/file-choice.ts';
 import {buildFileChoice} from '../../src/config/file-choice.ts';
 import {starterTemplate} from '../../src/config/new-file.ts';
@@ -352,6 +352,11 @@ describe('the client files of the Open SSH Configuration File command (card remo
     rmSync(root, {recursive: true, force: true});
   });
 
+  /** The mode `asked` shows as: Windows keeps no permission bits, and a writable file shows as 0o666. */
+  function shownAs(asked: number): number {
+    return process.platform === 'win32' ? 0o666 : asked;
+  }
+
   function modeOf(file: string): number {
     return statSync(file).mode & 0o777;
   }
@@ -361,7 +366,10 @@ describe('the client files of the Open SSH Configuration File command (card remo
     const file = path.join(folder, 'config');
     await nodeConfigFiles.makeFolder(folder, 0o700);
     await nodeConfigFiles.createFile(file, 0o600);
-    deepStrictEqual([modeOf(folder), modeOf(file)], [0o700, 0o600]);
+    deepStrictEqual(
+      [modeOf(folder), modeOf(file)],
+      [shownAs(0o700), shownAs(0o600)],
+    );
   });
 
   it('F-2203 AC-5: modes more open than the umask allows are still made as asked', async () => {
@@ -370,7 +378,10 @@ describe('the client files of the Open SSH Configuration File command (card remo
     const file = path.join(folder, 'config');
     await nodeConfigFiles.makeFolder(folder, 0o755);
     await nodeConfigFiles.createFile(file, 0o644);
-    deepStrictEqual([modeOf(folder), modeOf(file)], [0o755, 0o644]);
+    deepStrictEqual(
+      [modeOf(folder), modeOf(file)],
+      [shownAs(0o755), shownAs(0o644)],
+    );
   });
 
   it('F-2204 AC-6: a file is written whole and read back as it was written', async () => {
@@ -384,7 +395,7 @@ describe('the client files of the Open SSH Configuration File command (card remo
     const file = path.join(root, 'config');
     await nodeHostFiles.createFile(file, 0o640);
     await nodeHostFiles.write(file, 'Host a\n');
-    deepStrictEqual(modeOf(file), 0o640);
+    deepStrictEqual(modeOf(file), shownAs(0o640));
   });
 
   it('F-2204 AC-26: writing a file whose folder is missing rejects with the system error', async () => {
@@ -430,7 +441,7 @@ describe('the client files of the Open SSH Configuration File command (card remo
         nodeConfigFiles.createFile(path.join(blocker, 'f'), 0o600),
       ),
       {
-        code: 'ENOTDIR',
+        code: process.platform === 'win32' ? 'ENOENT' : 'ENOTDIR',
       },
     );
   });
@@ -458,16 +469,17 @@ describe('the client files of the Open SSH Configuration File command (card remo
     }
     const readOnly = path.join(root, 'read-only');
     mkdirSync(readOnly);
-    chmodSync(readOnly, 0o555);
+    const access = writeAccessOf(readOnly);
+    access.deny();
     try {
       await rejects(
         Promise.resolve(
           nodeConfigFiles.makeFolder(path.join(readOnly, 'inner'), 0o700),
         ),
-        {code: 'EACCES'},
+        {code: process.platform === 'win32' ? 'EPERM' : 'EACCES'},
       );
     } finally {
-      chmodSync(readOnly, 0o755);
+      access.allow();
     }
   });
 });
