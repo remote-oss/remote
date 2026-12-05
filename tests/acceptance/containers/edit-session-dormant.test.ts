@@ -15,12 +15,15 @@ import {
   paletteRows,
   pressEscape,
   quickPickOf,
-  quickPickRows,
   rememberPage,
 } from '../windows/renderer.ts';
 
 /** What the rows of the two commands of F-0707 say; the entry that clones a repository in a container volume is another feature's and is offered. */
 const CONTINUE_ROW = 'Continue Working in Container Volume';
+
+/** What core's placeholder of the Continue Working On pick begins with. */
+const PICK_PLACEHOLDER =
+  'Select a development environment to continue working on ';
 
 /** The two commands of F-0707, which are registered and offered nowhere. */
 const COMMANDS = [
@@ -94,23 +97,22 @@ describe('the edit-session entries are dormant (card containers-156)', function 
           async () => (await quickPickOf(window)) === undefined,
           10_000,
         );
-        // The pick is read last, and a pick that never opens is no failure of the row: the entries of the other two surfaces are the measure then.
+        // The pick is told from any other quick input by the placeholder core gives it.
         void inWindow(
           window,
           '_workbench.editSessions.actions.continueEditSession',
         ).catch(() => undefined);
-        const opened = await waitFor(
+        let shown: Awaited<ReturnType<typeof quickPickOf>>;
+        await waitFor(
           'the Continue Working On pick',
-          async () => (await quickPickRows(window).catch(() => [])).length > 0,
-          10_000,
-        ).then(
-          () => true,
-          () => false,
-        );
-        const shown = opened ? await quickPickOf(window) : undefined;
-        const pick = opened
-          ? (await quickPickRows(window)).map(entry => entry.label)
-          : [];
+          async () => {
+            shown = await quickPickOf(window).catch(() => undefined);
+            return (shown?.placeholder ?? '').startsWith(PICK_PLACEHOLDER);
+          },
+          30_000,
+        ).catch(() => undefined);
+        const opened = (shown?.placeholder ?? '').startsWith(PICK_PLACEHOLDER);
+        const pick = opened ? (shown?.items ?? []) : [];
         console.log(
           `c156-key-true: the pick opened: ${String(opened)}, its placeholder: ${JSON.stringify(shown?.placeholder)}, its rows: ${JSON.stringify(pick)}`,
         );
@@ -119,6 +121,7 @@ describe('the edit-session entries are dormant (card containers-156)', function 
         }
         deepStrictEqual(
           {
+            pickOpened: opened,
             pick: pick.filter(label =>
               /Continue Working in Container Volume|Clone Repository in a Container Volume/.test(
                 label,
@@ -127,7 +130,7 @@ describe('the edit-session entries are dormant (card containers-156)', function 
             indicator: indicator.filter(label => label.includes(CONTINUE_ROW)),
             palette: palette.filter(entry => entry.includes(CONTINUE_ROW)),
           },
-          {pick: [], indicator: [], palette: []},
+          {pickOpened: true, pick: [], indicator: [], palette: []},
         );
       } finally {
         await inWindow(
