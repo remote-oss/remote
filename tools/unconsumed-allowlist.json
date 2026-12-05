@@ -3,6 +3,14 @@
     {
       "package": "remote-containers",
       "kind": "settings",
+      "key": "experimentalAppleContainerSupport",
+      "card": "#3033",
+      "slice": "containers release 2",
+      "decision": "F-0605: read by the command's when clause in the manifest only"
+    },
+    {
+      "package": "remote-containers",
+      "kind": "settings",
       "key": "optimisticallyLaunchDocker",
       "card": "#2150",
       "slice": "containers release 2",
@@ -247,6 +255,14 @@
       "card": "#2361",
       "slice": "wsl release 2",
       "decision": "the harness's terminal mirror (brief-remote-wsl §4 item 1): test-only until pkg-3 (#2367) wires remote-wsl's composition root"
+    },
+    {
+      "package": "remote-wsl",
+      "kind": "contextKeys",
+      "key": "noWSLDistrosInstalled",
+      "card": "#4292",
+      "slice": "wsl release 1",
+      "decision": "F-6101 BR-1: set at the WSL Targets view's first read, not at activation; consumed by F-6501's view, and the entry leaves with the PR that builds it"
     }
   ]
 }
