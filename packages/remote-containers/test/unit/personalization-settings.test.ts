@@ -141,7 +141,7 @@ describe('the container’s machine settings narrow the user’s values (card co
     );
   });
 
-  it('brief-personalization §5 (ruling-2044-machine-narrows, F-1002 BR-6): the user’s none wins over the container’s value, and the container’s global narrows the user’s system', () => {
+  it('brief-personalization §5 (ruling-2044-machine-narrows, F-1002 BR-6): the user’s none wins over the container’s value', () => {
     deepStrictEqual(
       [
         settingsOf(
@@ -152,17 +152,13 @@ describe('the container’s machine settings narrow the user’s values (card co
           {gitCredentialHelperConfigLocation: 'none'},
           {[LOCATION]: 'system'},
         ),
-        settingsOf(
-          {gitCredentialHelperConfigLocation: 'system'},
-          {[LOCATION]: 'global'},
-        ),
         settingsOf({gitCredentialHelperConfigLocation: 'none'}, {}),
       ].map(settings => settings.credentialHelperLocation),
-      ['none', 'none', 'global', 'none'],
+      ['none', 'none', 'none'],
     );
   });
 
-  it('brief-personalization §5 (ruling-2044-machine-narrows): the container’s system never widens the user’s global, set or by default', () => {
+  it('brief-personalization §5 (ruling-2044-machine-narrows): the container’s system narrows the user’s global, and its global never widens the user’s system', () => {
     deepStrictEqual(
       [
         settingsOf(
@@ -170,17 +166,21 @@ describe('the container’s machine settings narrow the user’s values (card co
           {[LOCATION]: 'system'},
         ),
         settingsOf({}, {[LOCATION]: 'system'}),
+        settingsOf(
+          {gitCredentialHelperConfigLocation: 'system'},
+          {[LOCATION]: 'global'},
+        ),
         settingsOf({}, {[LOCATION]: 'global'}),
         settingsOf(
           {gitCredentialHelperConfigLocation: 'system'},
           {[LOCATION]: 'system'},
         ),
       ].map(settings => settings.credentialHelperLocation),
-      ['global', 'global', 'global', 'system'],
+      ['system', 'system', 'system', 'global', 'system'],
     );
   });
 
-  it('brief-personalization §5 (ruling-2044-machine-narrows, F-1002 3.2): a container value outside the enum acts as system, so it narrows a user system to nothing and never widens a global', () => {
+  it('brief-personalization §5 (ruling-2044-machine-narrows, F-1002 3.2): a container value outside the enum acts as system, so it narrows a user global and never widens a system', () => {
     deepStrictEqual(
       [
         settingsOf(
@@ -192,7 +192,7 @@ describe('the container’s machine settings narrow the user’s values (card co
           {[LOCATION]: 'bogus'},
         ),
       ].map(settings => settings.credentialHelperLocation),
-      ['global', 'system'],
+      ['system', 'system'],
     );
   });
 });

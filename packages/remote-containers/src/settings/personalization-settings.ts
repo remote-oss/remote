@@ -65,11 +65,11 @@ export function machineValuesOf(
     : (value as Record<string, unknown>);
 }
 
-/** How much of the host's credentials a location sends into the container: none, the user's files, every account's. */
+/** How much a location writes into the container: nothing, the system file, the system file and the user's own. */
 const REACH: Readonly<Record<CredentialHelperLocation, number>> = {
   none: 0,
-  global: 1,
-  system: 2,
+  system: 1,
+  global: 2,
 };
 
 /** The one of two locations that sends less. */
@@ -82,7 +82,7 @@ function narrower(
 
 /**
  * The settings a connection follows. The copy is off when either place says `false`. The location is the narrower of
- * the user's and the container's, ordered `none`, `global`, `system`: the container's file can move it toward `none`
+ * the user's and the container's, ordered `none`, `system`, `global`: the container's file can move it toward `none`
  * and never away.
  */
 export function personalizationSettingsOf(

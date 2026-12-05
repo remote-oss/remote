@@ -182,9 +182,9 @@ the rulings stays here.
 - **A value in a container's own settings (the Remote tab) can only narrow what sends your Git configuration and
   credentials into that container, and never widen it.** This holds for `dev.containers.copyGitConfig` and
   `dev.containers.gitCredentialHelperConfigLocation`: `false` in either place stops the copy. The location is the
-  narrower of your value and the container's, ordered `none`, `global`, `system`: the container's value can move it
-  toward `none`, and a `system` there never widens your `global` (or the default) to `/etc/gitconfig`, which every
-  account in the container reads.
+  narrower of your value and the container's, ordered `none`, `system`, `global` (`global` writes the helper to the
+  system file and to your own `~/.gitconfig`, `system` only to the system file): the container's value can move it
+  toward `none`, and a `global` there never widens your `system`.
   - F-1001 and F-1002 BR-6 have the container's value win over the user's in both directions. A container can write its
     own settings file, so a value there that widens what the host sends into it would let the container take host
     data (dike on #2044, athena on #4192; `ruling-2044-machine-narrows`, card containers-181). Rows:
