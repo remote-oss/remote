@@ -37,7 +37,12 @@ import {
   nodeTimer,
   runtimeFolder,
 } from 'lib-helper';
-import {type CommandHandler, identifierHost} from 'lib-identifiers';
+import {
+  type CommandHandler,
+  identifierHost,
+  readSetting,
+  type SettingEntry,
+} from 'lib-identifiers';
 import type {Logger, RevealableChannel} from 'lib-log';
 import {type OverrideValue, profileOf} from 'lib-product';
 import {
@@ -130,7 +135,6 @@ import {
   RESOLVER_EDITOR_OPTIONS,
 } from './connect/register-connector.ts';
 import {
-  redirectHostsOf,
   runServerSteps,
   type ServerStepDependencies,
 } from './connect/server-steps.ts';
@@ -782,6 +786,17 @@ function featureDiagnosticsHost(): DiagnosticsHost {
   };
 }
 
+/** The effective value of `entry`, read from the editor as it is now: the winning side of its pair, else the default. */
+function effectiveSetting(entry: SettingEntry): unknown {
+  return readSetting(
+    {
+      inspectSetting: settingId =>
+        vscode.workspace.getConfiguration().inspect(settingId) ?? {},
+    },
+    entry,
+  );
+}
+
 /** The sources of the effective engine, read from the editor as they are now. */
 function engineSources(): EngineSources {
   const configuration = vscode.workspace.getConfiguration();
@@ -804,8 +819,7 @@ function windowEnginePortsOf(preflight: {
 > {
   return {
     platform: process.platform,
-    dockerPath: () =>
-      vscode.workspace.getConfiguration().get(settings.dockerPath.id),
+    dockerPath: () => effectiveSetting(settings.dockerPath),
     trusted: () => vscode.workspace.isTrusted,
     folders: () =>
       (vscode.workspace.workspaceFolders ?? []).map(
@@ -978,9 +992,7 @@ export async function activate(
           trusted: () => vscode.workspace.isTrusted,
           roots: () =>
             repositoryRootsOf(
-              vscode.workspace
-                .getConfiguration()
-                .get(settings.repositoryConfigurationPaths.id),
+              effectiveSetting(settings.repositoryConfigurationPaths),
             ),
           remotes: directory =>
             gitRemotesOf(
@@ -1298,8 +1310,7 @@ export async function activate(
           withEnvironment(nodeEngineHost(file), () =>
             engineEnvironment(engineSources()),
           ),
-        dockerPath: () =>
-          vscode.workspace.getConfiguration().get(settings.dockerPath.id),
+        dockerPath: () => effectiveSetting(settings.dockerPath),
         dialogs: {
           showError: (message, detail, items) =>
             Promise.resolve(
@@ -1924,10 +1935,7 @@ export async function activate(
                       vscode.env.openExternal(vscode.Uri.parse(address)),
                     ),
                 },
-                composePath: () =>
-                  vscode.workspace
-                    .getConfiguration()
-                    .get(settings.dockerComposePath.id),
+                composePath: () => effectiveSetting(settings.dockerComposePath),
               },
               engineBaseOf({folder: base, trusted: vscode.workspace.isTrusted}),
               cancellation,
@@ -1952,20 +1960,11 @@ export async function activate(
           translate,
         },
         settings: {
-          dockerPath: () =>
-            vscode.workspace.getConfiguration().get(settings.dockerPath.id),
+          dockerPath: () => effectiveSetting(settings.dockerPath),
           mountGitWorktreeCommonDir: () =>
-            vscode.workspace
-              .getConfiguration()
-              .inspect(settings.experimentalMountGitWorktreeCommonDir.id)
-              ?.globalValue,
-          defaultFeatures: () =>
-            vscode.workspace
-              .getConfiguration()
-              .inspect(settings.defaultFeatures.id)?.globalValue,
-          lockfile: () =>
-            vscode.workspace.getConfiguration().inspect(settings.lockfile.id)
-              ?.globalValue,
+            effectiveSetting(settings.experimentalMountGitWorktreeCommonDir),
+          defaultFeatures: () => effectiveSetting(settings.defaultFeatures),
+          lockfile: () => effectiveSetting(settings.lockfile),
         },
         engine: {
           firstCheck: (base, dialogs, cancellation) =>
@@ -2656,25 +2655,21 @@ export async function activate(
         attachWarningConfirmed(attachWarningPortsOf(context.globalState)),
     };
     /** The settings of the server's download, as the user wrote them. */
-    function serverDownloadSettingsOf(
-      configuration: vscode.WorkspaceConfiguration,
-    ): {
+    function serverDownloadSettingsOf(): {
       serverDownloadBaseUrl: OverrideValue | undefined;
       serverDownloadFolder: unknown;
       serverDownloadRedirectHosts: unknown;
     } {
-      const written = configuration.inspect(
-        settings.serverDownloadBaseUrl.id,
-      )?.globalValue;
+      const written = effectiveSetting(settings.serverDownloadBaseUrl);
       return {
         serverDownloadBaseUrl:
           typeof written === 'string' && written !== ''
             ? {value: written, layer: 'defaultProfileUser'}
             : undefined,
-        serverDownloadFolder: configuration.get(
-          settings.serverDownloadFolder.id,
+        serverDownloadFolder: effectiveSetting(settings.serverDownloadFolder),
+        serverDownloadRedirectHosts: effectiveSetting(
+          settings.serverDownloadRedirectHosts,
         ),
-        serverDownloadRedirectHosts: redirectHostsOf(configuration),
       };
     }
 
@@ -2752,9 +2747,7 @@ export async function activate(
         },
         place: request =>
           placeCli(
-            serverStepDependenciesOf(
-              serverDownloadSettingsOf(vscode.workspace.getConfiguration()),
-            ),
+            serverStepDependenciesOf(serverDownloadSettingsOf()),
             request,
           ),
         clientCli: () =>
@@ -2808,11 +2801,10 @@ export async function activate(
       cliFor: environment => bridgeFor(environment, logger),
       volumes: {
         bootstrapSettings: () => {
-          const configuration = vscode.workspace.getConfiguration();
           return bootstrapSettingsOf({
-            image: configuration.get(settings.bootstrapImage.id),
-            pull: configuration.get(settings.bootstrapImagePull.id),
-            socketPath: configuration.get(settings.dockerSocketPath.id),
+            image: effectiveSetting(settings.bootstrapImage),
+            pull: effectiveSetting(settings.bootstrapImagePull),
+            socketPath: effectiveSetting(settings.dockerSocketPath),
           });
         },
         exploreDefinition: () =>
@@ -2967,9 +2959,7 @@ export async function activate(
                         engineFor: nodeEngineHost,
                         platform: process.platform,
                         composePath: () =>
-                          vscode.workspace
-                            .getConfiguration()
-                            .get(settings.dockerComposePath.id),
+                          effectiveSetting(settings.dockerComposePath),
                         base: engineBaseOf({
                           folder: base,
                           trusted: vscode.workspace.isTrusted,
@@ -3003,34 +2993,21 @@ export async function activate(
         translate,
       ),
       settings: () => {
-        const configuration = vscode.workspace.getConfiguration();
         return {
-          dockerPath: configuration.get(settings.dockerPath.id),
-          ...serverDownloadSettingsOf(configuration),
+          dockerPath: effectiveSetting(settings.dockerPath),
+          ...serverDownloadSettingsOf(),
           cacheVolume: () =>
-            cacheVolumeOf(
-              configuration.inspect(settings.cacheVolume.id)?.globalValue,
-              configuration.inspect(settings.cacheVolume.legacyId)?.globalValue,
-            ),
-          workspaceMountConsistency: configuration.inspect(
-            settings.workspaceMountConsistency.id,
-          )?.globalValue,
-          legacyWorkspaceMountConsistency: configuration.inspect(
-            settings.workspaceMountConsistency.legacyId,
-          )?.globalValue,
-          gpuAvailability: configuration.get(settings.gpuAvailability.id),
-          mountGitWorktreeCommonDir: configuration.inspect(
-            settings.experimentalMountGitWorktreeCommonDir.id,
-          )?.globalValue,
-          defaultFeatures: configuration.inspect(settings.defaultFeatures.id)
-            ?.globalValue,
-          lockfile: configuration.inspect(settings.lockfile.id)?.globalValue,
-          defaultExtensions: configuration.inspect(
-            settings.defaultExtensions.id,
-          )?.globalValue,
-          deprecatedDefaultExtensions: configuration.inspect(
-            settings.defaultExtensions.legacyId,
-          )?.globalValue,
+            cacheVolumeOf(effectiveSetting(settings.cacheVolume)),
+          workspaceMountConsistency: effectiveSetting(
+            settings.workspaceMountConsistency,
+          ),
+          gpuAvailability: effectiveSetting(settings.gpuAvailability),
+          mountGitWorktreeCommonDir: effectiveSetting(
+            settings.experimentalMountGitWorktreeCommonDir,
+          ),
+          defaultFeatures: effectiveSetting(settings.defaultFeatures),
+          lockfile: effectiveSetting(settings.lockfile),
+          defaultExtensions: effectiveSetting(settings.defaultExtensions),
         };
       },
       discoverConfigurations: folder =>
@@ -3440,7 +3417,10 @@ export async function activate(
       onEngineChange: listener => engineWatch.onEngineChange(listener),
       onDockerPathChange: listener =>
         vscode.workspace.onDidChangeConfiguration(event => {
-          if (event.affectsConfiguration(settings.dockerPath.id)) {
+          if (
+            event.affectsConfiguration(settings.dockerPath.id) ||
+            event.affectsConfiguration(settings.dockerPath.legacyId)
+          ) {
             listener();
           }
         }),
