@@ -8,18 +8,20 @@ import {
   waitFor,
   windowState,
 } from '../windows/harness.ts';
-import {FOLDER, REPOSITORY, startClone} from './clone-start.ts';
 import {
   ALPINE_OPTION,
   takeFeatureScreen,
   takeOptionScreen,
 } from '../windows/authoring-support.ts';
 import {
+  FOLDER,
+  REPOSITORY,
   bootstrapContainers,
   clonedVolumes,
   containersWith,
   dockerLines,
   removeClone,
+  startClone,
 } from './volume-clones.ts';
 import {
   answerDialog,

@@ -53,6 +53,7 @@ import type {
   RelayKind,
 } from '../../src/relays/relay-host.ts';
 import {fakeEngine, type ProcessScript, type SpawnPlan} from './fake-engine.ts';
+import {spawnedFrom} from './engine-script.fixture.ts';
 
 /** The extension's global storage folder of the fixture: nothing is ever created in it. */
 export const FIXTURE_STORAGE = '/storage-of-the-fixture';
@@ -178,6 +179,8 @@ export interface Scene {
   stopped: number;
   /** The lifecycle's runs after `prepare`, in order: `blocking`, then `background`. */
   lifecycleRuns: string[];
+  /** How many engine calls had been made when each blocking lifecycle command run began. */
+  callsBeforeBlocking: number[];
   /** The `postStartStage` flags `adopt` was called with, in order. */
   adoptedStages: boolean[];
   /** What the blocking run gives; done by default. */
@@ -430,6 +433,7 @@ function volumeDependenciesOf(
         text: '{}',
       });
     },
+    deepenStallMilliseconds: 120_000,
     showShallow: repository => {
       scene.volumeCalls.push(`showShallow ${repository}`);
     },
@@ -451,6 +455,7 @@ export function sceneOf(
     volumes?: boolean;
     attached?: boolean;
     pods?: EngineHost;
+    apple?: EngineHost;
     /** The WSL engine hosts, made over the scene's own CLI bridge. */
     wslHosts?: (bridge: CliBridge) => WslConnectDependencies;
     clientPlatform?: string;
@@ -479,6 +484,7 @@ export function sceneOf(
     relays: [],
     stopped: 0,
     lifecycleRuns: [],
+    callsBeforeBlocking: [],
     adoptedStages: [],
     blockingResult: {kind: 'done'},
     markerInspect: '"2026-11-12T00:00:00.5Z"\n["PATH=/bin"]',
@@ -755,6 +761,9 @@ export function sceneOf(
     },
     spawn: (argv, options) => {
       scene.engineCalls.push({argv, environment: options.environment});
+      if (argv.includes('--progress')) {
+        return Promise.resolve(spawnedFrom(runAnswer(argv)));
+      }
       return kills.spawn(argv, options);
     },
   };
@@ -805,6 +814,7 @@ export function sceneOf(
       scene.adoptedStages.push(postStartStage);
     },
     runBlocking: remoteEnvironment => {
+      scene.callsBeforeBlocking.push(scene.engineCalls.length);
       scene.lifecycleRuns.push(`blocking ${JSON.stringify(remoteEnvironment)}`);
       return Promise.resolve(scene.blockingResult);
     },
@@ -875,6 +885,9 @@ export function sceneOf(
     ...(options.pods === undefined
       ? {}
       : {pods: {...gate, kubectl: options.pods}}),
+    ...(options.apple === undefined
+      ? {}
+      : {apple: {...gate, container: options.apple}}),
     ...(options.volumes === true
       ? {volumes: volumeDependenciesOf(scene, bridge)}
       : {}),

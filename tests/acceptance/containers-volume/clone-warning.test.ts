@@ -14,8 +14,10 @@ import {
   windowState,
 } from '../windows/harness.ts';
 import {answerDialog, waitForDialog} from '../windows/renderer.ts';
-import {CLONE_WARNING, FOLDER, REPOSITORY} from './clone-start.ts';
 import {
+  CLONE_WARNING,
+  FOLDER,
+  REPOSITORY,
   bootstrapContainers,
   clonedVolumes,
   removeClone,

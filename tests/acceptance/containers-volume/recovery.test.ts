@@ -16,7 +16,6 @@ import {
   windowState,
 } from '../windows/harness.ts';
 import {closeWindowsBut, openWindowNames} from './leftover-windows.ts';
-import {startClone} from './clone-start.ts';
 import {
   answerDialog,
   pressEscape,
@@ -29,6 +28,7 @@ import {
   containersWith,
   dockerLines,
   removeClone,
+  startClone,
 } from './volume-clones.ts';
 
 const execFileAsync = promisify(execFile);

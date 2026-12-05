@@ -16,8 +16,14 @@ import {
   windowState,
 } from '../windows/harness.ts';
 import {answerDialog, waitForDialog} from '../windows/renderer.ts';
-import {FOLDER, REPOSITORY, startClone} from './clone-start.ts';
-import {clonedVolumes, dockerLines, removeClone} from './volume-clones.ts';
+import {
+  FOLDER,
+  REPOSITORY,
+  clonedVolumes,
+  dockerLines,
+  removeClone,
+  startClone,
+} from './volume-clones.ts';
 
 const execFileAsync = promisify(execFile);
 
