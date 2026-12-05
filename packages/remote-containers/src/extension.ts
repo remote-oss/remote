@@ -916,14 +916,17 @@ export async function activate(
   );
   const collate = new Intl.Collator(undefined, {sensitivity: 'accent'}).compare;
   /** What a window leaves for the one that follows its reload: files of the extension's own storage, taken once. */
-  const rebuildHandoffs = handoffKindOf({
-    storageFolder: context.globalStorageUri.fsPath,
-    name: 'rebuild-intent',
-    earlier: context.globalState,
-    earlierKey: REBUILD_INTENTS_KEY,
-    isValue: isIntentValue,
-    now: Date.now,
-  });
+  const rebuildHandoffs = {
+    ...handoffKindOf({
+      storageFolder: context.globalStorageUri.fsPath,
+      name: 'rebuild-intent',
+      earlier: context.globalState,
+      earlierKey: REBUILD_INTENTS_KEY,
+      isValue: isIntentValue,
+      now: Date.now,
+    }),
+    hostId: randomUUID(),
+  };
   const attachPickHandoffs = handoffKindOf({
     storageFolder: context.globalStorageUri.fsPath,
     name: 'attach-pick',
