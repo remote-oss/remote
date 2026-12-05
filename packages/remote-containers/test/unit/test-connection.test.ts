@@ -1,4 +1,5 @@
 import {deepStrictEqual, rejects} from 'node:assert';
+import {mock} from 'node:test';
 import {testConnectionOf} from '../../src/diagnostics/test-connection.ts';
 import {scriptedHost, type ShellScript} from './test-connection.fixture.ts';
 
@@ -21,6 +22,7 @@ function commandOver(
   lines: string[];
   containerSpawns: string[][];
   hostSpawns: string[][];
+  releaseContainer: () => void;
 } {
   const inContainer = scriptedHost(container);
   const onHost = scriptedHost(host);
@@ -45,6 +47,9 @@ function commandOver(
     lines,
     containerSpawns: inContainer.spawned,
     hostSpawns: onHost.spawned,
+    releaseContainer: () => {
+      inContainer.release();
+    },
   };
 }
 
@@ -171,25 +176,42 @@ describe('Test Connection (F-1202)', () => {
     );
   });
 
-  it('F-1202 BR-6: a round trip that is held back is waited for, with no bound of the command’s own, and completes when the reply comes', async () => {
-    const {execute, lines} = commandOver(
-      {kind: 'late', milliseconds: 120},
-      {kind: 'answers'},
-    );
-    const running = execute();
-    const early = await Promise.race([
-      running.then(() => 'done'),
-      new Promise<string>(resolve => {
-        setTimeout(() => {
-          resolve('waiting');
-        }, 60);
-      }),
-    ]);
-    await running;
-    deepStrictEqual(
-      [early, lines.filter(line => line.startsWith('Roundtrip')).length],
-      ['waiting', 6],
-    );
+  it('F-1202 BR-6: a round trip that is held back for an hour of the clock is still waited for, with no bound of the command’s own, and completes when the reply comes', async () => {
+    mock.timers.enable({apis: ['setTimeout']});
+    try {
+      const {execute, lines, releaseContainer} = commandOver(
+        {kind: 'held'},
+        {kind: 'answers'},
+      );
+      let outcome = 'waiting';
+      const running = execute().then(
+        () => {
+          outcome = 'done';
+        },
+        (caught: unknown) => {
+          outcome = caught instanceof Error ? caught.message : 'failed';
+        },
+      );
+      await new Promise(resolve => setImmediate(resolve));
+      mock.timers.tick(60 * 60 * 1000);
+      await new Promise(resolve => setImmediate(resolve));
+      const duringHold = outcome;
+      while (outcome === 'waiting') {
+        releaseContainer();
+        await new Promise(resolve => setImmediate(resolve));
+      }
+      await running;
+      deepStrictEqual(
+        [
+          duringHold,
+          outcome,
+          lines.filter(line => line.startsWith('Roundtrip')).length,
+        ],
+        ['waiting', 'done', 6],
+      );
+    } finally {
+      mock.timers.reset();
+    }
   });
 
   it('F-1202 BR-2, AC-19: a second run while the first waits starts its own shells at once, and both complete', async () => {
