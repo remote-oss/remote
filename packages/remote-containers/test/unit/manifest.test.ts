@@ -321,6 +321,18 @@ const MOUNT_SETTINGS = {
   },
 };
 
+/** The activation events F-0101 AC-14 requires, in the order the manifest lists them. */
+const ACTIVATION_EVENTS: readonly string[] = [
+  'onStartupFinished',
+  'workspaceContains:.devcontainer/devcontainer.json',
+  'workspaceContains:.devcontainer.json',
+  'onResolveRemoteAuthority:dev-container',
+  'onResolveRemoteAuthority:attached-container',
+  'onResolveRemoteAuthority:k8s-container',
+  'onResolveRemoteAuthority:apple-container',
+  'onDebugResolve:extensionHost',
+];
+
 describe('the manifest', () => {
   it('F-0101 AC-4: the identity is ours, field by field, and the contributions the card lists are contributed with their values', () => {
     partialDeepStrictEqual(MANIFEST, {
@@ -355,13 +367,7 @@ describe('the manifest', () => {
           description: '%capabilities.untrustedWorkspaces.description%',
         },
       },
-      activationEvents: [
-        'onResolveRemoteAuthority:dev-container',
-        'onResolveRemoteAuthority:attached-container',
-        'onResolveRemoteAuthority:k8s-container',
-        'onResolveRemoteAuthority:apple-container',
-        'onStartupFinished',
-      ],
+      activationEvents: ACTIVATION_EVENTS,
       enabledApiProposals: [
         'resolvers',
         'tunnels',
@@ -924,14 +930,35 @@ describe('the manifest', () => {
     );
   });
 
-  it('F-0501 3.x (athena on #2197): the activation events are the resolve of the dev-container, attached-container, k8s-container and apple-container authorities and the end of the startup', () => {
-    deepStrictEqual(MANIFEST.activationEvents, [
-      'onResolveRemoteAuthority:dev-container',
-      'onResolveRemoteAuthority:attached-container',
-      'onResolveRemoteAuthority:k8s-container',
-      'onResolveRemoteAuthority:apple-container',
-      'onStartupFinished',
-    ]);
+  it('F-0101 AC-14 (athena, decisions 17344ac): the manifest declares the eight activation events, extensionKind ui, the virtual workspaces and limited untrusted workspaces capabilities and the six enabled API proposals, and not contribEditSessions', () => {
+    deepStrictEqual(
+      [
+        MANIFEST.activationEvents,
+        MANIFEST.extensionKind,
+        (MANIFEST.capabilities as {virtualWorkspaces: boolean})
+          .virtualWorkspaces,
+        (
+          MANIFEST.capabilities as {
+            untrustedWorkspaces: {supported: string};
+          }
+        ).untrustedWorkspaces.supported,
+        [...(MANIFEST.enabledApiProposals as string[])].sort(),
+      ],
+      [
+        ACTIVATION_EVENTS,
+        ['ui'],
+        true,
+        'limited',
+        [
+          'contribRemoteHelp',
+          'contribViewsRemote',
+          'resolvers',
+          'terminalDimensions',
+          'tunnels',
+          'workspaceTrust',
+        ],
+      ],
+    );
   });
 
   it('containers-01, containers-30, #3361: the manifest has no browser entry, its icon is icon.png, and it contributes the commands, their menus, the view with its welcome texts, the settings and the two edit-session entries', () => {
