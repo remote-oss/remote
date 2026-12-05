@@ -242,6 +242,11 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
     mark('repository starting');
     const repository = await startUidUpdateRepository();
     mark('repository started');
+    mark(
+      await execFileAsync('git', ['ls-remote', repository.url], {timeout: 10_000})
+        .then(({stdout}) => `host ls-remote ${repository.url} ok ${String(stdout.split('\n').length)} lines`)
+        .catch((failure: unknown) => `host ls-remote ${repository.url} failed ${String(failure)}`),
+    );
     try {
       await removeClone(repository.url);
       mark('clone removed');

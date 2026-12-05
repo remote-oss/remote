@@ -1,4 +1,5 @@
 import {execFile} from 'node:child_process';
+import {networkInterfaces} from 'node:os';
 import {promisify} from 'node:util';
 
 const execFileAsync = promisify(execFile);
@@ -109,20 +110,38 @@ async function engineHostAddress(): Promise<string> {
   return stdout.trim().split(' ')[0] ?? '';
 }
 
+/** The IPv4 address of the interface of this machine's default route, which a macOS client and its engine's containers reach. */
+async function clientAddress(): Promise<string> {
+  const {stdout} = await execFileAsync('route', ['-n', 'get', 'default']);
+  const device = /interface: (\S+)/.exec(stdout)?.[1] ?? '';
+  const address =
+    networkInterfaces()[device]?.find(each => each.family === 'IPv4')
+      ?.address ?? '';
+  console.error(`measure-4144 ${new Date().toISOString()} client address ${device} ${address}`);
+  return address;
+}
+
+/** Whether the engine's bridge is out of the client's reach, so that the daemon is published on a port. */
+const PUBLISHED = process.platform === 'win32' || process.platform === 'darwin';
+
 /**
  * Where the repositories of the container `name` are served from, as the host's `git` and a container both reach it:
  * the bridge address of the container, and on a Windows client the engine host's address with the port the daemon is
  * published on.
  */
 async function serverAddressOf(name: string): Promise<string> {
-  if (process.platform === 'win32') {
+  if (PUBLISHED) {
     const {stdout} = await execFileAsync('docker', [
       'port',
       name,
       `${DAEMON_PORT}/tcp`,
     ]);
     const port = stdout.trim().split('\n')[0]?.split(':').at(-1) ?? '';
-    return `${await engineHostAddress()}:${port}`;
+    const address =
+      process.platform === 'win32'
+        ? await engineHostAddress()
+        : await clientAddress();
+    return `${address}:${port}`;
   }
   const {stdout} = await execFileAsync('docker', [
     'inspect',
@@ -149,7 +168,7 @@ async function startServing(
     '--name',
     name,
     '--read-only',
-    ...(process.platform === 'win32' ? ['--publish', DAEMON_PORT] : []),
+    ...(PUBLISHED ? ['--publish', DAEMON_PORT] : []),
     '--tmpfs',
     '/tmp',
     '--tmpfs',
