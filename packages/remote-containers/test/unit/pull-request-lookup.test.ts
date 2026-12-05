@@ -1,6 +1,7 @@
 import {deepStrictEqual, rejects} from 'node:assert';
 import {
   githubApiOf,
+  githubCloneBaseOf,
   lookupPullRequest,
   type PullRequestLookupPorts,
 } from '../../src/volumes/pull-request-lookup.ts';
@@ -213,6 +214,20 @@ describe('the lookup of a pull request (F-0703 5.0 step 6, card #1975)', () => {
       SIGNAL,
     );
     deepStrictEqual(asked[0], ['a%20b/r%3Fx/pulls/1%2F..%2Fx%23y', undefined]);
+  });
+
+  it('F-0703 BR-3: the harness’s git host is the clone base only while its switch is on', () => {
+    deepStrictEqual(
+      [
+        githubCloneBaseOf({}),
+        githubCloneBaseOf({REMOTE_OSS_GITHUB_CLONE: 'http://127.0.0.1:1/git'}),
+        githubCloneBaseOf({
+          REMOTE_OSS_ACCEPTANCE: '1',
+          REMOTE_OSS_GITHUB_CLONE: 'http://127.0.0.1:1/git',
+        }),
+      ],
+      ['https://github.com', 'https://github.com', 'http://127.0.0.1:1/git'],
+    );
   });
 
   it('F-0703 S1: the harness’s stand-in is used only while its switch is on', () => {

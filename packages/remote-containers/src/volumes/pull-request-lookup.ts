@@ -12,6 +12,9 @@ import {headOf, type PullRequestCheckout} from './pull-request-head.ts';
 /** The variable that names the harness's stand-in for GitHub's API while the harness's switch is on. */
 const API_VARIABLE = 'REMOTE_OSS_GITHUB_API';
 
+/** The variable that names the harness's own git host, which only the acceptance switch honours. */
+const CLONE_VARIABLE = 'REMOTE_OSS_GITHUB_CLONE';
+
 /** GitHub's REST API. */
 const GITHUB_API = 'https://api.github.com';
 
@@ -53,6 +56,13 @@ export function githubApiOf(
   environment: Readonly<Record<string, string | undefined>>,
 ): string {
   return harnessUrlOf(environment, API_VARIABLE, GITHUB_API);
+}
+
+/** The base the base repository is cloned from: the harness's own while its switch is on and it names one, else GitHub. */
+export function githubCloneBaseOf(
+  environment: Readonly<Record<string, string | undefined>>,
+): string {
+  return harnessUrlOf(environment, CLONE_VARIABLE, 'https://github.com');
 }
 
 /** The pull request a response body describes, with the address of its head repository when it has one. */

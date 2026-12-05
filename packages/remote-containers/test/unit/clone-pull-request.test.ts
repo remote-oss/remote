@@ -22,6 +22,8 @@ interface Answers {
   headStatus: number;
   signIn: 'granted' | 'declined';
   currentRepository: string | undefined;
+  /** Where the base repository is cloned from. */
+  cloneBase: string;
 }
 
 /** Runs the command over ports that answer as `changes` says, and gives what it did, in order. */
@@ -39,11 +41,13 @@ async function runWith(
     headStatus: 200,
     signIn: 'granted',
     currentRepository: undefined,
+    cloneBase: 'https://github.com',
     ...changes,
   };
   const calls: string[] = [];
   const statuses = [...answers.statuses];
   const ports: PullRequestCommandPorts = {
+    cloneBase: answers.cloneBase,
     trust: trustPortsOf(answers, calls),
     engineReady: () => {
       calls.push('engine');
@@ -107,14 +111,18 @@ async function runWith(
 }
 
 /** What the payload of a reload for a pull request of `Hello-World` holds, for the segment as typed. */
-function reloadFor(typed: string, segment: string): string {
+function reloadFor(
+  typed: string,
+  segment: string,
+  cloneBase = 'https://github.com',
+): string {
   return `reload ${JSON.stringify({
     kind: 'volume',
     repositoryPath: typed,
     volumeName: '__UNIQUE__',
     folder: 'Hello-World',
     cloneInfo: {
-      urlToClone: 'https://github.com/octo/Hello-World',
+      urlToClone: `${cloneBase}/octo/Hello-World`,
       pullRequestId: segment,
       pullRequest: {
         number: 1,
@@ -185,6 +193,19 @@ describe('Clone GitHub Pull Request in Container Volume, before the reload (F-07
           'get pull',
           reloadFor('github.com/octo/Hello-World/pull/1/files', '1'),
         ],
+      ],
+    );
+  });
+
+  it('F-0703 BR-3: the base repository is cloned from the base the ports name, the typed text and the label unchanged', async () => {
+    const typed = 'https://github.com/octo/Hello-World/pull/1';
+    deepStrictEqual(
+      await runWith({typed, cloneBase: 'http://downloads:1/git'}),
+      [
+        'engine',
+        'ask',
+        'get pull',
+        reloadFor(typed, '1', 'http://downloads:1/git'),
       ],
     );
   });
