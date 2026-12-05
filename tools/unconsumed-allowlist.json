@@ -255,6 +255,14 @@
       "card": "#3077",
       "slice": "containers release 2",
       "decision": "F-0207 AC-38, AC-53 (2026-12-04): canReopenInWSL for a payload that names a distro or a folder on a WSL share; it is set only under F-0406's rule (the WSL extension installed), which #3077 wires"
+    },
+    {
+      "package": "lib-log",
+      "kind": "module",
+      "key": "src/sinks/acceptance-terminal.ts",
+      "card": "#2361",
+      "slice": "wsl release 2",
+      "decision": "the harness's terminal mirror (brief-remote-wsl §4 item 1): test-only until pkg-3 (#2367) wires remote-wsl's composition root"
     }
   ]
 }
