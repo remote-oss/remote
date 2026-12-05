@@ -2356,6 +2356,12 @@ export function vscodiumConfiguration(
     ...launchEnvironment,
   };
   for (const name of launch.withoutVariables ?? []) {
+    // Windows names a variable without regard to case, so a spelling of it that the run carries goes too.
+    for (const present of Object.keys(env)) {
+      if (present.toUpperCase() === name.toUpperCase()) {
+        env[present] = undefined;
+      }
+    }
     env[name] = undefined;
   }
   return {

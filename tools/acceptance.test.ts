@@ -4680,6 +4680,19 @@ describe('acceptance', () => {
       );
     });
 
+    it('#4217: a launch that drops a variable drops the spelling of its name the run carries, as Windows writes names', () => {
+      const dropped = vscodiumConfiguration(
+        workspace.root,
+        {...CONFIGURATION_ENVIRONMENT, Docker_Host: 'tcp://127.0.0.1:2375'},
+        EXECUTABLE,
+        {...LAUNCH, withoutVariables: ['DOCKER_HOST']},
+      ).env;
+      deepStrictEqual(
+        [dropped.Docker_Host, dropped.DOCKER_HOST],
+        [undefined, undefined],
+      );
+    });
+
     it("D-85: a launch's environment wins over the harness variable of the same name", () => {
       strictEqual(
         vscodiumConfiguration(
