@@ -18,6 +18,7 @@
     "packages/remote-containers/test/unit/git-config-copy.test.ts": 14,
     "packages/remote-containers/test/unit/git-config-sources.test.ts": 4,
     "packages/remote-containers/test/unit/git-credentials.test.ts": 13,
+    "packages/remote-containers/test/unit/gitconfig-text.test.ts": 1,
     "packages/remote-containers/test/unit/relay-host-script.test.ts": 2,
     "packages/remote-containers/test/unit/relay-ipc-script.test.ts": 4,
     "packages/remote-containers/test/unit/volume-folders.test.ts": 20,

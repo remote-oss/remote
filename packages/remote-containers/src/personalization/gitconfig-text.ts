@@ -11,11 +11,11 @@ interface Line {
   end: string;
 }
 
-/** The lines of `text`, each with its own line end (`\n`, `\r\n` or `\r`; a last line may have none). */
+/** The lines of `text`, each with its own line end (`\n` or `\r\n`, which are the ends Git reads; a last line may have none). */
 function linesOf(text: string): Line[] {
   const lines: Line[] = [];
   let current = '';
-  const parts = text.split(/(\r\n|\n|\r)/u);
+  const parts = text.split(/(\r\n|\n)/u);
   for (const [index, part] of parts.entries()) {
     if (index % 2 === 0) {
       current = part;
@@ -53,10 +53,41 @@ function opensSection(line: string): boolean {
   return /^[ \t]*\[/u.test(line);
 }
 
-/** Whether a value that ends with `line` goes on in the next line: it ends in an odd number of backslashes. */
-function continues(line: string): boolean {
-  const slashes = line.length - line.replace(/\\+$/u, '').length;
-  return slashes % 2 === 1;
+/** How a value is read as a line is scanned: whether it goes on in the next line, and whether a quote is still open. */
+interface ValueScan {
+  continues: boolean;
+  quote: boolean;
+}
+
+/**
+ * Scans the value text of a key line the way Git reads it: a backslash takes the next character (a backslash at the
+ * end of the line goes on in the next line), a `"` opens or closes a quote, and a `#` or `;` outside a quote starts a
+ * comment that runs to the end of the line, backslash included. `quote` is the quote still open from the line before.
+ */
+function scanValue(value: string, quote: boolean): ValueScan {
+  let quoted = quote;
+  for (let index = 0; index < value.length; index += 1) {
+    const char = value.charAt(index);
+    if (char === '\\') {
+      if (index === value.length - 1) {
+        return {continues: true, quote: quoted};
+      }
+      index += 1;
+    } else if (char === '"') {
+      quoted = !quoted;
+    } else if (!quoted && (char === '#' || char === ';')) {
+      break;
+    }
+  }
+  return {continues: false, quote: quoted};
+}
+
+/** The scan of a key line: its value is what follows the first `=`; a key with none has no value to go on. */
+function scanKeyLine(line: string): ValueScan {
+  const equals = line.indexOf('=');
+  return equals === -1
+    ? {continues: false, quote: false}
+    : scanValue(line.slice(equals + 1), false);
 }
 
 /** Whether `line` is a key line of the key `name`, in any letter case. */
@@ -77,17 +108,23 @@ export function withoutCoreEditor(text: string): string {
   let headerAt = -1;
   let removed = false;
   let keyLeft = false;
-  let skipping = false;
+  let goingOn: ValueScan | undefined;
+  let dropping = false;
   function closeSection(): void {
     if (section === 'core' && removed && !keyLeft) {
       kept.splice(headerAt, 1);
     }
   }
   for (const line of lines) {
-    if (skipping) {
-      skipping = continues(line.text);
+    if (goingOn?.continues === true) {
+      goingOn = scanValue(line.text, goingOn.quote);
+      if (!dropping) {
+        kept.push(line);
+      }
       continue;
     }
+    dropping = false;
+    goingOn = undefined;
     if (opensSection(line.text)) {
       closeSection();
       const header = headerOf(line.text);
@@ -95,25 +132,30 @@ export function withoutCoreEditor(text: string): string {
       headerAt = kept.length;
       removed = false;
       keyLeft = false;
-      if (header?.name === 'core' && !isBlankOrComment(header.rest)) {
-        if (isKey(header.rest.trimStart(), 'editor')) {
+      const rest = header?.rest ?? '';
+      if (header?.name === 'core' && !isBlankOrComment(rest)) {
+        if (isKey(rest.trimStart(), 'editor')) {
           removed = true;
-          skipping = continues(line.text);
+          dropping = true;
+          goingOn = scanKeyLine(rest);
           kept.push({text: header.header, end: line.end});
           continue;
         }
         keyLeft = true;
       }
+      goingOn = scanKeyLine(rest);
       kept.push(line);
       continue;
     }
     if (section === 'core' && isKey(line.text, 'editor')) {
       removed = true;
-      skipping = continues(line.text);
+      dropping = true;
+      goingOn = scanKeyLine(line.text);
       continue;
     }
     if (!isBlankOrComment(line.text)) {
       keyLeft = true;
+      goingOn = scanKeyLine(line.text);
     }
     kept.push(line);
   }
