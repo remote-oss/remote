@@ -413,6 +413,26 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
     );
   });
 
+  it('F-0410 AC-31 (card #4403): a recovery window tells the shutdown helper about its connection before the container is prepared, so a reload that finds the container running holds it before the old connection’s check', async () => {
+    const recovery = volumePayloadOf({
+      kind: 'volume',
+      repositoryPath: 'https://github.com/o/r',
+      volumeName: 'r-volume',
+      folder: 'r',
+      inspectVolume: true,
+      recovery: true,
+    });
+    const scene = volumeScene(argv =>
+      ['build', 'volume'].includes(String(argv[0])) ? exited(0) : undefined,
+    );
+    scene.recoveryPicks.push('r-volume');
+    await scene.connector.connect(inputOf(recovery));
+    const registers = scene.shutdownSent
+      .map((request, index) => [request.type, scene.preparedAtShutdown[index]])
+      .filter(([type]) => type === 'register');
+    deepStrictEqual(registers, [['register', 0]]);
+  });
+
   it('F-0410 AC-14 (ruling-2162-recovery-gate): a recovery payload for a volume the user never asked to recover is refused, with no up, no container and no engine call', async () => {
     const crafted = volumePayloadOf({
       kind: 'volume',

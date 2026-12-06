@@ -209,6 +209,8 @@ export interface Scene {
   /** What the connector's clock reads, in milliseconds. */
   clockNow: number;
   readsAtShutdown: number[];
+  /** How many containers had been prepared when each request reached the shutdown helper. */
+  preparedAtShutdown: number[];
   /** What `docker inspect` prints of the container's metadata label; `fails` for an engine that does not answer. */
   metadata: string;
   /** What `docker inspect` prints of the container's published ports; `fails` for an engine that does not answer. */
@@ -502,6 +504,7 @@ export function sceneOf(
     registerAnswer: () => Promise.resolve(),
     clockNow: 0,
     readsAtShutdown: [],
+    preparedAtShutdown: [],
     metadata: '',
     published: 'null',
     sink,
@@ -864,6 +867,7 @@ export function sceneOf(
       send: request => {
         scene.shutdownSent.push(request);
         scene.readsAtShutdown.push(scene.configurationReads.length);
+        scene.preparedAtShutdown.push(scene.prepared.length);
         return request.type === 'register'
           ? scene.registerAnswer()
           : Promise.resolve();
