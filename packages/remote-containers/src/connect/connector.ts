@@ -2705,8 +2705,7 @@ export function containerConnectorOf(
           engine,
           options: {cancellation},
           logger,
-          // eslint-disable-next-line @typescript-eslint/unbound-method -- every implementation of the port is an arrow property, holding no this
-          buildContext: volumes.buildContext,
+          buildContext: () => launch.buildContext(),
         },
         bootstrap,
       );
