@@ -325,7 +325,7 @@
     },
     {
       "label": "install-tilde-path",
-      "cite": "F-2407 AC-7 (ruling-1277-tilde)",
+      "cite": "F-2407 AC-24 (install-tilde-path)",
       "settings": {
         "remote.SSH.serverDownloadUrlTemplate": "${HARNESS_DOWNLOADS_HTTP}/ok/${os}-${arch}/${commit}",
         "remote.SSH.serverInstallPath": {

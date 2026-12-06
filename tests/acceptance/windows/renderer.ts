@@ -3902,6 +3902,49 @@ const QUICK_PICK_EXPRESSION = `(() => {
   };
 })()`;
 
+/**
+ * Starts recording, in the page of window `name`, each time its quick input (a quick pick or an input box) becomes
+ * visible, and gives how many it has recorded so far: the mark to give {@link quickInputsSince}. A page that reloads
+ * loses its record, so this is called once the page is the one the row reads. Calling it again keeps the record.
+ */
+export async function watchQuickInput(name: string): Promise<number> {
+  return evaluate<number>(
+    name,
+    `(() => {
+      if (window.__quickInputLog === undefined) {
+        const log = [];
+        window.__quickInputLog = log;
+        let shown = false;
+        new MutationObserver(() => {
+          const widget = document.querySelector('${QUICK_WIDGET}');
+          const visible = widget !== null && widget.style.display !== 'none';
+          if (visible && !shown) {
+            log.push(widget.querySelector('.quick-input-box input')?.getAttribute('placeholder') ?? '');
+          }
+          shown = visible;
+        }).observe(document.documentElement, {
+          subtree: true,
+          childList: true,
+          attributes: true,
+          attributeFilter: ['style', 'class'],
+        });
+      }
+      return window.__quickInputLog.length;
+    })()`,
+  );
+}
+
+/** The placeholder of each quick input that became visible in window `name` after `mark` of them, as {@link watchQuickInput} recorded. */
+export async function quickInputsSince(
+  name: string,
+  mark: number,
+): Promise<string[]> {
+  return evaluate<string[]>(
+    name,
+    `(window.__quickInputLog ?? []).slice(${String(mark)})`,
+  );
+}
+
 /** The quick pick open in window `name`, or `undefined` when none is. */
 export async function quickPickOf(
   name: string,
@@ -4432,6 +4475,31 @@ export async function editorHasFocus(name: string): Promise<boolean> {
 export interface SettingsTab {
   label: string;
   selected: boolean;
+}
+
+/**
+ * Selects the Settings editor's scope tab labelled exactly `label` in window `name`, as a click on its label does. It
+ * fails naming the tabs found when there is no such tab.
+ */
+export async function settingsTab(name: string, label: string): Promise<void> {
+  const missing = await evaluate<string | null>(
+    name,
+    `(() => {
+  const root = document.querySelector('.settings-editor');
+  const tabs = [...(root?.querySelectorAll('*') ?? [])].filter(each => each.children.length === 0 && /^(User|Remote \\[.*\\]|Workspace)$/.test((each.textContent ?? '').trim()) && each.closest('.settings-header') !== null);
+  const wanted = tabs.filter(each => (each.textContent ?? '').trim() === ${JSON.stringify(label)});
+  if (wanted.length !== 1) {
+    return 'no ' + ${JSON.stringify(label)} + ' tab among ' + JSON.stringify(tabs.map(each => (each.textContent ?? '').trim()));
+  }
+  (wanted[0].closest('.action-item, [role="tab"]') ?? wanted[0]).dispatchEvent(
+    new MouseEvent('click', {bubbles: true}),
+  );
+  return null;
+})()`,
+  );
+  if (missing !== null) {
+    throw new Error(`window ${name}: ${missing}`);
+  }
 }
 
 /** The scope tabs of the Settings editor open in window `name`, in the order shown. */
