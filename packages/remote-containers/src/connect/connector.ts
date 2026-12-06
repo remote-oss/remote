@@ -29,6 +29,8 @@ import {
 import type {AttachedCliTarget, CliTarget} from '../cli/cli-arguments.ts';
 import {attachedReadyTarget, attachedRunsBridge} from './attached-bridge.ts';
 import type {VolumeWorkspace} from '../cli/override-pre-pass.ts';
+import type {BootstrapCli} from '../cli/bootstrap-cli.ts';
+import type {PlacedCli} from '../cli/cli-paths.ts';
 import {
   bootstrapRemoveArguments,
   type BootstrapSettings,
@@ -63,6 +65,7 @@ import {
 } from '../volumes/explore-definition.ts';
 import {resolveRecovery} from '../volumes/recovery-resolve.ts';
 import {
+  type BootstrapPass,
   resolveVolume,
   type VolumeContainerRequest,
 } from '../volumes/volume-resolve.ts';
@@ -119,6 +122,7 @@ import {
   execChannelOf,
   execChannelOver,
 } from '../exec/exec-channel.ts';
+import {startBootstrapRelay} from '../volumes/bootstrap-relay.ts';
 import {
   hasPostStartStage,
   type BackgroundStage,
@@ -356,10 +360,17 @@ export interface VolumeConnectDependencies {
    */
   bootstrapBridge(
     bootstrap: string,
+    placedCli: PlacedCli,
     workspace: VolumeWorkspace,
     environment: Readonly<Record<string, string | undefined>>,
     engine: {host: EngineHost; dockerPath: string},
   ): CliBridge;
+  /** Places the CLI over `channel`, root's in the bootstrap container of a custom image whose check found a `node` or not. */
+  bootstrapCli(
+    channel: HostChannel,
+    nodeFound: boolean,
+    cancellation: AbortSignal,
+  ): Promise<BootstrapCli>;
   /** The bridge on the host for the runs after `up`, over the configuration's text rewritten for `workspace`. */
   hostBridge(
     configText: string,
@@ -2859,7 +2870,7 @@ export function containerConnectorOf(
      * window's check does not stop the container this connect is about to reuse.
      */
     async function prepareContainer(
-      bootstrap: string | undefined,
+      bootstrap: BootstrapPass | undefined,
       request: VolumeContainerRequest,
       configText: string,
     ): Promise<ContainerOutcome> {
@@ -2874,7 +2885,8 @@ export function containerConnectorOf(
         bootstrap === undefined
           ? pass.bridge
           : volumes.bootstrapBridge(
-              bootstrap,
+              bootstrap.container,
+              bootstrap.placedCli,
               request.workspace,
               cliEnvironment,
               {
@@ -2946,11 +2958,32 @@ export function containerConnectorOf(
               typed: typedPayload => volumes.typed(typedPayload),
               fileUriText: posixPath => volumes.fileUriText(posixPath),
               clearTyped: typedPayload => volumes.clearTyped(typedPayload),
+              startRelay: (bootstrap, node) =>
+                startBootstrapRelay(
+                  {
+                    engine,
+                    channelOf: container =>
+                      execChannelOf(engine, container, 'root'),
+                    startRelayHost: request =>
+                      dependencies.startRelayHost(request),
+                    kind: dependencies.credentialRelayKind(),
+                    logger,
+                  },
+                  bootstrap,
+                  node,
+                  cancellation,
+                ),
               addConfiguration: (bootstrap, folder) =>
                 volumes.addConfiguration(bootstrap, folder, {
                   host: engine,
                   dockerPath: dockerFile,
                 }),
+              bootstrapCli: (bootstrap, nodeFound) =>
+                volumes.bootstrapCli(
+                  execChannelOf(engine, bootstrap, 'root'),
+                  nodeFound,
+                  cancellation,
+                ),
               onCloning: () => {
                 logger.info('Cloning Repository');
                 phases.tell({name: 'cloningRepository'});

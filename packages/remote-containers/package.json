@@ -44,11 +44,14 @@
     }
   },
   "activationEvents": [
+    "onStartupFinished",
+    "workspaceContains:.devcontainer/devcontainer.json",
+    "workspaceContains:.devcontainer.json",
     "onResolveRemoteAuthority:dev-container",
     "onResolveRemoteAuthority:attached-container",
     "onResolveRemoteAuthority:k8s-container",
     "onResolveRemoteAuthority:apple-container",
-    "onStartupFinished"
+    "onDebugResolve:extensionHost"
   ],
   "enabledApiProposals": [
     "resolvers",

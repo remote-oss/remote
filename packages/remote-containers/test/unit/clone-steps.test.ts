@@ -10,6 +10,7 @@ import {
   shallowCheckArguments,
 } from '../../src/volumes/clone-steps.ts';
 import {
+  type CloneRelay,
   type CloneRequest,
   cloneArguments,
   commitCheckoutArguments,
@@ -74,10 +75,15 @@ function emptyFolder(short: string): ReturnType<EngineScript> {
 async function sceneOf(
   script: EngineScript,
   request: CloneRequest = {urlToClone: REPOSITORY_URL},
+  relay?: CloneRelay,
+  wholeCalls: string[][] = [],
 ): Promise<SceneRecord> {
   const sink = new MemorySink();
   const scripted = scriptedEngine(
-    shortOf,
+    call => {
+      wholeCalls.push([...call]);
+      return shortOf(call);
+    },
     short => script(short) ?? emptyFolder(short),
   );
   const outcome = await cloneIntoVolume(
@@ -90,6 +96,7 @@ async function sceneOf(
     request,
     'typed',
     'r',
+    relay,
   );
   return {
     calls: scripted.calls,
@@ -149,6 +156,84 @@ describe('the clone in the bootstrap container (card containers-151)', () => {
           '--tags',
           'origin',
         ],
+      ],
+    );
+  });
+
+  const RELAY: CloneRelay = {
+    environment: {REMOTE_CONTAINERS_IPC: '/tmp/remote-oss-abc123/ipc.sock'},
+    helperArguments: [
+      '-c',
+      'credential.helper=!node /x/relay-ipc.js git-credential',
+    ],
+  };
+
+  it('F-1002 6.4 step 5 (card containers-181): with a relay, the clone, the commit fetch and the history fetch each carry the socket as an environment entry and the helper before the subcommand, and no other call has either', async () => {
+    const wholeCalls: string[][] = [];
+    const scene = await sceneOf(
+      () => undefined,
+      {urlToClone: REPOSITORY_URL, ref: COMMIT_SHA, commit: true},
+      RELAY,
+      wholeCalls,
+    );
+    const carried = wholeCalls.flatMap((whole, index) =>
+      whole.includes('REMOTE_CONTAINERS_IPC=/tmp/remote-oss-abc123/ipc.sock') &&
+      whole
+        .join(' ')
+        .includes(
+          'git -c credential.helper=!node /x/relay-ipc.js git-credential',
+        )
+        ? [scene.calls[index]]
+        : [],
+    );
+    const stray = wholeCalls.filter(
+      call => !call.includes('git') && call.join(' ').includes('credential'),
+    );
+    deepStrictEqual([carried, stray], [['clone', 'fetch', 'deepen'], []]);
+  });
+
+  it('F-1002 6.4 step 5 (card containers-181): the arguments with a relay are the plain ones with the entry after the prompt variable and the helper after git; none is the plain arguments', () => {
+    const plain = cloneArguments(
+      'c1',
+      {urlToClone: REPOSITORY_URL},
+      'typed',
+      '/w/r',
+    );
+    deepStrictEqual(
+      [
+        cloneArguments(
+          'c1',
+          {urlToClone: REPOSITORY_URL},
+          'typed',
+          '/w/r',
+          RELAY,
+        ),
+        cloneArguments(
+          'c1',
+          {urlToClone: REPOSITORY_URL},
+          'typed',
+          '/w/r',
+          undefined,
+        ),
+      ],
+      [
+        [
+          'exec',
+          '--env',
+          'GIT_TERMINAL_PROMPT=0',
+          '--env',
+          'REMOTE_CONTAINERS_IPC=/tmp/remote-oss-abc123/ipc.sock',
+          'c1',
+          '/bin/sh',
+          '-c',
+          'umask 022 && exec "$@"',
+          'sh',
+          'git',
+          '-c',
+          'credential.helper=!node /x/relay-ipc.js git-credential',
+          ...plain.slice(9),
+        ],
+        plain,
       ],
     );
   });
