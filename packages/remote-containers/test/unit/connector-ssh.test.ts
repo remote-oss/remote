@@ -63,6 +63,15 @@ function sshScene(failure?: string, volumes = false) {
                 },
               });
             },
+            exploreStorage: () => {
+              routeCalls.push('exploreStorage');
+              return Promise.resolve({
+                storageFolder: '/home/dev/.local/state/remote-oss',
+                join: (...parts: string[]) => parts.join('/'),
+                exists: () => Promise.resolve(true),
+                write: () => Promise.resolve(),
+              });
+            },
             buildContext: sources => {
               routeCalls.push(`buildContext ${sources.dockerfile}`);
               return Promise.resolve({
@@ -168,6 +177,14 @@ const VOLUME_PAYLOAD = volumePayloadOf({
   inspectVolume: false,
 });
 
+const EXPLORED = volumePayloadOf({
+  kind: 'volume',
+  repositoryPath: '',
+  volumeName: 'data',
+  folder: 'volume',
+  inspectVolume: true,
+});
+
 /** A connect of the clone nested in `outer`, handed `execServer`. */
 function volumeInput(payload = VOLUME_PAYLOAD) {
   return {
@@ -242,25 +259,37 @@ describe('the connector of a clone in a volume nested in an SSH window (card #43
     );
   });
 
-  it('F-1302 AC-12: a clone that has no exec server, and an explored volume, are still the remote-engine failure', async () => {
+  it('F-1302 AC-12: a clone that has no exec server is still the remote-engine failure', async () => {
     const {scene} = sshScene(undefined, true);
-    const explored = volumePayloadOf({
-      kind: 'volume',
-      repositoryPath: '',
-      volumeName: 'data',
-      folder: 'volume',
-      inspectVolume: true,
+    const result = await scene.connector.connect({
+      ...inputOf(VOLUME_PAYLOAD),
+      target: {payload: VOLUME_PAYLOAD, outer: OUTER},
     });
-    const results = [
-      await scene.connector.connect({
-        ...inputOf(VOLUME_PAYLOAD),
-        target: {payload: VOLUME_PAYLOAD, outer: OUTER},
-      }),
-      await scene.connector.connect(volumeInput(explored)),
-    ];
+    deepStrictEqual(failedKind(result), 'remoteEngine');
+  });
+
+  it('F-0705 AC-26: an explored volume over the SSH host runs its definition from the host’s storage, on the host’s engine and CLI, and registers nothing with the local shutdown helper', async () => {
+    const {scene, seen, routeCalls} = sshScene(undefined, true);
+    const result = await scene.connector.connect(volumeInput(EXPLORED));
     deepStrictEqual(
-      results.map(result => failedKind(result)),
-      ['remoteEngine', 'remoteEngine'],
+      {
+        connected: 'connectionToken' in result,
+        dockerPaths: seen.dockerPaths,
+        routed: routeCalls,
+        local: scene.volumeCalls,
+        localEngine: scene.engineFiles,
+        shutdown: scene.shutdownSent.map(request => request.type),
+        prepared: scene.prepared.length,
+      },
+      {
+        connected: true,
+        dockerPaths: ['docker'],
+        routed: ['exploreStorage'],
+        local: [],
+        localEngine: [],
+        shutdown: [],
+        prepared: 1,
+      },
     );
   });
 
