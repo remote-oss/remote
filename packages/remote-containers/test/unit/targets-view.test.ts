@@ -547,6 +547,24 @@ describe('the Dev Containers view (card containers-30)', () => {
     );
   });
 
+  it('F-0901 §16, 6.7: a view disposed while a rebuild runs does not start the events process when the rebuild ends', async () => {
+    const scene = sceneOf();
+    scene.containers = [containerOf(OTHER)];
+    const {view} = await populatedAndVisible(scene);
+    const hold = pendingOf<EngineRunOutcome>();
+    scene.listing = () => hold.promise;
+    const refreshing = view.refresh();
+    await settled();
+    view.dispose();
+    hold.resolve({kind: 'ran', status: 0, stdout: '', stderr: ''});
+    await refreshing;
+    await settled();
+    deepStrictEqual(
+      scene.docker.setting?.processes.map(each => each.killed),
+      [true],
+    );
+  });
+
   it('F-0901 §16, AC-56: a Docker event rebuilds the tree once, after the quiet moment, with one change and no Refresh', async () => {
     const scene = sceneOf();
     const {provider} = await populatedAndVisible(scene);

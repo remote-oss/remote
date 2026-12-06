@@ -76,7 +76,7 @@ export function trackedOf<Result>(
           changedWhileReading = false;
           result = await build();
         }
-        if (visible) {
+        if (visible && !stopping.signal.aborted) {
           events.start();
         }
         return result;
