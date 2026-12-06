@@ -37,7 +37,12 @@ import {
   nodeTimer,
   runtimeFolder,
 } from 'lib-helper';
-import {type CommandHandler, identifierHost} from 'lib-identifiers';
+import {
+  type CommandHandler,
+  identifierHost,
+  readSetting,
+  type SettingEntry,
+} from 'lib-identifiers';
 import type {Logger, RevealableChannel} from 'lib-log';
 import {
   type OverrideValue,
@@ -81,6 +86,10 @@ import {
 import {gitRemotesOf, GIT_READ_MILLISECONDS} from './config/git-remotes.ts';
 import {mirroredCandidatesOf} from './config/mirrored-lookup.ts';
 import {repositoryRootsOf} from './config/mirrored-paths.ts';
+import {
+  type ExternalConfiguration,
+  externalConfigurationOf,
+} from './volumes/external-configuration.ts';
 import {storedCandidate, type StoredLookup} from './config/stored-candidate.ts';
 import type {LocationRow} from './authoring/location.ts';
 import {wizardRunnerOf} from './authoring/wizard.ts';
@@ -847,6 +856,37 @@ function featureDiagnosticsHost(): DiagnosticsHost {
   };
 }
 
+/** The text of the file `file` of the host, `undefined` when it is not there. */
+async function readHostFile(file: string): Promise<string | undefined> {
+  try {
+    return await readFile(file, 'utf8');
+  } catch {
+    return undefined;
+  }
+}
+
+/** The external configuration the current `repositoryConfigurationPaths` give for the clone of `url`. */
+function externalConfigurationFor(
+  url: string,
+): Promise<ExternalConfiguration | undefined> {
+  return externalConfigurationOf(
+    repositoryRootsOf(effectiveSetting(settings.repositoryConfigurationPaths)),
+    url,
+    readHostFile,
+  );
+}
+
+/** The effective value of `entry`, read from the editor as it is now: the winning side of its pair, else the default. */
+function effectiveSetting(entry: SettingEntry): unknown {
+  return readSetting(
+    {
+      inspectSetting: settingId =>
+        vscode.workspace.getConfiguration().inspect(settingId) ?? {},
+    },
+    entry,
+  );
+}
+
 /** The sources of the effective engine, read from the editor as they are now. */
 function engineSources(): EngineSources {
   const configuration = vscode.workspace.getConfiguration();
@@ -1481,6 +1521,8 @@ export async function activate(
               : undefined;
           },
           engine,
+          externalConfiguration: async url =>
+            (await externalConfigurationFor(url))?.file,
           recordTyped: payload =>
             storeTypedSource(context.globalState, payload, Date.now()),
           reload: async uri => {
@@ -1673,6 +1715,7 @@ export async function activate(
         await cloneFromLink(
           clonePortsOf(() => engine),
           request.source,
+          request.repeated,
           new AbortController().signal,
         );
       }
@@ -3125,6 +3168,7 @@ export async function activate(
           await writeFile(written, text, {flag: 'wx'});
           await rename(written, file);
         },
+        externalConfiguration: externalConfigurationFor,
         deepenStallMilliseconds: 120_000,
         showShallow: () => {
           const showLog = ownText('historyShowLog', [], translate);

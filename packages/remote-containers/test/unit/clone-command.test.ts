@@ -22,6 +22,8 @@ interface Answers {
   typed: string | {github: PickedRepository | undefined} | undefined;
   precheck: PrecheckOutcome;
   currentRepository: string | undefined;
+  /** The file of the host a clone of any URL would build from, when no configuration of its own. */
+  external: string | undefined;
 }
 
 /** Runs the command over ports that answer as `changes` says, and gives what it did, in order. */
@@ -29,6 +31,8 @@ async function runWith(
   changes: Partial<Answers> = {},
   link?: string,
   entry: 'command' | 'linkHandler' = 'command',
+  repeated = false,
+  logged: string[] = [],
 ): Promise<string[]> {
   const answers: Answers = {
     accepted: true,
@@ -37,9 +41,11 @@ async function runWith(
     typed: 'https://github.com/o/r/tree/main',
     precheck: 'reachable',
     currentRepository: undefined,
+    external: undefined,
     ...changes,
   };
   const calls: string[] = [];
+  const sink = new MemorySink();
   const ports: CloneCommandPorts = {
     trust: trustPortsOf(answers, calls),
     engineReady: () => {
@@ -74,6 +80,7 @@ async function runWith(
     },
     currentRepository: () => answers.currentRepository,
     engine: () => ({context: 'ctx1'}),
+    externalConfiguration: () => Promise.resolve(answers.external),
     recordTyped: payload => {
       calls.push(`typed ${JSON.stringify(volumeTargetOf(payload))}`);
       return Promise.resolve();
@@ -87,15 +94,30 @@ async function runWith(
       );
       return Promise.resolve();
     },
-    logger: createLogger(new MemorySink(), {minimumLevel: () => 'info'}),
+    logger: createLogger(sink, {minimumLevel: () => 'info'}),
   };
   const cancellation = new AbortController().signal;
   if (entry === 'linkHandler') {
-    await cloneFromLink(ports, String(link), cancellation);
+    await cloneFromLink(ports, String(link), repeated, cancellation);
   } else {
     await cloneInUniqueVolume(ports, cancellation, link);
   }
+  logged.push(...sink.lines.map(line => line.message));
   return calls;
+}
+
+/** The `externalConfiguration` member of the target each reload of `calls` carries. */
+function carriedBy(calls: string[]): Array<string | undefined> {
+  return calls
+    .filter(call => call.startsWith('reload'))
+    .map(
+      call =>
+        (
+          JSON.parse(call.slice(call.indexOf('{'))) as {
+            externalConfiguration?: string;
+          }
+        ).externalConfiguration,
+    );
 }
 
 describe('Clone Repository in Container Volume, up to the reload (card containers-151)', () => {
@@ -123,6 +145,24 @@ describe('Clone Repository in Container Volume, up to the reload (card container
         context: 'ctx1',
       })}`,
     ]);
+  });
+
+  it('F-0102 AC-12: a clone whose URL has a configuration under a root carries its file in the payload, from the command and from a link, so a reload builds from the same file', async () => {
+    const file = '/roots/github.com/o/r/.devcontainer/devcontainer.json';
+    deepStrictEqual(
+      [
+        carriedBy(await runWith({external: file})),
+        carriedBy(
+          await runWith(
+            {external: file},
+            'https://github.com/o/r',
+            'linkHandler',
+          ),
+        ),
+        carriedBy(await runWith()),
+      ],
+      [[file], [file], [undefined]],
+    );
   });
 
   it('F-0701 BR-4: the confirmation is asked the first time; Got It is remembered and goes on', async () => {
@@ -306,9 +346,51 @@ describe('an "Open in Dev Containers" link, up to the reload (card containers-15
   function linked(
     link: string,
     changes: Partial<Answers> = {},
+    repeated = false,
+    logged: string[] = [],
   ): Promise<string[]> {
-    return runWith({accepted: false, ...changes}, link, 'linkHandler');
+    return runWith(
+      {accepted: false, ...changes},
+      link,
+      'linkHandler',
+      repeated,
+      logged,
+    );
   }
+
+  it('F-0706 AC-15: a repeated link that passes both checks asks the warning and then opens nothing, and logs one line', async () => {
+    const logged: string[] = [];
+    deepStrictEqual(
+      [
+        await linked('https://github.com/o/r.git', {}, true, logged),
+        logged.filter(line => line.includes('more than once')),
+      ],
+      [
+        [
+          'engine',
+          'precheck https://github.com/o/r.git link',
+          'trust',
+          'remember',
+        ],
+        ['the link names its repository more than once; nothing is opened'],
+      ],
+    );
+  });
+
+  it('F-0706 AC-15, 7.E1: a repeated link whose first value is unreachable shows S052 and asks no warning', async () => {
+    deepStrictEqual(
+      await linked(
+        'https://github.com/o/r.git',
+        {precheck: 'unreachable'},
+        true,
+      ),
+      [
+        'engine',
+        'precheck https://github.com/o/r.git link',
+        'cannotAccess https://github.com/o/r.git',
+      ],
+    );
+  });
 
   it('F-0706 AC-5, BR-10: a reachable link is checked before the warning, then reloads with no pick and no typed record', async () => {
     const calls = await linked('https://github.com/o/r.git');

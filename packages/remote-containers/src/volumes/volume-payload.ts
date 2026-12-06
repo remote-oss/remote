@@ -23,6 +23,11 @@ export interface DevContainerVolume extends PinnedEngine {
   folder: string;
   /** What to clone; absent for a volume opened only to be explored. */
   cloneInfo?: {urlToClone: string; ref?: string; pullRequestId?: string};
+  /**
+   * The file of the host, under a root of the user's `repositoryConfigurationPaths`, that the clone builds from when the
+   * repository holds no configuration of its own. Found when the command runs, so a reload builds from the same file.
+   */
+  externalConfiguration?: string;
   /** Whether the window explores the volume instead of opening a dev container in it. */
   inspectVolume: boolean;
   /** Whether the window is the recovery container of the volume, which edits the configuration and never clones or builds. */
@@ -36,6 +41,9 @@ export function volumePayloadOf(target: DevContainerVolume): string {
     volumeName: target.volumeName,
     folder: target.folder,
     ...(target.cloneInfo === undefined ? {} : {cloneInfo: target.cloneInfo}),
+    ...(target.externalConfiguration === undefined
+      ? {}
+      : {externalConfiguration: target.externalConfiguration}),
     inspectVolume: target.inspectVolume,
     ...(target.recovery === true ? {recovery: true} : {}),
     ...pinnedSettingsOf(target),
@@ -93,7 +101,12 @@ export function volumeTargetOf(
     typeof record.inspectVolume !== 'boolean' ||
     cloneInfo === false ||
     engine === false ||
-    !(record.recovery === undefined || record.recovery === true)
+    !(record.recovery === undefined || record.recovery === true) ||
+    !(
+      record.externalConfiguration === undefined ||
+      (typeof record.externalConfiguration === 'string' &&
+        record.externalConfiguration !== '')
+    )
   ) {
     return undefined;
   }
@@ -103,6 +116,9 @@ export function volumeTargetOf(
     volumeName: record.volumeName,
     folder: record.folder,
     ...(cloneInfo === undefined ? {} : {cloneInfo}),
+    ...(typeof record.externalConfiguration === 'string'
+      ? {externalConfiguration: record.externalConfiguration}
+      : {}),
     inspectVolume: record.inspectVolume,
     ...(record.recovery === true ? {recovery: true as const} : {}),
     ...engine,

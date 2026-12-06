@@ -937,6 +937,15 @@
           },
           "description": "%setting.RepositoryConfigurationPaths.description%"
         },
+        "remote.containers.repositoryConfigurationPaths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "scope": "application",
+          "deprecationMessage": "%setting.RepositoryConfigurationPaths.deprecationMessage%",
+          "markdownDeprecationMessage": "%setting.RepositoryConfigurationPaths.markdownDeprecationMessage%"
+        },
         "dev.containers.dockerSocketPath": {
           "type": "string",
           "default": "/var/run/docker.sock",
