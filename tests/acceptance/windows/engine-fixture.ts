@@ -20,6 +20,7 @@ import {promisify} from 'node:util';
 import {SECOND_ENGINE_IMAGE} from '../../../tools/acceptance-second-engine.ts';
 import {rowsWhen, VIEW} from './dev-containers-view.ts';
 import {pulledWithRetries, retryablePull} from './image-pull.ts';
+import {sharedBindOf} from './engine-bind.ts';
 import {
   environmentOf,
   inWindow,
@@ -227,7 +228,7 @@ export async function secondEngine(
     ...runLabelArguments(),
     '-e',
     `DOCKER_TLS_CERTDIR=${withTls ? '/certs' : ''}`,
-    ...(shared === undefined ? [] : ['-v', `${shared}:${shared}`]),
+    ...(shared === undefined ? [] : ['-v', sharedBindOf(shared)]),
     '-p',
     `127.0.0.1:${options.hostPort === undefined ? '' : String(options.hostPort)}:${port}`,
     SECOND_ENGINE_IMAGE,
@@ -591,7 +592,7 @@ export async function sshEngine(
       `ENGINE_PASSWORD_2=${options.password2 ?? 'engine-password-2'}`,
       ...(options.shared === undefined
         ? []
-        : ['-v', `${options.shared}:${options.shared}`]),
+        : ['-v', sharedBindOf(options.shared)]),
       '-p',
       `127.0.0.1:${options.hostPort === undefined ? '' : String(options.hostPort)}:22`,
       SSH_ENGINE_IMAGE,
