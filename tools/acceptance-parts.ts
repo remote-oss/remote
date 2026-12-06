@@ -15,6 +15,7 @@
 import {readdirSync, readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {format, resolveConfig} from 'prettier';
+import {hostlessRun} from './acceptance-hostless.ts';
 import {type Launch, launchesOf, launchGroupOf} from './acceptance-launches.ts';
 import {isMainModule, REPOSITORY_ROOT} from './repository.ts';
 
@@ -273,6 +274,32 @@ export function platformGroupsOf(
     });
 }
 
+/**
+ * What is wrong with the platform groups of `text`: each group that names a hostless launch beside another launch. A
+ * hostless launch's job has no engine for the host another launch's run makes, and each of them sets up its machine
+ * its own way, so it needs a group of its own (#4465). None when every hostless launch has one.
+ */
+export function hostlessGroupProblem(
+  text: string,
+  launches: readonly Launch[],
+): string | undefined {
+  const mixed = text
+    .split(';')
+    .map(group => group.replace(/\s/gu, ''))
+    .filter(group => {
+      const labels = group.split(',').filter(label => label !== '');
+      return (
+        labels.length > 1 &&
+        launches.some(
+          launch => labels.includes(launch.label) && hostlessRun([launch]),
+        )
+      );
+    });
+  return mixed.length === 0
+    ? undefined
+    : `a hostless launch needs a group of its own: ${mixed.join('; ')}`;
+}
+
 /** The test files directly in a suite's folder, by name. */
 export function suiteFilesIn(root: string): (suite: string) => string[] {
   return suite =>
@@ -358,9 +385,16 @@ if (isMainModule(import.meta.url)) {
     commandArguments[0] === '--platform-groups'
   ) {
     const target = platformTargetOf(commandArguments[2] ?? '');
+    const hostless = hostlessGroupProblem(
+      String(commandArguments[1]),
+      launchesOf(REPOSITORY_ROOT),
+    );
     if (typeof target === 'string') {
       console.error(`acceptance-parts: ${target}`);
       process.exitCode = 2;
+    } else if (hostless !== undefined) {
+      console.error(`acceptance-parts: ${hostless}`);
+      process.exitCode = 1;
     } else {
       console.log(
         JSON.stringify(
