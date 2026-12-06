@@ -320,14 +320,18 @@ describeHostScriptRuns(
       );
     });
 
-    it('F-0503 7.E2 (card #4322): a tar that fails after printing a reason keeps the reason beside the generic Exiting line, in unpackError', () => {
+    it('F-0503 7.E2 (card #4322): a tar that keeps listing after a non-fatal error keeps its reason beside the generic Exiting line in unpackError, and no listing names', () => {
+      const listing = Array.from(
+        Array(20).keys(),
+        index => `server-1.0/file-${String(index)}`,
+      ).join('\n');
       replaceTool(host, 'tar', [
         'if [ "$1" = -tzf ]; then',
         "  printf 'server-1.0/\\nserver-1.0/bin/launcher\\nserver-1.0/product.json\\n'",
         '  exit 0',
         'fi',
-        "printf 'server-1.0/file-0\\n'",
         "printf 'tar: f7: Cannot open: Is a directory\\n' >&2",
+        `printf '${listing}\n'`,
         "printf 'tar: Exiting with failure status due to previous errors\\n' >&2",
         'exit 2',
       ]);
@@ -345,11 +349,12 @@ describeHostScriptRuns(
                 (block.installFacts.unpackError ?? '').includes(
                   'Exiting with failure status',
                 ),
+                !(block.installFacts.unpackError ?? '').includes('file-'),
                 block.installFacts.unpackStatus,
                 isFreeSpace(block.installFacts.unpackFree),
               ],
         ],
-        [['UnpackFailed', 'extract', true, true, '2', true]],
+        [['UnpackFailed', 'extract', true, true, true, '2', true]],
       );
     });
 

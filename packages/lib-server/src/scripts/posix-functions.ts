@@ -296,7 +296,8 @@ const FETCH_FUNCTIONS: readonly string[] = [
 
 /**
  * Unpack an archive into a folder, then move the archive's one top folder up into the target. A tar archive is listed
- * first so that the unpack can report whole percents, at most once per 5 points and once at 100.
+ * first so that the unpack can report whole percents, at most once per 5 points and once at 100. The failure text keeps
+ * the tool's own last three messages, so a listing the tool prints after its reason does not bury it.
  */
 const UNPACK_FUNCTIONS: readonly string[] = [
   'progress() {',
@@ -308,11 +309,17 @@ const UNPACK_FUNCTIONS: readonly string[] = [
   '  LAST_LINE=',
   '  LAST_ONE=',
   '  LAST_TWO=',
+  '  ANY_LINE=',
   '  while read -r ENTRY_NAME; do',
   '    COUNT=$((COUNT + 1))',
-  '    LAST_TWO=$LAST_ONE',
-  '    LAST_ONE=$LAST_LINE',
-  '    LAST_LINE=$ENTRY_NAME',
+  '    ANY_LINE=$ENTRY_NAME',
+  '    case $ENTRY_NAME in',
+  '      tar:* | bsdtar:*)',
+  '        LAST_TWO=$LAST_ONE',
+  '        LAST_ONE=$LAST_LINE',
+  '        LAST_LINE=$ENTRY_NAME',
+  '        ;;',
+  '    esac',
   '    PERCENT=$((COUNT * 100 / $1))',
   '    if [ "$PERCENT" -lt 100 ] && [ $((PERCENT - LAST)) -ge 5 ]; then',
   '      progress unpack "$PERCENT"',
@@ -323,6 +330,8 @@ const UNPACK_FUNCTIONS: readonly string[] = [
   `    [ -n "$LAST_TWO" ] && printf '%s\\n' "$LAST_TWO" >"$2"`,
   `    [ -n "$LAST_ONE" ] && printf '%s\\n' "$LAST_ONE" >>"$2"`,
   `    printf '%s\\n' "$LAST_LINE" >>"$2"`,
+  '  elif [ -n "$ANY_LINE" ]; then',
+  `    printf '%s\\n' "$ANY_LINE" >"$2"`,
   '  fi',
   '}',
   'unpack_step() {',
