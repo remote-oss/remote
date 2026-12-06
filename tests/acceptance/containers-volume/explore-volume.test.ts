@@ -1244,10 +1244,8 @@ describe('the picker of Explore a Volume in a Dev Container (card containers-155
       ).catch(() => undefined);
       if (toast !== undefined) {
         toasts.add(`${toast.message} | ${toast.progress}`);
-        if (
-          installTitle === undefined &&
-          toast.message.includes('Installing')
-        ) {
+        // The deadline is the install's end: the title at the install's last sample is the one that counts.
+        if (toast.message.includes('Installing')) {
           installTitle = titles.at(-1);
         }
       }
