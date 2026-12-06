@@ -1595,13 +1595,18 @@ describe('the connect pipeline, when a step fails', () => {
     );
   });
 
-  it("F-2408 AC-35, card #4461: the retry after a broken pipe of the own connection takes the first attempt's takeover on: it opens its own connection again and never leases the shared one", async () => {
+  it("F-2408 AC-35, card #4461: the retry after a broken pipe of the own connection takes the first attempt's takeover on: it opens its own connection again, and the probe of the retry runs on it, not on the shared lease", async () => {
     const {recording, options} = setup();
     let holds = 0;
     let ownOpened = 0;
-    let sharedOpened = 0;
+    const ownLeases: ConnectionLease[] = [];
+    const probedOn: ConnectionLease[] = [];
     const base = steps(recording, {
       pickAfterBrokenPipe: () => Promise.resolve('linux'),
+      probe: (input, lease) => {
+        probedOn.push(lease);
+        return Promise.resolve({kind: 'probed', host: HOST});
+      },
       holdClientLock: () => {
         holds += 1;
         return Promise.resolve({
@@ -1609,23 +1614,21 @@ describe('the connect pipeline, when a step fails', () => {
           value: {release: () => undefined, takenOver: holds === 1},
         });
       },
-      openConnection: (input, terms, cancellation) => {
-        sharedOpened += 1;
-        return steps(recording).openConnection(input, terms, cancellation);
-      },
       openOwnConnection: () => {
         ownOpened += 1;
+        const lease = leaseOf(recording);
+        ownLeases.push(lease);
         return Promise.resolve(
           ownOpened === 1
             ? {kind: 'failed', failure: {kind: 'brokenPipe', detail: 'x'}}
-            : {kind: 'done', value: leaseOf(recording)},
+            : {kind: 'done', value: lease},
         );
       },
     });
     await connect(INPUT, base, options);
     deepStrictEqual(
-      {holds, ownOpened, sharedOpened},
-      {holds: 2, ownOpened: 2, sharedOpened: 2},
+      {holds, ownOpened, probedOnOwn: probedOn[0] === ownLeases[1]},
+      {holds: 2, ownOpened: 2, probedOnOwn: true},
     );
   });
 
