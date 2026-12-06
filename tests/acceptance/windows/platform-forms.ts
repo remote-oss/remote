@@ -205,7 +205,7 @@ export function sharedBindOf(
   platform: string = process.platform,
   longPathOf: (source: string) => string = longPath,
 ): string {
-  const path = engineMountSourceOf(folder, platform, longPathOf);
+  const path = folder;
   return `${path}:${path}`;
 }
 
