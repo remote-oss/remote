@@ -29,6 +29,7 @@ import {
   bannerLine,
   checkingLine,
   configFileLine,
+  connectTimeoutLine,
   notValidLine,
   pathSettingLine,
   ptySettingLine,
@@ -324,15 +325,12 @@ export function locateClientStep(
           scpProgram: scpProgram(candidate, dependencies.platform),
         };
         dependencies.state.effective = looked.effective;
-        return {
-          kind: 'done',
-          value: connectWaitsFor(
-            effectiveConnectTimeoutSeconds(
-              looked.effective.connectTimeout,
-              dependencies.connectTimeout(),
-            ),
-          ),
-        };
+        const timeoutSeconds = effectiveConnectTimeoutSeconds(
+          looked.effective.connectTimeout,
+          dependencies.connectTimeout(),
+        );
+        dependencies.logger.info(connectTimeoutLine(timeoutSeconds));
+        return {kind: 'done', value: connectWaitsFor(timeoutSeconds)};
       }
     }
     return {
