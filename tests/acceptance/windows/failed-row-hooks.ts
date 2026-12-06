@@ -42,7 +42,6 @@ async function putSettingsBack(): Promise<void> {
     if (leaked.length === 0) {
       return;
     }
-    restoreUserSettings(before.settings);
     await userSettings({});
     console.log(
       `acceptance: put back the user settings a failed row left: ${leaked.join(', ')}`,
