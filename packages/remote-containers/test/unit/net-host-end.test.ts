@@ -98,6 +98,27 @@ describe('the host end of a display connection (F-1008)', () => {
     }
   });
 
+  it('F-1008 AC-23: a write that fills the socket’s buffer answers that it wants no more, and the host end says when the socket drained', async () => {
+    const there = await serving({port: 0, host: '127.0.0.1'});
+    try {
+      const {port} = there.server.address() as AddressInfo;
+      const end = await connectToDisplay(
+        {kind: 'tcp', host: '127.0.0.1', port},
+        NEVER,
+      );
+      const drained = new Promise<string>(resolve => {
+        end.onDrain(() => {
+          resolve('drained');
+        });
+      });
+      const accepted = end.write(new Uint8Array(8 * 1024 * 1024));
+      deepStrictEqual([accepted, await drained], [false, 'drained']);
+      end.end();
+    } finally {
+      there.close();
+    }
+  });
+
   it('F-1008 AC-12: a target that nothing listens on rejects, whichever form it is', async () => {
     const folder = mkdtempSync(path.join(tmpdir(), 'x11-'));
     try {
