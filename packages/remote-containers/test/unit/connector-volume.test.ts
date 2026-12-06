@@ -750,7 +750,10 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
     const scene = volumeScene(
       plainPass(argv => (argv.includes('test') ? exited(1) : undefined)),
     );
-    scene.hostFiles[file] = '{"image": "external"}';
+    scene.derived['https://github.com/o/r'] = {
+      file,
+      text: '{"image": "external"}',
+    };
     const connected = await scene.connector.connect(
       inputOf(
         volumePayloadOf({
@@ -792,6 +795,34 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
         bridges: [],
         removed: true,
       },
+    );
+  });
+
+  it('F-0102 AC-12: a clone whose payload names a file of the host that the settings do not give for its URL is not built from it: nothing is prepared on the host', async () => {
+    const scene = volumeScene(
+      plainPass(argv => (argv.includes('test') ? exited(1) : undefined)),
+    );
+    scene.derived['https://github.com/o/r'] = {
+      file: '/roots/github.com/o/r/.devcontainer/devcontainer.json',
+      text: '{"image": "external"}',
+    };
+    await scene.connector.connect(
+      inputOf(
+        volumePayloadOf({
+          kind: 'volume',
+          repositoryPath: 'https://github.com/o/r',
+          volumeName: '__UNIQUE__',
+          folder: 'r',
+          cloneInfo: {urlToClone: 'https://github.com/o/r'},
+          externalConfiguration: '/elsewhere/devcontainer.json',
+          inspectVolume: false,
+        }),
+      ),
+    );
+    await new Promise(setImmediate);
+    deepStrictEqual(
+      scene.prepared.some(request => request.configFile.startsWith('/roots')),
+      false,
     );
   });
 

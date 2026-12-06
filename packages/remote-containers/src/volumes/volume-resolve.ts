@@ -98,8 +98,13 @@ export interface VolumeResolvePorts extends CloneStepPorts {
    * before the clone.
    */
   bootstrapCli(bootstrap: string, nodeFound: boolean): Promise<BootstrapCli>;
-  /** The text of the file `file` of the host, `undefined` when it is not there. */
-  readHostFile(file: string): Promise<string | undefined>;
+  /**
+   * The configuration the user's current `repositoryConfigurationPaths` give for the clone of `url`, none when they give
+   * none. The payload's own file is never read: only this derivation is trusted.
+   */
+  externalConfiguration(
+    url: string,
+  ): Promise<ExternalConfiguration | undefined>;
   /** The neutral folder on the host that the CLI is given as its workspace folder. */
   standInFolder: string;
   /** Finds or creates the dev container with the CLI on the host; `configText` is the external file's. */
@@ -325,24 +330,17 @@ export async function resolveVolume(
     cloned.configuration === undefined &&
     target.externalConfiguration !== undefined
   ) {
-    const text = await ports.readHostFile(target.externalConfiguration);
-    if (text === undefined) {
-      ports.logger.info(
-        `the clone holds no dev container configuration, and ${target.externalConfiguration} is gone`,
-      );
-      await removeBootstrap(ports, bootstrap);
-      return {kind: 'failed', failure: containerSetupFailed()};
-    }
-    return externalContainer(
-      ports,
-      bootstrap,
-      {file: target.externalConfiguration, text},
-      {
+    const derived = await ports.externalConfiguration(source.urlToClone);
+    if (derived?.file === target.externalConfiguration) {
+      return externalContainer(ports, bootstrap, derived, {
         volumeName,
         source,
         folder: target.folder,
         shallow: cloned.shallow,
-      },
+      });
+    }
+    ports.logger.info(
+      'the clone holds no dev container configuration, and the settings give no matching external one: none is used',
     );
   }
   const folder = `${VOLUME_ROOT}/${target.folder}`;

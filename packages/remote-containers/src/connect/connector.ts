@@ -52,6 +52,7 @@ import {
   volumeTargetOf,
 } from '../volumes/volume-payload.ts';
 import {volumeInspectArguments} from '../volumes/clone-volume.ts';
+import type {ExternalConfiguration} from '../volumes/external-configuration.ts';
 import {
   EXPLORE_WORKSPACE_MOUNT,
   type ExploreDefinition,
@@ -392,8 +393,10 @@ export interface VolumeConnectDependencies {
   recoveryConfigFile(volumeName: string): string;
   /** Writes `text` to `file`, replacing it and making its folder. */
   writeRecoveryFile(file: string, text: string): Promise<void>;
-  /** The text of the file `file` of the host, `undefined` when it is not there. */
-  readHostFile(file: string): Promise<string | undefined>;
+  /** The external configuration the current settings give for the clone of `url`, none when they give none. */
+  externalConfiguration(
+    url: string,
+  ): Promise<ExternalConfiguration | undefined>;
   /** Shows that only the latest commits of `repository` were cloned. */
   showShallow(repository: string): void;
   /** How long the deepening of a clone may print nothing before it is given up. */
@@ -2908,7 +2911,7 @@ export function containerConnectorOf(
                 logger.info('Cloning Repository');
                 phases.tell({name: 'cloningRepository'});
               },
-              readHostFile: file => volumes.readHostFile(file),
+              externalConfiguration: url => volumes.externalConfiguration(url),
               standInFolder: standIn.folder,
               prepareOnHost: (request, configText) =>
                 prepareContainer(undefined, request, configText),

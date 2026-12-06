@@ -38,6 +38,7 @@ import {cacheVolumeOf} from '../../src/lifecycle/cache-volume.ts';
 import type {ShutdownRequest} from '../../src/shutdown/protocol.ts';
 import {metadataArguments} from '../../src/shutdown/recorded-metadata.ts';
 import type {BootstrapSettings} from '../../src/volumes/bootstrap.ts';
+import type {ExternalConfiguration} from '../../src/volumes/external-configuration.ts';
 import type {
   ContainerLifecycle,
   ContainerOutcome,
@@ -311,8 +312,8 @@ export interface Scene {
   typedSource: boolean;
   /** The volumes whose recovery the user asked for. */
   recoveryPicks: string[];
-  /** The files of the host that a clone builds from, by their path. */
-  hostFiles: Record<string, string>;
+  /** The external configuration the settings give for a clone's URL, by that URL. */
+  derived: Record<string, ExternalConfiguration>;
   /** Whether the profile gives the clone's trust confirmation. */
   consentGiven: boolean;
   /** How placing the CLI in a custom image's bootstrap ends. */
@@ -371,7 +372,7 @@ function volumeDependenciesOf(
 ): VolumeConnectDependencies {
   return {
     fileUriText: posixPath => `file://${posixPath}`,
-    readHostFile: file => Promise.resolve(scene.hostFiles[file]),
+    externalConfiguration: url => Promise.resolve(scene.derived[url]),
     bootstrapSettings: () => scene.bootstrapSettings,
     buildContext: () => {
       scene.volumeCalls.push('buildContext');
@@ -581,7 +582,7 @@ export function sceneOf(
     volumeCalls: [],
     typedSource: true,
     recoveryPicks: [],
-    hostFiles: {},
+    derived: {},
     consentGiven: true,
     bootstrapCli: {
       kind: 'placed',
