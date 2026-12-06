@@ -128,7 +128,8 @@ import {
   noEngineProgramOf,
   type WslConnectDependencies,
 } from './connect/connector.ts';
-import {packagedClientCli, placeCli} from './cli/placed-cli.ts';
+import {bootstrapCliOf, NODE_CHECK_MILLISECONDS} from './cli/bootstrap-cli.ts';
+import {packagedClientCli, placeCli, placeCliFiles} from './cli/placed-cli.ts';
 import {openHostRelay} from './connect/host-relay.ts';
 import {recentLabelPortsOf} from './connect/recent-editor.ts';
 import {
@@ -347,6 +348,7 @@ import {
   cleanUpCommandsOf,
 } from './explorer/clean-up-commands.ts';
 import {containerLogOf} from './explorer/container-log.ts';
+import {testConnectionOf} from './diagnostics/test-connection.ts';
 import {inspectOf} from './explorer/inspect.ts';
 import {
   containerRowOf,
@@ -1081,6 +1083,7 @@ export async function activate(
   let volumeListing: EngineListing | undefined;
   let inspectRow: ((argument: unknown) => Promise<void>) | undefined;
   let showContainerLog: ((argument: unknown) => Promise<void>) | undefined;
+  let testConnection: (() => Promise<void>) | undefined;
   function bridgeFor(
     environment: Readonly<Record<string, string | undefined>>,
     logger: Logger,
@@ -2727,6 +2730,7 @@ export async function activate(
             await addExtension(extensionId);
           },
         },
+        testConnection: {execute: () => testConnection?.()},
         openAttachConfigByNameFile: {
           execute: async () => {
             await attachConfigCommands.openNamed();
@@ -3132,7 +3136,42 @@ export async function activate(
         clearTyped: payload =>
           clearTypedSource(context.globalState, payload, Date.now()),
         fileUriText: posixPath => vscode.Uri.file(posixPath).toString(),
-        bootstrapBridge: (bootstrap, workspace, environment, engine) => {
+        bootstrapCli: (channel, nodeFound, cancellation) =>
+          bootstrapCliOf(
+            {
+              place: request =>
+                placeCli(
+                  serverStepDependenciesOf(
+                    serverDownloadSettingsOf(
+                      vscode.workspace.getConfiguration(),
+                    ),
+                  ),
+                  request,
+                ),
+              placeFiles: (request, folders) =>
+                placeCliFiles(logger, request, folders),
+              clientCli: () =>
+                packagedClientCli(context.extensionPath, file =>
+                  readFile(file, 'utf8'),
+                ),
+              version: manifest.version,
+              newToken: () => randomBytes(8).toString('hex'),
+              nodeCheckMilliseconds: NODE_CHECK_MILLISECONDS,
+              logger,
+            },
+            {
+              channel,
+              nodeFound,
+              cancellation,
+            },
+          ),
+        bootstrapBridge: (
+          bootstrap,
+          placedCli,
+          workspace,
+          environment,
+          engine,
+        ) => {
           const steps = {
             engine: engine.host,
             options: {cancellation: new AbortController().signal},
@@ -3141,6 +3180,7 @@ export async function activate(
             containerCliHost(
               engine.dockerPath,
               bootstrap,
+              placedCli,
               environment,
               systemCliPorts,
             ),
@@ -3901,6 +3941,23 @@ export async function activate(
       },
       translate,
       cancellation: rowActionsStop.signal,
+    });
+    testConnection = testConnectionOf({
+      held: () => {
+        const held = connector.heldConnection();
+        return held === undefined || held.podWindow === true
+          ? undefined
+          : {
+              containerId: held.containerId,
+              engine: held.engine,
+              shell: held.shell,
+              remoteUser: held.remoteUser,
+            };
+      },
+      info: line => {
+        logger.info(line);
+      },
+      now: Date.now,
     });
     showContainerLog = containerLogOf({
       engine: () => engineOfWindow(windowEngine, connector.heldConnection()),
