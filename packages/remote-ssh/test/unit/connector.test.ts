@@ -813,6 +813,43 @@ describe('the connector over the connect pipeline', () => {
     );
   });
 
+  it('F-2408 5.1 step 3: the wait for the host lock is a stage with the details link, the attempt, and not quiet', async () => {
+    deepStrictEqual(
+      (await phasesHeardAfter({kind: 'waitingForHostLock', retry: 2})).filter(
+        phase => phase.name === 'waitingForHostLock',
+      ),
+      [{name: 'waitingForHostLock', retry: 2, details: true}],
+    );
+  });
+
+  it('F-2408 5.1 step 3: a prompt during the wait re-tells the stage with its attempt', async () => {
+    const heard = await phasesHeardAfter(
+      {kind: 'waitingForHostLock', retry: 3},
+      {kind: 'promptShown'},
+    );
+    deepStrictEqual(
+      heard
+        .filter(phase => phase.name === 'waitingForHostLock')
+        .map(phase => phase.retry),
+      [3, 3],
+    );
+  });
+
+  it('F-2408 5.1 step 3: the wait for the host lock is logged with its attempt', async () => {
+    deepStrictEqual(
+      (
+        await progressLogged(
+          {kind: 'waitingForHostLock', retry: 1},
+          {kind: 'waitingForHostLock', retry: 2},
+        )
+      ).slice(0, 2),
+      [
+        'Progress: waitingForHostLock retry 1',
+        'Progress: waitingForHostLock retry 2',
+      ],
+    );
+  });
+
   it('F-2108 AC-3: the running script stage opens the progress, with no details link and not quiet', async () => {
     deepStrictEqual(
       (await phasesHeardAfter({kind: 'runningPreconnectScript'})).filter(

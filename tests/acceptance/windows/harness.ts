@@ -1172,19 +1172,76 @@ export async function relaunchEditor(
 }
 
 /**
- * Restarts the launch's editor with `environment` added to its own (a `null` removes a variable) and reopens window `name` on what it showed, a
- * folder or a workspace file, remote or not: the editor opens the launch's own window, and this opens the target from
- * it. Resolves once window `name` has activated its agent again. Only a plain launch can: its harness answers, and a
- * launch of the runner fails here.
+ * Restarts the launch's editor with `environment` added to its own (a `null` removes a variable), writes
+ * `globalState`'s entries into the extension's entry of the profile's global state between the stop and the start, and
+ * reopens window `name` on what it showed, a folder or a workspace file, remote or not: the editor opens the launch's
+ * own window, and this opens the target from it. `history` seeds the SSH companion's folder history through the
+ * product's own store, the whole history, between the stop and the start. Resolves once window `name` has activated
+ * its agent again, with the name of the launch's own window in the restarted editor. Only a plain launch can: its
+ * harness answers, and a launch of the runner fails here.
  */
 export async function relaunch(
   name: string,
-  options: {environment: Readonly<Record<string, string | null>>},
-): Promise<void> {
+  options: {
+    environment: Readonly<Record<string, string | null>>;
+    /** The entries to write into the extension's entry of the profile's global state, between the stop and the start. */
+    globalState?: {
+      extension: string;
+      entries: Readonly<Record<string, unknown>>;
+    };
+    /** The hosts to seed into the SSH companion's folder history between the stop and the start, in order, each with its entries most recent first. */
+    history?: ReadonlyArray<{
+      hostKey: string;
+      entries: ReadonlyArray<{path: string; kind: 'folder' | 'workspace'}>;
+    }>;
+  },
+): Promise<string> {
+  const folder = process.env.REMOTE_OSS_ACCEPTANCE_RELAUNCH;
+  if (folder === undefined || folder === '') {
+    throw new Error('relaunch is for plain launches');
+  }
   const state = await windowState(name);
   const target = state.workspaceFile ?? state.folders[0];
   const before = countOf(name, 'activated');
-  const own = await relaunchEditor(options.environment, `window ${name}`);
+  const requestId = `${String(Date.now())}-${String(process.pid)}`;
+  const answerFile = path.join(folder, 'response.json');
+  mkdirSync(folder, {recursive: true});
+  rmSync(answerFile, {force: true});
+  writeFileSync(
+    path.join(folder, 'request.json'),
+    JSON.stringify({
+      id: requestId,
+      environment: options.environment,
+      ...(options.globalState === undefined
+        ? {}
+        : {globalState: options.globalState}),
+      ...(options.history === undefined ? {} : {history: options.history}),
+    }),
+  );
+  let own = '';
+  await waitFor(
+    `the harness to relaunch the editor for window ${name}`,
+    () => {
+      if (!existsSync(answerFile)) {
+        return false;
+      }
+      const answer = JSON.parse(readFileSync(answerFile, 'utf8')) as {
+        id: string;
+        succeeded: boolean;
+        own: string;
+        message?: string;
+      };
+      if (answer.id !== requestId) {
+        return false;
+      }
+      if (!answer.succeeded) {
+        throw new Error(answer.message ?? 'the relaunch failed');
+      }
+      own = answer.own;
+      return true;
+    },
+    300_000,
+  );
   if (own !== name && target !== undefined) {
     await inWindow(own, 'acceptance.agent.openWindow', target);
   }
@@ -1193,6 +1250,7 @@ export async function relaunch(
     () => countOf(name, 'activated') > before,
     120_000,
   );
+  return own;
 }
 
 /**
