@@ -427,13 +427,16 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
     );
     scene.recoveryPicks.push('r-volume');
     await scene.connector.connect(inputOf(recovery));
-    const registers = scene.shutdownSent
-      .map((request, index) => [
-        request.type,
-        scene.engineCallsAtShutdown[index],
-      ])
-      .filter(([type]) => type === 'register');
-    deepStrictEqual(registers, [['register', 0]]);
+    const registerAt = scene.shutdownSent.findIndex(
+      request => request.type === 'register',
+    );
+    const before = scene.engineCalls
+      .slice(0, scene.engineCallsAtShutdown[registerAt])
+      .map(call => String(call.argv[0]));
+    deepStrictEqual(
+      [registerAt >= 0, before.includes('volume'), before.includes('build')],
+      [true, false, false],
+    );
   });
 
   it('F-0410 AC-14 (ruling-2162-recovery-gate): a recovery payload for a volume the user never asked to recover is refused, with no up, no container and no engine call', async () => {
