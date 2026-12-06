@@ -356,7 +356,7 @@ export function stepsOf(
       ...ports.server,
       lockLoop: ports.server.lockLoopFor(wait => {
         if (wait.kind === 'busy') {
-          onPhase({kind: 'waitingForHostLock', retry: wait.attempt});
+          onPhase({kind: 'waitingForHostLock', retry: ((wait.attempt - 1) % 3) + 1});
         }
       }),
       modal: {
