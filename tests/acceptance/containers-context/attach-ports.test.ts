@@ -92,6 +92,22 @@ async function noticeShown(window: string, port: number): Promise<boolean> {
   );
 }
 
+/** Waits for the notice for `port` in `window`; the error that a timeout throws says what the notification centre held. */
+async function noticeWaited(window: string, port: number): Promise<void> {
+  try {
+    await waitFor(
+      `the notice for port ${String(port)}`,
+      () => noticeShown(window, port),
+      60_000,
+    );
+  } catch (caught) {
+    throw new Error(
+      `${caught instanceof Error ? caught.message : String(caught)}; the notification centre held ${JSON.stringify(await notificationCentre(window))}`,
+      {cause: caught},
+    );
+  }
+}
+
 /** The ports the status bar says are forwarded in `window`, once `ready` holds for them. */
 async function forwardedWhen(
   window: string,
@@ -208,11 +224,7 @@ describe('The port attributes of an attach file (card #3829, F-0602)', function 
       const rows = await rowsWhen(window, shown =>
         portsOf(shown).includes(String(port)),
       );
-      await waitFor(
-        `the notice for port ${String(port)}`,
-        () => noticeShown(window, port),
-        60_000,
-      );
+      await noticeWaited(window, port);
       deepStrictEqual(
         [
           attributes,
@@ -248,11 +260,17 @@ describe('The port attributes of an attach file (card #3829, F-0602)', function 
           [String(ignored)]: {onAutoForward: 'ignore'},
         },
       });
-      for (const port of [silent, ignored, other]) {
+      // The third port starts listening once the first two have been seen: core decides what to show for the ports it
+      // detects together, and a notice for the unconfigured port that is detected with a silent one is not given.
+      for (const port of [ignored, silent]) {
         await ensureListening(containerId, port, () =>
           listenInTerminal(window, containerId, port),
         );
       }
+      await forwardedWhen(window, ports => ports.includes(String(silent)));
+      await ensureListening(containerId, other, () =>
+        listenInTerminal(window, containerId, other),
+      );
       await forwardedWhen(window, ports =>
         [silent, other].every(port => ports.includes(String(port))),
       );
@@ -260,11 +278,7 @@ describe('The port attributes of an attach file (card #3829, F-0602)', function 
       const rows = await rowsWhen(window, shown =>
         [silent, other].every(port => portsOf(shown).includes(String(port))),
       );
-      await waitFor(
-        `the notice for port ${String(other)}`,
-        () => noticeShown(window, other),
-        60_000,
-      );
+      await noticeWaited(window, other);
       await new Promise(resolve => setTimeout(resolve, 10_000));
       deepStrictEqual(
         [
