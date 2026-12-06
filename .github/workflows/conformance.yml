@@ -111,11 +111,15 @@ jobs:
         run: |
           # shellcheck disable=SC2086 # the features are a space-separated list
           out=$(node tools/conformance-shards.ts list suite/tests/conformance "$SHARDS" "$VSCODE_VERSION" $FEATURES)
+          # this proof gives each case named in SOLO a shard of its own, so that shard's logs are its case's; the feature's
+          # other cases keep the list's shards
+          out=$(node -e 'const o = JSON.parse(process.argv[1]); const solo = process.argv[2].split(" "); const ids = o.shards.flat(); const rest = o.shards.map(shard => shard.filter(id => !solo.includes(id))).filter(shard => shard.length > 0); console.log(JSON.stringify({shards: [...ids.filter(id => solo.includes(id)).map(id => [id]), ...rest], count: ids.length}))' "$out" "$SOLO")
           echo "$out"
           node -e 'const o = JSON.parse(process.argv[1]); console.log(`shards=${JSON.stringify(o.shards)}\ncount=${o.count}`)' "$out" >> "$GITHUB_OUTPUT"
         env:
           SHARDS: ${{ inputs.shards }}
           FEATURES: ${{ inputs.features }}
+          SOLO: F-2704-AC18-2
 
   replay:
     needs: [build, list]
@@ -354,6 +358,22 @@ jobs:
           path: |
             ${{ steps.results.outputs.dir }}/*.json
           if-no-files-found: error
+      # this proof also keeps each case's transcript, in an artifact of its own that the summary's merge does not read
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always() && steps.results.outputs.dir != ''
+        with:
+          name: transcripts-${{ steps.results.outputs.name }}
+          path: |
+            ${{ steps.results.outputs.dir }}/transcripts/*.json
+          if-no-files-found: warn
+      # and the editor's Remote - SSH output channel, as text, from the slots' log folders before the leftovers go
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always() && steps.results.outputs.dir != ''
+        with:
+          name: channel-${{ steps.results.outputs.name }}
+          path: |
+            ${{ env.CONFORMANCE_WORK }}/slots/*/user-data/logs/**/*Remote - SSH*.log
+          if-no-files-found: warn
       - name: Leftovers (the run's daemons, slots, workspaces and results; fixtures stay)
         if: always()
         run: |
