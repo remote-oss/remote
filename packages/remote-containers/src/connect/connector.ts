@@ -26,6 +26,8 @@ import {
 import type {AttachedCliTarget, CliTarget} from '../cli/cli-arguments.ts';
 import {attachedReadyTarget, attachedRunsBridge} from './attached-bridge.ts';
 import type {VolumeWorkspace} from '../cli/override-pre-pass.ts';
+import type {BootstrapCli} from '../cli/bootstrap-cli.ts';
+import type {PlacedCli} from '../cli/cli-paths.ts';
 import {
   bootstrapRemoveArguments,
   type BootstrapSettings,
@@ -60,6 +62,7 @@ import {
 } from '../volumes/explore-definition.ts';
 import {resolveRecovery} from '../volumes/recovery-resolve.ts';
 import {
+  type BootstrapPass,
   resolveVolume,
   type VolumeContainerRequest,
 } from '../volumes/volume-resolve.ts';
@@ -80,6 +83,7 @@ import {
   engineHostOf,
   originWindowOf,
 } from '../engine/engine-host-of.ts';
+import {wslEngineHost} from '../engine/wsl-engine-host.ts';
 import type {RegisteredDistro} from '../engine/wsl-distro-check.ts';
 import {type DistroPaths, distroPathsOf} from '../engine/distro-paths.ts';
 import {
@@ -116,6 +120,7 @@ import {
   execChannelOf,
   execChannelOver,
 } from '../exec/exec-channel.ts';
+import {startBootstrapRelay} from '../volumes/bootstrap-relay.ts';
 import {
   hasPostStartStage,
   type BackgroundStage,
@@ -286,6 +291,10 @@ export interface HeldConnection {
   remoteWorkspaceFolder: string;
   /** The engine the connection was made with, whatever `dev.containers.dockerPath` says now. */
   engine: EngineHost;
+  /** The `sh` of the host the engine runs on: the program the engine's `docker` is, started in its place. */
+  shell: EngineHost;
+  /** The user the connection works as. */
+  remoteUser: string;
   /** The local path of the configuration file the connection was made for. */
   configFile: string;
   /** Whether this connection created the container: a first build, a rebuild, or a build after it was removed. */
@@ -353,10 +362,17 @@ export interface VolumeConnectDependencies {
    */
   bootstrapBridge(
     bootstrap: string,
+    placedCli: PlacedCli,
     workspace: VolumeWorkspace,
     environment: Readonly<Record<string, string | undefined>>,
     engine: {host: EngineHost; dockerPath: string},
   ): CliBridge;
+  /** Places the CLI over `channel`, root's in the bootstrap container of a custom image whose check found a `node` or not. */
+  bootstrapCli(
+    channel: HostChannel,
+    nodeFound: boolean,
+    cancellation: AbortSignal,
+  ): Promise<BootstrapCli>;
   /** The bridge on the host for the runs after `up`, over the configuration's text rewritten for `workspace`. */
   hostBridge(
     configText: string,
@@ -639,6 +655,8 @@ interface Tools {
   dockerPath: string;
   configFile: string;
   engine: EngineHost;
+  /** The `sh` of the host the engine runs on. */
+  shell: EngineHost;
   bridge: CliBridge;
   /** The paths the CLI is given in a distro, and the folder its label names; none on the local host. */
   distroPaths?: DistroPaths | undefined;
@@ -650,6 +668,7 @@ type ChosenHost =
   | {
       kind: 'distro';
       engine: EngineHost;
+      shell: EngineHost;
       cliFor(
         environment: Readonly<Record<string, string | undefined>>,
       ): CliBridge;
@@ -727,6 +746,7 @@ interface ChannelTarget {
     | 'remoteWorkspaceFolder'
     | 'containerId'
     | 'engine'
+    | 'shell'
     | 'configFile'
     | 'created'
     | 'serviceDockerfile'
@@ -753,6 +773,8 @@ interface Held {
   containerId: string;
   startedAt: string;
   engine: EngineHost;
+  shell: EngineHost;
+  remoteUser: string;
   /** Reads the state of the target the connection holds: a container's, or a pod's. */
   inspect: (cancellation: AbortSignal) => Promise<Inspected>;
   /** The local path of the configuration file the connection was made for. */
@@ -1480,6 +1502,7 @@ export function containerConnectorOf(
     return {
       kind: 'distro',
       engine: resolved.engine,
+      shell: wslEngineHost(wslHosts.runner, resolved.distro, 'sh'),
       cliFor: environment => wslHosts.cliFor(resolved.distro, environment),
       paths,
       environment: wslHosts.engineSettings(),
@@ -1516,6 +1539,7 @@ export function containerConnectorOf(
           dockerPath,
           configFile,
           engine,
+          shell: dependencies.engineFor('sh'),
           bridge: dependencies.cliFor(environment),
         }
       : {
@@ -1523,6 +1547,7 @@ export function containerConnectorOf(
           dockerPath,
           configFile,
           engine,
+          shell: host.shell,
           bridge: host.cliFor(host.environment),
           distroPaths: host.paths,
         };
@@ -1910,6 +1935,7 @@ export function containerConnectorOf(
         payload,
         prepared,
         engine,
+        shell: tools.shell,
         bridge,
         cliTarget: cliTargetOf(folder, tools),
         settings,
@@ -1929,6 +1955,8 @@ export function containerConnectorOf(
     payload: string;
     prepared: Extract<ContainerOutcome, {kind: 'ready'}>;
     engine: EngineHost;
+    /** The `sh` of the host the engine runs on. */
+    shell: EngineHost;
     /** The CLI and its target for the reads after `up`. */
     bridge: CliBridge;
     cliTarget: CliTarget;
@@ -2131,6 +2159,7 @@ export function containerConnectorOf(
           remoteWorkspaceFolder: prepared.remoteWorkspaceFolder,
           containerId: prepared.containerId,
           engine,
+          shell: context.shell,
           configFile: context.configFile,
           created: prepared.created,
           serviceDockerfile: prepared.serviceDockerfile,
@@ -2434,6 +2463,7 @@ export function containerConnectorOf(
     held = {
       payload: tail.payload,
       ...tail.target,
+      remoteUser: tail.remoteUser,
       startedAt:
         started === 'missing' || started === 'unreachable'
           ? ''
@@ -2623,6 +2653,7 @@ export function containerConnectorOf(
         payload,
         prepared,
         engine,
+        shell: dependencies.engineFor('sh'),
         bridge,
         cliTarget: {
           workspaceFolder: definition.folder,
@@ -2776,7 +2807,7 @@ export function containerConnectorOf(
      * window's check does not stop the container this connect is about to reuse.
      */
     async function prepareContainer(
-      bootstrap: string | undefined,
+      bootstrap: BootstrapPass | undefined,
       request: VolumeContainerRequest,
       configText: string,
     ): Promise<ContainerOutcome> {
@@ -2791,7 +2822,8 @@ export function containerConnectorOf(
         bootstrap === undefined
           ? pass.bridge
           : volumes.bootstrapBridge(
-              bootstrap,
+              bootstrap.container,
+              bootstrap.placedCli,
               request.workspace,
               cliEnvironment,
               {
@@ -2863,11 +2895,32 @@ export function containerConnectorOf(
               typed: typedPayload => volumes.typed(typedPayload),
               fileUriText: posixPath => volumes.fileUriText(posixPath),
               clearTyped: typedPayload => volumes.clearTyped(typedPayload),
+              startRelay: (bootstrap, node) =>
+                startBootstrapRelay(
+                  {
+                    engine,
+                    channelOf: container =>
+                      execChannelOf(engine, container, 'root'),
+                    startRelayHost: request =>
+                      dependencies.startRelayHost(request),
+                    kind: dependencies.credentialRelayKind(),
+                    logger,
+                  },
+                  bootstrap,
+                  node,
+                  cancellation,
+                ),
               addConfiguration: (bootstrap, folder) =>
                 volumes.addConfiguration(bootstrap, folder, {
                   host: engine,
                   dockerPath: dockerFile,
                 }),
+              bootstrapCli: (bootstrap, nodeFound) =>
+                volumes.bootstrapCli(
+                  execChannelOf(engine, bootstrap, 'root'),
+                  nodeFound,
+                  cancellation,
+                ),
               onCloning: () => {
                 logger.info('Cloning Repository');
                 phases.tell({name: 'cloningRepository'});
@@ -2893,6 +2946,7 @@ export function containerConnectorOf(
         payload,
         prepared: resolution.outcome,
         engine,
+        shell: dependencies.engineFor('sh'),
         bridge: pass.bridge,
         cliTarget: pass.target,
         settings,
@@ -3086,6 +3140,7 @@ export function containerConnectorOf(
           remoteWorkspaceFolder: '',
           containerId: container.id,
           engine,
+          shell: dependencies.engineFor('sh'),
           configFile: step.configFile ?? '',
           created: false,
           serviceDockerfile: undefined,
@@ -3212,6 +3267,7 @@ export function containerConnectorOf(
           remoteWorkspaceFolder: '',
           containerId: identity,
           engine: exec.engine,
+          shell: exec.engine,
           configFile: '',
           created: false,
           serviceDockerfile: undefined,
@@ -3419,6 +3475,8 @@ export function containerConnectorOf(
             hostPath: held.hostPath,
             remoteWorkspaceFolder: held.remoteWorkspaceFolder,
             engine: held.engine,
+            shell: held.shell,
+            remoteUser: held.remoteUser,
             configFile: held.configFile,
             created: held.created,
             ...(held.serviceDockerfile === undefined
