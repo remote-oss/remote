@@ -563,7 +563,7 @@ export function sshConfigOf(
 /**
  * The ssh_config of the run: `Host harness` with the run's key, its own known-hosts file and no agent; three
  * aliases that fail for the failure rows: `refused` (a closed port), `nowhere` (a name that never resolves, RFC 6761)
- * and `stranger` (the harness host with an empty known-hosts file, so its key is unknown); `jumped` (the harness account through the harness host as a `ProxyJump`); `routed` (the harness
+ * and `stranger` (the harness host with an empty known-hosts file, so its key is unknown); `harness-second` (a second alias of the harness account on the same host, for two windows of two aliases); `jumped` (the harness account through the harness host as a `ProxyJump`); `routed` (the harness
  * account at the host's own address on the run network, which a route cut makes unreachable or silent); `changedkey` (the
  * harness host whose known-hosts file pins another key, so ssh finds the key changed); `noforward-key` (the harness account
  * with a key whose authorized_keys line carries `no-port-forwarding`); and the aliases of the
@@ -589,8 +589,7 @@ export function harnessSshConfig(
 ): string {
   const folder = sshConfigPath(runFolder, platform);
   const agent = sshConfigPath(agentSocket, platform);
-  return [
-    'Host harness',
+  const harnessLines = [
     '  HostName 127.0.0.1',
     `  Port ${String(port)}`,
     '  User harness',
@@ -601,6 +600,10 @@ export function harnessSshConfig(
     '  BatchMode yes',
     '  ConnectTimeout 10',
     `  UserKnownHostsFile ${path.posix.join(folder, 'known_hosts')}`,
+  ];
+  return [
+    'Host harness',
+    ...harnessLines,
     '',
     'Host 127.0.0.1',
     `  Port ${String(port)}`,
@@ -631,6 +634,9 @@ export function harnessSshConfig(
     '  IdentityAgent none',
     '  StrictHostKeyChecking ask',
     `  UserKnownHostsFile ${path.posix.join(folder, 'known_hosts_stranger')}`,
+    '',
+    'Host harness-second',
+    ...harnessLines,
     '',
     'Host routed',
     `  HostName ${routedAddress}`,
