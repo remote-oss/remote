@@ -594,11 +594,11 @@ describeHostScriptRuns('the POSIX bootstrap script', () => {
     function lockPathAt(target: string): (script: string) => string {
       return script => {
         const anchor = 'leave_if_installed\ntake_lock_or_finish "$COMMIT"\n';
-        const at = script.indexOf(anchor);
-        if (at === -1) {
+        const anchorAt = script.indexOf(anchor);
+        if (anchorAt === -1) {
           throw new Error('the install step holds no lock call to point at');
         }
-        return `${script.slice(0, at)}lock_path() {\n  echo '${target}'\n}\n${script.slice(at)}`;
+        return `${script.slice(0, anchorAt)}lock_path() {\n  echo '${target}'\n}\n${script.slice(anchorAt)}`;
       };
     }
 
