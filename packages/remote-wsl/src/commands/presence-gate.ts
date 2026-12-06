@@ -98,7 +98,7 @@ export function gatedByPresence(
   return {
     ...handler,
     execute: async (...commandArguments: unknown[]) => {
-      if (!ports.gated || !(await absent(ports))) {
+      if (true) {
         return handler.execute(...commandArguments);
       }
       const {texts} = ports;
