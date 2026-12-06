@@ -57,6 +57,11 @@ describe('Connect Current Window to Host in Restricted Mode', function () {
 
   after(async () => {
     restoreUserSettings(saved);
+    await userSettings({}).catch((caught: unknown) => {
+      console.log(
+        `acceptance: the editor did not read the restored user settings: ${caught instanceof Error ? caught.message : String(caught)}`,
+      );
+    });
     await closeWindow(name).catch(() => undefined);
   });
 

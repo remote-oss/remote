@@ -220,9 +220,10 @@ describe('a Windows SSH host in terminal mode and local-server mode (card #2678,
   let shellBefore = 'none';
 
   before(async () => {
-    variable('HARNESS_WINHOST_PORT');
+    // Read first: a `before` that fails on the variable must not put back what it never read.
     saved = readUserSettings();
     shellBefore = defaultShell();
+    variable('HARNESS_WINHOST_PORT');
     // The launch's first change of the settings file can go unseen by the local window; its read-back rewrites the file,
     // so a second write is seen.
     const first = {'remote.SSH.windowsRemotes': []};
@@ -232,6 +233,11 @@ describe('a Windows SSH host in terminal mode and local-server mode (card #2678,
   /** Puts the settings and the shell back, whichever of the rows, or of `before`, ran. */
   async function putBack(): Promise<void> {
     restoreUserSettings(saved);
+    await userSettings({}).catch((caught: unknown) => {
+      console.log(
+        `acceptance: the editor did not read the restored user settings: ${caught instanceof Error ? caught.message : String(caught)}`,
+      );
+    });
     useShell(shellBefore === 'none' ? SHELLS.windowsPowershell : shellBefore);
     await closeAllButLocal();
   }
