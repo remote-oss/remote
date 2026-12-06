@@ -80,6 +80,8 @@ const PROBE_BODY: readonly string[] = [
   'fact host.kernel "$(uname -r 2>/dev/null)"',
   'RELEASE_ID=$(. /etc/os-release >/dev/null 2>&1 </dev/null; echo "${ID:-}")',
   'fact host.release "${RELEASE_ID:-$OS_NAME}"',
+  'PRETTY_NAME_TEXT=$(. /etc/os-release >/dev/null 2>&1 </dev/null; echo "${PRETTY_NAME:-}")',
+  'fact host.prettyName "$PRETTY_NAME_TEXT"',
   'for TOOL in wget curl tar unzip flock gzip; do',
   '  if have "$TOOL"; then',
   '    fact "host.tool.$TOOL" yes',
@@ -185,15 +187,8 @@ const INSTALL_BODY: readonly string[] = [
   'leave Ok',
 ];
 
-/**
- * The install into a tree: the lock is the container's own, in the temporary folder; a complete tree is not
- * touched, and the link `bin/<commit>` is made whether the tree was installed now or by another container.
- */
-const INSTALL_TREE_BODY: readonly string[] = [
-  'STARTED_AT=$(now_seconds)',
-  '[ -n "$DATA_ROOT" ] || finish CreateInstallDirFailed',
-  'MKDIR_ERROR=$(mkdir -p "$DATA_DIR/bin" "${INSTALL_TREE%/*}" 2>&1) || write_failed "$DATA_DIR/bin" "$MKDIR_ERROR"',
-  'take_lock_or_finish "$COMMIT"',
+/** The tree's install under the lock: a complete tree is not touched, and an incomplete one is fetched and unpacked. */
+const TREE_INSTALL_LINES: readonly string[] = [
   'if [ -x "$INSTALL_TREE/$LAUNCHER" ]; then',
   '  fact server.treeInstalled no',
   'else',
@@ -206,7 +201,7 @@ const INSTALL_TREE_BODY: readonly string[] = [
   '    fetch_archive "$ARCHIVE_URL" "$ARCHIVE" || leave ServerDownloadFailed',
   '  fi',
   '  DOWNLOADED_AT=$(now_seconds)',
-  '  install_tree "$ARCHIVE" || UNPACK_FAILED=yes',
+  '  archive_checked "$ARCHIVE" && install_tree "$ARCHIVE" || UNPACK_FAILED=yes',
   '  [ -n "$ARCHIVE_PATH" ] || rm -f "$ARCHIVE"',
   '  [ -z "${UNPACK_FAILED:-}" ] || leave_unpack_failed',
   '  rewrite_identity "$INSTALL_TREE" || leave UnpackFailed',
@@ -214,11 +209,42 @@ const INSTALL_TREE_BODY: readonly string[] = [
   '  fact timing.download "$(( ( DOWNLOADED_AT - STARTED_AT ) * 1000 ))"',
   '  fact timing.install "$(elapsed_milliseconds "$DOWNLOADED_AT")"',
   'fi',
+];
+
+/**
+ * The install into a tree: the lock is the container's own, in the temporary folder; a complete tree is not
+ * touched, and the link `bin/<commit>` is made whether the tree was installed now or by another container.
+ */
+const INSTALL_TREE_BODY: readonly string[] = [
+  'STARTED_AT=$(now_seconds)',
+  '[ -n "$DATA_ROOT" ] || finish CreateInstallDirFailed',
+  'MKDIR_ERROR=$(mkdir -p "$DATA_DIR/bin" "${INSTALL_TREE%/*}" 2>&1) || write_failed "$DATA_DIR/bin" "$MKDIR_ERROR"',
+  'take_lock_or_finish "$COMMIT"',
+  ...TREE_INSTALL_LINES,
   'ensure_install_link',
   '[ -x "$INSTALL_DIR/$LAUNCHER" ] || leave UnpackFailed',
   'fact server.installDir "$INSTALL_DIR"',
   'leave Ok',
 ];
+
+/**
+ * The install of the tree alone: its lock is in the temporary folder and no data folder or link is made, so no home is
+ * written; the archive is unpacked only when it has the hash the client gave, and the tree is sealed before it is named.
+ */
+function installTreeOnlyBody(archiveSha256: string): readonly string[] {
+  return [
+    'STARTED_AT=$(now_seconds)',
+    'LOCK_IN_TEMPORARY=yes',
+    'TREE_SEALED=yes',
+    'ARCHIVE_CHECK=yes',
+    `ARCHIVE_SHA256=${shellQuote(archiveSha256)}`,
+    'MKDIR_ERROR=$(mkdir -p "${INSTALL_TREE%/*}" 2>&1) || write_failed "${INSTALL_TREE%/*}" "$MKDIR_ERROR"',
+    'take_lock_or_finish "$COMMIT"',
+    ...TREE_INSTALL_LINES,
+    'fact server.installDir "$INSTALL_TREE"',
+    'leave Ok',
+  ];
+}
 
 const INSTALL_CLI_BODY: readonly string[] = [
   'clear_staging() {',
@@ -239,6 +265,7 @@ const INSTALL_CLI_BODY: readonly string[] = [
   'else',
   '  have wget || have curl || { clear_staging; leave NoDownloaderAvailable; }',
   '  ARCHIVE=$CLI_STAGING.archive.$$',
+  '  FETCH_PROGRESS=yes',
   '  fetch_archive "$ARCHIVE_URL" "$ARCHIVE" || { rm -f "$ARCHIVE"; clear_staging; leave ServerDownloadFailed; }',
   'fi',
   'DOWNLOADED_AT=$(now_seconds)',
@@ -297,7 +324,7 @@ const START_CLI_BODY: readonly string[] = [
   'fact cli.connectionToken "$(cat "$TOKEN_FILE")"',
   'LOG_FILE=$DATA_DIR/.cli.$COMMIT.log',
   '(umask 077; printf \'\' >"$LOG_FILE") || finish ServerFailedToStart',
-  'nohup "$CLI_FILE" command-shell --on-host 127.0.0.1 --on-port 0 --cli-data-dir "$CLI_DATA" --parent-process-id "$PPID" </dev/null >"$LOG_FILE" 2>&1 9>&- &',
+  'nohup "$CLI_FILE" command-shell --on-host 127.0.0.1 --on-port 0 --cli-data-dir "$CLI_DATA" --parent-process-id "$PPID" </dev/null >"$LOG_FILE" 2>&1 3>&- 9>&- &',
   'CLI_PID=$!',
   'if sleep 0.2 2>/dev/null; then TICK=0.2; TICKS=$((READY_SECONDS * 5)); else TICK=1; TICKS=$READY_SECONDS; fi',
   'WAITED=0',
@@ -480,7 +507,7 @@ function startBody(start: StartParameters, installTree: string): string[] {
     '  WRITE_ERROR=$( (umask 077; printf \'\' >"$LOG_FILE") 2>&1 ) || write_failed_leave "$LOG_FILE" "$WRITE_ERROR"',
     `  printf '%s\\n' ${shellQuote(LAUNCHING_LINE)}`,
     '  fact server.launching yes',
-    '  nohup "$INSTALL_DIR/$LAUNCHER" "$@" </dev/null >"$LOG_FILE" 2>&1 8>&- 9>&- &',
+    '  nohup "$INSTALL_DIR/$LAUNCHER" "$@" </dev/null >"$LOG_FILE" 2>&1 3>&- 8>&- 9>&- &',
     '  SERVER_PID=$!',
     '  WRITE_ERROR=$( { echo "$SERVER_PID" >"$PID_FILE"; } 2>&1 ) || { kill "$SERVER_PID" 2>/dev/null; write_failed_leave "$PID_FILE" "$WRITE_ERROR"; }',
     '  LAUNCHED=yes',
@@ -645,6 +672,16 @@ function bodyOf(step: BodyStep): readonly string[] {
   }
 }
 
+/** The install's body: into the data folder, into a tree and its link, or into the tree alone. */
+function installBodyOf(parameters: ScriptParameters): readonly string[] {
+  if (parameters.installTree === '') {
+    return INSTALL_BODY;
+  }
+  return parameters.treeOnly === true
+    ? installTreeOnlyBody(parameters.archiveSha256 ?? '')
+    : INSTALL_TREE_BODY;
+}
+
 function stepBody(
   request: BootstrapRequest,
   parameters: ScriptParameters,
@@ -657,7 +694,7 @@ function stepBody(
     case 'probe':
       return probeBody(parameters.installTree);
     case 'install':
-      return parameters.installTree === '' ? INSTALL_BODY : INSTALL_TREE_BODY;
+      return installBodyOf(parameters);
     default:
       return bodyOf(request.step);
   }

@@ -1,15 +1,24 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
+import {readFileSync} from 'node:fs';
+import path from 'node:path';
 import {promisify} from 'node:util';
 import {
   closeWindow,
   connectedToContainer,
   devContainerFolder,
+  inWindow,
   reopenInContainer,
   reopenStarted,
   waitFor,
 } from '../windows/harness.ts';
-import {dialogOf, notifications} from '../windows/renderer.ts';
+import {
+  dialogOf,
+  notifications,
+  pressEscape,
+  quickPickRows,
+  waitForQuickPick,
+} from '../windows/renderer.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
 import {
   OPENING,
@@ -27,6 +36,15 @@ import {
 
 const execFileAsync = promisify(execFile);
 
+/** The text of `fileName` in `folder` on the host, or an empty string when the command has not written it. */
+function hostFile(folder: string, fileName: string): string {
+  try {
+    return readFileSync(path.join(folder, fileName), 'utf8');
+  } catch {
+    return '';
+  }
+}
+
 /**
  * Whether, among the samples that read Opening Remote..., the first ones show no Configuring text and the text shows
  * only in the last ones: it may appear a moment before the indicator flips (F-0415 AC-4).
@@ -42,6 +60,15 @@ function configuringOnlyAtTheEnd(
     flags[0] === false &&
     (firstShown === -1 || flags.slice(firstShown).every(Boolean))
   );
+}
+
+/** The rows of "Terminal: Switch Active Terminal" in window `name`: the terminals core lists, then the pick is closed. */
+async function switchTerminalRows(name: string): Promise<string[]> {
+  await inWindow(name, 'workbench.action.quickOpenTerm');
+  await waitForQuickPick(name, 30_000);
+  const rows = (await quickPickRows(name)).map(each => each.label.trim());
+  await pressEscape(name);
+  return rows;
 }
 
 describe('F-0415 the order of the commands and waitFor (card containers-44)', function () {
@@ -108,11 +135,14 @@ describe('F-0415 the order of the commands and waitFor (card containers-44)', fu
     }
   });
 
-  it('F-0415 AC-4 (o4): by default the window connects when updateContentCommand ends, while the later commands are still to run, and Configuring shows until they end', async () => {
+  it('F-0415 AC-4 (o4): by default the window connects when the object updateContentCommand’s entries all end, while the later commands are still to run, and Configuring shows until they end', async () => {
     const folder = devContainerFolder('c44-default-wait', {
       name: 'Default Wait',
       onCreateCommand: mark('onCreate'),
-      updateContentCommand: `sleep 8; ${mark('updateContent')}`,
+      updateContentCommand: {
+        slow: `sleep 8; ${mark('slow-end')}`,
+        quick: mark('quick-end'),
+      },
       postCreateCommand: `${waitSignal('go')}; ${mark('postCreate')}`,
     });
     try {
@@ -161,9 +191,32 @@ describe('F-0415 the order of the commands and waitFor (card containers-44)', fu
             indicator: 'Dev Container: Default Wait',
             configuring: true,
           },
-          labelsBefore: ['onCreate', 'updateContent'],
+          labelsBefore: ['onCreate', 'quick-end', 'slow-end'],
           toasts: [],
         },
+      );
+    } finally {
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0415 AC-35 (o35-picker): the "Configuring..." terminal is listed by Terminal: Switch Active Terminal, as core lists every terminal it shows (Editor limitation #3618: no stable option keeps a shown terminal out of the picker)', async () => {
+    const folder = devContainerFolder('c44-picker', {
+      name: 'Picker',
+      updateContentCommand: `sleep 8; ${mark('updateContent')}`,
+      postCreateCommand: `${waitSignal('go')}; ${mark('postCreate')}`,
+    });
+    try {
+      const name = await openFolderWindow(folder);
+      await reopenInContainer(name);
+      const containerId = await containerOf(folder);
+      const rows = await switchTerminalRows(name);
+      await signal(containerId, folder, 'go');
+      await untilLabels(containerId, folder, ['postCreate']);
+      await closeWindow(name);
+      deepStrictEqual(
+        rows.filter(each => each.endsWith(': Configuring...')),
+        ['1: Configuring...'],
       );
     } finally {
       await removeContainers(folder);
@@ -208,6 +261,7 @@ describe('F-0415 the order of the commands and waitFor (card containers-44)', fu
     const folder = devContainerFolder('c44-wait-init', {
       name: 'Wait Init',
       waitFor: 'initializeCommand',
+      initializeCommand: 'echo init-done > init-done',
       onCreateCommand: mark('onCreate'),
       updateContentCommand: `${waitSignal('go')}; ${mark('updateContent')}`,
     });
@@ -217,6 +271,7 @@ describe('F-0415 the order of the commands and waitFor (card containers-44)', fu
       const containerId = await containerOf(folder);
       const connected = await connectedState(name, 'Dev Container: Wait Init');
       const labelsBefore = await labelsOf(containerId, folder);
+      const hostDone = hostFile(folder, 'init-done');
       await signal(containerId, folder, 'go');
       await untilLabels(containerId, folder, ['updateContent']);
       await waitFor(
@@ -226,10 +281,11 @@ describe('F-0415 the order of the commands and waitFor (card containers-44)', fu
       );
       await closeWindow(name);
       deepStrictEqual(
-        {connected, labelsBefore},
+        {connected, labelsBefore, hostDone},
         {
           connected: {indicator: 'Dev Container: Wait Init', configuring: true},
           labelsBefore: ['onCreate'],
+          hostDone: 'init-done\n',
         },
       );
     } finally {

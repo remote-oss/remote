@@ -31,6 +31,7 @@ import {
   quickPickOf,
   waitForDialog,
 } from '../windows/renderer.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 
 /** The extension's part of a link: its id as the link's authority. */
 const AUTHORITY = 'remote-oss.remote-containers';
@@ -302,7 +303,7 @@ describe('the "Open in Dev Containers" link (card containers-154)', function () 
       {
         message: "Would you like to install 'YAML' extension from 'Red Hat'?",
         details: `This extension wants to open a URI:${text.replace(/=/g, '%3D')}`,
-        buttons: ['Cancel', 'Install Extension and Open URI'],
+        buttons: coreButtons(['Cancel', 'Install Extension and Open URI']),
         logged: [],
       },
     );

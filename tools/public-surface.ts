@@ -3,7 +3,8 @@
  * decision 5), and that no source of remote-ssh or lib-ssh uses a chat or language-model API (the no-chat rule). It reads each
  * package's README, changelog, manifest, string tables, localisation bundles, grammars and language configuration, and
  * the user documentation under docs/<extension>/. Source comments are checked by the `comments/public-surface` lint
- * rule with the same term list.
+ * rule with the same term list. An extension's README and CHANGELOG, its marketplace page and that page's Changelog tab,
+ * also carry no heading about testing and no word of the testing (#3834).
  *
  *     node tools/public-surface.ts
  */
@@ -12,6 +13,7 @@ import {existsSync, readFileSync} from 'node:fs';
 import path from 'node:path';
 import {forbiddenMatches} from './public-surface-terms.ts';
 import {
+  isLibraryFolder,
   isMainModule,
   isServiceFolder,
   packageFolders,
@@ -22,6 +24,12 @@ import {
 /** The files of a package that ship or describe it, by name. */
 const PACKAGE_FILES =
   /^(README.*|CHANGELOG.*|package(\.nls.*)?\.json|language-configuration\.json)$/;
+
+/** The package's icon source beside its shipped PNG: text, so it is scanned like the shipped text; the PNG is binary and no scan reads it. */
+const PACKAGE_ICON_SOURCE = /^icon\.svg$/;
+
+/** The texts at the repository root that a user reads: the README, the contributing guide and the development guide. */
+const ROOT_TEXTS = ['README.md', 'CONTRIBUTING.md', 'DEVELOPMENT.md'];
 
 /** The folders of a package whose files all ship. */
 const PACKAGE_FOLDERS = ['l10n', 'syntaxes', 'translations'];
@@ -38,7 +46,7 @@ function inventoryFixture(fixtureFolder: string): string[] {
 /** Third-party texts keep their own words (ADR-0008, decision 5). */
 const THIRD_PARTY_FILE = /^(LICENSE|NOTICE|ThirdPartyNotices)/;
 
-/** The folders under docs/ that are working documents and leave before publication (ADR-0008, decision 4). */
+/** The folders under docs/ that are design documents, outside the product voice (ADR-0008, decision 4 as amended). */
 const PRIVATE_DOCS = new Set(['architecture', 'adr']);
 
 function filesBelow(directory: string): string[] {
@@ -51,12 +59,26 @@ function filesBelow(directory: string): string[] {
   });
 }
 
+/** A path as a finding names it: `/`-separated on every client, so the text of a finding does not change with the machine. */
+function findingPath(file: string): string {
+  return file.split(path.sep).join('/');
+}
+
 /** The shipped and user-facing files under `root`, as paths relative to it. */
 function surfaceFiles(root: string): string[] {
   const absolute: string[] = [];
-  if (existsSync(path.join(root, 'CONTRIBUTING.md'))) {
-    absolute.push(path.join(root, 'CONTRIBUTING.md'));
+  for (const name of ROOT_TEXTS) {
+    if (existsSync(path.join(root, name))) {
+      absolute.push(path.join(root, name));
+    }
   }
+  // An editor can leave a name or a tool comment in the metadata of an SVG, so the sources of the images are read; the
+  // PNGs carry no text.
+  absolute.push(
+    ...filesBelow(path.join(root, 'assets')).filter(file =>
+      file.endsWith('.svg'),
+    ),
+  );
   absolute.push(...filesBelow(path.join(root, '.github')));
   // A service ships to no user, so its files are not shipped text (ADR-0015).
   for (const folder of packageFolders(root).filter(
@@ -65,7 +87,12 @@ function surfaceFiles(root: string): string[] {
     const directory = path.join(root, 'packages', folder);
     absolute.push(
       ...sortedEntries(directory)
-        .filter(entry => entry.isFile() && PACKAGE_FILES.test(entry.name))
+        .filter(
+          entry =>
+            entry.isFile() &&
+            (PACKAGE_FILES.test(entry.name) ||
+              PACKAGE_ICON_SOURCE.test(entry.name)),
+        )
         .map(entry => path.join(directory, entry.name)),
       ...PACKAGE_FOLDERS.flatMap(name =>
         filesBelow(path.join(directory, name)),
@@ -84,7 +111,7 @@ function surfaceFiles(root: string): string[] {
   }
   return absolute
     .filter(file => !THIRD_PARTY_FILE.test(path.basename(file)))
-    .map(file => path.relative(root, file));
+    .map(file => findingPath(path.relative(root, file)));
 }
 
 /** An address on the short-link service of another vendor, which no shipped text may send a user to. */
@@ -126,7 +153,7 @@ export function chatUsages(root: string): string[] {
   const problems: string[] = [];
   for (const folder of NO_CHAT_PACKAGES) {
     for (const file of filesBelow(path.join(root, 'packages', folder, 'src'))) {
-      const relative = path.relative(root, file);
+      const relative = findingPath(path.relative(root, file));
       const text = readFileSync(file, 'utf8');
       for (const form of CHAT_SOURCE_FORMS) {
         for (const match of text.matchAll(form.pattern)) {
@@ -150,7 +177,7 @@ export function chatUsages(root: string): string[] {
           const line =
             text.split('\n').findIndex(each => each.includes(`"${name}":`)) + 1;
           problems.push(
-            `${path.relative(root, manifest)}:${String(line)}: '${name}' (F-3907: no chat or language-model use)`,
+            `${findingPath(path.relative(root, manifest))}:${String(line)}: '${name}' (F-3907: no chat or language-model use)`,
           );
         }
       }
@@ -159,12 +186,65 @@ export function chatUsages(root: string): string[] {
   return problems;
 }
 
+/** An extension's marketplace texts: its README, the page's description, and its CHANGELOG, the page's Changelog tab. */
+const MARKETPLACE_FILES = /^(README|CHANGELOG)(\..+)?$/;
+
+/** A heading about how the product is tested, which a marketplace page doesn't carry. */
+const TESTING_HEADING =
+  /^#{1,6}[ \t][^\n]*?(?:tested|test coverage|how we test)[^\n]*$/gim;
+
+/** The words of the testing behind the product, which a marketplace page doesn't carry. */
+const TESTING_TERMS: readonly RegExp[] = [
+  /\bharness(?:es)?\b/gi,
+  /\bacceptance\s+suites?\b/gi,
+  /\bconformance\b/gi,
+  /\btest\s+runs?\b/gi,
+  /\bhosted\s+runners?\b/gi,
+  /\btest\s+machines?\b/gi,
+];
+
+/** The marketplace texts of each extension under `root` (a package that is neither a library nor a service), as paths relative to it. */
+export function marketplaceTexts(root: string): string[] {
+  return packageFolders(root)
+    .filter(name => !isLibraryFolder(name) && !isServiceFolder(name))
+    .flatMap(folder =>
+      sortedEntries(path.join(root, 'packages', folder))
+        .filter(entry => entry.isFile() && MARKETPLACE_FILES.test(entry.name))
+        .map(entry => findingPath(path.join('packages', folder, entry.name))),
+    );
+}
+
+/** One finding per heading about testing and per word of the testing in the marketplace texts under `root`, in the order they appear in each file. */
+export function marketplaceTestWording(root: string): string[] {
+  return marketplaceTexts(root).flatMap(file => {
+    const text = readFileSync(path.join(root, file), 'utf8');
+    const found = [
+      ...[...text.matchAll(TESTING_HEADING)].map(match => ({
+        index: match.index,
+        problem: `'${match[0].trim()}' is a heading about testing; the marketplace page and its Changelog tab describe the product`,
+      })),
+      ...TESTING_TERMS.flatMap(pattern =>
+        [...text.matchAll(pattern)].map(match => ({
+          index: match.index,
+          problem: `'${match[0].replace(/\s+/g, ' ')}' is a word of the testing; the marketplace page and its Changelog tab describe the product`,
+        })),
+      ),
+    ].sort((left, right) => left.index - right.index);
+    return found.map(
+      each => `${file}:${String(lineOf(text, each.index))}: ${each.problem}`,
+    );
+  });
+}
+
 /** The line of the character at `index` in `text`. */
 function lineOf(text: string, index: number): number {
   return text.slice(0, index).split('\n').length;
 }
 
-/** One line per forbidden word or phrase, and per short-link address of another vendor, in the shipped and user-facing files under `root`. */
+/**
+ * One line per forbidden word or phrase, and per short-link address of another vendor, in the shipped and user-facing
+ * files under `root`, and per heading about testing and word of the testing in an extension's marketplace texts.
+ */
 export function checkPublicSurface(root: string): string[] {
   const problems: string[] = [];
   for (const file of surfaceFiles(root)) {
@@ -181,6 +261,7 @@ export function checkPublicSurface(root: string): string[] {
     }
   }
   problems.push(...chatUsages(root));
+  problems.push(...marketplaceTestWording(root));
   return problems;
 }
 

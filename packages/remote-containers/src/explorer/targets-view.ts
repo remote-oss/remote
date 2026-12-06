@@ -4,7 +4,9 @@
  * on Refresh, replaces the whole tree in one change and never shows an empty one in between.
  */
 
+import type {FolderHistory} from '../attach/folder-history.ts';
 import type {HeldConnection} from '../connect/connector.ts';
+import {dockerConnectionOf} from './docker-connection.ts';
 import type {EngineHost} from '../engine/engine-host.ts';
 import {executableOf} from '../engine/executable.ts';
 import {contextKeys, views} from '../identifiers.generated.ts';
@@ -59,7 +61,7 @@ function iconOf(icon: RowIcon): TreeIcon {
     case 'vm':
       return {kind: 'theme', id: 'vm'};
     case 'folder':
-      return {kind: 'theme', id: 'folder'};
+      return {kind: 'resource', file: 'folder.svg'};
     case 'folderActive':
       return {kind: 'resource', file: 'folder-active.svg'};
     default:
@@ -101,6 +103,8 @@ interface TargetsEditor {
 /** Everything the view needs. */
 export interface TargetsViewPorts extends TrackedPorts {
   editor: TargetsEditor;
+  /** The platform of the editor's UI, which decides how a row's name is split from its folder label. */
+  platform: string;
   /** Called once, after the first time the view's data has loaded. */
   loaded(): void;
   /** Whether the Docker host in effect is an `ssh://` one whose host name starts with a dash, which no process may be started for. */
@@ -111,6 +115,8 @@ export interface TargetsViewPorts extends TrackedPorts {
   trusted(): boolean;
   /** The paths of the window's workspace folders. */
   folders(): readonly string[];
+  /** The folders opened in attached containers, which the profile keeps. */
+  folderHistory(): Promise<FolderHistory>;
   /** The Docker CLI for a program. */
   engineFor(file: string): EngineHost;
   /** Whether a file exists on this machine. */
@@ -125,6 +131,11 @@ export interface TargetsViewPorts extends TrackedPorts {
 export interface TargetsView {
   /** Rebuilds the tree now, or joins the rebuild that is running. */
   refresh(): Promise<void>;
+  /**
+   * Rebuilds the tree for a change that has been made: a rebuild that is running may have read before it, so another
+   * follows that one. With none running it is a refresh.
+   */
+  changed(): Promise<void>;
   dispose(): void;
 }
 
@@ -170,16 +181,18 @@ function childrenOf(
 export function engineOfWindow(
   ports: Pick<
     TargetsViewPorts,
-    'dockerPath' | 'folders' | 'engineFor' | 'trusted'
+    'dockerPath' | 'folders' | 'engineFor' | 'trusted' | 'platform'
   >,
   held: HeldConnection | undefined,
 ): EngineHost | undefined {
-  if (held !== undefined) {
-    return held.engine;
+  const docker = dockerConnectionOf(held);
+  if (docker !== undefined) {
+    return docker.engine;
   }
   const executable = executableOf(
     ports.dockerPath(),
     ports.trusted() ? ports.folders()[0] : undefined,
+    ports.platform,
   );
   return executable.kind === 'spawn'
     ? ports.engineFor(executable.file)
@@ -277,7 +290,7 @@ export async function showTargets(
 
   /** Reads the engine and the window, builds the next tree and swaps it in. */
   async function build(): Promise<TargetsTree> {
-    const held = ports.held();
+    const held = dockerConnectionOf(ports.held());
     const containers = await listedBy(engineOfWindow(ports, held));
     const next = targetsTreeOf({
       containers,
@@ -292,12 +305,14 @@ export async function showTargets(
                 remoteWorkspaceFolder: held.remoteWorkspaceFolder,
               },
       },
+      folderHistory: await ports.folderHistory(),
       withConfiguration:
         containers === 'unreachable'
           ? new Set()
           : await withConfigurationOf(containers),
       now: ports.now(),
       translate: ports.translate,
+      platform: ports.platform,
     });
     if (tracked.signal.aborted) {
       return next;
@@ -331,6 +346,9 @@ export async function showTargets(
     refresh: async () => {
       await tracked.rebuild();
     },
+    changed: async () => {
+      await tracked.changed();
+    },
     dispose: tracked.dispose,
   };
 }
@@ -339,5 +357,20 @@ export async function showTargets(
 export function showTargetsWhenRegistered(
   ports: TargetsViewPorts,
 ): TargetsView {
-  return whenRegistered(() => showTargets(ports), ports, 'Dev Containers');
+  let shown: TargetsView | undefined;
+  const handle = whenRegistered(
+    async () => {
+      shown = await showTargets(ports);
+      return shown;
+    },
+    ports,
+    'Dev Containers',
+  );
+  return {
+    ...handle,
+    // A change before core has registered the view has nothing to rebuild.
+    changed: async () => {
+      await shown?.changed();
+    },
+  };
 }

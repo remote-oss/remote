@@ -6,7 +6,14 @@ import {
 import type {LastResolve} from 'lib-authority';
 import {switchContainer} from '../../src/open/switch-container.ts';
 import {pendingOf, settled} from './pending.ts';
-import {CONFIG, FOLDER, portsOf, setup, type Setup} from './reopen.fixture.ts';
+import {
+  CONFIG,
+  FOLDER,
+  portsOf,
+  setup,
+  type Setup,
+  releasedByReload,
+} from './reopen.fixture.ts';
 
 /** The second configuration of the folder, in a subfolder of `.devcontainer`. */
 const OTHER = `${FOLDER}/.devcontainer/other/devcontainer.json`;
@@ -40,6 +47,10 @@ function commandOf(
     authority?: string | undefined;
     resolve?: LastResolve;
     buttonPressed?: boolean;
+    /** Holds the picker open until this settles. */
+    holdPick?: Promise<void>;
+    /** What the port that tells whether the engine program can be spawned answers; absent: the flow has no such port. */
+    spawns?: boolean;
   } = {},
 ) {
   const {ports} = portsOf(state);
@@ -50,6 +61,9 @@ function commandOf(
     ...ports,
     config: {
       ...ports.config,
+      ...(options.spawns === undefined
+        ? {}
+        : {programSpawns: () => Promise.resolve(options.spawns ?? true)}),
       surfaces: {
         ...ports.config.surfaces,
         pick: (rows, placeholder, openFileTooltip, title) => {
@@ -57,12 +71,14 @@ function commandOf(
             descriptions: rows.map(each => each.description),
             title,
           });
-          return Promise.resolve(state.pick);
+          return (options.holdPick ?? Promise.resolve()).then(() => state.pick);
         },
       },
     },
     window: {
       ...ports.window,
+      folders: () =>
+        state.folders.map(each => ({...each, path: each.path ?? each.fsPath})),
       remoteAuthority: () => authority,
       isTrusted: () => state.trust === 'trusted',
     },
@@ -87,7 +103,9 @@ function commandOf(
 function containerSetup(): Setup {
   const state = setup();
   state.remoteName = 'dev-container';
-  state.folders = [{scheme: 'vscode-remote', fsPath: '/workspaces/p'}];
+  state.folders = [
+    {scheme: 'vscode-remote', fsPath: '/workspaces/p', path: '/workspaces/p'},
+  ];
   state.existing = [CONFIG, OTHER];
   return state;
 }
@@ -131,6 +149,19 @@ describe('Switch Container (card containers-166, F-0407)', () => {
         state.order.indexOf('leave') < state.order.indexOf('open'),
       ],
       [['vscode.openFolder'], OTHER, 1, true],
+    );
+  });
+
+  it('F-0417 BR-5 (#3440): a refused reload into another configuration takes the hand-over back, and a reload that goes through takes nothing back', async () => {
+    deepStrictEqual(
+      await releasedByReload(async state => {
+        state.pick = {kind: 'picked', index: 1};
+        await commandOf(state).handler();
+      }, containerSetup),
+      [
+        [true, 1],
+        [true, 0],
+      ],
     );
   });
 
@@ -244,25 +275,53 @@ describe('Switch Container (card containers-166, F-0407)', () => {
     ]);
   });
 
-  it('F-0407 AC-9: the engine check stops the command before the picker, and a second call while one runs returns at once', async () => {
-    const stopped = containerSetup();
-    stopped.check = 'stopped';
-    const first = commandOf(stopped);
+  it('F-0201 AC-50 (card #3808): a switch whose read fails because the program cannot be spawned reloads into the folder as the window’s URI gives it, with forward slashes, not the file-system path of a Windows client', async () => {
+    const state = containerSetup();
+    state.folders = [
+      {
+        scheme: 'vscode-remote',
+        fsPath: '\\workspaces\\p',
+        path: '/workspaces/p',
+      },
+    ];
+    state.read = {kind: 'noResult', status: 1};
+    state.pick = {kind: 'picked', index: 1};
+    await commandOf(state, {spawns: false}).handler();
+    const opened = state.commands[0]?.parameters[0] as {path: string};
+    deepStrictEqual(
+      [
+        state.commands.map(entry => entry.command),
+        opened.path,
+        reloadedConfigOf(state),
+      ],
+      [['vscode.openFolder'], '/workspaces/p', OTHER],
+    );
+  });
+
+  it('F-0201 AC-50: Switch Container in a connected window asks no engine check before its picker, so a check that would stop it does not, and a second call while one runs returns at once', async () => {
+    const stopping = containerSetup();
+    stopping.check = 'stopped';
+    stopping.pick = {kind: 'dismissed'};
+    const first = commandOf(stopping);
     await first.handler();
     const running = containerSetup();
     const hold = pendingOf<undefined>();
-    running.waitOnCheck = hold.promise;
     running.pick = {kind: 'dismissed'};
-    const second = commandOf(running);
+    const second = commandOf(running, {holdPick: hold.promise});
     const pending = second.handler();
     await second.handler();
     await settled();
-    const callsWhileRunning = running.calls.length;
+    const picksWhileRunning = second.seen.picks.length;
     hold.resolve(undefined);
     await pending;
     deepStrictEqual(
-      [first.seen.picks.length, callsWhileRunning, second.seen.picks.length],
-      [0, 1, 1],
+      [
+        first.seen.picks.length,
+        stopping.calls.filter(call => call.startsWith('firstCheck')),
+        picksWhileRunning,
+        second.seen.picks.length,
+      ],
+      [1, [], 1, 1],
     );
   });
 
@@ -317,21 +376,19 @@ describe('Switch Container (card containers-166, F-0407)', () => {
     );
   });
 
-  it('F-0201 AC-55: the engine check gets the folder as its base only once the window is trusted, and a window with no authority does nothing', async () => {
+  it('F-0201 AC-55, AC-50: no engine check is asked in a trusted or an untrusted window (the reloaded window’s check follows the pick), and a window with no authority does nothing', async () => {
     const calls = [];
     for (const trust of ['trusted', 'declined'] as const) {
       const state = containerSetup();
       state.check = 'stopped';
       state.trust = trust;
+      state.pick = {kind: 'dismissed'};
       await commandOf(state).handler();
       calls.push(state.calls);
     }
     const none = containerSetup();
     const {handler, seen} = commandOf(none, {authority: undefined});
     await handler();
-    deepStrictEqual(
-      [calls, none.calls, seen.picks.length],
-      [[[`firstCheck ${FOLDER}`], ['firstCheck undefined']], [], 0],
-    );
+    deepStrictEqual([calls, none.calls, seen.picks.length], [[[], []], [], 0]);
   });
 });

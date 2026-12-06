@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import path from 'node:path';
 import {
   devContainerPayloadOf,
   devContainerTargetOf,
@@ -13,6 +14,7 @@ import {
   setup,
   type Setup,
   WRITTEN_IN_FOLDER,
+  releasedByReload,
 } from './reopen.fixture.ts';
 
 /** What the dialog is asked, and what it answers. */
@@ -234,6 +236,20 @@ describe('Open Folder in Container', () => {
     );
   });
 
+  it('F-0417 BR-5 (#3440): a refused reload takes the hand-over back, and a reload that goes through takes nothing back', async () => {
+    deepStrictEqual(
+      await releasedByReload(async state => {
+        state.folders = [];
+        await commandOf(state).handler();
+        await settled();
+      }),
+      [
+        [true, 1],
+        [true, 0],
+      ],
+    );
+  });
+
   it('F-0403 5.1, AC-12: a configured folder reloads the window on its authority through the shared reload, with one engine query', async () => {
     const state = setup();
     state.folders = [];
@@ -283,7 +299,7 @@ describe('Open Folder in Container', () => {
     );
   });
 
-  it('F-0403 AC-23: a written configuration is read and the window reloads on it, with no notice shown, and no trust asked first (ruling 2)', async () => {
+  it('F-0403 AC-10, AC-17: a written configuration is read and the window reloads on it, with no notice shown, and no trust asked first (ruling 2)', async () => {
     const state = setup();
     state.existing = [];
     state.wizard = WRITTEN_IN_FOLDER;
@@ -301,7 +317,11 @@ describe('Open Folder in Container', () => {
   });
 
   it('F-0403 AC-4: a configuration written to the store of user data is the one the window reloads on: the container’s configuration is that file, and the folder stays the opened one', async () => {
-    const stored = '/store/configs/p/.devcontainer/devcontainer.json';
+    const stored = path.join(
+      '/store/configs/p',
+      '.devcontainer',
+      'devcontainer.json',
+    );
     const state = setup();
     state.existing = [];
     state.wizard = {

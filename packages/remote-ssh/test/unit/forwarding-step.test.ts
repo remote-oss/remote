@@ -28,6 +28,7 @@ function hostWith(sshAuthSock: string, display: string): ProbedHost {
     architecture: 'x64',
     libc: 'musl',
     release: 'alpine',
+    prettyName: 'Alpine Linux',
     home: '/home/harness',
     temporaryFolder: '/tmp',
     loginShell: '/bin/sh',
@@ -429,7 +430,7 @@ describe('the forwarding plans of a connect', () => {
     );
   });
 
-  it('F-2003 BR-14 (ruling-13-forwarding): no forwarded display or agent socket value reaches the log', async () => {
+  it('F-2003 BR-14 (reading-253-forwarding): no forwarded display or agent socket value reaches the log', async () => {
     const {dependencies, sink} = forwardingOf({});
     await plansOf(
       dependencies,

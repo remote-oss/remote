@@ -6,6 +6,8 @@
 
 import type {Logger} from 'lib-log';
 import type {PinnedEngine} from '../engine/effective-engine.ts';
+import type {Translate} from '../surfaces/engine-dialogs.ts';
+import {cloneText} from './clone-strings.ts';
 import {
   type CloneOrigin,
   cloneSourceOf,
@@ -74,7 +76,7 @@ export const CLONE_TRUST_PAGE =
 const AUTHORITY_PREFIX = 'vscode-remote://dev-container+';
 
 /** The volume payload of a source: a unique volume, named when the clone runs. */
-function uniqueVolumeTargetOf(
+export function uniqueVolumeTargetOf(
   source: CloneSource,
   engine: PinnedEngine,
 ): DevContainerVolume {
@@ -86,6 +88,9 @@ function uniqueVolumeTargetOf(
     cloneInfo: {
       urlToClone: source.urlToClone,
       ...(source.ref === undefined ? {} : {ref: source.ref}),
+      ...(source.pullRequestId === undefined
+        ? {}
+        : {pullRequestId: source.pullRequestId}),
     },
     inspectVolume: false,
     ...engine,
@@ -95,6 +100,38 @@ function uniqueVolumeTargetOf(
 /** The URI of a volume target's window: its folder under `/workspaces`. */
 export function volumeWindowUriOf(target: DevContainerVolume): string {
   return `${AUTHORITY_PREFIX}${volumePayloadOf(target)}/workspaces/${encodeURIComponent(target.folder)}`;
+}
+
+/** What the confirmation's dialog needs of the editor. */
+export interface CloneConfirmationPorts {
+  /** Shows the modal warning with its detail and the buttons; the one chosen, or none for core's Cancel or Escape. */
+  show(
+    message: string,
+    detail: string,
+    buttons: readonly string[],
+  ): PromiseLike<string | undefined>;
+  translate: Translate;
+}
+
+/**
+ * Shows the confirmation and gives the answer. The buttons are registered Got It first: on Linux and macOS core puts the
+ * first one last and primary, beside its own Cancel, and on Windows first, so the dialog reads "Learn More | Cancel |
+ * Got It" with Got It primary on the first two and "Got It | Learn More | Cancel" on Windows.
+ */
+export async function cloneTrustAnswerOf(
+  ports: CloneConfirmationPorts,
+): Promise<CloneTrustAnswer> {
+  const gotIt = cloneText('gotIt', ports.translate);
+  const learnMore = cloneText('learnMore', ports.translate);
+  const answer = await ports.show(
+    cloneText('S075', ports.translate),
+    cloneText('S252', ports.translate),
+    [gotIt, learnMore],
+  );
+  if (answer === gotIt) {
+    return 'gotIt';
+  }
+  return answer === learnMore ? 'learnMore' : 'cancel';
 }
 
 /** Whether the confirmation lets the clone go on, asking it the first time in the profile. */

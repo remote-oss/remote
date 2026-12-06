@@ -81,7 +81,7 @@ describe('the Dev Volumes rows (card containers-167)', () => {
         names.map(isListedVolume),
         rows([volume(HEX64, {[UNIQUE]: 'true', [REPOSITORY]: 'x'})]),
         rows([volume('normal', {'com.docker.volume.anonymous': ''})]).map(
-          entry => entry.name,
+          entry => entry.id,
         ),
       ],
       [
@@ -275,7 +275,7 @@ describe('the Dev Volumes rows (card containers-167)', () => {
     ]);
     deepStrictEqual(
       [
-        ordered.map(entry => entry.name),
+        ordered.map(entry => entry.id),
         ordered.at(-1)?.tooltip.map(line => line.icon),
       ],
       [

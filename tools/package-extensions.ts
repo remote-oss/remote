@@ -32,6 +32,7 @@ interface Manifest {
   license?: string;
   icon?: string;
   engines?: {vscode?: string};
+  repository?: {url?: string; directory?: string};
 }
 
 /** Whether a manifest is a code-less pack: it lists an `extensionPack` and has no `main`, so there is no bundle to build. */
@@ -46,6 +47,43 @@ function manifestOf(root: string, folder: string): Manifest | undefined {
   return existsSync(file)
     ? (JSON.parse(readFileSync(file, 'utf8')) as Manifest)
     : undefined;
+}
+
+/** The variable a release tag's run names its tag in, for the base URLs (`ci.yml`'s package step sets it). */
+export const RELEASE_REF_VARIABLE = 'REMOTE_OSS_RELEASE_REF';
+
+/** The git ref the base URLs name: the tag a release's run gives in `environment`, else `HEAD`. */
+export function releaseReferenceOf(
+  environment: Readonly<Record<string, string | undefined>>,
+): string {
+  const named = environment[RELEASE_REF_VARIABLE];
+  return named === undefined || named === '' ? 'HEAD' : named;
+}
+
+/**
+ * The vsce flags that make the README's relative links and images resolve from the package's own folder of the
+ * repository at `reference`, as they do on GitHub. vsce reads `repository.url` only, so without them `../../docs/x.md`
+ * resolves from the repository's `blob/HEAD` and names a page that does not exist. A release's VSIX names its tag, so
+ * its links keep the files of that release. None for a manifest with no GitHub repository.
+ */
+export function baseUrlArguments(
+  manifest: Manifest,
+  reference = 'HEAD',
+): string[] {
+  const {url, directory} = manifest.repository ?? {};
+  const match = /^https:\/\/github\.com\/([^/]+\/[^/]+?)(?:\.git)?$/.exec(
+    url ?? '',
+  );
+  if (match === null || directory === undefined) {
+    return [];
+  }
+  const base = `https://github.com/${match[1] ?? ''}`;
+  return [
+    '--baseContentUrl',
+    `${base}/blob/${reference}/${directory}`,
+    '--baseImagesUrl',
+    `${base}/raw/${reference}/${directory}`,
+  ];
 }
 
 function runVsce(vsceArguments: string[], folder: string): string {
@@ -71,15 +109,19 @@ export function packageExtensions(
   root: string,
   folders: string[],
   vsce: VsceRunner = runVsce,
+  reference = 'HEAD',
 ): string[] {
   const selected =
     folders.length > 0
       ? folders
-      : packageFolders(root).filter(
-          folder =>
-            existsSync(path.join(root, 'packages', folder, 'dist')) ||
-            isCodeless(manifestOf(root, folder) ?? {}),
-        );
+      : packageFolders(root).filter(folder => {
+          const manifest = manifestOf(root, folder) ?? {};
+          return (
+            (manifest.main !== undefined &&
+              existsSync(path.join(root, 'packages', folder, 'dist'))) ||
+            isCodeless(manifest)
+          );
+        });
   const outcomes: string[] = [];
   for (const folder of selected) {
     const directory = path.join(root, 'packages', folder);
@@ -117,7 +159,16 @@ export function packageExtensions(
       `${manifest.name ?? folder}-${manifest.version ?? '0.0.0'}.vsix`,
     );
     mkdirSync(path.dirname(output), {recursive: true});
-    vsce(['package', '--no-dependencies', '--out', output], directory);
+    vsce(
+      [
+        'package',
+        '--no-dependencies',
+        ...baseUrlArguments(manifest, reference),
+        '--out',
+        output,
+      ],
+      directory,
+    );
     outcomes.push(`${folder}: ${path.relative(root, output)}`);
   }
   return outcomes;
@@ -125,9 +176,12 @@ export function packageExtensions(
 
 if (isMainModule(import.meta.url)) {
   try {
+    // A release tag's run names its tag, so the VSIX's README links keep that release's files.
     for (const outcome of packageExtensions(
       REPOSITORY_ROOT,
       process.argv.slice(2),
+      runVsce,
+      releaseReferenceOf(process.env),
     )) {
       console.log(`package: ${outcome}`);
     }

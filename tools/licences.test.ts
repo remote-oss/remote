@@ -1,11 +1,16 @@
 import {deepStrictEqual, strictEqual, throws} from 'node:assert';
+import {readFileSync} from 'node:fs';
+import path from 'node:path';
 import {
   checkLicences,
   dependencyChain,
   isAllowedExpression,
   type LicensedPackage,
+  publisherLicenceProblems,
   runPnpm,
 } from './licences.ts';
+import {REPOSITORY_ROOT} from './repository.ts';
+import {TemporaryWorkspace} from './temporary-workspace.ts';
 
 const JSDOC_CHAIN = {
   name: 'spdx-exceptions',
@@ -158,6 +163,82 @@ describe('licences', () => {
         [
           'spdx-exceptions@1.0.0 is excepted for dev use only (CC-BY-3.0) but is a runtime dependency',
         ],
+      );
+    });
+  });
+
+  describe("the interim publisher's lockfile (#3385)", () => {
+    let workspace: TemporaryWorkspace;
+
+    beforeEach(() => {
+      workspace = new TemporaryWorkspace('publisher-licences');
+    });
+
+    afterEach(() => {
+      workspace.remove();
+    });
+
+    /** Writes a lockfile whose packages are `entries`, by their node_modules key. */
+    function writeLockfile(entries: Record<string, object>): void {
+      workspace.write('tools/publish/package-lock.json', {
+        lockfileVersion: 3,
+        packages: {'': {name: 'remote-oss-publish'}, ...entries},
+      });
+    }
+
+    it('passes allowed licences, an OR with an allowed branch, and ovsx under EPL-2.0', () => {
+      writeLockfile({
+        'node_modules/semver': {version: '7.6.0', license: 'ISC'},
+        'node_modules/rc': {
+          version: '1.2.8',
+          license: '(BSD-2-Clause OR MIT OR Apache-2.0)',
+        },
+        'node_modules/ovsx': {version: '1.4.0', license: 'EPL-2.0'},
+      });
+      deepStrictEqual(publisherLicenceProblems(workspace.root), []);
+    });
+
+    it("refuses EPL-2.0 outside ovsx, ovsx under another licence, vsce-sign's terms, and a missing or UNLICENSED licence", () => {
+      writeLockfile({
+        'node_modules/ovsx/node_modules/other': {
+          version: '1.0.0',
+          license: 'EPL-2.0',
+        },
+        'node_modules/ovsx': {version: '1.4.0', license: 'GPL-3.0-only'},
+        'node_modules/@vscode/vsce-sign': {
+          version: '2.1.1',
+          license: 'SEE LICENSE IN LICENSE.txt',
+        },
+        'node_modules/bare': {version: '1.0.0'},
+        'node_modules/closed': {version: '1.0.0', license: 'UNLICENSED'},
+      });
+      const lockfile = 'tools/publish/package-lock.json';
+      deepStrictEqual(publisherLicenceProblems(workspace.root), [
+        `${lockfile}: other@1.0.0 has licence 'EPL-2.0', which is not on the allowlist`,
+        `${lockfile}: ovsx@1.4.0 has licence 'GPL-3.0-only', which is not on the allowlist`,
+        `${lockfile}: @vscode/vsce-sign@2.1.1 has licence 'SEE LICENSE IN LICENSE.txt', which is not on the allowlist`,
+        `${lockfile}: bare@1.0.0 has no licence ('')`,
+        `${lockfile}: closed@1.0.0 has no licence ('UNLICENSED')`,
+      ]);
+    });
+
+    it("the repository's lockfile passes and pins ovsx 1.4.0 on vsce 2.26.0, with no @vscode/vsce-sign", () => {
+      const packages = (
+        JSON.parse(
+          readFileSync(
+            path.join(REPOSITORY_ROOT, 'tools', 'publish', 'package-lock.json'),
+            'utf8',
+          ),
+        ) as {packages: Record<string, {version?: string}>}
+      ).packages;
+      deepStrictEqual(
+        [
+          publisherLicenceProblems(REPOSITORY_ROOT),
+          packages['node_modules/ovsx']?.version,
+          packages['node_modules/@vscode/vsce']?.version,
+          Object.keys(packages).filter(key => key.includes('vsce-sign')),
+        ],
+        [[], '1.4.0', '2.26.0', []],
       );
     });
   });

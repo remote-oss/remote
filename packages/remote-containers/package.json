@@ -3,6 +3,11 @@
   "displayName": "Dev Containers",
   "description": "%description%",
   "version": "0.1.0",
+  "icon": "icon.png",
+  "galleryBanner": {
+    "color": "#E2552B",
+    "theme": "dark"
+  },
   "publisher": "remote-oss",
   "private": true,
   "license": "MIT",
@@ -39,17 +44,20 @@
     }
   },
   "activationEvents": [
+    "onStartupFinished",
+    "workspaceContains:.devcontainer/devcontainer.json",
+    "workspaceContains:.devcontainer.json",
     "onResolveRemoteAuthority:dev-container",
     "onResolveRemoteAuthority:attached-container",
     "onResolveRemoteAuthority:k8s-container",
-    "onStartupFinished"
+    "onResolveRemoteAuthority:apple-container",
+    "onDebugResolve:extensionHost"
   ],
   "enabledApiProposals": [
     "resolvers",
     "tunnels",
     "workspaceTrust",
     "terminalDimensions",
-    "contribEditSessions",
     "contribViewsRemote",
     "contribRemoteHelp"
   ],
@@ -179,6 +187,24 @@
         "icon": "$(empty-window)"
       },
       {
+        "command": "remote-containers.attachToContainerInCurrentWindow",
+        "title": "%commands.attachToContainerInCurrentWindow.title%",
+        "category": "Dev Containers",
+        "icon": "$(arrow-right)"
+      },
+      {
+        "command": "remote-containers.attachToContainerInNewWindow",
+        "title": "%commands.attachToContainerInNewWindow.title%",
+        "category": "Dev Containers",
+        "icon": "$(empty-window)"
+      },
+      {
+        "command": "remote-containers.removeRecentFolder",
+        "title": "%commands.removeRecentFolder.title%",
+        "category": "Dev Containers",
+        "icon": "$(close)"
+      },
+      {
         "command": "remote-containers.showDetails",
         "title": "%commands.showDetails.title%",
         "category": "Dev Containers"
@@ -244,6 +270,11 @@
         "category": "Dev Containers"
       },
       {
+        "command": "remote-containers.openPullRequestInVolume",
+        "title": "%commands.Openpullrequestinvolume.title%",
+        "category": "Dev Containers"
+      },
+      {
         "command": "remote-containers.openInformationAboutMountPerformance",
         "title": "%commands.openInformationAboutMountPerformance.title%",
         "category": "Dev Containers",
@@ -262,6 +293,26 @@
       {
         "command": "remote-containers.attachToK8sContainerFromViewlet",
         "title": "%commands.attachToK8sContainerFromViewlet.title%",
+        "category": "Dev Containers"
+      },
+      {
+        "command": "remote-containers.attachToAppleContainer",
+        "title": "%commands.attachToAppleContainer.title%",
+        "category": "Dev Containers"
+      },
+      {
+        "command": "remote-containers.openAttachConfigByNameFile",
+        "title": "%commands.openAttachConfigByNameFile.title%",
+        "category": "Dev Containers"
+      },
+      {
+        "command": "remote-containers.openAttachDevContainerFile",
+        "title": "%commands.openAttachDevContainerFile.title%",
+        "category": "Dev Containers"
+      },
+      {
+        "command": "remote-containers.openDevContainerFile",
+        "title": "%commands.openDevContainerFile.title%",
         "category": "Dev Containers"
       },
       {
@@ -372,6 +423,18 @@
           "when": "false"
         },
         {
+          "command": "remote-containers.attachToContainerInCurrentWindow",
+          "when": "false"
+        },
+        {
+          "command": "remote-containers.attachToContainerInNewWindow",
+          "when": "false"
+        },
+        {
+          "command": "remote-containers.removeRecentFolder",
+          "when": "false"
+        },
+        {
           "command": "remote-containers.showDetails",
           "when": "false"
         },
@@ -404,6 +467,10 @@
           "when": "!hideConnectCommands && remoteName =~ /^(dev-container|attached-container|exec|k8s-container|apple-container|wsl|ssh-remote|tunnel)?$/ && !remote-containers:standingDown"
         },
         {
+          "command": "remote-containers.openPullRequestInVolume",
+          "when": "!hideConnectCommands && remoteName =~ /^(dev-container|attached-container|exec|k8s-container|apple-container|wsl|ssh-remote|tunnel)?$/ && !remote-containers:standingDown"
+        },
+        {
           "command": "remote-containers.openInformationAboutMountPerformance",
           "when": "false"
         },
@@ -412,12 +479,28 @@
           "when": "!hideConnectCommands && remoteName =~ /^(dev-container|attached-container|exec|k8s-container|apple-container|wsl|ssh-remote|tunnel)?$/ && !remote-containers:standingDown"
         },
         {
+          "command": "remote-containers.openAttachConfigByNameFile",
+          "when": "remoteName == attached-container && !remote-containers:standingDown"
+        },
+        {
+          "command": "remote-containers.openAttachDevContainerFile",
+          "when": "remoteName =~ /^(dev-container|attached-container|exec|k8s-container|apple-container|wsl|ssh-remote|tunnel)?$/ && !remote-containers:standingDown"
+        },
+        {
+          "command": "remote-containers.openDevContainerFile",
+          "when": "remoteName == attached-container && !remote-containers:standingDown"
+        },
+        {
           "command": "remote-containers.attachToK8sContainer",
           "when": "!hideConnectCommands && remoteName =~ /^(dev-container|attached-container|exec|k8s-container|apple-container|wsl|ssh-remote|tunnel)?$/ && !remote-containers:standingDown"
         },
         {
           "command": "remote-containers.attachToK8sContainerFromViewlet",
           "when": "false"
+        },
+        {
+          "command": "remote-containers.attachToAppleContainer",
+          "when": "!hideConnectCommands && config.dev.containers.experimentalAppleContainerSupport && remoteName =~ /^(dev-container|attached-container|exec|k8s-container|apple-container|wsl|ssh-remote|tunnel)?$/ && !remote-containers:standingDown"
         },
         {
           "command": "remote-containers.openRepositoryFromRemoteHubWithEditSession",
@@ -463,6 +546,11 @@
           "command": "remote-containers.explorerVolumesRefresh",
           "group": "navigation@3",
           "when": "view == devVolumes && !remote-containers:standingDown"
+        },
+        {
+          "command": "remote-containers.attachToContainerInNewWindow",
+          "group": "navigation@5",
+          "when": "view == detailsContainers && !remote-containers:standingDown"
         }
       ],
       "view/item/context": [
@@ -550,6 +638,36 @@
           "command": "remote-containers.removeContainer",
           "group": "inline@3",
           "when": "view == targetsContainers && viewItem =~ /(^| )remove( |$)/ && !remote-containers:standingDown"
+        },
+        {
+          "command": "remote-containers.attachToContainerInCurrentWindow",
+          "group": "1_container@1",
+          "when": "view == targetsContainers && viewItem =~ /(^| )attach( |$)/ && !remote-containers:standingDown"
+        },
+        {
+          "command": "remote-containers.attachToContainerInCurrentWindow",
+          "group": "inline@1",
+          "when": "view == targetsContainers && viewItem =~ /(^| )attach( |$)/ && !remote-containers:standingDown"
+        },
+        {
+          "command": "remote-containers.attachToContainerInNewWindow",
+          "group": "1_container@2",
+          "when": "view == targetsContainers && viewItem =~ /(^| )attach( |$)/ && !remote-containers:standingDown"
+        },
+        {
+          "command": "remote-containers.attachToContainerInNewWindow",
+          "group": "inline@2",
+          "when": "view == targetsContainers && viewItem =~ /(^| )attach( |$)/ && !remote-containers:standingDown"
+        },
+        {
+          "command": "remote-containers.removeRecentFolder",
+          "group": "1_folder@3",
+          "when": "view == targetsContainers && viewItem =~ /(^| )removeFolder( |$)/ && !remote-containers:standingDown"
+        },
+        {
+          "command": "remote-containers.removeRecentFolder",
+          "group": "inline@3",
+          "when": "view == targetsContainers && viewItem =~ /(^| )removeFolder( |$)/ && !remote-containers:standingDown"
         },
         {
           "command": "remote-containers.inspectDockerResource",
@@ -739,6 +857,16 @@
           "scope": "application",
           "description": "%setting.ServerDownloadFolder.description%"
         },
+        "remote.serverDownloadRedirectHosts": {
+          "type": "array",
+          "scope": "application",
+          "default": [],
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$"
+          },
+          "markdownDescription": "%setting.ServerDownloadRedirectHosts.description%"
+        },
         "dev.containers.cacheVolume": {
           "type": "boolean",
           "default": true,
@@ -803,6 +931,47 @@
           ],
           "description": "%setting.GpuAvailability.description%"
         },
+        "dev.containers.experimentalAppleContainerSupport": {
+          "type": "boolean",
+          "default": false,
+          "scope": "application",
+          "tags": [
+            "experimental"
+          ],
+          "markdownDescription": "%setting.ExperimentalAppleContainerSupport.description%"
+        },
+        "dev.containers.copyGitConfig": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "description": "%setting.CopyGitConfig.description%"
+        },
+        "remote.containers.copyGitConfig": {
+          "scope": "machine",
+          "deprecationMessage": "%setting.CopyGitConfig.deprecationMessage%",
+          "markdownDeprecationMessage": "%setting.CopyGitConfig.markdownDeprecationMessage%"
+        },
+        "dev.containers.gitCredentialHelperConfigLocation": {
+          "type": "string",
+          "default": "global",
+          "scope": "machine",
+          "enum": [
+            "system",
+            "global",
+            "none"
+          ],
+          "enumDescriptions": [
+            "%setting.GitCredentialHelperConfigLocation.system%",
+            "%setting.GitCredentialHelperConfigLocation.global%",
+            "%setting.GitCredentialHelperConfigLocation.none%"
+          ],
+          "description": "%setting.GitCredentialHelperConfigLocation.description%"
+        },
+        "remote.containers.gitCredentialHelperConfigLocation": {
+          "scope": "machine",
+          "deprecationMessage": "%setting.GitCredentialHelperConfigLocation.deprecationMessage%",
+          "markdownDeprecationMessage": "%setting.GitCredentialHelperConfigLocation.markdownDeprecationMessage%"
+        },
         "dev.containers.experimentalMountGitWorktreeCommonDir": {
           "type": "boolean",
           "default": false,
@@ -857,12 +1026,6 @@
           "type": "string",
           "scope": "application",
           "markdownDescription": "%setting.Executeinwsldistro.markdownDescription%"
-        },
-        "dev.containers.forwardWSLServices": {
-          "type": "boolean",
-          "default": true,
-          "scope": "application",
-          "description": "%setting.Forwardwslservices.description%"
         }
       }
     },
@@ -881,6 +1044,16 @@
         "qualifiedName": "%continueEditSession.qualifiedName%",
         "when": "git.state == initialized && gitOpenRepositoryCount != 0 && remoteName =~ /(codespaces*.*|tunnel)/ && false && !remote-containers:standingDown"
       }
+    ],
+    "jsonValidation": [
+      {
+        "fileMatch": "%APP_SETTINGS_HOME%/globalStorage/remote-oss.remote-containers/imageConfigs/*.json",
+        "url": "./resources/attach-config.schema.json"
+      },
+      {
+        "fileMatch": "%APP_SETTINGS_HOME%/globalStorage/remote-oss.remote-containers/nameConfigs/*.json",
+        "url": "./resources/attach-config.schema.json"
+      }
     ]
   },
   "dependencies": {
@@ -895,6 +1068,7 @@
     "lib-product": "workspace:*",
     "lib-server": "workspace:*",
     "lib-standdown": "workspace:*",
+    "lib-state": "workspace:*",
     "lib-wsl": "workspace:*",
     "yaml": "2.9.1"
   }

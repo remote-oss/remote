@@ -6,6 +6,7 @@
 
 import type {Logger} from 'lib-log';
 import type {HeldConnection} from '../connect/connector.ts';
+import {dockerConnectionOf} from './docker-connection.ts';
 import type {ContainerEventsSource} from './targets-events.ts';
 
 /** The tree view the editor made. */
@@ -37,6 +38,8 @@ export interface Tracked<Result> {
   signal: AbortSignal;
   /** Rebuilds now, or joins the rebuild that is running. */
   rebuild: () => Promise<Result>;
+  /** Rebuilds for a change that has been made: a rebuild that is running may have read before it, so another follows. */
+  changed: () => Promise<Result>;
   /** Registers a listener of the editor for the rows that were replaced. */
   onDidChangeTreeData: (listener: () => void) => {dispose(): void};
   /** Calls every registered listener. */
@@ -62,17 +65,25 @@ export function trackedOf<Result>(
 
   const events = ports.events.watch(() => rebuild());
 
+  /** Whether a change came while a rebuild ran, which the rebuild may have read before. */
+  let changedWhileReading = false;
+
   function rebuild(): Promise<Result> {
-    reading ??= build()
-      .then(result => {
+    reading ??= (async () => {
+      try {
+        let result = await build();
+        while (changedWhileReading) {
+          changedWhileReading = false;
+          result = await build();
+        }
         if (visible) {
           events.start();
         }
         return result;
-      })
-      .finally(() => {
+      } finally {
         reading = undefined;
-      });
+      }
+    })();
     return reading;
   }
 
@@ -86,7 +97,7 @@ export function trackedOf<Result>(
 
   /** The window may have another engine now: the events start again and the rows are read again, unless it holds one. */
   function engineMayHaveChanged(): void {
-    if (ports.held() !== undefined) {
+    if (dockerConnectionOf(ports.held()) !== undefined) {
       return;
     }
     events.stop();
@@ -101,6 +112,10 @@ export function trackedOf<Result>(
   return {
     signal: stopping.signal,
     rebuild,
+    changed: () => {
+      changedWhileReading = reading !== undefined;
+      return rebuild();
+    },
     onDidChangeTreeData: listener => {
       listeners.add(listener);
       return {

@@ -11,12 +11,13 @@ import type {Connected, Failed} from 'lib-authority';
 import {shouldApplyDefaults} from 'lib-forwarding';
 import type {Logger} from 'lib-log';
 import type {SessionCheck, SharedRecord} from 'lib-ssh';
-import type {
-  CliControl,
-  Plan,
-  ProbedHost,
-  StartedServer,
-  TransferPhase,
+import {
+  type CliControl,
+  insideSessionLine,
+  type Plan,
+  type ProbedHost,
+  type StartedServer,
+  type TransferPhase,
 } from 'lib-server';
 import {
   CONNECT_WAIT_TIMEOUT,
@@ -83,6 +84,8 @@ export interface ConnectOptions {
   maximumReconnectionAttempts: unknown;
   /** How long the pre-connection script may take, with its question to the user. */
   preconnectMilliseconds: number;
+  /** How long a later window waits for the command-line program its connection shares to take its token. */
+  cliTakeUpMilliseconds: number;
   logger: Logger;
   /** The editor's commit and quality, which the CLI path's `serve` names. */
   serve: {commit: string; quality: string};
@@ -200,7 +203,7 @@ type Purpose = 'window' | 'control';
 /** What a connect has made so far, to give back when it fails; the tunnel is last, and it is the window's to close. */
 interface Held {
   lease?: ConnectionLease | undefined;
-  /** The alias's client install lock, from the start of the window's setup until its install phase is over. */
+  /** The alias's client install lock, from the open of the window's connection until its install phase is over. */
   clientLock?: ClientLockHold | undefined;
 }
 
@@ -438,19 +441,6 @@ async function runSteps(
     }
     waits = located.value;
   }
-  if (purpose === 'window') {
-    const clientLock = await steps.holdClientLock(
-      input,
-      () => {
-        options.onPhase({kind: 'waitingForOtherWindow'});
-      },
-      cancellation,
-    );
-    if (clientLock.kind === 'failed') {
-      return failure(clientLock.failure);
-    }
-    held.clientLock = clientLock.value;
-  }
   /**
    * Opens the connection and probes the host with `attemptTerms`: the step failure to return, a failed connect already
    * given back, or the lease and the host.
@@ -481,6 +471,21 @@ async function runSteps(
     waits ??= opened.waits;
     if (waits === undefined) {
       throw new Error('the connection was opened with no waits and no lookup');
+    }
+    // The lock is taken once the connection is open, so that a window joining another's login answers its question
+    // through the connection server; it still covers the probe, the CLI's take-up and the install.
+    if (purpose === 'window') {
+      const clientLock = await steps.holdClientLock(
+        input,
+        () => {
+          options.onPhase({kind: 'waitingForOtherWindow'});
+        },
+        cancellation,
+      );
+      if (clientLock.kind === 'failed') {
+        return {ended: failure(clientLock.failure)};
+      }
+      held.clientLock = clientLock.value;
     }
     const dropped = cancelled();
     if (dropped !== undefined) {
@@ -769,6 +774,7 @@ async function runSteps(
       steps,
       logger: options.logger,
       useExecServer: options.useExecServer,
+      takeUpMilliseconds: options.cliTakeUpMilliseconds,
       cancellation,
     });
     if (holding.kind === 'held') {
@@ -796,6 +802,7 @@ async function runSteps(
       useExecServer: options.useExecServer,
       failedOf: detail => failedWith(detail, contextOf(input, options, detail)),
       onServerPhase: options.onPhase,
+      takeUpMilliseconds: options.cliTakeUpMilliseconds,
       cancellation,
     });
     if (overCli.kind === 'connected') {
@@ -878,6 +885,11 @@ async function runSteps(
     options.logger.warn(
       "the server has no requirements helper; the host's requirements weren't checked",
     );
+  }
+  for (const notice of started.notices) {
+    if (notice.kind === 'startedInsideSession') {
+      options.logger.warn(insideSessionLine(notice));
+    }
   }
   if (started.server.endpoint.kind === 'port') {
     options.logger.info(listeningLine(started.server.endpoint.port));

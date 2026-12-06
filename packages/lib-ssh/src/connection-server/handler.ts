@@ -36,7 +36,9 @@ import {
   type ConnectionRequest,
   readConnectionRequest,
   SESSION_PROBE_MILLISECONDS,
+  SHARED_CLI_STOP_MILLISECONDS,
   type SharedRecord,
+  STOP_SHARED_CLI,
 } from './messages.ts';
 import {LoginOwnership} from './ownership.ts';
 import {
@@ -99,7 +101,6 @@ export class ConnectionHandler implements MessageHandler {
   private control!: HelperControl;
   private wait: ConnectWait | undefined;
   private runs: ShellRuns | undefined;
-  private leaseCount = 0;
   private state: ConnectionState = 'idle';
   private session: SshSession | undefined;
   private feed: SshLineFeed | undefined;
@@ -146,13 +147,6 @@ export class ConnectionHandler implements MessageHandler {
   /** Passes the live leases to the login ownership. */
   onLeasesChanged(leaseIds: readonly number[]): void {
     this.ownership.leasesChanged(leaseIds);
-    if (leaseIds.length > this.leaseCount) {
-      // A window that joined has not seen the questions that are open; windows that have seen them ignore the repeat.
-      for (const prompt of this.askpass.pending()) {
-        this.tell({type: 'prompt', ...prompt});
-      }
-    }
-    this.leaseCount = leaseIds.length;
   }
 
   /** The helper ends: `ssh` ends with it and the open questions close, whichever way the helper came to its end. */
@@ -163,9 +157,62 @@ export class ConnectionHandler implements MessageHandler {
     this.askpass.closeAll();
   }
 
-  /** The helper has no end action: its policy only waits out a grace. */
-  runAction(): Promise<void> {
-    return Promise.resolve();
+  /**
+   * The helper's end action: it stops the command-line program the connection shares, by the script the record keeps,
+   * over the session while it still runs, and forgets the program. With no program, or no session, nothing runs: a
+   * program whose session is gone is left to its own end.
+   */
+  async runAction(action: string): Promise<void> {
+    const record = this.sharedRecord;
+    const runs = this.runs;
+    if (
+      action !== STOP_SHARED_CLI ||
+      record?.sharedCli === undefined ||
+      this.state !== 'connected' ||
+      runs === undefined
+    ) {
+      return;
+    }
+    const {sharedCli, ...kept} = record;
+    this.sharedRecord = kept;
+    const end = await runs.execute(
+      {
+        script: sharedCli.stopScript,
+        environment: {},
+        inputBase64: null,
+        deadlineMilliseconds: SHARED_CLI_STOP_MILLISECONDS,
+      },
+      () => undefined,
+    );
+    if (end.kind !== 'ended' || end.status !== 0) {
+      this.options.logLine(
+        `the shared CLI was not stopped: ${end.kind === 'ended' ? `status ${String(end.status)}` : end.reason}`,
+      );
+    }
+  }
+
+  /**
+   * Takes a window's record. A record with no program keeps the one the connection shares: the direct and the
+   * program's parts stay apart. A record with a program replaces the one the window found, or none; when the
+   * connection shares another program by then, it keeps that one and names it, so that the window takes it up.
+   */
+  private storeRecord(
+    record: SharedRecord,
+    replacing: string | null | undefined,
+  ): PlainData {
+    const shared = this.sharedRecord?.sharedCli;
+    if (shared !== undefined && record.sharedCli === undefined) {
+      this.sharedRecord = {...record, sharedCli: shared};
+    } else if (
+      shared !== undefined &&
+      replacing !== undefined &&
+      replacing !== shared.controlToken
+    ) {
+      return {type: 'sharedCliKept', sharedCli: {...shared}};
+    } else {
+      this.sharedRecord = record;
+    }
+    return {type: 'accepted'};
   }
 
   /** Answers one request of a window. */
@@ -176,6 +223,11 @@ export class ConnectionHandler implements MessageHandler {
     const request = readConnectionRequest(body);
     switch (request?.type) {
       case 'connect':
+        // The open questions go to a window when it asks: by then it listens, which it does not yet do when it joins.
+        // A window that has seen them ignores the repeat.
+        for (const prompt of this.askpass.pending()) {
+          context.notify(plainEvent({type: 'prompt', ...prompt}));
+        }
         return this.connect(context.lease);
       case 'sharedRecord':
         return {
@@ -190,8 +242,7 @@ export class ConnectionHandler implements MessageHandler {
         if (this.state !== 'connected') {
           throw new Error('the connection is not set up');
         }
-        this.sharedRecord = request.record;
-        return {type: 'accepted'};
+        return this.storeRecord(request.record, request.replacing);
       case 'answer':
         return this.answer(request.promptId, request.text);
       case 'refuse':
@@ -501,7 +552,7 @@ export class ConnectionHandler implements MessageHandler {
     }
     const nonce = this.options.newMarker();
     const probe = new PlatformProbeReader(nonce);
-    let phase: 'local' | 'probing' | 'handing' | 'open' = 'local';
+    let phase: 'local' | 'probing' | 'handing' | 'ending' | 'open' = 'local';
     return {
       authenticated: () => {
         void session.write(platformProbeInput(nonce));
@@ -516,6 +567,9 @@ export class ConnectionHandler implements MessageHandler {
       hear: line => {
         if (phase === 'local') {
           if (!isProbeAnswer(line, nonce)) {
+            // A LocalCommand's last words may join the first line's answer: the line stays the LocalCommand's, and the
+            // answer still counts.
+            probe.hear(line);
             return false;
           }
           phase = 'probing';
@@ -531,7 +585,16 @@ export class ConnectionHandler implements MessageHandler {
             this.detected = found;
             phase = 'handing';
             void session.write(probeHandOverLine(nonce, opening.posix.program));
+          } else if (found === 'swallowed') {
+            this.options.logLine(
+              "the host's shell did not answer the first line of the platform check: its startup files may have read the connection's input",
+            );
+            phase = 'ending';
+            void session.write('exit 1\n');
           }
+          return true;
+        }
+        if (phase === 'ending') {
           return true;
         }
         if (phase === 'handing') {
@@ -586,7 +649,12 @@ export class ConnectionHandler implements MessageHandler {
   }
 
   private tell(event: ConnectionEvent): void {
-    // The events are plain data; the round trip gives them the type of one.
-    this.control.broadcast(JSON.parse(JSON.stringify(event)) as PlainData);
+    this.control.broadcast(plainEvent(event));
   }
+}
+
+/** An event as the plain data a message carries. */
+function plainEvent(event: ConnectionEvent): PlainData {
+  // The events are plain data; the round trip gives them the type of one.
+  return JSON.parse(JSON.stringify(event)) as PlainData;
 }

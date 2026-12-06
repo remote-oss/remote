@@ -66,6 +66,8 @@ export interface RowActionPorts {
 /** The three actions, each over the target the command was given. */
 export interface RowActions {
   start(argument: unknown): Promise<void>;
+  /** The same as `start`, and whether the container is started: a failure is reported to the user as `start` does. */
+  started(argument: unknown): Promise<boolean>;
   stop(argument: unknown): Promise<void>;
   remove(argument: unknown): Promise<void>;
 }
@@ -213,17 +215,25 @@ export function rowActionsOf(ports: RowActionPorts): RowActions {
       : undefined;
   }
 
+  /** Starts the container of the target, and says whether it is started. */
+  async function started(argument: unknown): Promise<boolean> {
+    const target = containerRowOf(argument);
+    if (target === undefined) {
+      return false;
+    }
+    const argv = ['start', target.id];
+    if ((await attempt(argv)) === undefined) {
+      return true;
+    }
+    reportFailure(ACTION_TEMPLATES.S170, argv);
+    return false;
+  }
+
   return {
     start: async argument => {
-      const target = containerRowOf(argument);
-      if (target === undefined) {
-        return;
-      }
-      const argv = ['start', target.id];
-      if ((await attempt(argv)) !== undefined) {
-        reportFailure(ACTION_TEMPLATES.S170, argv);
-      }
+      await started(argument);
     },
+    started,
     stop: async argument => {
       const target = containerRowOf(argument);
       if (target === undefined) {

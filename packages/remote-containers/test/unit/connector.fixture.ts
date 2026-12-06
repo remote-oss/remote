@@ -11,6 +11,7 @@ import {
   type DevContainerFolder,
 } from '../../src/authority/payload.ts';
 import type {CliTarget} from '../../src/cli/cli-arguments.ts';
+import type {BootstrapCli} from '../../src/cli/bootstrap-cli.ts';
 import type {CliBridge} from '../../src/cli/cli-bridge.ts';
 import {markerInspectArguments} from '../../src/cli/cli-markers.ts';
 import type {BackgroundStage} from '../../src/lifecycle/container-lifecycle.ts';
@@ -19,6 +20,7 @@ import {
   type ContainerConnector,
   type ContainerConnectorDependencies,
   type VolumeConnectDependencies,
+  type WslConnectDependencies,
   containerConnectorOf,
   noEngineProgramOf,
 } from '../../src/connect/connector.ts';
@@ -35,19 +37,24 @@ import type {
 import {cacheVolumeOf} from '../../src/lifecycle/cache-volume.ts';
 import type {ShutdownRequest} from '../../src/shutdown/protocol.ts';
 import {metadataArguments} from '../../src/shutdown/recorded-metadata.ts';
+import type {BootstrapSettings} from '../../src/volumes/bootstrap.ts';
 import type {
   ContainerLifecycle,
   ContainerOutcome,
   ContainerRequest,
   ContainerStep,
 } from '../../src/lifecycle/container-lifecycle.ts';
+import {MemoryFiles} from 'lib-state/testing/memory-files';
 import {storeRebuildIntent} from '../../src/open/rebuild-intent.ts';
+import {rebuildHandoffsOn} from './handoff-kinds.fixture.ts';
+import type {LocalPersonalizationSettings} from '../../src/settings/personalization-settings.ts';
 import type {
   RelayHostRequest,
   RelayHostStart,
   RelayKind,
 } from '../../src/relays/relay-host.ts';
 import {fakeEngine, type ProcessScript, type SpawnPlan} from './fake-engine.ts';
+import {spawnedFrom} from './engine-script.fixture.ts';
 
 /** The extension's global storage folder of the fixture: nothing is ever created in it. */
 export const FIXTURE_STORAGE = '/storage-of-the-fixture';
@@ -126,8 +133,17 @@ interface EngineCall {
   environment: Readonly<Record<string, string>> | undefined;
 }
 
+/** The relay kind of Git credentials, as the fixture's dependencies give it. */
+export const IPC_KIND: RelayKind = {
+  kind: 'ipc',
+  variable: 'REMOTE_CONTAINERS_IPC',
+  connect: () => Promise.reject(new Error('unused')),
+};
+
 /** What a test steers and reads: the fakes, their answers and what they recorded. */
 export interface Scene {
+  /** The path of the window's own root folder, or none. */
+  windowRoot: string | undefined;
   /** Whether the folder the payload names exists on the machine. */
   folderExists: boolean;
   /** Whether the configuration file exists on this machine. */
@@ -144,9 +160,12 @@ export interface Scene {
   /** What the version query answers: its status and stderr. */
   version: {status: number; stderr: string};
   prepared: ContainerRequest[];
-  /** What the extension's store holds under the rebuild key, and the error its reading throws, if any. */
-  intentStore: unknown;
+  /** The rebuild intents the extension's storage holds, and the error taking one throws, if any. */
+  files: MemoryFiles;
   intentError: Error | undefined;
+  /** What the global state holds of the paused retries, and the error its reading throws, if any. */
+  retryStore: unknown;
+  retryError: Error | undefined;
   configurationReads: Array<{
     target: CliTarget;
     containerId: string | undefined;
@@ -161,6 +180,10 @@ export interface Scene {
   stopped: number;
   /** The lifecycle's runs after `prepare`, in order: `blocking`, then `background`. */
   lifecycleRuns: string[];
+  /** How many engine calls had been made when each blocking lifecycle command run began. */
+  callsBeforeBlocking: number[];
+  /** The `postStartStage` flags `adopt` was called with, in order. */
+  adoptedStages: boolean[];
   /** What the blocking run gives; done by default. */
   blockingResult: Awaited<ReturnType<ContainerLifecycle['runBlocking']>>;
   /** What the engine answers the inspect that reads the container's creation time and environment; `fails` for an error. */
@@ -171,6 +194,8 @@ export interface Scene {
   markerScripts: string[];
   /** The relay kinds the connector sets up; none by default. */
   relayKinds: RelayKind[];
+  /** How many random names the connector asked for. */
+  names: number;
   /** The relay host requests, and how starting one ends: started with no variables by default. */
   relayHostRequests: RelayHostRequest[];
   relayHostStart: RelayHostStart;
@@ -221,6 +246,39 @@ export interface Scene {
   lockfile: unknown;
   defaultExtensions: unknown;
   deprecatedDefaultExtensions: unknown;
+  /** The user's values of the machine settings the personalization follows. */
+  personalization: LocalPersonalizationSettings;
+  /** The text of the container's machine settings file, and the scripts that read it. */
+  machineSettingsFile: string;
+  machineReads: string[];
+  /** The scripts that wrote the credential helper's files and set the system helper, in order. */
+  helperScripts: string[];
+  /** The exit status of the system helper's script. */
+  systemHelperStatus: number;
+  /** The exit status of the script that writes the relay's client. */
+  clientStatus: number;
+  /** The scripts that set the remote user's global credential helper, each with its docker exec command line. */
+  globalScripts: string[];
+  /** The exit status of the global helper's script. */
+  globalHelperStatus: number;
+  /** What the phase after the first background run was handed; call it to run phase P. */
+  personalize: () => Promise<void>;
+  /** How many times the connector asked for the host's Git configuration. */
+  hostConfigAsked: number;
+  /** Whether the host's files fail to be read with an error. */
+  hostSourcesFail: boolean;
+  /** Whether the host's main file exists and can't be read. */
+  hostMainUnreadable: boolean;
+  /** The probe and write scripts of the Git configuration copy, in order, with the input each was given. */
+  copyScripts: string[];
+  /** The command line of the docker exec of each probe, which carries its environment. */
+  copyEnvironments: string[];
+  /** What `id -u` prints for the remote user. */
+  remoteUserId: string;
+  /** What `id -G` prints for the remote user. */
+  remoteGroups: string;
+  /** The exit status of the reading script. */
+  machineReadStatus: number;
   /** The exit statuses of the next `kill -0` runs. */
   killStatuses: number[];
   /** What the runs over the channel were given on their input, as text. */
@@ -245,6 +303,8 @@ export interface Scene {
   atTrust: {reads: number; engineCalls: number} | undefined;
   /** An answer of the engine for a call of a clone's bootstrap, before the scene's others; none to fall through. */
   bootstrapAnswer: (argv: readonly string[]) => EngineRunOutcome | undefined;
+  /** The bootstrap settings the volume dependencies read. */
+  bootstrapSettings: BootstrapSettings;
   /** What the connect asked of the volume dependencies, in order. */
   volumeCalls: string[];
   /** Whether the volume dependencies say the payload's source was typed. */
@@ -253,6 +313,8 @@ export interface Scene {
   recoveryPicks: string[];
   /** Whether the profile gives the clone's trust confirmation. */
   consentGiven: boolean;
+  /** How placing the CLI in a custom image's bootstrap ends. */
+  bootstrapCli: BootstrapCli;
   /** The background stages the lifecycles were made with, in order. */
   backgroundStages: Array<BackgroundStage | undefined>;
   /** What the CLI's set-up gives, and the containers it was asked to set up. */
@@ -306,11 +368,8 @@ function volumeDependenciesOf(
   bridge: CliBridge,
 ): VolumeConnectDependencies {
   return {
-    bootstrapSettings: () => ({
-      image: '',
-      pull: false,
-      socketPath: '/var/run/docker.sock',
-    }),
+    fileUriText: posixPath => `file://${posixPath}`,
+    bootstrapSettings: () => scene.bootstrapSettings,
     buildContext: () => {
       scene.volumeCalls.push('buildContext');
       return Promise.resolve({
@@ -326,9 +385,15 @@ function volumeDependenciesOf(
       scene.volumeCalls.push('clearTyped');
       return Promise.resolve();
     },
-    bootstrapBridge: (bootstrap, workspace, environment, engine) => {
+    bootstrapCli: (channel, nodeFound) => {
       scene.volumeCalls.push(
-        `bootstrapBridge ${bootstrap} ${workspace.workspaceFolder} ${engine.dockerPath}`,
+        `bootstrapCli ${channel.identity()} ${String(nodeFound)}`,
+      );
+      return Promise.resolve(scene.bootstrapCli);
+    },
+    bootstrapBridge: (bootstrap, placedCli, workspace, environment, engine) => {
+      scene.volumeCalls.push(
+        `bootstrapBridge ${bootstrap} ${placedCli.node} ${workspace.workspaceFolder} ${engine.dockerPath}`,
       );
       return bridge;
     },
@@ -357,14 +422,17 @@ function volumeDependenciesOf(
         },
       });
     },
-    exploreDefinition: () => {
-      scene.volumeCalls.push('exploreDefinition');
+    exploreDefinition: image => {
+      scene.volumeCalls.push(
+        image === '' ? 'exploreDefinition' : `exploreDefinition ${image}`,
+      );
       return Promise.resolve({
         folder: '/t/inspect-volume/1',
         configFile: '/t/inspect-volume/1/.devcontainer/devcontainer.json',
         text: '{}',
       });
     },
+    deepenStallMilliseconds: 120_000,
     showShallow: repository => {
       scene.volumeCalls.push(`showShallow ${repository}`);
     },
@@ -382,7 +450,15 @@ function volumeDependenciesOf(
 /** The connector over fakes, and the knobs that steer them. */
 export function sceneOf(
   overrides: Partial<Pick<Scene, 'dockerPath'>> = {},
-  options: {volumes?: boolean; attached?: boolean; pods?: EngineHost} = {},
+  options: {
+    volumes?: boolean;
+    attached?: boolean;
+    pods?: EngineHost;
+    apple?: EngineHost;
+    /** The WSL engine hosts, made over the scene's own CLI bridge. */
+    wslHosts?: (bridge: CliBridge) => WslConnectDependencies;
+    clientPlatform?: string;
+  } = {},
 ): Scene {
   const sink = new MemorySink();
   const scene: Scene = {
@@ -397,19 +473,24 @@ export function sceneOf(
     inspect: {answer: {status: 'running', startedAt: '2026-10-14T10:00:00Z'}},
     version: {status: 0, stderr: ''},
     prepared: [],
-    intentStore: undefined,
+    files: new MemoryFiles(),
     intentError: undefined,
+    retryStore: undefined,
+    retryError: undefined,
     configurationReads: [],
     serverRequests: [],
     relayRequests: [],
     relays: [],
     stopped: 0,
     lifecycleRuns: [],
+    callsBeforeBlocking: [],
+    adoptedStages: [],
     blockingResult: {kind: 'done'},
     markerInspect: '"2026-11-12T00:00:00.5Z"\n["PATH=/bin"]',
     markersRan: false,
     markerScripts: [],
     relayKinds: [],
+    names: 0,
     relayHostRequests: [],
     relayHostStart: {
       kind: 'started',
@@ -427,6 +508,7 @@ export function sceneOf(
     outcome: READY,
     steps: [],
     cliEvents: [],
+    windowRoot: undefined,
     configuration: {
       kind: 'configuration',
       configuration: {name: 'Proj'},
@@ -448,6 +530,28 @@ export function sceneOf(
     lockfile: undefined,
     defaultExtensions: undefined,
     deprecatedDefaultExtensions: undefined,
+    personalization: {
+      copyGitConfig: undefined,
+      deprecatedCopyGitConfig: undefined,
+      gitCredentialHelperConfigLocation: undefined,
+      deprecatedGitCredentialHelperConfigLocation: undefined,
+    },
+    machineSettingsFile: '',
+    machineReads: [],
+    helperScripts: [],
+    systemHelperStatus: 0,
+    clientStatus: 0,
+    globalScripts: [],
+    globalHelperStatus: 0,
+    personalize: () => Promise.resolve(),
+    hostConfigAsked: 0,
+    hostSourcesFail: false,
+    hostMainUnreadable: false,
+    copyScripts: [],
+    copyEnvironments: [],
+    remoteUserId: '1000',
+    remoteGroups: '1000 27',
+    machineReadStatus: 0,
     killStatuses: [],
     killScripts: [],
     probe: process => {
@@ -466,10 +570,24 @@ export function sceneOf(
     timerDelays: [],
     timers: [],
     bootstrapAnswer: () => undefined,
+    bootstrapSettings: {
+      image: '',
+      pull: false,
+      socketPath: '/var/run/docker.sock',
+    },
     volumeCalls: [],
     typedSource: true,
     recoveryPicks: [],
     consentGiven: true,
+    bootstrapCli: {
+      kind: 'placed',
+      placedCli: {
+        node: '/root/.server/node',
+        entry: '/root/cli/devcontainer.js',
+        preload: '/root/cli/cli-preload.js',
+        editorModules: '/root/.server/node_modules',
+      },
+    },
     backgroundStages: [],
     setUpResult: {kind: 'setUp', mergedConfiguration: {}},
     setUps: [],
@@ -480,12 +598,57 @@ export function sceneOf(
     ...overrides,
   };
   const kills = fakeEngine(
-    ...Array.from({length: 8}, (): SpawnPlan => async process => {
+    ...Array.from({length: 14}, (): SpawnPlan => async process => {
       await process.stdinEnded;
       const script = process.stdin().toString('utf8');
       if (script.includes('remote-oss-env-probe-begin')) {
         scene.probeScripts.push(script);
         await scene.probe(process);
+        return;
+      }
+      if (script.includes('echo "home=$home"')) {
+        scene.copyScripts.push(script);
+        scene.copyEnvironments.push(
+          `${process.argv.join(' ')} ${JSON.stringify(process.environment)}`,
+        );
+        process.print('home=/home/node\ngit=1\n');
+        process.exit(0);
+        return;
+      }
+      if (script.includes('put() {')) {
+        scene.copyScripts.push(script);
+        process.print('wrote main\n');
+        process.exit(0);
+        return;
+      }
+      if (script.trim() === 'id -u && id -G') {
+        process.print(`${scene.remoteUserId}\n${scene.remoteGroups}\n`);
+        process.exit(0);
+        return;
+      }
+      if (script.includes('git config --global --replace-all')) {
+        scene.globalScripts.push(
+          `${script}\n${process.argv.join(' ')} ${JSON.stringify(process.environment)}`,
+        );
+        process.exit(scene.globalHelperStatus);
+        return;
+      }
+      if (script.includes('git config --system')) {
+        scene.helperScripts.push(script);
+        process.exit(scene.systemHelperStatus);
+        return;
+      }
+      if (script.includes('relay-ipc-')) {
+        scene.helperScripts.push(script);
+        process.exit(scene.clientStatus);
+        return;
+      }
+      if (script.includes('Machine/settings.json')) {
+        scene.machineReads.push(script);
+        process.print(
+          `${Buffer.from(scene.machineSettingsFile, 'utf8').toString('base64')}\n`,
+        );
+        process.exit(scene.machineReadStatus);
         return;
       }
       if (script.includes('markers:ran')) {
@@ -601,6 +764,9 @@ export function sceneOf(
     },
     spawn: (argv, options) => {
       scene.engineCalls.push({argv, environment: options.environment});
+      if (argv.includes('--progress')) {
+        return Promise.resolve(spawnedFrom(runAnswer(argv)));
+      }
       return kills.spawn(argv, options);
     },
   };
@@ -646,17 +812,20 @@ export function sceneOf(
         ? scene.outcome()
         : scene.outcome;
     },
-    adopt: containerId => {
+    adopt: (containerId, target, onCliEvent, postStartStage) => {
       scene.lifecycleRuns.push(`adopt ${containerId}`);
+      scene.adoptedStages.push(postStartStage);
     },
     runBlocking: remoteEnvironment => {
+      scene.callsBeforeBlocking.push(scene.engineCalls.length);
       scene.lifecycleRuns.push(`blocking ${JSON.stringify(remoteEnvironment)}`);
       return Promise.resolve(scene.blockingResult);
     },
-    startBackground: remoteEnvironment => {
+    startBackground: (remoteEnvironment, personalize) => {
       scene.lifecycleRuns.push(
         `background ${JSON.stringify(remoteEnvironment)}`,
       );
+      scene.personalize = personalize;
     },
     stopBackground: () => {
       scene.stopped += 1;
@@ -679,7 +848,11 @@ export function sceneOf(
   let connections = 0;
   const dependencies: ContainerConnectorDependencies = {
     noEngineProgram: noEngineProgramOf(FIXTURE_STORAGE),
-    clientPlatform: 'linux',
+    clientPlatform: options.clientPlatform ?? 'linux',
+    ...(options.wslHosts === undefined
+      ? {}
+      : {wslHosts: options.wslHosts(bridge)}),
+    windowRoot: () => scene.windowRoot,
     pathExists: place =>
       Promise.resolve(
         place.endsWith('.json')
@@ -715,6 +888,9 @@ export function sceneOf(
     ...(options.pods === undefined
       ? {}
       : {pods: {...gate, kubectl: options.pods}}),
+    ...(options.apple === undefined
+      ? {}
+      : {apple: {...gate, container: options.apple}}),
     ...(options.volumes === true
       ? {volumes: volumeDependenciesOf(scene, bridge)}
       : {}),
@@ -744,6 +920,7 @@ export function sceneOf(
       dockerPath: scene.dockerPath,
       serverDownloadBaseUrl: undefined,
       serverDownloadFolder: undefined,
+      serverDownloadRedirectHosts: undefined,
       defaultFeatures: scene.defaultFeatures,
       lockfile: scene.lockfile,
       cacheVolume: () =>
@@ -757,8 +934,10 @@ export function sceneOf(
       mountGitWorktreeCommonDir: scene.mountGitWorktreeCommonDir,
       defaultExtensions: scene.defaultExtensions,
       deprecatedDefaultExtensions: scene.deprecatedDefaultExtensions,
+      personalization: scene.personalization,
     }),
     preflight: {
+      platform: 'linux',
       logger: createLogger(sink, {minimumLevel: () => 'debug'}),
       searchPath: () => '/usr/bin',
       clock: () => scene.clockNow,
@@ -779,14 +958,26 @@ export function sceneOf(
       };
     },
     intents: {
+      ...rebuildHandoffsOn(scene.files),
+      store: {
+        ...rebuildHandoffsOn(scene.files).store,
+        take: key => {
+          if (scene.intentError !== undefined) {
+            throw scene.intentError;
+          }
+          return rebuildHandoffsOn(scene.files).store.take(key);
+        },
+      },
+    },
+    pausedRetries: {
       get: () => {
-        if (scene.intentError !== undefined) {
-          throw scene.intentError;
+        if (scene.retryError !== undefined) {
+          throw scene.retryError;
         }
-        return scene.intentStore;
+        return scene.retryStore;
       },
       update: (key, value) => {
-        scene.intentStore = value;
+        scene.retryStore = value;
         return Promise.resolve();
       },
     },
@@ -835,6 +1026,42 @@ export function sceneOf(
       return Promise.resolve();
     },
     relayKinds: () => scene.relayKinds,
+    credentialRelayKind: () => IPC_KIND,
+    randomName: () => `n${String((scene.names += 1))}`,
+    hostGitConfig: () => {
+      scene.hostConfigAsked += 1;
+      return {
+        home: '/host/home',
+        windows: false,
+        sources: () => {
+          if (scene.hostSourcesFail) {
+            return Promise.reject(new Error('the host files are gone'));
+          }
+          if (scene.hostMainUnreadable) {
+            return Promise.resolve({
+              main: {
+                kind: 'unreadable' as const,
+                file: '/host/home/.gitconfig',
+                detail: 'EACCES',
+              },
+              xdgFile: {kind: 'absent' as const},
+            });
+          }
+          return Promise.resolve({
+            main: {
+              kind: 'read' as const,
+              file: '/host/home/.gitconfig',
+              bytes: Buffer.from(
+                '[user]\n\tname = A\n[core]\n\teditor = vim\n',
+              ),
+            },
+            xdgFile: {kind: 'absent' as const},
+          });
+        },
+        allowedSignersFile: () => Promise.resolve(undefined),
+        readAllowList: () => Promise.resolve(undefined),
+      };
+    },
     startRelayHost: request => {
       scene.relayHostRequests.push(request);
       scene.lifecycleRuns.push('relay host');
@@ -924,18 +1151,9 @@ export async function leaveRebuildIntent(
   scene: Scene,
   payload: string,
 ): Promise<void> {
-  await storeRebuildIntent(
-    {
-      get: () => scene.intentStore,
-      update: (key, value) => {
-        scene.intentStore = value;
-        return Promise.resolve();
-      },
-    },
-    payload,
-    {buildNoCache: true},
-    0,
-  );
+  await storeRebuildIntent(rebuildHandoffsOn(scene.files), payload, {
+    buildNoCache: true,
+  });
 }
 
 /**

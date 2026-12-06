@@ -147,7 +147,7 @@ function volume(name: string, createdAt = CLOCK - 60_000): ListedVolume {
 
 async function namesOf(scene: Scene): Promise<string[]> {
   const rows = (await scene.provider?.getChildren(undefined)) ?? [];
-  return rows.map(entry => entry.name);
+  return rows.map(entry => entry.id);
 }
 
 describe('the Dev Volumes view (card containers-167)', () => {
@@ -165,7 +165,7 @@ describe('the Dev Volumes view (card containers-167)', () => {
 
   it('F-0904 AC-3, AC-7: a entry’s item carries its raw name as id, its kind as the context value, the description when it has one and its tooltip lines', () => {
     const entry: VolumeRow = {
-      name: 'raw-name',
+      id: 'raw-name',
       kind: 'uniqueDevVolume',
       label: 'owner/repo',
       description: '#7',

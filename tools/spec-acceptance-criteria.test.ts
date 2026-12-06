@@ -20,6 +20,8 @@ import {
   SSH_EDIT_RELEASE_ONE_SCOPE,
   SSH_RELEASE_TWO_FEATURES,
   SSH_RELEASE_TWO_SCOPE,
+  WSL_RELEASE_ONE_FEATURES,
+  WSL_RELEASE_ONE_SCOPE,
 } from './spec-acceptance-criteria.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
 
@@ -174,7 +176,7 @@ describe('acceptanceCriteriaOf, the forms of Remote - Containers', () => {
 });
 
 describe('the coverage files', () => {
-  it('coverage-25a, seed-01: the four release 1 files and the four release 2 files, each with its features and repository', () => {
+  it('coverage-25a, seed-01: the five release 1 files and the four release 2 files, each with its features and repository', () => {
     deepStrictEqual(
       COVERAGE_SCOPES.map(scope => [
         scope.file,
@@ -205,6 +207,11 @@ describe('the coverage files', () => {
         ],
         [EXPLORER_RELEASE_TWO_SCOPE.file, 4, 'remote-explorer'],
         [EXTENSIONPACK_RELEASE_TWO_SCOPE.file, 2, 'remote-extensionpack'],
+        [
+          WSL_RELEASE_ONE_SCOPE.file,
+          WSL_RELEASE_ONE_FEATURES.length,
+          'remote-wsl',
+        ],
         [
           SSH_RELEASE_TWO_SCOPE.file,
           SSH_RELEASE_TWO_FEATURES.length,
@@ -238,7 +245,7 @@ describe('the coverage files', () => {
     );
   });
 
-  it('containers release 2: the set has F-0104, F-0105 and F-1202 among its features, and the file has lines for every feature of the set but the two decisions F-1404 and F-1405, which have no criteria, and 33, 26 and 18 for those three', () => {
+  it('containers release 2: the set has F-0104, F-0105 and F-1202 among its features, and the file has lines for every feature of the set but the two decisions F-1404 and F-1405, which have no criteria, and 33, 26 and 19 for those three', () => {
     const lines = readFileSync(
       path.join(REPOSITORY_ROOT, CONTAINERS_RELEASE_TWO_SCOPE.file),
       'utf8',
@@ -256,7 +263,7 @@ describe('the coverage files', () => {
         ),
         ['F-0104', 'F-0105', 'F-1202'].map(countOf),
       ],
-      [true, ['F-1404', 'F-1405'], [33, 26, 18]],
+      [true, ['F-1404', 'F-1405'], [33, 26, 19]],
     );
   });
 });

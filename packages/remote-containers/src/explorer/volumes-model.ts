@@ -47,8 +47,8 @@ export interface TooltipLine {
 
 /** One row: a volume of the engine. */
 export interface VolumeRow {
-  /** The volume's raw Docker name, which is the row's id and what every dialog names. */
-  name: string;
+  /** The volume's raw Docker name, which is the row's id, what every dialog names and what a command gets as the row's argument. */
+  id: string;
   kind: VolumeKind;
   label: string;
   /** "#<n>", else the branch, for a GitHub-recognized unique volume; empty for none. */
@@ -189,7 +189,7 @@ function rowOf(
         ? `#${pullRequest}`
         : (branch ?? '');
   return {
-    name: volume.name,
+    id: volume.name,
     kind,
     label:
       github === undefined

@@ -28,6 +28,8 @@ export interface ProbedHost {
   architecture: HostArchitecture;
   libc: 'glibc' | 'musl' | 'unknown';
   release: string;
+  /** The `PRETTY_NAME` of the host's `/etc/os-release`; empty when it names none. */
+  prettyName: string;
   home: string;
   temporaryFolder: string;
   /** The host's `$SHELL` as the startup files left it: a path, or empty when the host reports none. */
@@ -92,6 +94,7 @@ function hostOf(
       architecture,
       libc: libcOf(facts.libc),
       release: facts.release ?? '',
+      prettyName: facts.prettyName ?? '',
       home: facts.home ?? '',
       temporaryFolder: facts.tmp ?? '',
       loginShell: facts.shell ?? '',

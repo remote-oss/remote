@@ -79,7 +79,34 @@ export interface DownloadPort {
    * cache folder removes such leftovers.
    */
   download(request: DownloadRequest): Promise<DownloadResult>;
+  /**
+   * Relays the archive to `sink` instead of a file, following redirects only to hosts the rule allows. A refused
+   * redirect, a final status other than success and a failed request each start the sink with an error status and no
+   * body; a body a bound cuts ends early, which the receiver sees as a short archive.
+   */
+  relay(request: RelayRequest, sink: RelaySink): Promise<RelayOutcome>;
 }
+
+/** Where a relayed download goes: its status and headers once, then the body's segments. */
+export interface RelaySink {
+  start(
+    status: number,
+    headers: ReadonlyArray<readonly [string, string]>,
+  ): void;
+  write(segment: Uint8Array): void;
+}
+
+/** One relayed download: a download whose body goes to a sink, not to a file. */
+export type RelayRequest = Omit<DownloadRequest, 'destination'>;
+
+/** Why a body's reading ended before its end: no bytes for the stall bound, or more than the size allows. */
+export type BodyCut = 'stalled' | 'tooLarge';
+
+/** How a relayed download ended. */
+export type RelayOutcome =
+  | {kind: 'relayed'}
+  | {kind: 'refused'; status: number; detail: string}
+  | {kind: 'cut'; ending: BodyCut};
 
 /** The client's files the transfer creates, checks, keeps or removes. */
 export interface ClientFilePort {

@@ -6,10 +6,12 @@ import {
   type CloneTrustAnswer,
   cloneFromLink,
   cloneInUniqueVolume,
+  cloneTrustAnswerOf,
 } from '../../src/volumes/clone-command.ts';
 import type {PrecheckOutcome} from '../../src/volumes/precheck.ts';
 import type {PickedRepository} from '../../src/volumes/source-pick.ts';
 import {volumeTargetOf} from '../../src/volumes/volume-payload.ts';
+import {trustPortsOf} from './clone-trust.fixture.ts';
 
 /** How a scene's ports answer. */
 interface Answers {
@@ -39,20 +41,7 @@ async function runWith(
   };
   const calls: string[] = [];
   const ports: CloneCommandPorts = {
-    trust: {
-      accepted: () => answers.accepted,
-      confirm: () => {
-        calls.push('trust');
-        return Promise.resolve(answers.trust);
-      },
-      remember: () => {
-        calls.push('remember');
-        return Promise.resolve();
-      },
-      learnMore: () => {
-        calls.push('learnMore');
-      },
-    },
+    trust: trustPortsOf(answers, calls),
     engineReady: () => {
       calls.push('engine');
       return Promise.resolve(answers.engineReady);
@@ -151,6 +140,67 @@ describe('Clone Repository in Container Volume, up to the reload (card container
         await runWith({accepted: false, trust: 'learnMore'}),
       ],
       [['trust'], ['trust', 'learnMore']],
+    );
+  });
+
+  it('F-0106 AC-11: the confirmation registers Got It before Learn More, so that core shows it as Learn More | Cancel | Got It with Got It primary, and each answer maps', async () => {
+    const shown: Array<[string, string, readonly string[]]> = [];
+    async function answerTo(
+      chosen: string | undefined,
+    ): Promise<CloneTrustAnswer> {
+      return cloneTrustAnswerOf({
+        show: (message, detail, buttons) => {
+          shown.push([message, detail, buttons]);
+          return Promise.resolve(chosen);
+        },
+        translate: template => template,
+      });
+    }
+    const answers = [
+      await answerTo('Got It'),
+      await answerTo('Learn More'),
+      await answerTo(undefined),
+    ];
+    deepStrictEqual(
+      [shown[0], answers],
+      [
+        [
+          'Cloning a repository in a Dev Container may execute arbitrary code.',
+          'Only clone a repository in a Dev Container if you trust its authors.',
+          ['Got It', 'Learn More'],
+        ],
+        ['gotIt', 'learnMore', 'cancel'],
+      ],
+    );
+  });
+
+  it('F-0106 AC-9: the confirmation’s message, detail and both buttons go through the translation, and the answer is read from the translated buttons', async () => {
+    const shown: Array<[string, string, readonly string[]]> = [];
+    function answerTo(chosen: string | undefined): Promise<CloneTrustAnswer> {
+      return cloneTrustAnswerOf({
+        show: (message, detail, buttons) => {
+          shown.push([message, detail, buttons]);
+          return Promise.resolve(chosen);
+        },
+        translate: template => `[${template}]`,
+      });
+    }
+    const answers = [
+      await answerTo('[Got It]'),
+      await answerTo('[Learn More]'),
+      await answerTo('Got It'),
+      await answerTo(undefined),
+    ];
+    deepStrictEqual(
+      [shown[0], answers],
+      [
+        [
+          '[Cloning a repository in a Dev Container may execute arbitrary code.]',
+          '[Only clone a repository in a Dev Container if you trust its authors.]',
+          ['[Got It]', '[Learn More]'],
+        ],
+        ['gotIt', 'learnMore', 'cancel', 'cancel'],
+      ],
     );
   });
 

@@ -195,9 +195,24 @@ export function decide(
   const tier =
     legacy.length > 0 ? legacy : exact.length > 0 ? exact : candidates;
   const fromLegacy = tier === legacy;
+  // A container with the folder label only is found by that label alone: the pair would not find it, and the CLI would
+  // make a second container. The label alone could also match the folder's container of another configuration, and the
+  // CLI might take that one, so with one of those about the pair stays.
+  const otherConfiguration = containers.some(
+    container =>
+      container.labels[FOLDER_LABEL] === folder &&
+      container.status !== 'removing' &&
+      container.labels[CONFIG_LABEL] !== undefined &&
+      container.labels[CONFIG_LABEL] !== configFile,
+  );
+  const fromFolderOnly = exact.length === 0 && !otherConfiguration;
   return decisionAbout(
     newestOf(tier),
-    fromLegacy ? legacyIdLabels(folder) : idLabels(folder, configFile),
+    fromLegacy
+      ? legacyIdLabels(folder)
+      : fromFolderOnly
+        ? [`${FOLDER_LABEL}=${folder}`]
+        : idLabels(folder, configFile),
   );
 }
 
@@ -210,14 +225,30 @@ export interface VolumeIdentity {
   configFile: string;
 }
 
-/** The labels that find the dev container of a clone in a volume, in the order the CLI is given them. */
-export function volumeIdLabels(identity: VolumeIdentity): string[] {
+/** The labels of a clone in a volume, the configuration named by `configValue`, in the order the CLI is given them. */
+function volumeLabelsWith(
+  identity: VolumeIdentity,
+  configValue: string,
+): string[] {
   return [
     `${LEGACY_REPOSITORY_LABEL}=${identity.repositoryPath}`,
     `${VOLUME_LABEL}=${identity.volumeName}`,
     `${VOLUME_FOLDER_LABEL}=${identity.folder}`,
-    `${CONFIG_LABEL}=${identity.configFile}`,
+    `${CONFIG_LABEL}=${configValue}`,
   ];
+}
+
+/** The labels that find the dev container of a clone in a volume, the configuration named by its file URI `configUri`. */
+export function volumeIdLabels(
+  identity: VolumeIdentity,
+  configUri: string,
+): string[] {
+  return volumeLabelsWith(identity, configUri);
+}
+
+/** The labels Dev Containers 0.1.0 gave the dev container of a clone in a volume, which name the configuration by its plain path. */
+export function formerVolumeIdLabels(identity: VolumeIdentity): string[] {
+  return volumeLabelsWith(identity, identity.configFile);
 }
 
 /** The arguments of the engine query that lists the ids of every container carrying all of `labels`. */
@@ -231,24 +262,42 @@ export function labelsDiscoveryArguments(labels: readonly string[]): string[] {
   ];
 }
 
-/** The choice among the containers that carry every one of `labels`: the newest, used with the same labels. */
+/** Whether `container` carries every one of `labels`. */
+function carriesAll(
+  container: ContainerFacts,
+  labels: readonly string[],
+): boolean {
+  return (
+    container.status !== 'removing' &&
+    labels.every(label => {
+      const equals = label.indexOf('=');
+      return (
+        container.labels[label.slice(0, equals)] === label.slice(equals + 1)
+      );
+    })
+  );
+}
+
+/**
+ * The choice among the containers that carry every one of `labels`: the newest, used with the same labels. When none
+ * does, the newest that carries every one of `formerLabels` is used with those, so that it is found and not made again.
+ */
 export function decideByLabels(
   labels: readonly string[],
   containers: readonly ContainerFacts[],
+  formerLabels: readonly string[] = [],
 ): Decision {
-  const pairs = labels.map((label): [string, string] => {
-    const equals = label.indexOf('=');
-    return [label.slice(0, equals), label.slice(equals + 1)];
-  });
+  const current = newestOf(
+    containers.filter(container => carriesAll(container, labels)),
+  );
+  if (current !== undefined || formerLabels.length === 0) {
+    return decisionAbout(current, [...labels]);
+  }
   return decisionAbout(
     newestOf(
-      containers.filter(
-        container =>
-          container.status !== 'removing' &&
-          pairs.every(([key, value]) => container.labels[key] === value),
-      ),
+      containers.filter(container => carriesAll(container, formerLabels)),
     ),
-    [...labels],
+    [...formerLabels],
   );
 }
 

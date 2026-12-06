@@ -50,7 +50,7 @@ function refreshMissingError(): Error {
 /** The tree item of a entry. */
 export function volumeItemOf(entry: VolumeRow): TreeItemSpec {
   return {
-    id: entry.name,
+    id: entry.id,
     label: entry.label,
     description: entry.description === '' ? undefined : entry.description,
     tooltip: entry.tooltip,

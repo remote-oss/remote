@@ -12,7 +12,11 @@ import {buildPackages} from './build.ts';
 import {generateTables} from './identifiers.ts';
 import {writeLocaleTables} from './locale-tables.ts';
 import {messageOf, isMainModule, REPOSITORY_ROOT} from './repository.ts';
-import {packageExtensions} from './package-extensions.ts';
+import {
+  packageExtensions,
+  releaseReferenceOf,
+  type VsceRunner,
+} from './package-extensions.ts';
 import {chooseMode, parseOutcome, renderPackageRun} from './package-view.ts';
 
 /** The run's phases: the real tools, or a test's fakes. */
@@ -154,20 +158,29 @@ export function tablesPhase(
   };
 }
 
+/**
+ * The phases of the real run. The package phase is `packageExtensions` with the release reference the run's
+ * environment names (`REMOTE_OSS_RELEASE_REF`, which a release tag's run sets for its `pnpm package` step), so the VSIXs'
+ * README links name that tag and not `HEAD`. `vsce` is the runner of the real tool unless a test gives its own.
+ */
+export function realPhases(
+  environment: Readonly<Record<string, string | undefined>>,
+  vsce?: VsceRunner,
+): PackagePhases {
+  return {
+    identifiers: tablesPhase(generateTables, writeLocaleTables),
+    build: buildPackages,
+    package: (root, folders) =>
+      packageExtensions(root, folders, vsce, releaseReferenceOf(environment)),
+    stat: statSync,
+  };
+}
+
 if (isMainModule(import.meta.url)) {
-  await runPackage(
-    REPOSITORY_ROOT,
-    {
-      identifiers: tablesPhase(generateTables, writeLocaleTables),
-      build: buildPackages,
-      package: packageExtensions,
-      stat: statSync,
-    },
-    {
-      stream: process.stdout,
-      isTerminal: process.stdout.isTTY,
-      environment: process.env,
-      argv: process.argv,
-    },
-  );
+  await runPackage(REPOSITORY_ROOT, realPhases(process.env), {
+    stream: process.stdout,
+    isTerminal: process.stdout.isTTY,
+    environment: process.env,
+    argv: process.argv,
+  });
 }
