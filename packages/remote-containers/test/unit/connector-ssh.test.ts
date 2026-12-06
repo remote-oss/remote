@@ -44,7 +44,12 @@ function sshScene(failure?: string, volumes = false) {
               return engine;
             },
             pathExists: () => Promise.resolve(hostFolders.exists),
-            cliFor: () => bridge,
+            cliFor: environment => {
+              routeCalls.push(
+                `cliFor ${String(environment.REMOTE_OSS_INSPECT_VOLUME)}`,
+              );
+              return bridge;
+            },
             volumeBridgeFor: (environment, volume) => {
               routeCalls.push(
                 `volumeBridgeFor ${volume.configText} ${JSON.stringify(environment)}`,
@@ -276,7 +281,7 @@ describe('the connector of a clone in a volume nested in an SSH window (card #43
         connected: 'connectionToken' in result,
         dockerPaths: seen.dockerPaths,
         routed: routeCalls,
-        local: scene.volumeCalls,
+        local: [scene.volumeCalls, scene.cliEnvironments.length],
         localEngine: scene.engineFiles,
         shutdown: scene.shutdownSent.map(request => request.type),
         prepared: scene.prepared.length,
@@ -284,8 +289,8 @@ describe('the connector of a clone in a volume nested in an SSH window (card #43
       {
         connected: true,
         dockerPaths: ['docker'],
-        routed: ['exploreStorage'],
-        local: [],
+        routed: ['exploreStorage', 'cliFor data'],
+        local: [[], 0],
         localEngine: [],
         shutdown: [],
         prepared: 1,
