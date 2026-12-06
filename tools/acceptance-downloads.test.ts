@@ -193,6 +193,7 @@ describe('the download host', function () {
       controlFolder: path.join(folder, 'control'),
       featuresFolder: path.join(folder, 'features'),
       githubFolder: path.join(folder, 'github'),
+      servedFolder: path.join(folder, 'served'),
     });
   });
 
@@ -392,6 +393,36 @@ describe('the download host', function () {
       }),
     );
     deepStrictEqual(answers, ['glibc', 'glibc', 'glibc', 'alpine', 404, 404]);
+  });
+
+  it('card #4207 (serve): under /serve/<name>/, the run’s own archive of that name is served whole with its length, whatever platform follows, and a name with no file, or that is not a plain file name, gives 404', async () => {
+    mkdirSync(path.join(folder, 'served'), {recursive: true});
+    const own = Buffer.alloc(1234, 'o');
+    writeFileSync(path.join(folder, 'served', 'own.tar.gz'), own);
+    writeFileSync(path.join(folder, 'secret.txt'), 'secret');
+    const answers = await Promise.all(
+      [
+        '/serve/own.tar.gz/linux-x64/abc',
+        '/serve/own.tar.gz/alpine-x64/abc',
+        '/serve/absent.tar.gz/linux-x64/abc',
+        '/serve/..%2Fsecret.txt/linux-x64/abc',
+        '/serve/.hidden/linux-x64/abc',
+        '/serve/../linux-x64/abc',
+        '/serve',
+      ].map(async pathName => {
+        const received = await get('http', host.httpPort, pathName);
+        return [received.status, received.length, received.body.equals(own)];
+      }),
+    );
+    deepStrictEqual(answers, [
+      [200, own.length, true],
+      [200, own.length, true],
+      [404, 0, false],
+      [404, 0, false],
+      [404, 0, false],
+      [404, 0, false],
+      [404, 0, false],
+    ]);
   });
 
   it('tooling-68: a platform the run serves no archive for gives 404, from ok, cut and slow alike', async () => {

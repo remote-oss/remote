@@ -39,7 +39,10 @@ import {
   removeContainers,
   setUserSetting,
 } from '../windows/folder-windows.ts';
-import {clientCacheFolder} from '../../../tools/acceptance-downloads.ts';
+import {
+  clientCacheFolder,
+  servedArchivesFolder,
+} from '../../../tools/acceptance-downloads.ts';
 import {stateOf} from '../windows/dev-containers-view.ts';
 import {settingsText} from '../windows/maintenance.ts';
 import {
@@ -146,8 +149,9 @@ function pinnedArchive(platform: string): string {
   );
 }
 
-/** The ways a cached archive of the right platform can be damaged: cut short, or with its bytes after the header gone. */
+/** The ways a cached archive of the right platform can be damaged: cut short, or with its bytes after the header gone; `whole` leaves it as it is, with no hash recorded for it. */
 const DAMAGES = {
+  whole: (archive: Buffer): Buffer => archive,
   truncated: (archive: Buffer): Buffer =>
     archive.subarray(0, Math.floor(archive.length / 2)),
   corrupt: (archive: Buffer): Buffer =>
@@ -577,12 +581,27 @@ async function useOfTree(
   };
 }
 
-/** Plants the closed archive of `platform` where the client keeps its cache, and clears the volume the tree would be on. */
-async function plantedClosedArchive(platform: string): Promise<void> {
+/**
+ * Makes the download host serve `archive` under `name` and points the client's download source at it; the caller
+ * restores `workingDownloadSource()` when it is done.
+ */
+async function serveArchive(name: string, archive: string): Promise<void> {
+  const folder = servedArchivesFolder(variable('HARNESS_RUN_FOLDER'));
+  mkdirSync(folder, {recursive: true});
+  copyFileSync(archive, path.join(folder, name));
+  await setUserSetting(
+    'remote.serverDownloadBaseUrl',
+    `${variable('HARNESS_DOWNLOADS_LOCAL')}/serve/${name}`,
+  );
+}
+
+/** Serves the closed archive of `platform` as the download source, and clears the volume the tree would be on. */
+async function servedClosedArchive(platform: string): Promise<void> {
   await noVscodeVolume();
-  const planted = cachedArchiveOf(platform);
-  mkdirSync(path.dirname(planted), {recursive: true});
-  copyFileSync(await closedArchiveOf(platform), planted);
+  await serveArchive(
+    `closed-${platform}.tar.gz`,
+    await closedArchiveOf(platform),
+  );
 }
 
 /** How a connect looks in the window: the connecting toasts it showed, the remote indicator and the title at its end. */
@@ -623,10 +642,11 @@ function workingDownloadSource(): string {
 const BLOCKED_DOWNLOAD_SOURCE = 'http://127.0.0.1:1/ok';
 
 /**
- * Plants an archive of the right platform that `kind` of damage has spoilt in the cache and opens a folder's container
- * (F-0503 AC-55): a download that works replaces the entry and the window connects with a working server, one
- * download, no dialog, and the failed unpack leaves nothing beside the commit folder on the volume; with the download source blocked the attempt ends in the dialog S034 and its three buttons, no
- * connection, the container running.
+ * Plants an archive of the right platform that `kind` of damage has spoilt in the cache, with no hash recorded for it,
+ * and opens a folder's container (F-0503 AC-55): the client removes the archive without unpacking it, so a download
+ * that works replaces the entry and the window connects with a working server, one download, no dialog, and nothing
+ * beside the commit folder on the volume; with the download source blocked the attempt ends in the dialog S034 and its
+ * three buttons, no connection, the container running, and the archive gone.
  */
 async function damagedCacheConnect(
   kind: keyof typeof DAMAGES,
@@ -679,6 +699,7 @@ async function damagedCacheConnect(
           serverStarted: containersLogSince(mark).some(
             line => line === 'Starting VS Code Server',
           ),
+          archiveRemoved: !existsSync(planted),
           status: statusAtFailure,
           later: await stateOf(containerId),
         },
@@ -688,6 +709,7 @@ async function damagedCacheConnect(
             ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
           ],
           serverStarted: false,
+          archiveRemoved: true,
           status: 'running',
           later: 'running',
         },
@@ -1611,19 +1633,40 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
     }
   });
 
-  it('F-0503 AC-55 (c130-bad-cache): 5.0 step 5, a cached archive that holds the wrong server fails the connect at once with F-0410’s dialog, is removed, the container keeps running, and Retry downloads the right one and connects', async () => {
-    await docker('volume', 'rm', '--force', 'vscode');
+  it('F-0503 AC-55 (c130-bad-cache): 5.0 step 5, a cached archive that holds the wrong server, which the extension kept itself, fails the connect at once with F-0410’s dialog from the cache alone, is removed, the container keeps running, and Retry downloads the right one and connects', async () => {
     const planted = cachedArchiveOf('linux-x64');
-    mkdirSync(path.dirname(planted), {recursive: true});
-    copyFileSync(pinnedArchive('alpine-x64'), planted);
     const folder = devContainerFolder('c130-bad-cache', {
       name: 'Bad Cache',
       image: GLIBC_IMAGE,
     });
     try {
+      await noVscodeVolume();
+      await serveArchive('wrong-server.tar.gz', pinnedArchive('alpine-x64'));
+      const first = await openFolderWindow(folder);
+      const firstMark = containersLog().length;
+      await reopenStarted(first);
+      await waitFor(
+        'the wrong server to be downloaded and fail',
+        () =>
+          Promise.resolve(
+            containersLogSince(firstMark).some(line =>
+              line.startsWith('the server was not started'),
+            ),
+          ),
+        60_000,
+      );
+      const keptAtFirstFailure = existsSync(planted);
+      await closeWindow(first);
+      await removeContainers(folder);
+      await noVscodeVolume();
+      await setUserSetting(
+        'remote.serverDownloadBaseUrl',
+        BLOCKED_DOWNLOAD_SOURCE,
+      );
       const name = await openFolderWindow(folder);
       const started = Date.now();
       const mark = containersLog().length;
+      const beforeSecond = downloadRequests().length;
       await reopenStarted(name);
       await waitFor(
         'the server to fail',
@@ -1642,10 +1685,15 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
       const shownAfter = Date.now() - started;
       const connectedAtDialog = await containerConnectionHeld(name);
       const goneAtDialog = !existsSync(planted);
+      const requestedFromCache = downloadRequests().length === beforeSecond;
       await new Promise(resolve =>
         setTimeout(resolve, Math.max(0, failedAt + 15_000 - Date.now())),
       );
       const statusLater = await stateOf(containerAtFailure);
+      await setUserSetting(
+        'remote.serverDownloadBaseUrl',
+        workingDownloadSource(),
+      );
       const before = downloadRequests().length;
       await answerDialog(name, 'Retry');
       await connectedToContainer(name);
@@ -1653,6 +1701,8 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
       const requests = downloadRequests().slice(before);
       deepStrictEqual(
         {
+          keptAtFirstFailure,
+          requestedFromCache,
           dialog: [dialog.details, [...dialog.buttons].sort()],
           withinThirtySeconds: shownAfter < 30_000,
           goneAtDialog,
@@ -1673,6 +1723,8 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
           cacheRefilled: existsSync(planted),
         },
         {
+          keptAtFirstFailure: true,
+          requestedFromCache: true,
           dialog: [
             S034,
             ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
@@ -1689,6 +1741,10 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
       );
       await closeWindow(name);
     } finally {
+      await setUserSetting(
+        'remote.serverDownloadBaseUrl',
+        workingDownloadSource(),
+      );
       await removeContainers(folder);
     }
   });
@@ -1701,13 +1757,17 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
     await damagedCacheConnect('corrupt', false);
   });
 
+  it('ruling-4207-recorded-archive (c4140-planted-cache): a whole archive of the right platform in the cache that the extension did not record is removed without being used, a download that works replaces it, and the window connects with a working server', async () => {
+    await damagedCacheConnect('whole', false);
+  });
+
   it('F-0503 AC-55 (c130-truncated-blocked): a truncated cached archive and a download source nothing listens on end in F-0410’s dialog and its three buttons, with no connection and the container running', async () => {
     await damagedCacheConnect('truncated', true);
   });
 
   for (const image of TREE_IMAGES) {
     it(`ruling-3850-tree-readable (c3850-${image.name}): a server archive with a manifest only its owner can read, a folder and a file only its owner can use and a script only its owner can run, installed through root’s channel, is read, entered and run by the container’s non-root account, and the server finds the extension`, async () => {
-      await plantedClosedArchive(image.platform);
+      await servedClosedArchive(image.platform);
       const folder = treeFolder(`c3850-${image.name}`, image);
       try {
         const {name, containerId} = await opened(folder);
@@ -1723,6 +1783,10 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
           },
         );
       } finally {
+        await setUserSetting(
+          'remote.serverDownloadBaseUrl',
+          workingDownloadSource(),
+        );
         rmSync(path.dirname(cachedArchiveOf(image.platform)), {
           recursive: true,
           force: true,
@@ -1732,7 +1796,7 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
     });
 
     it(`ruling-3850-tree-readable (c3850-${image.name}-planted): a tree installed the 0.1.0 way, with its manifest, folder and script closed to every account but root and the server’s cached scan of its built-in extensions lacking the extension, is opened to them at the next connect, and the server then finds the extension`, async () => {
-      await plantedClosedArchive(image.platform);
+      await servedClosedArchive(image.platform);
       const folder = treeFolder(`c3850-${image.name}-planted`, image);
       try {
         const first = await opened(folder);
@@ -1785,6 +1849,10 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
           },
         );
       } finally {
+        await setUserSetting(
+          'remote.serverDownloadBaseUrl',
+          workingDownloadSource(),
+        );
         rmSync(path.dirname(cachedArchiveOf(image.platform)), {
           recursive: true,
           force: true,

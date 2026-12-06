@@ -651,6 +651,8 @@ export interface DownloadHostOptions {
    * answers that pull request, and `repos/<owner>/<repo>/repository.json` that repository.
    */
   githubFolder: string;
+  /** The folder of the archives the run's rows build themselves, served under `/serve/<name>/` as the file `<name>`. */
+  servedFolder?: string;
 }
 
 /** A running download host. */
@@ -849,6 +851,22 @@ function machineArchiveOf(
 }
 
 /**
+ * The archive a `/serve/<name>/` request gets: the file `<name>` in the folder the run's rows write their own archives
+ * to, with its own length; none for a name that is not one plain file name there, or has no such file.
+ */
+function servedArchiveOf(
+  url: string,
+  servedFolder: string | undefined,
+): string | undefined {
+  const name = url.split('/')[2] ?? '';
+  if (servedFolder === undefined || !/^\w[\w.-]*$/.test(name)) {
+    return undefined;
+  }
+  const file = path.join(servedFolder, name);
+  return existsSync(file) ? file : undefined;
+}
+
+/**
  * The archive's answers: whole (`ok`), cut after its first megabyte (`cut`), stopped after its first megabyte with the
  * connection held open (`stall`) or in chunks at a slow pace (`slow`); 404 when the run serves no archive for the
  * platform asked.
@@ -938,6 +956,7 @@ function answer(
     | 'controlFolder'
     | 'featuresFolder'
     | 'githubFolder'
+    | 'servedFolder'
   >,
   held: Set<Socket>,
   cliMode: CliMode,
@@ -992,6 +1011,14 @@ function answer(
           : cliMode === 'missing'
             ? undefined
             : namedArchiveOf(String(request.url), options.cliArchiveFiles),
+        held,
+      );
+      return;
+    case 'serve':
+      answerArchive(
+        request,
+        response,
+        servedArchiveOf(String(request.url), options.servedFolder),
         held,
       );
       return;
@@ -1236,6 +1263,11 @@ export async function startDownloadHost(
 
 /** The Feature tarball of the run's fixture, by name under `/features/`: the CLI refuses any name but `devcontainer-feature-<id>.tgz`. */
 const FEATURE_TARBALL = 'devcontainer-feature-c92-tarball.tgz';
+
+/** Where the download host serves the archives the run's rows build themselves from, under `/serve/<name>/`. */
+export function servedArchivesFolder(runFolder: string): string {
+  return path.join(runFolder, 'downloads', 'served');
+}
 
 /** Where the download host serves Feature tarballs from. */
 function servedFeaturesFolder(runFolder: string): string {
@@ -1606,6 +1638,7 @@ export async function startRunDownloads(
     templatesFolder: servedTemplatesFolder(runFolder),
     controlFolder: servedControlFolder(runFolder),
     featuresFolder: servedFeaturesFolder(runFolder),
+    servedFolder: servedArchivesFolder(runFolder),
     githubFolder: path.join(
       root,
       'tests',
