@@ -352,14 +352,22 @@ describe('Open Container Configuration File in a workspace (card #4295 part 4, F
       () => !readFileSync(file, 'utf8').includes('memfs'),
       60_000,
     );
-    await startInWindow(window, COMMAND);
+    // Once its virtual folder is gone the window is named after the folder that remains, and the name `memfs` is no longer its own.
+    const remaining = path.basename(local);
     await waitFor(
-      'the wizard’s location pick',
-      async () => (await quickPickFacts(window))?.title === WIZARD_TITLE,
+      'the window to take the name of the folder that remains',
+      () => Promise.resolve(isOpen(remaining)),
       60_000,
     );
-    const warned = await dialogOf(window);
-    await pressEscape(window);
+    windows.push(remaining);
+    await startInWindow(remaining, COMMAND);
+    await waitFor(
+      'the wizard’s location pick',
+      async () => (await quickPickFacts(remaining))?.title === WIZARD_TITLE,
+      60_000,
+    );
+    const warned = await dialogOf(remaining);
+    await pressEscape(remaining);
     const withFile = folderWith('c4295-ws-removed-config', {
       [MAIN]: '{"image":"a"}',
     });

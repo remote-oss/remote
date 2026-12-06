@@ -139,12 +139,13 @@ describe('F-0401 the reopen command (card containers-40)', function () {
         [
           'Select an option to open a Remote Window',
           [
+            'Open Container Configuration File',
             'Attach to Running Container...',
             'Configure Container Features...',
             'Rebuild Container',
             'Reopen Folder Locally',
           ],
-          'Attach to Running Container...',
+          'Open Container Configuration File',
           true,
         ],
       );
