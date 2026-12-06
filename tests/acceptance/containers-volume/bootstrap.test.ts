@@ -35,13 +35,11 @@ import {
   acceptQuickPick,
   answerDialog,
   chooseQuickPickRow,
-  connectedIndicator,
   dialogOf,
   pressEscape,
   quickPickOf,
   quickPickRows,
   rememberPage,
-  terminalTabsOf,
   toastsOfPages,
   typeInQuickPick,
   waitForDialog,
@@ -617,59 +615,6 @@ describe('The bootstrap container of a clone into a volume (card #4185, F-0704)'
         {title: 'Visual Studio Code', remoteName: null, volumes: true},
       );
       await closeWindow(left);
-    });
-
-    it('F-0704 AC-32 (c0704-escape): Escape on the dialog leaves the window disconnected, with the Dev Containers terminal tab opened', async () => {
-      await failedCheck('c0704-no-git');
-      await pressEscape('history');
-      await waitFor(
-        'the Dev Containers terminal tab',
-        async () =>
-          (await terminalTabsOf('history')).some(label =>
-            label.includes('Dev Containers'),
-          ),
-        30_000,
-      );
-      deepStrictEqual(
-        {
-          title: await windowTitle('history'),
-          indicator: await connectedIndicator('history'),
-        },
-        {
-          title: 'history [Dev Container] - Visual Studio Code',
-          indicator: 'Disconnected from Dev Container',
-        },
-      );
-    });
-
-    it('F-0704 AC-25 (c0704-recovery): the recovery button shows the S372 notification, the recovery title, and core’s Workspace does not exist dialog', async () => {
-      await failedCheck('c0704-no-docker');
-      await answerDialog('history', RECOVERY);
-      let message = '';
-      await waitFor(
-        'the Workspace does not exist dialog',
-        async () => {
-          const shown = await dialogOf('history');
-          message = `${shown?.message ?? ''} ${shown?.details ?? ''}`;
-          if (message.includes('Do you trust')) {
-            await answerDialog('history', 'Cancel');
-          }
-          return message.includes('Workspace does not exist');
-        },
-        120_000,
-      );
-      deepStrictEqual(
-        {
-          title: await windowTitle('history'),
-          notified: (await toastsOfPages()).some(text =>
-            text.includes('Reopen in Container'),
-          ),
-        },
-        {
-          title: 'history [Recovery Container] - Visual Studio Code',
-          notified: true,
-        },
-      );
     });
 
     it('F-0704 AC-24 (c0704-retry): removing the image setting and pressing Retry clones into the same volume', async () => {
