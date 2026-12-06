@@ -132,7 +132,12 @@ function assemblyInputs(
       exists: () => Promise.resolve(false),
     },
     processEnvironment: {PATH: '/usr/bin', UNSET: undefined},
-    clientSearch: {searchPath: '/usr/bin', programFilesFolder: ''},
+    clientSearch: {
+      searchPath: '/usr/bin',
+      programFilesFolder: '',
+      systemRootFolder: '',
+    },
+    fileExists: () => false,
     spawner: spawnerOf(
       {[SSH_PROGRAM]: OPENSSH},
       {kind: 'exit', output: OPTIONS_TEXT, status: 0},
@@ -226,6 +231,31 @@ function assemblyOverFiles(
     },
     loggerOf(recorded),
   );
+}
+
+/** The assembled ports over surfaces whose warning notice records its messages. */
+function portsWarningInto(): {
+  ports: ReturnType<typeof wiringPortsOf>;
+  warned: string[];
+} {
+  const {surfaces, machine, recorded} = assemblyInputs();
+  const warned: string[] = [];
+  const ports = wiringPortsOf(
+    {
+      ...surfaces,
+      notice: {
+        showInformation: () => Promise.resolve(undefined),
+        showWarning: message => {
+          warned.push(message);
+          return Promise.resolve(undefined);
+        },
+        showError: () => Promise.resolve(undefined),
+      },
+    },
+    machine,
+    loggerOf(recorded),
+  );
+  return {ports, warned};
 }
 
 describe('the Kill Local Connection Server of the assembled connect (card connect-21)', () => {
@@ -685,6 +715,30 @@ describe("the assembled ports' settings", () => {
       ],
       ['yes', undefined],
     );
+  });
+
+  it('F-2101 AC-22: the Windows client warning is off only where the setting is switched on', () => {
+    const written = assemblyInputs({
+      'remote.SSH.suppressWindowsSshWarning': true,
+    });
+    const unset = assemblyInputs();
+    deepStrictEqual(
+      [written, unset].map(inputs =>
+        wiringPortsOf(
+          inputs.surfaces,
+          inputs.machine,
+          loggerOf(inputs.recorded),
+        ).locate.windowsWarningSuppressed(),
+      ),
+      [true, false],
+    );
+  });
+
+  it('F-2101 AC-22: the Windows client warning is a warning notice through the surfaces', async () => {
+    const {ports, warned} = portsWarningInto();
+    ports.locate.warnWindowsBundled();
+    await new Promise(resolve => setImmediate(resolve));
+    deepStrictEqual(warned.length, 1);
   });
 
   it("connect-14: the processes get the editor's environment without its unset entries", () => {
@@ -1498,23 +1552,7 @@ describe("the assembled ports' platform notice", () => {
 
 describe("the assembled ports' manual bootstrap (F-2406, ruling-2878-manual-bootstrap)", () => {
   it("BR-3, BR-4: the warning is STR:S088 through the surfaces' notice, and the archive is read from the home's bootstrap folder", async () => {
-    const {surfaces, machine, recorded} = assemblyInputs();
-    const warned: string[] = [];
-    const ports = wiringPortsOf(
-      {
-        ...surfaces,
-        notice: {
-          showInformation: () => Promise.resolve(undefined),
-          showWarning: message => {
-            warned.push(message);
-            return Promise.resolve(undefined);
-          },
-          showError: () => Promise.resolve(undefined),
-        },
-      },
-      machine,
-      loggerOf(recorded),
-    );
+    const {ports, warned} = portsWarningInto();
     ports.warnManualBootstrap();
     await new Promise(resolve => setImmediate(resolve));
     deepStrictEqual(

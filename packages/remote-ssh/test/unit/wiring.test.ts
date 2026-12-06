@@ -58,6 +58,7 @@ import {
   type Answer,
   OPENSSH,
   OPTIONS_TEXT,
+  plainClientSearch,
   type Seen,
   SSH_PROGRAM,
   spawnerOf,
@@ -269,7 +270,7 @@ function portsOf(
       settingValue: () => '',
       ptySetting: () => false,
       mode: () => changes.mode ?? 'shared',
-      environment: {searchPath: '/usr/bin', programFilesFolder: ''},
+      ...plainClientSearch(),
       platform: 'linux',
       homeFolder: '/home/a',
       spawner: spawnerOf(

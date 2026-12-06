@@ -165,6 +165,7 @@ function labelsFromExplorer(): string[] {
     'wsl-linux-web',
     'wsl',
     'windows-host',
+    'ssh-win-bundled',
     'mac-host',
     'containers-wsl',
     'containers-desktop',
@@ -295,6 +296,34 @@ describe('the launches of the VSCodium run', () => {
         ).length,
       ],
       [0, 'chrome', 0, 0],
+    );
+  });
+
+  it('#4300: on a Windows client every launch silences the warning about the bundled ssh unless its own settings name it; on macOS and Linux none sets it unless its own settings do', () => {
+    const launches = launchesOf(REPOSITORY_ROOT);
+    const first = launches[0];
+    if (first === undefined) {
+      throw new Error('the table has no launch');
+    }
+    const key = 'remote.SSH.suppressWindowsSshWarning';
+    const own: Launch = {...first, settings: {[key]: false}};
+    deepStrictEqual(
+      [
+        launches.filter(
+          launch =>
+            settingsOfLaunch(launch, 'win32')[key] !== true &&
+            launch.settings?.[key] === undefined,
+        ).length,
+        settingsOfLaunch(own, 'win32')[key],
+        launches.filter(launch =>
+          ['darwin', 'linux'].some(
+            platform =>
+              settingsOfLaunch(launch, platform as NodeJS.Platform)[key] !==
+                undefined && launch.settings?.[key] === undefined,
+          ),
+        ).length,
+      ],
+      [0, false, 0],
     );
   });
 
@@ -608,6 +637,7 @@ describe('the launches of the VSCodium run', () => {
         ['wsl-linux-web', ['remote-oss.remote-wsl'], true, undefined],
         ['wsl', ['remote-oss.remote-wsl'], true, undefined],
         ['windows-host', undefined, true, undefined],
+        ['ssh-win-bundled', undefined, true, undefined],
         ['mac-host', undefined, true, undefined],
         ['containers-wsl', ['remote-oss.remote-containers'], true, undefined],
         [
@@ -1349,6 +1379,7 @@ describe('the launches of the VSCodium run', () => {
         'cli-licence',
         'wsl',
         'windows-host',
+        'ssh-win-bundled',
         'mac-host',
         'containers-wsl',
         'containers-desktop',
@@ -2476,6 +2507,31 @@ describe('the run tokens (card coverage-11)', () => {
         second: ['/bin', 3, {third: '/run:/bin'}],
         fourth: true,
       },
+    );
+  });
+
+  it('#4300: <path-without-git> is the run’s PATH without the entries under Git for Windows’ folder on Windows, and the PATH as it is elsewhere', () => {
+    const search = 'C:\\Windows\\System32;C:\\Program Files\\Git\\cmd';
+    deepStrictEqual(
+      [
+        withRunTokens(
+          '<path-without-git>',
+          '/run',
+          search,
+          'win32',
+          undefined,
+          'C:\\Program Files',
+        ),
+        withRunTokens(
+          '<path-without-git>',
+          '/run',
+          search,
+          'linux',
+          NO_DOCKER,
+          'C:\\Program Files',
+        ),
+      ],
+      ['C:\\Windows\\System32', search],
     );
   });
 

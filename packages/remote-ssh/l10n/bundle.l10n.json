@@ -82,6 +82,7 @@
   "Open Logs": "Open Logs",
   "You selected \"{0}\" as the remote platform - this will be stored in the setting \"remote.SSH.remotePlatform\" and can be changed there if needed.": "You selected \"{0}\" as the remote platform - this will be stored in the setting \"remote.SSH.remotePlatform\" and can be changed there if needed.",
   "Don't Show Again": "Don't Show Again",
+  "Failed to find a non-Windows SSH installed. Password prompts may not be displayed properly! Disable `remote.SSH.useLocalServer` if needed.": "Failed to find a non-Windows SSH installed. Password prompts may not be displayed properly! Disable `remote.SSH.useLocalServer` if needed.",
   "Connect": "Connect",
   "Enter SSH Connection Command": "Enter SSH Connection Command",
   "Host added!": "Host added!",

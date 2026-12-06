@@ -5,12 +5,17 @@ import {
   judge,
   scpProgram,
   VERSION_ARGUMENTS,
+  windowsBundled,
 } from '../../src/index.ts';
 import type {ClientCandidate, ClientPlatform} from '../../src/index.ts';
 
 /** The environment of a row: the search path and the Program Files folder, each empty when unset. */
-function makeEnv(searchPath: string, programFilesFolder: string) {
-  return {searchPath, programFilesFolder};
+function makeEnv(
+  searchPath: string,
+  programFilesFolder: string,
+  systemRootFolder = '',
+) {
+  return {searchPath, programFilesFolder, systemRootFolder};
 }
 
 /** A candidate the row names. */
@@ -214,6 +219,106 @@ describe('scpProgram (the scp beside an accepted ssh)', () => {
     strictEqual(
       scpProgram(makeCandidate('ssh.exe', 'path'), 'windows'),
       'scp.exe',
+    );
+  });
+});
+
+describe('the Windows-bundled client (card #4300)', () => {
+  const SYSTEM_ROOT = 'C:\\Windows';
+  const BUNDLED = 'C:\\Windows\\System32\\OpenSSH\\ssh.exe';
+  const GIT_SSH = 'C:\\Program Files\\Git\\usr\\bin\\ssh.exe';
+  const SEARCH_PATH = 'C:\\Windows\\System32;C:\\Windows\\System32\\OpenSSH';
+
+  /** The answer of a file check that finds exactly `files`. */
+  function existing(...files: string[]): (file: string) => boolean {
+    return file => files.includes(file);
+  }
+
+  it('F-2101.AC-22: the first ssh.exe on the search path being the one under SystemRoot is the bundled client', () => {
+    strictEqual(
+      windowsBundled(
+        makeCandidate('ssh.exe', 'path'),
+        makeEnv(SEARCH_PATH, '', SYSTEM_ROOT),
+        'windows',
+        existing(BUNDLED),
+      ),
+      true,
+    );
+  });
+
+  it('F-2101.AC-22: the letter case and a trailing separator do not matter', () => {
+    const results = [
+      ['c:\\windows', 'C:\\WINDOWS\\SYSTEM32\\OPENSSH\\ssh.exe'],
+      ['C:\\Windows\\', 'C:\\Windows\\System32\\OpenSSH\\ssh.exe'],
+    ].map(([root, found]) =>
+      windowsBundled(
+        makeCandidate('ssh.exe', 'path'),
+        makeEnv('C:\\Windows\\System32\\OpenSSH\\', '', root ?? ''),
+        'windows',
+        file => file.toLowerCase() === found?.toLowerCase(),
+      ),
+    );
+    deepStrictEqual(results, [true, true]);
+  });
+
+  it('F-2101.AC-22: an ssh.exe earlier on the search path that is not the bundled one makes the client not bundled', () => {
+    strictEqual(
+      windowsBundled(
+        makeCandidate('ssh.exe', 'path'),
+        makeEnv(
+          `C:\\Program Files\\Git\\usr\\bin;${SEARCH_PATH}`,
+          '',
+          SYSTEM_ROOT,
+        ),
+        'windows',
+        existing(GIT_SSH, BUNDLED),
+      ),
+      false,
+    );
+  });
+
+  it('F-2101.AC-23: a setting path, Git for Windows, an unknown SystemRoot, a missing file and another platform are never bundled', () => {
+    const environment = makeEnv(SEARCH_PATH, '', SYSTEM_ROOT);
+    deepStrictEqual(
+      [
+        windowsBundled(
+          makeCandidate('ssh.exe', 'setting'),
+          environment,
+          'windows',
+          existing(BUNDLED),
+        ),
+        windowsBundled(
+          makeCandidate(GIT_SSH, 'gitForWindows'),
+          environment,
+          'windows',
+          existing(GIT_SSH, BUNDLED),
+        ),
+        windowsBundled(
+          makeCandidate('ssh.exe', 'path'),
+          makeEnv(SEARCH_PATH, '', ''),
+          'windows',
+          existing(BUNDLED),
+        ),
+        windowsBundled(
+          makeCandidate('ssh.exe', 'path'),
+          environment,
+          'windows',
+          existing(),
+        ),
+        windowsBundled(
+          makeCandidate('ssh', 'path'),
+          environment,
+          'linux',
+          existing(BUNDLED),
+        ),
+        windowsBundled(
+          makeCandidate('ssh', 'path'),
+          environment,
+          'macOS',
+          existing(BUNDLED),
+        ),
+      ],
+      [false, false, false, false, false, false],
     );
   });
 });
