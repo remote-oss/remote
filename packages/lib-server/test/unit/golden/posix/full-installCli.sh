@@ -386,7 +386,7 @@ clear_staging() {
 }
 STARTED_AT=$(now_seconds)
 [ -n "$DATA_ROOT" ] && [ -n "$CLI_NAME" ] || finish CreateInstallDirFailed
-MKDIR_ERROR=$(mkdir -p "$INSTALL_DIR" 2>&1) || write_failed "$INSTALL_DIR" "$MKDIR_ERROR"
+MKDIR_ERROR=$(mkdir -p "$DATA_DIR" 2>&1) || write_failed "$DATA_DIR" "$MKDIR_ERROR"
 if [ -x "$CLI_FILE" ]; then
   fact cli.path "$CLI_FILE"
   leave Ok
