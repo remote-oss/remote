@@ -987,6 +987,10 @@ export async function runPlainLaunch(
   steps: PlainSteps,
 ): Promise<{exitCode: number; output: string}> {
   const files = launchFiles(session.runFolder, launch.label);
+  // The folder a launch names as its Program Files, when it wants Git's default place to be empty.
+  mkdirSync(path.join(session.runFolder, 'program-files-empty'), {
+    recursive: true,
+  });
   const launchEnvironment = withBrowserStandIn(
     withRunTokens(
       withHarnessBases(launch.environment, session.environment),

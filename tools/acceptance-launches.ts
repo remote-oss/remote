@@ -7,6 +7,7 @@ import {readFileSync} from 'node:fs';
 import {homedir} from 'node:os';
 import path from 'node:path';
 import {type PathProbes, withoutDocker} from './docker-folder.ts';
+import {withoutGit} from './git-folder.ts';
 import {PASSKEY_VARIANTS, passkeyCopies} from './acceptance-keys.ts';
 import type {HostBase} from './host-variants.ts';
 import {
@@ -670,7 +671,11 @@ const RUN_PATH_TOKEN = '<path>';
 
 /** The token for the run's `PATH` without the folder that holds docker, and the one for that folder. */
 const PATH_WITHOUT_DOCKER_TOKEN = '<path-without-docker>';
+
 const DOCKER_FOLDER_TOKEN = '<docker-folder>';
+
+/** The token for the run's `PATH` without the entries under Git for Windows' folder (a Windows client). */
+const PATH_WITHOUT_GIT_TOKEN = '<path-without-git>';
 
 /** A value with `replace` applied to each string in it, at any depth; every other value is kept. */
 function withStrings<Value>(
@@ -697,7 +702,8 @@ function withStrings<Value>(
 /**
  * A value with the run's tokens put in: each string in it, at any depth, with the run's folder in place of `<run>`, the
  * run's `PATH` in place of `<path>`, that `PATH` without the folder that holds docker in place of `<path-without-docker>`
- * and that folder in place of `<docker-folder>` (none when the `PATH` holds no docker).
+ * and that folder in place of `<docker-folder>` (none when the `PATH` holds no docker), and, on Windows, that `PATH`
+ * without the entries under Git for Windows' folder in `programFiles` in place of `<path-without-git>`.
  */
 export function withRunTokens<Value>(
   value: Value,
@@ -705,12 +711,17 @@ export function withRunTokens<Value>(
   searchPath: string,
   platform: string = process.platform,
   probes?: PathProbes,
+  programFiles: string = process.env.ProgramFiles ?? '',
 ): Value {
   const without = withoutDocker(searchPath, platform, probes);
   return withStrings(value, text =>
     text
       .replaceAll(RUN_FOLDER_TOKEN, runFolder)
       .replaceAll(PATH_WITHOUT_DOCKER_TOKEN, without.searchPath)
+      .replaceAll(
+        PATH_WITHOUT_GIT_TOKEN,
+        withoutGit(searchPath, platform, programFiles),
+      )
       .replaceAll(DOCKER_FOLDER_TOKEN, without.folder)
       .replaceAll(RUN_PATH_TOKEN, searchPath),
   );
@@ -1620,6 +1631,27 @@ export function launchesOf(root: string): Launch[] {
         'remote.SSH.permitPtyAllocation': true,
       },
     },
+    // The warning about the Windows-bundled ssh (#4300): the editor's PATH has no Git for Windows and its Program Files is an
+    // empty folder of the run, so the only client the lookup finds is the one under SystemRoot; the windows open the run's
+    // Windows SSH host. The setting is false here, where every other launch of a Windows client has it true.
+    {
+      ...RENDERER_LAUNCH,
+      label: 'ssh-win-bundled',
+      suite: 'ssh-windows-client',
+      namedOnly: true,
+      windowsHost: true,
+      environment: {
+        PATH: PATH_WITHOUT_GIT_TOKEN,
+        ProgramFiles: `${RUN_FOLDER_TOKEN}/program-files-empty`,
+        ProgramW6432: `${RUN_FOLDER_TOKEN}/program-files-empty`,
+      },
+      settings: {
+        ...RENDERER_LAUNCH.settings,
+        'remote.SSH.remotePlatform': {winhost: 'windows'},
+        'remote.SSH.permitPtyAllocation': true,
+        'remote.SSH.suppressWindowsSshWarning': false,
+      },
+    },
     // A macOS SSH host: the platform workflow's macOS job gives the runner's own sshd a key, and the launch's windows open
     // the machine as `mac-self`, its platform known so no pick is asked. The run serves the macOS server archive.
     {
@@ -2286,7 +2318,14 @@ export const NO_UPDATE_CHECKS = {
  */
 const TERMINAL_RENDERER_SETTING = 'terminal.integrated.gpuAcceleration';
 
-/** The user settings a launch gets: the terminal's renderer, the editor's no update checks of a plain launch, its own, the window port range of a launch of the `ssh` group that is not an exception, and the engine's `dev.containers.dockerPath` of a launch that has one. */
+/**
+ * The setting that silences Remote - SSH's warning about the Windows-bundled ssh client. The hosted Windows image has that
+ * client first on `PATH` (platform run 47561597107, step 3 of its probe), so the harness sets it `true` on a Windows
+ * client and only a launch about the warning names it `false` (#4300).
+ */
+const WINDOWS_WARNING_SETTING = 'remote.SSH.suppressWindowsSshWarning';
+
+/** The user settings a launch gets: the terminal's renderer, on a Windows client the silenced warning about the bundled ssh, the editor's no update checks of a plain launch, its own, the window port range of a launch of the `ssh` group that is not an exception, and the engine's `dev.containers.dockerPath` of a launch that has one. */
 export function settingsOfLaunch(
   launch: Launch,
   platform: NodeJS.Platform = process.platform,
@@ -2298,6 +2337,7 @@ export function settingsOfLaunch(
     ...(platform === 'darwin' || platform === 'win32'
       ? {[BROWSER_SETTING]: BROWSER_NAME}
       : {}),
+    ...(platform === 'win32' ? {[WINDOWS_WARNING_SETTING]: true} : {}),
     ...(launch.kind === 'plain' && launch.client !== 'vscode'
       ? NO_UPDATE_CHECKS
       : {}),
