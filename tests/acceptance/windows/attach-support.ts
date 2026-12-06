@@ -229,10 +229,21 @@ export async function terminalOutput(
     text: `${command} > ${file}\n`,
   });
   let text = '';
+  let typed = 1;
+  const started = Date.now();
   await waitFor(
     `the terminal of ${window} to write ${file}`,
     async () => {
       text = await docker('exec', container, 'cat', file).catch(() => '');
+      // The shell of a new terminal may not be ready when the command is typed, and keys
+      // typed before it are lost; the wait types the command again every 15 seconds while
+      // the file stays empty. Typing it again is harmless: the file holds one run's output.
+      if (text === '' && typed < 3 && Date.now() - started >= typed * 15_000) {
+        typed += 1;
+        await inWindow(window, 'workbench.action.terminal.sendSequence', {
+          text: `${command} > ${file}\n`,
+        });
+      }
       return text !== '';
     },
     60_000,

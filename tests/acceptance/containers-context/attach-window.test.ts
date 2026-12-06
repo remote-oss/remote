@@ -43,8 +43,10 @@ import {
   folderDialogOpen,
   indicatorDisconnects,
   inputBoxFacts,
+  notificationCentre,
   notifications,
   statusBarText,
+  statusBarItemIds,
   outputChannelOf,
   pageAddresses,
   pressEscape,
@@ -66,6 +68,11 @@ function storage(kind: string): string {
     'remote-oss.remote-containers',
     kind,
   );
+}
+
+/** The path a folder URI holds — the part after the scheme and the authority — as the container sees it. */
+function folderPathOf(folderUri: string): string {
+  return folderUri.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/]*(\/|$)/i, '$1');
 }
 
 /** Removes every attach file of the profile, so that each row starts from none. */
@@ -348,18 +355,24 @@ describe('The window and the user at attach (card #3829 part F, F-0602)', functi
       const first = await attachedWindow(NAME, before);
       const shown = await waitForDialog(first, 120_000);
       await answerDialog(first, 'Cancel');
+      // 7.E3: on Cancel core's remoteInvalidWorkspaceDetector leaves the folder the window was
+      // given, and the Explorer root is named after its last path segment and empty, so the window
+      // holds /no/such/dir; the row waits for the window to hold it, then says of each folder the
+      // window holds that the container does not hold its path.
+      await waitFor(
+        'the window to hold the folder it was given',
+        async () => (await windowState(first)).folders.length > 0,
+        30_000,
+      );
       const afterCancel = await windowState(first);
-      // Core's remoteInvalidWorkspaceDetector leaves the folder the window was given when the
-      // dialog is cancelled, so the row reads the container to say the folder is not usable.
-      const folderUsable = await docker(
-        'exec',
-        containerId,
-        'test',
-        '-e',
-        '/no/such/dir',
-      ).then(
-        () => true,
-        () => false,
+      const heldPaths = afterCancel.folders.map(folderPathOf);
+      const containerHolds = await Promise.all(
+        heldPaths.map(each =>
+          docker('exec', containerId, 'test', '-e', each).then(
+            () => true,
+            () => false,
+          ),
+        ),
       );
       // A second attach to the same container meets the same dialog, answered this time with Open Workspace...
       // The editor reuses the window that holds a folder URI for a new window of that folder, so the first
@@ -430,7 +443,8 @@ describe('The window and the user at attach (card #3829 part F, F-0602)', functi
           },
           afterCancel: {
             remote: afterCancel.remoteName,
-            folderUsable,
+            folderPaths: heldPaths,
+            containerHolds,
           },
           second: {
             message: shown2.message,
@@ -445,7 +459,11 @@ describe('The window and the user at attach (card #3829 part F, F-0602)', functi
             details: coreDialog.details,
             buttons: [...coreDialog.buttons].sort(),
           },
-          afterCancel: {remote: 'attached-container', folderUsable: false},
+          afterCancel: {
+            remote: 'attached-container',
+            folderPaths: ['/no/such/dir'],
+            containerHolds: [false],
+          },
           second: {
             message: coreDialog.message,
             details: coreDialog.details,
@@ -484,21 +502,42 @@ describe('The window and the user at attach (card #3829 part F, F-0602)', functi
         label,
         60_000,
       );
-      const notes = await notifications(window);
+      // 7.E4: the notification centre stays empty — it holds what the toasts have hidden by now.
+      const notes = await notificationCentre(window);
       const dialog = await dialogOf(window);
       const state = await windowState(window);
+      // No status-bar sign: the bar of an attach whose postAttachCommand succeeds is the measure,
+      // and the failure adds nothing to it (the pattern of card coverage-99's c99-notmp row).
+      // The control container takes a group of its own: the picker lists the containers of the
+      // group the setting names, and the failing container is still running in 'fails'.
+      const control = await attachedTo(
+        `${NAME}-ok`,
+        'fails-ok',
+        '{"postAttachCommand": "true"}',
+      );
+      await new Promise(resolve => setTimeout(resolve, 3_000));
+      const baseline = await statusBarItemIds(control.window);
+      const items = await statusBarItemIds(window);
       deepStrictEqual(
-        {indicator, notes, dialog, remote: state.remoteName},
+        {
+          indicator,
+          notes,
+          dialog,
+          remote: state.remoteName,
+          extraItems: items.filter(item => !baseline.includes(item)),
+        },
         {
           indicator: label,
           notes: [],
           dialog: undefined,
           remote: 'attached-container',
+          extraItems: [],
         },
       );
     } finally {
       await closedWindowsBut(open).catch(() => undefined);
       await removeGroup('fails');
+      await removeGroup('fails-ok');
     }
   });
 
@@ -884,7 +923,7 @@ describe('The window and the user at attach (card #3829 part F, F-0602)', functi
         containerId,
         'sh',
         '-c',
-        `printf '{"folders":[{"path":"."}]}' > /root/c3829-ws.code-workspace`,
+        `printf '{"folders":[{"path":"/tmp"}]}' > /root/c3829-ws.code-workspace`,
       );
       // Closing the workspace reloads the window: it opens folder-less, still attached, under the
       // next empty name. Its page is remembered while its agent is idle, because the folder dialog
@@ -936,15 +975,18 @@ describe('The window and the user at attach (card #3829 part F, F-0602)', functi
       );
       await answerFolderDialog(folderless, '/root/c3829-ws.code-workspace');
       // Opening the workspace reloads the window again; it takes the name of the folder the
-      // workspace file lists once the old window's process is gone.
+      // workspace file lists once the old window's process is gone, a name the attach window does
+      // not carry, so the row waits for any window to hold the workspace file.
       await waitFor(
         'the window to show the workspace',
         async () => {
-          if (!openWindowNames().includes(window)) {
-            return false;
+          for (const name of openWindowNames()) {
+            const state = await windowState(name).catch(() => undefined);
+            if (state !== undefined && state.workspaceFile !== null) {
+              return true;
+            }
           }
-          const state = await windowState(window);
-          return state.workspaceFile !== null;
+          return false;
         },
         120_000,
       );
