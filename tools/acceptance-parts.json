@@ -547,7 +547,8 @@
       "password-retry.test.ts": 0.2,
       "reconnect-giveup.test.ts": 1.6,
       "session-check.test.ts": 0.1,
-      "ssh-config-keywords.test.ts": 1.7
+      "ssh-config-keywords.test.ts": 1.7,
+      "install-path.test.ts": 14.4
     },
     "ssh-killed-12": {
       "killed.test.ts": 6.4
