@@ -124,7 +124,7 @@ describe('one Ports row for a declared port that has a listener (card #4236)', f
     deepStrictEqual(seen, oneRow(port), JSON.stringify(seen));
   });
 
-  it('F-1101 BR-28 (c4158-after-connect): a declared port with a label whose listener starts in the container right after the window connects is one Dev Containers row with the label and the process, and counted once in the status bar, at connect and after 30 s, on every connect', async () => {
+  it('F-1101 AC-42 (c4158-after-connect): by BR-28, a declared port with a label whose listener starts in the container right after the window connects is one Dev Containers row with the label and the process, and counted once in the status bar, at connect and after 30 s, on every connect', async () => {
     const port = await freePort();
     const seen = await readings(
       'c4158-after-connect',
@@ -136,7 +136,7 @@ describe('one Ports row for a declared port that has a listener (card #4236)', f
     deepStrictEqual(seen, oneRow(port), JSON.stringify(seen));
   });
 
-  it('F-1101 BR-28 (c4158-notify): a declared port whose entry sets its own onAutoForward "notify", and that the image’s own start command listens on, is one Dev Containers row with the label and the process, and counted once in the status bar, at connect and after 30 s, on every connect', async () => {
+  it('F-1101 AC-42 (c4158-notify): by BR-28, a declared port whose entry sets its own onAutoForward "notify", and that the image’s own start command listens on, is one Dev Containers row with the label and the process, and counted once in the status bar, at connect and after 30 s, on every connect', async () => {
     const port = await freePort();
     const seen = await readings(
       'c4158-notify',
@@ -152,7 +152,7 @@ describe('one Ports row for a declared port that has a listener (card #4236)', f
     deepStrictEqual(seen, oneRow(port), JSON.stringify(seen));
   });
 
-  it('F-1101 BR-28 (c4158-notify-after-connect): a declared port whose entry sets its own onAutoForward "notify", and whose listener starts in the container right after the window connects, is one Dev Containers row with the label and the process, and counted once in the status bar, at connect and after 30 s, on every connect', async () => {
+  it('F-1101 AC-42 (c4158-notify-after-connect): by BR-28, a declared port whose entry sets its own onAutoForward "notify", and whose listener starts in the container right after the window connects, is one Dev Containers row with the label and the process, and counted once in the status bar, at connect and after 30 s, on every connect', async () => {
     const port = await freePort();
     const seen = await readings(
       'c4158-notify-after-connect',
