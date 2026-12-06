@@ -8,6 +8,7 @@
 import path from 'node:path';
 import type {Translate} from '../surfaces/engine-dialogs.ts';
 import type {Logger} from 'lib-log';
+import type {OpenFileOutcome} from '../config/open-configuration-file.ts';
 import {
   attachConfigFilesOf,
   applicableConfigOf,
@@ -67,6 +68,11 @@ export interface AttachConfigCommandPorts {
   openPicker(placeholder: string): ConfigPicker;
   /** Shows a modal information with one button. */
   showModal(detail: string, button: string): PromiseLike<unknown>;
+  /**
+   * Opens the configuration file of the window's own folder (the list of the user's data, the mirrored folders and the
+   * folder's own); none when the window has no folder of its own that a file can be read in.
+   */
+  openFolderFile(): Promise<OpenFileOutcome | undefined>;
   /** The order of the entries' labels. */
   compare(first: string, second: string): number;
   translate: Translate;
@@ -79,7 +85,9 @@ export type AttachConfigOutcome =
   /** The window is not the attached window of a Docker container: nothing changed. */
   | {kind: 'outOfContext'}
   /** The picker was left, or its one entry said there is no file. */
-  | {kind: 'nothing'};
+  | {kind: 'nothing'}
+  /** A window with a folder of its own: how opening that folder's configuration ended. */
+  | {kind: 'folder'; result: OpenFileOutcome};
 
 /** The content of a file that has none yet: `{`, a line end, `}`. */
 export function newFileText(platform: NodeJS.Platform): string {
@@ -100,7 +108,7 @@ export function imageLabelOf(fileName: string): string {
 export function attachConfigCommandsOf(ports: AttachConfigCommandPorts): {
   /** "Open Named Container Configuration File". */
   openNamed(): Promise<AttachConfigOutcome>;
-  /** "Open Container Configuration File": opens the attach file in an attached window, and does nothing, silently, in any other. */
+  /** "Open Container Configuration File": the folder's file in a local, WSL, SSH or tunnel window, the attach file in an attached one, and nothing, silently, in any other. */
   openApplicable(): Promise<AttachConfigOutcome>;
   /** "Open Attached Container Configuration File...". */
   openPicked(): Promise<AttachConfigOutcome>;
@@ -158,6 +166,18 @@ export function attachConfigCommandsOf(ports: AttachConfigCommandPorts): {
     },
 
     async openApplicable() {
+      const remote = ports.remoteName();
+      if (
+        remote === undefined ||
+        remote === 'wsl' ||
+        remote === 'ssh-remote' ||
+        remote === 'tunnel'
+      ) {
+        const result = await ports.openFolderFile();
+        return result === undefined
+          ? {kind: 'outOfContext'}
+          : {kind: 'folder', result};
+      }
       const container = containerOf('Open Container Configuration File');
       if (container === undefined) {
         return {kind: 'outOfContext'};

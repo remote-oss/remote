@@ -80,6 +80,7 @@ import {
 } from './authoring/user-data-store.ts';
 import {gitRemotesOf, GIT_READ_MILLISECONDS} from './config/git-remotes.ts';
 import {mirroredCandidatesOf} from './config/mirrored-lookup.ts';
+import {openConfigurationFile} from './config/open-configuration-file.ts';
 import {repositoryRootsOf} from './config/mirrored-paths.ts';
 import {storedCandidate, type StoredLookup} from './config/stored-candidate.ts';
 import type {LocationRow} from './authoring/location.ts';
@@ -2332,6 +2333,61 @@ export async function activate(
             title: button,
             isCloseAffordance: true,
           }),
+        openFolderFile: async () => {
+          const folders = vscode.workspace.workspaceFolders ?? [];
+          const [only] = folders;
+          if (
+            only === undefined ||
+            folders.length !== 1 ||
+            vscode.workspace.workspaceFile !== undefined ||
+            (only.uri.scheme !== 'file' && only.uri.scheme !== 'vscode-remote')
+          ) {
+            return undefined;
+          }
+          const root = only.uri;
+          const folder = root.scheme === 'file' ? root.fsPath : root.path;
+          /** The address of `file`: a file of the folder's own file system, or one of this machine. */
+          function addressOf(file: string): vscode.Uri {
+            return root.scheme !== 'file' && isUnder(folder, file)
+              ? root.with({path: file})
+              : vscode.Uri.file(file);
+          }
+          return openConfigurationFile(
+            {
+              files: configFilesOf(
+                {
+                  readDirectory: target =>
+                    vscode.workspace.fs.readDirectory(addressOf(target)),
+                  readFile: file =>
+                    vscode.workspace.fs.readFile(addressOf(file)),
+                  stat: target => vscode.workspace.fs.stat(addressOf(target)),
+                },
+                vscode.FileType,
+              ),
+              surfaces: {
+                pick: (rows, placeholder, tooltip, title) =>
+                  configSurfaces.pick(rows, placeholder, tooltip, title),
+                openPreview: file =>
+                  Promise.resolve(
+                    vscode.window.showTextDocument(addressOf(file), {
+                      preview: true,
+                    }),
+                  ).then(() => undefined),
+              },
+              compare: collate,
+              stored: target => storedCandidate(storedLookup, target),
+              mirrored:
+                root.scheme === 'file'
+                  ? mirroredFor(served.logger)
+                  : () => Promise.resolve([]),
+              useTemplate: target =>
+                addConfiguration(continuation, target, windowRoots()),
+              translate,
+              logger: served.logger,
+            },
+            folder,
+          );
+        },
         compare: collate,
         translate,
         logger: served.logger,
