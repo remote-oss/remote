@@ -23,7 +23,9 @@ import {
   agentHostLogOf,
   cliServerFolderOf,
   hostAlias,
+  type HostLockLoop,
   type LocalDownloadMode,
+  type LockWait,
   type RelayOutcome,
   type RelaySink,
   type S045Event,
@@ -213,6 +215,7 @@ export interface WiringPorts {
   /** The server steps' dependencies, apart from what depends on the connect's host. */
   server: Omit<
     ServerStepDependencies,
+    | 'lockLoop'
     | 'settings'
     | 'remoteUser'
     | 'override'
@@ -221,7 +224,10 @@ export interface WiringPorts {
     | 'policy'
     | 'socketMode'
     | 'copyAvailable'
-  >;
+  > & {
+    /** The loop over the host's lock, which tells `onWait` of each attempt that found it held. */
+    lockLoopFor: (onWait: (wait: LockWait) => void) => HostLockLoop;
+  };
   /** The tunnel step's dependencies, apart from the window's environment, which the host's options give. */
   tunnel: Omit<
     TunnelStepDependencies,
@@ -348,6 +354,11 @@ export function stepsOf(
   ): ReturnType<typeof createServerSteps> {
     held.server ??= createServerSteps({
       ...ports.server,
+      lockLoop: ports.server.lockLoopFor(wait => {
+        if (wait.kind === 'busy') {
+          onPhase({kind: 'waitingForHostLock', retry: wait.attempt});
+        }
+      }),
       modal: {
         ...ports.server.modal,
         askUser: prompting(ports.server.modal.askUser.bind(ports.server.modal)),

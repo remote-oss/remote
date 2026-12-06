@@ -90,6 +90,11 @@
         "category": "Dev Containers"
       },
       {
+        "command": "remote-containers.testConnection",
+        "title": "%command.testConnection%",
+        "category": "%command.developerCategory%"
+      },
+      {
         "command": "remote-containers.addExtensionToConfig",
         "title": "%commands.addExtensionToConfig.title%"
       },
@@ -313,7 +318,8 @@
       {
         "command": "remote-containers.openDevContainerFile",
         "title": "%commands.openDevContainerFile.title%",
-        "category": "Dev Containers"
+        "category": "Dev Containers",
+        "icon": "$(gear)"
       },
       {
         "command": "remote-containers.openRepositoryFromRemoteHubWithEditSession",
@@ -341,6 +347,10 @@
         {
           "command": "remote-containers.switchContainer",
           "when": "remoteName =~ /^dev-container$/ && !remote-containers:standingDown"
+        },
+        {
+          "command": "remote-containers.testConnection",
+          "when": "remoteName =~ /^(dev|attached)-container$/ && !remote-containers:standingDown"
         },
         {
           "command": "remote-containers.createDevContainerFile",
@@ -488,7 +498,7 @@
         },
         {
           "command": "remote-containers.openDevContainerFile",
-          "when": "remoteName == attached-container && !remote-containers:standingDown"
+          "when": "(workspaceFolderCount != 0 && !remoteName && !virtualWorkspace || workspaceFolderCount != 0 && remoteName =~ /^(wsl|ssh-remote|tunnel)$/ || remoteName =~ /^(dev|attached)-container$/) && !remote-containers:standingDown"
         },
         {
           "command": "remote-containers.attachToK8sContainer",
@@ -523,8 +533,18 @@
           "when": "view == targetsContainers && !remote-containers:needsDockerStartOrInstall && !remote-containers:needsSSHCredentials && !remote-containers:noContainersWithFolder && !remote-containers:noContainersWithoutFolder && !remote-containers:standingDown"
         },
         {
+          "command": "remote-containers.attachToContainerInNewWindow",
+          "group": "navigation@1",
+          "when": "view == detailsContainers && !remote-containers:standingDown"
+        },
+        {
+          "command": "remote-containers.openDevContainerFile",
+          "group": "navigation@2",
+          "when": "view == detailsContainers && !remote-containers:standingDown"
+        },
+        {
           "command": "remote-containers.rebuildContainer",
-          "group": "navigation@6",
+          "group": "navigation@3",
           "when": "!hideRebuildCommands && view == detailsContainers && remoteName == dev-container && !remote-containers:standingDown"
         },
         {
@@ -546,11 +566,6 @@
           "command": "remote-containers.explorerVolumesRefresh",
           "group": "navigation@3",
           "when": "view == devVolumes && !remote-containers:standingDown"
-        },
-        {
-          "command": "remote-containers.attachToContainerInNewWindow",
-          "group": "navigation@5",
-          "when": "view == detailsContainers && !remote-containers:standingDown"
         }
       ],
       "view/item/context": [
@@ -685,6 +700,11 @@
           "when": "!hideConnectCommands && view == extension.vsKubernetesExplorer && viewItem =~ /vsKubernetes\\.resource\\.pod/i && !remote-containers:standingDown"
         },
         {
+          "command": "remote-containers.openDevContainerFile",
+          "group": "1_container@1",
+          "when": "view == detailsContainers && viewItem == devContainer && !remote-containers:standingDown"
+        },
+        {
           "command": "remote-containers.inspectDockerResource",
           "group": "2_volumes@2",
           "when": "view == devVolumes && viewItem =~ /^(devVolume|uniqueDevVolume)$/ && !remote-containers:standingDown"
@@ -696,6 +716,11 @@
         }
       ],
       "statusBar/remoteIndicator": [
+        {
+          "command": "remote-containers.openDevContainerFile",
+          "group": "remote_30_dev-container_2_actions@0",
+          "when": "!remote-containers:standingDown"
+        },
         {
           "command": "remote-containers.reopenInContainer",
           "group": "remote_30_dev-container_2_actions@8",

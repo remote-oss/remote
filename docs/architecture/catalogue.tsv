@@ -170,7 +170,7 @@ F-2403	48	remote-ssh	feature	spec:draft	E24	Server download and install on the h
 F-2404	49	remote-ssh	feature	spec:reviewed	E24	HTTP(S) proxy for the server install and launch	A	ssh.proxy-env	lib-server	39	8	True	0	3	0	0	ssh-remote	resolvers	curl;wget	openssh	15
 F-2405	50	remote-ssh	feature	spec:draft	E24	Client-side download and transfer with scp	A	ssh.local-download-transfer	lib-server	28	12	True	0	5	0	0	ssh-remote		scp;ssh	openssh	21
 F-2406	51	remote-ssh	feature	spec:reviewed	E24	Manual local bootstrap of the server	A	ssh.manual-bootstrap	lib-server	30	7	True	0	3	0	0	ssh-remote	resolvers	scp	openssh	22
-F-2407	52	remote-ssh	feature	spec:reviewed	E24	Server install location: remote.SSH.serverInstallPath	A	ssh.install-path-resolver	lib-server	23	5	True	0	1	0	0	ssh-remote	resolvers	ssh		21
+F-2407	52	remote-ssh	feature	spec:reviewed	E24	Server install location: remote.SSH.serverInstallPath	A	ssh.install-path-resolver	lib-server	24	5	True	0	1	0	0	ssh-remote	resolvers	ssh		21
 F-2408	53	remote-ssh	feature	spec:reviewed	E24	Install lock files and concurrent connects	A	ssh.install-lock	lib-server	41	10	True	0	4	0	0	ssh-remote	resolvers	flock;ln;ssh	openssh	23
 F-2409	54	remote-ssh	feature	spec:draft	E24	Server start: ports, bind host and start failures	A	ssh.server-launcher	lib-server	30	12	True	0	2	0	0	ssh-remote	resolvers	ssh;VS Code CLI (exec server);VS Code Server launcher	editor-cli;openssh	21
 F-2410	55	remote-ssh	feature	spec:draft	E24	Server listening on a socket (multi-user hosts)	A	ssh.socket-endpoint	lib-forwarding	31	7	True	0	3	0	0	ssh-remote	resolvers	ssh (install/launch connection);ssh (forward to socket);VS Code CLI	openssh;editor-cli	16

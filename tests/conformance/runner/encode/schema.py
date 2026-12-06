@@ -13,25 +13,124 @@ import sys
 import caselib
 import clientlisteners
 import clientports
+import langpack
 import narrowing
 import redact
 
 WRITER_KEYS = ("id", "feature", "title", "ac", "atoms", "kind", "covers", "profile", "fixtures", "fixture", "steps", "notes",
-               "reference-only", "issue", "ac_issue_refs")   # the last two are added when a case is published
+               "locale", "reference-only", "issue", "ac_issue_refs")   # the last two are added when a case is published
+# locale (kit #328, #426): the window's display language (langpack.spec: a pinned pack's language or a regional form of one,
+# or {name, packs?, via?}); none: English
 VERBS = ("cmd", "palette", "pick", "check", "type", "key", "button", "link", "remote", "view", "rowmenu", "rowaction",
          "viewaction", "menu", "focus", "hover", "window", "wait", "observe", "engine", "settings", "restart", "target",
-         "goto", "open", "settings_search", "setting_input", "client_ports")   # goto/open: the editor helpers of the lab driver
+         "goto", "open", "settings_search", "setting_input", "client_ports", "extension", "file", "target_file",
+         "gallery", "wsl", "askpass", "wsl_file", "row", "extension_tab", "walkthrough", "keybinding", "terminal", "cli", "uri", "section", "viewselect", "apple_container")   # goto/open: the editor helpers of the lab driver
 # (remote-ssh-edit, 2026-10-02); settings_search/setting_input: the Settings editor's search and a row's box (kit #289, K6);
-# client_ports: free, the case's held client ports unbound mid-case (kit #289, F-2104 AC-16)
+# client_ports: free, the case's held client ports unbound mid-case (kit #289, F-2104 AC-16); viewselect: an entry of the
+# select box in a view container's title (kit #329)
+FILE_TEXT_SSH = re.compile(r"~/\.ssh/(?!\.\.?$)[A-Za-z0-9._+@-]+")   # file_text's one place outside the case folder
+LOG_REL = re.compile(r"[A-Za-z0-9._ -]+(/[A-Za-z0-9._ -]+)*")   # a path in the window's log session folder (logs)
 SETTING_ID = re.compile(r"[A-Za-z][\w-]*(\.[\w-]+)+")
+# extension: a user's action on an extension in the window under test (F-2007, F-2004), naming it only by placeholder:
+# ${EXT_ID} (the extension under test) or ${COMPANION_<n>_ID} (the n-th companion), never an id (identity rule)
+EXTENSION_ACTIONS = ("open", "install", "uninstall", "disable", "enable")
+# fixture.user_askpass (F-2309, operator 2026-12-03): the window's SSH_ASKPASS is the kit's own askpass program (value
+# program), a missing file, empty or a single space; require sets SSH_ASKPASS_REQUIRE. The program answers each question
+# kind as the plan says; the `askpass` step changes the plan mid-case; askpass_calls observes its calls.
+ASKPASS_PLAN = {"password": ("right", "wrong", "fail"), "passphrase": ("right", "wrong", "fail"),
+                "hostkey": ("yes", "no", "fail")}
+
+
+def askpass_plan_errors(where, plan, keys=("password", "passphrase", "hostkey", "delay")):
+    if not isinstance(plan, dict) or not plan or set(plan) - set(keys):
+        return [f"{where} wants a mapping of {', '.join(keys)}"]
+    errs = [f"{where}: {k} is one of {', '.join(ASKPASS_PLAN[k])}" for k, v in plan.items()
+            if k in ASKPASS_PLAN and v not in ASKPASS_PLAN[k]]
+    if "delay" in plan and not (isinstance(plan["delay"], int) and not isinstance(plan["delay"], bool)
+                                and 0 <= plan["delay"] <= 120):
+        errs.append(f"{where}: delay is whole seconds, 0 to 120")
+    return errs
+# wsl: the run's own distro (a wsl environment of the profile, by its id) stopped, started, deleted, or made WSL's
+# default distro (remote-wsl, 2026-12-03). `default` makes the recorder hold the WSL host lock for the case; teardown
+# restores the host's default before the run's distros are removed.
+WSL_ACTIONS = ("stop", "start", "delete", "default")
+# cli / uri (F-2504): the editor's own command line (`code <args>`) and a vscode:// link, as a
+# user or the desktop hands them to the running editor. Declarative words only: these options, then paths and URIs
+CLI_FLAGS = ("-n", "--new-window", "-r", "--reuse-window", "-a", "--add", "-g", "--goto", "-d", "--diff")
+CLI_VALUE_FLAGS = ("--remote", "--folder-uri", "--file-uri")
+CLI_WORD = re.compile(r"[\w.@+%:/,=~#?&${}-]*")   # placeholders allowed; no spaces, quotes or shell characters
+CLI_MAX_ARGS = 12
+
+
+def cli_errors(where, args):
+    """[] when `args` is a `cli` step's word list: CLI_FLAGS, CLI_VALUE_FLAGS with their value (next word or =), and
+    positional paths: inside the case folder (relative, or under ${WORKSPACE}), or absolute after --remote (a folder on
+    that host; R-63 judges it at run time)."""
+    usage = (f"{where}: cli wants a list of 1..{CLI_MAX_ARGS} words: options {', '.join(CLI_FLAGS + CLI_VALUE_FLAGS)} "
+             "(a value next or after =), then paths (relative inside the case folder, ${WORKSPACE}/..., or a folder on the "
+             "--remote host) or vscode-remote:// / file:// URIs; letters, digits, placeholders and ._@+%:/,=~#?&- only")
+    if not (isinstance(args, list) and 1 <= len(args) <= CLI_MAX_ARGS and all(isinstance(a, str) for a in args)):
+        return [usage]
+    remote, want_value = False, None
+    for a in args:
+        if not CLI_WORD.fullmatch(a) or "\n" in a or ".." in a.split("/"):
+            return [usage]
+        if want_value:
+            if a.startswith("-"):
+                return [usage]
+            remote = remote or want_value == "--remote"
+            want_value = None
+            continue
+        flag, eq, value = a.partition("=")
+        if flag in CLI_VALUE_FLAGS:
+            if eq:
+                remote = remote or flag == "--remote"
+            else:
+                want_value = flag
+            continue
+        if a in CLI_FLAGS:
+            continue
+        if a.startswith("-") or a.startswith("~"):
+            return [usage]
+        if a.startswith(("/", "vscode-remote://", "file://")):
+            if a.startswith("/") and not remote:
+                return [usage]
+            continue
+        if not (a.startswith("${WORKSPACE}") or _inside(a.split(":")[0] if "--goto" in args or "-g" in args else a)):
+            return [usage]
+    return [usage] if want_value else []
+
+
+EXTENSION_REF = re.compile(r"\$\{(?:EXT_ID|COMPANION_[1-9]\d*_ID)\}")
 TARGET_ACTIONS = ("cut", "heal", "rekey", "free")
+TARGET_MTIME = re.compile(r"-([1-9]\d{0,5})([smhd])")   # target_file mtime: that long ago (at most 999999 units)
+JUMP_ACTIONS = ("stop", "start", "cut", "heal", "rekey")   # target: {jump: ...} (2026-12-03, F-2310)
 ENGINE_CONTAINER_ACTIONS = ("pause", "unpause", "stop", "start", "kill", "remove")
-ENGINE_ACTIONS = ENGINE_CONTAINER_ACTIONS + ("create_volume", "remove_volume", "run")
+RESTART_TEMP_ROOTS = ("first", "second")
+ENGINE_ACTIONS = ENGINE_CONTAINER_ACTIONS + ("rename", "create_volume", "remove_volume", "run", "file")
+# a file inside one of the case's containers (F-0410 AC-30 edits the cloned volume's working
+# tree, F-0803 reads a value written there): under /workspaces only, never the server or the extension's own folders
+CONTAINER_PATH = re.compile(r"/workspaces(?:/[A-Za-z0-9._+@-]+)+")
+
+
+def container_ref_errors(where, ref):
+    """`container:` of a container file step or observation: a container name, or {name | label: ...}."""
+    if isinstance(ref, str):
+        ok = bool(NAME_RE.match(ref) or ref.startswith("${bind."))
+        return [] if ok and not INFRA_NAME.match(ref) else [f"{where}: container: a container name of the case, or {{name | label: ...}}"]
+    return _filter_errors(f"{where} container", ref if isinstance(ref, dict) and set(ref) <= {"name", "label"} else {"bad": 1}) \
+        + ([f"{where}: container: lab infrastructure, never a case's"] if isinstance(ref, dict) and INFRA_NAME.match(str(ref.get("name", ""))) else [])
+
+
+def container_path_ok(path):
+    return isinstance(path, str) and bool(CONTAINER_PATH.fullmatch(path)) \
+        and not any(x in (".", "..") for x in path.split("/")[1:])
 INFRA_NAME = re.compile(r"^(labdind-|encode-registry|lab-k8s-)")
 STRING_VERBS = ("cmd", "palette", "pick", "check", "type", "key", "button", "link", "view", "menu", "focus", "window")
 FORBIDDEN_VERBS = ("sleep", "shell", "sh", "bash", "run", "exec", "docker", "kubectl", "typeraw", "script", "pause")
 SIMPLE_WHATS = ("title", "dialogs", "notifications", "statusbar", "contextmenu", "banner", "editors", "welcome",
-                "sidebar", "quickpick", "notification_center", "windows", "files", "opened_urls")
+                "sidebar", "quickpick", "notification_center", "windows", "files", "opened_urls", "wsl_distros", "askpass_calls",
+                "apple_containers")
 WAIT_KINDS = ("quickpick", "dialog", "no_dialog", "no_notification", "notification", "notification_seen", "statusbar", "title", "windows", "view", "container",
               "volume", "quiet")
 STATUSES = ("recorded", "flaky", "failed", "unconfirmed")
@@ -107,6 +206,8 @@ TARGET_FILES_PATH = re.compile(r"(?:~|/tmp)(?:/[A-Za-z0-9._+@-]+)*/?")   # the t
 CLOSE_REMOTE = "Close Remote Connection"
 
 
+
+
 def target_files_errors(case, profile):
     """A target_files observation needs the case's own SSH target and an earlier step that ended the connection."""
     errs, ended = [], False
@@ -118,6 +219,8 @@ def target_files_errors(case, profile):
         if (verb == "window" and isinstance(arg, dict) and "close" in arg) or (verb == "target" and arg == "cut") \
                 or (verb in ("cmd", "palette") and isinstance(arg, str) and CLOSE_REMOTE in arg):
             ended = True
+        if verb == "target_file" and not variant:
+            errs.append(f"steps[{i}]: target_file needs a profile with the case's own SSH target")
         if verb == "observe" and isinstance(arg, dict) and any(isinstance(w, dict) and "target_files" in w
                                                                for w in arg.get("what") or []):
             if not variant:
@@ -164,19 +267,29 @@ def _observe_errors(where, arg, seen):
             elif k == "hover" and not (isinstance(v, dict) and set(v) == {"view", "row"}):
                 errs.append(f"{where}: hover wants {{view, row}}")
             elif k == "docker":
-                if not isinstance(v, dict) or not set(v) - {"ids"} or set(v) - {"containers", "volumes", "images", "ids"}:
-                    errs.append(f"{where}: docker wants containers / volumes / images filters (and optionally ids: true)")
+                if not isinstance(v, dict) or not set(v) - {"ids", "restarts"} or set(v) - {"containers", "volumes", "images", "ids", "restarts"}:
+                    errs.append(f"{where}: docker wants containers / volumes / images filters (and optionally ids: true, restarts: true)")
                 else:
+                    if "restarts" in v and "containers" not in v:
+                        errs.append(f"{where}: docker restarts: true marks containers; it needs a containers filter")
                     for kind, flt in v.items():
                         if kind == "ids":
                             if flt is not True:
                                 errs.append(f"{where}: docker ids: true (adds container ids, for bind)")
+                        elif kind == "restarts":   # kit #511
+                            if flt is not True:
+                                errs.append(f"{where}: docker restarts: true (marks each container restarted since the "
+                                            "previous docker observation: true/false, null when first seen)")
                         else:
                             errs += _filter_errors(f"{where} docker {kind}", flt)
             elif k == "user_settings":   # athena on kit #227 (item 3): the named keys only
-                keys = v.get("keys") if isinstance(v, dict) and set(v) == {"keys"} else None
+                # scope (F-2506): user (the window's profile, the default) or machine (the
+                # remote's Machine settings on the case's own SSH target)
+                ok_shape = isinstance(v, dict) and "keys" in v and set(v) <= {"keys", "scope"} \
+                    and v.get("scope", "user") in ("user", "machine")
+                keys = v.get("keys") if ok_shape else None
                 if not (isinstance(keys, list) and keys and all(isinstance(x, str) and x.strip() for x in keys)):
-                    errs.append(f"{where}: user_settings wants {{keys: [<setting key>, ...]}}")
+                    errs.append(f"{where}: user_settings wants {{keys: [<setting key>, ...], scope?: user|machine}}")
             elif k == "notification_order":   # athena on #241 (option (2)): [A, B], two texts, one per observe
                 if not (isinstance(v, list) and len(v) == 2 and all(isinstance(x, str) and x.strip() for x in v)
                         and v[0] != v[1]):
@@ -195,6 +308,12 @@ def _observe_errors(where, arg, seen):
                 # listeners on one IP literal (F-2104 AC-3's loopback the client dials)
                 errs.append(f"{where}: client_listeners takes {{}}, {{holder: <editor, ssh or a process name>}}, "
                             "{address: <an IPv4 or IPv6 literal>} or both")
+            elif k == "extension_page" and not (isinstance(v, dict) and set(v) <= {"lists", "content"}
+                                                and all(x is True for x in v.values())):
+                # the open extension page (F-2007); content: what the tab in front shows (F-6005)
+                errs.append(f"{where}: extension_page takes {{}}, {{lists: true}}, {{content: true}} or both")
+            elif k == "walkthrough" and v != {}:   # F-6004: the open Welcome editor
+                errs.append(f"{where}: walkthrough takes no arguments (walkthrough: {{}})")
             elif k == "settings_editor" and v not in ({}, {"tabs": "all"}):   # kit #289, K6
                 errs.append(f"{where}: settings_editor takes {{}} or {{tabs: all}}")
             elif k == "target_files":   # athena on #218 (item 3): names, size changes, executable names; never contents
@@ -205,6 +324,51 @@ def _observe_errors(where, arg, seen):
                                                            and not isinstance(v["interval"], bool) and 1 <= v["interval"] <= 30))):
                     errs.append(f"{where}: target_files wants {{path: <~, ~/... or /tmp/... (letters, digits, ._+@-)>, "
                                 f"interval?: 1-30 s}}")
+            elif k == "file_text":   # a file of the case folder (or ~/.ssh/<name>), as text
+                # or, with `container`, a file under /workspaces inside one of the case's containers
+                path = v.get("path") if isinstance(v, dict) else None
+                ptrs = v.get("pointers") if isinstance(v, dict) else None
+                inside = isinstance(v, dict) and "container" in v
+                path_ok = isinstance(path, str) and path and (
+                    container_path_ok(path) if inside else
+                    FILE_TEXT_SSH.fullmatch(path) if path.startswith("~") else _inside(path))
+                if inside:
+                    errs += container_ref_errors(f"{where}: file_text", v["container"])
+                if not (isinstance(v, dict) and path_ok and not set(v) - {"path", "pointers", "container"}
+                        and (ptrs is None or (isinstance(ptrs, list) and ptrs
+                                              and all(isinstance(x, str) and (x == "" or x.startswith("/")) for x in ptrs)))):
+                    errs.append(f"{where}: file_text wants {{path: <a file of the case folder, or ~/.ssh/<name>; with "
+                                "container: </workspaces/...>>, container?: <name or {name | label: ...}>, "
+                                "pointers?: [<RFC 6901 JSON pointer, e.g. /features/x/version>, ...]}")
+            elif k == "logs":   # the window's log files (names, empty), never their text
+                rel = (v.get("folder") if "folder" in v else v.get("file")) if isinstance(v, dict) else None
+                cont = v.get("contains") if isinstance(v, dict) else None
+                cnt = v.get("count") if isinstance(v, dict) else None   # kit #437: lines per given text
+                if isinstance(v, dict) and "output_channel" in v:   # F-2202 AC-25..30: a channel's log, by its name
+                    ch, win = v.get("output_channel"), v.get("window", 1)
+                    rel = "x" if isinstance(ch, str) and ch.strip() and len(ch) <= 100 and not re.search(r"[/\\\n]", ch) \
+                        and isinstance(win, int) and not isinstance(win, bool) and 1 <= win <= 99 else None
+                    shape_ok = set(v) <= {"output_channel", "window", "contains", "count"}
+                else:
+                    shape_ok = isinstance(v, dict) and (set(v) == {"folder"} or (set(v) <= {"file", "contains", "count", "matches"} and "file" in v))
+                # kit #473: which of several files a `*` matched (all: counts summed; each: per file; newest: the last)
+                if shape_ok and "matches" in v and not (v["matches"] in ("all", "each", "newest") and isinstance(rel, str) and "*" in rel):
+                    shape_ok = False
+                # one `*` in a file's own name (F-0807 AC-25: remoteContainers-<stamp>.log); never in a folder
+                if isinstance(rel, str) and "*" in rel:
+                    folder = rel.rsplit("/", 1)[0] if "/" in rel else ""
+                    if "folder" in v or rel.count("*") != 1 or "*" in folder:
+                        rel = None
+                rel_ok = isinstance(rel, str) and (rel == "." or LOG_REL.fullmatch(rel.replace("${EXT_ID}", "x.y").replace("*", "x"))) \
+                    and ".." not in rel.split("/")
+                cont_ok = cont is None or (isinstance(cont, list) and cont and all(
+                    isinstance(x, str) and x.strip() and "\n" not in x for x in cont) and len(set(cont)) == len(cont))
+                cnt_ok = cnt is None or (isinstance(cnt, list) and 0 < len(cnt) <= 8 and all(
+                    isinstance(x, str) and x.strip() and "\n" not in x for x in cnt) and len(set(cnt)) == len(cnt))
+                if not (shape_ok and rel_ok and cont_ok and cnt_ok):
+                    errs.append(f"{where}: logs wants {{folder: <path in the window's log folder, e.g. window1/exthost/"
+                                "${EXT_ID}, or .>}}, {file: <path, one * allowed in the file's name>, contains?: [<one-line text>, ...], count?: [<one-line "
+                                "text>, at most 8], matches?: all | each | newest (with a *, when several files match)} or {output_channel: <channel name, e.g. Remote - SSH>, window?: <n>, contains?: [...], count?: [...]}")
             elif k == "statusbar":
                 core = v.get("core") if isinstance(v, dict) and set(v) == {"core"} else None
                 if not (isinstance(core, list) and core and all(isinstance(x, str) and STATUS_ID.match(x) for x in core)):
@@ -219,11 +383,56 @@ def _observe_errors(where, arg, seen):
             elif k in EDITOR_WHATS:
                 errs += _editor_arg_errors(where, k, v)
             elif k not in ("view", "hover", "docker", "panel", "statusbar", "contextmenu", "notification_order",
-                           "target_logins", "client_listeners", "settings_editor"):
+                           "target_logins", "client_listeners", "settings_editor", "extension_page", "file_text",
+                           "walkthrough", "logs"):
                 errs.append(f"{where}: unknown observation {k!r}")
         else:
             errs.append(f"{where}: bad observation {w!r}")
     return errs
+
+
+# kit #491: the driver records each entry under one key; two entries with one key kept only the last (two docker
+# entries lost a room seven cases' container and volume records). Docker entries of different kinds (containers in one,
+# volumes in another) now merge into one result; every other repeat still loses one. These kinds record under their name.
+ONE_KEY_KINDS = ("docker", "statusbar", "contextmenu", "panel", "target_logins", "client_listeners", "settings_editor",
+                 "extension_page", "walkthrough", "notification_order")
+
+
+def observe_once_findings(case):
+    """[(step index, kind, "refused"|"rerecord")]: "refused", two entries that record under one key (two docker entries
+    of one kind, two identical entries, statusbar and {statusbar: ...}); "rerecord", docker entries of different kinds,
+    which the driver merges since kit #491 (a recording made before that has only the last one)."""
+    out = []
+    for i, st in enumerate(case.get("steps") or []):
+        what = (st.get("observe") or {}).get("what") if isinstance(st, dict) and isinstance(st.get("observe"), dict) else None
+        if not isinstance(what, list):
+            continue
+        seen, docker_kinds = set(), []
+        for w in what:
+            if isinstance(w, str):
+                key, kind = w, w
+            elif isinstance(w, dict) and len(w) == 1:
+                (kind, v), = w.items()
+                if kind == "docker" and isinstance(v, dict):
+                    docker_kinds.append(set(v) - {"ids", "restarts"})
+                    continue
+                key = kind if kind in ONE_KEY_KINDS else json.dumps(w, sort_keys=True, default=str)
+            else:
+                continue
+            if key in seen:
+                out.append((i, kind, "refused"))
+            seen.add(key)
+        if len(docker_kinds) > 1:
+            overlap = any(a & b for n, a in enumerate(docker_kinds) for b in docker_kinds[n + 1:])
+            out.append((i, "docker", "refused" if overlap else "rerecord"))
+    return out
+
+
+def observe_once_errors(case):
+    """The refusals, for a case not recorded yet (a recorded one gets a note: schema.py prints them)."""
+    return [f"steps[{i}]: {kind} is observed twice in one step; the record keeps only one: merge them"
+            + (" (one docker entry, or entries of different kinds: containers, volumes, images)" if kind == "docker" else "")
+            + " or split the step" for i, kind, what in observe_once_findings(case) if what == "refused"]
 
 
 # Editor observations (lab verbs of the same name, remote-ssh-edit 2026-10-02): kind -> (required keys, optional keys).
@@ -239,6 +448,7 @@ EDITOR_WHATS = {
     "folds": (set(), {"file"}),
     "outline": (set(), {"file"}),
     "breadcrumbs": ({"line", "col"}, {"file"}),
+    "codelens": (set(), {"file"}),   # F-0810 AC-38: the active editor's CodeLens rows
 }
 EDITOR_MAX_TIMEOUT = 1800
 SUGGEST_FIELDS = ("label", "kind", "preselected", "detail", "documentation", "links", "labelDetail", "qualifier",
@@ -290,6 +500,11 @@ def _step_errors(i, step, seen):
         return []
     if verb == "button" and isinstance(arg, dict):   # athena on #227 item 1: the modal dialog's own close X
         return [] if arg == {"dialog_close": True} else [f"{where}: button wants a button text, or {{dialog_close: true}}"]
+    if verb == "type" and isinstance(arg, dict):   # F-2308: into the active terminal
+        ok = set(arg) - {"enter"} == {"terminal"} and isinstance(arg["terminal"], str) and arg["terminal"].strip() \
+            and arg.get("enter", True) is True
+        return [] if ok else [f"{where}: type wants a text, or {{terminal: <text>, enter?: true}} (keystrokes into the "
+                              "panel's active terminal; enter: the Enter key in the same moment)"]
     if verb in STRING_VERBS:
         if not (isinstance(arg, str) and arg.strip()):
             return [f"{where}: {verb} wants a non-empty text"]
@@ -298,14 +513,42 @@ def _step_errors(i, step, seen):
         return []
     if verb == "open":
         return [] if isinstance(arg, str) and arg and not arg.startswith("/") else [f"{where}: open wants a workspace-relative file"]
+    if verb == "cli":
+        return cli_errors(where, arg)
+    if verb == "uri":
+        ok = isinstance(arg, str) and arg.startswith("vscode://") and len(arg) <= 2048 and CLI_WORD.fullmatch(arg)
+        return [] if ok else [f"{where}: uri wants a vscode:// link (letters, digits, placeholders and ._@+%:/,=~#?&- only; "
+                              "the desktop hands it to the running editor)"]
     if verb == "goto":
         return _editor_arg_errors(where, "breadcrumbs", arg, observation=False)   # {line, col, file?}
     if verb == "remote":
         return [] if arg in (None, True, {}) else [f"{where}: remote takes no argument (remote: true)"]
-    if verb in ("rowmenu", "hover"):
-        return [] if isinstance(arg, dict) and set(arg) == {"view", "row"} else [f"{where}: {verb} wants {{view, row}}"]
+    if verb in ("rowmenu", "hover", "row"):   # row (kit #329): activates the row (a single click)
+        ok = isinstance(arg, dict) and set(arg) == {"view", "row"} and all(isinstance(v, str) and v.strip() for v in arg.values())
+        return [] if ok else [f"{where}: {verb} wants {{view, row}} (row: its accessible name, its text (<text>#<n>: the "
+                              "n-th), or @<n>, the n-th row)"]
+    if verb == "viewselect":   # kit #329
+        ok = isinstance(arg, dict) and set(arg) == {"view", "entry"} and all(isinstance(v, str) and v.strip() for v in arg.values())
+        return [] if ok else [f"{where}: viewselect wants {{view, entry}} (the view container's title and the option's text)"]
+    if verb == "extension_tab":   # F-6005: a tab of the open extension page, and with feature a Features row
+        ok = (isinstance(arg, str) and arg.strip()) or (
+            isinstance(arg, dict) and "tab" in arg and set(arg) <= {"tab", "feature"}
+            and all(isinstance(v, str) and v.strip() for v in arg.values())
+            and ("feature" not in arg or arg["tab"] == "Features"))
+        return [] if ok else [f"{where}: extension_tab wants a tab's label, or {{tab: Features, feature: <row>}}"]
+    if verb == "walkthrough":   # F-6004: one user action on the open Welcome editor
+        keys = ("open", "step", "button", "done", "link", "startup")
+        ok = isinstance(arg, dict) and len(arg) == 1 and next(iter(arg)) in keys and (
+            isinstance(arg.get("startup"), bool) if "startup" in arg
+            else isinstance(next(iter(arg.values())), str) and next(iter(arg.values())).strip())
+        return [] if ok else [f"{where}: walkthrough wants one of {{open: <walkthrough title>}}, {{step: <step title>}}, "
+                              "{button: <text>}, {done: <step title>}, {link: <text>}, {startup: true|false}"]
     if verb == "rowaction":
         return [] if isinstance(arg, dict) and set(arg) == {"view", "row", "action"} else [f"{where}: rowaction wants {{view, row, action}}"]
+    if verb == "section":   # kit #335: a state, not a toggle (F-0903 AC-26: a collapsed Details section)
+        ok = isinstance(arg, dict) and set(arg) == {"view", "expanded"} and isinstance(arg["view"], str) \
+            and arg["view"].strip() != "" and isinstance(arg["expanded"], bool)
+        return [] if ok else [f"{where}: section wants {{view, expanded: true|false}} (the section's header title)"]
     if verb == "viewaction":
         ok = isinstance(arg, dict) and set(arg) == {"view", "action"} and all(isinstance(v, str) and v.strip() for v in arg.values())
         return [] if ok else [f"{where}: viewaction wants {{view, action}} (the view's title and the action's name)"]
@@ -315,10 +558,99 @@ def _step_errors(i, step, seen):
         return _observe_errors(where, arg, seen)
     if verb == "engine":
         return _engine_errors(where, arg)
+    if verb == "apple_container":   # kit #481: a run-owned Apple container on the macOS window host
+        return _apple_container_errors(where, arg)
     if verb == "settings":
         if not isinstance(arg, dict) or not arg or not all(isinstance(k, str) and k.strip() for k in arg):
             return [f"{where}: settings wants {{<setting key>: <value or null to remove>}}"]
         return []
+    if verb == "extension":
+        ok = isinstance(arg, dict) and len(arg) == 1 and next(iter(arg)) in EXTENSION_ACTIONS \
+            and isinstance(next(iter(arg.values())), str) and EXTENSION_REF.fullmatch(next(iter(arg.values())))
+        return [] if ok else [f"{where}: extension wants {{<{'|'.join(EXTENSION_ACTIONS)}>: ${{EXT_ID}} or "
+                              f"${{COMPANION_<n>_ID}}}} (an extension by its placeholder, never by its id)"]
+    if verb == "wsl":
+        if isinstance(arg, dict) and set(arg) == {"online"}:   # F-6102 AC-15, 7.E4
+            return [] if arg["online"] in ("cut", "heal") else [f"{where}: wsl online is cut or heal"]
+        ok = isinstance(arg, dict) and len(arg) == 1 and next(iter(arg)) in WSL_ACTIONS \
+            and isinstance(next(iter(arg.values())), str) and next(iter(arg.values())).strip()
+        return [] if ok else [f"{where}: wsl wants {{<{'|'.join(WSL_ACTIONS)}>: <the id of one of the profile's wsl "
+                              "environments>} or {online: cut|heal}"]
+    if verb == "wsl_file":   # F-6002 AC-15: a file inside the run's own distro
+        path = arg.get("path") if isinstance(arg, dict) else None
+        body = {k: v for k, v in arg.items() if k not in ("env", "path", "mode")} if isinstance(arg, dict) else {}
+        ok = (isinstance(arg, dict) and isinstance(arg.get("env"), str) and isinstance(path, str)
+              and re.fullmatch(r"(?:~|/tmp)(?:/[A-Za-z0-9._+@-]+)+", path)
+              and not any(x in (".", "..") for x in path.split("/")[1:])
+              and ("mode" not in arg or (isinstance(arg["mode"], str) and re.fullmatch(r"0?[0-7]{3}", arg["mode"])
+                                         and "delete" not in body))
+              and ((set(body) == {"text"} and isinstance(body["text"], str) and len(body["text"].encode()) <= 65536)
+                   or body == {"dir": True} or body == {"delete": True}))
+        return [] if ok else [f"{where}: wsl_file wants {{env: <a wsl environment id>, path: <~/... or /tmp/... (letters, "
+                              "digits, ._+@-)>, and text: <content, up to 64 KiB> | dir: true | delete: true, mode?: <octal>}"]
+    if verb == "keybinding":   # F-6004 AC-25, F-6102 AC-17: a user binding added mid-case
+        if not isinstance(arg, dict):
+            return [f"{where}: keybinding wants {{key, command, when?, args?}} (one user keybinding)"]
+        return [e.replace("fixture.keybindings[0]", f"{where}: keybinding") for e in keybinding_errors([arg])]
+    if verb == "terminal":   # F-6002: one of the panel's terminals killed by its tab name
+        ok = isinstance(arg, dict) and set(arg) == {"kill"} and isinstance(arg["kill"], str) and arg["kill"].strip() \
+            and "\n" not in arg["kill"]
+        return [] if ok else [f"{where}: terminal wants {{kill: <the terminal's name as its tab shows it>}}"]
+    if verb == "askpass":
+        return askpass_plan_errors(f"{where}: askpass", arg)
+    if verb == "gallery":   # F-2007 7.E3: the editor's extension gallery fails, then not;
+        # {fail: <extension placeholder or a list>}: only those extensions unknown to the gallery (2026-12-03)
+        ids = arg.get("fail") if isinstance(arg, dict) and set(arg) == {"fail"} else None
+        ids = [ids] if isinstance(ids, str) else ids
+        if arg in ("fail", "restore") or (isinstance(ids, list) and ids and all(
+                isinstance(x, str) and EXTENSION_REF.fullmatch(x) for x in ids)):
+            return []
+        return [f"{where}: gallery: fail | restore | {{fail: ${{EXT_ID}}, ${{COMPANION_<n>_ID}} or a list of them}} (the "
+                "window's gallery unreachable, reachable again, or without those extensions from that step on)"]
+    if verb == "target_file":   # F-2413: seed or remove a file on the case's own target
+        # 2026-12-03 (F-2413 AC-29, AC-30): `mtime: -<n><s|m|h|d>` sets its modification time that long ago (alone, or
+        # after text or dir); `lock: hold | release` holds an exclusive flock on the file by a process on the target
+        ok = isinstance(arg, dict) and isinstance(arg.get("path"), str) \
+            and TARGET_FILES_PATH.fullmatch(arg["path"].replace("${EDITOR_COMMIT}", "c0ffee")) \
+            and arg["path"].rstrip("/") not in ("~", "/tmp") and not any(p in (".", "..") for p in arg["path"].split("/")) \
+            and (("mode" not in arg) or (isinstance(arg["mode"], str) and re.fullmatch(r"0?[0-7]{3}", arg["mode"]))) \
+            and (("mtime" not in arg) or (isinstance(arg["mtime"], str) and TARGET_MTIME.fullmatch(arg["mtime"])))
+        if isinstance(arg, dict) and "owner" in arg:   # kit #495 (F-2408): another user's file directly in /tmp, as root
+            root_ok = ok and arg["owner"] == "root" and re.fullmatch(r"/tmp/[^/]+", arg["path"]) and (
+                (set(arg) - {"mode"} == {"path", "owner", "text"} and isinstance(arg.get("text"), str))
+                or (set(arg) == {"path", "owner", "delete"} and arg.get("delete") is True))
+            return [] if root_ok else [f"{where}: target_file owner: root takes a file directly in /tmp (/tmp/<name>) with "
+                                       "text (and mode?) or delete: true; nothing else"]
+        forms = [set(arg) - {"path", "mode", "mtime"} == {"text"} and isinstance(arg.get("text"), str),
+                 set(arg) - {"path", "mode", "mtime"} == {"dir"} and arg.get("dir") is True,
+                 set(arg) == {"path", "mtime"},
+                 set(arg) == {"path", "lock"} and arg.get("lock") in ("hold", "release"),
+                 set(arg) == {"path", "delete"} and arg.get("delete") is True] if isinstance(arg, dict) else []
+        return [] if ok and any(forms) else [
+            f"{where}: target_file wants {{path: <~/... or /tmp/... (letters, digits, ._+@-; ${{EDITOR_COMMIT}} allowed)>, "
+            "and text: <content> | dir: true | delete: true | lock: hold | release, mode?: <octal, with text or dir>, "
+            "mtime?: -<n>s|m|h|d (its modification time that long ago; alone, or with text or dir), "
+            "owner?: root (a file directly in /tmp, with text or delete)}"]
+    if verb == "file":   # a file of the case folder edited mid-case, as outside the editor
+        # `~/<path>`: the run's own lab HOME (its .ssh, say), never the recorder's; `mode` (F-2307: an SSH key at 0644,
+        # a config at 0666) with text or append
+        path = arg.get("path") if isinstance(arg, dict) else None
+        # ${SSH_IDENTITY} (the run's client key) and ${SSH_KNOWN_HOSTS} (its known hosts file) are the placeholders a
+        # path may be; no other in a path
+        where_ok = isinstance(path, str) and (path in ("${SSH_IDENTITY}", "${SSH_KNOWN_HOSTS}") or ("${" not in path and (
+            _inside(path[2:]) if path.startswith("~/") else not path.startswith("~") and _inside(path))))
+        body = {k: v for k, v in arg.items() if k not in ("path", "mode")} if isinstance(arg, dict) else {}
+        mode_ok = "mode" not in (arg or {}) or (isinstance(arg["mode"], str) and re.fullmatch(r"0?[0-7]{3}", arg["mode"])
+                                                and "delete" not in body)
+        ok = where_ok and mode_ok and (
+            (set(body) == {"text"} and isinstance(body["text"], str))
+            or (set(body) == {"append"} and isinstance(body["append"], str))
+            or (set(body) == {"delete"} and body["delete"] is True)
+            or (set(body) == {"dir"} and body["dir"] is True and "${" not in path)   # a folder (F-0503): made, then its mode
+            or (not body and "mode" in arg))   # mode only: an existing file's or folder's mode (F-2307)
+        return [] if ok else [f"{where}: file wants {{path: <relative path inside the case folder, or ~/<path> in the run's "
+                              "lab HOME>, and text: <the whole new content> | append: <text> | delete: true | dir: true, "
+                              "mode?: <octal, with text, append or dir>}"]
     if verb == "settings_search":
         return [] if isinstance(arg, str) else [f"{where}: settings_search wants the search text (\"\" clears it)"]
     if verb == "setting_input":
@@ -328,9 +660,34 @@ def _step_errors(i, step, seen):
     if verb == "client_ports":   # kit #289, F-2104 AC-16: every held client port unbound from here to the case's end
         return [] if arg == "free" else [f"{where}: client_ports: free (unbinds every port the case's fixture holds)"]
     if verb == "restart":
-        return [] if arg is True else [f"{where}: restart: true (restarts the window on the same profile, folder and daemon)"]
+        if arg is True:
+            return []
+        # temp_root (F-0410 AC-28): from this restart on the window's private TMPDIR is a
+        # second, new one (another host temp root for the extension); `first` goes back to the run's first one
+        if isinstance(arg, dict) and arg and set(arg) <= {"env", "temp_root"} \
+                and ("env" not in arg or (isinstance(arg["env"], dict) and arg["env"])) \
+                and arg.get("temp_root", "first") in RESTART_TEMP_ROOTS:
+            # F-0416 AC-17: window variables changed from this restart on; null unsets one
+            env = arg.get("env") or {}
+            return [f"{where}: restart {e.replace('fixture.env: ', '')}"
+                    for e in caselib.window_env_errors({k: v for k, v in env.items() if v is not None})
+                    + caselib.window_env_errors({k: "" for k, v in env.items() if v is None})]
+        return [f"{where}: restart: true, or {{env?: {{NAME: value | null}}, temp_root?: first | second}} (restarts the "
+                "window on the same profile, folder and daemon; env changes window variables the room allows, as "
+                "fixture.env; temp_root second gives the window a second, new private TMPDIR from then on)"]
     # athena on #198: rekey = new host keys on the per-case target, ${SSH_TARGET_FINGERPRINT_NEW} bound to them; on #218:
     # cut / heal = drop / restore its network, two separate steps (cut never heals on a timer)
+    if verb == "target" and isinstance(arg, dict) and "jump" in arg:   # 2026-12-03, F-2310: the route's first bastion
+        ok = set(arg) == {"jump"} and arg["jump"] in JUMP_ACTIONS
+        return [] if ok else [f"{where}: target: {{jump: {'|'.join(JUMP_ACTIONS)}}} (the first bastion of the case's "
+                              "jump route stopped, started again, its network dropped / restored, or new host keys)"]
+    if verb == "target" and isinstance(arg, dict) and "agent" in arg:   # {agent: {socket?, confirm?}} (F-2307 AC-29, AC-31)
+        spec = arg.get("agent") if set(arg) == {"agent"} else None
+        ok = isinstance(spec, dict) and not set(spec) - {"socket", "confirm"} \
+            and ("socket" not in spec or (isinstance(spec["socket"], str) and re.fullmatch(r"[a-z][a-z0-9-]{0,20}", spec["socket"]))) \
+            and ("confirm" not in spec or spec["confirm"] is True)
+        return [] if ok else [f"{where}: target: {{agent: {{socket?: <name: ~/.ssh/agent-<name>.sock>, confirm?: true}}}} "
+                              "(an agent holding the run's keys, started now)"]
     if verb == "target":
         return [] if arg in TARGET_ACTIONS else [f"{where}: target: {'|'.join(TARGET_ACTIONS)} (new host keys on, or "
                                                  "drop / restore the network of, the case's own SSH target)"]
@@ -353,6 +710,16 @@ def _engine_errors(where, arg):
             name = (v or {}).get("name", "") if isinstance(v, dict) else ""
         if INFRA_NAME.match(str(name)):
             errs.append(f"{where}: {kind}: {name} is lab infrastructure, never a case's")
+    elif kind == "rename":   # F-0901 AC-53: one of the case's containers gets a new name
+        if not isinstance(v, dict) or "to" not in v or not set(v) - {"to"} or set(v) - {"name", "label", "to"}:
+            errs.append(f"{where}: rename wants {{name | label: ..., to: <new name>}}")
+        else:
+            errs += _filter_errors(f"{where} rename", {k: x for k, x in v.items() if k != "to"})
+            for n in (v.get("name", ""), v["to"]):
+                if INFRA_NAME.match(str(n)):
+                    errs.append(f"{where}: rename: {n} is lab infrastructure, never a case's")
+            if not NAME_RE.match(str(v["to"])) and not str(v["to"]).startswith("${"):
+                errs.append(f"{where}: rename: to must be a container name")
     elif kind == "create_volume":
         if not isinstance(v, dict) or set(v) - {"name", "labels"} or not NAME_RE.match(str(v.get("name", ""))):
             errs.append(f"{where}: create_volume wants {{name, labels?}}")
@@ -361,6 +728,17 @@ def _engine_errors(where, arg):
     elif kind == "remove_volume":
         if not isinstance(v, str) or not (NAME_RE.match(v) or v.startswith("${bind.")) or INFRA_NAME.match(v):
             errs.append(f"{where}: remove_volume wants the name of one of the case's volumes")
+    elif kind == "file":   # F-0410 AC-30: a file inside one of the case's containers
+        body = {k: x for k, x in v.items() if k not in ("container", "path", "mode")} if isinstance(v, dict) else {}
+        if not (isinstance(v, dict) and "container" in v and container_path_ok(v.get("path"))
+                and ("mode" not in v or (isinstance(v["mode"], str) and re.fullmatch(r"0?[0-7]{3}", v["mode"])
+                                         and "delete" not in body))
+                and ((set(body) == {"text"} and isinstance(body["text"], str) and len(body["text"].encode()) <= 65536)
+                     or body == {"delete": True})):
+            errs.append(f"{where}: file wants {{container: <name or {{name | label: ...}}>, path: </workspaces/...>, "
+                        "text: <content, up to 64 KiB> | delete: true, mode?: <octal, with text>}")
+        else:
+            errs += container_ref_errors(f"{where} file", v["container"])
     elif kind == "run":
         if not isinstance(v, dict) or set(v) - {"name", "image", "labels", "command", "state"} or not NAME_RE.match(str(v.get("name", ""))) or not v.get("image"):
             errs.append(f"{where}: run wants the fixture container form {{name, image, labels?, command?, state?}}")
@@ -400,17 +778,42 @@ def _fixture_errors(fx, case, profile):
         errs.append("fixture.default_title: the first step must be a wait for the end state (until: dialog, title, "
                     "notification or statusbar)")
     bad = set(fx) - {"workspace", "files", "settings", "keybindings", "challenges", "default_title", "containers", "volumes", "extensions",
-                     "workspace_fixture", "workspace_paths", "links", "modes", "env", "window_start", "client_ports", "ssh_options"}
+                     "workspace_fixture", "workspace_paths", "links", "modes", "env", "window_start", "client_ports", "ssh_options",
+                     "wsl_stopped", "user_askpass", "oci_registry", "http_stub", "wayland"}
     if bad:
         errs.append(f"fixture: unknown keys {sorted(bad)}")
     if fx.get("workspace", "folder") not in ("folder", "empty-window"):
         errs.append("fixture.workspace: folder | empty-window")
+    if "oci_registry" in fx:   # the run's own registry of lab templates and Features (kit/fixtures/oci-registry)
+        reg = fx["oci_registry"]
+        if not (isinstance(reg, dict) and not set(reg) - {"login", "credentials"}
+                and reg.get("login", False) in (True, False)
+                and reg.get("credentials", "config" if reg.get("login") else "none") in ("config", "wrong", "none")
+                and (reg.get("login") or reg.get("credentials", "none") == "none")):
+            errs.append("fixture.oci_registry wants {} or {login: true, credentials?: config | wrong | none} (the run's "
+                        "own registry at localhost:${PORT_REGISTRY}; credentials: what the window's Docker configuration "
+                        "holds for its login, config by default)")
+    if "wayland" in fx and fx["wayland"] != {}:   # the run's own Wayland socket (kit/fixtures/wayland-stub, F-1008)
+        errs.append("fixture.wayland wants {} (the window gets WAYLAND_DISPLAY=wayland-0 and the run's own XDG_RUNTIME_DIR "
+                    "with a listening wayland-0)")
+    if "http_stub" in fx and fx["http_stub"] != {}:   # the run's download-failure stub (kit/fixtures/http-stub)
+        errs.append("fixture.http_stub wants {} (the run's own stub at ${HTTP_STUB_URL}: /404/, /500/, /403/, /truncate/, "
+                    "/stall/, /garbage/, /empty/, /redirect/)")
     # athena on F-2409: where the window starts. remote (default): on the SSH target, connected; local: on the case folder
     # on this machine, and the case's own steps open the SSH window (to observe the first resolve). local needs a
     # per-case SSH target to open, and a folder to start on
     start = fx.get("window_start", "remote")
-    if start not in ("local", "remote"):
-        errs.append("fixture.window_start: local | remote")
+    if isinstance(start, dict):   # {host}: the window starts on an SSH host the case names from its own target (F-2503)
+        h = start.get("host")
+        if set(start) != {"host"} or not (isinstance(h, str) and re.fullmatch(r"[\w.@${}-]+", h)
+                                         and re.search(r"\$\{(SSH_HOST|SSH_TARGET_ADDR)\}", h)):
+            errs.append("fixture.window_start: {host: <an SSH host made from the run's own target: ${SSH_HOST} or "
+                        "${SSH_TARGET_ADDR} in it, e.g. ${SSH_HOST}-alias (the case's own Host block) or lab@${SSH_TARGET_ADDR}>}")
+        elif profile is not None and not caselib.ssh_variant(profile):
+            errs.append(f"fixture.window_start: {{host}} needs a profile with a per-case SSH target (sshtarget variant); "
+                        f"{case.get('profile')} has none")
+    elif start not in ("local", "remote"):
+        errs.append("fixture.window_start: local | remote | {host: ...}")
     elif start == "local":
         if profile is not None and not caselib.ssh_variant(profile):
             errs.append(f"fixture.window_start: local needs a profile with a per-case SSH target (sshtarget variant); "
@@ -489,7 +892,17 @@ def client_port_errors(case):
     errs = clientports.fixture_errors(ports) if ports is not None else []
     named = {clientports.placeholder(p["name"]) for p in ports or [] if isinstance(p, dict) and isinstance(p.get("name"), str)}
     used = set(PORT_PLACEHOLDER.findall(json.dumps(case)))
-    errs += [f"${{{name}}} names no port of fixture.client_ports" for name in sorted(used - named)]
+    if "http_stub" in fx:   # the run's download-failure stub's port (fixture.http_stub)
+        named.add("PORT_HTTP_STUB")
+    if "oci_registry" in fx:   # the run's own registry's port (fixture.oci_registry), never a client port's name
+        named.add("PORT_REGISTRY")
+        if any(isinstance(p, dict) and str(p.get("name", "")).lower() == "registry" for p in ports or []):
+            errs.append("fixture.client_ports: registry is the name of fixture.oci_registry's port")
+    errs += [f"${{{name}}} names no port of fixture.client_ports" + (" (or fixture.oci_registry's, ${PORT_REGISTRY})"
+                                                                     if name == "PORT_REGISTRY" else
+                                                                     " (or fixture.http_stub's, ${PORT_HTTP_STUB})"
+                                                                     if name == "PORT_HTTP_STUB" else "")
+             for name in sorted(used - named)]
     held = [p for p in ports or [] if isinstance(p, dict) and p.get("kind") in clientports.PLACES]
     if not held and any(isinstance(st, dict) and "client_ports" in st for st in case.get("steps") or []):
         errs.append("client_ports: free needs a port the fixture holds (fixture.client_ports of kind v4, v6, both, any or "
@@ -516,8 +929,10 @@ def ssh_option_errors(case, profile):
     return errs + sshtarget.host_option_errors(json.loads(text), list(stand_in.values()))
 
 
-SECRET_PLACEHOLDERS = {"SSH_PASSWORD": {"password", "otp", "pwchange"}, "SSH_PASSPHRASE": {"passphrase"}, "SSH_OTP": {"otp"},
+SECRET_PLACEHOLDERS = {"SSH_PASSWORD": {"password", "otp", "pwchange"}, "SSH_PASSPHRASE": {"passphrase", "passphrase2", "passcert"}, "SSH_OTP": {"otp"},
                        "SSH_PASSWORD_NEW": {"pwchange"},   # athena on #218: pwchange's new password; challenges' answers
+                       # a jumppw / jumpotp bastion's own password, and a jumpotp bastion's code (2026-12-03, F-2310)
+                       "SSH_JUMP_PASSWORD": {"jumppw", "jumpotp"}, "SSH_JUMP_OTP": {"jumpotp"},
                        **{f"SSH_ANSWER_{n}": {"challenges"} for n in range(1, 17)}}
 
 
@@ -538,7 +953,7 @@ def challenge_errors(fx, profile):
                     and "\0" not in c["text"] and len(c["text"].encode()) <= 512 and isinstance(c["echo"], bool))]
 
 
-KEYBINDING_KEYS = {"key", "command", "when"}
+KEYBINDING_KEYS = {"key", "command", "when", "args"}   # args: the command's argument
 
 
 def command_owners():
@@ -583,11 +998,20 @@ def keybinding_errors(kbs, owners=None):
     for i, kb in enumerate(kbs):
         w = f"fixture.keybindings[{i}]"
         if not isinstance(kb, dict) or set(kb) - KEYBINDING_KEYS or not {"key", "command"} <= set(kb):
-            errs.append(f"{w}: {{key, command, when?}} only")
+            errs.append(f"{w}: {{key, command, when?, args?}} only")
             continue
-        if not all(isinstance(kb[k], str) and kb[k].strip() and "\n" not in kb[k] for k in kb):
+        if not all(isinstance(kb[k], str) and kb[k].strip() and "\n" not in kb[k] for k in kb if k != "args"):
             errs.append(f"{w}: key, command and when are one-line strings")
             continue
+        if "args" in kb:   # F-2302 AC-27, F-2303 AC-19: a string or an object such as {host: ...}; plain JSON, small
+            import json as _json
+            try:
+                ok = isinstance(kb["args"], (str, dict, list)) and len(_json.dumps(kb["args"])) <= 2048
+            except (TypeError, ValueError):
+                ok = False
+            if not ok:
+                errs.append(f"{w}: args is a string, list or object (plain JSON, up to 2 KiB)")
+                continue
         cmd = kb["command"]
         if cmd in theirs:
             errs.append(f"{w}: {cmd} is {theirs[cmd]}'s command; a binding names a core command or one of the "
@@ -613,8 +1037,10 @@ def secret_placeholder_errors(case, profile):
         for name, makes in SECRET_PLACEHOLDERS.items():
             if "${" + name + "}" not in text:
                 continue
-            if verb != "type" or arg != "${" + name + "}":
-                errs.append(f"steps[{i}]: ${{{name}}} only as a type step's whole value (type: \"${{{name}}}\")")
+            if verb != "type" or arg not in ("${" + name + "}", {"terminal": "${" + name + "}"},
+                                             {"terminal": "${" + name + "}", "enter": True}):
+                errs.append(f"steps[{i}]: ${{{name}}} only as a type step's whole value (type: \"${{{name}}}\" or "
+                            f"type: {{terminal: \"${{{name}}}\"}})")
             elif variant is not None and not (variant & makes):
                 errs.append(f"steps[{i}]: ${{{name}}}: profile {case.get('profile')}'s target makes no such secret "
                             f"(variant {'+'.join(sorted(variant)) or 'none'})")
@@ -622,6 +1048,98 @@ def secret_placeholder_errors(case, profile):
     for name in SECRET_PLACEHOLDERS:
         if "${" + name + "}" in rest:
             errs.append(f"${{{name}}} only in a type step, never in {', '.join(k for k in case if k != 'steps' and '${' + name + '}' in _json.dumps(case[k]))}")
+    return errs
+
+
+def user_askpass_errors(case):
+    """fixture.user_askpass's shape; the askpass step and the askpass_calls observation need it."""
+    fx = case.get("fixture") if isinstance(case.get("fixture"), dict) else {}
+    ua, errs = fx.get("user_askpass"), []
+    if ua is not None:
+        if not isinstance(ua, dict):
+            return ["fixture.user_askpass must be a mapping"]
+        if ua.get("value", "program") not in ("program", "missing", "empty", "space"):
+            errs.append("fixture.user_askpass: value is program, missing, empty or space")
+        if "require" in ua and ua["require"] not in ("force", "prefer", "never"):
+            errs.append("fixture.user_askpass: require is force, prefer or never (SSH_ASKPASS_REQUIRE)")
+        plan = {k: v for k, v in ua.items() if k not in ("value", "require")}
+        if plan:
+            errs += askpass_plan_errors("fixture.user_askpass", plan)
+    for i, st in enumerate(case.get("steps") or []):
+        if not isinstance(st, dict) or len(st) != 1:
+            continue
+        (verb, arg), = st.items()
+        uses = verb == "askpass" or (verb == "observe" and isinstance(arg, dict)
+                                     and "askpass_calls" in (arg.get("what") or []))
+        if uses and ua is None:
+            errs.append(f"steps[{i}]: {verb} needs fixture.user_askpass")
+    return errs
+
+
+def _apple_container_errors(where, arg):
+    """kit #481: {create: {name, image, state?: running|stopped}} (image by digest, already on the host) or {remove: name}."""
+    want = (f"{where}: apple_container wants {{create: {{name, image: <name>@sha256:<digest>, state?: running|stopped}}}} "
+            f"or {{remove: <name>}}")
+    if not (isinstance(arg, dict) and len(arg) == 1):
+        return [want]
+    (k, v), = arg.items()
+    if k == "remove":
+        ok = isinstance(v, str) and NAME_RE.match(v) and not INFRA_NAME.match(v)
+    elif k == "create":
+        ok = (isinstance(v, dict) and {"name", "image"} <= set(v) <= {"name", "image", "state"}
+              and isinstance(v["name"], str) and NAME_RE.match(v["name"]) and not INFRA_NAME.match(v["name"])
+              and isinstance(v["image"], str) and caselib.APPLE_IMAGE_RE.match(v["image"])
+              and v.get("state", "running") in ("running", "stopped"))
+    else:
+        ok = False
+    return [] if ok else [want]
+
+
+def apple_use_errors(case, profile):
+    """kit #481: apple_container steps and the apple_containers observation need a profile whose editor names the
+    apple-container host service (host_services)."""
+    has = any(isinstance(e, dict) and e.get("kind") == "editor" and "apple-container" in (e.get("host_services") or {})
+              for e in (profile or {}).get("environments") or [])
+    errs = []
+    for i, st in enumerate(case.get("steps") or []):
+        if not isinstance(st, dict) or len(st) != 1 or has:
+            continue
+        (verb, arg), = st.items()
+        if verb == "apple_container" or (verb == "observe" and isinstance(arg, dict)
+                                         and "apple_containers" in (arg.get("what") or [])):
+            errs.append(f"steps[{i}]: {verb} needs a profile with host_services: {{apple-container: ...}}")
+    return errs
+
+
+def wsl_use_errors(case, profile):
+    """`wsl` steps, fixture.wsl_stopped and the wsl_distros observation need a wsl profile, and each names one of its
+    wsl environments by id (remote-wsl, 2026-12-03). A fixed distro (kit #501) takes none of them: those act on the
+    run's own per-run distros."""
+    envs = [e for e in (profile or {}).get("environments") or [] if isinstance(e, dict) and e.get("kind") == "wsl"]
+    ids = {e["id"] for e in envs if not e.get("fixed")}
+    errs = []
+    per_run_variants = [e.get("variant") for e in envs if not e.get("fixed")]
+    errs += [f"profile {case.get('profile')}: the fixed distro {e['id']}'s variant {e.get('variant')!r} is also a per-run "
+             "distro's" for e in envs if e.get("fixed") and e.get("variant") in per_run_variants]
+    stopped = ((case.get("fixture") or {}) if isinstance(case.get("fixture"), dict) else {}).get("wsl_stopped")
+    if stopped is not None:
+        if not (isinstance(stopped, list) and stopped and all(isinstance(x, str) for x in stopped)):
+            errs.append("fixture.wsl_stopped wants a list of the profile's wsl environment ids")
+        else:
+            errs += [f"fixture.wsl_stopped: {x!r} is not a wsl environment of profile {case.get('profile')}"
+                     for x in stopped if x not in ids]
+    for i, st in enumerate(case.get("steps") or []):
+        if not isinstance(st, dict) or len(st) != 1:
+            continue
+        (verb, arg), = st.items()
+        if verb == "wsl" and isinstance(arg, dict) and len(arg) == 1:
+            (act, env), = arg.items()
+            if act != "online" and env not in ids:   # online: the Windows host's, not a distro's
+                errs.append(f"steps[{i}]: wsl {act}: {env!r} is not a wsl environment of profile {case.get('profile')}")
+        elif verb == "wsl_file" and isinstance(arg, dict) and arg.get("env") not in ids:
+            errs.append(f"steps[{i}]: wsl_file: {arg.get('env')!r} is not a wsl environment of profile {case.get('profile')}")
+        elif verb == "observe" and isinstance(arg, dict) and "wsl_distros" in (arg.get("what") or []) and not ids:
+            errs.append(f"steps[{i}]: a wsl_distros observation needs a wsl profile")
     return errs
 
 
@@ -647,6 +1165,9 @@ def _engine_use_errors(case, profile):
         elif verb == "observe" and isinstance(arg, dict):
             if any(isinstance(w, dict) and "docker" in w for w in arg.get("what") or []):
                 errs.append(f"steps[{i}]: a docker observation needs an engine (profile {case.get('profile')} has none)")
+            if any(isinstance(w, dict) and isinstance(w.get("file_text"), dict) and "container" in w["file_text"]
+                   for w in arg.get("what") or []):
+                errs.append(f"steps[{i}]: a container's file_text needs an engine (profile {case.get('profile')} has none)")
     return errs
 
 
@@ -749,10 +1270,10 @@ def recording_errors(path):
 PROFILE_KEYS = {"name", "version", "description", "os", "arch", "hosts", "state", "environments", "links",
                 "state_scripts", "notes"}
 ENV_KEYS = {
-    "editor": {"id", "kind", "fixture", "extensions", "home", "settings"},
+    "editor": {"id", "kind", "fixture", "extensions", "home", "settings", "path", "host_services", "apple_leftovers"},
     "engine": {"id", "kind", "engine", "fixture", "known_names", "network"},
     "sshtarget": {"id", "kind", "fixture", "variant", "distro", "user", "host"},
-    "wsl": {"id", "kind", "fixture", "distro", "wsl_version"},
+    "wsl": {"id", "kind", "fixture", "distro", "wsl_version", "variant", "window", "fixed"},
     "tunnel": {"id", "kind", "fixture", "provider"},
 }
 
@@ -816,16 +1337,55 @@ def validate_profile(ref_or_path):
             errs.append(f"{w}: an sshtarget names no catalogue fixture; a per-run target is a `variant` (kit #170)")
         elif e.get("fixture") and not fixture.find(e["kind"], e["fixture"], cat=cat):
             errs.append(f"{w}: fixture {e['kind']}/{e['fixture']} is not in fixtures/CATALOG.json")
-        if "variant" in e and e["kind"] != "sshtarget":
-            errs.append(f"{w}: `variant` is for environments whose plugin makes per-run targets (sshtarget)")
-        elif e.get("variant"):   # checked by the plugin's own parser (kit #170)
+        if e["kind"] == "wsl":   # a per-run distro of the room's Windows host (wsldistro)
+            if not re.fullmatch(r"[a-z][a-z0-9-]*", str(e.get("variant", ""))):
+                errs.append(f"{w}: a wsl environment names its `variant` (a baseline of the room's Windows host)")
+            if e.get("window", "folder") not in caselib.WSL_WINDOWS:
+                errs.append(f"{w}: window {e.get('window')!r}: one of {', '.join(caselib.WSL_WINDOWS)}")
+            if "fixed" in e and not (isinstance(e["fixed"], str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,40}", e["fixed"])
+                                     and not e["fixed"].startswith("lab_") and e["fixed"] != "base-default"):
+                errs.append(f"{w}: fixed names a host distro the lane lists in wsl_fixed (letters, digits, '.', '-'; "
+                            "never a lab_ name or base-default)")
+        elif "variant" in e and e["kind"] != "sshtarget":
+            errs.append(f"{w}: `variant` is for environments whose plugin makes per-run targets (sshtarget, wsl)")
+        elif e.get("variant") and e["kind"] == "sshtarget":   # checked by the plugin's own parser (kit #170)
             bad = sshtarget_spec_error(e["variant"])
             if bad:
                 errs.append(f"{w}: variant {e['variant']!r}: {bad}")
+        if e["kind"] == "editor" and "path" in e:   # kit #477: the window's PATH on a macOS window host, these folders first
+            wp = e["path"]
+            if p.get("os") != "macos" or not (isinstance(wp, list) and len(wp) <= 8 and all(
+                    isinstance(x, str) and re.fullmatch(r"/[A-Za-z0-9._/-]+", x) and ".." not in x.split("/") for x in wp)):
+                errs.append(f"{w}: path is for an os: macos profile: a list of at most 8 absolute folders, put first on "
+                            f"the window's PATH (then /usr/bin:/bin:/usr/sbin:/sbin; [] for those alone)")
+        if e["kind"] == "editor" and "host_services" in e:   # kit #479: a macOS window host's services, stopped at start
+            hs = e["host_services"]
+            if p.get("os") != "macos" or not (isinstance(hs, dict) and hs and all(
+                    k in caselib.HOST_SERVICES and v in ("stopped", "running") for k, v in hs.items())):
+                errs.append(f"{w}: host_services is for an os: macos profile: {{<service>: stopped|running}}, a service of "
+                            f"{sorted(caselib.HOST_SERVICES)}")
+            elif not e.get("path"):   # kit #485: the service's program is found on the profile's path, nowhere else
+                errs.append(f"{w}: host_services needs path: naming the folder that holds the service's program")
+        if e["kind"] == "editor" and "apple_leftovers" in e:   # kit #487: a dirty profile's leftover Apple containers
+            lo = e["apple_leftovers"]
+            ok = (isinstance(lo, list) and 1 <= len(lo) <= 4
+                  and all(not _apple_container_errors(w, {"create": x}) for x in lo)
+                  and len({x["name"] for x in lo}) == len(lo))
+            if not ok:
+                errs.append(f"{w}: apple_leftovers wants 1-4 distinct {{name, image: <name>@sha256:<digest>, "
+                            f"state?: running|stopped}}")
+            if (e.get("host_services") or {}).get("apple-container") != "running":
+                errs.append(f"{w}: apple_leftovers needs host_services: {{apple-container: running}}")
+            if p.get("state") not in ("dirty", "bad"):
+                errs.append(f"{w}: apple_leftovers make a dirty or bad profile (state), never a clean one")
         if e["kind"] == "editor":
-            for x in caselib.profile_extensions(e, "under-test"):
-                if x not in ("under-test", "companions") and x not in caselib.FIXTURE_EXTENSIONS:
-                    errs.append(f"{w}: extension {x} is neither `under-test`, `companions` nor a known fixture extension")
+            exts = caselib.profile_extensions(e, "under-test")
+            for x in exts:
+                if x not in ("under-test", "under-test-alone", "companions") and x not in caselib.FIXTURE_EXTENSIONS:
+                    errs.append(f"{w}: extension {x} is neither `under-test`, `under-test-alone`, `companions` nor a known "
+                                f"fixture extension")
+            if "under-test-alone" in exts and len(exts) != 1:   # the extension under test without its companions
+                errs.append(f"{w}: extensions [under-test-alone] stands alone (the extension under test, nothing else)")
             if "none" in (e.get("extensions") or []) and len(e["extensions"]) != 1:
                 errs.append(f"{w}: extensions [none] stands alone (no extension at all)")
             if e.get("home", "private") not in ("private", "none"):
@@ -951,6 +1511,13 @@ def validate_case(path, case=None, for_recording=False):
                 errs.append(f"atom {at} is not owned by {feat}")
     if "reference-only" in case and not isinstance(case["reference-only"], bool):
         errs.append("reference-only must be true or false")
+    if "locale" in case:   # kit #328, #426: a language with a pinned pack (or its base language's), or {name, packs?, via?}
+        try:
+            if case["locale"] is None:
+                raise langpack.LangpackError("locale: null; leave it out for English")
+            langpack.spec(case["locale"])
+        except langpack.LangpackError as e:
+            errs.append(str(e))
     if "issue" in case and not isinstance(case["issue"], int):
         errs.append("issue must be the feature's issue number")
     for r in case.get("ac_issue_refs") or []:
@@ -972,8 +1539,17 @@ def validate_case(path, case=None, for_recording=False):
         errs.append(f"profile: {e}")
     if profile is not None:
         errs += _fixture_binding_errors(case, profile)
+        # kit #414: a case a Windows or macOS host may record, or recorded off Linux, never starts a platform installer
+        off_linux = any(a == "windows" or str(a).startswith("macos") for a in profile.get("arch") or []) \
+            or any(not p.startswith("linux/") for p in caselib.case_platforms(case))
+        why = caselib.installer_refusal(case, "a Windows or macOS host") if off_linux else None
+        if why:
+            errs.append(why)
     errs += _fixture_errors(case.get("fixture"), case, profile)
     errs += _engine_use_errors(case, profile)
+    errs += wsl_use_errors(case, profile)
+    errs += apple_use_errors(case, profile)
+    errs += user_askpass_errors(case)
     errs += secret_placeholder_errors(case, profile)
     errs += client_port_errors(case)
     errs += ssh_option_errors(case, profile)
@@ -985,8 +1561,19 @@ def validate_case(path, case=None, for_recording=False):
     if profile is not None and not caselib.ssh_variant(profile):   # target: steps act on the case's own SSH target
         errs += [f"steps[{i}]: target: {case.get('profile')} has no per-case SSH target" for i, st in enumerate(case.get("steps") or [])
                  if isinstance(st, dict) and "target" in st]
+    # the route's first bastion (2026-12-03, F-2310): its steps and placeholders need a profile whose target has one
+    jumped = bool(set((caselib.ssh_variant(profile) or "").split("+")) & {"jump", "jump2", "proxycmd"}) \
+        if profile is not None else True
+    if not jumped:
+        errs += [f"steps[{i}]: target: {{jump: ...}}: {case.get('profile')}'s target has no bastion (jump, jump2, "
+                 "proxycmd)" for i, st in enumerate(case.get("steps") or [])
+                 if isinstance(st, dict) and isinstance(st.get("target"), dict) and "jump" in st["target"]]
+        errs += [f"${{{n}}}: {case.get('profile')}'s target has no bastion (jump, jump2, proxycmd)" for n in
+                 sorted(set(re.findall(r"\$\{(SSH_JUMP_(?:ADDR|PORT|FINGERPRINT(?:_NEW)?))\}", json.dumps(case))))]
     steps = case.get("steps")
     seen = set()
+    if not case.get("recorded"):   # kit #491: a recorded case gets a note instead (main), never a red gate overnight
+        errs += observe_once_errors(case)
     if not isinstance(steps, list) or not steps:
         errs.append("steps must be a non-empty list")
     else:
@@ -1113,6 +1700,21 @@ def case_validity(path):
 
 
 
+def once_notes(f):
+    """kit #491: a recorded case whose observe step repeats a key is noted (not an error): edit then re-record
+    ("refused" kinds), or re-record ("rerecord": docker entries of different kinds, merged since #491)."""
+    try:
+        case = caselib.load_yaml(f) or {}
+    except Exception:
+        return
+    if not isinstance(case, dict) or not case.get("recorded"):
+        return
+    for i, kind, what in observe_once_findings(case):
+        print(f"note: {os.path.relpath(f, caselib.ROOT)}: steps[{i}]: {kind} observed twice in one step; "
+              + ("edit the case (one entry per key), then re-record" if what == "refused" else
+                 "re-record: the recording has only the last docker entry (they merge since kit #491)"))
+
+
 def main(argv):
     targets = argv or [caselib.TESTS]
     files = []
@@ -1135,6 +1737,7 @@ def main(argv):
             errs = validate_profile(f)
         else:
             errs = validate_case(f)
+            once_notes(f)
         for e in errs:
             print(f"{os.path.relpath(f, caselib.ROOT)}: {e}")
         n_err += len(errs)

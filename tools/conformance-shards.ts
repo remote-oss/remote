@@ -4,13 +4,14 @@
  * the workflow pins is the one the suite was recorded on.
  *
  * usage: node tools/conformance-shards.ts list <suite tests/conformance> <shards> <pinned VS Code version> <feature>...
- *          prints {"shards": [[names], ...], "count": n} as JSON (the replay matrix)
+ *          prints {"shards": [[names], ...], "count": n} as JSON (the replay matrix), and writes to stderr a line for
+ *          each key a case repeats within one mapping
  *        node tools/conformance-shards.ts merge <folder holding one results folder per shard>
  *          prints the merged table as Markdown; exit 1 when any case failed or was not comparable, or a shard was cut
  */
 import {readdirSync, readFileSync} from 'node:fs';
 import {join, relative} from 'node:path';
-import {parse} from 'yaml';
+import {isMap, parse, parseDocument, visit} from 'yaml';
 import {isMainModule} from './repository.ts';
 
 /** The platform the replay runners are. */
@@ -44,15 +45,46 @@ export function casePlatforms(recorded: unknown): string[] {
   return platforms;
 }
 
-/** The cases of `feature` in a suite's `tests/conformance` folder, in name order. */
-export function readCases(suite: string, feature: string): SuiteCase[] {
+/** The keys `text` repeats within one of its mappings, each once: a mapping's own before those of the ones in it. */
+export function repeatedKeys(text: string): string[] {
+  const repeated = new Set<string>();
+  visit(parseDocument(text, {uniqueKeys: false}), (nodeKey, node) => {
+    if (isMap(node)) {
+      const seen = new Set<string>();
+      for (const pair of node.items) {
+        const name = String(pair.key);
+        if (seen.has(name)) {
+          repeated.add(name);
+        }
+        seen.add(name);
+      }
+    }
+  });
+  return [...repeated];
+}
+
+/**
+ * The cases of `feature` in a suite's `tests/conformance` folder, in name order. A key that a case repeats within one
+ * mapping keeps its last value, as the runner's YAML reader (PyYAML's `safe_load`) keeps it, and `warn` gets a line
+ * that names the file and the key, so the replay's log shows the repeat.
+ */
+export function readCases(
+  suite: string,
+  feature: string,
+  warn: (text: string) => void,
+): SuiteCase[] {
   const folder = join(suite, 'suite', feature);
   return readdirSync(folder)
     .filter(file => file.endsWith('.yaml'))
     .sort()
     .map(file => {
-      const parsed = (parse(readFileSync(join(folder, file), 'utf8')) ??
-        {}) as {
+      const text = readFileSync(join(folder, file), 'utf8');
+      for (const repeated of repeatedKeys(text)) {
+        warn(
+          `${join('suite', feature, file)} repeats the key "${repeated}": its last value is read, as the runner reads it\n`,
+        );
+      }
+      const parsed = (parse(text, {uniqueKeys: false}) ?? {}) as {
         id?: string;
         status?: string;
         recorded?: {vscode_version?: string};
@@ -367,6 +399,7 @@ export function mergeFolder(root: string): Merged {
 export function main(
   argv: readonly string[],
   write: (text: string) => void,
+  warn: (text: string) => void,
 ): number {
   const [command, ...rest] = argv;
   if (command === 'list') {
@@ -381,7 +414,7 @@ export function main(
         'usage: list <suite> <shards> <pinned VS Code version> <feature>...',
       );
     }
-    const cases = features.flatMap(feature => readCases(suite, feature));
+    const cases = features.flatMap(feature => readCases(suite, feature, warn));
     const names = replayable(cases);
     checkVscodePin(cases, names, pinned);
     write(
@@ -398,7 +431,9 @@ export function main(
 }
 
 if (isMainModule(import.meta.url)) {
-  process.exitCode = main(process.argv.slice(2), text =>
-    process.stdout.write(text),
+  process.exitCode = main(
+    process.argv.slice(2),
+    text => process.stdout.write(text),
+    text => process.stderr.write(text),
   );
 }
