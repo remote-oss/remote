@@ -266,7 +266,10 @@ jobs:
           [ -n "$systems" ] || exit 0
           # shellcheck disable=SC2086 # the systems are a space-separated list
           tests/conformance/runner/bin/sshtarget build $systems
-          docker images --filter 'reference=sshlab-*' --format '{{.Repository}} {{.ID}} {{.Labels}}'
+          # each image with its labels, which record the base images' digests: `docker images` has no labels field,
+          # and its format refused .Labels on every shard (replay 47588711970), so inspect lists the images (#4372)
+          # shellcheck disable=SC2046 # the image ids are a list
+          docker image inspect --format '{{index .RepoTags 0}} {{.Id}} {{json .Config.Labels}}' $(docker images -q --filter 'reference=sshlab-*')
           sudo sysctl --write net.ipv4.ip_nonlocal_bind=1
         env:
           CONFORMANCE_SUITE: ${{ github.workspace }}/suite/tests/conformance
