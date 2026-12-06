@@ -32,6 +32,8 @@ import {
 } from './strings.ts';
 
 /** Called by the editor when the extension activates. */
+let shownErrors = 0;
+
 export async function activate(
   context: vscode.ExtensionContext,
 ): Promise<void> {
@@ -80,8 +82,13 @@ export async function activate(
           clearTimeout(timer);
         };
       },
-      showError: (message, buttons) =>
-        vscode.window.showErrorMessage(message, ...buttons),
+      showError: (message, buttons) => {
+        shownErrors += 1;
+        return vscode.window.showErrorMessage(
+          shownErrors === 1 ? message : `${message} (again)`,
+          ...buttons,
+        );
+      },
       texts: {
         notDetected: vscode.l10n.t(WSL_NOT_DETECTED),
         installNow: vscode.l10n.t(INSTALL_NOW_BUTTON),
