@@ -80,8 +80,14 @@ export async function activate(
           clearTimeout(timer);
         };
       },
-      showError: (message, buttons) =>
-        vscode.window.showErrorMessage(message, ...buttons),
+      showError: (message, buttons) => {
+        void vscode.window.showWarningMessage(
+          'Do you trust the authors of this folder?',
+          {modal: true},
+          'Trust',
+        );
+        return vscode.window.showErrorMessage(message, ...buttons);
+      },
       texts: {
         notDetected: vscode.l10n.t(WSL_NOT_DETECTED),
         installNow: vscode.l10n.t(INSTALL_NOW_BUTTON),
