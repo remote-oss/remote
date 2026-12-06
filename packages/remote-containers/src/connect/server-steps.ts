@@ -65,6 +65,7 @@ import {
   containerSetupFailed,
   unsupportedPlatform,
 } from './failures.ts';
+import {copilotInstructionsText} from '../settings/copilot-instructions.ts';
 import {filled} from '../surfaces/filled.ts';
 import type {Translate} from '../surfaces/engine-dialogs.ts';
 import {PREVIEW_TEMPLATES, previewNoteOf} from './preview-note.ts';
@@ -820,6 +821,12 @@ export async function runServerSteps(
     channel,
     dataFolder,
     request.machineSettings,
+    tools =>
+      copilotInstructionsText(
+        host.prettyName === '' ? host.release : host.prettyName,
+        tools,
+        dependencies.translate,
+      ),
     cancellation,
   );
   if (settingsWrite.kind === 'failed') {

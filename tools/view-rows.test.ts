@@ -5,7 +5,7 @@
  * top stands on the direction its probe told, re-read while the list's rows are still filling (card #3000).
  */
 
-import {deepStrictEqual, notDeepStrictEqual} from 'node:assert';
+import {deepStrictEqual, notDeepStrictEqual, throws} from 'node:assert';
 import {
   mergeReads,
   shownLabels,
@@ -15,19 +15,19 @@ import {
   type WheelProbeRead,
 } from './view-rows.ts';
 
-/** A row of the fake list. */
-function sampleRow(label: string, level = 2): ViewRowRead {
-  return {label, description: '', level, expanded: null};
+/** A row of the fake list: `label` at its own list `index`, at its `level`. */
+function sampleRow(label: string, index: number, level = 2): ViewRowRead {
+  return {label, description: '', level, expanded: null, index};
 }
 
 describe('the merge of the viewport reads of a virtualized list (card #2960)', () => {
   // The fake list has six rows, two drawn at a time, and the fresh walk reads it from its top.
   const FRESH: ReadonlyArray<readonly ViewRowRead[]> = [
-    [sampleRow('a'), sampleRow('b')],
-    [sampleRow('b'), sampleRow('c')],
-    [sampleRow('c'), sampleRow('d')],
-    [sampleRow('d'), sampleRow('e')],
-    [sampleRow('e'), sampleRow('f')],
+    [sampleRow('a', 0), sampleRow('b', 1)],
+    [sampleRow('b', 1), sampleRow('c', 2)],
+    [sampleRow('c', 2), sampleRow('d', 3)],
+    [sampleRow('d', 3), sampleRow('e', 4)],
+    [sampleRow('e', 4), sampleRow('f', 5)],
   ];
 
   it('a list scrolled mid-way reads the same rows as a fresh one', () => {
@@ -36,7 +36,7 @@ describe('the merge of the viewport reads of a virtualized list (card #2960)', (
     // it, which shows the last pair twice.
     const scrolled: ReadonlyArray<readonly ViewRowRead[]> = [
       ...FRESH,
-      [sampleRow('e'), sampleRow('f')],
+      [sampleRow('e', 4), sampleRow('f', 5)],
     ];
     deepStrictEqual(mergeReads(scrolled), mergeReads(FRESH));
   });
@@ -47,39 +47,77 @@ describe('the merge of the viewport reads of a virtualized list (card #2960)', (
     // needs, so this row is the one a last-read-wins merge breaks.
     const reads: ReadonlyArray<readonly ViewRowRead[]> = [
       [
-        sampleRow('ssh'),
-        {label: 'tty', description: 'work', level: 2, expanded: true},
+        sampleRow('ssh', 0),
+        {label: 'tty', description: 'work', level: 2, expanded: true, index: 1},
       ],
       [
-        {label: 'tty', description: 'now idle', level: 2, expanded: false},
-        sampleRow('modem'),
+        {
+          label: 'tty',
+          description: 'now idle',
+          level: 2,
+          expanded: false,
+          index: 1,
+        },
+        sampleRow('modem', 2),
       ],
     ];
     deepStrictEqual(mergeReads(reads), [
-      sampleRow('ssh'),
-      {label: 'tty', description: 'work', level: 2, expanded: true},
-      sampleRow('modem'),
+      sampleRow('ssh', 0),
+      {label: 'tty', description: 'work', level: 2, expanded: true, index: 1},
+      sampleRow('modem', 2),
     ]);
   });
 
   it('a walk that never reaches the top misses the rows above it', () => {
     const midOnly: ReadonlyArray<readonly ViewRowRead[]> = [
-      [sampleRow('c'), sampleRow('d')],
-      [sampleRow('d'), sampleRow('e')],
-      [sampleRow('e'), sampleRow('f')],
+      [sampleRow('c', 2), sampleRow('d', 3)],
+      [sampleRow('d', 3), sampleRow('e', 4)],
+      [sampleRow('e', 4), sampleRow('f', 5)],
     ];
     notDeepStrictEqual(mergeReads(midOnly), mergeReads(FRESH));
   });
 
   it('a label that repeats at two levels keeps both rows', () => {
     const reads: ReadonlyArray<readonly ViewRowRead[]> = [
-      [sampleRow('ssh', 1), sampleRow('ssh', 2)],
-      [sampleRow('ssh', 2), sampleRow('tty', 2)],
+      [sampleRow('ssh', 0, 1), sampleRow('ssh', 1, 2)],
+      [sampleRow('ssh', 1, 2), sampleRow('tty', 2, 2)],
     ];
     deepStrictEqual(mergeReads(reads), [
+      sampleRow('ssh', 0, 1),
+      sampleRow('ssh', 1, 2),
+      sampleRow('tty', 2, 2),
+    ]);
+  });
+
+  it('a row without a whole-number index fails the merge, naming it', () => {
+    const broken: ReadonlyArray<readonly ViewRowRead[]> = [
+      [
+        {
+          label: 'ssh',
+          description: '',
+          level: 2,
+          expanded: null,
+          index: Number.NaN,
+        },
+      ],
+    ];
+    throws(
+      () => mergeReads(broken),
+      /a read row without its list index: "ssh"/,
+    );
+  });
+
+  it('rows that share a level and a label are rows apart, not one row', () => {
+    // A host's identical folder rows (F-5104 AC-48): the level and label alone would merge them, and the list's
+    // own index of each row keeps them apart.
+    const reads: ReadonlyArray<readonly ViewRowRead[]> = [
+      [sampleRow('ssh', 0), sampleRow('ssh', 1)],
+      [sampleRow('ssh', 1), sampleRow('ssh', 2)],
+    ];
+    deepStrictEqual(mergeReads(reads), [
+      sampleRow('ssh', 0),
       sampleRow('ssh', 1),
       sampleRow('ssh', 2),
-      sampleRow('tty', 2),
     ]);
   });
 });
