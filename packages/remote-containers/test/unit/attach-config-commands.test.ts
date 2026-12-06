@@ -2,6 +2,7 @@ import {deepStrictEqual} from 'node:assert';
 import path from 'node:path';
 import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
+import type {OpenFileOutcome} from '../../src/config/open-configuration-file.ts';
 import {
   type AttachConfigCommandPorts,
   type ConfigPickItem,
@@ -29,6 +30,8 @@ function worldOf(options: {
   files?: Record<string, string>;
   platform?: NodeJS.Platform;
   choose?: string;
+  /** What opening the window's own folder gives; none when the window has no folder of its own. */
+  folderOpens?: OpenFileOutcome;
 }): World {
   const files = new Map(Object.entries(options.files ?? {}));
   const seen: string[] = [];
@@ -80,6 +83,7 @@ function worldOf(options: {
       seen.push(`modal ${detail} | ${button}`);
       return Promise.resolve(undefined);
     },
+    openFolderFile: () => Promise.resolve(options.folderOpens ?? undefined),
     compare: (first, second) =>
       first.localeCompare(second, undefined, {sensitivity: 'accent'}),
     translate: template => template,
@@ -179,6 +183,28 @@ describe('the commands of the attach configuration files (card #3829, brief-atta
         '{\n}',
         {kind: 'opened', file: NAME_FILE, created: false},
       ],
+    );
+  });
+
+  it('F-0812 AC-1 (c4295-folder-windows-part): in a local, WSL, SSH or tunnel window the command opens the window’s own folder’s file, and in one with no folder of its own it does nothing', async () => {
+    const opens: OpenFileOutcome = {kind: 'opened', file: '/w/p/a.json'};
+    const outcomes = [];
+    for (const remote of [undefined, 'wsl', 'ssh-remote', 'tunnel']) {
+      outcomes.push(
+        await worldOf({
+          remote,
+          attached: false,
+          folderOpens: opens,
+        }).commands.openApplicable(),
+        await worldOf({remote, attached: false}).commands.openApplicable(),
+      );
+    }
+    deepStrictEqual(
+      outcomes,
+      [undefined, 'wsl', 'ssh-remote', 'tunnel'].flatMap(() => [
+        {kind: 'folder', result: opens},
+        {kind: 'outOfContext'},
+      ]),
     );
   });
 
