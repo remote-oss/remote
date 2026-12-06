@@ -624,6 +624,14 @@
    "why": "F-2203 AC-15: the configuration file's help page is each side's own: help addresses are the reimplementation's own (F-7901's rule, as F-6208 AC-13 applies it); the recording opens the reference's short link, ours our repository's page. athena on #4364 (2026-12-06 05:41Z, N2)"
   },
   {
+   "case": "F-2203-AC10-1",
+   "rule": "equivalent",
+   "path": "/opened/statusbar[2]/text",
+   "reference": "Spaces: 2",
+   "ours": "Spaces: 4",
+   "why": "The status bar's indentation item is VS Code core's guess (detectIndentation) from the machine's own /etc/ssh/ssh_config; the recording machine's file had two-space lines and the replay runner's packaged file has four-space lines under Host *. Our product opens the file read-only and sets no editor setting (card #4448, selene's analysis, comment 7458151073). athena on #4364 (2026-12-06 13:26Z)"
+  },
+  {
    "case": "F-2006-AC14-1",
    "rule": "equivalent",
    "path": "/after-feedback/opened_urls[0]",
