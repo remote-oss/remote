@@ -12,8 +12,11 @@ import type {
   Connected,
   Connector,
   ContainerTarget,
+  DecodedTarget,
   Failed,
 } from 'lib-authority';
+import type {ExecServer} from 'lib-server';
+import type {SshHost, SshHostFailed} from './ssh-connect.ts';
 import type {HostChannel} from 'lib-host';
 import type {Logger} from 'lib-log';
 import type {OverrideValue} from 'lib-product';
@@ -477,8 +480,21 @@ export interface WslConnectDependencies {
   ): CliBridge;
 }
 
+/** The SSH side of the connector: a window nested in an SSH window runs its engine and CLI on the SSH host. */
+export interface SshConnectDependencies {
+  /** The host of one resolve's exec server, for the outer authority `outer`; the exec server is never kept. */
+  hostOf(
+    server: ExecServer,
+    outer: DecodedTarget,
+  ): Promise<SshHost | SshHostFailed>;
+  /** The engine variables the user's settings set, without the editor's environment: the host's own are its own. */
+  engineSettings(): EngineEnvironment;
+}
+
 /** What the connector is made from. */
 export interface ContainerConnectorDependencies {
+  /** The SSH side; without it a window with an outer hop is refused. */
+  sshHosts?: SshConnectDependencies;
   /** The WSL engine hosts; without them every command runs on the local host. */
   wslHosts?: WslConnectDependencies;
   /** What an attach to a running container needs; without it, an attached payload is no authority the connector reads. */
@@ -976,6 +992,8 @@ export function containerConnectorOf(
    * while the container isn't, and nothing once the next attempt begins.
    */
   let attemptIdentity: WindowIdentity | undefined;
+  /** The SSH host the latest connect's engine runs on; nothing for a connect with no outer hop. */
+  let routeAlias: string | undefined;
   /** The id the shutdown helper knows this window's connection by; nothing before the connect passed the trust gate. */
   let shutdownConnection: string | undefined;
   /** Whether this window's latest connect failed, so that the next one, a Retry, ends that connection first. */
@@ -1364,6 +1382,22 @@ export function containerConnectorOf(
     );
   }
 
+  /**
+   * The one place a connect over the SSH host's engine leaves the shutdown helper out: the helper is this machine's,
+   * with this machine's engine, so the container on the host is not stopped when the window closes.
+   */
+  function shutdownSkipped(): string | undefined {
+    logger.info(
+      "the container's engine is on the SSH host, so it is not stopped when the window closes",
+    );
+    return undefined;
+  }
+
+  /** The part of the window's identity that names the SSH host, when the latest connect went through one. */
+  function routedHost(): {sshHost?: string} {
+    return routeAlias === undefined ? {} : {sshHost: routeAlias};
+  }
+
   /** Tells the shutdown helper about this window's connection to the container of `identity`, once. */
   function registerConnection(
     identity: ContainerIdentity,
@@ -1517,6 +1551,44 @@ export function containerConnectorOf(
     };
   }
 
+  /** The tools of a connect on the SSH host: its engine and CLI, with the folder's paths as the host has them. */
+  function sshToolsOf(folder: DevContainerFolder, route: SshHost): Tools {
+    const {settings, dockerPath, configFile} = shutdownToolsOf(folder);
+    const environment = dependencies.sshHosts?.engineSettings() ?? {};
+    return {
+      settings,
+      dockerPath,
+      configFile,
+      engine: withEnvironment(route.engineFor(dockerPath), () => environment),
+      shell: route.engineFor('sh'),
+      bridge: route.cliFor(environment),
+    };
+  }
+
+  /**
+   * The SSH host of a connect whose authority has the outer hop `outer`, made from the exec server this resolve was
+   * handed, or the failure to give: no exec server, or a host that could not be made.
+   */
+  async function sshRouteOf(
+    input: ConnectInput,
+    outer: DecodedTarget,
+  ): Promise<{route: SshHost} | {failed: Failed}> {
+    const {sshHosts} = dependencies;
+    if (sshHosts === undefined || !('kind' in outer.target)) {
+      return {failed: remoteEngine()};
+    }
+    if (input.execServer === undefined) {
+      logger.info('the editor gave no exec server for the outer authority');
+      return {failed: remoteEngine()};
+    }
+    const host = await sshHosts.hostOf(input.execServer as ExecServer, outer);
+    if ('kind' in host) {
+      logger.error(`the SSH host's tools could not be made: ${host.detail}`);
+      return {failed: containerSetupFailed()};
+    }
+    return {route: host};
+  }
+
   /**
    * The settings, the program, the engine and the CLI a connect or a read of `folder` uses, made the same way for both:
    * the engine and the CLI both on the host chosen for this command.
@@ -1524,7 +1596,11 @@ export function containerConnectorOf(
   async function toolsOf(
     folder: DevContainerFolder,
     cancellation: AbortSignal,
+    route?: SshHost,
   ): Promise<Tools | ToolsWithheld> {
+    if (route !== undefined) {
+      return sshToolsOf(folder, route);
+    }
     const host = await hostOf(folder, cancellation);
     if ('withheld' in host) {
       return host;
@@ -1819,15 +1895,21 @@ export function containerConnectorOf(
     folder: DevContainerFolder,
     controller: AbortController,
     input: ConnectInput,
+    route?: SshHost,
   ): Promise<Connected | Failed> {
     const cancellation = controller.signal;
     failedContainer = undefined;
     attemptIdentity = undefined;
-    if (!(await dependencies.pathExists(folder.hostPath))) {
+    function pathExists(place: string): Promise<boolean> {
+      return route === undefined
+        ? dependencies.pathExists(place)
+        : route.pathExists(place);
+    }
+    if (!(await pathExists(folder.hostPath))) {
       logger.info(`the folder ${folder.hostPath} doesn't exist`);
       return containerSetupFailed();
     }
-    const given = await toolsOf(folder, cancellation);
+    const given = await toolsOf(folder, cancellation, route);
     if ('withheld' in given) {
       logWithheld(folder, given);
       return given.withheld === 'cancelled'
@@ -1838,7 +1920,9 @@ export function containerConnectorOf(
     const {settings, dockerPath, configFile, engine, bridge} = tools;
     // A folder that is trusted already counts as connecting from the start; one that is not waits for its answer.
     const trustedAtStart = dependencies.trust.isTrusted();
-    if (trustedAtStart) {
+    // The shutdown helper runs on this machine with this machine's engine: a connect over an SSH host's engine tells it
+    // nothing, since its coordinates would name a local container of the same name.
+    if (trustedAtStart && route === undefined) {
       registerWithShutdown(folder, tools);
     }
     const reading = await readWithinCap(payload, folder, tools);
@@ -1846,8 +1930,13 @@ export function containerConnectorOf(
     if (!(await trustedFolder(folder, cancellation, trustedAtStart))) {
       return trustDeclined();
     }
-    const connectionId = registerWithShutdown(folder, tools);
-    await afterShutdownRegister();
+    const connectionId =
+      route === undefined
+        ? registerWithShutdown(folder, tools)
+        : shutdownSkipped();
+    if (connectionId !== undefined) {
+      await afterShutdownRegister();
+    }
     const {rebuild, failure} = await takenBeforeCheck(
       input,
       engine,
@@ -1865,7 +1954,7 @@ export function containerConnectorOf(
       reading.kind !== 'configuration' &&
       reading.kind !== 'cancelled'
     ) {
-      return (await dependencies.pathExists(configFile))
+      return (await pathExists(configFile))
         ? commandFailed(cliDescriptionOf(reading))
         : containerSetupFailed();
     }
@@ -1906,11 +1995,13 @@ export function containerConnectorOf(
           : [],
         workspaceMount: read?.configuration.workspaceMount,
         composeIdentified: compose => {
-          void dependencies.shutdown.send({
-            type: 'compose',
-            connectionId,
-            compose,
-          });
+          if (connectionId !== undefined) {
+            void dependencies.shutdown.send({
+              type: 'compose',
+              connectionId,
+              compose,
+            });
+          }
         },
         pausedRetry: takenPausedRetry,
         ...(rebuild === undefined
@@ -1936,6 +2027,7 @@ export function containerConnectorOf(
       attemptIdentity = {
         name: typeof readName === 'string' ? readName : undefined,
         context: folder.context,
+        ...routedHost(),
       };
     }
     return connectPrepared(
@@ -2489,6 +2581,7 @@ export function containerConnectorOf(
       identity: {
         name: tail.name,
         context: engineLabelOf(tail.pinned),
+        ...routedHost(),
         ...(tail.explored ? {explored: true} : {}),
       },
       connected,
@@ -3363,11 +3456,25 @@ export function containerConnectorOf(
           lastConnectFailed = false;
           await leaveShutdown();
         }
+        let route: SshHost | undefined;
         if (target.outer !== undefined) {
-          return remoteEngine();
+          const outcome = await sshRouteOf(input, target.outer);
+          if ('failed' in outcome) {
+            // A refused route has taken the rebuild's intent, as a failed check does: a Retry reconnects without it.
+            takenRebuild(input);
+            return outcome.failed;
+          }
+          ({route} = outcome);
         }
+        routeAlias = route?.alias;
         const stored = devContainerTargetOf(target.payload);
         const volume = volumeTargetOf(target.payload);
+        if (
+          route !== undefined &&
+          (volume !== undefined || 'malformed' in stored)
+        ) {
+          return remoteEngine();
+        }
         if (volume !== undefined && dependencies.volumes !== undefined) {
           const result = await connectVolume(
             dependencies.volumes,
@@ -3446,6 +3553,7 @@ export function containerConnectorOf(
           decoded,
           controller,
           input,
+          route,
         );
         if (!('connectionToken' in result)) {
           await failShutdown();

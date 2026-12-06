@@ -55,6 +55,7 @@
   "A mount config is invalid. Make sure it has the right format and a source folder that exists on the machine where the Docker daemon is running.": "A mount config is invalid. Make sure it has the right format and a source folder that exists on the machine where the Docker daemon is running.",
   "A port the container is setup to bind to is already in use. See the Dev Containers terminal for details.": "A port the container is setup to bind to is already in use. See the Dev Containers terminal for details.",
   "Edit {0} Locally": "Edit {0} Locally",
+  "Edit {0} in SSH": "Edit {0} in SSH",
   "Learn More": "Learn More",
   "More Actions...": "More Actions...",
   "Open Documentation": "Open Documentation",
@@ -300,6 +301,7 @@
   "Choose a configuration file": "Choose a configuration file",
   "No configuration found.": "No configuration found.",
   "'Dev Containers: Open Container Configuration File' is not possible in the current context.": "'Dev Containers: Open Container Configuration File' is not possible in the current context.",
+  "Dev Containers could not use the remote host of this window.": "Dev Containers could not use the remote host of this window.",
   "This workspace runs in a dev container on {0}. Command-line tools on its PATH: {1}.": "This workspace runs in a dev container on {0}. Command-line tools on its PATH: {1}.",
   "none found": "none found"
 }
