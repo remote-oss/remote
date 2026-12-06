@@ -1641,6 +1641,20 @@ export function launchesOf(root: string): Launch[] {
       namedOnly: true,
       wslDistros: true,
     },
+    // A Windows machine with WSL uninstalled: the platform workflow's Windows job of this launch runs `wsl --uninstall`
+    // first, and its rows read what the WSL commands do when the feature is not there. A folder opens in Restricted Mode.
+    {
+      ...TRUST_LAUNCH,
+      label: 'wsl-absent',
+      suite: 'wsl-absent',
+      withExtensions: ['remote-oss.remote-wsl'],
+      namedOnly: true,
+      windowsClient: true,
+      settings: {
+        ...TRUST_LAUNCH.settings,
+        'security.workspace.trust.startupPrompt': 'never',
+      },
+    },
     // A Windows SSH host: the platform workflow's Windows job runs Windows' OpenSSH Server on 127.0.0.1, and the
     // launch's windows open it as `winhost`, its platform known so no pick is asked, or as `winhost-unknown`, with none.
     // Pseudo-terminals are permitted for the launch, so no row writes a setting the editor may read late.

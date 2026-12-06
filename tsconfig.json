@@ -230,6 +230,9 @@
       "path": "tests/acceptance/wsl"
     },
     {
+      "path": "tests/acceptance/wsl-absent"
+    },
+    {
       "path": "tests/acceptance/windows-host"
     },
     {
