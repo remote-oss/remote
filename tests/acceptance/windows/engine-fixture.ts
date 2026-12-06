@@ -20,7 +20,7 @@ import {promisify} from 'node:util';
 import {SECOND_ENGINE_IMAGE} from '../../../tools/acceptance-second-engine.ts';
 import {rowsWhen, VIEW} from './dev-containers-view.ts';
 import {pulledWithRetries, retryablePull} from './image-pull.ts';
-import {sharedBindOf} from './engine-bind.ts';
+import {sharedBindOf} from './platform-forms.ts';
 import {
   environmentOf,
   inWindow,
