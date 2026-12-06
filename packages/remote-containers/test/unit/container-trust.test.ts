@@ -29,11 +29,11 @@ function storeOf(stored: unknown): {
 
 describe('the trusted container record (card #4421)', () => {
   it('F-0411 AC-10: a container trusted for a payload replaces the one recorded for it before, and keeps the others', async () => {
-    const {memento, writes} = storeOf({old: 'p1', other: 'p2'});
-    await recordTrusted(memento, 'new', 'p1');
+    const {memento, writes} = storeOf({earlier: 'p1', other: 'p2'});
+    await recordTrusted(memento, 'latest', 'p1');
     deepStrictEqual(
       [writes, trustedContainerOf(memento, 'p1')],
-      [[{trustedContainers: {other: 'p2', new: 'p1'}}], 'new'],
+      [[{trustedContainers: {other: 'p2', latest: 'p1'}}], 'latest'],
     );
   });
 

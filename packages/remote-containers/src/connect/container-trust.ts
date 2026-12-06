@@ -9,10 +9,10 @@
 import type {IntentMemento} from '../state/timed-store.ts';
 
 /** The key of the record in `globalState`. */
-export const TRUSTED_CONTAINERS_KEY = 'trustedContainers';
+const TRUSTED_CONTAINERS_KEY = 'trustedContainers';
 
 /** The scheme of the canonical URI of a container path that has no host path. */
-export const CONTAINER_TRUST_SCHEME = 'dev-container-trust';
+const CONTAINER_TRUST_SCHEME = 'dev-container-trust';
 
 /** A canonical URI of the extension's own scheme. */
 export interface ContainerCanonical {

@@ -156,7 +156,7 @@ export interface EditorResolver {
  * What a URI of a window stands for (windows contracts §3.2): a local path, or a URI of the family's own scheme that
  * names no local path.
  */
-export type CanonicalAnswer =
+type CanonicalAnswer =
   string | {scheme: string; authority: string; path: string};
 
 /** What the progress shows and how the user can act on it. */
