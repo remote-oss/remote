@@ -480,7 +480,8 @@ describe('classify (the kind, reason and hints of one failed run)', () => {
 
   it('F-2603.AC-25: the client-loop pipe line wins over No route to host, in either line order', () => {
     const route = 'ssh: connect to host x port 22: No route to host';
-    const pipe = 'client_loop: The process tried to write to a nonexistent pipe.';
+    const pipe =
+      'client_loop: The process tried to write to a nonexistent pipe.';
     deepStrictEqual(
       [
         classifyRun([route, pipe], 255, 'connection', 'shared'),
