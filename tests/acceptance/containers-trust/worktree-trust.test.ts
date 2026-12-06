@@ -8,7 +8,7 @@
 
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
-import {mkdirSync} from 'node:fs';
+import {mkdirSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {
@@ -50,11 +50,14 @@ const BRANCH = 'c4421-branch';
 /** How long a rebuild and its connect take. */
 const CONNECT_MILLISECONDS = 300_000;
 
-/** What a window shows of its trust: whether it is trusted, a trust dialog, and core's Restricted Mode item. */
+/**
+ * What a window shows of its trust: whether it is trusted, a trust dialog, and core's Restricted Mode item, which shows
+ * only once a question is answered.
+ */
 interface TrustReading {
   trusted: boolean | undefined;
   dialog: string | undefined;
-  restricted: boolean;
+  restricted?: boolean;
 }
 
 /** Runs git in `directory` as the rows' author. */
@@ -69,12 +72,23 @@ async function runGit(
   );
 }
 
-/** A main repository named `main` with a configuration, and its sibling worktree `linked` on `BRANCH`. */
+/**
+ * A main repository named `main` with a configuration whose image has Git, for core's Git extension in the container,
+ * and its sibling worktree `linked` on `BRANCH`.
+ */
 async function worktreeOf(
   main: string,
   linked: string,
 ): Promise<{main: string; linked: string}> {
-  const mainFolder = devContainerFolder(main);
+  const mainFolder = devContainerFolder(main, {
+    image: undefined,
+    build: {dockerfile: 'Dockerfile'},
+    remoteUser: 'node',
+  });
+  writeFileSync(
+    path.join(mainFolder, '.devcontainer', 'Dockerfile'),
+    `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}\nRUN apk add --no-cache git\n`,
+  );
   const linkedFolder = path.join(variable('HARNESS_RUN_FOLDER'), linked);
   mkdirSync(path.dirname(linkedFolder), {recursive: true});
   await runGit(mainFolder, 'init', '-q');
@@ -93,13 +107,21 @@ async function worktreeOf(
   return {main: mainFolder, linked: linkedFolder};
 }
 
-/** What window `name` shows of its trust, once it has settled on `expected`, or after the wait. */
+/**
+ * What window `name` shows of its trust, once it has settled on `expected`, or after the wait; a window that asks is read
+ * while its question is open.
+ */
 async function trustOf(name: string, expected: boolean): Promise<TrustReading> {
-  return {
+  const reading = {
     trusted: await trustSettled(name, expected),
     dialog: (await dialogOf(name))?.message,
-    restricted: await hasStatusItem(name, 'status.workspaceTrust'),
   };
+  return expected
+    ? {
+        ...reading,
+        restricted: await hasStatusItem(name, 'status.workspaceTrust'),
+      }
+    : reading;
 }
 
 /** The authority of the container window `name`, from its folder. */
@@ -216,7 +238,7 @@ describe('F-0411 the rebuilt worktree window and its container folders under wor
       await openedTrust(authority, `/workspaces/${main}`, false),
       await openedTrust(authority, '/tmp', false),
     ];
-    const asking = {trusted: false, dialog: QUESTION, restricted: true};
+    const asking = {trusted: false, dialog: QUESTION};
     deepStrictEqual(
       {asked, untrusted, readings},
       {asked: QUESTION, untrusted: true, readings: [asking, asking]},
