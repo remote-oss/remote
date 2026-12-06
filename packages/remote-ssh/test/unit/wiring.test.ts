@@ -10,6 +10,7 @@ import type {HostChannel} from 'lib-host';
 import {RecordingChannel} from 'lib-host/testing/recording-channel';
 import {
   type LocalDownloadMode,
+  type LockWait,
   openCliControl,
   type ProbedHost,
 } from 'lib-server';
@@ -58,6 +59,7 @@ import {
   type Answer,
   OPENSSH,
   OPTIONS_TEXT,
+  plainClientSearch,
   type Seen,
   SSH_PROGRAM,
   spawnerOf,
@@ -77,6 +79,7 @@ import {
   leaseOn,
   lines,
   modalAnswering,
+  wiringServerPorts,
 } from './server-steps.fixture.ts';
 import {LINK_COMMAND} from '../../src/pipeline/forwarding-step.ts';
 
@@ -270,7 +273,7 @@ function portsOf(
       settingValue: () => '',
       ptySetting: () => false,
       mode: () => changes.mode ?? 'shared',
-      environment: {searchPath: '/usr/bin', programFilesFolder: ''},
+      ...plainClientSearch(),
       platform: 'linux',
       homeFolder: '/home/a',
       spawner: spawnerOf(
@@ -325,7 +328,7 @@ function portsOf(
       }),
       revealLoginTerminals: () => false,
     },
-    server: dependencies(
+    server: wiringServerPorts(
       changes.cliTemplate === undefined
         ? (changes.serverPorts ?? {})
         : {
@@ -1103,6 +1106,59 @@ describe("a connect's socket mode (card connect-41)", () => {
   });
 });
 
+describe('the host lock wait of a connect (F-2408 5.1 step 3)', () => {
+  /** The listeners the connects' server steps gave their lock loops, and the stages each connect reported. */
+  function connectsWithLoops(count: number): {
+    waits: Array<(wait: LockWait) => void>;
+    stages: PhaseEvent[][];
+  } {
+    const waits: Array<(wait: LockWait) => void> = [];
+    const stages: PhaseEvent[][] = [];
+    const {ports} = portsOf();
+    for (let connect = 0; connect < count; connect += 1) {
+      const events: PhaseEvent[] = [];
+      stages.push(events);
+      const steps = stepsWith(
+        {
+          ...ports,
+          server: wiringServerPorts({}, onWait => {
+            waits.push(onWait);
+            return dependencies().lockLoop;
+          }),
+        },
+        event => events.push(event),
+      );
+      steps.plan(inputFor('dev'), {...HOST, installed: true});
+    }
+    return {waits, stages};
+  }
+
+  it('a busy attempt reports the stage with its number, and a take reports nothing', () => {
+    const {waits, stages} = connectsWithLoops(1);
+    waits[0]?.({kind: 'busy', attempt: 1, attempts: 30});
+    waits[0]?.({kind: 'busy', attempt: 2, attempts: 30});
+    waits[0]?.({kind: 'taken', attempts: 3});
+    deepStrictEqual(stages[0], [
+      {kind: 'waitingForHostLock', retry: 1},
+      {kind: 'waitingForHostLock', retry: 2},
+    ]);
+  });
+
+  it('each connect has a loop of its own, so a second connect starts again at retry 1', () => {
+    const {waits, stages} = connectsWithLoops(2);
+    waits[0]?.({kind: 'busy', attempt: 5, attempts: 30});
+    waits[1]?.({kind: 'busy', attempt: 1, attempts: 30});
+    deepStrictEqual(
+      stages.map(events =>
+        events.map(event =>
+          event.kind === 'waitingForHostLock' ? event.retry : undefined,
+        ),
+      ),
+      [[5], [1]],
+    );
+  });
+});
+
 describe('the connection step by mode (card connect-17)', () => {
   /** Opens the connection of a connect in `mode`, and what the shared and the terminal steps were asked for. */
   async function connectIn(
@@ -1204,7 +1260,7 @@ describe('the stage that precedes a prompt (card connect-78)', () => {
     const steps = stepsWith(
       {
         ...ports,
-        server: dependencies({
+        server: wiringServerPorts({
           profile: {...PROFILE, serverLicense: ['terms']},
           modal: modalAnswering('accept', order),
         }),
