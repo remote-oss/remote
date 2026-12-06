@@ -17,6 +17,7 @@ import {
 import {
   answerDialog,
   chooseQuickPickRow,
+  closePageAt,
   dialogOf,
   pageAddresses,
   pressEscape,
@@ -143,16 +144,18 @@ describe('Attached containers that changed after the pick (card containers-163, 
     await setUserSetting(DOCKER_PATH, listingOnly('c163-removed', 'removed'));
     const before = windowNames();
     const earlierPages = await pageAddresses();
+    let address: string | undefined;
     try {
       await pickedAfter('/c163-removed', () =>
         docker('rm', '-f', 'c163-removed'),
       );
-      const {dialog, address} = await waitForDialogElsewhere(
+      const {dialog, address: shownAt} = await waitForDialogElsewhere(
         'local',
         120_000,
         earlierPages,
       );
-      await answerDialogAt(address, 'Close Remote');
+      address = shownAt;
+      await answerDialogAt(shownAt, 'Close Remote');
       deepStrictEqual(
         [dialog.details, dialog.buttons],
         [
@@ -161,6 +164,9 @@ describe('Attached containers that changed after the pick (card containers-163, 
         ],
       );
     } finally {
+      if (address !== undefined) {
+        await closePageAt(address);
+      }
       await closedSince(before);
       await removeGroup('removed');
     }
