@@ -326,9 +326,9 @@ if ($DATA_ROOT -eq '' -or $CLI_NAME -eq '') {
   Complete-Step 'CreateInstallDirFailed'
 }
 try {
-  New-Folder $INSTALL_DIR
+  New-Folder $DATA_DIR
 } catch {
-  Write-Failed $INSTALL_DIR (Get-FailureMessage $_)
+  Write-Failed $DATA_DIR (Get-FailureMessage $_)
 }
 if (Test-Path -LiteralPath $CLI_FILE -PathType Leaf) {
   Add-Fact 'cli.path' $CLI_FILE

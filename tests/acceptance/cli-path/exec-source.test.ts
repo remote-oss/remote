@@ -102,9 +102,7 @@ describe('the sources of an exec-mode connect on the CLI-source editor (card #38
     );
   });
 
-  // Skipped, a product gap measured on the cli-path launch: the exec-mode connect leaves an empty bin/<commit> folder on
-  // the host (#3082), which F-3902 AC-19 says it does not.
-  it.skip('F-3902 AC-19 (c3902-exec-bin): the exec-mode connect with the server source on the run’s download host leaves no bin/<commit> folder on the host', async () => {
+  it('F-3902 AC-19 (c3902-exec-bin): the exec-mode connect with the server source on the run’s download host leaves no bin/<commit> folder on the host', async () => {
     const {facts, told} = await execSourceConnect('c3902-exec-bin');
     await sameOrTell([facts.binFolder], [false], told);
   });
