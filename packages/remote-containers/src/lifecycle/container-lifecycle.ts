@@ -798,6 +798,8 @@ export function containerLifecycleOf(dependencies: {
       decided.status !== 'running'
     ) {
       onStep('startingContainer');
+    } else {
+      await new Promise(resolve => setTimeout(resolve, 4000));
     }
     const decision =
       retry === undefined
