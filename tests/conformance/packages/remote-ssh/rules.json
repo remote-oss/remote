@@ -534,6 +534,62 @@
    "case": "F-2304-AC12-1",
    "rule": "reference-only",
    "why": "after 'details' the case answers the host-key question in the install terminal; with `remote.SSH.showLoginTerminal` false ours asks in F-2305's fingerprint pick (BR-2, AC-43), and whether that pick stays open after 'details' moves the focus is not asserted (F-2304 AC-12: 'not asserted here (Q2, F-2305 Q3)'); our rows c2654-terminal and c2654-pick prove AC-12's asserted clauses"
+  },
+  {
+   "case": "F-2105-AC20-1",
+   "rule": "equivalent",
+   "path": "/failed/dialogs[0]/detail",
+   "reference": "Could not establish connection to \"${SSH_HOST}\": Connecting with SSH timed out.",
+   "ours": "Could not establish connection to \"${SSH_HOST}\": The connection timed out.",
+   "why": "F-2105 AC-20 accepts any of the reasons of section 7 (Q2: every option passes); ours reads a negative remote.SSH.connectTimeout as the default 15 s, so ssh's own timeout gives S137 (7.E1). athena on #4364 (2026-12-06 06:05Z, on #4432 issuecomment-7452700184)"
+  },
+  {
+   "case": "F-2105-AC20-2",
+   "rule": "equivalent",
+   "path": "/failed/dialogs[0]/detail",
+   "reference": "Could not establish connection to \"${SSH_HOST}\".",
+   "ours": "Could not establish connection to \"${SSH_HOST}\": The connection timed out.",
+   "why": "F-2105 AC-20 accepts any of the reasons of section 7 (Q2: every option passes); ours reads a fractional remote.SSH.connectTimeout as the default 15 s, so ssh's own timeout gives S137 (7.E1). athena on #4364 (2026-12-06 06:05Z, on #4432 issuecomment-7452700184)"
+  },
+  {
+   "case": "F-2704-AC11-1",
+   "rule": "equivalent",
+   "path": "/dialog/dialogs[0]/detail",
+   "reference": "Could not establish connection to \"${SSH_HOST}\": Connecting with SSH timed out.",
+   "ours": "Could not establish connection to \"${SSH_HOST}\".",
+   "why": "F-2704 AC-11's adaptation accepts, for the read cause, the reasonless dialog (STR:S030) at once. athena on #4364 (2026-12-06 06:05Z, on #4432 issuecomment-7452700184)"
+  },
+  {
+   "case": "F-2303-AC15-2",
+   "rule": "equivalent",
+   "path": "/dialog/dialogs[0]/detail",
+   "reference": "Could not establish connection to \"${SSH_HOST}\": Connecting was canceled.",
+   "ours": "Could not establish connection to \"${SSH_HOST}\": Permission denied (password).",
+   "why": "Ruled (b) on remote-oss/remote#253: a dismissed credential follows F-2306 7.E2 and AC-20, so ssh's own reason is shown. athena on #4364 (2026-12-06 06:05Z, on #4432 issuecomment-7452700184)"
+  },
+  {
+   "case": "F-2103-AC13-1",
+   "rule": "equivalent",
+   "path": "/dialog/dialogs[0]/detail",
+   "reference": "Could not establish connection to \"${SSH_HOST}\": bash not found.",
+   "ours": "Could not establish connection to \"${SSH_HOST}\": Failed to download VS Code Server (Server returned 404).",
+   "why": "F-2103 AC-13's \"bash not found\" is reference data: our direct install needs no bash (F-2703 BR-9). athena on #4364 (2026-12-06 06:05Z, on #4432 issuecomment-7452700184)"
+  },
+  {
+   "case": "F-2108-AC24-1",
+   "rule": "equivalent",
+   "path": "/failed/dialogs[0]/detail",
+   "reference": "Could not establish connection to \"${SSH_HOST}\": non-zero exit code null.",
+   "ours": "Could not establish connection to \"${SSH_HOST}\": ended by a signal.",
+   "why": "F-2108 7.E2 lets the reimplementation name the signal instead of null. athena on #4364 (2026-12-06 06:05Z, on #4432 issuecomment-7452700184)"
+  },
+  {
+   "case": "F-2301-AC23-8",
+   "rule": "equivalent",
+   "path": "/failed-window/dialogs[0]/detail",
+   "reference": "Could not establish connection to \"a b.invalid\": Hostname contains invalid characters.",
+   "ours": "Could not establish connection to \"a b.invalid\": SSH host name cannot include the character U+0009.",
+   "why": "F-2205 7.E5 and AC-37 (R-93): a tab is a control character, rejected before ssh starts with S120. athena on #4364 (2026-12-06 06:05Z, on #4432 issuecomment-7452700184)"
   }
  ],
  "HOST_KEY_PROMPT": {

@@ -307,6 +307,40 @@ describe('classify (the kind, reason and hints of one failed run)', () => {
     );
   });
 
+  for (const text of SEVEN_TEXTS) {
+    it(`F-2105.AC-17: "${text}" only in the client's debug1 lines gives no reason, in either mode`, () => {
+      const traced = [
+        `debug1: connect to address 192.0.2.1 port 22: ${text}`,
+        `scp: debug1: connect to address 192.0.2.1 port 22: ${text}`,
+      ];
+      deepStrictEqual(
+        [
+          classifyRun(traced, 255, 'connection', 'shared'),
+          classifyRun(traced, 255, 'connection', 'terminal'),
+        ],
+        [
+          classifyRun([], 255, 'connection', 'shared'),
+          classifyRun([], 255, 'connection', 'terminal'),
+        ],
+      );
+    });
+  }
+
+  it("F-2105.AC-17: ssh's own timeout line after the debug lines of earlier attempts still names its reason", () => {
+    deepStrictEqual(
+      classifyRun(
+        [
+          'debug1: connect to address 192.0.2.1 port 22: Connection timed out',
+          'ssh: connect to host h port 22: Connection timed out',
+        ],
+        255,
+        'connection',
+        'shared',
+      ),
+      offline('timeout', 'S137'),
+    );
+  });
+
   it('F-2105.AC-14: the lower-case text gives no timeout reason', () => {
     deepStrictEqual(
       classifyRun(['operation timed out'], 255, 'connection', 'shared'),
@@ -353,11 +387,10 @@ describe('classify (the kind, reason and hints of one failed run)', () => {
     );
   });
 
-  it("ADR-0010: a rule's text in the middle of a line is not ssh's message (it was recognised at any position before the forms were anchored)", () => {
+  it("ADR-0010: a denial's or another form's text in the middle of a line is not ssh's message", () => {
     deepStrictEqual(
       classifyRun(
         [
-          'prefix Network is unreachable suffix',
           'motd: Permission denied (publickey) is a test',
           'see ssh: connect to host x port 22: Connection refused',
         ],
@@ -366,6 +399,121 @@ describe('classify (the kind, reason and hints of one failed run)', () => {
         'shared',
       ),
       {kind: 'unknown', hints: [], logLines: []},
+    );
+  });
+
+  const OFFLINE_REASONS: ReadonlyArray<[string, DiagnosticStringId]> = [
+    ['Network is unreachable', 'S094'],
+    ['Could not resolve hostname', 'S032'],
+    ['The process tried to write to a nonexistent pipe', 'S142'],
+    ['No route to host', 'S097'],
+    ["Can't assign requested address", 'S014'],
+  ];
+  for (const [text, reason] of OFFLINE_REASONS) {
+    it(`F-2603.AC-6: "${text}" with other text before and after it on the line is recognised in the shared server's stream, and its lower case is not`, () => {
+      deepStrictEqual(
+        [
+          classifyRun([`xx ${text} yy zz`], 255, 'connection', 'shared'),
+          classifyRun(
+            [`xx ${text.toLowerCase()} yy zz`],
+            255,
+            'connection',
+            'shared',
+          ),
+        ],
+        [
+          offline('unreachable', reason),
+          classifyRun([], 255, 'connection', 'shared'),
+        ],
+      );
+    });
+
+    it(`ruling-2706-offline-texts: "${text}" with other text around it is not recognised in a terminal's stream, and ssh's own line is`, () => {
+      deepStrictEqual(
+        [
+          classifyRun([`xx ${text} yy zz`], 255, 'connection', 'terminal'),
+          classifyRun([lineOf(text)], 255, 'connection', 'terminal'),
+        ],
+        [
+          classifyRun([], 255, 'connection', 'terminal'),
+          offline('unreachable', reason),
+        ],
+      );
+    });
+  }
+
+  it('F-2603.AC-6: the surrounded text of the recorded case names its reason', () => {
+    deepStrictEqual(
+      classifyRun(
+        ['xx ssh: connect to host x port 22: No route to host yy zz'],
+        255,
+        'connection',
+        'shared',
+      ),
+      offline('unreachable', 'S097'),
+    );
+  });
+
+  it("F-2603.AC-4: ssh's bind line with the BSD wording names its reason", () => {
+    deepStrictEqual(
+      classifyRun(
+        ["bind [10.9.9.9]: Can't assign requested address"],
+        255,
+        'connection',
+        'shared',
+      ),
+      offline('unreachable', 'S014'),
+    );
+  });
+
+  it("F-2603.AC-5: ssh's client-loop line with the pipe text names its reason", () => {
+    deepStrictEqual(
+      classifyRun(
+        ['client_loop: The process tried to write to a nonexistent pipe.'],
+        255,
+        'connection',
+        'shared',
+      ),
+      offline('unreachable', 'S142'),
+    );
+  });
+
+  it('F-2603.AC-25: the client-loop pipe line wins over No route to host, in either line order', () => {
+    const route = 'ssh: connect to host x port 22: No route to host';
+    const pipe = 'client_loop: The process tried to write to a nonexistent pipe.';
+    deepStrictEqual(
+      [
+        classifyRun([route, pipe], 255, 'connection', 'shared'),
+        classifyRun([pipe, route], 255, 'connection', 'shared'),
+      ],
+      [offline('unreachable', 'S142'), offline('unreachable', 'S142')],
+    );
+  });
+
+  it('F-2603.BR-1: a host name ssh could not resolve names its reason when the name is empty', () => {
+    deepStrictEqual(
+      classifyRun(
+        ['ssh: Could not resolve hostname : Name or service not known'],
+        255,
+        'connection',
+        'shared',
+      ),
+      offline('unreachable', 'S032'),
+    );
+  });
+
+  it('ruling-2706-offline-texts: a denial still wins over a surrounded network text', () => {
+    deepStrictEqual(
+      classifyRun(
+        [
+          'banner: No route to host here',
+          'h@h: Permission denied (publickey).',
+        ],
+        255,
+        'connection',
+        'shared',
+      ),
+      denied('Permission denied (publickey).'),
     );
   });
 
@@ -1109,6 +1257,18 @@ describe('endWithFullStop (the closing full stop of a reason text)', () => {
       );
     });
   }
+
+  it('ruling-2706-offline-texts: a surrounded network text after Authenticated to is not recognised', () => {
+    deepStrictEqual(
+      classifyRun(
+        [AUTHENTICATED_LINE, 'motd: xx No route to host yy'],
+        255,
+        'connection',
+        'shared',
+      ).kind,
+      'unknown',
+    );
+  });
 
   const MEASURED: Array<[string, string, Classification]> = [
     [
