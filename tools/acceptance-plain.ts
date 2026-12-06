@@ -950,35 +950,47 @@ export function ownEditorLibrary(options: {
     );
   }
   const keychain = path.join(realpathSync(keychains), 'login.keychain-db');
-  /** What a read of `security` prints; a home with no default keychain makes `security` exit 1, which reads as none. */
-  function readOf(words: readonly string[], home: string): string {
+  /** What `default-keychain` prints for `home`; a home with no default keychain makes `security` exit 1, which reads as none. */
+  function defaultOf(home: string): string {
     try {
-      return security(words, home);
+      return security(['default-keychain', '-d', 'user'], home);
     } catch {
       return '';
     }
   }
   function listed(home: string): string[] {
-    return wordsOf(readOf(['list-keychains', '-d', 'user'], home));
+    return wordsOf(security(['list-keychains', '-d', 'user'], home));
   }
   function stateOf(home: string): KeychainState {
     return {
       list: listed(home),
-      defaultKeychain: wordsOf(
-        readOf(['default-keychain', '-d', 'user'], home),
-      ),
+      defaultKeychain: wordsOf(defaultOf(home)),
     };
   }
   const checksReal = realHome !== '' && realHome !== launchHome;
+  /** The real account's state, which must have a keychain list: an empty or unreadable one could not be put back. */
+  function realStateOf(): KeychainState {
+    let state: KeychainState;
+    try {
+      state = stateOf(realHome);
+    } catch (error) {
+      throw new Error(
+        `the real account's keychain list could not be read, and no keychain was made: ${error instanceof Error ? error.message : String(error)}`,
+        {cause: error},
+      );
+    }
+    if (state.list.length === 0) {
+      throw new Error(
+        "the real account's keychain list is empty, so it could not be put back, and no keychain was made",
+      );
+    }
+    return state;
+  }
   if (lstatSync(keychain, {throwIfNoEntry: false}) === undefined) {
     // Read only, before anything is made: the real account's list and default keychain are recorded, and a launch
     // home that reads the same ones means `security` takes the user domain from the account, not from `HOME`.
-    const before = checksReal ? stateOf(realHome) : undefined;
-    if (
-      before !== undefined &&
-      before.list.length + before.defaultKeychain.length > 0 &&
-      sameState(before, stateOf(launchHome))
-    ) {
+    const before = checksReal ? realStateOf() : undefined;
+    if (before !== undefined && sameState(before, stateOf(launchHome))) {
       throw new Error(
         'the launch home reads the same keychain list and default keychain as the real account: security does not take its user domain from HOME, and no keychain was made',
       );

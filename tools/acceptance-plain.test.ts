@@ -126,6 +126,7 @@ describe('the home of a launch on macOS (card #4280)', () => {
       leak?: {home: string; keychain: string};
       ignoreHome?: boolean;
       spill?: boolean;
+      realList?: 'fails' | 'empty';
     } = {},
   ): SecurityRunner {
     const real = path.join(workspace.root, 'real');
@@ -140,7 +141,7 @@ describe('the home of a launch on macOS (card #4280)', () => {
     } {
       const key = options.ignoreHome === true ? real : home;
       const found = states.get(key) ?? {
-        list: key === real ? [login] : [],
+        list: key === real && options.realList !== 'empty' ? [login] : [],
         defaultKeychain: key === real ? [login] : [],
       };
       states.set(key, found);
@@ -169,6 +170,9 @@ describe('the home of a launch on macOS (card #4280)', () => {
         return names.map(name => `    "${name}"\n`).join('');
       }
       if (command === 'list-keychains' && words.length === 3) {
+        if (options.realList === 'fails' && home === real) {
+          throw new Error('security: list-keychains failed');
+        }
         return shown([
           ...stateOf(home).list,
           ...(options.leak?.home === home ? [options.leak.keychain] : []),
@@ -353,6 +357,48 @@ describe('the home of a launch on macOS (card #4280)', () => {
           security(['default-keychain', '-d', 'user'], real),
         ],
         [true, `    "${login}"\n`, `    "${login}"\n`],
+      );
+    });
+  });
+
+  it('#4280: a real account whose keychain list cannot be read is refused before anything is made or set', () => {
+    inWorkspace(workspace => {
+      const calls: string[] = [];
+      const launchHome = path.join(workspace.root, 'run', 'git-home');
+      const message = refusal(() => {
+        own(
+          workspace,
+          launchHome,
+          fakeSecurity(workspace, calls, {realList: 'fails'}),
+        );
+      });
+      deepStrictEqual(
+        [
+          message.includes('could not be read'),
+          calls.filter(call => /create-keychain|unlock| -s /.test(call)),
+        ],
+        [true, []],
+      );
+    });
+  });
+
+  it('#4280: a real account whose keychain list is empty is refused before anything is made or set', () => {
+    inWorkspace(workspace => {
+      const calls: string[] = [];
+      const launchHome = path.join(workspace.root, 'run', 'git-home');
+      const message = refusal(() => {
+        own(
+          workspace,
+          launchHome,
+          fakeSecurity(workspace, calls, {realList: 'empty'}),
+        );
+      });
+      deepStrictEqual(
+        [
+          message.includes('list is empty'),
+          calls.filter(call => /create-keychain|unlock| -s /.test(call)),
+        ],
+        [true, []],
       );
     });
   });
