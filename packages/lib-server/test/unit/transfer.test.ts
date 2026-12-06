@@ -276,6 +276,7 @@ async function runTransfer(setup: Setup = {}): Promise<TransferRun> {
         },
       },
       download: {
+        relay: () => Promise.reject(new Error('not relayed')),
         download: request => {
           downloads.push(request);
           if (setup.downloadNever === true) {

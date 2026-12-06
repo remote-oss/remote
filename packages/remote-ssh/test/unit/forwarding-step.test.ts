@@ -29,6 +29,7 @@ function hostWith(sshAuthSock: string, display: string): ProbedHost {
     architecture: 'x64',
     libc: 'musl',
     release: 'alpine',
+    prettyName: 'Alpine Linux',
     home: '/home/harness',
     temporaryFolder: '/tmp',
     loginShell: '/bin/sh',

@@ -14,7 +14,7 @@ import {
   powershellQuote,
 } from 'lib-host';
 import type {Logger} from 'lib-log';
-import {redirectAllows} from 'lib-product';
+import {type RedirectRule, redirectAllows} from 'lib-product';
 import type {Plan} from '../install/plan.ts';
 import {runStep, type StepRun} from '../lifecycle/run-step.ts';
 import {releaseSessionLock, sessionLockPath} from '../locks/session-lock.ts';
@@ -38,6 +38,8 @@ import type {
   DownloadBounds,
   DownloadPort,
   DownloadResult,
+  RelayOutcome,
+  RelaySink,
 } from './ports.ts';
 import {authorizationOf, parseNetrc} from './netrc.ts';
 import {verifyArchive} from './verify.ts';
@@ -722,7 +724,7 @@ export function addressForLog(address: string): string {
 
 /** The `Authorization` value of each address, from the client's netrc; a file that cannot be read gives none, and is logged without its text. */
 async function authorizationsOf(
-  dependencies: TransferDependencies,
+  dependencies: Pick<TransferDependencies, 'credentials' | 'logger'>,
 ): Promise<(address: string) => string | undefined> {
   const {credentials, logger} = dependencies;
   try {
@@ -737,6 +739,45 @@ async function authorizationsOf(
     );
     return () => undefined;
   }
+}
+
+/** One archive the client relays instead of downloading it to a file: where it is, and its bounds. */
+export interface ArchiveRelay {
+  address: string;
+  redirect: RedirectRule;
+  downloadBounds: DownloadBounds;
+  cancellation: AbortSignal;
+}
+
+/**
+ * Relays the archive of `relay` to `sink`, as the transfer would download it: with the netrc's authorization, the
+ * request's bounds and its deadline, and redirects only to the hosts its rule allows. Each share of the body received
+ * goes to `onPercent`.
+ */
+export async function relayArchive(
+  relay: ArchiveRelay,
+  dependencies: Pick<
+    TransferDependencies,
+    'download' | 'credentials' | 'logger'
+  >,
+  sink: RelaySink,
+  onPercent: (percent: number) => void,
+): Promise<RelayOutcome> {
+  const authorizationFor = await authorizationsOf(dependencies);
+  return dependencies.download.relay(
+    {
+      address: relay.address,
+      cancellation: AbortSignal.any([
+        relay.cancellation,
+        AbortSignal.timeout(relay.downloadBounds.deadlineMilliseconds),
+      ]),
+      redirect: relay.redirect,
+      authorizationFor,
+      ...relay.downloadBounds,
+      onPercent,
+    },
+    sink,
+  );
 }
 
 /**
