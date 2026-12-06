@@ -8,6 +8,7 @@ import {applyEdits, modify} from 'jsonc-parser';
 import {type HostChannel, posixQuote} from 'lib-host';
 import {writeHostFile} from '../exec/host-file.ts';
 import {runScriptLines} from '../exec/script-lines.ts';
+import {PATH_TOOLS, withGeneratedInstructions} from './copilot-instructions.ts';
 
 /** The settings this extension writes into the container's machine settings, by key. */
 export type MachineSettings = Readonly<Record<string, unknown>>;
@@ -104,6 +105,40 @@ export async function readSettingsFile(
       };
 }
 
+/** The script that prints the name of each of the tools that the container's PATH holds, one a line. */
+const TOOLS_SCRIPT = [
+  'umask 022',
+  `for TOOL in ${PATH_TOOLS.join(' ')}; do`,
+  '  command -v "$TOOL" >/dev/null 2>&1 && printf \'%s\\n\' "$TOOL"',
+  'done',
+  'exit 0',
+].join('\n');
+
+/** The tools of `PATH_TOOLS` that the container's PATH holds, or why they could not be told. */
+async function toolsOnPath(
+  channel: HostChannel,
+  cancellation: AbortSignal,
+): Promise<
+  {kind: 'found'; tools: string[]} | {kind: 'failed'; detail: string}
+> {
+  const ended = await runScriptLines(channel, {
+    script: TOOLS_SCRIPT,
+    interpreter: 'posixShell',
+    environment: {},
+    input: {kind: 'text', text: ''},
+    cancellation,
+  });
+  if (ended.kind === 'failed') {
+    return ended;
+  }
+  return ended.status === 0
+    ? {kind: 'found', tools: ended.lines.filter(line => line !== '')}
+    : {
+        kind: 'failed',
+        detail: `the tools on the PATH were not read (exit ${String(ended.status)})`,
+      };
+}
+
 /**
  * Writes `text` to `file` beside it and moves it over, as the channel's user, with the editor's mode; `refusal` names
  * what failed when the script ends with a failing status.
@@ -129,14 +164,16 @@ async function writeFileOver(
 
 /**
  * Sets `settings` in the machine settings file under `dataFolder` once for that folder: a folder whose marker is there
- * is left as it is; otherwise the file is read (a missing one is empty), written when its text changes (an empty file
- * becomes `{}`, so the folder always gets one), and then the marker is created. A failure creates no marker, so the
+ * is left as it is; otherwise the file is read (a missing one is empty), the tools on the PATH are told, the file is
+ * written with `settings` and the generated Copilot instructions entry `generated` makes of those tools, when its text
+ * changes (an empty file becomes `{}`, so the folder always gets one), and then the marker is created. A failure creates no marker, so the
  * next connect tries again.
  */
 export async function writeMachineSettings(
   channel: HostChannel,
   dataFolder: string,
   settings: MachineSettings,
+  generated: (tools: readonly string[]) => string,
   cancellation: AbortSignal,
 ): Promise<MachineSettingsWrite> {
   const file = settingsFileOf(dataFolder);
@@ -145,7 +182,14 @@ export async function writeMachineSettings(
   if (current.kind !== 'read') {
     return current.kind === 'marked' ? {kind: 'unchanged'} : current;
   }
-  const text = machineSettingsText(current.text, settings);
+  const found = await toolsOnPath(channel, cancellation);
+  if (found.kind === 'failed') {
+    return found;
+  }
+  const text = machineSettingsText(
+    current.text,
+    withGeneratedInstructions(settings, generated(found.tools)),
+  );
   if (text !== current.text) {
     const written = await writeFileOver(
       channel,
