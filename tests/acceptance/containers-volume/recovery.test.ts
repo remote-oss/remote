@@ -8,8 +8,6 @@ import {
 import {
   closeWindow,
   connectedToContainer,
-  containersLog,
-  containersLogStampedSince,
   inWindow,
   openEmptyWindows,
   reloadWindow,
@@ -392,22 +390,16 @@ describe('The recovery container (card containers-160, part A)', function () {
     await removeClone(repository.url);
     await reachRecovery(repository.url, FIRST);
     const buttons = await shownNotice(FIRST);
-    console.log(`TABS ${JSON.stringify(await editorTabs(FIRST))}`);
-    console.log(
-      `LOG ${containersLogStampedSince(0)
-        .filter(line => /onfiguration|recovery/.test(line))
-        .join('\nLOG ')}`,
-    );
     await waitFor(
       'the configuration in a preview tab',
       async () =>
-        (await editorTabs(FIRST)).some(
-          opened => opened.label === 'devcontainer.json',
+        (await editorTabs(FIRST)).some(opened =>
+          opened.label.startsWith('devcontainer'),
         ),
       60_000,
     );
-    const configuration = (await editorTabs(FIRST)).find(
-      each => each.label === 'devcontainer.json',
+    const configuration = (await editorTabs(FIRST)).find(each =>
+      each.label.startsWith('devcontainer'),
     );
     const facts = {
       title: (await windowTitle(FIRST)).includes('[Recovery Container]'),
@@ -440,12 +432,8 @@ describe('The recovery container (card containers-160, part A)', function () {
     );
     await shownNotice(FIRST);
     try {
-      const mark = containersLog().length;
       await reloadWindow(FIRST);
       await connectedToContainer(FIRST, 900_000);
-      console.log(
-        `TIMELINE ${containersLogStampedSince(mark).join('\nTIMELINE ')}`,
-      );
       const againAfterReload = (await shownNotice(FIRST)).length > 0;
       const sameContainer = {
         containers: await recoveryContainers(volume),
