@@ -566,11 +566,13 @@ export function wiringPortsOf(
           ),
         );
       },
-      lockLoop: hostLockLoopOf(
-        machine.clock,
-        HOST_LOCK_ATTEMPTS,
-        HOST_LOCK_INTERVAL_MILLISECONDS,
-      ),
+      lockLoopFor: onWait =>
+        hostLockLoopOf(
+          machine.clock,
+          HOST_LOCK_ATTEMPTS,
+          HOST_LOCK_INTERVAL_MILLISECONDS,
+          onWait,
+        ),
       clientFolder: machine.folders.clientTemporary,
       archiveCache: {kind: 'none'},
       downloadBounds: CLIENT_DOWNLOAD_BOUNDS,
