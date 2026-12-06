@@ -15,7 +15,7 @@ import {
 } from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import path from 'node:path';
-import {parseResult, scriptFor} from '../../src/index.ts';
+import {PROGRESS_PREFIX, parseResult, scriptFor} from '../../src/index.ts';
 import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 import {
   blockOf,
@@ -288,6 +288,35 @@ describeHostScriptRuns(
               ],
         ],
         [['UnpackFailed', 'extract', '2', 'tar: cannot extract: denied', true]],
+      );
+    });
+
+    it('F-0503 7.E2 (card #4322): a tar whose verbose listing goes to stderr, as bsdtar on macOS does, still steps the unpack progress in order', () => {
+      const listing = Array.from(
+        Array(20).keys(),
+        index => `server-1.0/file-${String(index)}`,
+      ).join('\n');
+      replaceTool(host, 'tar', [
+        'if [ "$1" = -tzf ]; then',
+        `  printf '${listing}\n'`,
+        '  exit 0',
+        'fi',
+        'if [ "$1" = -xzvf ]; then',
+        `  printf '${listing}\n' >&2`,
+        `  mkdir -p "$3/server-1.0/${path.dirname(LAUNCHER)}"`,
+        `  printf '#!/bin/sh\n' >"$3/server-1.0/${LAUNCHER}"`,
+        `  chmod 755 "$3/server-1.0/${LAUNCHER}"`,
+        `  printf '{"commit":"0000000000000000000000000000000000000000"}\n' >"$3/server-1.0/product.json"`,
+        '  exit 0',
+        'fi',
+        'exit 1',
+      ]);
+      const steps = runScript(host, single('install'), treeParameters(host))
+        .filter(line => line.startsWith(`${PROGRESS_PREFIX} unpack `))
+        .map(line => Number(line.split(' ')[2]));
+      deepStrictEqual(
+        steps,
+        Array.from(Array(21).keys(), index => index * 5),
       );
     });
 
