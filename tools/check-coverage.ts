@@ -9,10 +9,13 @@
  * a lower-case letter (`AC-17b`). A test row proves the
  * criteria its name starts with (feature ids, each with its `AC-` numbers, after a space or a dot, in a `, `-separated list, then a colon). The check fails when a line is malformed, when a tag asks for a
  * kind of row that does not cite the criterion, when a row cites a criterion the file does not have, or when an
- * acceptance row names a feature of a file and no criterion. The catalogue's `acCount` of a feature the files hold must
- * equal the count of its distinct criterion ids, in the table and in the feature's JSON entry: a lettered id counts
- * on its own, `AC-17b` apart from `AC-17`; a feature without a line is skipped, a set not seeded yet keeping its count. It
- * prints how many criteria each tag holds, per file. A `todo` line a row already cites gets a note, which never changes the exit code. Exit 0
+ * acceptance row names a feature of a file and no criterion. A set that names a proving table is checked against it
+ * too: every criterion has a line there, every line of the table is in the set, and every line's second field is a
+ * proving row's number or a `DOC` with a note. The catalogue's `acCount` of a feature the files hold must equal the
+ * count of its distinct criterion ids, in the table and in the feature's JSON entry: a lettered id counts on its own,
+ * `AC-17b` apart from `AC-17`; a feature without a line is skipped, a set not seeded yet keeping its count. It prints
+ * how many criteria each tag holds, per file. A `todo` line a row already cites gets a note, which never changes the
+ * exit code. Exit 0
  * when it passes, 1 with problems, 2 when a file cannot be read.
  *
  * A line tagged `open` is one a person has decided to prove with the acceptance rows its reason names, by their case
@@ -329,6 +332,79 @@ function reasonProblems(
     } else if (!needs && line.reason !== '') {
       problems.push(
         `${place(scope.file, line.number)}: ${line.id} has a reason, which is only for core, deferred or open`,
+      );
+    }
+  }
+}
+
+/** One line of the proving table: its place, the criterion it names, the proving row's number or `DOC`, and the note. */
+interface CardLine {
+  number: number;
+  id: string;
+  card: string;
+  note: string;
+}
+
+/** A proving row's number: a sharp followed by digits. */
+const CARD_NUMBER_PATTERN = /^#\d+$/;
+
+/** Reads the lines of the proving table's text: a criterion id, the proving row's number or `DOC`, a gist and a note, tab-separated, under a header. */
+function cardLinesOf(text: string): CardLine[] {
+  const lines: CardLine[] = [];
+  text
+    .split('\n')
+    .slice(1)
+    .forEach((content, offset) => {
+      const number = offset + 2;
+      if (content === '') {
+        return;
+      }
+      const [criterion = '', value = '', , note = ''] = content.split('\t');
+      lines.push({number, id: criterion, card: value, note});
+    });
+  return lines;
+}
+
+/** Checks a scope's lines against its proving table: every criterion named there, every line of the table in the set, and every second field a proving row's number or a `DOC` with a note. */
+function cardProblems(
+  scope: CoverageScope,
+  lines: readonly Line[],
+  root: string,
+  problems: string[],
+): void {
+  const cards = scope.cards;
+  if (cards === undefined) {
+    return;
+  }
+  if (!existsSync(path.join(root, cards))) {
+    problems.push(`${cards}: the cards file does not exist`);
+    return;
+  }
+  const cardLines = cardLinesOf(readFileSync(path.join(root, cards), 'utf8'));
+  const named = new Set(cardLines.map(each => each.id));
+  for (const line of lines) {
+    if (!named.has(line.id)) {
+      problems.push(
+        `${place(scope.file, line.number)}: ${line.id} has no card in ${cards}`,
+      );
+    }
+  }
+  const inSet = new Set(lines.map(line => line.id));
+  for (const cardLine of cardLines) {
+    if (!inSet.has(cardLine.id)) {
+      problems.push(
+        `${place(cards, cardLine.number)}: ${cardLine.id} is in ${cards} but not in the coverage set`,
+      );
+    }
+    if (cardLine.card === 'DOC') {
+      if (cardLine.note === '') {
+        problems.push(
+          `${place(cards, cardLine.number)}: ${cardLine.id} is DOC and has no note`,
+        );
+      }
+    } else if (!CARD_NUMBER_PATTERN.test(cardLine.card)) {
+      problems.push(
+        `${place(cards, cardLine.number)}: card "${cardLine.card}" is neither a card number nor DOC`,
       );
     }
   }
@@ -652,6 +728,7 @@ export function checkCoverage(
   const {read, rows, citations} = found;
   const counts = read.map(({scope, lines}) => {
     reasonProblems(scope, lines, problems);
+    cardProblems(scope, lines, root, problems);
     rowProblems(scope, lines, rows, citations, problems, notes);
     return {file: scope.file, counts: countsOf(lines, citations)};
   });
