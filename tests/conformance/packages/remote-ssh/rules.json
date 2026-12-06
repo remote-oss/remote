@@ -534,6 +534,274 @@
    "case": "F-2304-AC12-1",
    "rule": "reference-only",
    "why": "after 'details' the case answers the host-key question in the install terminal; with `remote.SSH.showLoginTerminal` false ours asks in F-2305's fingerprint pick (BR-2, AC-43), and whether that pick stays open after 'details' moves the focus is not asserted (F-2304 AC-12: 'not asserted here (Q2, F-2305 Q3)'); our rows c2654-terminal and c2654-pick prove AC-12's asserted clauses"
+  },
+  {
+   "case": "F-2102-AC18-2",
+   "rule": "equivalent",
+   "path": "/after-pick/quickpick/placeholder",
+   "reference": "E.g. ssh hello@microsoft.com -A",
+   "ours": "E.g. ssh hello@example.com -A",
+   "why": "F-2102 AC-18: the placeholder's example domain is the reference's own data and ours is our own (our own-words and identity decisions, F-1404 and F-1401). athena on #4364 (2026-12-06 05:41Z, N2)"
+  },
+  {
+   "case": "F-2204-AC1-2",
+   "rule": "equivalent",
+   "path": "/input/quickpick/placeholder",
+   "reference": "E.g. ssh hello@microsoft.com -A",
+   "ours": "E.g. ssh hello@example.com -A",
+   "why": "F-2204 AC-1: the placeholder's example domain is the reference's own data and ours is our own (our own-words and identity decisions, F-1404 and F-1401). athena on #4364 (2026-12-06 05:41Z, N2)"
+  },
+  {
+   "case": "F-2204-AC1-3",
+   "rule": "equivalent",
+   "path": "/input/quickpick/placeholder",
+   "reference": "E.g. ssh hello@microsoft.com -A",
+   "ours": "E.g. ssh hello@example.com -A",
+   "why": "F-2204 AC-1: the placeholder's example domain is the reference's own data and ours is our own (our own-words and identity decisions, F-1404 and F-1401). athena on #4364 (2026-12-06 05:41Z, N2)"
+  },
+  {
+   "case": "F-2204-AC2-1",
+   "rule": "equivalent",
+   "path": "/input/quickpick/placeholder",
+   "reference": "E.g. ssh hello@microsoft.com -A",
+   "ours": "E.g. ssh hello@example.com -A",
+   "why": "F-2204 AC-2: the placeholder's example domain is the reference's own data and ours is our own (our own-words and identity decisions, F-1404 and F-1401). athena on #4364 (2026-12-06 05:41Z, N2)"
+  },
+  {
+   "case": "F-2204-AC2-1",
+   "rule": "equivalent",
+   "path": "/typed/quickpick/placeholder",
+   "reference": "E.g. ssh hello@microsoft.com -A",
+   "ours": "E.g. ssh hello@example.com -A",
+   "why": "F-2204 AC-2: the placeholder's example domain is the reference's own data and ours is our own (our own-words and identity decisions, F-1404 and F-1401). athena on #4364 (2026-12-06 05:41Z, N2)"
+  },
+  {
+   "case": "F-2204-AC36-1",
+   "rule": "equivalent",
+   "path": "/input/quickpick/placeholder",
+   "reference": "E.g. ssh hello@microsoft.com -A",
+   "ours": "E.g. ssh hello@example.com -A",
+   "why": "F-2204 AC-36: the placeholder's example domain is the reference's own data and ours is our own (our own-words and identity decisions, F-1404 and F-1401). athena on #4364 (2026-12-06 05:41Z, N2)"
+  },
+  {
+   "case": "F-2302-AC28-1",
+   "rule": "equivalent",
+   "path": "/add-input/quickpick/placeholder",
+   "reference": "E.g. ssh hello@microsoft.com -A",
+   "ours": "E.g. ssh hello@example.com -A",
+   "why": "F-2302 AC-28: the placeholder's example domain is the reference's own data and ours is our own (our own-words and identity decisions, F-1404 and F-1401). athena on #4364 (2026-12-06 05:41Z, N2)"
+  },
+  {
+   "case": "F-2602-AC8-1",
+   "rule": "equivalent",
+   "path": "/after/opened_urls[0]",
+   "reference": "https://aka.ms/vscode-remote/ssh",
+   "ours": "https://github.com/remote-oss/remote/tree/main/docs/remote-ssh",
+   "why": "F-2602 AC-8: the documentation address is each side's own: help addresses are the reimplementation's own (F-7901's rule, as F-6208 AC-13 applies it); the recording opens the reference's short link, ours our repository's page. athena on #4364 (2026-12-06 05:41Z, N2)"
+  },
+  {
+   "case": "F-2602-AC8-2",
+   "rule": "equivalent",
+   "path": "/after/opened_urls[0]",
+   "reference": "https://aka.ms/vscode-remote/ssh",
+   "ours": "https://github.com/remote-oss/remote/tree/main/docs/remote-ssh",
+   "why": "F-2602 AC-8: the documentation address is each side's own: help addresses are the reimplementation's own (F-7901's rule, as F-6208 AC-13 applies it); the recording opens the reference's short link, ours our repository's page. athena on #4364 (2026-12-06 05:41Z, N2)"
+  },
+  {
+   "case": "F-2201-AC7-1",
+   "rule": "equivalent",
+   "path": "/after/opened_urls[0]",
+   "reference": "https://aka.ms/vscode-remote/ssh/config-file",
+   "ours": "https://github.com/remote-oss/remote/blob/main/docs/remote-ssh/ssh-config.md",
+   "why": "F-2201 AC-7: the configuration file's help page is each side's own: help addresses are the reimplementation's own (F-7901's rule, as F-6208 AC-13 applies it); the recording opens the reference's short link, ours our repository's page. athena on #4364 (2026-12-06 05:41Z, N2)"
+  },
+  {
+   "case": "F-2203-AC15-1",
+   "rule": "equivalent",
+   "path": "/help/opened_urls[0]",
+   "reference": "https://aka.ms/vscode-remote/ssh/config-file",
+   "ours": "https://github.com/remote-oss/remote/blob/main/docs/remote-ssh/ssh-config.md",
+   "why": "F-2203 AC-15: the configuration file's help page is each side's own: help addresses are the reimplementation's own (F-7901's rule, as F-6208 AC-13 applies it); the recording opens the reference's short link, ours our repository's page. athena on #4364 (2026-12-06 05:41Z, N2)"
+  },
+  {
+   "case": "F-2203-AC10-1",
+   "rule": "equivalent",
+   "path": "/opened/statusbar[2]/text",
+   "reference": "Spaces: 2",
+   "ours": "Spaces: 4",
+   "why": "The status bar's indentation item is VS Code core's guess (detectIndentation) from the machine's own /etc/ssh/ssh_config; the recording machine's file had two-space lines and the replay runner's packaged file has four-space lines under Host *. Our product opens the file read-only and sets no editor setting (card #4448, selene's analysis, comment 7458151073). athena on #4364 (2026-12-06 13:26Z)"
+  },
+  {
+   "case": "F-2006-AC14-1",
+   "rule": "equivalent",
+   "path": "/after-feedback/opened_urls[0]",
+   "reference": "https://aka.ms/vscode-remote/ssh/provide-feedback",
+   "ours": "https://github.com/remote-oss/remote/issues/new/choose",
+   "why": "F-2006 AC-14: the feedback address is each side's own: help addresses are the reimplementation's own (F-7901's rule, as F-6208 AC-13 applies it); the recording opens the reference's short link, ours our repository's page. athena on #4364 (2026-12-06 05:41Z, N2)"
+  },
+  {
+   "case": "F-2006-AC14-1",
+   "rule": "equivalent",
+   "path": "/after-kill/opened_urls[0]",
+   "reference": "https://aka.ms/vscode-remote/ssh/provide-feedback",
+   "ours": "https://github.com/remote-oss/remote/issues/new/choose",
+   "why": "F-2006 AC-14: the feedback address is each side's own: help addresses are the reimplementation's own (F-7901's rule, as F-6208 AC-13 applies it); the recording opens the reference's short link, ours our repository's page. athena on #4364 (2026-12-06 05:41Z, N2)"
+  },
+  {
+   "case": "F-2006-AC14-1",
+   "rule": "equivalent",
+   "path": "/after-webui/opened_urls[0]",
+   "reference": "https://aka.ms/vscode-remote/ssh/provide-feedback",
+   "ours": "https://github.com/remote-oss/remote/issues/new/choose",
+   "why": "F-2006 AC-14: the feedback address is each side's own: help addresses are the reimplementation's own (F-7901's rule, as F-6208 AC-13 applies it); the recording opens the reference's short link, ours our repository's page. athena on #4364 (2026-12-06 05:41Z, N2)"
+  },
+  {
+   "case": "F-2006-AC20-1",
+   "rule": "equivalent",
+   "path": "/after-feedback/opened_urls[0]",
+   "reference": "https://aka.ms/vscode-remote/ssh/provide-feedback",
+   "ours": "https://github.com/remote-oss/remote/issues/new/choose",
+   "why": "F-2006 AC-20: the feedback address is each side's own: help addresses are the reimplementation's own (F-7901's rule, as F-6208 AC-13 applies it); the recording opens the reference's short link, ours our repository's page. athena on #4364 (2026-12-06 05:41Z, N2)"
+  },
+  {
+   "case": "F-2006-AC20-1",
+   "rule": "equivalent",
+   "path": "/after-kill/opened_urls[0]",
+   "reference": "https://aka.ms/vscode-remote/ssh/provide-feedback",
+   "ours": "https://github.com/remote-oss/remote/issues/new/choose",
+   "why": "F-2006 AC-20: the feedback address is each side's own: help addresses are the reimplementation's own (F-7901's rule, as F-6208 AC-13 applies it); the recording opens the reference's short link, ours our repository's page. athena on #4364 (2026-12-06 05:41Z, N2)"
+  },
+  {
+   "case": "F-2006-AC20-1",
+   "rule": "equivalent",
+   "path": "/after-webui/opened_urls[0]",
+   "reference": "https://aka.ms/vscode-remote/ssh/provide-feedback",
+   "ours": "https://github.com/remote-oss/remote/issues/new/choose",
+   "why": "F-2006 AC-20: the feedback address is each side's own: help addresses are the reimplementation's own (F-7901's rule, as F-6208 AC-13 applies it); the recording opens the reference's short link, ours our repository's page. athena on #4364 (2026-12-06 05:41Z, N2)"
+  },
+  {
+   "case": "F-2006-AC15-1",
+   "rule": "equivalent",
+   "path": "/after-start/opened_urls[0]",
+   "reference": "https://aka.ms/vscode-remote/ssh/getting-started",
+   "ours": "https://github.com/remote-oss/remote/blob/main/docs/remote-ssh/getting-started.md",
+   "why": "F-2006 AC-15: the getting-started address is each side's own: help addresses are the reimplementation's own (F-7901's rule, as F-6208 AC-13 applies it); the recording opens the reference's short link, ours our repository's page. athena on #4364 (2026-12-06 05:41Z, N2)"
+  },
+  {
+   "case": "F-2006-AC15-1",
+   "rule": "equivalent",
+   "path": "/after-webui/opened_urls[0]",
+   "reference": "https://aka.ms/vscode-remote/ssh/getting-started",
+   "ours": "https://github.com/remote-oss/remote/blob/main/docs/remote-ssh/getting-started.md",
+   "why": "F-2006 AC-15: the getting-started address is each side's own: help addresses are the reimplementation's own (F-7901's rule, as F-6208 AC-13 applies it); the recording opens the reference's short link, ours our repository's page. athena on #4364 (2026-12-06 05:41Z, N2)"
+  },
+  {
+   "case": "F-2105-AC20-1",
+   "rule": "equivalent",
+   "path": "/failed/dialogs[0]/detail",
+   "reference": "Could not establish connection to \"${SSH_HOST}\": Connecting with SSH timed out.",
+   "ours": "Could not establish connection to \"${SSH_HOST}\": The connection timed out.",
+   "why": "F-2105 AC-20 accepts any of the reasons of section 7 (F-2105 Q2); ours is S137 (7.E1), because a negative or fractional remote.SSH.connectTimeout reads as the default 15 s and ssh's own timeout ends the connect. athena on #4364 (2026-12-06 06:05Z, P8; daedalus's proposals, #4432)"
+  },
+  {
+   "case": "F-2105-AC20-2",
+   "rule": "equivalent",
+   "path": "/failed/dialogs[0]/detail",
+   "reference": "Could not establish connection to \"${SSH_HOST}\".",
+   "ours": "Could not establish connection to \"${SSH_HOST}\": The connection timed out.",
+   "why": "F-2105 AC-20 accepts any of the reasons of section 7 (F-2105 Q2); ours is S137 (7.E1), because a negative or fractional remote.SSH.connectTimeout reads as the default 15 s and ssh's own timeout ends the connect. athena on #4364 (2026-12-06 06:05Z, P8; daedalus's proposals, #4432)"
+  },
+  {
+   "case": "F-2704-AC11-1",
+   "rule": "equivalent",
+   "path": "/dialog/dialogs[0]/detail",
+   "reference": "Could not establish connection to \"${SSH_HOST}\": Connecting with SSH timed out.",
+   "ours": "Could not establish connection to \"${SSH_HOST}\".",
+   "why": "F-2704 AC-11's adaptation accepts the reasonless dialog (S030) at once for the `read` cause. athena on #4364 (2026-12-06 06:05Z, P8; daedalus's proposals, #4432)"
+  },
+  {
+   "case": "F-2303-AC15-2",
+   "rule": "equivalent",
+   "path": "/dialog/dialogs[0]/detail",
+   "reference": "Could not establish connection to \"${SSH_HOST}\": Connecting was canceled.",
+   "ours": "Could not establish connection to \"${SSH_HOST}\": Permission denied (password).",
+   "why": "a dismissed credential follows F-2306 7.E2 and F-2306 AC-20, ruled (b) on remote-oss/remote#253. athena on #4364 (2026-12-06 06:05Z, P8; daedalus's proposals, #4432)"
+  },
+  {
+   "case": "F-2108-AC24-1",
+   "rule": "equivalent",
+   "path": "/failed/dialogs[0]/detail",
+   "reference": "Could not establish connection to \"${SSH_HOST}\": non-zero exit code null.",
+   "ours": "Could not establish connection to \"${SSH_HOST}\": ended by a signal.",
+   "why": "F-2108 AC-24: F-2108 7.E2 lets the reimplementation name the signal instead of `null`. athena on #4364 (2026-12-06 06:05Z, P8; daedalus's proposals, #4432)"
+  },
+  {
+   "case": "F-2301-AC23-8",
+   "rule": "equivalent",
+   "path": "/failed-window/dialogs[0]/detail",
+   "reference": "Could not establish connection to \"a b.invalid\": Hostname contains invalid characters.",
+   "ours": "Could not establish connection to \"a b.invalid\": SSH host name cannot include the character U+0009.",
+   "why": "F-2205 7.E5 and F-2205 AC-37 (R-93): a tab is a control character, refused with S120 before ssh starts. athena on #4364 (2026-12-06 06:05Z, P8; daedalus's proposals, #4432)"
+  },
+  {
+   "case": "F-2007-AC9-1",
+   "rule": "equivalent",
+   "path": "/c1-disabled/extension_page/tabs",
+   "reference": [
+    "Details",
+    "Features"
+   ],
+   "ours": [
+    "Details",
+    "Features",
+    "Changelog"
+   ],
+   "why": "F-2007 AC-9: our package carries its CHANGELOG (release notes, decision 2026-12-03), so the page adds a Changelog tab; AC-9's own assertions (both companions disabled and enabled with the extension) still compare as recorded. athena on #4364 (2026-12-06 07:52Z)"
+  },
+  {
+   "case": "F-2007-AC9-1",
+   "rule": "equivalent",
+   "path": "/c2-disabled/extension_page/tabs",
+   "reference": [
+    "Details",
+    "Features"
+   ],
+   "ours": [
+    "Details",
+    "Features",
+    "Changelog"
+   ],
+   "why": "F-2007 AC-9: our package carries its CHANGELOG (release notes, decision 2026-12-03), so the page adds a Changelog tab; AC-9's own assertions (both companions disabled and enabled with the extension) still compare as recorded. athena on #4364 (2026-12-06 07:52Z)"
+  },
+  {
+   "case": "F-2007-AC9-1",
+   "rule": "equivalent",
+   "path": "/c1-enabled/extension_page/tabs",
+   "reference": [
+    "Details",
+    "Features"
+   ],
+   "ours": [
+    "Details",
+    "Features",
+    "Changelog"
+   ],
+   "why": "F-2007 AC-9: our package carries its CHANGELOG (release notes, decision 2026-12-03), so the page adds a Changelog tab; AC-9's own assertions (both companions disabled and enabled with the extension) still compare as recorded. athena on #4364 (2026-12-06 07:52Z)"
+  },
+  {
+   "case": "F-2007-AC9-1",
+   "rule": "equivalent",
+   "path": "/c2-enabled/extension_page/tabs",
+   "reference": [
+    "Details",
+    "Features"
+   ],
+   "ours": [
+    "Details",
+    "Features",
+    "Changelog"
+   ],
+   "why": "F-2007 AC-9: our package carries its CHANGELOG (release notes, decision 2026-12-03), so the page adds a Changelog tab; AC-9's own assertions (both companions disabled and enabled with the extension) still compare as recorded. athena on #4364 (2026-12-06 07:52Z)"
   }
  ],
  "HOST_KEY_PROMPT": {
