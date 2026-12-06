@@ -256,7 +256,7 @@
         {
           "command": "remote-wsl.connectUsingDistro",
           "group": "remote_10_wsl_0_local@2",
-          "when": "((wslFeatureInstalled || wslFeatureInstalled) && !wsl.openInNewWindow) && !wsl.standingDown"
+          "when": "(true && !wsl.openInNewWindow) && !wsl.standingDown"
         },
         {
           "command": "remote-wsl.connectUsingDistroInNewWindow",
