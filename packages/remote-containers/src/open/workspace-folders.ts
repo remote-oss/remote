@@ -10,11 +10,6 @@ import {type ParseError, parse} from 'jsonc-parser';
 import type {Translate} from '../surfaces/engine-dialogs.ts';
 import {filled} from '../surfaces/filled.ts';
 
-/** The English text of the refusal an untitled workspace gets, by its string id. */
-const UNTITLED_WORKSPACE_TEMPLATES = {
-  S415: 'You need to first save your workspace in a folder containing all its workspace folders.',
-} as const;
-
 /** The English text of each message the check gives, by its string id. */
 const WORKSPACE_FOLDER_TEMPLATES = {
   S185: "Folder '{0}' is not a subfolder of shared root folder '{1}'.",
@@ -24,6 +19,7 @@ const WORKSPACE_FOLDER_TEMPLATES = {
   S407: "Workspace contains an absolute folder path '{0}'.",
   S408: "Workspace contains folder '{0}' not on the local file system.",
   S409: 'Workspace does not define any folders',
+  S415: 'You need to first save your workspace in a folder containing all its workspace folders.',
 } as const;
 
 /** What reading the workspace file gave: its text, or why it could not be read. */
@@ -150,5 +146,5 @@ export async function workspaceFoldersAccepted(
 export async function untitledWorkspaceRefusal(
   ports: UntitledRefusalPorts,
 ): Promise<void> {
-  await ports.informModal(ports.translate(UNTITLED_WORKSPACE_TEMPLATES.S415));
+  await ports.informModal(ports.translate(WORKSPACE_FOLDER_TEMPLATES.S415));
 }

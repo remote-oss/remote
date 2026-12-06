@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import path from 'node:path';
 import {devContainerTargetOf} from '../../src/authority/payload.ts';
 import {reopenHandlersOf} from '../../src/open/reopen.ts';
 import {type RebuildOptions} from '../../src/open/rebuild-intent.ts';
@@ -327,7 +328,7 @@ describe('Reopen in Container', () => {
       ),
       {
         confirms: [
-          "The workspace could fail to open in a container: Folder '/w/sibling' is not a subfolder of shared root folder '/w/p'.",
+          `The workspace could fail to open in a container: Folder '${path.resolve('/w/sibling')}' is not a subfolder of shared root folder '${path.join('/w/p')}'.`,
         ],
         opened: ['vscode.openFolder'],
         checked: true,
@@ -971,7 +972,11 @@ describe('Reopen in Container', () => {
         [
           [
             authority.slice('dev-container+'.length),
-            {removeExistingContainer: true, buildNoCache: false},
+            {
+              removeExistingContainer: true,
+              buildNoCache: false,
+              hostId: 'host',
+            },
           ],
         ],
         [

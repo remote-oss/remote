@@ -98,6 +98,20 @@ describe('the Add Dev Container Configuration Files command (card containers-80)
     ]);
   });
 
+  it('F-0801 AC-4 (c3709-preview-win): a Windows folder’s configuration opens in the preview at its backslash path', async () => {
+    const scene = sceneOf({
+      ...WRITTEN,
+      files: ['.devcontainer/devcontainer.json'],
+      target: 'C:\\work\\p',
+    });
+    await createDevContainerFile(scene.ports)();
+    deepStrictEqual(scene.calls, [
+      'wizard /w/p',
+      'preview C:\\work\\p\\.devcontainer\\devcontainer.json',
+      'offerReopen folder',
+    ]);
+  });
+
   it('F-0302 AC-5: a write to the store opens the stored configuration and offers the user data variant', async () => {
     const scene = sceneOf({
       ...WRITTEN,

@@ -165,8 +165,15 @@ async function registeredWith(
       },
     }),
     translate: (template: string) => template,
+    portsView: {
+      enablePortsView: () => {
+        portsViewCalls += 1;
+        return Promise.resolve();
+      },
+    },
   } as unknown as ConnectorRegistrationHost;
   const questions: string[] = [];
+  let portsViewCalls = 0;
   const result = await registerAttachedResolver(
     host,
     connector,
@@ -210,6 +217,7 @@ async function registeredWith(
     picks,
     recording,
     resolve,
+    portsViewCalls: () => portsViewCalls,
     /** Lets the quick pick that a dialog queued run to its end. */
     settle: () => new Promise(resolve => setImmediate(resolve)),
     dispose: () => {
@@ -254,6 +262,20 @@ describe('the registration of the attached families (card containers-163, ruling
     deepStrictEqual(
       await resolvedTwice(seen, authorityOf('attached-container', PAYLOAD)),
       [['warning'], ['connect', 'connect'], [PICK_KEY]],
+    );
+  });
+
+  it('F-1102 duty 2 (c3829-ports-view): an attached window sets forwardedPortsViewEnabled once its first resolve settles connected, as the container window does, and a resolve that fails sets none', async () => {
+    const connected = await registeredWith({picks: [PICK_KEY]});
+    await connected.resolve(authorityOf('attached-container', PAYLOAD), 1);
+    const failed = await registeredWith({
+      picks: [PICK_KEY],
+      answer: attachFailed(),
+    });
+    await failed.resolve(authorityOf('attached-container', PAYLOAD), 1);
+    deepStrictEqual(
+      [connected.portsViewCalls(), failed.portsViewCalls()],
+      [1, 0],
     );
   });
 

@@ -1,11 +1,19 @@
 import {deepStrictEqual} from 'node:assert';
+import path from 'node:path';
 import {
   untitledWorkspaceRefusal,
   workspaceProblemOf,
   type WorkspaceRead,
 } from '../../src/open/workspace-folders.ts';
 
-const FILE = '/w/root/team.code-workspace';
+/** The shared root and the workspace file in it, as the client's path module writes them. */
+const ROOT = path.resolve('/w/root');
+const FILE = path.join(ROOT, 'team.code-workspace');
+
+/** The S185 text for the folder at `folder` below `/w`. */
+function outside(folder: string): string {
+  return `Folder '${path.resolve('/w', folder)}' is not a subfolder of shared root folder '${ROOT}'.`;
+}
 
 /** The first problem of a workspace file whose text is `text`, with the English texts. */
 function problemOf(text: string): string | undefined {
@@ -16,11 +24,11 @@ describe('the folder list of a saved workspace (F-0404)', () => {
   it('F-0404 7.E6: a file that cannot be read gives S279 with its path and the reason', () => {
     const read: WorkspaceRead = {
       kind: 'unreadable',
-      message: "EACCES: permission denied, open '/w/root/team.code-workspace'",
+      message: `EACCES: permission denied, open '${FILE}'`,
     };
     deepStrictEqual(
       workspaceProblemOf(read, FILE, template => template),
-      "Problems loading workspace file /w/root/team.code-workspace: EACCES: permission denied, open '/w/root/team.code-workspace'",
+      `Problems loading workspace file ${FILE}: EACCES: permission denied, open '${FILE}'`,
     );
   });
 
@@ -74,10 +82,7 @@ describe('the folder list of a saved workspace (F-0404)', () => {
         problemOf('{"folders": [{"path": "../sibling"}]}'),
         problemOf('{"folders": [{"path": "sub/../../up"}]}'),
       ],
-      [
-        "Folder '/w/sibling' is not a subfolder of shared root folder '/w/root'.",
-        "Folder '/w/up' is not a subfolder of shared root folder '/w/root'.",
-      ],
+      [outside('sibling'), outside('up')],
     );
   });
 
@@ -89,10 +94,7 @@ describe('the folder list of a saved workspace (F-0404)', () => {
         ),
         problemOf('{"folders": [{"path": ".."}]}'),
       ],
-      [
-        undefined,
-        "Folder '/w' is not a subfolder of shared root folder '/w/root'.",
-      ],
+      [undefined, outside('.')],
     );
   });
 
@@ -218,10 +220,7 @@ describe('the folder list of a saved workspace (F-0404)', () => {
           '// the team\n{"folders": [{"path": "."}, {"path": "sub"}, {"uri": "file:///w/root/x"},],}',
         ),
       ],
-      [
-        "Folder '/w/out' is not a subfolder of shared root folder '/w/root'.",
-        undefined,
-      ],
+      [outside('out'), undefined],
     );
   });
 });
