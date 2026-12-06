@@ -207,6 +207,8 @@ interface Held {
   lease?: ConnectionLease | undefined;
   /** The alias's client install lock, from the open of the window's connection until its install phase is over. */
   clientLock?: ClientLockHold | undefined;
+  /** Whether an attempt of this connect took the client lock over, which every later attempt of it carries on. */
+  tookOver?: boolean | undefined;
 }
 
 /** The text of anything a step throws. */
@@ -489,7 +491,10 @@ async function runSteps(
         return {ended: failure(clientLock.failure)};
       }
       held.clientLock = clientLock.value;
-      if (clientLock.value.takenOver) {
+      // A retry finds the lock free and takes it with no takeover of its own, but it leases the alias's helper no more
+      // than the first attempt did: the other window's install is still running behind it.
+      held.tookOver = held.tookOver === true || clientLock.value.takenOver;
+      if (held.tookOver) {
         const own = await steps.openOwnConnection(
           input,
           attemptTerms,
@@ -543,6 +548,9 @@ async function runSteps(
     // choice is tried at once and kept nowhere.
     held.lease?.release();
     held.lease = undefined;
+    // The first attempt's client lock goes with its lease: the retry takes the lock again, and would wait on this
+    // window's own file while it stayed held.
+    installed();
     const picked = await steps.pickAfterBrokenPipe(input, cancellation);
     const stopped = cancelled();
     if (stopped !== undefined) {
