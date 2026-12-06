@@ -615,6 +615,25 @@ export function startHostContainer(
 }
 
 /**
+ * Ends an editor still on one of the run's user-data folders, and one an earlier CI run left: the part of cleanRun that
+ * needs no engine, all a hostless run's clean-up does (#4465).
+ */
+export function endRunEditors(command: CommandRunner, runId: string): void {
+  // An editor that a killed job left holds one of the run's user-data folders, `user-data` or a plain launch's
+  // `user-data-<label>`, under the folder named by the run's id; none running is no error.
+  command('pkill', ['-f', '--', `acceptance-${runId}-[A-Za-z0-9]+/user-data`]);
+  // So does one that a runner left from an earlier CI run, whose id this run does not know: CI ids are numeric, local
+  // ones are not, and only an editor older than any job's time limit is taken to be left over, not another job's.
+  command('pkill', [
+    '-O',
+    String(STALE_RUN_SECONDS),
+    '-f',
+    '--',
+    'acceptance-[0-9]+-[0-9]+-[A-Za-z0-9_-]+-[A-Za-z0-9]+/user-data',
+  ]);
+}
+
+/**
  * Removes the run's containers (by the run's label, forced), the node containers of its Kubernetes cluster (by kind's
  * label), its networks and its named volumes (a Compose fixture labels each of its services, networks and volumes), ends
  * an editor still on one of the run's user-data folders, and removes its image tags and its dev containers' images;
@@ -668,18 +687,7 @@ export function cleanRun(command: CommandRunner, runId: string): void {
   for (const volume of runVolumes(command, filter)) {
     checked(command, 'docker', ['volume', 'rm', '--force', volume]);
   }
-  // An editor that a killed job left holds one of the run's user-data folders, `user-data` or a plain launch's
-  // `user-data-<label>`, under the folder named by the run's id; none running is no error.
-  command('pkill', ['-f', '--', `acceptance-${runId}-[A-Za-z0-9]+/user-data`]);
-  // So does one that a runner left from an earlier CI run, whose id this run does not know: CI ids are numeric, local
-  // ones are not, and only an editor older than any job's time limit is taken to be left over, not another job's.
-  command('pkill', [
-    '-O',
-    String(STALE_RUN_SECONDS),
-    '-f',
-    '--',
-    'acceptance-[0-9]+-[0-9]+-[A-Za-z0-9_-]+-[A-Za-z0-9]+/user-data',
-  ]);
+  endRunEditors(command, runId);
   // The images may already be gone: their removal's status is ignored.
   for (const base of HOST_BASE_VARIANTS) {
     command('docker', ['image', 'rm', '--force', hostImageOf(runId, base)]);
