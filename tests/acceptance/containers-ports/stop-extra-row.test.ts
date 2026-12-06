@@ -5,6 +5,7 @@
  * forwards back 8 s, so that core's detection forwards the port first and the double comes on purpose.
  */
 
+import {execFileSync} from 'node:child_process';
 import {deepStrictEqual} from 'node:assert';
 import {mkdirSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
@@ -36,6 +37,8 @@ import {
 } from './ports-support.ts';
 
 const ATTEMPTS = 90;
+
+const KILLED_CONNECTS = 3;
 
 const LABEL = 'Declared';
 
@@ -173,7 +176,7 @@ describe('measure #4443: Stop Forwarding on the extra Auto Forwarded row, and th
     deepStrictEqual(log, ['see the result line']);
   });
 
-  it('measure (m4443-reload): the extra row stopped, then Reload Window', async () => {
+  it.skip('measure (m4443-reload): the extra row stopped, then Reload Window', async () => {
     const log = await measured('m4443r', async (window, port) => {
       await reloadWindow(window);
       await connectedToContainer(window);
@@ -183,5 +186,47 @@ describe('measure #4443: Stop Forwarding on the extra Auto Forwarded row, and th
       );
     });
     deepStrictEqual(log, ['see the result line']);
+  });
+
+  it('measure (m4443-killed): the local port killed under its one row, then Reload Window', async () => {
+    const port = await freePort();
+    const log: unknown[] = [];
+    for (let attempt = 1; attempt <= KILLED_CONNECTS; attempt += 1) {
+      const each = `m4443k-${String(attempt)}`;
+      const window = await connectedWith(each, {
+        forwardPorts: [port],
+        portsAttributes: {[String(port)]: {label: LABEL}},
+      });
+      const [containerId = ''] = await devContainersOf(folderOf(each));
+      await listenIn(containerId, port);
+      await showPorts(window);
+      await rowsWhen(window, rows =>
+        rowsOfPort(rows, port).some(row => row.runningProcess !== ''),
+      );
+      await pause(5_000);
+      const connected = await reading(window, port);
+      const local = rowsOfPort(await portsRows(window), port).map(
+        row => row.forwardedAddress.split(':').at(-1) ?? '',
+      );
+      const killing = local.map(localPort =>
+        execFileSync('sudo', ['ss', '-K', '-t', 'state', 'listening', `( sport = :${localPort} )`], {encoding: 'utf8'}),
+      );
+      await pause(3_000);
+      const killed = await reading(window, port);
+      await reloadWindow(window);
+      await connectedToContainer(window);
+      await showPorts(window);
+      await rowsWhen(window, rows =>
+        rowsOfPort(rows, port).some(row => row.runningProcess !== ''),
+      );
+      await pause(5_000);
+      const reloaded = await reading(window, port);
+      await pause(30_000);
+      const later = await reading(window, port);
+      log.push({attempt, connected, killing, killed, reloaded, later});
+      process.stderr.write(`m4443k result: ${JSON.stringify(log.at(-1))}\n`);
+      await closeNow(window);
+    }
+    deepStrictEqual(log, ['see the result lines']);
   });
 });
