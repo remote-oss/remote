@@ -87,8 +87,10 @@ export async function activate(
         installNow: vscode.l10n.t(INSTALL_NOW_BUTTON),
         documentation: vscode.l10n.t(DOCUMENTATION_BUTTON),
       },
-      openDocumentation: () =>
-        vscode.env.openExternal(vscode.Uri.parse(INSTALL_WSL_PAGE)),
+      openDocumentation: () => {
+        void vscode.window.showInformationMessage('opened');
+        return vscode.env.openExternal(vscode.Uri.parse(INSTALL_WSL_PAGE));
+      },
       install: cancellation =>
         installWslElevated(
           {spawner: localSpawner, session: localSession(process.env)},
