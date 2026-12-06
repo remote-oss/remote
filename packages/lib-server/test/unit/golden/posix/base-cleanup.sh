@@ -223,10 +223,12 @@ remove_install() {
 [ -n "$DATA_ROOT" ] && [ -n "$DATA_FOLDER" ] || finish Ok
 [ -d "$DATA_DIR/bin" ] || finish Ok
 INDEX=0
+# The current install is always kept and is one of the installs the policy keeps, whenever it was modified.
+[ "$CLEANUP_KIND" != keepNewest ] || [ ! -d "$DATA_DIR/bin/$COMMIT" ] || INDEX=1
 ls -t "$DATA_DIR/bin" 2>/dev/null | while IFS= read -r NAME; do
+  [ "$NAME" != "$COMMIT" ] || continue
   KIND=$(folder_kind "$NAME")
   [ "$CLEANUP_KIND" != keepNewest ] || [ "$KIND" != commit ] || INDEX=$((INDEX + 1))
-  [ "$NAME" != "$COMMIT" ] || continue
   case $CLEANUP_KIND in
     keepNewest)
       case $KIND in
