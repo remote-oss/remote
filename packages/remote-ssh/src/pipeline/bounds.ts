@@ -66,7 +66,7 @@ export const HELPER_CLIENT_WAITS = {
 } as const;
 
 /** How often the install asks for the host's lock while another window holds it, and how far apart. */
-export const HOST_LOCK_ATTEMPTS = 30;
+export const HOST_LOCK_ATTEMPTS = 5;
 
 /** The pause between two asks for the host's lock. */
 export const HOST_LOCK_INTERVAL_MILLISECONDS = 1000;
