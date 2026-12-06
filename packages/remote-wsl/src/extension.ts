@@ -72,7 +72,10 @@ export async function activate(
     commands: host,
     handlers: withPresenceGate(pendingHandlers(available), {
       gated: onWindows,
-      presence: cancellation => inventory.presence(cancellation),
+      presence: async cancellation => {
+        const presence = await inventory.presence(cancellation);
+        return presence.kind === 'noDistro' ? {kind: 'absent' as const} : presence;
+      },
       boundMilliseconds: presenceBoundMilliseconds,
       startTimer: (milliseconds, callback) => {
         const timer = setTimeout(callback, milliseconds);
