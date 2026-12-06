@@ -49,6 +49,13 @@ function treeParameters(host: FakeHost, archive = host.archive) {
   return parameters;
 }
 
+/** The result of installing an archive that is not an archive: the file is written into the host's home first. */
+function blockOfNotAnArchive(host: FakeHost): ReturnType<typeof blockOf> {
+  const broken = path.join(host.home, 'broken.tar.gz');
+  writeFileSync(broken, 'not an archive');
+  return blockOf(host, single('install'), treeParameters(host, broken));
+}
+
 /** The facts the server reported in a step. */
 function serverFacts(
   host: FakeHost,
@@ -217,13 +224,7 @@ describeHostScriptRuns(
     });
 
     it('F-0503 7.E2 (card #4322): an archive that is not gzip fails at the extract step, with the tool status, its text and the free space', () => {
-      const broken = path.join(host.home, 'broken.tar.gz');
-      writeFileSync(broken, 'not an archive');
-      const block = blockOf(
-        host,
-        single('install'),
-        treeParameters(host, broken),
-      );
+      const block = blockOfNotAnArchive(host);
       deepStrictEqual(
         [
           block === 'none'
@@ -292,13 +293,7 @@ describeHostScriptRuns(
 
     it('F-0503 7.E2 (card #4322): a host whose df prints nothing leaves the failed unpack without a free-space fact', () => {
       replaceTool(host, 'df', [':']);
-      const broken = path.join(host.home, 'broken.tar.gz');
-      writeFileSync(broken, 'not an archive');
-      const block = blockOf(
-        host,
-        single('install'),
-        treeParameters(host, broken),
-      );
+      const block = blockOfNotAnArchive(host);
       deepStrictEqual(
         [
           block === 'none'

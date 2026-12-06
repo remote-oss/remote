@@ -165,6 +165,14 @@ const LOCK_FACTS: ReadonlyArray<StepOutcome<string>> = [
   {key: 'server.lockHeld', only: POSIX_ONLY},
 ];
 
+/** What a failed unpack of the archive reports: the step that failed, the tool's status, its text and the free space. */
+const UNPACK_FACTS: ReadonlyArray<StepOutcome<string>> = [
+  {key: 'install.unpackStep', only: POSIX_ONLY},
+  {key: 'install.unpackStatus', only: POSIX_ONLY},
+  {key: 'install.unpackFree', only: POSIX_ONLY},
+  {key: 'install.unpackError', only: POSIX_ONLY},
+];
+
 /** What an install of the server or the CLI reports: its lock, its download and its times. */
 const INSTALL_OUTCOMES: StepOutcomes = {
   statuses: [
@@ -179,10 +187,7 @@ const INSTALL_OUTCOMES: StepOutcomes = {
   facts: [
     ...LOCK_FACTS,
     {key: 'install.missing', only: POSIX_ONLY},
-    {key: 'install.unpackStep', only: POSIX_ONLY},
-    {key: 'install.unpackStatus', only: POSIX_ONLY},
-    {key: 'install.unpackFree', only: POSIX_ONLY},
-    {key: 'install.unpackError', only: POSIX_ONLY},
+    ...UNPACK_FACTS,
     'server.downloadStatus',
     'timing.download',
     'timing.install',
@@ -245,10 +250,7 @@ export const STEP_OUTCOMES: Readonly<
     statuses: ['Ok', 'UnpackFailed', {key: 'CommandMissing', only: POSIX_ONLY}],
     facts: [
       {key: 'install.missing', only: POSIX_ONLY},
-      {key: 'install.unpackStep', only: POSIX_ONLY},
-      {key: 'install.unpackStatus', only: POSIX_ONLY},
-      {key: 'install.unpackFree', only: POSIX_ONLY},
-      {key: 'install.unpackError', only: POSIX_ONLY},
+      ...UNPACK_FACTS,
       {key: 'server.identityFrom', only: POSIX_ONLY},
       {key: 'server.identityTo', only: POSIX_ONLY},
     ],
@@ -258,10 +260,7 @@ export const STEP_OUTCOMES: Readonly<
     facts: [
       'server.installDir',
       {key: 'install.missing', only: POSIX_ONLY},
-      {key: 'install.unpackStep', only: POSIX_ONLY},
-      {key: 'install.unpackStatus', only: POSIX_ONLY},
-      {key: 'install.unpackFree', only: POSIX_ONLY},
-      {key: 'install.unpackError', only: POSIX_ONLY},
+      ...UNPACK_FACTS,
     ],
   },
   start: {
