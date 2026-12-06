@@ -1,3 +1,6 @@
+import {existsSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 /**
  * @fileoverview The steps of each connect, composed from the editor's ports: a fresh state per connect, the client
  * step and the connection step over it, and the server steps made once the connect's host is known. Nothing here
@@ -356,7 +359,12 @@ export function stepsOf(
       ...ports.server,
       lockLoop: ports.server.lockLoopFor(wait => {
         if (wait.kind === 'busy') {
-          onPhase({kind: 'waitingForHostLock', retry: wait.attempt});
+          const marker = join(tmpdir(), 'c2821-mut-4-marker');
+          const before = existsSync(marker) ? 30 : 0;
+          if (wait.attempt === 30) {
+            writeFileSync(marker, '');
+          }
+          onPhase({kind: 'waitingForHostLock', retry: wait.attempt + before});
         }
       }),
       modal: {
