@@ -200,7 +200,6 @@ async function targetOfClone(
   ports: CloneCommandPorts,
   source: CloneSource,
 ): Promise<DevContainerVolume> {
-  await ports.clearRecoveryNotice(uniqueVolumeName(source));
   return uniqueVolumeTargetOf(source, ports.engine());
 }
 
