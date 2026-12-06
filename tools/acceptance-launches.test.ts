@@ -216,6 +216,7 @@ const CONTAINERS_LAUNCHES = [
   'containers-config',
   'containers-explorer',
   'containers-ports',
+  'containers-ports-ctx',
   'containers-features',
   'containers-shutdown',
   'containers-index-broken',
@@ -709,6 +710,12 @@ describe('the launches of the VSCodium run', () => {
           ['ms-vscode-remote.remote-containers'],
         ],
         [
+          'containers-ports-ctx',
+          ['remote-oss.remote-containers'],
+          true,
+          ['ms-vscode-remote.remote-containers'],
+        ],
+        [
           'containers-features',
           ['remote-oss.remote-containers'],
           true,
@@ -929,6 +936,13 @@ describe('the launches of the VSCodium run', () => {
         [
           'containers-ports',
           'containers-ports',
+          shared,
+          ['ms-vscode-remote.remote-containers'],
+          undefined,
+        ],
+        [
+          'containers-ports-ctx',
+          'containers-ports-ctx',
           shared,
           ['ms-vscode-remote.remote-containers'],
           undefined,
@@ -1488,6 +1502,15 @@ describe('the launches of the VSCodium run', () => {
     } finally {
       workspace.remove();
     }
+  });
+
+  it('#4217: only containers-ports-ctx drops a variable of the run’s environment from its editor, and it is DOCKER_HOST', () => {
+    deepStrictEqual(
+      launchesOf(REPOSITORY_ROOT)
+        .filter(launch => launch.withoutVariables !== undefined)
+        .map(launch => [launch.label, launch.withoutVariables]),
+      [['containers-ports-ctx', ['DOCKER_HOST']]],
+    );
   });
 
   it('tooling-96: the two parts of the containers launch list disjoint files that together are exactly the containers suite’s test files, each part’s alphabetical', () => {
@@ -2792,6 +2815,7 @@ describe('the platform cases (card coverage-12)', () => {
           },
         ],
         ['containers-ports', {PATH: '<run>/xdg-bin:<path>'}],
+        ['containers-ports-ctx', {PATH: '<run>/xdg-bin:<path>'}],
         [
           'containers-features',
           {
@@ -2919,6 +2943,7 @@ describe('the platform cases (card coverage-12)', () => {
         'containers-b',
         'containers-trust',
         'containers-ports',
+        'containers-ports-ctx',
         'containers-features',
         'containers-view',
       ],
