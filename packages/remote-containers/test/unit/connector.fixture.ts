@@ -20,6 +20,7 @@ import {
   type ContainerConnector,
   type ContainerConnectorDependencies,
   type VolumeConnectDependencies,
+  type SshConnectDependencies,
   type WslConnectDependencies,
   containerConnectorOf,
   noEngineProgramOf,
@@ -377,6 +378,12 @@ function volumeDependenciesOf(
         dispose: () => Promise.resolve(),
       });
     },
+    contextSources: () => ({
+      dockerfile: '/ext/Dockerfile',
+      cliFolder: '/ext/cli',
+      preload: '/ext/preload.js',
+    }),
+    rewriteFor: () => text => text,
     typed: payload => {
       scene.volumeCalls.push(`typed ${payload.slice(0, 8)}`);
       return scene.typedSource;
@@ -457,6 +464,11 @@ export function sceneOf(
     apple?: EngineHost;
     /** The WSL engine hosts, made over the scene's own CLI bridge. */
     wslHosts?: (bridge: CliBridge) => WslConnectDependencies;
+    /** The SSH side, made over the scene's own engine and CLI bridge. */
+    sshHosts?: (
+      engine: EngineHost,
+      bridge: CliBridge,
+    ) => SshConnectDependencies;
     clientPlatform?: string;
   } = {},
 ): Scene {
@@ -852,6 +864,9 @@ export function sceneOf(
     ...(options.wslHosts === undefined
       ? {}
       : {wslHosts: options.wslHosts(bridge)}),
+    ...(options.sshHosts === undefined
+      ? {}
+      : {sshHosts: options.sshHosts(engine, bridge)}),
     windowRoot: () => scene.windowRoot,
     pathExists: place =>
       Promise.resolve(
