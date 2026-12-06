@@ -59,6 +59,13 @@ interface LaunchCommon {
   /** Whether the launch needs a Windows client: left out of the Linux parts, named by platform.yml's Windows job. */
   windowsClient?: true;
   /**
+   * Whether the launch's rows reach no SSH host; only a plain launch's counts, since a runner launch's suite bundle
+   * reads the host. A run made only of hostless plain launches starts no host, no download host and no dev container
+   * image, and the window agent's helpers throw on a host variable in it (tools/acceptance-hostless.ts); a run that
+   * mixes one with any other launch makes them all as before.
+   */
+  hostless?: true;
+  /**
    * Whether the launch's windows open the run's Windows SSH host, the alias `winhost`: Windows' OpenSSH Server on
    * 127.0.0.1, which the platform workflow's Windows job starts and passes as HARNESS_WINHOST_*. Only a Windows client
    * has it, and another refuses the launch.
@@ -1651,6 +1658,8 @@ export function launchesOf(root: string): Launch[] {
       withExtensions: ['remote-oss.remote-wsl'],
       namedOnly: true,
       windowsClient: true,
+      // its job has no WSL distro, so the run has no SSH host to start (#4465)
+      hostless: true,
       settings: {
         ...TRUST_LAUNCH.settings,
         'security.workspace.trust.startupPrompt': 'never',
@@ -1666,6 +1675,8 @@ export function launchesOf(root: string): Launch[] {
       withExtensions: ['remote-oss.remote-wsl'],
       namedOnly: true,
       windowsClient: true,
+      // its job has no WSL distro, so the run has no SSH host to start (#4465)
+      hostless: true,
       settings: {
         ...TRUST_LAUNCH.settings,
         'security.workspace.trust.startupPrompt': 'never',

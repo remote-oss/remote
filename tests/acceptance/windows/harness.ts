@@ -26,6 +26,7 @@ import {
   type RouteCut,
 } from '../../../tools/acceptance-network.ts';
 import {productFileOf} from '../../../tools/acceptance-cli-editor.ts';
+import {hostlessReadProblem} from '../../../tools/acceptance-hostless.ts';
 import {runCommand} from '../../../tools/command-runner.ts';
 import {oneTimeCode} from '../../../tools/one-time-code.ts';
 import {filesHolding} from '../../../tools/secret-search.ts';
@@ -258,6 +259,11 @@ export interface WindowScriptEntry {
 
 /** A harness variable of the run; throws when the tests run outside the harness. */
 export function variable(name: string): string {
+  // A host variable in a hostless run names the run's launches, never reads empty (#4465).
+  const hostless = hostlessReadProblem(name, process.env);
+  if (hostless !== undefined) {
+    throw new Error(hostless);
+  }
   const value = process.env[name];
   if (value === undefined || value === '') {
     throw new Error(

@@ -2096,6 +2096,41 @@ describe('acceptance', () => {
       );
     });
 
+    it('#4465: a run of hostless launches alone makes no docker call, starts no download host and waits for no host, and its variables name its launches in place of a host', async () => {
+      await runAcceptance(workspace.root, harness, 'vscodium', [
+        'wsl-absent',
+        'wsl-nodistro',
+      ]);
+      deepStrictEqual(
+        [
+          harness.calls.filter(
+            call =>
+              call.startsWith('docker ') ||
+              call.startsWith('ssh ') ||
+              call === 'downloads started',
+          ),
+          harness.variables?.HARNESS_HOSTLESS,
+          harness.variables?.HARNESS_CONTAINER,
+        ],
+        [[], 'wsl-absent,wsl-nodistro', undefined],
+      );
+    });
+
+    it('#4465: a run that mixes a hostless launch with another builds and waits for the host as before, and names no hostless run', async () => {
+      await runAcceptance(workspace.root, harness, 'vscodium', [
+        'wsl-absent',
+        'local',
+      ]);
+      deepStrictEqual(
+        [
+          harness.calls.some(call => call.startsWith('docker build ')),
+          harness.calls.some(call => call.startsWith('ssh ')),
+          harness.variables?.HARNESS_HOSTLESS,
+        ],
+        [true, true, undefined],
+      );
+    });
+
     it('#2600: a run whose chosen launches ask for no pinned OpenSSH client builds none and passes no HARNESS_SSH_CLIENT', async () => {
       await runAcceptance(workspace.root, harness, 'vscodium', ['ssh-core']);
       deepStrictEqual(

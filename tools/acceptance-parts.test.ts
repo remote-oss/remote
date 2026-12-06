@@ -4,9 +4,11 @@
 
 import {deepStrictEqual} from 'node:assert';
 import {readFileSync} from 'node:fs';
+import {hostlessRun} from './acceptance-hostless.ts';
 import {type Launch, launchesOf} from './acceptance-launches.ts';
 import {
   heldTogether,
+  hostlessGroupProblem,
   limitOf,
   PARTS_TABLE,
   type PartsTable,
@@ -351,6 +353,31 @@ describe('acceptance-parts (card tooling-159)', () => {
 const PLATFORM_GROUP_CHARACTERS = 64;
 
 describe("acceptance-parts: the platform workflow's groups (#2763)", () => {
+  it('#4465: a platform group whose launches, as a run selects them, hold a hostless launch beside another is a problem naming it, and a hostless launch in a group of its own is none, file entries and `!` included', () => {
+    const launches = launchesOf(REPOSITORY_ROOT);
+    deepStrictEqual(
+      [
+        hostlessGroupProblem('local,remote;wsl-absent; wsl-nodistro', launches),
+        hostlessGroupProblem('local,wsl-absent;windows-host', launches),
+        hostlessGroupProblem('wsl-absent,wsl-nodistro', launches),
+        hostlessGroupProblem('wsl-absent:menus.test.ts,local', launches),
+        hostlessGroupProblem(
+          'wsl-absent:menus.test.ts+commands.test.ts',
+          launches,
+        ),
+        hostlessGroupProblem('wsl-absent,local,!local', launches),
+      ],
+      [
+        undefined,
+        'a hostless launch needs a group of its own: local,wsl-absent',
+        'a hostless launch needs a group of its own: wsl-absent,wsl-nodistro',
+        'a hostless launch needs a group of its own: wsl-absent:menus.test.ts,local',
+        undefined,
+        undefined,
+      ],
+    );
+  });
+
   it('#2763: a group that is one long launch measured by file is a job per run of its files at the platform target, an unmeasured file counted at its default; every other group is one job as written, blanks and empty groups dropped', () => {
     const table: PartsTable = {
       targetMinutes: 15,
@@ -556,6 +583,28 @@ describe("acceptance-parts: the platform workflow's groups (#2763)", () => {
         longGroupsIn(macosDispatch),
       ],
       [true, true, [], [], [], []],
+    );
+  });
+
+  it("#4465: the platform workflow's Windows job counts as hostless exactly the launches the table makes hostless", () => {
+    const workflow = readFileSync(
+      `${REPOSITORY_ROOT}/.github/workflows/platform.yml`,
+      'utf8',
+    );
+    const condition =
+      /^\s+HOSTLESS: \$\{\{(.*)\}\}$/mu.exec(workflow)?.[1] ?? '';
+    deepStrictEqual(
+      [
+        ...condition.matchAll(
+          /contains\(matrix\.group\.launches, '([^']+)'\)/gu,
+        ),
+      ]
+        .map(found => found[1])
+        .sort(),
+      launchesOf(REPOSITORY_ROOT)
+        .filter(launch => hostlessRun([launch]))
+        .map(launch => launch.label)
+        .sort(),
     );
   });
 });
