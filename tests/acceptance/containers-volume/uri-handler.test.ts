@@ -254,7 +254,9 @@ describe('the "Open in Dev Containers" link (card containers-154)', function () 
         await new Promise(resolve => setTimeout(resolve, 5_000));
         const dialog = await dialogOf('local').catch(() => undefined);
         if (dialog !== undefined) {
-          quiet.dialogs.push(dialog.details ?? dialog.message);
+          quiet.dialogs.push(
+            dialog.details === '' ? dialog.message : dialog.details,
+          );
         }
         quiet.connecting ||= (await notifications('local')).some(note =>
           note.includes('Connecting to Dev Container'),
@@ -463,7 +465,9 @@ describe('the "Open in Dev Containers" link (card containers-154)', function () 
       await waitFor(
         'README.md in an editor',
         async () =>
-          (await editorTabs(FOLDER)).some(tab => tab.label.includes('README')),
+          (await editorTabs(FOLDER)).some(editorTab =>
+            editorTab.label.includes('README'),
+          ),
         30_000,
       );
       await new Promise(resolve => setTimeout(resolve, 2000));
@@ -471,7 +475,8 @@ describe('the "Open in Dev Containers" link (card containers-154)', function () 
       await new Promise(resolve => setTimeout(resolve, 1000));
       await waitFor(
         'the edit to show as unsaved',
-        async () => (await editorTabs(FOLDER)).some(tab => tab.dirty),
+        async () =>
+          (await editorTabs(FOLDER)).some(editorTab => editorTab.dirty),
         15_000,
       );
       const identity = await identityOf(FOLDER);
@@ -495,7 +500,7 @@ describe('the "Open in Dev Containers" link (card containers-154)', function () 
           },
           dialog: await dialogOf(FOLDER).catch(() => undefined),
           identity: await identityOf(FOLDER),
-          dirty: (await editorTabs(FOLDER)).some(tab => tab.dirty),
+          dirty: (await editorTabs(FOLDER)).some(editorTab => editorTab.dirty),
           emptyWindows: openEmptyWindows(),
           container: await runningClone(),
           second: await containersWith(`vsch.local.repository=${OTHER}`),
