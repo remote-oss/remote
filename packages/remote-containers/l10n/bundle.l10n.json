@@ -55,6 +55,7 @@
   "A mount config is invalid. Make sure it has the right format and a source folder that exists on the machine where the Docker daemon is running.": "A mount config is invalid. Make sure it has the right format and a source folder that exists on the machine where the Docker daemon is running.",
   "A port the container is setup to bind to is already in use. See the Dev Containers terminal for details.": "A port the container is setup to bind to is already in use. See the Dev Containers terminal for details.",
   "Edit {0} Locally": "Edit {0} Locally",
+  "Edit {0} in SSH": "Edit {0} in SSH",
   "Learn More": "Learn More",
   "More Actions...": "More Actions...",
   "Open Documentation": "Open Documentation",
