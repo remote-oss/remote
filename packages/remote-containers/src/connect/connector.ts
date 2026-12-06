@@ -1000,6 +1000,8 @@ export function containerConnectorOf(
    * while the container isn't, and nothing once the next attempt begins.
    */
   let attemptIdentity: WindowIdentity | undefined;
+  /** The SSH host the latest connect's engine runs on; nothing for a connect with no outer hop. */
+  let routeAlias: string | undefined;
   /** The id the shutdown helper knows this window's connection by; nothing before the connect passed the trust gate. */
   let shutdownConnection: string | undefined;
   /** Whether this window's latest connect failed, so that the next one, a Retry, ends that connection first. */
@@ -1397,6 +1399,11 @@ export function containerConnectorOf(
       "the container's engine is on the SSH host, so it is not stopped when the window closes",
     );
     return undefined;
+  }
+
+  /** The part of the window's identity that names the SSH host, when the latest connect went through one. */
+  function routedHost(): {sshHost?: string} {
+    return routeAlias === undefined ? {} : {sshHost: routeAlias};
   }
 
   /** Tells the shutdown helper about this window's connection to the container of `identity`, once. */
@@ -2028,6 +2035,7 @@ export function containerConnectorOf(
       attemptIdentity = {
         name: typeof readName === 'string' ? readName : undefined,
         context: folder.context,
+        ...routedHost(),
       };
     }
     return connectPrepared(
@@ -2581,6 +2589,7 @@ export function containerConnectorOf(
       identity: {
         name: tail.name,
         context: engineLabelOf(tail.pinned),
+        ...routedHost(),
         ...(tail.explored ? {explored: true} : {}),
       },
       connected,
@@ -3503,6 +3512,7 @@ export function containerConnectorOf(
           }
           ({route} = outcome);
         }
+        routeAlias = route?.alias;
         const stored = devContainerTargetOf(target.payload);
         const volume = volumeTargetOf(target.payload);
         if (

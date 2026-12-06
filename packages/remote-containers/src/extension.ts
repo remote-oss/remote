@@ -425,11 +425,13 @@ interface Manifest extends WindowManifest {
 function windowFolders(): Array<{
   scheme: string;
   fsPath: string;
+  authority: string;
   path: string;
 }> {
   return (vscode.workspace.workspaceFolders ?? []).map(folder => ({
     scheme: folder.uri.scheme,
     fsPath: folder.uri.fsPath,
+    authority: folder.uri.authority,
     path: folder.uri.path,
   }));
 }
@@ -3033,8 +3035,17 @@ export async function activate(
       handoffs: pendingEditHandoffs,
       remoteName: () => vscode.env.remoteName,
       folders: windowFolders,
-      open: file =>
-        vscode.commands.executeCommand('vscode.open', vscode.Uri.file(file)),
+      open: (file, authority) =>
+        vscode.commands.executeCommand(
+          'vscode.open',
+          authority === undefined
+            ? vscode.Uri.file(file)
+            : vscode.Uri.from({
+                scheme: 'vscode-remote',
+                authority,
+                path: file,
+              }),
+        ),
       openLog: file =>
         vscode.window.showTextDocument(vscode.Uri.file(file), {
           preview: true,

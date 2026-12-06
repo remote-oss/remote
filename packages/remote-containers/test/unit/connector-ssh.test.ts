@@ -39,6 +39,7 @@ function sshScene(failure?: string, volumes = false) {
             return Promise.resolve({kind: 'failed' as const, detail: failure});
           }
           const host: SshHost = {
+            alias: 'devbox',
             engineFor: dockerPath => {
               seen.dockerPaths.push(dockerPath);
               return engine;
@@ -89,6 +90,18 @@ function nestedInput(execServer: object | undefined, outer = OUTER) {
   };
 }
 
+/** A scene that connected over the SSH host's engine, and one that made the same connect on this machine. */
+async function connectedOverSshAndLocally(): Promise<{
+  scene: ReturnType<typeof sshScene>['scene'];
+  local: ReturnType<typeof sceneOf>;
+}> {
+  const {scene} = sshScene();
+  await scene.connector.connect(nestedInput({}));
+  const local = sceneOf();
+  await local.connector.connect(inputOf(PAYLOAD));
+  return {scene, local};
+}
+
 describe('the connector nested in an SSH window (card #3245)', () => {
   it('F-1302 R-89: every resolve takes the exec server it is given, and none is kept: a second resolve uses the second', async () => {
     const {scene, seen} = sshScene();
@@ -109,10 +122,7 @@ describe('the connector nested in an SSH window (card #3245)', () => {
   });
 
   it('F-1302 R-89: a connect over the SSH host’s engine tells the local shutdown helper nothing, where the same connect on this machine registers its connection, container and project', async () => {
-    const {scene} = sshScene();
-    await scene.connector.connect(nestedInput({}));
-    const local = sceneOf();
-    await local.connector.connect(inputOf(PAYLOAD));
+    const {scene, local} = await connectedOverSshAndLocally();
     deepStrictEqual(
       [
         scene.shutdownSent.map(request => request.type),
@@ -121,6 +131,17 @@ describe('the connector nested in an SSH window (card #3245)', () => {
           .length,
       ],
       [[], true, 1],
+    );
+  });
+
+  it('F-1302 AC-23: a connect over the SSH host names the host in the window’s identity, and the same connect on this machine names none', async () => {
+    const {scene, local} = await connectedOverSshAndLocally();
+    deepStrictEqual(
+      [
+        scene.connector.heldIdentity()?.sshHost,
+        local.connector.heldIdentity()?.sshHost,
+      ],
+      ['devbox', undefined],
     );
   });
 

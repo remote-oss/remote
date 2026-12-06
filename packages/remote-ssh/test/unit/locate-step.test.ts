@@ -531,6 +531,7 @@ describe('the lines of the client search (card connect-28, F-2101 §9)', () => {
       'Checking ssh client: /opt/ssh/bin/ssh',
       `ssh client: ${BANNER}`,
       'Using ssh client: /opt/ssh/bin/ssh',
+      'The connect timeout in use is 15 seconds',
     ]);
   });
 
@@ -550,6 +551,7 @@ describe('the lines of the client search (card connect-28, F-2101 §9)', () => {
       'Checking ssh client: ssh',
       `ssh client: ${BANNER}`,
       'Using ssh client: ssh',
+      'The connect timeout in use is 15 seconds',
     ]);
   });
 
@@ -562,6 +564,7 @@ describe('the lines of the client search (card connect-28, F-2101 §9)', () => {
       'Checking ssh client: ssh',
       `ssh client: ${BANNER}`,
       'Using ssh client: ssh',
+      'The connect timeout in use is 15 seconds',
     ]);
   });
 
@@ -621,6 +624,27 @@ describe('the lines of the client search (card connect-28, F-2101 §9)', () => {
       'SSH configuration file in use: /home/a/cfg',
       'remote.SSH.path = ""',
     ]);
+  });
+
+  it('F-2202 §9: the connect timeout the lookup and the setting give is logged once the client is accepted, the host’s own before the setting’s', async () => {
+    const setting = await located({connectTimeout: 30});
+    const hosts = await located({
+      connectTimeout: 30,
+      lookup: {
+        kind: 'exit',
+        output: `${OPTIONS_TEXT}connecttimeout 7\n`,
+        status: 0,
+      },
+    });
+    deepStrictEqual(
+      [setting, hosts].map(outcome =>
+        outcome.searched.filter(line => line.startsWith('The connect timeout')),
+      ),
+      [
+        ['The connect timeout in use is 30 seconds'],
+        ['The connect timeout in use is 7 seconds'],
+      ],
+    );
   });
 
   it('F-2201 §9: an empty setting logs no configuration file line', async () => {
@@ -698,7 +722,7 @@ describe('the lines of the client search (card connect-28, F-2101 §9)', () => {
     const {searched} = await located({
       checks: {[SSH_PROGRAM]: {kind: 'exit', output: BANNER, status: 0}},
     });
-    deepStrictEqual(searched.at(-1), 'Using ssh client: ssh');
+    deepStrictEqual(searched.at(-2), 'Using ssh client: ssh');
   });
 
   it('F-2101 §9: the first non-empty line of standard error is the banner', async () => {
