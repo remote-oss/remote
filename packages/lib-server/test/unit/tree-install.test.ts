@@ -320,6 +320,39 @@ describeHostScriptRuns(
       );
     });
 
+    it('F-0503 7.E2 (card #4322): a tar that fails after printing a reason keeps the reason beside the generic Exiting line, in unpackError', () => {
+      replaceTool(host, 'tar', [
+        'if [ "$1" = -tzf ]; then',
+        "  printf 'server-1.0/\\nserver-1.0/bin/launcher\\nserver-1.0/product.json\\n'",
+        '  exit 0',
+        'fi',
+        "printf 'server-1.0/file-0\\n'",
+        "printf 'tar: f7: Cannot open: Is a directory\\n' >&2",
+        "printf 'tar: Exiting with failure status due to previous errors\\n' >&2",
+        'exit 2',
+      ]);
+      const block = blockOf(host, single('install'), treeParameters(host));
+      deepStrictEqual(
+        [
+          block === 'none'
+            ? block
+            : [
+                block.status,
+                block.installFacts.unpackStep,
+                (block.installFacts.unpackError ?? '').includes(
+                  'Cannot open: Is a directory',
+                ),
+                (block.installFacts.unpackError ?? '').includes(
+                  'Exiting with failure status',
+                ),
+                block.installFacts.unpackStatus,
+                isFreeSpace(block.installFacts.unpackFree),
+              ],
+        ],
+        [['UnpackFailed', 'extract', true, true, '2', true]],
+      );
+    });
+
     it('F-0503 7.E2 (card #4322): a host whose df prints nothing leaves the failed unpack without a free-space fact', () => {
       replaceTool(host, 'df', [':']);
       const block = blockOfNotAnArchive(host);

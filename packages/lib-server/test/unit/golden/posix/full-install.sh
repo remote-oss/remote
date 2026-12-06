@@ -275,8 +275,13 @@ progress() {
 unpack_progress() {
   COUNT=0
   LAST=0
+  LAST_LINE=
+  LAST_ONE=
+  LAST_TWO=
   while read -r ENTRY_NAME; do
     COUNT=$((COUNT + 1))
+    LAST_TWO=$LAST_ONE
+    LAST_ONE=$LAST_LINE
     LAST_LINE=$ENTRY_NAME
     PERCENT=$((COUNT * 100 / $1))
     if [ "$PERCENT" -lt 100 ] && [ $((PERCENT - LAST)) -ge 5 ]; then
@@ -284,7 +289,11 @@ unpack_progress() {
       LAST=$PERCENT
     fi
   done
-  [ -n "$LAST_LINE" ] && printf '%s\n' "$LAST_LINE" >"$2"
+  if [ -n "$LAST_LINE" ]; then
+    [ -n "$LAST_TWO" ] && printf '%s\n' "$LAST_TWO" >"$2"
+    [ -n "$LAST_ONE" ] && printf '%s\n' "$LAST_ONE" >>"$2"
+    printf '%s\n' "$LAST_LINE" >>"$2"
+  fi
 }
 unpack_step() {
   UNPACK_STEP=$1
