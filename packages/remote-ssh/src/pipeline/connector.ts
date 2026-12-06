@@ -84,8 +84,9 @@ class Listeners<Event> {
 }
 
 /**
- * The stage the window is shown for a pipeline phase. The details link goes with `initializing` and, in terminal
- * mode, with `settingUpTunnel`, whatever the order of the stages; no other stage carries it.
+ * The stage the window is shown for a pipeline phase. The details link goes with `initializing`, with
+ * `waitingForHostLock` and, in terminal mode, with `settingUpTunnel`, whatever the order of the stages; no other stage
+ * carries it.
  */
 function phaseOf(
   event: Exclude<PhaseEvent, {kind: 'promptShown'}>,
@@ -93,6 +94,9 @@ function phaseOf(
 ): ConnectPhase {
   if (event.kind === 'serverDownloadPercent') {
     return {name: event.kind, percent: event.percent};
+  }
+  if (event.kind === 'waitingForHostLock') {
+    return {name: event.kind, retry: event.retry, details: true};
   }
   const details =
     event.kind === 'initializing' ||
@@ -112,6 +116,7 @@ function promptedStage(stage: ConnectPhase): ConnectPhase {
   return {
     name: stage.name,
     ...(stage.percent === undefined ? {} : {percent: stage.percent}),
+    ...(stage.retry === undefined ? {} : {retry: stage.retry}),
     ...(stage.details === true ? {details: true as const} : {}),
   };
 }
@@ -183,9 +188,14 @@ function isConnection(result: Connection | Failed): result is Connection {
 function progressLine(
   event: Exclude<PhaseEvent, {kind: 'promptShown'}>,
 ): string {
-  return event.kind === 'serverDownloadPercent'
-    ? `Downloading VS Code Server: ${String(event.percent)}%`
-    : `Progress: ${event.kind}`;
+  switch (event.kind) {
+    case 'serverDownloadPercent':
+      return `Downloading VS Code Server: ${String(event.percent)}%`;
+    case 'waitingForHostLock':
+      return `Progress: ${event.kind} retry ${String(event.retry)}`;
+    default:
+      return `Progress: ${event.kind}`;
+  }
 }
 
 /** How the log says what cancelled a connect. */
