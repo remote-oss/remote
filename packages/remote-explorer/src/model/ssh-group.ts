@@ -115,10 +115,12 @@ export function orderedPaths(
 ): string[] {
   return sortSetting === 'alphabetical'
     ? [...paths].sort((left, right) => {
-        if (left < right) {
+        const first = shownPath(left, 'linux').toLowerCase();
+        const second = shownPath(right, 'linux').toLowerCase();
+        if (first < second) {
           return -1;
         }
-        return left > right ? 1 : 0;
+        return first > second ? 1 : 0;
       })
     : [...paths];
 }
