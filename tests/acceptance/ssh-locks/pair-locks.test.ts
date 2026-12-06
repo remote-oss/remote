@@ -16,6 +16,8 @@ import {
   userSettings,
   variable,
   waitFor,
+  windowEvents,
+  type RecordLine,
 } from '../windows/harness.ts';
 import {closeAllButLocal, dismissals} from '../windows/maintenance.ts';
 import {toastDetails} from '../windows/renderer.ts';
@@ -69,12 +71,38 @@ async function retryNow(name: string): Promise<Reading | undefined> {
   return undefined;
 }
 
-/** The attempts of the retry stage that the progress records of window `name` hold, in order. */
-function retriesOf(name: string): number[] {
-  return recordLines('progress', name).flatMap(line => {
+/** The attempts of the retry stage that `records` hold, in order. */
+function retriesIn(records: readonly RecordLine[]): number[] {
+  return records.flatMap(line => {
     const found = RETRY_STAGE.exec(line.question);
-    return found === null ? [] : [Number(found[1])];
+    return line.surface === 'progress' && found !== null
+      ? [Number(found[1])]
+      : [];
   });
+}
+
+/** The records of window `name` after its first failure dialog's record, and the attempts before it, in order. */
+function aroundDialog(name: string): {
+  before: number[];
+  after: number[];
+  dialog: boolean;
+} {
+  const records = recordLines(undefined, name);
+  const dialogAt = records.findIndex(line => line.surface === 'failureDialog');
+  return dialogAt < 0
+    ? {before: retriesIn(records), after: [], dialog: false}
+    : {
+        before: retriesIn(records.slice(0, dialogAt)),
+        after: retriesIn(records.slice(dialogAt + 1)),
+        dialog: true,
+      };
+}
+
+/** Whether window `name`'s agent has reported it deactivated and then activated again. */
+function reloaded(name: string): boolean {
+  const names = windowEvents(name).map(event => event.event);
+  const left = names.indexOf('deactivated');
+  return left >= 0 && names.slice(left).includes('activated');
 }
 
 describe('two windows on one host through two aliases (card #2821, F-2408)', function () {
@@ -174,14 +202,12 @@ describe('two windows on one host through two aliases (card #2821, F-2408)', fun
         300_000,
       );
       const detail = recordLines('failureDialog', RESTARTING)[0]?.question;
-      let first: number | undefined;
       await waitFor(
         'the retry notification after the reload',
-        () => {
-          const all = retriesOf(RESTARTING);
-          first = all.slice(all.lastIndexOf(LAST_ATTEMPT) + 1)[0];
-          return Promise.resolve(first !== undefined);
-        },
+        () =>
+          Promise.resolve(
+            aroundDialog(RESTARTING).after.length > 0 && reloaded(RESTARTING),
+          ),
         120_000,
       ).catch((failure: unknown) => {
         throw new Error(
@@ -189,10 +215,18 @@ describe('two windows on one host through two aliases (card #2821, F-2408)', fun
           {cause: failure},
         );
       });
+      const around = aroundDialog(RESTARTING);
       deepStrictEqual(
-        {detail, first},
+        {
+          detail,
+          lastBefore: around.before.at(-1),
+          reloaded: reloaded(RESTARTING),
+          first: around.after[0],
+        },
         {
           detail: 'Could not establish connection to "harness-second".',
+          lastBefore: LAST_ATTEMPT,
+          reloaded: true,
           first: 1,
         },
       );
