@@ -21,6 +21,7 @@ import {
   dialogOf,
   notificationCentre,
   notifications,
+  quickPickOf,
 } from '../windows/renderer.ts';
 import {
   containersLogStampedSince,
@@ -154,6 +155,40 @@ async function copiedTo(name: string): Promise<string> {
   );
   return text;
 }
+
+/** The path of the file that a `postStartCommand` writes: the copy is phase P of the connection, which runs before it. */
+const STARTED = '/tmp/c181-started';
+
+/** The configuration that has the container write `STARTED` once the connection has run its copy, or left it out. */
+const AFTER_COPY = {postStartCommand: `touch ${STARTED}`};
+
+/** Waits for the container of `name` to have run its `postStartCommand`, so that the copy has run or been left out. */
+async function copyDone(name: string): Promise<void> {
+  const containerId = await containerOf(name);
+  await waitFor(
+    'the container to have run its postStartCommand',
+    async () => (await fileIn(containerId, STARTED)) !== undefined,
+    120_000,
+  );
+}
+
+/**
+ * What the window shows that the copy could raise: a modal dialog, the toasts, the notification centre without core's own
+ * progress item for the extensions' activation, and a quick input of either kind (a quick pick or an input box).
+ */
+async function noticesOf(window: string): Promise<unknown[]> {
+  return [
+    await dialogOf(window),
+    await notifications(window),
+    (await notificationCentre(window)).filter(
+      text => text !== 'Activating Extensions...',
+    ),
+    await quickPickOf(window),
+  ];
+}
+
+/** What `noticesOf` reads when the copy raised nothing. */
+const NO_NOTICES = [undefined, [], [], undefined];
 
 /** `text` with the extension's helper, whatever the connection's value of it, written as `<helper>`. */
 function withHelperNamed(text: string): string {
@@ -352,11 +387,23 @@ describe('the copy of the host’s Git configuration into the container (card co
     );
   });
 
-  it('F-1001 AC-5 (c181-copy-off): copyGitConfig false in the user settings copies nothing and gives the helper-only file, with no XDG file made even when the host has one', async () => {
-    writeHostConfig(RICH_HOST);
+  it('F-1001 AC-5 (c181-copy-off): copyGitConfig false in the user settings copies nothing and gives the helper-only file, mode 644 and the remote user’s, with no XDG file and no allow-list file made though the host has both, and no notification, dialog or quick input', async () => {
+    writeHostConfig(
+      `${RICH_HOST}[gpg "ssh"]\n\tallowedSignersFile = ~/.ssh/allowed_signers\n`,
+    );
     writeHostXdg('[custom]\n\tmarker = xdg\n');
+    mkdirSync(path.join(hostHome(), '.ssh'), {recursive: true});
+    writeFileSync(
+      path.join(hostHome(), '.ssh', 'allowed_signers'),
+      'host@example.test ssh-ed25519 AAAA\n',
+    );
     await setUserSetting('dev.containers.copyGitConfig', false);
-    await connectedWith('c181-copy-off', {image, remoteUser: 'root'});
+    const window = await connectedWith('c181-copy-off', {
+      image,
+      remoteUser: 'root',
+      ...AFTER_COPY,
+    });
+    await copyDone('c181-copy-off');
     const containerId = await containerOf('c181-copy-off');
     const copy = await copiedTo('c181-copy-off');
     deepStrictEqual(
@@ -364,8 +411,10 @@ describe('the copy of the host’s Git configuration into the container (card co
         withHelperNamed(copy),
         await statIn(containerId, '/root/.gitconfig'),
         await fileIn(containerId, '/root/.config/git/config'),
+        await fileIn(containerId, '/root/.ssh/allowed_signers'),
+        await noticesOf(window),
       ],
-      [HELPER_ONLY, '644 root regular file', undefined],
+      [HELPER_ONLY, '644 root regular file', undefined, undefined, NO_NOTICES],
     );
   });
 
@@ -379,23 +428,24 @@ describe('the copy of the host’s Git configuration into the container (card co
     );
   });
 
-  it('F-1001 AC-9 (c181-no-host-file): a host with no ~/.gitconfig at all gives the helper-only file, and no dialog, toast or notification appears', async () => {
+  it('F-1001 AC-9 (c181-no-host-file): a host with no ~/.gitconfig at all gives the helper-only file of AC-5, mode 644 and the remote user’s, and no dialog, toast, notification or quick input appears', async () => {
     const window = await connectedWith('c181-no-host-file', {
       image,
       remoteUser: 'root',
+      ...AFTER_COPY,
     });
+    await copyDone('c181-no-host-file');
     const copy = withHelperNamed(await copiedTo('c181-no-host-file'));
     deepStrictEqual(
       [
         copy,
-        await dialogOf(window),
-        await notifications(window),
-        // Core's own progress item for the extensions' activation is not a notice of the copy.
-        (await notificationCentre(window)).filter(
-          text => text !== 'Activating Extensions...',
+        await statIn(
+          await containerOf('c181-no-host-file'),
+          '/root/.gitconfig',
         ),
+        await noticesOf(window),
       ],
-      [HELPER_ONLY, undefined, [], []],
+      [HELPER_ONLY, '644 root regular file', NO_NOTICES],
     );
   });
 
@@ -435,7 +485,7 @@ describe('the copy of the host’s Git configuration into the container (card co
     );
   });
 
-  it('F-1001 AC-30 (c181-copy-off-location): with copyGitConfig false and the location system no .gitconfig is made but /etc/gitconfig is; with none neither is', async () => {
+  it('F-1001 AC-30 (c181-copy-off-location): with copyGitConfig false and the location system no .gitconfig and no /root/.config/git is made but /etc/gitconfig is; with none neither is; no notification, dialog or quick input appears, each read once the container has run its postStartCommand', async () => {
     writeHostConfig(RICH_HOST);
     await setUserSetting('dev.containers.copyGitConfig', false);
     const seen: unknown[] = [];
@@ -445,32 +495,26 @@ describe('the copy of the host’s Git configuration into the container (card co
         location,
       );
       const name = `c181-off-${location}`;
-      const window = await connectedWith(name, {image, remoteUser: 'root'});
+      const window = await connectedWith(name, {
+        image,
+        remoteUser: 'root',
+        ...AFTER_COPY,
+      });
+      await copyDone(name);
       const containerId = await containerOf(name);
-      await waitFor(
-        'the connection to settle',
-        async () => (await fileIn(containerId, '/etc/hostname')) !== undefined,
-        60_000,
-      );
-      if (location === 'system') {
-        await waitFor(
-          'the system file',
-          async () =>
-            (await fileIn(containerId, '/etc/gitconfig')) !== undefined,
-          60_000,
-        );
-      }
       seen.push([
         await fileIn(containerId, '/root/.gitconfig'),
+        await statIn(containerId, '/root/.config/git'),
         await fileIn(containerId, '/root/.config/git/config'),
         (await fileIn(containerId, '/etc/gitconfig')) !== undefined,
+        await noticesOf(window),
       ]);
       // The next setting is read by every open window: this one is closed first.
       await closeNow(window);
     }
     deepStrictEqual(seen, [
-      [undefined, undefined, true],
-      [undefined, undefined, false],
+      [undefined, undefined, undefined, true, NO_NOTICES],
+      [undefined, undefined, undefined, false, NO_NOTICES],
     ]);
   });
 
@@ -513,41 +557,67 @@ describe('the copy of the host’s Git configuration into the container (card co
     ]);
   });
 
-  it('F-1001 AC-37 (c181-host-link): a host ~/.gitconfig that is a link is followed: a readable target is copied as a regular file, a dangling link is no host file, and an unreadable target is read as an unreadable file', async () => {
+  it('F-1001 AC-37 (c181-host-link): a host ~/.gitconfig that is a link is followed: a readable target is copied as a regular file, a dangling link is no host file (the helper-only file, mode 644 and the remote user’s, and no error entry), and an unreadable target is read as an unreadable file whose error is logged and beside which a readable XDG file is not copied; no dialog, notification or quick input in any of the three', async () => {
     const target = path.join(hostHome(), 'real-gitconfig');
     mkdirSync(hostHome(), {recursive: true});
     symlinkSync('real-gitconfig', hostMain());
     writeFileSync(target, RICH_HOST, {mode: 0o600});
-    await connectedWith('c181-link-read', {image, remoteUser: 'root'});
+    const readWindow = await connectedWith('c181-link-read', {
+      image,
+      remoteUser: 'root',
+      ...AFTER_COPY,
+    });
+    await copyDone('c181-link-read');
     const read = [
       withHelperNamed(await copiedTo('c181-link-read')),
       await statIn(await containerOf('c181-link-read'), '/root/.gitconfig'),
+      await noticesOf(readWindow),
     ];
     rmSync(target);
     const mark = containersLogStampedSince(0).length;
-    await connectedWith('c181-link-dangling', {image, remoteUser: 'root'});
-    const dangling = withHelperNamed(await copiedTo('c181-link-dangling'));
+    const danglingWindow = await connectedWith('c181-link-dangling', {
+      image,
+      remoteUser: 'root',
+      ...AFTER_COPY,
+    });
+    await copyDone('c181-link-dangling');
+    const dangling = [
+      withHelperNamed(await copiedTo('c181-link-dangling')),
+      await statIn(await containerOf('c181-link-dangling'), '/root/.gitconfig'),
+      await noticesOf(danglingWindow),
+    ];
     const quiet = !containersLogStampedSince(mark).some(
       line => line.includes('[error]') && line.includes('/git-home/.gitconfig'),
     );
     writeFileSync(target, RICH_HOST, {mode: 0o000});
+    writeHostXdg('[custom]\n\tmarker = xdg\n');
     const second = containersLogStampedSince(0).length;
-    await connectedWith('c181-link-unreadable', {image, remoteUser: 'root'});
+    const unreadableWindow = await connectedWith('c181-link-unreadable', {
+      image,
+      remoteUser: 'root',
+      ...AFTER_COPY,
+    });
+    const errored = await errorNaming(second, '/git-home/.gitconfig');
+    await copyDone('c181-link-unreadable');
     const containerId = await containerOf('c181-link-unreadable');
     deepStrictEqual(
       [
         read,
         dangling,
         quiet,
+        errored,
         await fileIn(containerId, '/root/.gitconfig'),
-        await errorNaming(second, '/git-home/.gitconfig'),
+        await fileIn(containerId, '/root/.config/git/config'),
+        await noticesOf(unreadableWindow),
       ],
       [
-        [RICH_COPY, '644 root regular file'],
-        HELPER_ONLY,
+        [RICH_COPY, '644 root regular file', NO_NOTICES],
+        [HELPER_ONLY, '644 root regular file', NO_NOTICES],
+        true,
         true,
         undefined,
-        true,
+        undefined,
+        NO_NOTICES,
       ],
     );
   });
