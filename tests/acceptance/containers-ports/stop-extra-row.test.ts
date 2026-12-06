@@ -1,7 +1,8 @@
 /**
  * @fileoverview Measure for issue #4443: when a declared port whose listener starts right after connect shows a second
  * "Auto Forwarded" row, what Stop Forwarding on that row leaves, and what each remedy then gives: forwarding the port
- * again (the remaining row stopped, then Forward a Port), or Reload Window.
+ * again (the remaining row stopped, then Forward a Port), or Reload Window. The product on this branch holds the declared
+ * forwards back 8 s, so that core's detection forwards the port first and the double comes on purpose.
  */
 
 import {deepStrictEqual} from 'node:assert';
@@ -34,7 +35,7 @@ import {
   showPorts,
 } from './ports-support.ts';
 
-const ATTEMPTS = 80;
+const ATTEMPTS = 10;
 
 const LABEL = 'Declared';
 

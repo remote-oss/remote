@@ -91,6 +91,7 @@ export function forwarderOf(ports: ForwarderPorts): Forwarder {
       if (declared === undefined) {
         return;
       }
+      await new Promise(resolve => setTimeout(resolve, 8_000));
       const {forwards, dashed} = declaredForwards(
         declared.forwardPorts,
         declared.portsAttributes,
