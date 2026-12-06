@@ -96,7 +96,7 @@ describe('measure #4443: Stop Forwarding on the extra Auto Forwarded row, and th
       await rowsWhen(window, rows =>
         rowsOfPort(rows, port).some(row => row.runningProcess !== ''),
       );
-      await pause(3_000);
+      await pause(12_000);
       const before = rowsOfPort(await portsRows(window), port);
       process.stderr.write(
         `${name} attempt ${String(attempt)}: ${JSON.stringify(before.map(row => [row.port, row.origin, row.forwardedAddress]))}\n`,
