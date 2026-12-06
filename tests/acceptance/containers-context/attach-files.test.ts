@@ -51,6 +51,7 @@ import {
   quickPickFacts,
   quickPickOf,
   rememberPage,
+  statusItem,
   waitForDialog,
   waitForQuickPick,
 } from '../windows/renderer.ts';
@@ -552,12 +553,19 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
         60_000,
       );
       deepStrictEqual(
-        (await problemsOf(attached)).map(problem => [
-          path.basename(problem.file),
-          problem.severity,
-          problem.line,
-        ]),
-        [[fileNameOf(image), 'warning', 1]],
+        [
+          (await problemsOf(attached)).map(problem => [
+            path.basename(problem.file),
+            problem.severity,
+            problem.line,
+          ]),
+          // The language status of the editor: the file is validated against a schema the extension configured.
+          (await statusItem(attached, 'status.languageStatus')).ariaLabel,
+        ],
+        [
+          [[fileNameOf(image), 'warning', 1]],
+          'Editor Language Status: Schema validated, JSON schema configured',
+        ],
       );
     } finally {
       // The typed entry leaves the file unsaved, which a window's close would ask about: put the file back first.
@@ -589,9 +597,25 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
           }),
         );
       }
-      const filesBefore = ['imageConfigs', 'nameConfigs'].map(kind =>
-        existsSync(storage(kind)) ? readdirSync(storage(kind)) : [],
-      );
+      // Each file with its content: a file that is changed shows as much as a file that is made.
+      function filesOf(): Array<Array<[string, string]>> {
+        return ['imageConfigs', 'nameConfigs'].map(kind =>
+          existsSync(storage(kind))
+            ? readdirSync(storage(kind))
+                .sort()
+                .map((file): [string, string] => [
+                  file,
+                  readFileSync(path.join(storage(kind), file), 'utf8'),
+                ])
+            : [],
+        );
+      }
+      // A file of each kind that is there already, so that a file the keybinding changes shows as much as one it makes.
+      for (const kind of ['imageConfigs', 'nameConfigs']) {
+        mkdirSync(storage(kind), {recursive: true});
+        writeFileSync(seedFile(kind), SEED_CONTENT);
+      }
+      const filesBefore = filesOf();
       const dockerBefore = await dockerState();
       await callCommand(window, NAMED).catch(() => undefined);
       // The dialog of S230 may show; the other outcomes pass with none.
@@ -602,17 +626,15 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
       await new Promise(resolve => setTimeout(resolve, 3_000));
       await inWindow(window, 'workbench.action.closeAllEditors');
       deepStrictEqual(
-        [
-          ['imageConfigs', 'nameConfigs'].map(kind =>
-            existsSync(storage(kind)) ? readdirSync(storage(kind)) : [],
-          ),
-          await dockerState(),
-        ],
+        [filesOf(), await dockerState()],
         [filesBefore, dockerBefore],
       );
     } finally {
       await closeWindow(window).catch(() => undefined);
       await removeContainers(folder).catch(() => undefined);
+      for (const kind of ['imageConfigs', 'nameConfigs']) {
+        rmSync(seedFile(kind), {force: true});
+      }
     }
   });
 
@@ -653,6 +675,14 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
     }
   });
 });
+
+/** The content of the files AC-56 puts in the folders of the configuration files before the keybinding. */
+const SEED_CONTENT = '{"workspaceFolder": "/seed"}';
+
+/** The file AC-56 puts in the folder of `kind`, which it removes after. */
+function seedFile(kind: string): string {
+  return path.join(storage(kind), 'c3829-seed-56.json');
+}
 
 /** Waits until window `name` shows `file` as a preview tab, as the tab names itself. */
 async function previewOf(name: string, file: string): Promise<void> {
