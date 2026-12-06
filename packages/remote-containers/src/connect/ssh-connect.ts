@@ -64,7 +64,7 @@ export interface SshHost {
 }
 
 /** The configuration of a clone in a volume: its text, and the override the CLI reads in place of the file. */
-export interface VolumeConfiguration {
+interface VolumeConfiguration {
   configText: string;
   rewrite: (configText: string) => string | undefined;
 }
@@ -115,11 +115,11 @@ async function copyTreeToHost(
   await server.fs.mkdirp(target);
   for (const entry of await readdir(source, {withFileTypes: true})) {
     const from = path.join(source, entry.name);
-    const to = path.posix.join(target, entry.name);
+    const destination = path.posix.join(target, entry.name);
     if (entry.isDirectory()) {
-      await copyTreeToHost(server, from, to);
+      await copyTreeToHost(server, from, destination);
     } else {
-      await writeHostFile(server, to, await readFile(from));
+      await writeHostFile(server, destination, await readFile(from));
     }
   }
 }

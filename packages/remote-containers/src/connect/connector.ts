@@ -2849,11 +2849,14 @@ export function containerConnectorOf(
         ? {...dependencies.editorEnvironment, ...environment}
         : environment;
     // The paths of a route are the host's, which are POSIX paths.
-    const joined = route === undefined ? join : posix.join;
-    const buildContext = () =>
-      route === undefined
+    function joined(...parts: string[]): string {
+      return route === undefined ? join(...parts) : posix.join(...parts);
+    }
+    function buildContext(): Promise<BuildContext> {
+      return route === undefined
         ? volumes.buildContext()
         : route.buildContext(volumes.contextSources());
+    }
     if (target.inspectVolume && target.recovery !== true) {
       return connectExplored(
         {volumes, payload, target, settings, engine, dockerFile},

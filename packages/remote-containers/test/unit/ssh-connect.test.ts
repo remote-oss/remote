@@ -1,4 +1,4 @@
-import {deepStrictEqual, rejects} from 'node:assert';
+import {deepStrictEqual} from 'node:assert';
 import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -69,6 +69,7 @@ function serverOf(
         tree.folders.push(place);
         return Promise.resolve();
       },
+      // eslint-disable-next-line id-length -- the exec server's member is named rm
       rm: (place: string) => {
         tree.removed.push(place);
         return Promise.resolve();
@@ -419,8 +420,14 @@ describe('the SSH side of the connector (card #3245)', () => {
       const host = await hostOf(
         composed(serverOf({USER: 'dev'}, {}, 'linux', [], [], tree)).made,
       );
-      await rejects(host.buildContext(sources), /the host refused the write/u);
-      deepStrictEqual(tree.removed, ['/tmp/vsc-volume-bootstrap-token']);
+      const refusal = await host.buildContext(sources).then(
+        () => 'resolved',
+        (error: unknown) => (error instanceof Error ? error.message : ''),
+      );
+      deepStrictEqual(
+        [refusal, tree.removed],
+        ['the host refused the write', ['/tmp/vsc-volume-bootstrap-token']],
+      );
     });
   });
 
