@@ -21,6 +21,10 @@ const execFileAsync = promisify(execFile);
 /** The missing-Docker dialog's message (S146). */
 const MESSAGE = 'Docker version 17.12.0 or later required.';
 
+/** The clone's own warning, which comes before the engine is checked, once for a profile. */
+const CLONE_WARNING =
+  'Cloning a repository in a Dev Container may execute arbitrary code.';
+
 /** The ids `docker` prints for `argv`, one per line. */
 async function idsOf(...argv: string[]): Promise<string[]> {
   const {stdout} = await execFileAsync('docker', argv);
@@ -59,7 +63,11 @@ describe('a clone into a volume with no docker on the PATH (card #4185, F-0704 A
         name,
         'remote-containers.openRepositoryInUniqueVolume',
       );
-      const dialog = await waitForDialog(name, 120_000);
+      let dialog = await waitForDialog(name, 120_000);
+      if (dialog.message === CLONE_WARNING) {
+        await answerDialog(name, 'Got It');
+        dialog = await waitForDialog(name, 120_000);
+      }
       await answerDialog(name, 'Cancel');
       deepStrictEqual(
         {

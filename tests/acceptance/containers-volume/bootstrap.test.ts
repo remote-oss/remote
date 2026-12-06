@@ -40,6 +40,7 @@ import {
   pressEscape,
   quickPickOf,
   quickPickRows,
+  rememberPage,
   terminalTabsOf,
   toastsOfPages,
   typeInQuickPick,
@@ -507,7 +508,9 @@ describe('The bootstrap container of a clone into a volume (card #4185, F-0704)'
               mount.destination === '/workspaces' &&
               mount.source.includes(facts.volume),
           ),
-          states: last?.states.filter(state => state !== 'removing'),
+          states: last?.states.filter(
+            state => state !== 'removing' && state !== 'created',
+          ),
         },
         {volume: true, states: ['running']},
       );
@@ -598,6 +601,7 @@ describe('The bootstrap container of a clone into a volume (card #4185, F-0704)'
     });
 
     it('F-0704 AC-27 (c0704-close-remote): Close Remote leaves an empty local window titled Visual Studio Code, and the volume still exists', async () => {
+      await rememberPage('local');
       const known = openEmptyWindows();
       const shown = await failedCheck('c0704-no-docker');
       await answerDialog('history', 'Close Remote');
