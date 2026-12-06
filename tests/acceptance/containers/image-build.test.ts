@@ -32,6 +32,8 @@ import {
 } from '../windows/renderer.ts';
 import {recoveryDialog, type DialogReading} from '../windows/dialog-reading.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
+import {editorFolderOf} from '../windows/editor-folder.ts';
+import {userIdSyncs} from '../windows/platform-forms.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -70,9 +72,9 @@ function nameOf(folder: string): string {
     .replaceAll(/[^a-z0-9_.-]/g, '');
 }
 
-/** The tag the CLI gives the image it builds for `folder`, without `-uid`. */
+/** The tag the CLI gives the image it builds for `folder`, without `-uid`: its hash is of the folder as the editor names it (on Windows with a lower-case drive letter). */
 function tagOf(folder: string): string {
-  return `vsc-${nameOf(folder)}-${createHash('sha256').update(folder).digest('hex')}`;
+  return `vsc-${nameOf(folder)}-${createHash('sha256').update(editorFolderOf(folder)).digest('hex')}`;
 }
 
 /** Removes the containers of `folder` and the images the CLI made for it, and `extra` ones. */
@@ -257,11 +259,13 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
       await closeWindow(second);
       deepStrictEqual(
         [imageRun, builtRun, builtImages],
-        [
-          `${tagOf(imageFolder)}-uid`,
-          `${tagOf(builtFolder)}-uid`,
-          [tagOf(builtFolder), `${tagOf(builtFolder)}-uid`],
-        ],
+        userIdSyncs()
+          ? [
+              `${tagOf(imageFolder)}-uid`,
+              `${tagOf(builtFolder)}-uid`,
+              [tagOf(builtFolder), `${tagOf(builtFolder)}-uid`],
+            ]
+          : [nonRoot, tagOf(builtFolder), [tagOf(builtFolder)]],
       );
     } finally {
       await cleanUp(imageFolder);
