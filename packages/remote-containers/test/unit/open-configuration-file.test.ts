@@ -32,6 +32,8 @@ interface Scene {
   stored: Candidate | undefined;
   mirrored: Candidate[];
   answer: PickerAnswer;
+  /** The roots of a workspace of several folders, read in place of the one folder. */
+  roots: string[];
 }
 
 /** Opens the folder over `scene`; what the surfaces showed, in order, and how it ended. */
@@ -91,6 +93,7 @@ async function opened(
       logger: createLogger(new MemorySink(), {minimumLevel: () => 'info'}),
     },
     FOLDER,
+    scene.roots,
   );
   return {outcome, seen};
 }
@@ -173,6 +176,19 @@ describe('Open Container Configuration File over a folder (F-0812 card #4295)', 
       {label: 'Stored', description: slotFile},
       {label: 'Mirror', description: MIRRORED_ONE},
       {label: 'Main', description: '.devcontainer/devcontainer.json'},
+    ]);
+  });
+
+  it('F-0812 AC-30 (c4295-list-roots-part): the configurations of the roots of a workspace are listed together, each described by its absolute path since the roots share their relative ones', async () => {
+    const other = '/w/q/.devcontainer/devcontainer.json';
+    const {seen} = await opened({
+      files: {[MAIN]: '{"name":"Main"}', [other]: '{"name":"Other"}'},
+      roots: [FOLDER, '/w/q'],
+      answer: {kind: 'dismissed'},
+    });
+    deepStrictEqual((seen[0] as {rows: unknown[]}).rows, [
+      {label: 'Main', description: MAIN},
+      {label: 'Other', description: other},
     ]);
   });
 
