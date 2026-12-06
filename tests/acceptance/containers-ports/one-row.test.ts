@@ -84,15 +84,17 @@ describe('one Ports row for a declared port that has a listener (card #4236)', f
       }
       await showPorts(window);
       // Core names the row's process once its finder has seen the listener, which can be a moment after the row shows.
-      const read = async (): Promise<PortReading> => ({
-        rows: rowsOfPort(
-          await rowsWhen(window, shown =>
-            rowsOfPort(shown, port).some(row => row[2] === 'process'),
+      async function read(): Promise<PortReading> {
+        return {
+          rows: rowsOfPort(
+            await rowsWhen(window, shown =>
+              rowsOfPort(shown, port).some(portRow => portRow[2] === 'process'),
+            ),
+            port,
           ),
-          port,
-        ),
-        status: (await statusItem(window, 'status.forwardedPorts')).ariaLabel,
-      });
+          status: (await statusItem(window, 'status.forwardedPorts')).ariaLabel,
+        };
+      }
       const atConnect = await read();
       await new Promise(resolve => setTimeout(resolve, QUIET_MILLISECONDS));
       all.push([atConnect, await read()]);
