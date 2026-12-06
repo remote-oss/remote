@@ -1,11 +1,12 @@
 import {deepStrictEqual} from 'node:assert';
-import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type {DecodedTarget} from 'lib-authority';
 import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
 import type {ExecServer} from 'lib-server';
+import {localExecServer} from 'lib-server/testing/local-exec-server';
 import {CONTEXT_NAMES} from '../../src/cli/cli-paths.ts';
 import type {CliTarget} from '../../src/cli/cli-arguments.ts';
 import type {PlaceRequest, PlaceResult} from '../../src/cli/placed-cli.ts';
@@ -43,6 +44,8 @@ interface HostTree {
   removed: string[];
   written: Record<string, string>;
   failWrite: boolean;
+  /** The temporary folder of the host's shell, when its spawns run for real on this machine. */
+  shell?: string;
 }
 
 /** An exec server that answers `env` with `environment` (or refuses it) and has `files`. */
@@ -55,9 +58,18 @@ function serverOf(
   tree: HostTree = {folders: [], removed: [], written: {}, failWrite: false},
 ): ExecServer {
   return {
-    spawn: (program: string, programArguments: string[]) => {
+    spawn: (
+      program: string,
+      programArguments: string[],
+      options?: {env?: Record<string, string>},
+    ) => {
       spawned.push([program, ...programArguments]);
-      return Promise.reject(new Error('the host refused the spawn'));
+      return tree.shell === undefined
+        ? Promise.reject(new Error('the host refused the spawn'))
+        : localExecServer({
+            PATH: process.env.PATH ?? '/usr/bin:/bin',
+            TMPDIR: tree.shell,
+          }).spawn(program, programArguments, options);
     },
     env: () =>
       environment instanceof Error
@@ -330,42 +342,12 @@ describe('the SSH side of the connector (card #3245)', () => {
     );
   });
 
-  it('F-1302 AC-12: a stand-in is a new folder under the host’s temporary folder, made and removed through the exec server', async () => {
-    const tree: HostTree = {
-      folders: [],
-      removed: [],
-      written: {},
-      failWrite: false,
-    };
-    const host = await hostOf(
-      composed(
-        serverOf({USER: 'dev', TMPDIR: '/var/tmp'}, {}, 'linux', [], [], tree),
-      ).made,
-    );
-    const first = await host.standIn();
-    await first.dispose();
-    const other = await hostOf(
-      composed(serverOf({USER: 'dev'}, {}, 'linux', [], [], tree)).made,
-    );
-    const second = await other.standIn();
-    deepStrictEqual(
-      [first.folder, tree.removed, second.folder, tree.folders],
-      [
-        '/var/tmp/remote-containers-stand-in-token',
-        ['/var/tmp/remote-containers-stand-in-token'],
-        '/tmp/remote-containers-stand-in-token',
-        [
-          '/var/tmp/remote-containers-stand-in-token',
-          '/tmp/remote-containers-stand-in-token',
-        ],
-      ],
-    );
-  });
-
-  describe('a build context written on the host', () => {
-    let sources: {dockerfile: string; cliFolder: string; preload: string};
+  describe('a folder made on the host', () => {
+    let temporary = '';
     let root = '';
+    let sources: {dockerfile: string; cliFolder: string; preload: string};
     beforeEach(() => {
+      temporary = mkdtempSync(path.join(os.tmpdir(), 'ssh-host-tmp-'));
       root = mkdtempSync(path.join(os.tmpdir(), 'ssh-context-'));
       mkdirSync(path.join(root, 'cli', 'lib'), {recursive: true});
       writeFileSync(path.join(root, 'Dockerfile'), 'FROM x');
@@ -379,54 +361,89 @@ describe('the SSH side of the connector (card #3245)', () => {
       };
     });
     afterEach(() => {
+      rmSync(temporary, {recursive: true, force: true});
       rmSync(root, {recursive: true, force: true});
     });
 
-    it('F-1302 AC-12: holds the Dockerfile, the preload and the CLI folder with its subfolders, and is removed by dispose', async () => {
+    /** The host whose shell runs here with `temporary` as its temporary folder, and what its exec server was asked. */
+    async function hostOnThisMachine(failWrite = false) {
       const tree: HostTree = {
         folders: [],
         removed: [],
         written: {},
-        failWrite: false,
+        failWrite,
+        shell: temporary,
       };
       const host = await hostOf(
         composed(serverOf({USER: 'dev'}, {}, 'linux', [], [], tree)).made,
       );
+      return {host, tree};
+    }
+
+    it('F-1302 AC-12: a stand-in is a new folder of the host user alone, made by the host’s shell, never the same twice, never through mkdirp, and removed through the exec server', async () => {
+      const {host, tree} = await hostOnThisMachine();
+      const first = await host.standIn();
+      const second = await host.standIn();
+      await first.dispose();
+      deepStrictEqual(
+        [
+          [first.folder, second.folder].map(folder => path.dirname(folder)),
+          first.folder === second.folder,
+          /^remote-containers-stand-in-[A-Za-z0-9]{8}$/u.test(
+            path.basename(first.folder),
+          ),
+          [first.folder, second.folder].map(
+            folder => statSync(folder).mode & 0o777,
+          ),
+          tree.folders,
+          tree.removed,
+        ],
+        [
+          [temporary, temporary],
+          false,
+          true,
+          [0o700, 0o700],
+          [],
+          [first.folder],
+        ],
+      );
+    });
+
+    it('F-1302 AC-12: a build context holds the Dockerfile, the preload and the CLI folder with its subfolders, in a folder of the host user alone, and is removed by dispose', async () => {
+      const {host, tree} = await hostOnThisMachine();
       const context = await host.buildContext(sources);
       await context.dispose();
-      const base = '/tmp/vsc-volume-bootstrap-token';
+      const {folder} = context;
       deepStrictEqual(
-        [context.folder, tree.written, tree.removed],
         [
-          base,
+          path.dirname(folder),
+          statSync(path.dirname(folder)).mode & 0o777 ? 'made' : '',
+          tree.written,
+          tree.removed,
+        ],
+        [
+          temporary,
+          'made',
           {
-            [`${base}/Dockerfile`]: 'FROM x',
-            [`${base}/${CONTEXT_NAMES.preload}`]: 'preload',
-            [`${base}/${CONTEXT_NAMES.cliFolder}/main.js`]: 'main',
-            [`${base}/${CONTEXT_NAMES.cliFolder}/lib/inner.js`]: 'inner',
+            [`${folder}/Dockerfile`]: 'FROM x',
+            [`${folder}/${CONTEXT_NAMES.preload}`]: 'preload',
+            [`${folder}/${CONTEXT_NAMES.cliFolder}/main.js`]: 'main',
+            [`${folder}/${CONTEXT_NAMES.cliFolder}/lib/inner.js`]: 'inner',
           },
-          [base],
+          [folder],
         ],
       );
     });
 
     it('F-1302 AC-12: a write the host refuses removes the context and fails with the refusal', async () => {
-      const tree: HostTree = {
-        folders: [],
-        removed: [],
-        written: {},
-        failWrite: true,
-      };
-      const host = await hostOf(
-        composed(serverOf({USER: 'dev'}, {}, 'linux', [], [], tree)).made,
-      );
+      const {host, tree} = await hostOnThisMachine(true);
       const refusal = await host.buildContext(sources).then(
         () => 'resolved',
         (error: unknown) => (error instanceof Error ? error.message : ''),
       );
       deepStrictEqual(
-        [refusal, tree.removed],
-        ['the host refused the write', ['/tmp/vsc-volume-bootstrap-token']],
+        [refusal, tree.removed.map(folder => path.dirname(folder))],
+        ['the host refused the write', [temporary]],
       );
     });
   });

@@ -24,6 +24,7 @@ import type {PlacedCli} from '../cli/cli-paths.ts';
 import {CONTEXT_NAMES} from '../cli/cli-paths.ts';
 import type {BuildContext} from '../volumes/bootstrap-start.ts';
 import type {ContextSources} from '../volumes/build-context.ts';
+import {hostFolderMade} from './host-folder.ts';
 import {execServerEngineHost} from '../engine/exec-server-engine-host.ts';
 import type {EngineHost} from '../engine/engine-host.ts';
 
@@ -148,7 +149,6 @@ export async function sshHostOf(
     return {kind: 'failed', detail: 'the SSH host names no user'};
   }
   const remoteUser: string = named;
-  const temporaryRoot = hostEnvironment.env.TMPDIR ?? '/tmp';
   const alias =
     outer !== undefined && 'kind' in outer.target
       ? hostAlias(outer.target)
@@ -226,13 +226,9 @@ export async function sshHostOf(
     );
   }
 
-  /** A new folder under the host's temporary folder, its name beginning with `prefix`, removed by `dispose`. */
+  /** A new folder on the host, its name beginning with `prefix`, removed by `dispose`. */
   async function hostFolderOf(prefix: string): Promise<BuildContext> {
-    const folder = path.posix.join(
-      temporaryRoot,
-      `${prefix}${ports.newToken()}`,
-    );
-    await server.fs.mkdirp(folder);
+    const folder = await hostFolderMade(channel, prefix, NEVER);
     return {folder, dispose: () => server.fs.rm(folder)};
   }
 
