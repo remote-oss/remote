@@ -27,6 +27,7 @@ function sshScene(failure?: string, volumes = false) {
   const seen: Seen = {servers: [], dockerPaths: []};
   const hostFolders: {exists: boolean} = {exists: true};
   const routeCalls: string[] = [];
+  const standIns = {disposeFails: false};
   const scene = sceneOf(
     {},
     {
@@ -56,7 +57,9 @@ function sshScene(failure?: string, volumes = false) {
                 folder: '/tmp/host-stand-in',
                 dispose: () => {
                   routeCalls.push('standIn disposed');
-                  return Promise.resolve();
+                  return standIns.disposeFails
+                    ? Promise.reject(new Error('the exec server is closed'))
+                    : Promise.resolve();
                 },
               });
             },
@@ -74,7 +77,7 @@ function sshScene(failure?: string, volumes = false) {
       }),
     },
   );
-  return {scene, seen, hostFolders, routeCalls};
+  return {scene, seen, hostFolders, routeCalls, standIns};
 }
 
 /** A connect of the folder's payload nested in `outer`, handed `execServer`. */
@@ -263,6 +266,30 @@ describe('the connector of a clone in a volume nested in an SSH window (card #43
     deepStrictEqual(
       ['connectionToken' in result, routeCalls, localCalls(scene).length > 0],
       [true, [], true],
+    );
+  });
+
+  it('F-1302 AC-12: a stand-in that cannot be removed once the clone is connected, for the host’s exec server has gone, is logged and the window stays connected', async () => {
+    const {scene, standIns} = sshScene(undefined, true);
+    standIns.disposeFails = true;
+    scene.bootstrapAnswer = argv =>
+      argv[0] === 'run'
+        ? {kind: 'ran', status: 0, stdout: 'boot1\n', stderr: ''}
+        : undefined;
+    const result = await scene.connector.connect(volumeInput());
+    await new Promise(setImmediate);
+    scene.backgroundStages[0]?.ended();
+    await new Promise(setImmediate);
+    deepStrictEqual(
+      [
+        'connectionToken' in result,
+        scene.sink.lines.some(line =>
+          line.message.includes(
+            'the stand-in folder was not removed: the exec server is closed',
+          ),
+        ),
+      ],
+      [true, true],
     );
   });
 });

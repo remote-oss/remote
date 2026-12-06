@@ -2945,7 +2945,12 @@ export function containerConnectorOf(
             idLabels: upTarget.idLabels,
           }),
           ended: () => {
-            void standIn.dispose();
+            // A route's exec server may be gone by now: the folder is left on the host, and that is logged.
+            standIn.dispose().catch((caught: unknown) => {
+              logger.info(
+                `the stand-in folder was not removed: ${caught instanceof Error ? caught.message : String(caught)}`,
+              );
+            });
           },
         },
       );
