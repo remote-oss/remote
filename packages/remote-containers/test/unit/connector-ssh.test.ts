@@ -117,7 +117,7 @@ describe('the connector nested in an SSH window (card #3245)', () => {
         seen.dockerPaths,
         scene.engineFiles,
       ],
-      [true, [{buildNoCache: true}], [], ['docker'], []],
+      [true, [{buildNoCache: true}], [], ['docker', 'sh'], []],
     );
   });
 
