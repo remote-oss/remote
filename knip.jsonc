@@ -47,6 +47,8 @@
         "suite-ssh-config/*.test.ts",
         "slow-remote/src/extension.ts",
         "windows/*.test.ts",
+        // The relaunch seed runs as a spawned script, so it is its own entry.
+        "windows/history-seed.ts",
         // The mocha root hooks the Dev Containers launches require (tools/acceptance-plain.ts).
         "windows/failed-row-hooks.ts",
         "login-shells/*.test.ts",
