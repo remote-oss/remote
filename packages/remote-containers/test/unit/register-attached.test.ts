@@ -12,6 +12,10 @@ import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
 import {k8sPayloadOf} from '../../src/attach/k8s-payload.ts';
 import {k8sPickKeyOf} from '../../src/attach/k8s-pick-record.ts';
+import {
+  applePayloadOf,
+  applePickKeyOf,
+} from '../../src/attach/apple-payload.ts';
 import {attachedPayloadOf} from '../../src/attach/payload.ts';
 import {attachPickKeyOf} from '../../src/attach/pick-record.ts';
 import type {ContainerConnector} from '../../src/connect/connector.ts';
@@ -22,11 +26,13 @@ import {
 } from '../../src/connect/failures.ts';
 import {
   type AttachedFamily,
+  appleContainerFamilyOf,
   attachedContainerFamilyOf,
   type ConnectorRegistrationHost,
   k8sContainerFamilyOf,
   registerAttachedResolver,
 } from '../../src/connect/register-connector.ts';
+import type {DeclaredPorts} from '../../src/ports/declared-forwards.ts';
 import {CONTAINERS_DOCUMENTATION} from '../../src/surfaces/recovery-presenter.ts';
 import {inertRecoveryPorts} from './inert-recovery-ports.ts';
 
@@ -42,6 +48,16 @@ const POD_TARGET = {
 };
 const POD_PAYLOAD = k8sPayloadOf(POD_TARGET);
 const POD_KEY = k8sPickKeyOf(POD_TARGET);
+const APPLE_TARGET = {name: 'web', image: 'nginx'};
+const APPLE_PAYLOAD = applePayloadOf(APPLE_TARGET);
+const APPLE_KEY = applePickKeyOf(APPLE_TARGET);
+
+/** The ports a connection holds in the forwarding rows: what its merged configuration declares. */
+const HELD_PORTS: DeclaredPorts = {
+  forwardPorts: [8123],
+  portsAttributes: undefined,
+  otherPortsAttributes: undefined,
+};
 
 const CONNECTED: Connected = {
   address: {host: '127.0.0.1', port: 4321},
@@ -54,6 +70,7 @@ const CONNECTED: Connected = {
 /** A family that names its targets by their payload and labels a disconnected window `Pod <payload>`. */
 const POD_FAMILY: AttachedFamily = {
   family: 'k8s-container',
+  forwardsDeclaredPorts: false,
   pickKeyOf: payload => (payload === 'none' ? undefined : `pod ${payload}`),
   disconnectedSuffixOf: decoded =>
     decoded !== undefined &&
@@ -120,6 +137,7 @@ async function registeredWith(
       recording.fireTimers();
       return Promise.resolve(options.answer ?? CONNECTED);
     },
+    heldPorts: () => HELD_PORTS,
     attachedContainer: () =>
       options.container === undefined
         ? undefined
@@ -171,8 +189,15 @@ async function registeredWith(
         return Promise.resolve();
       },
     },
+    forwarder: {
+      forward: (declared: DeclaredPorts | undefined) => {
+        forwarded.push(declared);
+        return Promise.resolve();
+      },
+    },
   } as unknown as ConnectorRegistrationHost;
   const questions: string[] = [];
+  const forwarded: Array<DeclaredPorts | undefined> = [];
   let portsViewCalls = 0;
   const result = await registerAttachedResolver(
     host,
@@ -218,6 +243,7 @@ async function registeredWith(
     recording,
     resolve,
     portsViewCalls: () => portsViewCalls,
+    forwarded,
     /** Lets the quick pick that a dialog queued run to its end. */
     settle: () => new Promise(resolve => setImmediate(resolve)),
     dispose: () => {
@@ -227,7 +253,7 @@ async function registeredWith(
 }
 
 function authorityOf(
-  family: 'attached-container' | 'k8s-container',
+  family: 'attached-container' | 'k8s-container' | 'apple-container',
   payload: string,
 ): string {
   return encodeAuthority({
@@ -276,6 +302,47 @@ describe('the registration of the attached families (card containers-163, ruling
     deepStrictEqual(
       [connected.portsViewCalls(), failed.portsViewCalls()],
       [1, 0],
+    );
+  });
+
+  it('F-0602 AC-34 (card #4451): an attached window hands its held ports to the forwarder after every resolve that settles connected', async () => {
+    const seen = await registeredWith({picks: [PICK_KEY]});
+    await seen.resolve(authorityOf('attached-container', PAYLOAD), 1);
+    await seen.resolve(authorityOf('attached-container', PAYLOAD), 2);
+    deepStrictEqual(seen.forwarded, [HELD_PORTS, HELD_PORTS]);
+  });
+
+  it('F-0602 AC-34 (card #4451): an attached resolve that fails forwards nothing, and nothing is forwarded after the registration is disposed', async () => {
+    const failed = await registeredWith({
+      picks: [PICK_KEY],
+      answer: attachFailed(),
+    });
+    await failed.resolve(authorityOf('attached-container', PAYLOAD), 1);
+    const disposed = await registeredWith({picks: [PICK_KEY]});
+    disposed.dispose();
+    await disposed.resolve(authorityOf('attached-container', PAYLOAD), 1);
+    deepStrictEqual([failed.forwarded, disposed.forwarded], [[], []]);
+  });
+
+  it('F-0604, F-0605 (card #4451): a Kubernetes window and an Apple container window forward nothing when they connect, having no attach file to declare ports', async () => {
+    const podWindow = await registeredWith({
+      picks: [POD_KEY],
+      family: () => k8sContainerFamilyOf(template => template),
+    });
+    await podWindow.resolve(authorityOf('k8s-container', POD_PAYLOAD), 1);
+    const apple = await registeredWith({
+      picks: [APPLE_KEY],
+      family: () => appleContainerFamilyOf(),
+    });
+    await apple.resolve(authorityOf('apple-container', APPLE_PAYLOAD), 1);
+    deepStrictEqual(
+      [
+        podWindow.connects,
+        podWindow.forwarded,
+        apple.connects,
+        apple.forwarded,
+      ],
+      [['connect'], [], ['connect'], []],
     );
   });
 

@@ -2,6 +2,9 @@
 
 ## Next release
 
+- **An attached container forwards the `forwardPorts` of its attach configuration file** (and of the image's label)
+  when the window connects, as a dev container does. Windows attached to a Kubernetes pod or an Apple container
+  forward nothing on their own.
 - **Settings from `customizations.vscode.settings` now apply in the container.** A container created by an earlier
   version gets them on its next connect. They are written once for each container, so an edit applies at the next
   Rebuild Container, and a failed write now ends the connect with an error instead of passing silently.
