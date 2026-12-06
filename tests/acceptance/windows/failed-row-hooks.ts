@@ -13,6 +13,7 @@ import {
   openWindowNames,
   readUserSettings,
   restoreUserSettings,
+  userSettings,
 } from './harness.ts';
 import {
   closeMillisecondsFor,
@@ -27,6 +28,32 @@ const before: {open: string[]; settings: string | undefined} = {
   settings: undefined,
 };
 
+/** How long the editor may take to read the restored settings: its own wait is 30 s a key, and a few keys are restored. */
+const SETTLE_MILLISECONDS_PER_KEY = 30_000;
+
+/**
+ * Puts the user settings file back as it was when the row began and waits until the editor reads it so, so that the
+ * next row cannot run while the editor still holds a stand-in. It never throws: a root `afterEach` that throws ends the
+ * launch, and the rows after it are never run or reported.
+ */
+async function putSettingsBack(): Promise<void> {
+  try {
+    const leaked = leakedSettingKeys(before.settings, readUserSettings());
+    if (leaked.length === 0) {
+      return;
+    }
+    restoreUserSettings(before.settings);
+    await userSettings({});
+    console.log(
+      `acceptance: put back the user settings a failed row left: ${leaked.join(', ')}`,
+    );
+  } catch (error) {
+    console.log(
+      `acceptance: could not put back the user settings a failed row left: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
+
 /** The root hooks, in the form mocha's root-hook plugins take. */
 export const mochaHooks = {
   beforeEach(): void {
@@ -37,15 +64,11 @@ export const mochaHooks = {
     if (this.currentTest?.state !== 'failed') {
       return;
     }
-    const leaked = leakedSettingKeys(before.settings, readUserSettings());
-    if (leaked.length > 0) {
-      restoreUserSettings(before.settings);
-      console.log(
-        `acceptance: put back the user settings a failed row left: ${leaked.join(', ')}`,
-      );
-    }
     const left = windowsLeftBy(before.open, openWindowNames());
-    this.timeout(closeMillisecondsFor(left.length));
+    this.timeout(
+      closeMillisecondsFor(left.length) + SETTLE_MILLISECONDS_PER_KEY * 4,
+    );
+    await putSettingsBack();
     for (const name of left) {
       await closeWindow(name).catch(() => undefined);
     }
