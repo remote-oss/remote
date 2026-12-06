@@ -252,6 +252,10 @@ const ENGLISH = {
     "Use 'dev.containers.cacheVolume' instead.",
   'setting.CacheVolume.markdownDeprecationMessage':
     'Use `#dev.containers.cacheVolume#` instead.',
+  'setting.RepositoryConfigurationPaths.deprecationMessage':
+    "Use 'dev.containers.repositoryConfigurationPaths' instead.",
+  'setting.RepositoryConfigurationPaths.markdownDeprecationMessage':
+    'Use `#dev.containers.repositoryConfigurationPaths#` instead.',
   'setting.WorkspaceMountConsistency.description':
     'The consistency level used for the workspace mount (existing containers must be rebuilt to take effect).',
   'setting.WorkspaceMountConsistency.consistent': 'Perfect consistency.',
@@ -857,6 +861,38 @@ describe('the manifest', () => {
       ],
     );
   });
+  it('F-0102 7.E4: both repository configuration path settings are contributed, the legacy one as a deprecated alias with its English texts', () => {
+    const properties = (
+      MANIFEST.contributes as {
+        configuration: {properties: Record<string, Record<string, unknown>>};
+      }
+    ).configuration.properties;
+    deepStrictEqual(
+      [
+        properties['dev.containers.repositoryConfigurationPaths']?.scope,
+        properties['remote.containers.repositoryConfigurationPaths'],
+        ENGLISH['setting.RepositoryConfigurationPaths.deprecationMessage'],
+        ENGLISH[
+          'setting.RepositoryConfigurationPaths.markdownDeprecationMessage'
+        ],
+      ],
+      [
+        'application',
+        {
+          type: 'array',
+          items: {type: 'string'},
+          scope: 'application',
+          deprecationMessage:
+            '%setting.RepositoryConfigurationPaths.deprecationMessage%',
+          markdownDeprecationMessage:
+            '%setting.RepositoryConfigurationPaths.markdownDeprecationMessage%',
+        },
+        "Use 'dev.containers.repositoryConfigurationPaths' instead.",
+        'Use `#dev.containers.repositoryConfigurationPaths#` instead.',
+      ],
+    );
+  });
+
   it('F-0411 3.2, F-0102 3.2: the two mount settings and the deprecated consistency key are contributed with their shapes, and nothing else', () => {
     const properties = (
       MANIFEST.contributes as {
