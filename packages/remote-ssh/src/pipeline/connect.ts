@@ -548,9 +548,6 @@ async function runSteps(
     // choice is tried at once and kept nowhere.
     held.lease?.release();
     held.lease = undefined;
-    // The first attempt's client lock goes with its lease: the retry takes the lock again, and would wait on this
-    // window's own file while it stayed held.
-    installed();
     const picked = await steps.pickAfterBrokenPipe(input, cancellation);
     const stopped = cancelled();
     if (stopped !== undefined) {
