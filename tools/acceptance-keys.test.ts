@@ -14,6 +14,7 @@ import {
   CERTIFIED_PRINCIPAL,
   makeRunKeys,
   PASSPHRASE_KEY_COMMENT,
+  probeOutcome,
   loosenKey,
   type RunKeys,
   sshConfigPath,
@@ -31,9 +32,11 @@ interface ProgramResult {
   output: string;
 }
 
-/** Whether the program ended by itself with a failure: a program the timeout killed has not refused anything. */
+/** Whether the probe counts as refused under the one reading: an exit with a failure, or a kill after OpenSSH's refusal. */
 function refused(result: ProgramResult): boolean {
-  return !result.timedOut && result.status !== null && result.status !== 0;
+  return (
+    probeOutcome(result.status, result.timedOut, result.output) === 'refused'
+  );
 }
 
 /** Runs a program with extra variables and gives its status and both outputs. */
@@ -571,22 +574,65 @@ describe('the run agent', function () {
     }
   });
 
-  it('#4062: a probe that timed out counts as refused and does not stop the run', () => {
+  it("#4062: a probe the timeout killed after printing OpenSSH's refusal counts as refused and does not stop the run", () => {
     const folder = mkdtempSync(path.join(tmpdir(), 'probe-timed-out-'));
     const file = path.join(folder, 'id_probe');
     try {
       runCommand('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', file]);
-      function timedOut(): CommandRunner {
+      function killedAfterRefusal(): CommandRunner {
         return () => ({
           status: 1,
           stdout: '',
-          stderr: 'spawnSync ssh-keygen ETIMEDOUT',
+          stderr:
+            'Load key "/run/id_probe": incorrect passphrase supplied to decrypt private key',
+          timedOut: true,
         });
       }
       doesNotThrow(() => {
-        checkProtected(timedOut(), file);
-        loosenKey(timedOut(), file, 'linux');
+        checkProtected(killedAfterRefusal(), file);
+        loosenKey(killedAfterRefusal(), file, 'linux');
       });
+    } finally {
+      rmSync(folder, {recursive: true, force: true});
+    }
+  });
+
+  it('#4495: a probe the timeout killed without the refusal fails the check, naming what it wrote', () => {
+    const folder = mkdtempSync(path.join(tmpdir(), 'probe-no-refusal-'));
+    const file = path.join(folder, 'id_probe');
+    try {
+      runCommand('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', file]);
+      function killedWithoutRefusal(): CommandRunner {
+        return () => ({
+          status: 1,
+          stdout: '',
+          stderr: 'the console waits, and nothing else is written',
+          timedOut: true,
+        });
+      }
+      function failureOf(call: () => void): string {
+        try {
+          call();
+          return 'the probe passed';
+        } catch (failure) {
+          return failure instanceof Error ? failure.message : String(failure);
+        }
+      }
+      deepStrictEqual(
+        [
+          failureOf(() => {
+            checkProtected(killedWithoutRefusal(), file);
+          }),
+          failureOf(() => {
+            loosenKey(killedWithoutRefusal(), file, 'linux');
+          }),
+        ].map(message =>
+          message.endsWith(
+            "ended without OpenSSH's refusal and without an exit: the console waits, and nothing else is written",
+          ),
+        ),
+        [true, true],
+      );
     } finally {
       rmSync(folder, {recursive: true, force: true});
     }

@@ -6,11 +6,12 @@
 
 import {spawnSync} from 'node:child_process';
 
-/** The result of one command: its exit status and its standard output and error. */
+/** The result of one command: its exit status and its standard output and error, and whether its timeout killed it — a killed program's outputs hold what it wrote before the kill. */
 export interface CommandResult {
   status: number;
   stdout: string;
   stderr: string;
+  timedOut?: boolean;
 }
 
 /** Runs a program and waits for it. */
@@ -77,13 +78,17 @@ export function runCommand(
       : {timeout: timeoutMilliseconds}),
   });
   // A program that did not start (not installed, not executable) has no output at all: its error is the answer.
-  if (result.error !== undefined) {
-    return {status: 1, stdout: '', stderr: result.error.message};
+  // A program the timeout killed is different: what it wrote before the kill is part of the answer, and the
+  // timeout is named beside it.
+  const failure = result.error as NodeJS.ErrnoException | undefined;
+  if (failure !== undefined && failure.code !== 'ETIMEDOUT') {
+    return {status: 1, stdout: '', stderr: failure.message};
   }
   return {
     status: result.status ?? 1,
     stdout: result.stdout,
     stderr: result.stderr,
+    ...(failure !== undefined ? {timedOut: true} : {}),
   };
 }
 
