@@ -19,14 +19,7 @@ const RUN_CONTROL_MANIFEST = {
       featureIdPrefix: '<registry>/remote-oss-run/features/lab-banned-nodoc',
     },
   ],
-  featureAdvisories: [
-    {
-      featureId: '<registry>/remote-oss-run/features/lab-advised',
-      introducedInVersion: '1.0.0',
-      fixedInVersion: '1.0.1',
-      description: 'The run’s advisory for lab-advised.',
-    },
-  ],
+  featureAdvisories: [],
 };
 
 /** The manifest as JSON text, with `registry` in the place of `<registry>`. */
