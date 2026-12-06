@@ -66,6 +66,7 @@ describe('Attached containers that changed after the pick (card containers-163, 
       await answerDialog(stale, 'Cancel').catch(() => undefined);
     }
     await closeWindow(stale).catch(() => undefined);
+    await setUserSetting(DOCKER_PATH, undefined);
     await removeGroup('stale');
   });
 

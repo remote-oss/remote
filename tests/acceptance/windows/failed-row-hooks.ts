@@ -3,27 +3,46 @@
  * `closeWindow` leaves its window open, and in these launches that window cascades (its lease keeps the shutdown helper
  * running, its dialogs and container stay, and the rows after it wait for a window that is listed as open). When a row
  * fails, these close the windows it opened. A row that passes is never touched, and neither is a window that was open
- * before the row or the launch's own `local`.
+ * before the row or the launch's own `local`. A failed row also puts the user settings back as they were when it began
+ * (card #4508): a row that failed between setting `dev.containers.dockerPath` and its own reset left the stand-in set,
+ * and every row after it ran against it.
  */
 
-import {closeWindow, openWindowNames} from './harness.ts';
+import {
+  closeWindow,
+  openWindowNames,
+  readUserSettings,
+  restoreUserSettings,
+} from './harness.ts';
 import {
   closeMillisecondsFor,
+  leakedSettingKeys,
   stillOpenAfter,
   windowsLeftBy,
 } from './row-windows.ts';
 
-/** The windows that were open when the row now running began. */
-const before: {open: string[]} = {open: []};
+/** The windows that were open, and the bytes of the user settings file, when the row now running began. */
+const before: {open: string[]; settings: string | undefined} = {
+  open: [],
+  settings: undefined,
+};
 
 /** The root hooks, in the form mocha's root-hook plugins take. */
 export const mochaHooks = {
   beforeEach(): void {
     before.open = openWindowNames();
+    before.settings = readUserSettings();
   },
   async afterEach(this: Mocha.Context): Promise<void> {
     if (this.currentTest?.state !== 'failed') {
       return;
+    }
+    const leaked = leakedSettingKeys(before.settings, readUserSettings());
+    if (leaked.length > 0) {
+      restoreUserSettings(before.settings);
+      console.log(
+        `acceptance: put back the user settings a failed row left: ${leaked.join(', ')}`,
+      );
     }
     const left = windowsLeftBy(before.open, openWindowNames());
     this.timeout(closeMillisecondsFor(left.length));

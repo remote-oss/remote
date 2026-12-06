@@ -11,6 +11,7 @@ import {
   dockerVolumes,
   extensionPresent,
   inWindow,
+  readUserSettings,
   reopenInContainer,
   reopenStarted,
   startInWindow,
@@ -422,40 +423,40 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
   it('F-0201 AC-37 (t37): a relative dockerPath, with ./ or without, is the folder’s own file: the wrapper runs the checks and the setup and the window connects with no dialog; in an empty window the same value is not found, with the dialog and the Docker welcome', async () => {
     const connectedWith: Array<[string, boolean, boolean, string | undefined]> =
       [];
-    for (const value of ['tools/dk', './tools/dk']) {
-      const calls = path.join(
-        variable('HARNESS_RUN_FOLDER'),
-        `t37-calls-${value.replace(/\W/g, '')}`,
-      );
-      const folder = devContainerFolder(
-        `gate-wrapper-${String(value.length)}`,
-        {
-          name: 'Wrapper',
-        },
-      );
-      folderWrapper(folder, calls);
-      await setUserSetting('dev.containers.dockerPath', value);
-      try {
-        const name = await openFolderWindow(folder);
-        await reopenInContainer(name);
-        const recorded = recordedCalls(calls);
-        connectedWith.push([
-          (await windowState(name)).remoteName ?? '',
-          // Both checks went through the wrapper: the client and structured version queries of the first, the plain version
-          // query of the second.
-          ['--version', 'version --format {{json .}}', 'version'].every(call =>
-            recorded.includes(call),
-          ),
-          recorded.some(call => call.startsWith('run ')),
-          (await dialogOf(name))?.message,
-        ]);
-        await closeWindow(name);
-      } finally {
-        await removeContainers(folder);
-      }
-    }
-    await setUserSetting('dev.containers.dockerPath', 'tools/dk');
     try {
+      for (const value of ['tools/dk', './tools/dk']) {
+        const calls = path.join(
+          variable('HARNESS_RUN_FOLDER'),
+          `t37-calls-${value.replace(/\W/g, '')}`,
+        );
+        const folder = devContainerFolder(
+          `gate-wrapper-${String(value.length)}`,
+          {
+            name: 'Wrapper',
+          },
+        );
+        folderWrapper(folder, calls);
+        await setUserSetting('dev.containers.dockerPath', value);
+        try {
+          const name = await openFolderWindow(folder);
+          await reopenInContainer(name);
+          const recorded = recordedCalls(calls);
+          connectedWith.push([
+            (await windowState(name)).remoteName ?? '',
+            // Both checks went through the wrapper: the client and structured version queries of the first, the plain version
+            // query of the second.
+            ['--version', 'version --format {{json .}}', 'version'].every(
+              call => recorded.includes(call),
+            ),
+            recorded.some(call => call.startsWith('run ')),
+            (await dialogOf(name))?.message,
+          ]);
+          await closeWindow(name);
+        } finally {
+          await removeContainers(folder);
+        }
+      }
+      await setUserSetting('dev.containers.dockerPath', 'tools/dk');
       await startInWindow('local', 'remote-containers.openFolder');
       const shown = await waitForDialog('local');
       await answerDialog('local', 'Cancel');
@@ -483,5 +484,13 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
     } finally {
       await setUserSetting('dev.containers.dockerPath', undefined);
     }
+  });
+
+  it('#4508 (t37-after): the row after t37 starts with no dockerPath in the user settings, whether t37 passed or failed', () => {
+    deepStrictEqual(
+      'dev.containers.dockerPath' in
+        (JSON.parse(readUserSettings() ?? '{}') as object),
+      false,
+    );
   });
 });
