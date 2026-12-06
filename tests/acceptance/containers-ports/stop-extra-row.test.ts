@@ -16,9 +16,11 @@ import {
   variable,
 } from '../windows/harness.ts';
 import {
+  inputBoxOf,
   type PortsRow,
   portsRows,
   pressEnter,
+  pressEscape,
   statusItem,
   stopForwardingRow,
   typeInQuickPick,
@@ -32,7 +34,7 @@ import {
   showPorts,
 } from './ports-support.ts';
 
-const ATTEMPTS = 60;
+const ATTEMPTS = 80;
 
 const LABEL = 'Declared';
 
@@ -54,7 +56,12 @@ describe('measure #4443: Stop Forwarding on the extra Auto Forwarded row, and th
   async function reading(window: string, port: number): Promise<unknown> {
     const rows = rowsOfPort(await portsRows(window), port);
     return {
-      rows: rows.map(row => [row.port, row.origin, row.forwardedAddress, row.runningProcess]),
+      rows: rows.map(row => [
+        row.port,
+        row.origin,
+        row.forwardedAddress,
+        row.runningProcess,
+      ]),
       answers: await Promise.all(
         rows.map(async row => [row.origin, await echoes(row.forwardedAddress)]),
       ),
@@ -93,11 +100,27 @@ describe('measure #4443: Stop Forwarding on the extra Auto Forwarded row, and th
       process.stderr.write(
         `${name} attempt ${String(attempt)}: ${JSON.stringify(before.map(row => [row.port, row.origin, row.forwardedAddress]))}\n`,
       );
-      if (
+      const doubled =
         before.length === 2 &&
-        before.some(row => row.origin === 'Auto Forwarded')
-      ) {
-        const doubled = await reading(window, port);
+        before.some(row => row.origin === 'Auto Forwarded');
+      const shared =
+        doubled && before[0]?.forwardedAddress === before[1]?.forwardedAddress;
+      if (doubled && !shared) {
+        const separate = await reading(window, port);
+        await stopForwardingRow(window, 'Auto Forwarded');
+        await pause(5_000);
+        log.push({
+          attempt,
+          variant: 'separate',
+          doubled: separate,
+          stopped: await reading(window, port),
+        });
+        process.stderr.write(
+          `${name} separate: ${JSON.stringify(log.at(-1))}\n`,
+        );
+      }
+      if (shared) {
+        const first = await reading(window, port);
         await stopForwardingRow(window, 'Auto Forwarded');
         await pause(5_000);
         const stopped = await reading(window, port);
@@ -106,7 +129,14 @@ describe('measure #4443: Stop Forwarding on the extra Auto Forwarded row, and th
         const remedied = await reading(window, port);
         await pause(30_000);
         const later = await reading(window, port);
-        log.push({attempt, doubled, stopped, remedied, later});
+        log.push({
+          attempt,
+          variant: 'shared',
+          doubled: first,
+          stopped,
+          remedied,
+          later,
+        });
         process.stderr.write(`${name} result: ${JSON.stringify(log)}\n`);
         await closeNow(window);
         break;
@@ -120,10 +150,24 @@ describe('measure #4443: Stop Forwarding on the extra Auto Forwarded row, and th
     const log = await measured('m4443f', async (window, port) => {
       await stopForwardingRow(window, 'Dev Containers');
       await pause(3_000);
-      const forwarding = inWindow(window, 'remote.tunnel.forwardCommandPalette');
+      const remaining = await reading(window, port);
+      const forwarding = inWindow(
+        window,
+        'remote.tunnel.forwardCommandPalette',
+      );
       await typeInQuickPick(window, String(port));
+      await pause(1_000);
+      const typed = await inputBoxOf(window);
       await pressEnter(window);
+      await pause(3_000);
+      const entered = await inputBoxOf(window);
+      if (entered !== undefined) {
+        await pressEscape(window);
+      }
       await forwarding.catch(() => undefined);
+      process.stderr.write(
+        `m4443f remedy steps: ${JSON.stringify({remaining, typed, entered})}\n`,
+      );
     });
     deepStrictEqual(log, ['see the result line']);
   });
