@@ -3548,6 +3548,49 @@ export async function portsViewShown(name: string): Promise<boolean> {
 }
 
 /**
+ * Stops the forward of the row of core's Ports view whose Origin is `origin`, through the row's context menu and its
+ * "Stop Forwarding Port" item, as a user does. It fails naming the menu's labels when the item is not there.
+ */
+export async function stopForwardingRow(
+  name: string,
+  origin: string,
+): Promise<void> {
+  const missing = await evaluate<string | null>(
+    name,
+    `(async () => {
+      const entry = ${PORTS_ROWS_EXPRESSION}.find(each => each.cells[4] === ${JSON.stringify(origin)});
+      if (entry === undefined) {
+        return 'no row with origin ' + ${JSON.stringify(origin)};
+      }
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      const box = entry.row.getBoundingClientRect();
+      for (const type of ['mousedown', 'mouseup', 'click']) {
+        entry.row.dispatchEvent(new MouseEvent(type, {bubbles: true, cancelable: true, button: 0, clientX: box.left + 20, clientY: box.top + 5}));
+      }
+      await wait(300);
+      entry.row.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true, button: 2, clientX: box.left + 20, clientY: box.top + 5}));
+      for (let tries = 0; tries < 30 && document.querySelector('.context-view .monaco-menu .action-label') === null; tries += 1) {
+        await wait(100);
+      }
+      await wait(300);
+      const items = [...document.querySelectorAll('.context-view .monaco-menu .action-item')];
+      const item = items.find(each => (each.querySelector('.action-label')?.textContent ?? '') === 'Stop Forwarding Port');
+      if (item === undefined) {
+        return 'no Stop Forwarding Port among ' + JSON.stringify(items.map(each => each.querySelector('.action-label')?.textContent ?? ''));
+      }
+      const target = item.querySelector('.action-menu-item') ?? item;
+      for (const type of ['mouseover', 'mouseenter', 'mousedown', 'mouseup', 'click']) {
+        target.dispatchEvent(new MouseEvent(type, {bubbles: true, cancelable: true, button: 0}));
+      }
+      return null;
+    })()`,
+  );
+  if (missing !== null) {
+    throw new Error(`window ${name}: ${missing}`);
+  }
+}
+
+/**
  * The protocol choices of the row `port` of core's Ports view, as its context menu shows them: the menu's labels, and
  * the items of the Change Port Protocol submenu with whether each is checked (none when the menu has no such submenu).
  * The menus are closed again.
