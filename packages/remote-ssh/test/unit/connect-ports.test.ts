@@ -1,4 +1,5 @@
 import {deepStrictEqual, throws} from 'node:assert';
+import path from 'node:path';
 import {READ_BOUND_MILLISECONDS} from '../../src/forwarding/default-forwards-timing.ts';
 import type {
   ConnectPhase,
@@ -1522,7 +1523,11 @@ describe("the assembled ports' manual bootstrap (F-2406, ruling-2878-manual-boot
         warned: [
           "<Local download mode is configured as 'manual-bootstrap'. Exec server mode will be disabled.'>",
         ],
-        archive: '/home/alex/vscode-remote-ssh-bootstrap/vscode-server.tar.gz',
+        archive: path.join(
+          '/home/alex',
+          'vscode-remote-ssh-bootstrap',
+          'vscode-server.tar.gz',
+        ),
       },
     );
   });

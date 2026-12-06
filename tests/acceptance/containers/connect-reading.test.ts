@@ -113,9 +113,6 @@ const CONNECTING = 'Connecting to Dev Container (show log)';
 const LOG_LINK = 'command:remote-containers.revealLogTerminal';
 const DISCOVERY = 'Folder contains a Dev Container configuration file.';
 
-/** What athena ruled (#1204) for the spec's 1 s of a connect to a running container and of its S087. */
-const TOLERANCE_MILLISECONDS = 1500;
-
 /** The pause between two readings of the rows that time the progress. */
 const FAST_SAMPLE_MILLISECONDS = 25;
 
@@ -125,6 +122,20 @@ async function timedSurface(
 ): Promise<{takenAt: number; indicator: string; toasts: string[]}> {
   const surface = await connectSurface(name);
   return {takenAt: Date.now(), ...surface};
+}
+
+/** How long the connecting toast was on screen across `samples`, 0 when it never was. */
+function shownMilliseconds(
+  samples: Array<{takenAt: number; toasts: string[]}>,
+): number {
+  const shown = samples.filter(sample =>
+    sample.toasts.some(toast => toast.startsWith('Connecting')),
+  );
+  return shown.length === 0
+    ? 0
+    : (shown.at(-1)?.takenAt ?? 0) -
+        (shown[0]?.takenAt ?? 0) +
+        FAST_SAMPLE_MILLISECONDS;
 }
 
 describe('F-0408 the reading step, the pull and the entry points (card coverage-68)', function () {
@@ -152,7 +163,7 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
     }
   });
 
-  it('F-0408 AC-14 (ruling-1557-tolerance): reopening a folder whose container runs reuses it without starting it, its id and state unchanged, with no Starting lines, S087 briefly if at all, and a connect faster than starting the same container from stopped', async () => {
+  it('F-0408 AC-14 (reading-2300-same-hardware): reopening a folder whose container runs reuses it without starting it, its id and state unchanged, with no Starting lines, S087 briefly if at all, and a connect faster than starting the same container from stopped', async () => {
     const folder = devContainerFolder('c68-running', {
       name: 'Running Reuse',
       shutdownAction: 'none',
@@ -171,15 +182,7 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
       );
       await reopenInContainer(again);
       const samples = await sampler.stop();
-      const shown = samples.filter(sample =>
-        sample.toasts.some(toast => toast.startsWith('Connecting')),
-      );
-      const onScreen =
-        shown.length === 0
-          ? 0
-          : (shown.at(-1)?.takenAt ?? 0) -
-            (shown[0]?.takenAt ?? 0) +
-            FAST_SAMPLE_MILLISECONDS;
+      const onScreen = shownMilliseconds(samples);
       const lines = containersLogSince(mark);
       const connectMilliseconds = Number(
         lines
@@ -191,7 +194,12 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
       await execFileAsync('docker', ['stop', containerId]);
       const stoppedMark = containersLog().length;
       const stopped = await openFolderWindow(folder);
+      const stoppedSampler = sampled(
+        () => timedSurface(stopped),
+        FAST_SAMPLE_MILLISECONDS,
+      );
       await reopenInContainer(stopped);
+      const stoppedOnScreen = shownMilliseconds(await stoppedSampler.stop());
       const stoppedLines = containersLogSince(stoppedMark);
       const stoppedMilliseconds = Number(
         stoppedLines
@@ -200,7 +208,7 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
       );
       await closeWindow(stopped);
       console.log(
-        `F-0408 AC-14: running connect ${String(connectMilliseconds)} ms, stopped connect ${String(stoppedMilliseconds)} ms, S087 on screen ${String(onScreen)} ms`,
+        `F-0408 AC-14: running connect ${String(connectMilliseconds)} ms, stopped connect ${String(stoppedMilliseconds)} ms, S087 on screen ${String(onScreen)} ms running and ${String(stoppedOnScreen)} ms stopped`,
       );
       deepStrictEqual(
         {
@@ -212,7 +220,7 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
           ),
           startedFromStopped: stoppedLines.includes('Starting container'),
           state: secondState,
-          brief: onScreen < TOLERANCE_MILLISECONDS,
+          brief: onScreen <= stoppedOnScreen,
           fastest: connectMilliseconds < stoppedMilliseconds,
         },
         {

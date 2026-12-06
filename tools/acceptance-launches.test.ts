@@ -22,6 +22,7 @@ import {
   hostCases,
   hostSetupOf,
   holderListeningCommand,
+  hostDockerConfig,
   portFreeCommand,
   type Launch,
   launchLabelled,
@@ -210,6 +211,7 @@ const CONTAINERS_LAUNCHES = [
   'containers-trust',
   'containers-nodocker',
   'containers-volume',
+  'containers-first-clone',
   'containers-volume-trust',
   'containers-config',
   'containers-explorer',
@@ -226,6 +228,7 @@ const CONTAINERS_LAUNCHES = [
   'containers-env-host',
   'containers-env-ctx',
   'containers-env-socket',
+  'containers-git',
   'containers-ssh-engine',
   'containers-ssh-env-host',
   'containers-ssh-noclient',
@@ -676,6 +679,12 @@ describe('the launches of the VSCodium run', () => {
           undefined,
         ],
         [
+          'containers-first-clone',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
+        [
           'containers-volume-trust',
           ['remote-oss.remote-containers'],
           true,
@@ -771,6 +780,7 @@ describe('the launches of the VSCodium run', () => {
           true,
           undefined,
         ],
+        ['containers-git', ['remote-oss.remote-containers'], true, undefined],
         ...[
           'containers-ssh-engine',
           'containers-ssh-env-host',
@@ -889,6 +899,13 @@ describe('the launches of the VSCodium run', () => {
           undefined,
         ],
         [
+          'containers-first-clone',
+          'containers-volume',
+          shared,
+          undefined,
+          undefined,
+        ],
+        [
           'containers-volume-trust',
           'containers-volume',
           {...shared, 'security.workspace.trust.startupPrompt': 'never'},
@@ -1000,6 +1017,7 @@ describe('the launches of the VSCodium run', () => {
           undefined,
           undefined,
         ],
+        ['containers-git', 'containers-git', shared, undefined, undefined],
         ...[
           'containers-ssh-engine',
           'containers-ssh-env-host',
@@ -2820,6 +2838,14 @@ describe('the platform cases (card coverage-12)', () => {
           },
         ],
         ['containers-env-socket', {DOCKER_HOST: 'unix:///var/run/docker.sock'}],
+        [
+          'containers-git',
+          {
+            HOME: '<run>/git-home',
+            XDG_CONFIG_HOME: '<run>/git-home/.config',
+            DOCKER_CONFIG: hostDockerConfig(),
+          },
+        ],
         [
           'containers-ssh-engine',
           {

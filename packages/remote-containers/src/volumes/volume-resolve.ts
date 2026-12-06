@@ -1,12 +1,13 @@
 /**
  * @fileoverview The resolve of a clone in a volume, up to its dev container: the source read again from the payload,
- * as one from a link unless our record says it was typed; the volume and a checked bootstrap container; the clone; and
- * `up` with the CLI inside the bootstrap. A failure removes the bootstrap at once; a container that is ready leaves it
+ * as one from a link unless our record says it was typed; the volume and a checked bootstrap container; the CLI placed
+ * in it when its image is a custom one; the clone; and `up` with the CLI inside the bootstrap. A failure removes the bootstrap at once; a container that is ready leaves it
  * to the caller, who removes it once connected.
  */
 
 import type {Failed} from 'lib-authority';
-import type {Logger} from 'lib-log';
+import type {BootstrapCli} from '../cli/bootstrap-cli.ts';
+import {BUILT_IN_BOOTSTRAP_CLI, type PlacedCli} from '../cli/cli-paths.ts';
 import type {VolumeWorkspace} from '../cli/override-pre-pass.ts';
 import {
   bootstrapToolMissing,
@@ -23,6 +24,7 @@ import {
   mountFieldOf,
 } from './bootstrap.ts';
 import {type BuildContext, startBootstrap} from './bootstrap-start.ts';
+import type {BootstrapRelay} from './bootstrap-relay.ts';
 import {bootstrapFilesOf} from './bootstrap-files.ts';
 import {
   type CloneOrigin,
@@ -30,9 +32,14 @@ import {
   cloneSourceOf,
   type SourceRefusal,
 } from './clone-source.ts';
-import {cloneIntoVolume, configurationIn, VOLUME_ROOT} from './clone-steps.ts';
+import {
+  type CloneStepPorts,
+  cloneIntoVolume,
+  configurationIn,
+  VOLUME_ROOT,
+} from './clone-steps.ts';
 import {uniqueVolumeLabelsOf} from './clone-volume.ts';
-import {type EngineStepPorts, stepOf} from './engine-step.ts';
+import {stepOf} from './engine-step.ts';
 import {PULL_REQUESTS_EXTENSION} from './pull-request-head.ts';
 import {type DevContainerVolume, UNIQUE_VOLUME} from './volume-payload.ts';
 import {uniqueVolumeName} from './volume-name.ts';
@@ -50,14 +57,25 @@ export interface VolumeContainerRequest {
   workspace: VolumeWorkspace;
 }
 
+/** The bootstrap container `up` runs in, and the CLI placed there. */
+export interface BootstrapPass {
+  container: string;
+  placedCli: PlacedCli;
+}
+
 /** What the resolve needs of the engine, the editor and the lifecycle. */
-export interface VolumeResolvePorts extends EngineStepPorts {
-  logger: Logger;
-  /** Where GitHub's repositories are cloned from: GitHub's address, or the harness's own. */
-  cloneBase: string;
+export interface VolumeResolvePorts extends CloneStepPorts {
   /** The bootstrap settings, read for this start. */
   settings(): BootstrapSettings;
   buildContext(): Promise<BuildContext>;
+  /**
+   * Starts the credential relay in the bootstrap container `bootstrap` for the clone's git calls, run on the program
+   * `node` there; none when it did not start, which the port has logged.
+   */
+  startRelay(
+    bootstrap: string,
+    node: string,
+  ): Promise<BootstrapRelay | undefined>;
   /** Whether our record says the source of `payload` was typed. */
   typed(payload: string): boolean;
   /** The text of the editor's file URI of the POSIX path `posixPath`. */
@@ -73,9 +91,14 @@ export interface VolumeResolvePorts extends EngineStepPorts {
     bootstrap: string,
     folder: string,
   ): Promise<'written' | 'left'>;
-  /** Finds or creates the dev container, with the CLI in the bootstrap container `bootstrap`; `configText` is the file's. */
+  /**
+   * Places the CLI in the bootstrap container `bootstrap` of a custom image, whose tool check found a `node` or not,
+   * before the clone.
+   */
+  bootstrapCli(bootstrap: string, nodeFound: boolean): Promise<BootstrapCli>;
+  /** Finds or creates the dev container, with `bootstrap.placedCli` in its bootstrap container; `configText` is the file's. */
   prepare(
-    bootstrap: string,
+    bootstrap: BootstrapPass,
     request: VolumeContainerRequest,
     configText: string,
   ): Promise<ContainerOutcome>;
@@ -191,10 +214,11 @@ export async function resolveVolume(
   const unique = target.volumeName === UNIQUE_VOLUME;
   const volumeName = unique ? uniqueVolumeName(source) : target.volumeName;
   ports.onCloning();
+  const settings = ports.settings();
   const started = await startBootstrap(
     ports,
     {name: volumeName, labels: unique ? uniqueVolumeLabelsOf(source) : []},
-    ports.settings(),
+    settings,
   );
   if (started.kind === 'missingTool') {
     return {kind: 'failed', failure: bootstrapToolMissing(started.reason)};
@@ -206,13 +230,28 @@ export async function resolveVolume(
     return {kind: 'failed', failure: containerSetupFailed()};
   }
   const bootstrap = started.container;
-  const cloned = await cloneIntoVolume(
-    ports,
-    bootstrap,
-    source,
-    origin,
-    target.folder,
-  );
+  const placed: BootstrapCli =
+    settings.image === ''
+      ? {kind: 'placed', placedCli: BUILT_IN_BOOTSTRAP_CLI}
+      : await ports.bootstrapCli(bootstrap, started.found.has('node'));
+  if (placed.kind === 'failed') {
+    await removeBootstrap(ports, bootstrap);
+    return {kind: 'failed', failure: placed.failure};
+  }
+  const relay = await ports.startRelay(bootstrap, placed.placedCli.node);
+  let cloned: Awaited<ReturnType<typeof cloneIntoVolume>>;
+  try {
+    cloned = await cloneIntoVolume(
+      ports,
+      bootstrap,
+      source,
+      origin,
+      target.folder,
+      relay,
+    );
+  } finally {
+    relay?.dispose();
+  }
   if (cloned.kind !== 'ready') {
     await removeBootstrap(ports, bootstrap);
     return {
@@ -256,7 +295,11 @@ export async function resolveVolume(
   const configText = await bootstrapFilesOf(ports, bootstrap)
     .readText(configFile)
     .catch(() => '');
-  const outcome = await ports.prepare(bootstrap, request, configText);
+  const outcome = await ports.prepare(
+    {container: bootstrap, placedCli: placed.placedCli},
+    request,
+    configText,
+  );
   if (outcome.kind !== 'ready') {
     await removeBootstrap(ports, bootstrap);
     return {kind: 'notReady', outcome};
@@ -268,6 +311,6 @@ export async function resolveVolume(
     volumeName,
     request,
     configText,
-    shallow: cloned.cloned && !cloned.deepened,
+    shallow: cloned.shallow,
   };
 }
