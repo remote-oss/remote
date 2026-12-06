@@ -437,6 +437,7 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
         );
         folderWrapper(folder, calls);
         await setUserSetting('dev.containers.dockerPath', value);
+      throw new Error('mutation: t37 fails with dockerPath set');
         try {
           const name = await openFolderWindow(folder);
           await reopenInContainer(name);
