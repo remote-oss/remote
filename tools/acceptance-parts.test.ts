@@ -2,7 +2,7 @@
  * @fileoverview acceptance-parts: the parts of a VSCodium run from the measured minutes.
  */
 
-import {deepStrictEqual} from 'node:assert';
+import {deepStrictEqual, throws} from 'node:assert';
 import {readFileSync} from 'node:fs';
 import {type Launch, launchesOf} from './acceptance-launches.ts';
 import {
@@ -17,7 +17,7 @@ import {
   platformTargetOf,
   refreshedTable,
   suiteFilesIn,
-  UNMEASURED_FILE_MINUTES,
+  tableProblemsOf,
   UNMEASURED_LAUNCH_MINUTES,
 } from './acceptance-parts.ts';
 import {chosenLaunches} from './acceptance.ts';
@@ -47,7 +47,7 @@ function suiteFiles(suite: string): string[] {
 
 /**
  * The table's entries that no run can match: a label no launch has, or a file that its plain launch does not run. A
- * split or a rename leaves one behind, its minutes then count for nothing, and the new files count as unmeasured. It
+ * split or a rename leaves one behind, its minutes then count for nothing, and the new files have none (#4406). It
  * is a row's helper, not the tool's, so that a change to it reaches no launch.
  */
 function staleEntriesOf(
@@ -76,7 +76,7 @@ describe('acceptance-parts (card tooling-159)', () => {
     deepStrictEqual([0, 9, 10, 14.2, 49.2].map(limitOf), [30, 30, 30, 39, 109]);
   });
 
-  it('tooling-159: a launch over the target runs as its files in their order, cut at the target, an unmeasured file counted at its default; the entries are cut into parts in the table order, group by group, and genuine is left out', () => {
+  it('tooling-159: a launch over the target runs as its files in their order, cut at the target; the entries are cut into parts in the table order, group by group, and genuine is left out', () => {
     const table: PartsTable = {
       targetMinutes: 15,
       minutes: {
@@ -86,6 +86,7 @@ describe('acceptance-parts (card tooling-159)', () => {
           'l2.test.ts': 10,
           'l3.test.ts': 5,
           'l4.test.ts': 4,
+          'new.test.ts': 3,
         },
         boxes: 20,
         genuine: 3,
@@ -106,7 +107,7 @@ describe('acceptance-parts (card tooling-159)', () => {
       {
         name: 'ssh 4/4',
         launches: 'long:l4.test.ts+new.test.ts',
-        minutes: limitOf(4 + UNMEASURED_FILE_MINUTES),
+        minutes: limitOf(4 + 3),
       },
       {name: 'containers 1/1', launches: 'boxes', minutes: limitOf(20)},
     ]);
@@ -117,7 +118,13 @@ describe('acceptance-parts (card tooling-159)', () => {
       targetMinutes: 15,
       minutes: {
         local: {'one.test.ts': 2, 'two.test.ts': 3},
-        long: {'l1.test.ts': 2},
+        long: {
+          'l1.test.ts': 2,
+          'l2.test.ts': 1,
+          'l3.test.ts': 1,
+          'l4.test.ts': 1,
+          'new.test.ts': 1,
+        },
         boxes: {'b1.test.ts': 1, 'b2.test.ts': 1},
       },
     };
@@ -130,7 +137,7 @@ describe('acceptance-parts (card tooling-159)', () => {
       {
         name: 'ssh 2/2',
         launches: 'long',
-        minutes: limitOf(2 + 4 * UNMEASURED_FILE_MINUTES),
+        minutes: limitOf(6),
       },
       {name: 'containers 1/1', launches: 'boxes', minutes: 30},
     ]);
@@ -278,6 +285,77 @@ describe('acceptance-parts (card tooling-159)', () => {
     );
   });
 
+  it('#4406: the table lacks a test file of a launch measured by file with no minutes, a bound on a file with no minutes and a bound with no reason; a launch measured whole, a runner launch and a bounded file with minutes are whole', () => {
+    const table: PartsTable = {
+      targetMinutes: 15,
+      minutes: {
+        local: {'one.test.ts': 2},
+        long: {'l1.test.ts': 12, 'l2.test.ts': 10, 'l4.test.ts': 4},
+        boxes: 20,
+      },
+      bounds: {
+        long: {'l1.test.ts': 'a new file: no run has measured it yet'},
+        boxes: {'b1.test.ts': 'measured whole'},
+        local: {'one.test.ts': ' '},
+      },
+    };
+    deepStrictEqual(tableProblemsOf(LAUNCHES, table, suiteFiles), [
+      'tests/acceptance/long/l3.test.ts has no minutes under minutes.long in tools/acceptance-parts.json: give it its measured minutes, or an upper bound with its reason under bounds.long',
+      'tests/acceptance/long/new.test.ts has no minutes under minutes.long in tools/acceptance-parts.json: give it its measured minutes, or an upper bound with its reason under bounds.long',
+      'bounds.boxes names b1.test.ts, which has no minutes to bound',
+      'bounds.local gives one.test.ts no reason',
+    ]);
+  });
+
+  it('#4406: the parts refuse a launch measured by file one of whose files has no minutes, and name it', () => {
+    const table: PartsTable = {
+      targetMinutes: 15,
+      minutes: {long: {'l1.test.ts': 12}},
+    };
+    throws(() => partsOfTable(LAUNCHES, table, suiteFiles), {
+      message:
+        'tests/acceptance/long/l2.test.ts has no minutes under minutes.long in tools/acceptance-parts.json: give it its measured minutes, or an upper bound with its reason under bounds.long',
+    });
+  });
+
+  it('#4406: a refresh drops the bound of a file a log measures, and a launch left with no bound, and keeps the other bounds', () => {
+    const table: PartsTable = {
+      targetMinutes: 15,
+      minutes: {
+        long: {'l1.test.ts': 20, 'l2.test.ts': 20},
+        boxes: {'b1.test.ts': 9},
+      },
+      bounds: {
+        long: {
+          'l1.test.ts': 'not measured yet',
+          'l2.test.ts': 'not measured yet',
+        },
+        boxes: {'b1.test.ts': 'not measured yet'},
+      },
+    };
+    const runLog = [
+      '2026-11-05T02:00:00.000Z acceptance: launch long',
+      '2026-11-05T02:10:00.000Z acceptance: file long/l1.test.ts 90.0',
+      '2026-11-05T02:10:01.000Z acceptance: launch boxes',
+      '2026-11-05T02:10:30.000Z acceptance: file boxes/b1.test.ts 30.0',
+    ].join('\n');
+    deepStrictEqual(refreshedTable(table, [runLog]).bounds, {
+      long: {'l2.test.ts': 'not measured yet'},
+    });
+  });
+
+  it("#4406: the repository's table has minutes for every test file of each launch it measures by file, and each bound has minutes and a reason", () => {
+    const table = JSON.parse(readFileSync(PARTS_TABLE, 'utf8')) as PartsTable;
+    deepStrictEqual(
+      tableProblemsOf(
+        launchesOf(REPOSITORY_ROOT),
+        table,
+        suiteFilesIn(REPOSITORY_ROOT),
+      ),
+      [],
+    );
+  });
+
   it("#2643: the repository's table keeps remote with reconnect, whose suite reads the server remote kept, and its parts hold the two in one part", () => {
     const table = JSON.parse(readFileSync(PARTS_TABLE, 'utf8')) as PartsTable;
     const pair = ['remote', 'reconnect'];
@@ -349,7 +427,7 @@ describe('acceptance-parts (card tooling-159)', () => {
 const PLATFORM_GROUP_CHARACTERS = 64;
 
 describe("acceptance-parts: the platform workflow's groups (#2763)", () => {
-  it('#2763: a group that is one long launch measured by file is a job per run of its files at the platform target, an unmeasured file counted at its default; every other group is one job as written, blanks and empty groups dropped', () => {
+  it('#2763: a group that is one long launch measured by file is a job per run of its files at the platform target; every other group is one job as written, blanks and empty groups dropped', () => {
     const table: PartsTable = {
       targetMinutes: 15,
       minutes: {
@@ -359,6 +437,7 @@ describe("acceptance-parts: the platform workflow's groups (#2763)", () => {
           'l2.test.ts': 15,
           'l3.test.ts': 20,
           'l4.test.ts': 4,
+          'new.test.ts': 3,
         },
         boxes: {'b1.test.ts': 5, 'b2.test.ts': 5},
       },
@@ -401,6 +480,7 @@ describe("acceptance-parts: the platform workflow's groups (#2763)", () => {
           'l2.test.ts': 15,
           'l3.test.ts': 20,
           'l4.test.ts': 4,
+          'new.test.ts': 3,
         },
       },
     };
@@ -470,7 +550,7 @@ describe("acceptance-parts: the platform workflow's groups (#2763)", () => {
                   total +
                   ((typeof measured === 'object'
                     ? measured[file]
-                    : undefined) ?? UNMEASURED_FILE_MINUTES),
+                    : undefined) ?? Number.NaN),
                 0,
               ) <= target,
           ),
