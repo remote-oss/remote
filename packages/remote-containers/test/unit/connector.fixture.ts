@@ -11,6 +11,7 @@ import {
   type DevContainerFolder,
 } from '../../src/authority/payload.ts';
 import type {CliTarget} from '../../src/cli/cli-arguments.ts';
+import type {BootstrapCli} from '../../src/cli/bootstrap-cli.ts';
 import type {ContainerEnvironment} from '../../src/relays/container-environment.ts';
 import type {CliBridge} from '../../src/cli/cli-bridge.ts';
 import {markerInspectArguments} from '../../src/cli/cli-markers.ts';
@@ -37,6 +38,7 @@ import type {
 import {cacheVolumeOf} from '../../src/lifecycle/cache-volume.ts';
 import type {ShutdownRequest} from '../../src/shutdown/protocol.ts';
 import {metadataArguments} from '../../src/shutdown/recorded-metadata.ts';
+import type {BootstrapSettings} from '../../src/volumes/bootstrap.ts';
 import type {
   ContainerLifecycle,
   ContainerOutcome,
@@ -53,6 +55,7 @@ import type {
   RelayKind,
 } from '../../src/relays/relay-host.ts';
 import {fakeEngine, type ProcessScript, type SpawnPlan} from './fake-engine.ts';
+import {spawnedFrom} from './engine-script.fixture.ts';
 
 /** The extension's global storage folder of the fixture: nothing is ever created in it. */
 export const FIXTURE_STORAGE = '/storage-of-the-fixture';
@@ -178,6 +181,8 @@ export interface Scene {
   stopped: number;
   /** The lifecycle's runs after `prepare`, in order: `blocking`, then `background`. */
   lifecycleRuns: string[];
+  /** How many engine calls had been made when each blocking lifecycle command run began. */
+  callsBeforeBlocking: number[];
   /** The `postStartStage` flags `adopt` was called with, in order. */
   adoptedStages: boolean[];
   /** What the blocking run gives; done by default. */
@@ -265,6 +270,22 @@ export interface Scene {
   systemHelperStatus: number;
   /** The exit status of the script that writes the relay's client. */
   clientStatus: number;
+  /** The scripts that set the remote user's global credential helper, each with its docker exec command line. */
+  globalScripts: string[];
+  /** The exit status of the global helper's script. */
+  globalHelperStatus: number;
+  /** What the phase after the first background run was handed; call it to run phase P. */
+  personalize: () => Promise<void>;
+  /** How many times the connector asked for the host's Git configuration. */
+  hostConfigAsked: number;
+  /** Whether the host's files fail to be read with an error. */
+  hostSourcesFail: boolean;
+  /** Whether the host's main file exists and can't be read. */
+  hostMainUnreadable: boolean;
+  /** The probe and write scripts of the Git configuration copy, in order, with the input each was given. */
+  copyScripts: string[];
+  /** The command line of the docker exec of each probe, which carries its environment. */
+  copyEnvironments: string[];
   /** What `id -u` prints for the remote user. */
   remoteUserId: string;
   /** What `id -G` prints for the remote user. */
@@ -295,6 +316,8 @@ export interface Scene {
   atTrust: {reads: number; engineCalls: number} | undefined;
   /** An answer of the engine for a call of a clone's bootstrap, before the scene's others; none to fall through. */
   bootstrapAnswer: (argv: readonly string[]) => EngineRunOutcome | undefined;
+  /** The bootstrap settings the volume dependencies read. */
+  bootstrapSettings: BootstrapSettings;
   /** What the connect asked of the volume dependencies, in order. */
   volumeCalls: string[];
   /** Whether the volume dependencies say the payload's source was typed. */
@@ -303,6 +326,8 @@ export interface Scene {
   recoveryPicks: string[];
   /** Whether the profile gives the clone's trust confirmation. */
   consentGiven: boolean;
+  /** How placing the CLI in a custom image's bootstrap ends. */
+  bootstrapCli: BootstrapCli;
   /** The background stages the lifecycles were made with, in order. */
   backgroundStages: Array<BackgroundStage | undefined>;
   /** What the CLI's set-up gives, and the containers it was asked to set up. */
@@ -357,11 +382,7 @@ function volumeDependenciesOf(
 ): VolumeConnectDependencies {
   return {
     fileUriText: posixPath => `file://${posixPath}`,
-    bootstrapSettings: () => ({
-      image: '',
-      pull: false,
-      socketPath: '/var/run/docker.sock',
-    }),
+    bootstrapSettings: () => scene.bootstrapSettings,
     buildContext: () => {
       scene.volumeCalls.push('buildContext');
       return Promise.resolve({
@@ -377,9 +398,15 @@ function volumeDependenciesOf(
       scene.volumeCalls.push('clearTyped');
       return Promise.resolve();
     },
-    bootstrapBridge: (bootstrap, workspace, environment, engine) => {
+    bootstrapCli: (channel, nodeFound) => {
       scene.volumeCalls.push(
-        `bootstrapBridge ${bootstrap} ${workspace.workspaceFolder} ${engine.dockerPath}`,
+        `bootstrapCli ${channel.identity()} ${String(nodeFound)}`,
+      );
+      return Promise.resolve(scene.bootstrapCli);
+    },
+    bootstrapBridge: (bootstrap, placedCli, workspace, environment, engine) => {
+      scene.volumeCalls.push(
+        `bootstrapBridge ${bootstrap} ${placedCli.node} ${workspace.workspaceFolder} ${engine.dockerPath}`,
       );
       return bridge;
     },
@@ -408,14 +435,17 @@ function volumeDependenciesOf(
         },
       });
     },
-    exploreDefinition: () => {
-      scene.volumeCalls.push('exploreDefinition');
+    exploreDefinition: image => {
+      scene.volumeCalls.push(
+        image === '' ? 'exploreDefinition' : `exploreDefinition ${image}`,
+      );
       return Promise.resolve({
         folder: '/t/inspect-volume/1',
         configFile: '/t/inspect-volume/1/.devcontainer/devcontainer.json',
         text: '{}',
       });
     },
+    deepenStallMilliseconds: 120_000,
     showShallow: repository => {
       scene.volumeCalls.push(`showShallow ${repository}`);
     },
@@ -437,6 +467,7 @@ export function sceneOf(
     volumes?: boolean;
     attached?: boolean;
     pods?: EngineHost;
+    apple?: EngineHost;
     /** The WSL engine hosts, made over the scene's own CLI bridge. */
     wslHosts?: (bridge: CliBridge) => WslConnectDependencies;
     clientPlatform?: string;
@@ -465,6 +496,7 @@ export function sceneOf(
     relays: [],
     stopped: 0,
     lifecycleRuns: [],
+    callsBeforeBlocking: [],
     adoptedStages: [],
     blockingResult: {kind: 'done'},
     markerInspect: '"2026-11-12T00:00:00.5Z"\n["PATH=/bin"]',
@@ -528,6 +560,14 @@ export function sceneOf(
     helperScripts: [],
     systemHelperStatus: 0,
     clientStatus: 0,
+    globalScripts: [],
+    globalHelperStatus: 0,
+    personalize: () => Promise.resolve(),
+    hostConfigAsked: 0,
+    hostSourcesFail: false,
+    hostMainUnreadable: false,
+    copyScripts: [],
+    copyEnvironments: [],
     remoteUserId: '1000',
     remoteGroups: '1000 27',
     machineReadStatus: 0,
@@ -549,10 +589,24 @@ export function sceneOf(
     timerDelays: [],
     timers: [],
     bootstrapAnswer: () => undefined,
+    bootstrapSettings: {
+      image: '',
+      pull: false,
+      socketPath: '/var/run/docker.sock',
+    },
     volumeCalls: [],
     typedSource: true,
     recoveryPicks: [],
     consentGiven: true,
+    bootstrapCli: {
+      kind: 'placed',
+      placedCli: {
+        node: '/root/.server/node',
+        entry: '/root/cli/devcontainer.js',
+        preload: '/root/cli/cli-preload.js',
+        editorModules: '/root/.server/node_modules',
+      },
+    },
     backgroundStages: [],
     setUpResult: {kind: 'setUp', mergedConfiguration: {}},
     setUps: [],
@@ -571,9 +625,31 @@ export function sceneOf(
         await scene.probe(process);
         return;
       }
+      if (script.includes('echo "home=$home"')) {
+        scene.copyScripts.push(script);
+        scene.copyEnvironments.push(
+          `${process.argv.join(' ')} ${JSON.stringify(process.environment)}`,
+        );
+        process.print('home=/home/node\ngit=1\n');
+        process.exit(0);
+        return;
+      }
+      if (script.includes('put() {')) {
+        scene.copyScripts.push(script);
+        process.print('wrote main\n');
+        process.exit(0);
+        return;
+      }
       if (script.trim() === 'id -u && id -G') {
         process.print(`${scene.remoteUserId}\n${scene.remoteGroups}\n`);
         process.exit(0);
+        return;
+      }
+      if (script.includes('git config --global --replace-all')) {
+        scene.globalScripts.push(
+          `${script}\n${process.argv.join(' ')} ${JSON.stringify(process.environment)}`,
+        );
+        process.exit(scene.globalHelperStatus);
         return;
       }
       if (script.includes('WAYLAND_TARGET')) {
@@ -713,6 +789,9 @@ export function sceneOf(
     },
     spawn: (argv, options) => {
       scene.engineCalls.push({argv, environment: options.environment});
+      if (argv.includes('--progress')) {
+        return Promise.resolve(spawnedFrom(runAnswer(argv)));
+      }
       return kills.spawn(argv, options);
     },
   };
@@ -763,13 +842,15 @@ export function sceneOf(
       scene.adoptedStages.push(postStartStage);
     },
     runBlocking: remoteEnvironment => {
+      scene.callsBeforeBlocking.push(scene.engineCalls.length);
       scene.lifecycleRuns.push(`blocking ${JSON.stringify(remoteEnvironment)}`);
       return Promise.resolve(scene.blockingResult);
     },
-    startBackground: remoteEnvironment => {
+    startBackground: (remoteEnvironment, personalize) => {
       scene.lifecycleRuns.push(
         `background ${JSON.stringify(remoteEnvironment)}`,
       );
+      scene.personalize = personalize;
     },
     stopBackground: () => {
       scene.stopped += 1;
@@ -832,6 +913,9 @@ export function sceneOf(
     ...(options.pods === undefined
       ? {}
       : {pods: {...gate, kubectl: options.pods}}),
+    ...(options.apple === undefined
+      ? {}
+      : {apple: {...gate, container: options.apple}}),
     ...(options.volumes === true
       ? {volumes: volumeDependenciesOf(scene, bridge)}
       : {}),
@@ -976,6 +1060,40 @@ export function sceneOf(
     },
     credentialRelayKind: () => IPC_KIND,
     randomName: () => `n${String((scene.names += 1))}`,
+    hostGitConfig: () => {
+      scene.hostConfigAsked += 1;
+      return {
+        home: '/host/home',
+        windows: false,
+        sources: () => {
+          if (scene.hostSourcesFail) {
+            return Promise.reject(new Error('the host files are gone'));
+          }
+          if (scene.hostMainUnreadable) {
+            return Promise.resolve({
+              main: {
+                kind: 'unreadable' as const,
+                file: '/host/home/.gitconfig',
+                detail: 'EACCES',
+              },
+              xdgFile: {kind: 'absent' as const},
+            });
+          }
+          return Promise.resolve({
+            main: {
+              kind: 'read' as const,
+              file: '/host/home/.gitconfig',
+              bytes: Buffer.from(
+                '[user]\n\tname = A\n[core]\n\teditor = vim\n',
+              ),
+            },
+            xdgFile: {kind: 'absent' as const},
+          });
+        },
+        allowedSignersFile: () => Promise.resolve(undefined),
+        readAllowList: () => Promise.resolve(undefined),
+      };
+    },
     startRelayHost: request => {
       scene.relayHostRequests.push(request);
       scene.lifecycleRuns.push('relay host');

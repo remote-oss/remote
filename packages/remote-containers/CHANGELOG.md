@@ -2,6 +2,9 @@
 
 ## Next release
 
+- **Settings from `customizations.vscode.settings` now apply in the container.** A container created by an earlier
+  version gets them on its next connect. They are written once for each container, so an edit applies at the next
+  Rebuild Container, and a failed write now ends the connect with an error instead of passing silently.
 - **X11 and Wayland forwarding.** On a Linux client whose editor has a display, a container opened from it gets an
   X11 socket in `/tmp/.X11-unix` and `DISPLAY` set for its sessions, and a Wayland socket of the host's is mounted into
   a container the connect creates, with `WAYLAND_DISPLAY` and `XDG_RUNTIME_DIR` set to match. A configuration that sets

@@ -321,6 +321,18 @@ const MOUNT_SETTINGS = {
   },
 };
 
+/** The activation events F-0101 AC-14 requires, in the order the manifest lists them. */
+const ACTIVATION_EVENTS: readonly string[] = [
+  'onStartupFinished',
+  'workspaceContains:.devcontainer/devcontainer.json',
+  'workspaceContains:.devcontainer.json',
+  'onResolveRemoteAuthority:dev-container',
+  'onResolveRemoteAuthority:attached-container',
+  'onResolveRemoteAuthority:k8s-container',
+  'onResolveRemoteAuthority:apple-container',
+  'onDebugResolve:extensionHost',
+];
+
 describe('the manifest', () => {
   it('F-0101 AC-4: the identity is ours, field by field, and the contributions the card lists are contributed with their values', () => {
     partialDeepStrictEqual(MANIFEST, {
@@ -355,18 +367,12 @@ describe('the manifest', () => {
           description: '%capabilities.untrustedWorkspaces.description%',
         },
       },
-      activationEvents: [
-        'onResolveRemoteAuthority:dev-container',
-        'onResolveRemoteAuthority:attached-container',
-        'onResolveRemoteAuthority:k8s-container',
-        'onStartupFinished',
-      ],
+      activationEvents: ACTIVATION_EVENTS,
       enabledApiProposals: [
         'resolvers',
         'tunnels',
         'workspaceTrust',
         'terminalDimensions',
-        'contribEditSessions',
         'contribViewsRemote',
         'contribRemoteHelp',
       ],
@@ -781,9 +787,8 @@ describe('the manifest', () => {
     deepStrictEqual(MANIFEST.extensionKind, ['ui']);
   });
 
-  it('F-0101.BR-8: the seven proposals are declared, as a set', () => {
+  it('F-0101.AC-14 (the proposals), BR-9, F-0707 BR-8: the six proposals of our route are declared, as a set, and contribEditSessions, which the reference’s seven include, is not', () => {
     deepStrictEqual([...(MANIFEST.enabledApiProposals as string[])].sort(), [
-      'contribEditSessions',
       'contribRemoteHelp',
       'contribViewsRemote',
       'resolvers',
@@ -925,13 +930,35 @@ describe('the manifest', () => {
     );
   });
 
-  it('F-0501 3.x (athena on #2197): the activation events are the resolve of the dev-container, attached-container and k8s-container authorities and the end of the startup', () => {
-    deepStrictEqual(MANIFEST.activationEvents, [
-      'onResolveRemoteAuthority:dev-container',
-      'onResolveRemoteAuthority:attached-container',
-      'onResolveRemoteAuthority:k8s-container',
-      'onStartupFinished',
-    ]);
+  it('F-0101.AC-14: the manifest declares the eight activation events (athena, decisions 17344ac), extensionKind ui, the virtual workspaces and limited untrusted workspaces capabilities and the six enabled API proposals, and not contribEditSessions', () => {
+    deepStrictEqual(
+      [
+        [...(MANIFEST.activationEvents as string[])].sort(),
+        MANIFEST.extensionKind,
+        (MANIFEST.capabilities as {virtualWorkspaces: boolean})
+          .virtualWorkspaces,
+        (
+          MANIFEST.capabilities as {
+            untrustedWorkspaces: {supported: string};
+          }
+        ).untrustedWorkspaces.supported,
+        [...(MANIFEST.enabledApiProposals as string[])].sort(),
+      ],
+      [
+        [...ACTIVATION_EVENTS].sort(),
+        ['ui'],
+        true,
+        'limited',
+        [
+          'contribRemoteHelp',
+          'contribViewsRemote',
+          'resolvers',
+          'terminalDimensions',
+          'tunnels',
+          'workspaceTrust',
+        ],
+      ],
+    );
   });
 
   it('containers-01, containers-30, #3361: the manifest has no browser entry, its icon is icon.png, and it contributes the commands, their menus, the view with its welcome texts, the settings and the two edit-session entries', () => {
@@ -951,6 +978,7 @@ describe('the manifest', () => {
           'viewsWelcome',
           'configuration',
           'continueEditSession',
+          'jsonValidation',
         ],
       ],
     );
@@ -1117,7 +1145,7 @@ describe('the manifest', () => {
     );
   });
 
-  it('F-0707 BR-3, BR-4, AC-1, AC-8: the two continueEditSession entries are declared with their groups, name and conditions, and no proposal for them is requested beyond the reference’s seven', () => {
+  it('F-0707 BR-3, BR-4, AC-1, AC-8: the two continueEditSession entries are declared with their groups, name and conditions, and contribEditSessions is not among the declared proposals', () => {
     const contributes = MANIFEST.contributes as {
       continueEditSession: Array<Record<string, unknown>>;
     };
@@ -1134,6 +1162,9 @@ describe('the manifest', () => {
       [
         contributes.continueEditSession,
         readJson('package.nls.json')['continueEditSession.qualifiedName'],
+        (MANIFEST.enabledApiProposals as string[]).includes(
+          'contribEditSessions',
+        ),
       ],
       [
         [
@@ -1147,6 +1178,7 @@ describe('the manifest', () => {
           ),
         ],
         'Continue Working in Container Volume',
+        false,
       ],
     );
   });
@@ -1251,6 +1283,69 @@ describe('the manifest', () => {
             when: '!isBuiltinExtension && !remote-containers:standingDown',
           },
         ],
+      ],
+    );
+  });
+
+  it('F-0602 3.1, 3.3, AC-11, AC-22 (c3829-manifest): the three configuration file commands have their titles under Dev Containers, the by-name command and Open Container Configuration File are in the palette of an attached window alone, the picker of every window kind, and the two folders of files are bound to the schema', () => {
+    const contributes = MANIFEST.contributes as {
+      commands: Array<Record<string, unknown>>;
+      menus: Record<string, Array<Record<string, unknown>>>;
+      jsonValidation: unknown;
+    };
+    const commandIds = [
+      'remote-containers.openAttachConfigByNameFile',
+      'remote-containers.openAttachDevContainerFile',
+      'remote-containers.openDevContainerFile',
+    ];
+    function titleKey(command: string): string {
+      return `commands.${command.replace('remote-containers.', '')}.title`;
+    }
+    const titles = readJson('package.nls.json');
+    deepStrictEqual(
+      [
+        commandIds.map(command =>
+          contributes.commands.find(entry => entry.command === command),
+        ),
+        commandIds.map(command => titles[titleKey(command)]),
+        contributes.menus.commandPalette?.filter(entry =>
+          commandIds.includes(String(entry.command)),
+        ),
+        contributes.menus['statusBar/remoteIndicator']?.filter(entry =>
+          commandIds.includes(String(entry.command)),
+        ),
+        contributes.jsonValidation,
+      ],
+      [
+        commandIds.map(command => ({
+          command,
+          title: `%${titleKey(command)}%`,
+          category: 'Dev Containers',
+        })),
+        [
+          'Open Named Container Configuration File',
+          'Open Attached Container Configuration File...',
+          'Open Container Configuration File',
+        ],
+        [
+          {
+            command: commandIds[0],
+            when: 'remoteName == attached-container && !remote-containers:standingDown',
+          },
+          {
+            command: commandIds[1],
+            when: 'remoteName =~ /^(dev-container|attached-container|exec|k8s-container|apple-container|wsl|ssh-remote|tunnel)?$/ && !remote-containers:standingDown',
+          },
+          {
+            command: commandIds[2],
+            when: 'remoteName == attached-container && !remote-containers:standingDown',
+          },
+        ],
+        [],
+        ['imageConfigs', 'nameConfigs'].map(folder => ({
+          fileMatch: `%APP_SETTINGS_HOME%/globalStorage/remote-oss.remote-containers/${folder}/*.json`,
+          url: './resources/attach-config.schema.json',
+        })),
       ],
     );
   });
@@ -1686,10 +1781,11 @@ describe('the manifest', () => {
 
   it('F-1406.5: package.nls.json holds the card’s keys with their texts, every key package.json uses is one of them, and every key it holds is used', () => {
     const table = readJson('package.nls.json');
+    // `%APP_SETTINGS_HOME%` is the editor's own variable in a file match, not a key.
     const used = new Set(
-      [...JSON.stringify(MANIFEST).matchAll(/%([^%"]+)%/g)].map(
-        match => match[1],
-      ),
+      [...JSON.stringify(MANIFEST).matchAll(/%([^%"]+)%/g)]
+        .map(match => match[1])
+        .filter(key => key !== 'APP_SETTINGS_HOME'),
     );
     partialDeepStrictEqual(table, ENGLISH);
     deepStrictEqual(
@@ -1983,6 +2079,56 @@ describe('the WSL settings (card #3680, containers-203 #2156)', () => {
           'string',
           undefined,
         ],
+      ],
+    );
+  });
+
+  it('F-0605 AC-1, AC-12: the Apple container command is in the palette alone, while its experimental setting is on, and the setting is off by default', () => {
+    const contributes = MANIFEST.contributes as {
+      commands: Array<Record<string, unknown>>;
+      menus: Record<string, Array<Record<string, unknown>>>;
+      configuration: {properties: Record<string, unknown>};
+    };
+    const command = 'remote-containers.attachToAppleContainer';
+    const inMenus = Object.entries(contributes.menus)
+      .filter(([, entries]) => entries.some(entry => entry.command === command))
+      .map(([menu]) => menu);
+    deepStrictEqual(
+      [
+        contributes.commands.find(entry => entry.command === command),
+        readJson('package.nls.json')['commands.attachToAppleContainer.title'],
+        contributes.menus.commandPalette?.find(
+          entry => entry.command === command,
+        ),
+        inMenus,
+        contributes.configuration.properties[
+          'dev.containers.experimentalAppleContainerSupport'
+        ],
+        readJson('package.nls.json')[
+          'setting.ExperimentalAppleContainerSupport.description'
+        ],
+      ],
+      [
+        {
+          command,
+          title: '%commands.attachToAppleContainer.title%',
+          category: 'Dev Containers',
+        },
+        'Attach to Running Apple Container...',
+        {
+          command,
+          when: '!hideConnectCommands && config.dev.containers.experimentalAppleContainerSupport && remoteName =~ /^(dev-container|attached-container|exec|k8s-container|apple-container|wsl|ssh-remote|tunnel)?$/ && !remote-containers:standingDown',
+        },
+        ['commandPalette'],
+        {
+          type: 'boolean',
+          default: false,
+          scope: 'application',
+          tags: ['experimental'],
+          markdownDescription:
+            '%setting.ExperimentalAppleContainerSupport.description%',
+        },
+        '**Experimental:** Enable support for attaching to Apple Containerization containers. Requires the `container` command to be available on macOS.',
       ],
     );
   });

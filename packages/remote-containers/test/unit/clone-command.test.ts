@@ -11,6 +11,7 @@ import {
 import type {PrecheckOutcome} from '../../src/volumes/precheck.ts';
 import type {PickedRepository} from '../../src/volumes/source-pick.ts';
 import {volumeTargetOf} from '../../src/volumes/volume-payload.ts';
+import {trustPortsOf} from './clone-trust.fixture.ts';
 
 /** How a scene's ports answer. */
 interface Answers {
@@ -40,20 +41,7 @@ async function runWith(
   };
   const calls: string[] = [];
   const ports: CloneCommandPorts = {
-    trust: {
-      accepted: () => answers.accepted,
-      confirm: () => {
-        calls.push('trust');
-        return Promise.resolve(answers.trust);
-      },
-      remember: () => {
-        calls.push('remember');
-        return Promise.resolve();
-      },
-      learnMore: () => {
-        calls.push('learnMore');
-      },
-    },
+    trust: trustPortsOf(answers, calls),
     engineReady: () => {
       calls.push('engine');
       return Promise.resolve(answers.engineReady);
