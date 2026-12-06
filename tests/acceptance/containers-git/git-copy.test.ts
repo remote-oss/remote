@@ -733,11 +733,11 @@ describe('the copy of the host’s Git configuration into the container (card co
     );
   });
 
-  it('F-1001 AC-32 (c181-allow-list-root): for root with no /root/.ssh the folder is made mode 755 and root’s, holding the allow-list file mode 644', async () => {
+  it('F-1001 AC-32 (c181-allow-list-root): for root with no /root/.ssh the folder is made mode 755 and root’s, holding the allow-list file mode 644, and the key reads /root/.ssh/allowed_signers', async () => {
     writeHostConfig(SIGNERS_HOST);
     writeHostAllowList('ssh-ed25519 AAAAhostone host@example.test\n');
     await connectedWith('c181-allow-list-root', {image, remoteUser: 'root'});
-    await copiedTo('c181-allow-list-root');
+    const copy = await copiedTo('c181-allow-list-root');
     const containerId = await containerOf('c181-allow-list-root');
     await waitFor(
       'the allow-list file',
@@ -749,14 +749,22 @@ describe('the copy of the host’s Git configuration into the container (card co
       [
         await statIn(containerId, '/root/.ssh'),
         await statIn(containerId, '/root/.ssh/allowed_signers'),
+        withHelperNamed(copy),
       ],
-      ['755 root directory', '644 root regular file'],
+      [
+        '755 root directory',
+        '644 root regular file',
+        '[user]\n\tname = Host User\n\tsigningKey = ~/.ssh/id.pub\n[gpg "ssh"]\n\tallowedSignersFile = /root/.ssh/allowed_signers\n[credential]\n\thelper = <helper>\n',
+      ],
     );
   });
 
-  it('F-1001 AC-33 (c181-allow-list-missing): an allow-list file the host does not have copies nothing and makes no .ssh, and the rest of the copy is normal', async () => {
+  it('F-1001 AC-33 (c181-allow-list-missing): an allow-list file the host does not have copies nothing and makes no .ssh, the rest of the copy is normal, and no dialog, notification or quick input appears', async () => {
     writeHostConfig(SIGNERS_HOST);
-    await connectedWith('c181-allow-list-missing', {image, remoteUser: 'root'});
+    const window = await connectedWith('c181-allow-list-missing', {
+      image,
+      remoteUser: 'root',
+    });
     const copy = await copiedTo('c181-allow-list-missing');
     deepStrictEqual(
       [
@@ -765,10 +773,12 @@ describe('the copy of the host’s Git configuration into the container (card co
           await containerOf('c181-allow-list-missing'),
           '/root/.ssh',
         ),
+        await noticesOf(window),
       ],
       [
         '[user]\n\tname = Host User\n\tsigningKey = ~/.ssh/id.pub\n[gpg "ssh"]\n\tallowedSignersFile = ~/.ssh/allowed_signers\n[credential]\n\thelper = <helper>\n',
         undefined,
+        NO_NOTICES,
       ],
     );
   });
@@ -900,6 +910,51 @@ describe('the copy of the host’s Git configuration into the container (card co
       [
         '[user]\n\tname = Host User\n\tsigningKey = ~/.ssh/id.pub\n[gpg "ssh"]\n\tallowedSignersFile = ~/.ssh/allowed_signers\n[credential]\n\thelper = <helper>\n',
         'edited\n',
+      ],
+    );
+  });
+
+  it('F-1001 AC-36 (c181-allow-list-kept): a container that keeps its own gitconfig file, with a key the user set, copies nothing on a later connection: no allow-list file is made and the key stays', async () => {
+    writeHostConfig(SIGNERS_HOST);
+    writeHostAllowList('ssh-ed25519 AAAAhostone host@example.test\n');
+    const window = await connectedWith('c181-allow-list-kept', {
+      image,
+      remoteUser: 'root',
+    });
+    const before = await copiedTo('c181-allow-list-kept');
+    const containerId = await containerOf('c181-allow-list-kept');
+    await execFileAsync('docker', [
+      'exec',
+      containerId,
+      'sh',
+      '-c',
+      'git config --global gpg.ssh.allowedSignersFile /root/own-signers; rm /root/.ssh/allowed_signers',
+    ]);
+    writeHostAllowList('ssh-ed25519 AAAAhosttwo host@example.test\n');
+    await reloaded(window);
+    let after = '';
+    await waitFor(
+      'the helper of the new connection',
+      async () => {
+        after = (await fileIn(containerId, '/root/.gitconfig')) ?? '';
+        return (
+          helperScriptOf(after) !== undefined &&
+          helperScriptOf(after) !== helperScriptOf(before)
+        );
+      },
+      120_000,
+    );
+    await copyDone('c181-allow-list-kept');
+    deepStrictEqual(
+      [
+        withHelperNamed(after),
+        await fileIn(containerId, '/root/.ssh/allowed_signers'),
+        await statIn(containerId, '/root/.ssh'),
+      ],
+      [
+        '[user]\n\tname = Host User\n\tsigningKey = ~/.ssh/id.pub\n[gpg "ssh"]\n\tallowedSignersFile = /root/own-signers\n[credential]\n\thelper = <helper>\n',
+        undefined,
+        '755 root directory',
       ],
     );
   });
