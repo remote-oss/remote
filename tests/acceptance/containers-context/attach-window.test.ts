@@ -659,14 +659,29 @@ describe('The window and the user at attach (card #3829 part F, F-0602)', functi
         'background',
         '{"postAttachCommand": "sleep 30; touch /tmp/after"}',
       );
-      // The status bar shows the configuring progress from the command's first output, a moment after the
-      // window connects, so the row waits the text up before reading it.
-      await waitFor(
-        'the status bar to show the configuring progress',
-        async () => (await statusBarText(window, 'status.progress')) !== '',
-        15_000,
-      );
-      const progress = await statusBarText(window, 'status.progress');
+      // The status bar shows core's startup progress first and the command's configuring progress only after
+      // its first output, a moment after the window connects: the row waits for the configuring text itself.
+      // Every text the wait reads lands in `progress`, and the wait's own timeout is caught, so the assertion
+      // below fails naming what the status bar held rather than the wait's message.
+      const configuring = 'Configuring Dev Container (show log)';
+      let progress = '';
+      try {
+        await waitFor(
+          'the status bar to show the configuring progress',
+          async () => {
+            progress = await statusBarText(window, 'status.progress');
+            return progress === configuring;
+          },
+          25_000,
+        );
+      } catch (failure) {
+        if (!(
+          failure instanceof Error &&
+          failure.message.startsWith('timed out waiting for')
+        )) {
+          throw failure;
+        }
+      }
       const afterAtConnect = await docker(
         'exec',
         containerId,
