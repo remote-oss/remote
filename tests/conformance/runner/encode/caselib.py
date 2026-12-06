@@ -66,7 +66,24 @@ FIXTURE_EXTENSIONS = {
 # Recording platforms (2026-10-02): a case's recorded.platform names the platform its expect was recorded on, from the
 # recording machine's `uname -m`. A case counts only for that platform (and any platform recorded.confirmed adds).
 PLATFORM_OF_MACHINE = {"aarch64": "linux/arm64", "arm64": "linux/arm64", "x86_64": "linux/x86_64", "amd64": "linux/x86_64"}
-PROFILE_ARCH = {"linux/arm64": "arm64", "linux/x86_64": "x86_64"}       # a profile's `arch:` names
+# windows/x86_64: a window on a room-local Windows host (hosts.yaml `lab_host`); darwin/*: a macOS one (kit #461)
+# kit #479: services of a macOS window host a profile can require stopped when the window starts (host_services:
+# {<name>: stopped}); the stop is run, then the status must hold the text
+HOST_SERVICES = {
+    "apple-container": {"stop": "container system stop", "status": "container system status",
+                        "stopped": "not running",
+                        # kit #481: never a kernel download from a run (the host's set-up installs it)
+                        "start": "container system start --disable-kernel-install --timeout 60",
+                        "running": r"(?m)^status\s+running\s*$"},
+}
+# kit #485: by name, from the profile's `path:` folders (provision puts them first), never a fixed install location:
+# the host's set-up decides where the program lives, and a profile without that folder must not reach it
+APPLE_CONTAINER = "container"
+# kit #481: an Apple container's image, by digest only (the host's set-up pulled it; a run never pulls)
+APPLE_IMAGE_RE = re.compile(r"^[a-z0-9][a-z0-9._/-]*(:[0-9]+)?(/[a-z0-9._-]+)*@sha256:[0-9a-f]{64}$")
+
+PROFILE_ARCH = {"linux/arm64": "arm64", "linux/x86_64": "x86_64", "windows/x86_64": "windows",
+                "darwin/arm64": "macos-arm64", "darwin/x86_64": "macos-x86_64"}   # a profile's `arch:` names
 OCI_PLATFORM = {"linux/arm64": "linux/arm64", "linux/x86_64": "linux/amd64"}   # image platforms (mirror, engine fixtures)
 
 
@@ -78,6 +95,41 @@ def platform_of(machine):
 
 def local_platform():
     return platform_of(os.uname().machine)
+
+
+# kit #414: steps that start a platform installer. On a Windows or macOS window host "Dev Containers: Install Docker"
+# downloads Docker Desktop and launches its installer at once (2026-12-04: it stopped only at the elevation prompt);
+# no case may run one there. The recorder, the case schema (and so testlint and the stream) refuse them; on Linux hosts
+# and container profiles they stay allowed. One list, to grow with other extensions' "Install ..." commands.
+INSTALLER_STEP_RE = re.compile(r"(?i)\b(?:install|get|download)\s+(?:docker(?:\s+desktop)?|wsl)\b")
+# `palette` only types into the Command Palette and lists what it shows (it runs nothing): a case may look for the command
+INSTALLER_VERBS = ("cmd", "pick", "button", "link", "menu", "rowmenu", "rowaction", "viewaction")
+
+
+def installer_steps(case):
+    """[(index, verb, text)] of the case's steps that would start a platform installer (kit #414)."""
+    out = []
+    for i, st in enumerate((case or {}).get("steps") or []):
+        if not isinstance(st, dict) or len(st) != 1:
+            continue
+        (verb, arg), = st.items()
+        if verb not in INSTALLER_VERBS:
+            continue
+        texts = [arg] if isinstance(arg, str) else [v for v in arg.values() if isinstance(v, str)] if isinstance(arg, dict) else []
+        hit = next((t for t in texts if INSTALLER_STEP_RE.search(t)), None)
+        if hit:
+            out.append((i, verb, hit))
+    return out
+
+
+def installer_refusal(case, where):
+    """Why the case may not run on `where` (a Windows or macOS host) because of an installer step, or None."""
+    steps = installer_steps(case)
+    if not steps:
+        return None
+    i, verb, text = steps[0]
+    return (f"steps[{i}] ({verb}: {text!r}) starts a platform installer, which never runs on {where} (kit #414: no "
+            f"installer on a Windows or macOS window host)")
 
 
 def case_platforms(case):
@@ -109,6 +161,18 @@ def host_remote(host):
     return None
 
 
+def host_lab_host(host):
+    return None   # no other hosts here: every window opens on this machine
+
+
+def host_wsl_host(host):
+    return None   # kit #499: no WSL over SSH here
+
+
+def host_ssh_config(host):
+    return None
+
+
 def ssh_host(host):
     """The SSH host an SSH-window profile reaches: ENCODE_SSH_HOST, an ssh alias of this machine whose sessions see
     the case folders at the same paths (runner/README.md); None when unset."""
@@ -123,6 +187,11 @@ def provisionable(profile, host):
         return str(e)
     if ssh_target(profile) is not None and not ssh_variant(profile) and not ssh_host(host):
         return f"an SSH-window profile, and {host} names no SSH host (hosts.yaml: ssh_target, or provides ssh-target)"
+    fixed = sorted(e["fixed"] for e in (wsl_envs(profile) or wsl_ssh_envs(profile)) if e.get("fixed"))
+    if fixed and set(fixed) - set(host_info(host).get("wsl_fixed") or []):   # kit #501
+        return f"a profile with the fixed distro(s) {fixed}, and {host} lists {host_info(host).get('wsl_fixed') or 'none'} (hosts.yaml: wsl_fixed)"
+    if wsl_ssh_envs(profile) and not host_wsl_host(host):   # kit #499
+        return f"a WSL-over-SSH profile, and {host} names no account for its distros (hosts.yaml: wsl_host)"
     return None
 
 
@@ -218,7 +287,7 @@ def workspace_of(case_id):
 PLACEHOLDER = re.compile(r"\$\{([A-Z][A-Z0-9_]*|bind\.[a-z][a-z0-9_]*)\}")
 
 
-MULTI_VALUED = ("SSH_TARGET_FINGERPRINT", "SSH_TARGET_FINGERPRINT_NEW")   # every key type's forms; a case gets the first
+MULTI_VALUED = ("SSH_TARGET_FINGERPRINT", "SSH_TARGET_FINGERPRINT_NEW", "SSH_JUMP_FINGERPRINT", "SSH_JUMP_FINGERPRINT_NEW")   # every key type's forms; a case gets the first
 
 
 def _one(name, value):
@@ -331,12 +400,67 @@ def ssh_target(profile):
     kit #170)."""
     envs = profile.get("environments") or []
     links = profile.get("links") or []
-    if sorted(e.get("kind") for e in envs) != ["editor", "sshtarget"] or len(links) != 1:
+    if wsl_ssh_envs(profile):   # kit #499: editor -ssh-> sshtarget -wsl-> wsl (WSL over SSH)
+        return next(e for e in envs if e.get("kind") == "sshtarget")
+    kinds = sorted(e.get("kind") for e in envs)
+    # kit #447: also editor -ssh-> sshtarget -docker-socket-> engine, the Docker of an SSH window being the run's engine
+    if kinds not in (["editor", "sshtarget"], ["editor", "engine", "sshtarget"]) or len(links) != len(kinds) - 1:
         return None
     ed = next(e for e in envs if e["kind"] == "editor")
     st = next(e for e in envs if e["kind"] == "sshtarget")
-    l = links[0]
-    return st if (l.get("from"), l.get("to"), l.get("kind")) == (ed.get("id"), st.get("id"), "ssh") else None
+    have = {(l.get("from"), l.get("to"), l.get("kind")) for l in links}
+    if (ed.get("id"), st.get("id"), "ssh") not in have:
+        return None
+    if "engine" in kinds:
+        en = next(e for e in envs if e["kind"] == "engine")
+        if (st.get("id"), en.get("id"), "docker-socket") not in have:
+            return None
+    return st
+
+
+def ssh_engine(profile):
+    """The engine of an SSH window whose target's Docker is the run's engine (kit #447: editor -ssh-> sshtarget
+    -docker-socket-> engine), else None."""
+    if ssh_target(profile) is None:
+        return None
+    return next((e for e in profile.get("environments") or [] if e.get("kind") == "engine"), None)
+
+
+WSL_WINDOWS = ("folder", "mnt", "unc", "unc-dollar", "local")
+
+
+def wsl_envs(profile):
+    r"""The wsl environments of a WSL profile (editor -wsl-> wsl, one link per distro), in profile order, else []. Each
+    names a `variant` (the room's baseline tarball on its Windows host, made per run by the wsldistro plugin). The
+    first is the run's distro: `window` says where its window opens (folder: a WSL window on /home/<user>/<case>; mnt:
+    a WSL window on the case folder under /mnt/<drive>; unc, unc-dollar: a Windows window on \\wsl.localhost\... or
+    \\wsl$\...; local: a Windows window on the case folder, the distro only present)."""
+    envs = profile.get("environments") or []
+    links = profile.get("links") or []
+    ed = next((e for e in envs if e.get("kind") == "editor"), None)
+    wsl = [e for e in envs if e.get("kind") == "wsl"]
+    if not ed or not wsl or len(envs) != 1 + len(wsl) or len(links) != len(wsl):
+        return []
+    ends = {(l.get("from"), l.get("to"), l.get("kind")) for l in links}
+    return wsl if all((ed.get("id"), w.get("id"), "wsl") in ends for w in wsl) else []
+
+
+def wsl_ssh_envs(profile):
+    """kit #499, WSL over SSH: the wsl environments a profile reaches through its SSH target (editor -ssh-> sshtarget,
+    and sshtarget -wsl-> each wsl), else []. The target is the lane's own SSH host (no `variant`), a Windows account; each
+    wsl names a `variant`, made per run for that account (the lane's wsl_host) and never opened as the run's window (no
+    `window`): the SSH window reaches them itself (Connect to WSL using Distro)."""
+    envs = profile.get("environments") or []
+    links = profile.get("links") or []
+    ed = next((e for e in envs if e.get("kind") == "editor"), None)
+    st = [e for e in envs if e.get("kind") == "sshtarget"]
+    wsl = [e for e in envs if e.get("kind") == "wsl"]
+    if not ed or len(st) != 1 or not wsl or len(envs) != 2 + len(wsl) or len(links) != 1 + len(wsl):
+        return []
+    ends = {(l.get("from"), l.get("to"), l.get("kind")) for l in links}
+    if (ed.get("id"), st[0].get("id"), "ssh") not in ends:
+        return []
+    return wsl if all((st[0].get("id"), w.get("id"), "wsl") in ends for w in wsl) else []
 
 
 def ssh_variant(profile):
@@ -364,6 +488,12 @@ def topology(profile):
         ed = next(e for e in envs if e["kind"] == "editor")
         if not ed.get("fixture"):
             raise NotProvisionable("an SSH-window profile needs its editor fixture")
+        nested = wsl_ssh_envs(profile)   # kit #499: WSL over SSH
+        if nested and (st.get("variant") or st.get("fixture") or any(not w.get("variant") or "window" in w for w in nested)):
+            raise NotProvisionable("WSL over SSH: the SSH target is the lane's own host (no `variant`), and each wsl names "
+                                   "a `variant` and no `window` (the SSH window reaches the distros itself)")
+        if nested:
+            return ed, None
         if st.get("fixture"):
             raise NotProvisionable("an sshtarget environment names no catalogue fixture: its per-run target is a "
                                    "`variant` (kit #170), or none for the recording host's own SSH host")
@@ -372,6 +502,20 @@ def topology(profile):
         if "preinstalled" in str(st.get("variant") or "").split("+"):
             raise NotProvisionable("a preinstalled SSH target is made by the build under test before the batch, which "
                                    "this runner does not do yet (remote-oss/remote#3792)")
+        en = ssh_engine(profile)   # kit #447: the target's Docker is the run's engine, checked as an engine profile's
+        if en is not None:
+            if not st.get("variant"):
+                raise NotProvisionable("an SSH window with an engine needs a per-run target (a `variant`) to mount it into")
+            if en.get("engine", "docker-ce") != "docker-ce" or not en.get("fixture"):
+                raise NotProvisionable("only docker-ce engines with an engine fixture are provisionable")
+            if en.get("network", "bridge") != "bridge":
+                raise NotProvisionable(f"engine network {en.get('network')!r} not provisionable yet")
+        return ed, en
+    if wsl_envs(profile):   # a WSL window: the editor on the room's Windows host, its distros made per run
+        ed = next(e for e in envs if e["kind"] == "editor")
+        if not ed.get("fixture"):
+            raise NotProvisionable("a WSL profile needs its editor fixture")
+        raise NotProvisionable("a WSL profile (per-run distros on a Windows host) is not provisionable by this runner")
         return ed, None
     if kinds != ["editor", "engine"] or len(links) != 1:
         raise NotProvisionable(f"topology not provisionable yet: environments {kinds}, links "
@@ -388,7 +532,8 @@ def topology(profile):
     return ed, en
 
 
-WRITER_FIELDS = ("id", "feature", "title", "ac", "atoms", "kind", "covers", "profile", "fixtures", "fixture", "steps", "notes")
+WRITER_FIELDS = ("id", "feature", "title", "ac", "atoms", "kind", "covers", "profile", "fixtures", "fixture", "steps", "notes",
+                 "locale")
 
 
 def writer_digest(case):
