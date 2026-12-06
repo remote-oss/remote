@@ -720,14 +720,6 @@
    "why": "a dismissed credential follows F-2306 7.E2 and F-2306 AC-20, ruled (b) on remote-oss/remote#253. athena on #4364 (2026-12-06 06:05Z, P8; daedalus's proposals, #4432)"
   },
   {
-   "case": "F-2103-AC13-1",
-   "rule": "equivalent",
-   "path": "/dialog/dialogs[0]/detail",
-   "reference": "Could not establish connection to \"${SSH_HOST}\": bash not found.",
-   "ours": "Could not establish connection to \"${SSH_HOST}\": Failed to download VS Code Server (Server returned 404).",
-   "why": "F-2103 AC-13's \"bash not found\" is reference data: our direct install needs no bash (F-2703 BR-9). athena on #4364 (2026-12-06 06:05Z, P8; daedalus's proposals, #4432)"
-  },
-  {
    "case": "F-2108-AC24-1",
    "rule": "equivalent",
    "path": "/failed/dialogs[0]/detail",
