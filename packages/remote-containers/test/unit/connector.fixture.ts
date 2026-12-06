@@ -11,6 +11,7 @@ import {
   type DevContainerFolder,
 } from '../../src/authority/payload.ts';
 import type {CliTarget} from '../../src/cli/cli-arguments.ts';
+import type {BootstrapCli} from '../../src/cli/bootstrap-cli.ts';
 import type {CliBridge} from '../../src/cli/cli-bridge.ts';
 import {markerInspectArguments} from '../../src/cli/cli-markers.ts';
 import type {BackgroundStage} from '../../src/lifecycle/container-lifecycle.ts';
@@ -312,6 +313,8 @@ export interface Scene {
   recoveryPicks: string[];
   /** Whether the profile gives the clone's trust confirmation. */
   consentGiven: boolean;
+  /** How placing the CLI in a custom image's bootstrap ends. */
+  bootstrapCli: BootstrapCli;
   /** The background stages the lifecycles were made with, in order. */
   backgroundStages: Array<BackgroundStage | undefined>;
   /** What the CLI's set-up gives, and the containers it was asked to set up. */
@@ -382,9 +385,15 @@ function volumeDependenciesOf(
       scene.volumeCalls.push('clearTyped');
       return Promise.resolve();
     },
-    bootstrapBridge: (bootstrap, workspace, environment, engine) => {
+    bootstrapCli: (channel, nodeFound) => {
       scene.volumeCalls.push(
-        `bootstrapBridge ${bootstrap} ${workspace.workspaceFolder} ${engine.dockerPath}`,
+        `bootstrapCli ${channel.identity()} ${String(nodeFound)}`,
+      );
+      return Promise.resolve(scene.bootstrapCli);
+    },
+    bootstrapBridge: (bootstrap, placedCli, workspace, environment, engine) => {
+      scene.volumeCalls.push(
+        `bootstrapBridge ${bootstrap} ${placedCli.node} ${workspace.workspaceFolder} ${engine.dockerPath}`,
       );
       return bridge;
     },
@@ -570,6 +579,15 @@ export function sceneOf(
     typedSource: true,
     recoveryPicks: [],
     consentGiven: true,
+    bootstrapCli: {
+      kind: 'placed',
+      placedCli: {
+        node: '/root/.server/node',
+        entry: '/root/cli/devcontainer.js',
+        preload: '/root/cli/cli-preload.js',
+        editorModules: '/root/.server/node_modules',
+      },
+    },
     backgroundStages: [],
     setUpResult: {kind: 'setUp', mergedConfiguration: {}},
     setUps: [],
@@ -856,7 +874,9 @@ export function sceneOf(
       return `connection-${String(connections)}`;
     },
     engineFor: file => {
-      scene.engineFiles.push(file);
+      if (file !== 'sh') {
+        scene.engineFiles.push(file);
+      }
       return engine;
     },
     cliFor: environment => {

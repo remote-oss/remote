@@ -44,11 +44,14 @@
     }
   },
   "activationEvents": [
+    "onStartupFinished",
+    "workspaceContains:.devcontainer/devcontainer.json",
+    "workspaceContains:.devcontainer.json",
     "onResolveRemoteAuthority:dev-container",
     "onResolveRemoteAuthority:attached-container",
     "onResolveRemoteAuthority:k8s-container",
     "onResolveRemoteAuthority:apple-container",
-    "onStartupFinished"
+    "onDebugResolve:extensionHost"
   ],
   "enabledApiProposals": [
     "resolvers",
@@ -85,6 +88,11 @@
         "command": "remote-containers.configureContainerFeatures",
         "title": "%commands.Configurecontainerfeatures.title%",
         "category": "Dev Containers"
+      },
+      {
+        "command": "remote-containers.testConnection",
+        "title": "%command.testConnection%",
+        "category": "%command.developerCategory%"
       },
       {
         "command": "remote-containers.addExtensionToConfig",
@@ -324,6 +332,10 @@
         {
           "command": "remote-containers.switchContainer",
           "when": "remoteName =~ /^dev-container$/ && !remote-containers:standingDown"
+        },
+        {
+          "command": "remote-containers.testConnection",
+          "when": "remoteName =~ /^(dev|attached)-container$/ && !remote-containers:standingDown"
         },
         {
           "command": "remote-containers.createDevContainerFile",

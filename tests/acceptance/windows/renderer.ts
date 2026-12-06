@@ -8,6 +8,8 @@
  */
 
 import {combineQuickPickReads, type QuickPickRead} from './quick-pick-reads.ts';
+import {enumOptionsPageOf} from './settings-reader.ts';
+
 import {
   mergeReads,
   shownLabels,
@@ -866,13 +868,23 @@ export async function viewRows(
       const read = () =>
         [...pane.querySelectorAll('[role="treeitem"]')]
           .filter(row => row.getAttribute('aria-level') !== null)
-          .map(row => ({
-            label: row.querySelector('.label-name')?.textContent ?? '',
-            description: row.querySelector('.label-description')?.textContent ?? '',
-            level: Number(row.getAttribute('aria-level')),
-            // null across the protocol: a row without the attribute is not expanded.
-            expanded: row.hasAttribute('aria-expanded') ? row.getAttribute('aria-expanded') === 'true' : null,
-          }));
+          .map(row => {
+            const indexAttr = row.getAttribute('data-index');
+            const index = Number(indexAttr);
+            // The merge keys rows by the list's own index of each: a row without a whole-number one would merge
+            // away, so the read fails naming it.
+            if (indexAttr === null || indexAttr === '' || !Number.isInteger(index)) {
+              throw new Error('a list row without its data-index: ' + JSON.stringify(row.querySelector('.label-name')?.textContent ?? ''));
+            }
+            return {
+              label: row.querySelector('.label-name')?.textContent ?? '',
+              description: row.querySelector('.label-description')?.textContent ?? '',
+              level: Number(row.getAttribute('aria-level')),
+              // null across the protocol: a row without the attribute is not expanded.
+              expanded: row.hasAttribute('aria-expanded') ? row.getAttribute('aria-expanded') === 'true' : null,
+              index,
+            };
+          });
       ${LIST_CONTAINER}
       if (list === undefined) {
         return {settled: true, reads: [read()]};
@@ -978,7 +990,9 @@ export async function viewRows(
   // The protocol returns values as JSON, where `expanded: undefined` would drop: the null a read did not draw
   // is no state.
   return mergeReads(walk.reads).map(each => ({
-    ...each,
+    label: each.label,
+    description: each.description,
+    level: each.level,
     expanded: each.expanded ?? undefined,
   }));
 }
@@ -1097,6 +1111,13 @@ async function ensureRowDrawn(
  * DOM, so the row is wheeled into the list's viewport first; the row's actions stay out of sight until it is
  * hovered, so the row is hovered again before each re-read until they are drawn.
  */
+
+/**
+ * Clicks the inline action `actionTitle` of the one row labelled `rowLabel` in view `viewName` of window `name`. The
+ * action is looked for where the row is drawn, and a virtualized list keeps only the rows of its viewport in the
+ * DOM, so the row is wheeled into the list's viewport first; the row's actions stay out of sight until it is
+ * hovered, so the row is hovered again before each re-read until they are drawn.
+ */
 export async function rowAction(
   name: string,
   viewName: string,
@@ -1114,8 +1135,45 @@ export async function rowAction(
 }
 
 /**
- * The titles of the inline actions of the one row labelled `rowLabel` in view `viewName` of window `name`, in the order
- * shown. It waits for the row to be drawn, so a row that is not drawn yet, or is mid-render, is found.
+ * The tooltip the editor draws for the row `rowLabel` of view `viewName` of window `name`, read while the mouse rests
+ * on the row; the mouse is moved away again. It waits for the row to be drawn, so a row that is not drawn yet, or is
+ * mid-render, is found; it fails naming the row when it never is.
+ */
+export async function rowTooltip(
+  name: string,
+  viewName: string,
+  rowLabel: string,
+): Promise<string> {
+  await hoverRow(name, viewName, rowLabel);
+  const point = await settled(
+    () =>
+      `the row ${JSON.stringify(rowLabel)} of ${viewName} in window ${name}`,
+    () => rowPoint(name, viewName, rowLabel).then(point => point ?? undefined),
+  );
+  await dispatchAt(await pageOf(name), name, [
+    {
+      method: 'Input.dispatchMouseEvent',
+      params: {type: 'mouseMoved', ...point},
+    },
+  ]);
+  const deadline = Date.now() + 4_000;
+  let text = '';
+  while (text === '' && Date.now() < deadline) {
+    text = await evaluate<string>(
+      name,
+      "document.querySelector('.monaco-hover .monaco-hover-content')?.textContent ?? ''",
+    );
+    if (text === '') {
+      await new Promise(resolve => setTimeout(resolve, 200));
+    }
+  }
+  await hoverRow(name, viewName, undefined);
+  return text;
+}
+
+/**
+ * The titles of the inline actions of the one row labelled `rowLabel` in view `viewName` of window `name`, in the
+ * order shown. It waits for the row to be drawn, so a row that is not drawn yet, or is mid-render, is found.
  */
 export async function rowActionTitles(
   name: string,
@@ -1254,6 +1312,22 @@ export async function clickRowLabel(
 }
 
 /**
+ * The labels of the rows the view `viewName` of window `name` has selected; the list of a single-selection view holds
+ * at most one.
+ */
+export async function selectedRows(
+  name: string,
+  viewName: string,
+): Promise<string[]> {
+  return evaluate<string[]>(
+    name,
+    `(() => {
+      const pane = ${paneExpression(viewName)};
+      return [...(pane?.querySelectorAll('[role="treeitem"].selected, [role="treeitem"][aria-selected="true"]') ?? [])].map(row => row.querySelector('.label-name')?.textContent ?? '');
+    })()`,
+  );
+}
+/**
  * The tooltip the editor draws for the inline action `actionTitle` of the one row labelled `rowLabel` in view
  * `viewName` of window `name`, read after the mouse rests on the action; the mouse is moved away again. The row's
  * actions stay out of sight until the row is hovered, so the row is hovered again before each re-read until the
@@ -1335,6 +1409,37 @@ export async function shownRowActionTitles(
   );
 }
 
+/** The codicons of the inline actions shown on the row labelled `rowLabel` of view `viewName` in window `name`, in order. */
+export async function shownRowActionIcons(
+  name: string,
+  viewName: string,
+  rowLabel: string,
+): Promise<string[]> {
+  return settled(
+    () =>
+      `the one row labelled ${JSON.stringify(rowLabel)} of ${viewName} in window ${name}`,
+    async () => {
+      const icons = await evaluate<string[] | null>(
+        name,
+        `(() => {
+          const pane = ${paneExpression(viewName)};
+          const rows = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)});
+          return rows.length !== 1
+            ? null
+            : [...rows[0].querySelectorAll('.actions .action-label')]
+                .filter(label => label.getBoundingClientRect().width > 0 && getComputedStyle(label.closest('.actions')).display !== 'none')
+                .map(label => {
+                  const glyphs = [...label.classList, ...([...(label.querySelector('.codicon')?.classList ?? [])])];
+                  const glyph = glyphs.find(each => each.startsWith('codicon-') && each !== 'codicon-modifier-spin');
+                  return glyph?.slice('codicon-'.length) ?? '';
+                });
+        })()`,
+      );
+      return icons ?? undefined;
+    },
+  );
+}
+
 /** The titles of the title actions of view `viewName` in window `name`, in the order shown; none when the view is not there. */
 export async function titleActions(
   name: string,
@@ -1368,16 +1473,24 @@ export async function titleAction(
 
 /**
  * Clicks the twistie of the one row labelled `rowLabel` in view `viewName` of window `name`, which collapses or expands
- * it. It waits for the row to be drawn, so a row that is not drawn yet, or is mid-render, is found.
+ * it. The row is wheeled into the list's viewport first, since a virtualized list keeps only the rows of its viewport
+ * in the DOM; the look then waits for the row to be drawn, so a row that is not drawn yet, or is mid-render, is
+ * found, and a look that never finds it fails naming what the last look saw. The look counts the rows of the list,
+ * leaving the sticky (pinned) rows out — a pinned copy of the host row stands beside the real one whenever the list
+ * stands scrolled into the host's section.
  */
 export async function toggleRow(
   name: string,
   viewName: string,
   rowLabel: string,
 ): Promise<void> {
+  let lastLook = '';
+  await ensureRowDrawn(name, viewName, rowLabel);
   await settled(
     () =>
-      `the one row labelled ${JSON.stringify(rowLabel)} of ${viewName} in window ${name}`,
+      `the one row labelled ${JSON.stringify(rowLabel)} of ${viewName} in window ${name}${
+        lastLook === '' ? '' : ` (the last look: ${lastLook})`
+      }`,
     async () => {
       const missing = await evaluate<string | null>(
         name,
@@ -1386,7 +1499,7 @@ export async function toggleRow(
           if (pane === undefined) {
             return 'no view ' + ${JSON.stringify(viewName)};
           }
-          const rows = [...pane.querySelectorAll('[role="treeitem"]')].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)});
+          const rows = [...pane.querySelectorAll('[role="treeitem"]:not(.monaco-tree-sticky-row)')].filter(row => row.getAttribute('aria-level') !== null).filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)});
           if (rows.length !== 1) {
             return rows.length + ' rows labelled ' + ${JSON.stringify(JSON.stringify(rowLabel))};
           }
@@ -1394,6 +1507,7 @@ export async function toggleRow(
           return null;
         })()`,
       );
+      lastLook = missing ?? '';
       return missing === null ? 'clicked' : undefined;
     },
   );
@@ -2388,6 +2502,33 @@ export async function paletteRows(
 }
 
 /**
+ * The labels of the rows the Command Palette of window `name` lists for `text`, filtered as {@link paletteRows} reads
+ * them, and the label of the row the list has focused. The palette is closed again with Escape.
+ */
+export async function paletteFocus(
+  name: string,
+  text: string,
+): Promise<{labels: string[]; focused: string | undefined}> {
+  const {labels, listed, before} = await openedPalette(
+    name,
+    text,
+    (listing, baseline) => filteredBy(listing, baseline),
+    PALETTE_LISTED_READS,
+    true,
+  );
+  const focused = (await quickPickRows(name)).find(
+    entry => entry.focused,
+  )?.label;
+  await pressEscape(name);
+  if (!listed) {
+    throw new Error(
+      `the Command Palette of window ${name} had not filtered by "${text}"; it listed ${JSON.stringify(labels)}, and before the typing ${JSON.stringify(before)}`,
+    );
+  }
+  return {labels: [...labels], focused};
+}
+
+/**
  * Runs the first command the Command Palette of window `name` lists for `text`, as Enter on it does, once a row names
  * it: a palette that has not listed it yet is waited for, and one that never does fails the call, so that Enter never
  * reaches the focused terminal or a row of what the palette listed before.
@@ -2733,6 +2874,24 @@ export async function notifications(name: string): Promise<string[]> {
     name,
     `[...document.querySelectorAll('.notifications-toasts .notification-list-item-message')].map(each => each.textContent ?? '')`,
   );
+}
+
+/** How long `notificationsSettled` gives a late toast to be drawn before it reads the toasts on screen. */
+const NOTICE_WAIT_MILLISECONDS = 5_000;
+
+/**
+ * The notification toasts of window `name`, after a wait for the late ones: a toast the extension host shows reaches
+ * the page some time after the command that raised it has returned, so the read stands until one is drawn or the
+ * wait expires, and a notice that comes late is still read; with none shown it answers the empty list.
+ */
+export async function notificationsSettled(name: string): Promise<string[]> {
+  const deadline = Date.now() + NOTICE_WAIT_MILLISECONDS;
+  let shown = await notifications(name);
+  while (shown.length === 0 && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 200));
+    shown = await notifications(name);
+  }
+  return shown;
 }
 
 /** The state of a toast's progress bar, read in the page: core draws `infinite` on an indeterminate bar's `.monaco-progress-container` ([oss] `src/vs/base/browser/ui/progressbar/progressbar.ts`). */
@@ -3579,13 +3738,22 @@ export interface DialogElsewhere {
   address: string;
 }
 
+/** The addresses of the renderer's pages now, for a later wait that only takes a page opened after them. */
+export async function pageAddresses(): Promise<string[]> {
+  return (await pages()).flatMap(page =>
+    page.webSocketDebuggerUrl === undefined ? [] : [page.webSocketDebuggerUrl],
+  );
+}
+
 /**
- * Waits until a page other than window `name`'s shows a dialog, for a window that has no agent to name it by (a
- * failed attach shows its dialog and reports nothing).
+ * Waits until a page other than window `name`'s, and none of the pages at `skipped`, shows a dialog, for a window that
+ * has no agent to name it by (a failed attach shows its dialog and reports nothing). A page left from an earlier row
+ * can hold a dialog of its own, so a row that opens a window gives the pages it saw before.
  */
 export async function waitForDialogElsewhere(
   name: string,
   milliseconds = WAIT_MILLISECONDS,
+  skipped: readonly string[] = [],
 ): Promise<DialogElsewhere> {
   const own = await pageOf(name);
   return settled(
@@ -3593,7 +3761,11 @@ export async function waitForDialogElsewhere(
     async () => {
       for (const page of await pages()) {
         const address = page.webSocketDebuggerUrl;
-        if (address !== undefined && address !== own) {
+        if (
+          address !== undefined &&
+          address !== own &&
+          !skipped.includes(address)
+        ) {
           const dialog = await evaluateAt<ShownDialog | null>(
             address,
             `page ${page.title}`,
@@ -4934,6 +5106,48 @@ export async function pressControlAlt(
 /** The modifier bit of Shift in the protocol's key events. */
 const SHIFT = 8;
 
+/** Presses the Space key in window `name`, as the keyboard does. */
+export async function pressSpace(name: string): Promise<void> {
+  await pressStroke(await pageOf(name), name, {
+    key: ' ',
+    code: 'Space',
+    windowsVirtualKeyCode: 32,
+    nativeVirtualKeyCode: 32,
+  });
+}
+
+/** Presses Shift+ArrowDown or Shift+ArrowUp in window `name`, as the keyboard does. */
+export async function pressShiftArrow(
+  name: string,
+  arrow: 'ArrowDown' | 'ArrowUp',
+): Promise<void> {
+  await pressStroke(await pageOf(name), name, {
+    key: arrow,
+    code: arrow,
+    windowsVirtualKeyCode: VIRTUAL_KEY_CODES[arrow],
+    nativeVirtualKeyCode: VIRTUAL_KEY_CODES[arrow],
+    modifiers: SHIFT,
+  });
+}
+
+/**
+ * Presses Ctrl+Alt+F`number` in window `name`, as the keyboard does, so that a user keybinding on it runs its
+ * command.
+ */
+export async function pressControlAltF(
+  name: string,
+  number: number,
+): Promise<void> {
+  const key = `F${String(number)}`;
+  await pressStroke(await pageOf(name), name, {
+    key,
+    code: key,
+    windowsVirtualKeyCode: 111 + number,
+    nativeVirtualKeyCode: 111 + number,
+    modifiers: ALT_AND_CONTROL,
+  });
+}
+
 /** The protocol virtual key code of F10. */
 const F10_KEY_CODE = 121;
 
@@ -5267,6 +5481,23 @@ export async function pressQuickPickOk(name: string): Promise<void> {
   );
 }
 
+/** Clicks the button whose text is `text` in the modal dialog open in window `name`; it fails naming the button when none is. */
+export async function clickDialogButton(
+  name: string,
+  text: string,
+): Promise<void> {
+  const pressed = await evaluate<boolean>(
+    name,
+    `(() => {
+      const button = [...document.querySelectorAll('.monaco-dialog-box .monaco-button')].find(each => (each.textContent ?? '').trim() === ${JSON.stringify(text)});
+      button?.click();
+      return button !== undefined;
+    })()`,
+  );
+  if (!pressed) {
+    throw new Error(`window ${name}: no dialog button ${JSON.stringify(text)}`);
+  }
+}
 /**
  * Clicks the button of the quick input open in window `name` whose text is `label`: a button of the input's own, as
  * the folder dialog's "Show Local". It fails naming the buttons it found.
@@ -5365,4 +5596,69 @@ export async function markedTerminalTabs(name: string): Promise<string[]> {
     name,
     `[...document.querySelectorAll('.single-terminal-tab, .terminal-tabs-entry')].filter(tab => tab.querySelector('.codicon-warning') !== null).map(tab => tab.getAttribute('aria-label') ?? tab.getAttribute('title') ?? (tab.textContent ?? '').trim())`,
   );
+}
+
+/** What the Settings editor shows for one setting: its title and description, and the lines its control holds. */
+export interface SettingsItem {
+  /** The title of the setting, with the indicator core appends, for example (Applies to all profiles). */
+  title: string;
+  /** The description below it, as written in the manifest. */
+  description: string;
+  /** The lines the control holds: the options of a dropdown with the highlighted one's description, or the empty list of a checkbox. */
+  control: string[];
+}
+
+/** Each setting the Settings editor of window `name` lists, in order; none when it lists no setting. */
+export async function settingsItems(name: string): Promise<SettingsItem[]> {
+  return evaluate<SettingsItem[]>(
+    name,
+    `(() => {
+      const items = [...document.querySelectorAll('.settings-editor .setting-item')];
+      return items.map(item => ({
+        title: (item.querySelector('.setting-item-title')?.textContent ?? '').trim(),
+        description: (item.querySelector('.setting-item-description')?.textContent ?? '').trim(),
+        control: (item.querySelector('.setting-item-control')?.innerText ?? '').split('\\n').map(line => line.trim()).filter(line => line !== ''),
+      }));
+    })()`,
+  );
+}
+
+/** Chooses the option `option` in the first dropdown the Settings editor of window `name` lists. */
+export async function chooseSettingOption(
+  name: string,
+  option: string,
+): Promise<void> {
+  const chosen = await evaluate<boolean>(
+    name,
+    `(() => {
+      const select = document.querySelector('.settings-editor select');
+      if (select === null) {
+        return false;
+      }
+      select.value = ${JSON.stringify(option)};
+      select.dispatchEvent(new Event('change', {bubbles: true}));
+      return true;
+    })()`,
+  );
+  if (!chosen) {
+    throw new Error(`window ${name}: the settings editor lists no dropdown`);
+  }
+}
+
+/** Each option of the enum setting `settingId`'s dropdown in window `name`, as its label and the description its details pane shows when highlighted; the dropdown is closed again with Escape and the setting is left as it was. When the control is a native select whose dropdown the editor draws no DOM for, the options are read from the select itself, with the descriptions it holds; when the editor lists no dropdown, the failure names the items it does list, each with its class and its keys, and the row's control when it has one. */
+export async function enumOptionsOf(
+  name: string,
+  settingId: string,
+): Promise<Array<{label: string; description: string}>> {
+  const result = await evaluate<{
+    options: Array<{label: string; description: string}> | null;
+    readout: string;
+    control: string;
+  }>(name, enumOptionsPageOf(settingId));
+  if (result.options === null) {
+    throw new Error(
+      `window ${name}: the settings editor lists no dropdown for ${JSON.stringify(settingId)}; the items stand ${result.readout}${result.control === '' ? '' : `, and the row's control is ${result.control}`}`,
+    );
+  }
+  return result.options;
 }

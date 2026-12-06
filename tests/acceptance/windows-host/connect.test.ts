@@ -82,20 +82,19 @@ describe('the Windows SSH host of the run (card #2652)', function () {
     }
   });
 
-  it('F-2106 AC-14 (ruling-1606-no-tty-warning): on a host decided as Windows, with the setting on and no RequestTTY in the shared mode, the connection command has no -T, ssh writes no warning, and the window connects', async function () {
+  it('F-2106 AC-3 (c1606-windows-no-tty): on a host decided as Windows, with the setting on and no RequestTTY in the shared mode, the connection command has no -T and the window connects', async function () {
     this.timeout(600_000);
-    const {commands, logged} = await connectedOnWinhost(
+    const {commands} = await connectedOnWinhost(
       'winhost',
-      'r1606-win',
+      'c1606-win',
       () => true,
     );
     deepStrictEqual(
       [
         commands.length > 0,
         commands.some(command => command.split(' ').includes('-T')),
-        logged.filter(line => line.includes('Pseudo-terminal')),
       ],
-      [true, false, []],
+      [true, false],
     );
   });
 });

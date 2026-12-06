@@ -3,6 +3,7 @@ import path from 'node:path';
 import {REGISTER_WAIT_MILLISECONDS} from '../../src/shutdown/helper-request.ts';
 import type {CliTarget} from '../../src/cli/cli-arguments.ts';
 import type {EngineRunOutcome} from '../../src/engine/engine-host.ts';
+import {containerSetupFailed} from '../../src/connect/failures.ts';
 import {volumePayloadOf} from '../../src/volumes/volume-payload.ts';
 import {
   inputOf,
@@ -167,7 +168,7 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
           'buildContext',
           'clearTyped',
           'hostBridge {"image": "alpine"} type=volume,source=VOLUME,target=/workspaces',
-          'bootstrapBridge boot1 /workspaces/r docker',
+          'bootstrapBridge boot1 node /workspaces/r docker',
           'hostBridge {"image": "alpine"} type=volume,source=VOLUME,target=/workspaces',
           'standIn disposed',
         ],
@@ -206,6 +207,61 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
     );
   });
 
+  it('card #4183 (F-0704 6.1): a custom image gets the CLI placed over its bootstrap’s channel after the tool check and before the clone, builds no image, and up runs on the placed node', async () => {
+    const scene = volumeScene();
+    scene.bootstrapSettings = {
+      ...scene.bootstrapSettings,
+      image: 'example/custom:1',
+    };
+    await scene.connector.connect(inputOf(VOLUME_PAYLOAD));
+    const lines = linesOf(scene);
+    deepStrictEqual(
+      {
+        calls: scene.volumeCalls.filter(
+          call => !call.startsWith('hostBridge') && !call.startsWith('standIn'),
+        ),
+        placedBeforeClone:
+          lines.findIndex(line => line.includes(' clone ')) >
+          lines.findIndex(line => line.includes('command -v')),
+      },
+      {
+        calls: [
+          'consent',
+          'typed 7b227265',
+          'bootstrapCli boot1 true',
+          'clearTyped',
+          'bootstrapBridge boot1 /root/.server/node /workspaces/r docker',
+        ],
+        placedBeforeClone: true,
+      },
+    );
+  });
+
+  it('card #4183 (F-0704 7.E3, BR-9a): a CLI that can’t be placed ends the attempt with its failure, removes the bootstrap, and clones and prepares nothing', async () => {
+    const scene = volumeScene();
+    scene.bootstrapSettings = {
+      ...scene.bootstrapSettings,
+      image: 'example/custom:1',
+    };
+    scene.bootstrapCli = {kind: 'failed', failure: containerSetupFailed()};
+    const failed = await scene.connector.connect(inputOf(VOLUME_PAYLOAD));
+    const lines = linesOf(scene);
+    deepStrictEqual(
+      {
+        failure: 'kind' in failed && failed.kind,
+        removed: lines.includes('rm --force -- boot1'),
+        cloned: lines.some(line => line.includes(' clone ')),
+        prepared: scene.prepared.length,
+      },
+      {
+        failure: 'containerSetupFailed',
+        removed: true,
+        cloned: false,
+        prepared: 0,
+      },
+    );
+  });
+
   it("F-0417 BR-5, F-0701 AC-14: the clone counts for the shutdown helper before its container is looked up, so an earlier window's check cannot stop the container it reuses", async () => {
     const scene = volumeScene();
     const ready = scene.outcome;
@@ -223,6 +279,37 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
           .length,
       ],
       [['register'], 1],
+    );
+  });
+
+  it('F-1002 6.4 step 5 (card containers-181): the clone’s relay host runs in the bootstrap as root with the ipc kind, whatever the helper location, and only the clone’s git calls carry its socket', async () => {
+    const scene = volumeScene();
+    scene.personalization.gitCredentialHelperConfigLocation = 'none';
+    scene.relayHostStart = {
+      kind: 'started',
+      host: {
+        variables: {REMOTE_CONTAINERS_IPC: '/tmp/remote-oss-abc123/ipc.sock'},
+        dispose: () => undefined,
+      },
+    };
+    await scene.connector.connect(inputOf(VOLUME_PAYLOAD));
+    const inBootstrap = scene.relayHostRequests.filter(
+      request => request.containerId === 'boot1',
+    );
+    const [request] = inBootstrap;
+    const carrying = linesOf(scene).filter(line =>
+      line.includes('REMOTE_CONTAINERS_IPC='),
+    );
+    deepStrictEqual(
+      [
+        inBootstrap.length,
+        request?.containerId,
+        request?.remoteUser,
+        request?.kinds.map(kind => kind.kind),
+        carrying.map(line => line.includes(' git ')),
+        carrying.some(line => line.includes(' clone ')),
+      ],
+      [1, 'boot1', 'root', ['ipc'], [true, true], true],
     );
   });
 
@@ -790,9 +877,13 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
       await unread.connector.connect(inputOf(VOLUME_PAYLOAD)),
       await refused.connector.connect(inputOf(VOLUME_PAYLOAD)),
     ];
+    // The scene's relay host has no credential socket, which is the relay's own line and not this row's.
     const warnings = [unread, refused].map(scene =>
       scene.sink.lines
-        .filter(line => line.level === 'warn')
+        .filter(
+          line =>
+            line.level === 'warn' && !line.message.startsWith('the relay host'),
+        )
         .map(line => line.message),
     );
     deepStrictEqual(
