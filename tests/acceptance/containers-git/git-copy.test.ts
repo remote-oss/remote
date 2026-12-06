@@ -25,7 +25,9 @@ import {
   dialogOf,
   notificationCentre,
   notifications,
+  quickInputsSince,
   quickPickOf,
+  watchQuickInput,
 } from '../windows/renderer.ts';
 import {
   containersLogStampedSince,
@@ -297,8 +299,13 @@ describe('the copy of the host’s Git configuration into the container (card co
   function connectedWith(
     name: string,
     configuration: Readonly<Record<string, unknown>>,
+    whileConnecting?: (window: string) => Promise<void>,
   ): Promise<string> {
-    return connectWith(name, {...AFTER_COPY, ...configuration});
+    return connectWith(
+      name,
+      {...AFTER_COPY, ...configuration},
+      whileConnecting,
+    );
   }
   let image = '';
 
@@ -508,11 +515,15 @@ describe('the copy of the host’s Git configuration into the container (card co
     );
   });
 
-  it('F-1001 AC-9 (c181-no-host-file): a host with no ~/.gitconfig at all gives the helper-only file of AC-5, mode 644 and the remote user’s, and no dialog, toast, notification or quick input appears', async () => {
-    const window = await connectedWith('c181-no-host-file', {
-      image,
-      remoteUser: 'root',
-    });
+  it('F-1001 AC-9 (c181-no-host-file): a host with no ~/.gitconfig at all gives the helper-only file of AC-5, mode 644 and the remote user’s, and no dialog, toast, notification or quick input appears, nor has one been shown since the connect began', async () => {
+    let mark = 0;
+    const window = await connectedWith(
+      'c181-no-host-file',
+      {image, remoteUser: 'root'},
+      async opened => {
+        mark = await watchQuickInput(opened);
+      },
+    );
     await copyDone('c181-no-host-file');
     const copy = withHelperNamed(await copiedTo('c181-no-host-file'));
     deepStrictEqual(
@@ -523,8 +534,9 @@ describe('the copy of the host’s Git configuration into the container (card co
           '/root/.gitconfig',
         ),
         await noticesOf(window),
+        await quickInputsSince(window, mark),
       ],
-      [HELPER_ONLY, '644 root regular file', NO_NOTICES],
+      [HELPER_ONLY, '644 root regular file', NO_NOTICES, []],
     );
   });
 
