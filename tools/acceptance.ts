@@ -1079,8 +1079,9 @@ function keyLines(runFolder: string): string[] {
  * `fwd-gateway` (`GatewayPorts yes` with a `LocalForward`), `fwd-remote` (a `RemoteForward` to a port of the client),
  * `fwd-dynamic` (a `DynamicForward`), `fwd-open` and `fwd-noopen` (a dynamic `RemoteForward` with `PermitRemoteOpen`
  * `any` and `none`, an option of the client's configuration), `fwd-clearall` (`ClearAllForwardings yes`), `fwd-exit`
- * (`ExitOnForwardFailure yes` alone) and `fwd-dynamic-exit` (a `DynamicForward` for a port the row holds, with
- * `ExitOnForwardFailure yes`). Each is the alias's name, its account and its lines.
+ * (`ExitOnForwardFailure yes` alone), `fwd-dynamic-exit` (a `DynamicForward` for a port the row holds, with
+ * `ExitOnForwardFailure yes`), and `fwd-bind-wait` and `fwd-bind-host` (no lines: the account under names no other row
+ * opens, so a row reads a first connect's label). Each is the alias's name, its account and its lines.
  */
 export const FORWARD_ALIASES: ReadonlyArray<
   readonly [string, string, readonly string[]]
@@ -1108,6 +1109,8 @@ export const FORWARD_ALIASES: ReadonlyArray<
     'harness',
     ['DynamicForward 13030', 'ExitOnForwardFailure yes'],
   ],
+  ['fwd-bind-wait', 'harness', []],
+  ['fwd-bind-host', 'harness', []],
 ];
 
 /**

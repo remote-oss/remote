@@ -103,7 +103,7 @@
   "label": "spec:reviewed",
   "title": "Install Docker",
   "epic": "E02",
-  "acCount": 40,
+  "acCount": 37,
   "surfaces": {
    "commands": [
     "remote-containers.installDocker"
