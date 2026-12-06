@@ -111,11 +111,14 @@ jobs:
         run: |
           # shellcheck disable=SC2086 # the features are a space-separated list
           out=$(node tools/conformance-shards.ts list suite/tests/conformance "$SHARDS" "$VSCODE_VERSION" $FEATURES)
+          # this proof replays the cases named in CASES alone, in one shard
+          out=$(node -e 'const o = JSON.parse(process.argv[1]); const keep = process.argv[2].split(" "); const ids = o.shards.flat().filter(id => keep.includes(id)); console.log(JSON.stringify({shards: [ids], count: ids.length}))' "$out" "$CASES")
           echo "$out"
           node -e 'const o = JSON.parse(process.argv[1]); console.log(`shards=${JSON.stringify(o.shards)}\ncount=${o.count}`)' "$out" >> "$GITHUB_OUTPUT"
         env:
           SHARDS: ${{ inputs.shards }}
           FEATURES: ${{ inputs.features }}
+          CASES: F-2103-AC31-1
 
   replay:
     needs: [build, list]
@@ -354,6 +357,14 @@ jobs:
           path: |
             ${{ steps.results.outputs.dir }}/*.json
           if-no-files-found: error
+      # this proof also keeps each case's transcript, in an artifact of its own that the summary's merge does not read
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always() && steps.results.outputs.dir != ''
+        with:
+          name: transcripts-${{ steps.results.outputs.name }}
+          path: |
+            ${{ steps.results.outputs.dir }}/transcripts/*.json
+          if-no-files-found: warn
       - name: Leftovers (the run's daemons, slots, workspaces and results; fixtures stay)
         if: always()
         run: |
