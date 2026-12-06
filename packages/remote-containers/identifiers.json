@@ -107,6 +107,11 @@
       "winner": "current"
     },
     {
+      "current": "dev.containers.repositoryConfigurationPaths",
+      "legacy": "remote.containers.repositoryConfigurationPaths",
+      "winner": "current"
+    },
+    {
       "current": "dev.containers.defaultExtensions",
       "legacy": "remote.containers.defaultExtensions",
       "winner": "current"
