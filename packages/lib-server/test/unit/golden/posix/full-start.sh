@@ -294,7 +294,7 @@ install_tree() {
   done
   TREE_STAGING=${INSTALL_TREE}_$TREE_SUFFIX
   fill_tree_staging "$1" || {
-    rm -rf "$TREE_STAGING" "$TREE_STAGING.stage.$$"
+    rm -rf "$TREE_STAGING"
     return 1
   }
   if [ -x "$INSTALL_TREE/$LAUNCHER" ]; then

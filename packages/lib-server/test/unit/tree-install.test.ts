@@ -571,6 +571,67 @@ describeHostScriptRuns(
       );
     });
 
+    it('card #4481: a stage name that already exists is never reused or emptied: the unpack takes the next name and the install is Ok', () => {
+      const real = path.join(path.dirname(realTar(host)), 'mkdir');
+      const parent = path.dirname(treeOf(host));
+      const mkdirFile = path.join(host.tools, 'mkdir');
+      rmSync(mkdirFile);
+      writeFileSync(
+        mkdirFile,
+        [
+          '#!/bin/sh',
+          'if [ "$#" = 1 ]; then',
+          `  case $1 in '${parent}'/*.stage.*)`,
+          '    PLANT=${1#*.stage.}',
+          '    case $PLANT in',
+          '      *[!0-9]*) ;;',
+          `      *) [ -d "$1" ] || { '${real}' "$1" && printf planted >"$1/planted"; } ;;`,
+          '    esac',
+          '    ;;',
+          '  esac',
+          'fi',
+          `exec '${real}' "$@"`,
+        ].join('\n'),
+      );
+      chmodSync(mkdirFile, 0o755);
+      const status = statusOf(host, 'install');
+      const stages = entries(parent).filter(entry =>
+        /\.stage\.\d+$/.test(entry),
+      );
+      const planted = path.join(parent, stages[0] ?? '');
+      deepStrictEqual(
+        [
+          status,
+          existsSync(path.join(treeOf(host), LAUNCHER)),
+          stages.length,
+          entries(planted),
+          existsSync(path.join(planted, 'planted'))
+            ? readFileSync(path.join(planted, 'planted'), 'utf8')
+            : '',
+        ],
+        ['Ok', true, 1, ['planted'], 'planted'],
+      );
+    });
+
+    it('card #4481: an unpack that finds every one of its hundred stage names taken is UnpackFailed, makes no stage and leaves no sibling', () => {
+      const real = path.join(path.dirname(realTar(host)), 'mkdir');
+      const mkdirFile = path.join(host.tools, 'mkdir');
+      rmSync(mkdirFile);
+      writeFileSync(
+        mkdirFile,
+        [
+          '#!/bin/sh',
+          `case $1 in *'.stage.'*) exit 1 ;; esac`,
+          `exec '${real}' "$@"`,
+        ].join('\n'),
+      );
+      chmodSync(mkdirFile, 0o755);
+      deepStrictEqual(
+        [statusOf(host, 'install'), entries(path.dirname(treeOf(host)))],
+        ['UnpackFailed', []],
+      );
+    });
+
     it('F-0503 BR-3: a link to another folder is replaced by a link to the tree', () => {
       runScript(host, single('install'), treeParameters(host));
       rmSync(installFolder(host));

@@ -377,9 +377,20 @@ finish_unpack_failed() {
   finish UnpackFailed
 }
 unpack_into() {
+  mkdir -p "$2" || return 1
+  UNPACK_TRIES=1
   UNPACK_STAGE=$2.stage.$$
-  rm -rf "$UNPACK_STAGE"
-  mkdir -p "$UNPACK_STAGE" "$2" || { unpack_step stage; return 1; }
+  until mkdir "$UNPACK_STAGE" 2>/dev/null; do
+    [ "$UNPACK_TRIES" -lt 100 ] || return 1
+    UNPACK_TRIES=$((UNPACK_TRIES + 1))
+    UNPACK_STAGE=$2.stage.$$.$UNPACK_TRIES
+  done
+  unpack_staged "$1" "$2" || {
+    rm -rf "$UNPACK_STAGE"
+    return 1
+  }
+}
+unpack_staged() {
   case $ARCHIVE_FORMAT in
     zip) extract_zip "$1" "$UNPACK_STAGE" || return 1 ;;
     *) unpack_commands_present && extract_tar "$1" "$UNPACK_STAGE" || return 1 ;;
@@ -489,7 +500,7 @@ install_tree() {
   done
   TREE_STAGING=${INSTALL_TREE}_$TREE_SUFFIX
   fill_tree_staging "$1" || {
-    rm -rf "$TREE_STAGING" "$TREE_STAGING.stage.$$"
+    rm -rf "$TREE_STAGING"
     return 1
   }
   if [ -x "$INSTALL_TREE/$LAUNCHER" ]; then
