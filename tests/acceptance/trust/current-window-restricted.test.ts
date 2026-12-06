@@ -53,10 +53,10 @@ describe('Connect Current Window to Host in Restricted Mode', function () {
     await answerDialog(name, REFUSE);
     await new Promise(resolve => setTimeout(resolve, SETTLE_MILLISECONDS));
     await userSettings({...PLATFORMS});
+    throw new Error('mutation: before() fails after it set the platforms');
   });
 
   after(async () => {
-    restoreUserSettings(saved);
     await userSettings({}).catch((caught: unknown) => {
       console.log(
         `acceptance: the editor did not read the restored user settings: ${caught instanceof Error ? caught.message : String(caught)}`,
