@@ -2854,14 +2854,6 @@ export function containerConnectorOf(
       settings: () => volumes.bootstrapSettings(),
       buildContext: () => volumes.buildContext(),
     };
-    if (target.recovery === true) {
-      // A reload of a recovery window finds its container running; the helper learns of the connection now, so that the
-      // check of the old connection finds the new one using it.
-      registerConnection(
-        {volumeName: target.volumeName, folder: target.folder},
-        {dockerPath: dockerFile, environment},
-      );
-    }
     const resolution =
       target.recovery === true
         ? await resolveRecovery(
