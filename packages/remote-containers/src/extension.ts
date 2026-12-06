@@ -2332,9 +2332,6 @@ export async function activate(
             title: button,
             isCloseAffordance: true,
           }),
-        notify: message => {
-          void vscode.window.showInformationMessage(message);
-        },
         compare: collate,
         translate,
         logger: served.logger,
