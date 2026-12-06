@@ -7,22 +7,190 @@
  */
 
 import {deepStrictEqual} from 'node:assert';
-import {onHost} from '../windows/harness.ts';
-import {closeAllButLocal} from '../windows/maintenance.ts';
+import {
+  appendScript,
+  closeWindow,
+  connected,
+  connectedWithin,
+  editorProduct,
+  onHost,
+  onHostAs,
+  openWindow,
+  readUserSettings,
+  recordLines,
+  restoreUserSettings,
+  signal,
+  userSettings,
+  waitFor,
+} from '../windows/harness.ts';
+import {OPENING_INDICATOR} from '../windows/indicator.ts';
+import {
+  closeAllButLocal,
+  DATA_FOLDER,
+  INSTALL_MILLISECONDS,
+} from '../windows/maintenance.ts';
+import {
+  indicatorDisconnects,
+  notifications,
+  statusBarText,
+} from '../windows/renderer.ts';
 import {
   distinctLocks,
   INSTALL_LOCK,
   installedWith,
   LINKED_LOCKS,
+  slowInstallSettings,
   TEMPORARY_LOCK,
   withoutStaleLocks,
 } from './install-support.ts';
 import {lookAtHost} from './lock-listing.ts';
 
+/** The path of the `/tmp` lock of the commit, cut from the constant the suite's listing names it by. */
+function temporaryLockPath(): string {
+  const [lock] = TEMPORARY_LOCK.split('|');
+  if (lock === undefined) {
+    throw new Error('the temporary lock constant holds no path');
+  }
+  return lock.replaceAll('<commit>', editorProduct().commit);
+}
+
+/** The stat of the lock file as root reads it: owner, mode, bytes and mtime. */
+async function lockStat(lockPath: string): Promise<string> {
+  return onHostAs('root', 'stat', '-c', '%U|%a|%s|%Y', lockPath);
+}
+
+/** The remote indicator of window `name` reads `prefix` within `milliseconds`, or fails naming its last read. */
+async function indicatorWithin(
+  name: string,
+  prefix: string,
+  milliseconds: number,
+): Promise<void> {
+  const deadline = Date.now() + milliseconds;
+  let text = '';
+  while (Date.now() < deadline) {
+    text = await statusBarText(name, 'status.host').catch(() => '');
+    if (text.startsWith(prefix)) {
+      return;
+    }
+    await new Promise(resolve => setTimeout(resolve, 200));
+  }
+  throw new Error(
+    `the indicator of ${name} never read ${JSON.stringify(prefix)} within ${String(milliseconds / 1000)} s; its last read was ${JSON.stringify(text)}`,
+  );
+}
+
+/**
+ * The AC-41 part of F-2408 for one `useFlock` value: another user's `/tmp` lock file holds the connect as a busy lock
+ * through the three states of 7.E10, and the same connect succeeds once the file is removed. The failure dialog's Retry
+ * is a held script entry the row signals after removing the file, the suite's way of clicking it.
+ */
+async function foreignLockPart(useFlock: boolean): Promise<void> {
+  const lockPath = temporaryLockPath();
+  const kind = useFlock ? 'flock' : 'ln';
+  const name = `c2820-tmp-foreign-${kind}`;
+  const saved = readUserSettings();
+  // The dialog's Retry stays held until the run signals it: the row removes the lock file, then releases it.
+  const retrySignal = `c2820-tmp-foreign-${kind}-retry`;
+  appendScript([
+    {
+      surface: 'failureDialog',
+      match: 'Could not establish connection',
+      answer: {button: 'Retry'},
+      window: name,
+      after: retrySignal,
+    },
+  ]);
+  try {
+    await withoutStaleLocks();
+    await userSettings(
+      slowInstallSettings({
+        'remote.SSH.lockfilesInTmp': true,
+        'remote.SSH.useFlock': useFlock,
+      }),
+    );
+    await onHostAs(
+      'root',
+      'install',
+      '-m',
+      '644',
+      '-o',
+      'nobody',
+      '/dev/null',
+      lockPath,
+    );
+    const before = await lockStat(lockPath);
+    const openedAt = Date.now();
+    await openWindow('harness', name);
+    // State 1: within 15 s the window is opening, and no failure dialog has been recorded.
+    await indicatorWithin(name, OPENING_INDICATOR, 15_000);
+    const state1Dialogs = recordLines('failureDialog', name);
+    // State 2: by 100 s the 7.E1 dialog, the indicator disconnected, no notification, and no connection.
+    await waitFor(
+      `the failure dialog of ${name}`,
+      () => recordLines('failureDialog', name).length >= 1,
+      Math.max(0, openedAt + 100_000 - Date.now()),
+    );
+    const state2Dialogs = recordLines('failureDialog', name).map(line => [
+      line.question,
+      line.buttons,
+    ]);
+    await indicatorDisconnects(name);
+    const indicator = await statusBarText(name, 'status.host');
+    const state2 = [
+      indicator.startsWith('Disconnected from SSH'),
+      await notifications(name),
+      await connected(name),
+    ];
+    // State 3: at 160 s the window is still disconnected, with no notification.
+    await new Promise(resolve =>
+      setTimeout(resolve, Math.max(0, openedAt + 160_000 - Date.now())),
+    );
+    await indicatorWithin(name, 'Disconnected from SSH', 5_000);
+    const state3 = [await notifications(name), await connected(name)];
+    // Final: no server, and the file unchanged and still the other user's.
+    const contents = await onHost(
+      'sh',
+      '-c',
+      `ls -A ${DATA_FOLDER}/bin/${editorProduct().commit} 2>/dev/null`,
+    );
+    const after = await lockStat(lockPath);
+    deepStrictEqual(
+      [
+        state1Dialogs,
+        state2Dialogs,
+        state2,
+        state3,
+        [contents, before === after, before.split('|').slice(0, 3)],
+      ],
+      [
+        [],
+        [
+          [
+            'Could not establish connection to "harness".',
+            ['Close Remote', 'Retry', 'More Actions...'],
+          ],
+        ],
+        [true, [], false],
+        [[], false],
+        ['', true, ['nobody', '644', '0']],
+      ],
+    );
+    // Then: the file removed, and the held Retry answers, so the same connect succeeds.
+    await onHostAs('root', 'rm', '-f', lockPath);
+    signal(retrySignal);
+    await connectedWithin(name, INSTALL_MILLISECONDS);
+  } finally {
+    await onHostAs('root', 'rm', '-f', lockPath).catch(() => undefined);
+    await closeWindow(name).catch(() => undefined);
+    restoreUserSettings(saved);
+  }
+}
+
 describe('the host lock files (card #2820, F-2408)', function () {
   this.timeout(600_000);
 
   after(async () => {
+    await onHostAs('root', 'rm', '-f', temporaryLockPath());
     await closeAllButLocal();
   });
 
@@ -79,4 +247,10 @@ describe('the host lock files (card #2820, F-2408)', function () {
       return Promise.resolve();
     });
   });
+
+  it("F-2408 AC-41 (c2820-tmp-foreign-flock-part): another user's /tmp lock file holds the connect as a busy lock: the connection-failure dialog with the window disconnected, no server, and the connect succeeds once the file is removed", () =>
+    foreignLockPart(true));
+
+  it("F-2408 AC-41 (c2820-tmp-foreign-ln-part): another user's /tmp lock file holds the connect as a busy lock: the connection-failure dialog with the window disconnected, no server, and the connect succeeds once the file is removed", () =>
+    foreignLockPart(false));
 });
