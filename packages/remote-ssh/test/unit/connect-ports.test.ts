@@ -12,6 +12,7 @@ import {FakeLocalPort} from 'lib-forwarding/testing/fake-network';
 import {FakeClock} from 'lib-helper/testing/fake-clock';
 import {FakeEndpointPort} from 'lib-helper/testing/fake-endpoint';
 import {MemoryFilePort} from 'lib-helper/testing/memory-file-port';
+import type {LockWait, StepRun} from 'lib-server';
 import {MemoryLockPort} from 'lib-server/testing/memory-lock-port';
 import {clientEnvironment} from 'lib-helper/testing/client-environment';
 import type {SettingHost, SettingInspection} from 'lib-identifiers';
@@ -289,6 +290,22 @@ describe('the Kill Local Connection Server of the assembled connect (card connec
   });
 });
 
+/** A host's answer to a step that took the lock, or found it held. */
+function lockAnswer(status: 'Ok' | 'LockBusy'): StepRun {
+  return {
+    kind: 'result',
+    block: {
+      status,
+      hostFacts: {},
+      serverFacts: {},
+      cliFacts: {},
+      installFacts: {},
+      timings: {},
+    },
+    exitStatus: 0,
+  };
+}
+
 describe('the connect assembled from the editor and the machine', () => {
   it('connect-14: a connect looks the host up with the found client, then asks the helper to start', async () => {
     const {recorded} = await connected();
@@ -336,6 +353,35 @@ describe('the connect assembled from the editor and the machine', () => {
   it('F-2601: a helper that cannot start fails the connect, which the window is told', async () => {
     const {result} = await connected();
     deepStrictEqual((result as Failed).kind, 'unknown');
+  });
+
+  it('F-2408 5.1 step 3: the lock loop of a connect tells its listener each attempt that found the host lock held, out of the 30 it makes, and nothing for the take', async () => {
+    const {surfaces, machine, recorded} = assemblyInputs({});
+    const waits: LockWait[] = [];
+    const loop = wiringPortsOf(
+      surfaces,
+      machine,
+      loggerOf(recorded),
+    ).server.lockLoopFor(wait => {
+      waits.push(wait);
+    });
+    const answers: StepRun[] = [
+      lockAnswer('LockBusy'),
+      lockAnswer('LockBusy'),
+      lockAnswer('Ok'),
+    ];
+    let runs = 0;
+    await loop(() => {
+      runs += 1;
+      return Promise.resolve(answers[runs - 1] ?? lockAnswer('Ok'));
+    }, new AbortController().signal);
+    deepStrictEqual(
+      waits.filter(wait => wait.kind === 'busy'),
+      [
+        {kind: 'busy', attempt: 1, attempts: 30},
+        {kind: 'busy', attempt: 2, attempts: 30},
+      ],
+    );
   });
 
   it('F-2304: the progress starts with S129 naming the host alias', () => {

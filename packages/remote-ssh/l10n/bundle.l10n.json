@@ -10,6 +10,7 @@
   "Quit {1}": "Quit {1}",
   "Cancel": "Cancel",
   "Close Remote": "Close Remote",
+  "Connect to VS Code Server - retry {0}": "Connect to VS Code Server - retry {0}",
   "Connecting was canceled": "Connecting was canceled",
   "Copying VS Code Server to host with scp": "Copying VS Code Server to host with scp",
   "Could not establish connection to \"{0}\"": "Could not establish connection to \"{0}\"",
