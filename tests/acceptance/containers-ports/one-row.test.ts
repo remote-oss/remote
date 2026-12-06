@@ -8,7 +8,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {mkdirSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
-import {variable} from '../windows/harness.ts';
+import {devContainersOf, listenIn, variable} from '../windows/harness.ts';
 import {type PortsRow, statusItem} from '../windows/renderer.ts';
 import {
   folderOf,
@@ -53,14 +53,15 @@ describe('one Ports row for a declared port that has a listener (card #4236)', f
 
   /**
    * Connects `REPEATS` windows named after `name`, each with its own container built with `dockerfileLines` after the
-   * run's image and `configuration` over the build, and gives what each showed for `port` at connect and after the
-   * quiet.
+   * run's image and `configuration` over the build, starts a listener on `port` in the container once the window is
+   * connected when `listenAfterConnect` says so, and gives what each showed for `port` at connect and after the quiet.
    */
   async function readings(
     name: string,
     port: number,
     dockerfileLines: string,
     configuration: Readonly<Record<string, unknown>>,
+    listenAfterConnect = false,
   ): Promise<PortReading[][]> {
     const all: PortReading[][] = [];
     for (let repeat = 1; repeat <= REPEATS; repeat += 1) {
@@ -77,6 +78,10 @@ describe('one Ports row for a declared port that has a listener (card #4236)', f
         forwardPorts: [port],
         ...configuration,
       });
+      if (listenAfterConnect) {
+        const [containerId = ''] = await devContainersOf(folderOf(each));
+        await listenIn(containerId, port);
+      }
       await showPorts(window);
       // Core names the row's process once its finder has seen the listener, which can be a moment after the row shows.
       const read = async (): Promise<PortReading> => ({
@@ -119,12 +124,15 @@ describe('one Ports row for a declared port that has a listener (card #4236)', f
     deepStrictEqual(seen, oneRow(port), JSON.stringify(seen));
   });
 
-  it('F-1101 BR-28 (c4158-after-connect): a declared port with a label whose listener a postAttachCommand starts in the background at connect is one Dev Containers row with the label and the process, and counted once in the status bar, at connect and after 30 s, on every connect', async () => {
+  it('F-1101 BR-28 (c4158-after-connect): a declared port with a label whose listener starts in the container right after the window connects is one Dev Containers row with the label and the process, and counted once in the status bar, at connect and after 30 s, on every connect', async () => {
     const port = await freePort();
-    const seen = await readings('c4158-after-connect', port, '', {
-      postAttachCommand: `setsid nc -lk -p ${String(port)} -e cat </dev/null >/dev/null 2>&1 &`,
-      portsAttributes: {[String(port)]: {label: LABEL}},
-    });
+    const seen = await readings(
+      'c4158-after-connect',
+      port,
+      '',
+      {portsAttributes: {[String(port)]: {label: LABEL}}},
+      true,
+    );
     deepStrictEqual(seen, oneRow(port), JSON.stringify(seen));
   });
 
