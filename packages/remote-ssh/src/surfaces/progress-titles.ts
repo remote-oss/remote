@@ -15,6 +15,7 @@ const SHOW_LOG_LINK = `[show log](command:${commands.showLog.id} "Show log")`;
 const PHASE_IDS: Readonly<Record<PhaseName, FailureStringId | undefined>> = {
   initializing: 'S082',
   waitingForOtherWindow: 'S157',
+  waitingForHostLock: 'S026',
   downloading: 'S041',
   downloadingLocally: 'S044',
   copyingWithScp: 'S029',
@@ -37,6 +38,18 @@ export function startTitleOf(alias: string): StringRef {
   return {id: 'S129', values: [alias]};
 }
 
+/** The values the stage's message takes: the log link for the script's stage, the attempt for the wait of the host lock. */
+function valuesOf(phase: ConnectPhase): string[] {
+  switch (phase.name) {
+    case 'runningPreconnectScript':
+      return [SHOW_LOG_LINK];
+    case 'waitingForHostLock':
+      return [String(phase.retry ?? 1)];
+    default:
+      return [];
+  }
+}
+
 /** The message of the stage, or nothing when the stage has none and the last message stays. */
 export function phaseTitleOf(phase: ConnectPhase): StringRef | undefined {
   const stringId = PHASE_IDS[phase.name];
@@ -45,7 +58,7 @@ export function phaseTitleOf(phase: ConnectPhase): StringRef | undefined {
   }
   return {
     id: stringId,
-    values: phase.name === 'runningPreconnectScript' ? [SHOW_LOG_LINK] : [],
+    values: valuesOf(phase),
   };
 }
 
