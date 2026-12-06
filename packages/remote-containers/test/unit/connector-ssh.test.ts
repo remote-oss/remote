@@ -177,6 +177,13 @@ function volumeInput(payload = VOLUME_PAYLOAD) {
   };
 }
 
+/** The bootstrap engine's answers of a clone that starts: its container is boot1. */
+function bootstrapStarts(argv: readonly string[]) {
+  return argv[0] === 'run'
+    ? {kind: 'ran' as const, status: 0, stdout: 'boot1\n', stderr: ''}
+    : undefined;
+}
+
 /** What the local volume side was asked, which a routed clone must not ask. */
 const LOCAL_ONLY = ['standIn', 'buildContext', 'hostBridge'];
 
@@ -190,10 +197,7 @@ function localCalls(scene: {volumeCalls: string[]}): string[] {
 describe('the connector of a clone in a volume nested in an SSH window (card #4391)', () => {
   it('F-1302 AC-12: the clone is built on the SSH host: its engine, its CLI bridge, its stand-in folder and its build context are the route’s, and none of the local ones is made', async () => {
     const {scene, seen, routeCalls} = sshScene(undefined, true);
-    scene.bootstrapAnswer = argv =>
-      argv[0] === 'run'
-        ? {kind: 'ran', status: 0, stdout: 'boot1\n', stderr: ''}
-        : undefined;
+    scene.bootstrapAnswer = bootstrapStarts;
     const result = await scene.connector.connect(volumeInput());
     await new Promise(setImmediate);
     scene.backgroundStages[0]?.ended();
@@ -272,10 +276,7 @@ describe('the connector of a clone in a volume nested in an SSH window (card #43
   it('F-1302 AC-12: a stand-in that cannot be removed once the clone is connected, for the host’s exec server has gone, is logged and the window stays connected', async () => {
     const {scene, standIns} = sshScene(undefined, true);
     standIns.disposeFails = true;
-    scene.bootstrapAnswer = argv =>
-      argv[0] === 'run'
-        ? {kind: 'ran', status: 0, stdout: 'boot1\n', stderr: ''}
-        : undefined;
+    scene.bootstrapAnswer = bootstrapStarts;
     const result = await scene.connector.connect(volumeInput());
     await new Promise(setImmediate);
     scene.backgroundStages[0]?.ended();
