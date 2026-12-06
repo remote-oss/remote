@@ -1872,6 +1872,7 @@ export function launchesOf(root: string): Launch[] {
         REMOTE_OSS_GITHUB_API: '${HARNESS_DOWNLOADS_LOCAL}/github',
       },
       files: [
+        'bootstrap-clone.test.ts',
         'bootstrap.test.ts',
         'clone-pull-request.test.ts',
         'clone.test.ts',
