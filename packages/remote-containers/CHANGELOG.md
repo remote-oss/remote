@@ -2,6 +2,9 @@
 
 ## Next release
 
+- **In an attached container, saving the remote settings is no longer lost when the container's configuration file
+  is open in an editor.** The settings (and the window's folder) are written into the open file and saved. If that
+  editor has unsaved changes of your own, they are added there without saving, and the Dev Containers log says so.
 - **Settings from `customizations.vscode.settings` now apply in the container.** A container created by an earlier
   version gets them on its next connect. They are written once for each container, so an edit applies at the next
   Rebuild Container, and a failed write now ends the connect with an error instead of passing silently.
