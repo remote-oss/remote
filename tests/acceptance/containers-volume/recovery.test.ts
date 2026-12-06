@@ -18,11 +18,15 @@ import {
 import {closeWindowsBut, openWindowNames} from './leftover-windows.ts';
 import {
   answerDialog,
+  dialogOf,
+  paletteRows,
   pressEscape,
   quickPickOf,
   quickPickRows,
   waitForDialog,
 } from '../windows/renderer.ts';
+import {runFromPalette} from '../windows/palette.ts';
+import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 import {
   clonedVolumes,
   containersWith,
@@ -305,6 +309,76 @@ describe('The recovery container (card containers-160, part A)', function () {
       },
     );
     await closeWindow(FIRST);
+  });
+
+  it('F-0105 AC-17 (c218-recovery-help): in a Recovery Container window, Help and Report Issue... are listed unconditionally and Provide Feedback is listed as the sole match, while Get Started is absent; running each opens its address with no picker', async () => {
+    await reachRecovery(repository.url, FIRST);
+    try {
+      installBrowser();
+      const listing = {
+        help: (await paletteRows(FIRST, 'Dev Containers: Help')).includes(
+          'Dev Containers: Help',
+        ),
+        report: (
+          await paletteRows(FIRST, 'Dev Containers: Report Issue')
+        ).includes('Dev Containers: Report Issue...'),
+        getStarted: (
+          await paletteRows(FIRST, 'Dev Containers: Get Started')
+        ).includes('Dev Containers: Get Started with Dev Containers'),
+        feedback: await paletteRows(FIRST, 'Dev Containers: Provide Feedback'),
+      };
+      await runFromPalette(FIRST, 'Dev Containers: Help');
+      await waitFor(
+        'the Help address to be opened',
+        async () => {
+          const prompt = await dialogOf(FIRST);
+          if (prompt !== undefined) {
+            await answerDialog(FIRST, 'Open');
+          }
+          return openedUrls().length > 0;
+        },
+        30_000,
+      );
+      const helpAddress = openedUrls();
+      installBrowser();
+      await runFromPalette(FIRST, 'Dev Containers: Provide Feedback');
+      await waitFor(
+        'the feedback address to be opened',
+        async () => {
+          const prompt = await dialogOf(FIRST);
+          if (prompt !== undefined) {
+            await answerDialog(FIRST, 'Open');
+          }
+          return openedUrls().length > 0;
+        },
+        30_000,
+      );
+      deepStrictEqual(
+        {
+          ...listing,
+          helpAddress,
+          feedbackAddress: openedUrls(),
+          pick: (await quickPickOf(FIRST)) !== undefined,
+          remoteName: (await windowState(FIRST)).remoteName,
+        },
+        {
+          help: true,
+          report: true,
+          getStarted: false,
+          feedback: ['Dev Containers: Provide Feedback'],
+          helpAddress: [
+            'https://github.com/remote-oss/remote/tree/main/docs/remote-containers',
+          ],
+          feedbackAddress: [
+            'https://github.com/remote-oss/remote/issues/new/choose',
+          ],
+          pick: false,
+          remoteName: 'dev-container',
+        },
+      );
+    } finally {
+      await closeWindow(FIRST).catch(() => undefined);
+    }
   });
 
   it('F-0410 AC-16 (concurrency): two windows recovering two volumes at once each get a container that mounts only its own volume', async () => {

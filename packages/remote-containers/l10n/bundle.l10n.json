@@ -301,5 +301,6 @@
   "No configuration found.": "No configuration found.",
   "'Dev Containers: Open Container Configuration File' is not possible in the current context.": "'Dev Containers: Open Container Configuration File' is not possible in the current context.",
   "This workspace runs in a dev container on {0}. Command-line tools on its PATH: {1}.": "This workspace runs in a dev container on {0}. Command-line tools on its PATH: {1}.",
-  "none found": "none found"
+  "none found": "none found",
+  "For bug reports please include the complete log output. (In the VS Code window: `F1` > `Dev Containers: Show Container Log`.)": "For bug reports please include the complete log output. (In the VS Code window: `F1` > `Dev Containers: Show Container Log`.)"
 }

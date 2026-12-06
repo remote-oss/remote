@@ -961,7 +961,7 @@ describe('the manifest', () => {
     );
   });
 
-  it('containers-01, containers-30, #3361: the manifest has no browser entry, its icon is icon.png, and it contributes the commands, their menus, the view with its welcome texts, the settings and the two edit-session entries', () => {
+  it('containers-01, containers-30, #3361, containers-218: the manifest has no browser entry, its icon is icon.png, and it contributes the commands, their menus, the view with its welcome texts, the settings, the two edit-session entries and the remote help', () => {
     deepStrictEqual(
       [
         'browser' in MANIFEST,
@@ -978,6 +978,7 @@ describe('the manifest', () => {
           'viewsWelcome',
           'configuration',
           'continueEditSession',
+          'remoteHelp',
           'jsonValidation',
         ],
       ],
@@ -1803,13 +1804,27 @@ describe('the manifest', () => {
     );
   });
 
+  /** The nls references of the manifest's string values; a value that is a URL is data, and an encoded byte of it names no key. */
+  function nlsReferencesOf(value: unknown): Array<string | undefined> {
+    if (typeof value === 'string') {
+      return /^https?:/.test(value)
+        ? []
+        : [...value.matchAll(/%([^%"]+)%/g)].map(match => match[1]);
+    }
+    if (Array.isArray(value)) {
+      return value.flatMap(nlsReferencesOf);
+    }
+    if (value !== null && typeof value === 'object') {
+      return Object.values(value).flatMap(nlsReferencesOf);
+    }
+    return [];
+  }
+
   it('F-1406.5: package.nls.json holds the card’s keys with their texts, every key package.json uses is one of them, and every key it holds is used', () => {
     const table = readJson('package.nls.json');
     // `%APP_SETTINGS_HOME%` is the editor's own variable in a file match, not a key.
     const used = new Set(
-      [...JSON.stringify(MANIFEST).matchAll(/%([^%"]+)%/g)]
-        .map(match => match[1])
-        .filter(key => key !== 'APP_SETTINGS_HOME'),
+      [...nlsReferencesOf(MANIFEST)].filter(key => key !== 'APP_SETTINGS_HOME'),
     );
     partialDeepStrictEqual(table, ENGLISH);
     deepStrictEqual(
