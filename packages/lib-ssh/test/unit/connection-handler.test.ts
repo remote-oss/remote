@@ -343,6 +343,23 @@ describe('connection handler (contracts §4 S9)', () => {
       );
     });
 
+    it('F-2704 BR-5: the profile’s output is cut at 100 lines, with one line saying so and nothing after it', async () => {
+      await send(1, {type: 'connect'});
+      const client = spawner.started[0];
+      client?.error(AUTHENTICATED);
+      client?.error('debug1: Entering interactive session.\n');
+      for (let line = 1; line <= 105; line += 1) {
+        client?.output(`profile ${String(line)}\n`);
+      }
+      const sent = events
+        .filter(event => (event as {type?: string}).type === 'profileLines')
+        .flatMap(event => (event as {lines: string[]}).lines);
+      deepStrictEqual(
+        [sent.length, sent[99], sent[100]],
+        [101, 'profile 100', LOCAL_COMMAND_DROPPED_LINE],
+      );
+    });
+
     it('F-2003 BR-8: a later ssh line reaches the windows once the connection is set up, in a batch of its own', async () => {
       await send(1, {type: 'connect'});
       authenticate(spawner.started[0]);
