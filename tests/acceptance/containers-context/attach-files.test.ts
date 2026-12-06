@@ -426,9 +426,11 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
       '{{.Config.Image}}',
       NAME,
     );
+    // A folder no other row of the file opens: the window the attach opens takes the folder's name, and a name an
+    // earlier row's window has taken would give no new window to wait for.
     const imageFile = path.join(storage('imageConfigs'), fileNameOf(image));
     mkdirSync(storage('imageConfigs'), {recursive: true});
-    writeFileSync(imageFile, '{"workspaceFolder": "/root"}');
+    writeFileSync(imageFile, '{"workspaceFolder": "/usr"}');
     const before = windowNames();
     const open = openWindowNames();
     try {
@@ -449,7 +451,7 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
             .filter(label => label.endsWith(', preview')),
           readFileSync(imageFile, 'utf8'),
         ],
-        [NEW_FILE, [`${NAME}.json, preview`], '{"workspaceFolder": "/root"}'],
+        [NEW_FILE, [`${NAME}.json, preview`], '{"workspaceFolder": "/usr"}'],
       );
     } finally {
       await closedWindowsBut(open);
