@@ -1578,16 +1578,83 @@ describe('the connect pipeline, when a step fails', () => {
       },
       openOwnConnection: () => {
         attempts += 1;
-        return Promise.resolve({
-          kind: 'failed',
-          failure: {kind: 'brokenPipe', detail: 'broken pipe'},
-        });
+        return Promise.resolve(
+          attempts === 1
+            ? {
+                kind: 'failed',
+                failure: {kind: 'brokenPipe', detail: 'broken pipe'},
+              }
+            : {kind: 'done', value: leaseOf(recording)},
+        );
       },
     });
     const outcome = await connect(INPUT, base, options);
     deepStrictEqual(
       {connected: 'connected' in outcome, mostHolding, holdingAtEnd: holding},
       {connected: true, mostHolding: 1, holdingAtEnd: 0},
+    );
+  });
+
+  it("F-2408 AC-35, card #4461: the retry after a broken pipe of the own connection takes the first attempt's takeover on: it opens its own connection again and never leases the shared one", async () => {
+    const {recording, options} = setup();
+    let holds = 0;
+    let ownOpened = 0;
+    let sharedOpened = 0;
+    const base = steps(recording, {
+      pickAfterBrokenPipe: () => Promise.resolve('linux'),
+      holdClientLock: () => {
+        holds += 1;
+        return Promise.resolve({
+          kind: 'done',
+          value: {release: () => undefined, takenOver: holds === 1},
+        });
+      },
+      openConnection: (input, terms, cancellation) => {
+        sharedOpened += 1;
+        return steps(recording).openConnection(input, terms, cancellation);
+      },
+      openOwnConnection: () => {
+        ownOpened += 1;
+        return Promise.resolve(
+          ownOpened === 1
+            ? {kind: 'failed', failure: {kind: 'brokenPipe', detail: 'x'}}
+            : {kind: 'done', value: leaseOf(recording)},
+        );
+      },
+    });
+    await connect(INPUT, base, options);
+    deepStrictEqual(
+      {holds, ownOpened, sharedOpened},
+      {holds: 2, ownOpened: 2, sharedOpened: 2},
+    );
+  });
+
+  it('F-2408 AC-24, card #4461: a probe that fails ends the connect and leaves no client lock held, so no retry could wait on it', async () => {
+    const {recording, options} = setup();
+    let holding = 0;
+    const base = steps(recording, {
+      holdClientLock: () => {
+        holding += 1;
+        return Promise.resolve({
+          kind: 'done',
+          value: {
+            release: () => {
+              holding -= 1;
+            },
+            takenOver: false,
+          },
+        });
+      },
+      probe: () =>
+        Promise.resolve({
+          kind: 'failed',
+          failure: {kind: 'unreadableFacts', field: 'os'},
+        }),
+    });
+    const outcome = await connect(INPUT, base, options);
+    deepStrictEqual(
+      {failed: 'kind' in outcome, holding},
+      {failed: true, holding: 0},
     );
   });
 
