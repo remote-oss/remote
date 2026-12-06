@@ -21,6 +21,7 @@ import {randomBytes, randomUUID} from 'node:crypto';
 import * as vscode from 'vscode';
 import {
   decodeAuthority,
+  encodeAuthority,
   familySetupPortsOf,
   type LastResolve,
   openRemote,
@@ -187,7 +188,6 @@ import {
   type CloneCommandPorts,
   cloneConsented,
   cloneFromLink,
-  cloneInUniqueVolume,
   cloneTrustAnswerOf,
   type CloneTrustPorts,
   volumeWindowUriOf,
@@ -338,8 +338,14 @@ import {handOverChosen} from './open/reload.ts';
 import {createWindowLease} from './shutdown/window-lease.ts';
 import {forwarderOf, type TunnelHost} from './ports/forwarder.ts';
 import {admitsWindow, type WindowManifest} from './open/command-window.ts';
-import {reopenHandlersOf} from './open/reopen.ts';
-import type {HostRouteOutcome, ReopenPorts} from './open/reopen-ports.ts';
+import {HOST_TEMPLATES, reopenHandlersOf} from './open/reopen.ts';
+import type {
+  HostRouteOutcome,
+  ReopenPorts,
+  RoutedHost,
+} from './open/reopen-ports.ts';
+import {cloneCommandOf} from './volumes/clone-route.ts';
+import {hostPrecheckPorts} from './volumes/host-precheck.ts';
 import {
   type DetailsView,
   showDetailsWhenRegistered,
@@ -1456,29 +1462,40 @@ export async function activate(
         );
       }
       /** What the clone needs of the editor and this machine; the window opens on the engine `engine` gives. */
-      function clonePortsOf(engine: () => PinnedEngine): CloneCommandPorts {
+      function clonePortsOf(
+        engine: () => PinnedEngine,
+        route?: RoutedHost,
+      ): CloneCommandPorts {
         return {
           trust: cloneTrustPorts(),
           engineReady: async () =>
-            (await firstCheck(
-              served.preflight,
-              engineBaseOf({
-                folder: firstFolder(),
-                trusted: vscode.workspace.isTrusted,
-              }),
-              new AbortController().signal,
-            )) === 'proceed',
+            route === undefined
+              ? (await firstCheck(
+                  served.preflight,
+                  engineBaseOf({
+                    folder: firstFolder(),
+                    trusted: vscode.workspace.isTrusted,
+                  }),
+                  new AbortController().signal,
+                )) === 'proceed'
+              : (await route.ports.engine.firstCheck(
+                  undefined,
+                  route.ports.dialogs,
+                  new AbortController().signal,
+                )) === 'proceed',
           pickSource: () => pickCloneSource(),
           pickGithub: () => pickGithubRepository(githubPorts, translate),
           precheck: (source, origin, cancellation) =>
             precheck(
               source,
               origin,
-              {
-                openRelay: () => openCloneRelay(),
-                runGit: (gitArguments, environment, signal) =>
-                  runHostProgram('git', gitArguments, environment, signal),
-              },
+              route === undefined
+                ? {
+                    openRelay: () => openCloneRelay(),
+                    runGit: (gitArguments, environment, signal) =>
+                      runHostProgram('git', gitArguments, environment, signal),
+                  }
+                : hostPrecheckPorts(route.host),
               cancellation,
             ),
           cannotAccess: async repository => {
@@ -1497,6 +1514,8 @@ export async function activate(
               : undefined;
           },
           engine,
+          outerHop: () =>
+            route === undefined ? undefined : encodeAuthority(route.outer),
           recordTyped: payload =>
             storeTypedSource(context.globalState, payload, Date.now()),
           reload: async uri => {
@@ -1643,16 +1662,25 @@ export async function activate(
       }
       /** Clone Repository in Container Volume's command, over the editor and this machine. */
       function cloneCommand(): CommandHandler {
-        let engine: PinnedEngine = {};
         return {
-          execute: async argument => {
-            engine = await windowPinnedEngine();
-            await cloneInUniqueVolume(
-              clonePortsOf(() => engine),
-              new AbortController().signal,
-              typeof argument === 'string' ? argument : undefined,
-            );
-          },
+          execute: argument =>
+            cloneCommandOf(
+              {
+                remoteName: () => vscode.env.remoteName,
+                hostRoute,
+                refused: async reason => {
+                  await vscode.window.showErrorMessage(
+                    ...modalArguments(
+                      translate(HOST_TEMPLATES.refused),
+                      reason,
+                    ),
+                  );
+                },
+                pinnedEngine: windowPinnedEngine,
+                portsOf: clonePortsOf,
+              },
+              argument,
+            ),
         };
       }
       /** Opens the repository an "Open in Dev Containers" link names, or shows why the link can't be used. */
@@ -2196,6 +2224,7 @@ export async function activate(
         return {
           kind: 'routed',
           outer,
+          host,
           ports: {
             ...reopenPortsOver({
               preflight: {

@@ -446,6 +446,15 @@ export function portsOf(state: Setup): {ports: ReopenPorts; sink: MemorySink} {
       return Promise.resolve({
         kind: 'routed',
         outer,
+        host: {
+          engineFor: () => {
+            throw new Error('the rows of the reopen do not run git');
+          },
+          pathExists: () => Promise.resolve(true),
+          cliFor: () => {
+            throw new Error('the rows of the reopen do not run the CLI');
+          },
+        },
         ports: {
           ...ports,
           engine: {

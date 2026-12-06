@@ -7,6 +7,7 @@ import type {DecodedTarget, OpenerHost} from 'lib-authority';
 import type {Logger} from 'lib-log';
 import type {SerializedUri} from '../authority/payload.ts';
 import type {CliBridge} from '../cli/cli-bridge.ts';
+import type {SshHost} from '../connect/ssh-connect.ts';
 import type {ProblematicPorts} from '../features/problematic-check.ts';
 import type {ConfigurationPorts} from '../config/choose-configuration.ts';
 import type {Translate} from '../surfaces/engine-dialogs.ts';
@@ -26,8 +27,11 @@ import type {WorkspaceFolderPorts} from './workspace-folders.ts';
 export type HostRouteOutcome =
   /** The editor's exec server for the window was refused, or the host could not be made from it. */
   | {kind: 'refused'; reason: string}
-  /** The ports over the host, and the window's own authority as the outer hop of the container's. */
-  | {kind: 'routed'; ports: ReopenPorts; outer: DecodedTarget};
+  /** The ports over the host, the window's own authority as the outer hop of the container's, and the host itself. */
+  | {kind: 'routed'; ports: ReopenPorts; outer: DecodedTarget; host: SshHost};
+
+/** A host route that went through. */
+export type RoutedHost = Extract<HostRouteOutcome, {kind: 'routed'}>;
 
 /** What the command reads of the window it runs in, at each call. */
 interface WindowPort {

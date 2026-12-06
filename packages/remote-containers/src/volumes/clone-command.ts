@@ -57,6 +57,8 @@ export interface CloneCommandPorts {
   currentRepository(): string | undefined;
   /** The engine the window is pinned to, which the payload carries. */
   engine(): PinnedEngine;
+  /** The outer hop of the window that the clone opens, as the authority writes it after `@`: the SSH host's, or none. */
+  outerHop(): string | undefined;
   /** Records that the source of `payload` was typed, for the resolve after the reload. */
   recordTyped(payload: string): Promise<void>;
   /** Reloads this window on `uri`; core asks to save an untitled workspace first, and its Cancel drops the clone. */
@@ -97,9 +99,13 @@ export function uniqueVolumeTargetOf(
   };
 }
 
-/** The URI of a volume target's window: its folder under `/workspaces`. */
-export function volumeWindowUriOf(target: DevContainerVolume): string {
-  return `${AUTHORITY_PREFIX}${volumePayloadOf(target)}/workspaces/${encodeURIComponent(target.folder)}`;
+/** The URI of a volume target's window: its folder under `/workspaces`, in the authority of the outer hop `outerHop` when there is one. */
+export function volumeWindowUriOf(
+  target: DevContainerVolume,
+  outerHop?: string,
+): string {
+  const authority = `${volumePayloadOf(target)}${outerHop === undefined ? '' : `@${outerHop}`}`;
+  return `${AUTHORITY_PREFIX}${authority}/workspaces/${encodeURIComponent(target.folder)}`;
 }
 
 /** What the confirmation's dialog needs of the editor. */
@@ -215,7 +221,7 @@ export async function cloneInUniqueVolume(
   if (origin === 'typed') {
     await ports.recordTyped(volumePayloadOf(target));
   }
-  await ports.reload(volumeWindowUriOf(target));
+  await ports.reload(volumeWindowUriOf(target, ports.outerHop()));
 }
 
 /**
@@ -235,6 +241,9 @@ export async function cloneFromLink(
     return;
   }
   await ports.reload(
-    volumeWindowUriOf(uniqueVolumeTargetOf(source, ports.engine())),
+    volumeWindowUriOf(
+      uniqueVolumeTargetOf(source, ports.engine()),
+      ports.outerHop(),
+    ),
   );
 }

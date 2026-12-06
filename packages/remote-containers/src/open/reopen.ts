@@ -21,7 +21,7 @@ const WORKSPACE_TEMPLATES = {
 } as const;
 
 /** The English text of the modal a window whose remote host gave no exec server gets. */
-const HOST_TEMPLATES = {
+export const HOST_TEMPLATES = {
   refused: 'Dev Containers could not use the remote host of this window.',
 } as const;
 
