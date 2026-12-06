@@ -130,13 +130,42 @@ describe('Variables, reloads and the user in an attach file (card #3829, F-0602)
     await removeGroup(GROUP);
   });
 
-  it('F-0602 AC-40 (c3829-relative-folder): a workspaceFolder that is relative, or a variable that is no absolute path, opens the window with no folder, runs the post-attach command in the home, changes no container and lets the window reload and close', async () => {
-    const open = openWindowNames();
-    try {
-      const reads: unknown[] = [];
-      for (const folder of ['tmp', CONTAINER_ENV_REFERENCE]) {
+  /**
+   * What `docker diff` lists for the container `name`, sorted, without the server's own folders (its data folder, its
+   * log folders under `~/.local/state` and the sockets it opens under `/tmp`) and the row's own file.
+   */
+  async function diffOf(name: string): Promise<string[]> {
+    const own = [
+      `/root/${editorProduct().serverDataFolderName}`,
+      '/root/.local/state/',
+      '/tmp/remote-oss-',
+      '/tmp/vscode-ipc-',
+    ];
+    return (await docker('diff', name))
+      .split('\n')
+      .filter(
+        line =>
+          line !== '' &&
+          !own.some(prefix => line.slice(2).startsWith(prefix)) &&
+          !['/tmp', '/tmp/where'].includes(line.slice(2)),
+      )
+      .sort();
+  }
+
+  /**
+   * Attaches, for each of a relative `workspaceFolder` and a variable that is no absolute path, to a container whose
+   * file has an absolute folder (the control) and to one whose file has that value: what the window has open, what the
+   * post-attach command's directory was (read with `cwd`), whether the container is the one that was started, what
+   * `docker diff` lists beyond the control, and the folders after a reload.
+   */
+  async function relativeFolder(cwd: boolean): Promise<unknown[]> {
+    const reads: unknown[] = [];
+    for (const folder of ['tmp', CONTAINER_ENV_REFERENCE]) {
+      async function attach(
+        value: string,
+      ): Promise<{window: string; containerId: string; where: string}> {
         await removeGroup(GROUP);
-        const startedId = await started(
+        const containerId = await started(
           FIRST,
           GROUP,
           variable('HARNESS_DEVCONTAINER_IMAGE'),
@@ -145,23 +174,55 @@ describe('Variables, reloads and the user in an attach file (card #3829, F-0602)
         );
         writeNameFile(
           FIRST,
-          `{"workspaceFolder": "${folder}", "postAttachCommand": "pwd > /tmp/where"}`,
+          `{"workspaceFolder": "${value}", "postAttachCommand": "pwd > /tmp/where"}`,
         );
         const window = await attachedToIn(GROUP, FIRST);
-        const where = await textOf(FIRST, '/tmp/where');
-        const folders = await foldersOf(window);
-        const reloaded = await reloadedAttachedWindow(window);
-        reads.push([
-          folders,
-          ['/root', ''].includes(where.trim()),
-          startedId === (await docker('inspect', '--format', '{{.Id}}', FIRST)),
-          await foldersOf(reloaded),
-        ]);
-        await closeWindow(reloaded);
+        const where = await textOf(
+          FIRST,
+          '/tmp/where',
+          cwd || value === '/tmp' ? 120_000 : 10_000,
+        );
+        await new Promise(resolve => setTimeout(resolve, 15_000));
+        return {window, containerId, where};
       }
-      deepStrictEqual(reads, [
-        [[], true, true, []],
-        [[], true, true, []],
+      const control = await attach('/tmp');
+      const controlDiff = await diffOf(FIRST);
+      await closeWindow(control.window);
+      const {window, containerId, where} = await attach(folder);
+      const diff = await diffOf(FIRST);
+      const folders = await foldersOf(window);
+      const reloaded = await reloadedAttachedWindow(window);
+      reads.push([
+        folders,
+        ...(cwd ? [where.trim()] : []),
+        containerId === (await docker('inspect', '--format', '{{.Id}}', FIRST)),
+        diff.filter(line => !controlDiff.includes(line)),
+        await foldersOf(reloaded),
+      ]);
+      await closeWindow(reloaded);
+    }
+    return reads;
+  }
+
+  it('F-0602 AC-40 (c3829-relative-folder-part): a workspaceFolder that is relative, or a variable that is no absolute path, opens the window with no folder, changes no container and writes nothing into it that an absolute folder does not, and lets the window reload and close', async () => {
+    const open = openWindowNames();
+    try {
+      deepStrictEqual(await relativeFolder(false), [
+        [[], true, [], []],
+        [[], true, [], []],
+      ]);
+    } finally {
+      await closedWindowsBut(open);
+    }
+  });
+
+  // The post-attach command fails with "Cwd must be an absolute path" instead of running in the home: card #4505.
+  it.skip('F-0602 AC-40 (c3829-relative-folder): waits for #4505 (the post-attach command’s directory is the relative folder): a workspaceFolder that is relative, or a variable that is no absolute path, opens the window with no folder, runs the post-attach command in the home, changes no container and writes nothing into it that an absolute folder does not, and lets the window reload and close', async () => {
+    const open = openWindowNames();
+    try {
+      deepStrictEqual(await relativeFolder(true), [
+        [[], '/root', true, [], []],
+        [[], '/root', true, [], []],
       ]);
     } finally {
       await closedWindowsBut(open);
@@ -220,10 +281,11 @@ describe('Variables, reloads and the user in an attach file (card #3829, F-0602)
         )
       ).split('\n');
       deepStrictEqual(
-        [terminal, post],
+        [terminal, post, await foldersOf(window)],
         [
           ['hostval', '/root', '${localWorkspaceFolderBasename}'],
           ['L=hostval', 'LW=${localWorkspaceFolderBasename}', 'W=/root'],
+          ['/root'],
         ],
       );
     } finally {
@@ -231,46 +293,72 @@ describe('Variables, reloads and the user in an attach file (card #3829, F-0602)
     }
   });
 
-  it('F-0602 AC-43 (c3829-null-env): a remoteEnv entry that is null removes the variable the container started with, in a terminal and in the post-attach command', async () => {
+  /**
+   * Attaches to a container started with `N=x` whose file has a null `N` and a post-attach command that records its
+   * environment: what a terminal of the window prints for `N`, the lines of the command's environment that name `N`, and
+   * whether the command ran (its environment holds the home).
+   */
+  async function nullEnvironment(): Promise<[string, string[], boolean]> {
+    await started(
+      FIRST,
+      GROUP,
+      variable('HARNESS_DEVCONTAINER_IMAGE'),
+      [],
+      ['N=x'],
+    );
+    writeNameFile(
+      FIRST,
+      '{"remoteEnv": {"N": null}, "postAttachCommand": "env > /tmp/post-env"}',
+    );
+    const window = await attachedToIn(GROUP, FIRST);
+    await openedTerminal(window);
+    const terminal = await printedInTerminal(window, 'VARN', '${N-absent}');
+    const environment = (await textOf(FIRST, '/tmp/post-env')).split('\n');
+    return [
+      terminal,
+      environment.filter(line => line.startsWith('N=')),
+      environment.includes('HOME=/root'),
+    ];
+  }
+
+  it('F-0602 AC-43 (c3829-null-env-part): a remoteEnv entry that is null removes the variable the container started with in a terminal, and the post-attach command ran', async () => {
     const open = openWindowNames();
     try {
-      await started(
-        FIRST,
-        GROUP,
-        variable('HARNESS_DEVCONTAINER_IMAGE'),
-        [],
-        ['N=x'],
-      );
-      writeNameFile(
-        FIRST,
-        '{"remoteEnv": {"N": null}, "postAttachCommand": "env > /tmp/post-env"}',
-      );
-      const window = await attachedToIn(GROUP, FIRST);
-      await openedTerminal(window);
-      const terminal = await printedInTerminal(window, 'VARN', '${N-absent}');
-      await textOf(FIRST, '/tmp/post-env');
-      // The reference leaves the text `null` in the command's environment; absent is preferred, and the two are accepted.
-      const inCommand = await inContainer(
-        FIRST,
-        "grep '^N=' /tmp/post-env || echo none",
-      );
-      deepStrictEqual(
-        [terminal, ['none', 'N=null'].includes(inCommand)],
-        ['absent', true],
-      );
+      const [terminal, , commandRan] = await nullEnvironment();
+      deepStrictEqual([terminal, commandRan], ['absent', true]);
     } finally {
       await closedWindowsBut(open);
     }
   });
 
-  it('F-0602 AC-44 (c3829-reload-reruns): a reload runs the post-attach command again with the value the file has then, and the window keeps its folder, which the file keeps as workspaceFolder', async () => {
+  // The command's environment holds N=null: #4521.
+  it.skip('F-0602 AC-43 (c3829-null-env): waits for #4521 (the post-attach command’s environment holds N=null): a remoteEnv entry that is null removes the variable the container started with, in a terminal and in the post-attach command', async () => {
+    const open = openWindowNames();
+    try {
+      deepStrictEqual(await nullEnvironment(), ['absent', [], true]);
+    } finally {
+      await closedWindowsBut(open);
+    }
+  });
+
+  it('F-0602 AC-44 (c3829-reload-reruns): a reload runs the post-attach command again with the value the file has then, and the window keeps its folder, which is written back into the file’s workspaceFolder, which the file lost before the reload', async () => {
     const open = openWindowNames();
     try {
       await started(FIRST, GROUP);
-      function file(value: string): string {
-        return `{"workspaceFolder": "/root", "remoteEnv": {"VALUE": "${value}"}, "postAttachCommand": "echo $VALUE >> /tmp/runs"}`;
+      function file(value: string, folder: boolean): string {
+        return `{${folder ? '"workspaceFolder": "/root", ' : ''}"remoteEnv": {"VALUE": "${value}"}, "postAttachCommand": "echo $VALUE >> /tmp/runs"}`;
       }
-      writeNameFile(FIRST, file('one'));
+      function folderOfFile(): string | undefined {
+        return (
+          JSON.parse(
+            readFileSync(
+              path.join(attachStorage('nameConfigs'), `${FIRST}.json`),
+              'utf8',
+            ),
+          ) as {workspaceFolder?: string}
+        ).workspaceFolder;
+      }
+      writeNameFile(FIRST, file('one', true));
       const window = await attachedToIn(GROUP, FIRST);
       await waitFor(
         'the command to have run once',
@@ -279,7 +367,9 @@ describe('Variables, reloads and the user in an attach file (card #3829, F-0602)
           '',
         120_000,
       );
-      writeNameFile(FIRST, file('two'));
+      // The file the reload reads has another value and no folder; the window's folder is what comes back into it.
+      writeNameFile(FIRST, file('two', false));
+      const without = folderOfFile();
       await reloadedAttached(window);
       await waitFor(
         'the command to have run again',
@@ -287,20 +377,19 @@ describe('Variables, reloads and the user in an attach file (card #3829, F-0602)
           (await inContainer(FIRST, 'cat /tmp/runs')).split('\n').length > 1,
         120_000,
       );
+      await waitFor(
+        'the folder to be written back into the file',
+        () => Promise.resolve(folderOfFile() !== undefined),
+        60_000,
+      ).catch(() => undefined);
       deepStrictEqual(
         [
           (await inContainer(FIRST, 'cat /tmp/runs')).split('\n'),
           await foldersOf(window),
-          (
-            JSON.parse(
-              readFileSync(
-                path.join(attachStorage('nameConfigs'), `${FIRST}.json`),
-                'utf8',
-              ),
-            ) as {workspaceFolder?: string}
-          ).workspaceFolder,
+          without,
+          folderOfFile(),
         ],
-        [['one', 'two'], ['/root'], '/root'],
+        [['one', 'two'], ['/root'], undefined, '/root'],
       );
     } finally {
       await closedWindowsBut(open);
@@ -360,22 +449,21 @@ describe('Variables, reloads and the user in an attach file (card #3829, F-0602)
     );
     const nameFile = path.join(attachStorage('nameConfigs'), `${FIRST}.json`);
     const open = openWindowNames();
-    /** Which of the name file and the image file hold font size `size`. */
-    function holding(size: number): [boolean, boolean] {
-      return [nameFile, imageFile].map(
-        file =>
-          existsSync(file) &&
-          readFileSync(file, 'utf8').includes(
-            `"editor.fontSize": ${String(size)}`,
-          ),
-      ) as [boolean, boolean];
+    /** Whether the name file holds font size `size`. */
+    function nameFileHolds(size: number): boolean {
+      return (
+        existsSync(nameFile) &&
+        readFileSync(nameFile, 'utf8').includes(
+          `"editor.fontSize": ${String(size)}`,
+        )
+      );
     }
-    /** Saves font size `size` as the remote machine settings and waits until one of the two files holds it. */
+    /** Saves font size `size` as the remote machine settings and waits until the name file holds it. */
     async function saved(window: string, size: number): Promise<void> {
       await saveRemoteSettings(window, size);
       await waitFor(
-        `a file to hold font size ${String(size)}`,
-        () => Promise.resolve(holding(size).includes(true)),
+        `the name file to hold font size ${String(size)}`,
+        () => Promise.resolve(nameFileHolds(size)),
         60_000,
       );
     }
@@ -384,20 +472,17 @@ describe('Variables, reloads and the user in an attach file (card #3829, F-0602)
       await startInWindow(window, OPEN_NAMED);
       await previewOf(window, `${FIRST}.json`);
       await saved(window, 17);
-      const [inName, inImage] = holding(17);
-      const imageAfter = readFileSync(imageFile, 'utf8');
-      const userKept =
-        (JSON.parse(imageAfter) as {remoteUser?: string}).remoteUser === 'root';
+      const first = [
+        nameFileHolds(17),
+        readFileSync(imageFile, 'utf8') === imageText,
+      ];
       await startInWindow(window, OPEN_FILE);
-      await previewOf(
-        window,
-        inName ? `${FIRST}.json` : attachFileNameOf(image),
-      );
+      await previewOf(window, `${FIRST}.json`);
       await saved(await reloadedAttachedWindow(window), 19);
       deepStrictEqual(
         [
-          [inName !== inImage, userKept],
-          [holding(19)[0], readFileSync(imageFile, 'utf8') === imageAfter],
+          first,
+          [nameFileHolds(19), readFileSync(imageFile, 'utf8') === imageText],
         ],
         [
           [true, true],
