@@ -143,6 +143,11 @@
         "category": "Dev Containers"
       },
       {
+        "command": "remote-containers.showRecoveryContainerNotificationReset",
+        "title": "%commands.showRecoveryContainerNotificationReset.title%",
+        "category": "Dev Containers"
+      },
+      {
         "command": "remote-containers.explorerTargetsRefresh",
         "title": "%commands.explorerTargetsRefresh.title%",
         "category": "Dev Containers",

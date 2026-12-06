@@ -12,6 +12,8 @@ const WINDOW_TEMPLATES = {
   S118: 'Dev Container{0}',
   /** The label of a window that explores a volume; it has no string id of its own. */
   explored: 'Inspect Volume',
+  /** The label of a window that is the recovery container of a volume; it has no string id of its own. */
+  recovery: 'Recovery Container',
 } as const;
 
 /** What the connection knows of its identity. */
@@ -21,6 +23,8 @@ export interface WindowIdentity {
   context: string | undefined;
   /** Whether the window explores a volume, which its label names in place of a configuration. */
   explored?: boolean;
+  /** Whether the window is the recovery container of a volume, which its label names in place of a configuration. */
+  recovery?: boolean;
 }
 
 /** The suffix of the window's label; the name is kept as it is, spaces included. */
@@ -28,6 +32,9 @@ export function workspaceSuffixOf(
   identity: WindowIdentity | undefined,
   translate: Translate,
 ): string {
+  if (identity?.recovery === true) {
+    return translate(WINDOW_TEMPLATES.recovery);
+  }
   if (identity?.explored === true) {
     return translate(WINDOW_TEMPLATES.explored);
   }
