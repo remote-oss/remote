@@ -8,6 +8,10 @@ import {decodeAuthority} from 'lib-authority';
 import {engineOf, pinnedSettingsOf} from '../authority/payload.ts';
 import type {PinnedEngine} from '../engine/effective-engine.ts';
 import {recordOf} from '../json-record.ts';
+import {
+  checkoutOfPayload,
+  type PullRequestCheckout,
+} from './pull-request-head.ts';
 
 /** The marker that stands for a unique volume, named from its source when the clone runs. */
 export const UNIQUE_VOLUME = '__UNIQUE__';
@@ -22,7 +26,12 @@ export interface DevContainerVolume extends PinnedEngine {
   /** The folder under `/workspaces` the window opens. */
   folder: string;
   /** What to clone; absent for a volume opened only to be explored. */
-  cloneInfo?: {urlToClone: string; ref?: string; pullRequestId?: string};
+  cloneInfo?: {
+    urlToClone: string;
+    ref?: string;
+    pullRequestId?: string;
+    pullRequest?: PullRequestCheckout;
+  };
   /** Whether the window explores the volume instead of opening a dev container in it. */
   inspectVolume: boolean;
   /** Whether the window is the recovery container of the volume, which edits the configuration and never clones or builds. */
@@ -60,12 +69,23 @@ function cloneInfoOf(value: unknown): DevContainerVolume['cloneInfo'] | false {
   ) {
     return false;
   }
+  const pullRequest =
+    record.pullRequest === undefined
+      ? undefined
+      : checkoutOfPayload(record.pullRequest);
+  if (
+    record.pullRequest !== undefined &&
+    (pullRequest === undefined || typeof record.pullRequestId !== 'string')
+  ) {
+    return false;
+  }
   return {
     urlToClone: record.urlToClone,
     ...(typeof record.ref === 'string' ? {ref: record.ref} : {}),
     ...(typeof record.pullRequestId === 'string'
       ? {pullRequestId: record.pullRequestId}
       : {}),
+    ...(pullRequest === undefined ? {} : {pullRequest}),
   };
 }
 

@@ -718,6 +718,7 @@ export function withRunTokens<Value>(
  * distro's too), its port and its certificate file, and the pinned OpenSSH client's path.
  */
 const HARNESS_BASE_NAMES: readonly string[] = [
+  'HARNESS_DOWNLOADS_BRIDGE',
   'HARNESS_DOWNLOADS_HTTP',
   'HARNESS_DOWNLOADS_HTTPS',
   'HARNESS_DOWNLOADS_LICENSED',
@@ -1870,10 +1871,13 @@ export function launchesOf(root: string): Launch[] {
       // The pull request lookup of Clone GitHub Pull Request in Container Volume goes to the download host's stand-in.
       environment: {
         REMOTE_OSS_GITHUB_API: '${HARNESS_DOWNLOADS_LOCAL}/github',
+        // The base repository of a pull request is cloned from the download host's git stand-in, by the address a container reaches.
+        REMOTE_OSS_GITHUB_CLONE: '${HARNESS_DOWNLOADS_BRIDGE}/git',
       },
       files: [
         'bootstrap.test.ts',
         'clone-pull-request.test.ts',
+        'clone-pull-request-head.test.ts',
         'clone.test.ts',
         'history.test.ts',
         'ownership.test.ts',
