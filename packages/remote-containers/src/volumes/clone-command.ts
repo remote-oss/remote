@@ -76,7 +76,7 @@ export const CLONE_TRUST_PAGE =
 const AUTHORITY_PREFIX = 'vscode-remote://dev-container+';
 
 /** The volume payload of a source: a unique volume, named when the clone runs. */
-function uniqueVolumeTargetOf(
+export function uniqueVolumeTargetOf(
   source: CloneSource,
   engine: PinnedEngine,
 ): DevContainerVolume {
@@ -88,6 +88,9 @@ function uniqueVolumeTargetOf(
     cloneInfo: {
       urlToClone: source.urlToClone,
       ...(source.ref === undefined ? {} : {ref: source.ref}),
+      ...(source.pullRequestId === undefined
+        ? {}
+        : {pullRequestId: source.pullRequestId}),
     },
     inspectVolume: false,
     ...engine,

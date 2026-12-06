@@ -3579,13 +3579,22 @@ export interface DialogElsewhere {
   address: string;
 }
 
+/** The addresses of the renderer's pages now, for a later wait that only takes a page opened after them. */
+export async function pageAddresses(): Promise<string[]> {
+  return (await pages()).flatMap(page =>
+    page.webSocketDebuggerUrl === undefined ? [] : [page.webSocketDebuggerUrl],
+  );
+}
+
 /**
- * Waits until a page other than window `name`'s shows a dialog, for a window that has no agent to name it by (a
- * failed attach shows its dialog and reports nothing).
+ * Waits until a page other than window `name`'s, and none of the pages at `skipped`, shows a dialog, for a window that
+ * has no agent to name it by (a failed attach shows its dialog and reports nothing). A page left from an earlier row
+ * can hold a dialog of its own, so a row that opens a window gives the pages it saw before.
  */
 export async function waitForDialogElsewhere(
   name: string,
   milliseconds = WAIT_MILLISECONDS,
+  skipped: readonly string[] = [],
 ): Promise<DialogElsewhere> {
   const own = await pageOf(name);
   return settled(
@@ -3593,7 +3602,11 @@ export async function waitForDialogElsewhere(
     async () => {
       for (const page of await pages()) {
         const address = page.webSocketDebuggerUrl;
-        if (address !== undefined && address !== own) {
+        if (
+          address !== undefined &&
+          address !== own &&
+          !skipped.includes(address)
+        ) {
           const dialog = await evaluateAt<ShownDialog | null>(
             address,
             `page ${page.title}`,
@@ -4217,6 +4230,14 @@ export async function editorGroups(name: string): Promise<EditorTab[][]> {
       preview: tab.querySelector('.monaco-icon-label')?.classList.contains('italic') ?? false,
       dirty: tab.classList.contains('dirty'),
     })))`,
+  );
+}
+
+/** The full names the tabs of window `name` carry as their `aria-label` and as their tooltip, in the order shown. */
+export async function editorTabNames(name: string): Promise<string[][]> {
+  return evaluate<string[][]>(
+    name,
+    `[...document.querySelectorAll('.editor-group-container .tabs-container .tab')].map(tab => [tab.getAttribute('aria-label') ?? '', tab.getAttribute('title') ?? '', tab.querySelector('.monaco-icon-label')?.getAttribute('title') ?? ''])`,
   );
 }
 
