@@ -81,9 +81,9 @@ async function indicatorWithin(
 
 /**
  * The AC-41 row of F-2408 for one `useFlock` value: another user's `/tmp` lock file holds the connect as a busy lock
- * through the three states of 7.E10 — the retry notification first — and the same connect succeeds once the file is
- * removed. The failure dialog's Retry is a held script entry the row signals after removing the file, the suite's way
- * of clicking it.
+ * through the three states of 7.E10 — the one retry toast on screen first — and the same connect succeeds once the
+ * file is removed. The failure dialog's Retry is a held script entry the row signals after removing the file, the
+ * suite's way of clicking it.
  */
 async function foreignLockPart(useFlock: boolean): Promise<void> {
   const lockPath = temporaryLockPath();
@@ -122,17 +122,24 @@ async function foreignLockPart(useFlock: boolean): Promise<void> {
     const before = await lockStat(lockPath);
     const openedAt = Date.now();
     await openWindow('harness', name);
-    // State 1: within 15 s the window is opening, the busy lock's retry notification is recorded with its details
-    // link, and no failure dialog has been recorded.
+    // State 1: within 15 s the window is opening, the one toast on screen names the busy lock's retry, and no
+    // failure dialog has been recorded.
     await indicatorWithin(name, OPENING_INDICATOR, 15_000);
     await waitFor(
-      `the retry notification of ${name}`,
-      () =>
-        recordLines('progress', name).some(
-          line =>
-            line.question === 'Connect to VS Code Server - retry 1' &&
-            line.details === true,
-        ),
+      `the one retry toast of ${name}`,
+      async () => {
+        const matching = (await notifications(name)).filter(
+          toast =>
+            toast.includes('Setting up SSH Host harness') &&
+            toast.includes('Connect to VS Code Server - retry 1'),
+        );
+        if (matching.length > 1) {
+          throw new Error(
+            `the window showed more than one toast naming the busy lock's retry: ${JSON.stringify(matching)}`,
+          );
+        }
+        return matching.length === 1;
+      },
       Math.max(0, openedAt + 15_000 - Date.now()),
     );
     const state1Dialogs = recordLines('failureDialog', name);
