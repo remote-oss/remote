@@ -80,9 +80,6 @@ function worldOf(options: {
       seen.push(`modal ${detail} | ${button}`);
       return Promise.resolve(undefined);
     },
-    notify: message => {
-      seen.push(`notification ${message}`);
-    },
     compare: (first, second) =>
       first.localeCompare(second, undefined, {sensitivity: 'accent'}),
     translate: template => template,
@@ -185,16 +182,29 @@ describe('the commands of the attach configuration files (card #3829, brief-atta
     );
   });
 
-  it('F-0812 R-46 (c3829-applicable-context): in a window that is not attached to a container it changes nothing and shows the notification of R-46', async () => {
-    const world = worldOf({remote: 'dev-container', attached: false});
+  it('F-0812 AC-20 (c4295-applicable-context): 7.E2 and 7.E3, in a window that is not attached to a container it does nothing: no file, no notification, no dialog and no picker', async () => {
+    const windows = [
+      'dev-container',
+      'k8s-container',
+      'apple-container',
+      'exec',
+      'wsl',
+      undefined,
+    ].map(remote => worldOf({remote, attached: false}));
+    const outcomes = [];
+    for (const each of windows) {
+      outcomes.push(await each.commands.openApplicable());
+    }
     deepStrictEqual(
-      [await world.commands.openApplicable(), world.seen, world.files.size],
       [
-        {kind: 'outOfContext'},
-        [
-          "notification 'Dev Containers: Open Container Configuration File' is not possible in the current context.",
-        ],
-        0,
+        outcomes,
+        windows.map(each => each.seen),
+        windows.map(each => each.files.size),
+      ],
+      [
+        windows.map(() => ({kind: 'outOfContext'})),
+        windows.map(() => []),
+        windows.map(() => 0),
       ],
     );
   });
