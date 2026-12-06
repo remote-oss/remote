@@ -1,8 +1,0 @@
-{
-  "name": "base",
-  "full_name": "acme/base",
-  "owner": {
-    "login": "acme"
-  },
-  "clone_url": "https://github.com/acme/base.git"
-}

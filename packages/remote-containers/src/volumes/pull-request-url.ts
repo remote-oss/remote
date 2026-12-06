@@ -19,6 +19,8 @@ export interface PullRequestText {
   repository: string;
   /** What follows `pull/` up to the next `/`, as typed: not required to be a number. */
   segment: string;
+  /** The base repository's address, which git clones. */
+  urlToClone: string;
 }
 
 /** Whether `text` passes the live check of the input box; none of the text is trimmed. */
@@ -43,5 +45,6 @@ export function pullRequestTextOf(text: string): PullRequestText | undefined {
     owner,
     repository,
     segment,
+    urlToClone: `https://github.com/${owner}/${repository}`,
   };
 }

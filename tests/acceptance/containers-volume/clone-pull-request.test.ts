@@ -1,8 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
-import {mkdtempSync, readFileSync, rmSync} from 'node:fs';
-import {tmpdir} from 'node:os';
-import path from 'node:path';
+import {readFileSync} from 'node:fs';
 import {promisify} from 'node:util';
 import {
   closeWindow,
@@ -28,11 +26,6 @@ import {
   dockerLines,
   removeClone,
 } from './volume-clones.ts';
-import {
-  commitFiles,
-  FIXTURE_CONFIGURATION,
-  serveRepository,
-} from './clone-fixtures.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -121,14 +114,6 @@ async function waitForMessage(name: string, message: string): Promise<void> {
 describe('Clone GitHub Pull Request in Container Volume (card containers-153, part A)', function () {
   this.timeout(1_800_000);
   before(async () => {
-    const work = mkdtempSync(path.join(tmpdir(), 'pull-request-fixtures-'));
-    await execFileAsync('git', ['init', '-q', '-b', 'main', work]);
-    await commitFiles(work, 'fixture', {
-      'README.md': 'fixture\n',
-      '.devcontainer/devcontainer.json': FIXTURE_CONFIGURATION,
-    });
-    await serveRepository(work, 'microsoft/vscode-remote-try-node');
-    rmSync(work, {recursive: true, force: true});
     await removeClone(TYPED_ONE);
     await removeClone(TYPED_TWO);
   });

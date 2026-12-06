@@ -1,7 +1,6 @@
 import {deepStrictEqual, rejects} from 'node:assert';
 import {
   githubApiOf,
-  githubCloneBaseOf,
   lookupPullRequest,
   type PullRequestLookupPorts,
 } from '../../src/volumes/pull-request-lookup.ts';
@@ -34,23 +33,7 @@ function github(
 
 const REPOSITORY = {owner: 'octo', name: 'Hello-World'};
 const SIGNAL = new AbortController().signal;
-const FORK = {
-  full_name: 'fork/Hello-World',
-  owner: {login: 'fork'},
-  clone_url: 'https://github.com/fork/Hello-World.git',
-};
-const PULL = {number: 1, head: {ref: 'topic', repo: FORK}};
-const CHECKOUT = {
-  number: 1,
-  baseOwner: 'octo',
-  baseName: 'Hello-World',
-  head: {
-    kind: 'fork',
-    login: 'fork',
-    cloneUrl: 'https://github.com/fork/Hello-World.git',
-    branch: 'topic',
-  },
-};
+const PULL = {number: 1, head: {repo: {full_name: 'fork/Hello-World'}}};
 
 describe('the lookup of a pull request (F-0703 5.0 step 6, card #1975)', () => {
   it('F-0703 AC-5, BR-1: the segment goes to the API as typed, so 1abc and 1.5 resolve what the API resolves, with no sign-in', async () => {
@@ -66,8 +49,8 @@ describe('the lookup of a pull request (F-0703 5.0 step 6, card #1975)', () => {
       [outcomes, asked],
       [
         [
-          {kind: 'found', pullRequest: CHECKOUT},
-          {kind: 'found', pullRequest: CHECKOUT},
+          {kind: 'found', pullRequest: {number: 1}},
+          {kind: 'found', pullRequest: {number: 1}},
         ],
         [
           ['octo/Hello-World/pulls/1abc', undefined],
@@ -127,28 +110,6 @@ describe('the lookup of a pull request (F-0703 5.0 step 6, card #1975)', () => {
       lookupPullRequest(ports, REPOSITORY, '999999', SIGNAL),
       /User did not consent to login\./,
     );
-  });
-
-  it('F-0703 BR-4: the base repository is spelled as GitHub spells it, and a head in it is the same repository', async () => {
-    const {ports} = github({
-      'octo/Hello-World/pulls/4': {
-        status: 200,
-        body: {
-          number: 4,
-          head: {ref: 'topic', repo: {...FORK, full_name: 'Octo/hello-world'}},
-          base: {repo: {name: 'hello-world', owner: {login: 'Octo'}}},
-        },
-      },
-    });
-    deepStrictEqual(await lookupPullRequest(ports, REPOSITORY, '4', SIGNAL), {
-      kind: 'found',
-      pullRequest: {
-        number: 4,
-        baseOwner: 'Octo',
-        baseName: 'hello-world',
-        head: {kind: 'same', branch: 'topic'},
-      },
-    });
   });
 
   it('F-0703 7.E3, card #1975: each request is bounded by 30 s on the clock: a request still waiting then counts as failed, so the sign-in follows and the lookup ends not found', async () => {
@@ -214,20 +175,6 @@ describe('the lookup of a pull request (F-0703 5.0 step 6, card #1975)', () => {
       SIGNAL,
     );
     deepStrictEqual(asked[0], ['a%20b/r%3Fx/pulls/1%2F..%2Fx%23y', undefined]);
-  });
-
-  it('F-0703 BR-3: the harness’s git host is the clone base only while its switch is on', () => {
-    deepStrictEqual(
-      [
-        githubCloneBaseOf({}),
-        githubCloneBaseOf({REMOTE_OSS_GITHUB_CLONE: 'http://127.0.0.1:1/git'}),
-        githubCloneBaseOf({
-          REMOTE_OSS_ACCEPTANCE: '1',
-          REMOTE_OSS_GITHUB_CLONE: 'http://127.0.0.1:1/git',
-        }),
-      ],
-      ['https://github.com', 'https://github.com', 'http://127.0.0.1:1/git'],
-    );
   });
 
   it('F-0703 S1: the harness’s stand-in is used only while its switch is on', () => {

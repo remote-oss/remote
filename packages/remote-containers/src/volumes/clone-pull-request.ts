@@ -22,8 +22,6 @@ import {pullRequestTextOf} from './pull-request-url.ts';
 
 /** What the command needs of the editor and the engine. */
 export interface PullRequestCommandPorts {
-  /** Where the base repository is cloned from: GitHub's address, or the harness's own. */
-  cloneBase: string;
   trust: CloneTrustPorts;
   /** The engine check, which shows its own dialog when the engine isn't ready. */
   engineReady(): Promise<boolean>;
@@ -63,12 +61,7 @@ export async function clonePullRequestInUniqueVolume(
   }
   const named = pullRequestTextOf(text);
   const base =
-    named === undefined
-      ? undefined
-      : cloneSourceOf(
-          `${ports.cloneBase}/${named.owner}/${named.repository}`,
-          'link',
-        );
+    named === undefined ? undefined : cloneSourceOf(named.urlToClone, 'link');
   if (named === undefined || base === undefined || 'refused' in base) {
     ports.logger.info('the text is no pull request address');
     await ports.invalidUrl(text);
@@ -94,12 +87,7 @@ export async function clonePullRequestInUniqueVolume(
     return;
   }
   const target = uniqueVolumeTargetOf(
-    {
-      ...base,
-      repositoryPath: named.typed,
-      pullRequestId: named.segment,
-      pullRequestCheckout: found.pullRequest,
-    },
+    {...base, repositoryPath: named.typed, pullRequestId: named.segment},
     ports.engine(),
   );
   await ports.reload(volumeWindowUriOf(target));

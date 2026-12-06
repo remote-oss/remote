@@ -97,9 +97,6 @@ export function uniqueVolumeTargetOf(
       ...(source.pullRequestId === undefined
         ? {}
         : {pullRequestId: source.pullRequestId}),
-      ...(source.pullRequestCheckout === undefined
-        ? {}
-        : {pullRequest: source.pullRequestCheckout}),
     },
     ...(externalConfiguration === undefined ? {} : {externalConfiguration}),
     inspectVolume: false,

@@ -72,7 +72,7 @@ describe('the pull request text of F-0703 (card #1975)', () => {
     ]);
   });
 
-  it('F-0703 AC-5, AC-7: the text keeps exactly what was typed, trailing whitespace too', () => {
+  it('F-0703 AC-5, AC-7: the text keeps exactly what was typed, trailing whitespace too, and the repository clones from the canonical address', () => {
     deepStrictEqual(
       pullRequestTextOf('HTTPS://GitHub.com/Octo/Hello-World/pull/1abc/files '),
       {
@@ -80,6 +80,7 @@ describe('the pull request text of F-0703 (card #1975)', () => {
         owner: 'Octo',
         repository: 'Hello-World',
         segment: '1abc',
+        urlToClone: 'https://github.com/Octo/Hello-World',
       },
     );
   });
