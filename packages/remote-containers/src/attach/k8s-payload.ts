@@ -4,7 +4,7 @@
  * member is a name `kubectl` may be given. A link can name the authority, so no member reaches `kubectl` unchecked.
  */
 
-import {payloadRecordOf} from '../authority/payload.ts';
+import {memberPayloadOf, payloadRecordOf} from '../authority/payload.ts';
 
 /** A pod's container: where it runs and what its label shows. Pinned: a reload uses it whatever the kubeconfig says. */
 export interface K8sTarget {
@@ -75,10 +75,7 @@ export function invalidMemberOf(
 
 /** The payload of a target: its JSON text, members in a fixed order, as lowercase hex. */
 export function k8sPayloadOf(target: K8sTarget): string {
-  const text = JSON.stringify(
-    Object.fromEntries(MEMBERS.map(member => [member, target[member]])),
-  );
-  return Buffer.from(text, 'utf8').toString('hex');
+  return memberPayloadOf(target, MEMBERS);
 }
 
 /** Reads a payload: the target it names, or why it is none. A target with a member that fails the name rules is refused. */
