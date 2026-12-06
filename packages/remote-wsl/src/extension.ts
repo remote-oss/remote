@@ -39,6 +39,7 @@ export async function activate(
   function available(): boolean {
     return onWindows;
   }
+  void vscode.window.showInformationMessage('WSL is starting');
   const inventory = createDistroInventory({
     runner: createWslRunner({
       spawner: localSpawner,
