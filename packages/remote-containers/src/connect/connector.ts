@@ -235,6 +235,13 @@ import type {
 import type {WindowIdentity} from './window-identity.ts';
 import {reasonOf} from './extension-cache.ts';
 import {isComposeConfiguration} from '../config/configuration-text.ts';
+import {
+  containerCanonicalOf,
+  dropTrusted,
+  recordTrusted,
+  trustedContainerOf,
+  type ContainerCanonical,
+} from './container-trust.ts';
 import type {DeclaredPorts} from '../ports/declared-forwards.ts';
 import {
   appPortOf,
@@ -337,8 +344,14 @@ export interface ContainerConnector extends Connector {
   handOverShutdown(payload: string): Promise<void>;
   /** Takes back the hand-over this window made, for a command that ends without the reload; nothing when there is none. */
   releaseHandOverShutdown(): Promise<void>;
-  /** The local path a URI of this window's container folder stands for; nothing otherwise. */
-  canonicalPathOf(authority: string, path: string): Promise<string | undefined>;
+  /**
+   * What a URI of this window's container stands for: the local path of a container folder, a URI of the extension's own
+   * scheme for a path of a trusted container that has no local path, and nothing otherwise.
+   */
+  canonicalPathOf(
+    authority: string,
+    path: string,
+  ): Promise<string | ContainerCanonical | undefined>;
 }
 
 /** What a connect to a clone in a volume needs beyond a folder's. */
@@ -566,6 +579,8 @@ export interface ContainerConnectorDependencies {
   intents: RebuildHandoffs;
   /** The extension's own store, where the failure dialog left the retry of a paused container. */
   pausedRetries: IntentMemento;
+  /** The extension's own store, where the containers whose folder the user trusts are recorded. */
+  trustedContainers: IntentMemento;
   /** The editor's workspace trust, which the connect asks before anything runs for the folder. */
   trust: TrustPort;
   trustNeeds: Omit<TrustNeeds, 'commandTitle'>;
@@ -1648,12 +1663,10 @@ export function containerConnectorOf(
     return reading;
   }
 
-  /** The read of `payload` or its failure, or nothing once the canonical request has waited its longest. */
-  function readWithinCap(
-    payload: string,
-    folder: DevContainerFolder,
-    tools?: Tools,
-  ): Promise<ConfigurationResult | CliFailure | undefined> {
+  /** What `work` gives, or nothing once the canonical request has waited its longest. */
+  function withinCanonicalCap<Value>(
+    work: Promise<Value>,
+  ): Promise<Value | undefined> {
     return new Promise(resolve => {
       const stop = dependencies.preflight.setTimer(
         CANONICAL_READ_MILLISECONDS,
@@ -1661,11 +1674,20 @@ export function containerConnectorOf(
           resolve(undefined);
         },
       );
-      void readOf(payload, folder, tools).then(read => {
+      void work.then(value => {
         stop();
-        resolve(read);
+        resolve(value);
       });
     });
+  }
+
+  /** The read of `payload` or its failure, or nothing once the canonical request has waited its longest. */
+  function readWithinCap(
+    payload: string,
+    folder: DevContainerFolder,
+    tools?: Tools,
+  ): Promise<ConfigurationResult | CliFailure | undefined> {
+    return withinCanonicalCap(readOf(payload, folder, tools));
   }
 
   /**
@@ -1699,11 +1721,14 @@ export function containerConnectorOf(
     return folder;
   }
 
-  /** The local path of `path` in the window of `authority`, which core keys the window's trust on. */
+  /**
+   * The local path of `path` in the window of `authority`, which core keys the window's trust on, or the URI of the
+   * extension's own scheme for a path of a trusted container that has none.
+   */
   async function canonicalPathOf(
     authority: string,
     path: string,
-  ): Promise<string | undefined> {
+  ): Promise<string | ContainerCanonical | undefined> {
     if (!authority.startsWith(AUTHORITY_PREFIX)) {
       return undefined;
     }
@@ -1731,12 +1756,76 @@ export function containerConnectorOf(
         : dependencies.windowRoot());
     const local =
       root === undefined ? undefined : mappedPath(root, decoded.hostPath, path);
-    if (local !== undefined) {
-      logger.debug(
-        `the canonical path of ${path} is ${local} (from ${connection === undefined ? (read?.kind === 'configuration' ? 'the configuration read' : "the window's root folder") : 'the connection'})`,
-      );
+    if (local === undefined) {
+      return trustedCanonicalOf(payload, decoded, path);
     }
+    logger.debug(
+      `the canonical path of ${path} is ${local} (from ${connection === undefined ? (read?.kind === 'configuration' ? 'the configuration read' : "the window's root folder") : 'the connection'})`,
+    );
     return local;
+  }
+
+  /**
+   * The canonical URI of the extension's own scheme for `path`, while the container recorded as trusted for `payload` is
+   * still the engine's; nothing when none is recorded, when it is gone, or when the engine doesn't answer in time.
+   */
+  async function trustedCanonicalOf(
+    payload: string,
+    folder: DevContainerFolder,
+    path: string,
+  ): Promise<ContainerCanonical | undefined> {
+    const containerId = trustedContainerOf(
+      dependencies.trustedContainers,
+      payload,
+    );
+    if (containerId === undefined) {
+      return undefined;
+    }
+    const state = await withinCanonicalCap(
+      recordedStateOf(folder, containerId),
+    );
+    if (state === undefined || state === 'missing' || state === 'unreachable') {
+      return undefined;
+    }
+    logger.debug(
+      `the canonical URI of ${path} names the trusted container ${shortId(containerId)}`,
+    );
+    return containerCanonicalOf(containerId, path);
+  }
+
+  /** The state of the recorded container `containerId` of `folder`, through the folder's own engine. */
+  async function recordedStateOf(
+    folder: DevContainerFolder,
+    containerId: string,
+  ): Promise<Inspected> {
+    const cancellation = new AbortController().signal;
+    const given = await toolsOf(folder, cancellation);
+    return 'withheld' in given
+      ? 'unreachable'
+      : inspectedState(given.engine, containerId, cancellation);
+  }
+
+  /**
+   * Records the container of `connection`, which a folder's connect made once the user trusted the window, as trusted
+   * when the window's folder has a local path.
+   */
+  function recordWindowTrust(connection: Held): void {
+    const root = dependencies.windowRoot();
+    if (
+      root === undefined ||
+      mappedPath(
+        connection.remoteWorkspaceFolder,
+        connection.hostPath,
+        root,
+      ) === undefined
+    ) {
+      return;
+    }
+    void recordTrusted(
+      dependencies.trustedContainers,
+      connection.containerId,
+      connection.payload,
+    );
   }
 
   /** Shows the decline's modal and waits for its end, or for `DECLINED_MODAL_MILLISECONDS`, whichever comes first. */
@@ -1818,6 +1907,8 @@ export function containerConnectorOf(
     const trustedAtStart = dependencies.trust.isTrusted();
     if (trustedAtStart) {
       registerWithShutdown(folder, tools);
+    } else {
+      await dropTrusted(dependencies.trustedContainers, payload);
     }
     const reading = await readWithinCap(payload, folder, tools);
     const read = reading?.kind === 'configuration' ? reading : undefined;
@@ -1916,7 +2007,7 @@ export function containerConnectorOf(
         context: folder.context,
       };
     }
-    return connectPrepared(
+    const outcome = await connectPrepared(
       {
         payload,
         prepared,
@@ -1933,6 +2024,13 @@ export function containerConnectorOf(
       },
       cancellation,
     );
+    if (
+      held?.payload === payload &&
+      held.containerId === prepared.containerId
+    ) {
+      recordWindowTrust(held);
+    }
+    return outcome;
   }
 
   /** What the last part of a connect needs of the target it connects, once its container is ready. */

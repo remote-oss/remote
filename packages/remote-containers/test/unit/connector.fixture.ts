@@ -165,6 +165,8 @@ export interface Scene {
   intentError: Error | undefined;
   /** What the global state holds of the paused retries, and the error its reading throws, if any. */
   retryStore: unknown;
+  /** The extension's own store as the container trust record writes it, by key. */
+  trustStore: Record<string, unknown>;
   retryError: Error | undefined;
   configurationReads: Array<{
     target: CliTarget;
@@ -476,6 +478,7 @@ export function sceneOf(
     files: new MemoryFiles(),
     intentError: undefined,
     retryStore: undefined,
+    trustStore: {},
     retryError: undefined,
     configurationReads: [],
     serverRequests: [],
@@ -978,6 +981,13 @@ export function sceneOf(
       },
       update: (key, value) => {
         scene.retryStore = value;
+        return Promise.resolve();
+      },
+    },
+    trustedContainers: {
+      get: key => scene.trustStore[key],
+      update: (key, value) => {
+        scene.trustStore[key] = value;
         return Promise.resolve();
       },
     },

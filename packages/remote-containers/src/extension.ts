@@ -3285,6 +3285,7 @@ export async function activate(
       editorEnvironment: process.env,
       intents: rebuildHandoffs,
       pausedRetries: context.globalState,
+      trustedContainers: context.globalState,
       trust: served.trust,
       trustNeeds: {
         translate,
