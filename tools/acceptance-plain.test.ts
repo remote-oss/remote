@@ -6,9 +6,9 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
-  readlinkSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
@@ -21,13 +21,14 @@ import {
   extensionsFolderOf,
   homeArgvFileOf,
   launchFiles,
-  linkEditorLibrary,
+  ownEditorLibrary,
   languagePackVsixOf,
   packageLanguagePack,
   packageWindowAgent,
   preSeedArgv,
   preSeedHomeArgv,
   type RelaunchRequest,
+  type SecurityRunner,
   registerLanguagePack,
   type PlainSteps,
   plainEditorOf,
@@ -112,27 +113,238 @@ describe('the editor arguments on macOS (card #4002)', () => {
 });
 
 describe('the home of a launch on macOS (card #4280)', () => {
-  it('#4280: a launch with a home of its own gets the real home’s Library as a link on macOS, kept when it is there; another platform or a launch with no home of its own gets nothing', () => {
-    const workspace = new TemporaryWorkspace('library-link');
+  /** A `security` that keeps a search list per home and makes the file of a keychain it is told to create. */
+  function fakeSecurity(
+    calls: string[],
+    leak?: {home: string; keychain: string},
+  ): SecurityRunner {
+    const lists = new Map<string, string[]>();
+    return (words, home) => {
+      calls.push(`${home}: ${words.join(' ')}`);
+      const [command, , , option, target] = words;
+      if (command === 'create-keychain') {
+        writeFileSync(words[3] ?? '', '');
+        lists.set(home, [...(lists.get(home) ?? []), words[3] ?? '']);
+      }
+      if (command === 'list-keychains' && option === '-s') {
+        lists.set(home, [target ?? '']);
+      }
+      if (command === 'list-keychains' && words.length === 3) {
+        return [
+          ...(lists.get(home) ?? []),
+          ...(leak?.home === home ? [leak.keychain] : []),
+        ]
+          .map(name => `    "${name}"\n`)
+          .join('');
+      }
+      return '';
+    };
+  }
+
+  /** The run's folder with the real account's home, which holds a Library and a login keychain. */
+  function layout(workspace: TemporaryWorkspace): {
+    runFolder: string;
+    own: string;
+    real: string;
+  } {
+    const runFolder = path.join(workspace.root, 'run');
+    const real = path.join(workspace.root, 'real');
+    mkdirSync(path.join(real, 'Library', 'Keychains'), {recursive: true});
+    writeFileSync(
+      path.join(real, 'Library', 'Keychains', 'login.keychain-db'),
+      '',
+    );
+    mkdirSync(runFolder, {recursive: true});
+    return {runFolder, own: path.join(runFolder, 'git-home'), real};
+  }
+
+  /** Every link under `folder`. */
+  function linksUnder(folder: string): string[] {
+    return readdirSync(folder, {recursive: true, withFileTypes: true})
+      .filter(entry => entry.isSymbolicLink())
+      .map(entry => path.join(entry.parentPath, entry.name));
+  }
+
+  /** Runs the launch's Library on macOS with the given `security`, on the layout of `workspace`. */
+  function own(
+    workspace: TemporaryWorkspace,
+    launchHome: string | undefined,
+    security: SecurityRunner,
+    platform: NodeJS.Platform = 'darwin',
+  ): void {
+    const {runFolder, real} = layout(workspace);
+    ownEditorLibrary({
+      platform,
+      launchHome,
+      runFolder: runFolder,
+      realHome: real,
+      security,
+      password: 'run-password',
+    });
+  }
+
+  /** Runs `check` with a fresh workspace, and removes the workspace. */
+  function inWorkspace(check: (workspace: TemporaryWorkspace) => void): void {
+    const workspace = new TemporaryWorkspace('library-own');
     try {
-      const real = path.join(workspace.root, 'real');
-      const own = path.join(workspace.root, 'own');
-      const other = path.join(workspace.root, 'other');
-      linkEditorLibrary('linux', other, real);
-      linkEditorLibrary('darwin', undefined, real);
-      linkEditorLibrary('darwin', own, real);
-      linkEditorLibrary('darwin', own, path.join(workspace.root, 'second'));
-      deepStrictEqual(
-        [
-          existsSync(other),
-          lstatSync(path.join(own, 'Library')).isSymbolicLink(),
-          readlinkSync(path.join(own, 'Library')),
-        ],
-        [false, true, path.join(real, 'Library')],
-      );
+      check(workspace);
     } finally {
       workspace.remove();
     }
+  }
+
+  it('#4280: a launch with a home of its own on macOS gets a Library that is a folder of the run with a keychain in it', () => {
+    inWorkspace(workspace => {
+      own(
+        workspace,
+        path.join(workspace.root, 'run', 'git-home'),
+        fakeSecurity([]),
+      );
+      const library = path.join(workspace.root, 'run', 'git-home', 'Library');
+      deepStrictEqual(
+        [
+          lstatSync(library).isDirectory(),
+          lstatSync(library).isSymbolicLink(),
+          existsSync(path.join(library, 'Keychains', 'login.keychain-db')),
+        ],
+        [true, false, true],
+      );
+    });
+  });
+
+  it('#4280: no path under the home of the launch is a link', () => {
+    inWorkspace(workspace => {
+      const launchHome = path.join(workspace.root, 'run', 'git-home');
+      own(workspace, launchHome, fakeSecurity([]));
+      deepStrictEqual(linksUnder(launchHome), []);
+    });
+  });
+
+  it('#4280: the keychain is made, unlocked and set as the list with the launch’s home, and the real account’s list is only read', () => {
+    inWorkspace(workspace => {
+      const calls: string[] = [];
+      const launchHome = path.join(workspace.root, 'run', 'git-home');
+      own(workspace, launchHome, fakeSecurity(calls));
+      const real = path.join(workspace.root, 'real');
+      deepStrictEqual(
+        calls.map(call =>
+          call
+            .replace(`${launchHome}: `, 'own: ')
+            .replace(`${real}: `, 'real: ')
+            .split(' ')
+            .slice(0, 2)
+            .join(' '),
+        ),
+        [
+          'own: create-keychain',
+          'own: unlock-keychain',
+          'own: set-keychain-settings',
+          'own: default-keychain',
+          'own: list-keychains',
+          'own: list-keychains',
+          'real: list-keychains',
+        ],
+      );
+    });
+  });
+
+  it('#4280: another platform gets nothing', () => {
+    inWorkspace(workspace => {
+      const calls: string[] = [];
+      const other = path.join(workspace.root, 'run', 'other');
+      own(workspace, other, fakeSecurity(calls), 'linux');
+      deepStrictEqual([existsSync(other), calls], [false, []]);
+    });
+  });
+
+  it('#4280: a launch with no home of its own gets nothing', () => {
+    inWorkspace(workspace => {
+      const calls: string[] = [];
+      own(workspace, undefined, fakeSecurity(calls));
+      deepStrictEqual(calls, []);
+    });
+  });
+
+  it('#4280: a second call leaves the keychain the first made', () => {
+    inWorkspace(workspace => {
+      const calls: string[] = [];
+      const launchHome = path.join(workspace.root, 'run', 'git-home');
+      const security = fakeSecurity(calls);
+      own(workspace, launchHome, security);
+      const made = calls.length;
+      own(workspace, launchHome, security);
+      deepStrictEqual(
+        calls.slice(made).filter(call => call.includes('create-keychain')),
+        [],
+      );
+    });
+  });
+
+  it('#4280: a home outside the run is refused', () => {
+    inWorkspace(workspace => {
+      throws(() => {
+        own(
+          workspace,
+          path.join(workspace.root, 'elsewhere'),
+          fakeSecurity([]),
+        );
+      }, /not inside/);
+    });
+  });
+
+  it('#4280: a Library that is a link is refused', () => {
+    inWorkspace(workspace => {
+      const {runFolder, real} = layout(workspace);
+      const linked = path.join(runFolder, 'linked');
+      mkdirSync(linked);
+      symlinkSync(path.join(real, 'Library'), path.join(linked, 'Library'));
+      throws(() => {
+        ownEditorLibrary({
+          platform: 'darwin',
+          launchHome: linked,
+          runFolder: runFolder,
+          realHome: real,
+          security: fakeSecurity([]),
+        });
+      }, /is a link/);
+    });
+  });
+
+  it('#4280: a keychain list of the launch that holds one of the real account’s stops the launch', () => {
+    inWorkspace(workspace => {
+      const launchHome = path.join(workspace.root, 'run', 'git-home');
+      const leak = {
+        home: launchHome,
+        keychain: path.join(
+          workspace.root,
+          'real',
+          'Library',
+          'Keychains',
+          'login.keychain-db',
+        ),
+      };
+      throws(() => {
+        own(workspace, launchHome, fakeSecurity([], leak));
+      }, /outside the run folder/);
+    });
+  });
+
+  it('#4280: a keychain of the run in the real account’s list stops the launch', () => {
+    inWorkspace(workspace => {
+      const launchHome = path.join(workspace.root, 'run', 'git-home');
+      const leak = {
+        home: path.join(workspace.root, 'real'),
+        keychain: path.join(
+          launchHome,
+          'Library',
+          'Keychains',
+          'login.keychain-db',
+        ),
+      };
+      throws(() => {
+        own(workspace, launchHome, fakeSecurity([], leak));
+      }, /real account/);
+    });
   });
 });
 

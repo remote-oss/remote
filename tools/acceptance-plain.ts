@@ -7,16 +7,17 @@
 
 import {HARNESS_SUITE_VARIABLE} from './acceptance-display-reporter.ts';
 import {OUTCOME_VARIABLE, outcomeFileOf} from './known-reds.ts';
-import {spawn, spawnSync} from 'node:child_process';
+import {execFileSync, spawn, spawnSync} from 'node:child_process';
+import {randomUUID} from 'node:crypto';
 import {
   cpSync,
   existsSync,
   mkdirSync,
   lstatSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
@@ -883,23 +884,113 @@ function ownWindowOf(launch: Launch): string {
 /** How long a relaunched editor has to activate its window again, in milliseconds. */
 const RELAUNCH_ACTIVATION_MILLISECONDS = 120_000;
 
+/** Runs the `security` tool with `home` as its home, and answers what it printed; throws when it fails. */
+export type SecurityRunner = (words: readonly string[], home: string) => string;
+
+/** The `security` tool of the machine, run with the given home so that the preferences it writes are that home's. */
+function runSecurity(words: readonly string[], home: string): string {
+  return execFileSync('security', [...words], {
+    encoding: 'utf8',
+    env: {...process.env, HOME: home},
+  });
+}
+
+/** Whether `inner` is a path under `outer`, both as real paths. */
+function isUnder(outer: string, inner: string): boolean {
+  const relative = path.relative(outer, inner);
+  return (
+    relative !== '' &&
+    !relative.startsWith(`..${path.sep}`) &&
+    relative !== '..' &&
+    !path.isAbsolute(relative)
+  );
+}
+
 /**
- * On macOS, gives a launch that has a home of its own the real home's `Library`: the editor keeps its keychain and its
- * caches there, and with no `Library` under the launch's home its first window's commands never finish.
- * Other platforms and a launch with no home of its own are left as they are; a link that is there stays.
+ * On macOS, gives a launch that has a home of its own a `Library` of its own: a real folder of the run, never a link
+ * to the real home's, holding a fresh keychain made for the run and unlocked for it. The editor keeps its keychain and
+ * its caches there, and with no `Library` under the launch's home its first window's commands never finish. The
+ * real account's keychain is never on the search list of the editor: `security` runs with the launch's home, and the
+ * search lists of both homes are read back, so a keychain of the run in the real account's list, or one of the real
+ * account's in the run's, stops the launch. Other platforms and a launch with no home of its own are left as they are.
+ * A launch whose home is not inside the run's folder, or whose `Library` is a link, is refused.
  */
-export function linkEditorLibrary(
-  platform: NodeJS.Platform,
-  launchHome: string | undefined,
-  realHome: string,
-): void {
+export function ownEditorLibrary(options: {
+  platform: NodeJS.Platform;
+  launchHome: string | undefined;
+  runFolder: string;
+  realHome: string;
+  security?: SecurityRunner;
+  password?: string;
+}): void {
+  const {platform, launchHome, runFolder, realHome} = options;
   if (platform !== 'darwin' || launchHome === undefined) {
     return;
   }
+  const security = options.security ?? runSecurity;
   mkdirSync(launchHome, {recursive: true});
-  const link = path.join(launchHome, 'Library');
-  if (lstatSync(link, {throwIfNoEntry: false}) === undefined) {
-    symlinkSync(path.join(realHome, 'Library'), link);
+  const runReal = realpathSync(runFolder);
+  if (!isUnder(runReal, realpathSync(launchHome))) {
+    throw new Error(
+      `the home of the launch, ${launchHome}, is not inside the run folder ${runFolder}`,
+    );
+  }
+  const library = path.join(launchHome, 'Library');
+  const found = lstatSync(library, {throwIfNoEntry: false});
+  if (found?.isSymbolicLink() === true) {
+    throw new Error(
+      `${library} is a link, and the launch's Library is its own`,
+    );
+  }
+  const keychains = path.join(library, 'Keychains');
+  mkdirSync(keychains, {recursive: true});
+  if (!isUnder(runReal, realpathSync(keychains))) {
+    throw new Error(
+      `${keychains} resolves outside the run folder ${runFolder}`,
+    );
+  }
+  const keychain = path.join(realpathSync(keychains), 'login.keychain-db');
+  if (lstatSync(keychain, {throwIfNoEntry: false}) === undefined) {
+    const password = options.password ?? randomUUID();
+    security(['create-keychain', '-p', password, keychain], launchHome);
+    security(['unlock-keychain', '-p', password, keychain], launchHome);
+    // No lock after a time or on sleep: the run's keychain stays open for the whole run.
+    security(['set-keychain-settings', keychain], launchHome);
+    security(['default-keychain', '-d', 'user', '-s', keychain], launchHome);
+    security(['list-keychains', '-d', 'user', '-s', keychain], launchHome);
+  }
+  function listed(home: string): string[] {
+    return [
+      ...security(['list-keychains', '-d', 'user'], home).matchAll(
+        /"([^"]+)"/g,
+      ),
+    ]
+      .map(match => match[1])
+      .filter((name): name is string => name !== undefined);
+  }
+  const ownList = listed(launchHome).map(name => safeRealpath(name));
+  if (ownList.some(name => !isUnder(runReal, name))) {
+    throw new Error(
+      `the search list of the launch's keychains holds a keychain outside the run folder ${runFolder}`,
+    );
+  }
+  if (
+    realHome !== '' &&
+    realHome !== launchHome &&
+    listed(realHome).some(name => isUnder(runReal, safeRealpath(name)))
+  ) {
+    throw new Error(
+      `the search list of the real account holds a keychain of the run folder ${runFolder}`,
+    );
+  }
+}
+
+/** The real path of a file, or the path itself when the file is not there. */
+function safeRealpath(name: string): string {
+  try {
+    return realpathSync(name);
+  } catch {
+    return name;
   }
 }
 
@@ -923,11 +1014,12 @@ export async function runPlainLaunch(
     session.runFolder,
     session.environment.PATH ?? '',
   );
-  linkEditorLibrary(
-    process.platform,
-    launchEnvironment.HOME,
-    session.environment.HOME ?? '',
-  );
+  ownEditorLibrary({
+    platform: process.platform,
+    launchHome: launchEnvironment.HOME,
+    runFolder: session.runFolder,
+    realHome: session.environment.HOME ?? '',
+  });
   const logs = editorLogsEnvironment(
     stateFolderOf(session.runFolder, launch.label),
     launchEnvironment,
