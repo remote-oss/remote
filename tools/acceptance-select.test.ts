@@ -23,6 +23,7 @@ import {
   planOfChange,
   selectedParts,
   selectLaunches,
+  selectRequestOf,
   SMOKE_PART,
 } from './acceptance-select.ts';
 import {measuredPaths} from './acceptance-reach.ts';
@@ -206,6 +207,7 @@ describe('acceptance-select', () => {
         'tools/build.test.ts',
         'tools/acceptance-select.ts',
         'tools/acceptance-reach.ts',
+        'tools/acceptance-plan.ts',
       ),
       [],
     );
@@ -531,6 +533,28 @@ describe('acceptance-select: the measured reach (card tooling-169)', () => {
     });
   });
 
+  it('the arguments: each list that is not the usage asks for nothing, and the lists of the usage ask for the commits, the pull request and every part', () => {
+    deepStrictEqual(
+      [
+        [],
+        ['--full', '--base', 'HEAD', '--head', 'HEAD'],
+        ['--head', 'HEAD', 'x', 'y'],
+        ['--base', 'HEAD', 'x', 'y'],
+        ['x', '--head', 'HEAD', '--base'],
+        ['--base', 'HEAD', 'x', '--head'],
+        ['--base', 'one', '--head', 'two'],
+        ['--head', 'two', '--base', 'one', '--pull-request'],
+        ['--base', 'one', '--head', 'two', '--pull-request', '--full'],
+      ].map(selectRequestOf),
+      [
+        ...Array.from({length: 6}, () => undefined),
+        {base: 'one', head: 'two', forPullRequest: false, full: false},
+        {base: 'one', head: 'two', forPullRequest: true, full: false},
+        {base: 'one', head: 'two', forPullRequest: true, full: true},
+      ],
+    );
+  });
+
   it('the program: a wrong argument list prints its usage and exits 2, and a change of a pull request prints its plan', () => {
     /** The exit status, the first line of stderr and stdout of the program run with `commandArguments`. */
     function outcomeOf(commandArguments: readonly string[]) {
@@ -544,17 +568,11 @@ describe('acceptance-select: the measured reach (card tooling-169)', () => {
     const usage =
       'usage: node tools/acceptance-select.ts --base <sha> --head <sha> [--pull-request [--full]]';
     deepStrictEqual(
+      [[], ['--base', 'HEAD', '--head', 'HEAD', '--pull-request']].map(
+        outcomeOf,
+      ),
       [
-        [],
-        ['--full', '--base', 'HEAD', '--head', 'HEAD'],
-        ['--head', 'HEAD', 'x', 'y'],
-        ['--base', 'HEAD', 'x', 'y'],
-        ['x', '--head', 'HEAD', '--base'],
-        ['--base', 'HEAD', 'x', '--head'],
-        ['--base', 'HEAD', '--head', 'HEAD', '--pull-request'],
-      ].map(outcomeOf),
-      [
-        ...Array.from({length: 6}, () => [2, usage, '']),
+        [2, usage, ''],
         [0, '', '{"parts":[]}\n'],
       ],
     );

@@ -38,6 +38,7 @@
     "../tests/acceptance/windows/host-processes.ts",
     "../tests/acceptance/windows/host-logins.ts",
     "../tests/acceptance/windows/page-protocol.ts",
+    "../tests/acceptance/windows/settings-reader.ts",
     "../tests/acceptance/windows/renderer.ts",
     "../tests/acceptance/windows/workbench-settle.ts",
     "../tests/acceptance/windows/close-dismissal.ts",
@@ -48,6 +49,7 @@
     "../tests/acceptance/windows/own-extensions.ts",
     "../tests/acceptance/windows/empty-probe.ts",
     "../tests/acceptance/windows/foreign-archive.ts",
+    "../tests/acceptance/windows/docker-exe-stand-in.ts",
     "../tests/acceptance/windows/platform-forms.ts",
     "../tests/acceptance/windows/indicator.ts",
     "../tests/acceptance/windows/row-windows.ts",
@@ -57,6 +59,7 @@
     "../tests/acceptance/windows/page-list.ts",
     "../tests/acceptance/windows/palette-wait.ts",
     "../tests/acceptance/windows/quick-pick-reads.ts",
+    "../tests/acceptance/windows/terminal-mirror.ts",
     "../tests/acceptance/windows/reconnection-state.ts",
     "../tests/acceptance/windows/state-database.ts",
     "../tests/acceptance/windows/stored-history.ts",
@@ -64,7 +67,8 @@
     "../tests/acceptance/windows/unreadable.ts",
     "../tests/acceptance/windows/user-settings.ts",
     "../tests/acceptance/windows/write-access.ts",
-    "../tests/acceptance/extensionpack/obsolete-folders.ts"
+    "../tests/acceptance/extensionpack/obsolete-folders.ts",
+    "../packages/lib-companion/src/payloads.ts"
   ],
   "exclude": ["**/fixtures", "**/node_modules"],
   // tools/conformance-licence.ts reads the build's own licence gate and store (#3767)

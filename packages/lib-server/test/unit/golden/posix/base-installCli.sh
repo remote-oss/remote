@@ -202,6 +202,8 @@ take_start_lock_or_finish() {
 }
 lock_release() {
   [ -n "${LOCK_HELD:-}" ] || return 0
+  [ -z "${FETCH_PID:-}" ] || kill "$FETCH_PID" 2>/dev/null
+  [ -z "${FETCH_RESPONSE:-}" ] || rm -f "$FETCH_RESPONSE"
   if [ "$(lock_method)" = flock ]; then
     exec 9>&-
   else
@@ -215,22 +217,49 @@ wget_is_busybox() {
 fetch_archive() {
   FETCH_ERROR=''
   FETCH_STATUS=0
+  FETCH_RESPONSE=$( (umask 077; mktemp "${TMPDIR:-/tmp}/remote-oss-fetch-response.XXXXXX") 2>/dev/null ) || FETCH_RESPONSE=$2.response
+  [ -f "$FETCH_RESPONSE" ] && [ ! -L "$FETCH_RESPONSE" ] || FETCH_RESPONSE=$2.response
   if have wget; then
     if wget_is_busybox; then
-      FETCH_ERROR=$(wget -q -T "$DOWNLOAD_SECONDS" -O "$2" "$1" </dev/null 2>&1) || FETCH_STATUS=$?
+      wget -q -S -T "$DOWNLOAD_SECONDS" -O "$2" "$1" </dev/null 2>"$FETCH_RESPONSE" 3>&- &
     elif [ "$USE_CONFIGURATION_FILES" = yes ]; then
-      FETCH_ERROR=$(wget -q -S -T "$DOWNLOAD_SECONDS" -O "$2" "$1" </dev/null 2>&1) || FETCH_STATUS=$?
+      wget -q -S -T "$DOWNLOAD_SECONDS" -O "$2" "$1" </dev/null 2>"$FETCH_RESPONSE" 3>&- &
     else
-      FETCH_ERROR=$(wget --no-config -q -S -T "$DOWNLOAD_SECONDS" -O "$2" "$1" </dev/null 2>&1) || FETCH_STATUS=$?
+      wget --no-config -q -S -T "$DOWNLOAD_SECONDS" -O "$2" "$1" </dev/null 2>"$FETCH_RESPONSE" 3>&- &
     fi
   elif have curl; then
     if [ "$USE_CONFIGURATION_FILES" = yes ]; then
-      FETCH_ERROR=$(curl -fsSL --max-time "$DOWNLOAD_SECONDS" -o "$2" "$1" </dev/null 2>&1) || FETCH_STATUS=$?
+      curl -fsSL --max-time "$DOWNLOAD_SECONDS" -D "$FETCH_RESPONSE" -o "$2" "$1" </dev/null 2>>"$FETCH_RESPONSE" 3>&- &
     else
-      FETCH_ERROR=$(curl -q -fsSL --max-time "$DOWNLOAD_SECONDS" -o "$2" "$1" </dev/null 2>&1) || FETCH_STATUS=$?
+      curl -q -fsSL --max-time "$DOWNLOAD_SECONDS" -D "$FETCH_RESPONSE" -o "$2" "$1" </dev/null 2>>"$FETCH_RESPONSE" 3>&- &
     fi
   else
+    rm -f "$FETCH_RESPONSE"
     return 127
+  fi
+  FETCH_PID=$!
+  if [ -n "${FETCH_PROGRESS:-}" ]; then
+    progress download 0
+    FETCH_LAST=0
+    while kill -0 "$FETCH_PID" 2>/dev/null; do
+      sleep 1
+      FETCH_TOTAL=$(grep -i 'content-length:' "$FETCH_RESPONSE" 2>/dev/null | tail -n 1 | tr -dc '0-9')
+      FETCH_BYTES=$(wc -c <"$2" 2>/dev/null | tr -d " ")
+      if [ -n "$FETCH_TOTAL" ] && [ "$FETCH_TOTAL" -gt 0 ]; then
+        FETCH_PERCENT=$(( ${FETCH_BYTES:-0} * 100 / FETCH_TOTAL ))
+        if [ "$FETCH_PERCENT" -lt 100 ] && [ $((FETCH_PERCENT - FETCH_LAST)) -ge 5 ]; then
+          progress download "$FETCH_PERCENT"
+          FETCH_LAST=$FETCH_PERCENT
+        fi
+      fi
+    done
+  fi
+  wait "$FETCH_PID" || FETCH_STATUS=$?
+  FETCH_PID=
+  FETCH_ERROR=$(cat "$FETCH_RESPONSE" 2>/dev/null)
+  rm -f "$FETCH_RESPONSE"
+  if [ "$FETCH_STATUS" = 0 ] && [ -n "${FETCH_PROGRESS:-}" ]; then
+    progress download 100
   fi
   [ "$FETCH_STATUS" = 0 ] && return 0
   LAST_RESPONSE=$(printf '%s\n' "$FETCH_ERROR" | grep -o 'HTTP/1\.[01] [0-9][0-9][0-9]' | tail -n 1)
@@ -329,7 +358,7 @@ clear_staging() {
 }
 STARTED_AT=$(now_seconds)
 [ -n "$DATA_ROOT" ] && [ -n "$CLI_NAME" ] || finish CreateInstallDirFailed
-MKDIR_ERROR=$(mkdir -p "$INSTALL_DIR" 2>&1) || write_failed "$INSTALL_DIR" "$MKDIR_ERROR"
+MKDIR_ERROR=$(mkdir -p "$DATA_DIR" 2>&1) || write_failed "$DATA_DIR" "$MKDIR_ERROR"
 if [ -x "$CLI_FILE" ]; then
   fact cli.path "$CLI_FILE"
   leave Ok
@@ -341,6 +370,7 @@ if [ -n "$ARCHIVE_PATH" ]; then
 else
   have wget || have curl || { clear_staging; leave NoDownloaderAvailable; }
   ARCHIVE=$CLI_STAGING.archive.$$
+  FETCH_PROGRESS=yes
   fetch_archive "$ARCHIVE_URL" "$ARCHIVE" || { rm -f "$ARCHIVE"; clear_staging; leave ServerDownloadFailed; }
 fi
 DOWNLOADED_AT=$(now_seconds)

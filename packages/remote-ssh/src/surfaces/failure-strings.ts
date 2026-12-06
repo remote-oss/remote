@@ -14,6 +14,7 @@ export type FailureStringId =
   | 'S015'
   | 'S022'
   | 'S024'
+  | 'S026'
   | 'S027'
   | 'S029'
   | 'S030'
@@ -93,6 +94,7 @@ export const FAILURE_TEMPLATES: Readonly<Record<FailureStringId, string>> = {
   S015: 'Cancel',
   S022: 'Close Remote',
   S024: 'Configure SSH Hosts...',
+  S026: 'Connect to VS Code Server - retry {0}',
   S027: 'Connecting was canceled',
   S029: 'Copying VS Code Server to host with scp',
   S030: 'Could not establish connection to "{0}"',

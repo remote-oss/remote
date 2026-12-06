@@ -20,6 +20,8 @@ import {mapFailure} from './failure-mapping.ts';
 export type PhaseName =
   | 'initializing'
   | 'waitingForOtherWindow'
+  /** The host's lock is held by another connect; the stage carries `retry`. */
+  | 'waitingForHostLock'
   | 'downloading'
   | 'downloadingLocally'
   | 'copyingWithScp'
@@ -51,6 +53,8 @@ const PROGRESS_CLOSE_MILLISECONDS = 2000;
 export interface ConnectPhase {
   name: PhaseName;
   percent?: number;
+  /** For `waitingForHostLock`: the attempts that found the host lock held so far. */
+  retry?: number;
   /** Whether the progress shows the "(details)" link in front of this stage's text. */
   details?: boolean;
   /** Sets the text the progress shows without opening it; a stage that is not quiet opens it. */
