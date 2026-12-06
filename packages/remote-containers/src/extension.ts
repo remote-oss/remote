@@ -1715,6 +1715,7 @@ export async function activate(
         await cloneFromLink(
           clonePortsOf(() => engine),
           request.source,
+          request.repeated,
           new AbortController().signal,
         );
       }
