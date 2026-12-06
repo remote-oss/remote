@@ -399,6 +399,24 @@ describe('the connection step', () => {
     );
   });
 
+  it('F-2704 BR-5: the window logs the profile’s lines as `> <text>`, apart from ssh’s own and the LocalCommand’s, and not after the connection is given back', async () => {
+    const ready = fixture('acquired', undefined, 'info');
+    const pending = ready.connecting();
+    await settled();
+    ready.lease.emit({type: 'profileLines', lines: ['f2704-marker-line']});
+    ready.lease.emit({type: 'sshLines', lines: ['Warning: x']});
+    ready.lease.emit({type: 'connected', socksPort: 41000});
+    const connected = await pending;
+    if (connected.kind === 'done') {
+      connected.value.release();
+    }
+    ready.lease.emit({type: 'profileLines', lines: ['after the release']});
+    deepStrictEqual(
+      ready.logged().filter(line => /^(?:> |\[ssh\] )/.test(line)),
+      ['> f2704-marker-line', '[ssh] Warning: x'],
+    );
+  });
+
   it('F-2003 BR-6 item 6: the window logs each line once, in order', async () => {
     const ready = await hearing('trace', [['debug1: a', 'b'], ['c']]);
     deepStrictEqual(sshLogged(ready), [
