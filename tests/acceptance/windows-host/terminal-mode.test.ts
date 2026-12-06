@@ -229,11 +229,16 @@ describe('a Windows SSH host in terminal mode and local-server mode (card #2678,
     await userSettings(first).catch(() => userSettings(first));
   });
 
-  afterEach(async () => {
+  /** Puts the settings and the shell back, whichever of the rows, or of `before`, ran. */
+  async function putBack(): Promise<void> {
     restoreUserSettings(saved);
     useShell(shellBefore === 'none' ? SHELLS.windowsPowershell : shellBefore);
     await closeAllButLocal();
-  });
+  }
+
+  afterEach(putBack);
+
+  after(putBack);
 
   it('F-2701 AC-6 (c2678-mapped): with the alias mapped to windows, by remotePlatform or by windowsRemotes, a connect in terminal mode under each shell, and one in local-server mode, shows no platform pick, reports a Windows host and connects', async () => {
     const runConfig = (JSON.parse(saved ?? '{}') as Record<string, unknown>)[
