@@ -304,6 +304,12 @@ import {
   PENDING_EDITS_KEY,
   storePendingEdit,
 } from './open/pending-edit.ts';
+import {
+  defaultCacheFolderOf,
+  NODE_CACHE_FOLDER_FILES,
+} from './connect/client-cache-folder.ts';
+import {nodeOwnFile} from './connect/own-file.ts';
+import {keptArchiveHashesOf} from './connect/kept-archive-hashes.ts';
 import {isIntentValue, REBUILD_INTENTS_KEY} from './open/rebuild-intent.ts';
 import {handoffKindOf} from './state/handoffs.ts';
 import {rebuildContainer} from './open/rebuild.ts';
@@ -2827,6 +2833,19 @@ export async function activate(
       };
     }
 
+    let cacheFolder: string | undefined;
+    /** The cache folder when no setting names one, chosen at the first use and kept for the window. */
+    function defaultCacheFolder(): string {
+      cacheFolder ??= defaultCacheFolderOf({
+        platform: process.platform,
+        temporaryFolder: os.tmpdir(),
+        userId: process.getuid?.(),
+        files: NODE_CACHE_FOLDER_FILES,
+        logger,
+      });
+      return cacheFolder;
+    }
+
     /** What the server's steps need, with the download settings `serverSettings` of the connect. */
     function serverStepDependenciesOf(serverSettings: {
       serverDownloadBaseUrl: OverrideValue | undefined;
@@ -2839,6 +2858,9 @@ export async function activate(
         downloadFolder: serverSettings.serverDownloadFolder,
         redirectHosts: serverSettings.serverDownloadRedirectHosts,
         temporaryFolder: os.tmpdir(),
+        defaultCacheFolder,
+        ownFile: nodeOwnFile(process.platform, process.getuid?.()),
+        archiveHashes: keptArchiveHashesOf(context.globalState),
         store: acceptances,
         modal,
         download,
@@ -2850,7 +2872,7 @@ export async function activate(
         files: nodeClientFiles,
         clock,
         newTemporaryToken: () =>
-          `${String(process.pid)}-${String(clock.now())}`,
+          `${String(process.pid)}-${randomBytes(6).toString('hex')}`,
         // The editor's fetch, so that its proxy settings apply as for the server's download.
         queryGallery: async (address, query, cancellation) => {
           try {
