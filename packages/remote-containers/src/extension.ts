@@ -3369,7 +3369,15 @@ export async function activate(
           vscode.workspace.fs.stat(vscode.Uri.parse(address)),
         ).then(
           () => true,
-          () => false,
+          (caught: unknown) => {
+            if (
+              caught instanceof vscode.FileSystemError &&
+              caught.code === 'FileNotFound'
+            ) {
+              return false;
+            }
+            throw caught;
+          },
         ),
       openPreview: address =>
         vscode.window.showTextDocument(vscode.Uri.parse(address), {
