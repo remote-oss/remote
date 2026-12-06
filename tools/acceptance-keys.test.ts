@@ -59,16 +59,15 @@ function runProgram(
   };
 }
 
-/** The command lines `recording` ran. */
+/** The command lines the recording runner ran. */
 const commandLines: string[] = [];
 
-/** Runs a command and keeps its command line. */
-function recording(
-  program: string,
-  programArguments: readonly string[],
-): ReturnType<CommandRunner> {
-  commandLines.push([program, ...programArguments].join(' '));
-  return runCommand(program, programArguments);
+/** A command runner that keeps each command line and forwards every argument, the timeout included, to the runner it is given. */
+function recordingOver(inner: CommandRunner): CommandRunner {
+  return (program, programArguments, timeoutMilliseconds) => {
+    commandLines.push([program, ...programArguments].join(' '));
+    return inner(program, programArguments, timeoutMilliseconds);
+  };
 }
 
 /** A command runner that keeps each command line in `commands` and whose every command succeeds, printing nothing. */
@@ -91,7 +90,7 @@ describe('makeRunKeys', function () {
 
   before(() => {
     folder = mkdtempSync(path.join(tmpdir(), 'run-keys-'));
-    keys = makeRunKeys(recording, folder);
+    keys = makeRunKeys(recordingOver(runCommand), folder);
   });
 
   after(() => {
@@ -274,6 +273,22 @@ describe('makeRunKeys', function () {
       '--env',
       `CA_PUBLIC_KEY=${publicKeyOf(path.join(folder, 'ca'))}`,
     ]);
+  });
+  it("#4490: the recording runner passes each command's timeout on to the runner it wraps", () => {
+    const timeouts: Array<number | undefined> = [];
+    function recordingInto(
+      program: string,
+      programArguments: readonly string[],
+      timeoutMilliseconds?: number,
+    ) {
+      timeouts.push(timeoutMilliseconds);
+      return {status: 1, stdout: '', stderr: ''};
+    }
+    checkProtected(
+      recordingOver(recordingInto),
+      path.join(tmpdir(), 'id_forwarded'),
+    );
+    deepStrictEqual(timeouts, [10_000]);
   });
 });
 
