@@ -1212,6 +1212,30 @@ describe('the manifest', () => {
     );
   });
 
+  it('F-1202 AC-14: Test Connection is offered in dev-container and attached-container windows only, and not while standing down', () => {
+    const contributes = MANIFEST.contributes as {
+      menus: {commandPalette: Array<{command: string; when: string}>};
+    };
+    const when = contributes.menus.commandPalette.find(
+      entry => entry.command === 'remote-containers.testConnection',
+    )?.when;
+    const pattern = /remoteName =~ \/(.*)\/ /.exec(`${when ?? ''} `)?.[1] ?? '';
+    deepStrictEqual(
+      [
+        when?.endsWith(' && !remote-containers:standingDown'),
+        ...[
+          'dev-container',
+          'attached-container',
+          'k8s-container',
+          'apple-container',
+          'exec',
+          '',
+        ].map(name => new RegExp(pattern).test(name)),
+      ],
+      [true, true, true, false, false, false, false],
+    );
+  });
+
   it('F-0405 3.1: the four rebuild commands have the titles of the reference, in the category Dev Containers', () => {
     const contributes = MANIFEST.contributes as {
       commands: Array<{command: string; title: string; category: string}>;

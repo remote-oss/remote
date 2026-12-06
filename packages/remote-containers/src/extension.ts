@@ -342,6 +342,7 @@ import {
   cleanUpCommandsOf,
 } from './explorer/clean-up-commands.ts';
 import {containerLogOf} from './explorer/container-log.ts';
+import {testConnectionOf} from './diagnostics/test-connection.ts';
 import {inspectOf} from './explorer/inspect.ts';
 import {
   containerRowOf,
@@ -1071,6 +1072,7 @@ export async function activate(
   let volumeListing: EngineListing | undefined;
   let inspectRow: ((argument: unknown) => Promise<void>) | undefined;
   let showContainerLog: ((argument: unknown) => Promise<void>) | undefined;
+  let testConnection: (() => Promise<void>) | undefined;
   function bridgeFor(
     environment: Readonly<Record<string, string | undefined>>,
     logger: Logger,
@@ -2595,6 +2597,7 @@ export async function activate(
             await addExtension(extensionId);
           },
         },
+        testConnection: {execute: () => testConnection?.()},
         openAttachConfigByNameFile: {
           execute: async () => {
             await attachConfigCommands.openNamed();
@@ -3796,6 +3799,23 @@ export async function activate(
       },
       translate,
       cancellation: rowActionsStop.signal,
+    });
+    testConnection = testConnectionOf({
+      held: () => {
+        const held = connector.heldConnection();
+        return held === undefined || held.podWindow === true
+          ? undefined
+          : {
+              containerId: held.containerId,
+              engine: held.engine,
+              shell: held.shell,
+              remoteUser: held.remoteUser,
+            };
+      },
+      info: line => {
+        logger.info(line);
+      },
+      now: Date.now,
     });
     showContainerLog = containerLogOf({
       engine: () => engineOfWindow(windowEngine, connector.heldConnection()),
