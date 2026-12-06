@@ -1,8 +1,12 @@
-import {deepStrictEqual} from 'node:assert';
+import {deepStrictEqual, rejects} from 'node:assert';
+import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import type {DecodedTarget} from 'lib-authority';
 import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
 import type {ExecServer} from 'lib-server';
+import {CONTEXT_NAMES} from '../../src/cli/cli-paths.ts';
 import type {CliTarget} from '../../src/cli/cli-arguments.ts';
 import type {PlaceRequest, PlaceResult} from '../../src/cli/placed-cli.ts';
 import {sshHostOf} from '../../src/connect/ssh-connect.ts';
@@ -33,6 +37,14 @@ const CLIENT = {
   hashes: {'devcontainer.js': 'a'.repeat(64)},
 };
 
+/** What an exec server was asked to make, write and remove, and whether its writes fail. */
+interface HostTree {
+  folders: string[];
+  removed: string[];
+  written: Record<string, string>;
+  failWrite: boolean;
+}
+
 /** An exec server that answers `env` with `environment` (or refuses it) and has `files`. */
 function serverOf(
   environment: Record<string, string> | Error,
@@ -40,6 +52,7 @@ function serverOf(
   osPlatform = 'linux',
   reads: string[] = [],
   spawned: string[][] = [],
+  tree: HostTree = {folders: [], removed: [], written: {}, failWrite: false},
 ): ExecServer {
   return {
     spawn: (program: string, programArguments: string[]) => {
@@ -52,6 +65,31 @@ function serverOf(
         : Promise.resolve({env: environment, osPlatform, osRelease: ''}),
     // eslint-disable-next-line id-length -- the exec server's member is named fs
     fs: {
+      mkdirp: (place: string) => {
+        tree.folders.push(place);
+        return Promise.resolve();
+      },
+      rm: (place: string) => {
+        tree.removed.push(place);
+        return Promise.resolve();
+      },
+      write: (place: string) => {
+        if (tree.failWrite) {
+          return Promise.reject(new Error('the host refused the write'));
+        }
+        const chunks: string[] = [];
+        return Promise.resolve({
+          stream: {
+            write: (data: Uint8Array) => {
+              chunks.push(Buffer.from(data).toString('utf8'));
+            },
+            end: () => {
+              tree.written[place] = chunks.join('');
+            },
+          },
+          done: Promise.resolve(),
+        });
+      },
       stat: (place: string) =>
         place in files
           ? Promise.resolve({})
@@ -288,6 +326,119 @@ describe('the SSH side of the connector (card #3245)', () => {
         ["the dev container CLI's packaged hashes could not be read"],
         ['the dev container CLI was not placed on the SSH host devbox'],
       ],
+    );
+  });
+
+  it('F-1302 AC-12: a stand-in is a new folder under the host’s temporary folder, made and removed through the exec server', async () => {
+    const tree: HostTree = {
+      folders: [],
+      removed: [],
+      written: {},
+      failWrite: false,
+    };
+    const host = await hostOf(
+      composed(
+        serverOf({USER: 'dev', TMPDIR: '/var/tmp'}, {}, 'linux', [], [], tree),
+      ).made,
+    );
+    const first = await host.standIn();
+    await first.dispose();
+    const other = await hostOf(
+      composed(serverOf({USER: 'dev'}, {}, 'linux', [], [], tree)).made,
+    );
+    const second = await other.standIn();
+    deepStrictEqual(
+      [first.folder, tree.removed, second.folder, tree.folders],
+      [
+        '/var/tmp/remote-containers-stand-in-token',
+        ['/var/tmp/remote-containers-stand-in-token'],
+        '/tmp/remote-containers-stand-in-token',
+        [
+          '/var/tmp/remote-containers-stand-in-token',
+          '/tmp/remote-containers-stand-in-token',
+        ],
+      ],
+    );
+  });
+
+  describe('a build context written on the host', () => {
+    let sources: {dockerfile: string; cliFolder: string; preload: string};
+    let root = '';
+    beforeEach(() => {
+      root = mkdtempSync(path.join(os.tmpdir(), 'ssh-context-'));
+      mkdirSync(path.join(root, 'cli', 'lib'), {recursive: true});
+      writeFileSync(path.join(root, 'Dockerfile'), 'FROM x');
+      writeFileSync(path.join(root, 'preload.js'), 'preload');
+      writeFileSync(path.join(root, 'cli', 'main.js'), 'main');
+      writeFileSync(path.join(root, 'cli', 'lib', 'inner.js'), 'inner');
+      sources = {
+        dockerfile: path.join(root, 'Dockerfile'),
+        cliFolder: path.join(root, 'cli'),
+        preload: path.join(root, 'preload.js'),
+      };
+    });
+    afterEach(() => {
+      rmSync(root, {recursive: true, force: true});
+    });
+
+    it('F-1302 AC-12: holds the Dockerfile, the preload and the CLI folder with its subfolders, and is removed by dispose', async () => {
+      const tree: HostTree = {
+        folders: [],
+        removed: [],
+        written: {},
+        failWrite: false,
+      };
+      const host = await hostOf(
+        composed(serverOf({USER: 'dev'}, {}, 'linux', [], [], tree)).made,
+      );
+      const context = await host.buildContext(sources);
+      await context.dispose();
+      const base = '/tmp/vsc-volume-bootstrap-token';
+      deepStrictEqual(
+        [context.folder, tree.written, tree.removed],
+        [
+          base,
+          {
+            [`${base}/Dockerfile`]: 'FROM x',
+            [`${base}/${CONTEXT_NAMES.preload}`]: 'preload',
+            [`${base}/${CONTEXT_NAMES.cliFolder}/main.js`]: 'main',
+            [`${base}/${CONTEXT_NAMES.cliFolder}/lib/inner.js`]: 'inner',
+          },
+          [base],
+        ],
+      );
+    });
+
+    it('F-1302 AC-12: a write the host refuses removes the context and fails with the refusal', async () => {
+      const tree: HostTree = {
+        folders: [],
+        removed: [],
+        written: {},
+        failWrite: true,
+      };
+      const host = await hostOf(
+        composed(serverOf({USER: 'dev'}, {}, 'linux', [], [], tree)).made,
+      );
+      await rejects(host.buildContext(sources), /the host refused the write/u);
+      deepStrictEqual(tree.removed, ['/tmp/vsc-volume-bootstrap-token']);
+    });
+  });
+
+  it('F-1302 AC-12: a volume’s bridge reads the configuration from the volume’s text, not from a file of the host, and places the CLI there', async () => {
+    const reads: string[] = [];
+    const {made, placements} = composed(
+      serverOf({USER: 'dev'}, {}, 'linux', reads),
+    );
+    const host = await hostOf(made);
+    const result = await host
+      .volumeBridgeFor(
+        {},
+        {configText: '{"image":"alpine"}', rewrite: () => undefined},
+      )
+      .readConfiguration(TARGET, undefined, () => undefined, NEVER);
+    deepStrictEqual(
+      [reads, result.kind, placements.length],
+      [[], 'spawnFailed', 1],
     );
   });
 });
