@@ -5,6 +5,9 @@
  * after the one before it unless a part ends between them; the launches the table keeps together never part. The
  * same table always gives the same parts.
  *
+ *     node tools/acceptance-parts.ts --check [<log>...]    what the table lacks: a test file with no minutes; with
+ *                                                          job logs, also an entry they measure at more than twice
+ *                                                          its minutes (#4406)
  *     node tools/acceptance-parts.ts --matrix              every part, as the VSCodium job's matrix takes them
  *     node tools/acceptance-parts.ts --refresh <log>...    the table again from runs' job logs
  *
@@ -17,13 +20,9 @@ import path from 'node:path';
 import {format, resolveConfig} from 'prettier';
 import {type Launch, launchesOf, launchGroupOf} from './acceptance-launches.ts';
 import {isMainModule, REPOSITORY_ROOT} from './repository.ts';
+import {drifted, PARTS_TABLE} from './acceptance-weights.ts';
 
-/** Where the measured minutes live. */
-export const PARTS_TABLE = path.join(
-  REPOSITORY_ROOT,
-  'tools',
-  'acceptance-parts.json',
-);
+export {PARTS_TABLE};
 
 /** The measured minutes: per launch, a number for the whole launch, or the minutes of each of its test files. */
 export interface PartsTable {
@@ -401,8 +400,54 @@ export function refreshedTable(
   return {...table, minutes, bounds};
 }
 
+/** Minutes to one decimal, as the table holds them. */
+function tenthsOf(minutes: number): number {
+  return Math.round(minutes * 10) / 10;
+}
+
+/** An entry's minutes in all: a launch's own, or the sum of its files'. */
+function totalOf(entry: number | Readonly<Record<string, number>>): number {
+  return typeof entry === 'number'
+    ? entry
+    : tenthsOf(
+        Object.values(entry).reduce((total, minutes) => total + minutes, 0),
+      );
+}
+
+/** The line that names an entry job logs measure as drift. */
+function driftLine(where: string, stated: number, measured: number): string {
+  return `${where} in tools/acceptance-parts.json is ${String(stated)} minutes, and the logs measure ${String(measured)}, more than twice its entry: refresh it from the same logs (--refresh)`;
+}
+
+/**
+ * Each entry job logs measure as drift, one line each: a test file of a launch the table measures by file, against
+ * its own minutes, and any other launch the logs time, against its minutes in all. A file the table lacks is left to
+ * `tableProblemsOf` (#4406).
+ */
+export function driftOf(table: PartsTable, logs: readonly string[]): string[] {
+  return Object.entries(refreshedTable(table, logs).minutes).flatMap(
+    ([label, measured]) => {
+      const stated = table.minutes[label];
+      if (stated === undefined || measured === stated) {
+        return [];
+      }
+      if (typeof stated === 'object' && typeof measured === 'object') {
+        return Object.entries(measured).flatMap(([file, minutes]) => {
+          const entry = stated[file];
+          return entry !== undefined && drifted(entry, minutes)
+            ? [driftLine(`minutes.${label}["${file}"]`, entry, minutes)]
+            : [];
+        });
+      }
+      return drifted(totalOf(stated), totalOf(measured))
+        ? [driftLine(`minutes.${label}`, totalOf(stated), totalOf(measured))]
+        : [];
+    },
+  );
+}
+
 const USAGE =
-  'usage: node tools/acceptance-parts.ts --check | --matrix | --platform-groups <groups> [<target minutes>] | --refresh <job log>...';
+  'usage: node tools/acceptance-parts.ts --check [<job log>...] | --matrix | --platform-groups <groups> [<target minutes>] | --refresh <job log>...';
 
 /** Prints what the table lacks, and says whether it lacks anything; a run that plans parts from such a table fails. */
 function refused(table: PartsTable): boolean {
@@ -423,8 +468,18 @@ function refused(table: PartsTable): boolean {
 if (isMainModule(import.meta.url)) {
   const commandArguments = process.argv.slice(2);
   const table = JSON.parse(readFileSync(PARTS_TABLE, 'utf8')) as PartsTable;
-  if (commandArguments.length === 1 && commandArguments[0] === '--check') {
-    refused(table);
+  if (commandArguments[0] === '--check') {
+    const lacking = refused(table);
+    const drift = driftOf(
+      table,
+      commandArguments.slice(1).map(logFile => readFileSync(logFile, 'utf8')),
+    );
+    for (const line of drift) {
+      console.error(`acceptance-parts: ${line}`);
+    }
+    if (lacking || drift.length > 0) {
+      process.exitCode = 1;
+    }
   } else if (
     commandArguments.length === 1 &&
     commandArguments[0] === '--matrix'

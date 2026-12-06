@@ -3,9 +3,13 @@
  */
 
 import {deepStrictEqual, throws} from 'node:assert';
-import {readFileSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
 import {type Launch, launchesOf} from './acceptance-launches.ts';
 import {
+  driftOf,
   heldTogether,
   limitOf,
   PARTS_TABLE,
@@ -21,6 +25,7 @@ import {
   UNMEASURED_LAUNCH_MINUTES,
 } from './acceptance-parts.ts';
 import {chosenLaunches} from './acceptance.ts';
+import {drifted} from './acceptance-weights.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
 
 /** A table of each kind: runner launches, a plain launch with files, a containers launch, and a genuine one. */
@@ -342,6 +347,95 @@ describe('acceptance-parts (card tooling-159)', () => {
     deepStrictEqual(refreshedTable(table, [runLog]).bounds, {
       long: {'l2.test.ts': 'not measured yet'},
     });
+  });
+
+  it('#4406: drift is more than twice an entry and at least a minute more', () => {
+    deepStrictEqual(
+      [
+        drifted(0.3, 4.3),
+        drifted(2, 4),
+        drifted(2, 4.1),
+        drifted(0.1, 0.9),
+        drifted(0, 1),
+      ],
+      [true, false, true, false, true],
+    );
+  });
+
+  it('#4406: job logs name each file they measure as drift against its own minutes and each launch timed whole against its minutes in all; a file the table lacks, a label it lacks and a weight within its drift are not named', () => {
+    const table: PartsTable = {
+      targetMinutes: 15,
+      minutes: {
+        kept: 2,
+        local: 3,
+        long: {'l1.test.ts': 9, 'l2.test.ts': 0.3},
+        boxes: 5,
+      },
+    };
+    const runLog = [
+      '2026-11-05T01:00:00.000Z acceptance: launch local',
+      '2026-11-05T01:10:00.000Z acceptance: launch long',
+      '2026-11-05T01:20:00.000Z acceptance: file long/l1.test.ts 600.0',
+      '2026-11-05T01:20:00.000Z acceptance: file long/l2.test.ts 258.7',
+      '2026-11-05T01:20:00.000Z acceptance: file long/l4.test.ts 600.0',
+      '2026-11-05T01:21:00.000Z acceptance: launch boxes',
+      '2026-11-05T01:44:00.000Z acceptance: file boxes/b1.test.ts 600.0',
+      '2026-11-05T01:44:00.000Z acceptance: file boxes/b2.test.ts 780.0',
+      '2026-11-05T01:44:00.000Z acceptance: launch unknown',
+      '2026-11-05T01:54:00.000Z [ELIFECYCLE] Command failed with exit code 1.',
+    ].join('\n');
+    function line(where: string, stated: number, measured: number): string {
+      return `${where} in tools/acceptance-parts.json is ${String(stated)} minutes, and the logs measure ${String(measured)}, more than twice its entry: refresh it from the same logs (--refresh)`;
+    }
+    deepStrictEqual(driftOf(table, [runLog]), [
+      line('minutes.local', 3, 10),
+      line('minutes.long["l2.test.ts"]', 0.3, 4.3),
+      line('minutes.boxes', 5, 23),
+    ]);
+  });
+
+  it('#4406: with no job logs, nothing is drift', () => {
+    const table: PartsTable = {targetMinutes: 15, minutes: {local: 3}};
+    deepStrictEqual(driftOf(table, []), []);
+  });
+
+  it("#4406: --check with a job log that measures one of the repository's file entries at drift fails and names it", () => {
+    const table = JSON.parse(readFileSync(PARTS_TABLE, 'utf8')) as PartsTable;
+    const [label, files] = Object.entries(table.minutes).find(
+      (entry): entry is [string, Record<string, number>] =>
+        typeof entry[1] === 'object',
+    ) ?? ['', {}];
+    const [file, minutes] = Object.entries(files)[0] ?? ['', 0];
+    const folder = mkdtempSync(path.join(tmpdir(), 'parts-drift-'));
+    try {
+      const logFile = path.join(folder, 'job.log');
+      writeFileSync(
+        logFile,
+        [
+          `2026-11-05T01:00:00.000Z acceptance: launch ${label}`,
+          `2026-11-05T01:30:00.000Z acceptance: file ${label}/${file} ${String((minutes * 2 + 2) * 60)}`,
+          '2026-11-05T01:30:01.000Z [ELIFECYCLE] Command failed with exit code 1.',
+        ].join('\n'),
+      );
+      const checkRun = spawnSync(
+        process.execPath,
+        [
+          path.join(REPOSITORY_ROOT, 'tools', 'acceptance-parts.ts'),
+          '--check',
+          logFile,
+        ],
+        {encoding: 'utf8'},
+      );
+      deepStrictEqual(
+        {
+          status: checkRun.status,
+          named: checkRun.stderr.includes(`minutes.${label}["${file}"]`),
+        },
+        {status: 1, named: true},
+      );
+    } finally {
+      rmSync(folder, {recursive: true, force: true});
+    }
   });
 
   it("#4406: the repository's table has minutes for every test file of each launch it measures by file, and each bound has minutes and a reason", () => {

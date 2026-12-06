@@ -323,6 +323,9 @@
       "ssh-activation.test.ts": 0.7
     },
     "explorer-stand-in": {
+      "recent-history.test.ts": 0.7,
+      "recent-platforms.test.ts": 0.3,
+      "recent-repeats.test.ts": 0,
       "stand-in.test.ts": 0.1,
       "windows-forms.test.ts": 0.3
     },
