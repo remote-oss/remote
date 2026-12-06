@@ -28,11 +28,11 @@ class FakeFormatterHost {
   }
 }
 
-/** The connector's host reports, which the test fires, with the target each answers. */
+/** The connector's resolve reports, which the test fires, with the target each answers. */
 function fakeReports() {
   const listeners = new Set<(target: DecodedTarget) => void>();
   const reports = {
-    onHostReported: (listener: (target: DecodedTarget) => void) => {
+    onResolved: (listener: (target: DecodedTarget) => void) => {
       listeners.add(listener);
       return () => {
         listeners.delete(listener);
@@ -73,8 +73,8 @@ function wslTarget(): DecodedTarget {
   };
 }
 
-describe("the window label at the host's platform report (card #2635)", () => {
-  it('F-2502 5.0 step 3, F-2410 AC-12: the label is registered when the host reports its platform', () => {
+describe("the window label when the connect's resolve has completed (card #2635, F-2502 BR-2)", () => {
+  it('F-2502 BR-2, F-2410 AC-12: the label is registered when the resolve completes', () => {
     const {host, started} = freshRow();
     started(sshTarget('dev'));
     deepStrictEqual(
@@ -83,7 +83,7 @@ describe("the window label at the host's platform report (card #2635)", () => {
     );
   });
 
-  it('F-2502 7.E1, AC-17: a connect that fails before the host reports registers nothing', () => {
+  it('F-2502 7.E1, AC-17: a connect whose resolve fails before it completes registers nothing', () => {
     const {host} = freshRow();
     strictEqual(host.formatters.length, 0);
   });

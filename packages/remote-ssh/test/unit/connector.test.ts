@@ -12,7 +12,9 @@ import {
 import type {ConnectSteps} from '../../src/pipeline/steps.ts';
 import {
   CLI_PLAN,
+  cliSteps,
   endTunnel,
+  failing,
   INPUT,
   LINKED,
   type Recording,
@@ -40,6 +42,25 @@ function connectorOptions(
     settingLines: options.settingLines,
     writeWindowStart: options.writeWindowStart,
   };
+}
+
+/** The calls a connect over the CLI path records, with the steps `stepsOf` builds from the recording, and the label told. */
+async function callsOfCliConnect(
+  stepsOf: (recording: Recording) => ConnectSteps,
+): Promise<readonly string[]> {
+  const {recording, options: base} = setup();
+  const connector = connectorOf({
+    stepsFor: () => stepsOf(recording),
+    terminalMode: () => false,
+    options: connectorOptions(base),
+    revealLog: () => undefined,
+    applyTerminalEnvironment: () => undefined,
+  });
+  connector.onResolved(() => {
+    recording.calls.push('label told');
+  });
+  await connector.connect(HOST_INPUT);
+  return recording.calls;
 }
 
 /** A connector whose steps throw, which tells `resolveEnded` how its resolve ended. */
@@ -221,14 +242,14 @@ describe('the connector over the connect pipeline', () => {
     return heard;
   }
 
-  it('F-2502 5.0 step 3: a connect whose host reported tells the host-report listeners its target, and a removed listener hears nothing', async () => {
+  it('F-2502 BR-2: a connect whose resolve completed tells the resolve listeners its target, and a removed listener hears nothing', async () => {
     const {connector} = connectorFor();
     const heard: unknown[] = [];
     const removed: unknown[] = [];
-    connector.onHostReported(target => {
+    connector.onResolved(target => {
       heard.push(target);
     });
-    const stop = connector.onHostReported(target => {
+    const stop = connector.onResolved(target => {
       removed.push(target);
     });
     stop();
@@ -248,7 +269,7 @@ describe('the connector over the connect pipeline', () => {
     );
   });
 
-  describe('F-2103 AC-4 (#3092): the window label is told with the plan, not with the host report', () => {
+  describe('F-2502 BR-2, F-2103 AC-4 (#3092): the window label is told when the resolve has completed, never for one that failed', () => {
     /** Connects with `changes` (given the connector, when a function), and gives the order in which the steps ran and the label was told. */
     async function orderOf(
       changes:
@@ -272,7 +293,7 @@ describe('the connector over the connect pipeline', () => {
         revealLog: () => undefined,
         applyTerminalEnvironment: () => undefined,
       });
-      connector.onHostReported(() => {
+      connector.onResolved(() => {
         order.push('label told');
       });
       await connector.connect(HOST_INPUT);
@@ -295,7 +316,7 @@ describe('the connector over the connect pipeline', () => {
       deepStrictEqual(await orderOf({}), ['server started', 'label told']);
     });
 
-    it('a connect whose plan is the CLI path tells the label as soon as the plan is made, before the server is ready', async () => {
+    it('a connect whose plan is the CLI path tells no label when the window cancels it at the gate, before the program runs', async () => {
       deepStrictEqual(
         await orderOf({
           plan: () => ({plan: CLI_PLAN}),
@@ -303,7 +324,41 @@ describe('the connector over the connect pipeline', () => {
             return Promise.resolve({kind: 'cancelled'});
           },
         }),
-        ['label told'],
+        [],
+      );
+    });
+
+    it('a connect over the CLI path tells the label once the program runs and its port is open, after the bridge and before the first serve', async () => {
+      const calls = await callsOfCliConnect(recording =>
+        cliSteps(recording, {controlEndings: 0}),
+      );
+      deepStrictEqual(
+        calls.filter(call =>
+          ['connectControl', 'openBridge', 'label told', 'firstServe'].includes(
+            call,
+          ),
+        ),
+        ['connectControl', 'openBridge', 'label told', 'firstServe'],
+      );
+    });
+
+    it('a connect whose CLI install falls back to the direct install, and whose window tunnel then fails, tells no label', async () => {
+      const calls = await callsOfCliConnect(recording =>
+        cliSteps(recording, {controlEndings: 0}, undefined, given => ({
+          ...failing('installCli', {
+            kind: 'failed',
+            failure: {
+              kind: 'serverDownload',
+              cause: 'downloadFailed',
+              status: 404,
+            },
+          })(given),
+          openTunnel: tunnelFails,
+        })),
+      );
+      deepStrictEqual(
+        [calls.includes('plan direct'), calls.includes('label told')],
+        [true, false],
       );
     });
 
@@ -314,11 +369,23 @@ describe('the connector over the connect pipeline', () => {
       ]);
     });
 
-    it('a direct install whose resolve fails after the host reported tells the label at the resolve’s end', async () => {
+    it('a direct install whose resolve fails after the host reported tells no label: the static suffix stays', async () => {
       deepStrictEqual(await orderOf({openTunnel: tunnelFails}), [
         'server started',
-        'label told',
       ]);
+    });
+
+    it('a direct install whose server start fails after the host reported tells no label', async () => {
+      deepStrictEqual(
+        await orderOf({
+          start: () =>
+            Promise.resolve({
+              kind: 'failed',
+              failure: {kind: 'serverStart'},
+            }),
+        }),
+        [],
+      );
     });
 
     it('a direct install cancelled by the window while its server start fails for another reason tells no label', async () => {

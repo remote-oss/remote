@@ -283,6 +283,52 @@ describe("the connect's CLI path: the window resolves", () => {
     );
   });
 
+  /** A connect over the CLI path that records the moment it tells its resolve has completed. */
+  async function toldResolved(script?: CliScript, changes?: Changes) {
+    const {recording, options} = setup();
+    const result = await connect(
+      CLI_INPUT,
+      cliSteps(recording, {controlEndings: 0}, script, changes),
+      {
+        ...options,
+        onResolved: () => {
+          recording.calls.push('resolved');
+        },
+      },
+    );
+    return {recording, result};
+  }
+
+  it('F-2502 BR-2: the connect tells its resolve completed once the program runs and the bridge is open, before the first serve', async () => {
+    const {recording} = await toldResolved();
+    deepStrictEqual(
+      recording.calls.filter(call =>
+        ['connectControl', 'openBridge', 'resolved', 'firstServe'].includes(
+          call,
+        ),
+      ),
+      ['connectControl', 'openBridge', 'resolved', 'firstServe'],
+    );
+  });
+
+  it('F-2502 BR-2, 7.E1: a connect whose program cannot be installed or started, whose bridge has no port or whose range is busy never tells its resolve completed', async () => {
+    const told = await Promise.all([
+      toldResolved(undefined, failing('installCli', DOWNLOAD_404)),
+      toldResolved(undefined, failing('startCli', NO_READY_LINE)),
+      toldResolved(undefined, () => ({
+        openBridge: () => Promise.resolve(undefined),
+      })),
+      toldResolved(undefined, () => ({
+        openBridge: () =>
+          Promise.resolve({busyRange: {first: 41060, last: 41061}}),
+      })),
+    ]);
+    deepStrictEqual(
+      told.map(({recording}) => recording.calls.includes('resolved')),
+      [false, false, false, false],
+    );
+  });
+
   it('F-2103 5.0 step 5: the window is not trusted by the CLI path', async () => {
     const {connection} = await resolved();
     deepStrictEqual(connection.connected.trusted, false);

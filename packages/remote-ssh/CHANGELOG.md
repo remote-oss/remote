@@ -3,6 +3,7 @@
 ## Next release
 
 - **New setting `remote.SSH.serverDownloadRedirectHosts`:** list extra hosts that a VS Code Server download may be redirected to, in your user settings, instead of editing the editor's `product.json`.
+- **Fixed:** a window whose first connection fails after the host answered, for example when the server cannot be installed, now shows "SSH" in its title and "Disconnected from SSH" in the status bar, as a failure before the host answered does, and no longer keeps the host's name; the name appears once the window's connection is up.
 
 ### Known limits
 

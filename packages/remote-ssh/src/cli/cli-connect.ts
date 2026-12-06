@@ -80,6 +80,8 @@ export interface CliConnectContext {
   failedOf: (detail: FailureDetail) => Failed;
   /** How long a later window waits for the program its connection shares to take the shared token. */
   takeUpMilliseconds: number;
+  /** Tells that the program runs and the local port that leads to it is open: the window's resolve has completed. */
+  onResolved: () => void;
   /** Shows a stage of the server's setup, or of the window's connection to it, in the connection's notification. */
   onServerPhase: (
     phase:
@@ -489,6 +491,7 @@ export async function connectOverCli(
     await abandon();
     return {kind: 'fallback', cause: 'no local port for the bridge'};
   }
+  context.onResolved();
   if (resolving) {
     const served = await bridge.firstServe().finally(() => {
       firstServeEnded.abort();
