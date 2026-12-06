@@ -41,22 +41,35 @@ export type OpenFileOutcome =
   /** The picker was closed with nothing chosen. */
   | {kind: 'dismissed'}
   /** The folder holds no configuration and the wizard was started. */
-  | {kind: 'wizard'};
+  | {kind: 'wizard'}
+  /** A virtual folder of the workspace holds the configuration, which is not ours to open: nothing was done. */
+  | {kind: 'silent'}
+  /** An unsaved workspace was told to be saved first. */
+  | {kind: 'refused'}
+  /** The warning about a saved workspace's folders was answered with Cancel. */
+  | {kind: 'declined'};
 
 /**
  * Opens the configuration file of `folder`: the user-data candidate first, then the mirrored ones in the order of the
  * setting, then the folder's own by discovery, each file once. One entry opens at once, several show the picker
  * (placeholder S303, one "Open File" button on each row, the first row focused), and none starts the wizard. A row of
  * the user's data or of a mirrored folder is described by its absolute path, the folder's own by its relative one.
+ * A workspace of several folders gives `roots`, whose own configurations are all listed, each by its absolute path;
+ * `folder` is then the one the user's data and the mirrored folders are read for.
  */
 export async function openConfigurationFile(
   ports: OpenFilePorts,
   folder: string,
+  roots: readonly string[] = [folder],
 ): Promise<OpenFileOutcome> {
   const {files, surfaces, translate, logger} = ports;
   const stored = await ports.stored?.(folder);
   const mirrored = (await ports.mirrored?.(folder)) ?? [];
-  const own = await discoverConfigurations(folder, files, ports.compare);
+  const own = (
+    await Promise.all(
+      roots.map(root => discoverConfigurations(root, files, ports.compare)),
+    )
+  ).flat();
   const once = new Map<string, Candidate>();
   for (const candidate of [
     ...(stored === undefined ? [] : [stored]),
@@ -83,7 +96,9 @@ export async function openConfigurationFile(
     return {kind: 'wizard'};
   }
   const rows = await pickRowsOf(candidates, files, translate, candidate =>
-    outside.has(candidate.file) ? candidate.file : candidate.relative,
+    outside.has(candidate.file) || roots.length > 1
+      ? candidate.file
+      : candidate.relative,
   );
   const answer = await surfaces.pick(
     rows,
