@@ -46,6 +46,16 @@ SHIMS_DIR = os.environ.get("ENCODE_SHIMS_DIR", "")   # optional; bin/lab-code pu
 def sshtarget_program():
     """The per-run SSH target plugin, staged beside this module."""
     return [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "sshtarget.py")]
+def replay_companions_wanted(exts, environ=None):
+    """remote-oss/remote#4364 (H2): whether a replay installs its companions (ENCODE_COMPANIONS) beside the build under
+    test: when the profile names the extension under test and nothing else, and the replay gives companions. Whatever
+    the profile's target: a per-run target's host is known only once the extensions are in (provision_ssh_target), and a
+    profile with none is still an SSH window's editor ("Remote - SSH and its companions installed by id"). A profile
+    naming no extension (`[none]`, a bare baseline) or other ones gets none of them."""
+    env = os.environ if environ is None else environ
+    return set(exts) == {"under-test"} and bool(env.get("ENCODE_COMPANIONS", "").split())
+
+
 DAEMON_ARGS = ["--tls=false"]   # dockerd waits 15 s before serving an unauthenticated TCP socket unless told explicitly
 VERIFIED = f"{fixture.FIXTURES}/.verified.json"   # (size, mtime) -> sha256 of tarballs already hashed on this host
 
@@ -539,7 +549,7 @@ class Run:
         exts = caselib.profile_extensions(self.editor_env, "under-test")   # [] or [none]: nothing
         # under-test-alone: your build by itself; whatever its install brings along (a pack's members) is uninstalled
         alone = fixture.under_test_ids() if exts == ["under-test-alone"] else []
-        if self.ssh_host and not alone and not set(exts) - {"under-test"}:
+        if not alone and replay_companions_wanted(exts):
             exts.append("companions")
         for x in ([] if alone else exts):
             # "companions": the extensions an SSH window needs besides the one under test (ENCODE_COMPANIONS, ids or packages)

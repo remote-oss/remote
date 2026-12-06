@@ -46,14 +46,25 @@ def reimplementation_id(path=None):
     return xid if EXTENSION_ID.fullmatch(xid) else None
 
 
-def editor_args(code, slot_dir, slot, folders, extension_id, locale=None):
+def companion_ids(environ=None):
+    """The replay's companion ids (ENCODE_COMPANION_IDS, publisher.name[@version] each), without their versions; an
+    entry that isn't a plain publisher.name is left out, as it never reaches the command line."""
+    env = os.environ if environ is None else environ
+    ids = [c.partition("@")[0] for c in env.get("ENCODE_COMPANION_IDS", "").split()]
+    return [c for c in ids if EXTENSION_ID.fullmatch(c)]
+
+
+def editor_args(code, slot_dir, slot, folders, extension_id, locale=None, companions=()):
     """The editor's command line. athena (0.2 gate, remote#737): the build under test gets its proposed API with
     --enable-proposed-api=<its id>, as the reference gets its own from product.json; without it a stable editor strips
-    them (remote-ssh: resolvers, tunnels), and every case that needs one fails on replay. A case's locale (kit #328)
-    is --locale, which the editor keeps for its own relaunches."""
+    them (remote-ssh: resolvers, tunnels), and every case that needs one fails on replay. Each of the replay's
+    companions gets its own flag too (remote-oss/remote#4364, H2): the reference's companions take theirs from
+    product.json, ours (remote-explorer: contribViewsRemote) would otherwise lose their views. A case's locale (kit
+    #328) is --locale, which the editor keeps for its own relaunches."""
     return [code, "--user-data-dir", f"{slot_dir}/user-data", "--extensions-dir", f"{slot_dir}/extensions",
             f"--remote-debugging-port={9222 + slot}", "--remote-allow-origins=*", "--password-store=basic",
             *([f"--enable-proposed-api={extension_id}"] if extension_id else []),
+            *[f"--enable-proposed-api={c}" for c in companions if c != extension_id],
             *([f"--locale={locale}"] if locale else []),
             "--new-window", *[f if f.startswith("-") else os.path.abspath(f) for f in folders]]
 
@@ -270,7 +281,8 @@ def start(folders):
             langpack.apply(os.path.join(L, "user-data"), os.path.join(L, "extensions"), locale, argv=argv)
     except (langpack.LangpackError, OSError) as e:
         sys.exit(f"lab-code: {e}")
-    cmd = launcher + editor_args(code, L, slot, folders, reimplementation_id(), locale if via == "flag" else None)
+    cmd = launcher + editor_args(code, L, slot, folders, reimplementation_id(), locale if via == "flag" else None,
+                                 companion_ids())
     log = open(os.path.join(L, "launcher.log"), "a")
     p = subprocess.Popen(cmd, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True, cwd=vhome)
     open(PID, "w").write(str(p.pid))
