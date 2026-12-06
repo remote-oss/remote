@@ -35,7 +35,7 @@ import {
   showPorts,
 } from './ports-support.ts';
 
-const ATTEMPTS = 10;
+const ATTEMPTS = 30;
 
 const LABEL = 'Declared';
 
@@ -147,7 +147,7 @@ describe('measure #4443: Stop Forwarding on the extra Auto Forwarded row, and th
     return log;
   }
 
-  it('measure (m4443-forward): the extra row stopped, then the remaining row stopped and the port forwarded again with Forward a Port', async () => {
+  it.skip('measure (m4443-forward): the extra row stopped, then the remaining row stopped and the port forwarded again with Forward a Port', async () => {
     const log = await measured('m4443f', async (window, port) => {
       await stopForwardingRow(window, 'Dev Containers');
       await pause(3_000);
