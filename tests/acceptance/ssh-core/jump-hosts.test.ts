@@ -10,7 +10,12 @@ import path from 'node:path';
 import {promisify} from 'node:util';
 import {openFolderWindow} from '../windows/folder-windows.ts';
 import {linesSince, runWith} from '../windows/maintenance.ts';
-import {answerDialog, statusItem, waitForDialog} from '../windows/renderer.ts';
+import {
+  answerDialog,
+  statusItem,
+  statusItemText,
+  waitForDialog,
+} from '../windows/renderer.ts';
 import {
   appendScript,
   closeWindow,
@@ -969,7 +974,12 @@ describe('jump hosts and proxy commands (card #2601)', function () {
         await connectedWithin(alias, 180_000);
         return {
           reconnectingAfter: Math.round(reconnecting / 1000),
-          indicator: await indicatorOf(alias),
+          indicator: await statusItemText(
+            alias,
+            'status.host',
+            `SSH: ${alias}`,
+            30_000,
+          ),
           reloads:
             windowEvents(alias).filter(each => each.event === 'activated')
               .length - activations,
@@ -1024,7 +1034,12 @@ describe('jump hosts and proxy commands (card #2601)', function () {
         }
         await connectedWithin(alias, 180_000);
         return {
-          indicator: await indicatorOf(alias),
+          indicator: await statusItemText(
+            alias,
+            'status.host',
+            `SSH: ${alias}`,
+            30_000,
+          ),
           reloads:
             windowEvents(alias).filter(each => each.event === 'activated')
               .length - activations,
