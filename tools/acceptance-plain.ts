@@ -950,7 +950,31 @@ export function ownEditorLibrary(options: {
     );
   }
   const keychain = path.join(realpathSync(keychains), 'login.keychain-db');
+  function listed(home: string): string[] {
+    return wordsOf(security(['list-keychains', '-d', 'user'], home));
+  }
+  function stateOf(home: string): KeychainState {
+    return {
+      list: listed(home),
+      defaultKeychain: wordsOf(
+        security(['default-keychain', '-d', 'user'], home),
+      ),
+    };
+  }
+  const checksReal = realHome !== '' && realHome !== launchHome;
   if (lstatSync(keychain, {throwIfNoEntry: false}) === undefined) {
+    // Read only, before anything is made: the real account's list and default keychain are recorded, and a launch
+    // home that reads the same ones means `security` takes the user domain from the account, not from `HOME`.
+    const before = checksReal ? stateOf(realHome) : undefined;
+    if (
+      before !== undefined &&
+      before.list.length + before.defaultKeychain.length > 0 &&
+      sameState(before, stateOf(launchHome))
+    ) {
+      throw new Error(
+        'the launch home reads the same keychain list and default keychain as the real account: security does not take its user domain from HOME, and no keychain was made',
+      );
+    }
     const password = options.password ?? randomUUID();
     security(['create-keychain', '-p', password, keychain], launchHome);
     security(['unlock-keychain', '-p', password, keychain], launchHome);
@@ -958,15 +982,19 @@ export function ownEditorLibrary(options: {
     security(['set-keychain-settings', keychain], launchHome);
     security(['default-keychain', '-d', 'user', '-s', keychain], launchHome);
     security(['list-keychains', '-d', 'user', '-s', keychain], launchHome);
-  }
-  function listed(home: string): string[] {
-    return [
-      ...security(['list-keychains', '-d', 'user'], home).matchAll(
-        /"([^"]+)"/g,
-      ),
-    ]
-      .map(match => match[1])
-      .filter((name): name is string => name !== undefined);
+    // What the real account has now is read again, and put back at once when it is not what it was.
+    if (before !== undefined && !sameState(before, stateOf(realHome))) {
+      for (const name of before.defaultKeychain) {
+        security(['default-keychain', '-d', 'user', '-s', name], realHome);
+      }
+      security(
+        ['list-keychains', '-d', 'user', '-s', ...before.list],
+        realHome,
+      );
+      throw new Error(
+        "making the keychain of the run changed the real account's keychain list or default keychain; both are put back",
+      );
+    }
   }
   const ownList = listed(launchHome).map(name => safeRealpath(name));
   if (ownList.some(name => !isUnder(runReal, name))) {
@@ -975,14 +1003,34 @@ export function ownEditorLibrary(options: {
     );
   }
   if (
-    realHome !== '' &&
-    realHome !== launchHome &&
+    checksReal &&
     listed(realHome).some(name => isUnder(runReal, safeRealpath(name)))
   ) {
     throw new Error(
       `the search list of the real account holds a keychain of the run folder ${runFolder}`,
     );
   }
+}
+
+/** The keychains `security` lists for a home, and its default one. */
+interface KeychainState {
+  list: string[];
+  defaultKeychain: string[];
+}
+
+/** The quoted paths in what `security` printed. */
+function wordsOf(output: string): string[] {
+  return [...output.matchAll(/"([^"]+)"/g)]
+    .map(match => match[1])
+    .filter((name): name is string => name !== undefined);
+}
+
+/** Whether two states hold the same keychains in the same order. */
+function sameState(first: KeychainState, second: KeychainState): boolean {
+  return (
+    first.list.join('\n') === second.list.join('\n') &&
+    first.defaultKeychain.join('\n') === second.defaultKeychain.join('\n')
+  );
 }
 
 /** The real path of a file, or the path itself when the file is not there. */

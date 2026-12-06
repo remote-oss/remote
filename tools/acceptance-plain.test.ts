@@ -113,29 +113,69 @@ describe('the editor arguments on macOS (card #4002)', () => {
 });
 
 describe('the home of a launch on macOS (card #4280)', () => {
-  /** A `security` that keeps a search list per home and makes the file of a keychain it is told to create. */
+  /**
+   * A `security` that keeps a search list and a default keychain per home, starting with the real account's login
+   * keychain in the real home, and makes the file of a keychain it is told to create. `leak` adds a keychain to what a
+   * home reads, `ignoreHome` answers every home as the real one, and `spill` lets what a launch's home writes reach the
+   * real account's too.
+   */
   function fakeSecurity(
+    workspace: TemporaryWorkspace,
     calls: string[],
-    leak?: {home: string; keychain: string},
+    options: {
+      leak?: {home: string; keychain: string};
+      ignoreHome?: boolean;
+      spill?: boolean;
+    } = {},
   ): SecurityRunner {
-    const lists = new Map<string, string[]>();
+    const real = path.join(workspace.root, 'real');
+    const login = path.join(real, 'Library', 'Keychains', 'login.keychain-db');
+    const states = new Map<
+      string,
+      {list: string[]; defaultKeychain: string[]}
+    >();
+    function stateOf(home: string): {
+      list: string[];
+      defaultKeychain: string[];
+    } {
+      const key = options.ignoreHome === true ? real : home;
+      const found = states.get(key) ?? {
+        list: key === real ? [login] : [],
+        defaultKeychain: key === real ? [login] : [],
+      };
+      states.set(key, found);
+      return found;
+    }
     return (words, home) => {
       calls.push(`${home}: ${words.join(' ')}`);
-      const [command, , , option, target] = words;
-      if (command === 'create-keychain') {
-        writeFileSync(words[3] ?? '', '');
-        lists.set(home, [...(lists.get(home) ?? []), words[3] ?? '']);
+      const [command, , , option] = words;
+      const written =
+        options.spill === true && home !== real
+          ? [stateOf(home), stateOf(real)]
+          : [stateOf(home)];
+      for (const state of written) {
+        if (command === 'create-keychain') {
+          writeFileSync(words[3] ?? '', '');
+          state.list = [...state.list, words[3] ?? ''];
+        }
+        if (command === 'list-keychains' && option === '-s') {
+          state.list = words.slice(4);
+        }
+        if (command === 'default-keychain' && option === '-s') {
+          state.defaultKeychain = words.slice(4);
+        }
       }
-      if (command === 'list-keychains' && option === '-s') {
-        lists.set(home, [target ?? '']);
+      function shown(names: string[]): string {
+        return names.map(name => `    "${name}"\n`).join('');
       }
       if (command === 'list-keychains' && words.length === 3) {
-        return [
-          ...(lists.get(home) ?? []),
-          ...(leak?.home === home ? [leak.keychain] : []),
-        ]
-          .map(name => `    "${name}"\n`)
-          .join('');
+        return shown([
+          ...stateOf(home).list,
+          ...(options.leak?.home === home ? [options.leak.keychain] : []),
+        ]);
+      }
+      if (command === 'default-keychain' && words.length === 3) {
+        return shown(stateOf(home).defaultKeychain);
       }
       return '';
     };
@@ -198,7 +238,7 @@ describe('the home of a launch on macOS (card #4280)', () => {
       own(
         workspace,
         path.join(workspace.root, 'run', 'git-home'),
-        fakeSecurity([]),
+        fakeSecurity(workspace, []),
       );
       const library = path.join(workspace.root, 'run', 'git-home', 'Library');
       deepStrictEqual(
@@ -215,35 +255,98 @@ describe('the home of a launch on macOS (card #4280)', () => {
   it('#4280: no path under the home of the launch is a link', () => {
     inWorkspace(workspace => {
       const launchHome = path.join(workspace.root, 'run', 'git-home');
-      own(workspace, launchHome, fakeSecurity([]));
+      own(workspace, launchHome, fakeSecurity(workspace, []));
       deepStrictEqual(linksUnder(launchHome), []);
     });
   });
 
-  it('#4280: the keychain is made, unlocked and set as the list with the launch’s home, and the real account’s list is only read', () => {
+  it('#4280: the real account’s list and default keychain are read first, then the keychain is made and set with the launch’s home, then the real account’s are read again', () => {
     inWorkspace(workspace => {
       const calls: string[] = [];
       const launchHome = path.join(workspace.root, 'run', 'git-home');
-      own(workspace, launchHome, fakeSecurity(calls));
+      own(workspace, launchHome, fakeSecurity(workspace, calls));
       const real = path.join(workspace.root, 'real');
       deepStrictEqual(
         calls.map(call =>
           call
             .replace(`${launchHome}: `, 'own: ')
             .replace(`${real}: `, 'real: ')
-            .split(' ')
-            .slice(0, 2)
-            .join(' '),
+            .replace(/ -p .*/, '')
+            .replace(/ -d user -s .*/, ' set')
+            .replace(/ -d user$/, ' read')
+            .replace(/ \/.*/, ''),
         ),
         [
+          'real: list-keychains read',
+          'real: default-keychain read',
+          'own: list-keychains read',
+          'own: default-keychain read',
           'own: create-keychain',
           'own: unlock-keychain',
           'own: set-keychain-settings',
-          'own: default-keychain',
-          'own: list-keychains',
-          'own: list-keychains',
-          'real: list-keychains',
+          'own: default-keychain set',
+          'own: list-keychains set',
+          'real: list-keychains read',
+          'real: default-keychain read',
+          'own: list-keychains read',
+          'real: list-keychains read',
         ],
+      );
+    });
+  });
+
+  /** What `own` throws, or an empty text. */
+  function refusal(attempt: () => void): string {
+    try {
+      attempt();
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+    return '';
+  }
+
+  it('#4280: a security that reads the real account’s lists for the launch home is refused before anything is made or set', () => {
+    inWorkspace(workspace => {
+      const calls: string[] = [];
+      const launchHome = path.join(workspace.root, 'run', 'git-home');
+      const message = refusal(() => {
+        own(
+          workspace,
+          launchHome,
+          fakeSecurity(workspace, calls, {ignoreHome: true}),
+        );
+      });
+      deepStrictEqual(
+        [
+          message.includes('does not take its user domain from HOME'),
+          calls.filter(call => /create-keychain|unlock| -s /.test(call)),
+        ],
+        [true, []],
+      );
+    });
+  });
+
+  it('#4280: a security that lets the launch change the real account’s lists has them put back at once', () => {
+    inWorkspace(workspace => {
+      const launchHome = path.join(workspace.root, 'run', 'git-home');
+      const security = fakeSecurity(workspace, [], {spill: true});
+      const real = path.join(workspace.root, 'real');
+      const message = refusal(() => {
+        own(workspace, launchHome, security);
+      });
+      const login = path.join(
+        real,
+        'Library',
+        'Keychains',
+        'login.keychain-db',
+      );
+      deepStrictEqual(
+        [
+          message.includes('are put back'),
+          security(['list-keychains', '-d', 'user'], real),
+          security(['default-keychain', '-d', 'user'], real),
+        ],
+        [true, `    "${login}"\n`, `    "${login}"\n`],
       );
     });
   });
@@ -252,7 +355,7 @@ describe('the home of a launch on macOS (card #4280)', () => {
     inWorkspace(workspace => {
       const calls: string[] = [];
       const other = path.join(workspace.root, 'run', 'other');
-      own(workspace, other, fakeSecurity(calls), 'linux');
+      own(workspace, other, fakeSecurity(workspace, calls), 'linux');
       deepStrictEqual([existsSync(other), calls], [false, []]);
     });
   });
@@ -260,7 +363,7 @@ describe('the home of a launch on macOS (card #4280)', () => {
   it('#4280: a launch with no home of its own gets nothing', () => {
     inWorkspace(workspace => {
       const calls: string[] = [];
-      own(workspace, undefined, fakeSecurity(calls));
+      own(workspace, undefined, fakeSecurity(workspace, calls));
       deepStrictEqual(calls, []);
     });
   });
@@ -269,7 +372,7 @@ describe('the home of a launch on macOS (card #4280)', () => {
     inWorkspace(workspace => {
       const calls: string[] = [];
       const launchHome = path.join(workspace.root, 'run', 'git-home');
-      const security = fakeSecurity(calls);
+      const security = fakeSecurity(workspace, calls);
       own(workspace, launchHome, security);
       const made = calls.length;
       own(workspace, launchHome, security);
@@ -286,7 +389,7 @@ describe('the home of a launch on macOS (card #4280)', () => {
         own(
           workspace,
           path.join(workspace.root, 'elsewhere'),
-          fakeSecurity([]),
+          fakeSecurity(workspace, []),
         );
       }, /not inside/);
     });
@@ -304,7 +407,7 @@ describe('the home of a launch on macOS (card #4280)', () => {
           launchHome: linked,
           runFolder: runFolder,
           realHome: real,
-          security: fakeSecurity([]),
+          security: fakeSecurity(workspace, []),
         });
       }, /is a link/);
     });
@@ -324,7 +427,7 @@ describe('the home of a launch on macOS (card #4280)', () => {
         ),
       };
       throws(() => {
-        own(workspace, launchHome, fakeSecurity([], leak));
+        own(workspace, launchHome, fakeSecurity(workspace, [], {leak}));
       }, /outside the run folder/);
     });
   });
@@ -342,7 +445,7 @@ describe('the home of a launch on macOS (card #4280)', () => {
         ),
       };
       throws(() => {
-        own(workspace, launchHome, fakeSecurity([], leak));
+        own(workspace, launchHome, fakeSecurity(workspace, [], {leak}));
       }, /real account/);
     });
   });
