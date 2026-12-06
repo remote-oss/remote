@@ -78,10 +78,11 @@ describe('one Ports row for a declared port that has a listener (card #4236)', f
         ...configuration,
       });
       await showPorts(window);
+      // Core names the row's process once its finder has seen the listener, which can be a moment after the row shows.
       const read = async (): Promise<PortReading> => ({
         rows: rowsOfPort(
           await rowsWhen(window, shown =>
-            shown.some(row => row.origin === 'Dev Containers'),
+            rowsOfPort(shown, port).some(row => row[2] === 'process'),
           ),
           port,
         ),
@@ -106,17 +107,15 @@ describe('one Ports row for a declared port that has a listener (card #4236)', f
 
   it('F-1101 AC-42 (c4158-start-command): a declared port with a label that the image’s own start command listens on is one Dev Containers row with the label and the process, and counted once in the status bar, at connect and after 30 s, on every connect', async () => {
     const port = await freePort();
-    deepStrictEqual(
-      await readings(
-        'c4158-start-command',
-        port,
-        `CMD ["nc", "-lk", "-p", "${String(port)}", "-e", "cat"]\n`,
-        {
-          overrideCommand: false,
-          portsAttributes: {[String(port)]: {label: LABEL}},
-        },
-      ),
-      oneRow(port),
+    const seen = await readings(
+      'c4158-start-command',
+      port,
+      `CMD ["nc", "-lk", "-p", "${String(port)}", "-e", "cat"]\n`,
+      {
+        overrideCommand: false,
+        portsAttributes: {[String(port)]: {label: LABEL}},
+      },
     );
+    deepStrictEqual(seen, oneRow(port), JSON.stringify(seen));
   });
 });
