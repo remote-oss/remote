@@ -72,6 +72,26 @@ function linesOf(scene: Scene): string[] {
   return scene.engineCalls.map(call => call.argv.join(' '));
 }
 
+/** A recovery payload for the volume `r-volume`, and a scene whose user picks that volume. */
+function pickedRecoveryScene(): {
+  recovery: ReturnType<typeof volumePayloadOf>;
+  scene: Scene;
+} {
+  const recovery = volumePayloadOf({
+    kind: 'volume',
+    repositoryPath: 'https://github.com/o/r',
+    volumeName: 'r-volume',
+    folder: 'r',
+    inspectVolume: true,
+    recovery: true,
+  });
+  const scene = volumeScene(argv =>
+    ['build', 'volume'].includes(String(argv[0])) ? exited(0) : undefined,
+  );
+  scene.recoveryPicks.push('r-volume');
+  return {recovery, scene};
+}
+
 describe('the connector of a clone in a volume (card containers-151)', () => {
   it('F-0416 AC-41: a clone into a volume asks for its container with the account id update defaulting to off', async () => {
     const scene = volumeScene();
@@ -414,18 +434,7 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
   });
 
   it('F-0410 AC-31 (card #4403): a recovery window tells the shutdown helper about its connection before its volume, its image or its container is asked of the engine, so a reload that finds the container running holds it before the old connection’s check', async () => {
-    const recovery = volumePayloadOf({
-      kind: 'volume',
-      repositoryPath: 'https://github.com/o/r',
-      volumeName: 'r-volume',
-      folder: 'r',
-      inspectVolume: true,
-      recovery: true,
-    });
-    const scene = volumeScene(argv =>
-      ['build', 'volume'].includes(String(argv[0])) ? exited(0) : undefined,
-    );
-    scene.recoveryPicks.push('r-volume');
+    const {recovery, scene} = pickedRecoveryScene();
     await scene.connector.connect(inputOf(recovery));
     const registerAt = scene.shutdownSent.findIndex(
       request => request.type === 'register',
@@ -466,18 +475,7 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
   });
 
   it('F-0410 AC-16b (ruling-2162-recovery-gate): a picked recovery reconnects on a reload, and its payload is the same', async () => {
-    const recovery = volumePayloadOf({
-      kind: 'volume',
-      repositoryPath: 'https://github.com/o/r',
-      volumeName: 'r-volume',
-      folder: 'r',
-      inspectVolume: true,
-      recovery: true,
-    });
-    const scene = volumeScene(argv =>
-      ['build', 'volume'].includes(String(argv[0])) ? exited(0) : undefined,
-    );
-    scene.recoveryPicks.push('r-volume');
+    const {recovery, scene} = pickedRecoveryScene();
     const first = await scene.connector.connect(inputOf(recovery));
     const second = await scene.connector.connect(inputOf(recovery));
     deepStrictEqual(
