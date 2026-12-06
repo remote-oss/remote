@@ -22,7 +22,11 @@ import {
   WINDOWS_AGENT_PIPE,
   writeAskpass,
 } from './acceptance-keys.ts';
-import {type CommandRunner, runCommand} from './command-runner.ts';
+import {
+  type CommandResult,
+  type CommandRunner,
+  runCommand,
+} from './command-runner.ts';
 import {describePosixClientPaths, KEEPS_MODES} from './platform-scope.ts';
 
 /** What a program did: its status (none when it was killed), whether the timeout killed it, and both outputs. */
@@ -637,6 +641,48 @@ describe('the run agent', function () {
       rmSync(folder, {recursive: true, force: true});
     }
   });
+
+  (process.platform === 'linux' ? it : it.skip)(
+    '(linux) #4495: a program a signal killed, an ending that is not an exit, fails the checks naming what it wrote',
+    () => {
+      const folder = mkdtempSync(path.join(tmpdir(), 'probe-signalled-'));
+      const file = path.join(folder, 'id_probe');
+      try {
+        runCommand('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', file]);
+        function signalled(): CommandResult {
+          return runCommand(process.execPath, [
+            '-e',
+            'process.stdout.write("wrote before the signal"); process.kill(process.pid, "SIGTERM")',
+          ]);
+        }
+        function failureOf(call: () => void): string {
+          try {
+            call();
+            return 'the probe passed';
+          } catch (failure) {
+            return failure instanceof Error ? failure.message : String(failure);
+          }
+        }
+        deepStrictEqual(
+          [
+            failureOf(() => {
+              checkProtected(signalled, file);
+            }),
+            failureOf(() => {
+              loosenKey(signalled, file, 'linux');
+            }),
+          ].map(message =>
+            message.endsWith(
+              "ended without OpenSSH's refusal and without an exit: wrote before the signal",
+            ),
+          ),
+          [true, true],
+        );
+      } finally {
+        rmSync(folder, {recursive: true, force: true});
+      }
+    },
+  );
 
   it('tooling-29: the agent sees no variable through which it could ask', () => {
     deepStrictEqual(

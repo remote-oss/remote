@@ -100,4 +100,18 @@ describe('the command runner', () => {
       [1, true, 'wrote before the kill', '', true],
     );
   });
+
+  (process.platform === 'linux' ? it : it.skip)(
+    '(linux) a program a signal killed answers with no status and no timeout named, keeping what it wrote',
+    () => {
+      const result = runCommand(process.execPath, [
+        '-e',
+        'process.stdout.write("wrote before the signal"); process.kill(process.pid, "SIGTERM")',
+      ]);
+      deepStrictEqual(
+        [result.status, result.timedOut, result.stdout, result.stderr],
+        [null, undefined, 'wrote before the signal', ''],
+      );
+    },
+  );
 });
