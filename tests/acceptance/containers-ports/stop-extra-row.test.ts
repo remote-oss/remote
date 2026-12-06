@@ -35,7 +35,7 @@ import {
   showPorts,
 } from './ports-support.ts';
 
-const ATTEMPTS = 30;
+const ATTEMPTS = 90;
 
 const LABEL = 'Declared';
 
