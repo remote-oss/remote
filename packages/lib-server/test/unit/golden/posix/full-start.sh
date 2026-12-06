@@ -202,6 +202,8 @@ take_start_lock_or_finish() {
 }
 lock_release() {
   [ -n "${LOCK_HELD:-}" ] || return 0
+  [ -z "${FETCH_PID:-}" ] || kill "$FETCH_PID" 2>/dev/null
+  [ -z "${FETCH_RESPONSE:-}" ] || rm -f "$FETCH_RESPONSE"
   if [ "$(lock_method)" = flock ]; then
     exec 9>&-
   else
@@ -236,7 +238,7 @@ archive_checked() {
 }
 seal_tree() {
   chown -R -h "$(id -u):$(id -g)" "$1" || return 1
-  find "$1" ! -type l -exec chmod go-w {} + || return 1
+  find "$1" ! -type l -exec chmod go-w,a+rX {} + || return 1
 }
 ensure_install_link() {
   if [ -L "$INSTALL_DIR" ]; then
@@ -262,6 +264,11 @@ ensure_install_link() {
   }
   fact server.installLink made
 }
+fill_tree_staging() {
+  unpack_into "$1" "$TREE_STAGING" || return 1
+  [ -x "$TREE_STAGING/$LAUNCHER" ] || return 1
+  [ "${TREE_SEALED:-}" != yes ] || seal_tree "$TREE_STAGING"
+}
 install_tree() {
   TREE_SUFFIX=$STAGING_SUFFIX
   TREE_TRIES=1
@@ -271,17 +278,18 @@ install_tree() {
     TREE_SUFFIX=$((TREE_SUFFIX + 1))
   done
   TREE_STAGING=${INSTALL_TREE}_$TREE_SUFFIX
-  unpack_into "$1" "$TREE_STAGING" || return 1
-  [ -x "$TREE_STAGING/$LAUNCHER" ] || return 1
-  [ "${TREE_SEALED:-}" != yes ] || seal_tree "$TREE_STAGING" || return 1
+  fill_tree_staging "$1" || {
+    rm -rf "$TREE_STAGING" "$TREE_STAGING.stage.$$"
+    return 1
+  }
   if [ -x "$INSTALL_TREE/$LAUNCHER" ]; then
     rm -rf "$TREE_STAGING"
     return 0
   fi
   mv "$TREE_STAGING" "$INSTALL_TREE" || {
-    [ -x "$INSTALL_TREE/$LAUNCHER" ] || return 1
     rm -rf "$TREE_STAGING"
-    return 0
+    [ -x "$INSTALL_TREE/$LAUNCHER" ]
+    return
   }
   rm -rf "${INSTALL_TREE:?}/${TREE_STAGING##*/}"
   [ -x "$INSTALL_TREE/$LAUNCHER" ]

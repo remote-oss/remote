@@ -56,8 +56,14 @@ export type ContainerStep =
 
 /** What a connection asks for. */
 export interface ContainerRequest {
+  /** The folder the container's labels name, and the folder the CLI is given unless `distroFolder` is. */
   folder: string;
   configFile: string;
+  /**
+   * The folder as the CLI in a WSL distro reads it. The CLI there keeps its data where it chooses, as this machine's
+   * data folder is no path in the distro.
+   */
+  distroFolder?: string;
   /** The labels that find and name the container instead of the folder's, for a clone in a volume. */
   idLabels?: readonly string[];
   /** The labels an earlier release found the same container by, tried when none carries `idLabels`. */
@@ -88,8 +94,8 @@ export interface ContainerRequest {
   composeIdentified?: (membership: ComposeMembership) => void;
   /** Takes, once, the retry the failure dialog left for the paused container `containerId`; whether there was one. */
   pausedRetry: (containerId: string) => Promise<boolean>;
-  /** The default of the account's id update when the configuration names none; absent leaves the CLI's own. */
-  updateRemoteUserUidDefault?: 'off';
+  /** `never` holds off the account's id update whatever the configuration names; absent leaves the CLI its own. */
+  updateRemoteUserUidDefault?: 'never';
 }
 
 /** How the preparation ended. */
@@ -813,7 +819,7 @@ export function containerLifecycleOf(dependencies: {
         ? decision.idLabels
         : [...ownLabels];
     const target: CliTarget = {
-      workspaceFolder: folder,
+      workspaceFolder: request.distroFolder ?? folder,
       configFile,
       dockerPath: request.dockerPath,
       idLabels: targetIdLabels,
@@ -828,7 +834,9 @@ export function containerLifecycleOf(dependencies: {
               : VOLUME_MOUNT,
           ],
       logLevel: request.logLevel,
-      ...(userDataFolder === undefined ? {} : {userDataFolder}),
+      ...(userDataFolder === undefined || request.distroFolder !== undefined
+        ? {}
+        : {userDataFolder}),
       ...(request.updateRemoteUserUidDefault === undefined
         ? {}
         : {updateRemoteUserUidDefault: request.updateRemoteUserUidDefault}),
