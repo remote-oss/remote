@@ -47,6 +47,7 @@ import {
   type ProbedHost,
   transfer,
   type TransferFailure,
+  unpackDetailOf,
 } from 'lib-server';
 import {
   folderExistsOver,
@@ -219,6 +220,8 @@ export function transferredDetail(failure: TransferFailure): string {
       return `downloadTimeout (${failure.reason})`;
     case 'verification':
       return `verification (${failure.mismatch})`;
+    case 'unpack':
+      return unpackDetailOf(failure);
     case 'copy':
     case 'channelFailed':
       return `${failure.kind} (${failure.failure.kind}): ${failure.failure.detail}`;
