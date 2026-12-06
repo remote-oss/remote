@@ -474,6 +474,11 @@ export async function registerAttachedResolver(
   );
   if (registration.kind === 'registered') {
     handle = registration.resolver;
+    enablePortsViewWhenConnected(
+      registration.resolver,
+      host.portsView,
+      served.logger,
+    );
   }
   return {
     registration: registration.kind,

@@ -23,6 +23,14 @@ export function imageFileNameOf(image: string): string {
   return `${image.replaceAll(':', '%3a').replaceAll('/', '%2f')}.json`;
 }
 
+/** The folder of the files of images (`image`) or of container names (`name`) below `storage`. */
+export function attachFolderOf(
+  storage: string,
+  kind: 'image' | 'name',
+): string {
+  return path.join(storage, kind === 'image' ? IMAGE_FOLDER : NAME_FOLDER);
+}
+
 /** The file of an image or of a container name below `storage`. */
 export function attachFileOf(
   storage: string,

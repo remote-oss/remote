@@ -23,6 +23,15 @@ import {docker} from './resolve-support.ts';
 /** The setting whose entries every layer adds to. */
 const COPILOT = 'github.copilot.chat.codeGeneration.instructions';
 
+/**
+ * The entry every first write adds last to the Copilot instructions: the harness image's `PRETTY_NAME`, and the one tool
+ * of the generated list its PATH holds (BusyBox's `wget`; the image has no git, curl, ssh, make, gcc, python3, node, npm
+ * or docker).
+ */
+const GENERATED = {
+  text: 'This workspace runs in a dev container on Alpine Linux v3.22. Command-line tools on its PATH: wget.',
+};
+
 /** The detail of the connect's dialog for a setup that failed. */
 const S034 = 'An error occurred setting up the container.';
 
@@ -129,7 +138,7 @@ async function modifiedAt(containerId: string, file: string): Promise<string> {
 describe('the machine settings of a new container (card #3990, F-0506)', function () {
   this.timeout(900_000);
 
-  it('F-0506 AC-1, AC-8 (c3990-first-part): a first connect writes, for each key, the last of the image’s, the Feature’s and the configuration’s values whole, with the Copilot instructions of all three in that order, and makes the marker', async () => {
+  it('F-0506 AC-1, AC-8 (c3990-first): a first connect writes, for each key, the last of the image’s, the Feature’s and the configuration’s values whole, with the Copilot instructions of all three in that order and the generated entry last, and makes the marker', async () => {
     const folder = devContainerFolder('c3990-first', {name: 'c3990-first'});
     const image = await labelledImage(folder, {
       [COPILOT]: [{text: 'image'}],
@@ -172,7 +181,12 @@ describe('the machine settings of a new container (card #3990, F-0506)', functio
         ],
         [
           JSON.stringify({
-            [COPILOT]: [{text: 'image'}, {text: 'feature'}, {text: 'own'}],
+            [COPILOT]: [
+              {text: 'image'},
+              {text: 'feature'},
+              {text: 'own'},
+              GENERATED,
+            ],
             'editor.rulers': [100],
             'files.exclude': {'**/own': true},
             '[python]': {'editor.tabSize': 4},
@@ -200,8 +214,25 @@ describe('the machine settings of a new container (card #3990, F-0506)', functio
     try {
       await reopenInContainer(name);
       deepStrictEqual(await machineSettingsOf(await onlyContainerOf(folder)), {
+        [COPILOT]: [GENERATED],
         'editor.fontSize': 30,
         'editor.wordWrap': 'on',
+      });
+    } finally {
+      await closeWindow(name);
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0506 AC-9 (c3990-generated): a configuration with no settings at all still gets the generated entry: the file holds exactly the Copilot key with that one entry, which names the image’s PRETTY_NAME and the tools its PATH holds', async () => {
+    const folder = devContainerFolder('c3990-generated', {
+      name: 'c3990-generated',
+    });
+    const name = await openFolderWindow(folder);
+    try {
+      await reopenInContainer(name);
+      deepStrictEqual(await machineSettingsOf(await onlyContainerOf(folder)), {
+        [COPILOT]: [GENERATED],
       });
     } finally {
       await closeWindow(name);
@@ -242,9 +273,9 @@ describe('the machine settings of a new container (card #3990, F-0506)', functio
       deepStrictEqual(
         [afterReconnect, rebuilt !== first, await machineSettingsOf(rebuilt)],
         [
-          {'editor.fontSize': 21, 'editor.tabSize': 7},
+          {[COPILOT]: [GENERATED], 'editor.fontSize': 21, 'editor.tabSize': 7},
           true,
-          {'editor.fontSize': 99, 'editor.tabSize': 2},
+          {[COPILOT]: [GENERATED], 'editor.fontSize': 99, 'editor.tabSize': 2},
         ],
       );
     } finally {
@@ -347,11 +378,11 @@ describe('the machine settings of a new container (card #3990, F-0506)', functio
         ],
         [
           true,
-          {'editor.fontSize': 17},
+          {[COPILOT]: [GENERATED], 'editor.fontSize': 17},
           true,
           [],
           true,
-          {'editor.fontSize': 19},
+          {[COPILOT]: [GENERATED], 'editor.fontSize': 19},
         ],
       );
     } finally {

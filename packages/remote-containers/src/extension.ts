@@ -39,7 +39,11 @@ import {
 } from 'lib-helper';
 import {type CommandHandler, identifierHost} from 'lib-identifiers';
 import type {Logger, RevealableChannel} from 'lib-log';
-import {type OverrideValue, profileOf} from 'lib-product';
+import {
+  type OverrideValue,
+  profileOf,
+  serverDataFolderNameOrDefault,
+} from 'lib-product';
 import {
   createPathMapper,
   createWslRunner,
@@ -120,9 +124,11 @@ import {
   type SshConnectDependencies,
   type WslConnectDependencies,
 } from './connect/connector.ts';
+import {bootstrapCliOf, NODE_CHECK_MILLISECONDS} from './cli/bootstrap-cli.ts';
 import {
   packagedClientCli,
   placeCli,
+  placeCliFiles,
   type PlaceRequest,
 } from './cli/placed-cli.ts';
 import {type SshConnectPorts, sshHostOf} from './connect/ssh-connect.ts';
@@ -229,6 +235,11 @@ import {
   type AttachRow,
   attachSourceOf,
 } from './attach/containers.ts';
+import {writeBackOf} from './attach/write-back.ts';
+import {
+  type ConfigPickItem,
+  attachConfigCommandsOf,
+} from './attach/config-commands.ts';
 import {
   applicableConfigOf,
   attachConfigFilesOf,
@@ -338,6 +349,7 @@ import {
   cleanUpCommandsOf,
 } from './explorer/clean-up-commands.ts';
 import {containerLogOf} from './explorer/container-log.ts';
+import {testConnectionOf} from './diagnostics/test-connection.ts';
 import {inspectOf} from './explorer/inspect.ts';
 import {
   containerRowOf,
@@ -482,10 +494,17 @@ function configurationEditPortsOf(): ConfigurationEditPorts {
         Promise.resolve(
           files.writeFile(uriOf(uri), new TextEncoder().encode(text)),
         ),
-      rename: (from, target) =>
-        Promise.resolve(
-          files.rename(uriOf(from), uriOf(target), {overwrite: true}),
-        ),
+      // The editor's own overwrite deletes the target before it renames, so a file is missing in between: a file of
+      // the disk is renamed over its target in one step.
+      rename: async (from, target) => {
+        const source = uriOf(from);
+        const destination = uriOf(target);
+        if (source.scheme === 'file' && destination.scheme === 'file') {
+          await rename(source.fsPath, destination.fsPath);
+          return;
+        }
+        await files.rename(source, destination, {overwrite: true});
+      },
       delete: uri => Promise.resolve(files.delete(uriOf(uri))),
     },
     realPath: uri => realpath(uri.fsPath),
@@ -1062,6 +1081,7 @@ export async function activate(
   let volumeListing: EngineListing | undefined;
   let inspectRow: ((argument: unknown) => Promise<void>) | undefined;
   let showContainerLog: ((argument: unknown) => Promise<void>) | undefined;
+  let testConnection: (() => Promise<void>) | undefined;
   function bridgeFor(
     environment: Readonly<Record<string, string | undefined>>,
     logger: Logger,
@@ -2284,6 +2304,49 @@ export async function activate(
           void vscode.window.showErrorMessage(message);
         },
       });
+      const attachConfigCommands = attachConfigCommandsOf({
+        remoteName: () => vscode.env.remoteName,
+        attached: () => windowTarget.attached(),
+        storage: context.globalStorageUri.fsPath,
+        platform: process.platform,
+        exists: file =>
+          stat(file).then(
+            () => true,
+            () => false,
+          ),
+        filesIn: async folder =>
+          (await readdir(folder, {withFileTypes: true}).catch(() => []))
+            .filter(entry => entry.isFile())
+            .map(entry => entry.name),
+        createUnlessThere: async (file, text) => {
+          await mkdir(path.dirname(file), {recursive: true});
+          await writeFile(file, text, {flag: 'wx'}).catch((caught: unknown) => {
+            if (!(
+              caught instanceof Error &&
+              'code' in caught &&
+              caught.code === 'EEXIST'
+            )) {
+              throw caught;
+            }
+          });
+        },
+        reveal: file =>
+          vscode.window.showTextDocument(vscode.Uri.file(file), {
+            preview: true,
+          }),
+        openPicker: placeholder => quickPickerOf<ConfigPickItem>(placeholder),
+        showModal: (detail, button) =>
+          vscode.window.showInformationMessage(...modalArguments('', detail), {
+            title: button,
+            isCloseAffordance: true,
+          }),
+        notify: message => {
+          void vscode.window.showInformationMessage(message);
+        },
+        compare: collate,
+        translate,
+        logger: served.logger,
+      });
       const configureFeatures = configureFeaturesOf({
         ...authoringBase,
         features: featuresRunOf({
@@ -2541,6 +2604,22 @@ export async function activate(
               return;
             }
             await addExtension(extensionId);
+          },
+        },
+        testConnection: {execute: () => testConnection?.()},
+        openAttachConfigByNameFile: {
+          execute: async () => {
+            await attachConfigCommands.openNamed();
+          },
+        },
+        openAttachDevContainerFile: {
+          execute: async () => {
+            await attachConfigCommands.openPicked();
+          },
+        },
+        openDevContainerFile: {
+          execute: async () => {
+            await attachConfigCommands.openApplicable();
           },
         },
         configureContainerFeatures: {
@@ -2926,20 +3005,23 @@ export async function activate(
             socketPath: configuration.get(settings.dockerSocketPath.id),
           });
         },
-        exploreDefinition: () =>
-          ensureExploreDefinition({
-            storageFolder: context.globalStorageUri.fsPath,
-            join: (...parts) => path.join(...parts),
-            exists: file =>
-              stat(file).then(
-                () => true,
-                () => false,
-              ),
-            write: async (file, text) => {
-              await mkdir(path.dirname(file), {recursive: true});
-              await writeFile(file, text);
+        exploreDefinition: image =>
+          ensureExploreDefinition(
+            {
+              storageFolder: context.globalStorageUri.fsPath,
+              join: (...parts) => path.join(...parts),
+              exists: file =>
+                stat(file).then(
+                  () => true,
+                  () => false,
+                ),
+              write: async (file, text) => {
+                await mkdir(path.dirname(file), {recursive: true});
+                await writeFile(file, text);
+              },
             },
-          }),
+            image,
+          ),
         buildContext: () => {
           const cliFiles = cliPathsOf(
             context.extensionPath,
@@ -2964,7 +3046,42 @@ export async function activate(
         clearTyped: payload =>
           clearTypedSource(context.globalState, payload, Date.now()),
         fileUriText: posixPath => vscode.Uri.file(posixPath).toString(),
-        bootstrapBridge: (bootstrap, workspace, environment, engine) => {
+        bootstrapCli: (channel, nodeFound, cancellation) =>
+          bootstrapCliOf(
+            {
+              place: request =>
+                placeCli(
+                  serverStepDependenciesOf(
+                    serverDownloadSettingsOf(
+                      vscode.workspace.getConfiguration(),
+                    ),
+                  ),
+                  request,
+                ),
+              placeFiles: (request, folders) =>
+                placeCliFiles(logger, request, folders),
+              clientCli: () =>
+                packagedClientCli(context.extensionPath, file =>
+                  readFile(file, 'utf8'),
+                ),
+              version: manifest.version,
+              newToken: () => randomBytes(8).toString('hex'),
+              nodeCheckMilliseconds: NODE_CHECK_MILLISECONDS,
+              logger,
+            },
+            {
+              channel,
+              nodeFound,
+              cancellation,
+            },
+          ),
+        bootstrapBridge: (
+          bootstrap,
+          placedCli,
+          workspace,
+          environment,
+          engine,
+        ) => {
           const steps = {
             engine: engine.host,
             options: {cancellation: new AbortController().signal},
@@ -2973,6 +3090,7 @@ export async function activate(
             containerCliHost(
               engine.dockerPath,
               bootstrap,
+              placedCli,
               environment,
               systemCliPorts,
             ),
@@ -3483,18 +3601,60 @@ export async function activate(
         );
       });
     }
+    const attachWrites = writeBackOf({
+      storage: context.globalStorageUri.fsPath,
+      exists: file =>
+        stat(file).then(
+          () => true,
+          () => false,
+        ),
+      edit: configurationEditPortsOf(),
+      logger,
+    });
+    /** Writes the one folder this window has open into the attach file of its container; a window of a workspace file or of several folders writes none. */
+    function writeBackFolderLogged(): void {
+      const attached = windowTarget.attached();
+      const folders = vscode.workspace.workspaceFolders ?? [];
+      const [folder] = folders;
+      if (
+        attached === undefined ||
+        folder === undefined ||
+        folders.length !== 1 ||
+        vscode.workspace.workspaceFile !== undefined
+      ) {
+        return;
+      }
+      void attachWrites.folder(attached, folder.uri.path);
+    }
+    /** The remote user's machine settings file as the editor addresses it, under the server's data folder. */
+    const machineSettingsEnd = `/${serverDataFolderNameOrDefault(profile)}/data/Machine/settings.json`;
+    context.subscriptions.push(
+      vscode.workspace.onDidSaveTextDocument(document => {
+        const attached = windowTarget.attached();
+        if (
+          attached !== undefined &&
+          document.uri.scheme === 'vscode-remote' &&
+          document.uri.path.endsWith(machineSettingsEnd)
+        ) {
+          void attachWrites.settings(attached, document.getText());
+        }
+      }),
+    );
     context.subscriptions.push(
       {
         dispose: connector.onHeldChanged(() => {
           recordAttachedFoldersLogged();
+          writeBackFolderLogged();
         }),
       },
       vscode.workspace.onDidChangeWorkspaceFolders(() => {
         recordAttachedFoldersLogged();
+        writeBackFolderLogged();
       }),
     );
     // A connection made before these listeners were registered gave no change to hear.
     recordAttachedFoldersLogged();
+    writeBackFolderLogged();
     if (configWatch !== undefined) {
       const stopListening = connector.onHeldChanged(() => {
         const held = connector.heldConnection();
@@ -3682,6 +3842,23 @@ export async function activate(
       },
       translate,
       cancellation: rowActionsStop.signal,
+    });
+    testConnection = testConnectionOf({
+      held: () => {
+        const held = connector.heldConnection();
+        return held === undefined || held.podWindow === true
+          ? undefined
+          : {
+              containerId: held.containerId,
+              engine: held.engine,
+              shell: held.shell,
+              remoteUser: held.remoteUser,
+            };
+      },
+      info: line => {
+        logger.info(line);
+      },
+      now: Date.now,
     });
     showContainerLog = containerLogOf({
       engine: () => engineOfWindow(windowEngine, connector.heldConnection()),

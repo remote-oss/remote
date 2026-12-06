@@ -202,6 +202,7 @@ export const STEP_OUTCOMES: Readonly<
       'host.libc',
       'host.kernel',
       'host.release',
+      'host.prettyName',
       'host.tool.<tool>',
       'host.wgetBusybox',
       'host.shell',
