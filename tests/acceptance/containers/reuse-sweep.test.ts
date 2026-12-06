@@ -490,6 +490,47 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
     }
   });
 
+  it('F-0409 BR-9, AC-34 (c4397-reload-local-title): a folder this profile never connected keeps the local title while the dialog is open, the unnamed one after Escape, and the local one again while the dialog of a reload after an edit is open, the container still paused', async () => {
+    const configuration = {name: 'Reload', shutdownAction: 'none'};
+    const folder = devContainerFolder('c4397-reload', configuration);
+    try {
+      const container = await labelled(folder, 'c4397-reload', true);
+      await docker('pause', container);
+      const name = await openFolderWindow(folder);
+      await reopenStarted(name);
+      await waitForDialog(name, DIALOG_MILLISECONDS);
+      const whileOpen = await windowTitle(name);
+      await settledByEscape(name);
+      const afterEscape = await windowTitle(name);
+      devContainerFolder('c4397-reload', {
+        ...configuration,
+        containerEnv: {EDITED: 'true'},
+      });
+      await reloadWindow(name);
+      await waitForDialog(name, DIALOG_MILLISECONDS);
+      deepStrictEqual(
+        {
+          whileOpen,
+          afterEscape,
+          afterReload: await windowTitle(name),
+          containers: await devContainersOf(folder),
+          state: await stateOf(container),
+        },
+        {
+          whileOpen: '[c4397-reload]',
+          afterEscape: '[c4397-reload [Dev Container]]',
+          afterReload: '[c4397-reload]',
+          containers: [(await idOf(container)).slice(0, 12)],
+          state: 'paused',
+        },
+      );
+      await closeWindow(name);
+    } finally {
+      await unpaused(runScopedName('c4397-reload'));
+      await removeContainers(folder);
+    }
+  });
+
   it('F-0409 AC-38 (c70-open-twice): an empty window that runs Open Folder in Container on the folder of a connected window stays empty, and the container is not stopped, restarted or replaced', async () => {
     const {name, containerId, folder} = await connectedWindow('c70-twice');
     try {
