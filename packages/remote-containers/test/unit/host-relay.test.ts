@@ -51,6 +51,32 @@ function relayOver(
   return {engine, local, clock, sink, closes, opening};
 }
 
+/** A loopback whose first listens fail with EADDRINUSE, as when another process takes the port after the search. */
+class TakenLocalPort extends FakeLocalPort {
+  readonly attempted: number[] = [];
+
+  private readonly failingListens: number;
+
+  constructor(failingListens: number) {
+    super();
+    this.failingListens = failingListens;
+  }
+
+  override listen(
+    ...parameters: Parameters<FakeLocalPort['listen']>
+  ): ReturnType<FakeLocalPort['listen']> {
+    this.attempted.push(parameters[0]);
+    if (this.attempted.length <= this.failingListens) {
+      return Promise.reject(
+        Object.assign(new Error('address already in use'), {
+          code: 'EADDRINUSE',
+        }),
+      );
+    }
+    return super.listen(...parameters);
+  }
+}
+
 function tick(): Promise<unknown> {
   return new Promise(resolve => setImmediate(resolve));
 }
@@ -119,6 +145,43 @@ describe('the host relay (card containers-08)', () => {
     deepStrictEqual(
       [relay.kind, relay.kind === 'failed' && relay.failure.kind],
       ['failed', 'relayFailed'],
+    );
+  });
+
+  it('F-0502 AC-25, #4324: a listen that fails after the search is tried again on another port, and the log names the port and the error', async () => {
+    const local = new TakenLocalPort(1);
+    const seen = relayOver({local});
+    const relay = await seen.opening;
+    deepStrictEqual(
+      [
+        relay.kind === 'open' && relay.hostPort !== 41000,
+        local.attempted[0],
+        local.attempted.length,
+        seen.sink.lines.map(line => line.message).slice(0, 2),
+      ],
+      [
+        true,
+        41000,
+        2,
+        [
+          'the relay did not open: listenFailed on host port 41000: address already in use (EADDRINUSE)',
+          'trying another host port for the relay',
+        ],
+      ],
+    );
+  });
+
+  it('F-0502 AC-25, #4324: a listen that keeps failing gives up after the retries, as relayFailed', async () => {
+    const local = new TakenLocalPort(100);
+    const seen = relayOver({local});
+    const relay = await seen.opening;
+    deepStrictEqual(
+      [
+        relay.kind === 'failed' && relay.failure.kind,
+        local.attempted.length,
+        new Set(local.attempted).size,
+      ],
+      ['relayFailed', 6, 6],
     );
   });
 
