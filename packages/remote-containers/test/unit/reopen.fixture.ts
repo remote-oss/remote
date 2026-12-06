@@ -447,6 +447,7 @@ export function portsOf(state: Setup): {ports: ReopenPorts; sink: MemorySink} {
         kind: 'routed',
         outer,
         host: {
+          alias: 'devbox',
           engineFor: () => {
             throw new Error('the rows of the reopen do not run git');
           },
