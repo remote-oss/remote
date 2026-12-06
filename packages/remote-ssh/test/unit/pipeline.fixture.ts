@@ -34,6 +34,7 @@ import type {
   ConnectionTerms,
   ConnectSteps,
   ConnectWaits,
+  DelegatedArchive,
   TunnelOpening,
 } from '../../src/pipeline/steps.ts';
 
@@ -53,6 +54,7 @@ export const HOST: ProbedHost = {
   architecture: 'x64',
   libc: 'glibc',
   release: 'debian',
+  prettyName: 'Debian GNU/Linux 12 (bookworm)',
   home: '/home/dev',
   temporaryFolder: '/tmp',
   loginShell: '/bin/sh',
@@ -374,6 +376,7 @@ export function steps(
       note(`stopCli ${String(processId)}`, undefined);
       return Promise.resolve();
     },
+    delegatedArchive: () => undefined,
     connectControl: () => {
       const program = fakeCli(requiringToken(CONTROL_TOKEN));
       recording.program = program;
@@ -535,6 +538,7 @@ export const DIRECT_PLAN = {
 /** What the fixture's `openBridge` was given, and the events it can raise. */
 export interface Bridged {
   serveParams?: CliServeParams;
+  archive?: DelegatedArchive | undefined;
   onServeLog?: (line: ServerLogLine) => void;
   /** How often the end of the control connection reached the bridge. */
   controlEndings: number;
@@ -572,8 +576,15 @@ export function cliSteps(
       recording.calls.push('connectControl');
       return Promise.resolve(program.stream);
     },
-    openBridge: async (control, serveParams, events, cliDataFolder) => {
+    openBridge: async (
+      control,
+      serveParams,
+      events,
+      cliDataFolder,
+      archive,
+    ) => {
       bridged.serveParams = serveParams;
+      bridged.archive = archive;
       bridged.onServeLog = line => {
         events.onServeLog(line);
       };
