@@ -17,6 +17,12 @@ import {
 
 const execFileAsync = promisify(execFile);
 
+/** The repository the rows clone: public, with a `.devcontainer/devcontainer.json`. */
+export const REPOSITORY = 'https://github.com/microsoft/vscode-remote-try-node';
+
+/** The repository's own name: the folder under `/workspaces`, and the window's. */
+export const FOLDER = 'vscode-remote-try-node';
+
 /** The lines `docker` prints for `argv`, without empty ones. */
 export async function dockerLines(...argv: string[]): Promise<string[]> {
   const {stdout} = await execFileAsync('docker', argv);

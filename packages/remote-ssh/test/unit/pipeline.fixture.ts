@@ -54,6 +54,7 @@ export const HOST: ProbedHost = {
   architecture: 'x64',
   libc: 'glibc',
   release: 'debian',
+  prettyName: 'Debian GNU/Linux 12 (bookworm)',
   home: '/home/dev',
   temporaryFolder: '/tmp',
   loginShell: '/bin/sh',
