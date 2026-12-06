@@ -462,7 +462,7 @@ async function runSteps(
     if (connection.kind === 'failed') {
       return {failed: connection.failure};
     }
-    const opened = connection.value;
+    let opened = connection.value;
     held.lease = opened;
     options.onHostReported?.();
     if (opened.storedRecord === undefined) {
@@ -470,6 +470,7 @@ async function runSteps(
       // the title alone. A reuse stays quiet, so that a reload of a connected window shows no progress.
       options.onPhase({kind: 'opened'});
     }
+    const waitsOfLease = waits === undefined;
     waits ??= opened.waits;
     if (waits === undefined) {
       throw new Error('the connection was opened with no waits and no lookup');
@@ -488,6 +489,28 @@ async function runSteps(
         return {ended: failure(clientLock.failure)};
       }
       held.clientLock = clientLock.value;
+      if (clientLock.value.takenOver) {
+        const own = await steps.openOwnConnection(
+          input,
+          attemptTerms,
+          cancellation,
+        );
+        if (own !== undefined) {
+          opened.release();
+          held.lease = undefined;
+          if (own.kind === 'failed') {
+            return {failed: own.failure};
+          }
+          options.logger.info(
+            'the client lock was taken over: this connect uses a connection of its own',
+          );
+          opened = own.value;
+          held.lease = opened;
+          if (waitsOfLease && opened.waits !== undefined) {
+            waits = opened.waits;
+          }
+        }
+      }
     }
     const dropped = cancelled();
     if (dropped !== undefined) {

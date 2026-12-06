@@ -39,6 +39,7 @@ import {
 import {serverDownloadProgress} from '../../src/cli/server-download-progress.ts';
 import {
   connectionKeyOf,
+  ownConnectionKeyOf,
   type LoginLease,
 } from '../../src/pipeline/connection-step.ts';
 import {HeldClientLocks} from '../../src/pipeline/client-lock-step.ts';
@@ -704,6 +705,45 @@ describe("the composition of a connect's steps", () => {
       new AbortController().signal,
     );
     deepStrictEqual(seen.spawned.started.length > lookups, true);
+  });
+});
+
+describe('the own connection of a window that took the client lock over (card #4457, F-2408 AC-35)', () => {
+  it('F-2408 AC-35 (ruling-2824-takeover-own-connection): in shared mode it acquires under a key of its own, apart from the alias, and the same window and alias always give that key', async () => {
+    const {ports, seen} = portsOf();
+    const steps = stepsOf(ports);
+    const input = inputFor('dev');
+    const signal = new AbortController().signal;
+    await steps.openConnection(input, TERMS, signal);
+    await steps.openOwnConnection(input, TERMS, signal);
+    await stepsOf(portsOf().ports).openOwnConnection(input, TERMS, signal);
+    const keys = seen.acquires.map(each => each.request.hostString);
+    deepStrictEqual(
+      {
+        own: keys[1] === ownConnectionKeyOf(input),
+        apart: keys[1] !== keys[0],
+        stable: ownConnectionKeyOf(input) === ownConnectionKeyOf(input),
+      },
+      {own: true, apart: true, stable: true},
+    );
+  });
+
+  it('F-2408 AC-35: two windows of one alias have two keys', () => {
+    deepStrictEqual(
+      ownConnectionKeyOf({...inputFor('dev'), windowId: 'one'}) !==
+        ownConnectionKeyOf({...inputFor('dev'), windowId: 'two'}),
+      true,
+    );
+  });
+
+  it('F-2408 AC-35: in terminal mode there is no connection of its own to open', async () => {
+    const {ports, seen} = portsOf({mode: 'terminal'});
+    const opened = await stepsOf(ports).openOwnConnection(
+      inputFor('dev'),
+      TERMS,
+      new AbortController().signal,
+    );
+    deepStrictEqual([opened, seen.acquires.length], [undefined, 0]);
   });
 });
 

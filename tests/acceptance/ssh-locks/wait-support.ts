@@ -57,7 +57,7 @@ export async function holdingTheHostLock(holder: string): Promise<void> {
 }
 
 /** The attempts of the retry stage that `records` hold, in order. */
-export function retriesIn(records: readonly RecordLine[]): number[] {
+function retriesIn(records: readonly RecordLine[]): number[] {
   return records.flatMap(line => {
     const found = RETRY_STAGE.exec(line.question);
     return line.surface === 'progress' && found !== null
