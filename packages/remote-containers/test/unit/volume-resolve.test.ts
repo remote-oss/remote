@@ -723,11 +723,11 @@ describe('the resolve of a clone in a volume (card containers-151)', () => {
         {payload: '/etc/anywhere/devcontainer.json', derived: other},
         {payload: file, derived: other},
         {payload: file, derived: undefined},
-      ].map(row =>
+      ].map(given =>
         sceneOf({
           script: noConfiguration,
-          target: {...TARGET, externalConfiguration: row.payload},
-          derived: row.derived,
+          target: {...TARGET, externalConfiguration: given.payload},
+          derived: given.derived,
         }),
       ),
     );
