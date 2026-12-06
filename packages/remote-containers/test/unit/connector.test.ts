@@ -2755,7 +2755,7 @@ describe('the container connector: the canonical path (card containers-22)', () 
     );
   });
 
-  it('F-0411 BR-12: with the common dir mounted, the folder that holds the worktree and its main worktree maps as a tree, so the main worktree has its host path', async () => {
+  it('F-0411 BR-12: with the common dir mounted, the main worktree, its .git and what is under that have their host paths, and nothing else of the folder that holds both does', async () => {
     const scene = sceneOf();
     scene.mountGitWorktreeCommonDir = true;
     scene.hostFiles.set(
@@ -2767,6 +2767,9 @@ describe('the container connector: the canonical path (card containers-22)', () 
       await pathsOf(scene, [
         '/workspaces/main',
         '/workspaces/main/.git',
+        '/workspaces/main/.git/worktrees/proj/HEAD',
+        '/workspaces/main/',
+        '/workspaces/main/src/a.ts',
         '/workspaces/proj/src/a.ts',
         '/workspaces/main-other',
         '/etc/hosts',
@@ -2774,14 +2777,17 @@ describe('the container connector: the canonical path (card containers-22)', () 
       [
         '/work/main',
         '/work/main/.git',
+        '/work/main/.git/worktrees/proj/HEAD',
+        '/work/main',
+        undefined,
         '/work/proj/src/a.ts',
-        '/work/main-other',
+        undefined,
         undefined,
       ],
     );
   });
 
-  it('F-0411 BR-12: a main worktree in another branch of the tree maps through the nearest folder that holds both', async () => {
+  it('F-0411 BR-12: a main worktree in another branch of the tree is placed through the nearest folder that holds both', async () => {
     const scene = sceneOf();
     scene.mountGitWorktreeCommonDir = true;
     scene.outcome = {...READY, remoteWorkspaceFolder: '/workspaces/work/proj'};

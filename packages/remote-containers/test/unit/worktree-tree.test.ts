@@ -1,8 +1,5 @@
 import {deepStrictEqual} from 'node:assert/strict';
-import {
-  mainWorktreeOf,
-  treeMappingOf,
-} from '../../src/connect/worktree-tree.ts';
+import {mainWorktreeOf, mainMountOf} from '../../src/connect/worktree-tree.ts';
 
 describe('the tree of a worktree and its main worktree (F-0411 BR-12)', () => {
   it('names the main worktree from the gitdir line of the worktree’s .git file, absolute or relative', () => {
@@ -26,29 +23,32 @@ describe('the tree of a worktree and its main worktree (F-0411 BR-12)', () => {
     );
   });
 
-  it('maps the nearest folder that holds both: the parent of siblings, a deeper one, and the root', () => {
+  it('places the main worktree through the nearest folder that holds both: the parent of siblings, a deeper one, the root, and the main worktree itself', () => {
     deepStrictEqual(
       [
-        treeMappingOf('/a/wt', '/a/main', '/workspaces/wt'),
-        treeMappingOf('/x/rel/wt', '/x/deep/main', '/workspaces/rel/wt/'),
-        treeMappingOf('/a/wt', '/b/main', '/workspaces/a/wt'),
-        treeMappingOf('/a/main/sub/wt', '/a/main', '/workspaces/main/sub/wt'),
-        treeMappingOf('/wt', '/main', '/wt'),
+        mainMountOf('/a/wt', '/a/main', '/workspaces/wt'),
+        mainMountOf('/x/rel/wt', '/x/deep/main', '/workspaces/rel/wt/'),
+        mainMountOf('/a/wt', '/b/main', '/workspaces/a/wt'),
+        mainMountOf('/a/main/sub/wt', '/a/main', '/workspaces/main/sub/wt'),
+        mainMountOf('/wt', '/main', '/wt'),
       ],
       [
-        {container: '/workspaces', host: '/a'},
-        {container: '/workspaces', host: '/x'},
-        {container: '/workspaces', host: '/'},
         {container: '/workspaces/main', host: '/a/main'},
-        {container: '/', host: '/'},
+        {container: '/workspaces/deep/main', host: '/x/deep/main'},
+        {container: '/workspaces/b/main', host: '/b/main'},
+        {container: '/workspaces/main', host: '/a/main'},
+        {container: '/main', host: '/main'},
       ],
     );
   });
 
   it('maps nothing when the worktree’s folder in the container does not end as its place under that folder does', () => {
     deepStrictEqual(
-      treeMappingOf('/a/wt', '/a/main', '/workspaces/other'),
-      undefined,
+      [
+        mainMountOf('/a/wt', '/a/main', '/workspaces/other'),
+        mainMountOf('/a/wt', '/b/main', '/workspaces/wt'),
+      ],
+      [undefined, undefined],
     );
   });
 });

@@ -4,7 +4,7 @@
  * path of the container maps to the host through that folder.
  */
 
-import path from 'node:path';
+import path, {posix} from 'node:path';
 
 /** A folder of the container and the folder of the host it stands for. */
 export interface TreeMapping {
@@ -48,20 +48,30 @@ function nearestCommonFolder(first: string, second: string): string {
 }
 
 /**
- * The folder of the container that stands for the nearest folder holding the worktree and its main worktree, given
- * `root`, the folder of the container that stands for the worktree; nothing when `root` does not end as the worktree's
- * place under that folder does.
+ * The place of the main worktree in the container and on the host, given `worktree`, the main worktree and `root`, the
+ * folder of the container that stands for the worktree: every mount sits at its host path relative to the nearest
+ * folder that holds both. Nothing when `root` does not end as the worktree's place under that folder does.
  */
-export function treeMappingOf(
+export function mainMountOf(
   worktree: string,
   main: string,
   root: string,
 ): TreeMapping | undefined {
-  const host = nearestCommonFolder(worktree, main);
-  const inside = path.relative(host, worktree).split(path.sep).join('/');
+  const common = nearestCommonFolder(worktree, main);
+  const inside = relativeOf(common, worktree);
   const tail = `/${inside}`;
   const trimmed = root.replace(/\/+$/, '');
-  return inside !== '' && trimmed.endsWith(tail)
-    ? {container: trimmed.slice(0, trimmed.length - tail.length) || '/', host}
-    : undefined;
+  if (inside === '' || !trimmed.endsWith(tail)) {
+    return undefined;
+  }
+  const container = trimmed.slice(0, trimmed.length - tail.length) || '/';
+  return {
+    container: posix.join(container, relativeOf(common, main)),
+    host: main,
+  };
+}
+
+/** The path from `from` to `target`, with slashes. */
+function relativeOf(from: string, target: string): string {
+  return path.relative(from, target).split(path.sep).join('/');
 }

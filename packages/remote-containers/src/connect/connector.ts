@@ -186,7 +186,7 @@ import {
   workspaceMountConsistencyOf,
 } from './mount-settings.ts';
 import {gpuAvailabilityOf} from './gpu-availability.ts';
-import {mainWorktreeOf, treeMappingOf} from './worktree-tree.ts';
+import {mainMountOf, mainWorktreeOf} from './worktree-tree.ts';
 import {featureSettingsOf} from './feature-settings.ts';
 import {
   commandsRan,
@@ -633,8 +633,7 @@ function mappedPath(
     return hostPath;
   }
   return inside.startsWith(base === '/' ? '/' : `${base}/`)
-    ? hostPath.replace(/[\\/]+$/, '') +
-        inside.slice(base === '/' ? 0 : base.length)
+    ? hostPath + inside.slice(base === '/' ? 0 : base.length)
     : undefined;
 }
 
@@ -1703,7 +1702,10 @@ export function containerConnectorOf(
     return folder;
   }
 
-  /** The local path of `path` in the folder that holds the worktree `hostPath` and its main worktree; none for a folder that is no worktree. */
+  /**
+   * The local path of `path` when it is the main worktree of the worktree `hostPath`, or its `.git` or under that, the
+   * places the common dir's mount makes in the container; none for any other path or a folder that is no worktree.
+   */
   async function worktreeMapped(
     hostPath: string,
     root: string,
@@ -1712,11 +1714,15 @@ export function containerConnectorOf(
     const dotGit = await dependencies.readHostText(join(hostPath, '.git'));
     const main =
       dotGit === undefined ? undefined : mainWorktreeOf(dotGit, hostPath);
-    const tree =
-      main === undefined ? undefined : treeMappingOf(hostPath, main, root);
-    return tree === undefined
-      ? undefined
-      : mappedPath(tree.container, tree.host, path);
+    const mount =
+      main === undefined ? undefined : mainMountOf(hostPath, main, root);
+    if (mount === undefined) {
+      return undefined;
+    }
+    return withoutTrailingSlashes(path) ===
+      withoutTrailingSlashes(mount.container)
+      ? mount.host
+      : mappedPath(`${mount.container}/.git`, join(mount.host, '.git'), path);
   }
 
   /** The local path of `path` in the window of `authority`, which core keys the window's trust on. */
@@ -1772,7 +1778,7 @@ export function containerConnectorOf(
         : undefined;
     if (local !== undefined) {
       logger.debug(
-        `the canonical path of ${path} is ${local} (from the worktree's folder with its main worktree)`,
+        `the canonical path of ${path} is ${local} (from the mount of the main worktree's common dir)`,
       );
     }
     return local;
