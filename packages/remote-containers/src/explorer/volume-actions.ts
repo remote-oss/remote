@@ -51,10 +51,11 @@ export interface VolumeActionPorts {
 export function volumeNameOf(argument: unknown): string | undefined {
   const candidate = recordOf(argument);
   const kinds: readonly VolumeKind[] = ['devVolume', 'uniqueDevVolume'];
-  return typeof candidate?.name === 'string' &&
+  return typeof candidate?.id === 'string' &&
+    candidate.id !== '' &&
     typeof candidate.viewItem === 'string' &&
     (kinds as readonly string[]).includes(candidate.viewItem)
-    ? candidate.name
+    ? candidate.id
     : undefined;
 }
 

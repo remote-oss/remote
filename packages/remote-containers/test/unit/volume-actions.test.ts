@@ -9,7 +9,7 @@ import {
   volumeNameOf,
 } from '../../src/explorer/volume-actions.ts';
 
-const UNIQUE_ROW = {name: 'owner-repo-1', viewItem: 'uniqueDevVolume'};
+const UNIQUE_ROW = {id: 'owner-repo-1', viewItem: 'uniqueDevVolume'};
 
 function finished(status: number): EngineRunOutcome {
   return {kind: 'ran', status, stdout: '', stderr: ''};
@@ -132,14 +132,16 @@ describe('Remove of the Dev Volumes view (card containers-167)', () => {
     for (const argument of [
       undefined,
       'owner-repo-1',
-      {name: 'x', viewItem: 'container'},
-      {name: 3, viewItem: 'devVolume'},
+      {id: 'x', viewItem: 'container'},
+      {id: 3, viewItem: 'devVolume'},
+      {id: '', viewItem: 'devVolume'},
+      {name: 'old-shape', viewItem: 'devVolume'},
       {viewItem: 'devVolume'},
     ]) {
       await remove(argument);
     }
     deepStrictEqual(
-      [events, volumeNameOf({name: 'a', viewItem: 'devVolume'})],
+      [events, volumeNameOf({id: 'a', viewItem: 'devVolume'})],
       [[], 'a'],
     );
   });
