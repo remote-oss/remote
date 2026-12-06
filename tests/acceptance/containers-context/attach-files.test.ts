@@ -20,6 +20,7 @@ import {
   machineSettingsOf,
   noticesOf,
   pickedContainer,
+  previewOf,
   removeGroup,
   started,
 } from '../windows/attach-support.ts';
@@ -521,18 +522,6 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
     );
   });
 });
-
-/** Waits until window `name` shows `file` as a preview tab, as the tab names itself. */
-async function previewOf(name: string, file: string): Promise<void> {
-  await waitFor(
-    `${file} to open as a preview tab`,
-    async () =>
-      (await editorTabNames(name))
-        .flat()
-        .some(label => label === `${file}, preview`),
-    60_000,
-  );
-}
 
 /**
  * Opens the picker in the local window, reads what it shows (its rows, the focused one, whether each row is a plain

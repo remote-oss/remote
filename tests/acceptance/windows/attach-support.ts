@@ -4,9 +4,11 @@
  */
 
 import {execFile} from 'node:child_process';
+import {mkdirSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {dockerWrapper} from './dev-containers-view.ts';
+import {setUserSetting} from './folder-windows.ts';
 import {
   editorProduct,
   inWindow,
@@ -16,13 +18,16 @@ import {
   waitFor,
   closeWindow,
   openWindowNames,
+  reloadWindow,
   windowNames,
+  windowEvents,
   windowState,
 } from './harness.ts';
 import {
   answerDialog,
   chooseQuickPickRow,
   dialogOf,
+  editorTabNames,
   notificationCentre,
   quickPickRows,
   rememberPage,
@@ -51,12 +56,13 @@ export async function docker(...parameters: string[]): Promise<string> {
   return stdout.trim();
 }
 
-/** Starts a container `name` of the group, doing nothing, with the labels `labels` (as `name=value`) besides; gives its full id. */
+/** Starts a container `name` of the group, doing nothing, with the labels `labels` and the environment `environment` (both as `name=value`) besides; gives its full id. */
 export async function started(
   name: string,
   group: string,
   image = variable('HARNESS_DEVCONTAINER_IMAGE'),
   labels: readonly string[] = [],
+  environment: readonly string[] = [],
 ): Promise<string> {
   return docker(
     'run',
@@ -67,6 +73,7 @@ export async function started(
     '--label',
     `${GROUP}=${group}`,
     ...labels.flatMap(label => ['--label', label]),
+    ...environment.flatMap(each => ['--env', each]),
     image,
     'sleep',
     'infinity',
@@ -319,4 +326,99 @@ export async function printedInTerminal(
     60_000,
   );
   return found;
+}
+
+/** Waits until window `name` shows `file` as a preview tab, as the tab names itself. */
+export async function previewOf(name: string, file: string): Promise<void> {
+  await waitFor(
+    `${file} to open as a preview tab`,
+    async () =>
+      (await editorTabNames(name))
+        .flat()
+        .some(label => label === `${file}, preview`),
+    60_000,
+  );
+}
+
+/** Reloads the attached window `name`, waits for it to connect as an attached container again, and remembers its page. */
+export async function reloadedAttached(name: string): Promise<void> {
+  await reloadWindow(name);
+  await waitFor(
+    `${name} to connect as an attached container again`,
+    async () => (await windowState(name)).remoteName === 'attached-container',
+    240_000,
+  );
+  await rememberPage(name);
+}
+
+/**
+ * Reloads the attached window `name` and gives the name of the reloaded window, once it connects as an attached
+ * container again, with its page remembered. A window with a folder gets its own name back; one without a folder never
+ * does, and is the window that opened since.
+ */
+export async function reloadedAttachedWindow(name: string): Promise<string> {
+  const known = openWindowNames();
+  const before = windowEvents(name).filter(
+    each => each.event === 'activated',
+  ).length;
+  void inWindow(name, 'workbench.action.reloadWindow').catch(() => undefined);
+  let reloaded = '';
+  await waitFor(
+    `the window ${name} to reload`,
+    () => {
+      const fresh = openWindowNames().find(
+        each => each !== name && !known.includes(each),
+      );
+      const same =
+        windowEvents(name).filter(each => each.event === 'activated').length >
+        before;
+      reloaded = fresh ?? (same ? name : '');
+      return Promise.resolve(reloaded !== '');
+    },
+    180_000,
+  );
+  await waitFor(
+    `${reloaded} to connect as an attached container again`,
+    async () =>
+      (await windowState(reloaded)).remoteName === 'attached-container',
+    240_000,
+  );
+  await rememberPage(reloaded);
+  return reloaded;
+}
+
+/** Writes the attach file of the container name `name`: `content` as it is when it is text, as JSON otherwise. */
+export function writeNameFile(name: string, content: unknown): void {
+  mkdirSync(attachStorage('nameConfigs'), {recursive: true});
+  writeFileSync(
+    path.join(attachStorage('nameConfigs'), `${name}.json`),
+    typeof content === 'string' ? content : JSON.stringify(content),
+  );
+}
+
+/** Writes the attach file of the image `image`, in the same way. */
+export function writeImageFile(image: string, content: unknown): void {
+  mkdirSync(attachStorage('imageConfigs'), {recursive: true});
+  writeFileSync(
+    path.join(attachStorage('imageConfigs'), attachFileNameOf(image)),
+    typeof content === 'string' ? content : JSON.stringify(content),
+  );
+}
+
+/** Makes the picker list the container `name` of `group` alone, attaches to it in a new window and gives the window. */
+export async function attachedToIn(
+  group: string,
+  name: string,
+): Promise<string> {
+  await setUserSetting('dev.containers.dockerPath', listingOnly(name, group));
+  return attachedWindowOpening(name, openWindowNames());
+}
+
+/** What `docker exec` prints for `script` run in the container `name` as `user`. */
+export function inContainer(
+  name: string,
+  script: string,
+  user = 'root',
+): Promise<string> {
+  return docker('exec', '--user', user, name, 'sh', '-c', script);
 }

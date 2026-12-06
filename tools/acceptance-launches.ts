@@ -2090,8 +2090,12 @@ export function launchesOf(root: string): Launch[] {
       ...CONTAINERS_LAUNCH,
       label: 'containers-context',
       suite: 'containers-context',
-      // A Docker configuration of its own, so that a row can create, use and delete a context without touching the machine's.
-      environment: {DOCKER_CONFIG: `${RUN_FOLDER_TOKEN}/docker-config`},
+      // A Docker configuration of its own, so that a row can create, use and delete a context without touching the machine's,
+      // and the variable `R` that a `${localEnv:R}` in an attach file reads.
+      environment: {
+        DOCKER_CONFIG: `${RUN_FOLDER_TOKEN}/docker-config`,
+        ['R']: 'hostval',
+      },
     },
     // The editor starts with a DOCKER_HOST and a DOCKER_CONTEXT of its own: the host is the address its rows publish a daemon on.
     {
