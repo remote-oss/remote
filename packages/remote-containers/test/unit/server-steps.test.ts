@@ -2205,6 +2205,28 @@ describe("the server steps with the volume's root step (card containers-25)", ()
       ],
     );
   });
+
+  it('F-0503 7.E2 (card #4322): each unpack failure logs what the script named', () => {
+    deepStrictEqual(
+      [
+        transferredDetail({kind: 'unpack', missing: 'tar'}),
+        transferredDetail({kind: 'unpack', step: 'extract'}),
+        transferredDetail({
+          kind: 'unpack',
+          step: 'extract',
+          status: 2,
+          freeKilobytes: 18432,
+        }),
+        transferredDetail({kind: 'unpack', step: 'move', error: 'mv: denied'}),
+      ],
+      [
+        'unpack (missing tar)',
+        'unpack (extract)',
+        'unpack (extract, exit 2, 18432 KiB free)',
+        'unpack (move): mv: denied',
+      ],
+    );
+  });
 });
 
 /** A clock whose waits end at once, so a held lock costs a row nothing. */

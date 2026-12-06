@@ -126,10 +126,17 @@ import {overrideStoreOf} from './cli/override-files.ts';
 import {
   containerConnectorOf,
   noEngineProgramOf,
+  type SshConnectDependencies,
   type WslConnectDependencies,
 } from './connect/connector.ts';
 import {bootstrapCliOf, NODE_CHECK_MILLISECONDS} from './cli/bootstrap-cli.ts';
-import {packagedClientCli, placeCli, placeCliFiles} from './cli/placed-cli.ts';
+import {
+  packagedClientCli,
+  placeCli,
+  placeCliFiles,
+  type PlaceRequest,
+} from './cli/placed-cli.ts';
+import {type SshConnectPorts, sshHostOf} from './connect/ssh-connect.ts';
 import {openHostRelay} from './connect/host-relay.ts';
 import {recentLabelPortsOf} from './connect/recent-editor.ts';
 import {
@@ -414,11 +421,13 @@ interface Manifest extends WindowManifest {
 function windowFolders(): Array<{
   scheme: string;
   fsPath: string;
+  authority: string;
   path: string;
 }> {
   return (vscode.workspace.workspaceFolders ?? []).map(folder => ({
     scheme: folder.uri.scheme,
     fsPath: folder.uri.fsPath,
+    authority: folder.uri.authority,
     path: folder.uri.path,
   }));
 }
@@ -2885,8 +2894,17 @@ export async function activate(
       handoffs: pendingEditHandoffs,
       remoteName: () => vscode.env.remoteName,
       folders: windowFolders,
-      open: file =>
-        vscode.commands.executeCommand('vscode.open', vscode.Uri.file(file)),
+      open: (file, authority) =>
+        vscode.commands.executeCommand(
+          'vscode.open',
+          authority === undefined
+            ? vscode.Uri.file(file)
+            : vscode.Uri.from({
+                scheme: 'vscode-remote',
+                authority,
+                path: file,
+              }),
+        ),
       openLog: file =>
         vscode.window.showTextDocument(vscode.Uri.file(file), {
           preview: true,
@@ -2983,6 +3001,25 @@ export async function activate(
       return cacheFolder;
     }
 
+    /** What a window needs to place the dev container CLI on a remote host: its place, its packaged copy, the extension's version and a token. */
+    function cliPlacementPorts() {
+      return {
+        place: (request: PlaceRequest) =>
+          placeCli(
+            serverStepDependenciesOf(
+              serverDownloadSettingsOf(vscode.workspace.getConfiguration()),
+            ),
+            request,
+          ),
+        clientCli: () =>
+          packagedClientCli(context.extensionPath, file =>
+            readFile(file, 'utf8'),
+          ),
+        version: manifest.version,
+        newToken: () => randomBytes(8).toString('hex'),
+      };
+    }
+
     /** What the server's steps need, with the download settings `serverSettings` of the connect. */
     function serverStepDependenciesOf(serverSettings: {
       serverDownloadBaseUrl: OverrideValue | undefined;
@@ -3058,25 +3095,31 @@ export async function activate(
             executeInWSLDistro: typeof distro === 'string' ? distro : '',
           };
         },
-        place: request =>
-          placeCli(
-            serverStepDependenciesOf(
-              serverDownloadSettingsOf(vscode.workspace.getConfiguration()),
-            ),
-            request,
-          ),
-        clientCli: () =>
-          packagedClientCli(context.extensionPath, file =>
-            readFile(file, 'utf8'),
-          ),
-        version: manifest.version,
-        newToken: () => randomBytes(8).toString('hex'),
+        ...cliPlacementPorts(),
         readText: file => readFile(file, 'utf8'),
         logger,
       });
     }
 
+    /** The SSH side of the connector: a window nested in an SSH window runs its engine and CLI on the SSH host. */
+    function sshHostsOf(): SshConnectDependencies {
+      const ports: SshConnectPorts = {
+        ...cliPlacementPorts(),
+        installSetting: () =>
+          vscode.workspace
+            .getConfiguration('remote.SSH')
+            .get('serverInstallPath'),
+        logger,
+      };
+      return {
+        hostOf: (server, outer) => sshHostOf(ports, server, outer),
+        engineSettings: () =>
+          engineEnvironment({...engineSources(), processEnvironment: {}}),
+      };
+    }
+
     const connector = containerConnectorOf({
+      sshHosts: sshHostsOf(),
       ...(process.platform === 'win32' ? {wslHosts: wslHostsOf()} : {}),
       pods: {...gate, kubectl: kubectl.engine},
       apple: {

@@ -665,6 +665,39 @@ describe('the fallback from the host to the client (F-2405.BR-2, BR-4)', () => {
     deepStrictEqual(failureOf(outcome), {kind: 'unpack'});
   });
 
+  it('F-0503 7.E2 (card #4322): an unpack failure maps the facts the install script wrote, and drops the ones that are not integers', async () => {
+    const outcomes = await Promise.all(
+      [
+        block(
+          'UnpackFailed',
+          'install.unpackStep=extract',
+          'install.unpackStatus=2',
+          'install.unpackFree=18432',
+          'install.unpackError=gzip: stdin: unexpected end of file',
+        ),
+        block(
+          'UnpackFailed',
+          'install.unpackStatus=abc',
+          'install.unpackFree=18.5',
+        ),
+        block('UnpackFailed'),
+      ].map(async answers =>
+        failureOf((await runTransfer({installs: [answers]})).outcome),
+      ),
+    );
+    deepStrictEqual(outcomes, [
+      {
+        kind: 'unpack',
+        step: 'extract',
+        status: 2,
+        freeKilobytes: 18432,
+        error: 'gzip: stdin: unexpected end of file',
+      },
+      {kind: 'unpack'},
+      {kind: 'unpack'},
+    ]);
+  });
+
   it('F-2405.AC-1: the phases of a fallback are downloading, downloading locally, copying, installing', async () => {
     const {phases} = await runTransfer({
       plan: FALLBACK,

@@ -155,6 +155,7 @@ export {
   type TransferInput,
   type TransferOutcome,
   type TransferPhase,
+  unpackDetailOf,
 } from './transfer/transfer.ts';
 export {
   type CliInstallOutcome,
