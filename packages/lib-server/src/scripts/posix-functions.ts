@@ -234,7 +234,9 @@ const BUSYBOX_FUNCTIONS: readonly string[] = [
  * response file is a fresh regular file `mktemp` makes in TMPDIR under `umask 077`, under a name no one could
  * have planted at, so that the headers, which can hold a token, never land in a file that is not the fetch's
  * own; a host without `mktemp`, or a TMPDIR it cannot write, takes the file beside the archive, and a guard
- * sends the headers away from anything but a plain regular file.
+ * sends the headers away from anything but a plain regular file. The download monitor reports a mid-run percent
+ * at most once per five points and never above 95, so the closing 100 is always five points above the last
+ * percent it reported.
  */
 const FETCH_FUNCTIONS: readonly string[] = [
   'fetch_archive() {',
@@ -270,7 +272,7 @@ const FETCH_FUNCTIONS: readonly string[] = [
   '      FETCH_BYTES=$(wc -c <"$2" 2>/dev/null | tr -d " ")',
   '      if [ -n "$FETCH_TOTAL" ] && [ "$FETCH_TOTAL" -gt 0 ]; then',
   '        FETCH_PERCENT=$(( ${FETCH_BYTES:-0} * 100 / FETCH_TOTAL ))',
-  '        if [ "$FETCH_PERCENT" -lt 100 ] && [ $((FETCH_PERCENT - FETCH_LAST)) -ge 5 ]; then',
+  '        if [ "$FETCH_PERCENT" -le 95 ] && [ $((FETCH_PERCENT - FETCH_LAST)) -ge 5 ]; then',
   '          progress download "$FETCH_PERCENT"',
   '          FETCH_LAST=$FETCH_PERCENT',
   '        fi',
