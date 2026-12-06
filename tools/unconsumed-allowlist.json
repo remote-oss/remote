@@ -41,14 +41,6 @@
       "decision": "D-86"
     },
     {
-      "package": "remote-ssh",
-      "kind": "settings",
-      "key": "suppressWindowsSshWarning",
-      "card": "#674",
-      "slice": "deferred",
-      "decision": "D-60"
-    },
-    {
       "package": "remote-containers",
       "kind": "contextKeys",
       "key": "hideConnectCommands",

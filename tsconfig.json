@@ -230,6 +230,9 @@
       "path": "tests/acceptance/windows-host"
     },
     {
+      "path": "tests/acceptance/ssh-windows-client"
+    },
+    {
       "path": "tests/acceptance/mac-host"
     },
     {
@@ -327,6 +330,9 @@
     },
     {
       "path": "tests/acceptance/containers-env-socket"
+    },
+    {
+      "path": "tests/acceptance/containers-ports-ctx"
     },
     {
       "path": "tests/acceptance/containers-git"
