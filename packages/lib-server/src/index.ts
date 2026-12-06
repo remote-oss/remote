@@ -137,12 +137,17 @@ export type {
   DownloadPort,
   DownloadRequest,
   DownloadResult,
+  RelayOutcome,
+  RelayRequest,
+  RelaySink,
 } from './transfer/ports.ts';
 export {
   addressForLog,
   type ArchiveCache,
+  type ArchiveRelay,
   DISCARD_DEADLINE_MILLISECONDS,
   type DownloadPlan,
+  relayArchive,
   transfer,
   type TransferDependencies,
   type TransferFailure,
@@ -188,6 +193,7 @@ export {
   type CliControlFailure,
   type CliServeParams,
   type CliSocket,
+  type DelegatedDownload,
   openCliControl,
   type ServerLogLine,
 } from './cli-control/client.ts';

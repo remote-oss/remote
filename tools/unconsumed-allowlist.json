@@ -3,6 +3,14 @@
     {
       "package": "remote-containers",
       "kind": "settings",
+      "key": "experimentalAppleContainerSupport",
+      "card": "#3033",
+      "slice": "containers release 2",
+      "decision": "F-0605: read by the command's when clause in the manifest only"
+    },
+    {
+      "package": "remote-containers",
+      "kind": "settings",
       "key": "optimisticallyLaunchDocker",
       "card": "#2150",
       "slice": "containers release 2",
@@ -215,22 +223,6 @@
       "card": "#3245",
       "slice": "containers release 1",
       "decision": "brief-remote-ssh-engines §3.2 (2026-11-04): the dev container CLI on the SSH host, run through the exec server; the nested resolve wires it (#3244 builds it)"
-    },
-    {
-      "package": "remote-containers",
-      "kind": "module",
-      "key": "src/cli/placed-cli.ts",
-      "card": "#3245",
-      "slice": "containers release 1",
-      "decision": "brief-remote-ssh-engines §3.2 (2026-11-04): the server's node and the pinned CLI placed on the SSH host, once for each version; the nested resolve wires it (#3244 builds it)"
-    },
-    {
-      "package": "remote-containers",
-      "kind": "module",
-      "key": "src/cli/host-override-store.ts",
-      "card": "#3245",
-      "slice": "containers release 1",
-      "decision": "brief-remote-ssh-engines §3.2 (2026-11-04): the override file goes on the SSH host, mode 0600, and is deleted after the run; the nested resolve wires it (#3244 builds it)"
     },
     {
       "package": "remote-containers",

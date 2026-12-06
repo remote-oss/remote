@@ -16,6 +16,7 @@ import {
 import {spawnSync} from 'node:child_process';
 import path from 'node:path';
 import {parseResult, scriptFor} from '../../src/index.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 import {
   blockOf,
   callsOf,
@@ -107,344 +108,350 @@ function recordingTar(host: FakeHost, afterExtract = ''): string {
   return listing;
 }
 
+/** Puts a stand-in `name` on the host's PATH that runs `lines` in place of the real tool. */
+function replaceTool(host: FakeHost, name: string, lines: string[]): void {
+  const file = path.join(host.tools, name);
+  rmSync(file);
+  writeFileSync(file, ['#!/bin/sh', ...lines].join('\n'));
+  chmodSync(file, 0o755);
+}
+
 /** The entries of a folder, sorted. */
 function entries(folder: string): string[] {
   return existsSync(folder) ? readdirSync(folder).sort() : [];
 }
 
-describe('the install into a shared tree (card containers-05)', () => {
-  let host: FakeHost;
+describeHostScriptRuns(
+  'the install into a shared tree (card containers-05)',
+  () => {
+    let host: FakeHost;
 
-  beforeEach(() => {
-    host = fakeHost();
-  });
-
-  afterEach(() => {
-    runScript(host, single('kill'), treeParameters(host));
-  });
-
-  it('F-0503 AC-5: an install into an empty tree is Ok and leaves a complete tree', () => {
-    deepStrictEqual(
-      [
-        statusOf(host, 'install'),
-        existsSync(path.join(treeOf(host), LAUNCHER)),
-      ],
-      ['Ok', true],
-    );
-  });
-
-  it('F-0503 AC-5: bin/<commit> is a symbolic link to the tree, made now', () => {
-    const facts = serverFacts(host, 'install');
-    deepStrictEqual(
-      [
-        facts.treeInstalled,
-        facts.installLink,
-        lstatSync(installFolder(host)).isSymbolicLink(),
-        readlinkSync(installFolder(host)),
-      ],
-      ['yes', 'made', true, treeOf(host)],
-    );
-  });
-
-  it('F-0503 BR-6: the unpack goes into a sibling named with an underscore and the epoch, and only the finished tree is named as the commit', () => {
-    const listing = recordingTar(host);
-    runScript(host, single('install'), treeParameters(host));
-    const seen = readFileSync(listing, 'utf8').split('\n').filter(Boolean);
-    deepStrictEqual(
-      [
-        seen.every(
-          line =>
-            line.includes(`${COMMIT}_${SUFFIX}`) &&
-            !line.split(/[[\] ]/).includes(COMMIT),
-        ),
-        entries(path.dirname(treeOf(host))),
-      ],
-      [true, [COMMIT]],
-    );
-  });
-
-  it('F-0503 AC-25: a partial sibling of an interrupted install is neither reused nor removed', () => {
-    const leftover = `${treeOf(host)}_1600000000000`;
-    mkdirSync(path.join(leftover, 'bin'), {recursive: true});
-    writeFileSync(path.join(leftover, 'partial'), 'half');
-    deepStrictEqual(
-      [
-        statusOf(host, 'install'),
-        existsSync(path.join(treeOf(host), LAUNCHER)),
-        readFileSync(path.join(leftover, 'partial'), 'utf8'),
-      ],
-      ['Ok', true, 'half'],
-    );
-  });
-
-  it('F-0503 BR-6: an archive that does not unpack is UnpackFailed, leaves its sibling and makes neither tree nor link', () => {
-    const broken = path.join(host.home, 'broken.tar.gz');
-    writeFileSync(broken, 'not an archive');
-    const parameters = treeParameters(host, broken);
-    deepStrictEqual(
-      [
-        statusOf(host, 'install', parameters),
-        existsSync(treeOf(host)),
-        existsSync(`${treeOf(host)}_${SUFFIX}`),
-        existsSync(installFolder(host)),
-      ],
-      ['UnpackFailed', false, true, false],
-    );
-  });
-
-  it('F-2402 7.E3: a host without tar leaves CommandMissing and makes neither tree nor link', () => {
-    rmSync(path.join(host.tools, 'tar'));
-    const block = blockOf(host, single('install'), treeParameters(host));
-    deepStrictEqual(
-      [
-        block === 'none' ? block : [block.status, block.installFacts.missing],
-        existsSync(treeOf(host)),
-        existsSync(installFolder(host)),
-      ],
-      [['CommandMissing', 'tar'], false, false],
-    );
-  });
-
-  it('F-0503 BR-6: an archive without the launcher is UnpackFailed and leaves neither a tree nor a link', () => {
-    const source = path.join(host.home, 'no-launcher');
-    mkdirSync(path.join(source, 'server'), {recursive: true});
-    writeFileSync(path.join(source, 'server', 'product.json'), '{}');
-    const archive = path.join(host.home, 'no-launcher.tar.gz');
-    spawnSync('tar', ['-czf', archive, '-C', source, 'server']);
-    deepStrictEqual(
-      [
-        statusOf(host, 'install', treeParameters(host, archive)),
-        existsSync(treeOf(host)),
-        existsSync(installFolder(host)),
-      ],
-      ['UnpackFailed', false, false],
-    );
-  });
-
-  it('containers-05 R5: a real folder without a launcher at bin/<commit> is replaced by the link', () => {
-    runScript(host, single('install'), treeParameters(host));
-    rmSync(installFolder(host));
-    mkdirSync(installFolder(host));
-    writeFileSync(path.join(installFolder(host), 'junk'), 'x');
-    const facts = serverFacts(host, 'install');
-    deepStrictEqual(
-      [facts.installLink, readlinkSync(installFolder(host))],
-      ['made', treeOf(host)],
-    );
-  });
-
-  it('containers-05 R4: an incomplete folder at the tree makes the install UnpackFailed and leaves no sibling inside it', () => {
-    mkdirSync(path.join(treeOf(host), 'bin'), {recursive: true});
-    deepStrictEqual(
-      [statusOf(host, 'install'), entries(treeOf(host))],
-      ['UnpackFailed', ['bin']],
-    );
-  });
-
-  it('F-0503 AC-7: a second data folder on the same volume reads no archive and links to the same tree', () => {
-    runScript(host, single('install'), treeParameters(host));
-    const listing = recordingTar(host);
-    const second = treeParameters(host);
-    second.dataFolderName = '.other-data';
-    const facts = serverFacts(host, 'install', second);
-    deepStrictEqual(
-      [
-        facts.treeInstalled,
-        callsOf(host).filter(call => call.startsWith('tar')),
-        existsSync(listing),
-        readlinkSync(path.join(host.home, '.other-data', 'bin', COMMIT)),
-      ],
-      ['no', [], false, treeOf(host)],
-    );
-  });
-
-  it('containers-05 R4: a complete tree that another container put in place meanwhile is kept, and the own sibling is removed', () => {
-    recordingTar(host, treeOf(host));
-    runScript(host, single('install'), treeParameters(host));
-    deepStrictEqual(
-      [
-        readFileSync(path.join(treeOf(host), LAUNCHER), 'utf8').includes(
-          'winner',
-        ),
-        entries(path.dirname(treeOf(host))),
-      ],
-      [true, [COMMIT]],
-    );
-  });
-
-  it("containers-05 R4: a rename that fails because another container's complete tree landed after the check uses that tree and removes the own sibling", () => {
-    const real = path.join(path.dirname(realTar(host)), 'mv');
-    const mvFile = path.join(host.tools, 'mv');
-    rmSync(mvFile);
-    writeFileSync(
-      mvFile,
-      [
-        '#!/bin/sh',
-        `case $1 in *_${SUFFIX}) cp -R "$1" "$2" && : >"$2/winner" && exit 1 ;; esac`,
-        `exec '${real}' "$@"`,
-      ].join('\n'),
-    );
-    chmodSync(mvFile, 0o755);
-    const block = blockOf(host, single('install'), treeParameters(host));
-    deepStrictEqual(
-      [
-        block === 'none' ? 'none' : block.status,
-        readlinkSync(installFolder(host)),
-        existsSync(path.join(treeOf(host), 'winner')),
-        entries(path.dirname(treeOf(host))),
-      ],
-      ['Ok', treeOf(host), true, [COMMIT]],
-    );
-  });
-
-  it('containers-05 R4: a rename that fails with no complete tree at the target makes the install UnpackFailed and keeps the sibling', () => {
-    const mvFile = path.join(host.tools, 'mv');
-    rmSync(mvFile);
-    writeFileSync(
-      mvFile,
-      ['#!/bin/sh', `case $1 in *_${SUFFIX}) exit 1 ;; esac`, 'exit 0'].join(
-        '\n',
-      ),
-    );
-    chmodSync(mvFile, 0o755);
-    deepStrictEqual(
-      [statusOf(host, 'install'), entries(path.dirname(treeOf(host)))],
-      ['UnpackFailed', [`${COMMIT}_${SUFFIX}`]],
-    );
-  });
-
-  it("F-0503 BR-6: a sibling of the same millisecond, another install's or an interrupted one's, is never reused: the install takes the next millisecond and leaves it as it was", () => {
-    const held = `${treeOf(host)}_${SUFFIX}`;
-    mkdirSync(held, {recursive: true});
-    writeFileSync(path.join(held, 'partial'), 'left by another install');
-    const block = blockOf(host, single('install'), treeParameters(host));
-    deepStrictEqual(
-      [
-        block === 'none' ? 'none' : block.status,
-        existsSync(path.join(treeOf(host), LAUNCHER)),
-        entries(held),
-        entries(path.dirname(treeOf(host))),
-      ],
-      ['Ok', true, ['partial'], [COMMIT, `${COMMIT}_${SUFFIX}`]],
-    );
-  });
-
-  it('F-0503 BR-6: an install that finds every one of its hundred sibling names taken is UnpackFailed and makes no sibling', () => {
-    const real = path.join(path.dirname(realTar(host)), 'mkdir');
-    const mkdirFile = path.join(host.tools, 'mkdir');
-    rmSync(mkdirFile);
-    writeFileSync(
-      mkdirFile,
-      [
-        '#!/bin/sh',
-        `case $1 in '${treeOf(host)}'_*) exit 1 ;; esac`,
-        `exec '${real}' "$@"`,
-      ].join('\n'),
-    );
-    chmodSync(mkdirFile, 0o755);
-    deepStrictEqual(
-      [statusOf(host, 'install'), entries(path.dirname(treeOf(host)))],
-      ['UnpackFailed', []],
-    );
-  });
-
-  it('F-0503 BR-3: a link to another folder is replaced by a link to the tree', () => {
-    runScript(host, single('install'), treeParameters(host));
-    rmSync(installFolder(host));
-    symlinkSync(path.join(host.home, 'elsewhere'), installFolder(host));
-    const facts = serverFacts(host, 'install');
-    deepStrictEqual(
-      [facts.installLink, readlinkSync(installFolder(host))],
-      ['made', treeOf(host)],
-    );
-  });
-
-  it('F-0503 BR-3: a link that already targets the tree is kept as it is', () => {
-    runScript(host, single('install'), treeParameters(host));
-    const before = lstatSync(installFolder(host)).ino;
-    const facts = serverFacts(host, 'install');
-    deepStrictEqual(
-      [facts.installLink, lstatSync(installFolder(host)).ino],
-      ['kept', before],
-    );
-  });
-
-  it('containers-05 R5: a real, complete folder at bin/<commit> is left as it is', () => {
-    runScript(host, single('install'), {
-      ...parametersFor(),
-      archivePath: host.archive,
+    beforeEach(() => {
+      host = fakeHost();
     });
-    const facts = serverFacts(host, 'install');
-    deepStrictEqual(
-      [
-        facts.installLink,
-        lstatSync(installFolder(host)).isDirectory(),
-        lstatSync(installFolder(host)).isSymbolicLink(),
-      ],
-      ['realFolder', true, false],
-    );
-  });
 
-  it('F-0503 AC-1: a start in a new container on a complete tree makes the link first and reads no archive', () => {
-    runScript(host, single('install'), treeParameters(host));
-    rmSync(installFolder(host));
-    recordingTar(host);
-    const parameters = treeParameters(host);
-    const status = statusOf(host, 'start', parameters);
-    deepStrictEqual(
-      [
-        status,
-        readlinkSync(installFolder(host)),
-        callsOf(host).filter(call => call.startsWith('tar')),
-      ],
-      ['Ok', treeOf(host), []],
-    );
-  });
+    afterEach(() => {
+      runScript(host, single('kill'), treeParameters(host));
+    });
 
-  it('containers-05 R6: neither the install nor the start writes a lock file into the shared tree', () => {
-    runScript(host, single('install'), treeParameters(host));
-    const afterInstall = entries(treeOf(host));
-    statusOf(host, 'start');
-    deepStrictEqual(
-      [afterInstall, entries(treeOf(host))],
-      [
-        ['bin', 'files', 'product.json'],
-        ['bin', 'files', 'product.json'],
-      ],
-    );
-  });
-
-  it('containers-05 R8: the cleanup removes the links of other commits and never their trees', () => {
-    const others = ['a'.repeat(40), 'b'.repeat(40)];
-    mkdirSync(path.join(host.home, '.server-data', 'bin'), {recursive: true});
-    for (const commit of others) {
-      completeServer(treeOf(host, commit));
-      symlinkSync(
-        treeOf(host, commit),
-        path.join(host.home, '.server-data', 'bin', commit),
+    it('F-0503 AC-5: an install into an empty tree is Ok and leaves a complete tree', () => {
+      deepStrictEqual(
+        [
+          statusOf(host, 'install'),
+          existsSync(path.join(treeOf(host), LAUNCHER)),
+        ],
+        ['Ok', true],
       );
-    }
-    const parameters = treeParameters(host);
-    parameters.cleanup = {kind: 'onlyCurrentKeepLeftovers'};
-    runScript(host, single('cleanup'), parameters);
-    deepStrictEqual(
-      [
-        entries(path.join(host.home, '.server-data', 'bin')),
-        others.map(commit => entries(treeOf(host, commit))),
-      ],
-      [[], [['bin'], ['bin']]],
-    );
-  });
+    });
 
-  it('F-0503 BR-4: the probe reports whether the tree is complete', () => {
-    const before = serverFacts(host, 'probe').treeComplete;
-    runScript(host, single('install'), treeParameters(host));
-    deepStrictEqual(
-      [before, serverFacts(host, 'probe').treeComplete],
-      ['no', 'yes'],
-    );
-  });
-});
+    it('F-0503 AC-5: bin/<commit> is a symbolic link to the tree, made now', () => {
+      const facts = serverFacts(host, 'install');
+      deepStrictEqual(
+        [
+          facts.treeInstalled,
+          facts.installLink,
+          lstatSync(installFolder(host)).isSymbolicLink(),
+          readlinkSync(installFolder(host)),
+        ],
+        ['yes', 'made', true, treeOf(host)],
+      );
+    });
+
+    it('F-0503 BR-6: the unpack goes into a sibling named with an underscore and the epoch, and only the finished tree is named as the commit', () => {
+      const listing = recordingTar(host);
+      runScript(host, single('install'), treeParameters(host));
+      const seen = readFileSync(listing, 'utf8').split('\n').filter(Boolean);
+      deepStrictEqual(
+        [
+          seen.every(
+            line =>
+              line.includes(`${COMMIT}_${SUFFIX}`) &&
+              !line.split(/[[\] ]/).includes(COMMIT),
+          ),
+          entries(path.dirname(treeOf(host))),
+        ],
+        [true, [COMMIT]],
+      );
+    });
+
+    it('F-0503 AC-25: a partial sibling of an interrupted install is neither reused nor removed', () => {
+      const leftover = `${treeOf(host)}_1600000000000`;
+      mkdirSync(path.join(leftover, 'bin'), {recursive: true});
+      writeFileSync(path.join(leftover, 'partial'), 'half');
+      deepStrictEqual(
+        [
+          statusOf(host, 'install'),
+          existsSync(path.join(treeOf(host), LAUNCHER)),
+          readFileSync(path.join(leftover, 'partial'), 'utf8'),
+        ],
+        ['Ok', true, 'half'],
+      );
+    });
+
+    it('F-0503 BR-6: an archive that does not unpack is UnpackFailed, removes its sibling and the stage beside it, and makes neither tree nor link', () => {
+      const broken = path.join(host.home, 'broken.tar.gz');
+      writeFileSync(broken, 'not an archive');
+      const parameters = treeParameters(host, broken);
+      deepStrictEqual(
+        [
+          statusOf(host, 'install', parameters),
+          entries(path.dirname(treeOf(host))),
+          existsSync(installFolder(host)),
+        ],
+        ['UnpackFailed', [], false],
+      );
+    });
+
+    it('F-2402 7.E3: a host without tar leaves CommandMissing and makes neither tree nor link', () => {
+      rmSync(path.join(host.tools, 'tar'));
+      const block = blockOf(host, single('install'), treeParameters(host));
+      deepStrictEqual(
+        [
+          block === 'none' ? block : [block.status, block.installFacts.missing],
+          existsSync(treeOf(host)),
+          existsSync(installFolder(host)),
+        ],
+        [['CommandMissing', 'tar'], false, false],
+      );
+    });
+
+    it('F-0503 BR-6: an archive without the launcher is UnpackFailed and leaves neither a tree, a sibling nor a link', () => {
+      const source = path.join(host.home, 'no-launcher');
+      mkdirSync(path.join(source, 'server'), {recursive: true});
+      writeFileSync(path.join(source, 'server', 'product.json'), '{}');
+      const archive = path.join(host.home, 'no-launcher.tar.gz');
+      spawnSync('tar', ['-czf', archive, '-C', source, 'server']);
+      deepStrictEqual(
+        [
+          statusOf(host, 'install', treeParameters(host, archive)),
+          entries(path.dirname(treeOf(host))),
+          existsSync(installFolder(host)),
+        ],
+        ['UnpackFailed', [], false],
+      );
+    });
+
+    it('containers-05 R5: a real folder without a launcher at bin/<commit> is replaced by the link', () => {
+      runScript(host, single('install'), treeParameters(host));
+      rmSync(installFolder(host));
+      mkdirSync(installFolder(host));
+      writeFileSync(path.join(installFolder(host), 'junk'), 'x');
+      const facts = serverFacts(host, 'install');
+      deepStrictEqual(
+        [facts.installLink, readlinkSync(installFolder(host))],
+        ['made', treeOf(host)],
+      );
+    });
+
+    it('containers-05 R4: an incomplete folder at the tree makes the install UnpackFailed and leaves no sibling inside it', () => {
+      mkdirSync(path.join(treeOf(host), 'bin'), {recursive: true});
+      deepStrictEqual(
+        [statusOf(host, 'install'), entries(treeOf(host))],
+        ['UnpackFailed', ['bin']],
+      );
+    });
+
+    it('F-0503 AC-7: a second data folder on the same volume reads no archive and links to the same tree', () => {
+      runScript(host, single('install'), treeParameters(host));
+      const listing = recordingTar(host);
+      const second = treeParameters(host);
+      second.dataFolderName = '.other-data';
+      const facts = serverFacts(host, 'install', second);
+      deepStrictEqual(
+        [
+          facts.treeInstalled,
+          callsOf(host).filter(call => call.startsWith('tar')),
+          existsSync(listing),
+          readlinkSync(path.join(host.home, '.other-data', 'bin', COMMIT)),
+        ],
+        ['no', [], false, treeOf(host)],
+      );
+    });
+
+    it('containers-05 R4: a complete tree that another container put in place meanwhile is kept, and the own sibling is removed', () => {
+      recordingTar(host, treeOf(host));
+      runScript(host, single('install'), treeParameters(host));
+      deepStrictEqual(
+        [
+          readFileSync(path.join(treeOf(host), LAUNCHER), 'utf8').includes(
+            'winner',
+          ),
+          entries(path.dirname(treeOf(host))),
+        ],
+        [true, [COMMIT]],
+      );
+    });
+
+    it("containers-05 R4: a rename that fails because another container's complete tree landed after the check uses that tree and removes the own sibling", () => {
+      const real = path.join(path.dirname(realTar(host)), 'mv');
+      const mvFile = path.join(host.tools, 'mv');
+      rmSync(mvFile);
+      writeFileSync(
+        mvFile,
+        [
+          '#!/bin/sh',
+          `case $1 in *_${SUFFIX}) cp -R "$1" "$2" && : >"$2/winner" && exit 1 ;; esac`,
+          `exec '${real}' "$@"`,
+        ].join('\n'),
+      );
+      chmodSync(mvFile, 0o755);
+      const block = blockOf(host, single('install'), treeParameters(host));
+      deepStrictEqual(
+        [
+          block === 'none' ? 'none' : block.status,
+          readlinkSync(installFolder(host)),
+          existsSync(path.join(treeOf(host), 'winner')),
+          entries(path.dirname(treeOf(host))),
+        ],
+        ['Ok', treeOf(host), true, [COMMIT]],
+      );
+    });
+
+    it('containers-05 R4: a rename that fails with no complete tree at the target makes the install UnpackFailed and removes the sibling', () => {
+      const real = path.join(path.dirname(realTar(host)), 'mv');
+      replaceTool(host, 'mv', [
+        `case $1 in *_${SUFFIX}) exit 1 ;; esac`,
+        `exec '${real}' "$@"`,
+      ]);
+      deepStrictEqual(
+        [statusOf(host, 'install'), entries(path.dirname(treeOf(host)))],
+        ['UnpackFailed', []],
+      );
+    });
+
+    it("F-0503 BR-6: a sibling of the same millisecond, another install's or an interrupted one's, is never reused: the install takes the next millisecond and leaves it as it was", () => {
+      const held = `${treeOf(host)}_${SUFFIX}`;
+      mkdirSync(held, {recursive: true});
+      writeFileSync(path.join(held, 'partial'), 'left by another install');
+      const block = blockOf(host, single('install'), treeParameters(host));
+      deepStrictEqual(
+        [
+          block === 'none' ? 'none' : block.status,
+          existsSync(path.join(treeOf(host), LAUNCHER)),
+          entries(held),
+          entries(path.dirname(treeOf(host))),
+        ],
+        ['Ok', true, ['partial'], [COMMIT, `${COMMIT}_${SUFFIX}`]],
+      );
+    });
+
+    it('F-0503 BR-6: an install that finds every one of its hundred sibling names taken is UnpackFailed and makes no sibling', () => {
+      const real = path.join(path.dirname(realTar(host)), 'mkdir');
+      const mkdirFile = path.join(host.tools, 'mkdir');
+      rmSync(mkdirFile);
+      writeFileSync(
+        mkdirFile,
+        [
+          '#!/bin/sh',
+          `case $1 in '${treeOf(host)}'_*) exit 1 ;; esac`,
+          `exec '${real}' "$@"`,
+        ].join('\n'),
+      );
+      chmodSync(mkdirFile, 0o755);
+      deepStrictEqual(
+        [statusOf(host, 'install'), entries(path.dirname(treeOf(host)))],
+        ['UnpackFailed', []],
+      );
+    });
+
+    it('F-0503 BR-3: a link to another folder is replaced by a link to the tree', () => {
+      runScript(host, single('install'), treeParameters(host));
+      rmSync(installFolder(host));
+      symlinkSync(path.join(host.home, 'elsewhere'), installFolder(host));
+      const facts = serverFacts(host, 'install');
+      deepStrictEqual(
+        [facts.installLink, readlinkSync(installFolder(host))],
+        ['made', treeOf(host)],
+      );
+    });
+
+    it('F-0503 BR-3: a link that already targets the tree is kept as it is', () => {
+      runScript(host, single('install'), treeParameters(host));
+      const before = lstatSync(installFolder(host)).ino;
+      const facts = serverFacts(host, 'install');
+      deepStrictEqual(
+        [facts.installLink, lstatSync(installFolder(host)).ino],
+        ['kept', before],
+      );
+    });
+
+    it('containers-05 R5: a real, complete folder at bin/<commit> is left as it is', () => {
+      runScript(host, single('install'), {
+        ...parametersFor(),
+        archivePath: host.archive,
+      });
+      const facts = serverFacts(host, 'install');
+      deepStrictEqual(
+        [
+          facts.installLink,
+          lstatSync(installFolder(host)).isDirectory(),
+          lstatSync(installFolder(host)).isSymbolicLink(),
+        ],
+        ['realFolder', true, false],
+      );
+    });
+
+    it('F-0503 AC-1: a start in a new container on a complete tree makes the link first and reads no archive', () => {
+      runScript(host, single('install'), treeParameters(host));
+      rmSync(installFolder(host));
+      recordingTar(host);
+      const parameters = treeParameters(host);
+      const status = statusOf(host, 'start', parameters);
+      deepStrictEqual(
+        [
+          status,
+          readlinkSync(installFolder(host)),
+          callsOf(host).filter(call => call.startsWith('tar')),
+        ],
+        ['Ok', treeOf(host), []],
+      );
+    });
+
+    it('containers-05 R6: neither the install nor the start writes a lock file into the shared tree', () => {
+      runScript(host, single('install'), treeParameters(host));
+      const afterInstall = entries(treeOf(host));
+      statusOf(host, 'start');
+      deepStrictEqual(
+        [afterInstall, entries(treeOf(host))],
+        [
+          ['bin', 'files', 'product.json'],
+          ['bin', 'files', 'product.json'],
+        ],
+      );
+    });
+
+    it('containers-05 R8: the cleanup removes the links of other commits and never their trees', () => {
+      const others = ['a'.repeat(40), 'b'.repeat(40)];
+      mkdirSync(path.join(host.home, '.server-data', 'bin'), {recursive: true});
+      for (const commit of others) {
+        completeServer(treeOf(host, commit));
+        symlinkSync(
+          treeOf(host, commit),
+          path.join(host.home, '.server-data', 'bin', commit),
+        );
+      }
+      const parameters = treeParameters(host);
+      parameters.cleanup = {kind: 'onlyCurrentKeepLeftovers'};
+      runScript(host, single('cleanup'), parameters);
+      deepStrictEqual(
+        [
+          entries(path.join(host.home, '.server-data', 'bin')),
+          others.map(commit => entries(treeOf(host, commit))),
+        ],
+        [[], [['bin'], ['bin']]],
+      );
+    });
+
+    it('F-0503 BR-4: the probe reports whether the tree is complete', () => {
+      const before = serverFacts(host, 'probe').treeComplete;
+      runScript(host, single('install'), treeParameters(host));
+      deepStrictEqual(
+        [before, serverFacts(host, 'probe').treeComplete],
+        ['no', 'yes'],
+      );
+    });
+  },
+);
 
 describe('the scripts of a server without a tree (card containers-05)', () => {
   const NO_TREE_NAMES = [
@@ -500,6 +507,27 @@ describe('the scripts of a server without a tree (card containers-05)', () => {
       deepStrictEqual(text.split("'--use-host-proxy'").length - 1, count);
     });
   }
+
+  it('card #3850: only the install of the tree alone seals and opens the tree: the install into the data folder (SSH, WSL) and the install into a tree with its link do not', () => {
+    const intoTree = {
+      ...parametersFor(),
+      installTree: '/volume/tree',
+      archivePath: '/volume/server.tar.gz',
+    };
+    const scripts = [
+      scriptFor(single('install'), 'posixShell', parametersFor()),
+      scriptFor(single('install'), 'posixShell', intoTree),
+      scriptFor(single('install'), 'posixShell', {
+        ...intoTree,
+        treeOnly: true,
+        archiveSha256: '0'.repeat(64),
+      }),
+    ];
+    deepStrictEqual(
+      scripts.map(script => script.includes('TREE_SEALED=yes')),
+      [false, false, true],
+    );
+  });
 });
 
 /** The parameters of the install of the tree alone, with a lock of its own named `lockName`. */
@@ -589,7 +617,7 @@ function closedArchive(host: FakeHost, linkTarget?: string): string {
   return archive;
 }
 
-describe('the install of the tree alone (card #3604)', () => {
+describeHostScriptRuns('the install of the tree alone (card #3604)', () => {
   let host: FakeHost;
 
   beforeEach(() => {
@@ -669,18 +697,6 @@ describe('the install of the tree alone (card #3604)', () => {
         (statSync(outside).mode & 0o777).toString(8),
       ],
       [true, outside, '600'],
-    );
-  });
-
-  it('card #3850: only the install of the tree alone seals and opens the tree: the install into the data folder (SSH, WSL) and the install into a tree with its link do not', () => {
-    const scripts = [
-      scriptFor(single('install'), 'posixShell', parametersFor()),
-      scriptFor(single('install'), 'posixShell', treeParameters(host)),
-      scriptFor(single('install'), 'posixShell', treeOnlyParameters(host)),
-    ];
-    deepStrictEqual(
-      scripts.map(script => script.includes('TREE_SEALED=yes')),
-      [false, false, true],
     );
   });
 
@@ -788,6 +804,17 @@ describe('the install of the tree alone (card #3604)', () => {
         existsSync(treeOf(host)),
       ],
       ['UnpackFailed', false],
+    );
+  });
+
+  it('F-0503 BR-6: a tree whose owners cannot be set is UnpackFailed and removes its sibling', () => {
+    replaceTool(host, 'chown', ['exit 1']);
+    deepStrictEqual(
+      [
+        statusOf(host, 'install', treeOnlyParameters(host)),
+        entries(path.dirname(treeOf(host))),
+      ],
+      ['UnpackFailed', []],
     );
   });
 

@@ -4,6 +4,7 @@
  */
 
 import {readFileSync} from 'node:fs';
+import {homedir} from 'node:os';
 import path from 'node:path';
 import {type PathProbes, withoutDocker} from './docker-folder.ts';
 import {PASSKEY_VARIANTS, passkeyCopies} from './acceptance-keys.ts';
@@ -60,6 +61,12 @@ interface LaunchCommon {
    * has it, and another refuses the launch.
    */
   windowsHost?: true;
+  /**
+   * Whether the launch's windows open the client's own machine as a macOS SSH host, the alias `mac-self`: the sshd of the
+   * hosted macOS machine, which the platform workflow's macOS job gives a key and passes as HARNESS_MACHOST_*, and the
+   * run serves the macOS server. Only a macOS client has it, and another refuses the launch.
+   */
+  macHost?: true;
   /**
    * Whether the launch's Remote - SSH runs the pinned OpenSSH client (`tools/install-openssh`) through
    * `remote.SSH.path`, which its settings name as `${HARNESS_SSH_CLIENT}`: the run builds the client once and passes its
@@ -321,6 +328,18 @@ export const SSH_ENGINE_HOST_ADDRESS = 'ssh://engine@127.0.0.1:23722';
 /** The context that the editor of `containers-env-ctx` has as `DOCKER_CONTEXT`, which its row makes. */
 export const ENGINE_CONTEXT_NAME = 'c133-env-dead';
 
+/**
+ * The Docker configuration folder of the account that runs the acceptance, which the editor of `containers-git` keeps
+ * as its own: that editor's `HOME` is the run's, and an engine reached through a context of the account (macOS) would
+ * otherwise be lost with it.
+ */
+export function hostDockerConfig(
+  environment: NodeJS.ProcessEnv = process.env,
+  home: string = homedir(),
+): string {
+  return environment.DOCKER_CONFIG ?? path.join(home, '.docker');
+}
+
 const CONTAINERS_LAUNCH = {
   ...RENDERER_LAUNCH,
   withExtensions: ['remote-oss.remote-containers'],
@@ -374,6 +393,11 @@ const GENUINE_CONTAINERS_LAUNCH: PlainLaunch = {
   label: 'genuine-containers',
   suite: 'genuine-containers',
   withExtensions: ['remote-oss.remote-containers'],
+  environment: {
+    ...GENUINE_LAUNCH.environment,
+    // The pull request lookup of Clone GitHub Pull Request in Container Volume goes to the download host's stand-in.
+    REMOTE_OSS_GITHUB_API: '${HARNESS_DOWNLOADS_LOCAL}/github',
+  },
   settings: {
     ...GENUINE_LAUNCH.settings,
     // The folder dialog is the in-window one, which the renderer helpers can type into.
@@ -481,7 +505,9 @@ const LOGIN_SHELLS_UBUNTU_FILES: readonly string[] = [
 
 /** The first part of the containers suite's test files: about half its time, from the start of the alphabet. */
 const CONTAINERS_A_FILES: readonly string[] = [
+  'apple-command.test.ts',
   'attach-command.test.ts',
+  'attach-container-apple.test.ts',
   'authoring-compose.test.ts',
   'authoring-container.test.ts',
   'authoring-feature-options.test.ts',
@@ -535,6 +561,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'lifecycle-markers.test.ts',
   'lifecycle-more.test.ts',
   'lifecycle-order.test.ts',
+  'machine-settings.test.ts',
   'mount-settings.test.ts',
   'multi-root.test.ts',
   'open-folder-dialog.test.ts',
@@ -1049,7 +1076,7 @@ function forwardingLaunch(
  * Explorer extension's id; `trust` and `trust-terminal` do the same with workspace trust on and no extension of their own, the
  * first with core's startup trust prompt on, the second with core's defaults and `remote.SSH.useLocalServer` off;
  * `containers`, `containers-standdown`, `containers-no-proposals`, `containers-trust`, `containers-volume`,
- * `containers-explorer`, `containers-ports`, `containers-features`, `containers-shutdown`, `containers-view`, `containers-context`, `containers-env-host`, `containers-env-ctx`, `containers-env-socket` and the two `containers-index-…` launches do the same with Dev Containers installed, the second with a stand-in carrying the other Dev
+ * `containers-explorer`, `containers-ports`, `containers-features`, `containers-shutdown`, `containers-view`, `containers-context`, `containers-env-host`, `containers-env-ctx`, `containers-env-socket`, `containers-git` and the two `containers-index-…` launches do the same with Dev Containers installed, the second with a stand-in carrying the other Dev
  * Containers extension's id, the third without the proposed API, the fourth with workspace trust on and core's startup
  * prompt off, the fifth for the rows that clear the `vscode` volume's server folder and the sixth with the Remote
  * Explorer installed beside it, and the seventh for the rows that read core's Ports view, with the other Dev Containers
@@ -1285,6 +1312,15 @@ export function launchesOf(root: string): Launch[] {
       environment: {REMOTE_OSS_F2108_VARIABLE: 'f2108-<run>'},
     },
     {
+      // The SSH configuration file rows write the account's own config file, so the window's editor has a home of
+      // the run's own; each row answers from the launch's own script and record.
+      label: 'ssh-config',
+      runner: 'runner',
+      suite: 'suite-ssh-config',
+      ownScript: true,
+      environment: {HOME: '<run>/home'},
+    },
+    {
       label: 'config-files',
       kind: 'plain',
       suite: 'config-files',
@@ -1467,7 +1503,12 @@ export function launchesOf(root: string): Launch[] {
       registry: true,
       templates: true,
       // The dialogs are the in-window ones, which the renderer helpers can read and answer.
-      settings: {...RENDERER_LAUNCH.settings, 'window.dialogStyle': 'custom'},
+      // The host's platform is given, so a Windows client does not ask for it in a pick that closes at once unanswered.
+      settings: {
+        ...RENDERER_LAUNCH.settings,
+        'window.dialogStyle': 'custom',
+        'remote.SSH.remotePlatform': {harness: 'linux'},
+      },
     },
     {
       label: 'no-proposals',
@@ -1559,6 +1600,19 @@ export function launchesOf(root: string): Launch[] {
         ...RENDERER_LAUNCH.settings,
         'remote.SSH.remotePlatform': {winhost: 'windows'},
         'remote.SSH.permitPtyAllocation': true,
+      },
+    },
+    // A macOS SSH host: the platform workflow's macOS job gives the runner's own sshd a key, and the launch's windows open
+    // the machine as `mac-self`, its platform known so no pick is asked. The run serves the macOS server archive.
+    {
+      ...RENDERER_LAUNCH,
+      label: 'mac-host',
+      suite: 'mac-host',
+      namedOnly: true,
+      macHost: true,
+      settings: {
+        ...RENDERER_LAUNCH.settings,
+        'remote.SSH.remotePlatform': {'mac-self': 'macOS'},
       },
     },
     // Dev Containers on a Windows client whose engine is the WSL distro's own, reached through executeInWSL; the platform
@@ -1813,12 +1867,28 @@ export function launchesOf(root: string): Launch[] {
       ...CONTAINERS_LAUNCH,
       label: 'containers-volume',
       suite: 'containers-volume',
+      // The pull request lookup of Clone GitHub Pull Request in Container Volume goes to the download host's stand-in.
+      environment: {
+        REMOTE_OSS_GITHUB_API: '${HARNESS_DOWNLOADS_LOCAL}/github',
+      },
       files: [
+        'bootstrap.test.ts',
+        'clone-pull-request.test.ts',
         'clone.test.ts',
+        'history.test.ts',
+        'ownership.test.ts',
         'recovery.test.ts',
         'uri-handler.test.ts',
         'volume.test.ts',
       ],
+    },
+    // The clone warning's rows need a profile that has never given the warning, which only a launch of their own starts
+    // with: the other volume rows give it.
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-first-clone',
+      suite: 'containers-volume',
+      files: ['clone-warning.test.ts'],
     },
     // Explore a Volume opens its window in Restricted Mode, which only a launch with workspace trust on shows; the other
     // volume rows run with trust off, as a folder of theirs needs no trust question.
@@ -1963,6 +2033,18 @@ export function launchesOf(root: string): Launch[] {
       label: 'containers-env-socket',
       suite: 'containers-env-socket',
       environment: {DOCKER_HOST: ENGINE_OWN_SOCKET},
+    },
+    // The editor starts with a home of its own, so that the host's Git configuration a connection copies is the files its
+    // rows write there: `HOME` and `XDG_CONFIG_HOME` are the run's `git-home`.
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-git',
+      suite: 'containers-git',
+      environment: {
+        HOME: `${RUN_FOLDER_TOKEN}/git-home`,
+        XDG_CONFIG_HOME: `${RUN_FOLDER_TOKEN}/git-home/.config`,
+        DOCKER_CONFIG: hostDockerConfig(),
+      },
     },
     // A Docker daemon reached over SSH (tooling-123): a Docker configuration of its own for the contexts its rows make,
     // and the run's own `ssh` first on the editor's PATH, which reads the run's ssh_config and known hosts file, never the

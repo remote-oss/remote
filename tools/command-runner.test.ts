@@ -78,4 +78,21 @@ describe('the command runner', () => {
     ]);
     strictEqual(result.stdout, 'true');
   });
+
+  it('#4172: a command that has not ended by its timeout is killed and answers as a failure, within a bound', () => {
+    const began = Date.now();
+    const result = runCommand(
+      process.execPath,
+      ['-e', 'setTimeout(() => undefined, 6000)'],
+      300,
+    );
+    deepStrictEqual(
+      [
+        result.status,
+        result.stderr.includes('ETIMEDOUT'),
+        Date.now() - began < 4000,
+      ],
+      [1, true, true],
+    );
+  });
 });

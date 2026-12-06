@@ -2,6 +2,9 @@
 
 ## Next release
 
+- **Settings from `customizations.vscode.settings` now apply in the container.** A container created by an earlier
+  version gets them on its next connect. They are written once for each container, so an edit applies at the next
+  Rebuild Container, and a failed write now ends the connect with an error instead of passing silently.
 - **Clone Repository in Container Volume connects when the repository's `devcontainer.json` sets
   `updateRemoteUserUID` to `true`.** A volume clone keeps its container user's ids as the image has them, whatever the
   property says, so the window no longer shows "An error occurred setting up the container."

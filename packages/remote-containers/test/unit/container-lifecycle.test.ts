@@ -2122,6 +2122,34 @@ describe('containerLifecycleOf', () => {
     };
   }
 
+  it('F-0207 BR-15, F-0411 AC-25: a CLI in a WSL distro is given its own folder, finds and labels the container by the request’s pair, and keeps its data where it chooses', async () => {
+    const bridge = fakeBridge();
+    const {lifecycle} = composeLifecycle({kind: 'none'}, bridge);
+    const outcome = await prepareOf(lifecycle, undefined, {
+      ...REQUEST,
+      distroFolder: '/mnt/c/w/a',
+    });
+    deepStrictEqual(
+      [
+        outcome.kind,
+        bridge.ups[0]?.target.workspaceFolder,
+        bridge.ups[0]?.target.configFile,
+        bridge.ups[0]?.target.idLabels,
+        bridge.ups[0] !== undefined && 'userDataFolder' in bridge.ups[0].target,
+      ],
+      [
+        'ready',
+        '/mnt/c/w/a',
+        CONFIG,
+        [
+          `devcontainer.local_folder=${FOLDER}`,
+          `devcontainer.config_file=${CONFIG}`,
+        ],
+        false,
+      ],
+    );
+  });
+
   it('F-0413 AC-8: the CLI runs with the project name in its environment and the data folder, for up and for the background commands', async () => {
     const bridge = fakeBridge();
     const {lifecycle} = composeLifecycle(composeReady('proj'), bridge);

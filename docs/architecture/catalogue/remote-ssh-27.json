@@ -7,7 +7,7 @@
   "label": "spec:draft",
   "title": "Host prerequisites: glibc, libstdc++, architecture and legacy servers",
   "epic": "E24",
-  "acCount": 19,
+  "acCount": 23,
   "surfaces": {
    "commands": [],
    "settings": [],
@@ -260,7 +260,7 @@
   "label": "spec:draft",
   "title": "HTTP(S) proxy for the server install and launch",
   "epic": "E24",
-  "acCount": 40,
+  "acCount": 39,
   "surfaces": {
    "commands": [],
    "settings": [
@@ -339,6 +339,9 @@
   "title": "Client-side download and transfer with scp",
   "epic": "E24",
   "acCount": 28,
+  "referenceOnly": [
+   "F-2405.AC-29"
+  ],
   "surfaces": {
    "commands": [],
    "settings": [
@@ -511,7 +514,7 @@
   "label": "spec:draft",
   "title": "Server install location: remote.SSH.serverInstallPath",
   "epic": "E24",
-  "acCount": 22,
+  "acCount": 23,
   "surfaces": {
    "commands": [],
    "settings": [
@@ -586,7 +589,7 @@
   "label": "spec:draft",
   "title": "Install lock files and concurrent connects",
   "epic": "E24",
-  "acCount": 40,
+  "acCount": 41,
   "surfaces": {
    "commands": [],
    "settings": [
@@ -659,7 +662,7 @@
   "reuse": [
    "openssh"
   ],
-  "errorPaths": 9,
+  "errorPaths": 10,
   "notes": "Two-level locking: client lock per alias (2 minute wait) and host lock (30 attempts) via flock or ln, in legacy mode only. Stale ln locks, crashed flock holders, NFS homes covered.",
   "questions": [
    "Should a stale ln lock be cleaned up automatically in the reimplementation?",

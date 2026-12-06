@@ -58,6 +58,38 @@ describe('the volume payload (card containers-151)', () => {
     deepStrictEqual(volumeTargetOf(volumePayloadOf(plain)), plain);
   });
 
+  it('F-0703 BR-2: a pull request’s segment, as typed, is part of the clone request and reads back', () => {
+    const pull: DevContainerVolume = {
+      ...CLONE,
+      repositoryPath: 'github.com/o/r/pull/1abc',
+      cloneInfo: {urlToClone: 'https://github.com/o/r', pullRequestId: '1abc'},
+    };
+    deepStrictEqual(
+      [
+        textOf(volumePayloadOf(pull)).includes(
+          '"cloneInfo":{"urlToClone":"https://github.com/o/r","pullRequestId":"1abc"}',
+        ),
+        volumeTargetOf(volumePayloadOf(pull)),
+        volumeTargetOf(
+          hexOf({
+            ...pull,
+            cloneInfo: {
+              urlToClone: 'https://github.com/o/r',
+              pullRequestId: '',
+            },
+          }),
+        ),
+        volumeTargetOf(
+          hexOf({
+            ...pull,
+            cloneInfo: {urlToClone: 'https://github.com/o/r', pullRequestId: 1},
+          }),
+        ),
+      ],
+      [true, pull, undefined, undefined],
+    );
+  });
+
   it('an explored volume carries no clone request', () => {
     const explored: DevContainerVolume = {
       kind: 'volume',

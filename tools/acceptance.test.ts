@@ -311,6 +311,21 @@ class FakeHarness implements HarnessDependencies {
     return Promise.resolve('\nHost winhost\n  HostName 127.0.0.1\n');
   };
 
+  readonly macHostBlock = (
+    environment: unknown,
+    platform: unknown,
+    knownHosts: string,
+  ): Promise<string> => {
+    this.calls.push(
+      `mac host block ${path.basename(path.dirname(knownHosts))}`,
+    );
+    return Promise.resolve('\nHost mac-self\n  HostName localhost\n');
+  };
+
+  readonly macHostLogin = (configFile: string): void => {
+    this.calls.push(`mac host login ${path.basename(configFile)}`);
+  };
+
   readonly pinnedSshClient = (): string => {
     this.calls.push('pinned ssh client built');
     return '/cache/remote-oss/openssh-10.6p2-9ae44872090c/bin/ssh';
@@ -338,6 +353,9 @@ class FakeHarness implements HarnessDependencies {
   /** Whether each start of the download host was asked for a stand-in CLI archive. */
   readonly standInAsked: boolean[] = [];
 
+  /** Whether each start of the download host was asked for the macOS server. */
+  readonly macHostAsked: boolean[] = [];
+
   readonly startDownloads = (
     ...asked: [
       root?: string,
@@ -345,11 +363,13 @@ class FakeHarness implements HarnessDependencies {
       earlier?: boolean,
       cli?: boolean,
       standIn?: boolean,
+      macHost?: boolean,
     ]
   ): Promise<RunDownloads> => {
     this.earlierAsked.push(asked[2] ?? false);
     this.cliAsked.push(asked[3] ?? false);
     this.standInAsked.push(asked[4] ?? false);
+    this.macHostAsked.push(asked[5] ?? false);
     this.calls.push('downloads started');
     return Promise.resolve({
       variables: {
@@ -550,6 +570,7 @@ const CONFIGURATION_LABELS = [
   'slow',
   'remote-ubuntu',
   'client-unset',
+  'ssh-config',
   'ports-probe',
   'install-probe',
   'platform-probe',
@@ -579,6 +600,7 @@ const LAUNCH_ORDER = [
   'login-shells',
   'login-shells-ubuntu',
   'preconnect',
+  'ssh-config',
   'config-files',
   'secrets',
   'agent-notmp',
@@ -623,6 +645,7 @@ const LAUNCH_ORDER = [
     'containers-trust',
     'containers-nodocker',
     'containers-volume',
+    'containers-first-clone',
     'containers-volume-trust',
     'containers-config',
   ],
@@ -634,6 +657,7 @@ const LAUNCH_ORDER = [
   'containers-env-host',
   'containers-env-ctx',
   'containers-env-socket',
+  'containers-git',
   'containers-ssh-engine',
   'containers-ssh-env-host',
   'containers-ssh-noclient',
@@ -1789,6 +1813,7 @@ describe('acceptance', () => {
             'containers-trust',
             'containers-nodocker',
             'containers-volume',
+            'containers-first-clone',
             'containers-volume-trust',
             'containers-config',
           ].map(containersOnly),
@@ -1885,6 +1910,7 @@ describe('acceptance', () => {
             'containers-env-host',
             'containers-env-ctx',
             'containers-env-socket',
+            'containers-git',
             'containers-ssh-engine',
             'containers-ssh-env-host',
             'containers-ssh-noclient',
@@ -2021,6 +2047,30 @@ describe('acceptance', () => {
           harness.calls.filter(call => call.startsWith('windows host block')),
         ],
         [[], [`windows host block ${path.basename(harness.runFolder)}`]],
+      );
+    });
+
+    it('#4112: a run with mac-host asks for the mac-self block once, for its ssh_config, a login through that file and the macOS server from the download host; a run without asks for none of them', async () => {
+      await runAcceptance(workspace.root, harness, 'vscodium', ['local']);
+      const without = [
+        harness.calls.filter(call => call.startsWith('mac host ')),
+        [...harness.macHostAsked],
+      ];
+      await runAcceptance(workspace.root, harness, 'vscodium', ['mac-host']);
+      deepStrictEqual(
+        [
+          without,
+          harness.calls.filter(call => call.startsWith('mac host ')),
+          harness.macHostAsked.slice(1),
+        ],
+        [
+          [[], [false]],
+          [
+            `mac host block ${path.basename(harness.runFolder)}`,
+            'mac host login ssh_config',
+          ],
+          [true],
+        ],
       );
     });
 
@@ -2737,6 +2787,8 @@ describe('acceptance', () => {
         prepareWslDistros: unreachable,
         pinnedSshClient: unreachable,
         windowsHostBlock: unreachable,
+        macHostBlock: unreachable,
+        macHostLogin: unreachable,
         prepareTemplates: unreachable,
       };
     }
@@ -4532,7 +4584,7 @@ describe('acceptance', () => {
         configurations().map(
           configuration => configuration.useInstallation.fromPath,
         ),
-        Array.from({length: 17}, () => EXECUTABLE),
+        Array.from({length: 18}, () => EXECUTABLE),
       );
     });
 
@@ -4543,7 +4595,7 @@ describe('acceptance', () => {
             '--enable-proposed-api=remote-oss.remote-ssh',
           ),
         ),
-        Array.from({length: 17}, () => true),
+        Array.from({length: 18}, () => true),
       );
     });
 
@@ -4568,6 +4620,7 @@ describe('acceptance', () => {
           ['slow', 'dist-slow/**/*.test.cjs'],
           ['remote-ubuntu', 'dist-remote/**/*.test.cjs'],
           ['client-unset', 'dist-client/**/*.test.cjs'],
+          ['ssh-config', 'dist-ssh-config/**/*.test.cjs'],
           ['ports-probe', 'dist-ports/**/*.test.cjs'],
           ['install-probe', 'dist-install/**/*.test.cjs'],
           ['platform-probe', 'dist-platform/**/*.test.cjs'],
@@ -4845,7 +4898,11 @@ describe('acceptance', () => {
     it('#253 Q14: every remote launch uses the workspace-kind runner', () => {
       deepStrictEqual(
         configurations()
-          .slice(1)
+          .filter(
+            configuration =>
+              configuration.label !== 'local' &&
+              configuration.label !== 'ssh-config',
+          )
           .map(
             configuration => [configuration.extensionDevelopmentPath].flat()[0],
           ),
@@ -5869,6 +5926,7 @@ describe('acceptance', () => {
       workspace.write('tests/acceptance/suite-terminal/window.test.ts', '');
       workspace.write('tests/acceptance/suite-socket/window.test.ts', '');
       workspace.write('tests/acceptance/suite-socket-prime/window.test.ts', '');
+      workspace.write('tests/acceptance/suite-ssh-config/window.test.ts', '');
       workspace.write('tests/acceptance/suite-slow/window.test.ts', '');
       workspace.write('tests/acceptance/suite-ports/window.test.ts', '');
       workspace.write('tests/acceptance/suite-platform/window.test.ts', '');

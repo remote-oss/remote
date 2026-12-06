@@ -59,6 +59,7 @@ import {
   STAND_IN_CLI_SCRIPT,
 } from './acceptance-cli-editor.ts';
 import {type CommandResult, runCommand} from './command-runner.ts';
+import {KEEPS_MODES} from './platform-scope.ts';
 
 /** What a request got: the status, the declared length, the body received, and whether the connection broke. */
 interface Received {
@@ -190,6 +191,7 @@ describe('the download host', function () {
       templatesFolder: path.join(folder, 'templates'),
       controlFolder: path.join(folder, 'control'),
       featuresFolder: path.join(folder, 'features'),
+      githubFolder: path.join(folder, 'github'),
     });
   });
 
@@ -528,6 +530,82 @@ describe('the download host', function () {
     );
   });
 
+  it('#1975: the GitHub stand-in answers a pull request by the leading digits of its segment, a repository by its file, and anything else 404', async () => {
+    const pulls = path.join(folder, 'github', 'repos', 'o', 'r', 'pulls');
+    mkdirSync(pulls, {recursive: true});
+    writeFileSync(path.join(pulls, '1.json'), '{"number":1}');
+    writeFileSync(
+      path.join(folder, 'github', 'repos', 'o', 'r', 'repository.json'),
+      '{"full_name":"o/r"}',
+    );
+    const paths = [
+      '/github/repos/o/r/pulls/1',
+      '/github/repos/o/r/pulls/1abc',
+      '/github/repos/o/r/pulls/1.5',
+      '/github/repos/o/r/pulls/abc',
+      '/github/repos/o/r/pulls/0',
+      '/github/repos/o/r/pulls/-1',
+      '/github/repos/o/r/pulls/123456789012345678901234567890',
+      '/github/repos/o/r/pulls/2',
+      '/github/repos/o/r',
+      '/github/repos/o/other',
+      '/github/repos/o/r/pulls/1%2F..%2F..',
+      '/github/repos/..%2F../r/pulls/1',
+    ];
+    const answers = await Promise.all(
+      paths.map(pathName => get('https', host.httpsPort, pathName)),
+    );
+    deepStrictEqual(
+      answers.map(answer => [answer.status, answer.body.toString()]),
+      [
+        [200, '{"number":1}'],
+        [200, '{"number":1}'],
+        [200, '{"number":1}'],
+        [404, '{"message":"Not Found"}'],
+        [404, '{"message":"Not Found"}'],
+        [404, '{"message":"Not Found"}'],
+        [404, '{"message":"Not Found"}'],
+        [404, '{"message":"Not Found"}'],
+        [200, '{"full_name":"o/r"}'],
+        [404, '{"message":"Not Found"}'],
+        [200, '{"number":1}'],
+        [404, '{"message":"Not Found"}'],
+      ],
+    );
+  });
+
+  it('#1975: the request log marks a request that carries an Authorization header, never its value', async () => {
+    const before = readFileSync(logFile, 'utf8').split('\n').length;
+    await new Promise<void>((resolve, reject) => {
+      const outgoing = httpRequest(
+        {
+          host: '127.0.0.1',
+          port: host.httpPort,
+          path: '/github/repos/o/r',
+          headers: {authorization: 'Bearer secret-token', 'user-agent': 'unit'},
+        },
+        response => {
+          response.resume();
+          response.on('end', resolve);
+        },
+      );
+      outgoing.on('error', reject);
+      outgoing.end();
+    });
+    const lines = readFileSync(logFile, 'utf8')
+      .split('\n')
+      .slice(before - 1);
+    deepStrictEqual(
+      [
+        lines.some(line =>
+          line.endsWith('/github/repos/o/r unit [authorization]'),
+        ),
+        lines.some(line => line.includes('secret-token')),
+      ],
+      [true, false],
+    );
+  });
+
   it('tooling-92: Node accepts the run’s self-signed certificate as an extra authority for the names it holds, localhost included, and refuses any other name', async () => {
     const authority = readFileSync(
       path.join(folder, 'downloads-certificate.pem'),
@@ -727,9 +805,13 @@ describe('the download host', function () {
   });
 
   it('tooling-27: the key file is readable by its owner only', () => {
-    strictEqual(
-      statSync(path.join(folder, 'downloads-key.pem')).mode & 0o777,
-      0o600,
+    deepStrictEqual(
+      [
+        KEEPS_MODES
+          ? statSync(path.join(folder, 'downloads-key.pem')).mode & 0o777
+          : undefined,
+      ],
+      [KEEPS_MODES ? 0o600 : undefined],
     );
   });
 });
@@ -750,6 +832,7 @@ describe('startDownloadHost', () => {
           templatesFolder: path.join(folder, 'templates'),
           controlFolder: path.join(folder, 'control'),
           featuresFolder: path.join(folder, 'features'),
+          githubFolder: path.join(folder, 'github'),
         }),
       );
     } finally {
@@ -1331,6 +1414,9 @@ function cachedX64ServerArchives(cache: string): Record<string, string> {
   };
 }
 
+/** The macOS server's archive, as the run names it for arm64. */
+const macHostPlatformArchive = serverArchiveName('darwin-arm64');
+
 /** The checksums an arm64 run pins for its two server archives, and the bytes the fake download answers for each. */
 function armServerArchives(): {
   pinned: Record<string, string>;
@@ -1423,18 +1509,81 @@ async function servedCliOf(
   }
 }
 
+/** A download that notes each file's name in `asked` and answers `answers` for it, else `fallback` for a macOS archive and nothing. */
+function recordedDownload(
+  answers: Record<string, string>,
+  asked: string[],
+  macos = '',
+): (address: string) => Promise<Uint8Array> {
+  return address => {
+    asked.push(path.basename(address));
+    return Promise.resolve(
+      Buffer.from(
+        answers[path.basename(address)] ??
+          (address.includes('darwin') ? macos : ''),
+      ),
+    );
+  };
+}
+
 describe('the download host in the run', () => {
+  it('#4112: a run with a macOS SSH host also serves the macOS server for its architecture, fetched like the others, and a run without fetches none', async () => {
+    const {root, runFolder} = temporaryRun();
+    try {
+      const {pinned, answers} = armServerArchives();
+      const archives = {
+        ...pinned,
+        'darwin-arm64': createHash('sha256').update('macos').digest('hex'),
+      };
+      const asked: string[] = [];
+      const download = recordedDownload(answers, asked, 'macos');
+      const without = await startRunDownloads(
+        gateway,
+        download,
+        root,
+        runFolder,
+        'arm64',
+        archives,
+      );
+      await without.stop();
+      const withoutAsked = [...asked];
+      asked.length = 0;
+      const downloads = await startRunDownloads(
+        gateway,
+        download,
+        root,
+        runFolder,
+        'arm64',
+        archives,
+        undefined,
+        undefined,
+        process.platform,
+        false,
+        true,
+      );
+      const port = Number(
+        /:(\d+)$/.exec(downloads.variables.HARNESS_DOWNLOADS_LOCAL ?? '')?.[1],
+      );
+      const served = (
+        await getFrom('127.0.0.1', port, '/ok/darwin-arm64/0123')
+      ).toString();
+      await downloads.stop();
+      deepStrictEqual(
+        [withoutAsked.includes(macHostPlatformArchive), asked, served],
+        [false, [macHostPlatformArchive], 'macos'],
+      );
+    } finally {
+      rmSync(root, {recursive: true, force: true});
+      rmSync(runFolder, {recursive: true, force: true});
+    }
+  });
+
   it('tooling-111: a run given CLI pins serves the pinned platform under /cli/, and one given none downloads no CLI', async () => {
     const {root, runFolder} = temporaryRun();
     try {
       const {pinned, answers} = armServerArchives();
       const asked: string[] = [];
-      function download(address: string): Promise<Uint8Array> {
-        asked.push(path.basename(address));
-        return Promise.resolve(
-          Buffer.from(answers[path.basename(address)] ?? ''),
-        );
-      }
+      const download = recordedDownload(answers, asked);
       const downloads = await startRunDownloads(
         gateway,
         download,
@@ -1574,10 +1723,10 @@ describe('the download host in the run', () => {
           archive.startsWith(runFolder),
           path.basename(archive),
           listed.split('\n').length,
-          listed.startsWith('-rwx'),
+          KEEPS_MODES ? listed.startsWith('-rwx') : undefined,
           listed.endsWith(` ${STAND_IN_CLI_NAME}`),
         ],
-        [true, 'cli-linux-x64.tar.gz', 1, true, true],
+        [true, 'cli-linux-x64.tar.gz', 1, KEEPS_MODES ? true : undefined, true],
       );
     } finally {
       rmSync(runFolder, {recursive: true, force: true});
