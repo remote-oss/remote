@@ -14,9 +14,11 @@ import {
   steerFolder,
 } from '../tests/acceptance/windows/docker-exe-stand-in.ts';
 
-/** Whether each steering file exists in `folder`, in the order delay, host. */
+/** Whether each steering file exists in `folder`, in the order delay, host, config. */
 function present(folder: string): boolean[] {
-  return ['delay', 'host'].map(name => existsSync(path.join(folder, name)));
+  return ['delay', 'host', 'config'].map(name =>
+    existsSync(path.join(folder, name)),
+  );
 }
 
 describe('the Windows docker stand-in of the Dev Containers rows (card #4111)', () => {
@@ -30,16 +32,20 @@ describe('the Windows docker stand-in of the Dev Containers rows (card #4111)', 
 
   it('#4111: steering writes the files it names and removes the others', () => {
     const seen: boolean[][] = [];
-    steerFolder(folder, {delay: '4', host: 'npipe:////./pipe/none'});
+    steerFolder(folder, {
+      delay: '4',
+      host: 'npipe:////./pipe/none',
+      config: 'C:\\config',
+    });
     seen.push(present(folder));
     steerFolder(folder, {host: undefined, delay: '2'});
     seen.push(present(folder));
     steerFolder(folder, {});
     seen.push(present(folder));
     deepStrictEqual(seen, [
-      [true, true],
-      [true, false],
-      [false, false],
+      [true, true, true],
+      [true, false, false],
+      [false, false, false],
     ]);
   });
 
