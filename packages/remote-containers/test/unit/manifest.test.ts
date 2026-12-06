@@ -1009,6 +1009,44 @@ describe('the manifest', () => {
     );
   });
 
+  it('F-0705 AC-9: Explore in Dev Container is in no palette and sits on the dev volume and unique dev volume rows of the Dev Volumes view', () => {
+    const contributes = MANIFEST.contributes as {
+      commands: Array<Record<string, unknown>>;
+      menus: Record<string, Array<Record<string, unknown>>>;
+    };
+    const command = 'remote-containers.inspectInBasicDevContainer';
+    deepStrictEqual(
+      [
+        contributes.commands.find(entry => entry.command === command),
+        readJson('package.nls.json')[
+          'commands.inspectInBasicDevContainer.title'
+        ],
+        contributes.menus.commandPalette?.find(
+          entry => entry.command === command,
+        ),
+        contributes.menus['view/item/context']?.filter(
+          entry => entry.command === command,
+        ),
+      ],
+      [
+        {
+          command,
+          title: '%commands.inspectInBasicDevContainer.title%',
+          category: 'Dev Containers',
+        },
+        'Explore in Dev Container',
+        {command, when: 'false'},
+        [
+          {
+            command,
+            group: '1_volume@2',
+            when: 'view == devVolumes && viewItem =~ /(^| )(devVolume|uniqueDevVolume)( |$)/ && !remote-containers:standingDown',
+          },
+        ],
+      ],
+    );
+  });
+
   it('F-0601 BR-1, F-0906 AC-5: Attach to Running Container has its title and category, the one condition in the palette and in the remote indicator, in the actions group at place 2', () => {
     const contributes = MANIFEST.contributes as {
       commands: Array<Record<string, unknown>>;
@@ -1595,7 +1633,7 @@ describe('the manifest', () => {
         clauses.every(clause => clause.endsWith(` && ${STANDING_DOWN}`)),
         JSON.stringify(VIEW_PARTS.views).includes('standingDown'),
       ],
-      [35, true, false],
+      [36, true, false],
     );
   });
 
@@ -1737,7 +1775,7 @@ describe('the manifest', () => {
   it('F-0902 3.1, 3.3: Start, Stop and Remove are out of the palette; the row menu and the inline bar carry the actions of the tokens in the groups of the reference, and the three commands of containers-104 stay shut with false', () => {
     deepStrictEqual(
       [
-        VIEW_PARTS.menus['view/item/context']?.slice(2, -3),
+        VIEW_PARTS.menus['view/item/context']?.slice(2, -4),
         VIEW_PARTS.commands
           .map(entry => entry.command)
           .filter(command =>
