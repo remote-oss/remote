@@ -43,6 +43,16 @@ function refused(result: ProgramResult): boolean {
   );
 }
 
+/** Runs `call` and gives the message of the failure it throws, or that the probe passed when it throws none. */
+function failureOf(call: () => void): string {
+  try {
+    call();
+    return 'the probe passed';
+  } catch (failure) {
+    return failure instanceof Error ? failure.message : String(failure);
+  }
+}
+
 /** Runs a program with extra variables and gives its status and both outputs. */
 function runProgram(
   program: string,
@@ -614,14 +624,6 @@ describe('the run agent', function () {
           timedOut: true,
         });
       }
-      function failureOf(call: () => void): string {
-        try {
-          call();
-          return 'the probe passed';
-        } catch (failure) {
-          return failure instanceof Error ? failure.message : String(failure);
-        }
-      }
       deepStrictEqual(
         [
           failureOf(() => {
@@ -654,14 +656,6 @@ describe('the run agent', function () {
             '-e',
             'process.stdout.write("wrote before the signal"); process.kill(process.pid, "SIGTERM")',
           ]);
-        }
-        function failureOf(call: () => void): string {
-          try {
-            call();
-            return 'the probe passed';
-          } catch (failure) {
-            return failure instanceof Error ? failure.message : String(failure);
-          }
         }
         deepStrictEqual(
           [
