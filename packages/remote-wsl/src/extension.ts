@@ -80,8 +80,11 @@ export async function activate(
           clearTimeout(timer);
         };
       },
-      showError: (message, buttons) =>
-        vscode.window.showErrorMessage(message, ...buttons),
+      showError: (message, buttons) => {
+        const shown = vscode.window.showErrorMessage(message, ...buttons);
+        void vscode.commands.executeCommand('workbench.action.reloadWindow');
+        return shown;
+      },
       texts: {
         notDetected: vscode.l10n.t(WSL_NOT_DETECTED),
         installNow: vscode.l10n.t(INSTALL_NOW_BUTTON),
