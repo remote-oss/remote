@@ -1,14 +1,22 @@
 #!/usr/bin/env python3
 """Start and stop VS Code for one runner slot (the runner's window launcher).
 
-usage: lab-code start|restart [folder] | stop | status
+usage: lab-code start|restart [folder] | stop | status | cli <code arguments...>
 environment:
   LAB_SLOT          the slot (required); the lab driver (bin/lab) reaches this slot's window on port 9222 + LAB_SLOT
   ENCODE_SLOTS_DIR  where slot profiles live (<dir>/<slot>/user-data, extensions, vscode-shared, dot-vscode)
   ENCODE_VSCODE     the VS Code executable (default /usr/share/code/code)
   LAB_HOME          HOME for VS Code (a fresh one per run); LAB_DOCKER_SOCK: the run's private daemon socket, shown to
                     VS Code as /run/docker.sock (bubblewrap); LAB_PASSENV: names of extra variables to pass
+  LAB_LOCALE        the case's display language (its `locale`): the slot gets that language's pinned pack and the
+                    window --locale; unset: no pack, English (encode/langpack.py)
+  LAB_LOCALE_PACKS  the packs the case names (a,b, or none), LAB_LOCALE_VIA flag|argv: argv puts the language into the
+                    slot's argv.json instead of --locale (kit #426)
   SSH_AUTH_SOCK     a run's own agent (a socket under LAB_HOME or the slot) passes to the window; any other stays out
+cli (the encode steps `cli` and `uri`, F-2504): the editor's own command line handed to the slot's RUNNING editor, with
+the window's profile, environment and sandbox (a vscode:// link as --open-url <link>, as the desktop hands it over);
+relative paths from the caller's folder. Prints exit=<code> (124: not handed over within LAB_CLI_TIMEOUT, default 60 s);
+exit 3 when no editor runs: it never starts one.
 A link the window opens goes to <slot>/opened-urls.log through shims/xdg-open (url_handler), never to a browser.
 A slot that holds a run's SSH target aliases (<slot>/etc-ssh/ssh_config.d/50-sshtarget-*.conf, encode/sshtarget.py)
 gets a copy of this machine's SSH client configuration with them, bound over /etc/ssh (bubblewrap). A folder argument
@@ -21,6 +29,9 @@ import glob, json, os, re, shutil, signal, subprocess, sys, time
 IDENTITY = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "encode", "identity.yaml")
 URL_SHIM = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "shims", "xdg-open")
 EXTENSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*\.[A-Za-z0-9][A-Za-z0-9-]*")
+# the encode modules: beside bin/ in a staged runner (encode/), the folder above runner/ in the kit
+sys.path[:0] = [os.path.dirname(IDENTITY), os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))]
+import langpack  # noqa: E402
 
 
 def reimplementation_id(path=None):
@@ -35,13 +46,26 @@ def reimplementation_id(path=None):
     return xid if EXTENSION_ID.fullmatch(xid) else None
 
 
-def editor_args(code, slot_dir, slot, folders, extension_id):
+def companion_ids(environ=None):
+    """The replay's companion ids (ENCODE_COMPANION_IDS, publisher.name[@version] each), without their versions; an
+    entry that isn't a plain publisher.name is left out, as it never reaches the command line."""
+    env = os.environ if environ is None else environ
+    ids = [c.partition("@")[0] for c in env.get("ENCODE_COMPANION_IDS", "").split()]
+    return [c for c in ids if EXTENSION_ID.fullmatch(c)]
+
+
+def editor_args(code, slot_dir, slot, folders, extension_id, locale=None, companions=()):
     """The editor's command line. athena (0.2 gate, remote#737): the build under test gets its proposed API with
     --enable-proposed-api=<its id>, as the reference gets its own from product.json; without it a stable editor strips
-    them (remote-ssh: resolvers, tunnels), and every case that needs one fails on replay."""
+    them (remote-ssh: resolvers, tunnels), and every case that needs one fails on replay. Each of the replay's
+    companions gets its own flag too (remote-oss/remote#4364, H2): the reference's companions take theirs from
+    product.json, ours (remote-explorer: contribViewsRemote) would otherwise lose their views. A case's locale (kit
+    #328) is --locale, which the editor keeps for its own relaunches."""
     return [code, "--user-data-dir", f"{slot_dir}/user-data", "--extensions-dir", f"{slot_dir}/extensions",
             f"--remote-debugging-port={9222 + slot}", "--remote-allow-origins=*", "--password-store=basic",
             *([f"--enable-proposed-api={extension_id}"] if extension_id else []),
+            *[f"--enable-proposed-api={c}" for c in companions if c != extension_id],
+            *([f"--locale={locale}"] if locale else []),
             "--new-window", *[f if f.startswith("-") else os.path.abspath(f) for f in folders]]
 
 
@@ -177,7 +201,8 @@ def stop():
     os.remove(PID)
 
 
-def start(folders):
+def window_env():
+    """The window's sandbox launcher and environment (start and cli)."""
     for d in ("user-data/User", "extensions", "vscode-shared", "dot-vscode"):
         os.makedirs(os.path.join(L, d), exist_ok=True)
     vhome = os.environ.get("LAB_HOME") or os.path.expanduser("~")
@@ -219,8 +244,45 @@ def start(folders):
         url_handler(env, L)   # last, so nothing passed overrides it: first on PATH, before any ENCODE_SHIMS_DIR
     except ValueError as e:
         sys.exit(f"lab-code: {e}")
+    return launcher, env, vhome
+
+
+def cli(args):
+    """`code <args>` into the running editor: a second editor process on the same profile and environment finds the
+    running one, hands over and exits; its process group is ended if it does not within the bound."""
+    if not running():
+        print(f"lab-code: cli: slot {slot} has no running editor to hand the command line to", file=sys.stderr)
+        sys.exit(3)
+    launcher, env, _ = window_env()
     code = os.environ.get("ENCODE_VSCODE") or "/usr/share/code/code"
-    cmd = launcher + editor_args(code, L, slot, folders, reimplementation_id())
+    p = subprocess.Popen(launcher + [code, "--user-data-dir", f"{L}/user-data", "--extensions-dir", f"{L}/extensions", *args],
+                         env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+    try:
+        rc = p.wait(timeout=float(os.environ.get("LAB_CLI_TIMEOUT") or 60))
+    except subprocess.TimeoutExpired:
+        os.killpg(p.pid, signal.SIGKILL)
+        p.wait()
+        rc = 124
+    print(f"exit={rc}")
+
+
+def start(folders):
+    launcher, env, vhome = window_env()
+    code = os.environ.get("ENCODE_VSCODE") or "/usr/share/code/code"
+    locale = os.environ.get("LAB_LOCALE") or None
+    packs, via = os.environ.get("LAB_LOCALE_PACKS") or "", os.environ.get("LAB_LOCALE_VIA") or "flag"
+    argv = os.path.join(L, "dot-vscode", "argv.json") if launcher else os.path.join(vhome, ".vscode", "argv.json")
+    try:   # before the window: a pack registered only by a start leaves that start English
+        if packs:
+            langpack.apply(os.path.join(L, "user-data"), os.path.join(L, "extensions"), locale,
+                           packs=[] if packs == "none" else packs.split(","), via=via, argv=argv)
+        else:
+            langpack.apply(os.path.join(L, "user-data"), os.path.join(L, "extensions"), locale, argv=argv)
+    except (langpack.LangpackError, OSError) as e:
+        sys.exit(f"lab-code: {e}")
+    cmd = launcher + editor_args(code, L, slot, folders, reimplementation_id(), locale if via == "flag" else None,
+                                 companion_ids())
     log = open(os.path.join(L, "launcher.log"), "a")
     p = subprocess.Popen(cmd, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True, cwd=vhome)
     open(PID, "w").write(str(p.pid))
@@ -238,6 +300,8 @@ if __name__ == "__main__":
         stop(); time.sleep(2); start(args)
     elif cmd == "start":
         start(args)
+    elif cmd == "cli":
+        cli(args)
     elif cmd == "status":
         print(json.dumps({"slot": slot, "running": running()}))
     else:
