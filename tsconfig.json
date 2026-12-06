@@ -233,6 +233,9 @@
       "path": "tests/acceptance/wsl-absent"
     },
     {
+      "path": "tests/acceptance/wsl-nodistro"
+    },
+    {
       "path": "tests/acceptance/windows-host"
     },
     {

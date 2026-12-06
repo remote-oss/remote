@@ -76,6 +76,7 @@
         "explorer-alone/*.test.ts",
         "wsl/*.test.ts",
         "wsl-absent/*.test.ts",
+        "wsl-nodistro/*.test.ts",
         "windows-host/*.test.ts",
         "ssh-windows-client/*.test.ts",
         "mac-host/*.test.ts",

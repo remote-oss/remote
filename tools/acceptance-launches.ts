@@ -1636,6 +1636,7 @@ export function launchesOf(root: string): Launch[] {
         'channel-contract.test.ts',
         'detached-readout.test.ts',
         'distros.test.ts',
+        'quiet-start.test.ts',
       ],
       withExtensions: ['remote-oss.remote-wsl'],
       namedOnly: true,
@@ -1655,6 +1656,19 @@ export function launchesOf(root: string): Launch[] {
         'security.workspace.trust.startupPrompt': 'never',
         // Core's dialogs are drawn in the window, where the rows read that none opens.
         'window.dialogStyle': 'custom',
+      },
+    },
+    // A Windows machine with WSL installed and no distro: the hosted image as it comes, with no step that installs one.
+    {
+      ...TRUST_LAUNCH,
+      label: 'wsl-nodistro',
+      suite: 'wsl-nodistro',
+      withExtensions: ['remote-oss.remote-wsl'],
+      namedOnly: true,
+      windowsClient: true,
+      settings: {
+        ...TRUST_LAUNCH.settings,
+        'security.workspace.trust.startupPrompt': 'never',
       },
     },
     // A Windows SSH host: the platform workflow's Windows job runs Windows' OpenSSH Server on 127.0.0.1, and the
