@@ -53,6 +53,7 @@ describe('Connect Current Window to Host in Restricted Mode', function () {
     await answerDialog(name, REFUSE);
     await new Promise(resolve => setTimeout(resolve, SETTLE_MILLISECONDS));
     await userSettings({...PLATFORMS});
+    throw new Error('mutation: before() fails after it set the platforms');
   });
 
   after(async () => {
