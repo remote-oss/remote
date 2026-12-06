@@ -44,18 +44,20 @@ export async function docker(...parameters: string[]): Promise<string> {
   return stdout.trim();
 }
 
-/** Starts a container `name` of the group, doing nothing, with the labels `labels` (as `name=value`) besides; gives its full id. */
+/** Starts a container `name` of the group, doing nothing, with the labels `labels` (as `name=value`) and the `docker run` arguments `runArguments` besides; gives its full id. */
 export async function started(
   name: string,
   group: string,
   image = variable('HARNESS_DEVCONTAINER_IMAGE'),
   labels: readonly string[] = [],
+  runArguments: readonly string[] = [],
 ): Promise<string> {
   return docker(
     'run',
     '-d',
     '--name',
     name,
+    ...runArguments,
     ...runLabelArguments(),
     '--label',
     `${GROUP}=${group}`,
