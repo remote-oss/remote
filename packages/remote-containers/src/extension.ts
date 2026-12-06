@@ -2382,11 +2382,15 @@ export async function activate(
               surfaces: {
                 pick: (rows, placeholder, tooltip, title) =>
                   configSurfaces.pick(rows, placeholder, tooltip, title),
+                // The editor's own open, which shows a file it cannot read in its cannot-open state, where showing the
+                // text document would fail with nothing on screen.
                 openPreview: file =>
                   Promise.resolve(
-                    vscode.window.showTextDocument(addressOf(file), {
-                      preview: true,
-                    }),
+                    vscode.commands.executeCommand(
+                      'vscode.open',
+                      addressOf(file),
+                      {preview: true},
+                    ),
                   ).then(() => undefined),
               },
               compare: collate,
