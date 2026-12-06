@@ -5,6 +5,8 @@
  * "(show log)" link runs. The first connection of a window also stores its Open Recent entry with its label.
  */
 
+import {appleLabelOf} from '../attach/apple-label.ts';
+import {appleTargetOf, applePickKeyOf} from '../attach/apple-payload.ts';
 import {
   type ContainerTarget,
   type DecodedTarget,
@@ -164,6 +166,21 @@ export async function registerContainerResolver(
     ...connector,
     connect: input => {
       const {payload} = input.target as ContainerTarget;
+      if (volumeTargetOf(payload)?.inspectVolume === true) {
+        label?.dispose();
+        label = registerAuthorityLabel(
+          host.labels,
+          {
+            family: 'dev-container',
+            rawHostString: input.rawHostString,
+            target: input.target,
+          },
+          workspaceSuffixOf(
+            {name: undefined, context: undefined, explored: true},
+            translate,
+          ),
+        );
+      }
       return 'malformed' in attachedTargetOf(payload) && !podShaped(payload)
         ? connector.connect(input)
         : Promise.resolve(malformedAuthority());
@@ -280,7 +297,7 @@ export interface AttachedRegistrationPorts {
 /** What differs between the families that register through the attach family's registration. */
 export interface AttachedFamily {
   /** The authority family the resolver is registered for. */
-  family: 'attached-container' | 'k8s-container';
+  family: 'attached-container' | 'k8s-container' | 'apple-container';
   /** The name of the target a payload names in the record of picks; none for a payload that names no target. */
   pickKeyOf(payload: string): string | undefined;
   /** The suffix of the label a failure that leaves the window disconnected sets; none when the payload names none. */
@@ -334,6 +351,26 @@ export function k8sContainerFamilyOf(translate: Translate): AttachedFamily {
       return target === undefined || 'malformed' in target
         ? undefined
         : k8sLabelOf(target, translate);
+    },
+  };
+}
+
+/** The Apple container family: the label of the container the payload names, which it carries itself. */
+export function appleContainerFamilyOf(): AttachedFamily {
+  return {
+    family: 'apple-container',
+    pickKeyOf: payload => {
+      const target = appleTargetOf(payload);
+      return 'malformed' in target ? undefined : applePickKeyOf(target);
+    },
+    disconnectedSuffixOf: decoded => {
+      const target =
+        decoded !== undefined && 'payload' in decoded.target
+          ? appleTargetOf(decoded.target.payload)
+          : undefined;
+      return target === undefined || 'malformed' in target
+        ? undefined
+        : appleLabelOf(target);
     },
   };
 }
@@ -426,6 +463,11 @@ export async function registerAttachedResolver(
   );
   if (registration.kind === 'registered') {
     handle = registration.resolver;
+    enablePortsViewWhenConnected(
+      registration.resolver,
+      host.portsView,
+      served.logger,
+    );
   }
   return {
     registration: registration.kind,

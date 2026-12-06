@@ -131,7 +131,7 @@ describe('the two forms of a pre-connection script path (card connect-87)', () =
   it('F-2108 BR-3: the program path resolves a relative name against the working directory and keeps an absolute one', () => {
     deepStrictEqual(
       [programPath('rel/x.sh', '/work'), programPath('/abs/x.sh', '/work')],
-      ['/work/rel/x.sh', '/abs/x.sh'],
+      [path.resolve('/work', 'rel/x.sh'), path.resolve('/abs/x.sh')],
     );
   });
 

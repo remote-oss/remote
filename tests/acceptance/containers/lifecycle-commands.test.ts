@@ -279,7 +279,7 @@ describe('F-0415 the command forms, the failures and the metadata (card containe
     }
   });
 
-  it('F-0415 AC-18b (ruling-1331): after the setup failure the container is running when the dialog appears and exited within about 15 s, while the dialog stays', async () => {
+  it('F-0415 AC-18b, F-0417 AC-1 (c44-failure-stops): after the setup failure the container is running when the dialog appears and still running 15 s later while the dialog stays, and the window’s close stops it', async () => {
     const folder = devContainerFolder('c44-failure-stops', {
       name: 'Failure Stops',
       updateContentCommand: 'exit 3',
@@ -295,41 +295,36 @@ describe('F-0415 the command forms, the failures and the metadata (card containe
       const [containerId = ''] = await devContainersOf(folder);
       await waitForDialog(name, DIALOG_MILLISECONDS);
       const shown = Date.now();
-      const atDialog = await docker(
-        'inspect',
-        '-f',
-        '{{.State.Status}}',
-        containerId,
-      );
-      let exitedAfter: number | undefined;
-      while (exitedAfter === undefined && Date.now() - shown < 25_000) {
-        const status = await docker(
-          'inspect',
-          '-f',
-          '{{.State.Status}}',
-          containerId,
-        );
-        if (status === 'exited') {
-          exitedAfter = (Date.now() - shown) / 1000;
-        } else {
-          await new Promise(resolve => setTimeout(resolve, 500));
-        }
+      function status(): Promise<string> {
+        return docker('inspect', '-f', '{{.State.Status}}', containerId);
       }
+      const atDialog = await status();
+      await new Promise(resolve =>
+        setTimeout(resolve, Math.max(0, shown + 15_000 - Date.now())),
+      );
+      const later = await status();
       const stillShown = await dialogOf(name);
       await closeWindow(name);
+      const closed = Date.now();
+      let afterClose = await status();
+      while (afterClose !== 'exited' && Date.now() - closed < 25_000) {
+        await new Promise(resolve => setTimeout(resolve, 500));
+        afterClose = await status();
+      }
       deepStrictEqual(
         {
           atDialog,
-          exitedWithinAbout15: exitedAfter !== undefined && exitedAfter <= 17,
+          later,
           dialog:
             stillShown === undefined ? undefined : sayingAndButtons(stillShown),
+          afterClose,
         },
         {
           atDialog: 'running',
-          exitedWithinAbout15: true,
+          later: 'running',
           dialog: {details: S034, buttons: RECOVERY_BUTTONS},
+          afterClose: 'exited',
         },
-        `exited ${String(exitedAfter)} s after the dialog`,
       );
     } finally {
       await removeContainers(folder);

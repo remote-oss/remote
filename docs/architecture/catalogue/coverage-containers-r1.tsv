@@ -12,7 +12,7 @@ F-0101.AC-9	todo
 F-0101.AC-10	todo	
 F-0101.AC-12	todo	
 F-0101.AC-13	todo	
-F-0101.AC-14	todo	
+F-0101.AC-14	unit	
 F-0101.AC-15	acceptance	
 F-0101.AC-17	todo	
 F-0101.AC-17b	todo	
@@ -555,7 +555,7 @@ F-0411.AC-21	todo
 F-0411.AC-22	acceptance	
 F-0411.AC-23	todo	
 F-0411.AC-24	acceptance	
-F-0411.AC-25	todo	
+F-0411.AC-25	acceptance	
 F-0411.AC-26	todo	
 F-0411.AC-27	todo	
 F-0411.AC-28	acceptance	
@@ -835,6 +835,8 @@ F-0417.AC-68	acceptance
 F-0417.AC-69	acceptance	
 F-0417.AC-70	acceptance	
 F-0417.AC-71	todo	
+F-0417.AC-72	acceptance	
+F-0417.AC-73	acceptance	
 F-0419.AC-1	acceptance	
 F-0419.AC-2	acceptance	
 F-0419.AC-3	unit	
@@ -998,7 +1000,7 @@ F-0503.AC-51	unit
 F-0503.AC-52	unit	
 F-0503.AC-53	unit	
 F-0503.AC-54	unit	
-F-0503.AC-55	todo	
+F-0503.AC-55	acceptance	
 F-0504.AC-1	acceptance	
 F-0504.AC-2	acceptance	
 F-0504.AC-3	unit	
@@ -1031,6 +1033,7 @@ F-0504.AC-29	unit
 F-0504.AC-30	unit	
 F-0504.AC-31	unit	
 F-0504.AC-32	acceptance	
+F-0504.AC-33	todo	
 F-0505.AC-1	acceptance	
 F-0505.AC-2	acceptance	
 F-0505.AC-3	acceptance	
@@ -1068,6 +1071,7 @@ F-0505.AC-35	core	core: the Extensions view and the disabled-extension hover
 F-0505.AC-36	todo	
 F-0505.AC-37	todo	
 F-0505.AC-38	core	core: the local certificates, from the server's host proxy
+F-0505.AC-39	todo	
 F-0801.AC-1	acceptance	
 F-0801.AC-2	acceptance	
 F-0801.AC-3	acceptance	
@@ -1148,6 +1152,7 @@ F-0802.AC-34	acceptance
 F-0802.AC-35	acceptance	
 F-0802.AC-36	unit	
 F-0802.AC-37	todo	
+F-0802.AC-38	todo	
 F-0803.AC-1	acceptance	
 F-0803.AC-2	acceptance	
 F-0803.AC-3	acceptance	
@@ -1209,6 +1214,7 @@ F-0804.AC-26	acceptance
 F-0804.AC-27	todo	
 F-0804.AC-28	todo	
 F-0804.AC-29	acceptance	
+F-0804.AC-30	todo	
 F-0805.AC-1	acceptance	
 F-0805.AC-2	acceptance	
 F-0805.AC-3	acceptance	
@@ -1288,6 +1294,7 @@ F-0901.AC-55	unit
 F-0901.AC-56	todo	
 F-0901.AC-57	acceptance	
 F-0901.AC-58	todo	
+F-0901.AC-59	todo	
 F-0902.AC-1	acceptance	
 F-0902.AC-2	acceptance	
 F-0902.AC-3	acceptance	
@@ -1439,6 +1446,8 @@ F-1101.AC-37	acceptance
 F-1101.AC-38	acceptance	
 F-1101.AC-39	acceptance	
 F-1101.AC-40	acceptance	
+F-1101.AC-41	acceptance	
+F-1101.AC-42	todo	
 F-1102.AC-1	acceptance	
 F-1102.AC-2	acceptance	
 F-1102.AC-3	core	core: the auto-forward notification, its buttons and its one entry (F-1102 BR-9, BR-10; the window has core's Ports features through the key set in register-connector.test.ts 'F-1102 duty 2')

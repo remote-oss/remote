@@ -115,6 +115,10 @@ export {
   type ModalAnswer,
 } from './gate/licence-gate.ts';
 export {
+  type AcceptanceState,
+  acceptanceStoreOf,
+} from './gate/acceptance-store.ts';
+export {
   type Clock,
   type ClientLockOptions,
   clientLockPath,
@@ -133,12 +137,17 @@ export type {
   DownloadPort,
   DownloadRequest,
   DownloadResult,
+  RelayOutcome,
+  RelayRequest,
+  RelaySink,
 } from './transfer/ports.ts';
 export {
   addressForLog,
   type ArchiveCache,
+  type ArchiveRelay,
   DISCARD_DEADLINE_MILLISECONDS,
   type DownloadPlan,
+  relayArchive,
   transfer,
   type TransferDependencies,
   type TransferFailure,
@@ -149,6 +158,7 @@ export {
 export {
   type CliInstallOutcome,
   type CliPlacement,
+  type CliServerSource,
   type CliStopOutcome,
   installCli,
   startCli,
@@ -183,6 +193,7 @@ export {
   type CliControlFailure,
   type CliServeParams,
   type CliSocket,
+  type DelegatedDownload,
   openCliControl,
   type ServerLogLine,
 } from './cli-control/client.ts';
@@ -226,7 +237,10 @@ export {
   spawnOnHost,
 } from './cli-control/host-process.ts';
 export {
+  agentHostLogOf,
   cliServerFolderOf,
   type S045Event,
   s045EventOf,
+  s045EventOfAgentHostLine,
+  s045EventOfPhase,
 } from './cli-control/progress.ts';

@@ -230,6 +230,20 @@ export function labelNote(
 }
 
 /**
+ * A local folder as the label `devcontainer.local_folder` of its container records it: on Windows the drive letter in
+ * lower case, the rest as written (observed on the Windows job, `c:\Users\RUNNER~1\…` for the folder `C:\Users\RUNNER~1\…`),
+ * and the folder as it is elsewhere.
+ */
+export function recordedFolderOf(
+  folder: string,
+  platform: string = process.platform,
+): string {
+  return platform === 'win32'
+    ? folder.replace(/^[A-Za-z]:/u, drive => drive.toLowerCase())
+    : folder;
+}
+
+/**
  * A local folder's `file:` URI as the editor gives it: on Windows a third slash, the drive letter in lower case and
  * forward slashes (observed on the Windows job, `file:///c:/Users/…`), and on Linux and macOS the path after `file://`.
  */
@@ -269,6 +283,17 @@ export function recentPlaceholder(platform: string = process.platform): string {
  */
 export function userIdSyncs(platform: string = process.platform): boolean {
   return platform === 'linux';
+}
+
+/**
+ * Whether node can spawn a program that is a script with no extension and a `#!/bin/sh` first line, as a row's
+ * `dev.containers.dockerPath` names: on win32 `spawn` and `execFile` answer ENOENT for it, so a row that needs one
+ * skips there (a `.cmd` would fail with EINVAL in current node, so only an executable would do).
+ */
+export function extensionlessScriptSpawns(
+  platform: string = process.platform,
+): boolean {
+  return platform !== 'win32';
 }
 
 /**
