@@ -168,7 +168,7 @@ export interface Scene {
   /** The extension's own store as the container trust record writes it, by key. */
   trustStore: Record<string, unknown>;
   /** What a write to the container trust record rejects with, if anything. */
-  trustWriteError: unknown;
+  trustWriteError: Error | undefined;
   retryError: Error | undefined;
   configurationReads: Array<{
     target: CliTarget;
