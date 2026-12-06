@@ -21,9 +21,10 @@ const BASE = 'vscode-remote://dev-container+7b7d/workspaces/my%20repo/';
 /** A window whose remote holds the files `present`; the calls are recorded in order. */
 function sceneOf(
   present: readonly string[],
-  options: {existsRejects?: boolean} = {},
+  options: {existsRejects?: number} = {},
 ) {
   const calls: string[] = [];
+  let rejected = 0;
   const sink = new MemorySink();
   const ports: RecoveryWindowPorts = {
     global: {get: () => undefined, update: () => Promise.resolve()},
@@ -34,9 +35,14 @@ function sceneOf(
     reopen: () => Promise.resolve(),
     exists: address => {
       calls.push(`exists ${address.slice(BASE.length)}`);
-      return options.existsRejects === true
+      rejected += 1;
+      return rejected <= (options.existsRejects ?? 0)
         ? Promise.reject(new Error('no remote'))
         : Promise.resolve(present.includes(address.slice(BASE.length)));
+    },
+    wait: milliseconds => {
+      calls.push(`wait ${String(milliseconds)}`);
+      return Promise.resolve();
     },
     openPreview: address => {
       calls.push(`open ${address.slice(BASE.length)}`);
@@ -54,8 +60,8 @@ describe('the connected Recovery Container window (card #4403, F-0410 AC-16)', (
     await recoveryWindowConnected(scene.ports, 'dev-container+7b7d', TARGET);
     deepStrictEqual(scene.calls, [
       'exists .devcontainer/devcontainer.json',
-      'open .devcontainer/devcontainer.json',
       'notice',
+      'open .devcontainer/devcontainer.json',
     ]);
   });
 
@@ -64,9 +70,9 @@ describe('the connected Recovery Container window (card #4403, F-0410 AC-16)', (
     await recoveryWindowConnected(scene.ports, 'dev-container+7b7d', TARGET);
     deepStrictEqual(scene.calls, [
       'exists .devcontainer/devcontainer.json',
+      'notice',
       'exists .devcontainer.json',
       'open .devcontainer.json',
-      'notice',
     ]);
   });
 
@@ -76,27 +82,45 @@ describe('the connected Recovery Container window (card #4403, F-0410 AC-16)', (
     deepStrictEqual(
       [
         scene.calls.some(call => call.startsWith('open')),
-        scene.calls.at(-1),
+        scene.calls.includes('notice'),
         scene.sink.lines.some(record =>
           record.message.includes('no configuration file'),
         ),
       ],
-      [false, 'notice', true],
+      [false, true, true],
     );
   });
 
-  it('a remote that cannot be read is a warning, never an error shown, and the notice still shows', async () => {
-    const scene = sceneOf([], {existsRejects: true});
+  it('a remote whose file system is not ready is asked again after two seconds until it answers, and the notice does not wait for it', async () => {
+    const scene = sceneOf(['.devcontainer/devcontainer.json'], {
+      existsRejects: 2,
+    });
+    await recoveryWindowConnected(scene.ports, 'dev-container+7b7d', TARGET);
+    deepStrictEqual(scene.calls, [
+      'exists .devcontainer/devcontainer.json',
+      'notice',
+      'wait 2000',
+      'exists .devcontainer/devcontainer.json',
+      'wait 2000',
+      'exists .devcontainer/devcontainer.json',
+      'open .devcontainer/devcontainer.json',
+    ]);
+  });
+
+  it('a remote that never answers is a warning after the last of its fifteen asks, never an error shown, and the notice still showed', async () => {
+    const scene = sceneOf([], {existsRejects: 100});
     await recoveryWindowConnected(scene.ports, 'dev-container+7b7d', TARGET);
     deepStrictEqual(
       [
-        scene.calls.at(-1),
+        scene.calls.filter(call => call.startsWith('exists')).length,
+        scene.calls.filter(call => call.startsWith('wait')).length,
+        scene.calls.includes('notice'),
         scene.sink.lines.some(
           record =>
             record.level === 'warn' && record.message.includes('no remote'),
         ),
       ],
-      ['notice', true],
+      [15, 14, true, true],
     );
   });
 });

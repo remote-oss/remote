@@ -3379,6 +3379,10 @@ export async function activate(
             throw caught;
           },
         ),
+      wait: milliseconds =>
+        new Promise(resolve => {
+          setTimeout(resolve, milliseconds);
+        }),
       openPreview: address =>
         vscode.window.showTextDocument(vscode.Uri.parse(address), {
           preview: true,

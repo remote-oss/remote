@@ -199,7 +199,7 @@ async function registered(
       recovery: {
         global: {get: () => undefined, update: () => Promise.resolve()},
         show: (message, buttons) => {
-          recoveryCalls.push(`show ${message} | ${buttons.join(" | ")}`);
+          recoveryCalls.push(`show ${message} | ${buttons.join(' | ')}`);
           return Promise.resolve(undefined);
         },
         reopen: () => Promise.resolve(),
@@ -207,6 +207,7 @@ async function registered(
           recoveryCalls.push(`exists ${address}`);
           return Promise.resolve(false);
         },
+        wait: () => Promise.resolve(),
         openPreview: () => Promise.resolve(),
         translate: template => template,
         logger: createLogger(new MemorySink(), {minimumLevel: () => 'info'}),

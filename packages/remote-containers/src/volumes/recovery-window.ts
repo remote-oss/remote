@@ -15,10 +15,16 @@ const CONFIGURATION_FILES = [
   '.devcontainer.json',
 ] as const;
 
+/** How often the remote is asked for the configuration while the window's file system is not ready, and the wait between asks. */
+const OPEN_ATTEMPTS = 15;
+const OPEN_WAIT_MILLISECONDS = 2000;
+
 /** What the window needs besides the notice. */
 export interface RecoveryWindowPorts extends RecoveryNoticePorts {
   /** Whether the file at `address` exists in the window's remote. */
   exists(address: string): Promise<boolean>;
+  /** Resolves after `milliseconds`. */
+  wait(milliseconds: number): Promise<void>;
   /** Opens the file at `address` in a preview tab. */
   openPreview(address: string): PromiseLike<unknown>;
 }
@@ -48,16 +54,39 @@ async function openConfiguration(
   ports.logger.info('the repository has no configuration file to open');
 }
 
+/**
+ * Opens the configuration once the window's file system answers: the editor connects it after the resolve settled, so
+ * the first asks may fail. The last failure is logged, and the notice does not wait for it.
+ */
+async function openWhenReady(
+  ports: RecoveryWindowPorts,
+  authority: string,
+  target: DevContainerVolume,
+): Promise<void> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await openConfiguration(ports, authority, target);
+      return;
+    } catch (caught: unknown) {
+      if (attempt === OPEN_ATTEMPTS) {
+        ports.logger.warn(
+          `the configuration could not be opened: ${caught instanceof Error ? caught.message : String(caught)}`,
+        );
+        return;
+      }
+      await ports.wait(OPEN_WAIT_MILLISECONDS);
+    }
+  }
+}
+
 /** Called once the recovery window of `target` is connected, and again after each reload. */
 export async function recoveryWindowConnected(
   ports: RecoveryWindowPorts,
   authority: string,
   target: DevContainerVolume,
 ): Promise<void> {
-  await openConfiguration(ports, authority, target).catch((caught: unknown) => {
-    ports.logger.warn(
-      `the configuration could not be opened: ${caught instanceof Error ? caught.message : String(caught)}`,
-    );
-  });
-  await showRecoveryNotice(ports, target.volumeName);
+  await Promise.all([
+    openWhenReady(ports, authority, target),
+    showRecoveryNotice(ports, target.volumeName),
+  ]);
 }
