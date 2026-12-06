@@ -22,6 +22,8 @@ interface Answers {
   typed: string | {github: PickedRepository | undefined} | undefined;
   precheck: PrecheckOutcome;
   currentRepository: string | undefined;
+  /** The outer hop of the window the clone opens, when the window is nested in a host. */
+  outerHop?: string;
 }
 
 /** Runs the command over ports that answer as `changes` says, and gives what it did, in order. */
@@ -74,11 +76,16 @@ async function runWith(
     },
     currentRepository: () => answers.currentRepository,
     engine: () => ({context: 'ctx1'}),
+    outerHop: () => answers.outerHop,
     recordTyped: payload => {
       calls.push(`typed ${JSON.stringify(volumeTargetOf(payload))}`);
       return Promise.resolve();
     },
     reload: uri => {
+      if (answers.outerHop !== undefined) {
+        calls.push(`reload ${uri}`);
+        return Promise.resolve();
+      }
       const [authority, folder] = uri
         .slice('vscode-remote://dev-container+'.length)
         .split('/workspaces/');
@@ -123,6 +130,31 @@ describe('Clone Repository in Container Volume, up to the reload (card container
         context: 'ctx1',
       })}`,
     ]);
+  });
+
+  it('F-1302 AC-12: in a window on an SSH host, the window the clone opens is the volume’s authority with the host’s hop, and the typed record is the volume’s payload alone', async () => {
+    const calls = await runWith({outerHop: 'ssh-remote+devbox'});
+    const reload = calls.at(-1) ?? '';
+    deepStrictEqual(
+      [
+        reload.startsWith('reload vscode-remote://dev-container+'),
+        reload.includes('@ssh-remote+devbox/workspaces/r'),
+        calls.some(call => call.startsWith('typed {"kind":"volume"')),
+      ],
+      [true, true, true],
+    );
+  });
+
+  it('F-1302 AC-12: a link cloned from a window on an SSH host opens the hop’s authority too', async () => {
+    const calls = await runWith(
+      {outerHop: 'ssh-remote+devbox'},
+      'https://github.com/o/r',
+      'linkHandler',
+    );
+    deepStrictEqual(
+      calls.at(-1)?.includes('@ssh-remote+devbox/workspaces/r'),
+      true,
+    );
   });
 
   it('F-0701 BR-4: the confirmation is asked the first time; Got It is remembered and goes on', async () => {
