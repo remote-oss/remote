@@ -1,18 +1,27 @@
 /**
  * @fileoverview Measure for issue #4443: when a declared port whose listener starts right after connect shows a second
- * "Auto Forwarded" row, what Stop Forwarding on that row leaves. Connects until the double shows, then stops the extra
- * row and reads the view, the status bar and whether each remaining forwarded address answers.
+ * "Auto Forwarded" row, what Stop Forwarding on that row leaves, and what each remedy then gives: forwarding the port
+ * again (the remaining row stopped, then Forward a Port), or Reload Window.
  */
 
 import {deepStrictEqual} from 'node:assert';
 import {mkdirSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
-import {devContainersOf, listenIn, variable} from '../windows/harness.ts';
+import {
+  connectedToContainer,
+  devContainersOf,
+  inWindow,
+  listenIn,
+  reloadWindow,
+  variable,
+} from '../windows/harness.ts';
 import {
   type PortsRow,
   portsRows,
+  pressEnter,
   statusItem,
   stopForwardingRow,
+  typeInQuickPick,
 } from '../windows/renderer.ts';
 import {
   echoes,
@@ -34,15 +43,33 @@ function rowsOfPort(rows: readonly PortsRow[], port: number): PortsRow[] {
   );
 }
 
-describe('measure #4443: Stop Forwarding on the extra Auto Forwarded row', function () {
+async function pause(milliseconds: number): Promise<void> {
+  await new Promise(resolve => setTimeout(resolve, milliseconds));
+}
+
+describe('measure #4443: Stop Forwarding on the extra Auto Forwarded row, and the remedies', function () {
   this.timeout(ATTEMPTS * 180_000);
   const {connectedWith, closeNow} = portsWindows();
 
-  it('measure (m4443-stop): the rows, status and answers after Stop Forwarding on the extra row', async () => {
+  async function reading(window: string, port: number): Promise<unknown> {
+    const rows = rowsOfPort(await portsRows(window), port);
+    return {
+      rows: rows.map(row => [row.port, row.origin, row.forwardedAddress, row.runningProcess]),
+      answers: await Promise.all(
+        rows.map(async row => [row.origin, await echoes(row.forwardedAddress)]),
+      ),
+      status: (await statusItem(window, 'status.forwardedPorts')).ariaLabel,
+    };
+  }
+
+  async function measured(
+    name: string,
+    remedy: (window: string, port: number) => Promise<void>,
+  ): Promise<unknown[]> {
     const port = await freePort();
     const log: unknown[] = [];
     for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
-      const each = `m4443-${String(attempt)}`;
+      const each = `${name}-${String(attempt)}`;
       const devcontainer = path.join(folderOf(each), '.devcontainer');
       mkdirSync(devcontainer, {recursive: true});
       writeFileSync(
@@ -58,57 +85,58 @@ describe('measure #4443: Stop Forwarding on the extra Auto Forwarded row', funct
       const [containerId = ''] = await devContainersOf(folderOf(each));
       await listenIn(containerId, port);
       await showPorts(window);
-      const shown = rowsOfPort(
-        await rowsWhen(window, rows =>
-          rowsOfPort(rows, port).some(row => row.runningProcess !== ''),
-        ),
-        port,
+      await rowsWhen(window, rows =>
+        rowsOfPort(rows, port).some(row => row.runningProcess !== ''),
       );
-      await new Promise(resolve => setTimeout(resolve, 3_000));
+      await pause(3_000);
       const before = rowsOfPort(await portsRows(window), port);
       process.stderr.write(
-        `m4443 attempt ${String(attempt)}: ${JSON.stringify(before.map(row => [row.port, row.origin, row.forwardedAddress]))}\n`,
+        `${name} attempt ${String(attempt)}: ${JSON.stringify(before.map(row => [row.port, row.origin, row.forwardedAddress]))}\n`,
       );
       if (
         before.length === 2 &&
         before.some(row => row.origin === 'Auto Forwarded')
       ) {
-        const answersBefore = await Promise.all(
-          before.map(async row => [row.origin, await echoes(row.forwardedAddress)]),
-        );
-        const statusBefore = (await statusItem(window, 'status.forwardedPorts'))
-          .ariaLabel;
+        const doubled = await reading(window, port);
         await stopForwardingRow(window, 'Auto Forwarded');
-        await new Promise(resolve => setTimeout(resolve, 5_000));
-        const after = rowsOfPort(await portsRows(window), port);
-        const answersAfter = await Promise.all(
-          after.map(async row => [row.origin, await echoes(row.forwardedAddress)]),
-        );
-        const statusAfter = (await statusItem(window, 'status.forwardedPorts'))
-          .ariaLabel;
-        await new Promise(resolve => setTimeout(resolve, 30_000));
-        const later = rowsOfPort(await portsRows(window), port);
-        const answersLater = await Promise.all(
-          later.map(async row => [row.origin, await echoes(row.forwardedAddress)]),
-        );
-        log.push({
-          attempt,
-          shown: shown.map(row => [row.port, row.origin, row.forwardedAddress]),
-          before: before.map(row => [row.port, row.origin, row.forwardedAddress, row.runningProcess]),
-          answersBefore,
-          statusBefore,
-          after: after.map(row => [row.port, row.origin, row.forwardedAddress, row.runningProcess]),
-          answersAfter,
-          statusAfter,
-          later: later.map(row => [row.port, row.origin, row.forwardedAddress]),
-          answersLater,
-        });
-        process.stderr.write(`m4443 result: ${JSON.stringify(log)}\n`);
+        await pause(5_000);
+        const stopped = await reading(window, port);
+        await remedy(window, port);
+        await pause(5_000);
+        const remedied = await reading(window, port);
+        await pause(30_000);
+        const later = await reading(window, port);
+        log.push({attempt, doubled, stopped, remedied, later});
+        process.stderr.write(`${name} result: ${JSON.stringify(log)}\n`);
         await closeNow(window);
         break;
       }
       await closeNow(window);
     }
-    deepStrictEqual(log, ['see m4443 result']);
+    return log;
+  }
+
+  it('measure (m4443-forward): the extra row stopped, then the remaining row stopped and the port forwarded again with Forward a Port', async () => {
+    const log = await measured('m4443f', async (window, port) => {
+      await stopForwardingRow(window, 'Dev Containers');
+      await pause(3_000);
+      const forwarding = inWindow(window, 'remote.tunnel.forwardCommandPalette');
+      await typeInQuickPick(window, String(port));
+      await pressEnter(window);
+      await forwarding.catch(() => undefined);
+    });
+    deepStrictEqual(log, ['see the result line']);
+  });
+
+  it('measure (m4443-reload): the extra row stopped, then Reload Window', async () => {
+    const log = await measured('m4443r', async (window, port) => {
+      await reloadWindow(window);
+      await connectedToContainer(window);
+      await showPorts(window);
+      await rowsWhen(window, rows =>
+        rowsOfPort(rows, port).some(row => row.runningProcess !== ''),
+      );
+    });
+    deepStrictEqual(log, ['see the result line']);
   });
 });
