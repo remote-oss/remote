@@ -23,6 +23,33 @@ function runningAmong(names: readonly string[]): string[] {
   return names.filter(name => lines.includes(name));
 }
 
+/**
+ * Samples the running distros of `names` every second until stopped: `stop` gives every one of them that any sample
+ * listed. A distro that WSL stops by itself a few seconds after a short start still shows in a sample.
+ */
+function sampler(names: readonly string[]): {stop(): Promise<string[]>} {
+  const stopping = new AbortController();
+  const seen = new Set<string>();
+  const sampled = (async () => {
+    while (!stopping.signal.aborted) {
+      for (const name of runningAmong(names)) {
+        seen.add(name);
+      }
+      await delay(1000);
+    }
+  })();
+  return {
+    stop: async () => {
+      stopping.abort();
+      await sampled;
+      for (const name of runningAmong(names)) {
+        seen.add(name);
+      }
+      return [...seen];
+    },
+  };
+}
+
 describe('the WSL extension in a window that does nothing WSL-related (card #4464, F-6101)', function () {
   this.timeout(300_000);
   function distros(): WslDistros {
@@ -35,7 +62,7 @@ describe('the WSL extension in a window that does nothing WSL-related (card #446
     }
   });
 
-  it('F-6101 AC-1 (wsl-quiet-start): a new window with WSL and its distros shows no notification of the extension and starts none of the distros', async () => {
+  it('F-6101 AC-1 (wsl-quiet-start): a new window with WSL and its distros shows no notification of the extension and no sample, taken every second from the command that opens it to the read, lists either of the two own distros of the launch as running', async () => {
     const {installed, wsl2, wsl1} = distros();
     // The default distro is the one a bare `wsl.exe` starts, so it is one of the two this launch made and can be stopped.
     runCommand('wsl.exe', ['--set-default', wsl1]);
@@ -45,6 +72,7 @@ describe('the WSL extension in a window that does nothing WSL-related (card #446
       }
       const before = runningAmong([wsl2, wsl1]);
       const known = openEmptyWindows();
+      const samples = sampler([wsl2, wsl1]);
       await inWindow('local', 'workbench.action.newWindow');
       let opened = '';
       await waitFor(
@@ -59,7 +87,7 @@ describe('the WSL extension in a window that does nothing WSL-related (card #446
       const shown = {
         before,
         notifications: await notificationCentre(opened),
-        running: runningAmong([wsl2, wsl1]),
+        running: await samples.stop(),
       };
       await closeWindow(opened);
       deepStrictEqual(shown, {before: [], notifications: [], running: []});
