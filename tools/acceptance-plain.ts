@@ -996,21 +996,30 @@ export function ownEditorLibrary(options: {
       );
     }
     const password = options.password ?? randomUUID();
-    security(['create-keychain', '-p', password, keychain], launchHome);
-    security(['unlock-keychain', '-p', password, keychain], launchHome);
-    // No lock after a time or on sleep: the run's keychain stays open for the whole run.
-    security(['set-keychain-settings', keychain], launchHome);
-    security(['default-keychain', '-d', 'user', '-s', keychain], launchHome);
-    security(['list-keychains', '-d', 'user', '-s', keychain], launchHome);
-    // What the real account has now is read again, and put back at once when it is not what it was.
-    if (before !== undefined && !sameState(before, stateOf(realHome))) {
-      for (const name of before.defaultKeychain) {
-        security(['default-keychain', '-d', 'user', '-s', name], realHome);
+    let putBack = false;
+    try {
+      security(['create-keychain', '-p', password, keychain], launchHome);
+      security(['unlock-keychain', '-p', password, keychain], launchHome);
+      // No lock after a time or on sleep: the run's keychain stays open for the whole run.
+      security(['set-keychain-settings', keychain], launchHome);
+      security(['default-keychain', '-d', 'user', '-s', keychain], launchHome);
+      security(['list-keychains', '-d', 'user', '-s', keychain], launchHome);
+    } finally {
+      // What the real account has now is read again, and put back at once when it is not what it was: also when a
+      // call above failed, so that no error between the first change and this read leaves the account's list changed.
+      // A real account with no default keychain has none to put back; its list is.
+      if (before !== undefined && !sameState(before, stateOf(realHome))) {
+        for (const name of before.defaultKeychain) {
+          security(['default-keychain', '-d', 'user', '-s', name], realHome);
+        }
+        security(
+          ['list-keychains', '-d', 'user', '-s', ...before.list],
+          realHome,
+        );
+        putBack = true;
       }
-      security(
-        ['list-keychains', '-d', 'user', '-s', ...before.list],
-        realHome,
-      );
+    }
+    if (putBack) {
       throw new Error(
         "making the keychain of the run changed the real account's keychain list or default keychain; both are put back",
       );

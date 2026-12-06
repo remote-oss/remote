@@ -127,6 +127,7 @@ describe('the home of a launch on macOS (card #4280)', () => {
       ignoreHome?: boolean;
       spill?: boolean;
       realList?: 'fails' | 'empty';
+      failListSet?: boolean;
     } = {},
   ): SecurityRunner {
     const real = path.join(workspace.root, 'real');
@@ -165,6 +166,14 @@ describe('the home of a launch on macOS (card #4280)', () => {
         if (command === 'default-keychain' && option === '-s') {
           state.defaultKeychain = words.slice(4);
         }
+      }
+      if (
+        options.failListSet === true &&
+        command === 'list-keychains' &&
+        option === '-s' &&
+        home !== real
+      ) {
+        throw new Error('security: list-keychains -s failed');
       }
       function shown(names: string[]): string {
         return names.map(name => `    "${name}"\n`).join('');
@@ -355,10 +364,12 @@ describe('the home of a launch on macOS (card #4280)', () => {
     deepStrictEqual([message.includes('list is empty'), made], [true, []]);
   });
 
-  it('#4280: a security that lets the launch change the real account’s lists has them put back at once', () => {
+  /** What a launch is refused with when it spills into the real account's lists, those lists after, and what they held. */
+  function spilled(options: Parameters<typeof fakeSecurity>[2]): string[] {
+    let result: string[] = [];
     inWorkspace(workspace => {
       const launchHome = path.join(workspace.root, 'run', 'git-home');
-      const security = fakeSecurity(workspace, [], {spill: true});
+      const security = fakeSecurity(workspace, [], {spill: true, ...options});
       const real = path.join(workspace.root, 'real');
       const message = refusal(() => {
         own(workspace, launchHome, security);
@@ -369,15 +380,32 @@ describe('the home of a launch on macOS (card #4280)', () => {
         'Keychains',
         'login.keychain-db',
       );
-      deepStrictEqual(
-        [
-          message.includes('are put back'),
-          security(['list-keychains', '-d', 'user'], real),
-          security(['default-keychain', '-d', 'user'], real),
-        ],
-        [true, `    "${login}"\n`, `    "${login}"\n`],
-      );
+      result = [
+        message,
+        security(['list-keychains', '-d', 'user'], real),
+        security(['default-keychain', '-d', 'user'], real),
+        `    "${login}"\n`,
+      ];
     });
+    return result;
+  }
+
+  it('#4280: a security that lets the launch change the real account’s lists has them put back at once', () => {
+    const [message = '', list, defaultKeychain, login] = spilled({});
+    deepStrictEqual(
+      [message.includes('are put back'), list, defaultKeychain],
+      [true, login, login],
+    );
+  });
+
+  it('#4280: a call that fails after the launch changed the real account’s lists has them put back too', () => {
+    const [message = '', list, defaultKeychain, login] = spilled({
+      failListSet: true,
+    });
+    deepStrictEqual(
+      [message.includes('list-keychains -s failed'), list, defaultKeychain],
+      [true, login, login],
+    );
   });
 
   it('#4280: another platform gets nothing', () => {
