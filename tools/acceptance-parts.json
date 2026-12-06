@@ -131,6 +131,7 @@
       "switch-container.test.ts": 1.4,
       "targets-menus.test.ts": 0.2,
       "template-catalogue.test.ts": 0.1,
+      "test-connection.test.ts": 4,
       "transport-token.test.ts": 1.1,
       "ubuntu-base.test.ts": 0.9,
       "user-env.test.ts": 3.5,
