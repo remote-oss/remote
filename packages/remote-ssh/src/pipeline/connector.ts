@@ -46,7 +46,7 @@ export interface ConnectorDependencies {
   /** The options of one connect, except its cancellation and its phase listener, which the connector supplies. */
   options: Omit<
     ConnectOptions,
-    'cancellation' | 'onPhase' | 'onHostReported' | 'onPlanned'
+    'cancellation' | 'onPhase' | 'onHostReported' | 'onResolved'
   >;
   /** Reveals the connection's log: what the progress's details link shows. */
   revealLog(): void;
@@ -174,10 +174,10 @@ export interface SshConnector extends Connector {
   /** Whether a connect is in progress: from its start until it ends, in any way. */
   connecting(): boolean;
   /**
-   * Calls `listener` with the connect's target each time a connect's host reported its platform; gives back what
-   * removes it.
+   * Calls `listener` with the connect's target each time a connect's resolve has completed; gives back
+   * what removes it. A resolve that failed or was cancelled is not told.
    */
-  onHostReported(listener: (target: DecodedTarget) => void): () => void;
+  onResolved(listener: (target: DecodedTarget) => void): () => void;
 }
 
 function isConnection(result: Connection | Failed): result is Connection {
@@ -207,7 +207,7 @@ const CANCEL_SOURCES: Readonly<Record<CancelSource, string>> = {
 /** The connector of Remote - SSH over its pipeline. */
 export function connectorOf(dependencies: ConnectorDependencies): SshConnector {
   const phases = new Listeners<ConnectPhase>();
-  const hostReported = new Listeners<DecodedTarget>();
+  const resolved = new Listeners<DecodedTarget>();
   const lost = new Listeners<undefined>();
   const closed = new Listeners<undefined>();
   let running: AbortController | undefined;
@@ -334,15 +334,16 @@ export function connectorOf(dependencies: ConnectorDependencies): SshConnector {
         told = phaseOf(event, terminalMode);
         phases.tell(told);
       }
-      // The label is told once: with the CLI path when the plan says so, before the server is ready; in the other flows
-      // only when the resolve has ended, whichever way, never for a cancel, so that the title and the indicator change in order.
+      // The label is told once, and only for a resolve that completed: on the CLI path when the program runs and its
+      // local port is open, before the server is ready; in the other flows when the resolve has succeeded, so that the
+      // title and the indicator change in order. A failed or cancelled resolve tells nothing.
       let labelHeld = false;
       function tellLabel(): void {
         if (!labelHeld) {
           return;
         }
         labelHeld = false;
-        hostReported.tell({
+        resolved.tell({
           family: 'ssh-remote',
           target: input.target,
           rawHostString: input.rawHostString,
@@ -357,11 +358,7 @@ export function connectorOf(dependencies: ConnectorDependencies): SshConnector {
           onHostReported: () => {
             labelHeld = true;
           },
-          onPlanned: kind => {
-            if (kind === 'cli') {
-              tellLabel();
-            }
-          },
+          onResolved: tellLabel,
         });
       } catch (caught) {
         dependencies.resolveEnded?.(
@@ -383,10 +380,7 @@ export function connectorOf(dependencies: ConnectorDependencies): SshConnector {
         result.release();
         return refusal(input, {kind: 'cancelled'});
       }
-      if (
-        !controller.signal.aborted &&
-        !('kind' in result && result.kind === 'cancelled')
-      ) {
+      if (!controller.signal.aborted && 'release' in result) {
         tellLabel();
       }
       return result;
@@ -501,7 +495,7 @@ export function connectorOf(dependencies: ConnectorDependencies): SshConnector {
         : {target: held.target, terminalMode: held.terminalMode};
     },
     onPhase: listener => phases.subscribe(listener),
-    onHostReported: listener => hostReported.subscribe(listener),
+    onResolved: listener => resolved.subscribe(listener),
     onTransportLost: listener =>
       lost.subscribe(() => {
         listener();
