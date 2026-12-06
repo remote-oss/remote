@@ -186,6 +186,7 @@ import {
   workspaceMountConsistencyOf,
 } from './mount-settings.ts';
 import {gpuAvailabilityOf} from './gpu-availability.ts';
+import {mainWorktreeOf, treeMappingOf} from './worktree-tree.ts';
 import {featureSettingsOf} from './feature-settings.ts';
 import {
   commandsRan,
@@ -486,6 +487,8 @@ export interface ContainerConnectorDependencies {
   volumes?: VolumeConnectDependencies;
   /** Whether a file or a folder exists on this machine. */
   pathExists(place: string): Promise<boolean>;
+  /** The text of a file of this machine, or none when it cannot be read. */
+  readHostText(file: string): Promise<string | undefined>;
   /** The path of the window's own root folder when it is a folder of this extension's authority; none otherwise. */
   windowRoot(): string | undefined;
   /** The program a read before the trust answer is given (see `noEngineProgramOf`). */
@@ -630,7 +633,8 @@ function mappedPath(
     return hostPath;
   }
   return inside.startsWith(base === '/' ? '/' : `${base}/`)
-    ? hostPath + inside.slice(base === '/' ? 0 : base.length)
+    ? hostPath.replace(/[\\/]+$/, '') +
+        inside.slice(base === '/' ? 0 : base.length)
     : undefined;
 }
 
@@ -1699,6 +1703,22 @@ export function containerConnectorOf(
     return folder;
   }
 
+  /** The local path of `path` in the folder that holds the worktree `hostPath` and its main worktree; none for a folder that is no worktree. */
+  async function worktreeMapped(
+    hostPath: string,
+    root: string,
+    path: string,
+  ): Promise<string | undefined> {
+    const dotGit = await dependencies.readHostText(join(hostPath, '.git'));
+    const main =
+      dotGit === undefined ? undefined : mainWorktreeOf(dotGit, hostPath);
+    const tree =
+      main === undefined ? undefined : treeMappingOf(hostPath, main, root);
+    return tree === undefined
+      ? undefined
+      : mappedPath(tree.container, tree.host, path);
+  }
+
   /** The local path of `path` in the window of `authority`, which core keys the window's trust on. */
   async function canonicalPathOf(
     authority: string,
@@ -1729,11 +1749,30 @@ export function containerConnectorOf(
       (read?.kind === 'configuration'
         ? read.workspaceFolder
         : dependencies.windowRoot());
-    const local =
+    const rootLocal =
       root === undefined ? undefined : mappedPath(root, decoded.hostPath, path);
+    const source =
+      connection === undefined
+        ? read?.kind === 'configuration'
+          ? 'the configuration read'
+          : "the window's root folder"
+        : 'the connection';
+    if (rootLocal !== undefined) {
+      logger.debug(
+        `the canonical path of ${path} is ${rootLocal} (from ${source})`,
+      );
+      return rootLocal;
+    }
+    const local =
+      root !== undefined &&
+      mountGitWorktreeCommonDirOf(
+        shutdownToolsOf(decoded).settings.mountGitWorktreeCommonDir,
+      )
+        ? await worktreeMapped(decoded.hostPath, root, path)
+        : undefined;
     if (local !== undefined) {
       logger.debug(
-        `the canonical path of ${path} is ${local} (from ${connection === undefined ? (read?.kind === 'configuration' ? 'the configuration read' : "the window's root folder") : 'the connection'})`,
+        `the canonical path of ${path} is ${local} (from the worktree's folder with its main worktree)`,
       );
     }
     return local;
