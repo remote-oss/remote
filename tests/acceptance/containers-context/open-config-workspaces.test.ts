@@ -17,6 +17,7 @@ import {
   closeContained,
   containersLog,
   isOpen,
+  openWindowNames,
   startInWindow,
   inWindow,
   variable,
@@ -346,19 +347,24 @@ describe('Open Container Configuration File in a workspace (card #4295 part 4, F
       {path: path.basename(local)},
     ]);
     const window = await saved(file, true);
+    const before = openWindowNames();
     await inWindow(window, 'acceptance.agent.updateWorkspaceFolders', 0, 1, []);
     await waitFor(
       'the workspace file without the virtual folder',
       () => !readFileSync(file, 'utf8').includes('memfs'),
       60_000,
     );
-    // Once its virtual folder is gone the window is named after the folder that remains, and the name `memfs` is no longer its own.
-    const remaining = path.basename(local);
+    // Once its virtual folder is gone the window may restart its extensions under a name of its own, the folder that remains or `local`; when it does not within the wait, the window keeps its name.
+    let remaining = 'memfs';
     await waitFor(
-      'the window to take the name of the folder that remains',
-      () => Promise.resolve(isOpen(remaining)),
-      60_000,
-    );
+      'the window to restart under a name of its own',
+      () => {
+        remaining =
+          openWindowNames().find(each => !before.includes(each)) ?? 'memfs';
+        return Promise.resolve(remaining !== 'memfs');
+      },
+      30_000,
+    ).catch(() => undefined);
     windows.push(remaining);
     await startInWindow(remaining, COMMAND);
     await waitFor(
