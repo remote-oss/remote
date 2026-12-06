@@ -4,6 +4,8 @@
  * server: a host is built from the one it is given, for that resolve alone.
  */
 
+import {readdir, readFile} from 'node:fs/promises';
+import path from 'node:path';
 import type {DecodedTarget} from 'lib-authority';
 import type {PlatformHint} from 'lib-host';
 import type {Logger} from 'lib-log';
@@ -19,6 +21,10 @@ import {
   type PlaceResult,
 } from '../cli/placed-cli.ts';
 import type {PlacedCli} from '../cli/cli-paths.ts';
+import {CONTEXT_NAMES} from '../cli/cli-paths.ts';
+import type {BuildContext} from '../volumes/bootstrap-start.ts';
+import type {ContextSources} from '../volumes/build-context.ts';
+import {hostFolderMade} from './host-folder.ts';
 import {execServerEngineHost} from '../engine/exec-server-engine-host.ts';
 import type {EngineHost} from '../engine/engine-host.ts';
 
@@ -41,12 +47,29 @@ export interface SshConnectPorts {
 
 /** The engine and the CLI of one resolve on the SSH host. */
 export interface SshHost {
+  /** The host as the settings and the window's title name it. */
+  alias: string;
   /** The `docker` named `dockerPath` on the host. */
   engineFor(dockerPath: string): EngineHost;
   /** Whether a file or a folder exists on the host. */
   pathExists(place: string): Promise<boolean>;
   /** The CLI bridge on the host, for the environment its processes get. */
   cliFor(environment: Readonly<Record<string, string | undefined>>): CliBridge;
+  /** The CLI bridge on the host for a clone in a volume: its configuration is `volume`'s text, rewritten as `volume` says. */
+  volumeBridgeFor(
+    environment: Readonly<Record<string, string | undefined>>,
+    volume: VolumeConfiguration,
+  ): CliBridge;
+  /** A fresh, empty folder on the host, removed by `dispose`. */
+  standIn(): Promise<BuildContext>;
+  /** A build context for our bootstrap image written on the host from this machine's `sources`, removed by `dispose`. */
+  buildContext(sources: ContextSources): Promise<BuildContext>;
+}
+
+/** The configuration of a clone in a volume: its text, and the override the CLI reads in place of the file. */
+interface VolumeConfiguration {
+  configText: string;
+  rewrite: (configText: string) => string | undefined;
 }
 
 /** Why a host could not be made: what its exec server said. */
@@ -72,6 +95,36 @@ async function hostText(server: ExecServer, file: string): Promise<string> {
   });
   await stream.onEnd;
   return Buffer.concat(chunks).toString('utf8');
+}
+
+/** Writes `bytes` to the file `file` on the host. */
+async function writeHostFile(
+  server: ExecServer,
+  file: string,
+  bytes: Uint8Array,
+): Promise<void> {
+  const {stream, done} = await server.fs.write(file);
+  stream.write(bytes);
+  stream.end();
+  await done;
+}
+
+/** Copies the folder `source` of this machine to the folder `target` of the host, with what it holds. */
+async function copyTreeToHost(
+  server: ExecServer,
+  source: string,
+  target: string,
+): Promise<void> {
+  await server.fs.mkdirp(target);
+  for (const entry of await readdir(source, {withFileTypes: true})) {
+    const from = path.join(source, entry.name);
+    const destination = path.posix.join(target, entry.name);
+    if (entry.isDirectory()) {
+      await copyTreeToHost(server, from, destination);
+    } else {
+      await writeHostFile(server, destination, await readFile(from));
+    }
+  }
 }
 
 /**
@@ -137,39 +190,84 @@ export async function sshHostOf(
     return placement.placed;
   }
 
+  /** The CLI bridge on the host; a volume's configuration is read from its text and rewritten for its workspace. */
+  function bridgeOf(
+    environment: Readonly<Record<string, string | undefined>>,
+    volume: VolumeConfiguration | undefined,
+  ): CliBridge {
+    const host: CliHost = {
+      // eslint-disable-next-line id-length -- the port's method is named run
+      run: async (cliArguments, onLine, cancellation, onStdin, extra) => {
+        const found = await placed(cancellation);
+        return found === undefined
+          ? {
+              kind: 'spawnFailed',
+              message: `the dev container CLI could not be placed on the SSH host ${alias}`,
+            }
+          : execServerCliHost(server, found).run(
+              cliArguments,
+              onLine,
+              cancellation,
+              onStdin,
+              extra,
+            );
+      },
+    };
+    return cliBridgeOf(
+      host,
+      {
+        readText:
+          volume === undefined
+            ? file => hostText(server, file)
+            : () => Promise.resolve(volume.configText),
+      },
+      hostOverrideStoreOf(channel, ports.newToken, NEVER),
+      environment,
+      logger,
+      ...(volume === undefined ? [] : [volume.rewrite]),
+    );
+  }
+
+  /** A new folder on the host, its name beginning with `prefix`, removed by `dispose`. */
+  async function hostFolderOf(prefix: string): Promise<BuildContext> {
+    const folder = await hostFolderMade(channel, prefix, NEVER);
+    return {folder, dispose: () => server.fs.rm(folder)};
+  }
+
   return {
+    alias,
     engineFor: dockerPath => execServerEngineHost(server, dockerPath),
     pathExists: place =>
       server.fs.stat(place).then(
         () => true,
         () => false,
       ),
-    cliFor: environment => {
-      const host: CliHost = {
-        // eslint-disable-next-line id-length -- the port's method is named run
-        run: async (cliArguments, onLine, cancellation, onStdin, extra) => {
-          const found = await placed(cancellation);
-          return found === undefined
-            ? {
-                kind: 'spawnFailed',
-                message: `the dev container CLI could not be placed on the SSH host ${alias}`,
-              }
-            : execServerCliHost(server, found).run(
-                cliArguments,
-                onLine,
-                cancellation,
-                onStdin,
-                extra,
-              );
-        },
-      };
-      return cliBridgeOf(
-        host,
-        {readText: file => hostText(server, file)},
-        hostOverrideStoreOf(channel, ports.newToken, NEVER),
-        environment,
-        logger,
-      );
+    cliFor: environment => bridgeOf(environment, undefined),
+    volumeBridgeFor: (environment, volume) => bridgeOf(environment, volume),
+    standIn: () => hostFolderOf('remote-containers-stand-in-'),
+    buildContext: async sources => {
+      const context = await hostFolderOf('vsc-volume-bootstrap-');
+      try {
+        await writeHostFile(
+          server,
+          path.posix.join(context.folder, 'Dockerfile'),
+          await readFile(sources.dockerfile),
+        );
+        await writeHostFile(
+          server,
+          path.posix.join(context.folder, CONTEXT_NAMES.preload),
+          await readFile(sources.preload),
+        );
+        await copyTreeToHost(
+          server,
+          sources.cliFolder,
+          path.posix.join(context.folder, CONTEXT_NAMES.cliFolder),
+        );
+      } catch (error: unknown) {
+        await context.dispose();
+        throw error;
+      }
+      return context;
     },
   };
 }

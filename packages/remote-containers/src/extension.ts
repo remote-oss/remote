@@ -207,7 +207,10 @@ import {
   bootstrapFilesOf,
   bootstrapOverrideStoreOf,
 } from './volumes/bootstrap-files.ts';
-import {writeBuildContext} from './volumes/build-context.ts';
+import {
+  type ContextSources,
+  writeBuildContext,
+} from './volumes/build-context.ts';
 import {volumeRewriteOf} from './volumes/volume-rewrite.ts';
 import {bootstrapAuthoringFiles} from './volumes/bootstrap-authoring-files.ts';
 import {configurationAdded} from './volumes/volume-configuration.ts';
@@ -422,11 +425,13 @@ interface Manifest extends WindowManifest {
 function windowFolders(): Array<{
   scheme: string;
   fsPath: string;
+  authority: string;
   path: string;
 }> {
   return (vscode.workspace.workspaceFolders ?? []).map(folder => ({
     scheme: folder.uri.scheme,
     fsPath: folder.uri.fsPath,
+    authority: folder.uri.authority,
     path: folder.uri.path,
   }));
 }
@@ -1097,9 +1102,23 @@ export async function activate(
   let volumeListing: EngineListing | undefined;
   /** The SSH side of the connector, made when the extension has served; a window reached through SSH routes its commands over it. */
   let sshHosts: SshConnectDependencies | undefined;
+  let testConnection: (() => Promise<void>) | undefined;
   let inspectRow: ((argument: unknown) => Promise<void>) | undefined;
   let showContainerLog: ((argument: unknown) => Promise<void>) | undefined;
-  let testConnection: (() => Promise<void>) | undefined;
+  /** The files of the installed extension that the build context of the bootstrap image is made of. */
+  function contextSources(): ContextSources {
+    const cliFiles = cliPathsOf(context.extensionPath, vscode.env.appRoot);
+    return {
+      dockerfile: path.join(
+        context.extensionPath,
+        'resources',
+        'volume-bootstrap',
+        'Dockerfile',
+      ),
+      cliFolder: path.dirname(cliFiles.entry),
+      preload: cliFiles.preload,
+    };
+  }
   function bridgeFor(
     environment: Readonly<Record<string, string | undefined>>,
     logger: Logger,
@@ -3016,8 +3035,17 @@ export async function activate(
       handoffs: pendingEditHandoffs,
       remoteName: () => vscode.env.remoteName,
       folders: windowFolders,
-      open: file =>
-        vscode.commands.executeCommand('vscode.open', vscode.Uri.file(file)),
+      open: (file, authority) =>
+        vscode.commands.executeCommand(
+          'vscode.open',
+          authority === undefined
+            ? vscode.Uri.file(file)
+            : vscode.Uri.from({
+                scheme: 'vscode-remote',
+                authority,
+                path: file,
+              }),
+        ),
       openLog: file =>
         vscode.window.showTextDocument(vscode.Uri.file(file), {
           preview: true,
@@ -3292,25 +3320,10 @@ export async function activate(
             },
             image,
           ),
-        buildContext: () => {
-          const cliFiles = cliPathsOf(
-            context.extensionPath,
-            vscode.env.appRoot,
-          );
-          return writeBuildContext(
-            {
-              dockerfile: path.join(
-                context.extensionPath,
-                'resources',
-                'volume-bootstrap',
-                'Dockerfile',
-              ),
-              cliFolder: path.dirname(cliFiles.entry),
-              preload: cliFiles.preload,
-            },
-            os.tmpdir(),
-          );
-        },
+        buildContext: () => writeBuildContext(contextSources(), os.tmpdir()),
+        contextSources,
+        rewriteFor: (environment, workspace) =>
+          volumeRewriteOf(environment, workspace, logger),
         typed: payload =>
           typedSourceRecorded(context.globalState, payload, Date.now()),
         clearTyped: payload =>
