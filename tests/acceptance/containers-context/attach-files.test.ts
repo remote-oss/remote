@@ -18,12 +18,19 @@ import {
   removeGroup,
   started,
 } from '../windows/attach-support.ts';
-import {setUserSetting} from '../windows/folder-windows.ts';
+import {
+  openFolderWindow,
+  removeContainers,
+  setUserSetting,
+} from '../windows/folder-windows.ts';
 import {
   callCommand,
+  devContainerFolder,
   inWindow,
   closeWindow,
   openWindowNames,
+  reloadWindow,
+  reopenInContainer,
   containersLog,
   startInWindow,
   variable,
@@ -40,6 +47,7 @@ import {
   editorTabNames,
   pressEscape,
   paletteRows,
+  problemsOf,
   quickPickFacts,
   quickPickOf,
   rememberPage,
@@ -403,6 +411,246 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
         },
       ],
     );
+  });
+
+  it('F-0602 AC-2 (c3829-named-applies): the named command opens the name file as an opening brace and a closing brace, not a copy of the image file, and after the window reloads Open Container Configuration File opens that file and not the image file', async () => {
+    await started(NAME, 'named');
+    await setUserSetting(
+      'dev.containers.dockerPath',
+      listingOnly(NAME, 'named'),
+    );
+    const image = await docker(
+      'inspect',
+      '--format',
+      '{{.Config.Image}}',
+      NAME,
+    );
+    const imageFile = path.join(storage('imageConfigs'), fileNameOf(image));
+    mkdirSync(storage('imageConfigs'), {recursive: true});
+    writeFileSync(imageFile, '{"workspaceFolder": "/root"}');
+    const before = windowNames();
+    const open = openWindowNames();
+    try {
+      const attached = await attachedWindow(NAME, before);
+      await startInWindow(attached, NAMED);
+      await previewOf(attached, `${NAME}.json`);
+      const namedFile = path.join(storage('nameConfigs'), `${NAME}.json`);
+      const made = readFileSync(namedFile, 'utf8');
+      await inWindow(attached, 'workbench.action.closeAllEditors');
+      await reloadWindow(attached);
+      await startInWindow(attached, 'remote-containers.openDevContainerFile');
+      await previewOf(attached, `${NAME}.json`);
+      deepStrictEqual(
+        [
+          made,
+          (await editorTabNames(attached))
+            .flat()
+            .filter(label => label.endsWith(', preview')),
+          readFileSync(imageFile, 'utf8'),
+        ],
+        [NEW_FILE, [`${NAME}.json, preview`], '{"workspaceFolder": "/root"}'],
+      );
+    } finally {
+      await closedWindowsBut(open);
+      await removeGroup('named');
+    }
+  });
+
+  it('F-0602 AC-11 (c3829-named-hidden): the palette of a local window and of a window opened in a container does not list Open Named Container Configuration File (the Kubernetes pod window is the manifest row c3829-manifest)', async () => {
+    const folder = devContainerFolder('c3829-named-hidden', {name: 'Hidden'});
+    const window = await openFolderWindow(folder);
+    try {
+      await reopenInContainer(window);
+      const listed = [];
+      for (const name of ['local', window]) {
+        listed.push(
+          (await paletteRows(name, 'Named Container Configuration')).filter(
+            label => label.includes('Open Named'),
+          ),
+        );
+      }
+      deepStrictEqual(listed, [[], []]);
+    } finally {
+      await closeWindow(window).catch(() => undefined);
+      await removeContainers(folder).catch(() => undefined);
+    }
+  });
+
+  it('F-0602 AC-27 (c3829-image-names): containers created from an image as written without and with :latest give two different files, one named for each reference', async () => {
+    const base = `c3829-names-${variable('HARNESS_RUN_ID')}`;
+    await docker('tag', variable('HARNESS_DEVCONTAINER_IMAGE'), base);
+    const names = [`${NAME}-bare`, `${NAME}-tagged`];
+    // One group for each, so that the picker of each window lists its own container alone.
+    await started(names[0] ?? '', 'names-bare', base);
+    await started(names[1] ?? '', 'names-tagged', `${base}:latest`);
+    const opened: string[] = [];
+    const open = openWindowNames();
+    try {
+      for (const name of names) {
+        await setUserSetting(
+          'dev.containers.dockerPath',
+          listingOnly(name, name === names[0] ? 'names-bare' : 'names-tagged'),
+        );
+        const attached = await attachedWindow(name, windowNames());
+        await startInWindow(attached, 'remote-containers.openDevContainerFile');
+        await waitFor(
+          'a preview tab',
+          async () =>
+            (await editorTabNames(attached))
+              .flat()
+              .some(label => label.endsWith(', preview')),
+          60_000,
+        );
+        opened.push(
+          ...(await editorTabNames(attached))
+            .flat()
+            .filter(label => label.endsWith(', preview')),
+        );
+        await closeWindow(attached);
+      }
+      deepStrictEqual(opened, [
+        `${base}.json, preview`,
+        `${base}%3alatest.json, preview`,
+      ]);
+    } finally {
+      await closedWindowsBut(open);
+      await removeGroup('names-bare');
+      await removeGroup('names-tagged');
+      await docker('rmi', base).catch(() => undefined);
+    }
+  });
+
+  it('F-0602 AC-38 (c3829-schema-warning): in the editor an extension entry that starts with a dash in the attach file shows a schema warning on that line', async () => {
+    await started(NAME, 'schema');
+    await setUserSetting(
+      'dev.containers.dockerPath',
+      listingOnly(NAME, 'schema'),
+    );
+    const before = windowNames();
+    const open = openWindowNames();
+    let attached = '';
+    try {
+      attached = await attachedWindow(NAME, before);
+      await startInWindow(attached, 'remote-containers.openDevContainerFile');
+      const image = await docker(
+        'inspect',
+        '--format',
+        '{{.Config.Image}}',
+        NAME,
+      );
+      await previewOf(attached, fileNameOf(image));
+      await inWindow(attached, 'editor.action.selectAll');
+      await inWindow(attached, 'editor.action.insertSnippet', {
+        snippet: '{"extensions": ["-a.b"]}',
+      });
+      await waitFor(
+        'a warning on the entry',
+        async () =>
+          (await problemsOf(attached)).some(
+            problem => problem.severity === 'warning',
+          ),
+        60_000,
+      );
+      deepStrictEqual(
+        (await problemsOf(attached)).map(problem => [
+          path.basename(problem.file),
+          problem.severity,
+          problem.line,
+        ]),
+        [[fileNameOf(image), 'warning', 1]],
+      );
+    } finally {
+      // The typed entry leaves the file unsaved, which a window's close would ask about: put the file back first.
+      if (attached !== '') {
+        await inWindow(attached, 'workbench.action.files.revert').catch(
+          () => undefined,
+        );
+        await closeWindow(attached).catch(() => undefined);
+      }
+      await closedWindowsBut(open);
+      await removeGroup('schema');
+    }
+  });
+
+  it('F-0602 AC-56 (c3829-named-dev-container): the by-name keybinding in a window opened in a container creates no Docker object and no file, and the window still answers a command', async () => {
+    const folder = devContainerFolder('c3829-named-dev', {name: 'Named'});
+    const window = await openFolderWindow(folder);
+    try {
+      await reopenInContainer(window);
+      async function dockerState(): Promise<string[]> {
+        return Promise.all(
+          [
+            ['ps', '-a', '--format', '{{.ID}} {{.State}}'],
+            ['volume', 'ls', '-q'],
+            ['images', '-q', '--no-trunc'],
+          ].map(async parameters => {
+            const text = await docker(...parameters);
+            return text.split('\n').sort().join(',');
+          }),
+        );
+      }
+      const filesBefore = ['imageConfigs', 'nameConfigs'].map(kind =>
+        existsSync(storage(kind)) ? readdirSync(storage(kind)) : [],
+      );
+      const dockerBefore = await dockerState();
+      await callCommand(window, NAMED).catch(() => undefined);
+      // The dialog of S230 may show; the other outcomes pass with none.
+      await waitForDialog(window, 10_000).then(
+        () => answerDialog(window, 'OK'),
+        () => undefined,
+      );
+      await new Promise(resolve => setTimeout(resolve, 3_000));
+      await inWindow(window, 'workbench.action.closeAllEditors');
+      deepStrictEqual(
+        [
+          ['imageConfigs', 'nameConfigs'].map(kind =>
+            existsSync(storage(kind)) ? readdirSync(storage(kind)) : [],
+          ),
+          await dockerState(),
+        ],
+        [filesBefore, dockerBefore],
+      );
+    } finally {
+      await closeWindow(window).catch(() => undefined);
+      await removeContainers(folder).catch(() => undefined);
+    }
+  });
+
+  it('F-0602 AC-57 (c3829-files-survive): removing the container leaves the image file and the name file on disk, and the picker of Open Attached Container Configuration File... still lists both', async () => {
+    await started(NAME, 'survive');
+    await setUserSetting(
+      'dev.containers.dockerPath',
+      listingOnly(NAME, 'survive'),
+    );
+    const image = await docker(
+      'inspect',
+      '--format',
+      '{{.Config.Image}}',
+      NAME,
+    );
+    const before = windowNames();
+    const open = openWindowNames();
+    try {
+      const attached = await attachedWindow(NAME, before);
+      await startInWindow(attached, 'remote-containers.openDevContainerFile');
+      await previewOf(attached, fileNameOf(image));
+      await startInWindow(attached, NAMED);
+      await previewOf(attached, `${NAME}.json`);
+      await closedWindowsBut(open);
+      await removeGroup('survive');
+      const listed = await pickerShown(NAME);
+      deepStrictEqual(
+        [
+          listed.rows,
+          existsSync(path.join(storage('imageConfigs'), fileNameOf(image))),
+          existsSync(path.join(storage('nameConfigs'), `${NAME}.json`)),
+        ],
+        [[NAME, image], true, true],
+      );
+    } finally {
+      await closedWindowsBut(open);
+      await removeGroup('survive');
+    }
   });
 });
 
