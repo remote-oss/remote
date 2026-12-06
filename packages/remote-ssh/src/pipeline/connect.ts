@@ -493,7 +493,7 @@ async function runSteps(
       held.clientLock = clientLock.value;
       // A retry finds the lock free and takes it with no takeover of its own, but it leases the alias's helper no more
       // than the first attempt did: the other window's install is still running behind it.
-      held.tookOver = held.tookOver === true || clientLock.value.takenOver;
+      held.tookOver = clientLock.value.takenOver;
       if (held.tookOver) {
         const own = await steps.openOwnConnection(
           input,
