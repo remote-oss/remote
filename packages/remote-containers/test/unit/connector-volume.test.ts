@@ -413,7 +413,7 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
     );
   });
 
-  it('F-0410 AC-31 (card #4403): a recovery window tells the shutdown helper about its connection before the container is prepared, so a reload that finds the container running holds it before the old connection’s check', async () => {
+  it('F-0410 AC-31 (card #4403): a recovery window tells the shutdown helper about its connection before its volume, its image or its container is asked of the engine, so a reload that finds the container running holds it before the old connection’s check', async () => {
     const recovery = volumePayloadOf({
       kind: 'volume',
       repositoryPath: 'https://github.com/o/r',
@@ -428,7 +428,10 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
     scene.recoveryPicks.push('r-volume');
     await scene.connector.connect(inputOf(recovery));
     const registers = scene.shutdownSent
-      .map((request, index) => [request.type, scene.preparedAtShutdown[index]])
+      .map((request, index) => [
+        request.type,
+        scene.engineCallsAtShutdown[index],
+      ])
       .filter(([type]) => type === 'register');
     deepStrictEqual(registers, [['register', 0]]);
   });
