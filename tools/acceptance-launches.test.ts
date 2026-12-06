@@ -1209,6 +1209,7 @@ describe('the launches of the VSCodium run', () => {
           {
             'window.title': '[${rootName}]',
             'security.workspace.trust.startupPrompt': 'never',
+            'window.dialogStyle': 'custom',
           },
         ],
         [

@@ -1653,6 +1653,8 @@ export function launchesOf(root: string): Launch[] {
       settings: {
         ...TRUST_LAUNCH.settings,
         'security.workspace.trust.startupPrompt': 'never',
+        // Core's dialogs are drawn in the window, where the rows read that none opens.
+        'window.dialogStyle': 'custom',
       },
     },
     // A Windows SSH host: the platform workflow's Windows job runs Windows' OpenSSH Server on 127.0.0.1, and the

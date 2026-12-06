@@ -1,55 +1,57 @@
 import {deepStrictEqual} from 'node:assert';
 import {existsSync, rmSync} from 'node:fs';
 import path from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
 import {inWindow, variable, waitFor} from '../windows/harness.ts';
-import {answerToast, toastDetails} from '../windows/renderer.ts';
+import {answerToast, notificationCentre} from '../windows/renderer.ts';
 import {openedUrls} from '../windows/web-ui-support.ts';
-import {effectsOf} from '../wsl/wsl-support.ts';
 import {
+  ERROR,
   INSTALL_PAGE,
   NOT_DETECTED,
-  errorToasts,
+  QUIET,
+  errorsOf,
   guardAbsent,
+  observe,
+  watching,
 } from './absent-support.ts';
 
-describe('the Documentation button on a machine with no WSL (card #4290, F-6202, F-6208)', function () {
+describe('the Documentation button on a machine with no WSL (card #4290, F-6101, F-6208)', function () {
   this.timeout(300_000);
 
-  it('F-6202 AC-11, F-6208 AC-13: Documentation opens the page about installing WSL in the recording browser and changes nothing else', async () => {
+  it('F-6101 AC-11, F-6208 AC-13 (wsl-absent-documentation): the error offers Documentation after Install Now, and pressing it opens the page about installing WSL in the recording browser and changes nothing else', async () => {
     guardAbsent();
     const urls = path.join(variable('HARNESS_RUN_FOLDER'), 'browser-urls');
     if (existsSync(urls)) {
       rmSync(urls);
     }
-    await inWindow('local', 'notifications.clearAll');
-    await inWindow('local', 'remote-wsl.connect');
-    await errorToasts('local');
-    const before = await effectsOf('local');
+    const offered = await observe('local', () =>
+      inWindow('local', 'remote-wsl.connect'),
+    );
+    const read = await watching('local');
     await answerToast('local', NOT_DETECTED, 'Documentation');
     await waitFor(
       'the page in the recording browser',
       () => openedUrls().length > 0,
       30_000,
     );
-    const after = await effectsOf('local');
+    await delay(3000);
     deepStrictEqual(
       {
+        offered: offered.errors,
         opened: openedUrls(),
-        windows: after.windows,
-        settings: after.settings,
-        picker: after.picker,
-        dialog: after.dialog,
-        errors: (await toastDetails('local')).filter(
-          each => each.message === NOT_DETECTED,
-        ).length,
+        quiet: await read(),
+        errorsLeft: (await errorsOf('local')).length,
+        otherNotifications: (await notificationCentre('local')).filter(
+          text => text !== NOT_DETECTED,
+        ),
       },
       {
+        offered: ERROR,
         opened: [INSTALL_PAGE],
-        windows: before.windows,
-        settings: before.settings,
-        picker: false,
-        dialog: false,
-        errors: 0,
+        quiet: QUIET,
+        errorsLeft: 0,
+        otherNotifications: [],
       },
     );
   });
