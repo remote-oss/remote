@@ -131,6 +131,7 @@
       "switch-container.test.ts": 1.4,
       "targets-menus.test.ts": 0.2,
       "template-catalogue.test.ts": 0.1,
+      "test-connection.test.ts": 4,
       "transport-token.test.ts": 1.1,
       "ubuntu-base.test.ts": 0.9,
       "user-env.test.ts": 3.5,
@@ -174,12 +175,12 @@
     "containers-no-proposals": {"gate.test.ts": 0.8},
     "containers-nodocker": {"read.test.ts": 0.3},
     "containers-podman": {"podman.test.ts": 30.5},
+    "containers-ports-ctx": {"context-ports.test.ts": 1},
     "containers-ports": {
       "app-port.test.ts": 1.3,
       "attributes.test.ts": 3.2,
       "auto-forward.test.ts": 12.4,
       "compose-ports.test.ts": 1.5,
-      "context-ports.test.ts": 1,
       "forward-ports.test.ts": 4.3,
       "mount-performance.test.ts": 0.6,
       "readout.test.ts": 0.2,
@@ -256,6 +257,7 @@
       "gate.test.ts": 2,
       "host-list-failure.test.ts": 0.1,
       "launch.test.ts": 0,
+      "recent-folders.test.ts": 72,
       "renderer.test.ts": 1.1
     },
     "explorer-alone": {
@@ -263,7 +265,8 @@
       "gate.test.ts": 0,
       "launch.test.ts": 0,
       "refresh-key.test.ts": 0.1,
-      "ssh-group-absent.test.ts": 0.3
+      "ssh-group-absent.test.ts": 0.3,
+      "stored-history.test.ts": 0.2
     },
     "explorer-folders": {
       "commands-kinds.test.ts": 8.2,
@@ -293,7 +296,10 @@
       "refresh.test.ts": 3.1,
       "ssh-windows.test.ts": 7.7
     },
-    "explorer-stand-in": {"stand-in.test.ts": 0.1},
+    "explorer-stand-in": {
+      "stand-in.test.ts": 0.1,
+      "windows-forms.test.ts": 0.3
+    },
     "explorer-standdown": {"gate.test.ts": 0.1, "late-install.test.ts": 1.3},
     "explorer-trust": {"restricted.test.ts": 4.1},
     "explorer-trust-pickers": {"position.test.ts": 0.1},

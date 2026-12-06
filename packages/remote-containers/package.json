@@ -90,6 +90,11 @@
         "category": "Dev Containers"
       },
       {
+        "command": "remote-containers.testConnection",
+        "title": "%command.testConnection%",
+        "category": "%command.developerCategory%"
+      },
+      {
         "command": "remote-containers.addExtensionToConfig",
         "title": "%commands.addExtensionToConfig.title%"
       },
@@ -327,6 +332,10 @@
         {
           "command": "remote-containers.switchContainer",
           "when": "remoteName =~ /^dev-container$/ && !remote-containers:standingDown"
+        },
+        {
+          "command": "remote-containers.testConnection",
+          "when": "remoteName =~ /^(dev|attached)-container$/ && !remote-containers:standingDown"
         },
         {
           "command": "remote-containers.createDevContainerFile",

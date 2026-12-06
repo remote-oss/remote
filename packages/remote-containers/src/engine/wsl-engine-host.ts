@@ -71,10 +71,11 @@ export function liveProcessOf(
   };
 }
 
-/** The `docker` of the registered distro `distro`, started in its home folder through `runner`. */
+/** The program `program` (`docker` by default) of the registered distro `distro`, started in its home folder through `runner`. */
 export function wslEngineHost(
   runner: WslRunner,
   distro: RegisteredDistro,
+  program = 'docker',
 ): EngineHost {
   async function spawn(
     argv: readonly string[],
@@ -83,7 +84,7 @@ export function wslEngineHost(
     const started = await runner.start({
       distro,
       folder: '~',
-      program: 'docker',
+      program,
       programArguments: argv,
       environment: options.environment ?? {},
       cancellation: options.cancellation,
