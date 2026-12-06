@@ -361,6 +361,18 @@ describe('Attach to Running Kubernetes Container (card containers-190, #2116)', 
     );
   });
 
+  it('F-0604 AC-30 (c190-second-reveals): a second invocation while the pod picker is open reveals that picker and opens no other', async () => {
+    const scene = sceneOf({listing: {kind: 'listed', pods: [WEB_POD]}});
+    const commands = k8sAttachCommandsOf(scene.ports);
+    const first = commands.fromPalette();
+    await settle();
+    const second = commands.fromPalette();
+    const picker = scene.pickers[0];
+    picker?.settle(undefined);
+    await Promise.all([first, second]);
+    deepStrictEqual([scene.pickers.length, picker?.reveals], [1, 1]);
+  });
+
   it('F-0604 AC-30 (c190-second-during-warning): a second invocation while the warning is still showing waits for the same run and shows no second warning', async () => {
     const gate: {accept: (answer: boolean) => void} = {
       accept: () => undefined,
