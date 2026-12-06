@@ -871,6 +871,37 @@ describe('the CLI steps of the bootstrap script (card cli-03b, contracts V7a)', 
       );
     });
 
+    it('F-2103 AC-2 (ruling-3082-cli-data-dir): the CLI install on a fresh data folder makes no bin folder, while the legacy install makes bin/<commit>', () => {
+      const legacy = fakeHost();
+      runScript(legacy, single('install'), parametersFor());
+      placed(host);
+      deepStrictEqual(
+        [
+          existsSync(path.join(dataFolder(host), 'bin')),
+          existsSync(path.join(dataFolder(host), CLI_NAME)),
+          existsSync(
+            path.join(
+              dataFolder(legacy),
+              'bin',
+              'abc1230000000000000000000000000000000000',
+            ),
+          ),
+        ],
+        [false, true, true],
+      );
+    });
+
+    it('F-2103 AC-2 (ruling-3082-cli-data-dir): a data folder that cannot be made fails the CLI install naming the data folder', () => {
+      writeFileSync(dataFolder(host), 'a file, not a folder');
+      const block = installBlock(cliParameters(host));
+      deepStrictEqual(
+        block === 'none'
+          ? block
+          : [block.status, block.serverFacts.writeFailedPath],
+        ['CreateInstallDirFailed', dataFolder(host)],
+      );
+    });
+
     it('F-2403: an install with no CLI parameters is CreateInstallDirFailed', () => {
       const block = installBlock(parametersFor());
       deepStrictEqual(
