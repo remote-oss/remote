@@ -43,8 +43,10 @@ mkdir -p "$H/.ssh"
 if [ ! -f "$H/.gitconfig" ]; then
   printf '[user]\n\tname = Lab User\n\temail = lab-user@example.invalid\n[init]\n\tdefaultBranch = main\n' > "$H/.gitconfig"
 fi
-# every key line runs the R-42 session wrapper (a rebuilt environment in the lab HOME), as on the lab's own SSH host
-printf '%s\n' "${LAB_AUTHORIZED_KEYS:-}" | sed '/./s|^|command="/usr/local/bin/lab-ssh-session" |' > "$H/.ssh/authorized_keys"
+# every key line runs the R-42 session wrapper (a rebuilt environment in the lab HOME), as on the lab's own SSH host;
+# LAB_KEY_OPTIONS (`nopf`, kit #421: no-port-forwarding) joins the line's options before it, comma-separated
+opts="${LAB_KEY_OPTIONS:+${LAB_KEY_OPTIONS},}"
+printf '%s\n' "${LAB_AUTHORIZED_KEYS:-}" | sed "/./s|^|${opts}command=\"/usr/local/bin/lab-ssh-session\" |" > "$H/.ssh/authorized_keys"
 if [ "${LAB_NOISY:-}" = 1 ]; then   # `noisy`: login profiles that print a line
   for f in .profile .bashrc .zshrc .config/fish/config.fish .cshrc; do   # ksh reads .profile
     mkdir -p "$(dirname "$H/$f")"
