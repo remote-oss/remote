@@ -131,12 +131,6 @@ export async function registerContainerResolver(
       (folder === undefined
         ? undefined
         : knownName(host.knownNames, folder.hostPath, configFileOf(folder)));
-    if (
-      (identity?.name === undefined || identity.name === '') &&
-      identity?.context === undefined
-    ) {
-      return;
-    }
     label = registerAuthorityLabel(
       host.labels,
       target,

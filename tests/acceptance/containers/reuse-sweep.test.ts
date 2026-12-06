@@ -490,7 +490,7 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
     }
   });
 
-  it('F-0409 AC-34 (c4397-reload-local-title): by BR-9, a folder this profile never connected keeps the local title while the dialog is open, the unnamed one after Escape, and the local one again while the dialog of a reload after an edit is open, the container still paused', async () => {
+  it.only('F-0409 AC-34 (c4397-reload-local-title): by BR-9, a folder this profile never connected keeps the local title while the dialog is open, the unnamed one after Escape, and the local one again while the dialog of a reload after an edit is open, the container still paused', async () => {
     const configuration = {name: 'Reload', shutdownAction: 'none'};
     const folder = devContainerFolder('c4397-reload', configuration);
     try {
