@@ -247,7 +247,7 @@ fetch_archive() {
       FETCH_BYTES=$(wc -c <"$2" 2>/dev/null | tr -d " ")
       if [ -n "$FETCH_TOTAL" ] && [ "$FETCH_TOTAL" -gt 0 ]; then
         FETCH_PERCENT=$(( ${FETCH_BYTES:-0} * 100 / FETCH_TOTAL ))
-        if [ "$FETCH_PERCENT" -lt 100 ] && [ $((FETCH_PERCENT - FETCH_LAST)) -ge 5 ]; then
+        if [ "$FETCH_PERCENT" -le 95 ] && [ $((FETCH_PERCENT - FETCH_LAST)) -ge 5 ]; then
           progress download "$FETCH_PERCENT"
           FETCH_LAST=$FETCH_PERCENT
         fi

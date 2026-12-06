@@ -90,7 +90,11 @@ const UNAME = [
   'esac',
 ].join('\n');
 
-/** A stand-in downloader: it records its call and copies the archive to the output path. */
+/**
+ * A stand-in downloader: it records its call and copies the archive to the output path — in `STUB_FETCH_STEPS`
+ * steps of a second when that is set, and holding three seconds at `STUB_FETCH_HOLD_AT` percent in the last step
+ * when that is set, so a row can put the monitor's one-second sample at a percent of its choosing.
+ */
 function downloader(name: string, outputFlag: string): string {
   return [
     '#!/bin/sh',
@@ -128,6 +132,15 @@ function downloader(name: string, outputFlag: string): string {
     '      STUB_COUNT=$((STUB_TOTAL - STUB_WRITTEN))',
     '    else',
     '      STUB_COUNT=$STUB_PART',
+    '    fi',
+    '    if [ -n "${STUB_FETCH_HOLD_AT:-}" ] && [ "$STUB_STEP" = "$STUB_FETCH_STEPS" ]; then',
+    '      STUB_HOLD=$((STUB_TOTAL * STUB_FETCH_HOLD_AT / 100))',
+    '      if [ "$STUB_HOLD" -gt "$STUB_WRITTEN" ] && [ "$STUB_HOLD" -lt "$((STUB_WRITTEN + STUB_COUNT))" ]; then',
+    '        dd if="$STUB_ARCHIVE" of="$OUT" bs=1 skip="$STUB_WRITTEN" seek="$STUB_WRITTEN" count="$((STUB_HOLD - STUB_WRITTEN))" conv=notrunc 2>/dev/null',
+    '        sleep 3',
+    '        STUB_WRITTEN=$STUB_HOLD',
+    '        STUB_COUNT=$((STUB_TOTAL - STUB_WRITTEN))',
+    '      fi',
     '    fi',
     '    dd if="$STUB_ARCHIVE" of="$OUT" bs=1 skip="$STUB_WRITTEN" seek="$STUB_WRITTEN" count="$STUB_COUNT" conv=notrunc 2>/dev/null',
     '    STUB_WRITTEN=$((STUB_WRITTEN + STUB_COUNT))',
