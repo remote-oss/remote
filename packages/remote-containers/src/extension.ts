@@ -368,7 +368,7 @@ import {
 } from './explorer/targets-model.ts';
 import {rowOpenOf} from './explorer/row-open.ts';
 import {sharedContainerEvents} from './explorer/targets-events.ts';
-import type {Confirmation} from './explorer/confirmation.ts';
+import {confirmedIn} from './explorer/confirmation.ts';
 import {removeVolumeOf} from './explorer/volume-actions.ts';
 import type {TooltipLine} from './explorer/volumes-model.ts';
 import {showVolumesWhenRegistered} from './explorer/volumes-view.ts';
@@ -3979,25 +3979,12 @@ export async function activate(
       cancellation: rowActionsStop.signal,
     });
     volumeListing = listing;
-    /** A modal dialog with the button that confirms, the warning icon unless the confirmation is of the information kind. */
-    async function confirmed({
-      message,
-      detail,
-      accept,
-      severity,
-    }: Confirmation): Promise<boolean> {
-      const show =
-        severity === 'info'
-          ? vscode.window.showInformationMessage
-          : vscode.window.showWarningMessage;
-      return (await show(message, {modal: true, detail}, accept)) === accept;
-    }
     rowActions = rowActionsOf({
       engine: () => engineOfWindow(windowEngine, connector.heldConnection()),
       program: () =>
         executableOf(windowEngine.dockerPath(), undefined, process.platform)
           .written,
-      confirm: confirmed,
+      confirm: confirmation => confirmedIn(vscode.window, confirmation),
       listed: () => listing,
       showError: text => {
         void vscode.window.showErrorMessage(text);
@@ -4014,13 +4001,12 @@ export async function activate(
         executableOf(windowEngine.dockerPath(), undefined, process.platform)
           .written,
       containers: () => listing.containers(),
-      confirm: confirmed,
+      confirm: confirmation => confirmedIn(vscode.window, confirmation),
       inform: detail =>
-        vscode.window.showInformationMessage(
-          '',
-          {modal: true, detail},
-          {title: translate('OK'), isCloseAffordance: true},
-        ),
+        vscode.window.showInformationMessage(...modalArguments('', detail), {
+          title: translate('OK'),
+          isCloseAffordance: true,
+        }),
       showError: text => {
         void vscode.window.showErrorMessage(text);
       },

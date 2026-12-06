@@ -50,7 +50,7 @@ function sceneOf(
     containers: () => Promise.resolve(options.containers ?? []),
     confirm: confirmation => {
       events.push(
-        `confirm ${confirmation.message}|${confirmation.detail}|${confirmation.accept}`,
+        `confirm ${confirmation.message}|${confirmation.detail}|${confirmation.accept}|${confirmation.severity ?? 'warning'}`,
       );
       return Promise.resolve(options.confirmed ?? true);
     },
@@ -76,7 +76,7 @@ describe('Remove of the Dev Volumes view (card containers-167)', () => {
     const {events, remove} = sceneOf(() => finished(0));
     await remove(UNIQUE_ROW);
     deepStrictEqual(events, [
-      "confirm |Are you sure you want to remove volume 'owner-repo-1'?|Remove",
+      "confirm |Are you sure you want to remove volume 'owner-repo-1'?|Remove|info",
       'volume rm owner-repo-1',
       'refresh',
     ]);

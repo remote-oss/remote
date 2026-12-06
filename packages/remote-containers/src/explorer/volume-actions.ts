@@ -117,6 +117,7 @@ export function removeVolumeOf(
       message: '',
       detail: filled(translate, VOLUME_TEMPLATES.S041, [name]),
       accept: translate(VOLUME_TEMPLATES.remove),
+      severity: 'info',
     });
     if (!confirmed) {
       return;
