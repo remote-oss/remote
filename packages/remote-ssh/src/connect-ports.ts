@@ -755,7 +755,7 @@ export function connectAssemblyOf(
       family: 'ssh-remote',
       connector,
       presenter: surfaces.presenter,
-      cancellable: false,
+      cancellable: true,
       allowsTrust: false,
       startTitle: target => {
         // A new connect starts here: a stage without a message of its own has nothing before it to keep.
