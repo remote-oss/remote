@@ -111,9 +111,8 @@ jobs:
         run: |
           # shellcheck disable=SC2086 # the features are a space-separated list
           out=$(node tools/conformance-shards.ts list suite/tests/conformance "$SHARDS" "$VSCODE_VERSION" $FEATURES)
-          # this proof gives each case named in SOLO a shard of its own, so that shard's logs are its case's; the feature's
-          # other cases keep the list's shards
-          out=$(node -e 'const o = JSON.parse(process.argv[1]); const solo = process.argv[2].split(" "); const ids = o.shards.flat(); const rest = o.shards.map(shard => shard.filter(id => !solo.includes(id))).filter(shard => shard.length > 0); console.log(JSON.stringify({shards: [...ids.filter(id => solo.includes(id)).map(id => [id]), ...rest], count: ids.length}))' "$out" "$SOLO")
+          # this proof replays the cases named in SOLO alone, each in a shard of its own, so a shard's logs are its case's
+          out=$(node -e 'const o = JSON.parse(process.argv[1]); const solo = process.argv[2].split(" "); const ids = o.shards.flat().filter(id => solo.includes(id)); console.log(JSON.stringify({shards: ids.map(id => [id]), count: ids.length}))' "$out" "$SOLO")
           echo "$out"
           node -e 'const o = JSON.parse(process.argv[1]); console.log(`shards=${JSON.stringify(o.shards)}\ncount=${o.count}`)' "$out" >> "$GITHUB_OUTPUT"
         env:
@@ -145,6 +144,16 @@ jobs:
           token: ${{ secrets.CONFORMANCE_SUITES_TOKEN }}
           sparse-checkout: tests/conformance
           path: suite
+      # this proof's own fixture, not a suite case: F-2704-AC18-2's login profile also writes to standard error, so the
+      # client's channel shows where a profile's error stream lands among ssh's lines; only counts are printed
+      - name: The login profile of F-2704-AC18-2 writes to both streams (this proof only)
+        run: |
+          case_file=suite/tests/conformance/suite/F-2704/F-2704-AC18-2.yaml
+          found=$(grep -c 'echo f2704-marker-line' "$case_file" || true)
+          [ "$found" = 1 ] || { echo "expected one profile line in F-2704-AC18-2, found $found" >&2; exit 1; }
+          sed -i 's/echo f2704-marker-line/echo profile-out; echo profile-err >\&2/' "$case_file"
+          [ "$(grep -c 'echo profile-out; echo profile-err >&2' "$case_file")" = 1 ] || { echo "the rewrite did not take" >&2; exit 1; }
+          echo "rewrote 1 line"
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: vsix
