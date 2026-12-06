@@ -62,7 +62,7 @@ import {
   unavailableWhenNoAnswer,
 } from './page-protocol.ts';
 import {dismissalOf} from './close-dismissal.ts';
-import {backKeybinding} from './platform-forms.ts';
+import {backKeybinding, closeWindowStroke} from './platform-forms.ts';
 import {
   type AgentAnswer,
   agentDescription,
@@ -3852,14 +3852,7 @@ export async function closePageAt(
   if (!(await pageAddresses()).includes(address)) {
     return;
   }
-  // Control+Shift+W: core's Close Window keybinding on Linux (`workbench.action.closeWindow`); 10 is 2 Control + 8 Shift.
-  await pressStroke(address, `page ${address}`, {
-    key: 'W',
-    code: 'KeyW',
-    windowsVirtualKeyCode: 87,
-    nativeVirtualKeyCode: 87,
-    modifiers: 10,
-  });
+  await pressStroke(address, `page ${address}`, closeWindowStroke());
   const deadline = Date.now() + milliseconds;
   for (;;) {
     if (!(await pageAddresses()).includes(address)) {

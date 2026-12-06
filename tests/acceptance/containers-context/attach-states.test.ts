@@ -10,6 +10,7 @@ import {
 import {setUserSetting} from '../windows/folder-windows.ts';
 import {
   closeWindow,
+  isOpen,
   waitFor,
   windowNames,
   windowState,
@@ -39,9 +40,16 @@ async function pickedAfter(
   await chooseQuickPickRow('local', label);
 }
 
-/** Closes the windows that opened since `before`, as far as their agents name them. */
+/**
+ * Closes the windows that opened since `before` and are open, as far as their agents name them. A window whose
+ * agent has already reported its one deactivation — the product's attach-failure cleanup stops the extension host
+ * of F-0601 AC-13's window while its page stays (card #4442's measurement) — is left alone: `closeWindow` on it
+ * waits its full minute for a second deactivation that never comes.
+ */
 async function closedSince(before: readonly string[]): Promise<void> {
-  for (const name of windowNames().filter(each => !before.includes(each))) {
+  for (const name of windowNames().filter(
+    each => !before.includes(each) && isOpen(each),
+  )) {
     await closeWindow(name).catch(() => undefined);
   }
 }
