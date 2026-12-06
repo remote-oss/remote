@@ -9,6 +9,7 @@ import type {EngineHost} from '../engine/engine-host.ts';
 import type {CloneOrigin} from './clone-source.ts';
 import {type EngineStepPorts, stepOf} from './engine-step.ts';
 import {
+  type CloneRelay,
   type CloneRequest,
   cloneArguments,
   commitCheckoutArguments,
@@ -129,9 +130,10 @@ async function deepenedHistory(
   container: string,
   origin: CloneOrigin,
   folder: string,
+  relay: CloneRelay | undefined,
 ): Promise<{succeeded: true} | {succeeded: false; detail: string}> {
   const spawned = await ports.engine.spawn(
-    deepenArguments(container, origin, folder),
+    deepenArguments(container, origin, folder, relay),
     ports.options,
   );
   if (spawned.kind === 'failed') {
@@ -179,8 +181,15 @@ async function deepened(
   container: string,
   origin: CloneOrigin,
   folder: string,
+  relay: CloneRelay | undefined,
 ): Promise<boolean> {
-  const fetched = await deepenedHistory(ports, container, origin, folder);
+  const fetched = await deepenedHistory(
+    ports,
+    container,
+    origin,
+    folder,
+    relay,
+  );
   if (!fetched.succeeded) {
     ports.logger.info(
       `the whole history could not be fetched: ${fetched.detail}`,
@@ -217,10 +226,11 @@ async function checkedOutCommit(
   commitSha: string,
   origin: CloneOrigin,
   folder: string,
+  relay: CloneRelay | undefined,
 ): Promise<boolean> {
   const fetched = await stepOf(
     ports,
-    commitFetchArguments(container, commitSha, origin, folder),
+    commitFetchArguments(container, commitSha, origin, folder, relay),
   );
   const checkedOut = fetched.succeeded
     ? await stepOf(ports, commitCheckoutArguments(container, commitSha, folder))
@@ -242,6 +252,7 @@ export async function cloneIntoVolume(
   request: CloneRequest,
   origin: CloneOrigin,
   name: string,
+  relay?: CloneRelay,
 ): Promise<CloneOutcome> {
   const folder = `${VOLUME_ROOT}/${name}`;
   if (
@@ -263,12 +274,16 @@ export async function cloneIntoVolume(
       kind: 'ready',
       cloned: false,
       configuration,
-      shallow: wasShallow && (await deepened(ports, container, origin, folder)),
+      shallow:
+        wasShallow && (await deepened(ports, container, origin, folder, relay)),
     };
   }
   const made = await stepOf(ports, folderMakeArguments(container, folder));
   const cloned = made.succeeded
-    ? await stepOf(ports, cloneArguments(container, request, origin, folder))
+    ? await stepOf(
+        ports,
+        cloneArguments(container, request, origin, folder, relay),
+      )
     : made;
   if (!cloned.succeeded) {
     return {kind: 'cloneFailed', detail: cloned.detail};
@@ -281,6 +296,7 @@ export async function cloneIntoVolume(
       String(request.ref),
       origin,
       folder,
+      relay,
     ))
   ) {
     return {kind: 'checkoutFailed'};
@@ -290,6 +306,6 @@ export async function cloneIntoVolume(
     kind: 'ready',
     cloned: true,
     configuration,
-    shallow: await deepened(ports, container, origin, folder),
+    shallow: await deepened(ports, container, origin, folder, relay),
   };
 }
