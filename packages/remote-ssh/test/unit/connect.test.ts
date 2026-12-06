@@ -854,7 +854,7 @@ describe('the connect pipeline, with the client install lock (card #2844, F-2408
           onWaiting();
           return Promise.resolve({
             kind: 'done',
-            value: {release: () => undefined},
+            value: {release: () => undefined, takenOver: false},
           });
         },
       }),
@@ -2817,6 +2817,144 @@ describe('the client lookup of a connect (card connect-57)', () => {
     deepStrictEqual(
       ['kind' in result ? result.kind : result, recording.releases],
       ['unknown', 1],
+    );
+  });
+});
+
+describe('the connection of a window that took the client lock over (card #4457, F-2408 AC-35)', () => {
+  /** A hold of the client lock, taken over or not. */
+  function holding(takenOver: boolean): ConnectSteps['holdClientLock'] {
+    return () =>
+      Promise.resolve({
+        kind: 'done',
+        value: {release: () => undefined, takenOver},
+      });
+  }
+
+  /** What the probe saw: the lease it ran on and how many leases had been released by then. */
+  interface Probed {
+    onLease: string[];
+    releasesAtProbe: number[];
+  }
+
+  /**
+   * Steps whose shared lease never answers a probe, as behind another window's install, and whose own lease does.
+   * `openOwn` answers `openOwnConnection`.
+   */
+  function stepsBehindAnInstall(
+    recording: Recording,
+    takenOver: boolean,
+    shared: ConnectionLease,
+    own: ConnectionLease,
+    openOwn: ConnectSteps['openOwnConnection'],
+  ): {steps: ConnectSteps; probed: Probed} {
+    const probed: Probed = {onLease: [], releasesAtProbe: []};
+    return {
+      probed,
+      steps: steps(recording, {
+        holdClientLock: holding(takenOver),
+        openConnection: () => Promise.resolve({kind: 'done', value: shared}),
+        openOwnConnection: openOwn,
+        probe: (input, lease) => {
+          probed.onLease.push(lease === shared ? 'shared' : 'own');
+          probed.releasesAtProbe.push(recording.releases);
+          return lease === shared
+            ? never()
+            : Promise.resolve({kind: 'probed', host: HOST});
+        },
+      }),
+    };
+  }
+
+  it('F-2408 AC-35 (ruling-2824-takeover-own-connection): after a takeover the shared lease is released before the probe, the connect opens one connection of its own with its own input, and the probe runs on it', async () => {
+    const {recording, options} = setup();
+    const shared = leaseOf(recording);
+    const own = leaseOf(recording);
+    const opened: string[] = [];
+    const {steps: taken, probed} = stepsBehindAnInstall(
+      recording,
+      true,
+      shared,
+      own,
+      input => {
+        opened.push(input.windowId);
+        return Promise.resolve({kind: 'done', value: own});
+      },
+    );
+    await connect(INPUT, taken, options);
+    deepStrictEqual(
+      {opened, probed},
+      {
+        opened: [INPUT.windowId],
+        probed: {onLease: ['own'], releasesAtProbe: [1]},
+      },
+    );
+  });
+
+  /** The leases a connect probed on, and the releases it made, when it opens only the shared lease. */
+  async function probedWhenSharedOnly(
+    takenOver: boolean,
+    openOwn: ConnectSteps['openOwnConnection'],
+  ): Promise<{probed: string[]; releases: number}> {
+    const {recording, options} = setup();
+    const shared = leaseOf(recording);
+    const probed: string[] = [];
+    await connect(
+      INPUT,
+      steps(recording, {
+        holdClientLock: holding(takenOver),
+        openConnection: () => Promise.resolve({kind: 'done', value: shared}),
+        openOwnConnection: openOwn,
+        probe: (input, lease) => {
+          probed.push(lease === shared ? 'shared' : 'own');
+          return Promise.resolve({kind: 'probed', host: HOST});
+        },
+      }),
+      options,
+    );
+    return {probed, releases: recording.releases};
+  }
+
+  it('F-2408 AC-24, ruling-2824-takeover-own-connection: a hold that was not taken over opens no connection of its own, and the probe runs on the shared lease', async () => {
+    let calls = 0;
+    const shown = await probedWhenSharedOnly(false, () => {
+      calls += 1;
+      return Promise.resolve(undefined);
+    });
+    deepStrictEqual(
+      {calls, ...shown},
+      {calls: 0, probed: ['shared'], releases: 0},
+    );
+  });
+
+  it('F-2408 AC-35: a connection of its own that fails ends the attempt with its failure, after the shared lease is released', async () => {
+    const {recording, options} = setup();
+    const failure: StepResult<ConnectionLease> = {
+      kind: 'failed',
+      failure: {kind: 'unknown', logDetail: 'x'},
+    };
+    const {steps: taken, probed} = stepsBehindAnInstall(
+      recording,
+      true,
+      leaseOf(recording),
+      leaseOf(recording),
+      () => Promise.resolve(failure),
+    );
+    const outcome = await connect(INPUT, taken, options);
+    deepStrictEqual(
+      {
+        failed: 'kind' in outcome ? outcome.kind : 'connected',
+        probed: probed.onLease,
+        releases: recording.releases,
+      },
+      {failed: 'unknown', probed: [], releases: 1},
+    );
+  });
+
+  it('F-2408 AC-35: a mode with no connection of its own to open (undefined) keeps the shared lease for the probe', async () => {
+    deepStrictEqual(
+      await probedWhenSharedOnly(true, () => Promise.resolve(undefined)),
+      {probed: ['shared'], releases: 0},
     );
   });
 });
