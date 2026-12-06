@@ -113,7 +113,7 @@ async function writeBody(
     body,
     request,
     announcedLength,
-    createWriteStream(request.destination),
+    createWriteStream(request.destination, {flags: 'wx', mode: 0o600}),
   );
 }
 

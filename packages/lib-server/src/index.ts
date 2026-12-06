@@ -145,6 +145,7 @@ export {
   addressForLog,
   type ArchiveCache,
   type ArchiveRelay,
+  type KeptArchiveHashes,
   DISCARD_DEADLINE_MILLISECONDS,
   type DownloadPlan,
   relayArchive,
