@@ -19,16 +19,21 @@ import {settled} from './pending.ts';
 
 const CLOCK = Date.parse('2026-11-22T12:00:00Z');
 
+/** An engine no row of this file runs anything on. */
+const IDLE_ENGINE: HeldConnection['engine'] = {
+  // eslint-disable-next-line id-length -- the port's method is named run
+  run: () => Promise.resolve({kind: 'failed', detail: 'not used'}),
+  spawn: () => Promise.resolve({kind: 'failed', detail: 'not used'}),
+};
+
 /** A connection the window holds; the view asks only whether there is one. */
 const HELD: HeldConnection = {
   containerId: 'held',
   hostPath: '/held',
   remoteWorkspaceFolder: '/workspaces/held',
-  engine: {
-    // eslint-disable-next-line id-length -- the port's method is named run
-    run: () => Promise.resolve({kind: 'failed', detail: 'not used'}),
-    spawn: () => Promise.resolve({kind: 'failed', detail: 'not used'}),
-  },
+  engine: IDLE_ENGINE,
+  shell: IDLE_ENGINE,
+  remoteUser: 'root',
   configFile: '/held/devcontainer.json',
   created: false,
 };
