@@ -101,7 +101,7 @@ describe('Open Container Configuration File in a local window (card #4295 part 2
     deepStrictEqual(await quickPickOf(window), undefined);
   });
 
-  it('F-0812 AC-4, AC-5, AC-34 (c4295-several): several configurations show the picker with the placeholder and a label of each, the mirrored one first and described by its absolute path and the folder’s own by their relative paths, the first row focused; picking a row opens that file as a preview with no connection and no volume made', async () => {
+  it('F-0812 AC-4, AC-5, AC-34, F-0301 AC-19 (c4295-several): several configurations show the picker with the placeholder and a label of each, the mirrored one first and described by its absolute path and the folder’s own by their relative paths, the first row focused; picking a row opens that file as a preview with no connection and no volume made', async () => {
     const folder = folderWith('c4295-several', {
       '.devcontainer/devcontainer.json': '{"name": "Main", "image": "alpine"}',
       '.devcontainer/other/devcontainer.json':
@@ -140,6 +140,11 @@ describe('Open Container Configuration File in a local window (card #4295 part 2
     const rows = await detailedQuickPickRows(window);
     await chooseQuickPickRow(window, 'Other');
     await previewOf(window, 'devcontainer.json');
+    await waitFor(
+      'the picker to close',
+      async () => (await quickPickOf(window)) === undefined,
+      30_000,
+    );
     deepStrictEqual(
       [
         facts?.placeholder,
