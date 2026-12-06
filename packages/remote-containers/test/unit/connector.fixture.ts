@@ -167,6 +167,8 @@ export interface Scene {
   retryStore: unknown;
   /** The extension's own store as the container trust record writes it, by key. */
   trustStore: Record<string, unknown>;
+  /** What a write to the container trust record rejects with, if anything. */
+  trustWriteError: unknown;
   retryError: Error | undefined;
   configurationReads: Array<{
     target: CliTarget;
@@ -479,6 +481,7 @@ export function sceneOf(
     intentError: undefined,
     retryStore: undefined,
     trustStore: {},
+    trustWriteError: undefined,
     retryError: undefined,
     configurationReads: [],
     serverRequests: [],
@@ -987,6 +990,9 @@ export function sceneOf(
     trustedContainers: {
       get: key => scene.trustStore[key],
       update: (key, value) => {
+        if (scene.trustWriteError !== undefined) {
+          return Promise.reject(scene.trustWriteError);
+        }
         scene.trustStore[key] = value;
         return Promise.resolve();
       },

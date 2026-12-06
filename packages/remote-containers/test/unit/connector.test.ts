@@ -2770,6 +2770,28 @@ describe('the container connector: the canonical path (card containers-22)', () 
     );
   });
 
+  it('F-0411 AC-10 (#4421): a record the store refuses to write leaves the connect connected, with one warning, and the container’s paths answer nothing', async () => {
+    const scene = sceneOf();
+    scene.windowRoot = '/workspaces/proj';
+    scene.trustWriteError = new Error('store gone');
+    const result = await connected(scene);
+    await Promise.resolve();
+    deepStrictEqual(
+      [
+        result.address.port,
+        messages(scene).filter(line =>
+          line.startsWith('the trusted container could not be recorded'),
+        ),
+        await pathsOf(scene, ['/tmp']),
+      ],
+      [
+        41000,
+        ['the trusted container could not be recorded: store gone'],
+        [undefined],
+      ],
+    );
+  });
+
   it('F-0411 AC-10 (#4421): a window whose folder has no local path records nothing, and its paths answer nothing', async () => {
     const scene = sceneOf();
     scene.windowRoot = '/tmp';

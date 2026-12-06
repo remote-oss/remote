@@ -1255,9 +1255,7 @@ export function containerConnectorOf(
       }
       return intent;
     } catch (error) {
-      logger.warn(
-        `the rebuild intent could not be read: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      logger.warn(`the rebuild intent could not be read: ${reasonOf(error)}`);
       return undefined;
     }
   }
@@ -1277,9 +1275,7 @@ export function containerConnectorOf(
       }
       return retried;
     } catch (error) {
-      logger.warn(
-        `the paused retry could not be read: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      logger.warn(`the paused retry could not be read: ${reasonOf(error)}`);
       return false;
     }
   }
@@ -1821,11 +1817,15 @@ export function containerConnectorOf(
     ) {
       return;
     }
-    void recordTrusted(
+    recordTrusted(
       dependencies.trustedContainers,
       connection.containerId,
       connection.payload,
-    );
+    ).then(undefined, (error: unknown) => {
+      logger.warn(
+        `the trusted container could not be recorded: ${reasonOf(error)}`,
+      );
+    });
   }
 
   /** Shows the decline's modal and waits for its end, or for `DECLINED_MODAL_MILLISECONDS`, whichever comes first. */
