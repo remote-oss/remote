@@ -12,6 +12,158 @@
  ],
  "CASE_RULES": [
   {
+   "case": "F-2202-AC25-1",
+   "rule": "equivalent",
+   "path": "/log/logs:output:Remote - SSH/contains/Using connect timeout of 23 seconds",
+   "reference": true,
+   "ours": false,
+   "why": "F-2202 §9: \"Log wording is not a contract\". The case asks the log for the reference's wording only, so ours reads false; our line (The connect timeout in use is <n> seconds) and its value are carried by #4489's unit rows (connectTimeoutLine, the lookup's precedence), and this entry tightens to our own text with remote-oss/cleanroom-kit#593. athena on #4364 (comment 7461384308; 2026-12-06 17:13Z, on comment 7461415690)"
+  },
+  {
+   "case": "F-2202-AC25-2",
+   "rule": "equivalent",
+   "path": "/log/logs:output:Remote - SSH/contains/Using connect timeout of 23 seconds",
+   "reference": true,
+   "ours": false,
+   "why": "F-2202 §9: \"Log wording is not a contract\". The case asks the log for the reference's wording only, so ours reads false; our line (The connect timeout in use is <n> seconds) and its value are carried by #4489's unit rows (connectTimeoutLine, the lookup's precedence), and this entry tightens to our own text with remote-oss/cleanroom-kit#593. athena on #4364 (comment 7461384308; 2026-12-06 17:13Z, on comment 7461415690)"
+  },
+  {
+   "case": "F-2202-AC25-3",
+   "rule": "equivalent",
+   "path": "/log/logs:output:Remote - SSH/contains/Using connect timeout of 23 seconds",
+   "reference": true,
+   "ours": false,
+   "why": "F-2202 §9: \"Log wording is not a contract\". The case asks the log for the reference's wording only, so ours reads false; our line (The connect timeout in use is <n> seconds) and its value are carried by #4489's unit rows (connectTimeoutLine, the lookup's precedence), and this entry tightens to our own text with remote-oss/cleanroom-kit#593. athena on #4364 (comment 7461384308; 2026-12-06 17:13Z, on comment 7461415690)"
+  },
+  {
+   "case": "F-2202-AC25-4",
+   "rule": "equivalent",
+   "path": "/log/logs:output:Remote - SSH/contains/Using connect timeout of 32 seconds",
+   "reference": true,
+   "ours": false,
+   "why": "F-2202 §9: \"Log wording is not a contract\". The case asks the log for the reference's wording only, so ours reads false; our line (The connect timeout in use is <n> seconds) and its value are carried by #4489's unit rows (connectTimeoutLine, the lookup's precedence), and this entry tightens to our own text with remote-oss/cleanroom-kit#593. athena on #4364 (comment 7461384308; 2026-12-06 17:13Z, on comment 7461415690)"
+  },
+  {
+   "case": "F-2202-AC26-1",
+   "rule": "equivalent",
+   "path": "/log/logs:output:Remote - SSH/contains/Using connect timeout of 28 seconds",
+   "reference": true,
+   "ours": false,
+   "why": "F-2202 §9: \"Log wording is not a contract\". The case asks the log for the reference's wording only, so ours reads false; our line (The connect timeout in use is <n> seconds) and its value are carried by #4489's unit rows (connectTimeoutLine, the lookup's precedence), and this entry tightens to our own text with remote-oss/cleanroom-kit#593. athena on #4364 (comment 7461384308; 2026-12-06 17:13Z, on comment 7461415690)"
+  },
+  {
+   "case": "F-2413-AC15-3",
+   "rule": "equivalent",
+   "path": "/connected/logs:output:Remote - SSH/contains/Found old VS Code install",
+   "reference": true,
+   "ours": false,
+   "why": "F-2413 §6.4 step 4 (the log names each old install it found and the folder and log file it deleted) is [observed], and no AC of F-2413 asserts the log's naming: AC-17, AC-29 and AC-31 assert the deletions. Our clean-up writes no such line; this case's deletions, /installs/target_files:~/.vscode-server/bin and /server/target_files:~/.vscode-server/.<HEX40>.log, still compare as recorded. athena on #4364 (comment 7461384308; 2026-12-06 17:13Z, on comment 7461415690)"
+  },
+  {
+   "case": "F-2413-AC15-3",
+   "rule": "equivalent",
+   "path": "/connected/logs:output:Remote - SSH/contains/Deleting old install",
+   "reference": true,
+   "ours": false,
+   "why": "F-2413 §6.4 step 4 (the log names each old install it found and the folder and log file it deleted) is [observed], and no AC of F-2413 asserts the log's naming: AC-17, AC-29 and AC-31 assert the deletions. Our clean-up writes no such line; this case's deletions, /installs/target_files:~/.vscode-server/bin and /server/target_files:~/.vscode-server/.<HEX40>.log, still compare as recorded. athena on #4364 (comment 7461384308; 2026-12-06 17:13Z, on comment 7461415690)"
+  },
+  {
+   "case": "F-2413-AC15-4",
+   "rule": "equivalent",
+   "path": "/connected/logs:output:Remote - SSH/contains/Found old VS Code install",
+   "reference": true,
+   "ours": false,
+   "why": "F-2413 §6.4 step 4 (the log names each old install it found and the folder and log file it deleted) is [observed], and no AC of F-2413 asserts the log's naming: AC-17, AC-29 and AC-31 assert the deletions. Our clean-up writes no such line; this case's deletions, /installs/target_files:~/.vscode-server/bin and /server/target_files:~/.vscode-server/.<HEX40>.log, still compare as recorded. athena on #4364 (comment 7461384308; 2026-12-06 17:13Z, on comment 7461415690)"
+  },
+  {
+   "case": "F-2413-AC15-4",
+   "rule": "equivalent",
+   "path": "/connected/logs:output:Remote - SSH/contains/Deleting old install",
+   "reference": true,
+   "ours": false,
+   "why": "F-2413 §6.4 step 4 (the log names each old install it found and the folder and log file it deleted) is [observed], and no AC of F-2413 asserts the log's naming: AC-17, AC-29 and AC-31 assert the deletions. Our clean-up writes no such line; this case's deletions, /installs/target_files:~/.vscode-server/bin and /server/target_files:~/.vscode-server/.<HEX40>.log, still compare as recorded. athena on #4364 (comment 7461384308; 2026-12-06 17:13Z, on comment 7461415690)"
+  },
+  {
+   "case": "F-2413-AC15-5",
+   "rule": "equivalent",
+   "path": "/connected/logs:output:Remote - SSH/contains/Found old VS Code install",
+   "reference": true,
+   "ours": false,
+   "why": "F-2413 §6.4 step 4 (the log names each old install it found and the folder and log file it deleted) is [observed], and no AC of F-2413 asserts the log's naming: AC-17, AC-29 and AC-31 assert the deletions. Our clean-up writes no such line; this case's deletions, /installs/target_files:~/.vscode-server/bin and /server/target_files:~/.vscode-server/.<HEX40>.log, still compare as recorded. athena on #4364 (comment 7461384308; 2026-12-06 17:13Z, on comment 7461415690)"
+  },
+  {
+   "case": "F-2413-AC15-5",
+   "rule": "equivalent",
+   "path": "/connected/logs:output:Remote - SSH/contains/Deleting old install",
+   "reference": true,
+   "ours": false,
+   "why": "F-2413 §6.4 step 4 (the log names each old install it found and the folder and log file it deleted) is [observed], and no AC of F-2413 asserts the log's naming: AC-17, AC-29 and AC-31 assert the deletions. Our clean-up writes no such line; this case's deletions, /installs/target_files:~/.vscode-server/bin and /server/target_files:~/.vscode-server/.<HEX40>.log, still compare as recorded. athena on #4364 (comment 7461384308; 2026-12-06 17:13Z, on comment 7461415690)"
+  },
+  {
+   "case": "F-2413-AC31-1",
+   "rule": "equivalent",
+   "path": "/connected/logs:output:Remote - SSH/contains/Found old VS Code install",
+   "reference": true,
+   "ours": false,
+   "why": "F-2413 §6.4 step 4 (the log names each old install it found and the folder and log file it deleted) is [observed], and no AC of F-2413 asserts the log's naming: AC-17, AC-29 and AC-31 assert the deletions. Our clean-up writes no such line; this case's deletions, /installs/target_files:~/.vscode-server/bin, still compare as recorded. athena on #4364 (comment 7461384308; 2026-12-06 17:13Z, on comment 7461415690)"
+  },
+  {
+   "case": "F-2413-AC31-1",
+   "rule": "equivalent",
+   "path": "/connected/logs:output:Remote - SSH/contains/Deleting old install",
+   "reference": true,
+   "ours": false,
+   "why": "F-2413 §6.4 step 4 (the log names each old install it found and the folder and log file it deleted) is [observed], and no AC of F-2413 asserts the log's naming: AC-17, AC-29 and AC-31 assert the deletions. Our clean-up writes no such line; this case's deletions, /installs/target_files:~/.vscode-server/bin, still compare as recorded. athena on #4364 (comment 7461384308; 2026-12-06 17:13Z, on comment 7461415690)"
+  },
+  {
+   "case": "F-2413-AC31-1",
+   "rule": "equivalent",
+   "path": "/connected/logs:output:Remote - SSH/contains/No such file",
+   "reference": true,
+   "ours": false,
+   "why": "the reference's rm of the absent .<HEX40>.log writes these errors to its log; F-2413 AC-31's Then asserts only the deletion and the normal connect, and our clean-up writes no such line. This case's deletion, /installs/target_files:~/.vscode-server/bin, still compares as recorded. athena on #4491 (her approval at 55288377, 2026-12-06 17:40Z), from her P7 ruling on #4364 (comment 7461384308)"
+  },
+  {
+   "case": "F-2413-AC31-1",
+   "rule": "equivalent",
+   "path": "/connected/logs:output:Remote - SSH/contains/cannot remove",
+   "reference": true,
+   "ours": false,
+   "why": "the reference's rm of the absent .<HEX40>.log writes these errors to its log; F-2413 AC-31's Then asserts only the deletion and the normal connect, and our clean-up writes no such line. This case's deletion, /installs/target_files:~/.vscode-server/bin, still compares as recorded. athena on #4491 (her approval at 55288377, 2026-12-06 17:40Z), from her P7 ruling on #4364 (comment 7461384308)"
+  },
+  {
+   "case": "F-2413-AC32-1",
+   "rule": "equivalent",
+   "path": "/connected/logs:output:Remote - SSH/contains/Found old VS Code install",
+   "reference": true,
+   "ours": false,
+   "why": "F-2413 §6.4 step 4 (the log names each old install it found and the folder and log file it deleted) is [observed], and no AC of F-2413 asserts the log's naming: AC-17, AC-29 and AC-31 assert the deletions. Our clean-up writes no such line; this case's deletions, /installs/target_files:~/f2413-path/.vscode-server/bin, /installs2/target_files:~/.vscode-server/bin and both of /logs, still compare as recorded. athena on #4364 (comment 7461384308; 2026-12-06 17:13Z, on comment 7461415690)"
+  },
+  {
+   "case": "F-2413-AC32-1",
+   "rule": "equivalent",
+   "path": "/connected/logs:output:Remote - SSH/contains/Deleting old install",
+   "reference": true,
+   "ours": false,
+   "why": "F-2413 §6.4 step 4 (the log names each old install it found and the folder and log file it deleted) is [observed], and no AC of F-2413 asserts the log's naming: AC-17, AC-29 and AC-31 assert the deletions. Our clean-up writes no such line; this case's deletions, /installs/target_files:~/f2413-path/.vscode-server/bin, /installs2/target_files:~/.vscode-server/bin and both of /logs, still compare as recorded. athena on #4364 (comment 7461384308; 2026-12-06 17:13Z, on comment 7461415690)"
+  },
+  {
+   "case": "F-2413-AC32-3",
+   "rule": "equivalent",
+   "path": "/connected/logs:output:Remote - SSH/contains/Found old VS Code install",
+   "reference": true,
+   "ours": false,
+   "why": "F-2413 §6.4 step 4 (the log names each old install it found and the folder and log file it deleted) is [observed], and no AC of F-2413 asserts the log's naming: AC-17, AC-29 and AC-31 assert the deletions. Our clean-up writes no such line; this case's deletions, /installs/target_files:~/f2413-path/.vscode-server/bin, /installs2/target_files:~/.vscode-server/bin and both of /logs, still compare as recorded. athena on #4364 (comment 7461384308; 2026-12-06 17:13Z, on comment 7461415690)"
+  },
+  {
+   "case": "F-2413-AC32-3",
+   "rule": "equivalent",
+   "path": "/connected/logs:output:Remote - SSH/contains/Deleting old install",
+   "reference": true,
+   "ours": false,
+   "why": "F-2413 §6.4 step 4 (the log names each old install it found and the folder and log file it deleted) is [observed], and no AC of F-2413 asserts the log's naming: AC-17, AC-29 and AC-31 assert the deletions. Our clean-up writes no such line; this case's deletions, /installs/target_files:~/f2413-path/.vscode-server/bin, /installs2/target_files:~/.vscode-server/bin and both of /logs, still compare as recorded. athena on #4364 (comment 7461384308; 2026-12-06 17:13Z, on comment 7461415690)"
+  },
+  {
    "case": "F-2104-AC20-1",
    "rule": "alternative",
    "step": 0,
