@@ -310,6 +310,23 @@ jobs:
           node tools/conformance-licence.ts "$editor/resources/app/product.json" > "$file"
           cat "$file"
           echo "ENCODE_GLOBAL_STATE=$file" >> "$GITHUB_ENV"
+      # The suite was recorded with OpenSSH 10.2p1's client, and the Ubuntu image has 9.6p1; some recorded outcomes turn on
+      # the client's version. tools/install-openssh-replay builds the recorded release from its tarball, checked against
+      # its pinned sha256, into a folder named by its version and digest, which is cached; where the runner's own client
+      # is that release already, it names the runner's own. The replay step puts the folder first on its PATH.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/remote-oss
+          key: openssh-replay-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/install-openssh-replay') }}
+      - name: The OpenSSH client the suite was recorded with
+        run: |
+          # the build's compiler and headers, on an Ubuntu runner whose image lacks them
+          if ! command -v dnf >/dev/null && ! dpkg -s build-essential libssl-dev libkrb5-dev >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y build-essential libssl-dev libkrb5-dev
+          fi
+          bin=$(tools/install-openssh-replay)
+          echo "OPENSSH_REPLAY_BIN=$bin" >> "$GITHUB_ENV"
       - name: Replay this shard's cases
         run: |
           vsix=$(realpath vsix/*.vsix)
@@ -329,6 +346,9 @@ jobs:
           for feature in $FEATURES; do args="$args --feature $feature"; done
           for id in $IDS; do args="$args --case $id"; done
           display() { if command -v xvfb-run >/dev/null; then xvfb-run --auto-servernum --server-args='-screen 0 1920x1080x24' "$@"; else DISPLAY=${DISPLAY:-:99} "$@"; fi; }
+          # the recorded OpenSSH client ahead of the runner's own, for the editor's windows and the runner alike; where the
+          # runner's own is that release, the PATH stays as it is
+          [ "$OPENSSH_REPLAY_BIN" = "$(dirname "$(command -v ssh)")" ] || export PATH="$OPENSSH_REPLAY_BIN:$PATH"
           # shellcheck disable=SC2086 # args is a list of options
           ENCODE_EXTENSION="$vsix" display tests/conformance/runner/bin/conformance run $args --slots "$ENCODE_SLOTS" || rc=$?
           echo "rc=${rc:-0}" >> "$GITHUB_ENV"
