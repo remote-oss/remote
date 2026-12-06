@@ -80,9 +80,10 @@ async function indicatorWithin(
 }
 
 /**
- * The AC-41 part of F-2408 for one `useFlock` value: another user's `/tmp` lock file holds the connect as a busy lock
- * through the three states of 7.E10, and the same connect succeeds once the file is removed. The failure dialog's Retry
- * is a held script entry the row signals after removing the file, the suite's way of clicking it.
+ * The AC-41 row of F-2408 for one `useFlock` value: another user's `/tmp` lock file holds the connect as a busy lock
+ * through the three states of 7.E10 — the retry notification first — and the same connect succeeds once the file is
+ * removed. The failure dialog's Retry is a held script entry the row signals after removing the file, the suite's way
+ * of clicking it.
  */
 async function foreignLockPart(useFlock: boolean): Promise<void> {
   const lockPath = temporaryLockPath();
@@ -121,8 +122,19 @@ async function foreignLockPart(useFlock: boolean): Promise<void> {
     const before = await lockStat(lockPath);
     const openedAt = Date.now();
     await openWindow('harness', name);
-    // State 1: within 15 s the window is opening, and no failure dialog has been recorded.
+    // State 1: within 15 s the window is opening, the busy lock's retry notification is recorded with its details
+    // link, and no failure dialog has been recorded.
     await indicatorWithin(name, OPENING_INDICATOR, 15_000);
+    await waitFor(
+      `the retry notification of ${name}`,
+      () =>
+        recordLines('progress', name).some(
+          line =>
+            line.question === 'Connect to VS Code Server - retry 1' &&
+            line.details === true,
+        ),
+      Math.max(0, openedAt + 15_000 - Date.now()),
+    );
     const state1Dialogs = recordLines('failureDialog', name);
     // State 2: by 100 s the 7.E1 dialog, the indicator disconnected, no notification, and no connection.
     await waitFor(
@@ -248,9 +260,9 @@ describe('the host lock files (card #2820, F-2408)', function () {
     });
   });
 
-  it("F-2408 AC-41 (c2820-tmp-foreign-flock-part): another user's /tmp lock file holds the connect as a busy lock: the connection-failure dialog with the window disconnected, no server, and the connect succeeds once the file is removed", () =>
+  it("F-2408 AC-41 (c2820-tmp-foreign-flock): another user's /tmp lock file holds the connect as a busy lock: the retry notification, then the connection-failure dialog with the window disconnected, no server, and the connect succeeds once the file is removed", () =>
     foreignLockPart(true));
 
-  it("F-2408 AC-41 (c2820-tmp-foreign-ln-part): another user's /tmp lock file holds the connect as a busy lock: the connection-failure dialog with the window disconnected, no server, and the connect succeeds once the file is removed", () =>
+  it("F-2408 AC-41 (c2820-tmp-foreign-ln): another user's /tmp lock file holds the connect as a busy lock: the retry notification, then the connection-failure dialog with the window disconnected, no server, and the connect succeeds once the file is removed", () =>
     foreignLockPart(false));
 });
