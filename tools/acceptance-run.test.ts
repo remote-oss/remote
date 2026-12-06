@@ -23,6 +23,7 @@ import {
   acceptanceRunId,
   aptFetchLinesOf,
   buildDevContainerImage,
+  cleanJob,
   cleanPodmanRun,
   cleanRun,
   CLUSTER_LABEL,
@@ -1441,6 +1442,59 @@ describe('cleanRun (card tooling-10)', () => {
         'remote-oss-acceptance-host:77-2-debian-12',
         'vsc-gate-image-0123-uid',
         'remote-oss-acceptance-devcontainer:77-2',
+      ],
+    );
+  });
+});
+
+describe('cleanJob (#4465)', () => {
+  it("#4465: a hostless job's clean-up ends the run's editors and asks no engine, Docker or Podman", () => {
+    const scripted = scriptedCommands();
+    scripted.passes(); // pkill
+    scripted.passes(); // pkill, stale editors
+
+    cleanJob(scripted, RUN_ID, true);
+
+    deepStrictEqual(
+      scripted.calls.map(call => call.program),
+      ['pkill', 'pkill'],
+    );
+  });
+
+  it("#4465: another job's clean-up removes the run's Docker objects first, then asks for a working Podman and leaves one that does not run", () => {
+    const scripted = scriptedCommands();
+    scriptCleanRun(scripted);
+    scripted.fails(125, 'spawnSync podman ENOENT'); // podman ps, no working Podman
+
+    cleanJob(scripted, RUN_ID, false);
+
+    deepStrictEqual(
+      [scripted.calls[0]?.program, scripted.callsOf('podman')],
+      ['docker', [['ps', '--quiet']]],
+    );
+  });
+
+  it("#4465: another job's clean-up with a working Podman removes what the run left in it, and its vscode volume stays", () => {
+    const scripted = scriptedCommands();
+    scriptCleanRun(scripted);
+    scripted.passes(); // podman ps, a working Podman
+    scripted.passes(); // podman ps, the images of the run's containers
+    scripted.passes(); // podman ps, their ids
+    scripted.passes(); // podman image ls
+    scripted.passes('2026-01-01T00:00:00Z\n'); // podman volume inspect vscode
+    scripted.passes(); // podman ps, what is left
+
+    cleanJob(scripted, RUN_ID, false);
+
+    deepStrictEqual(
+      scripted.callsOf('podman').map(argv => argv.slice(0, 2).join(' ')),
+      [
+        'ps --quiet',
+        'ps --all',
+        'ps --all',
+        'image ls',
+        'volume inspect',
+        'ps --all',
       ],
     );
   });

@@ -353,18 +353,27 @@ describe('acceptance-parts (card tooling-159)', () => {
 const PLATFORM_GROUP_CHARACTERS = 64;
 
 describe("acceptance-parts: the platform workflow's groups (#2763)", () => {
-  it('#4465: a platform group that names a hostless launch beside another launch is a problem naming it, and a hostless launch in a group of its own is none', () => {
+  it('#4465: a platform group whose launches, as a run selects them, hold a hostless launch beside another is a problem naming it, and a hostless launch in a group of its own is none, file entries and `!` included', () => {
     const launches = launchesOf(REPOSITORY_ROOT);
     deepStrictEqual(
       [
         hostlessGroupProblem('local,remote;wsl-absent; wsl-nodistro', launches),
         hostlessGroupProblem('local,wsl-absent;windows-host', launches),
         hostlessGroupProblem('wsl-absent,wsl-nodistro', launches),
+        hostlessGroupProblem('wsl-absent:menus.test.ts,local', launches),
+        hostlessGroupProblem(
+          'wsl-absent:menus.test.ts+commands.test.ts',
+          launches,
+        ),
+        hostlessGroupProblem('wsl-absent,local,!local', launches),
       ],
       [
         undefined,
         'a hostless launch needs a group of its own: local,wsl-absent',
         'a hostless launch needs a group of its own: wsl-absent,wsl-nodistro',
+        'a hostless launch needs a group of its own: wsl-absent:menus.test.ts,local',
+        undefined,
+        undefined,
       ],
     );
   });

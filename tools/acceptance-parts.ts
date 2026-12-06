@@ -16,6 +16,7 @@ import {readdirSync, readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {format, resolveConfig} from 'prettier';
 import {hostlessRun} from './acceptance-hostless.ts';
+import {chosenLaunches} from './acceptance.ts';
 import {type Launch, launchesOf, launchGroupOf} from './acceptance-launches.ts';
 import {isMainModule, REPOSITORY_ROOT} from './repository.ts';
 
@@ -275,9 +276,11 @@ export function platformGroupsOf(
 }
 
 /**
- * What is wrong with the platform groups of `text`: each group that names a hostless launch beside another launch. A
+ * What is wrong with the platform groups of `text`: each group whose launches, as a run's selection makes them (a
+ * `<label>:<file>` entry, an `@<group>` and a `!` entry included), hold a hostless launch beside another launch. A
  * hostless launch's job has no engine for the host another launch's run makes, and each of them sets up its machine
- * its own way, so it needs a group of its own (#4465). None when every hostless launch has one.
+ * its own way, so it needs a group of its own (#4465). None when every hostless launch has one; a group with an unknown
+ * entry is the run's own error.
  */
 export function hostlessGroupProblem(
   text: string,
@@ -287,12 +290,14 @@ export function hostlessGroupProblem(
     .split(';')
     .map(group => group.replace(/\s/gu, ''))
     .filter(group => {
-      const labels = group.split(',').filter(label => label !== '');
+      const chosen = chosenLaunches(
+        launches,
+        group.split(',').filter(entry => entry !== ''),
+      );
       return (
-        labels.length > 1 &&
-        launches.some(
-          launch => labels.includes(launch.label) && hostlessRun([launch]),
-        )
+        typeof chosen !== 'string' &&
+        chosen.length > 1 &&
+        chosen.some(launch => hostlessRun([launch]))
       );
     });
   return mixed.length === 0

@@ -350,8 +350,9 @@ jobs:
           if (Test-Path $kept) { Copy-Item $kept (Join-Path $ssh 'sshd_config') -Force }
           Remove-Item (Join-Path $ssh 'administrators_authorized_keys') -Force -ErrorAction SilentlyContinue
           Remove-ItemProperty -Path 'HKLM:\SOFTWARE\OpenSSH' -Name DefaultShell -ErrorAction SilentlyContinue
+      # A hostless group's machine has no engine (the image's own does not answer): its clean-up asks none (#4465)
       - if: always()
-        run: pnpm acceptance:clean
+        run: pnpm acceptance:clean${{ env.HOSTLESS == 'true' && ' --hostless' || '' }}
       - name: No acceptance distro is left after the clean-up
         if: always() && env.HOSTLESS != 'true'
         run: |

@@ -2,7 +2,10 @@
  * @fileoverview The identity of an acceptance run, the one start of the SSH host container the editor and server
  * suites share, and the clean-up that leaves a shared self-hosted runner as the run found it.
  *
- *     node tools/acceptance-run.ts --clean
+ *     node tools/acceptance-run.ts --clean [--hostless]
+ *
+ * With `--hostless`, after a job whose run is hostless (#4465), it ends the run's editors and sweeps its WSL distros
+ * only: that job's machine has no engine to ask.
  *
  * Every Docker object of a run carries the run's label, but for the node containers of its Kubernetes cluster, which
  * carry the cluster's name, itself named after the run; so the clean-up removes only what one run made: its containers,
@@ -847,16 +850,32 @@ export function cleanPodmanRun(
   }
 }
 
+/**
+ * The clean-up `--clean` makes after a job's run `runId`. A hostless job's (`--hostless`) ends the run's editors and
+ * calls no engine, since its machine has none (#4465). Any other job's removes the run's Docker objects and, when the
+ * machine has a working Podman, what a `containers-podman` run left in it; its `vscode` volume stays.
+ */
+export function cleanJob(
+  command: CommandRunner,
+  runId: string,
+  hostless: boolean,
+): void {
+  if (hostless) {
+    endRunEditors(command, runId);
+    return;
+  }
+  cleanRun(command, runId);
+  if (command('podman', ['ps', '--quiet']).status === 0) {
+    cleanPodmanRun(command, runId, Number.POSITIVE_INFINITY);
+  }
+}
+
 if (isMainModule(import.meta.url)) {
   const runId = acceptanceRunId(process.env, process.pid);
   try {
     // A helper that left a killed run's editor still runs: it is stopped before the editors and containers go.
     stopRunHelpers(runFolderBase(), runId);
-    cleanRun(runCommand, runId);
-    // The Podman a `containers-podman` run drove, when the machine has a working one; its `vscode` volume stays.
-    if (runCommand('podman', ['ps', '--quiet']).status === 0) {
-      cleanPodmanRun(runCommand, runId, Number.POSITIVE_INFINITY);
-    }
+    cleanJob(runCommand, runId, process.argv.slice(2).includes('--hostless'));
   } catch (error) {
     console.error(`acceptance: ${messageOf(error)}`);
     process.exitCode = 1;
