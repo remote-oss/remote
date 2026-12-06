@@ -3,6 +3,7 @@
  */
 
 import {release} from 'node:os';
+import {execFile} from 'node:child_process';
 import * as vscode from 'vscode';
 import {type CommandManifest, identifierHost} from 'lib-identifiers';
 import {createLogger} from 'lib-log';
@@ -39,6 +40,7 @@ export async function activate(
   function available(): boolean {
     return onWindows;
   }
+  execFile('wsl.exe', ['--exec', 'true']);
   const inventory = createDistroInventory({
     runner: createWslRunner({
       spawner: localSpawner,
