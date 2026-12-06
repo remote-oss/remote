@@ -3849,6 +3849,19 @@ export async function dialogTextAt(
   );
 }
 
+/** The dialog open in the page at `address`, read at one instant with its primary button and its kind, or `undefined` when none is. */
+export async function dialogReadingAt(
+  address: string,
+): Promise<DialogReading | undefined> {
+  return readingOf(
+    await evaluateAt<PageDialog | null>(
+      address,
+      `page ${address}`,
+      DIALOG_READING_EXPRESSION,
+    ),
+  );
+}
+
 /** Clicks the button `label` of the dialog open in the page at `address`. */
 export async function answerDialogAt(
   address: string,

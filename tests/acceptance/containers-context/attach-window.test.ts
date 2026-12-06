@@ -33,13 +33,14 @@ import {
   windowNames,
   windowState,
 } from '../windows/harness.ts';
-import {shownLabel} from '../windows/platform-forms.ts';
+import {coreButtons, shownLabel} from '../windows/platform-forms.ts';
 import {
   answerDialog,
   answerDialogAt,
   answerFolderDialog,
   cancelFolderDialog,
   dialogOf,
+  dialogReadingAt,
   folderDialogOpen,
   indicatorDisconnects,
   inputBoxFacts,
@@ -751,21 +752,31 @@ describe('The window and the user at attach (card #3829 part F, F-0602)', functi
         earlierPages,
       );
       const failed = windowNames().find(name => !before.includes(name)) ?? '';
+      // The dialog is read whole at the page the wait found, while it is still open: its message, its primary and kind.
+      const reading = await dialogReadingAt(shown.address);
       await answerDialogAt(shown.address, 'Close Remote');
       await indicatorDisconnects(failed, 5_000);
       const closed = !openWindowNames().includes(failed);
       const indicator = closed
         ? ''
         : await statusItemText(failed, 'status.host', '', 0).catch(() => '');
+      // F-0601's error dialog in whole (F-0601 7.E4 and AC-17): no message of its own, S033's detail, the buttons in
+      // the platform's order with Retry the primary, and the error icon.
       deepStrictEqual(
         {
-          details: shown.dialog.details,
-          buttons: [...shown.dialog.buttons].sort(),
+          message: reading?.message,
+          details: reading?.details,
+          buttons: reading?.buttons,
+          primary: reading?.primary,
+          kind: reading?.kind,
           endedDisconnected: closed || indicator.startsWith('Disconnected'),
         },
         {
+          message: '',
           details: 'An error occurred attaching to the container.',
-          buttons: ['Close Remote', 'More Actions...', 'Retry'].sort(),
+          buttons: coreButtons(['Close Remote', 'More Actions...', 'Retry']),
+          primary: 'Retry',
+          kind: 'error',
           endedDisconnected: true,
         },
       );
