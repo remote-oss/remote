@@ -403,6 +403,14 @@
    "why": "F-2204 AC-17 and BR-12: the reference trims the old content and writes the final line break away; the reimplementation keeps the file's other lines byte for byte, its final newline and its line endings (decided 2026-10-06, architecture phase). athena on #4364, 2026-12-06"
   },
   {
+   "case": "F-2204-AC14-1",
+   "rule": "equivalent",
+   "path": "/file/file_text:cfg/text",
+   "reference": "Host hL\n  HostName hL\n  ForwardX11Trusted yes\n\nHost hK\n  HostName hK\n  ForwardX11 no\n\nHost hJ\n  HostName hJ\n  ForwardX11 yes\n\nHost hI\n  HostName hI\n  Compression yes\n\nHost hH\n  HostName hH\n  LogLevel verbose\n\nHost hG\n  HostName hG\n  DynamicForward 1080\n\nHost hF\n  HostName hF\n  RemoteForward 1:2:3\n\nHost hE\n  HostName hE\n  LocalForward 1:2 3\n\nHost hD\n  HostName hD\n  ForwardAgent yes\n\nHost hC\n  HostName hC\n  ProxyJump j\n\nHost hB\n  HostName hB\n  IdentityFile k\n\nHost hA\n  HostName hA\n  User u",
+   "ours": "Host hL\n  HostName hL\n  ForwardX11Trusted yes\n\nHost hK\n  HostName hK\n  ForwardX11 no\n\nHost hJ\n  HostName hJ\n  ForwardX11 yes\n\nHost hI\n  HostName hI\n  Compression yes\n\nHost hH\n  HostName hH\n  LogLevel verbose\n\nHost hG\n  HostName hG\n  DynamicForward 1080\n\nHost hF\n  HostName hF\n  RemoteForward 1:2:3\n\nHost hE\n  HostName hE\n  LocalForward 1 2:3\n\nHost hD\n  HostName hD\n  ForwardAgent yes\n\nHost hC\n  HostName hC\n  ProxyJump j\n\nHost hB\n  HostName hB\n  IdentityFile k\n\nHost hA\n  HostName hA\n  User u\n",
+   "why": "F-2204 AC-14 (BR-5, BR-12): F-2204 BR-5 and BR-4's decision of 2026-10-06 (BR-12): ours keeps the file's final newline, and ssh reads -L 1:2:3 as port 1, host 2, hostport 3, so the reimplementation writes LocalForward 1 2:3 where the recording has 1:2 3 (reference data). athena on #4429, 2026-12-06"
+  },
+  {
    "case": "F-2104-AC19-1",
    "rule": "alternative",
    "step": 0,
