@@ -303,8 +303,8 @@ function recordingPresenter(): {
           `output ${event.type} ${event.text.trim()} from ${String(runStart)}`,
         );
       },
-      backgroundStarted: () => {
-        calls.push('started');
+      backgroundStarted: display => {
+        calls.push(`started ${display}`);
       },
       ended: () => {
         calls.push('ended');
@@ -413,6 +413,19 @@ async function preparedWithHeldRun(bridge: FakeBridge): Promise<{
     prepareAgain,
   };
 }
+
+/** The target an adopted (attached) container's runs are told. */
+const ADOPTED_TARGET: CliTarget = {
+  workspaceFolder: '',
+  configFile: '',
+  dockerPath: 'docker',
+  idLabels: [],
+  mountWorkspaceGitRoot: false,
+  mountGitWorktreeCommonDir: false,
+  features: {defaultFeatures: {}, lockfile: false},
+  mounts: [],
+  logLevel: 'info',
+};
 
 /** A raw or start event of the `postCreate` channel, or of no channel. */
 function lifecycleEvent(
@@ -1843,7 +1856,7 @@ describe('containerLifecycleOf', () => {
     const result = await prepared(scriptedEngine(EMPTY_LISTING), bridge);
     deepStrictEqual(result.presented, [
       'attach-stdin',
-      'started',
+      'started terminal',
       'attach-stdin',
       'output raw post-create from 5000',
       'attach-stdin',
@@ -1863,7 +1876,7 @@ describe('containerLifecycleOf', () => {
     });
     deepStrictEqual(
       (await prepared(scriptedEngine(EMPTY_LISTING), bridge)).presented,
-      ['attach-stdin', 'started', 'attach-stdin', 'ended'],
+      ['attach-stdin', 'started terminal', 'attach-stdin', 'ended'],
     );
   });
 
@@ -1917,7 +1930,7 @@ describe('containerLifecycleOf', () => {
     lifecycle.stopBackground();
     deepStrictEqual(
       [before, calls],
-      [[], ['attach-stdin', 'started', 'attach-stdin', 'ended']],
+      [[], ['attach-stdin', 'started terminal', 'attach-stdin', 'ended']],
     );
   });
 
@@ -1931,10 +1944,10 @@ describe('containerLifecycleOf', () => {
     await settle();
     deepStrictEqual(calls, [
       'attach-stdin',
-      'started',
+      'started terminal',
       'attach-stdin',
       'attach-stdin',
-      'started',
+      'started terminal',
       'attach-stdin',
     ]);
   });
@@ -1977,7 +1990,7 @@ describe('containerLifecycleOf', () => {
     lifecycle.stopBackground();
     deepStrictEqual(calls, [
       'attach-stdin',
-      'started',
+      'started terminal',
       'attach-stdin',
       'attach-stdin',
       'ended',
@@ -2003,10 +2016,10 @@ describe('containerLifecycleOf', () => {
     await second;
     deepStrictEqual(calls, [
       'attach-stdin',
-      'started',
+      'started terminal',
       'attach-stdin',
       'ended',
-      'started',
+      'started terminal',
       'attach-stdin',
     ]);
   });
@@ -3041,17 +3054,7 @@ describe('the container of a clone in a volume (card containers-151)', () => {
   it('F-0602 AC-11 (c163-adopt): a container adopted from outside is the ready one: the blocking run goes to it with the target adopted', async () => {
     const bridge = fakeBridge();
     const {lifecycle} = lifecycleOver(bridge);
-    const target: CliTarget = {
-      workspaceFolder: '',
-      configFile: '',
-      dockerPath: 'docker',
-      idLabels: [],
-      mountWorkspaceGitRoot: false,
-      mountGitWorktreeCommonDir: false,
-      features: {defaultFeatures: {}, lockfile: false},
-      mounts: [],
-      logLevel: 'info',
-    };
+    const target = ADOPTED_TARGET;
     lifecycle.adopt('adopted', target, () => undefined, true);
     const done = await lifecycle.runBlocking({}, new AbortController().signal);
     deepStrictEqual(
@@ -3061,6 +3064,51 @@ describe('the container of a clone in a volume (card containers-151)', () => {
         [['adopted', {...target, terminalSize: {rows: 30, columns: 100}}]],
       ],
     );
+  });
+});
+
+describe("an adopted container's background run (card #4423, F-0602 AC-32)", () => {
+  /** An adopted container's background run with one `postCreate` event, and what the presenter and the log were told. */
+  async function adoptedRun(): Promise<{calls: string[]; logged: string[]}> {
+    const bridge = fakeBridge();
+    bridge.runEvents = [
+      lifecycleEvent('raw', 'Running the postAttachCommand...', 'postCreate'),
+    ];
+    const {calls, lifecycle} = lifecycleOver(bridge);
+    const logged: string[] = [];
+    lifecycle.adopt(
+      'adopted',
+      ADOPTED_TARGET,
+      event => {
+        logged.push(event.kind === 'log' ? event.text : event.kind);
+      },
+      true,
+    );
+    lifecycle.startBackground({}, () => Promise.resolve());
+    await settle();
+    await settle();
+    return {calls, logged};
+  }
+
+  it('card #4423: the run is started logOnly, and its postCreate events reach the presenter, so the progress entry shows', async () => {
+    const {calls} = await adoptedRun();
+    deepStrictEqual(
+      calls.filter(call => call !== 'attach-stdin'),
+      [
+        'started logOnly',
+        'output raw Running the postAttachCommand... from 0',
+        'output raw Running the postAttachCommand... from 0',
+        'ended',
+      ],
+    );
+  });
+
+  it("card #4423: the adopted container's own callback still gets every event, for the Dev Containers log", async () => {
+    const {logged} = await adoptedRun();
+    deepStrictEqual(logged, [
+      'Running the postAttachCommand...',
+      'Running the postAttachCommand...',
+    ]);
   });
 });
 
@@ -3100,7 +3148,7 @@ describe('the post-start stage of the background run (card #3718, F-0415 AC-28 B
         bridge.runs.map(run => run.options),
         calls.filter(
           call =>
-            call === 'started' ||
+            call === 'started terminal' ||
             call === 'attach-stdin' ||
             call === 'personalize' ||
             call === 'ended',
@@ -3113,7 +3161,13 @@ describe('the post-start stage of the background run (card #3718, F-0415 AC-28 B
       ],
       [
         [{stopForPersonalization: true, remoteEnvironment: {}}],
-        ['attach-stdin', 'started', 'attach-stdin', 'personalize', 'ended'],
+        [
+          'attach-stdin',
+          'started terminal',
+          'attach-stdin',
+          'personalize',
+          'ended',
+        ],
         [
           'the post-start commands were skipped: the configuration sets neither postStartCommand nor postAttachCommand',
         ],

@@ -121,12 +121,18 @@ export type ContainerOutcome =
       foundContainerId?: string;
     });
 
+/**
+ * Where a background run's output shows: `terminal` in the "Configuring..." terminal, for a container `prepare` made;
+ * `logOnly` in the Dev Containers log alone, for an adopted (attached) container, whose output opens and reveals nothing.
+ */
+export type BackgroundDisplay = 'terminal' | 'logOnly';
+
 /** What C7 shows of a run's lifecycle commands; C10 hands it in, and `extension.ts` implements it over the editor. */
 export interface LifecyclePresenter {
-  /** One event of channel `postCreate`, in order; the first `raw` or `start` opens the terminal. */
+  /** One event of channel `postCreate`, in order; the first `raw` or `start` opens the terminal, unless the run is `logOnly`. */
   output(event: Extract<CliEvent, {kind: 'log'}>, runStart: number): void;
-  /** `run-user-commands` has started; the progress entry shows on the first `output` after it. */
-  backgroundStarted(): void;
+  /** `run-user-commands` has started, shown as `display` says; the progress entry shows on the first `output` after it. */
+  backgroundStarted(display: BackgroundDisplay): void;
   /** The run has ended: the progress entry hides, and an open terminal writes its last line and closes on the next key. */
   ended(): void;
   /**
@@ -159,7 +165,7 @@ export interface ContainerLifecycle {
   ): Promise<ContainerOutcome>;
   /**
    * Takes a running container that `prepare` did not make as the ready one, with the target its runs are told and where
-   * their events go.
+   * their events go. Its background run is `logOnly`: the progress entry shows, and its output reaches only the log.
    */
   adopt(
     containerId: string,
@@ -344,6 +350,8 @@ interface ReadyContainer {
   onCliEvent: (event: CliEvent) => void;
   /** Whether the configuration has a post-start or post-attach command, so the second `run-user-commands` runs. */
   postStartStage: boolean;
+  /** Where its background run's output shows. */
+  display: BackgroundDisplay;
 }
 
 /** The lifecycle over an engine and the CLI. */
@@ -522,7 +530,7 @@ export function containerLifecycleOf(dependencies: {
     const own = new AbortController();
     background = own;
     stage = 'running';
-    presenter.backgroundStarted();
+    presenter.backgroundStarted(on.display);
     void (async () => {
       const first = await runCommands(
         on,
@@ -990,6 +998,7 @@ export function containerLifecycleOf(dependencies: {
       containerId: upResult.containerId,
       onCliEvent: relayEvent,
       postStartStage: hasPostStartStage(upResult.mergedConfiguration),
+      display: 'terminal',
     };
     onStep('containerReady');
     return {
@@ -1017,7 +1026,13 @@ export function containerLifecycleOf(dependencies: {
   return {
     prepare,
     adopt: (containerId, target, onCliEvent, postStartStage) => {
-      ready = {target, containerId, onCliEvent, postStartStage};
+      ready = {
+        target,
+        containerId,
+        onCliEvent: relayed(onCliEvent),
+        postStartStage,
+        display: 'logOnly',
+      };
     },
     runBlocking,
     startBackground,
