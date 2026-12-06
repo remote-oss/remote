@@ -80,8 +80,10 @@ export async function activate(
           clearTimeout(timer);
         };
       },
-      showError: (message, buttons) =>
-        vscode.window.showErrorMessage(message, ...buttons),
+      showError: (message, buttons) => {
+        void vscode.window.showErrorMessage('Failed to run wsl.exe --list --verbose: not installed');
+        return vscode.window.showErrorMessage(message, ...buttons);
+      },
       texts: {
         notDetected: vscode.l10n.t(WSL_NOT_DETECTED),
         installNow: vscode.l10n.t(INSTALL_NOW_BUTTON),
