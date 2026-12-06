@@ -905,4 +905,31 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
     const failed = await scene.connector.connect(inputOf(VOLUME_PAYLOAD));
     deepStrictEqual('kind' in failed && failed.kind, 'malformedAuthority');
   });
+
+  it('coverage-4387: the prepared connect supplies a channelAs that runs a script as the owner it is given, over the prepared container', async () => {
+    const scene = volumeScene();
+    await scene.connector.connect(inputOf(VOLUME_PAYLOAD));
+    await new Promise(setImmediate);
+    scene.backgroundStages[0]?.ended();
+    const request = scene.serverRequests[0];
+    const owner = request?.channelAs?.('1000:1000');
+    const outcome = await owner?.runScript(
+      {
+        script: 'true\n',
+        interpreter: 'posixShell',
+        environment: {},
+        input: {kind: 'text', text: ''},
+        cancellation: new AbortController().signal,
+      },
+      () => undefined,
+    );
+    const spawned = scene.engineCalls.filter(call => call.argv[0] === 'exec');
+    deepStrictEqual(
+      [spawned.at(-1)?.argv.slice(0, 5), outcome],
+      [
+        ['exec', '-i', '--user', '1000:1000', 'c1c1c1c1c1c1c1c1'],
+        {kind: 'exited', status: 0},
+      ],
+    );
+  });
 });
