@@ -60,8 +60,8 @@ describe('the host end of the credential relay (card containers-181)', () => {
   it('F-1002 BR-11 (c181-host-end-part): the kind is ipc, with the variable REMOTE_CONTAINERS_IPC', () => {
     const {kind} = hostOf();
     deepStrictEqual(
-      [kind.kind, kind.variable, IPC_VARIABLE],
-      ['ipc', 'REMOTE_CONTAINERS_IPC', 'REMOTE_CONTAINERS_IPC'],
+      [kind.kind, kind.variables('/p'), IPC_VARIABLE],
+      ['ipc', {REMOTE_CONTAINERS_IPC: '/p'}, 'REMOTE_CONTAINERS_IPC'],
     );
   });
 

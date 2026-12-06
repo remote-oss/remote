@@ -2,6 +2,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {
   hasVscodeVolume,
+  waylandTargetOfInspect,
   inspectedFacts,
 } from '../../src/lifecycle/inspect-lines.ts';
 
@@ -110,6 +111,41 @@ describe('the reading of docker inspect', () => {
         hasVscodeVolume(JSON.stringify([{}])),
       ],
       [false, false, false, false],
+    );
+  });
+
+  it('F-1008 AC-18, AC-19: the Wayland mount is the bind at /tmp/vscode-wayland-<uuid>.sock, and a container without one has none', () => {
+    function mounts(...destinations: string[]): string {
+      return JSON.stringify([
+        {
+          Mounts: destinations.map(Destination => ({
+            Type: 'bind',
+            Destination,
+          })),
+        },
+      ]);
+    }
+    deepStrictEqual(
+      [
+        waylandTargetOfInspect(
+          mounts('/workspaces/p', '/tmp/vscode-wayland-0a1b-2c.sock'),
+        ),
+        waylandTargetOfInspect(mounts('/workspaces/p')),
+        waylandTargetOfInspect(mounts('/tmp/vscode-wayland-xyz.sock')),
+        waylandTargetOfInspect(mounts('/tmp/other/vscode-wayland-0a.sock')),
+        waylandTargetOfInspect('nope'),
+        waylandTargetOfInspect('[]'),
+        waylandTargetOfInspect(JSON.stringify([{}])),
+      ],
+      [
+        '/tmp/vscode-wayland-0a1b-2c.sock',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      ],
     );
   });
 });

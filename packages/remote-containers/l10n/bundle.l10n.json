@@ -300,5 +300,9 @@
   "No configuration found.": "No configuration found.",
   "'Dev Containers: Open Container Configuration File' is not possible in the current context.": "'Dev Containers: Open Container Configuration File' is not possible in the current context.",
   "This workspace runs in a dev container on {0}. Command-line tools on its PATH: {1}.": "This workspace runs in a dev container on {0}. Command-line tools on its PATH: {1}.",
-  "none found": "none found"
+  "none found": "none found",
+  "Could not connect to {0} on {1} host ({2}). Make sure the service is running.": "Could not connect to {0} on {1} host ({2}). Make sure the service is running.",
+  "Dismiss": "Dismiss",
+  "X11 display": "X11 display",
+  "local": "local"
 }

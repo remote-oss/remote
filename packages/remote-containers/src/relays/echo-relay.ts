@@ -45,7 +45,7 @@ export function harnessRelayKindsOf(
     ? [
         {
           kind: 'echo',
-          variable: ECHO_VARIABLE,
+          variables: path => ({[ECHO_VARIABLE]: path}),
           connect: () => Promise.resolve(echoEnd()),
         },
       ]
