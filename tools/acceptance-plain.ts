@@ -950,14 +950,22 @@ export function ownEditorLibrary(options: {
     );
   }
   const keychain = path.join(realpathSync(keychains), 'login.keychain-db');
+  /** What a read of `security` prints; a home with no default keychain makes `security` exit 1, which reads as none. */
+  function readOf(words: readonly string[], home: string): string {
+    try {
+      return security(words, home);
+    } catch {
+      return '';
+    }
+  }
   function listed(home: string): string[] {
-    return wordsOf(security(['list-keychains', '-d', 'user'], home));
+    return wordsOf(readOf(['list-keychains', '-d', 'user'], home));
   }
   function stateOf(home: string): KeychainState {
     return {
       list: listed(home),
       defaultKeychain: wordsOf(
-        security(['default-keychain', '-d', 'user'], home),
+        readOf(['default-keychain', '-d', 'user'], home),
       ),
     };
   }

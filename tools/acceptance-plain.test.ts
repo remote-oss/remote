@@ -175,6 +175,12 @@ describe('the home of a launch on macOS (card #4280)', () => {
         ]);
       }
       if (command === 'default-keychain' && words.length === 3) {
+        // As the real tool: a home with no default keychain makes it exit 1.
+        if (stateOf(home).defaultKeychain.length === 0) {
+          throw new Error(
+            'security: SecKeychainCopyDomainDefault user: A default keychain could not be found.',
+          );
+        }
         return shown(stateOf(home).defaultKeychain);
       }
       return '';
