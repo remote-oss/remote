@@ -7,6 +7,10 @@ import {deepStrictEqual, partialDeepStrictEqual} from 'node:assert';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {views} from '../../src/identifiers.generated.ts';
+import {
+  detailsTreeOf,
+  type DetailsRow,
+} from '../../src/explorer/details-model.ts';
 import {whenHolds} from './when-clause.ts';
 import {pseudoLocalize} from '../../../../tools/pseudo-locale.ts';
 import {englishEntry} from '../../../../tools/locale-tables.ts';
@@ -49,6 +53,21 @@ const REBUILD_COMMANDS = [
     category: 'Dev Containers',
   },
 ];
+
+/** Orders menu entries by the number after the `@` of their group. */
+function byGroupOrder(
+  first: {group?: string},
+  second: {group?: string},
+): number {
+  return (
+    Number(first.group?.split('@')[1]) - Number(second.group?.split('@')[1])
+  );
+}
+
+/** The labels of `rows` and everything below them. */
+function flatLabels(rows: readonly DetailsRow[]): string[] {
+  return rows.flatMap(entry => [entry.label, ...flatLabels(entry.children)]);
+}
 
 /** The `when` clause of the in-container rebuild commands. */
 const REBUILD_WHEN =
@@ -580,7 +599,7 @@ describe('the manifest', () => {
             },
             {
               command: 'remote-containers.rebuildContainer',
-              group: 'navigation@6',
+              group: 'navigation@3',
               when: DETAILS_REBUILD_WHEN,
             },
             {
@@ -1350,6 +1369,9 @@ describe('the manifest', () => {
           command,
           title: `%${titleKey(command)}%`,
           category: 'Dev Containers',
+          ...(command === 'remote-containers.openDevContainerFile'
+            ? {icon: '$(gear)'}
+            : {}),
         })),
         [
           'Open Named Container Configuration File',
@@ -1521,6 +1543,62 @@ describe('the manifest', () => {
     );
   });
 
+  it('F-0812 AC-8, AC-9 (c4295-attached-details): in a window attached to a container the Command Palette offers Open Container Configuration File with no folder, the Details toolbar has Attach in New Window, Open Container Configuration File and Refresh with no Rebuild Container, and a container with no configuration label has a Details tree with no Configuration row, titled with its image', () => {
+    const contributes = MANIFEST.contributes as {
+      menus: Record<
+        string,
+        Array<{command: string; group?: string; when?: string}>
+      >;
+    };
+    const keys = {
+      remoteName: 'attached-container',
+      view: 'detailsContainers',
+      workspaceFolderCount: 0,
+    };
+    const toolbar = contributes.menus['view/title']
+      ?.filter(
+        entry =>
+          entry.group?.startsWith('navigation@') === true &&
+          whenHolds(entry.when ?? 'true', keys) &&
+          entry.when?.includes('detailsContainers') === true,
+      )
+      .sort(byGroupOrder)
+      .map(entry => entry.command);
+    const palette = contributes.menus.commandPalette?.find(
+      entry => entry.command === 'remote-containers.openDevContainerFile',
+    );
+    const tree = detailsTreeOf(
+      {
+        id: 'b'.repeat(64),
+        name: '/web',
+        image: 'alpine:latest',
+        labels: {},
+        mounts: [],
+      },
+      template => template,
+      false,
+      'linux',
+    );
+    deepStrictEqual(
+      [
+        whenHolds(palette?.when ?? 'false', keys),
+        toolbar,
+        tree.title,
+        flatLabels(tree.sections).includes('Configuration'),
+      ],
+      [
+        true,
+        [
+          'remote-containers.attachToContainerInNewWindow',
+          'remote-containers.openDevContainerFile',
+          'remote-containers.explorerDetailsRefresh',
+        ],
+        'alpine:latest',
+        false,
+      ],
+    );
+  });
+
   it('F-0906 AC-21 (c4295-apple-window-part): in a window attached to an Apple container the remote indicator lists Open Container Configuration File first and Attach to Running Container... after it, and the Remote Explorer has the targets view and no Details (Containers) view; New Dev Container... (card #1979) joins the list when it lands', () => {
     const contributes = MANIFEST.contributes as {
       menus: Record<
@@ -1536,11 +1614,7 @@ describe('the manifest', () => {
           entry.group?.startsWith('remote_30_dev-container_2_actions@') ===
             true && whenHolds(entry.when ?? 'true', keys),
       )
-      .sort(
-        (first, second) =>
-          Number(first.group?.split('@')[1]) -
-          Number(second.group?.split('@')[1]),
-      )
+      .sort(byGroupOrder)
       .map(entry => entry.command);
     const viewIds = contributes.views.remote
       .filter(view => view.remoteName?.includes('apple-container') === true)
@@ -1598,7 +1672,7 @@ describe('the manifest', () => {
         'view/title': [
           {
             command: 'remote-containers.rebuildContainer',
-            group: 'navigation@6',
+            group: 'navigation@3',
             when: DETAILS_REBUILD_WHEN,
           },
         ],
@@ -1778,7 +1852,7 @@ describe('the manifest', () => {
         clauses.every(clause => clause.endsWith(` && ${STANDING_DOWN}`)),
         JSON.stringify(VIEW_PARTS.views).includes('standingDown'),
       ],
-      [35, true, false],
+      [37, true, false],
     );
   });
 
@@ -1859,7 +1933,7 @@ describe('the manifest', () => {
     );
   });
 
-  it('F-0903 3.3: the Details view is in the remote container with the reference group, clause and remote names and no stand-down clause, its Refresh is out of the palette, and the toolbar has Rebuild, Refresh and Attach in New Window with the stand-down clause', () => {
+  it('F-0903 3.3: the Details view is in the remote container with the reference group, clause and remote names and no stand-down clause, its Refresh is out of the palette, and the toolbar has Attach in New Window, Open Container Configuration File, Rebuild and Refresh in that order, with the stand-down clause', () => {
     deepStrictEqual(
       [
         views.detailsContainers,
@@ -1882,18 +1956,23 @@ describe('the manifest', () => {
         {command: 'remote-containers.explorerDetailsRefresh', when: 'false'},
         [
           {
+            command: 'remote-containers.attachToContainerInNewWindow',
+            group: 'navigation@1',
+            when: DETAILS_TITLE_WHEN,
+          },
+          {
+            command: 'remote-containers.openDevContainerFile',
+            group: 'navigation@2',
+            when: DETAILS_TITLE_WHEN,
+          },
+          {
             command: 'remote-containers.rebuildContainer',
-            group: 'navigation@6',
+            group: 'navigation@3',
             when: DETAILS_REBUILD_WHEN,
           },
           {
             command: 'remote-containers.explorerDetailsRefresh',
             group: 'navigation@4',
-            when: DETAILS_TITLE_WHEN,
-          },
-          {
-            command: 'remote-containers.attachToContainerInNewWindow',
-            group: 'navigation@5',
             when: DETAILS_TITLE_WHEN,
           },
         ],
@@ -1920,7 +1999,7 @@ describe('the manifest', () => {
   it('F-0902 3.1, 3.3: Start, Stop and Remove are out of the palette; the row menu and the inline bar carry the actions of the tokens in the groups of the reference, and the three commands of containers-104 stay shut with false', () => {
     deepStrictEqual(
       [
-        VIEW_PARTS.menus['view/item/context']?.slice(2, -3),
+        VIEW_PARTS.menus['view/item/context']?.slice(2, -4),
         VIEW_PARTS.commands
           .map(entry => entry.command)
           .filter(command =>
