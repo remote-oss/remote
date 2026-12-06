@@ -8,10 +8,13 @@ RUN gcc -shared -fPIC -O2 -Wall -Werror -o /src/pam_lab_challenges.so /src/pam_l
 
 FROM debian:bookworm-slim
 # Host keys made by the package are removed: each container makes its own. pam_loginuid cannot work in a container, so
-# it is optional (as "required" it would end every session).
+# it is optional (as "required" it would end every session). de_DE.UTF-8 is generated for the `locale-de` variant
+# (kit #328), so its German login shells set their locale without a warning.
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       openssh-server libpam-google-authenticator iproute2 tinyproxy git curl ca-certificates procps tar zsh fish csh tcsh ksh \
+      locales \
+ && sed -i 's/^# *\(de_DE\.UTF-8 UTF-8\)$/\1/' /etc/locale.gen && locale-gen \
  && rm -rf /var/lib/apt/lists/* \
  && rm -f /etc/ssh/ssh_host_* \
  && sed -i 's/^session\s\+required\s\+pam_loginuid.so/session optional pam_loginuid.so/' /etc/pam.d/sshd \
