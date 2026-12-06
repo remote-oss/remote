@@ -67,13 +67,15 @@ describe('F-2401 the probe of a host', function () {
     if (!hostBaseIs('alpine')) {
       this.skip();
     }
-    const {operatingSystem, libc, release, tools, busyboxWget} = await probed();
+    const {operatingSystem, libc, release, prettyName, tools, busyboxWget} =
+      await probed();
     deepStrictEqual(
-      {operatingSystem, libc, release, tools, busyboxWget},
+      {operatingSystem, libc, release, prettyName, tools, busyboxWget},
       {
         operatingSystem: 'linux',
         libc: 'musl',
         release: 'alpine',
+        prettyName: 'Alpine Linux v3.22',
         tools: ['wget', 'tar', 'unzip', 'flock', 'gzip'],
         busyboxWget: true,
       },

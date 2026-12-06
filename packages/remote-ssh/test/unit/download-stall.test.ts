@@ -29,7 +29,7 @@ function watched() {
 }
 
 describe('the watch on a download that stops making progress (card #4082)', () => {
-  it('F-3902 AC-25: a download shown and then silent stalls once the bound has passed, and not before', async () => {
+  it('card #4082: a download shown and then silent stalls once the bound has passed, and not before', async () => {
     const {clock, stall, hasStalled} = watched();
     stall.onEvent(SHOW);
     clock.advance(BOUND - 1);
@@ -38,20 +38,20 @@ describe('the watch on a download that stops making progress (card #4082)', () =
     deepStrictEqual([before, await hasStalled()], [false, true]);
   });
 
-  it('F-3902 AC-25: with no download shown there is no clock: a server folder that is there never stalls', async () => {
+  it('card #4082: with no download shown there is no clock: a server folder that is there never stalls', async () => {
     const {clock, hasStalled} = watched();
     clock.advance(10 * BOUND);
     deepStrictEqual(await hasStalled(), false);
   });
 
-  it('F-3902 AC-25: a percentage without a shown download starts no clock', async () => {
+  it('card #4082: a percentage without a shown download starts no clock', async () => {
     const {clock, stall, hasStalled} = watched();
     stall.onEvent(percent(2));
     clock.advance(10 * BOUND);
     deepStrictEqual(await hasStalled(), false);
   });
 
-  it('F-3902 AC-25: a slow link, a line about every 100 s against the bound of 120 s, never stalls', async () => {
+  it('card #4082: a slow link, a line about every 100 s against the bound of 120 s, never stalls', async () => {
     const {clock, stall, hasStalled} = watched();
     stall.onEvent(SHOW);
     for (let step = 1; step <= 20; step += 1) {
@@ -61,7 +61,7 @@ describe('the watch on a download that stops making progress (card #4082)', () =
     deepStrictEqual(await hasStalled(), false);
   });
 
-  it('F-3902 AC-25: after the last line the bound runs again from it', async () => {
+  it('card #4082: after the last line the bound runs again from it', async () => {
     const {clock, stall, hasStalled} = watched();
     stall.onEvent(SHOW);
     clock.advance(100_000);
@@ -72,7 +72,7 @@ describe('the watch on a download that stops making progress (card #4082)', () =
     deepStrictEqual([before, await hasStalled()], [false, true]);
   });
 
-  it('F-3902 AC-25: the event that holds the download at 100 % ends the watch', async () => {
+  it('card #4082: the event that holds the download at 100 % ends the watch', async () => {
     const {clock, stall, hasStalled} = watched();
     stall.onEvent(SHOW);
     stall.onEvent(HOLD);
@@ -80,7 +80,7 @@ describe('the watch on a download that stops making progress (card #4082)', () =
     deepStrictEqual(await hasStalled(), false);
   });
 
-  it('F-3902 AC-25: no event after the hold starts the clock again', async () => {
+  it('card #4082: no event after the hold starts the clock again', async () => {
     const {clock, stall, hasStalled} = watched();
     stall.onEvent(SHOW);
     stall.onEvent(HOLD);
@@ -90,7 +90,7 @@ describe('the watch on a download that stops making progress (card #4082)', () =
     deepStrictEqual(await hasStalled(), false);
   });
 
-  it('F-3902 AC-25: stopping the watch leaves no clock running', async () => {
+  it('card #4082: stopping the watch leaves no clock running', async () => {
     const {clock, stall, hasStalled} = watched();
     stall.onEvent(SHOW);
     stall.stop();

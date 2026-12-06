@@ -40,6 +40,7 @@ import {
   templateRegistryOf,
 } from './acceptance-templates.ts';
 import type {CommandResult, CommandRunner} from './command-runner.ts';
+import {KEEPS_MODES} from './platform-scope.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
 import {
   FEATURES_REFERENCE,
@@ -1007,8 +1008,10 @@ describe('the run templates', () => {
           readdirSync(sources).map(name =>
             readFileSync(path.join(sources, name, 'install.sh'), 'utf8'),
           ),
-          statSync(path.join(sources, 'lab-options', 'install.sh')).mode &
-            0o111,
+          KEEPS_MODES
+            ? statSync(path.join(sources, 'lab-options', 'install.sh')).mode &
+              0o111
+            : undefined,
           community.namespace,
           [...labels].sort(),
           [...labels].sort((left, right) =>
@@ -1032,7 +1035,7 @@ describe('the run templates', () => {
             featureId =>
               `#!/bin/sh\nset -e\nmkdir -p /usr/local/share/remote-oss-run\nenv > /usr/local/share/remote-oss-run/${featureId}.env\n`,
           ),
-          0o111,
+          KEEPS_MODES ? 0o111 : undefined,
           'remote-oss-community/features',
           ['Add Community Tool', 'Adobe Community Kit', 'add-community'],
           ['Add Community Tool', 'add-community', 'Adobe Community Kit'],

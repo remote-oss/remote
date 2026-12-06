@@ -15,7 +15,7 @@ const ALIAS = 'dev';
 
 const HOME = '/home/alex';
 const WORK = '/work';
-const SCRIPT = '/scripts/renew.sh';
+const SCRIPT = path.resolve('/scripts/renew.sh');
 const BYTES = new TextEncoder().encode('#!/bin/sh\n');
 const OTHER_BYTES = new TextEncoder().encode('#!/bin/sh\necho changed\n');
 
@@ -297,7 +297,7 @@ describe('the pre-connection script step (card connect-87)', () => {
     const scene = new Scene();
     const expanded = `${HOME}/bin/renew.sh`;
     scene.files.set(expanded, BYTES);
-    scene.present.add(expanded);
+    scene.present.add(path.resolve(expanded));
     scene.answers = ['allowAlways'];
     await scene.execute('~/bin/renew.sh');
     deepStrictEqual(
@@ -306,7 +306,7 @@ describe('the pre-connection script step (card connect-87)', () => {
         [...scene.stored.keys()],
         scene.spawned[0]?.program,
       ],
-      [expanded, [expanded], expanded],
+      [expanded, [expanded], path.resolve(expanded)],
     );
   });
 
@@ -459,7 +459,7 @@ describe('the pre-connection script step (card connect-87)', () => {
 
   it('F-2108 AC-37: a path with a space is shown and run unchanged', async () => {
     const scene = new Scene();
-    const spaced = '/my scripts/renew it.sh';
+    const spaced = path.resolve('/my scripts/renew it.sh');
     scene.files.set(spaced, BYTES);
     scene.present.add(spaced);
     await scene.execute(spaced);

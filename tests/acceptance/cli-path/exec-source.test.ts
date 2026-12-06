@@ -80,20 +80,32 @@ describe('the sources of an exec-mode connect on the CLI-source editor (card #38
     );
   });
 
-  // Skipped, two product gaps measured on the cli-path launch: the exec-mode connect leaves an empty bin/<commit> folder
-  // on the host (#3082), and the CLI is not given the setting's server template, so the server it installs is not asked
-  // of the download host the setting names (#4052).
-  it.skip('F-3902 AC-19 (c3902-exec-layout): with the server source on the run’s download host the connect asks once for the CLI archive and then for the server, the host holds the CLI file and its server and no bin/<commit>, one CLI runs and the window shows no message of the extension’s own', async () => {
+  it('F-3902 AC-19 (c3902-exec-layout): with the server source on the run’s download host the connect asks once for the CLI archive and then for the server, the host holds the CLI file and its server, one CLI runs and the window shows no message of the extension’s own', async () => {
     const {facts, messages, requests, requested, told} =
       await execSourceConnect('c3902-exec-layout');
     await sameOrTell(
-      [facts, messages, requests],
       [
-        {...EXEC_FACTS, binFolder: false},
+        {
+          launcher: facts.launcher,
+          server: facts.server,
+          cliProcesses: facts.cliProcesses,
+        },
+        messages,
+        requests,
+      ],
+      [
+        EXEC_FACTS,
         {dialog: undefined, notifications: []},
         {...CLI_REQUESTS, server: true},
       ],
       `${told}\nthe requests: ${JSON.stringify(requested)}`,
     );
+  });
+
+  // Skipped, a product gap measured on the cli-path launch: the exec-mode connect leaves an empty bin/<commit> folder on
+  // the host (#3082), which F-3902 AC-19 says it does not.
+  it.skip('F-3902 AC-19 (c3902-exec-bin): the exec-mode connect with the server source on the run’s download host leaves no bin/<commit> folder on the host', async () => {
+    const {facts, told} = await execSourceConnect('c3902-exec-bin');
+    await sameOrTell([facts.binFolder], [false], told);
   });
 });
