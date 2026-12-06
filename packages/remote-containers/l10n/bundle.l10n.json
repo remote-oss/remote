@@ -266,6 +266,12 @@
   "created at {0}": "created at {0}",
   "Error while attaching to Kubernetes container.": "Error while attaching to Kubernetes container.",
   "No pods found.": "No pods found.",
+  "Apple Containerization is only available on macOS.": "Apple Containerization is only available on macOS.",
+  "Apple Container command not found.": "Apple Container command not found.",
+  "Please ensure that the Apple Container CLI is installed and available in your PATH.": "Please ensure that the Apple Container CLI is installed and available in your PATH.",
+  "Error while attaching to Apple container.": "Error while attaching to Apple container.",
+  "No Apple containers found.": "No Apple containers found.",
+  "Select Apple container": "Select Apple container",
   "Select pod": "Select pod",
   "Select container": "Select container",
   "Choose Container": "Choose Container",
@@ -288,5 +294,11 @@
   "The configuration {0} is not a JSON object, so the extension was not added.": "The configuration {0} is not a JSON object, so the extension was not added.",
   "{0} in the configuration is not an array, so the extension was not added.": "{0} in the configuration is not an array, so the extension was not added.",
   "The extension could not be added: {0}": "The extension could not be added: {0}",
-  "it is not an extension id": "it is not an extension id"
+  "it is not an extension id": "it is not an extension id",
+  "Named configurations are only available for Docker containers.": "Named configurations are only available for Docker containers.",
+  "Choose a configuration file": "Choose a configuration file",
+  "No configuration found.": "No configuration found.",
+  "'Dev Containers: Open Container Configuration File' is not possible in the current context.": "'Dev Containers: Open Container Configuration File' is not possible in the current context.",
+  "This workspace runs in a dev container on {0}. Command-line tools on its PATH: {1}.": "This workspace runs in a dev container on {0}. Command-line tools on its PATH: {1}.",
+  "none found": "none found"
 }
