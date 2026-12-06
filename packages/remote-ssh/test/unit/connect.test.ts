@@ -1552,6 +1552,45 @@ describe('the connect pipeline, when a step fails', () => {
     };
   }
 
+  it('F-2408 AC-24, card #4461: the retry after a broken pipe of the own connection takes the client lock only after the first attempt gave it back, so it never waits on its own file', async () => {
+    const {recording, options} = setup();
+    let holding = 0;
+    let mostHolding = 0;
+    let attempts = 0;
+    const base = steps(recording, {
+      pickAfterBrokenPipe: () => Promise.resolve('linux'),
+      holdClientLock: () => {
+        holding += 1;
+        mostHolding = Math.max(mostHolding, holding);
+        let released = false;
+        return Promise.resolve({
+          kind: 'done',
+          value: {
+            release: () => {
+              if (!released) {
+                released = true;
+                holding -= 1;
+              }
+            },
+            takenOver: attempts === 0,
+          },
+        });
+      },
+      openOwnConnection: () => {
+        attempts += 1;
+        return Promise.resolve({
+          kind: 'failed',
+          failure: {kind: 'brokenPipe', detail: 'broken pipe'},
+        });
+      },
+    });
+    const outcome = await connect(INPUT, base, options);
+    deepStrictEqual(
+      {connected: 'connected' in outcome, mostHolding, holdingAtEnd: holding},
+      {connected: true, mostHolding: 1, holdingAtEnd: 0},
+    );
+  });
+
   it('F-2603 AC-19 (a): a broken pipe from the connection asks the platform before any failure, tries it at once, and a second broken pipe is returned with no second question', async () => {
     const {recording, options} = setup();
     const outcome = brokenPipeSteps(
