@@ -138,6 +138,7 @@ own executable, which test-cli starts. test-cli runs once per label, in order:
 - `ssh-askpass`: a plain launch with the renderer helpers, `SSH_ASKPASS` naming the run's own program (`<run>/askpass-bin/answer`, which answers from rules a row writes and records its calls) and the run's `ssh` stand-in first on `PATH`; `ssh-askpass/*.test.ts` opens windows on the password hosts and shows what the extension does with the user's askpass program, F-2309's rows. It may set `remote.SSH.configFile` itself.
 
 - `ssh-containers`: a plain launch with the renderer helpers, Dev Containers installed beside Remote - SSH, and the run's registry and templates; `ssh-containers/*.test.ts` opens windows on the SSH host and runs Dev Containers' commands in them, which edit a configuration where it lives (F-0807's rows). It is in the `containers` group.
+- `ssh-containers-engine`: the same launch with an SSH host that is also an engine (`sshEngineHost()`, the run's `engine-host` alias) and an editor whose `PATH` holds the SSH client and no `docker` and which has no `DOCKER_HOST`; each row asserts that first (`editorEngine()`), so a container that starts can only have come from the host's own engine (card #4327).
 
 - `no-proposals`: the same without the proposed API.
 

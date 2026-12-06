@@ -1539,6 +1539,31 @@ export function launchesOf(root: string): Launch[] {
         'remote.SSH.remotePlatform': {harness: 'linux'},
       },
     },
+    // The same with an SSH host that is also an engine, and an editor whose PATH holds the SSH client and no
+    // `docker`, with no DOCKER_HOST: a container that starts can only have come from the host's own engine.
+    {
+      ...RENDERER_LAUNCH,
+      label: 'ssh-containers-engine',
+      suite: 'ssh-containers-engine',
+      withExtensions: ['remote-oss.remote-containers'],
+      registry: true,
+      templates: true,
+      settings: {
+        ...RENDERER_LAUNCH.settings,
+        'window.dialogStyle': 'custom',
+        'remote.SSH.remotePlatform': {harness: 'linux', 'engine-host': 'linux'},
+      },
+      // VSCODE_CLI: the editor keeps this PATH and does not put the login shell's back (as `containers-nodocker`). The
+      // rows' own process has this PATH too, so the run's own is named as HARNESS_RUN_PATH for them to put back.
+      environment: {
+        PATH: `${RUN_FOLDER_TOKEN}/ssh-only-bin`,
+        HARNESS_RUN_PATH: RUN_PATH_TOKEN,
+        // Empty, which the Docker CLI reads as unset: a run that starts with a DOCKER_HOST (the engine stand-in of a Windows
+        // runner) does not hand it to this editor, which has no engine.
+        DOCKER_HOST: '',
+        VSCODE_CLI: '1',
+      },
+    },
     {
       label: 'no-proposals',
       kind: 'plain',
