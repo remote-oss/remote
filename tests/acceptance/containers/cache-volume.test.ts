@@ -149,9 +149,9 @@ function pinnedArchive(platform: string): string {
   );
 }
 
-/** The ways a cached archive of the right platform can be damaged: cut short, or with its bytes after the header gone; `whole` leaves it as it is, with no hash recorded for it. */
+/** The ways a cached archive of the right platform can be damaged: cut short, or with its bytes after the header gone; `other` swaps in the archive of another system, whose hash no download recorded at that path. */
 const DAMAGES = {
-  whole: (archive: Buffer): Buffer => archive,
+  other: (): Buffer => readFileSync(pinnedArchive('alpine-x64')),
   truncated: (archive: Buffer): Buffer =>
     archive.subarray(0, Math.floor(archive.length / 2)),
   corrupt: (archive: Buffer): Buffer =>
@@ -595,9 +595,13 @@ async function serveArchive(name: string, archive: string): Promise<void> {
   );
 }
 
-/** Serves the closed archive of `platform` as the download source, and clears the volume the tree would be on. */
+/** Serves the closed archive of `platform` as the download source, and clears the volume the tree would be on and the cache entries of earlier rows. */
 async function servedClosedArchive(platform: string): Promise<void> {
   await noVscodeVolume();
+  rmSync(path.dirname(cachedArchiveOf(platform)), {
+    recursive: true,
+    force: true,
+  });
   await serveArchive(
     `closed-${platform}.tar.gz`,
     await closedArchiveOf(platform),
@@ -1757,8 +1761,8 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
     await damagedCacheConnect('corrupt', false);
   });
 
-  it('ruling-4207-recorded-archive (c4140-planted-cache): a whole archive of the right platform in the cache that the extension did not record is removed without being used, a download that works replaces it, and the window connects with a working server', async () => {
-    await damagedCacheConnect('whole', false);
+  it('ruling-4207-recorded-archive (c4140-planted-cache): an archive of another system in the cache at the place of the right platform’s, which no download of the extension recorded, is removed without being used, a download that works replaces it, and the window connects with a working server', async () => {
+    await damagedCacheConnect('other', false);
   });
 
   it('F-0503 AC-55 (c130-truncated-blocked): a truncated cached archive and a download source nothing listens on end in F-0410’s dialog and its three buttons, with no connection and the container running', async () => {
