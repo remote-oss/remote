@@ -130,8 +130,8 @@ export interface ServerRequest {
   channel: HostChannel;
   /** The container's channel as root, for the volume's shared folders (contracts §5.2). */
   rootChannel: HostChannel;
-  /** The container's channel as `user`, a `uid:gid`, for the owner of a tree moved aside on the volume (contracts §5.2). */
-  channelAs: (user: string) => HostChannel;
+  /** The container's channel as `user`, a `uid:gid`, for the owner of a tree moved aside on the volume (contracts §5.2); only the prepared flow supplies it, the one that can set `volumeMounted`. */
+  channelAs?: ((user: string) => HostChannel) | undefined;
   remoteUser: string;
   /** Whether the container mounts the `vscode` volume, so that the server installs into its shared tree. */
   volumeMounted: boolean;
@@ -782,7 +782,8 @@ export async function runServerSteps(
       ? undefined
       : await prepareVolumeFolders(
           request.rootChannel,
-          request.channelAs,
+          // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- the only flow that sets volumeMounted names the owner channel
+          request.channelAs!,
           profile,
           platformName,
           logger,
