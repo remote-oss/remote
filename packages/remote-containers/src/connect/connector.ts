@@ -2671,7 +2671,7 @@ export function containerConnectorOf(
           engine,
           options: {cancellation},
           logger,
-          buildContext: launch.buildContext,
+          buildContext: () => launch.buildContext(),
         },
         bootstrap,
       );
@@ -2687,13 +2687,17 @@ export function containerConnectorOf(
             await route.exploreStorage(),
             bootstrap.image,
           );
-    const bridge = (route === undefined ? dependencies.cliFor : route.cliFor)({
+    const exploreEnvironment = {
       ...cliEnvironment,
       [EXPLORE_VOLUME_VARIABLE]: target.volumeName,
       ...(bootstrap.image === ''
         ? {}
         : {[EXPLORE_IMAGE_VARIABLE]: bootstrap.image}),
-    });
+    };
+    const bridge =
+      route === undefined
+        ? dependencies.cliFor(exploreEnvironment)
+        : route.cliFor(exploreEnvironment);
     const idLabels = exploreIdLabels(target.volumeName, definition.configFile);
     lifecycle = dependencies.lifecycleFor(
       engine,

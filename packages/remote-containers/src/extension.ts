@@ -1658,7 +1658,7 @@ export async function activate(
         const listing =
           routed === undefined
             ? volumeListing
-            : volumeListingOver?.(preflight.engineFor);
+            : volumeListingOver?.(file => preflight.engineFor(file));
         await inspectVolume({
           engineReady: async () =>
             (await firstCheck(
