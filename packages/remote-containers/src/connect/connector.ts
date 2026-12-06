@@ -3140,7 +3140,7 @@ export function containerConnectorOf(
       await attached.record.write(payload, container.id);
       return connected;
     }
-    return SERVER_SIDE_FAILURES.has(connected.kind)
+    return false
       ? attachFailed()
       : connected;
   }
