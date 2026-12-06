@@ -201,8 +201,12 @@ async function containerOf(name: string): Promise<string> {
   return containerId;
 }
 
-/** The text of `/root/.gitconfig` in the container of `name`, once it is there. */
+/**
+ * The text of `/root/.gitconfig` in the container of `name`, once the connection has run its copy: the first non-empty
+ * file can still be the one before the extension's helper line, which the copy adds last.
+ */
 async function copiedTo(name: string): Promise<string> {
+  await copyDone(name);
   const containerId = await containerOf(name);
   let text = '';
   await waitFor(
@@ -287,7 +291,15 @@ const RICH_COPY = RICH_HOST.replace('\teditor = vim\n', '').replace(
 
 describe('the copy of the host’s Git configuration into the container (card containers-181, F-1001)', function () {
   this.timeout(900_000);
-  const {connectedWith, closeNow} = portsWindows();
+  const {connectedWith: connectWith, closeNow} = portsWindows();
+
+  /** Connects `name` with the marker of `AFTER_COPY` in its configuration, so that a row can wait for the copy to have run. */
+  function connectedWith(
+    name: string,
+    configuration: Readonly<Record<string, unknown>>,
+  ): Promise<string> {
+    return connectWith(name, {...AFTER_COPY, ...configuration});
+  }
   let image = '';
 
   before(async () => {
@@ -379,6 +391,7 @@ describe('the copy of the host’s Git configuration into the container (card co
     ];
     rmSync(hostMain());
     await connectedWith('c181-xdg-only', {image, remoteUser: 'root'});
+    await copyDone('c181-xdg-only');
     const containerId = await containerOf('c181-xdg-only');
     let alone = '';
     await waitFor(
@@ -469,7 +482,6 @@ describe('the copy of the host’s Git configuration into the container (card co
     const window = await connectedWith('c181-copy-off', {
       image,
       remoteUser: 'root',
-      ...AFTER_COPY,
     });
     await copyDone('c181-copy-off');
     const containerId = await containerOf('c181-copy-off');
@@ -500,7 +512,6 @@ describe('the copy of the host’s Git configuration into the container (card co
     const window = await connectedWith('c181-no-host-file', {
       image,
       remoteUser: 'root',
-      ...AFTER_COPY,
     });
     await copyDone('c181-no-host-file');
     const copy = withHelperNamed(await copiedTo('c181-no-host-file'));
@@ -566,7 +577,6 @@ describe('the copy of the host’s Git configuration into the container (card co
       const window = await connectedWith(name, {
         image,
         remoteUser: 'root',
-        ...AFTER_COPY,
       });
       await copyDone(name);
       const containerId = await containerOf(name);
@@ -633,7 +643,6 @@ describe('the copy of the host’s Git configuration into the container (card co
     const readWindow = await connectedWith('c181-link-read', {
       image,
       remoteUser: 'root',
-      ...AFTER_COPY,
     });
     await copyDone('c181-link-read');
     const read = [
@@ -646,7 +655,6 @@ describe('the copy of the host’s Git configuration into the container (card co
     const danglingWindow = await connectedWith('c181-link-dangling', {
       image,
       remoteUser: 'root',
-      ...AFTER_COPY,
     });
     await copyDone('c181-link-dangling');
     const dangling = [
@@ -663,7 +671,6 @@ describe('the copy of the host’s Git configuration into the container (card co
     const unreadableWindow = await connectedWith('c181-link-unreadable', {
       image,
       remoteUser: 'root',
-      ...AFTER_COPY,
     });
     const errored = await errorNaming(second, '/git-home/.gitconfig');
     await copyDone('c181-link-unreadable');
