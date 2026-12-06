@@ -161,6 +161,40 @@ describe("the conformance replay's server source", function () {
     }
   });
 
+  it("#4364: x64 Alpine's archive answers at the template's alpine-x64 path too, and no other template name answers", async () => {
+    await fetchArchives(folder, recording([]), PINS);
+    const host = await serveArchives(
+      folder,
+      0,
+      path.join(folder, 'requests.log'),
+      PINS,
+    );
+    const base = `http://${HOST_ADDRESS}:${String(host.port)}${BASE_PATH}`;
+    const commit = `commit:${PINNED_SERVER.commit}`;
+    try {
+      const answers: Array<[number, string]> = [];
+      for (const platform of [
+        'alpine-x64',
+        'alpine-arm64',
+        'linux-alpine-x64',
+        'x64-alpine',
+      ]) {
+        const response = await fetch(
+          `${base}/${commit}/server-${platform}/stable`,
+        );
+        answers.push([response.status, await response.text()]);
+      }
+      deepStrictEqual(answers, [
+        [200, 'the alpine server'],
+        [404, ''],
+        [404, ''],
+        [404, ''],
+      ]);
+    } finally {
+      await host.stop();
+    }
+  });
+
   it('#3767: serve refuses a missing archive or one that does not match its pin, and fetches nothing', async () => {
     const missing = await failure(
       serveArchives(folder, 0, path.join(folder, 'log'), PINS),
