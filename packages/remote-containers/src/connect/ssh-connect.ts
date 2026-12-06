@@ -1,0 +1,175 @@
+/**
+ * @fileoverview The SSH side of the connector: a window reached through Remote - SSH runs the engine and the dev
+ * container CLI on the SSH host, over the exec server the editor hands each resolve. Nothing here keeps an exec
+ * server: a host is built from the one it is given, for that resolve alone.
+ */
+
+import type {DecodedTarget} from 'lib-authority';
+import type {PlatformHint} from 'lib-host';
+import type {Logger} from 'lib-log';
+import {type ExecServer, execServerChannel, hostAlias} from 'lib-server';
+import type {CliBridge} from '../cli/cli-bridge.ts';
+import {cliBridgeOf} from '../cli/cli-bridge.ts';
+import type {CliHost} from '../cli/cli-host.ts';
+import {execServerCliHost} from '../cli/exec-server-cli-host.ts';
+import {hostOverrideStoreOf} from '../cli/host-override-store.ts';
+import {
+  installRootOf,
+  type PlaceRequest,
+  type PlaceResult,
+} from '../cli/placed-cli.ts';
+import type {PlacedCli} from '../cli/cli-paths.ts';
+import {execServerEngineHost} from '../engine/exec-server-engine-host.ts';
+import type {EngineHost} from '../engine/engine-host.ts';
+
+/** A signal that never aborts, for the override files' calls, which are short and end with the run. */
+const NEVER = new AbortController().signal;
+
+/** What the SSH side of the connector is made from. */
+export interface SshConnectPorts {
+  /** Places the CLI over the request's channel, beside the `node` of the editor's server on the host (`placeCli`). */
+  place(request: PlaceRequest): Promise<PlaceResult>;
+  /** The CLI the extension carries, with the hashes it was packaged with; none when they can't be read. */
+  clientCli(): Promise<PlaceRequest['client'] | undefined>;
+  /** The extension's version, which names the CLI's folder on the host. */
+  version: string;
+  newToken: () => string;
+  /** The value of `remote.SSH.serverInstallPath`, as the user set it. */
+  installSetting(): unknown;
+  logger: Logger;
+}
+
+/** The engine and the CLI of one resolve on the SSH host. */
+export interface SshHost {
+  /** The `docker` named `dockerPath` on the host. */
+  engineFor(dockerPath: string): EngineHost;
+  /** Whether a file or a folder exists on the host. */
+  pathExists(place: string): Promise<boolean>;
+  /** The CLI bridge on the host, for the environment its processes get. */
+  cliFor(environment: Readonly<Record<string, string | undefined>>): CliBridge;
+}
+
+/** Why a host could not be made: what its exec server said. */
+export interface SshHostFailed {
+  kind: 'failed';
+  detail: string;
+}
+
+/** The platform the exec server's `osPlatform` names, as the channel's hint. */
+function platformHintOf(osPlatform: string): PlatformHint {
+  if (osPlatform === 'linux') {
+    return 'linux';
+  }
+  return osPlatform === 'darwin' ? 'macOS' : 'unknown';
+}
+
+/** The text of the file at `file` on the host. */
+async function hostText(server: ExecServer, file: string): Promise<string> {
+  const stream = await server.fs.read(file);
+  const chunks: Buffer[] = [];
+  stream.onDidReceiveMessage(data => {
+    chunks.push(Buffer.from(data));
+  });
+  await stream.onEnd;
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+/**
+ * The host of `server`, the exec server of this resolve's outer authority `outer`. Its user and platform are read from
+ * the server's environment once.
+ */
+export async function sshHostOf(
+  ports: SshConnectPorts,
+  server: ExecServer,
+  outer: DecodedTarget | undefined,
+): Promise<SshHost | SshHostFailed> {
+  const {logger} = ports;
+  let hostEnvironment;
+  try {
+    hostEnvironment = await server.env();
+  } catch (caught) {
+    return {
+      kind: 'failed',
+      detail: caught instanceof Error ? caught.message : String(caught),
+    };
+  }
+  const named = hostEnvironment.env.USER ?? hostEnvironment.env.LOGNAME;
+  if (named === undefined || named === '') {
+    return {kind: 'failed', detail: 'the SSH host names no user'};
+  }
+  const remoteUser: string = named;
+  const alias =
+    outer !== undefined && 'kind' in outer.target
+      ? hostAlias(outer.target)
+      : 'the SSH host';
+  const channel = execServerChannel(
+    server,
+    alias,
+    platformHintOf(hostEnvironment.osPlatform),
+  );
+
+  /** The CLI placed on the host for this run, or none, with the reason logged. */
+  async function placed(
+    cancellation: AbortSignal,
+  ): Promise<PlacedCli | undefined> {
+    const client = await ports.clientCli();
+    if (client === undefined) {
+      logger.error("the dev container CLI's packaged hashes could not be read");
+      return undefined;
+    }
+    const placement = await ports.place({
+      channel,
+      remoteUser,
+      version: ports.version,
+      installRoot: installRootOf(outer, ports.installSetting(), logger),
+      client,
+      newToken: ports.newToken,
+      onPhase: () => undefined,
+      onDownloadPercent: () => undefined,
+      cancellation,
+    });
+    if (placement.kind === 'failed') {
+      logger.error(
+        `the dev container CLI was not placed on the SSH host ${alias}`,
+      );
+      return undefined;
+    }
+    return placement.placed;
+  }
+
+  return {
+    engineFor: dockerPath => execServerEngineHost(server, dockerPath),
+    pathExists: place =>
+      server.fs.stat(place).then(
+        () => true,
+        () => false,
+      ),
+    cliFor: environment => {
+      const host: CliHost = {
+        // eslint-disable-next-line id-length -- the port's method is named run
+        run: async (cliArguments, onLine, cancellation, onStdin, extra) => {
+          const found = await placed(cancellation);
+          return found === undefined
+            ? {
+                kind: 'spawnFailed',
+                message: `the dev container CLI could not be placed on the SSH host ${alias}`,
+              }
+            : execServerCliHost(server, found).run(
+                cliArguments,
+                onLine,
+                cancellation,
+                onStdin,
+                extra,
+              );
+        },
+      };
+      return cliBridgeOf(
+        host,
+        {readText: file => hostText(server, file)},
+        hostOverrideStoreOf(channel, ports.newToken, NEVER),
+        environment,
+        logger,
+      );
+    },
+  };
+}
