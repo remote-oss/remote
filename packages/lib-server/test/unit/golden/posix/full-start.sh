@@ -237,23 +237,23 @@ archive_checked() {
   [ "$(sha256sum <"$1" 2>/dev/null | cut -d " " -f 1)" = "$ARCHIVE_SHA256" ] || { unpack_step archiveCheck; return 1; }
 }
 seal_tree() {
-  chown -R -h "$(id -u):$(id -g)" "$1" 2>"$1.err"
+  chown -R -h "$(id -u):$(id -g)" "$1" 2>"$1/.unpack-seal-err"
   SEAL_CODE=$?
   if [ "$SEAL_CODE" != 0 ]; then
-    UNPACK_ERROR=$(tail -c 400 "$1.err" 2>/dev/null)
-    rm -f "$1.err"
+    UNPACK_ERROR=$(tail -c 400 "$1/.unpack-seal-err" 2>/dev/null)
+    rm -f "$1/.unpack-seal-err"
     unpack_step seal
     return 1
   fi
-  find "$1" ! -type l -exec chmod go-w,a+rX {} + 2>"$1.err"
+  find "$1" ! -type l -exec chmod go-w,a+rX {} + 2>"$1/.unpack-seal-err"
   SEAL_CODE=$?
   if [ "$SEAL_CODE" != 0 ]; then
-    UNPACK_ERROR=$(tail -c 400 "$1.err" 2>/dev/null)
-    rm -f "$1.err"
+    UNPACK_ERROR=$(tail -c 400 "$1/.unpack-seal-err" 2>/dev/null)
+    rm -f "$1/.unpack-seal-err"
     unpack_step seal
     return 1
   fi
-  rm -f "$1.err"
+  rm -f "$1/.unpack-seal-err"
 }
 ensure_install_link() {
   if [ -L "$INSTALL_DIR" ]; then

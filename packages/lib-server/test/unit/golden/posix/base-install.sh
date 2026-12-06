@@ -291,43 +291,43 @@ unpack_free() {
   UNPACK_FREE=$(df -Pk "$1" 2>/dev/null | awk 'NR==2 {print $4}')
 }
 extract_tar() {
-  tar -tzf "$1" </dev/null 2>"$2.err" >"$2.list"
+  tar -tzf "$1" </dev/null 2>"$2/.unpack-err" >"$2/.unpack-list"
   LIST_CODE=$?
-  TOTAL=$(wc -l <"$2.list" | tr -d " ")
-  rm -f "$2.list"
+  TOTAL=$(wc -l <"$2/.unpack-list" | tr -d " ")
+  rm -f "$2/.unpack-list"
   if [ "$LIST_CODE" != 0 ] || [ "${TOTAL:-0}" -lt 1 ]; then
     [ "$LIST_CODE" = 0 ] || UNPACK_STATUS=$LIST_CODE
-    UNPACK_ERROR=$(tail -c 400 "$2.err" 2>/dev/null)
-    rm -f "$2.err"
+    UNPACK_ERROR=$(tail -c 400 "$2/.unpack-err" 2>/dev/null)
+    rm -f "$2/.unpack-err"
     unpack_step extract
     return 1
   fi
   progress unpack 0
-  { tar -xzvf "$1" -C "$2" </dev/null 2>"$2.err"; echo $? >"$2.status"; } | unpack_progress "$TOTAL"
-  EXTRACT_CODE=$(cat "$2.status" 2>/dev/null)
-  rm -f "$2.status"
+  { tar -xzvf "$1" -C "$2" </dev/null 2>"$2/.unpack-err"; echo $? >"$2/.unpack-status"; } | unpack_progress "$TOTAL"
+  EXTRACT_CODE=$(cat "$2/.unpack-status" 2>/dev/null)
+  rm -f "$2/.unpack-status"
   if [ "$EXTRACT_CODE" != 0 ]; then
     UNPACK_STATUS=$EXTRACT_CODE
-    UNPACK_ERROR=$(tail -c 400 "$2.err" 2>/dev/null)
-    rm -f "$2.err"
+    UNPACK_ERROR=$(tail -c 400 "$2/.unpack-err" 2>/dev/null)
+    rm -f "$2/.unpack-err"
     unpack_step extract
     return 1
   fi
-  rm -f "$2.err"
+  rm -f "$2/.unpack-err"
   progress unpack 100
 }
 extract_zip() {
   progress unpack 0
-  unzip -q "$1" -d "$2" </dev/null 2>"$2.err"
+  unzip -q "$1" -d "$2" </dev/null 2>"$2/.unpack-err"
   ZIP_CODE=$?
   if [ "$ZIP_CODE" != 0 ]; then
     UNPACK_STATUS=$ZIP_CODE
-    UNPACK_ERROR=$(tail -c 400 "$2.err" 2>/dev/null)
-    rm -f "$2.err"
+    UNPACK_ERROR=$(tail -c 400 "$2/.unpack-err" 2>/dev/null)
+    rm -f "$2/.unpack-err"
     unpack_step extract
     return 1
   fi
-  rm -f "$2.err"
+  rm -f "$2/.unpack-err"
   progress unpack 100
 }
 unpack_commands_present() {
