@@ -182,6 +182,7 @@
       "context-ports.test.ts": 1,
       "forward-ports.test.ts": 4.3,
       "mount-performance.test.ts": 0.6,
+      "one-row.test.ts": 22.5,
       "readout.test.ts": 0.2,
       "second-engine.test.ts": 0.6
     },
