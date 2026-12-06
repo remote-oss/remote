@@ -231,7 +231,11 @@ jobs:
             grep -qE " $1@[0-9a-f]+ .*: ok$" "$RUNNER_TEMP/verify-$1.txt"
           }
           conformance=tests/conformance/runner/bin/conformance
-          verified encode-registry || $conformance build mirror --pull
+          # the image mirror, when the suite defines one: the Remote - SSH suite has none, and fixture.py refuses to build
+          # a mirror without its definition (#4329)
+          if compgen -G "$CONFORMANCE_SUITE/fixtures/mirror/*.yaml" > /dev/null; then
+            verified encode-registry || $conformance build mirror --pull
+          fi
           # every engine, editor and git fixture this suite defines, and no other
           for kind in engine editor git; do
             for definition in "$CONFORMANCE_SUITE"/fixtures/"$kind"/*/fixture.yaml; do
