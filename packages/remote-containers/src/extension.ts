@@ -2195,6 +2195,35 @@ export async function activate(
           file => addressIn(root, file),
         );
       }
+      /** The wizard for a folder on the host of an SSH, WSL or tunnel window: its files, and no choice of location. */
+      function addHostFiles(
+        folder: string,
+      ): ReturnType<typeof addConfiguration> {
+        const hostFiles = filesUnder(
+          windowFolders().find(each => each.scheme === 'vscode-remote'),
+        );
+        return addConfiguration(
+          {
+            ...continuation,
+            wizard: wizardRunnerOf({
+              ...withoutLocation(wizardPorts),
+              files: hostFiles,
+              stored: {...wizardPorts.stored, files: hostFiles},
+            }),
+            openPreview: file =>
+              vscode.window.showTextDocument(
+                addressIn(
+                  windowFolders().find(each => each.scheme === 'vscode-remote'),
+                  file,
+                ),
+                {preview: true},
+              ),
+            offerReopen: () => undefined,
+          },
+          folder,
+          [],
+        );
+      }
       const authoringBase: Pick<
         ConfigureFeaturesPorts,
         | 'window'
@@ -2250,34 +2279,7 @@ export async function activate(
             informModal: text => reopenPorts.informModal(text),
             addConfiguration: (folder, roots) =>
               addConfiguration(continuation, folder, roots),
-            addHostConfiguration: folder => {
-              const hostFiles = filesUnder(
-                windowFolders().find(each => each.scheme === 'vscode-remote'),
-              );
-              return addConfiguration(
-                {
-                  ...continuation,
-                  wizard: wizardRunnerOf({
-                    ...withoutLocation(wizardPorts),
-                    files: hostFiles,
-                    stored: {...wizardPorts.stored, files: hostFiles},
-                  }),
-                  openPreview: file =>
-                    vscode.window.showTextDocument(
-                      addressIn(
-                        windowFolders().find(
-                          each => each.scheme === 'vscode-remote',
-                        ),
-                        file,
-                      ),
-                      {preview: true},
-                    ),
-                  offerReopen: () => undefined,
-                },
-                folder,
-                [],
-              );
-            },
+            addHostConfiguration: folder => addHostFiles(folder),
             readWorkspaceFile: file => reopenPorts.readWorkspaceFile(file),
             confirmModal: text => reopenPorts.confirmModal(text),
             translate,
@@ -2463,7 +2465,9 @@ export async function activate(
           }
           return openConfigurationFile(
             filePorts(target =>
-              addConfiguration(continuation, target, windowRoots()),
+              root.scheme === 'vscode-remote'
+                ? addHostFiles(target)
+                : addConfiguration(continuation, target, windowRoots()),
             ),
             folder,
           );
