@@ -11,7 +11,6 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {
@@ -40,6 +39,7 @@ import {
   removeContainers,
   setUserSetting,
 } from '../windows/folder-windows.ts';
+import {clientCacheFolder} from '../../../tools/acceptance-downloads.ts';
 import {stateOf} from '../windows/dev-containers-view.ts';
 import {settingsText} from '../windows/maintenance.ts';
 import {
@@ -116,13 +116,12 @@ async function serverLinkOf(containerId: string): Promise<string> {
 
 /**
  * Where the extension keeps the archive of the server for `platform` in the client's cache (`<tmpdir>/
- * vscode-remote-containers/<application>/<quality>/<commit>/<server>-<platform>-<quality>.tar.gz`, F-0503 5.0 step 5).
+ * vscode-remote-containers-<uid>/<application>/<quality>/<commit>/<server>-<platform>-<quality>.tar.gz`, F-0503 5.0 step 5).
  */
 function cachedArchiveOf(platform: string): string {
   const product = editorProduct();
   return path.join(
-    tmpdir(),
-    'vscode-remote-containers',
+    clientCacheFolder(),
     product.applicationName,
     product.quality,
     product.commit,
@@ -1466,11 +1465,7 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
   });
 
   it('F-0419 AC-39 (c105-host-root): the server archive is in the client’s cache with either value of cacheVolume, and the extension packages are there only when cacheVolume is false', async () => {
-    const clientPackages = path.join(
-      tmpdir(),
-      'vscode-remote-containers',
-      'extensionsCache',
-    );
+    const clientPackages = path.join(clientCacheFolder(), 'extensionsCache');
     const archive = cachedArchiveOf(`alpine-${process.arch}`);
     const seen: Array<{
       cacheVolume: boolean;

@@ -40,6 +40,7 @@ import {
   forwardSlashes,
   EARLIER_SERVER_ARCHIVE,
   DROP_HUNG_PATH,
+  clientCacheFolderOf,
   makeCertificate,
   type PinnedCliArchive,
   removeStaleClientArchives,
@@ -1200,6 +1201,25 @@ describe('serverArchiveOf', () => {
       {'alpine-arm64': sha256},
     );
   }
+});
+
+describe('clientCacheFolderOf (card #4140)', () => {
+  it('names the folder with the user’s number where the machine has numbers, and plainly on Windows or with none', () => {
+    deepStrictEqual(
+      [
+        clientCacheFolderOf('/tmp', 'linux', 1000),
+        clientCacheFolderOf('/tmp', 'darwin', 0),
+        clientCacheFolderOf('/tmp', 'linux', undefined),
+        clientCacheFolderOf('/tmp', 'win32', 1000),
+      ],
+      [
+        path.join('/tmp', 'vscode-remote-containers-1000'),
+        path.join('/tmp', 'vscode-remote-containers-0'),
+        path.join('/tmp', 'vscode-remote-containers'),
+        path.join('/tmp', 'vscode-remote-containers'),
+      ],
+    );
+  });
 });
 
 describe('removeStaleClientArchives (card tooling-101)', () => {

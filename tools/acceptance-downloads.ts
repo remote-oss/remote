@@ -423,6 +423,28 @@ export async function cliArchiveOf(
 const CLIENT_ARCHIVE = /-((?:alpine|linux)-[a-z0-9]+)(?:-[a-z]+)?\.tar\.gz$/;
 
 /**
+ * The extension's default client cache folder in `temporaryFolder`: a folder of the user's own, named with the user's
+ * number, where the machine has numbers, and `vscode-remote-containers` itself on Windows.
+ */
+export function clientCacheFolderOf(
+  temporaryFolder: string,
+  platform: string,
+  userId: number | undefined,
+): string {
+  return path.join(
+    temporaryFolder,
+    platform === 'win32' || userId === undefined
+      ? 'vscode-remote-containers'
+      : `vscode-remote-containers-${String(userId)}`,
+  );
+}
+
+/** The extension's default client cache folder on this machine. */
+export function clientCacheFolder(): string {
+  return clientCacheFolderOf(tmpdir(), process.platform, process.getuid?.());
+}
+
+/**
  * Removes the server archives of the extension's client cache under `cacheFolder` whose bytes are not the pinned
  * archive of the platform their name gives, and gives the files removed. The extension reuses a cached archive without
  * checking it, so one left by an earlier run, with the wrong bytes under a platform's name, would be installed by
@@ -1555,7 +1577,7 @@ export async function startRunDownloads(
     );
   }
   for (const file of removeStaleClientArchives(
-    path.join(tmpdir(), 'vscode-remote-containers'),
+    clientCacheFolder(),
     checksums,
   )) {
     console.log(`acceptance: removed a stale server archive: ${file}`);
