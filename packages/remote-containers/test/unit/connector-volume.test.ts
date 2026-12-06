@@ -908,6 +908,7 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
 
   it('coverage-4387: the prepared connect supplies a channelAs that runs a script as the owner it is given, over the prepared container', async () => {
     const scene = volumeScene();
+    scene.outcome = {...READY, volumeMounted: true};
     await scene.connector.connect(inputOf(VOLUME_PAYLOAD));
     await new Promise(setImmediate);
     scene.backgroundStages[0]?.ended();

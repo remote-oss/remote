@@ -680,18 +680,14 @@ type ToolsWithheld =
   | {withheld: 'unmapped'; detail: string};
 
 /** What the last part of a connect needs once there is a channel into the target, whatever kind of target it is. */
-interface ChannelTarget {
+interface ChannelTargetBase {
   /** The authority's payload the connection is made for. */
   payload: string;
   /** The target's channel, running as the user the window works as. */
   channel: HostChannel;
   /** The channel as root, for the shared folders of a mounted volume; used only where `volumeMounted` is true. */
   rootChannel: HostChannel;
-  /** The channel as another user of the target; used only where `volumeMounted` is true. */
-  channelAs?: (user: string) => HostChannel;
   remoteUser: string;
-  /** Whether the target mounts the `vscode` volume. */
-  volumeMounted: boolean;
   /** Whether this connect created the target, which is when a preview platform is told in the log. */
   created: boolean;
   /** The extensions the server installs when it starts. */
@@ -752,6 +748,20 @@ interface ChannelTarget {
     personalize: () => Promise<void>,
   ) => void;
 }
+
+/**
+ * A target that mounts the `vscode` volume names the channel of the owner of a tree moved aside on it, the `uid:gid`
+ * of its files; a target that does not mount the volume has none.
+ */
+type ChannelTarget = ChannelTargetBase &
+  (
+    | {
+        /** The channel as another user of the target, a `uid:gid`, for the owner of a tree moved aside. */
+        channelAs: (user: string) => HostChannel;
+        volumeMounted: true;
+      }
+    | {channelAs?: undefined; volumeMounted: false}
+  );
 
 /** The connection the window holds. */
 interface Held {
@@ -2079,9 +2089,14 @@ export function containerConnectorOf(
           prepared.remoteUser,
         ),
         rootChannel,
-        channelAs: user => execChannelOf(engine, prepared.containerId, user),
+        ...(prepared.volumeMounted
+          ? {
+              volumeMounted: true,
+              channelAs: (user: string) =>
+                execChannelOf(engine, prepared.containerId, user),
+            }
+          : {volumeMounted: false}),
         remoteUser: prepared.remoteUser,
-        volumeMounted: prepared.volumeMounted,
         created: prepared.created,
         defaultExtensions,
         merged,
@@ -2359,9 +2374,10 @@ export function containerConnectorOf(
       {
         channel,
         rootChannel: tail.rootChannel,
-        channelAs: tail.channelAs,
+        ...(tail.volumeMounted
+          ? {volumeMounted: true, channelAs: tail.channelAs}
+          : {volumeMounted: false}),
         remoteUser: tail.remoteUser,
-        volumeMounted: tail.volumeMounted,
         defaultExtensions: tail.defaultExtensions,
         ...(tail.previewNoteAlways === true ? {previewNoteAlways: true} : {}),
         ...(tail.extensionsOncePerUser === true

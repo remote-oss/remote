@@ -126,15 +126,11 @@ export interface ServerFiles {
 }
 
 /** What one connect asks of the steps. */
-export interface ServerRequest {
+interface ServerRequestBase {
   channel: HostChannel;
   /** The container's channel as root, for the volume's shared folders (contracts §5.2). */
   rootChannel: HostChannel;
-  /** The container's channel as `user`, a `uid:gid`, for the owner of a tree moved aside on the volume (contracts §5.2); only the prepared flow supplies it, the one that can set `volumeMounted`. */
-  channelAs?: ((user: string) => HostChannel) | undefined;
   remoteUser: string;
-  /** Whether the container mounts the `vscode` volume, so that the server installs into its shared tree. */
-  volumeMounted: boolean;
   /** The extensions the server installs when it starts: the new container's list, empty for a container that is reused. */
   defaultExtensions: readonly string[];
   /** Whether this connect created the container, which is when a preview platform is told in the log. */
@@ -160,6 +156,21 @@ export interface ServerRequest {
   beforeStart?: (server: ServerFiles) => Promise<Failed | undefined>;
   cancellation: AbortSignal;
 }
+
+/**
+ * What one connect asks of the steps: a connect whose container mounts the `vscode` volume names the container's
+ * channel as `user`, a `uid:gid`, for the owner of a tree moved aside on it (contracts §5.2); one whose container does
+ * not mount the volume has none.
+ */
+export type ServerRequest = ServerRequestBase &
+  (
+    | {
+        channelAs: (user: string) => HostChannel;
+        /** Whether the container mounts the `vscode` volume, so that the server installs into its shared tree. */
+        volumeMounted: true;
+      }
+    | {channelAs?: undefined; volumeMounted: false}
+  );
 
 /** The server a connect started or found, and the paths the relay needs. */
 export interface StartedContainerServer {
@@ -777,18 +788,16 @@ export async function runServerSteps(
   const volumeTree =
     cacheFolders(profile, profile.commit, platformName, request.volumeMounted)
       .serverTree ?? '';
-  const unusable =
-    volumeTree === ''
-      ? undefined
-      : await prepareVolumeFolders(
-          request.rootChannel,
-          // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- the only flow that sets volumeMounted names the owner channel
-          request.channelAs!,
-          profile,
-          platformName,
-          logger,
-          cancellation,
-        );
+  const unusable = request.volumeMounted
+    ? await prepareVolumeFolders(
+        request.rootChannel,
+        request.channelAs,
+        profile,
+        platformName,
+        logger,
+        cancellation,
+      )
+    : undefined;
   if (unusable !== undefined) {
     logger.info(
       `the server is installed in ${request.remoteUser}'s own folder, not the volume's shared tree, since ${unusable}`,
