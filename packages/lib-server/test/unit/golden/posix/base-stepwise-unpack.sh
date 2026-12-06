@@ -86,30 +86,69 @@ unpack_progress() {
     fi
   done
 }
+unpack_step() {
+  UNPACK_STEP=$1
+}
+unpack_free() {
+  UNPACK_FREE=$(df -Pk "$1" 2>/dev/null | awk 'NR==2 {print $4}')
+}
 extract_tar() {
-  TOTAL=$(tar -tzf "$1" </dev/null 2>/dev/null | wc -l | tr -d " ")
-  [ "${TOTAL:-0}" -gt 0 ] || return 1
+  tar -tzf "$1" </dev/null 2>"$2.err" >"$2.list"
+  LIST_CODE=$?
+  TOTAL=$(wc -l <"$2.list" | tr -d " ")
+  rm -f "$2.list"
+  if [ "$LIST_CODE" != 0 ] || [ "${TOTAL:-0}" -lt 1 ]; then
+    [ "$LIST_CODE" = 0 ] || UNPACK_STATUS=$LIST_CODE
+    UNPACK_ERROR=$(tail -c 400 "$2.err" 2>/dev/null)
+    rm -f "$2.err"
+    unpack_step extract
+    return 1
+  fi
   progress unpack 0
-  { tar -xzvf "$1" -C "$2" </dev/null 2>&1; echo $? >"$2.status"; } | unpack_progress "$TOTAL"
+  { tar -xzvf "$1" -C "$2" </dev/null 2>"$2.err"; echo $? >"$2.status"; } | unpack_progress "$TOTAL"
   EXTRACT_CODE=$(cat "$2.status" 2>/dev/null)
   rm -f "$2.status"
-  [ "$EXTRACT_CODE" = 0 ] || return 1
+  if [ "$EXTRACT_CODE" != 0 ]; then
+    UNPACK_STATUS=$EXTRACT_CODE
+    UNPACK_ERROR=$(tail -c 400 "$2.err" 2>/dev/null)
+    rm -f "$2.err"
+    unpack_step extract
+    return 1
+  fi
+  rm -f "$2.err"
   progress unpack 100
 }
 extract_zip() {
   progress unpack 0
-  unzip -q "$1" -d "$2" </dev/null || return 1
+  unzip -q "$1" -d "$2" </dev/null 2>"$2.err"
+  ZIP_CODE=$?
+  if [ "$ZIP_CODE" != 0 ]; then
+    UNPACK_STATUS=$ZIP_CODE
+    UNPACK_ERROR=$(tail -c 400 "$2.err" 2>/dev/null)
+    rm -f "$2.err"
+    unpack_step extract
+    return 1
+  fi
+  rm -f "$2.err"
   progress unpack 100
 }
 unpack_commands_present() {
   have tar || { UNPACK_MISSING=tar; return 1; }
   have gzip || { UNPACK_MISSING=gzip; return 1; }
 }
+unpack_facts() {
+  unpack_free "${UNPACK_FOLDER:-}"
+  [ -n "${UNPACK_STEP:-}" ] && fact install.unpackStep "$UNPACK_STEP"
+  [ -n "${UNPACK_STATUS:-}" ] && fact install.unpackStatus "$UNPACK_STATUS"
+  [ -n "${UNPACK_FREE:-}" ] && fact install.unpackFree "$UNPACK_FREE"
+  [ -n "${UNPACK_ERROR:-}" ] && fact install.unpackError "$UNPACK_ERROR"
+}
 leave_unpack_failed() {
   if [ -n "${UNPACK_MISSING:-}" ]; then
     fact install.missing "$UNPACK_MISSING"
     leave CommandMissing
   fi
+  unpack_facts
   leave UnpackFailed
 }
 finish_unpack_failed() {
@@ -117,12 +156,13 @@ finish_unpack_failed() {
     fact install.missing "$UNPACK_MISSING"
     finish CommandMissing
   fi
+  unpack_facts
   finish UnpackFailed
 }
 unpack_into() {
   UNPACK_STAGE=$2.stage.$$
   rm -rf "$UNPACK_STAGE"
-  mkdir -p "$UNPACK_STAGE" "$2" || return 1
+  mkdir -p "$UNPACK_STAGE" "$2" || { unpack_step stage; return 1; }
   case $ARCHIVE_FORMAT in
     zip) extract_zip "$1" "$UNPACK_STAGE" || return 1 ;;
     *) unpack_commands_present && extract_tar "$1" "$UNPACK_STAGE" || return 1 ;;
@@ -144,7 +184,7 @@ unpack_move_top() {
   MOVED=0
   for ENTRY in "$SOURCE"/* "$SOURCE"/.[!.]*; do
     [ -e "$ENTRY" ] || continue
-    mv "$ENTRY" "$2"/ || return 1
+    mv "$ENTRY" "$2"/ || { unpack_step move; return 1; }
     MOVED=1
   done
   rm -rf "$1"
@@ -166,10 +206,11 @@ rewrite_identity() {
   return 1
 }
 STAGING=$DATA_DIR/bin/$COMMIT-$STAGING_SUFFIX
-cat >"$STAGING.archive" || finish UnpackFailed
+UNPACK_FOLDER=${STAGING%/*}
+cat >"$STAGING.archive" || { unpack_step stage; finish_unpack_failed; }
 unpack_into "$STAGING.archive" "$STAGING" || UNPACK_FAILED=yes
 rm -f "$STAGING.archive"
 [ -z "${UNPACK_FAILED:-}" ] || finish_unpack_failed
-[ -x "$STAGING/$LAUNCHER" ] || finish UnpackFailed
-rewrite_identity "$STAGING" || finish UnpackFailed
+[ -x "$STAGING/$LAUNCHER" ] || { unpack_step launcherMissing; finish_unpack_failed; }
+rewrite_identity "$STAGING" || { unpack_step identity; finish_unpack_failed; }
 finish Ok

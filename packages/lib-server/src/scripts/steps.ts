@@ -179,6 +179,10 @@ const INSTALL_OUTCOMES: StepOutcomes = {
   facts: [
     ...LOCK_FACTS,
     {key: 'install.missing', only: POSIX_ONLY},
+    {key: 'install.unpackStep', only: POSIX_ONLY},
+    {key: 'install.unpackStatus', only: POSIX_ONLY},
+    {key: 'install.unpackFree', only: POSIX_ONLY},
+    {key: 'install.unpackError', only: POSIX_ONLY},
     'server.downloadStatus',
     'timing.download',
     'timing.install',
@@ -241,11 +245,25 @@ export const STEP_OUTCOMES: Readonly<
     statuses: ['Ok', 'UnpackFailed', {key: 'CommandMissing', only: POSIX_ONLY}],
     facts: [
       {key: 'install.missing', only: POSIX_ONLY},
+      {key: 'install.unpackStep', only: POSIX_ONLY},
+      {key: 'install.unpackStatus', only: POSIX_ONLY},
+      {key: 'install.unpackFree', only: POSIX_ONLY},
+      {key: 'install.unpackError', only: POSIX_ONLY},
       {key: 'server.identityFrom', only: POSIX_ONLY},
       {key: 'server.identityTo', only: POSIX_ONLY},
     ],
   },
-  activate: {statuses: ['Ok', 'UnpackFailed'], facts: ['server.installDir']},
+  activate: {
+    statuses: ['Ok', 'UnpackFailed', {key: 'CommandMissing', only: POSIX_ONLY}],
+    facts: [
+      'server.installDir',
+      {key: 'install.missing', only: POSIX_ONLY},
+      {key: 'install.unpackStep', only: POSIX_ONLY},
+      {key: 'install.unpackStatus', only: POSIX_ONLY},
+      {key: 'install.unpackFree', only: POSIX_ONLY},
+      {key: 'install.unpackError', only: POSIX_ONLY},
+    ],
+  },
   start: {
     statuses: [
       'Ok',
@@ -351,7 +369,7 @@ const STEP_ROLES: Readonly<
   discard: ['common'],
   prepare: ['common'],
   unpack: ['common', 'unpack', 'identity'],
-  activate: ['common'],
+  activate: ['common', 'unpack'],
   start: ['common', 'environment', 'lock', 'process', 'secretToken', 'leave'],
   installExtensions: ['common', 'environment'],
   installCli: [

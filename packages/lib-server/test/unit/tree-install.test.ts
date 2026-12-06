@@ -69,6 +69,20 @@ function statusOf(
   return block === 'none' ? 'none' : block.status;
 }
 
+/** Whether a fact holds a non-negative integer, as the KiB `df` reports free space. */
+function isFreeSpace(fact: string | undefined): boolean {
+  return (
+    fact !== undefined && Number.isInteger(Number(fact)) && Number(fact) >= 0
+  );
+}
+
+/** Whether a fact holds an integer other than zero, as a tool exits on a failed unpack. */
+function isToolStatus(fact: string | undefined): boolean {
+  return (
+    fact !== undefined && Number.isInteger(Number(fact)) && Number(fact) !== 0
+  );
+}
+
 /** Puts a complete server into `folder`. */
 function completeServer(folder: string, marker = 'launcher'): void {
   mkdirSync(path.join(folder, 'bin'), {recursive: true});
@@ -202,6 +216,103 @@ describeHostScriptRuns(
       );
     });
 
+    it('F-0503 7.E2 (card #4322): an archive that is not gzip fails at the extract step, with the tool status, its text and the free space', () => {
+      const broken = path.join(host.home, 'broken.tar.gz');
+      writeFileSync(broken, 'not an archive');
+      const block = blockOf(
+        host,
+        single('install'),
+        treeParameters(host, broken),
+      );
+      deepStrictEqual(
+        [
+          block === 'none'
+            ? block
+            : [
+                block.status,
+                block.installFacts.unpackStep,
+                isToolStatus(block.installFacts.unpackStatus),
+                /gzip|tar/.test(block.installFacts.unpackError ?? ''),
+                isFreeSpace(block.installFacts.unpackFree),
+              ],
+        ],
+        [['UnpackFailed', 'extract', true, true, true]],
+      );
+    });
+
+    it('F-0503 7.E2 (card #4322): a truncated archive fails at the extract step with a non-zero tool status and the free space', () => {
+      const whole = readFileSync(host.archive);
+      const truncated = path.join(host.home, 'truncated.tar.gz');
+      writeFileSync(truncated, whole.subarray(0, Math.floor(whole.length / 2)));
+      const block = blockOf(
+        host,
+        single('install'),
+        treeParameters(host, truncated),
+      );
+      deepStrictEqual(
+        [
+          block === 'none'
+            ? block
+            : [
+                block.status,
+                block.installFacts.unpackStep,
+                isToolStatus(block.installFacts.unpackStatus),
+                isFreeSpace(block.installFacts.unpackFree),
+              ],
+        ],
+        [['UnpackFailed', 'extract', true, true]],
+      );
+    });
+
+    it('F-0503 7.E2 (card #4322): a tar that lists but cannot extract names the extract step with its own exit and text', () => {
+      replaceTool(host, 'tar', [
+        'if [ "$1" = -tzf ]; then',
+        "  printf 'server-1.0/\\nserver-1.0/bin/launcher\\nserver-1.0/product.json\\n'",
+        '  exit 0',
+        'fi',
+        'printf "tar: cannot extract: denied\\n" >&2',
+        'exit 2',
+      ]);
+      const block = blockOf(host, single('install'), treeParameters(host));
+      deepStrictEqual(
+        [
+          block === 'none'
+            ? block
+            : [
+                block.status,
+                block.installFacts.unpackStep,
+                block.installFacts.unpackStatus,
+                block.installFacts.unpackError,
+                isFreeSpace(block.installFacts.unpackFree),
+              ],
+        ],
+        [['UnpackFailed', 'extract', '2', 'tar: cannot extract: denied', true]],
+      );
+    });
+
+    it('F-0503 7.E2 (card #4322): a host whose df prints nothing leaves the failed unpack without a free-space fact', () => {
+      replaceTool(host, 'df', [':']);
+      const broken = path.join(host.home, 'broken.tar.gz');
+      writeFileSync(broken, 'not an archive');
+      const block = blockOf(
+        host,
+        single('install'),
+        treeParameters(host, broken),
+      );
+      deepStrictEqual(
+        [
+          block === 'none'
+            ? block
+            : [
+                block.status,
+                block.installFacts.unpackStep,
+                block.installFacts.unpackFree,
+              ],
+        ],
+        [['UnpackFailed', 'extract', undefined]],
+      );
+    });
+
     it('F-2402 7.E3: a host without tar leaves CommandMissing and makes neither tree nor link', () => {
       rmSync(path.join(host.tools, 'tar'));
       const block = blockOf(host, single('install'), treeParameters(host));
@@ -228,6 +339,50 @@ describeHostScriptRuns(
           existsSync(installFolder(host)),
         ],
         ['UnpackFailed', [], false],
+      );
+    });
+
+    it('F-0503 7.E2 (card #4322): an archive without the launcher names the launcherMissing step and the free space', () => {
+      const source = path.join(host.home, 'no-launcher-facts');
+      mkdirSync(path.join(source, 'server'), {recursive: true});
+      writeFileSync(path.join(source, 'server', 'product.json'), '{}');
+      const archive = path.join(host.home, 'no-launcher-facts.tar.gz');
+      spawnSync('tar', ['-czf', archive, '-C', source, 'server']);
+      const block = blockOf(
+        host,
+        single('install'),
+        treeParameters(host, archive),
+      );
+      deepStrictEqual(
+        [
+          block === 'none'
+            ? block
+            : [
+                block.status,
+                block.installFacts.unpackStep,
+                isFreeSpace(block.installFacts.unpackFree),
+              ],
+        ],
+        [['UnpackFailed', 'launcherMissing', true]],
+      );
+    });
+
+    it('F-0503 7.E2 (card #4322): a rewrite_identity that fails names the identity step and the free space', () => {
+      const block = blockOf(host, single('install'), treeParameters(host), {
+        rewriteScript: script =>
+          script.replace('IDENTITY_FILE=$1/product.json', 'return 1'),
+      });
+      deepStrictEqual(
+        [
+          block === 'none'
+            ? block
+            : [
+                block.status,
+                block.installFacts.unpackStep,
+                isFreeSpace(block.installFacts.unpackFree),
+              ],
+        ],
+        [['UnpackFailed', 'identity', true]],
       );
     });
 
@@ -780,6 +935,26 @@ describeHostScriptRuns('the install of the tree alone (card #3604)', () => {
     ]);
   });
 
+  it('F-0503 7.E2 (card #4322): an archive whose hash is not the client hash fails at the archiveCheck step, with the free space', () => {
+    const parameters = {
+      ...treeOnlyParameters(host),
+      archiveSha256: 'f'.repeat(64),
+    };
+    const block = blockOf(host, single('install'), parameters);
+    deepStrictEqual(
+      [
+        block === 'none'
+          ? block
+          : [
+              block.status,
+              block.installFacts.unpackStep,
+              isFreeSpace(block.installFacts.unpackFree),
+            ],
+      ],
+      [['UnpackFailed', 'archiveCheck', true]],
+    );
+  });
+
   it('#3700: a tree-only install given no hash on a host with no sha256sum unpacks nothing, though both read as empty', () => {
     rmSync(path.join(host.tools, 'sha256sum'));
     const staged = stagedCopy(host, host.archive);
@@ -815,6 +990,24 @@ describeHostScriptRuns('the install of the tree alone (card #3604)', () => {
         entries(path.dirname(treeOf(host))),
       ],
       ['UnpackFailed', []],
+    );
+  });
+
+  it('F-0503 7.E2 (card #4322): a seal whose chown is denied names the seal step and the denial, with the free space', () => {
+    replaceTool(host, 'chown', ['printf "chown: denied\\n" >&2', 'exit 1']);
+    const block = blockOf(host, single('install'), treeOnlyParameters(host));
+    deepStrictEqual(
+      [
+        block === 'none'
+          ? block
+          : [
+              block.status,
+              block.installFacts.unpackStep,
+              block.installFacts.unpackError,
+              isFreeSpace(block.installFacts.unpackFree),
+            ],
+      ],
+      [['UnpackFailed', 'seal', 'chown: denied', true]],
     );
   });
 

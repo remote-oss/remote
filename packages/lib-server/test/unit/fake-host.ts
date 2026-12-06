@@ -29,6 +29,7 @@ import {
 
 /** The real tools a script may use; everything else on the fake PATH is a stand-in. */
 const REAL_TOOLS = [
+  'awk',
   'basename',
   'cat',
   'chmod',
@@ -37,6 +38,7 @@ const REAL_TOOLS = [
   'cut',
   'dd',
   'date',
+  'df',
   'dirname',
   'find',
   'grep',
