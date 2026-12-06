@@ -1703,8 +1703,9 @@ export function containerConnectorOf(
   }
 
   /**
-   * The local path of `path` when it is the main worktree of the worktree `hostPath`, or its `.git` or under that, the
-   * places the common dir's mount makes in the container; none for any other path or a folder that is no worktree.
+   * The local path of `path` when it is the `.git` of the main worktree of the worktree `hostPath`, or under it: the
+   * only place the common dir's mount makes in the container. The main worktree's folder holds the mount point and is
+   * not the host's; none for it, for any other path or for a folder that is no worktree.
    */
   async function worktreeMapped(
     hostPath: string,
@@ -1719,10 +1720,11 @@ export function containerConnectorOf(
     if (mount === undefined) {
       return undefined;
     }
-    return withoutTrailingSlashes(path) ===
-      withoutTrailingSlashes(mount.container)
-      ? mount.host
-      : mappedPath(`${mount.container}/.git`, join(mount.host, '.git'), path);
+    return mappedPath(
+      `${mount.container}/.git`,
+      join(mount.host, '.git'),
+      path,
+    );
   }
 
   /** The local path of `path` in the window of `authority`, which core keys the window's trust on. */

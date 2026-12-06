@@ -2755,7 +2755,7 @@ describe('the container connector: the canonical path (card containers-22)', () 
     );
   });
 
-  it('F-0411 BR-12: with the common dir mounted, the main worktree, its .git and what is under that have their host paths, and nothing else of the folder that holds both does', async () => {
+  it('F-0411 BR-12: with the common dir mounted, the .git of the main worktree and what is under it have their host paths, and nothing else of the folder that holds both does, not even the main worktree’s folder', async () => {
     const scene = sceneOf();
     scene.mountGitWorktreeCommonDir = true;
     scene.hostFiles.set(
@@ -2775,10 +2775,10 @@ describe('the container connector: the canonical path (card containers-22)', () 
         '/etc/hosts',
       ]),
       [
-        '/work/main',
+        undefined,
         '/work/main/.git',
         '/work/main/.git/worktrees/proj/HEAD',
-        '/work/main',
+        undefined,
         undefined,
         '/work/proj/src/a.ts',
         undefined,
@@ -2799,9 +2799,10 @@ describe('the container connector: the canonical path (card containers-22)', () 
     deepStrictEqual(
       await pathsOf(scene, [
         '/workspaces/other/main',
+        '/workspaces/other/main/.git',
         '/workspaces/work/proj/a.ts',
       ]),
-      ['/other/main', '/work/proj/a.ts'],
+      [undefined, '/other/main/.git', '/work/proj/a.ts'],
     );
   });
 
@@ -2819,7 +2820,10 @@ describe('the container connector: the canonical path (card containers-22)', () 
       }
       await connected(scene);
       answers.push(
-        await scene.connector.canonicalPathOf(AUTHORITY, '/workspaces/main'),
+        await scene.connector.canonicalPathOf(
+          AUTHORITY,
+          '/workspaces/main/.git',
+        ),
       );
     }
     deepStrictEqual(answers, [undefined, undefined, undefined]);
