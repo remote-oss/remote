@@ -7,6 +7,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {existsSync, readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
+import {describePosixClientPaths} from './platform-scope.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
 import {
   buildMachine,
@@ -122,142 +123,145 @@ function aptCall(machine: Machine, command: string): string {
   return `apt-get ${command} -o DPkg::Lock::Timeout=300 -o Acquire::Retries=3 -o Dpkg::Use-Pty=0 -o Dir::Etc::sourcelist=${folder}/sources.list -o Dir::Etc::sourceparts=${folder}/sources.list.d${packages}`;
 }
 
-describe('install-podman (the hardening of release train 130’s gate)', () => {
-  let machine: Machine | undefined;
+describePosixClientPaths(
+  'install-podman (the hardening of release train 130’s gate)',
+  () => {
+    let machine: Machine | undefined;
 
-  afterEach(() => {
-    if (machine !== undefined) {
-      removeMachine(machine);
-      machine = undefined;
-    }
-  });
-
-  it('installs the build packages from the runner’s Ubuntu source alone, each download tried three times, before it fetches the source', () => {
-    machine = ubuntuMachine();
-    const outcome = podmanRun(machine);
-    deepStrictEqual(
-      {
-        aptCalls: aptCalls(outcome),
-        sources: readFileSync(
-          path.join(
-            machine.logs,
-            'install-podman-apt',
-            'sources.list.d',
-            'ubuntu.sources',
-          ),
-          'utf8',
-        ).includes('archive.ubuntu.com'),
-        microsoft: existsSync(
-          path.join(
-            machine.logs,
-            'install-podman-apt',
-            'sources.list.d',
-            'microsoft-prod.list',
-          ),
-        ),
-        reachedGit: outcome.calls.some(call => call.startsWith('git init')),
-      },
-      {
-        aptCalls: [aptCall(machine, 'update'), aptCall(machine, 'install')],
-        sources: true,
-        microsoft: false,
-        reachedGit: true,
-      },
-    );
-  });
-
-  it('tries a failed install again from a fresh update after 15 s, and a third time after 180 s', () => {
-    machine = ubuntuMachine();
-    const outcome = podmanRun(machine, {STAND_IN_FAILED_INSTALLS: '2'});
-    deepStrictEqual(
-      {
-        status: outcome.status,
-        aptCalls: aptCalls(outcome),
-        reachedGit: outcome.calls.some(call => call.startsWith('git init')),
-      },
-      {
-        status: 1,
-        aptCalls: [
-          aptCall(machine, 'update'),
-          aptCall(machine, 'install'),
-          'sleep 15',
-          aptCall(machine, 'update'),
-          aptCall(machine, 'install'),
-          'sleep 180',
-          aptCall(machine, 'update'),
-          aptCall(machine, 'install'),
-        ],
-        reachedGit: true,
-      },
-    );
-  });
-
-  it('fails, naming the packages and printing their candidates, when the third attempt fails too, and fetches no source', () => {
-    machine = ubuntuMachine();
-    const outcome = podmanRun(machine, {STAND_IN_FAILED_INSTALLS: '3'});
-    deepStrictEqual(
-      {
-        status: outcome.status,
-        installs: outcome.calls.filter(call =>
-          call.startsWith('apt-get install'),
-        ).length,
-        named: outcome.output.includes(
-          'install-podman: could not install libseccomp-dev libgpgme-dev pkg-config; their candidates and the sources:',
-        ),
-        policy: outcome.calls.filter(call => call.startsWith('apt-cache'))
-          .length,
-        reachedGit: outcome.calls.some(call => call.startsWith('git init')),
-      },
-      {status: 1, installs: 3, named: true, policy: 1, reachedGit: false},
-    );
-  });
-
-  it('makes no attempt after the apt step has used its time budget, and says so', () => {
-    machine = ubuntuMachine();
-    const outcome = podmanRun(machine, {
-      APT_BUDGET_SECONDS: '1',
-      STAND_IN_APT_SECONDS: '3',
-      STAND_IN_FAILED_INSTALLS: '3',
+    afterEach(() => {
+      if (machine !== undefined) {
+        removeMachine(machine);
+        machine = undefined;
+      }
     });
-    deepStrictEqual(
-      {
-        status: outcome.status,
-        calls: aptCalls(outcome).length,
-        said: outcome.output.includes('so there is no attempt 2'),
-        reachedGit: outcome.calls.some(call => call.startsWith('git init')),
-      },
-      {status: 1, calls: 1, said: true, reachedGit: false},
-    );
-  });
 
-  it('writes nothing through a pipe whose reader can end first: stand-ins that read no input, behind a slow writer, fail no step before apt', () => {
-    machine = ubuntuMachine();
-    const slow = path.join(machine.base, 'slow-writers.sh');
-    writeFileSync(slow, SLOW_WRITERS);
-    const outcome = podmanRun(machine, {
-      BASH_ENV: slow,
-      STAND_IN_CLOSE_STDIN: '1',
+    it('installs the build packages from the runner’s Ubuntu source alone, each download tried three times, before it fetches the source', () => {
+      machine = ubuntuMachine();
+      const outcome = podmanRun(machine);
+      deepStrictEqual(
+        {
+          aptCalls: aptCalls(outcome),
+          sources: readFileSync(
+            path.join(
+              machine.logs,
+              'install-podman-apt',
+              'sources.list.d',
+              'ubuntu.sources',
+            ),
+            'utf8',
+          ).includes('archive.ubuntu.com'),
+          microsoft: existsSync(
+            path.join(
+              machine.logs,
+              'install-podman-apt',
+              'sources.list.d',
+              'microsoft-prod.list',
+            ),
+          ),
+          reachedGit: outcome.calls.some(call => call.startsWith('git init')),
+        },
+        {
+          aptCalls: [aptCall(machine, 'update'), aptCall(machine, 'install')],
+          sources: true,
+          microsoft: false,
+          reachedGit: true,
+        },
+      );
     });
-    deepStrictEqual(
-      {
-        status: outcome.status,
-        installs: outcome.calls.filter(call =>
-          call.startsWith('apt-get install'),
-        ).length,
-        reachedGit: outcome.calls.some(call => call.startsWith('git init')),
-      },
-      {status: 1, installs: 1, reachedGit: true},
-    );
-  });
 
-  it('tries each archive download again, as the release network’s 5xx answers pass in a few seconds', () => {
-    machine = ubuntuMachine();
-    const outcome = podmanRun(machine);
-    deepStrictEqual(
-      outcome.calls
-        .filter(call => call.startsWith('curl'))
-        .map(call => call.includes('--retry 6 --retry-all-errors')),
-      [true, true],
-    );
-  });
-});
+    it('tries a failed install again from a fresh update after 15 s, and a third time after 180 s', () => {
+      machine = ubuntuMachine();
+      const outcome = podmanRun(machine, {STAND_IN_FAILED_INSTALLS: '2'});
+      deepStrictEqual(
+        {
+          status: outcome.status,
+          aptCalls: aptCalls(outcome),
+          reachedGit: outcome.calls.some(call => call.startsWith('git init')),
+        },
+        {
+          status: 1,
+          aptCalls: [
+            aptCall(machine, 'update'),
+            aptCall(machine, 'install'),
+            'sleep 15',
+            aptCall(machine, 'update'),
+            aptCall(machine, 'install'),
+            'sleep 180',
+            aptCall(machine, 'update'),
+            aptCall(machine, 'install'),
+          ],
+          reachedGit: true,
+        },
+      );
+    });
+
+    it('fails, naming the packages and printing their candidates, when the third attempt fails too, and fetches no source', () => {
+      machine = ubuntuMachine();
+      const outcome = podmanRun(machine, {STAND_IN_FAILED_INSTALLS: '3'});
+      deepStrictEqual(
+        {
+          status: outcome.status,
+          installs: outcome.calls.filter(call =>
+            call.startsWith('apt-get install'),
+          ).length,
+          named: outcome.output.includes(
+            'install-podman: could not install libseccomp-dev libgpgme-dev pkg-config; their candidates and the sources:',
+          ),
+          policy: outcome.calls.filter(call => call.startsWith('apt-cache'))
+            .length,
+          reachedGit: outcome.calls.some(call => call.startsWith('git init')),
+        },
+        {status: 1, installs: 3, named: true, policy: 1, reachedGit: false},
+      );
+    });
+
+    it('makes no attempt after the apt step has used its time budget, and says so', () => {
+      machine = ubuntuMachine();
+      const outcome = podmanRun(machine, {
+        APT_BUDGET_SECONDS: '1',
+        STAND_IN_APT_SECONDS: '3',
+        STAND_IN_FAILED_INSTALLS: '3',
+      });
+      deepStrictEqual(
+        {
+          status: outcome.status,
+          calls: aptCalls(outcome).length,
+          said: outcome.output.includes('so there is no attempt 2'),
+          reachedGit: outcome.calls.some(call => call.startsWith('git init')),
+        },
+        {status: 1, calls: 1, said: true, reachedGit: false},
+      );
+    });
+
+    it('writes nothing through a pipe whose reader can end first: stand-ins that read no input, behind a slow writer, fail no step before apt', () => {
+      machine = ubuntuMachine();
+      const slow = path.join(machine.base, 'slow-writers.sh');
+      writeFileSync(slow, SLOW_WRITERS);
+      const outcome = podmanRun(machine, {
+        BASH_ENV: slow,
+        STAND_IN_CLOSE_STDIN: '1',
+      });
+      deepStrictEqual(
+        {
+          status: outcome.status,
+          installs: outcome.calls.filter(call =>
+            call.startsWith('apt-get install'),
+          ).length,
+          reachedGit: outcome.calls.some(call => call.startsWith('git init')),
+        },
+        {status: 1, installs: 1, reachedGit: true},
+      );
+    });
+
+    it('tries each archive download again, as the release network’s 5xx answers pass in a few seconds', () => {
+      machine = ubuntuMachine();
+      const outcome = podmanRun(machine);
+      deepStrictEqual(
+        outcome.calls
+          .filter(call => call.startsWith('curl'))
+          .map(call => call.includes('--retry 6 --retry-all-errors')),
+        [true, true],
+      );
+    });
+  },
+);

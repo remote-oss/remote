@@ -1,8 +1,9 @@
 /**
  * @fileoverview The relay host: a Node program of ours that runs in the container, for one connection, with the
- * installed server's own `node`. It listens on the Unix sockets its arguments name (`<kind>=<path>`), each mode 0600,
- * and carries every connection to them as a numbered stream of frames on its standard streams. Once every socket
- * listens it sends a `ready` frame. It ends when its standard input does.
+ * installed server's own `node`. It makes a folder of its own under `/tmp` (random name, exclusive creation, mode 0700,
+ * checked to be the remote user's), listens there on one Unix socket per kind its arguments name (`<kind>.sock`, mode
+ * 0600), and carries every connection to them as a numbered stream of frames on its standard streams. Once every socket
+ * listens it sends a `ready` frame that names the folder. It ends when its standard input does.
  */
 
 import type {HostChannel} from 'lib-host';
@@ -37,7 +38,6 @@ function send(bytes) {
   }
 }
 function serve(kind, socketPath, onListening) {
-  try { fs.unlinkSync(socketPath); } catch (error) {}
   const server = net.createServer(socket => {
     const stream = next++;
     sockets.set(stream, socket);
@@ -54,16 +54,18 @@ function serve(kind, socketPath, onListening) {
   });
   server.listen(socketPath, onListening);
 }
-const pairs = process.argv.slice(2);
+const kinds = process.argv.slice(2);
+const directory = fs.mkdtempSync('/tmp/remote-oss-');
+const made = fs.lstatSync(directory);
+if (!made.isDirectory() || made.uid !== process.getuid() || (made.mode & 0o777) !== 0o700) process.exit(1);
 const previous = process.umask(0o177);
 let listening = 0;
-for (const pair of pairs) {
-  const separator = pair.indexOf('=');
-  serve(pair.slice(0, separator), pair.slice(separator + 1), () => {
+for (const kind of kinds) {
+  serve(kind, directory + '/' + kind + '.sock', () => {
     listening += 1;
-    if (listening === pairs.length) {
+    if (listening === kinds.length) {
       process.umask(previous);
-      send(frame(4, 0, Buffer.alloc(0)));
+      send(frame(4, 0, Buffer.from(directory)));
     }
   });
 }

@@ -7,7 +7,7 @@
   "id": "F-0503",
   "issue": 34,
   "title": "VS Code server installation in the container",
-  "acCount": 51,
+  "acCount": 55,
   "surfaces": {
    "commands": [],
    "settings": [
@@ -397,7 +397,7 @@
   "id": "F-0502",
   "issue": 57,
   "title": "Remote authority resolver and connection lifecycle",
-  "acCount": 41,
+  "acCount": 42,
   "surfaces": {
    "commands": [
     "remote-containers.reopenInContainer",

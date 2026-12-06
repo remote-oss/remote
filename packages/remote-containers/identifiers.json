@@ -92,6 +92,16 @@
   ],
   "settingPairs": [
     {
+      "current": "dev.containers.copyGitConfig",
+      "legacy": "remote.containers.copyGitConfig",
+      "winner": "current"
+    },
+    {
+      "current": "dev.containers.gitCredentialHelperConfigLocation",
+      "legacy": "remote.containers.gitCredentialHelperConfigLocation",
+      "winner": "current"
+    },
+    {
       "current": "dev.containers.cacheVolume",
       "legacy": "remote.containers.cacheVolume",
       "winner": "current"

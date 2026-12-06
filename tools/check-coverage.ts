@@ -11,7 +11,11 @@
  * kind of row that does not cite the criterion, when a row cites a criterion the file does not have, or when an
  * acceptance row names a feature of a file and no criterion. A set that names a proving table is checked against it
  * too: every criterion has a line there, every line of the table is in the set, and every line's second field is a
- * proving row's number or a `DOC` with a note. It prints how many criteria each tag holds, per file. A `todo` line a row already cites gets a note, which never changes the exit code. Exit 0
+ * proving row's number or a `DOC` with a note. The catalogue's `acCount` of a feature the files hold must equal the
+ * count of its distinct criterion ids, in the table and in the feature's JSON entry: a lettered id counts on its own,
+ * `AC-17b` apart from `AC-17`; a feature without a line is skipped, a set not seeded yet keeping its count. It prints
+ * how many criteria each tag holds, per file. A `todo` line a row already cites gets a note, which never changes the
+ * exit code. Exit 0
  * when it passes, 1 with problems, 2 when a file cannot be read.
  *
  * A line tagged `open` is one a person has decided to prove with the acceptance rows its reason names, by their case
@@ -587,6 +591,90 @@ function countsOf(
   return counts;
 }
 
+/** A catalogue JSON entry: a feature and the count the catalogue holds of it. */
+interface CatalogueEntry {
+  id: string;
+  acCount?: number;
+}
+
+/**
+ * The problems of the catalogue's `acCount` against the coverage files: every feature the files hold must have a
+ * catalogue row and a JSON entry whose `acCount` equals the count of the feature's distinct criterion ids, the ids its
+ * lines hold with their letters, so `AC-17b` counts apart from `AC-17`. A feature without a line is skipped: a set that is
+ * not seeded yet keeps its count. Every set lies in the catalogue folder, so the table one level above it and the
+ * entries beside it are read once; without the table there is nothing to check, and the check skips it whole.
+ */
+function acCountProblems(
+  root: string,
+  read: ReadonlyArray<{lines: readonly Line[]}>,
+  problems: string[],
+): void {
+  const folder = path.dirname(COVERAGE_FILE);
+  const catalogueFile = path.join(root, folder, '..', 'catalogue.tsv');
+  if (!existsSync(catalogueFile)) {
+    return;
+  }
+  const counts = new Map<string, Set<string>>();
+  for (const {lines} of read) {
+    for (const line of lines) {
+      const criterionIds = counts.get(line.feature) ?? new Set<string>();
+      criterionIds.add(line.id);
+      counts.set(line.feature, criterionIds);
+    }
+  }
+  const [header = '', ...rows] = readFileSync(catalogueFile, 'utf8').split(
+    '\n',
+  );
+  const acIndex = header.split('\t').indexOf('acCount');
+  if (acIndex < 0) {
+    problems.push('the catalogue table has no acCount column');
+    return;
+  }
+  const acCounts = new Map<string, string>();
+  for (const each of rows) {
+    if (each === '') {
+      continue;
+    }
+    const parts = each.split('\t');
+    acCounts.set(parts[0] ?? '', parts[acIndex] ?? '');
+  }
+  const entries = new Map<string, number | undefined>();
+  for (const entry of sortedEntries(path.join(root, folder))) {
+    if (!entry.name.endsWith('.json')) {
+      continue;
+    }
+    const parsed = JSON.parse(
+      readFileSync(path.join(root, folder, entry.name), 'utf8'),
+    ) as CatalogueEntry[];
+    for (const item of parsed) {
+      entries.set(item.id, item.acCount);
+    }
+  }
+  for (const [feature, criterionIds] of counts) {
+    const count = criterionIds.size;
+    const acCount = acCounts.get(feature);
+    if (acCount === undefined) {
+      problems.push(
+        `${feature}: the catalogue has no row, but the coverage files hold ${String(count)} criteria`,
+      );
+    } else if (acCount !== String(count)) {
+      problems.push(
+        `${feature}: the catalogue's acCount is ${acCount}, but the coverage files hold ${String(count)} criteria`,
+      );
+    }
+    const entry = entries.get(feature);
+    if (entry === undefined) {
+      problems.push(
+        `${feature}: the catalogue's JSON has no entry, but the coverage files hold ${String(count)} criteria`,
+      );
+    } else if (entry !== count) {
+      problems.push(
+        `${feature}: the catalogue's JSON entry has acCount ${String(entry)}, but the coverage files hold ${String(count)} criteria`,
+      );
+    }
+  }
+}
+
 /**
  * The present files of `scopes`, each with its lines, and the rows with what cites each criterion; or the file of the
  * slice-1 set when that is missing, which makes the check unreadable.
@@ -644,6 +732,7 @@ export function checkCoverage(
     rowProblems(scope, lines, rows, citations, problems, notes);
     return {file: scope.file, counts: countsOf(lines, citations)};
   });
+  acCountProblems(root, read, problems);
   return {
     kind: 'checked',
     problems: problems.sort(),

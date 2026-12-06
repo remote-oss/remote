@@ -990,6 +990,129 @@ describe('check-coverage', () => {
     });
   });
 
+  describe('the acCount of the catalogue (card #4049)', () => {
+    /** Writes the catalogue table with these rows, each a feature and its acCount. */
+    function catalogue(...rows: Array<[string, number]>): void {
+      const lines = [
+        ['id', 'issue', 'repo', 'acCount'].join('\t'),
+        ...rows.map(([feature, acCount]) =>
+          [feature, '19', 'remote-x', String(acCount)].join('\t'),
+        ),
+      ];
+      workspace.write(
+        'docs/architecture/catalogue.tsv',
+        `${lines.join('\n')}\n`,
+      );
+    }
+
+    /** Writes the catalogue's JSON entries file with these entries. */
+    function catalogueJson(
+      ...entries: Array<{id: string; acCount: number}>
+    ): void {
+      workspace.write(
+        'docs/architecture/catalogue/remote-x-00.json',
+        `${JSON.stringify(entries)}\n`,
+      );
+    }
+
+    it('#4049 1: a feature whose acCount equals its criteria passes', () => {
+      tagged('F-2601.AC-1\ttodo\t', 'F-2601.AC-2\ttodo\t');
+      catalogue(['F-2601', 2]);
+      catalogueJson({id: 'F-2601', acCount: 2});
+      deepStrictEqual(problems(), []);
+    });
+
+    it('#4049 2: an acCount above the criteria fails, naming the feature and both numbers', () => {
+      tagged('F-2601.AC-1\ttodo\t', 'F-2601.AC-2\ttodo\t');
+      catalogue(['F-2601', 3]);
+      catalogueJson({id: 'F-2601', acCount: 2});
+      deepStrictEqual(problems(), [
+        "F-2601: the catalogue's acCount is 3, but the coverage files hold 2 criteria",
+      ]);
+    });
+
+    it('#4049 3: an acCount below the criteria fails, naming the feature and both numbers', () => {
+      tagged('F-2601.AC-1\ttodo\t', 'F-2601.AC-2\ttodo\t');
+      catalogue(['F-2601', 1]);
+      catalogueJson({id: 'F-2601', acCount: 2});
+      deepStrictEqual(problems(), [
+        "F-2601: the catalogue's acCount is 1, but the coverage files hold 2 criteria",
+      ]);
+    });
+
+    it('#4049 4: a feature without a line is skipped, its acCount kept', () => {
+      tagged('F-2601.AC-1\ttodo\t', 'F-2601.AC-2\ttodo\t');
+      catalogue(['F-2601', 2], ['F-2602', 5]);
+      catalogueJson({id: 'F-2601', acCount: 2}, {id: 'F-2602', acCount: 5});
+      deepStrictEqual(problems(), []);
+    });
+
+    it('#4049 5: a criterion in two files counts once', () => {
+      tagged('F-2601.AC-1\ttodo\t', 'F-2601.AC-2\ttodo\t');
+      workspace.write(CONTAINERS_FILE, `${HEADER}F-2601.AC-1\ttodo\t\n`);
+      catalogue(['F-2601', 2]);
+      catalogueJson({id: 'F-2601', acCount: 2});
+      deepStrictEqual(problemsOf(checkCoverage(workspace.root, BOTH)), []);
+    });
+
+    it('#4049 6: a JSON entry that differs from the table fails on its own', () => {
+      tagged('F-2601.AC-1\ttodo\t', 'F-2601.AC-2\ttodo\t');
+      catalogue(['F-2601', 2]);
+      catalogueJson({id: 'F-2601', acCount: 3});
+      deepStrictEqual(problems(), [
+        "F-2601: the catalogue's JSON entry has acCount 3, but the coverage files hold 2 criteria",
+      ]);
+    });
+
+    it('#4049 7: a feature with no JSON entry fails, naming the count', () => {
+      tagged('F-2601.AC-1\ttodo\t', 'F-2601.AC-2\ttodo\t');
+      catalogue(['F-2601', 2]);
+      catalogueJson({id: 'F-2609', acCount: 2});
+      deepStrictEqual(problems(), [
+        "F-2601: the catalogue's JSON has no entry, but the coverage files hold 2 criteria",
+      ]);
+    });
+
+    it('#4049 8: a feature with no catalogue row fails, naming the count', () => {
+      tagged('F-2601.AC-1\ttodo\t', 'F-2601.AC-2\ttodo\t');
+      catalogue(['F-2609', 2]);
+      catalogueJson({id: 'F-2601', acCount: 2});
+      deepStrictEqual(problems(), [
+        'F-2601: the catalogue has no row, but the coverage files hold 2 criteria',
+      ]);
+    });
+
+    it('#4049 9: a catalogue table without the acCount column fails, saying so', () => {
+      tagged('F-2601.AC-1\ttodo\t', 'F-2601.AC-2\ttodo\t');
+      workspace.write(
+        'docs/architecture/catalogue.tsv',
+        'id\tissue\trepo\nF-2601\t19\tremote-x\n',
+      );
+      deepStrictEqual(problems(), [
+        'the catalogue table has no acCount column',
+      ]);
+    });
+
+    it('#4049 10: without the catalogue table, the acCount check skips the set whole, reporting nothing', () => {
+      tagged('F-2601.AC-1\ttodo\t', 'F-2601.AC-2\ttodo\t');
+      catalogueJson({id: 'F-2601', acCount: 99});
+      deepStrictEqual(problems(), []);
+    });
+
+    it('#4049 11: a lettered id counts on its own, apart from its number', () => {
+      tagged(
+        'F-2601.AC-1\ttodo\t',
+        'F-2601.AC-1b\ttodo\t',
+        'F-2601.AC-2\ttodo\t',
+      );
+      catalogue(['F-2601', 2]);
+      catalogueJson({id: 'F-2601', acCount: 3});
+      deepStrictEqual(problems(), [
+        "F-2601: the catalogue's acCount is 2, but the coverage files hold 3 criteria",
+      ]);
+    });
+  });
+
   describe('citedBy', () => {
     it('#142 2: F-2601 AC-12: cites AC-12', () => {
       deepStrictEqual(citedBy('F-2601 AC-12: x'), ['F-2601.AC-12']);

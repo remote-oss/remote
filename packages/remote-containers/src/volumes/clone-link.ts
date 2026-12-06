@@ -33,7 +33,7 @@ type LinkRefusal = 'S096' | 'S178' | 'S180' | 'S210';
 export type LinkRequest =
   | {kind: 'ignored'}
   | {kind: 'refused'; text: LinkRefusal}
-  | {kind: 'clone'; source: string};
+  | {kind: 'clone'; source: string; repeated: boolean};
 
 /** The code points below the space, and DEL: characters no URL can hold, which the editor would have escaped. */
 const FIRST_PRINTABLE = 0x20;
@@ -50,22 +50,23 @@ function holdsControlCharacter(text: string): boolean {
   return false;
 }
 
-/** The value of the first `url` parameter of `query`; undefined when there is none. */
-function sourceParameter(query: string): string | undefined {
+/** The values of the `url` parameters of `query`, in order. */
+function sourceParameters(query: string): string[] {
+  const values: string[] = [];
   for (const pair of query.split('&')) {
     const separator = pair.indexOf('=');
     const key = separator < 0 ? pair : pair.slice(0, separator);
     if (key === SOURCE_PARAMETER) {
-      return separator < 0 ? '' : pair.slice(separator + 1);
+      values.push(separator < 0 ? '' : pair.slice(separator + 1));
     }
   }
-  return undefined;
+  return values;
 }
 
 /**
  * What `link` asks: a path other than `cloneInVolume` is ignored; a missing or empty `url` is S178; a link the editor's
  * strict parser rejects is S210, one whose scheme isn't the editor's is S180, and a `url` holding a control character
- * is S096; otherwise the first `url` value is the source.
+ * is S096; otherwise the first `url` value is the source, and the link is repeated when `url` is given more than once.
  */
 export function linkRequestOf(
   link: IncomingLink,
@@ -74,7 +75,7 @@ export function linkRequestOf(
   if (link.path !== CLONE_ACTION) {
     return {kind: 'ignored'};
   }
-  const source = sourceParameter(link.query);
+  const [source, ...others] = sourceParameters(link.query);
   if (source === undefined || source === '') {
     return {kind: 'refused', text: 'S178'};
   }
@@ -86,5 +87,5 @@ export function linkRequestOf(
   }
   return holdsControlCharacter(source)
     ? {kind: 'refused', text: 'S096'}
-    : {kind: 'clone', source};
+    : {kind: 'clone', source, repeated: others.length > 0};
 }

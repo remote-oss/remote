@@ -2,6 +2,14 @@
 
 ## Next release
 
+- **Settings from `customizations.vscode.settings` now apply in the container.** A container created by an earlier
+  version gets them on its next connect. They are written once for each container, so an edit applies at the next
+  Rebuild Container, and a failed write now ends the connect with an error instead of passing silently.
+
+- **New developer command "Dev Containers Developer: Test Connection".** In a window connected to a dev container or an
+  attached container it logs three timed round trips to the container and three to the host in the Dev Containers log.
+  It shows nothing and changes nothing.
+
 ### Known issues
 
 - **On Windows with Docker Desktop, Clone Repository in Container Volume fails when the repository's

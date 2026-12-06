@@ -93,3 +93,13 @@ export const OPTIONS_TEXT = 'hostname dev\nuser alex\nport 22\n';
 
 /** A lookup that prints `OPTIONS_TEXT` and ends well. */
 export const LOOKUP: Answer = {kind: 'exit', output: OPTIONS_TEXT, status: 0};
+
+/** The client search of a Linux machine that has no Windows-bundled client: the parts of the step's dependencies it reads. */
+export function plainClientSearch(searchPath = '/usr/bin') {
+  return {
+    environment: {searchPath, programFilesFolder: '', systemRootFolder: ''},
+    fileExists: () => false,
+    windowsWarningSuppressed: () => false,
+    warnWindowsBundled: () => undefined,
+  };
+}

@@ -23,8 +23,14 @@ import {
   agentHostLogOf,
   cliServerFolderOf,
   hostAlias,
+  type HostLockLoop,
   type LocalDownloadMode,
+  type LockWait,
+  type RelayOutcome,
+  type RelaySink,
+  type S045Event,
   s045EventOf,
+  s045EventOfPhase,
   sshPolicyFor,
 } from 'lib-server';
 import {
@@ -209,6 +215,7 @@ export interface WiringPorts {
   /** The server steps' dependencies, apart from what depends on the connect's host. */
   server: Omit<
     ServerStepDependencies,
+    | 'lockLoop'
     | 'settings'
     | 'remoteUser'
     | 'override'
@@ -217,7 +224,10 @@ export interface WiringPorts {
     | 'policy'
     | 'socketMode'
     | 'copyAvailable'
-  >;
+  > & {
+    /** The loop over the host's lock, which tells `onWait` of each attempt that found it held. */
+    lockLoopFor: (onWait: (wait: LockWait) => void) => HostLockLoop;
+  };
   /** The tunnel step's dependencies, apart from the window's environment, which the host's options give. */
   tunnel: Omit<
     TunnelStepDependencies,
@@ -272,6 +282,17 @@ function windowEnvironment(
     extensionHostEnv: forwardingEnvironment(plans),
     environmentTunnels: tunnels,
   };
+}
+
+/** The log line of a relay of the server archive for the CLI: how it ended, and the last share the window showed. */
+function relayLine(outcome: RelayOutcome, percent: number): string {
+  const ending =
+    outcome.kind === 'relayed'
+      ? 'relayed'
+      : outcome.kind === 'refused'
+        ? `refused (HTTP ${String(outcome.status)})`
+        : `cut (${outcome.ending})`;
+  return `the server archive for the CLI: ${ending} at ${String(percent)} %`;
 }
 
 /**
@@ -333,6 +354,11 @@ export function stepsOf(
   ): ReturnType<typeof createServerSteps> {
     held.server ??= createServerSteps({
       ...ports.server,
+      lockLoop: ports.server.lockLoopFor(wait => {
+        if (wait.kind === 'busy') {
+          onPhase({kind: 'waitingForHostLock', retry: wait.attempt});
+        }
+      }),
       modal: {
         ...ports.server.modal,
         askUser: prompting(ports.server.modal.askUser.bind(ports.server.modal)),
@@ -625,7 +651,15 @@ export function stepsOf(
         return undefined;
       }
     },
-    openBridge: async (control, serveParams, events, cliDataFolder) => {
+    delegatedArchive: (input, ...rest) =>
+      serverSteps(input).delegatedArchive(input, ...rest),
+    openBridge: async (
+      control,
+      serveParams,
+      events,
+      cliDataFolder,
+      archive,
+    ) => {
       const chosen = await ports.cliPath.chooseLocalPort();
       if ('busyRange' in chosen) {
         return {busyRange: chosen.busyRange};
@@ -640,9 +674,32 @@ export function stepsOf(
         SERVER_DOWNLOAD_STALL_MILLISECONDS,
       );
       let watching = false;
+      function onProgress(event: S045Event): void {
+        progress.onEvent(event);
+        stall.onEvent(event);
+      }
+      // The program downloads nothing itself when it delegates, so the relay's shares are the download's progress.
+      const delegatedDownload = archive && {
+        address: archive.address,
+        relay: async (sink: RelaySink) => {
+          ports.logger.info('the CLI asks the window for the server archive');
+          onProgress(s045EventOfPhase({kind: 'downloading'}));
+          let shown = 0;
+          const outcome = await archive.relay(sink, percent => {
+            shown = percent;
+            onProgress(
+              s045EventOfPhase({kind: 'progress', step: 'download', percent}),
+            );
+          });
+          ports.logger.info(relayLine(outcome, shown));
+          return outcome;
+        },
+      };
       const bridge = await openCliBridge(
         control,
-        serveParams,
+        delegatedDownload === undefined
+          ? serveParams
+          : {...serveParams, delegatedDownload},
         {
           ...events,
           onFirstServeLog: line => {
@@ -694,10 +751,7 @@ export function stepsOf(
             ),
             commit: serveParams.commit,
             scheduler: ports.cliPath.scheduler,
-            onEvent: event => {
-              progress.onEvent(event);
-              stall.onEvent(event);
-            },
+            onEvent: onProgress,
             writeLog: line => {
               ports.logger.info(line);
             },
