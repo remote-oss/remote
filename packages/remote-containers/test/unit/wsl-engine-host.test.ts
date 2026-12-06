@@ -92,7 +92,7 @@ describe('the engine host through WSL (card containers-203, F-0207 BR-15)', () =
     );
     deepStrictEqual(await missing.host.spawn(['info'], {cancellation: NEVER}), {
       kind: 'failed',
-      detail: 'wslMissing: wsl.exe is neither in System32 nor on the PATH',
+      detail: 'wslMissing: SystemRoot is not set',
     });
   });
 

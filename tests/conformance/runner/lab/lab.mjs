@@ -15,12 +15,20 @@
 //   lab key <Key>                  press a key (Enter, Escape, ArrowDown, Mod+Shift+P, ...), then print state; Mod = Cmd on macOS, Ctrl elsewhere
 //   lab button "<label>"           click a button in a dialog, notification, the quick input, or a view's title bar (icon-only buttons by accessible name), then print state
 //   lab hover "<view>" "<row>"     rest the mouse on a view row and print the hover it opens ("<row>#2" = 2nd row with that label)
-//   lab link "<text>"              click a link inside a notification, dialog, hover, or welcome view
+//   lab link "<text>"              click a link inside a notification, dialog, hover, or welcome view (a notification no longer
+//                                  shown: in the notification center, by its exact text, else its accessible name)
 //   lab remote                     click the remote indicator (bottom left) and print the menu
-//   lab view "<view title>"        dump the rows of a visible tree view (e.g. "Dev Containers", "Dev Volumes")
+//   lab view "<view title>"        dump the rows of a visible tree view (e.g. "Dev Containers", "Dev Volumes"), and the
+//                                  options of its container title's select box
 //   lab rowmenu "<view>" "<row>"   right-click a tree row and print the context menu
 //   lab rowaction "<view>" "<row>" "<action>"  click an inline action button on a tree row
+//   lab rowinfo "<view>" "<row>"           the row a name resolves to ({aria, label, text}); read-only (kit #475)
+//   lab row "<view>" "<row>"       activate a tree row (a single click: runs or opens it); every row verb finds <row> by its
+//                                  accessible name, else its text (<text>#<n>: the n-th), else @<n> (the n-th row of lab view)
+//   lab viewselect "<container>" "<entry>"  pick an entry of the select box in a view container's title (Remote Explorer)
 //   lab viewaction "<view>" "<action>"  click an action in a view's title bar (Refresh, Collapse All, ...) by its accessible name
+//   lab section "<view>" true|false     expand (true) or collapse (false) the shown view section with that header title; a
+//                                  section already so is left as it is
 //   lab menu "<item>"              click an item of the open context menu
 //   lab focus "<view or part>"     run "View: Focus on <x> View" style commands via palette text (e.g. "Remote Explorer")
 //   lab notifications              list all notifications in the notification center (opens and closes it)
@@ -28,6 +36,12 @@
 //   lab notification-log-keep      stay attached and keep that log in every page from its first moment (the provisioner's)
 //   lab editor                     print the active editor tab title and the first 60 lines of its text
 //   lab terminal                   print the visible text of the active terminal
+//   lab terminal-kill "<name>"     kill the panel's one terminal with that tab name (its tab's Kill action), then print state
+//   lab logfiles '{"folder":..}' | '{"file":..,"contains":[..],"count":[..]}'  the window's log files, newest session: a
+//                                  folder's entries (name, empty), or whether one file exists, is empty, holds each text
+//                                  (contains) and on how many lines (count, kit #437); never the file's text
+//   lab logfiles '{"output_channel":"<name>","window"?:<n>,"contains":[..]}'  the same for an output channel's log file
+//                                  (window<n>/exthost/output_logging_<newest>/<k>-<name>.log); two windows with it refuse
 //   lab shot <name>                save a screenshot to $LAB_SHOTS_DIR/<name>.png
 //   lab log [lines]                print the tail of the newest Dev Containers extension log file (default 80)
 //   lab logs                       list the Dev Containers extension log files of the lab profile
@@ -52,6 +66,8 @@
 //   lab folds                      every folding range of the active editor: start, end, collapsed (folds are left as found)
 //   lab outline                    the Outline view's symbols as a tree: name, detail, kind icon
 //   lab breadcrumbs [<line>:<col>] the breadcrumb bar at the cursor: folders, file, symbols with their kind icons
+//   lab codelens [<file>]          the CodeLens rows of the active editor (or <file>): each one's line and its commands'
+//                                  texts, once they have not changed for 3 s (read only; nothing is clicked)
 //   lab panel                      the panel: shown or hidden, position, its tabs and the one in front, the terminal tabs (active,
 //                                  focused), the Output channel shown, and how many lines of text it shows (not the text)
 //   lab settings-editor [{"tabs":"all"}]  the open Settings editor: the tab in front, the tabs shown, and each setting row the
@@ -59,6 +75,18 @@
 //                                  with tabs all, also the row ids each tab lists (it clicks each tab, then the first again)
 //   lab setting-input {"id":..,"value":..}  types a value into the text or number box of the shown row with that setting id
 //   lab settings-search <text>     replaces the open Settings editor's search with <text> and waits for its rows to settle
+//   lab extension {"action":..,"id":..[,"version":..]}  an extension's page by id from the Extensions view's search, and one
+//                                  action there as a user takes it: open, install (a version: Install Specific Version...
+//                                  from the row's menu), uninstall, disable or enable; the window keeps running
+//   lab extension-page [{"lists":true,"content":true}]  the open extension page: name, identifier, state, the actions
+//                                  offered, its status message and tabs; with lists, also the Extension Pack and Dependencies
+//                                  tabs' entries; with content, what the tab in front shows (README or Changelog text,
+//                                  headings, images and links; the Features rows and the selected one's detail)
+//   lab extension-tab {"tab":..[,"feature":..]}  click a tab of the open extension page (and a Features row), print it
+//   lab walkthrough [{"open"|"step"|"button"|"done"|"link"|"startup":..}]  the open Welcome editor: its start entries,
+//                                  walkthrough cards (progress, badge) or the open walkthrough's steps (description, buttons,
+//                                  done marks) and the expanded step's media; with an argument, one user action there first
+//   LAB_WINDOW=<aux> lab close-aux  close an auxiliary window (Issue Reporter, Process Explorer) as its close button does
 
 import { createRequire } from "module";
 import fs from "fs";
@@ -81,8 +109,9 @@ const norm = (s) => (s || "").replace(/\s+/g, " ").trim();
 
 /* LAB_JSON=1 (2026-10-01, D-22 encode; block comments so `lab help` stays as it was):
    state, windows, view, items, notifications, editor print ONE JSON object instead of text; the action verbs (cmd,
-   palette, pick, check, type, typeraw, key, button, link, remote, rowmenu, rowaction, menu, focus, hover, wait) print
-   {command, args, ok, error?, messages?, picked?, hovers?, state?}; a failure prints {ok:false, error} and exits 1.
+   palette, pick, check, type, typeraw, key, button, link, remote, rowmenu, rowaction, viewselect, menu, focus, hover,
+   wait) print {command, args, ok, error?, messages?, picked?, hovers?, state?}; a failure prints {ok:false, error} and
+   exits 1.
    Used by the encode recorder (record.py); the text output is unchanged without LAB_JSON. say() is console.log in text mode;
    fail() also marks the JSON result as failed. */
 const JSON_MODE = !!process.env.LAB_JSON && process.env.LAB_JSON !== "0";
@@ -97,10 +126,46 @@ function rowLocator(pane, row) {
            : pane.locator(".monaco-list-row").filter({ hasText: row }).first();
 }
 
+/* kit #329: one row resolver for every row verb, so a row with no label text (an
+   icon-only row, such as the Remote Explorer's "Help and feedback" rows) can be named. In this order: the row's
+   accessible name (aria-label) exactly, or followed by a keybinding in parentheses; else its visible text, as before
+   (`<text>#<n>` for the n-th); else `@<n>`, the n-th row (from 1) as `lab view` lists them. */
+async function findRow(pane, row) {
+  const rows = pane.locator(".monaco-list-row");
+  const at = /^@(\d+)$/.exec(row || "");
+  if (at) return Number(at[1]) >= 1 && Number(at[1]) <= (await rows.count()) ? rows.nth(Number(at[1]) - 1) : rows.locator("nothing-matches");
+  const re = nameRe(row);
+  const names = await rows.evaluateAll((els) => els.map((e) => e.getAttribute("aria-label") || ""));
+  const i = names.findIndex((n) => re.test(n));
+  if (i >= 0) return rows.nth(i);
+  return rowLocator(pane, row);
+}
+
+/* kit #475: the texts of a resolved row ({aria, label, text}), for the recorder's check that it names nothing the run
+   does not own, and for holding the act to that same row */
+async function oneRowInfo(r) {
+  return r.evaluate((e) => {
+    const n = (s) => (s || "").replace(/\s+/g, " ").trim();
+    const l = e.querySelector(".label-name");
+    return { aria: e.getAttribute("aria-label") || "", label: n(l && l.textContent), text: n(e.textContent) };
+  });
+}
+
 /* Role locators (2026-10-02, encode addendum 9): an element whose accessible name is <want>, or <want> followed by a
    keybinding in parentheses ("Back (Alt+LeftArrow)"). Their click waits until the target is visible, stable, enabled
    and not covered, up to the timeout. */
 function nameRe(want) { return new RegExp("^" + String(want).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "( \\(.*\\))?$"); }
+
+/* kit #329: `viewselect` checks its own result (athena on kit #332): the box must show the entry it picked. */
+function selectRefusal(entry, now) { return now === entry ? null : "viewselect: picked " + entry + ", but the box shows " + JSON.stringify(now); }
+
+/* kit #329: the select box in a view container's title (Remote Explorer's switch between remote types), the container
+   found by its title. The user's path only: a click on the box and one on the option of the list it drops down; the
+   hidden <select> is never changed by script. A box that drops no list (a native select) refuses. */
+function containerTitle(page, container) {
+  const exact = new RegExp("^\\s*" + String(container).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*$", "i");
+  return page.locator(".part > .composite.title").filter({ has: page.locator(".title-label", { hasText: exact }) }).first();
+}
 
 /* A view's title-bar action (icon-only buttons such as Refresh). VS Code shows them only while the view header is
    hovered or focused, so: find the button among hidden nodes too, hover its header, then click. A container that shows
@@ -134,7 +199,15 @@ async function connect() {
     // auxiliary windows (Issue Reporter, Process Explorer, ...) are separate pages without "workbench" in their URL:
     // LAB_WINDOW=<title substring> can select them too (2026-09-27, F-0105)
     // LAB_WINDOW=#<n> picks the n-th window of `lab windows` (for several windows with the same title, 2026-09-29, F-0604)
-    if (/^#\d+$/.test(want)) {
+    // LAB_WINDOW=@<id> picks the window whose editor window id (`opened` in `lab windows`) is <id>: stable while other
+    // windows open and close (the encode step window: {nth}; F-2503)
+    if (/^@\d+$/.test(want)) {
+      const id = Number(want.slice(1));
+      let hit = null;
+      for (const p of all) if ((await p.evaluate(() => globalThis.vscodeWindowId ?? null).catch(() => null)) === id) hit = p;
+      if (!hit) throw new Error("LAB_WINDOW=" + want + ": no window with that id; see `lab windows`");
+      page = hit;
+    } else if (/^#\d+$/.test(want)) {
       const i = Number(want.slice(1));
       if (!all[i]) throw new Error("LAB_WINDOW=" + want + ": no such window; see `lab windows`");
       page = all[i];
@@ -483,6 +556,44 @@ async function openPalette(page, text) {
   return input;
 }
 
+/* The notification center, for a control whose toast has hidden: opens it, `find` looks for the control there and clicks
+   it (true) or not (false), and a center that gave nothing is closed again. `button` and `link` share it. */
+async function inNotificationCenter(page, find) {
+  await openPalette(page, "Notifications: Show Notifications");
+  await page.keyboard.press("Enter");
+  await sleep(800);
+  const found = await find();
+  if (!found) await page.keyboard.press("Escape");
+  return found;
+}
+
+/* kit #335: the one link of the notification center a `link` step names, by its exact text, else its exact accessible
+   name; never the first of several (athena on kit #332: a step never guesses). `links` are {text, aria, notification}. */
+function linkChoice(links, want) {
+  for (const key of ["text", "aria"]) {
+    const hits = links.flatMap((l, i) => (l[key] === want ? [i] : []));
+    if (hits.length === 1) return { index: hits[0] };
+    if (hits.length > 1) return { error: "LINK AMBIGUOUS: " + want + " is in " + hits.length + " notifications: " + JSON.stringify(hits.map((i) => links[i].notification)) };
+  }
+  return { error: "LINK NOT FOUND: " + want + "; in the notification center: " + JSON.stringify(links.map((l) => l.text)) };
+}
+
+/* kit #335: the shown section a `section` step names, by its whole header title as treeRows matches it (any case), and
+   whether it is already in the wanted state. `headers` are {title, expanded ("true"|"false"), shown}. */
+function sectionChoice(headers, want, expanded) {
+  const shown = headers.flatMap((h, i) => (h.shown ? [i] : []));
+  const hits = shown.filter((i) => headers[i].title.toLowerCase() === want.toLowerCase());
+  if (hits.length === 0) return { error: "SECTION NOT FOUND: " + want + "; shown: " + JSON.stringify(shown.map((i) => headers[i].title)) };
+  if (hits.length > 1) return { error: "SECTION AMBIGUOUS: " + want + " is the title of " + hits.length + " shown sections" };
+  return { index: hits[0], already: headers[hits[0]].expanded === String(expanded) };
+}
+
+/* kit #335: a `section` step checks its result: what the header reads after the click, or null when it reads the wanted state. */
+function sectionRefusal(want, now, expanded) {
+  const word = (v) => (String(v) === "true" ? "expanded" : String(v) === "false" ? "collapsed" : String(v));
+  return now === String(expanded) ? null : "section: " + want + " reads " + word(now) + ", not " + word(expanded);
+}
+
 async function qiRows(page) {
   return await page.$$eval(".quick-input-widget .quick-input-list .monaco-list-row", (rows) =>
     rows.filter((r) => r.offsetParent !== null).map((r, i) => {
@@ -595,7 +706,11 @@ async function treeRows(page, viewTitle) {
       const r = m.getBoundingClientRect(), t = norm(m.innerText || m.textContent);
       if (t && r.width > 0 && r.height > 0 && getComputedStyle(m).display !== "none") welcome.push("(view message) " + t);
     }
-    return { titleActions, rows, welcome, welcomeLinks, expanded: header.getAttribute("aria-expanded") };
+    // the select box in the title of the view's container (kit #329, `viewselect`): its options and the one shown
+    const part = pane.closest(".part");
+    const box = part ? part.querySelector(".composite.title .monaco-select-box") : null;
+    const select = box && box.options ? { options: [...box.options].map((o) => norm(o.text)), current: box.selectedIndex >= 0 ? norm(box.options[box.selectedIndex].text) : null } : null;
+    return { titleActions, rows, welcome, welcomeLinks, expanded: header.getAttribute("aria-expanded"), select };
   }, viewTitle);
 }
 
@@ -858,6 +973,25 @@ function obsOutline() {
     name: norm((r.querySelector(".label-name") || {}).textContent), detail: norm((r.querySelector(".label-description") || {}).textContent) || null,
     kind: [...r.querySelectorAll("[class*='codicon-symbol-']")].map((e) => codicon(e, "codicon-symbol-")).find(Boolean) || null } : null;
   return { visible: true, message: msg && shown(msg) ? norm(msg.textContent) : null, rows: rows.length, row };
+}
+
+/* the CodeLens rows of the active editor: each one's texts and the model line it sits above (the first rendered line
+   whose top is at or below the lens's bottom); only lenses on rendered lines are seen */
+function obsCodeLens() {
+  const ed = activeEditor();
+  if (!ed) return { editor: false, items: [] };
+  const nums = [...ed.querySelectorAll(".margin-view-overlays .line-numbers")].filter(shown)
+    .map((n) => ({ line: Number(norm(n.textContent)), top: n.getBoundingClientRect().top })).filter((n) => n.line > 0).sort((a, b) => a.top - b.top);
+  const items = [];
+  for (const w of ed.querySelectorAll(".codelens-decoration")) {
+    if (!shown(w)) continue;
+    const b = w.getBoundingClientRect();
+    const below = nums.find((n) => n.top >= b.bottom - 2);
+    const parts = [...w.querySelectorAll("a, span")].filter((e) => !e.querySelector("a, span")).map((e) => norm(e.textContent)).filter((t) => t && t !== "|");
+    items.push({ line: below ? below.line : null, lenses: parts.length ? parts : [norm(w.textContent)] });
+  }
+  items.sort((a, b) => (a.line || 0) - (b.line || 0));
+  return { editor: true, items };
 }
 
 /* the breadcrumb bar of the active editor group */
@@ -1423,6 +1557,13 @@ async function verbBreadcrumbs(page, o) {
   return { position, items: b.items };
 }
 
+async function verbCodeLens(page, o) {
+  if (o.file) await actOpen(page, o.file);
+  /* lenses resolve after the file opens (a registry lookup, say): the reading must not change for 3 s, within 60 s */
+  const r = await settle(page, obsCodeLens, null, (x) => x.editor, 60000, 60, "the CodeLens rows");
+  return { items: r.items };
+}
+
 async function verbPanel(page) {
   return await observe(page, obsPanel);
 }
@@ -1477,7 +1618,376 @@ async function verbSettingInput(page, o) {
   return { id: o.id, typed: o.value.length };
 }
 
-const EDITOR_VERBS = { panel: verbPanel, open: verbOpen, goto: verbGoto, suggest: verbSuggest, hovertext: verbHoverText, markers: verbMarkers, tokens: verbTokens, folds: verbFolds, outline: verbOutline, breadcrumbs: verbBreadcrumbs };
+
+/* ---- extensions (F-2007, F-2004): an extension's page in the window under test, and a user's actions there ---- */
+
+/* the open extension page: its name, the identifier its Installation section shows (none for an extension that is not
+   installed: its Marketplace section shows it then), its state from the actions it offers (Enable: disabled; Disable: enabled; Install alone: not installed),
+   every enabled action by its label (the pre-release switch and the Auto Update box are left out: they come and go with
+   the gallery's answer, not with the extension's state), the status message under the title, and the tabs shown */
+function obsExtensionPage() {
+  const ed = [...document.querySelectorAll(".extension-editor")].filter(shown).pop();
+  if (!ed) return { open: false };
+  const h = ed.querySelector(".header");
+  const actions = [...h.querySelectorAll(".monaco-action-bar .action-item")]
+    .filter((a) => shown(a) && !a.classList.contains("disabled") && !a.classList.contains("checkbox-action-item"))
+    .map((a) => a.querySelector(".action-label"))
+    .filter((l) => l && !l.classList.contains("hide") && !l.classList.contains("disabled") && !l.classList.contains("pre-release") && norm(l.textContent))
+    .map((l) => norm(l.textContent));
+  const state = actions.includes("Enable") ? "disabled" : actions.includes("Disable") ? "enabled"
+    : actions.some((a) => a === "Install" || a.startsWith("Install ")) ? "not installed" : null;
+  let identifier = null;
+  for (const e of ed.querySelectorAll(".more-info-entry")) {
+    const n = e.querySelector(".more-info-entry-name");
+    if (n && norm(n.textContent) === "Identifier") { identifier = norm((e.querySelector("code") || {}).textContent) || null; break; }
+  }
+  const label = h.querySelector(".extension-status-label");
+  const tabs = [...ed.querySelectorAll(".body .navbar .action-label")].filter(shown).map((t) => ({ label: norm(t.textContent), active: t.classList.contains("checked") }));
+  return {
+    open: true, name: norm((h.querySelector(".name") || {}).textContent) || null, identifier, state, actions,
+    status: norm((h.querySelector(".status") || {}).textContent) || null,
+    status_label: label && shown(label) && !label.classList.contains("hide") ? norm(label.textContent) || null : null,
+    tab: (tabs.find((t) => t.active) || {}).label || null, tabs: tabs.map((t) => t.label),
+  };
+}
+
+/* the entries of the extension page's tab in front, when it is a list of extensions (Extension Pack, Dependencies) */
+function obsExtensionGrid() {
+  const ed = [...document.querySelectorAll(".extension-editor")].filter(shown).pop();
+  if (!ed) return null;
+  return [...ed.querySelectorAll(".body .content .extensions-grid-view .extension-container[data-extension-id]")].filter(shown)
+    .map((c) => ({ id: c.getAttribute("data-extension-id"), name: norm((c.querySelector(".name") || {}).textContent) || null }));
+}
+
+const EXT_LIST_TABS = ["Extension Pack", "Dependencies"];
+
+/* the open extension page as it settles; with lists, also each list tab's entries (clicking each, then the tab that was
+   in front again) as {"Extension Pack": [{id, name}], "Dependencies": [...]}, for the tabs the page shows */
+async function verbExtensionPage(page, o) {
+  const read = () => settle(page, obsExtensionPage, null, null, 10000, 6, "the extension page");
+  const first = await read();
+  if (!first.open) throw new Error("extension-page: no extension page is open");
+  if (o.content) first.content = await extensionTabContent(page);
+  if (!o.lists) return first;
+  const tab = (label) => page.locator(".extension-editor .body .navbar .action-label").filter({ hasText: label }).first();
+  first.lists = {};
+  for (const label of EXT_LIST_TABS) {
+    if (!first.tabs.includes(label)) continue;
+    await tab(label).click({ timeout: 5000 });
+    first.lists[label] = await settle(page, obsExtensionGrid, null, (g) => Array.isArray(g), 10000, 6, "the " + label + " tab");
+  }
+  if (first.tab) { await tab(first.tab).click({ timeout: 5000 }); await read(); }
+  return first;
+}
+
+/* ---- webviews (README/Changelog, walkthrough media) ----
+   A webview is an iframe of its own origin that the page's frames do not reach: its document is read through its own CDP
+   target (the /json/list entry whose URL carries the iframe's id), and inside it, the "active-frame" that holds the
+   content. Read only: its text (scripts and styles left out), its images (alt, file name, whether it loaded) and its
+   links (text). The reading settles: the same twice in a row, polled for up to 10 s. */
+async function webviewRead(name) {
+  const list = await (await fetch("http://127.0.0.1:" + PORT + "/json/list")).json();
+  const t = list.find((x) => x.type === "iframe" && x.url.includes("id=" + name));
+  if (!t || !t.webSocketDebuggerUrl) return null;
+  const url = t.webSocketDebuggerUrl.replace(/^ws:\/\/[^/]+/, "ws://127.0.0.1:" + PORT);
+  const ws = new WebSocket(url);
+  await new Promise((ok, bad) => { ws.onopen = ok; ws.onerror = () => bad(new Error("webview: cannot attach to " + name)); });
+  const expr = `(() => {
+    const norm = (s) => (s || "").replace(/\\s+/g, " ").trim();
+    const f = document.getElementById("active-frame"), d = f && f.contentDocument;
+    if (!d || !d.body) return null;
+    const c = d.body.cloneNode(true);
+    for (const x of c.querySelectorAll("script, style, noscript")) x.remove();
+    for (const x of c.querySelectorAll("p, li, div, br, h1, h2, h3, h4, h5, h6, tr, td, th, pre, blockquote")) x.append(" ");
+    const base = (src) => { const s = String(src || "").split(/[?#]/)[0]; return decodeURIComponent(s.slice(s.lastIndexOf("/") + 1)) || null; };
+    return { text: norm(c.textContent),
+      headings: [...d.querySelectorAll("h1, h2, h3")].map((h) => norm(h.textContent)).filter(Boolean),
+      images: [...d.querySelectorAll("img")].map((i) => ({ alt: i.getAttribute("alt"), file: base(i.getAttribute("src") || (i.getAttribute("srcset") || "").trim().split(/\s+/)[0]), loaded: i.complete && i.naturalWidth > 0 })),
+      links: [...d.querySelectorAll("a")].map((a) => norm(a.textContent)).filter(Boolean) };
+  })()`;
+  let id = 0;
+  const ask = () => new Promise((ok) => {
+    const me = ++id;
+    ws.onmessage = (m) => { const r = JSON.parse(m.data); if (r.id === me) ok(r.result && r.result.result ? r.result.result.value : null); };
+    ws.send(JSON.stringify({ id: me, method: "Runtime.evaluate", params: { expression: expr, returnByValue: true } }));
+  });
+  try {
+    const t0 = performance.now(), end = t0 + 10000;
+    let last = null, r = null;
+    while (performance.now() < end) {
+      r = await ask();
+      const sig = JSON.stringify(r);
+      /* an empty document (a hidden step's media may never render) settles after 3 s */
+      if (r && sig === last && (r.text || performance.now() - t0 > 3000)) return r;
+      last = sig;
+      await sleep(300);
+    }
+    return r;
+  } finally { ws.close(); }
+}
+
+/* the webview iframe shown over an element (a webview is laid over the place it fills, not inside it): its name */
+function obsWebviewOver(sel) {
+  const el = [...document.querySelectorAll(sel)].filter(shown).pop();
+  if (!el) return null;
+  const a = el.getBoundingClientRect();
+  const f = [...document.querySelectorAll("iframe.webview")].filter((x) => {
+    const b = x.getBoundingClientRect(), p = x.parentElement, cs = p ? getComputedStyle(p) : null;
+    return b.width > 0 && b.height > 0 && (!cs || (cs.visibility !== "hidden" && cs.display !== "none"))
+      && b.left < a.right && b.right > a.left && b.top < a.bottom && b.bottom > a.top;
+  }).pop();
+  return f ? f.name || f.getAttribute("name") : null;
+}
+
+/* the extension page's Features tab: the feature rows, the one selected, and the text of its detail pane */
+function obsExtensionFeatures() {
+  const ed = [...document.querySelectorAll(".extension-editor")].filter(shown).pop();
+  const fc = ed && ed.querySelector(".subcontent.feature-contributions");
+  if (!fc || !shown(fc)) return null;
+  const rows = [...fc.querySelectorAll(".extension-feature-list-item")].map((r) => ({
+    label: norm((r.querySelector(".extension-feature-label") || {}).textContent) || norm(r.getAttribute("aria-label")),
+    note: shown(r.querySelector(".extension-feature-disabled-label")) ? norm(r.querySelector(".extension-feature-disabled-label").textContent) || null : null,
+    status: norm((r.querySelector(".extension-feature-status") || {}).textContent) || null,
+    selected: r.getAttribute("aria-selected") === "true" }));
+  const views = [...fc.querySelectorAll(".split-view-view")].filter(shown);
+  const detail = views.length > 1 ? norm(views[views.length - 1].innerText) : null;
+  return { kind: "features", items: rows.map(({ selected, ...r }) => r), selected: (rows.find((r) => r.selected) || {}).label || null, detail };
+}
+
+/* what the extension page's tab in front shows: a webview's text, headings, images and links (Details, Changelog), the
+   Features tab's rows and detail, a list tab's entries, else the content's own text */
+async function extensionTabContent(page) {
+  const feats = await observe(page, obsExtensionFeatures);
+  if (feats) return feats;
+  const grid = await observe(page, obsExtensionGrid);
+  if (Array.isArray(grid) && grid.length) return { kind: "list", entries: grid };
+  const name = await observe(page, obsWebviewOver, ".extension-editor .body .content-container");
+  if (name) {
+    const w = await webviewRead(name);
+    if (w) return { kind: "webview", ...w };
+  }
+  const text = await page.evaluate(inPage(() => { const ed = [...document.querySelectorAll(".extension-editor")].filter(shown).pop();
+    const c = ed && ed.querySelector(".body .content"); return c ? norm(c.innerText) : null; }));
+  return { kind: "text", text };
+}
+
+/* `lab extension-tab {"tab": <label>[, "feature": <row>]}` (F-6005): clicks a tab of the open
+   extension page as a user does and waits until it is in front; with feature (the Features tab), also clicks that
+   feature's row. Prints the page with the tab's content. */
+async function verbExtensionTab(page, o) {
+  const want = typeof o === "string" ? { tab: o } : o;
+  const first = await settle(page, obsExtensionPage, null, null, 10000, 6, "the extension page");
+  if (!first.open) throw new Error("extension-tab: no extension page is open");
+  if (!first.tabs.includes(want.tab)) throw new Error("extension-tab: the page has no tab " + JSON.stringify(want.tab) + " (tabs: " + first.tabs.join(", ") + ")");
+  const tab = page.locator(".extension-editor .body .navbar .action-label").filter({ hasText: new RegExp("^" + want.tab.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$") }).first();
+  await tab.click({ timeout: 5000 });
+  await until(page, obsExtensionPage, (r, a) => r.open && r.tab === a, want.tab, 10000, "the " + want.tab + " tab in front");
+  if (want.feature) {
+    if (want.tab !== "Features") throw new Error("extension-tab: feature goes with the Features tab");
+    await until(page, obsExtensionFeatures, (r) => !!r, null, 10000, "the Features tab's rows");
+    const row = page.locator(".extension-editor .subcontent.feature-contributions .extension-feature-list-item").filter({ has: page.locator(".extension-feature-label", { hasText: new RegExp("^" + want.feature.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$") }) }).first();
+    if (!(await row.count())) throw new Error("extension-tab: the Features tab has no row " + JSON.stringify(want.feature));
+    await row.click({ timeout: 5000 });
+    await until(page, obsExtensionFeatures, (r, a) => r && r.selected === a, want.feature, 10000, "the " + want.feature + " row selected");
+  }
+  const out = await settle(page, obsExtensionPage, null, null, 10000, 6, "the extension page");
+  out.content = await extensionTabContent(page);
+  return out;
+}
+
+/* ---- the Welcome editor's walkthroughs (F-6004) ----
+   The Welcome page (Help: Welcome) shows its start entries, recent folders and walkthrough cards; a walkthrough shows
+   its steps, each with a title, a description, buttons and a done mark, and the expanded step's media beside them. */
+function obsWalkthrough() {
+  const c = [...document.querySelectorAll(".gettingStartedContainer")].filter(shown).pop();
+  if (!c) return { open: false };
+  const g = c.querySelector(".gettingStarted");
+  const text = (el) => { if (!el) return null; const x = el.cloneNode(true); for (const b of x.querySelectorAll(".button-container, .shortcut-message, .codicon")) b.remove();
+    for (const b of x.querySelectorAll("p, li, div, br")) b.append(" "); return norm(x.textContent) || null; };
+  if (g && g.classList.contains("showCategories")) {
+    const list = (sel) => [...c.querySelectorAll(sel)].filter(shown).map((b) => norm(b.textContent)).filter(Boolean);
+    const startup = c.querySelector("#showOnStartup, .getting-started-checkbox");
+    return { open: true, slide: "welcome",
+      start: list(".start-container li .button-link"),
+      recent: [...c.querySelectorAll(".recently-opened li")].filter(shown).map((li) => norm((li.querySelector(".button-link") || li).textContent)).filter(Boolean),
+      walkthroughs: [...c.querySelectorAll(".getting-started-category[x-dispatch^='selectCategory:']")].filter(shown).map((b) => {
+        const bar = b.querySelector(".progress-bar-inner"), badge = b.querySelector(".new-badge");
+        return { title: norm((b.querySelector(".category-title") || {}).textContent) || null,
+          description: norm((b.querySelector(".description-content") || {}).textContent) || null,
+          featured: b.classList.contains("featured"),
+          badge: badge && shown(badge) ? norm(badge.textContent) || null : null,
+          progress: bar ? { done: Number(bar.getAttribute("aria-valuenow")), total: Number(bar.getAttribute("aria-valuemax")) } : null };
+      }),
+      more: !![...c.querySelectorAll(".see-all-walkthroughs")].find(shown),
+      show_on_startup: startup ? startup.getAttribute("aria-checked") === "true" : null };
+  }
+  const d = c.querySelector(".gettingStartedSlideDetails");
+  const steps = [...c.querySelectorAll(".getting-started-step")].filter(shown).map((s) => {
+    const done = s.querySelector("[data-done-step-id]");
+    return { title: norm((s.querySelector(".step-title") || {}).textContent) || null,
+      description: text(s.querySelector(".step-description-container")),
+      buttons: [...s.querySelectorAll(".button-container .monaco-button")].map((b) => norm(b.textContent)).filter(Boolean),
+      links: [...s.querySelectorAll(".step-description-container a:not(.monaco-button)")].map((a) => norm(a.textContent)).filter(Boolean),
+      done: done ? done.getAttribute("aria-checked") === "true" : null,
+      expanded: s.getAttribute("aria-expanded") === "true" };
+  });
+  const media = c.querySelector(".getting-started-media");
+  const img = media && media.querySelector("img");
+  const frame = media && [...media.querySelectorAll("iframe.webview")][0];
+  const base = (src) => { const s = String(src || "").split(/[?#]/)[0]; return decodeURIComponent(s.slice(s.lastIndexOf("/") + 1)) || null; };
+  return { open: true, slide: "walkthrough",
+    title: norm((d && d.querySelector(".category-title") || {}).textContent) || null,
+    description: norm((d && d.querySelector(".category-description") || {}).textContent) || null,
+    steps,
+    actions: [...c.querySelectorAll(".done-next-container .button-link, .gettingStartedSlideDetails .prev-button")].filter(shown).map((b) => norm(b.textContent)).filter(Boolean),
+    /* the expanded step's media; shown: false when the editor is too narrow for it (VS Code then hides it) */
+    media: img ? { kind: "image", shown: shown(media), alt: img.getAttribute("alt"), file: base(img.getAttribute("src") || (img.getAttribute("srcset") || "").trim().split(/\s+/)[0]), loaded: img.complete && img.naturalWidth > 0 }
+      : frame ? { kind: "webview", shown: shown(media), frame: frame.name || frame.getAttribute("name") } : null };
+}
+
+/* the walkthrough reading, with a webview medium's content in place of its frame name */
+async function readWalkthrough(page) {
+  const r = await settle(page, obsWalkthrough, null, null, 10000, 6, "the Welcome page");
+  if (r.media && r.media.kind === "webview") {
+    const w = await webviewRead(r.media.frame);
+    r.media = { kind: "webview", shown: r.media.shown, ...(w || { text: null }) };
+  }
+  return r;
+}
+
+/* `lab walkthrough {"open"|"step"|"button"|"done"|"link"|"startup": ...}` (F-6004): one user action on the open Welcome
+   editor, then the reading. open: a walkthrough card by its title; step: a step by its title (expands it); button: a
+   button by its text, in the expanded step, the walkthrough's own (Mark Done, Next Section, Go Back), or the Welcome
+   page's (its start entries, More...); done: a step's done mark by the step's title (it toggles); link: a link of the
+   expanded step's description by its text; startup: true|false sets "Show welcome page on startup". */
+async function verbWalkthrough(page, o) {
+  const KEYS = ["open", "step", "button", "done", "link", "startup"];
+  const k = Object.keys(o || {});
+  if (k.length !== 1 || !KEYS.includes(k[0])) throw new Error("walkthrough: wants one of " + KEYS.map((x) => "{" + x + "}").join(", "));
+  const v = o[k[0]];
+  const first = await settle(page, obsWalkthrough, null, null, 10000, 6, "the Welcome page");
+  if (!first.open) throw new Error("walkthrough: no Welcome page is open (Help: Welcome, or Welcome: Open Walkthrough...)");
+  const C = page.locator(".gettingStartedContainer").last();
+  const exact = (t) => new RegExp("^\\s*" + String(t).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*$");
+  const visibleOne = async (loc, what) => {
+    const n = await loc.count();
+    for (let i = 0; i < n; i++) if (await loc.nth(i).isVisible().catch(() => false)) return loc.nth(i);
+    throw new Error("walkthrough: " + what + " (shown: " + JSON.stringify(first.slide === "welcome" ? { walkthroughs: first.walkthroughs.map((w) => w.title), start: first.start }
+      : { steps: first.steps.map((s) => s.title), buttons: first.steps.filter((s) => s.expanded).flatMap((s) => s.buttons).concat(first.actions) }) + ")");
+  };
+  const stepOf = (t) => C.locator(".getting-started-step").filter({ has: page.locator(".step-title", { hasText: exact(t) }) });
+  if (k[0] === "open") {
+    if (first.slide !== "welcome") throw new Error("walkthrough: open needs the Welcome page's cards (a walkthrough is open: Go Back first)");
+    await (await visibleOne(C.locator(".getting-started-category[x-dispatch^='selectCategory:']").filter({ has: page.locator(".category-title", { hasText: exact(v) }) }), "no walkthrough card " + JSON.stringify(v))).click({ timeout: 5000 });
+    await until(page, obsWalkthrough, (r, a) => r.slide === "walkthrough" && r.title === a, v, 10000, "the walkthrough " + v);
+  } else if (k[0] === "step") {
+    await (await visibleOne(stepOf(v).locator(".step-title"), "no step " + JSON.stringify(v))).click({ timeout: 5000 });
+    await until(page, obsWalkthrough, (r, a) => (r.steps || []).some((s) => s.title === a && s.expanded), v, 10000, "the step " + v + " expanded");
+  } else if (k[0] === "done") {
+    const mark = await visibleOne(stepOf(v).locator("[data-done-step-id]"), "no step " + JSON.stringify(v));
+    const was = await mark.getAttribute("aria-checked");
+    await mark.click({ timeout: 5000 });
+    await until(page, obsWalkthrough, (r, a) => (r.steps || []).some((s) => s.title === a.t && String(s.done) !== a.was), { t: v, was }, 10000, "the step " + v + "'s done mark to change");
+  } else if (k[0] === "link") {
+    await (await visibleOne(C.locator(".getting-started-step[aria-expanded='true'] .step-description-container a:not(.monaco-button)").filter({ hasText: exact(v) }), "no link " + JSON.stringify(v) + " in the expanded step")).click({ timeout: 5000 });
+  } else if (k[0] === "startup") {
+    if (typeof v !== "boolean") throw new Error("walkthrough: startup is true or false");
+    if (first.slide !== "welcome") throw new Error("walkthrough: startup needs the Welcome page (Go Back first)");
+    if (first.show_on_startup !== v) {
+      await (await visibleOne(C.locator("#showOnStartup, .getting-started-checkbox"), "no \"Show welcome page on startup\" box")).click({ timeout: 5000 });
+      await until(page, obsWalkthrough, (r, a) => r.show_on_startup === a, v, 10000, "the startup box to change");
+    }
+  } else {
+    const scopes = [C.locator(".getting-started-step[aria-expanded='true'] .button-container .monaco-button"),
+      C.locator(".done-next-container .button-link, .gettingStartedSlideDetails .prev-button"),
+      C.locator(".start-container li .button-link, .see-all-walkthroughs, .empty-recent .button-link")];
+    let hit = null;
+    for (const s of scopes) {
+      const f = s.filter({ hasText: exact(v) }); const n = await f.count();
+      for (let i = 0; i < n && !hit; i++) if (await f.nth(i).isVisible().catch(() => false)) hit = f.nth(i);
+      if (hit) break;
+    }
+    if (!hit) await visibleOne(C.locator("nothing-matches"), "no button " + JSON.stringify(v));
+    await hit.click({ timeout: 5000 });
+  }
+  await page.waitForTimeout(800);
+  const r = await observe(page, obsWalkthrough);
+  return r.open ? await readWalkthrough(page) : r;
+}
+
+/* the Extensions view searched for one id (its own `@id:` query: installed first, else the gallery), and that row */
+async function extensionRow(page, id) {
+  await actRun(page, "Extensions: Focus on Extensions View");
+  const box = page.locator(".extensions-viewlet .suggest-input-container .monaco-editor").first();
+  await box.waitFor({ state: "visible", timeout: 10000 });
+  await box.click({ timeout: 5000 });
+  await page.keyboard.press("Control+a");
+  await page.keyboard.type("@id:" + id);
+  const row = page.locator(`.extensions-viewlet .monaco-list-row[data-extension-id="${id}" i]`).first();
+  try { await row.waitFor({ state: "visible", timeout: 60000 }); }
+  catch (e) { throw new Error("extension: the Extensions view found no " + id + " (installed or in the gallery)"); }
+  return row;
+}
+
+/* the waits after an action: the page offers the action of the state the user asked for, or a dialog asks first */
+const EXT_DONE = { install: (r) => r.state === "enabled" || r.state === "disabled", uninstall: (r) => r.state === "not installed",
+  disable: (r) => r.state === "disabled", enable: (r) => r.state === "enabled" };
+const dialogShown = () => [...document.querySelectorAll(".monaco-dialog-box")].some(shown);
+
+/* one action on an extension, by id, as a user takes it in the Extensions view: the row its search shows opens the page;
+   install with a version picks Install Specific Version... from the row's context menu and that version's entry, without
+   one the page's Install button (the gallery's current release); uninstall, disable and enable click the page's button
+   of that name. The step waits (install 180 s, the others 30 s) for the page to show the new state, or for a dialog,
+   which it leaves for the case's next steps; the page stays open, as a user's would. */
+async function verbExtension(page, o) {
+  const ACTIONS = ["open", "install", "uninstall", "disable", "enable"];
+  if (!ACTIONS.includes(o.action) || typeof o.id !== "string" || !/^[\w-]+\.[\w-]+$/.test(o.id))
+    throw new Error("extension: wants {\"action\": " + ACTIONS.join("|") + ", \"id\": <publisher.name>[, \"version\": <x.y.z>]}");
+  const row = await extensionRow(page, o.id);
+  if (o.action === "install" && o.version) {
+    await row.click({ button: "right", timeout: 5000 });
+    const item = page.locator(".context-view .monaco-menu .action-item").filter({ hasText: "Install Specific Version..." }).first();
+    try { await item.waitFor({ state: "visible", timeout: 5000 }); }
+    catch (e) { await page.keyboard.press("Escape"); throw new Error("extension: the row's menu offers no Install Specific Version... (installed already?)"); }
+    /* a menu entry acts on its inner item, not the list element: hover it (the menu focuses it) and press Enter */
+    await item.locator(".action-menu-item").first().hover({ timeout: 5000 });
+    await page.keyboard.press("Enter");
+    await page.locator(".quick-input-widget .quick-input-box input").waitFor({ state: "visible", timeout: 30000 });
+    await page.keyboard.type(o.version);
+    /* the picker's rows name their version in their accessible name ("Release version 1.2.3"); the release first */
+    const versionRow = (a) => {
+      const rows = [...document.querySelectorAll(".quick-input-widget .quick-input-list .monaco-list-row")].filter(shown)
+        .map((r) => ({ index: r.getAttribute("data-index"), aria: norm(r.getAttribute("aria-label")) }));
+      const hit = rows.find((r) => r.aria === "Release version " + a.v) || rows.find((r) => r.aria === "Pre-Release version " + a.v);
+      return { rows: rows.length, hit: hit ? hit.index : null };
+    };
+    let pick;
+    try { pick = await until(page, versionRow, (r) => r.hit !== null, { v: o.version }, 30000, "version " + o.version + " in the version list"); }
+    catch (e) { await page.keyboard.press("Escape"); throw new Error("extension: the gallery lists no version " + o.version); }
+    await page.locator(".quick-input-widget .quick-input-list .monaco-list-row[data-index='" + pick.hit + "']").first().click({ timeout: 5000 });
+    await row.click({ timeout: 5000 });
+  } else {
+    await row.click({ timeout: 5000 });
+  }
+  const pageOpen = await settle(page, obsExtensionPage, null, (r) => r.open && r.state, 15000, 4, "the extension page");
+  if (o.action === "open") return { action: "open", extension_state: pageOpen.state };
+  if (!(o.action === "install" && o.version)) {
+    const label = { install: "Install", uninstall: "Uninstall", disable: "Disable", enable: "Enable" }[o.action];
+    if (!pageOpen.actions.includes(label)) throw new Error("extension: the page offers no " + label + " (it is " + pageOpen.state + "; it offers " + pageOpen.actions.join(", ") + ")");
+    const btn = page.locator(".extension-editor .header .monaco-action-bar .action-item:not(.disabled) > a.action-label:not(.hide):not(.disabled)").filter({ hasText: new RegExp("^" + label + "$") }).first();
+    await btn.click({ timeout: 5000 });
+  }
+  const end = performance.now() + (o.action === "install" ? 180000 : 30000);
+  for (;;) {
+    if (await page.evaluate(inPage(dialogShown))) return { action: o.action, dialog: true, extension_state: (await observe(page, obsExtensionPage)).state };
+    const r = await observe(page, obsExtensionPage);
+    if (r.open && EXT_DONE[o.action](r)) return { action: o.action, extension_state: r.state };
+    if (performance.now() >= end) throw new Error("extension: " + o.action + " did not finish (the page is " + r.state + ")");
+    await page.waitForTimeout(250);
+  }
+}
+
+const EDITOR_VERBS = { panel: verbPanel, open: verbOpen, goto: verbGoto, suggest: verbSuggest, hovertext: verbHoverText, markers: verbMarkers, tokens: verbTokens, folds: verbFolds, outline: verbOutline, breadcrumbs: verbBreadcrumbs, codelens: verbCodeLens };
 
 /* the text form of an editor verb's payload */
 function editorText(verb, r) {
@@ -1532,6 +2042,7 @@ function editorText(verb, r) {
       out.push("  visible text: " + (r.visibleLines === null ? "unknown (the terminal draws its text on a canvas)" : r.visibleLines + " non-empty line(s)"));
     }
   }
+  if (verb === "codelens") out.push("CODELENS (" + r.items.length + "): " + (r.items.map((i) => "Ln " + i.line + ": " + i.lenses.join(" | ")).join("; ") || "none"));
   if (verb === "breadcrumbs") out.push("BREADCRUMBS at " + at(r.position) + ": " + (r.items.map((b) => b.name + (b.kind ? " (" + b.kind + ")" : "")).join(" > ") || "(none)"));
   return out.join("\n");
 }
@@ -1604,6 +2115,95 @@ async function main() {
   if (sub === "paths" && (process.env.DOCKER_HOST || process.env.LAB_HOME)) {
     console.log("isolation: " + (process.env.DOCKER_HOST ? "private Docker daemon " + process.env.DOCKER_HOST + " (the docker command in your shell already uses it; other runs cannot see its containers)\n" : "")
       + (process.env.LAB_HOME ? "the lab VS Code runs with HOME=" + process.env.LAB_HOME + " (its ~/.gitconfig, ~/.ssh, ~/.gnupg, ~/.docker, ~/.config/gh are there)\n" : ""));
+  }
+  if (sub === "logfiles") {
+    /* F-6002 AC-17/24, F-6005 AC-10, F-6103 AC-3: the window's log files of the newest
+       session folder (one per launch; a Windows or macOS client host's are fetched first). {folder: <rel>} lists that
+       folder's entries (a sub-folder as "<name>/") with empty: true|false; {file: <rel>, contains?: [<text>, ...]} says
+       whether the file exists, is empty, and holds each text on one line. A yyyymmddThhmmss stamp in a name reads
+       <time>. The file's text itself is never printed. */
+    const o = JSON.parse(args[0] || "{}");
+    const out = (x) => console.log(JSON.stringify(x));
+    const base = LAB + "/user-data/logs";
+    const sessions = fs.existsSync(base) ? fs.readdirSync(base, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort() : [];
+    if (!sessions.length) { out({ ok: false, error: "logfiles: the window has no log folder yet" }); process.exitCode = 1; return; }
+    const session = path.join(base, sessions[sessions.length - 1]);
+    let rel = String(o.folder !== undefined ? o.folder : o.file || "");
+    if (o.output_channel !== undefined) {
+      /* F-2202 AC-25..30: an output channel's log, <k>-<channel>.log in the newest
+         output_logging_<stamp> folder of a window's extension host; the stamp and <k> change per run, so the case names
+         the channel. More than one window with that channel, and no `window`, is refused, never guessed (athena's rule). */
+      const name = String(o.output_channel);
+      if (!name.trim() || /[\/\\\n]/.test(name) || name.length > 100) { out({ ok: false, error: "logfiles: output_channel is a channel name" }); process.exitCode = 1; return; }
+      const wins = (o.window !== undefined ? ["window" + Number(o.window)] : fs.readdirSync(session).filter((n) => /^window\d+$/.test(n)).sort());
+      const re = new RegExp("^\\d+-" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\.log$");
+      const found = [];
+      for (const w of wins) {
+        const eh = path.join(session, w, "exthost");
+        if (!fs.existsSync(eh)) continue;
+        const outs = fs.readdirSync(eh).filter((n) => /^output_logging_/.test(n)).sort();
+        if (!outs.length) continue;
+        const last = outs[outs.length - 1];
+        const f = fs.readdirSync(path.join(eh, last)).find((n) => re.test(n));
+        if (f) found.push(w + "/exthost/" + last + "/" + f);
+      }
+      if (found.length > 1) { out({ ok: false, error: "logfiles: output channel " + JSON.stringify(name) + " is in " + found.map((f) => f.split("/")[0]).join(", ") + "; name the window" }); process.exitCode = 1; return; }
+      if (!found.length) { out({ ok: true, exists: false }); return; }
+      rel = found[0];
+    }
+    let many = null;   // kit #473: the files a `*` matched, when the case names `matches`
+    if (o.matches !== undefined && !(o.file !== undefined && /\*/.test(rel) && ["all", "each", "newest"].includes(o.matches))) {
+      out({ ok: false, error: "logfiles: matches is all, each or newest, with one * in a file's name" }); process.exitCode = 1; return;
+    }
+    if (o.file !== undefined && /\*/.test(rel)) {
+      /* F-0807 AC-25: one `*` in the file's own name, for a name with a per-run stamp
+         (remoteContainers-<stamp>.log). Several matches are refused with their names, never guessed, unless the case says
+         which it means (kit #473, a reconnect starts a second log): matches all (one result: counts summed, contains in
+         any), each (one result per file) or newest (the last); files go in name order, which the stamp makes time order */
+      const dir = rel.split("/").slice(0, -1).join("/"), name = rel.split("/").pop();
+      if (/\*/.test(dir) || (name.match(/\*/g) || []).length !== 1) { out({ ok: false, error: "logfiles: one * in the file's name only" }); process.exitCode = 1; return; }
+      const re = new RegExp("^" + name.split("*").map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$");
+      const where = path.join(session, dir);
+      const hits = fs.existsSync(where) && fs.statSync(where).isDirectory() ? fs.readdirSync(where).filter((n) => re.test(n) && fs.statSync(path.join(where, n)).isFile()).sort() : [];
+      const mask = (n) => n.replace(/\d{8}T\d{6}/g, "<time>");
+      if (hits.length > 1 && o.matches === undefined) { out({ ok: false, error: "logfiles: " + rel + " matches " + hits.length + " files: " + JSON.stringify(hits.map(mask)) + "; say which with matches: all, each or newest" }); process.exitCode = 1; return; }
+      if (!hits.length) { out({ ok: true, exists: false }); return; }
+      if (o.matches === "all" || o.matches === "each") many = hits.map((h) => (dir ? dir + "/" : "") + h);
+      rel = (dir ? dir + "/" : "") + hits[hits.length - 1];
+    }
+    if (!/^(\.|[A-Za-z0-9._ -]+(\/[A-Za-z0-9._ -]+)*)$/.test(rel) || rel.split("/").some((x) => x === "..")) { out({ ok: false, error: "logfiles: a relative path of the session's log folder" }); process.exitCode = 1; return; }
+    const p = path.join(session, rel);
+    const mask = (n) => n.replace(/\d{8}T\d{6}/g, "<time>");
+    if (o.folder !== undefined) {
+      if (!fs.existsSync(p) || !fs.statSync(p).isDirectory()) { out({ ok: true, exists: false, entries: [] }); return; }
+      const entries = fs.readdirSync(p, { withFileTypes: true }).map((e) => e.isDirectory() ? { name: mask(e.name) + "/" }
+        : { name: mask(e.name), empty: fs.statSync(path.join(p, e.name)).size === 0 }).sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+      out({ ok: true, exists: true, entries });
+      return;
+    }
+    const one = (f) => {   // a file's emptiness, and per given text whether a line holds it and on how many lines
+      const r = { empty: fs.statSync(f).size === 0 };
+      if (Array.isArray(o.contains) || Array.isArray(o.count)) {
+        const lines = fs.readFileSync(f, "utf8").split(/\r?\n/);
+        if (Array.isArray(o.contains)) r.contains = Object.fromEntries(o.contains.map((t) => [t, lines.some((l) => l.includes(String(t)))]));
+        /* kit #437: on how many lines each given text occurs (one phase-entry line per invocation, no error line), a
+           number per text and never the text around it (R-49, as for contains) */
+        if (Array.isArray(o.count)) r.count = Object.fromEntries(o.count.map((t) => [t, lines.filter((l) => l.includes(String(t))).length]));
+      }
+      return r;
+    };
+    if (many) {
+      const each = many.map((f) => Object.assign({ name: mask(f.split("/").pop()) }, one(path.join(session, f))));
+      if (o.matches === "each") { out({ ok: true, exists: true, files: each }); return; }
+      const res = { ok: true, exists: true, files: each.length, empty: each.every((x) => x.empty) };
+      if (Array.isArray(o.contains)) res.contains = Object.fromEntries(o.contains.map((t) => [t, each.some((x) => x.contains[t])]));
+      if (Array.isArray(o.count)) res.count = Object.fromEntries(o.count.map((t) => [t, each.reduce((a, x) => a + x.count[t], 0)]));
+      out(res);
+      return;
+    }
+    if (!fs.existsSync(p) || !fs.statSync(p).isFile()) { out({ ok: true, exists: false }); return; }
+    out(Object.assign({ ok: true, exists: true }, one(p)));
+    return;
   }
   if (sub === "urls") {  // links VS Code tried to open in a browser (captured by the lab's xdg-open shim)
     const f = LAB + "/opened-urls.log";
@@ -1827,11 +2427,58 @@ async function main() {
       }
       case "type": {
         // `lab type --stdin`: the text from stdin, never the command line (a case's secret, athena on kit #209: a value in
-        // argv is readable from /proc/<pid>/cmdline while the process runs); a trailing newline is not part of it
-        const text = args[0] === "--stdin" ? fs.readFileSync(0, "utf8").replace(/\n$/, "") : args.join(" ");
+        // argv is readable from /proc/<pid>/cmdline while the process runs); a trailing newline is not part of it.
+        // `--terminal` (F-2308): into the panel's active terminal, also while a quick input is
+        // open; every key must reach the terminal's input (counted), or the step fails; its text is never read (R-49)
+        const toTerm = args.includes("--terminal");
+        const withEnter = args.includes("--enter");   // the Enter in the same focused moment (a later `key` step can land elsewhere)
+        const rest = args.filter((a) => a !== "--terminal" && a !== "--enter");
+        const text = rest[0] === "--stdin" ? fs.readFileSync(0, "utf8").replace(/\n$/, "") : rest.join(" ");
+        const termInput = page.locator(".terminal-wrapper.active .xterm-helper-textarea");
+        if (toTerm) {
+          if (!(await termInput.count())) fail("NO TERMINAL TO TYPE INTO: the panel has no active terminal");
+          else {
+            // focus can move once more after the first focus (a quick input without ignoreFocusOut closes and the
+            // workbench restores focus): type only once the terminal has kept it; else click the terminal's screen
+            const inTerm = () => page.evaluate(() => !!(document.activeElement && document.activeElement.closest(".terminal-wrapper.active")));
+            let held = false;
+            for (const how of ["focus", "click"]) {
+              if (how === "focus") await termInput.first().focus();
+              else await page.locator(".terminal-wrapper.active .xterm-screen").first().click();
+              for (let i = 0; i < 10 && !held; i++) { await page.waitForTimeout(150); held = (await inTerm()) && (await page.waitForTimeout(250), await inTerm()); }
+              if (held) break;
+            }
+            if (!held) fail("NO TERMINAL TO TYPE INTO: the active terminal does not keep the keyboard focus");
+            else {
+              // delivery, not text (R-49: the terminal's text is never read): count the key events the terminal's own
+              // input receives while the keys go in; fewer than the text's characters, and the step fails (2026-12-03:
+              // with a quick input open, keys were lost and nothing said so)
+              const box = termInput.first();
+              await box.evaluate((el) => { el.__labKeys = 0; if (!el.__labCount) { el.__labCount = true; el.addEventListener("keydown", () => { el.__labKeys++; }, true); } });
+              await page.keyboard.type(text);
+              const want = [...text].length;
+              const got = await box.evaluate((el) => el.__labKeys || 0);
+              if (got < want) fail(`NOT TYPED: ${got} of ${want} keys reached the terminal`);
+              // the Enter as the terminal's own input (a carriage return), not a key press: while any quick input is
+              // visible, the workbench's keybindings take an Enter key as "accept the quick input" before the terminal
+              // sees it (2026-12-03, live)
+              else if (withEnter) await box.evaluate((el) => {
+                el.focus();
+                el.dispatchEvent(new InputEvent("input", { data: "\r", inputType: "insertText", bubbles: true, composed: true }));
+              });
+            }
+          }
+          await printState(page, 800);
+          break;
+        }
         const input = page.locator(".quick-input-widget .quick-input-box input");
         if (await input.isVisible()) await input.fill(text);
-        else { const d = page.locator(".monaco-dialog-box input:not([type=checkbox])"); if (await d.count()) await d.first().fill(text); else { fail("NOTHING TO TYPE INTO: no quick input or dialog input is open (use `lab typeraw` to type into the focused editor or terminal)"); } }
+        else {
+          const d = page.locator(".monaco-dialog-box input:not([type=checkbox])");
+          if (await d.count()) await d.first().fill(text);
+          else if (await page.evaluate(() => !!(document.activeElement && document.activeElement.closest(".terminal-wrapper")))) await page.keyboard.type(text);
+          else fail("NOTHING TO TYPE INTO: no quick input, dialog input or focused terminal (type --terminal types into the active terminal)");
+        }
         await printState(page, 1200);
         break;
       }
@@ -1867,6 +2514,22 @@ async function main() {
           }
           if (done) break;
         }
+        let refused = null;
+        if (!done) {
+          /* kit #483: VS Code core's Workspace Trust editor (Workspaces: Manage Workspace Trust), and no other editor (an
+             extension page's Install is the extension step's); by text or accessible name, several matches refused.
+             Before the notification center: opening it moves the focus, and the trust editor opens as a modal editor,
+             which then closes */
+          const hits = [];
+          for (const b of await page.$$(".workspace-trust-editor .monaco-button")) {
+            if (!(await b.isVisible())) continue;
+            const t = ((await b.textContent()) || "").replace(/\s+/g, " ").trim();
+            const a = (await b.getAttribute("aria-label")) || "";
+            if (t === want || a === want) hits.push(b);
+          }
+          if (hits.length === 1) { await hits[0].click(); done = true; say("(Workspace Trust editor)"); }
+          else if (hits.length > 1) refused = "BUTTON AMBIGUOUS: " + want + " is " + hits.length + " buttons of the Workspace Trust editor";
+        }
         if (!done && await page.locator(".quick-input-widget").first().isVisible().catch(() => false)) {
           /* the quick input's buttons by accessible name (icon-only title-bar buttons such as Back) */
           const b = page.locator(".quick-input-widget").first().getByRole("button", { name: nameRe(want) }).first();
@@ -1876,26 +2539,63 @@ async function main() {
         }
         if (!done) {
           // Toasts hide after a while; look in the notification center too.
-          await openPalette(page, "Notifications: Show Notifications");
-          await page.keyboard.press("Enter");
-          await sleep(800);
-          for (const b of await page.$$(".notifications-center .notification-list-item-buttons-container .monaco-button")) {
-            if (!(await b.isVisible())) continue;
-            const t = ((await b.textContent()) || "").replace(/\s+/g, " ").trim();
-            if (t === want) { await b.click(); done = true; say("(found in the notification center)"); break; }
-          }
-          if (!done) await page.keyboard.press("Escape");
+          done = await inNotificationCenter(page, async () => {
+            for (const b of await page.$$(".notifications-center .notification-list-item-buttons-container .monaco-button")) {
+              if (!(await b.isVisible())) continue;
+              const t = ((await b.textContent()) || "").replace(/\s+/g, " ").trim();
+              if (t === want) { await b.click(); say("(found in the notification center)"); return true; }
+            }
+            return false;
+          });
         }
         if (!done && await clickViewAction(page, null, want)) { done = true; say("(view title action by accessible name)"); }
-        if (done) say("clicked: " + want); else fail("BUTTON NOT FOUND: " + want);
+        if (done) say("clicked: " + want); else fail(refused || "BUTTON NOT FOUND: " + want);
         await printState(page, 1500);
         break;
       }
       case "link": {
         const want = args.join(" ");
         const l = page.locator("a", { hasText: want }).filter({ visible: true }).first();
-        if (await l.count()) { await l.click(); say("clicked link: " + want); } else fail("LINK NOT FOUND: " + want);
+        if (await l.count()) { await l.click(); say("clicked link: " + want); await printState(page, 1500); break; }
+        // kit #335: a toast that has hidden keeps its links in the notification center, as `button` finds its buttons
+        const inCenter = ".notifications-center .notification-list-item-message a";
+        let refused = "";
+        const found = await inNotificationCenter(page, async () => {
+          const links = await page.$$eval(inCenter, (all) => all.map((a) => ({
+            text: (a.textContent || "").replace(/\s+/g, " ").trim(),
+            aria: a.getAttribute("aria-label") || "",
+            notification: ((a.closest(".notification-list-item-message") || {}).textContent || "").replace(/\s+/g, " ").trim(),
+          })));
+          const choice = linkChoice(links, want);
+          if (choice.error) { refused = choice.error; return false; }
+          await page.locator(inCenter).nth(choice.index).click();
+          say("(found in the notification center)");
+          return true;
+        });
+        if (found) say("clicked link: " + want); else fail(refused);
         await printState(page, 1500);
+        break;
+      }
+      case "section": {
+        // kit #335: expand or collapse a shown view section by its header; a state, not a toggle, and checked after
+        const [view, wanted] = args;
+        if (!view || !["true", "false"].includes(wanted)) { fail('usage: lab section "<view>" true|false'); break; }
+        const headerSel = ".pane-header";
+        const headers = await page.$$eval(headerSel, (all) => all.map((h) => {
+          const r = h.getBoundingClientRect();
+          return { title: ((h.querySelector("h3") || h).textContent || "").replace(/\s+/g, " ").trim(), expanded: h.getAttribute("aria-expanded"),
+                   shown: r.width > 0 && r.height > 0 && getComputedStyle(h).display !== "none" };
+        }));
+        const choice = sectionChoice(headers, view, wanted);
+        if (choice.error) { fail(choice.error); break; }
+        if (choice.already) { say("(already " + (wanted === "true" ? "expanded" : "collapsed") + ") " + view); await printState(page, 300); break; }
+        const header = page.locator(headerSel).nth(choice.index);
+        await header.locator("h3").first().click().catch(() => header.click());   /* the title, never a header action */
+        let now = await header.getAttribute("aria-expanded");
+        for (let waited = 0; now !== wanted && waited < 2000; waited += 100) { await sleep(100); now = await header.getAttribute("aria-expanded"); }
+        const refusal = sectionRefusal(view, now, wanted);
+        if (refusal) fail(refusal); else say((wanted === "true" ? "expanded: " : "collapsed: ") + view);
+        await printState(page, 800);
         break;
       }
       case "remote": {
@@ -1913,10 +2613,12 @@ async function main() {
             view: args.join(" "), expanded: res.expanded === "true", titleActions: res.titleActions,
             welcome: res.welcome.filter((w) => !w.startsWith("(view message) ")), welcomeLinks: res.welcomeLinks, messages: res.welcome.filter((w) => w.startsWith("(view message) ")).map((w) => w.slice(15)),
             rows: res.rows.map((r) => ({ depth: Math.max(1, Number(r.level) || 1), label: r.label, description: r.desc || null, expanded: tri(r.expanded), icon: r.icon || null, tooltip: r.title || null, actions: r.actions, aria: r.aria || null })),
+            select: res.select,   // kit #329: the container title's select box, outside `rows`, which observations copy whole
           };
           break;
         }
         console.log("VIEW " + args.join(" ") + " (header " + (res.expanded === "true" ? "expanded" : "collapsed") + ")  title actions: " + JSON.stringify(res.titleActions));
+        if (res.select) console.log("SELECT (viewselect): " + res.select.options.map((o) => (o === res.select.current ? "*" : "") + JSON.stringify(o)).join(" "));
         for (const w of res.welcome) console.log("WELCOME: " + w);
         for (const r of res.rows) console.log("  ".repeat(Math.max(0, (r.level || 1) - 1)) + "- " + JSON.stringify(r.label) + (r.desc ? " desc=" + JSON.stringify(r.desc) : "") + (r.expanded ? " expanded=" + r.expanded : "") + (r.icon ? " icon=" + r.icon : "") + (r.title ? " tooltip=" + JSON.stringify(r.title.slice(0, 200)) : "") + (r.actions.length ? " inline=" + JSON.stringify(r.actions) : ""));
         break;
@@ -1925,9 +2627,9 @@ async function main() {
         // lab hover "<view>" "<row>": rest the mouse on a tree row and print the hover (rich tooltip) it opens
         const [view, row] = args;
         const pane = page.locator(".pane").filter({ has: page.locator(".pane-header h3", { hasText: view }) }).first();
-        const r = rowLocator(pane, row);
+        const r = await findRow(pane, row);
         if (!(await r.count())) { fail("ROW NOT FOUND: " + row); break; }
-        await r.locator(".monaco-icon-label, .label-name, .monaco-highlighted-label").first().hover().catch(() => r.hover());
+        await r.locator(".monaco-icon-label, .label-name, .monaco-highlighted-label").first().hover({ timeout: 5000 }).catch(() => r.hover());
         await page.waitForTimeout(1800);
         const texts = await page.evaluate(() => [...document.querySelectorAll(".workbench-hover, .monaco-hover")]
           .filter((h) => h.offsetParent !== null || h.getClientRects().length)
@@ -1938,13 +2640,58 @@ async function main() {
         await page.mouse.move(0, 0);
         break;
       }
+      case "viewselect": {
+        // lab viewselect "<container>" "<entry>": pick an entry of the select box in a view container's title (kit #329)
+        const [container, entry] = args;
+        const title = containerTitle(page, container);
+        const box = title.locator(".monaco-select-box").first();
+        if (!(await box.count())) { fail("NO SELECT BOX in the title of " + container); break; }
+        await title.hover().catch(() => {});
+        await box.click();
+        const list = page.locator(".monaco-select-box-dropdown-container").filter({ visible: true }).first();
+        if (!(await list.waitFor({ state: "visible", timeout: 3000 }).then(() => true).catch(() => false))) {
+          await page.keyboard.press("Escape");
+          fail("viewselect: the select box of " + container + " dropped no list (a native select here): nothing was picked");
+          break;
+        }
+        const texts = (await list.locator(".monaco-list-row .option-text").allTextContents()).map(norm);
+        const k = texts.indexOf(entry);
+        if (k < 0) { await page.keyboard.press("Escape"); fail("ENTRY NOT FOUND: " + entry + "; shown: " + JSON.stringify(texts)); break; }
+        await list.locator(".monaco-list-row").nth(k).click();
+        const shows = () => box.evaluate((s) => (s.selectedIndex >= 0 ? s.options[s.selectedIndex].text : "")).then(norm).catch(() => "");
+        let now = await shows();
+        for (let i = 0; i < 10 && now !== entry; i++) { await sleep(200); now = await shows(); }
+        if (JSON_MODE) RESULT.selected = now;
+        const refused = selectRefusal(entry, now);
+        if (refused) { fail(refused); break; }
+        say("picked: " + entry + " (" + container + "; now " + JSON.stringify(now) + ")");
+        await printState(page, 1200);
+        break;
+      }
+      case "rowinfo":
+      case "row":
       case "rowmenu":
       case "rowaction": {
         const [view, row, action] = args;
         const pane = page.locator(".pane").filter({ has: page.locator(".pane-header h3", { hasText: view }) }).first();
-        const r = rowLocator(pane, row);
-        if (!(await r.count())) { fail("ROW NOT FOUND: " + row); break; }
-        if (sub === "rowmenu") { await r.click({ button: "right" }); }
+        const r = await findRow(pane, row);
+        if (!(await r.count())) {
+          const shownRows = (await pane.locator(".monaco-list-row").evaluateAll((els) => els.map((e, i) => "@" + (i + 1) + " " + JSON.stringify(e.getAttribute("aria-label") || (e.textContent || "").replace(/\s+/g, " ").trim()))).catch(() => []));
+          fail("ROW NOT FOUND: " + row + (shownRows.length ? " (rows: " + shownRows.join(", ") + ")" : " (the view " + JSON.stringify(view) + " shows no rows)"));
+          break;
+        }
+        /* kit #475: rowinfo (read-only) gives the row the name resolves to, for the recorder's check that it names
+           nothing the run does not own; LAB_ROW_EXPECT then holds the act to that same row */
+        const got = await oneRowInfo(r);
+        if (sub === "rowinfo") { if (JSON_MODE) RESULT.row = got; else console.log(JSON.stringify(got)); break; }
+        const expect = process.env.LAB_ROW_EXPECT ? JSON.parse(process.env.LAB_ROW_EXPECT) : null;
+        if (expect && ["aria", "label", "text"].some((k) => expect[k] !== got[k])) {
+          fail("ROW CHANGED: " + row + " no longer resolves to the row that was checked; nothing done");
+          break;
+        }
+        /* row (kit #329): activates the row as a user's single click does (workbench.list.openMode singleClick) */
+        if (sub === "row") { await r.click({ timeout: 5000 }); say("clicked row: " + row); }
+        else if (sub === "rowmenu") { await r.click({ button: "right" }); }
         else {
           await r.hover();
           const a = r.locator(".actions .action-label[aria-label='" + action.replace(/'/g, "\\'") + "']");
@@ -2025,6 +2772,54 @@ async function main() {
         console.log(t);
         break;
       }
+      case "terminal-kill": {
+        /* F-6002 (a second terminal): the one terminal whose tab shows that name, killed as a
+           user does: its tab made active, then the Kill action (the trash icon of its tab, else of the panel's title
+           bar, which acts on the active terminal). Two terminals with that name, or none, fail. Its text is never read. */
+        const want = args.join(" ");
+        const names = () => page.evaluate(() => {
+          const shownEl = (e) => !!(e && e.offsetParent !== null);
+          const part = document.querySelector(".part.panel");
+          if (!part) return [];
+          // a tab without a name (the hidden chat terminals' entry) is never a terminal of the case
+          let t = [...part.querySelectorAll(".terminal-tabs-entry")].filter((e) => shownEl(e) && e.querySelector(".label-name")).map((e) => e.querySelector(".label-name").textContent.replace(/\s+/g, " ").trim());
+          if (!t.length) { const one = [...part.querySelectorAll(".single-terminal-tab")].find(shownEl); if (one) t = [one.textContent.replace(/\s+/g, " ").trim()]; }
+          return t;
+        });
+        const before = await names();
+        const n = before.filter((x) => x === want).length;
+        if (n !== 1) { fail((n ? "TWO TERMINALS NAMED " : "NO TERMINAL NAMED ") + JSON.stringify(want) + ": the panel's terminals are " + JSON.stringify(before)); break; }
+        const entries = page.locator(".part.panel .terminal-tabs-entry");
+        let killed = false;
+        if (await entries.count()) {
+          let entry = null;
+          for (let i = 0; i < await entries.count(); i++) {
+            const e = entries.nth(i);
+            if (!(await e.isVisible())) continue;
+            const l = e.locator(".label-name");
+            if (!(await l.count())) continue;
+            const txt = (await l.first().textContent()).replace(/\s+/g, " ").trim();
+            if (txt === want) { entry = e; break; }
+          }
+          await entry.click();
+          await page.waitForTimeout(300);
+          await entry.hover();
+          const trash = entry.locator(".codicon-trashcan, .codicon-trash");
+          if (await trash.count() && await trash.first().isVisible()) { await trash.first().click(); killed = true; }
+        }
+        if (!killed) {
+          const t = page.locator(".part.panel .title-actions .codicon-trashcan, .part.panel .title-actions .codicon-trash");
+          if (!(await t.count())) { fail("NO KILL ACTION: neither the terminal's tab nor the panel's title bar shows one"); break; }
+          await t.first().click();
+        }
+        let after = before;
+        for (let i = 0; i < 20; i++) { await page.waitForTimeout(250); after = await names(); if (after.filter((x) => x === want).length === 0) break; }
+        if (after.filter((x) => x === want).length) { fail("NOT KILLED: the terminal " + JSON.stringify(want) + " is still in the panel"); break; }
+        if (JSON_MODE) RESULT.terminals = after;
+        say("killed terminal: " + want + " (left: " + JSON.stringify(after) + ")");
+        await printState(page, 500);
+        break;
+      }
       case "terminal": {
         const t = await page.evaluate(() => {
           const rows = [...document.querySelectorAll(".terminal-wrapper.active .xterm-rows > div, .xterm-accessibility-tree div")].map((d) => d.textContent).filter((s) => s.trim());
@@ -2038,6 +2833,38 @@ async function main() {
         const f = path.join(OBS, (args[0] || "shot-" + Date.now()) + ".png");
         await page.screenshot({ path: f });
         console.log("saved " + f);
+        break;
+      }
+      case "close-aux": {
+        /* window: {close} on an auxiliary window (the Issue Reporter, Process Explorer;
+           F-6003 AC-5/6): it has no Command Palette, so it is closed as its own close button does, by closing its page
+           (its unload handlers run). Only an auxiliary window, chosen with LAB_WINDOW; never a workbench window. */
+        if (page.url().includes("workbench")) { fail("close-aux closes an auxiliary window only (choose it with LAB_WINDOW)"); break; }
+        const t = await page.title();
+        await page.close({ runBeforeUnload: true });
+        if (JSON_MODE) RESULT.closed = t;
+        say("closed: " + t);
+        break;
+      }
+      case "extension-tab": {
+        const payload = await verbExtensionTab(page, args.length && /^\s*\{/.test(args[0]) ? JSON.parse(args[0]) : args.join(" "));
+        if (JSON_MODE) Object.assign(RESULT, payload);
+        else console.log(JSON.stringify(payload, null, 1));
+        break;
+      }
+      case "walkthrough": {
+        const payload = args.length ? await verbWalkthrough(page, JSON.parse(args[0])) : await readWalkthrough(page).catch((e) => ({ open: false, error: e.message }));
+        if (JSON_MODE) Object.assign(RESULT, payload);
+        else console.log(JSON.stringify(payload, null, 1));
+        break;
+      }
+      case "extension":
+      case "extension-page": {
+        const o = args.length ? JSON.parse(args[0]) : {};
+        const payload = sub === "extension" ? await verbExtension(page, o) : await verbExtensionPage(page, o);
+        if (JSON_MODE) Object.assign(RESULT, payload);
+        else console.log(JSON.stringify(payload, null, 1));
+        if (sub === "extension") await printState(page, 300);
         break;
       }
       case "settings-editor":
@@ -2060,7 +2887,8 @@ async function main() {
       case "tokens":
       case "folds":
       case "outline":
-      case "breadcrumbs": {
+      case "breadcrumbs":
+      case "codelens": {
         const payload = await EDITOR_VERBS[sub](page, editorOpts);
         if (JSON_MODE) Object.assign(RESULT, payload);
         else console.log(editorText(sub, payload));
@@ -2086,7 +2914,7 @@ async function main() {
    (or the focused row of a list or menu) has the focus. Reading them (state, view, hover, rowmenu) stays allowed. */
 const PUBLISH_SRC = "\\b(?:preview|create|publish)\\s+(?:on|to)\\s+github\\b|\\bsign[\\s-]*(?:in|up)\\b|\\blog\\s*in\\b|\\bauthori[sz]e\\b";
 const PUBLISH_RE = new RegExp(PUBLISH_SRC, "i");
-const PUBLISH_ACTIVATIONS = new Set(["button", "click", "pick", "check", "link", "rowaction", "viewaction", "menu", "cmd", "palette"]);
+const PUBLISH_ACTIVATIONS = new Set(["button", "click", "pick", "check", "link", "rowaction", "viewaction", "viewselect", "section", "menu", "cmd", "palette", "row", "walkthrough", "extension-tab"]);
 function publishBarrierInPage(src) {
   if (window.__labR56) return;
   window.__labR56 = true;
@@ -2095,7 +2923,11 @@ function publishBarrierInPage(src) {
   const label = (el) => {
     const c = el && el.closest ? el.closest(CONTROL) : null;
     if (!c) return "";
-    return [c.getAttribute("aria-label"), c.getAttribute("title"), c.value, (c.textContent || "").slice(0, 300)].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+    /* the text a person sees: innerText, not textContent. A list row the quick input reuses keeps the previous pick's
+       description in a hidden element, and textContent would read it (helios F-0803-AC14-2: "View: Move View" refused
+       over a hidden feature-option description mentioning a login, 2026-12-03). */
+    const seen = typeof c.innerText === "string" ? c.innerText : (c.textContent || "");
+    return [c.getAttribute("aria-label"), c.getAttribute("title"), c.value, seen.slice(0, 300)].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
   };
   const refuse = (e, l) => { e.stopImmediatePropagation(); e.preventDefault(); window.__labR56Refused = l.slice(0, 120); };
   for (const t of ["pointerdown", "mousedown", "pointerup", "mouseup", "click", "dblclick"]) {
@@ -2128,8 +2960,9 @@ async function publishRefused(pages) {
 }
 const PUBLISH_MSG = "REFUSED (R-56): the lab never publishes, signs in or sends data online; the Issue Reporter and every such flow are open, read and close only (AGENTS.md)";
 /* verbs whose LAB_JSON output is one JSON object (the rest print text as always) */
-const JSON_VERBS = new Set(["state", "windows", "view", "items", "notifications", "notifications-seen", "editor", "cmd", "palette", "pick", "check", "type", "typeraw", "key", "viewaction", "button", "link", "remote", "rowmenu", "rowaction", "menu", "focus", "hover", "wait",
-  "panel", "open", "goto", "suggest", "hovertext", "markers", "tokens", "folds", "outline", "breadcrumbs", "settings-editor", "setting-input", "settings-search"]);
+const JSON_VERBS = new Set(["state", "windows", "view", "items", "notifications", "notifications-seen", "editor", "cmd", "palette", "pick", "check", "type", "typeraw", "key", "viewaction", "section", "button", "link", "remote", "rowmenu", "rowaction", "rowinfo", "menu", "focus", "hover", "wait",
+  "panel", "open", "goto", "suggest", "hovertext", "markers", "tokens", "folds", "outline", "breadcrumbs", "codelens", "settings-editor", "setting-input", "settings-search",
+  "extension", "extension-page", "row", "viewselect", "close-aux", "extension-tab", "walkthrough", "terminal-kill"]);
 main().then(r63Enforce).then(hostSleepNote).catch((e) => {
   hostSleepNote();
   if (JSON_MODE) console.log(JSON.stringify({ ok: false, error: "lab error: " + e.message.split("\n")[0], errorDetail: e.message.slice(0, 3000) }));

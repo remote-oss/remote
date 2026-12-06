@@ -8,7 +8,9 @@ LH=$(getent passwd "$(id -un)" 2>/dev/null | cut -d: -f6); LH=${LH:-/home/lab}
 cd "$LH" || exit 1
 sh_=${SHELL:-/bin/sh}
 set --
-for v in TERM LANG LC_ALL LC_CTYPE SSH_CONNECTION SSH_CLIENT SSH_TTY SSH_AUTH_SOCK XDG_RUNTIME_DIR XDG_SESSION_ID; do
+# LANGUAGE too: the `locale-de` target's sshd sets it (SetEnv, kit #328), and a target's
+# sshd accepts no variable from the client, so nothing else can set it here
+for v in TERM LANG LANGUAGE LC_ALL LC_CTYPE SSH_CONNECTION SSH_CLIENT SSH_TTY SSH_AUTH_SOCK XDG_RUNTIME_DIR XDG_SESSION_ID; do
   if val=$(printenv "$v"); then set -- "$@" "$v=$val"; fi
 done
 set -- LAB_SESSION=lab-ssh-session HOME="$LH" USER="$(id -un)" LOGNAME="$(id -un)" SHELL="$sh_" \

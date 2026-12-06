@@ -2,9 +2,12 @@ import {deepStrictEqual} from 'node:assert';
 import path from 'node:path';
 import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
+import type {OpenFileOutcome} from '../../src/config/open-configuration-file.ts';
+import {recoveryConfigFileOf} from '../../src/volumes/recovery-container.ts';
 import {
   type AttachConfigCommandPorts,
   type ConfigPickItem,
+  type HeldConfig,
   attachConfigCommandsOf,
   imageLabelOf,
   newFileText,
@@ -29,6 +32,10 @@ function worldOf(options: {
   files?: Record<string, string>;
   platform?: NodeJS.Platform;
   choose?: string;
+  /** What opening the window's own folder gives; none when the window has no folder of its own. */
+  folderOpens?: OpenFileOutcome;
+  /** The configuration the window's dev container holds. */
+  held?: HeldConfig;
 }): World {
   const files = new Map(Object.entries(options.files ?? {}));
   const seen: string[] = [];
@@ -57,6 +64,11 @@ function worldOf(options: {
       seen.push(`preview ${file}`);
       return Promise.resolve();
     },
+    held: () => options.held,
+    revealInContainer: file => {
+      seen.push(`container preview ${file}`);
+      return Promise.resolve();
+    },
     openPicker: placeholder => {
       let filled: readonly ConfigPickItem[] = [];
       return {
@@ -80,9 +92,7 @@ function worldOf(options: {
       seen.push(`modal ${detail} | ${button}`);
       return Promise.resolve(undefined);
     },
-    notify: message => {
-      seen.push(`notification ${message}`);
-    },
+    openFolderFile: () => Promise.resolve(options.folderOpens ?? undefined),
     compare: (first, second) =>
       first.localeCompare(second, undefined, {sensitivity: 'accent'}),
     translate: template => template,
@@ -185,17 +195,95 @@ describe('the commands of the attach configuration files (card #3829, brief-atta
     );
   });
 
-  it('F-0812 R-46 (c3829-applicable-context): in a window that is not attached to a container it changes nothing and shows the notification of R-46', async () => {
+  it('F-0812 AC-1 (c4295-folder-windows-part): in a local, WSL, SSH or tunnel window the command opens the window’s own folder’s file, and in one with no folder of its own it does nothing', async () => {
+    const opens: OpenFileOutcome = {kind: 'opened', file: '/w/p/a.json'};
+    const outcomes = [];
+    for (const remote of [undefined, 'wsl', 'ssh-remote', 'tunnel']) {
+      outcomes.push(
+        await worldOf({
+          remote,
+          attached: false,
+          folderOpens: opens,
+        }).commands.openApplicable(),
+        await worldOf({remote, attached: false}).commands.openApplicable(),
+      );
+    }
+    deepStrictEqual(
+      outcomes,
+      [undefined, 'wsl', 'ssh-remote', 'tunnel'].flatMap(() => [
+        {kind: 'folder', result: opens},
+        {kind: 'outOfContext'},
+      ]),
+    );
+  });
+
+  it('F-0812 AC-20 (c4295-applicable-context): 7.E2 and 7.E3, in a window that is not attached to a container it does nothing: no file, no notification, no dialog and no picker', async () => {
+    const windows = [
+      'dev-container',
+      'k8s-container',
+      'apple-container',
+      'exec',
+      'wsl',
+      undefined,
+    ].map(remote => worldOf({remote, attached: false}));
+    const outcomes = [];
+    for (const each of windows) {
+      outcomes.push(await each.commands.openApplicable());
+    }
+    deepStrictEqual(
+      [
+        outcomes,
+        windows.map(each => each.seen),
+        windows.map(each => each.files.size),
+      ],
+      [
+        windows.map(() => ({kind: 'outOfContext'})),
+        windows.map(() => []),
+        windows.map(() => 0),
+      ],
+    );
+  });
+
+  it('F-0812 AC-6, AC-29 (c4295-dev-container-held-part): in a dev-container window the command opens the file the connection was made for, a mirrored one included, with no discovery and no picker', async () => {
+    const mirrored = '/mirror/github.com/o/r/.devcontainer/devcontainer.json';
+    const world = worldOf({
+      remote: 'dev-container',
+      attached: false,
+      held: {configFile: mirrored, workspaceFolder: '/workspaces/r'},
+      folderOpens: {kind: 'wizard'},
+      files: {'/workspaces/r/.devcontainer/devcontainer.json': '{}'},
+    });
+    deepStrictEqual(
+      [await world.commands.openApplicable(), world.seen],
+      [
+        {kind: 'opened', file: mirrored, created: false},
+        [`preview ${mirrored}`],
+      ],
+    );
+  });
+
+  it('F-0812 AC-39 (c4295-recovery-clone-file-part): in a recovery window the command opens the clone’s own configuration in the container, never the synthetic file the connection was made for', async () => {
+    const synthetic = recoveryConfigFileOf(STORAGE, '1.2.3', 'volume-one');
+    const world = worldOf({
+      remote: 'dev-container',
+      attached: false,
+      held: {configFile: synthetic, workspaceFolder: '/workspaces/repo'},
+    });
+    const clone = '/workspaces/repo/.devcontainer/devcontainer.json';
+    deepStrictEqual(
+      [await world.commands.openApplicable(), world.seen],
+      [
+        {kind: 'opened', file: clone, created: false},
+        [`container preview ${clone}`],
+      ],
+    );
+  });
+
+  it('F-0812 AC-6 (c4295-dev-container-none-part): a dev-container window that holds no connection yet does nothing', async () => {
     const world = worldOf({remote: 'dev-container', attached: false});
     deepStrictEqual(
-      [await world.commands.openApplicable(), world.seen, world.files.size],
-      [
-        {kind: 'outOfContext'},
-        [
-          "notification 'Dev Containers: Open Container Configuration File' is not possible in the current context.",
-        ],
-        0,
-      ],
+      [await world.commands.openApplicable(), world.seen],
+      [{kind: 'outOfContext'}, []],
     );
   });
 
