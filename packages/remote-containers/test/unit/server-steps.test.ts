@@ -386,9 +386,10 @@ async function runSteps(
   const request: ServerRequest = {
     channel,
     rootChannel: options.root ?? rootChannelOf(),
-    channelAs: () => rootChannelOf(),
+    ...(options.volume === true
+      ? {volumeMounted: true, channelAs: () => rootChannelOf()}
+      : {volumeMounted: false}),
     remoteUser: 'node',
-    volumeMounted: options.volume ?? false,
     defaultExtensions: options.defaultExtensions ?? [],
     devPort: options.devPort ?? '',
     created: options.created ?? false,

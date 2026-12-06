@@ -275,6 +275,7 @@
   "Select pod": "Select pod",
   "Select container": "Select container",
   "Choose Container": "Choose Container",
+  "Listing pods…": "Listing pods…",
   "Inspect Volume": "Inspect Volume",
   "Edit devcontainer.json in Recovery Container": "Edit devcontainer.json in Recovery Container",
   "An error occurred attaching to the container.": "An error occurred attaching to the container.",
@@ -298,7 +299,6 @@
   "Named configurations are only available for Docker containers.": "Named configurations are only available for Docker containers.",
   "Choose a configuration file": "Choose a configuration file",
   "No configuration found.": "No configuration found.",
-  "'Dev Containers: Open Container Configuration File' is not possible in the current context.": "'Dev Containers: Open Container Configuration File' is not possible in the current context.",
   "This workspace runs in a dev container on {0}. Command-line tools on its PATH: {1}.": "This workspace runs in a dev container on {0}. Command-line tools on its PATH: {1}.",
   "none found": "none found"
 }

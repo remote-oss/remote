@@ -80,6 +80,11 @@ import {
 } from './authoring/user-data-store.ts';
 import {gitRemotesOf, GIT_READ_MILLISECONDS} from './config/git-remotes.ts';
 import {mirroredCandidatesOf} from './config/mirrored-lookup.ts';
+import {openConfigurationFile} from './config/open-configuration-file.ts';
+import {
+  isWorkspaceWindow,
+  openWorkspaceConfiguration,
+} from './config/workspace-configuration.ts';
 import {repositoryRootsOf} from './config/mirrored-paths.ts';
 import {storedCandidate, type StoredLookup} from './config/stored-candidate.ts';
 import type {LocationRow} from './authoring/location.ts';
@@ -231,6 +236,7 @@ import {
 import {writeBackOf} from './attach/write-back.ts';
 import {
   type ConfigPickItem,
+  type HeldConfig,
   attachConfigCommandsOf,
 } from './attach/config-commands.ts';
 import {
@@ -958,7 +964,12 @@ export async function activate(
     attached: () =>
       {image: string; name: string; folder: string | undefined} | undefined;
     ownConfigFile: () => string | undefined;
-  } = {attached: () => undefined, ownConfigFile: () => undefined};
+    held: () => HeldConfig | undefined;
+  } = {
+    attached: () => undefined,
+    ownConfigFile: () => undefined,
+    held: () => undefined,
+  };
   /** How this window's last settled resolve ended; the resolver gives it once it is registered. */
   const resolved: {lastResolve: () => LastResolve} = {
     lastResolve: () => 'none',
@@ -1681,6 +1692,7 @@ export async function activate(
         await cloneFromLink(
           clonePortsOf(() => engine),
           request.source,
+          request.repeated,
           new AbortController().signal,
         );
       }
@@ -2189,6 +2201,35 @@ export async function activate(
           file => addressIn(root, file),
         );
       }
+      /** The wizard for a folder on the host of an SSH, WSL or tunnel window: its files, and no choice of location. */
+      function addHostFiles(
+        folder: string,
+      ): ReturnType<typeof addConfiguration> {
+        const hostFiles = filesUnder(
+          windowFolders().find(each => each.scheme === 'vscode-remote'),
+        );
+        return addConfiguration(
+          {
+            ...continuation,
+            wizard: wizardRunnerOf({
+              ...withoutLocation(wizardPorts),
+              files: hostFiles,
+              stored: {...wizardPorts.stored, files: hostFiles},
+            }),
+            openPreview: file =>
+              vscode.window.showTextDocument(
+                addressIn(
+                  windowFolders().find(each => each.scheme === 'vscode-remote'),
+                  file,
+                ),
+                {preview: true},
+              ),
+            offerReopen: () => undefined,
+          },
+          folder,
+          [],
+        );
+      }
       const authoringBase: Pick<
         ConfigureFeaturesPorts,
         | 'window'
@@ -2244,34 +2285,7 @@ export async function activate(
             informModal: text => reopenPorts.informModal(text),
             addConfiguration: (folder, roots) =>
               addConfiguration(continuation, folder, roots),
-            addHostConfiguration: folder => {
-              const hostFiles = filesUnder(
-                windowFolders().find(each => each.scheme === 'vscode-remote'),
-              );
-              return addConfiguration(
-                {
-                  ...continuation,
-                  wizard: wizardRunnerOf({
-                    ...withoutLocation(wizardPorts),
-                    files: hostFiles,
-                    stored: {...wizardPorts.stored, files: hostFiles},
-                  }),
-                  openPreview: file =>
-                    vscode.window.showTextDocument(
-                      addressIn(
-                        windowFolders().find(
-                          each => each.scheme === 'vscode-remote',
-                        ),
-                        file,
-                      ),
-                      {preview: true},
-                    ),
-                  offerReopen: () => undefined,
-                },
-                folder,
-                [],
-              );
-            },
+            addHostConfiguration: folder => addHostFiles(folder),
             readWorkspaceFile: file => reopenPorts.readWorkspaceFile(file),
             confirmModal: text => reopenPorts.confirmModal(text),
             translate,
@@ -2331,14 +2345,138 @@ export async function activate(
           vscode.window.showTextDocument(vscode.Uri.file(file), {
             preview: true,
           }),
+        held: () => windowTarget.held(),
+        revealInContainer: file => {
+          const [root] = vscode.workspace.workspaceFolders ?? [];
+          return root === undefined
+            ? Promise.resolve(undefined)
+            : vscode.window.showTextDocument(root.uri.with({path: file}), {
+                preview: true,
+              });
+        },
         openPicker: placeholder => quickPickerOf<ConfigPickItem>(placeholder),
         showModal: (detail, button) =>
           vscode.window.showInformationMessage(...modalArguments('', detail), {
             title: button,
             isCloseAffordance: true,
           }),
-        notify: message => {
-          void vscode.window.showInformationMessage(message);
+        openFolderFile: async () => {
+          const folders = vscode.workspace.workspaceFolders ?? [];
+          const [only] = folders;
+          const workspace = isWorkspaceWindow(
+            windowFolders(),
+            vscode.workspace.workspaceFile,
+          );
+          if (
+            only === undefined ||
+            (!workspace &&
+              (folders.length !== 1 ||
+                (only.uri.scheme !== 'file' &&
+                  only.uri.scheme !== 'vscode-remote')))
+          ) {
+            return undefined;
+          }
+          const root = only.uri;
+          // The files of a workspace's roots are all of this machine; the folder of one window can be in a container.
+          const local = workspace || root.scheme === 'file';
+          const folder = root.scheme === 'file' ? root.fsPath : root.path;
+          /** The address of `file`: a file of the folder's own file system, or one of this machine. */
+          function addressOf(file: string): vscode.Uri {
+            return !local && isUnder(folder, file)
+              ? root.with({path: file})
+              : vscode.Uri.file(file);
+          }
+          /** What opening a configuration reads and shows; `useTemplate` runs when there is none. */
+          function filePorts(
+            useTemplate: (target: string) => PromiseLike<unknown>,
+          ) {
+            return {
+              files: configFilesOf(
+                {
+                  readDirectory: target =>
+                    vscode.workspace.fs.readDirectory(addressOf(target)),
+                  readFile: file =>
+                    vscode.workspace.fs.readFile(addressOf(file)),
+                  stat: target => vscode.workspace.fs.stat(addressOf(target)),
+                },
+                vscode.FileType,
+              ),
+              surfaces: {
+                pick: (
+                  rows: Parameters<typeof configSurfaces.pick>[0],
+                  placeholder: string,
+                  tooltip: string,
+                  title?: string,
+                ) => configSurfaces.pick(rows, placeholder, tooltip, title),
+                // The editor's own open, which shows a file it cannot read in its cannot-open state, where showing the
+                // text document would fail with nothing on screen.
+                openPreview: (file: string) =>
+                  Promise.resolve(
+                    vscode.commands.executeCommand(
+                      'vscode.open',
+                      addressOf(file),
+                      {
+                        preview: true,
+                      },
+                    ),
+                  ).then(() => undefined),
+              },
+              compare: collate,
+              stored: (target: string) => storedCandidate(storedLookup, target),
+              mirrored: local
+                ? mirroredFor(served.logger)
+                : () => Promise.resolve([]),
+              useTemplate,
+              translate,
+              logger: served.logger,
+            };
+          }
+          if (workspace) {
+            return openWorkspaceConfiguration(
+              {
+                holdsConfiguration: async index => {
+                  const virtual = folders[index];
+                  return virtual === undefined
+                    ? false
+                    : vscode.workspace.fs
+                        .stat(
+                          virtual.uri.with({
+                            path: path.posix.join(
+                              virtual.uri.path,
+                              '.devcontainer/devcontainer.json',
+                            ),
+                          }),
+                        )
+                        .then(
+                          stat => stat.type === vscode.FileType.File,
+                          () => false,
+                        );
+                },
+                informModal: text => reopenPorts.informModal(text),
+                readWorkspaceFile: file => reopenPorts.readWorkspaceFile(file),
+                confirmModal: text => reopenPorts.confirmModal(text),
+                openRoots: (target, roots, whenNone) =>
+                  openConfigurationFile(
+                    filePorts(() => whenNone()),
+                    target,
+                    roots,
+                  ),
+                wizard: (target, roots) =>
+                  addConfiguration(continuation, target, roots),
+                translate,
+              },
+              windowFolders(),
+              vscode.workspace.workspaceFile,
+            );
+          }
+          return openConfigurationFile(
+            filePorts(target =>
+              root.scheme === 'vscode-remote'
+                ? addHostFiles(target)
+                : addConfiguration(continuation, target, windowRoots()),
+            ),
+            folder,
+          );
         },
         compare: collate,
         translate,
@@ -2383,6 +2521,21 @@ export async function activate(
         warning: () => attachWarningAsked(context.globalState),
         listPods: kubectl.listPods,
         currentContext: kubectl.currentContext,
+        showProgress: async (title, task) =>
+          await vscode.window.withProgress(
+            {
+              location: vscode.ProgressLocation.Notification,
+              title,
+              cancellable: true,
+            },
+            (reporter, token) => {
+              const cancellation = new AbortController();
+              token.onCancellationRequested(() => {
+                cancellation.abort();
+              });
+              return task(cancellation.signal);
+            },
+          ),
         openPicker: placeholder => k8sPickerOf(placeholder),
         showError: (message, detail, button) =>
           vscode.window.showErrorMessage(...modalArguments(message, detail), {
@@ -2390,10 +2543,7 @@ export async function activate(
             isCloseAffordance: true,
           }),
         showInformation: (detail, buttons) =>
-          vscode.window.showInformationMessage(
-            ...modalArguments('', detail),
-            ...buttons,
-          ),
+          modalShown('info', '', detail, buttons),
         revealLog: () => {
           logChannel?.show(true);
         },
@@ -3510,6 +3660,15 @@ export async function activate(
             folder: (vscode.workspace.workspaceFolders ?? [])[0]?.uri.path,
           }
         : undefined;
+    };
+    windowTarget.held = () => {
+      const held = connector.heldConnection();
+      return held === undefined
+        ? undefined
+        : {
+            configFile: held.configFile,
+            workspaceFolder: held.remoteWorkspaceFolder,
+          };
     };
     windowTarget.ownConfigFile = () => {
       const held = connector.heldConnection();
