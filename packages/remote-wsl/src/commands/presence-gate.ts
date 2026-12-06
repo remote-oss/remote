@@ -104,8 +104,8 @@ export function gatedByPresence(
       const {texts} = ports;
       void Promise.resolve(
         ports.showError(texts.notDetected, [
-          texts.installNow,
           texts.documentation,
+          texts.installNow,
         ]),
       )
         .then(button => pressed(button, ports))
