@@ -61,6 +61,12 @@ import {
 /** The window of an explored volume is named after the folder `/volume`. */
 const WINDOW = 'volume';
 
+/** The explore window's title before the resolve registers its label: the volume's name alone. */
+const BARE_TITLE = '[volume]';
+
+/** The explore window's title once the resolve has registered the label of its kind. */
+const EXPLORE_TITLE = '[volume [Inspect Volume]]';
+
 /** The address of the window that explores the volume `volumeName`, as the command or a link opens it. */
 function exploreUri(volumeName: string): string {
   return `vscode-remote://dev-container+${hexOf({
@@ -1226,6 +1232,7 @@ describe('the picker of Explore a Volume in a Dev Container (card containers-155
     const toasts = new Set<string>();
     const limit = Date.now() + 600_000;
     let indicator = '';
+    let installTitle: string | undefined;
     while (indicator !== 'Inspect Volume' && Date.now() < limit) {
       const title = await windowTitle(WINDOW).catch(() => undefined);
       if (title !== undefined && titles.at(-1) !== title) {
@@ -1237,15 +1244,27 @@ describe('the picker of Explore a Volume in a Dev Container (card containers-155
       ).catch(() => undefined);
       if (toast !== undefined) {
         toasts.add(`${toast.message} | ${toast.progress}`);
+        if (
+          installTitle === undefined &&
+          toast.message.includes('Installing')
+        ) {
+          installTitle = titles.at(-1);
+        }
       }
       indicator = await statusBarText(WINDOW, 'status.host').catch(() => '');
     }
     await connectedToContainer(WINDOW, 300_000);
     await new Promise(resolve => setTimeout(resolve, 8000));
     const text = await pageText(WINDOW);
+    const finalTitle = await windowTitle(WINDOW);
+    const suffixed = titles.indexOf(EXPLORE_TITLE);
     deepStrictEqual(
       [
-        titles,
+        // The bare title lasts only until the resolve starts, so the first sample may already be the suffixed one (F-0705 AC-5, AC-7).
+        [BARE_TITLE, EXPLORE_TITLE].includes(titles[0] ?? ''),
+        suffixed >= 0 && !titles.slice(suffixed).includes(BARE_TITLE),
+        installTitle,
+        finalTitle,
         [...toasts],
         await statusBarText(WINDOW, 'status.host'),
         await isTrusted(WINDOW),
@@ -1254,7 +1273,10 @@ describe('the picker of Explore a Volume in a Dev Container (card containers-155
         await notifications(WINDOW),
       ],
       [
-        ['[volume]', '[volume [Inspect Volume]]'],
+        true,
+        true,
+        EXPLORE_TITLE,
+        EXPLORE_TITLE,
         [
           'Connecting to Dev Container (show log) | infinite',
           'Connecting to Dev Container (show log): Installing server | discrete',
