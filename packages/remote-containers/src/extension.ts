@@ -232,6 +232,7 @@ import {
 import {writeBackOf} from './attach/write-back.ts';
 import {
   type ConfigPickItem,
+  type HeldConfig,
   attachConfigCommandsOf,
 } from './attach/config-commands.ts';
 import {
@@ -953,7 +954,12 @@ export async function activate(
     attached: () =>
       {image: string; name: string; folder: string | undefined} | undefined;
     ownConfigFile: () => string | undefined;
-  } = {attached: () => undefined, ownConfigFile: () => undefined};
+    held: () => HeldConfig | undefined;
+  } = {
+    attached: () => undefined,
+    ownConfigFile: () => undefined,
+    held: () => undefined,
+  };
   /** How this window's last settled resolve ended; the resolver gives it once it is registered. */
   const resolved: {lastResolve: () => LastResolve} = {
     lastResolve: () => 'none',
@@ -2326,6 +2332,15 @@ export async function activate(
           vscode.window.showTextDocument(vscode.Uri.file(file), {
             preview: true,
           }),
+        held: () => windowTarget.held(),
+        revealInContainer: file => {
+          const [root] = vscode.workspace.workspaceFolders ?? [];
+          return root === undefined
+            ? Promise.resolve(undefined)
+            : vscode.window.showTextDocument(root.uri.with({path: file}), {
+                preview: true,
+              });
+        },
         openPicker: placeholder => quickPickerOf<ConfigPickItem>(placeholder),
         showModal: (detail, button) =>
           vscode.window.showInformationMessage(...modalArguments('', detail), {
@@ -3541,6 +3556,15 @@ export async function activate(
             folder: (vscode.workspace.workspaceFolders ?? [])[0]?.uri.path,
           }
         : undefined;
+    };
+    windowTarget.held = () => {
+      const held = connector.heldConnection();
+      return held === undefined
+        ? undefined
+        : {
+            configFile: held.configFile,
+            workspaceFolder: held.remoteWorkspaceFolder,
+          };
     };
     windowTarget.ownConfigFile = () => {
       const held = connector.heldConnection();
