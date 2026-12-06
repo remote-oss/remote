@@ -108,7 +108,7 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
     await setUserSetting('dev.containers.dockerPath', undefined);
   });
 
-  it('F-0602 AC-1, AC-22, AC-39 (c3829-attached-commands): an attached window lists the three commands, Open Container Configuration File opens the image file as a preview tab made as an opening brace and a closing brace, the named command opens a file of its own that is not a copy of it, and running it again leaves that file as it is', async () => {
+  it('F-0602 AC-1, AC-22, AC-39, F-0812 AC-7 (c3829-attached-commands): an attached window lists the three commands, Open Container Configuration File opens the image file as a preview tab made as an opening brace and a closing brace, the named command opens a file of its own that is not a copy of it, and running it again leaves that file as it is', async () => {
     await started(NAME, 'files');
     await setUserSetting(
       'dev.containers.dockerPath',
