@@ -151,6 +151,7 @@ Add-Fact 'host.arch' $HostArch
 Add-Fact 'host.libc' 'unknown'
 Add-Fact 'host.kernel' ([System.Environment]::OSVersion.Version.ToString())
 Add-Fact 'host.release' 'windows'
+Add-Fact 'host.prettyName' ''
 foreach ($Tool in @('wget', 'curl', 'tar', 'unzip', 'flock', 'gzip')) {
   if (Test-Program ($Tool + '.exe')) {
     Add-Fact ('host.tool.' + $Tool) 'yes'

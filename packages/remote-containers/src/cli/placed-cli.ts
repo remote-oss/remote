@@ -72,7 +72,7 @@ const PUBLISH_SCRIPT = [
 ].join('\n');
 
 /** What the client has of the CLI to place. */
-interface ClientCli {
+export interface ClientCli {
   /** The folder of the pinned CLI on the client. */
   cliFolder: string;
   /** The preload's file on the client; it is placed as `cli-preload.js`. */
