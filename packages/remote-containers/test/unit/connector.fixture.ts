@@ -889,7 +889,9 @@ export function sceneOf(
       return `connection-${String(connections)}`;
     },
     engineFor: file => {
-      scene.engineFiles.push(file);
+      if (file !== 'sh') {
+        scene.engineFiles.push(file);
+      }
       return engine;
     },
     cliFor: environment => {

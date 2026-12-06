@@ -113,12 +113,12 @@ describe('the connector nested in an SSH window (card #3245)', () => {
     deepStrictEqual([seen.servers, scene.engineFiles], [[first, second], []]);
   });
 
-  it('F-1302 BR-5: the engine and the CLI of a connect are the SSH host’s, made for the docker the settings name, and the local engine is never asked', async () => {
+  it('F-1302 BR-5: the engine, the shell and the CLI of a connect are the SSH host’s, the engine made for the docker the settings name and the shell for sh, and the local engine is never asked', async () => {
     const {scene, seen} = sshScene();
     const result = await scene.connector.connect(nestedInput({}));
     deepStrictEqual(
       ['connectionToken' in result, seen.dockerPaths, scene.engineFiles],
-      [true, ['docker'], []],
+      [true, ['docker', 'sh'], []],
     );
   });
 
