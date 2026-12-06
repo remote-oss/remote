@@ -168,7 +168,11 @@
     },
     "containers-index-broken": {"index.test.ts": 0.1},
     "containers-index-down": {"index.test.ts": 0.4},
-    "containers-k8s": {"remote-explorer.test.ts": 0.7, "smoke.test.ts": 0.2},
+    "containers-k8s": {
+      "no-pods.test.ts": 0.1,
+      "remote-explorer.test.ts": 0.7,
+      "smoke.test.ts": 0.2
+    },
     "containers-killed-23": {"killed.test.ts": 0.5},
     "containers-killed-35": {"killed.test.ts": 0.4},
     "containers-killed-43": {"killed.test.ts": 0.6},

@@ -9,6 +9,7 @@ const OWN_TEMPLATES = {
   startContainer: 'Start Container',
   chooseContainer: 'Choose Container',
   errorPrefixed: 'Error: {0}',
+  listingPods: 'Listing pods…',
   historyNotFetched:
     'Could not fetch the full history of the repository; the working copy is shallow.',
   historyShowLog: 'Show Log',
