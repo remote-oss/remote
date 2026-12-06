@@ -122,23 +122,36 @@ async function foreignLockPart(useFlock: boolean): Promise<void> {
     const before = await lockStat(lockPath);
     const openedAt = Date.now();
     await openWindow('harness', name);
-    // State 1: within 15 s the window is opening, the one toast on screen names the busy lock's retry, and no
-    // failure dialog has been recorded.
+    // State 1: within 15 s the window is opening, the busy lock's retry is recorded with its details link, the one
+    // toast on screen is that retry, and no failure dialog has been recorded.
     await indicatorWithin(name, OPENING_INDICATOR, 15_000);
+    await waitFor(
+      `the retry notification of ${name}`,
+      () =>
+        recordLines('progress', name).some(
+          line =>
+            line.question === 'Connect to VS Code Server - retry 1' &&
+            line.details === true,
+        ),
+      Math.max(0, openedAt + 15_000 - Date.now()),
+    );
+    let state1Toasts: readonly string[] = [];
     await waitFor(
       `the one retry toast of ${name}`,
       async () => {
-        const matching = (await notifications(name)).filter(
-          toast =>
-            toast.includes('Setting up SSH Host harness') &&
-            toast.includes('Connect to VS Code Server - retry 1'),
-        );
-        if (matching.length > 1) {
+        const shown = await notifications(name);
+        if (shown.length > 1) {
           throw new Error(
-            `the window showed more than one toast naming the busy lock's retry: ${JSON.stringify(matching)}`,
+            `the window showed more than one toast at state 1: ${JSON.stringify(shown)}`,
           );
         }
-        return matching.length === 1;
+        state1Toasts = shown;
+        const first = shown[0] ?? '';
+        return (
+          shown.length === 1 &&
+          first.includes('Setting up SSH Host harness') &&
+          first.includes('Connect to VS Code Server - retry 1')
+        );
       },
       Math.max(0, openedAt + 15_000 - Date.now()),
     );
@@ -176,6 +189,7 @@ async function foreignLockPart(useFlock: boolean): Promise<void> {
     deepStrictEqual(
       [
         state1Dialogs,
+        state1Toasts,
         state2Dialogs,
         state2,
         state3,
@@ -183,6 +197,9 @@ async function foreignLockPart(useFlock: boolean): Promise<void> {
       ],
       [
         [],
+        [
+          'Setting up SSH Host harness: (details) Connect to VS Code Server - retry 1',
+        ],
         [
           [
             'Could not establish connection to "harness".',
