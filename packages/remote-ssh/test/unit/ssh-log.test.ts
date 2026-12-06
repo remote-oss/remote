@@ -6,6 +6,8 @@ import {
   beforeInteractiveSession,
   isSshDebugLine,
   localCommandEntry,
+  logProfileLines,
+  profileEntry,
   logLocalCommandLines,
   logSshLines,
   sshLogEntries,
@@ -188,6 +190,26 @@ describe('a LocalCommand’s lines in the log (card #2598, F-2109 AC-12)', () =>
       [
         ['info', '[local command] one'],
         ['info', '[local command] two'],
+      ],
+    );
+  });
+
+  it('F-2704 BR-5: a profile line is logged as `> <text>`, the carriage return dropped and the token masked, at info and in order', () => {
+    const sink = new MemorySink();
+    logProfileLines(
+      createLogger(sink, {minimumLevel: (): Level => 'info'}),
+      ['f2704-marker-line\r', 'the token is secret-token here'],
+      'secret-token',
+    );
+    deepStrictEqual(
+      [
+        profileEntry('x\r', undefined),
+        ...sink.lines.map(line => [line.level, line.message]),
+      ],
+      [
+        '> x',
+        ['info', '> f2704-marker-line'],
+        ['info', '> the token is aaaaaa-aaaaa here'],
       ],
     );
   });
