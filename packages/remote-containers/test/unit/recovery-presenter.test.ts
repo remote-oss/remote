@@ -36,6 +36,8 @@ const TARGET: DevContainerFolder = {
 };
 
 const EDIT = 'Edit devcontainer.json Locally';
+const EDIT_IN_SSH = 'Edit devcontainer.json in SSH';
+const SSH_AUTHORITY = 'ssh-remote+box';
 
 /** What a row steers: the answers of the dialog and the quick pick, in order. */
 interface Script {
@@ -59,6 +61,8 @@ interface Script {
   logRefusal?: string;
   /** Whether the window is a clone in a volume. */
   volume?: boolean;
+  /** The outer SSH authority of the window; none for a window that was not reached through SSH. */
+  sshHost?: string;
 }
 
 /** A presenter over recording ports; `later` queues its tasks until `flush` runs them. */
@@ -119,6 +123,10 @@ function presenting(script: Script = {}) {
         calls.push(`openLocally ${folder}`);
         return Promise.resolve();
       },
+      openInSsh: (authority, folder) => {
+        calls.push(`openInSsh ${authority} ${folder}`);
+        return Promise.resolve();
+      },
       reloadWindow: () => {
         calls.push('reloadWindow');
         return Promise.resolve();
@@ -168,6 +176,7 @@ function presenting(script: Script = {}) {
     () => script.failed,
     template => template,
     () => script.volume === true,
+    () => script.sshHost,
   );
   /** Runs what `later` queued, and waits for the quick pick that follows. */
   async function flush(): Promise<void> {
@@ -335,6 +344,64 @@ describe('the failure presenter C8 (card containers-11)', () => {
       calls[1],
       'keepEdit C:\\w C:\\w\\.devcontainer\\devcontainer.json',
     );
+  });
+
+  it('F-0202 AC-27: in a window reached through SSH the dialog offers Edit in SSH in Edit Locally’s place, in the same order', async () => {
+    const {calls} = await present(containerSetupFailed(), {
+      sshHost: SSH_AUTHORITY,
+    });
+    deepStrictEqual(
+      calls[0],
+      `showError |An error occurred setting up the container.|Retry,${EDIT_IN_SSH},More Actions... (close)`,
+    );
+  });
+
+  it('F-0202 AC-27: Edit in SSH keeps the configuration for the SSH folder, then opens the folder through the host', async () => {
+    const {calls, outcome} = await present(containerSetupFailed(), {
+      errors: [EDIT_IN_SSH],
+      sshHost: SSH_AUTHORITY,
+    });
+    deepStrictEqual(
+      [outcome, calls.slice(1)],
+      [
+        'handled',
+        [
+          'keepEdit vscode-remote://ssh-remote+box/w /w/.devcontainer/devcontainer.json',
+          `openInSsh ${SSH_AUTHORITY} /w`,
+        ],
+      ],
+    );
+  });
+
+  it("F-0202 AC-27: a pending edit that can't be stored is logged, and the SSH folder still opens", async () => {
+    const {calls, sink} = await present(containerSetupFailed(), {
+      errors: [EDIT_IN_SSH],
+      sshHost: SSH_AUTHORITY,
+      keepFails: true,
+    });
+    deepStrictEqual(
+      [calls.at(-1), sink.lines.map(line => `${line.level}: ${line.message}`)],
+      [
+        `openInSsh ${SSH_AUTHORITY} /w`,
+        [
+          'warn: the configuration file could not be kept for the next window: disk full',
+        ],
+      ],
+    );
+  });
+
+  it('F-0202 AC-27: More Actions... offers Edit in SSH in Edit Locally’s place, and choosing it goes through the host', async () => {
+    const seen = await present(containerSetupFailed(), {
+      errors: ['More Actions...'],
+      picks: [EDIT_IN_SSH],
+      sshHost: SSH_AUTHORITY,
+    });
+    await seen.flush();
+    deepStrictEqual(seen.calls.slice(2), [
+      `pick Pick an action to help resolve the problem.|Reload Window,${EDIT_IN_SSH},Open Recent...,Open Documentation`,
+      'keepEdit vscode-remote://ssh-remote+box/w /w/.devcontainer/devcontainer.json',
+      `openInSsh ${SSH_AUTHORITY} /w`,
+    ]);
   });
 
   it('F-0410 AC-4: Edit Locally keeps the configuration path from path when fsPath is absent', async () => {
@@ -585,6 +652,7 @@ describe('the failure presenter C8 (card containers-11)', () => {
       () => undefined,
       template => template,
       () => false,
+      () => undefined,
     );
     const outcome = await presenter.present(noServerSource('VSCodium'));
     deepStrictEqual(
@@ -627,6 +695,7 @@ describe('the failure presenter C8 (card containers-11)', () => {
       () => undefined,
       template => template,
       () => false,
+      () => undefined,
     );
     let settled = false;
     const running = presenter.present(containerSetupFailed()).then(outcome => {
