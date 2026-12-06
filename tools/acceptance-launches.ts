@@ -1842,11 +1842,11 @@ export function launchesOf(root: string): Launch[] {
       label: 'containers-volume',
       suite: 'containers-volume',
       files: [
+        'bootstrap.test.ts',
         'clone.test.ts',
         'recovery.test.ts',
         'uri-handler.test.ts',
         'volume.test.ts',
-        'bootstrap.test.ts',
       ],
     },
     // Explore a Volume opens its window in Restricted Mode, which only a launch with workspace trust on shows; the other
