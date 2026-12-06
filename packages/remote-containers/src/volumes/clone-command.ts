@@ -8,6 +8,7 @@ import type {Logger} from 'lib-log';
 import type {PinnedEngine} from '../engine/effective-engine.ts';
 import type {Translate} from '../surfaces/engine-dialogs.ts';
 import {cloneText} from './clone-strings.ts';
+import {uniqueVolumeName} from './volume-name.ts';
 import {
   type CloneOrigin,
   cloneSourceOf,
@@ -57,6 +58,8 @@ export interface CloneCommandPorts {
   currentRepository(): string | undefined;
   /** The engine the window is pinned to, which the payload carries. */
   engine(): PinnedEngine;
+  /** Makes the recovery notice show again for the volume `volumeName`. */
+  clearRecoveryNotice(volumeName: string): Promise<void>;
   /** Records that the source of `payload` was typed, for the resolve after the reload. */
   recordTyped(payload: string): Promise<void>;
   /** Reloads this window on `uri`; core asks to save an untitled workspace first, and its Cancel drops the clone. */
@@ -190,6 +193,18 @@ async function reachableSource(
 }
 
 /**
+ * The target of a new clone of `source`: the clone makes the volume's recovery notice show again, so that the recovery
+ * window it may lead to is not quiet from an earlier choice.
+ */
+async function targetOfClone(
+  ports: CloneCommandPorts,
+  source: CloneSource,
+): Promise<DevContainerVolume> {
+  await ports.clearRecoveryNotice(uniqueVolumeName(source));
+  return uniqueVolumeTargetOf(source, ports.engine());
+}
+
+/**
  * Runs the command once, up to the reload; every way it ends before then leaves the window as it was. A `link` is a
  * source the extension was handed, such as the remote of a repository: it is read as a link, not as the user's own
  * input, and nothing is asked for it.
@@ -211,7 +226,7 @@ export async function cloneInUniqueVolume(
   if (source === undefined) {
     return;
   }
-  const target = uniqueVolumeTargetOf(source, ports.engine());
+  const target = await targetOfClone(ports, source);
   if (origin === 'typed') {
     await ports.recordTyped(volumePayloadOf(target));
   }
@@ -234,7 +249,5 @@ export async function cloneFromLink(
   if (source === undefined || !(await cloneConsented(ports.trust))) {
     return;
   }
-  await ports.reload(
-    volumeWindowUriOf(uniqueVolumeTargetOf(source, ports.engine())),
-  );
+  await ports.reload(volumeWindowUriOf(await targetOfClone(ports, source)));
 }

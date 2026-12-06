@@ -313,6 +313,11 @@ import {
   offerReopen,
   resetReopenNotification,
 } from './open/reopen-notification.ts';
+import {
+  clearRecoveryNotice,
+  resetRecoveryNotice,
+} from './volumes/recovery-notice.ts';
+import type {RecoveryWindowPorts} from './volumes/recovery-window.ts';
 import {openFolderInContainer} from './open/open-folder.ts';
 import {switchContainer} from './open/switch-container.ts';
 import {
@@ -1481,6 +1486,8 @@ export async function activate(
               : undefined;
           },
           engine,
+          clearRecoveryNotice: volumeName =>
+            clearRecoveryNotice(context.globalState, volumeName),
           recordTyped: payload =>
             storeTypedSource(context.globalState, payload, Date.now()),
           reload: async uri => {
@@ -2716,6 +2723,9 @@ export async function activate(
           execute: () =>
             resetReopenNotification(context.globalState, Date.now()),
         },
+        showRecoveryContainerNotificationReset: {
+          execute: () => resetRecoveryNotice(context.globalState),
+        },
       };
     },
   });
@@ -3348,6 +3358,38 @@ export async function activate(
         );
       });
     }
+    const recoveryWindow: RecoveryWindowPorts = {
+      global: context.globalState,
+      show: (message, buttons) =>
+        vscode.window.showInformationMessage(message, ...buttons),
+      reopen: () =>
+        vscode.commands.executeCommand(commands.reopenInContainer.id),
+      exists: address =>
+        Promise.resolve(
+          vscode.workspace.fs.stat(vscode.Uri.parse(address)),
+        ).then(
+          () => true,
+          (caught: unknown) => {
+            if (
+              caught instanceof vscode.FileSystemError &&
+              caught.code === 'FileNotFound'
+            ) {
+              return false;
+            }
+            throw caught;
+          },
+        ),
+      wait: milliseconds =>
+        new Promise(resolve => {
+          setTimeout(resolve, milliseconds);
+        }),
+      openPreview: address =>
+        vscode.window.showTextDocument(vscode.Uri.parse(address), {
+          preview: true,
+        }),
+      translate,
+      logger,
+    };
     const registrationHost = {
       resolverEditor: resolverEditorOf(vscode, RESOLVER_EDITOR_OPTIONS),
       labels: vscode.workspace,
@@ -3358,6 +3400,7 @@ export async function activate(
       commands: host,
       recentLabel: recentLabelPortsOf(vscode, () => os.homedir()),
       knownNames: context.globalState,
+      recovery: recoveryWindow,
       presenter: recoveryPortsOf(vscode, {
         writeAttemptLog: async () =>
           writeAttemptLog(attemptLog, context.logUri.fsPath, Date.now()),
