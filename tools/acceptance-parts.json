@@ -248,6 +248,7 @@
       "gate.test.ts": 2,
       "host-list-failure.test.ts": 0.1,
       "launch.test.ts": 0,
+      "recent-folders.test.ts": 72,
       "renderer.test.ts": 1.1
     },
     "explorer-alone": {
