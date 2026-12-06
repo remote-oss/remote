@@ -38,6 +38,7 @@ import {
   detailedQuickPickRows,
   chooseQuickPickRow,
   editorTabNames,
+  editorTabs,
   pressEscape,
   paletteRows,
   quickPickFacts,
@@ -268,6 +269,72 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
       );
     } finally {
       clearInterval(watcher);
+      await closedWindowsBut(open);
+      await removeGroup('files');
+    }
+  });
+
+  it('F-0602 BR-12, AC-45 (c4496-open-file-save): with the image file open in a tab after Open Container Configuration File, saving the remote machine settings writes them into that file on disk, and its tab is left with no unsaved changes', async () => {
+    await started(NAME, 'files');
+    await setUserSetting(
+      'dev.containers.dockerPath',
+      listingOnly(NAME, 'files'),
+    );
+    const image = await docker(
+      'inspect',
+      '--format',
+      '{{.Config.Image}}',
+      NAME,
+    );
+    const imageFile = path.join(storage('imageConfigs'), fileNameOf(image));
+    mkdirSync(storage('imageConfigs'), {recursive: true});
+    writeFileSync(imageFile, '{"remoteUser": "root"}');
+    const before = windowNames();
+    const open = openWindowNames();
+    try {
+      const attached = await attachedWindow(NAME, before);
+      await startInWindow(attached, 'remote-containers.openDevContainerFile');
+      await previewOf(attached, fileNameOf(image));
+      await inWindow(attached, 'workbench.action.openRemoteSettingsFile');
+      await waitFor(
+        'the remote machine settings to be the active editor',
+        async () =>
+          (await editorTabs(attached)).some(
+            shown => shown.active && shown.label === 'settings.json',
+          ),
+        60_000,
+      );
+      await inWindow(attached, 'editor.action.selectAll');
+      await inWindow(attached, 'editor.action.insertSnippet', {
+        snippet: '{"editor.fontSize": 17}',
+      });
+      await inWindow(attached, 'workbench.action.files.save');
+      function settingsOnDisk(): unknown {
+        return (
+          JSON.parse(readFileSync(imageFile, 'utf8')) as {settings?: unknown}
+        ).settings;
+      }
+      // The write-back follows the save; the file on disk is read until it holds the settings, or for 30 s.
+      await waitFor(
+        'the image file on disk to hold the settings',
+        () =>
+          Promise.resolve(
+            JSON.stringify(settingsOnDisk()) ===
+              JSON.stringify({'editor.fontSize': 17}),
+          ),
+        30_000,
+      ).catch(() => undefined);
+      const imageTabs = (await editorTabs(attached)).filter(
+        shown => shown.label === fileNameOf(image),
+      );
+      deepStrictEqual(
+        [
+          JSON.parse(readFileSync(imageFile, 'utf8')),
+          imageTabs.map(shown => shown.dirty),
+        ],
+        [{remoteUser: 'root', settings: {'editor.fontSize': 17}}, [false]],
+      );
+    } finally {
       await closedWindowsBut(open);
       await removeGroup('files');
     }
