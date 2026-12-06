@@ -72,7 +72,13 @@ export async function activate(
     commands: host,
     handlers: withPresenceGate(pendingHandlers(available), {
       gated: onWindows,
-      presence: cancellation => inventory.presence(cancellation),
+      presence: async cancellation => {
+        const presence = await inventory.presence(cancellation);
+        if (presence.kind === 'noDistro') {
+          void vscode.window.showErrorMessage('Failed to run wsl.exe --list --verbose: no distributions');
+        }
+        return presence;
+      },
       boundMilliseconds: presenceBoundMilliseconds,
       startTimer: (milliseconds, callback) => {
         const timer = setTimeout(callback, milliseconds);
