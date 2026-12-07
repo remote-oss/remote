@@ -285,7 +285,7 @@ describe('the host pick of Connect to Host... as the editor draws it (audit #386
       [dialog.message, dialog.details, dialog.buttons, pick],
       [
         "Command 'Remote-SSH: Connect to Host...' resulted in an error",
-        `${file}: unterminated quote after Host`,
+        'unterminated quote after Host',
         ['OK'],
         undefined,
       ],
