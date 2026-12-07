@@ -64,11 +64,21 @@ export function recordWindowName(
 /**
  * Releases the name a window's process recorded, when the window ends: the pid file is removed, so the window that
  * reloads into the folder gets the name back whether or not the old process is gone yet. A file that is not there is
- * no error. A process that ends without releasing, a crash or a kill, leaves its file, and `folderWindowName`'s check
- * that the process runs stays the fallback.
+ * no error, and a file that cannot be removed (Windows refuses one a reader holds open) is kept, which the caller
+ * hears as `false`: the window's end must not fail for it. A process that ends without releasing, a crash or a kill,
+ * leaves its file too, and `folderWindowName`'s check that the process runs stays the fallback.
  */
-export function releaseWindowName(pidsFolder: string, processId: number): void {
-  rmSync(path.join(pidsFolder, String(processId)), {force: true});
+export function releaseWindowName(
+  pidsFolder: string,
+  processId: number,
+): boolean {
+  try {
+    rmSync(path.join(pidsFolder, String(processId)), {force: true});
+    return true;
+  } catch {
+    // The file stays, and the name is held for as long as the process runs.
+    return false;
+  }
 }
 
 /** The name each process of the launch's windows recorded, by process id, read from the pid files. */

@@ -158,6 +158,16 @@ describe('window-names', () => {
     );
   });
 
+  it('card-4624: a pid file that cannot be removed is kept and reported, and the release does not throw', () => {
+    workspace.write('agent/pids/12/held', 'x');
+    strictEqual(releaseWindowName(pids, 12), false);
+  });
+
+  it('card-4624: a removed pid file is reported as released', () => {
+    recordWindowName(pids, 12, 'proj');
+    strictEqual(releaseWindowName(pids, 12), true);
+  });
+
   it('tooling-91: a running process runs, the init process runs whoever may signal it, and one that ended does not', () => {
     const ended = spawnSync('true').pid;
     deepStrictEqual(

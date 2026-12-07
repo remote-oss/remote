@@ -863,7 +863,11 @@ function reportDeactivated(): void {
   }
   deactivatedReported = true;
   report(agentFolder, windowName, {event: 'deactivated'});
-  releaseWindowName(path.join(agentFolder, 'pids'), process.pid);
+  if (!releaseWindowName(path.join(agentFolder, 'pids'), process.pid)) {
+    process.stderr.write(
+      `window ${windowName}: its pid file could not be removed; its name stays held while the process runs\n`,
+    );
+  }
 }
 
 /** Reports the window's deactivation when the extension host asks the extension to. */
