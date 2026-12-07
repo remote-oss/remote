@@ -4,6 +4,8 @@
  * it, and the only way to git's argument list is a source this module accepted.
  */
 
+import {type DevContainerVolume} from './volume-payload.ts';
+
 /** Where a source came from: the user's own input, or a link or a table of the extension's. */
 export type CloneOrigin = 'typed' | 'link';
 
@@ -195,4 +197,22 @@ export function cloneSourceOf(
       : {pullRequest: github.pullRequest}),
     repositoryName,
   };
+}
+
+/**
+ * The source the clone of `target` reads: its typed or linked address, or for a pull request cloned by its own
+ * command, the repository it names with the window's address and the pull request's segment.
+ */
+export function sourceOfTarget(
+  target: DevContainerVolume,
+  origin: CloneOrigin,
+): CloneSource | {refused: SourceRefusal} {
+  const pullRequestId = target.cloneInfo?.pullRequestId;
+  if (target.cloneInfo === undefined || pullRequestId === undefined) {
+    return cloneSourceOf(target.repositoryPath, origin);
+  }
+  const base = cloneSourceOf(target.cloneInfo.urlToClone, 'link');
+  return 'refused' in base
+    ? base
+    : {...base, repositoryPath: target.repositoryPath, pullRequestId};
 }

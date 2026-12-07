@@ -26,12 +26,7 @@ import {
 import {type BuildContext, startBootstrap} from './bootstrap-start.ts';
 import type {BootstrapRelay} from './bootstrap-relay.ts';
 import {bootstrapFilesOf} from './bootstrap-files.ts';
-import {
-  type CloneOrigin,
-  type CloneSource,
-  cloneSourceOf,
-  type SourceRefusal,
-} from './clone-source.ts';
+import {sourceOfTarget} from './clone-source.ts';
 import {
   type CloneStepPorts,
   cloneIntoVolume,
@@ -131,25 +126,6 @@ const FOLDER_REFUSED = /[/\\\u0000-\u001f\u007f]/;
 /** Whether `folder` can be a folder under `/workspaces`: one plain name. */
 export function plainFolder(folder: string): boolean {
   return !['', '.', '..'].includes(folder) && !FOLDER_REFUSED.test(folder);
-}
-
-/**
- * The source of the volume target `target`: a pull request's base repository, cloned from the address its payload
- * carries as a link, which the typed text of the window's authority keeps for the label and the digest; any other
- * target's own text, read as `origin`.
- */
-function sourceOfTarget(
-  target: DevContainerVolume,
-  origin: CloneOrigin,
-): CloneSource | {refused: SourceRefusal} {
-  const pullRequestId = target.cloneInfo?.pullRequestId;
-  if (target.cloneInfo === undefined || pullRequestId === undefined) {
-    return cloneSourceOf(target.repositoryPath, origin);
-  }
-  const base = cloneSourceOf(target.cloneInfo.urlToClone, 'link');
-  return 'refused' in base
-    ? base
-    : {...base, repositoryPath: target.repositoryPath, pullRequestId};
 }
 
 /** Removes the bootstrap container; the outcome is only logged. */
