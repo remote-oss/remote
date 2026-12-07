@@ -67,17 +67,17 @@ export function movedSpawn(
   if (directory.cwd === undefined) {
     return spawned;
   }
-  const git =
+  const runsGit =
     programOf(spawned.command) === 'git' &&
     !spawned.programArguments.includes('-C');
-  if (git && !hasTrimmedSegment(folder)) {
+  if (runsGit && !hasTrimmedSegment(folder)) {
     return {
       ...spawned,
       programArguments: ['-C', folder, ...spawned.programArguments],
       cwd: directory.cwd,
     };
   }
-  if (git) {
+  if (runsGit) {
     // Git trims a dot that ends the folder too, whatever the form of `-C`, and could answer for a sibling folder: the call
     // runs from the temporary folder, where the ceiling ends its search, so it finds no repository and never another.
     return {
