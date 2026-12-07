@@ -60,7 +60,7 @@ describe('the spawns of the CLI on Windows (card #4617)', () => {
     deepStrictEqual(movedSpawn(spawned, 'win32', 'T'), spawned);
   });
 
-  it('#4617: a git call gets -C with the folder before its arguments', () => {
+  it('#4651: a git call in a dotted folder gets no -C, so never the trimmed sibling’s folder', () => {
     deepStrictEqual(
       movedSpawn(
         spawnOf('C:\\Program Files\\Git\\bin\\git.exe', [
@@ -70,7 +70,29 @@ describe('the spawns of the CLI on Windows (card #4617)', () => {
         'win32',
         'T',
       ).programArguments,
-      ['-C', DOTTED, 'rev-parse', '--show-cdup'],
+      ['rev-parse', '--show-cdup'],
+    );
+  });
+
+  it('#4651: a git call in a dotted folder runs from the temporary folder', () => {
+    deepStrictEqual(
+      movedSpawn(spawnOf('git', ['status']), 'win32', 'C:\\Users\\r\\Temp').cwd,
+      'C:\\Users\\r\\Temp',
+    );
+  });
+
+  it('#4651: a git call in a dotted folder has the temporary folder’s parent as its ceiling', () => {
+    deepStrictEqual(
+      movedSpawn(spawnOf('git', ['status']), 'win32', 'C:\\Users\\r\\Temp')
+        .environment,
+      {GIT_CEILING_DIRECTORIES: 'C:\\Users\\r'},
+    );
+  });
+
+  it('#4651: a spawn that is not git has no environment of its own', () => {
+    deepStrictEqual(
+      movedSpawn(spawnOf('docker', ['ps']), 'win32', 'T').environment,
+      undefined,
     );
   });
 

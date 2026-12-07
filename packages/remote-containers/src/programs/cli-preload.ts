@@ -83,9 +83,13 @@ if (noEngine !== undefined && noEngine !== '') {
       announced = true;
       process.stderr.write(`${movedCwdLine(spawned.cwd, String(moved.cwd))}\n`);
     }
+    const given = options as {env?: NodeJS.ProcessEnv} | undefined;
     return spawn(command, moved.programArguments, {
-      ...(options as object),
+      ...given,
       cwd: moved.cwd,
+      ...(moved.environment === undefined
+        ? {}
+        : {env: {...(given?.env ?? process.env), ...moved.environment}}),
     });
   }) as typeof childProcess.spawn;
   childProcess.spawn = moving;

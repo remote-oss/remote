@@ -221,6 +221,37 @@ for (let count = 0; count < 2; count += 1) {
     });
   });
 
+  it('#4651: on Windows a git spawn in a dotted folder runs from the temporary folder with the ceiling added to the environment it was given', () => {
+    withScene(scene => {
+      const dotted = path.join(scene.folder, 'f412end.');
+      mkdirSync(dotted);
+      const temporary = path.join(scene.folder, 'temporary');
+      mkdirSync(temporary);
+      const platform = path.join(scene.folder, 'platform.js');
+      writeFileSync(
+        platform,
+        "Object.defineProperty(process, 'platform', {value: 'win32'});",
+      );
+      const git = path.join(scene.folder, 'git');
+      writeFileSync(
+        git,
+        '#!/bin/sh\necho "$GIT_CEILING_DIRECTORIES|$KEPT|$PWD"\n',
+        {mode: 0o755},
+      );
+      const script = `const child = require('node:child_process').spawn(${JSON.stringify(git)}, ['status'], {cwd: ${JSON.stringify(dotted)}, env: {KEPT: 'kept'}});
+child.stdout.on('data', data => process.stdout.write(data));`;
+      const finished = spawnSync(
+        process.execPath,
+        ['--require', platform, '--require', scene.preload, '-e', script],
+        {encoding: 'utf8', env: {...process.env, TEMP: temporary}},
+      );
+      deepStrictEqual(
+        finished.stdout.trim(),
+        `${path.win32.dirname(temporary)}|kept|${realpathSync(temporary)}`,
+      );
+    });
+  });
+
   it('#4617: off Windows a spawn is passed on without reading the working directory, which a removed folder makes throw', () => {
     withScene(scene => {
       const removed = path.join(scene.folder, 'removed');
