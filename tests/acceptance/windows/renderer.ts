@@ -344,10 +344,11 @@ async function pages(): Promise<DebugTarget[]> {
 }
 
 /**
- * The title of a window as the lookup of its page reads it: without the ` [Administrator]` the editor adds to every title
- * when it runs elevated, as it does on Windows runners, so that the empty window is `[]` there too and a title with the
- * mark does not read as a remote one. Only the lookup of a page by its title uses it: the pages are listed with the
- * titles the editor gave them, and a row that asserts a window's title reads `document.title`, with the mark.
+ * A window's title without the ` [Administrator]` the editor adds to every title when it runs elevated, as it does on
+ * Windows runners. The mark is core's, not the product's, and no criterion's title has it, so a row that asserts a
+ * title drops it and asserts everything else as it stands, the engine's suffix and the labels included; the lookup of a
+ * page by its title drops it too, so that the empty window is `[]` there as well and a title with the mark does not
+ * read as a remote one. Only the exact trailing mark is dropped.
  */
 export function withoutAdministratorMark(title: string): string {
   return title.replace(/ \[Administrator\]$/u, '');
