@@ -276,9 +276,8 @@ jobs:
           CONFORMANCE_SUITE: ${{ github.workspace }}/suite/tests/conformance
       # Our build has no built-in download location for the recorded editor's server. The recorded commit's archives are
       # fetched once from the editor's update service and checked against their pinned sha256, then served on this runner
-      # by a stand-in host that answers their paths only, under the update service's names and the identity file's
-      # template names: any other commit, platform or path gets 404, and the host never fetches
-      # (tools/conformance-server.ts). The package's identity file points its server download setting at it.
+      # by a stand-in host that answers their paths only: any other commit, platform or path gets 404, and the host never
+      # fetches (tools/conformance-server.ts). The package's identity file points its server download setting at it.
       # A case's SSH target reaches the host at the runner's own address on the targets' network (--targets), which
       # exists only while a case's target is up, so the host binds it before with ip_nonlocal_bind. The setting is
       # back at its default once the host serves: left on, it let ssh bind a BindAddress the client lacks, so a case
@@ -286,7 +285,11 @@ jobs:
       - name: The editor's server, from a stand-in host on this runner
         run: |
           folder="$CONFORMANCE_WORK/server"
-          [ -z "$SYSTEMS" ] || sudo sysctl --write net.ipv4.ip_nonlocal_bind=1
+          if [ -n "$SYSTEMS" ]; then
+            sudo sysctl --write net.ipv4.ip_nonlocal_bind=1
+            # back at its default however the step ends, a failed fetch included
+            trap 'sudo sysctl --write net.ipv4.ip_nonlocal_bind=0' EXIT
+          fi
           # Node gives each address of a dual-stack name 250 ms before it drops it for the next; where IPv6 is unreachable, an
           # IPv4 connect slower than that failed the fetch (connect ETIMEDOUT). The attempt gets 10 s here.
           node --network-family-autoselection-attempt-timeout=10000 tools/conformance-server.ts fetch "$folder"
