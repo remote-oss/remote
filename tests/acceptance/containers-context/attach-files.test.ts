@@ -287,19 +287,21 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
       '{{.Config.Image}}',
       NAME,
     );
+    // A folder of the row's own, so its window gets a name no earlier row's window has had.
+    await docker('exec', NAME, 'mkdir', '-p', '/c4496-save');
     const imageFile = path.join(storage('imageConfigs'), fileNameOf(image));
     mkdirSync(storage('imageConfigs'), {recursive: true});
     writeFileSync(
       imageFile,
-      '{"workspaceFolder": "/root", "remoteUser": "root"}',
+      '{"workspaceFolder": "/c4496-save", "remoteUser": "root"}',
     );
     const before = windowNames();
     const open = openWindowNames();
     try {
       const attached = await attachedWindow(NAME, before);
       await waitFor(
-        'the title to name the folder /root',
-        async () => (await windowTitle(attached)).includes('[root '),
+        'the title to name the folder /c4496-save',
+        async () => (await windowTitle(attached)).includes('[c4496-save '),
         60_000,
       );
       await startInWindow(attached, 'remote-containers.openDevContainerFile');
@@ -350,7 +352,7 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
         ],
         [
           {
-            workspaceFolder: '/root',
+            workspaceFolder: '/c4496-save',
             remoteUser: 'root',
             settings: {'editor.fontSize': 17},
           },
