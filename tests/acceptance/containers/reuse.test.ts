@@ -1,6 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
-import {mkdirSync, rmSync, writeFileSync} from 'node:fs';
+import {mkdirSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {promisify} from 'node:util';
@@ -11,6 +11,7 @@ import {
   containersLogStampedSince,
   devContainerFolder,
   devContainersOf,
+  editorProduct,
   inWindow,
   reloadingCommand,
   reloadWindow,
@@ -32,6 +33,7 @@ import {
   dialogOf,
   pressEscape,
   type ShownDialog,
+  statusBarText,
   statusItem,
   waitForDialog,
   waitForDialogReading,
@@ -142,6 +144,74 @@ async function containerLeftBy(folder: string): Promise<string> {
   const containerId = await containerOf(folder);
   await closeWindow(name);
   return containerId;
+}
+
+/** How long each read of the t41 diagnosis may take: a window that is hung answers none. */
+const T41_READ_MILLISECONDS = 15_000;
+
+/** `read`'s answer as one text for the diagnosis of card #4555, or why it gave none. */
+async function t41Reading(read: () => Promise<unknown>): Promise<string> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return JSON.stringify(
+      await Promise.race([
+        read(),
+        new Promise<string>(resolve => {
+          timer = setTimeout(() => {
+            resolve(`no answer within ${String(T41_READ_MILLISECONDS)} ms`);
+          }, T41_READ_MILLISECONDS);
+        }),
+      ]),
+    );
+  } catch (caught) {
+    return `failed: ${String(caught)}`;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * The name, process id and parent process id of the editor's processes on Windows: the tree under every process whose
+ * image name holds the editor's executable name or its application name, by the process table. Command lines are not read.
+ */
+async function editorProcesses(): Promise<string[]> {
+  const needles = [
+    path.parse(variable('HARNESS_EDITOR_EXECUTABLE')).name,
+    editorProduct().applicationName,
+  ].map(each => `'*${each.replaceAll("'", "''")}*'`);
+  const {stdout} = await execFileAsync('powershell.exe', [
+    '-NoProfile',
+    '-Command',
+    `$All = Get-CimInstance Win32_Process; $Seen = @{}; $Queue = [System.Collections.Queue]::new(); $All | Where-Object { $Name = $_.Name; (@(${needles.join(',')}) | Where-Object { $Name -like $_ }).Count -gt 0 } | ForEach-Object { $Queue.Enqueue($_) }; while ($Queue.Count -gt 0) { $Each = $Queue.Dequeue(); if ($Seen.ContainsKey($Each.ProcessId)) { continue }; $Seen[$Each.ProcessId] = $true; "$($Each.Name) $($Each.ProcessId) $($Each.ParentProcessId)"; $All | Where-Object { $_.ParentProcessId -eq $Each.ProcessId } | ForEach-Object { $Queue.Enqueue($_) } }`,
+  ]);
+  return stdout.split(/\r?\n/).filter(line => line !== '');
+}
+
+/**
+ * Prints what the Windows run needs to name the stall of t41's window `name` (card #4555): the folders on disk under
+ * `parent`, the Dev Containers log of the connect since `mark`, the editor's processes, and what the window shows, each
+ * read with its own bound and each as one text line.
+ */
+async function t41Diagnosis(
+  parent: string,
+  name: string,
+  mark: number,
+): Promise<void> {
+  const readings: Array<[string, () => Promise<unknown>]> = [
+    ['folders on disk', () => Promise.resolve(readdirSync(parent))],
+    [
+      'dev containers log',
+      () => Promise.resolve(containersLogStampedSince(mark)),
+    ],
+    ['editor processes (name pid parent)', editorProcesses],
+    ['window title', () => windowTitle(name)],
+    ['remote indicator', () => statusBarText(name, 'status.host')],
+    ['dialog', () => dialogOf(name)],
+    ['notifications', () => notificationCentre(name)],
+  ];
+  for (const [what, read] of readings) {
+    console.log(`acceptance: t41-diag: ${what}: ${await t41Reading(read)}`);
+  }
 }
 
 /** The Dev Containers items that the palette of window `name` lists for Rebuild. */
@@ -496,7 +566,13 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
     });
     try {
       for (const folder of folders) {
-        await closeWindow(await reopened(folder));
+        const mark = containersLog().length;
+        try {
+          await closeWindow(await reopened(folder));
+        } catch (caught) {
+          await t41Diagnosis(path.dirname(folder), path.basename(folder), mark);
+          throw caught;
+        }
       }
       const {stdout} = await execFileAsync('docker', [
         'images',
