@@ -57,7 +57,6 @@ import {
   waitForDialog,
   waitForQuickPick,
 } from '../windows/renderer.ts';
-import {coreButtons} from '../windows/platform-forms.ts';
 
 /** The window of an explored volume is named after the folder `/volume`. */
 const WINDOW = 'volume';
@@ -648,7 +647,7 @@ describe('Explore a Volume in a Dev Container (card containers-155)', function (
       {
         facts: {
           details: 'Cannot reconnect. Please reload the window.',
-          buttons: coreButtons(['Cancel', 'Reload Window']),
+          buttons: ['Cancel', 'Reload Window'].toSorted(),
           indicator: 'Disconnected from Inspect Volume',
         },
         afterCancel: {title, state: 'exited', containers: [container]},
