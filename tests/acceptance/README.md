@@ -884,6 +884,19 @@ launch gets `SSH_AUTH_SOCK` and `HARNESS_AGENT_SOCKET` naming it. It starts empt
 
 `server/host-accounts.test.ts` shows each account does what it is for.
 
+## A Git repository over SSH
+
+`gitSshServer()` (`windows/git-ssh-server.ts`, card #4665) starts a Git-over-SSH repository server on the run's own
+engine, on its default network, which dev containers and the bootstrap container of a clone in a volume also use. A
+row reaches it at `urlFor(name)` (`ssh://git@<address>:22/srv/git/<name>.git`) or `scpUrlFor(name)`, after
+`repository(name, files)` has made the repository with one commit on `main`. The server's one account, `git`, accepts
+only `clientKeyFile`. A row that wants a clone to get through runs it inside `withClientKey(server, body)`, which adds
+that key to the run's agent and removes it after, so the agent stays empty for the other rows. Host keys
+are checked strictly with `knownHostsLine`, and no row turns that off. A compose dev container is on its project's
+network, which Docker keeps apart from the default one, so it doesn't reach the server.
+`containers-git/git-ssh-server.test.ts` shows the three outcomes: listed with the key, `Permission denied (publickey)`
+without it, and the host key refused when it isn't known.
+
 ## Relaunching the editor
 
 A row of a plain launch can restart the launch's editor with a changed environment: `relaunch(name, {environment})` in `windows/harness.ts`. The row writes a request to `request.json` in the folder `REMOTE_OSS_ACCEPTANCE_RELAUNCH` names (`<run>/<label>/relaunch/`); the harness, which started the editor, stops it (after the grace its group is killed), starts it again with the launch's own arguments and the environment merged with the request's, waits for the launch's own window to activate, and answers in `response.json`. The row then opens window `name` again from that window, on the folder or workspace file it showed, and waits for its agent to activate. A launch of the runner has no such variable, so `relaunch` fails there with `relaunch is for plain launches`. `environmentOf(name, variable)` reads a variable from a window's extension host.
