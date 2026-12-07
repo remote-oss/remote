@@ -2,7 +2,6 @@ import {deepStrictEqual, strictEqual} from 'node:assert';
 import {spawnSync} from 'node:child_process';
 import {
   existsSync,
-  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -19,7 +18,10 @@ import {
   shellCandidates,
   shellPath,
 } from '../tests/acceptance/windows/script-program.ts';
-import {compiledCsharp} from '../tests/acceptance/windows/csharp-program.ts';
+import {
+  compiledCsharp,
+  QUOTE_METHOD,
+} from '../tests/acceptance/windows/csharp-program.ts';
 
 describe('the program a row writes from a shell script, on every client (card #4507)', () => {
   let folder = '';
@@ -139,28 +141,51 @@ describe('the program a row writes from a shell script, on every client (card #4
     );
   });
 
-  it('#4507: the launcher’s source starts the shell on its own `.sh` with the call’s arguments quoted, redirects nothing and gives back the shell’s exit code', () => {
+  it('#4507: the launcher’s source starts the shell on its own `.sh` with every argument quoted, turns off the path conversion of Git’s shell, redirects nothing and gives back the shell’s exit code', () => {
     deepStrictEqual(
       [
         'stem + ".shell"',
         'stem + ".sh"',
         'Quote(argument)',
+        'EnvironmentVariables["MSYS_NO_PATHCONV"] = "1"',
+        'EnvironmentVariables["MSYS2_ARG_CONV_EXCL"] = "*"',
         'child.ExitCode',
         'Redirect',
       ].map(part => LAUNCHER_SOURCE.includes(part)),
-      [true, true, true, true, false],
+      [true, true, true, true, true, true, false],
     );
   });
 
-  // Only a Windows client has the compiler and Git's shell these two rows need.
+  it('#4507: with no shell the launcher writes one line naming the `.shell` file and what it holds, and ends non-zero, instead of an unhandled exception', () => {
+    deepStrictEqual(
+      [
+        'catch (Exception error)',
+        'error is IOException',
+        'error is Win32Exception',
+        'Console.Error.WriteLine("the stand-in program has no shell to run: " + stem + ".shell holds "',
+        'return 127;',
+      ].map(part => LAUNCHER_SOURCE.includes(part)),
+      [true, true, true, true, true],
+    );
+  });
+
+  it('#4507: every argument is quoted whole, so the shell’s runtime expands nothing in it', () => {
+    deepStrictEqual(
+      [
+        'static string Quote(string argument) {\n    StringBuilder text = new StringBuilder("\\"");',
+      ].map(part => QUOTE_METHOD.includes(part)),
+      [true],
+    );
+  });
+
+  // Only a Windows client has the compiler and Git's shell these rows need.
   if (process.platform === 'win32') {
     it('#4507: the compiled launcher passes the arguments, the exit status, stdout and stderr through byte for byte', () => {
       const program = scriptProgram(
         path.join(folder, 'run'),
         'echoing',
-        'printf "%s|" "$@"; printf "\\\\n"; printf "error\\\\n" >&2; exit 7',
+        'printf "%s|" "$@"; printf "\\n"; printf "error\\n" >&2; exit 7',
       );
-      mkdirSync(path.join(folder, 'unused'));
       const result = spawnSync(program, ['a b', '"quoted"', 'trailing\\'], {
         encoding: 'buffer',
       });
@@ -171,6 +196,50 @@ describe('the program a row writes from a shell script, on every client (card #4
           stderr: result.stderr.toString('latin1'),
         },
         {status: 7, stdout: 'a b|"quoted"|trailing\\|\n', stderr: 'error\n'},
+      );
+    });
+
+    it('#4507: a native program the script starts gets a brace form, a path and a pattern as they were given', () => {
+      const program = scriptProgram(
+        path.join(folder, 'native'),
+        'printing',
+        'exec node -e "console.log(JSON.stringify(process.argv.slice(1)))" "$@"',
+      );
+      const given = ['{{.State.Running}}', '/bin/sh', 'a*'];
+      const result = spawnSync(program, given, {encoding: 'utf8'});
+      deepStrictEqual(JSON.parse(result.stdout) as string[], given);
+    });
+
+    it('#4507: with no shell at the path `.shell` holds the launcher writes one line naming the file and the path, and ends with 127', () => {
+      const host: ScriptProgramHost = {
+        platform: 'win32',
+        launcher: () =>
+          compiledCsharp(
+            path.join(folder, 'compiled'),
+            'launcher',
+            'launcher.exe',
+            LAUNCHER_SOURCE,
+          ),
+        shell: () => path.join(folder, 'no-shell', 'sh.exe'),
+      };
+      const program = scriptProgram(
+        path.join(folder, 'run'),
+        'shell-less',
+        'echo never',
+        host,
+      );
+      const result = spawnSync(program, [], {encoding: 'utf8'});
+      deepStrictEqual(
+        {
+          status: result.status,
+          lines: result.stderr.trim().split('\n').length,
+          names: [
+            path.join(folder, 'run', 'shell-less.shell'),
+            path.join(folder, 'no-shell', 'sh.exe'),
+          ].map(name => result.stderr.includes(name)),
+          stdout: result.stdout,
+        },
+        {status: 127, lines: 1, names: [true, true], stdout: ''},
       );
     });
 

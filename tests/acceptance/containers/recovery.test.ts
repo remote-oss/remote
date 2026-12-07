@@ -75,10 +75,10 @@ function sayingOf(
 
 /**
  * The line the Docker CLI itself writes when its connect to the engine's socket is refused for the user's rights, with
- * no engine prefix: the program the row names prints it exactly and exits 1, as the CLI does.
+ * no engine prefix, as docker 29.10.1 words it: the program the row names prints it exactly and exits 1, as the CLI does.
  */
 const PERMISSION_DENIED_LINE =
-  'permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock: dial unix /var/run/docker.sock: connect: permission denied';
+  'permission denied while trying to connect to the docker API at unix:///var/run/docker.sock';
 
 describe('Dev Containers failure dialog and quick pick (card containers-11)', function () {
   this.timeout(600_000);

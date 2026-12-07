@@ -12,7 +12,7 @@ import {scriptProgram} from './script-program.ts';
  */
 
 /** The stand-in's script text: the folder it is in is the folder of `$0`, the script's own path. */
-const STAND_IN_BODY = `export MSYS_NO_PATHCONV=1 MSYS2_ENV_CONV_EXCL=DOCKER_HOST:DOCKER_CONFIG
+const STAND_IN_BODY = `export MSYS2_ENV_CONV_EXCL=DOCKER_HOST:DOCKER_CONFIG
 folder=$(dirname "$0")
 echo "$(date +%s%3N) $*" >>"$folder/calls"
 if [ -f "$folder/delay" ]; then sleep "$(cat "$folder/delay")"; fi

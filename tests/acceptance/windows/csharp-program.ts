@@ -7,11 +7,11 @@ import path from 'node:path';
  * has it, and the compile with the C# compiler every Windows machine has, so the harness needs no other tool.
  */
 
-/** The `Quote` method of a C# 5 class that starts a process (needs `System`, `System.Text`): one argument as command-line text. */
+/**
+ * The `Quote` method of a C# 5 class that starts a process (needs `System`, `System.Text`): one argument as command-line
+ * text, always in double quotes, which also keeps the runtime of Git's shell from expanding a `*`, `?` or `[` in it.
+ */
 export const QUOTE_METHOD = `  static string Quote(string argument) {
-    if (argument.Length > 0 && argument.IndexOfAny(new char[] {' ', '\\t', '"'}) < 0) {
-      return argument;
-    }
     StringBuilder text = new StringBuilder("\\"");
     int slashes = 0;
     foreach (char each in argument) {

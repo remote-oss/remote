@@ -20,6 +20,7 @@ import {compiledCsharp, QUOTE_METHOD} from './csharp-program.ts';
 
 /** The launcher's source: C# 5, the language the compiler of .NET Framework 4 understands. */
 export const LAUNCHER_SOURCE = `using System;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
@@ -31,16 +32,27 @@ ${QUOTE_METHOD}
   static int Main(string[] arguments) {
     string program = Assembly.GetExecutingAssembly().Location;
     string stem = Path.Combine(Path.GetDirectoryName(program), Path.GetFileNameWithoutExtension(program));
-    string shell = File.ReadAllText(stem + ".shell").Trim();
-    StringBuilder text = new StringBuilder(Quote((stem + ".sh").Replace('\\\\', '/')));
-    foreach (string argument in arguments) {
-      text.Append(' ').Append(Quote(argument));
-    }
-    ProcessStartInfo start = new ProcessStartInfo(shell, text.ToString());
-    start.UseShellExecute = false;
-    using (Process child = Process.Start(start)) {
-      child.WaitForExit();
-      return child.ExitCode;
+    string shell = null;
+    try {
+      shell = File.ReadAllText(stem + ".shell").Trim();
+      StringBuilder text = new StringBuilder(Quote((stem + ".sh").Replace('\\\\', '/')));
+      foreach (string argument in arguments) {
+        text.Append(' ').Append(Quote(argument));
+      }
+      ProcessStartInfo start = new ProcessStartInfo(shell, text.ToString());
+      start.UseShellExecute = false;
+      start.EnvironmentVariables["MSYS_NO_PATHCONV"] = "1";
+      start.EnvironmentVariables["MSYS2_ARG_CONV_EXCL"] = "*";
+      using (Process child = Process.Start(start)) {
+        child.WaitForExit();
+        return child.ExitCode;
+      }
+    } catch (Exception error) {
+      if (!(error is IOException || error is UnauthorizedAccessException || error is ArgumentException || error is Win32Exception)) {
+        throw;
+      }
+      Console.Error.WriteLine("the stand-in program has no shell to run: " + stem + ".shell holds " + (shell ?? "nothing") + ": " + error.Message.Replace("\\r", " ").Replace("\\n", " "));
+      return 127;
     }
   }
 }
