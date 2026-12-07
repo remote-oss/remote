@@ -341,7 +341,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     }
   });
 
-  it('F-0410 AC-12b, F-0409 AC-31 (p12b-part): after a port conflict leaves a created container, Retry with the port still held starts that same container (no create, no removal), and the window ends connected or on S019 again, as the engine decides', async () => {
+  it('F-0410 AC-12b, F-0409 AC-31 (p12b): after a port conflict leaves a created container, Retry with the port still held starts that same container (no create, no removal), and the window ends connected or on S019 again, as the engine decides', async () => {
     const {helperId, port} = await portHolder();
     try {
       const folder = folderOf('recover-port-retry', {appPort: [port]});
