@@ -465,7 +465,7 @@ describe('F-0503 server install (card containers-41)', function () {
     }
   });
 
-  it('F-0506 AC-16 (c506-settings-folder-part): a new root container with port attributes, so the connect has machine settings to write, whose home is on a volume with a folder at Machine/settings.json fails the setup with the generic dialog, stays at Opening Remote..., keeps running and shows no notification', async () => {
+  it('F-0506 AC-16 (c506-settings-folder-part): a new root container with port attributes, so the connect has machine settings to write, whose home is on a volume with a folder at Machine/settings.json: the settings read refuses the folder and the setup fails with the generic dialog, stays at Opening Remote..., keeps running and shows no notification', async () => {
     const volume = `c506-home-${variable('HARNESS_RUN_ID')}`;
     const product = editorProduct();
     await execFileAsync('docker', [
