@@ -26,6 +26,9 @@ import {
 const COMMIT_SHA = '45f5e33e47f4b113804ea808b7ce4c90a6823867';
 const REPOSITORY_URL = 'https://github.com/o/r';
 
+/** The option that keeps the path of the repository's URL in the credential requests of a git call. */
+const PATH_KEPT = ['-c', `credential.${REPOSITORY_URL}.useHttpPath=true`];
+
 /** The short form of a clone step: the folder checks by what they do, git by its subcommand, a lookup by its file. */
 function shortOf(argv: readonly string[]): string {
   const script = argv.at(-2) ?? '';
@@ -115,7 +118,7 @@ describe('the clone in the bootstrap container (card containers-151)', () => {
           'typed',
           '/w/r',
         ),
-        deepenArguments('c1', 'typed', '/w/r'),
+        deepenArguments('c1', REPOSITORY_URL, 'typed', '/w/r'),
       ],
       [
         [
@@ -128,6 +131,7 @@ describe('the clone in the bootstrap container (card containers-151)', () => {
           'umask 022 && exec "$@"',
           'sh',
           'git',
+          ...PATH_KEPT,
           'clone',
           '--depth=1',
           '--no-single-branch',
@@ -148,6 +152,7 @@ describe('the clone in the bootstrap container (card containers-151)', () => {
           'git',
           '-c',
           'safe.directory=/w/r',
+          ...PATH_KEPT,
           '-C',
           '/w/r',
           'fetch',
@@ -242,7 +247,7 @@ describe('the clone in the bootstrap container (card containers-151)', () => {
     deepStrictEqual(
       [
         folderMakeArguments('c1', '/w/r').slice(2),
-        deepenArguments('c1', 'typed', '/w/r').slice(4, 8),
+        deepenArguments('c1', REPOSITORY_URL, 'typed', '/w/r').slice(4, 8),
       ],
       [
         ['/bin/sh', '-c', 'umask 022 && mkdir -p -- "$0"', '/w/r'],
@@ -260,12 +265,26 @@ describe('the clone in the bootstrap container (card containers-151)', () => {
           'typed',
           '/w/r',
         ).includes(`--branch=${COMMIT_SHA}`),
-        commitFetchArguments('c1', COMMIT_SHA, 'typed', '/w/r').slice(9),
+        commitFetchArguments(
+          'c1',
+          REPOSITORY_URL,
+          COMMIT_SHA,
+          'typed',
+          '/w/r',
+        ).slice(9),
         commitCheckoutArguments('c1', COMMIT_SHA, '/w/r').slice(9),
       ],
       [
         false,
-        ['-C', '/w/r', 'fetch', '--depth=1', 'origin', COMMIT_SHA],
+        [
+          ...PATH_KEPT,
+          '-C',
+          '/w/r',
+          'fetch',
+          '--depth=1',
+          'origin',
+          COMMIT_SHA,
+        ],
         ['-C', '/w/r', 'checkout', '--detach', COMMIT_SHA],
       ],
     );
@@ -277,8 +296,16 @@ describe('the clone in the bootstrap container (card containers-151)', () => {
         pinnedOf(
           cloneArguments('c1', {urlToClone: REPOSITORY_URL}, 'link', '/w/r'),
         ),
-        pinnedOf(commitFetchArguments('c1', COMMIT_SHA, 'link', '/w/r')),
-        deepenArguments('c1', 'link', '/w/r').slice(11, 13),
+        pinnedOf(
+          commitFetchArguments(
+            'c1',
+            REPOSITORY_URL,
+            COMMIT_SHA,
+            'link',
+            '/w/r',
+          ),
+        ),
+        deepenArguments('c1', REPOSITORY_URL, 'link', '/w/r').slice(11, 13),
       ],
       Array.from({length: 3}, () => ['-c', 'protocol.allow=never']),
     );
