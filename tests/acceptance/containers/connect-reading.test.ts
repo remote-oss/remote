@@ -317,7 +317,32 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
       try {
         await reopenInContainer(name);
       } catch (caught) {
-        // proof branch only (card #3533): what the Dev Containers log holds when the reload never comes on macOS
+        // proof branch only (card #3533): how long the read and its pull take on macOS once the reload wait gives up
+        const failedAt = Date.now();
+        let imageAt: number | undefined;
+        while (Date.now() - failedAt < 240_000) {
+          if (imageAt === undefined) {
+            imageAt = await execFileAsync('docker', [
+              'image',
+              'inspect',
+              PULLED_IMAGE,
+            ]).then(
+              () => Date.now(),
+              () => undefined,
+            );
+          }
+          if (
+            containersLogSince(mark).some(line =>
+              /^Reading configuration: \d+ ms$/.test(line),
+            )
+          ) {
+            break;
+          }
+          await new Promise(resolve => setTimeout(resolve, 5000));
+        }
+        console.log(
+          `acceptance: c68-diag: wait failed ${new Date(failedAt).toISOString()}, image local ${imageAt === undefined ? 'never' : new Date(imageAt).toISOString()}, polled until ${new Date().toISOString()}`,
+        );
         for (const line of containersLogStampedSince(mark)) {
           console.log(`acceptance: c68-diag: ${line}`);
         }
