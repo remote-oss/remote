@@ -53,6 +53,16 @@ function resolvedMilliseconds(lines: readonly string[]): number {
   return Number(/\d+/.exec(last)?.[0]);
 }
 
+/** Whether the resolve of `lines` took under two seconds; the row `label` writes the elapsed time beside the verdict. */
+function underTwoSeconds(label: string, lines: readonly string[]): boolean {
+  const milliseconds = resolvedMilliseconds(lines);
+  const reported = matching(lines, /^Resolving Remote: \d+ ms$/).length;
+  process.stderr.write(
+    `acceptance: c43: ${label} Resolving Remote ${String(milliseconds)} ms (${String(reported)} lines)\n`,
+  );
+  return milliseconds < 2000;
+}
+
 /** A folder `label` of the run whose only configuration is the image's, in `file` below the folder. */
 function folderWith(label: string, file: string): string {
   const folder = path.join(variable('HARNESS_RUN_FOLDER'), label);
@@ -138,7 +148,7 @@ describe('F-0502 the resolution of a dev container window (card containers-43)',
         reused: lines.includes('reusing the running server'),
         alreadyRunning: matching(lines, ALREADY_RUNNING).length,
         newlyStarted: matching(lines, NEWLY_STARTED).length,
-        underTwoSeconds: resolvedMilliseconds(lines) < 2000,
+        underTwoSeconds: underTwoSeconds('c43-reload', lines),
         title: (await windowTitle(name)).startsWith(
           '[c43-reload [Dev Container: c43-reload]]',
         ),
@@ -197,7 +207,7 @@ describe('F-0502 the resolution of a dev container window (card containers-43)',
       const lines = logSince(logMark);
       const state = {
         labels: await labelsOf(containerId, folder),
-        underTwoSeconds: resolvedMilliseconds(lines) < 2000,
+        underTwoSeconds: underTwoSeconds('c43-oncreate-once', lines),
       };
       await closeWindow(name);
       deepStrictEqual(state, {labels: ['onCreate'], underTwoSeconds: true});
