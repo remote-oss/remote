@@ -16,8 +16,8 @@ import {
   variable,
   waitFor,
   windowEvents,
-  windowFolderOf,
 } from '../windows/harness.ts';
+import {windowFolderOf} from '../windows/agent-standing.ts';
 import {
   acceptQuickPick,
   dialogOf,
