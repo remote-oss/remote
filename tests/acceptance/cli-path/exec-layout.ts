@@ -195,7 +195,13 @@ export async function execConnect(
   rowName: string,
   name: string,
   settings: Readonly<Record<string, unknown>>,
-): Promise<{facts: ExecFacts; messages: Messages; told: string}> {
+): Promise<{
+  facts: ExecFacts;
+  messages: Messages;
+  told: string;
+  /** The lines of the connection's log from the connect on. */
+  lines: string[];
+}> {
   await stamped(rowName, 'the host is made fresh', 120_000, freshExecHost);
   await userSettings({...PLATFORMS, ...settings});
   const mark = connectionLog().length;
@@ -215,6 +221,7 @@ export async function execConnect(
     });
     await new Promise(resolve => setTimeout(resolve, 3000));
     return {
+      lines: connectionLog().slice(mark),
       told: `the connect's lines about the install: ${JSON.stringify(
         connectionLog()
           .slice(mark)

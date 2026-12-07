@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import path from 'node:path';
 import {
   devContainerPayloadOf,
   devContainerTargetOf,
@@ -316,7 +317,11 @@ describe('Open Folder in Container', () => {
   });
 
   it('F-0403 AC-4: a configuration written to the store of user data is the one the window reloads on: the container’s configuration is that file, and the folder stays the opened one', async () => {
-    const stored = '/store/configs/p/.devcontainer/devcontainer.json';
+    const stored = path.join(
+      '/store/configs/p',
+      '.devcontainer',
+      'devcontainer.json',
+    );
     const state = setup();
     state.existing = [];
     state.wizard = {

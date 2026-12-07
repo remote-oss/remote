@@ -37,6 +37,7 @@ import {
   type ProcessStat,
   processStatOf,
   processTreeOf,
+  psTableOf,
   processTreeOfTable,
   refusedTargets,
   treeOf,
@@ -449,13 +450,19 @@ export function containersLogSince(mark: number): string[] {
   return containersLog().slice(mark);
 }
 
+/** The lines of the Dev Containers log after the first `mark` of them, with their stamps: the time, the level in brackets and the message. */
+export function containersLogStampedSince(mark: number): string[] {
+  return stampedLogLinesOf('REMOTE_OSS_ACCEPTANCE_CONTAINERS_LOG').slice(mark);
+}
+
 /** The waiting lines of the record, optionally of one window: a held entry's line while it waits for its signal. */
 export function heldLines(window?: string): RecordLine[] {
   return recordLines(undefined, window).filter(line => line.held === true);
 }
 
-/** The output of a command run in the host container as `user`. */
-export async function onHostAs(
+/** The output of a command run in `container` as `user`. */
+export async function onContainerAs(
+  container: string,
   user: string,
   ...command: string[]
 ): Promise<string> {
@@ -463,10 +470,15 @@ export async function onHostAs(
     'exec',
     '--user',
     user,
-    variable('HARNESS_CONTAINER'),
+    container,
     ...command,
   ]);
   return stdout;
+}
+
+/** The output of `command` run in the SSH host's container as `user`. */
+export function onHostAs(user: string, ...command: string[]): Promise<string> {
+  return onContainerAs(variable('HARNESS_CONTAINER'), user, ...command);
 }
 
 /** The output of a command run in the host container as the user harness. */
@@ -614,6 +626,16 @@ export function hostPort(): number {
     throw new Error('the ssh_config of the run has no port for Host harness');
   }
   return Number(match[1]);
+}
+
+/** The lines of the run's `Host harness` block in its ssh_config, for a row whose own config file must reach the host. */
+export function harnessBlock(): string[] {
+  const text = readFileSync(variable('HARNESS_SSH_CONFIG'), 'utf8');
+  const match = /^Host harness\n(?:[ ]+\S[^\n]*\n)*/m.exec(text);
+  if (match === null) {
+    throw new Error('the ssh_config of the run has no Host harness block');
+  }
+  return match[0].split('\n').slice(0, -1);
 }
 
 /** The lines of the host container's log since `since` (an RFC 3339 time), from both of its streams. */
@@ -922,19 +944,20 @@ export async function terminalNamed(
 }
 
 /**
- * Opens window `folder` (a folder of the home of `user`, harness by default, made first as that user) on `alias`, from
- * the local window.
+ * Opens window `folder` (a folder of the home of `user`, harness by default, made first as that user in `container`, the
+ * SSH host's by default) on `alias`, from the local window.
  */
 export async function openWindow(
   alias: string,
   folder: string,
   user = 'harness',
+  container = variable('HARNESS_CONTAINER'),
 ): Promise<void> {
   const home = `/home/${user}/${folder}`;
-  await onHostAs(user, 'mkdir', '-p', home);
+  await onContainerAs(container, user, 'mkdir', '-p', home);
   // A window may log in as another account than the folder's owner (the password aliases), and writes its probe here:
   // the folder must be writable by any account whatever umask `docker exec` runs with.
-  await onHostAs(user, 'chmod', '0777', home);
+  await onContainerAs(container, user, 'chmod', '0777', home);
   await inWindow(
     'local',
     'acceptance.agent.openWindow',
@@ -1161,19 +1184,76 @@ export async function relaunchEditor(
 }
 
 /**
- * Restarts the launch's editor with `environment` added to its own (a `null` removes a variable) and reopens window `name` on what it showed, a
- * folder or a workspace file, remote or not: the editor opens the launch's own window, and this opens the target from
- * it. Resolves once window `name` has activated its agent again. Only a plain launch can: its harness answers, and a
- * launch of the runner fails here.
+ * Restarts the launch's editor with `environment` added to its own (a `null` removes a variable), writes
+ * `globalState`'s entries into the extension's entry of the profile's global state between the stop and the start, and
+ * reopens window `name` on what it showed, a folder or a workspace file, remote or not: the editor opens the launch's
+ * own window, and this opens the target from it. `history` seeds the SSH companion's folder history through the
+ * product's own store, the whole history, between the stop and the start. Resolves once window `name` has activated
+ * its agent again, with the name of the launch's own window in the restarted editor. Only a plain launch can: its
+ * harness answers, and a launch of the runner fails here.
  */
 export async function relaunch(
   name: string,
-  options: {environment: Readonly<Record<string, string | null>>},
-): Promise<void> {
+  options: {
+    environment: Readonly<Record<string, string | null>>;
+    /** The entries to write into the extension's entry of the profile's global state, between the stop and the start. */
+    globalState?: {
+      extension: string;
+      entries: Readonly<Record<string, unknown>>;
+    };
+    /** The hosts to seed into the SSH companion's folder history between the stop and the start, in order, each with its entries most recent first. */
+    history?: ReadonlyArray<{
+      hostKey: string;
+      entries: ReadonlyArray<{path: string; kind: 'folder' | 'workspace'}>;
+    }>;
+  },
+): Promise<string> {
+  const folder = process.env.REMOTE_OSS_ACCEPTANCE_RELAUNCH;
+  if (folder === undefined || folder === '') {
+    throw new Error('relaunch is for plain launches');
+  }
   const state = await windowState(name);
   const target = state.workspaceFile ?? state.folders[0];
   const before = countOf(name, 'activated');
-  const own = await relaunchEditor(options.environment, `window ${name}`);
+  const requestId = `${String(Date.now())}-${String(process.pid)}`;
+  const answerFile = path.join(folder, 'response.json');
+  mkdirSync(folder, {recursive: true});
+  rmSync(answerFile, {force: true});
+  writeFileSync(
+    path.join(folder, 'request.json'),
+    JSON.stringify({
+      id: requestId,
+      environment: options.environment,
+      ...(options.globalState === undefined
+        ? {}
+        : {globalState: options.globalState}),
+      ...(options.history === undefined ? {} : {history: options.history}),
+    }),
+  );
+  let own = '';
+  await waitFor(
+    `the harness to relaunch the editor for window ${name}`,
+    () => {
+      if (!existsSync(answerFile)) {
+        return false;
+      }
+      const answer = JSON.parse(readFileSync(answerFile, 'utf8')) as {
+        id: string;
+        succeeded: boolean;
+        own: string;
+        message?: string;
+      };
+      if (answer.id !== requestId) {
+        return false;
+      }
+      if (!answer.succeeded) {
+        throw new Error(answer.message ?? 'the relaunch failed');
+      }
+      own = answer.own;
+      return true;
+    },
+    300_000,
+  );
   if (own !== name && target !== undefined) {
     await inWindow(own, 'acceptance.agent.openWindow', target);
   }
@@ -1182,6 +1262,7 @@ export async function relaunch(
     () => countOf(name, 'activated') > before,
     120_000,
   );
+  return own;
 }
 
 /**
@@ -1455,37 +1536,58 @@ function windowProcessId(name: string): number {
   throw new Error(`window ${name} has no live pid file`);
 }
 
-/** The process and process group of the harness itself, which no kill may reach (tooling-67). */
-function harnessProcess(): {processId: number; group: number} {
-  return {
-    processId: process.pid,
-    group:
-      process.platform === 'win32'
-        ? 0
-        : processStatOf(process.pid, readFileSync('/proc/self/stat', 'utf8'))
-            .group,
-  };
+/**
+ * The process table the kills read before they kill: on Linux the /proc tree, on macOS the `ps` table of the
+ * same shape, and on Windows the two-column table of its own command.
+ */
+function processTable(): Map<number, ProcessStat> {
+  if (process.platform === 'darwin') {
+    const result = runCommand('ps', ['-A', '-o', 'pid=,ppid=,pgid=']);
+    if (result.status !== 0) {
+      throw new Error(
+        `ps failed (${String(result.status)}): ${result.stderr.trim()}`,
+      );
+    }
+    return psTableOf(result.stdout);
+  }
+  if (process.platform === 'win32') {
+    const command = processTableCommand();
+    return processTreeOfTable(
+      execFileSync(command.program, command.programArguments, {
+        encoding: 'utf8',
+      }),
+    );
+  }
+  return processTreeOf('/proc');
 }
 
-/** The tree of the host's processes now: from `/proc`, and on Windows from its process table. */
-function processTreeNow(): Map<number, ProcessStat> {
-  if (process.platform !== 'win32') {
-    return processTreeOf('/proc');
+/** The process and process group of the harness itself, which no kill may reach (tooling-67). */
+function harnessProcess(): {processId: number; group: number} {
+  const processId = process.pid;
+  if (process.platform === 'win32') {
+    return {processId, group: 0};
   }
-  const command = processTableCommand();
-  return processTreeOfTable(
-    execFileSync(command.program, command.programArguments, {
-      encoding: 'utf8',
-    }),
-  );
+  if (process.platform === 'darwin') {
+    const stat = processTable().get(processId);
+    if (stat === undefined) {
+      throw new Error('the harness is missing from its own process table');
+    }
+    return {processId, group: stat.group};
+  }
+  return {
+    processId: process.pid,
+    group: processStatOf(process.pid, readFileSync('/proc/self/stat', 'utf8'))
+      .group,
+  };
 }
 
 /**
  * Kills window `name`'s processes at once (SIGKILL): its process group, its main process, or its whole
  * tree. The main process is the editor process the run started: the run is this test's own parent, so the
  * parent-field walk up from the window stops at the process it started. The tree is that process's whole
- * tree, read from /proc before any of it is killed. A target that is the harness's own group, process or an
- * ancestor of it is refused without killing anything (tooling-67). Afterwards it waits, at most 5 s, until
+ * tree, read from the process table before any of it is killed. A target that is the harness's own group,
+ * process or an ancestor of it is refused without killing anything (tooling-67). Afterwards it waits, at
+ * most 5 s, until
  * none of the killed processes is left.
  */
 export async function killWindow(
@@ -1493,14 +1595,14 @@ export async function killWindow(
   reach: 'processGroup' | 'mainProcess' | 'tree',
 ): Promise<void> {
   const processId = windowProcessId(name);
-  const tree = processTreeNow();
+  const table = processTable();
   const own = harnessProcess();
   function refuse(
     target:
       | {kind: 'group'; group: number}
       | {kind: 'processes'; processIds: readonly number[]},
   ): void {
-    const refused = refusedTargets(tree, own, target);
+    const refused = refusedTargets(table, own, target);
     if (refused.length > 0) {
       throw new Error(`killWindow(${name}) refused: ${refused.join('; ')}`);
     }
@@ -1512,14 +1614,18 @@ export async function killWindow(
         `killWindow(${name}): Windows has no process groups to kill`,
       );
     }
-    const line = readFileSync(`/proc/${String(processId)}/stat`, 'utf8');
-    const group = processStatOf(processId, line).group;
-    refuse({kind: 'group', group});
-    process.kill(-group, 'SIGKILL');
+    const stat = table.get(processId);
+    if (stat === undefined) {
+      throw new Error(
+        `window ${name}'s process ${String(processId)} ended before its table was read`,
+      );
+    }
+    refuse({kind: 'group', group: stat.group});
+    process.kill(-stat.group, 'SIGKILL');
     killed = [processId];
   } else {
-    const main = descendantRootOf(tree, processId, process.ppid);
-    const victims = reach === 'mainProcess' ? [main] : treeOf(tree, main);
+    const main = descendantRootOf(table, processId, process.ppid);
+    const victims = reach === 'mainProcess' ? [main] : treeOf(table, main);
     refuse({kind: 'processes', processIds: victims});
     if (process.platform === 'win32') {
       try {
@@ -1985,7 +2091,7 @@ export async function closeContained(
   const host = liveProcessIdOf(name);
   if (host !== undefined) {
     // The same refusal as killWindow's: a host that is the harness itself or an ancestor of it is never killed.
-    const refused = refusedTargets(processTreeOf('/proc'), harnessProcess(), {
+    const refused = refusedTargets(processTable(), harnessProcess(), {
       kind: 'processes',
       processIds: [host],
     });

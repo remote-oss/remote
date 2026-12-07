@@ -9,6 +9,7 @@ import {
 } from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {KEEPS_MODES} from '../../../../tools/platform-scope.ts';
 import {nodeCliBinFs} from '../../src/cli-bin/node-cli-bin-fs.ts';
 import {
   refreshCliBin,
@@ -56,7 +57,12 @@ function memoryFs(files: Record<string, string> = {}): {
   return {disk, files, calls};
 }
 
-const FOLDER = '/storage/cli-bin';
+const FOLDER = path.join('/storage', 'cli-bin');
+
+/** A file of the cli-bin folder, as the client's path module writes it. */
+function inFolder(name: string): string {
+  return path.join(FOLDER, name);
+}
 
 describe('the cli-bin folder (card containers-211)', () => {
   it('F-1201 AC-29, BR-15: a missing folder is made and written whole: the launchers, the four data files, nothing else', async () => {
@@ -68,14 +74,14 @@ describe('the cli-bin folder (card containers-211)', () => {
         Object.keys(files).sort(),
       ],
       [
-        ['mkdir /storage/cli-bin'],
+        [`mkdir ${FOLDER}`],
         [
-          `${FOLDER}/devcontainer`,
-          `${FOLDER}/devcontainer.cmd`,
-          `${FOLDER}/remote-containers-path`,
-          `${FOLDER}/vscode-app-root`,
-          `${FOLDER}/vscode-path`,
-          `${FOLDER}/vscode-quality`,
+          inFolder('devcontainer'),
+          inFolder('devcontainer.cmd'),
+          inFolder('remote-containers-path'),
+          inFolder('vscode-app-root'),
+          inFolder('vscode-path'),
+          inFolder('vscode-quality'),
         ],
       ],
     );
@@ -86,10 +92,10 @@ describe('the cli-bin folder (card containers-211)', () => {
     await refreshCliBin('/storage', FACTS, disk);
     deepStrictEqual(
       [
-        files[`${FOLDER}/remote-containers-path`],
-        files[`${FOLDER}/vscode-app-root`],
-        files[`${FOLDER}/vscode-path`],
-        files[`${FOLDER}/vscode-quality`],
+        files[inFolder('remote-containers-path')],
+        files[inFolder('vscode-app-root')],
+        files[inFolder('vscode-path')],
+        files[inFolder('vscode-quality')],
         calls
           .filter(call => call.includes('.tmp') && call.startsWith('write'))
           .map(call => call.split(' ').slice(-1)[0]),
@@ -166,8 +172,8 @@ describe('the cli-bin folder (card containers-211)', () => {
         .filter(name => name.includes('devcontainer-insiders'))
         .sort(),
       [
-        `${FOLDER}/devcontainer-insiders`,
-        `${FOLDER}/devcontainer-insiders.cmd`,
+        inFolder('devcontainer-insiders'),
+        inFolder('devcontainer-insiders.cmd'),
       ],
     );
   });
@@ -194,7 +200,12 @@ describe('the cli-bin folder on a disk (card containers-211)', () => {
     try {
       mkdirSync(path.join(root, 'cli-bin'), {mode: 0o755});
       await refreshCliBin(root, FACTS, nodeCliBinFs);
-      deepStrictEqual(statSync(path.join(root, 'cli-bin')).mode & 0o777, 0o700);
+      if (KEEPS_MODES) {
+        deepStrictEqual(
+          statSync(path.join(root, 'cli-bin')).mode & 0o777,
+          0o700,
+        );
+      }
     } finally {
       rmSync(root, {recursive: true, force: true});
     }
@@ -213,8 +224,10 @@ describe('the cli-bin folder on a disk (card containers-211)', () => {
       deepStrictEqual(
         [
           names,
-          statSync(folder).mode & 0o777,
-          statSync(path.join(folder, 'devcontainer')).mode & 0o777,
+          KEEPS_MODES ? statSync(folder).mode & 0o777 : undefined,
+          KEEPS_MODES
+            ? statSync(path.join(folder, 'devcontainer')).mode & 0o777
+            : undefined,
           readFileSync(path.join(folder, 'vscode-path'), 'utf8'),
           names.map(name => statSync(path.join(folder, name)).mtimeMs),
         ],
@@ -227,8 +240,8 @@ describe('the cli-bin folder on a disk (card containers-211)', () => {
             'vscode-path',
             'vscode-quality',
           ],
-          0o700,
-          0o755,
+          KEEPS_MODES ? 0o700 : undefined,
+          KEEPS_MODES ? 0o755 : undefined,
           '/app/code',
           before,
         ],
