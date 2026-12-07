@@ -1422,14 +1422,7 @@ describe('the build failure of Explore a Volume in a Dev Container (card #4610, 
     left: {remoteName: null, folders: [], dialog: undefined, notices: []},
   };
 
-  it('F-0705 AC-30 (c4610-more-actions-part): More Actions... on the dialog of a failed Explore window offers Reload Window, Open Recent... and Open Documentation, and Close Remote Connection from there gives a plain local window', async () => {
-    const {pick, left} = await moreActionsRead('c4610-more');
-    deepStrictEqual({pick, left}, MORE_ACTIONS);
-  });
-
-  // Skipped: the window is titled `volume [Inspect Volume]` and the indicator reads Disconnected from Inspect Volume,
-  // where F-0705 AC-30 says `[Dev Container]`; measured on this card, carded as #4611. The line stays todo.
-  it.skip('F-0705 AC-30 (c4610-more-actions): waits for #4611 (the failed Explore window is titled and indicated Inspect Volume): More Actions... on the dialog of a failed Explore window offers Reload Window, Open Recent... and Open Documentation, the title is the volume’s with [Dev Container] and the indicator says Disconnected from Dev Container, and Close Remote Connection from there gives a plain local window', async () => {
+  it('F-0705 AC-30 (c4610-more-actions): More Actions... on the dialog of a failed Explore window offers Reload Window, Open Recent... and Open Documentation, the title is the volume’s with [Dev Container] and the indicator says Disconnected from Dev Container, and Close Remote Connection from there gives a plain local window', async () => {
     const read = await moreActionsRead('c4610-more-title');
     deepStrictEqual(read, {
       ...MORE_ACTIONS,

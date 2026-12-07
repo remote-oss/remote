@@ -112,15 +112,24 @@ export async function registerContainerResolver(
     return decodedFolderOf(handle?.currentConnection()?.decodedTarget);
   }
   let label: {dispose(): void} | undefined;
+  /** Whether the held `label` is the one an exploring window registers when its resolve begins. */
+  let exploredLabel = false;
   let disposed = false;
   let recentLabelStored = false;
   let dialogs = 0;
   /**
    * The label of a window that is disconnected and has none yet: the name the latest attempt read from the
    * configuration, kept once its container was ready, or the name this profile last connected the folder with, else
-   * none; never while a dialog is open.
+   * none; never while a dialog is open. An exploring window's label is dropped and nothing takes its place: the
+   * static `dev-container` formatter then titles the window, and a runtime registration would stay for the authority.
    */
   function registerDisconnectedLabel(): void {
+    if (exploredLabel) {
+      label?.dispose();
+      label = undefined;
+      exploredLabel = false;
+      return;
+    }
     const target = handle?.currentConnection()?.decodedTarget;
     if (target === undefined || label !== undefined || disposed) {
       return;
@@ -190,6 +199,7 @@ export async function registerContainerResolver(
             translate,
           ),
         );
+        exploredLabel = true;
       }
       return 'malformed' in attachedTargetOf(payload) && !podShaped(payload)
         ? connector.connect(input)
@@ -246,6 +256,7 @@ export async function registerContainerResolver(
           connection.decodedTarget,
           workspaceSuffixOf(connector.heldIdentity(), translate),
         );
+        exploredLabel = false;
         const folder = decodedFolderOf(connection.decodedTarget);
         if (folder !== undefined) {
           void recordKnownName(
@@ -284,6 +295,7 @@ export async function registerContainerResolver(
     dispose: () => {
       disposed = true;
       label?.dispose();
+      exploredLabel = false;
       logCommand.dispose();
       if (registration.kind === 'registered') {
         registration.resolver.dispose();

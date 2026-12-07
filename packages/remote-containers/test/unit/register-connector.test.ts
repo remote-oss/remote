@@ -546,6 +546,43 @@ describe('the registration of the container connector (card containers-08)', () 
     );
   });
 
+  it('F-0705 AC-30 (card #4638): an exploring window whose connect failed and whose dialog is left by More Actions... drops its Inspect Volume label, and nothing is registered in its place', async () => {
+    const seen = await registered({
+      failure: containerSetupFailed(),
+      dialog: {button: 'More Actions...'},
+    });
+    await settledResolve(seen, 1, volumeAuthorityOf(true));
+    deepStrictEqual(
+      [suffixesOf(seen), seen.disposed],
+      [['Inspect Volume'], ['label']],
+    );
+  });
+
+  it('F-0705 AC-7, AC-30 (card #4638): a Retry of such a window registers Inspect Volume again', async () => {
+    const seen = await registered({
+      failure: containerSetupFailed(),
+      dialog: {button: 'More Actions...'},
+    });
+    await settledResolve(seen, 1, volumeAuthorityOf(true));
+    await settledResolve(seen, 2, volumeAuthorityOf(true));
+    deepStrictEqual(
+      [suffixesOf(seen), seen.disposed],
+      [
+        ['Inspect Volume', 'Inspect Volume'],
+        ['label', 'label'],
+      ],
+    );
+  });
+
+  it('F-0705 AC-30 (card #4638): a volume window that does not explore keeps the disconnected label it registers, the unnamed one', async () => {
+    const seen = await registered({
+      failure: containerSetupFailed(),
+      dialog: {button: 'More Actions...'},
+    });
+    await settledResolve(seen, 1, volumeAuthorityOf(false));
+    deepStrictEqual([suffixesOf(seen), seen.disposed], [['Dev Container'], []]);
+  });
+
   it('F-0504 AC-3: a connection with no name gets the plain suffix', async () => {
     const seen = await registered();
     await seen.recording.registered()?.resolve(AUTHORITY, {resolveAttempt: 1});
