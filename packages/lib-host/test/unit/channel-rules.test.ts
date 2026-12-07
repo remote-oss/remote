@@ -217,6 +217,38 @@ describeHostScriptRuns('the tree-kill script', function () {
     );
   });
 
+  it('#3320: stops the tree, parents first, before it signals any member, then continues each process before its parent and the process last', async () => {
+    const shell = spawn('sh', [
+      '-c',
+      'sh -c \'sleep 40 & printf "%s\\n" "$!"; wait\' & wait',
+    ]);
+    const grandchildId = await reportedIdOf(shell);
+    const {stdout: parent} = await runFile('ps', [
+      '-o',
+      'ppid=',
+      '-p',
+      String(grandchildId),
+    ]);
+    const childId = parent.trim();
+    const shellId = String(shell.pid ?? 0);
+    // A function named kill stands in for the builtin, so the script's signals are printed in the order it sends them.
+    const recorder =
+      'kill() { [ "$1" = -0 ] || printf \'%s\\n\' "$*"; command kill "$@"; }\n';
+    const {stdout: sent} = await runFile('sh', [
+      '-c',
+      recorder + TREE_KILL_SCRIPT,
+      'tree-kill',
+      shellId,
+    ]);
+    await endedWithin(shell);
+    deepStrictEqual(sent.trim().split('\n'), [
+      `-s STOP ${shellId}`,
+      `-s STOP ${childId} ${String(grandchildId)}`,
+      `-s TERM ${String(grandchildId)} ${childId} ${shellId}`,
+      `-s CONT ${String(grandchildId)} ${childId} ${shellId}`,
+    ]);
+  });
+
   it('kills a process that ignores TERM once the wait for it has passed', async () => {
     const stubborn = spawn('sh', [
       '-c',
