@@ -505,6 +505,7 @@
       "sharing-prompts.test.ts": 3,
       "command-out-of-context.test.ts": 4.1,
       "command-catalogue.test.ts": 2.6,
+      "connect-progress.test.ts": 1,
       "activation.test.ts": 0.9,
       "agent-forwarding-live.test.ts": 1.4,
       "agent-forwarding.test.ts": 5.6,
@@ -591,7 +592,8 @@
       "chat-absence.test.ts": 0.7,
       "login.test.ts": 3.4,
       "preconnect-skip.test.ts": 1,
-      "progress-details.test.ts": 1.5
+      "progress-details.test.ts": 1.5,
+      "progress-prompts.test.ts": 0.3
     },
     "terminal-odd": {"ask.test.ts": 0.3},
     "terminal-pick": {
@@ -608,7 +610,7 @@
       "restricted.test.ts": 0.2,
       "trust.test.ts": 0.4
     },
-    "trust-terminal": 4.3,
+    "trust-terminal": 4.6,
     "trust-terminal-drawn": {"drawn-order.test.ts": 0.6},
     "web-ui": {"web-ui.test.ts": 3.2},
     "web-ui-trust": {"web-ui-trust.test.ts": 0.2},
@@ -632,7 +634,7 @@
       "platform-mute.test.ts": 0.5,
       "platform-pick.test.ts": 4.4,
       "platform-reuse.test.ts": 0.3,
-      "progress.test.ts": 0.8,
+      "progress.test.ts": 1.2,
       "proxy-check.test.ts": 0.9,
       "remote-log.test.ts": 0.4,
       "renderer.test.ts": 0,
