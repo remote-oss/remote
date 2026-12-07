@@ -21,12 +21,15 @@ import {
   type ProcessSpawner,
   scpProgram,
   VERSION_ARGUMENTS,
+  firstOnSearchPath,
+  windowsBundled,
 } from 'lib-ssh';
 import type {Logger} from 'lib-log';
 import {
   bannerLine,
   checkingLine,
   configFileLine,
+  connectTimeoutLine,
   notValidLine,
   pathSettingLine,
   ptySettingLine,
@@ -64,6 +67,12 @@ export interface LocateStepDependencies {
   /** The value of `remote.SSH.connectTimeout`, as the user wrote it, for a host that names none. */
   connectTimeout: () => unknown;
   environment: ClientEnvironment;
+  /** Whether a file exists, to tell which `ssh.exe` the search path finds first. */
+  fileExists: (file: string) => boolean;
+  /** `remote.SSH.suppressWindowsSshWarning`, read when the warning would show. */
+  windowsWarningSuppressed: () => boolean;
+  /** Shows the warning about the Windows-bundled client; the step does not wait for it. */
+  warnWindowsBundled: () => void;
   platform: ClientPlatform;
   homeFolder: string;
   spawner: ProcessSpawner;
@@ -251,6 +260,7 @@ async function lookUp(
 export function locateClientStep(
   dependencies: LocateStepDependencies,
 ): ConnectSteps['locateClient'] {
+  let warned = false;
   return async input => {
     const configured = configFilePath(
       dependencies.configFile(),
@@ -284,6 +294,24 @@ export function locateClientStep(
       }
       if (await accepted(candidate, dependencies)) {
         dependencies.logger.info(usingLine(candidate.program));
+        if (dependencies.platform === 'windows') {
+          dependencies.logger.info(
+            `Windows client check: origin ${candidate.origin}, first ${candidate.program} on the search path ${firstOnSearchPath(candidate, dependencies.environment, dependencies.fileExists) ?? 'none'}, SystemRoot ${dependencies.environment.systemRootFolder === '' ? 'unset' : dependencies.environment.systemRootFolder}`,
+          );
+        }
+        if (
+          !warned &&
+          !dependencies.windowsWarningSuppressed() &&
+          windowsBundled(
+            candidate,
+            dependencies.environment,
+            dependencies.platform,
+            dependencies.fileExists,
+          )
+        ) {
+          warned = true;
+          dependencies.warnWindowsBundled();
+        }
         const looked = await lookUp(
           input.target,
           candidate.program,
@@ -297,15 +325,12 @@ export function locateClientStep(
           scpProgram: scpProgram(candidate, dependencies.platform),
         };
         dependencies.state.effective = looked.effective;
-        return {
-          kind: 'done',
-          value: connectWaitsFor(
-            effectiveConnectTimeoutSeconds(
-              looked.effective.connectTimeout,
-              dependencies.connectTimeout(),
-            ),
-          ),
-        };
+        const timeoutSeconds = effectiveConnectTimeoutSeconds(
+          looked.effective.connectTimeout,
+          dependencies.connectTimeout(),
+        );
+        dependencies.logger.info(connectTimeoutLine(timeoutSeconds));
+        return {kind: 'done', value: connectWaitsFor(timeoutSeconds)};
       }
     }
     return {
