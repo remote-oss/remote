@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import path from 'node:path';
 import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
 import {
@@ -183,7 +184,7 @@ describe('the engine watch (card containers-142, F-0205 AC-39, BR-17)', () => {
       scene.watches.map(watch => [watch.folder, watch.recursive]),
       [
         [CONFIG, false],
-        [`${CONFIG}/contexts`, true],
+        [path.join(CONFIG, 'contexts'), true],
       ],
     );
   });
@@ -214,7 +215,7 @@ describe('the engine watch (card containers-142, F-0205 AC-39, BR-17)', () => {
       timer => timer.milliseconds === 250,
     ).length;
     scene.key = 'b';
-    scene.signatures.set(`${CONFIG}/config.json`, '10:5');
+    scene.signatures.set(path.join(CONFIG, 'config.json'), '10:5');
     await fire(scene, 2000);
     await fire(scene, 250);
     deepStrictEqual([quiet, calls], [0, 1]);
@@ -400,7 +401,7 @@ describe('the engine watch (card containers-142, F-0205 AC-39, BR-17)', () => {
     engineWatchOf(scene.ports).onEngineChange(() => undefined);
     await settled();
     scene.key = 'b';
-    scene.signatures.set(`${CONFIG}/config.json`, 'changed');
+    scene.signatures.set(path.join(CONFIG, 'config.json'), 'changed');
     await fire(scene, 2000);
     await fire(scene, 2000);
     await fire(scene, 250);

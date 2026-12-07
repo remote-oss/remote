@@ -56,6 +56,13 @@ function gatedEntries(): Gated[] {
   ];
 }
 
+/** The `when` clause of a command's entry in the remote indicator's menu. */
+function entry(command: string): string | undefined {
+  return MANIFEST.contributes.menus['statusBar/remoteIndicator']?.find(
+    each => each.command === command,
+  )?.when;
+}
+
 /** The text a `%key%` reference reads in English. */
 function english(reference: string): string | undefined {
   return ENGLISH_TEXTS[reference.replace(/^%|%$/gu, '')];
@@ -161,6 +168,21 @@ describe('the WSL manifest (wsl.package)', () => {
     deepStrictEqual(
       [showLog('commandPalette'), showLog('statusBar/remoteIndicator')],
       ['!wsl.standingDown', '(remoteName == wsl) && !wsl.standingDown'],
+    );
+  });
+
+  it('F-6101 AC-13, F-6202 AC-18: on a machine without WSL the remote indicator offers Connect to WSL, which a Windows desktop shows, and not the commands that need a distro, which need the WSL feature', () => {
+    deepStrictEqual(
+      [
+        entry('remote-wsl.connect'),
+        entry('remote-wsl.connectUsingDistro'),
+        entry('remote-wsl.connectUsingDistroInNewWindow'),
+      ],
+      [
+        '(((isWindows && !isWeb) || wslFeatureInstalled) && !wsl.openInNewWindow) && !wsl.standingDown',
+        '((wslFeatureInstalled || wslFeatureInstalled) && !wsl.openInNewWindow) && !wsl.standingDown',
+        '(wslFeatureInstalled && wsl.openInNewWindow) && !wsl.standingDown',
+      ],
     );
   });
 

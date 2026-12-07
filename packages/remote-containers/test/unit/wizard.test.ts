@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import path from 'node:path';
 import type {CatalogueTemplate} from '../../src/authoring/catalogue.ts';
 import type {RootEntry} from '../../src/authoring/curated-templates.ts';
 import {
@@ -28,6 +29,16 @@ import {
   takeDefaults,
 } from './option-picker.fixture.ts';
 import {FakeLocationPicker, FakePicker} from './template-picker.fixture.ts';
+
+/** The configs folder of the fake store, as the client's path module writes it, and a path below it. */
+const STORE_CONFIGS = path.join('/store', 'configs');
+
+function stored(...segments: string[]): string {
+  return path.join(STORE_CONFIGS, ...segments);
+}
+
+/** The name an outcome gives the file of the workspace or of a slot: the client's own path form. */
+const CONFIG_FILE = path.join('.devcontainer', 'devcontainer.json');
 
 const NEVER = new AbortController().signal;
 const PREFIX = 'ghcr.io/devcontainers/templates/';
@@ -327,7 +338,7 @@ function sceneOf(
         return Promise.resolve();
       },
     },
-    slotFolder: slot => `/store/configs/${slot}`,
+    slotFolder: slot => stored(slot),
     record: (line, level) => {
       (level === 'warn' ? scene.warned : scene.logged).push(line);
     },
@@ -344,7 +355,7 @@ function locationOf(scene: Scene): LocationPorts {
       scene.locationPickers.push(picker);
       return picker;
     },
-    storeRoot: '/store/configs',
+    storeRoot: STORE_CONFIGS,
     store: {
       folderNames: () => Promise.resolve([]),
       readText: () => Promise.resolve(undefined),
@@ -1004,10 +1015,10 @@ describe('the wizard (card containers-80)', () => {
         workspace.writes,
       ],
       [
-        ['~/configs/ws/x/y.json'],
+        [path.join('~', 'configs', 'ws', 'x', 'y.json')],
         [
           [
-            '/store/configs/ws/.devcontainer/.devcontainer-internal.json',
+            stored('ws', '.devcontainer', '.devcontainer-internal.json'),
             '// Maintained by the Dev Container extension\n{"rootFolder":"/home/a/ws"}\n',
           ],
         ],
@@ -1089,11 +1100,11 @@ describe('the wizard (card containers-80)', () => {
         ['From a predefined container configuration template...', COPY],
         {
           kind: 'written',
-          files: ['.devcontainer/devcontainer.json'],
+          files: [CONFIG_FILE],
           target: '/home/a/ws',
           place: 'workspace',
         },
-        ['/store/configs/ws'],
+        [stored('ws')],
         0,
       ],
     );
@@ -1111,7 +1122,7 @@ describe('the wizard (card containers-80)', () => {
       [
         {
           kind: 'openStored',
-          file: '/store/configs/ws/.devcontainer/devcontainer.json',
+          file: stored('ws', '.devcontainer', 'devcontainer.json'),
         },
         0,
       ],
@@ -1178,10 +1189,10 @@ describe('the wizard (card containers-80)', () => {
         {
           kind: 'written',
           files: ['.devcontainer/devcontainer.json'],
-          target: '/store/configs/one',
+          target: stored('one'),
           place: 'userData',
         },
-        ['/store/configs/one'],
+        [stored('one')],
       ],
     );
   });
@@ -1220,7 +1231,7 @@ describe('the wizard (card containers-80)', () => {
     );
     deepStrictEqual(
       [
-        outcome.startsWith('refused /store/configs/'),
+        outcome.startsWith(`refused ${STORE_CONFIGS}${path.sep}`),
         scene.pickers.length,
         scene.writes,
         scene.written,
@@ -1384,7 +1395,8 @@ describe('the wizard’s Compose path (card containers-145)', () => {
     scene.ports = {
       ...scene.ports,
       slotFolder: slot => `C:\\store\\configs\\${slot}`,
-      location: locationOf(scene),
+      // A home that holds no slot on any drive, so the display path stays whole where the checkout is on C:.
+      location: {...locationOf(scene), home: '/home/a'},
     };
     const result = runWizard(
       {title: 'T', folder: '/home/a/ws'},

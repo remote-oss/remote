@@ -5,6 +5,7 @@ import {
   spawn,
   spawnSync,
 } from 'node:child_process';
+import {randomBytes} from 'node:crypto';
 import {promisify} from 'node:util';
 import {createServer, type Server} from 'node:http';
 import {
@@ -39,6 +40,12 @@ import {
   powershellScript,
 } from '../../src/scripts/powershell-script.ts';
 import {parametersFor} from './fake-host.ts';
+import {
+  downloadPercents,
+  downloadShape,
+  downloadsBeforeUnpack,
+  failureOf,
+} from './progress-rows.ts';
 
 /** A Windows host as pwsh on Linux plays it: a home, a folder of stand-in programs, and the Windows variables. */
 interface PowershellHost {
@@ -146,6 +153,26 @@ function runOnWhileServing(
   request: BootstrapRequest,
   parameters: ScriptParameters,
 ): Promise<ResultBlock | 'none'> {
+  return runServing(host, request, parameters).then(stdout => blockOf(stdout));
+}
+
+/** Like `runOnWhileServing`, but returns every output line, for a row that reads the progress lines. */
+function outputWhileServing(
+  host: PowershellHost,
+  request: BootstrapRequest,
+  parameters: ScriptParameters,
+): Promise<string[]> {
+  return runServing(host, request, parameters).then(stdout =>
+    stdout.split('\n'),
+  );
+}
+
+/** Runs the script on the host while the server serves, and gives its whole output. */
+function runServing(
+  host: PowershellHost,
+  request: BootstrapRequest,
+  parameters: ScriptParameters,
+): Promise<string> {
   const {file, environment} = scriptRun(
     host,
     request,
@@ -155,7 +182,7 @@ function runOnWhileServing(
   return promisify(execFile)('pwsh', [...PWSH_ARGUMENTS, file], {
     encoding: 'utf8',
     env: environment,
-  }).then(({stdout}) => blockOf(stdout));
+  }).then(({stdout}) => stdout);
 }
 
 function single(step: ScriptStep): BootstrapRequest {
@@ -208,6 +235,7 @@ describe('the PowerShell bootstrap script, run under pwsh', function () {
           'host.arch',
           'host.libc',
           'host.release',
+          'host.prettyName',
           'host.tool.tar',
           'host.tool.curl',
           'host.tool.wget',
@@ -221,6 +249,7 @@ describe('the PowerShell bootstrap script, run under pwsh', function () {
           'host.arch': 'x64',
           'host.libc': 'unknown',
           'host.release': 'windows',
+          'host.prettyName': '',
           'host.tool.tar': 'yes',
           'host.tool.curl': 'yes',
           'host.tool.wget': 'no',
@@ -423,6 +452,7 @@ function serverArchive(
   host: PowershellHost,
   launcher: string,
   product: string | null = `{"commit": "${parametersFor().commit}"}\n`,
+  filler: number | null = null,
 ): string {
   const source = path.join(host.root, 'source');
   mkdirSync(path.join(source, 'server-top', path.dirname(launcher)), {
@@ -433,6 +463,12 @@ function serverArchive(
     const file = path.join(source, 'server-top', 'product.json');
     writeFileSync(file, product);
     utimesSync(file, OLD_TIME, OLD_TIME);
+  }
+  if (filler !== null) {
+    writeFileSync(
+      path.join(source, 'server-top', 'filler.bin'),
+      randomBytes(filler),
+    );
   }
   const archive = path.join(host.root, 'server.zip');
   zipOf(source, archive);
@@ -515,13 +551,73 @@ function serving(
     response.writeHead(status);
     response.end(body);
   });
+  return listenOnFreePort(server, '/server.zip');
+}
+
+/** Puts `server` on a free loopback port and gives its address under `urlPath`. */
+function listenOnFreePort(
+  server: Server,
+  urlPath: string,
+): Promise<{server: Server; address: string}> {
   return new Promise(resolve => {
     server.listen(0, '127.0.0.1', () => {
       const bound = server.address();
       const port = typeof bound === 'object' && bound !== null ? bound.port : 0;
-      resolve({server, address: `http://127.0.0.1:${String(port)}/server.zip`});
+      resolve({server, address: `http://127.0.0.1:${String(port)}${urlPath}`});
     });
   });
+}
+
+/**
+ * Serves the downloads the progress rows need, at one address: `parts.zip` answers HEAD with the archive's length and
+ * writes the archive in eight parts a second apart, `plain.zip` answers without a length and writes the archive at
+ * once, and every other address answers 404.
+ */
+function servingProgress(
+  archive: Buffer,
+): Promise<{server: Server; address: string}> {
+  const server = createServer((incoming, response) => {
+    const address = incoming.url ?? '';
+    if (address.includes('404')) {
+      response.writeHead(404);
+      response.end('missing');
+      return;
+    }
+    if (incoming.method === 'HEAD') {
+      if (address.includes('parts')) {
+        response.writeHead(200, {'Content-Length': String(archive.length)});
+      } else {
+        response.writeHead(200);
+      }
+      response.end();
+      return;
+    }
+    if (address.includes('parts')) {
+      response.writeHead(200, {'Content-Length': String(archive.length)});
+      const partSize = Math.ceil(archive.length / 8);
+      let offset = 0;
+      function writeNext() {
+        if (offset >= archive.length) {
+          response.end();
+          return;
+        }
+        const end = Math.min(offset + partSize, archive.length);
+        response.write(archive.subarray(offset, end));
+        offset = end;
+        if (offset < archive.length) {
+          setTimeout(writeNext, 1000);
+        } else {
+          response.end();
+        }
+      }
+      writeNext();
+      return;
+    }
+    incoming.resume();
+    response.writeHead(200);
+    response.end(archive);
+  });
+  return listenOnFreePort(server, '/');
 }
 
 describe('the PowerShell install, run under pwsh', function () {
@@ -815,6 +911,71 @@ describe('the PowerShell install, run under pwsh', function () {
           ['server.downloadStatus'],
         ),
         {status: 'ServerDownloadFailed', 'server.downloadStatus': '404'},
+      );
+    } finally {
+      server.close();
+    }
+  });
+
+  it('#4012: a CLI download reports its progress from 0 to 100', async () => {
+    const host = powershellHost();
+    const archive = readFileSync(
+      serverArchive(host, 'codium', undefined, 20000),
+    );
+    const {server, address} = await servingProgress(archive);
+    try {
+      const parameters = cliParameters(host, {
+        archiveUrl: `${address}parts.zip`,
+      });
+      const lines = await outputWhileServing(
+        host,
+        single('installCli'),
+        parameters,
+      );
+      const percents = downloadPercents(lines);
+      deepStrictEqual(
+        [...downloadShape(percents), downloadsBeforeUnpack(lines)],
+        [0, 100, true, true, true, true],
+      );
+    } finally {
+      server.close();
+    }
+  });
+
+  it('#4012: a CLI download with no Content-Length header reports only 0 and 100', async () => {
+    const host = powershellHost();
+    const archive = readFileSync(serverArchive(host, 'codium'));
+    const {server, address} = await servingProgress(archive);
+    try {
+      const parameters = cliParameters(host, {
+        archiveUrl: `${address}plain.zip`,
+      });
+      const lines = await outputWhileServing(
+        host,
+        single('installCli'),
+        parameters,
+      );
+      deepStrictEqual(downloadPercents(lines), [0, 100]);
+    } finally {
+      server.close();
+    }
+  });
+
+  it('#4012: a CLI download that answers 404 reports 0 and no 100, and still fails with the fact', async () => {
+    const host = powershellHost();
+    const {server, address} = await servingProgress(Buffer.from('missing'));
+    try {
+      const parameters = cliParameters(host, {
+        archiveUrl: `${address}404.zip`,
+      });
+      const lines = await outputWhileServing(
+        host,
+        single('installCli'),
+        parameters,
+      );
+      deepStrictEqual(
+        [downloadPercents(lines), ...failureOf(lines)],
+        [[0], 'ServerDownloadFailed', '404'],
       );
     } finally {
       server.close();
@@ -1693,6 +1854,45 @@ describe('the PowerShell CLI install, run under pwsh', function () {
         {status: 'Ok', 'cli.path': cliFileOf(host, parameters)},
         'launcher',
         false,
+      ],
+    );
+  });
+
+  it('F-2103 AC-2 (ruling-3082-cli-data-dir): the CLI install makes no bin folder, and a data folder that cannot be made is a write failure, named', () => {
+    const host = powershellHost();
+    const parameters = cliParameters(host, {
+      archivePath: serverArchive(host, 'codium'),
+    });
+    const installed = factsOf(runOn(host, single('installCli'), parameters), [
+      'cli.path',
+    ]);
+    const dataFolder = path.join(host.home, parameters.dataFolderName);
+    const blocked = powershellHost();
+    const blockedParameters = cliParameters(blocked, {
+      archivePath: serverArchive(blocked, 'codium'),
+    });
+    writeFileSync(
+      path.join(blocked.home, blockedParameters.dataFolderName),
+      'a file',
+    );
+    deepStrictEqual(
+      [
+        installed,
+        existsSync(path.join(dataFolder, 'bin')),
+        factsOf(runOn(blocked, single('installCli'), blockedParameters), [
+          'server.writeFailedPath',
+        ]),
+      ],
+      [
+        {status: 'Ok', 'cli.path': cliFileOf(host, parameters)},
+        false,
+        {
+          status: 'CreateInstallDirFailed',
+          'server.writeFailedPath': path.join(
+            blocked.home,
+            blockedParameters.dataFolderName,
+          ),
+        },
       ],
     );
   });

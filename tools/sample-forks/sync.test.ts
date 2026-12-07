@@ -91,6 +91,11 @@ function fixtureGit(
   return ended.stdout.trim();
 }
 
+/** A `data` command of `git fast-import`: the text's length in bytes, then the text. */
+function dataOf(text: string): string {
+  return `data ${String(Buffer.byteLength(text))}\n${text}`;
+}
+
 /** The machine's git, which the stand-in git hands each command to. */
 const MACHINE_GIT = spawnSync('sh', ['-c', 'command -v git'], {
   encoding: 'utf8',
@@ -135,11 +140,12 @@ class Server {
     return path.join(this.folder, owner, `vscode-remote-try-${language}`);
   }
 
-  /** Commits `files`, byte for byte, on main of the bare repository `bare`, and gives the new head. */
+  /**
+   * Commits `files`, byte for byte, on main of the bare repository `bare`, and gives the new head. One `git fast-import`
+   * makes the commit: a machine that starts a process slowly (Windows) pays for one, not for a clone and a push.
+   */
   commit(bare: string, files: Readonly<Record<string, string>>): string {
-    const work = mkdtempSync(path.join(this.folder, 'work-'));
-    fixtureGit(work, ['init', '--quiet', '--initial-branch', 'main']);
-    if (
+    const hasMain =
       spawnSync('git', [
         '--git-dir',
         bare,
@@ -147,33 +153,23 @@ class Server {
         '--verify',
         '--quiet',
         'main',
-      ]).status === 0
-    ) {
-      fixtureGit(work, ['fetch', '--quiet', bare, 'main']);
-      fixtureGit(work, ['update-ref', 'refs/heads/main', 'FETCH_HEAD']);
-      fixtureGit(work, ['read-tree', 'main']);
-    }
-    for (const [name, text] of Object.entries(files)) {
-      const blob = fixtureGit(
-        work,
-        ['hash-object', '-w', '--no-filters', '--stdin'],
-        text,
-      );
-      fixtureGit(work, [
-        'update-index',
-        '--add',
-        '--cacheinfo',
-        `100644,${blob},${name}`,
-      ]);
-    }
-    fixtureGit(work, [
-      'commit',
-      '--quiet',
-      '-m',
-      `commit ${Object.keys(files).join(', ')}`,
-    ]);
-    fixtureGit(work, ['push', '--quiet', bare, 'HEAD:main']);
-    rmSync(work, {recursive: true, force: true});
+      ]).status === 0;
+    const message = `commit ${Object.keys(files).join(', ')}`;
+    const stream = [
+      'commit refs/heads/main',
+      `committer Fixture <fixture@example.com> ${String(Math.floor(Date.now() / 1000))} +0000`,
+      dataOf(`${message}\n`),
+      ...(hasMain ? ['from refs/heads/main^0'] : []),
+      ...Object.entries(files).map(
+        ([name, text]) => `M 100644 inline ${name}\n${dataOf(text)}`,
+      ),
+      '',
+    ].join('\n');
+    fixtureGit(
+      this.folder,
+      ['--git-dir', bare, 'fast-import', '--quiet'],
+      stream,
+    );
     return this.head(bare);
   }
 
