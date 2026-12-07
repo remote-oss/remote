@@ -1396,6 +1396,14 @@
    "why": "F-2605 AC-24 and §6.7 step 7.3: the reference writes \"Cmd+click on an issue to continue in Copilot Chat.\" under the heading of the troubleshooting terminal while remote.SSH.experimental.chat is true, and the reimplementation never writes it (F-3907 rule 3), so its terminal has that one line fewer (7 non-empty lines for the reference's 8). The case recorded with the setting false, F-2603-AC28-2, passes with 7 on both sides. athena on #4631 (2026-12-07 10:11Z)"
   },
   {
+   "case": "F-2603-AC28-4",
+   "rule": "equivalent",
+   "path": "/dialog/panel/visibleLines",
+   "reference": 9,
+   "ours": 11,
+   "why": "F-2605 AC-24 and F-3907 rule 3: the length of the free-text session log is not fixed by any criterion, so the count of non-empty lines differs (9 for the reference, 11 for ours); the case's own claim, that the terminal says no hints were found in the recent session, holds on both sides (No hints found in the recent session. is present in ours). athena on #4631 (2026-12-07)"
+  },
+  {
    "case": "F-2603-AC3-1",
    "rule": "equivalent",
    "path": "/dialog/panel/visibleLines",
