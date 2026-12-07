@@ -1033,6 +1033,44 @@ describe('the manifest', () => {
     );
   });
 
+  it('F-0705 AC-9: Explore in Dev Container is in no palette and sits on the dev volume and unique dev volume rows of the Dev Volumes view', () => {
+    const contributes = MANIFEST.contributes as {
+      commands: Array<Record<string, unknown>>;
+      menus: Record<string, Array<Record<string, unknown>>>;
+    };
+    const command = 'remote-containers.inspectInBasicDevContainer';
+    deepStrictEqual(
+      [
+        contributes.commands.find(entry => entry.command === command),
+        readJson('package.nls.json')[
+          'commands.inspectInBasicDevContainer.title'
+        ],
+        contributes.menus.commandPalette?.find(
+          entry => entry.command === command,
+        ),
+        contributes.menus['view/item/context']?.filter(
+          entry => entry.command === command,
+        ),
+      ],
+      [
+        {
+          command,
+          title: '%commands.inspectInBasicDevContainer.title%',
+          category: 'Dev Containers',
+        },
+        'Explore in Dev Container',
+        {command, when: 'false'},
+        [
+          {
+            command,
+            group: '1_volume@2',
+            when: 'view == devVolumes && viewItem =~ /(^| )(devVolume|uniqueDevVolume)( |$)/ && !remote-containers:standingDown',
+          },
+        ],
+      ],
+    );
+  });
+
   it('F-0601 BR-1, F-0906 AC-5: Attach to Running Container has its title and category, the one condition in the palette and in the remote indicator, in the actions group at place 2', () => {
     const contributes = MANIFEST.contributes as {
       commands: Array<Record<string, unknown>>;
@@ -1806,7 +1844,7 @@ describe('the manifest', () => {
     );
   });
 
-  it('F-0904 3.1, 3.3, F-0906 AC-2: the Dev Volumes view is in the remote container below the details with no reference to the targets, its welcome has the key and the one link, its three title buttons are in the order of the spec, its row menu has Inspect and Remove for both kinds, and Refresh and Remove are out of the palette', () => {
+  it('F-0904 3.1, 3.3, F-0906 AC-2: the Dev Volumes view is in the remote container below the details with no reference to the targets, its welcome has the key and the one link, its three title buttons are in the order of the spec, its row menu has Explore, Inspect and Remove for both kinds, and Refresh and Remove are out of the palette', () => {
     function own(entry: {when: string}): boolean {
       return entry.when.includes('view == devVolumes');
     }
@@ -1864,6 +1902,11 @@ describe('the manifest', () => {
           },
         ],
         [
+          {
+            command: 'remote-containers.inspectInBasicDevContainer',
+            group: '1_volume@2',
+            when: 'view == devVolumes && viewItem =~ /(^| )(devVolume|uniqueDevVolume)( |$)/ && !remote-containers:standingDown',
+          },
           {
             command: 'remote-containers.inspectDockerResource',
             group: '2_volumes@2',
@@ -1928,7 +1971,7 @@ describe('the manifest', () => {
         clauses.every(clause => clause.endsWith(` && ${STANDING_DOWN}`)),
         JSON.stringify(VIEW_PARTS.views).includes('standingDown'),
       ],
-      [43, true, false],
+      [44, true, false],
     );
   });
 
