@@ -7,12 +7,10 @@
  */
 
 import {deepStrictEqual} from 'node:assert';
-import {createHash} from 'node:crypto';
-import {existsSync, mkdirSync, readFileSync, readdirSync} from 'node:fs';
+import {mkdirSync, readFileSync, readdirSync} from 'node:fs';
 import path from 'node:path';
 import {
   connectionLog,
-  editorVersionOf,
   readUserSettings,
   restoreUserSettings,
   startInWindow,
@@ -20,11 +18,7 @@ import {
   variable,
   windowNames,
 } from '../windows/harness.ts';
-import {
-  SSH_EXTENSION,
-  sshActivations,
-  windowWithLog,
-} from '../windows/activation-support.ts';
+import {sshActivations, windowWithLog} from '../windows/activation-support.ts';
 import {closeAllButLocal, openConnected} from '../windows/maintenance.ts';
 import {openFolderWindow} from '../windows/folder-windows.ts';
 import {changedKeys, extensionState} from '../windows/global-state.ts';
@@ -37,15 +31,21 @@ import {
   pageOf,
   pageText,
   quickPickOf,
+  statusBarText,
 } from '../windows/renderer.ts';
 import {emptyLocalWindow} from '../windows/window-states.ts';
 import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 import {
+  activationHeaderOf,
   closeReported,
   editorTargets,
+  extensionStorageDigest,
+  reportIssueFacts,
   reporterAppears,
   reporterForm,
   reporterTargets,
+  sshConfigText,
+  TOASTS_PROGRESS,
 } from '../windows/issue-reporter.ts';
 
 /** The repository root, three levels up from this file's directory. */
@@ -171,89 +171,6 @@ const SYSTEM_TABLE = `(() => {
   return JSON.stringify(lines.map(each => [each[0] ?? '', each.slice(1).join(' ')]));
 })()`;
 
-/**
- * The progress state of every notification toast of the window: the bar of each toast, read in the page as
- * `notificationProgress` in renderer.ts reads it. An empty list answers a window that shows no toast at all.
- */
-const TOASTS_PROGRESS = `(() =>
-  [...document.querySelectorAll('.notifications-toasts .notification-list-item')].map(item => {
-    const bar = item.parentElement?.querySelector('.monaco-progress-container') ?? null;
-    const shown = bar !== null && bar.classList.contains('active') && !bar.classList.contains('done');
-    return shown ? (bar.classList.contains('infinite') ? 'infinite' : 'discrete') : 'none';
-  }))()`;
-
-/**
- * The bytes of the SSH configuration files the run's extension reads: the run's own config, which every launch's
- * user settings name as `remote.SSH.configFile`, and the system's, each as it is or as absent.
- */
-function sshConfigText(): string {
-  const user = readFileSync(variable('HARNESS_SSH_CONFIG'), 'utf8');
-  const systemFile = '/etc/ssh/ssh_config';
-  const system = existsSync(systemFile) ? readFileSync(systemFile, 'utf8') : '';
-  return JSON.stringify({user, system});
-}
-
-/**
- * The names and the digests of the files under the extension's own global-storage folder; an empty object when the
- * folder does not exist. A top-level listing of `globalStorage` misses a write inside the folder, so the folder is
- * read whole.
- */
-function extensionStorageDigest(): Record<string, string> {
-  const folder = path.join(
-    variable('HARNESS_USER_DATA'),
-    'User',
-    'globalStorage',
-    SSH_EXTENSION,
-  );
-  const digests: Record<string, string> = {};
-  if (!existsSync(folder)) {
-    return digests;
-  }
-  readFolder(folder, '', digests);
-  return digests;
-}
-
-/** Reads every file under `current` into `digests`, each keyed by its path from the folder, walking directories into it. */
-function readFolder(
-  current: string,
-  prefix: string,
-  digests: Record<string, string>,
-): void {
-  for (const entry of readdirSync(current, {withFileTypes: true})) {
-    const full = path.join(current, entry.name);
-    if (entry.isDirectory()) {
-      readFolder(full, `${prefix}${entry.name}/`, digests);
-    } else if (entry.isFile()) {
-      digests[`${prefix}${entry.name}`] = createHash('sha256')
-        .update(readFileSync(full))
-        .digest('hex');
-    }
-  }
-}
-
-/** The manifest's name and version, as the extension's own log names them. */
-function manifestOf(): {name: string; version: string} {
-  return JSON.parse(
-    readFileSync(
-      path.join(REPOSITORY_ROOT, 'packages', 'remote-ssh', 'package.json'),
-      'utf8',
-    ),
-  ) as {name: string; version: string};
-}
-
-/**
- * The activation header the extension's log holds once the command has activated it in a window where it was not
- * active yet: the level, the editor's own version, the extension's name and version, and the client.
- */
-async function activationHeaderOf(windowName: string): Promise<string[]> {
-  return [
-    'Log level: debug',
-    `Editor version: ${await editorVersionOf(windowName)}`,
-    `${manifestOf().name} ${manifestOf().version}`,
-    `Client: ${process.platform} ${process.arch}`,
-  ];
-}
-
 /** Whether the command palette of window `name` lists the command, typing "Remote-SSH: Report". */
 async function paletteLists(name: string): Promise<boolean> {
   const items = await paletteItems(name, 'Remote-SSH: Report');
@@ -269,76 +186,13 @@ function folderOf(name: string): string {
 }
 
 /**
- * What the command leaves in window `name`, run once in it: the AC-5 reads (the notices, the progress, the URL and
- * the log since before the command) and the AC-12 footprint (the state keys, the settings, the SSH configuration,
- * the extension's own storage folder, the targets and the window's title), each compared before and after.
+ * What the command leaves in window `name`, run once in it, under this row's label: the shared measurement of the
+ * AC-5 and AC-12 clauses, with the reporter closed again.
  */
 async function kindFacts(name: string) {
-  const main = await pageOf(name);
-  const titleBefore = await evaluateAt<string>(main, name, 'document.title');
-  const storage = path.join(
-    variable('HARNESS_USER_DATA'),
-    'User',
-    'globalStorage',
-  );
-  const storageBefore = readdirSync(storage)
-    .filter(entry => entry !== 'state.vscdb-journal')
-    .sort();
-  const storageDigestBefore = extensionStorageDigest();
-  const settingsBefore = readUserSettings();
-  const configBefore = sshConfigText();
-  const stateBefore = await extensionState();
-  const targetsBefore = (await editorTargets()).map(target => target.id).sort();
-  const logMark = connectionLog().length;
-  const reporter = await (async () => {
-    await startInWindow(name, 'opensshremotes.reportIssue');
-    return reporterAppears(20_000);
-  })();
-  const storageAfter = readdirSync(storage)
-    .filter(entry => entry !== 'state.vscdb-journal')
-    .sort();
-  const storageDigestAfter = extensionStorageDigest();
-  const settingsAfter = readUserSettings();
-  const configAfter = sshConfigText();
-  const stateAfter = await extensionState();
-  const fresh = (await editorTargets())
-    .filter(target => !targetsBefore.includes(target.id))
-    .map(target => target.title)
-    .sort();
-  const titleAfter = await evaluateAt<string>(main, name, 'document.title');
-  const since = connectionLog().slice(logMark);
-  const toasts = await notifications(name);
-  const centre = await notificationCentre(name);
-  const dialog = await dialogOf(name);
-  const pick = (await quickPickOf(name))?.items ?? null;
-  const progress = await evaluateAt<string[]>(main, name, TOASTS_PROGRESS);
-  const opened = openedUrls();
-  print(
-    `c2488-kinds ${JSON.stringify(name)} the reporter ${String(reporter !== undefined)} the toasts ${JSON.stringify(toasts)} the progress ${JSON.stringify(progress)} the opened ${JSON.stringify(opened)} the log since the command ${JSON.stringify(since)}`,
-  );
-  await closeReported(reporter?.webSocketDebuggerUrl);
-  return {
-    reporter: reporter !== undefined,
-    toasts,
-    centre,
-    dialog,
-    pick,
-    progress,
-    opened,
-    logLines: since,
-    storageAdded: storageAfter.filter(entry => !storageBefore.includes(entry)),
-    storageRemoved: storageBefore.filter(
-      entry => !storageAfter.includes(entry),
-    ),
-    extensionStorageUnchanged:
-      JSON.stringify(storageDigestAfter) ===
-      JSON.stringify(storageDigestBefore),
-    settingsUnchanged: settingsAfter === settingsBefore,
-    configUnchanged: configAfter === configBefore,
-    stateKeysChanged: changedKeys(stateBefore, stateAfter),
-    newTargets: fresh,
-    titleUnchanged: titleBefore === titleAfter,
-  };
+  const {facts, address} = await reportIssueFacts(name, 'c2488-kinds');
+  await closeReported(address);
+  return facts;
 }
 
 describe('the Issue Reporter the Report Issue... command opens (card #2488)', function () {
@@ -395,16 +249,23 @@ describe('the Issue Reporter the Report Issue... command opens (card #2488)', fu
       const form = await reporterForm(address);
       print(`c2488-classic the reporter form ${JSON.stringify(form)}`);
       const toasts = await notifications('c2488-classic');
-      const centre = await notificationCentre('c2488-classic');
-      const dialog = await dialogOf('c2488-classic');
-      const pick = (await quickPickOf('c2488-classic'))?.items ?? null;
+      // The progress reads come before the centre read: opening the centre hides the toasts, and a toast's bar is
+      // the only place a progress indicator of the command shows, so reading it after the centre would always
+      // answer an empty list.
       const progress = await evaluateAt<string[]>(
         main,
         'c2488-classic',
         TOASTS_PROGRESS,
       );
+      const statusProgress = await statusBarText(
+        'c2488-classic',
+        'status.progress',
+      );
+      const centre = await notificationCentre('c2488-classic');
+      const dialog = await dialogOf('c2488-classic');
+      const pick = (await quickPickOf('c2488-classic'))?.items ?? null;
       print(
-        `c2488-classic the toasts ${JSON.stringify(toasts)} the centre ${JSON.stringify(centre)} the dialog ${JSON.stringify(dialog)} the quick pick ${JSON.stringify(pick)} the progress ${JSON.stringify(progress)}`,
+        `c2488-classic the toasts ${JSON.stringify(toasts)} the centre ${JSON.stringify(centre)} the dialog ${JSON.stringify(dialog)} the quick pick ${JSON.stringify(pick)} the progress ${JSON.stringify(progress)} the status progress ${JSON.stringify(statusProgress)}`,
       );
       const since = connectionLog().slice(logMark);
       print(`c2488-classic the log since the command ${JSON.stringify(since)}`);
@@ -496,6 +357,7 @@ describe('the Issue Reporter the Report Issue... command opens (card #2488)', fu
           dialog,
           pick,
           progress,
+          statusProgress,
           connectionLog: since,
           systemControl: control,
           includeSystemInfoChecked: systemInfo?.checked,
@@ -524,6 +386,7 @@ describe('the Issue Reporter the Report Issue... command opens (card #2488)', fu
           dialog: undefined,
           pick: null,
           progress: [],
+          statusProgress: '',
           connectionLog: [],
           systemControl: 'hide',
           includeSystemInfoChecked: true,
@@ -678,6 +541,7 @@ describe('the Issue Reporter the Report Issue... command opens (card #2488)', fu
           dialog: undefined,
           pick: null,
           progress: [],
+          statusProgress: '',
           opened: [],
           logLines: header,
           storageAdded: [],
@@ -696,6 +560,7 @@ describe('the Issue Reporter the Report Issue... command opens (card #2488)', fu
           dialog: undefined,
           pick: null,
           progress: [],
+          statusProgress: '',
           opened: [],
           logLines: header,
           storageAdded: [],
@@ -746,6 +611,10 @@ describe('the Issue Reporter the Report Issue... command opens (card #2488)', fu
       const storageDigestAfter = extensionStorageDigest();
       const settingsAfter = readUserSettings();
       const configAfter = sshConfigText();
+      // A state write reaches the database a moment after the extension asks for it: a few hundred milliseconds
+      // once the profile is warm, longer during the profile's first writes. The after read gives the command's
+      // write three seconds to commit before it reads the database, so a write the command made is not missed.
+      await new Promise(resolve => setTimeout(resolve, 3000));
       const stateAfter = await extensionState();
       const fresh = (await editorTargets())
         .filter(target => !targetsBefore.includes(target.id))
@@ -797,33 +666,51 @@ describe('the Issue Reporter the Report Issue... command opens (card #2488)', fu
     }
   });
 
-  it("F-2005 AC-11, AC-12 (c2488-manifest): the manifest's bugs.url and repository.url name the reimplementation's own tracker, and the command surface the keybinding and executeCommand paths share", () => {
+  it("F-2005 AC-11 (c2488-manifest): the manifest's bugs.url and repository.url name the reimplementation's own tracker, never a Microsoft repository", () => {
+    const manifest = JSON.parse(
+      readFileSync(
+        path.join(REPOSITORY_ROOT, 'packages', 'remote-ssh', 'package.json'),
+        'utf8',
+      ),
+    ) as {bugs: {url: string}; repository: {url: string}};
+    print(
+      `c2488-manifest the manifest ${JSON.stringify({bugs: manifest.bugs, repository: manifest.repository})}`,
+    );
+    deepStrictEqual(
+      {
+        bugs: manifest.bugs.url,
+        repository: manifest.repository.url,
+      },
+      {
+        bugs: 'https://github.com/remote-oss/remote/issues',
+        repository: 'https://github.com/remote-oss/remote.git',
+      },
+    );
+  });
+
+  it('F-2005 AC-12 (c2488-manifest-keys-part): the manifest declares the command and contributes no keybinding, the command surface the keybinding and executeCommand paths share', () => {
     const manifest = JSON.parse(
       readFileSync(
         path.join(REPOSITORY_ROOT, 'packages', 'remote-ssh', 'package.json'),
         'utf8',
       ),
     ) as {
-      bugs: {url: string};
-      repository: {url: string};
-      commands?: Array<{command: string}>;
-      keybindings?: unknown;
+      contributes: {
+        commands?: Array<{command: string}>;
+        keybindings?: unknown;
+      };
     };
     print(
-      `c2488-manifest the manifest ${JSON.stringify({bugs: manifest.bugs, repository: manifest.repository, keybindings: manifest.keybindings})}`,
+      `c2488-manifest-keys the manifest ${JSON.stringify({keybindings: manifest.contributes.keybindings})}`,
     );
     deepStrictEqual(
       {
-        bugs: manifest.bugs.url,
-        repository: manifest.repository.url,
-        keybindings: manifest.keybindings,
-        declared: manifest.commands?.some(
+        keybindings: manifest.contributes.keybindings,
+        declared: manifest.contributes.commands?.some(
           command => command.command === 'opensshremotes.reportIssue',
         ),
       },
       {
-        bugs: 'https://github.com/remote-oss/remote/issues',
-        repository: 'https://github.com/remote-oss/remote.git',
         keybindings: undefined,
         declared: true,
       },

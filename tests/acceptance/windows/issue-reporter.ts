@@ -1,14 +1,34 @@
 /**
  * @fileoverview What the rows of the Issue Reporter share: the core reporter's auxiliary window, found on the editor's
- * debugging port and read through it, the same way the extension-pack rows reach it. The rows of card #2488 in the
- * ssh-core and trust suites read the same reporter, so the reading lives here.
+ * debugging port and read through it, the same way the extension-pack rows reach it, and the facts the command leaves
+ * in its window, which the rows of card #2488 in the ssh-core and trust suites measure with.
  */
 
+import {createHash} from 'node:crypto';
+import {existsSync, readFileSync, readdirSync} from 'node:fs';
 import path from 'node:path';
+import {SSH_EXTENSION} from './activation-support.ts';
+import {changedKeys, extensionState} from './global-state.ts';
+import {
+  connectionLog,
+  editorVersionOf,
+  readUserSettings,
+  startInWindow,
+  variable,
+} from './harness.ts';
 import {evaluateAt, LONG_READ_MILLISECONDS} from './page-protocol.ts';
 import type {DebugTarget} from './page-list.ts';
 import {listedTargets, portIn} from './page-list.ts';
-import {variable} from './harness.ts';
+import {
+  dialogOf,
+  notificationCentre,
+  notifications,
+  pageOf,
+  quickPickOf,
+  statusBarText,
+  type ShownDialog,
+} from './renderer.ts';
+import {openedUrls} from './web-ui-support.ts';
 
 /** A select of the reporter's form, as the reporter's page reads it. */
 interface ReporterSelect {
@@ -139,4 +159,209 @@ export async function closeReported(
   if (failure !== undefined) {
     console.log(`c2488 close the reporter: ${failure}`);
   }
+}
+
+/** The repository root, three levels up from this file's directory. */
+const REPOSITORY_ROOT = path.join(import.meta.dirname, '..', '..', '..');
+
+/** The manifest's name and version, as the extension's own log names them. */
+function manifestOf(): {name: string; version: string} {
+  return JSON.parse(
+    readFileSync(
+      path.join(REPOSITORY_ROOT, 'packages', 'remote-ssh', 'package.json'),
+      'utf8',
+    ),
+  ) as {name: string; version: string};
+}
+
+/**
+ * The activation header the extension's log holds once the command has activated it in a window where it was not
+ * active yet: the level, the editor's own version, the extension's name and version, and the client.
+ */
+export async function activationHeaderOf(
+  windowName: string,
+): Promise<string[]> {
+  return [
+    'Log level: debug',
+    `Editor version: ${await editorVersionOf(windowName)}`,
+    `${manifestOf().name} ${manifestOf().version}`,
+    `Client: ${process.platform} ${process.arch}`,
+  ];
+}
+
+/**
+ * The progress state of every notification toast of the window: the bar of each toast, read in the page as
+ * `notificationProgress` in renderer.ts reads it. An empty list answers a window that shows no toast at all.
+ */
+export const TOASTS_PROGRESS = `(() =>
+  [...document.querySelectorAll('.notifications-toasts .notification-list-item')].map(item => {
+    const bar = item.parentElement?.querySelector('.monaco-progress-container') ?? null;
+    const shown = bar !== null && bar.classList.contains('active') && !bar.classList.contains('done');
+    return shown ? (bar.classList.contains('infinite') ? 'infinite' : 'discrete') : 'none';
+  }))()`;
+
+/**
+ * The bytes of the SSH configuration files the run's extension reads: the run's own config, which every launch's
+ * user settings name as `remote.SSH.configFile`, and the system's, each as it is or as absent.
+ */
+export function sshConfigText(): string {
+  const user = readFileSync(variable('HARNESS_SSH_CONFIG'), 'utf8');
+  const systemFile = '/etc/ssh/ssh_config';
+  const system = existsSync(systemFile) ? readFileSync(systemFile, 'utf8') : '';
+  return JSON.stringify({user, system});
+}
+
+/**
+ * The names and the digests of the files under the extension's own global-storage folder; an empty object when the
+ * folder does not exist. A top-level listing of `globalStorage` misses a write inside the folder, so the folder is
+ * read whole.
+ */
+export function extensionStorageDigest(): Record<string, string> {
+  const folder = path.join(
+    variable('HARNESS_USER_DATA'),
+    'User',
+    'globalStorage',
+    SSH_EXTENSION,
+  );
+  const digests: Record<string, string> = {};
+  if (!existsSync(folder)) {
+    return digests;
+  }
+  readFolder(folder, '', digests);
+  return digests;
+}
+
+/** Reads every file under `current` into `digests`, each keyed by its path from the folder, walking directories into it. */
+function readFolder(
+  current: string,
+  prefix: string,
+  digests: Record<string, string>,
+): void {
+  for (const entry of readdirSync(current, {withFileTypes: true})) {
+    const full = path.join(current, entry.name);
+    if (entry.isDirectory()) {
+      readFolder(full, `${prefix}${entry.name}/`, digests);
+    } else if (entry.isFile()) {
+      digests[`${prefix}${entry.name}`] = createHash('sha256')
+        .update(readFileSync(full))
+        .digest('hex');
+    }
+  }
+}
+
+/** What the command leaves in the window it ran in, each of the AC-5 and AC-12 clauses' reads. */
+export interface ReportIssueFacts {
+  reporter: boolean;
+  toasts: string[];
+  centre: string[];
+  dialog: ShownDialog | undefined;
+  pick: string[] | null;
+  progress: string[];
+  statusProgress: string;
+  opened: string[];
+  logLines: string[];
+  storageAdded: string[];
+  storageRemoved: string[];
+  extensionStorageUnchanged: boolean;
+  settingsUnchanged: boolean;
+  configUnchanged: boolean;
+  stateKeysChanged: string[];
+  newTargets: string[];
+  titleUnchanged: boolean;
+}
+
+/**
+ * What the command leaves in window `name`, run once in it: the AC-5 reads (the notices, the progress, the URL and
+ * the log since before the command) and the AC-12 footprint (the state keys, the settings, the SSH configuration,
+ * the extension's own storage folder, the targets and the window's title), each compared before and after, and the
+ * reporter's form as it opened. The rows of the ssh-core and the trust suites measure with it under their own label;
+ * the reporter is left open, with its address, for the row to read further or to close.
+ */
+export async function reportIssueFacts(
+  name: string,
+  label: string,
+): Promise<{
+  facts: ReportIssueFacts;
+  form: ReporterForm | undefined;
+  address: string | undefined;
+}> {
+  const main = await pageOf(name);
+  const titleBefore = await evaluateAt<string>(main, name, 'document.title');
+  const storage = path.join(
+    variable('HARNESS_USER_DATA'),
+    'User',
+    'globalStorage',
+  );
+  const storageBefore = readdirSync(storage)
+    .filter(entry => entry !== 'state.vscdb-journal')
+    .sort();
+  const storageDigestBefore = extensionStorageDigest();
+  const settingsBefore = readUserSettings();
+  const configBefore = sshConfigText();
+  const stateBefore = await extensionState();
+  const targetsBefore = (await editorTargets()).map(target => target.id).sort();
+  const logMark = connectionLog().length;
+  await startInWindow(name, 'opensshremotes.reportIssue');
+  const reporter = await reporterAppears(20_000);
+  const address = reporter?.webSocketDebuggerUrl;
+  const form = await reporterForm(address);
+  const storageAfter = readdirSync(storage)
+    .filter(entry => entry !== 'state.vscdb-journal')
+    .sort();
+  const storageDigestAfter = extensionStorageDigest();
+  const settingsAfter = readUserSettings();
+  const configAfter = sshConfigText();
+  // A state write reaches the database a moment after the extension asks for it: a few hundred milliseconds once
+  // the profile is warm, longer during the profile's first writes. The after read gives the command's write
+  // three seconds to commit before it reads the database, so a write the command made is not missed.
+  await new Promise(resolve => setTimeout(resolve, 3000));
+  const stateAfter = await extensionState();
+  const fresh = (await editorTargets())
+    .filter(target => !targetsBefore.includes(target.id))
+    .map(target => target.title)
+    .sort();
+  const titleAfter = await evaluateAt<string>(main, name, 'document.title');
+  const since = connectionLog().slice(logMark);
+  const toasts = await notifications(name);
+  // The progress reads come before the centre read: opening the centre hides the toasts, and a toast's bar is
+  // the only place a progress indicator of the command shows, so reading it after the centre would always answer
+  // an empty list.
+  const progress = await evaluateAt<string[]>(main, name, TOASTS_PROGRESS);
+  const statusProgress = await statusBarText(name, 'status.progress');
+  const centre = await notificationCentre(name);
+  const dialog = await dialogOf(name);
+  const pick = (await quickPickOf(name))?.items ?? null;
+  const opened = openedUrls();
+  console.log(
+    `c2488 ${label} ${JSON.stringify(name)} the reporter ${String(reporter !== undefined)} the toasts ${JSON.stringify(toasts)} the progress ${JSON.stringify(progress)} the status progress ${JSON.stringify(statusProgress)} the opened ${JSON.stringify(opened)} the log since the command ${JSON.stringify(since)}`,
+  );
+  return {
+    facts: {
+      reporter: reporter !== undefined,
+      toasts,
+      centre,
+      dialog,
+      pick,
+      progress,
+      statusProgress,
+      opened,
+      logLines: since,
+      storageAdded: storageAfter.filter(
+        entry => !storageBefore.includes(entry),
+      ),
+      storageRemoved: storageBefore.filter(
+        entry => !storageAfter.includes(entry),
+      ),
+      extensionStorageUnchanged:
+        JSON.stringify(storageDigestAfter) ===
+        JSON.stringify(storageDigestBefore),
+      settingsUnchanged: settingsAfter === settingsBefore,
+      configUnchanged: configAfter === configBefore,
+      stateKeysChanged: changedKeys(stateBefore, stateAfter),
+      newTargets: fresh,
+      titleUnchanged: titleBefore === titleAfter,
+    },
+    form,
+    address,
+  };
 }

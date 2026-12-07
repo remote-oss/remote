@@ -1826,6 +1826,10 @@ export function launchesOf(root: string): Launch[] {
         // Core's default is never; the rows answer core's startup prompt, so this launch turns it on.
         'security.workspace.trust.startupPrompt': 'once',
       },
+      // A recording xdg-open that the rows write into the run's folder comes first on the editor's PATH, as in the
+      // ssh-core launch, so that a URL the product of a row opens is recorded there and never handed to a real
+      // browser on the runner (athena's ruling on #4603).
+      environment: {PATH: `${RUN_FOLDER_TOKEN}/browser-bin:${RUN_PATH_TOKEN}`},
     },
     {
       ...TRUST_LAUNCH,
