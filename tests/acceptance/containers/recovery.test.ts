@@ -347,8 +347,13 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
       );
       const settled = await connectedOrDialog(name);
       const outcome = settled === 'connected' ? settled : 'refused';
-      console.log(`p12b: the engine ${outcome}`);
       const objects = await devContainersOf(folder);
+      const start = containersLogSince(mark).find(line =>
+        line.includes(`docker start ${created.join()}`),
+      );
+      console.log(
+        `p12b: the engine ${outcome}; the start line: ${start ?? 'none'}`,
+      );
       const lines = containersLogSince(mark);
       const ends = await endOf(objects, port, settled);
       deepStrictEqual(
@@ -356,9 +361,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
           outcome,
           sameId: objects.join() === created.join(),
           objects: objects.length,
-          startedSame: lines.some(line =>
-            line.includes(`docker start ${created.join()}`),
-          ),
+          startedSame: start !== undefined,
           created: lines.some(line => /docker (run|create)\b/.test(line)),
           ...ends,
         },
