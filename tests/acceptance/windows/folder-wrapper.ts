@@ -42,6 +42,14 @@ export function folderProgram(
     folderWrapper(folder, calls, docker);
     return 'tools/dk';
   }
+  const program = path.join(folder, 'tools', 'dk.exe');
+  mkdirSync(path.dirname(program), {recursive: true});
+  copyFileSync(dockerExeOf(searchPath), program);
+  return 'tools\\dk.exe';
+}
+
+/** The `docker.exe` on the Windows search path `searchPath`, by its full path; it fails, naming the path, when none holds one. */
+export function dockerExeOf(searchPath: string): string {
   const docker = searchPath
     .split(';')
     .map(entry => path.join(entry, 'docker.exe'))
@@ -49,10 +57,7 @@ export function folderProgram(
   if (docker === undefined) {
     throw new Error(`no docker.exe on the PATH: ${searchPath}`);
   }
-  const program = path.join(folder, 'tools', 'dk.exe');
-  mkdirSync(path.dirname(program), {recursive: true});
-  copyFileSync(docker, program);
-  return 'tools\\dk.exe';
+  return docker;
 }
 
 /** The calls the recording wrapper got, one per line; none when it was never run. */
