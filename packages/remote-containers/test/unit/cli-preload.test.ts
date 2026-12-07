@@ -70,6 +70,24 @@ function withScene(test: (scene: Scene) => void): void {
   }
 }
 
+/** A dotted folder, a temporary folder and a module that makes a process read as Windows, all in `scene`. */
+function windowsScene(scene: Scene): {
+  dotted: string;
+  temporary: string;
+  platform: string;
+} {
+  const dotted = path.join(scene.folder, 'f412end.');
+  mkdirSync(dotted);
+  const temporary = path.join(scene.folder, 'temporary');
+  mkdirSync(temporary);
+  const platform = path.join(scene.folder, 'platform.js');
+  writeFileSync(
+    platform,
+    "Object.defineProperty(process, 'platform', {value: 'win32'});",
+  );
+  return {dotted, temporary, platform};
+}
+
 /** Runs `script` under the preload with `environment` (NODE_PATH removed unless given), and gives its output. */
 function underPreload(
   scene: Scene,
@@ -185,15 +203,7 @@ describe('the CLI preload (card containers-04)', () => {
 
   it('#4617: on Windows a spawn whose working directory ends in a dot runs from the temporary folder, and the preload says so once', () => {
     withScene(scene => {
-      const dotted = path.join(scene.folder, 'f412end.');
-      mkdirSync(dotted);
-      const temporary = path.join(scene.folder, 'temporary');
-      mkdirSync(temporary);
-      const platform = path.join(scene.folder, 'platform.js');
-      writeFileSync(
-        platform,
-        "Object.defineProperty(process, 'platform', {value: 'win32'});",
-      );
+      const {dotted, temporary, platform} = windowsScene(scene);
       const script = `const {spawn} = require('node:child_process');
 let seen = '';
 let closed = 0;
@@ -223,22 +233,14 @@ for (let count = 0; count < 2; count += 1) {
 
   it('#4651: on Windows a git spawn in a dotted folder runs from the temporary folder with the ceiling added to the environment it was given', () => {
     withScene(scene => {
-      const dotted = path.join(scene.folder, 'f412end.');
-      mkdirSync(dotted);
-      const temporary = path.join(scene.folder, 'temporary');
-      mkdirSync(temporary);
-      const platform = path.join(scene.folder, 'platform.js');
+      const {dotted, temporary, platform} = windowsScene(scene);
+      const gitScript = path.join(scene.folder, 'git');
       writeFileSync(
-        platform,
-        "Object.defineProperty(process, 'platform', {value: 'win32'});",
-      );
-      const git = path.join(scene.folder, 'git');
-      writeFileSync(
-        git,
+        gitScript,
         '#!/bin/sh\necho "$GIT_CEILING_DIRECTORIES|$KEPT|$PWD"\n',
         {mode: 0o755},
       );
-      const script = `const child = require('node:child_process').spawn(${JSON.stringify(git)}, ['status'], {cwd: ${JSON.stringify(dotted)}, env: {KEPT: 'kept'}});
+      const script = `const child = require('node:child_process').spawn(${JSON.stringify(gitScript)}, ['status'], {cwd: ${JSON.stringify(dotted)}, env: {KEPT: 'kept'}});
 child.stdout.on('data', data => process.stdout.write(data));`;
       const finished = spawnSync(
         process.execPath,
