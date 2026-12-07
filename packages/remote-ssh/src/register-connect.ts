@@ -175,6 +175,7 @@ export async function registerConnect(
         windows: host.connectEditor,
         notice: host.notice,
         translate: host.translate,
+        logger: host.logger,
       }),
       ...maintenanceHandlers({
         editor: host.connectEditor,
