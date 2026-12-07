@@ -162,7 +162,7 @@
     "containers-env-host": {"engine-env.test.ts": 1.6},
     "containers-env-socket": {"own-socket.test.ts": 1.5},
     "containers-git": {
-      "clone-credential.test.ts": 0.5,
+      "clone-credential.test.ts": 1.0,
       "git-copy.test.ts": 4.3
     },
     "containers-explorer": {
