@@ -135,6 +135,9 @@ jobs:
       # the stand-in host of the editor's server (tools/conformance-server.ts): the port the package's identity file names
       # in its server download setting, below the slots' client ports (30000 and up) and the kernel's ephemeral range
       CONFORMANCE_SERVER_PORT: '28473'
+      # the size of the windows the suite's Linux cases were recorded in (#4630): every case's editor opens at it, where
+      # a window with no folder would open at the editor's own 1200x800 and fold the panel's tabs into a menu
+      ENCODE_WINDOW_SIZE: '1440x900'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
