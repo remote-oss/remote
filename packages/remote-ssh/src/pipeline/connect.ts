@@ -61,6 +61,8 @@ export type PhaseEvent =
   | {kind: 'opened'}
   | {kind: 'runningPreconnectScript'}
   | {kind: 'waitingForOtherWindow'}
+  /** The host's lock is held by another connect: `retry` is the attempts that found it held. */
+  | {kind: 'waitingForHostLock'; retry: number}
   | {kind: 'downloading'}
   | {kind: 'downloadingLocally'}
   | {kind: 'copyingWithScp'}

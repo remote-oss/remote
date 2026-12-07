@@ -84,6 +84,34 @@ function dataFolder(host: FakeHost): string {
   return path.join(host.home, '.server-data');
 }
 
+/**
+ * Runs a CLI install against a downloader stub that reports its progress in `steps` steps of a second, and returns
+ * the run's lines: the stub is given the archive's length as its Content-Length, plus `extra`'s own environment.
+ */
+function progressLines(
+  host: FakeHost,
+  steps: string,
+  extra: Record<string, string> = {},
+): string[] {
+  const archive = cliArchive(host);
+  writeFileSync(host.environment.STUB_ARCHIVE ?? '', readFileSync(archive));
+  return runScript(
+    host,
+    single('installCli'),
+    {
+      ...cliParameters(host),
+      archiveUrl: 'https://example.invalid/cli.tar.gz',
+    },
+    {
+      environment: {
+        ...extra,
+        STUB_CONTENT_LENGTH: String(statSync(archive).size),
+        STUB_FETCH_STEPS: steps,
+      },
+    },
+  );
+}
+
 function placed(host: FakeHost, archive?: string): ScriptParameters {
   const parameters = {
     ...cliParameters(host),
@@ -632,26 +660,7 @@ describe('the CLI steps of the bootstrap script (card cli-03b, contracts V7a)', 
     for (const [name, stubs, extra] of PROGRESS_DOWNLOADERS) {
       it(`#4012: a ${name} CLI download reports its progress from 0 to 100`, () => {
         const variant = fakeHost(stubs);
-        const archive = cliArchive(variant);
-        writeFileSync(
-          variant.environment.STUB_ARCHIVE ?? '',
-          readFileSync(archive),
-        );
-        const lines = runScript(
-          variant,
-          single('installCli'),
-          {
-            ...cliParameters(variant),
-            archiveUrl: 'https://example.invalid/cli.tar.gz',
-          },
-          {
-            environment: {
-              ...extra,
-              STUB_CONTENT_LENGTH: String(statSync(archive).size),
-              STUB_FETCH_STEPS: '4',
-            },
-          },
-        );
+        const lines = progressLines(variant, '4', extra);
         deepStrictEqual(
           [
             ...downloadShape(downloadPercents(lines)),
@@ -660,6 +669,7 @@ describe('the CLI steps of the bootstrap script (card cli-03b, contracts V7a)', 
             existsSync(path.join(dataFolder(variant), CLI_NAME)),
           ],
           [0, 100, true, true, true, true, 'Ok', undefined, true],
+          `percents: ${downloadPercents(lines).join(' ')}`,
         );
       });
     }
@@ -683,31 +693,22 @@ describe('the CLI steps of the bootstrap script (card cli-03b, contracts V7a)', 
 
     it('#4012: the CLI download percents stay five apart on a download that advances under five points a second', function () {
       this.timeout(60000);
-      writeFileSync(
-        host.environment.STUB_ARCHIVE ?? '',
-        readFileSync(cliArchive(host)),
+      const lines = progressLines(host, '25');
+      deepStrictEqual(
+        downloadShape(downloadPercents(lines)),
+        [0, 100, true, true, true],
+        `percents: ${downloadPercents(lines).join(' ')}`,
       );
-      const lines = runScript(
-        host,
-        single('installCli'),
-        {
-          ...cliParameters(host),
-          archiveUrl: 'https://example.invalid/cli.tar.gz',
-        },
-        {
-          environment: {
-            STUB_CONTENT_LENGTH: String(statSync(cliArchive(host)).size),
-            STUB_FETCH_STEPS: '25',
-          },
-        },
+    });
+
+    it('#4012: a download that holds at 97 percent reports every step five points or more, the closing 100 included', () => {
+      const variant = fakeHost(['wget']);
+      const lines = progressLines(variant, '4', {STUB_FETCH_HOLD_AT: '97'});
+      deepStrictEqual(
+        downloadShape(downloadPercents(lines)),
+        [0, 100, true, true, true],
+        `percents: ${downloadPercents(lines).join(' ')}`,
       );
-      deepStrictEqual(downloadShape(downloadPercents(lines)), [
-        0,
-        100,
-        true,
-        true,
-        true,
-      ]);
     });
 
     it('#4012: a CLI download that answers 404 reports 0 and no 100, and still fails with the fact', () => {
@@ -868,6 +869,37 @@ describe('the CLI steps of the bootstrap script (card cli-03b, contracts V7a)', 
           readdirSync(path.join(dataFolder(host), 'cli-bin')),
         ],
         ['Ok', ['abc1230000000000000000000000000000000000.1.1']],
+      );
+    });
+
+    it('F-2103 AC-2 (ruling-3082-cli-data-dir): the CLI install on a fresh data folder makes no bin folder, while the legacy install makes bin/<commit>', () => {
+      const legacy = fakeHost();
+      runScript(legacy, single('install'), parametersFor());
+      placed(host);
+      deepStrictEqual(
+        [
+          existsSync(path.join(dataFolder(host), 'bin')),
+          existsSync(path.join(dataFolder(host), CLI_NAME)),
+          existsSync(
+            path.join(
+              dataFolder(legacy),
+              'bin',
+              'abc1230000000000000000000000000000000000',
+            ),
+          ),
+        ],
+        [false, true, true],
+      );
+    });
+
+    it('F-2103 AC-2 (ruling-3082-cli-data-dir): a data folder that cannot be made fails the CLI install naming the data folder', () => {
+      writeFileSync(dataFolder(host), 'a file, not a folder');
+      const block = installBlock(cliParameters(host));
+      deepStrictEqual(
+        block === 'none'
+          ? block
+          : [block.status, block.serverFacts.writeFailedPath],
+        ['CreateInstallDirFailed', dataFolder(host)],
       );
     });
 
