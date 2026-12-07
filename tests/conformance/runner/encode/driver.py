@@ -660,7 +660,13 @@ class Session:
         p = self.lab("panel", timeout=60)
         if not p.get("ok"):
             return {"error": p.get("error")}
-        return {k: v for k, v in p.items() if k not in ("command", "args", "ok") and not k.startswith("_")}
+        first = {k: v for k, v in p.items() if k not in ("command", "args", "ok") and not k.startswith("_")}
+        time.sleep(10)
+        again = self.lab("panel", timeout=60)
+        if again.get("ok"):
+            first["probeAfter10s"] = again.get("probe")
+            first["tabsAfter10s"] = [t.get("label") for t in again.get("tabs", [])]
+        return first
 
     def _observe_extension_page(self, arg):
         """`lab extension-page`: the open extension page without the call's bookkeeping. A name beside an id the run
