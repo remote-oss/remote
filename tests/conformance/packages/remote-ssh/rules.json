@@ -12,6 +12,158 @@
  ],
  "CASE_RULES": [
   {
+   "case": "F-2202-AC25-1",
+   "rule": "equivalent",
+   "path": "/log/logs:output:Remote - SSH/contains/Using connect timeout of 23 seconds",
+   "reference": true,
+   "ours": false,
+   "why": "F-2202 §9: \"Log wording is not a contract\". The case asks the log for the reference's wording only, so ours reads false; our line (The connect timeout in use is <n> seconds) and its value are carried by #4489's unit rows (connectTimeoutLine, the lookup's precedence), and this entry tightens to our own text with remote-oss/cleanroom-kit#593. athena on #4364 (comment 7461384308; 2026-12-06 17:13Z, on comment 7461415690)"
+  },
+  {
+   "case": "F-2202-AC25-2",
+   "rule": "equivalent",
+   "path": "/log/logs:output:Remote - SSH/contains/Using connect timeout of 23 seconds",
+   "reference": true,
+   "ours": false,
+   "why": "F-2202 §9: \"Log wording is not a contract\". The case asks the log for the reference's wording only, so ours reads false; our line (The connect timeout in use is <n> seconds) and its value are carried by #4489's unit rows (connectTimeoutLine, the lookup's precedence), and this entry tightens to our own text with remote-oss/cleanroom-kit#593. athena on #4364 (comment 7461384308; 2026-12-06 17:13Z, on comment 7461415690)"
+  },
+  {
+   "case": "F-2202-AC25-3",
+   "rule": "equivalent",
+   "path": "/log/logs:output:Remote - SSH/contains/Using connect timeout of 23 seconds",
+   "reference": true,
+   "ours": false,
+   "why": "F-2202 §9: \"Log wording is not a contract\". The case asks the log for the reference's wording only, so ours reads false; our line (The connect timeout in use is <n> seconds) and its value are carried by #4489's unit rows (connectTimeoutLine, the lookup's precedence), and this entry tightens to our own text with remote-oss/cleanroom-kit#593. athena on #4364 (comment 7461384308; 2026-12-06 17:13Z, on comment 7461415690)"
+  },
+  {
+   "case": "F-2202-AC25-4",
+   "rule": "equivalent",
+   "path": "/log/logs:output:Remote - SSH/contains/Using connect timeout of 32 seconds",
+   "reference": true,
+   "ours": false,
+   "why": "F-2202 §9: \"Log wording is not a contract\". The case asks the log for the reference's wording only, so ours reads false; our line (The connect timeout in use is <n> seconds) and its value are carried by #4489's unit rows (connectTimeoutLine, the lookup's precedence), and this entry tightens to our own text with remote-oss/cleanroom-kit#593. athena on #4364 (comment 7461384308; 2026-12-06 17:13Z, on comment 7461415690)"
+  },
+  {
+   "case": "F-2202-AC26-1",
+   "rule": "equivalent",
+   "path": "/log/logs:output:Remote - SSH/contains/Using connect timeout of 28 seconds",
+   "reference": true,
+   "ours": false,
+   "why": "F-2202 §9: \"Log wording is not a contract\". The case asks the log for the reference's wording only, so ours reads false; our line (The connect timeout in use is <n> seconds) and its value are carried by #4489's unit rows (connectTimeoutLine, the lookup's precedence), and this entry tightens to our own text with remote-oss/cleanroom-kit#593. athena on #4364 (comment 7461384308; 2026-12-06 17:13Z, on comment 7461415690)"
+  },
+  {
+   "case": "F-2413-AC15-3",
+   "rule": "equivalent",
+   "path": "/connected/logs:output:Remote - SSH/contains/Found old VS Code install",
+   "reference": true,
+   "ours": false,
+   "why": "F-2413 §6.4 step 4 (the log names each old install it found and the folder and log file it deleted) is [observed], and no AC of F-2413 asserts the log's naming: AC-17, AC-29 and AC-31 assert the deletions. Our clean-up writes no such line; this case's deletions, /installs/target_files:~/.vscode-server/bin and /server/target_files:~/.vscode-server/.<HEX40>.log, still compare as recorded. athena on #4364 (comment 7461384308; 2026-12-06 17:13Z, on comment 7461415690)"
+  },
+  {
+   "case": "F-2413-AC15-3",
+   "rule": "equivalent",
+   "path": "/connected/logs:output:Remote - SSH/contains/Deleting old install",
+   "reference": true,
+   "ours": false,
+   "why": "F-2413 §6.4 step 4 (the log names each old install it found and the folder and log file it deleted) is [observed], and no AC of F-2413 asserts the log's naming: AC-17, AC-29 and AC-31 assert the deletions. Our clean-up writes no such line; this case's deletions, /installs/target_files:~/.vscode-server/bin and /server/target_files:~/.vscode-server/.<HEX40>.log, still compare as recorded. athena on #4364 (comment 7461384308; 2026-12-06 17:13Z, on comment 7461415690)"
+  },
+  {
+   "case": "F-2413-AC15-4",
+   "rule": "equivalent",
+   "path": "/connected/logs:output:Remote - SSH/contains/Found old VS Code install",
+   "reference": true,
+   "ours": false,
+   "why": "F-2413 §6.4 step 4 (the log names each old install it found and the folder and log file it deleted) is [observed], and no AC of F-2413 asserts the log's naming: AC-17, AC-29 and AC-31 assert the deletions. Our clean-up writes no such line; this case's deletions, /installs/target_files:~/.vscode-server/bin and /server/target_files:~/.vscode-server/.<HEX40>.log, still compare as recorded. athena on #4364 (comment 7461384308; 2026-12-06 17:13Z, on comment 7461415690)"
+  },
+  {
+   "case": "F-2413-AC15-4",
+   "rule": "equivalent",
+   "path": "/connected/logs:output:Remote - SSH/contains/Deleting old install",
+   "reference": true,
+   "ours": false,
+   "why": "F-2413 §6.4 step 4 (the log names each old install it found and the folder and log file it deleted) is [observed], and no AC of F-2413 asserts the log's naming: AC-17, AC-29 and AC-31 assert the deletions. Our clean-up writes no such line; this case's deletions, /installs/target_files:~/.vscode-server/bin and /server/target_files:~/.vscode-server/.<HEX40>.log, still compare as recorded. athena on #4364 (comment 7461384308; 2026-12-06 17:13Z, on comment 7461415690)"
+  },
+  {
+   "case": "F-2413-AC15-5",
+   "rule": "equivalent",
+   "path": "/connected/logs:output:Remote - SSH/contains/Found old VS Code install",
+   "reference": true,
+   "ours": false,
+   "why": "F-2413 §6.4 step 4 (the log names each old install it found and the folder and log file it deleted) is [observed], and no AC of F-2413 asserts the log's naming: AC-17, AC-29 and AC-31 assert the deletions. Our clean-up writes no such line; this case's deletions, /installs/target_files:~/.vscode-server/bin and /server/target_files:~/.vscode-server/.<HEX40>.log, still compare as recorded. athena on #4364 (comment 7461384308; 2026-12-06 17:13Z, on comment 7461415690)"
+  },
+  {
+   "case": "F-2413-AC15-5",
+   "rule": "equivalent",
+   "path": "/connected/logs:output:Remote - SSH/contains/Deleting old install",
+   "reference": true,
+   "ours": false,
+   "why": "F-2413 §6.4 step 4 (the log names each old install it found and the folder and log file it deleted) is [observed], and no AC of F-2413 asserts the log's naming: AC-17, AC-29 and AC-31 assert the deletions. Our clean-up writes no such line; this case's deletions, /installs/target_files:~/.vscode-server/bin and /server/target_files:~/.vscode-server/.<HEX40>.log, still compare as recorded. athena on #4364 (comment 7461384308; 2026-12-06 17:13Z, on comment 7461415690)"
+  },
+  {
+   "case": "F-2413-AC31-1",
+   "rule": "equivalent",
+   "path": "/connected/logs:output:Remote - SSH/contains/Found old VS Code install",
+   "reference": true,
+   "ours": false,
+   "why": "F-2413 §6.4 step 4 (the log names each old install it found and the folder and log file it deleted) is [observed], and no AC of F-2413 asserts the log's naming: AC-17, AC-29 and AC-31 assert the deletions. Our clean-up writes no such line; this case's deletions, /installs/target_files:~/.vscode-server/bin, still compare as recorded. athena on #4364 (comment 7461384308; 2026-12-06 17:13Z, on comment 7461415690)"
+  },
+  {
+   "case": "F-2413-AC31-1",
+   "rule": "equivalent",
+   "path": "/connected/logs:output:Remote - SSH/contains/Deleting old install",
+   "reference": true,
+   "ours": false,
+   "why": "F-2413 §6.4 step 4 (the log names each old install it found and the folder and log file it deleted) is [observed], and no AC of F-2413 asserts the log's naming: AC-17, AC-29 and AC-31 assert the deletions. Our clean-up writes no such line; this case's deletions, /installs/target_files:~/.vscode-server/bin, still compare as recorded. athena on #4364 (comment 7461384308; 2026-12-06 17:13Z, on comment 7461415690)"
+  },
+  {
+   "case": "F-2413-AC31-1",
+   "rule": "equivalent",
+   "path": "/connected/logs:output:Remote - SSH/contains/No such file",
+   "reference": true,
+   "ours": false,
+   "why": "the reference's rm of the absent .<HEX40>.log writes these errors to its log; F-2413 AC-31's Then asserts only the deletion and the normal connect, and our clean-up writes no such line. This case's deletion, /installs/target_files:~/.vscode-server/bin, still compares as recorded. athena on #4491 (her approval at 55288377, 2026-12-06 17:40Z), from her P7 ruling on #4364 (comment 7461384308)"
+  },
+  {
+   "case": "F-2413-AC31-1",
+   "rule": "equivalent",
+   "path": "/connected/logs:output:Remote - SSH/contains/cannot remove",
+   "reference": true,
+   "ours": false,
+   "why": "the reference's rm of the absent .<HEX40>.log writes these errors to its log; F-2413 AC-31's Then asserts only the deletion and the normal connect, and our clean-up writes no such line. This case's deletion, /installs/target_files:~/.vscode-server/bin, still compares as recorded. athena on #4491 (her approval at 55288377, 2026-12-06 17:40Z), from her P7 ruling on #4364 (comment 7461384308)"
+  },
+  {
+   "case": "F-2413-AC32-1",
+   "rule": "equivalent",
+   "path": "/connected/logs:output:Remote - SSH/contains/Found old VS Code install",
+   "reference": true,
+   "ours": false,
+   "why": "F-2413 §6.4 step 4 (the log names each old install it found and the folder and log file it deleted) is [observed], and no AC of F-2413 asserts the log's naming: AC-17, AC-29 and AC-31 assert the deletions. Our clean-up writes no such line; this case's deletions, /installs/target_files:~/f2413-path/.vscode-server/bin, /installs2/target_files:~/.vscode-server/bin and both of /logs, still compare as recorded. athena on #4364 (comment 7461384308; 2026-12-06 17:13Z, on comment 7461415690)"
+  },
+  {
+   "case": "F-2413-AC32-1",
+   "rule": "equivalent",
+   "path": "/connected/logs:output:Remote - SSH/contains/Deleting old install",
+   "reference": true,
+   "ours": false,
+   "why": "F-2413 §6.4 step 4 (the log names each old install it found and the folder and log file it deleted) is [observed], and no AC of F-2413 asserts the log's naming: AC-17, AC-29 and AC-31 assert the deletions. Our clean-up writes no such line; this case's deletions, /installs/target_files:~/f2413-path/.vscode-server/bin, /installs2/target_files:~/.vscode-server/bin and both of /logs, still compare as recorded. athena on #4364 (comment 7461384308; 2026-12-06 17:13Z, on comment 7461415690)"
+  },
+  {
+   "case": "F-2413-AC32-3",
+   "rule": "equivalent",
+   "path": "/connected/logs:output:Remote - SSH/contains/Found old VS Code install",
+   "reference": true,
+   "ours": false,
+   "why": "F-2413 §6.4 step 4 (the log names each old install it found and the folder and log file it deleted) is [observed], and no AC of F-2413 asserts the log's naming: AC-17, AC-29 and AC-31 assert the deletions. Our clean-up writes no such line; this case's deletions, /installs/target_files:~/f2413-path/.vscode-server/bin, /installs2/target_files:~/.vscode-server/bin and both of /logs, still compare as recorded. athena on #4364 (comment 7461384308; 2026-12-06 17:13Z, on comment 7461415690)"
+  },
+  {
+   "case": "F-2413-AC32-3",
+   "rule": "equivalent",
+   "path": "/connected/logs:output:Remote - SSH/contains/Deleting old install",
+   "reference": true,
+   "ours": false,
+   "why": "F-2413 §6.4 step 4 (the log names each old install it found and the folder and log file it deleted) is [observed], and no AC of F-2413 asserts the log's naming: AC-17, AC-29 and AC-31 assert the deletions. Our clean-up writes no such line; this case's deletions, /installs/target_files:~/f2413-path/.vscode-server/bin, /installs2/target_files:~/.vscode-server/bin and both of /logs, still compare as recorded. athena on #4364 (comment 7461384308; 2026-12-06 17:13Z, on comment 7461415690)"
+  },
+  {
    "case": "F-2104-AC20-1",
    "rule": "alternative",
    "step": 0,
@@ -58,6 +210,54 @@
    "dialog": "Could not establish connection to \"${SSH_HOST}\": Connecting with SSH timed out.",
    "verdict": "pass (alternative: ruling-1985-forwarding-fails)",
    "why": "ruling-1985-forwarding-fails: the connect bound ends the hang the reference shows; our own F-2304 AC-31 row owes the reload after it (#3820). athena on #3785 (issuecomment-7380350988; 2026-12-03 13:48Z and 13:50Z, on issuecomment-7380452913)"
+  },
+  {
+   "case": "F-2201-AC19-1",
+   "rule": "equivalent",
+   "path": "/after/dialogs[0]/detail",
+   "reference": "Unexpected line break at unterminated",
+   "ours": "unterminated quote after Host",
+   "why": "F-2201 AC-19 and AC-20: the dialog shows the reader's message alone; each implementation's reader words the same unterminated quote its own way (the recording's \"Unexpected line break at unterminated\", ours \"unterminated quote after Host\"). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2201-AC19-2",
+   "rule": "equivalent",
+   "path": "/after/dialogs[0]/detail",
+   "reference": "Unexpected line break at unterminated",
+   "ours": "unterminated quote after Host",
+   "why": "F-2201 AC-19 and AC-20: the dialog shows the reader's message alone; each implementation's reader words the same unterminated quote its own way (the recording's \"Unexpected line break at unterminated\", ours \"unterminated quote after Host\"). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2201-AC19-3",
+   "rule": "equivalent",
+   "path": "/after/dialogs[0]/detail",
+   "reference": "Unexpected line break at unterminated",
+   "ours": "unterminated quote after Host",
+   "why": "F-2201 AC-19 and AC-20: the dialog shows the reader's message alone; each implementation's reader words the same unterminated quote its own way (the recording's \"Unexpected line break at unterminated\", ours \"unterminated quote after Host\"). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2201-AC19-4",
+   "rule": "equivalent",
+   "path": "/after/dialogs[0]/detail",
+   "reference": "Unexpected line break at unterminated",
+   "ours": "unterminated quote after Host",
+   "why": "F-2201 AC-19 and AC-20: the dialog shows the reader's message alone; each implementation's reader words the same unterminated quote its own way (the recording's \"Unexpected line break at unterminated\", ours \"unterminated quote after Host\"). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2201-AC19-5",
+   "rule": "equivalent",
+   "path": "/after/dialogs[0]/detail",
+   "reference": "Unexpected line break at unterminated",
+   "ours": "unterminated quote after Host",
+   "why": "F-2201 AC-19 and AC-20: the dialog shows the reader's message alone; each implementation's reader words the same unterminated quote its own way (the recording's \"Unexpected line break at unterminated\", ours \"unterminated quote after Host\"). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2201-AC20-1",
+   "rule": "equivalent",
+   "path": "/after/dialogs[0]/detail",
+   "reference": "Unexpected line break at unterminated",
+   "ours": "unterminated quote after Host",
+   "why": "F-2201 AC-19 and AC-20: the dialog shows the reader's message alone; each implementation's reader words the same unterminated quote its own way (the recording's \"Unexpected line break at unterminated\", ours \"unterminated quote after Host\"). athena on #4364, 2026-12-06"
   },
   {
    "case": "F-2104-AC28-1",
@@ -225,6 +425,190 @@
    "case": "F-2304-AC14-2",
    "rule": "reference-only",
    "why": "an empty Enter in the reference's host-key box has no counterpart on our fingerprint pick (F-2305 §6.1 [adaptation]); our own rows cover the pick's answers. athena on #3785 (issuecomment-7380350988; 2026-12-03 13:50Z, on issuecomment-7380452913)"
+  },
+  {
+   "case": "F-2204-AC10-1",
+   "rule": "equivalent",
+   "path": "/file/file_text:cfg/text",
+   "reference": "Host host3\n  HostName host3\n  User user\n\nHost host2\n  HostName host2\n  User user",
+   "ours": "Host host3\n  HostName host3\n  User user\n\nHost host2\n  HostName host2\n  User user\n",
+   "why": "F-2204 AC-17 and BR-12: the reference trims the old content and writes the final line break away; the reimplementation keeps the file's other lines byte for byte, its final newline and its line endings (decided 2026-10-06, architecture phase). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2204-AC11-1",
+   "rule": "equivalent",
+   "path": "/file/file_text:cfg/text",
+   "reference": "Host h5\n  HostName h5\n  Port 2222\n  User user\n\nHost h4\n  HostName h4\n  Port 2222\n  User user\n\nHost h3\n  HostName h3\n  Port 2222\n\nHost h2\n  HostName h2\n  Port 2222\n\nHost h1\n  HostName h1\n  Port 2222",
+   "ours": "Host h5\n  HostName h5\n  Port 2222\n  User user\n\nHost h4\n  HostName h4\n  Port 2222\n  User user\n\nHost h3\n  HostName h3\n  Port 2222\n\nHost h2\n  HostName h2\n  Port 2222\n\nHost h1\n  HostName h1\n  Port 2222\n",
+   "why": "F-2204 AC-17 and BR-12: the reference trims the old content and writes the final line break away; the reimplementation keeps the file's other lines byte for byte, its final newline and its line endings (decided 2026-10-06, architecture phase). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2204-AC12-1",
+   "rule": "equivalent",
+   "path": "/file/file_text:cfg/text",
+   "reference": "Host host7\n  HostName host7\n  User user\n  Port 2200\n  IdentityFile k7\n\nHost host4\n  HostName host4\n  Port 2222\n  IdentityFile ~/.ssh/key\n  User user",
+   "ours": "Host host7\n  HostName host7\n  User user\n  Port 2200\n  IdentityFile k7\n\nHost host4\n  HostName host4\n  Port 2222\n  IdentityFile ~/.ssh/key\n  User user\n",
+   "why": "F-2204 AC-17 and BR-12: the reference trims the old content and writes the final line break away; the reimplementation keeps the file's other lines byte for byte, its final newline and its line endings (decided 2026-10-06, architecture phase). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2204-AC14-3",
+   "rule": "equivalent",
+   "path": "/file/file_text:cfg/text",
+   "reference": "Host hQ\n  HostName hQ\n\nHost hP\n  HostName hP\n\nHost hO\n  HostName hO\n\nHost hN\n  HostName hN\n\nHost hM\n  HostName hM\n\nHost hL\n  HostName hL\n\nHost hK\n  HostName hK\n\nHost hJ\n  HostName hJ\n\nHost hI\n  HostName hI\n\nHost hH\n  HostName hH\n\nHost hG\n  HostName hG\n\nHost hF\n  HostName hF\n\nHost hE\n  HostName hE\n\nHost hD\n  HostName hD\n\nHost hC\n  HostName hC\n\nHost hB\n  HostName hB\n\nHost hA\n  HostName hA",
+   "ours": "Host hQ\n  HostName hQ\n\nHost hP\n  HostName hP\n\nHost hO\n  HostName hO\n\nHost hN\n  HostName hN\n\nHost hM\n  HostName hM\n\nHost hL\n  HostName hL\n\nHost hK\n  HostName hK\n\nHost hJ\n  HostName hJ\n\nHost hI\n  HostName hI\n\nHost hH\n  HostName hH\n\nHost hG\n  HostName hG\n\nHost hF\n  HostName hF\n\nHost hE\n  HostName hE\n\nHost hD\n  HostName hD\n\nHost hC\n  HostName hC\n\nHost hB\n  HostName hB\n\nHost hA\n  HostName hA\n",
+   "why": "F-2204 AC-17 and BR-12: the reference trims the old content and writes the final line break away; the reimplementation keeps the file's other lines byte for byte, its final newline and its line endings (decided 2026-10-06, architecture phase). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2204-AC15-1",
+   "rule": "equivalent",
+   "path": "/file/file_text:cfg/text",
+   "reference": "Host alias44\n  HostName alias44\n  port 2201\n  hostname h44\n\nHost alias43\n  HostName alias43\n\nHost h\n  HostName h\n  Foo bar\n  ProxyCommand nc %h %p",
+   "ours": "Host alias44\n  HostName alias44\n  port 2201\n  hostname h44\n\nHost alias43\n  HostName alias43\n\nHost h\n  HostName h\n  Foo bar\n  ProxyCommand nc %h %p\n",
+   "why": "F-2204 AC-17 and BR-12: the reference trims the old content and writes the final line break away; the reimplementation keeps the file's other lines byte for byte, its final newline and its line endings (decided 2026-10-06, architecture phase). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2204-AC16-1",
+   "rule": "equivalent",
+   "path": "/file/file_text:cfg/text",
+   "reference": "Host h\n  HostName h\n  User \"bo b\"\n\nHost h\n  HostName h\n  IdentityFile \"~/my key\"",
+   "ours": "Host h\n  HostName h\n  User \"bo b\"\n\nHost h\n  HostName h\n  IdentityFile \"~/my key\"\n",
+   "why": "F-2204 AC-17 and BR-12: the reference trims the old content and writes the final line break away; the reimplementation keeps the file's other lines byte for byte, its final newline and its line endings (decided 2026-10-06, architecture phase). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2204-AC17-1",
+   "rule": "equivalent",
+   "path": "/file/file_text:cfg/text",
+   "reference": "# top comment\nInclude other.conf\nPort 22\n\nHost newhost\n  HostName newhost\n\nHost a\n  HostName a\n\nHost b\n  HostName b",
+   "ours": "# top comment\nInclude other.conf\nPort 22\n\nHost newhost\n  HostName newhost\n\nHost a\n  HostName a\n\nHost b\n  HostName b\n",
+   "why": "F-2204 AC-17 and BR-12: the reference trims the old content and writes the final line break away; the reimplementation keeps the file's other lines byte for byte, its final newline and its line endings (decided 2026-10-06, architecture phase). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2204-AC17-2",
+   "rule": "equivalent",
+   "path": "/file/file_text:cfg/text",
+   "reference": "# top comment\r\nInclude other.conf\r\nPort 22\r\n\r\nHost newhost\n  HostName newhost\n\nHost a\r\n  HostName a\r\n\r\nHost b\r\n  HostName b",
+   "ours": "# top comment\r\nInclude other.conf\r\nPort 22\r\n\r\nHost newhost\r\n  HostName newhost\r\n\r\nHost a\r\n  HostName a\r\n\r\nHost b\r\n  HostName b\r\n",
+   "why": "F-2204 AC-17 and BR-12: the reference trims the old content and writes the final line break away; the reimplementation keeps the file's other lines byte for byte, its final newline and its line endings (decided 2026-10-06, architecture phase). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2204-AC17-3",
+   "rule": "equivalent",
+   "path": "/file/file_text:cfg/text",
+   "reference": "Host newhost\n  HostName newhost\n\nMatch all\n  User x\nHost a\n  HostName a",
+   "ours": "Host newhost\n  HostName newhost\n\nMatch all\n  User x\nHost a\n  HostName a\n",
+   "why": "F-2204 AC-17 and BR-12: the reference trims the old content and writes the final line break away; the reimplementation keeps the file's other lines byte for byte, its final newline and its line endings (decided 2026-10-06, architecture phase). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2204-AC17-4",
+   "rule": "equivalent",
+   "path": "/file/file_text:cfg/text",
+   "reference": "HostbasedAuthentication no\nHost newhost\n  HostName newhost\n\nHost a\n  HostName a",
+   "ours": "HostbasedAuthentication no\nHost newhost\n  HostName newhost\n\nHost a\n  HostName a\n",
+   "why": "F-2204 AC-17 and BR-12: the reference trims the old content and writes the final line break away; the reimplementation keeps the file's other lines byte for byte, its final newline and its line endings (decided 2026-10-06, architecture phase). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2204-AC19-1",
+   "rule": "equivalent",
+   "path": "/file/file_text:cfg/text",
+   "reference": "  Host newhost\n    HostName newhost\n\nHost a\n    HostName a",
+   "ours": "  Host newhost\n    HostName newhost\n\nHost a\n    HostName a\n",
+   "why": "F-2204 AC-17 and BR-12: the reference trims the old content and writes the final line break away; the reimplementation keeps the file's other lines byte for byte, its final newline and its line endings (decided 2026-10-06, architecture phase). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2204-AC19-3",
+   "rule": "equivalent",
+   "path": "/file/file_text:cfg/text",
+   "reference": "  Host newhost\n    HostName newhost\n\nHost a\nHostName a\n\nHost b\n    User x",
+   "ours": "  Host newhost\n    HostName newhost\n\nHost a\nHostName a\n\nHost b\n    User x\n",
+   "why": "F-2204 AC-17 and BR-12: the reference trims the old content and writes the final line break away; the reimplementation keeps the file's other lines byte for byte, its final newline and its line endings (decided 2026-10-06, architecture phase). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2204-AC19-4",
+   "rule": "equivalent",
+   "path": "/file/file_text:cfg/text",
+   "reference": "    Host newhost\n      HostName newhost\n\nHost a\n      # comment\nHostName a",
+   "ours": "    Host newhost\n      HostName newhost\n\nHost a\n      # comment\nHostName a\n",
+   "why": "F-2204 AC-17 and BR-12: the reference trims the old content and writes the final line break away; the reimplementation keeps the file's other lines byte for byte, its final newline and its line endings (decided 2026-10-06, architecture phase). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2204-AC19-5",
+   "rule": "equivalent",
+   "path": "/file/file_text:cfg/text",
+   "reference": "Host newhost\n  HostName newhost\n\nHost a\nHostName a",
+   "ours": "Host newhost\n  HostName newhost\n\nHost a\nHostName a\n",
+   "why": "F-2204 AC-17 and BR-12: the reference trims the old content and writes the final line break away; the reimplementation keeps the file's other lines byte for byte, its final newline and its line endings (decided 2026-10-06, architecture phase). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2204-AC19-6",
+   "rule": "equivalent",
+   "path": "/file/file_text:cfg/text",
+   "reference": "      Host newhost\n        HostName newhost\n\nHost a\n        HostName a",
+   "ours": "      Host newhost\n        HostName newhost\n\nHost a\n        HostName a\n",
+   "why": "F-2204 AC-17 and BR-12: the reference trims the old content and writes the final line break away; the reimplementation keeps the file's other lines byte for byte, its final newline and its line endings (decided 2026-10-06, architecture phase). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2204-AC19-7",
+   "rule": "equivalent",
+   "path": "/file/file_text:cfg/text",
+   "reference": " Host newhost\n   HostName newhost\n\nHost a\n   HostName a",
+   "ours": " Host newhost\n   HostName newhost\n\nHost a\n   HostName a\n",
+   "why": "F-2204 AC-17 and BR-12: the reference trims the old content and writes the final line break away; the reimplementation keeps the file's other lines byte for byte, its final newline and its line endings (decided 2026-10-06, architecture phase). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2204-AC19-8",
+   "rule": "equivalent",
+   "path": "/file/file_text:cfg/text",
+   "reference": "# lead\nHost newhost\n  HostName newhost\n\nHost a\nHostName a",
+   "ours": "    # lead\nHost newhost\n  HostName newhost\n\nHost a\nHostName a\n",
+   "why": "F-2204 AC-17 and BR-12: the reference trims the old content and writes the final line break away; the reimplementation keeps the file's other lines byte for byte, its final newline and its line endings (decided 2026-10-06, architecture phase). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2204-AC20-1",
+   "rule": "equivalent",
+   "path": "/file/file_text:cfg/text",
+   "reference": "Host alpha\n  HostName alpha\n  Port 2222\n  User bob\n\nHost alpha\n  HostName alpha",
+   "ours": "Host alpha\n  HostName alpha\n  Port 2222\n  User bob\n\nHost alpha\n  HostName alpha\n",
+   "why": "F-2204 AC-17 and BR-12: the reference trims the old content and writes the final line break away; the reimplementation keeps the file's other lines byte for byte, its final newline and its line endings (decided 2026-10-06, architecture phase). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2204-AC35-1",
+   "rule": "equivalent",
+   "path": "/after/file_text:cfg/text",
+   "reference": "Host hostu\n  HostName hostu\n\nHost a\n  HostName a",
+   "ours": "Host hostu\n  HostName hostu\n\nHost a\n  HostName a\n",
+   "why": "F-2204 AC-17 and BR-12: the reference trims the old content and writes the final line break away; the reimplementation keeps the file's other lines byte for byte, its final newline and its line endings (decided 2026-10-06, architecture phase). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2204-AC38-1",
+   "rule": "equivalent",
+   "path": "/file/file_text:cfg/text",
+   "reference": "Host host70{a,b}\n  HostName host70{a,b}\n\nHost host69[1]\n  HostName host69[1]\n\nHost host68`id`\n  HostName host68`id`\n\nHost host57;id\n  HostName host57;id",
+   "ours": "Host host70{a,b}\n  HostName host70{a,b}\n\nHost host69[1]\n  HostName host69[1]\n\nHost host68`id`\n  HostName host68`id`\n\nHost host57;id\n  HostName host57;id\n",
+   "why": "F-2204 AC-17 and BR-12: the reference trims the old content and writes the final line break away; the reimplementation keeps the file's other lines byte for byte, its final newline and its line endings (decided 2026-10-06, architecture phase). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2204-AC39-1",
+   "rule": "equivalent",
+   "path": "/after/file_text:cfg/text",
+   "reference": "Host hostw\n  HostName hostw\n\nHost a\n  HostName a\nHost external\n  HostName external",
+   "ours": "Host hostw\n  HostName hostw\n\nHost a\n  HostName a\nHost external\n  HostName external\n",
+   "why": "F-2204 AC-17 and BR-12: the reference trims the old content and writes the final line break away; the reimplementation keeps the file's other lines byte for byte, its final newline and its line endings (decided 2026-10-06, architecture phase). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2205-AC17-1",
+   "rule": "equivalent",
+   "path": "/added/file_text:cfg/text",
+   "reference": "Host -bad\n  HostName -bad\n\nHost keep\n  HostName keep.invalid",
+   "ours": "Host -bad\n  HostName -bad\n\nHost keep\n  HostName keep.invalid\n",
+   "why": "F-2204 AC-17 and BR-12: the reference trims the old content and writes the final line break away; the reimplementation keeps the file's other lines byte for byte, its final newline and its line endings (decided 2026-10-06, architecture phase). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2204-AC14-1",
+   "rule": "equivalent",
+   "path": "/file/file_text:cfg/text",
+   "reference": "Host hL\n  HostName hL\n  ForwardX11Trusted yes\n\nHost hK\n  HostName hK\n  ForwardX11 no\n\nHost hJ\n  HostName hJ\n  ForwardX11 yes\n\nHost hI\n  HostName hI\n  Compression yes\n\nHost hH\n  HostName hH\n  LogLevel verbose\n\nHost hG\n  HostName hG\n  DynamicForward 1080\n\nHost hF\n  HostName hF\n  RemoteForward 1:2:3\n\nHost hE\n  HostName hE\n  LocalForward 1:2 3\n\nHost hD\n  HostName hD\n  ForwardAgent yes\n\nHost hC\n  HostName hC\n  ProxyJump j\n\nHost hB\n  HostName hB\n  IdentityFile k\n\nHost hA\n  HostName hA\n  User u",
+   "ours": "Host hL\n  HostName hL\n  ForwardX11Trusted yes\n\nHost hK\n  HostName hK\n  ForwardX11 no\n\nHost hJ\n  HostName hJ\n  ForwardX11 yes\n\nHost hI\n  HostName hI\n  Compression yes\n\nHost hH\n  HostName hH\n  LogLevel verbose\n\nHost hG\n  HostName hG\n  DynamicForward 1080\n\nHost hF\n  HostName hF\n  RemoteForward 1:2:3\n\nHost hE\n  HostName hE\n  LocalForward 1 2:3\n\nHost hD\n  HostName hD\n  ForwardAgent yes\n\nHost hC\n  HostName hC\n  ProxyJump j\n\nHost hB\n  HostName hB\n  IdentityFile k\n\nHost hA\n  HostName hA\n  User u\n",
+   "why": "F-2204 AC-14 (BR-5, BR-12): F-2204 BR-5 and BR-4's decision of 2026-10-06 (BR-12): ours keeps the file's final newline, and ssh reads -L 1:2:3 as port 1, host 2, hostport 3, so the reimplementation writes LocalForward 1 2:3 where the recording has 1:2 3 (reference data). athena on #4429, 2026-12-06"
   },
   {
    "case": "F-2104-AC19-1",
@@ -534,6 +918,274 @@
    "case": "F-2304-AC12-1",
    "rule": "reference-only",
    "why": "after 'details' the case answers the host-key question in the install terminal; with `remote.SSH.showLoginTerminal` false ours asks in F-2305's fingerprint pick (BR-2, AC-43), and whether that pick stays open after 'details' moves the focus is not asserted (F-2304 AC-12: 'not asserted here (Q2, F-2305 Q3)'); our rows c2654-terminal and c2654-pick prove AC-12's asserted clauses"
+  },
+  {
+   "case": "F-2102-AC18-2",
+   "rule": "equivalent",
+   "path": "/after-pick/quickpick/placeholder",
+   "reference": "E.g. ssh hello@microsoft.com -A",
+   "ours": "E.g. ssh hello@example.com -A",
+   "why": "F-2102 AC-18: the placeholder's example domain is the reference's own data and ours is our own (our own-words and identity decisions, F-1404 and F-1401). athena on #4364 (2026-12-06 05:41Z, N2)"
+  },
+  {
+   "case": "F-2204-AC1-2",
+   "rule": "equivalent",
+   "path": "/input/quickpick/placeholder",
+   "reference": "E.g. ssh hello@microsoft.com -A",
+   "ours": "E.g. ssh hello@example.com -A",
+   "why": "F-2204 AC-1: the placeholder's example domain is the reference's own data and ours is our own (our own-words and identity decisions, F-1404 and F-1401). athena on #4364 (2026-12-06 05:41Z, N2)"
+  },
+  {
+   "case": "F-2204-AC1-3",
+   "rule": "equivalent",
+   "path": "/input/quickpick/placeholder",
+   "reference": "E.g. ssh hello@microsoft.com -A",
+   "ours": "E.g. ssh hello@example.com -A",
+   "why": "F-2204 AC-1: the placeholder's example domain is the reference's own data and ours is our own (our own-words and identity decisions, F-1404 and F-1401). athena on #4364 (2026-12-06 05:41Z, N2)"
+  },
+  {
+   "case": "F-2204-AC2-1",
+   "rule": "equivalent",
+   "path": "/input/quickpick/placeholder",
+   "reference": "E.g. ssh hello@microsoft.com -A",
+   "ours": "E.g. ssh hello@example.com -A",
+   "why": "F-2204 AC-2: the placeholder's example domain is the reference's own data and ours is our own (our own-words and identity decisions, F-1404 and F-1401). athena on #4364 (2026-12-06 05:41Z, N2)"
+  },
+  {
+   "case": "F-2204-AC2-1",
+   "rule": "equivalent",
+   "path": "/typed/quickpick/placeholder",
+   "reference": "E.g. ssh hello@microsoft.com -A",
+   "ours": "E.g. ssh hello@example.com -A",
+   "why": "F-2204 AC-2: the placeholder's example domain is the reference's own data and ours is our own (our own-words and identity decisions, F-1404 and F-1401). athena on #4364 (2026-12-06 05:41Z, N2)"
+  },
+  {
+   "case": "F-2204-AC36-1",
+   "rule": "equivalent",
+   "path": "/input/quickpick/placeholder",
+   "reference": "E.g. ssh hello@microsoft.com -A",
+   "ours": "E.g. ssh hello@example.com -A",
+   "why": "F-2204 AC-36: the placeholder's example domain is the reference's own data and ours is our own (our own-words and identity decisions, F-1404 and F-1401). athena on #4364 (2026-12-06 05:41Z, N2)"
+  },
+  {
+   "case": "F-2302-AC28-1",
+   "rule": "equivalent",
+   "path": "/add-input/quickpick/placeholder",
+   "reference": "E.g. ssh hello@microsoft.com -A",
+   "ours": "E.g. ssh hello@example.com -A",
+   "why": "F-2302 AC-28: the placeholder's example domain is the reference's own data and ours is our own (our own-words and identity decisions, F-1404 and F-1401). athena on #4364 (2026-12-06 05:41Z, N2)"
+  },
+  {
+   "case": "F-2602-AC8-1",
+   "rule": "equivalent",
+   "path": "/after/opened_urls[0]",
+   "reference": "https://aka.ms/vscode-remote/ssh",
+   "ours": "https://github.com/remote-oss/remote/tree/main/docs/remote-ssh",
+   "why": "F-2602 AC-8: the documentation address is each side's own: help addresses are the reimplementation's own (F-7901's rule, as F-6208 AC-13 applies it); the recording opens the reference's short link, ours our repository's page. athena on #4364 (2026-12-06 05:41Z, N2)"
+  },
+  {
+   "case": "F-2602-AC8-2",
+   "rule": "equivalent",
+   "path": "/after/opened_urls[0]",
+   "reference": "https://aka.ms/vscode-remote/ssh",
+   "ours": "https://github.com/remote-oss/remote/tree/main/docs/remote-ssh",
+   "why": "F-2602 AC-8: the documentation address is each side's own: help addresses are the reimplementation's own (F-7901's rule, as F-6208 AC-13 applies it); the recording opens the reference's short link, ours our repository's page. athena on #4364 (2026-12-06 05:41Z, N2)"
+  },
+  {
+   "case": "F-2201-AC7-1",
+   "rule": "equivalent",
+   "path": "/after/opened_urls[0]",
+   "reference": "https://aka.ms/vscode-remote/ssh/config-file",
+   "ours": "https://github.com/remote-oss/remote/blob/main/docs/remote-ssh/ssh-config.md",
+   "why": "F-2201 AC-7: the configuration file's help page is each side's own: help addresses are the reimplementation's own (F-7901's rule, as F-6208 AC-13 applies it); the recording opens the reference's short link, ours our repository's page. athena on #4364 (2026-12-06 05:41Z, N2)"
+  },
+  {
+   "case": "F-2203-AC15-1",
+   "rule": "equivalent",
+   "path": "/help/opened_urls[0]",
+   "reference": "https://aka.ms/vscode-remote/ssh/config-file",
+   "ours": "https://github.com/remote-oss/remote/blob/main/docs/remote-ssh/ssh-config.md",
+   "why": "F-2203 AC-15: the configuration file's help page is each side's own: help addresses are the reimplementation's own (F-7901's rule, as F-6208 AC-13 applies it); the recording opens the reference's short link, ours our repository's page. athena on #4364 (2026-12-06 05:41Z, N2)"
+  },
+  {
+   "case": "F-2203-AC10-1",
+   "rule": "equivalent",
+   "path": "/opened/statusbar[2]/text",
+   "reference": "Spaces: 2",
+   "ours": "Spaces: 4",
+   "why": "The status bar's indentation item is VS Code core's guess (detectIndentation) from the machine's own /etc/ssh/ssh_config; the recording machine's file had two-space lines and the replay runner's packaged file has four-space lines under Host *. Our product opens the file read-only and sets no editor setting (card #4448, selene's analysis, comment 7458151073). athena on #4364 (2026-12-06 13:26Z)"
+  },
+  {
+   "case": "F-2006-AC14-1",
+   "rule": "equivalent",
+   "path": "/after-feedback/opened_urls[0]",
+   "reference": "https://aka.ms/vscode-remote/ssh/provide-feedback",
+   "ours": "https://github.com/remote-oss/remote/issues/new/choose",
+   "why": "F-2006 AC-14: the feedback address is each side's own: help addresses are the reimplementation's own (F-7901's rule, as F-6208 AC-13 applies it); the recording opens the reference's short link, ours our repository's page. athena on #4364 (2026-12-06 05:41Z, N2)"
+  },
+  {
+   "case": "F-2006-AC14-1",
+   "rule": "equivalent",
+   "path": "/after-kill/opened_urls[0]",
+   "reference": "https://aka.ms/vscode-remote/ssh/provide-feedback",
+   "ours": "https://github.com/remote-oss/remote/issues/new/choose",
+   "why": "F-2006 AC-14: the feedback address is each side's own: help addresses are the reimplementation's own (F-7901's rule, as F-6208 AC-13 applies it); the recording opens the reference's short link, ours our repository's page. athena on #4364 (2026-12-06 05:41Z, N2)"
+  },
+  {
+   "case": "F-2006-AC14-1",
+   "rule": "equivalent",
+   "path": "/after-webui/opened_urls[0]",
+   "reference": "https://aka.ms/vscode-remote/ssh/provide-feedback",
+   "ours": "https://github.com/remote-oss/remote/issues/new/choose",
+   "why": "F-2006 AC-14: the feedback address is each side's own: help addresses are the reimplementation's own (F-7901's rule, as F-6208 AC-13 applies it); the recording opens the reference's short link, ours our repository's page. athena on #4364 (2026-12-06 05:41Z, N2)"
+  },
+  {
+   "case": "F-2006-AC20-1",
+   "rule": "equivalent",
+   "path": "/after-feedback/opened_urls[0]",
+   "reference": "https://aka.ms/vscode-remote/ssh/provide-feedback",
+   "ours": "https://github.com/remote-oss/remote/issues/new/choose",
+   "why": "F-2006 AC-20: the feedback address is each side's own: help addresses are the reimplementation's own (F-7901's rule, as F-6208 AC-13 applies it); the recording opens the reference's short link, ours our repository's page. athena on #4364 (2026-12-06 05:41Z, N2)"
+  },
+  {
+   "case": "F-2006-AC20-1",
+   "rule": "equivalent",
+   "path": "/after-kill/opened_urls[0]",
+   "reference": "https://aka.ms/vscode-remote/ssh/provide-feedback",
+   "ours": "https://github.com/remote-oss/remote/issues/new/choose",
+   "why": "F-2006 AC-20: the feedback address is each side's own: help addresses are the reimplementation's own (F-7901's rule, as F-6208 AC-13 applies it); the recording opens the reference's short link, ours our repository's page. athena on #4364 (2026-12-06 05:41Z, N2)"
+  },
+  {
+   "case": "F-2006-AC20-1",
+   "rule": "equivalent",
+   "path": "/after-webui/opened_urls[0]",
+   "reference": "https://aka.ms/vscode-remote/ssh/provide-feedback",
+   "ours": "https://github.com/remote-oss/remote/issues/new/choose",
+   "why": "F-2006 AC-20: the feedback address is each side's own: help addresses are the reimplementation's own (F-7901's rule, as F-6208 AC-13 applies it); the recording opens the reference's short link, ours our repository's page. athena on #4364 (2026-12-06 05:41Z, N2)"
+  },
+  {
+   "case": "F-2006-AC15-1",
+   "rule": "equivalent",
+   "path": "/after-start/opened_urls[0]",
+   "reference": "https://aka.ms/vscode-remote/ssh/getting-started",
+   "ours": "https://github.com/remote-oss/remote/blob/main/docs/remote-ssh/getting-started.md",
+   "why": "F-2006 AC-15: the getting-started address is each side's own: help addresses are the reimplementation's own (F-7901's rule, as F-6208 AC-13 applies it); the recording opens the reference's short link, ours our repository's page. athena on #4364 (2026-12-06 05:41Z, N2)"
+  },
+  {
+   "case": "F-2006-AC15-1",
+   "rule": "equivalent",
+   "path": "/after-webui/opened_urls[0]",
+   "reference": "https://aka.ms/vscode-remote/ssh/getting-started",
+   "ours": "https://github.com/remote-oss/remote/blob/main/docs/remote-ssh/getting-started.md",
+   "why": "F-2006 AC-15: the getting-started address is each side's own: help addresses are the reimplementation's own (F-7901's rule, as F-6208 AC-13 applies it); the recording opens the reference's short link, ours our repository's page. athena on #4364 (2026-12-06 05:41Z, N2)"
+  },
+  {
+   "case": "F-2105-AC20-1",
+   "rule": "equivalent",
+   "path": "/failed/dialogs[0]/detail",
+   "reference": "Could not establish connection to \"${SSH_HOST}\": Connecting with SSH timed out.",
+   "ours": "Could not establish connection to \"${SSH_HOST}\": The connection timed out.",
+   "why": "F-2105 AC-20 accepts any of the reasons of section 7 (F-2105 Q2); ours is S137 (7.E1), because a negative or fractional remote.SSH.connectTimeout reads as the default 15 s and ssh's own timeout ends the connect. athena on #4364 (2026-12-06 06:05Z, P8; daedalus's proposals, #4432)"
+  },
+  {
+   "case": "F-2105-AC20-2",
+   "rule": "equivalent",
+   "path": "/failed/dialogs[0]/detail",
+   "reference": "Could not establish connection to \"${SSH_HOST}\".",
+   "ours": "Could not establish connection to \"${SSH_HOST}\": The connection timed out.",
+   "why": "F-2105 AC-20 accepts any of the reasons of section 7 (F-2105 Q2); ours is S137 (7.E1), because a negative or fractional remote.SSH.connectTimeout reads as the default 15 s and ssh's own timeout ends the connect. athena on #4364 (2026-12-06 06:05Z, P8; daedalus's proposals, #4432)"
+  },
+  {
+   "case": "F-2704-AC11-1",
+   "rule": "equivalent",
+   "path": "/dialog/dialogs[0]/detail",
+   "reference": "Could not establish connection to \"${SSH_HOST}\": Connecting with SSH timed out.",
+   "ours": "Could not establish connection to \"${SSH_HOST}\".",
+   "why": "F-2704 AC-11's adaptation accepts the reasonless dialog (S030) at once for the `read` cause. athena on #4364 (2026-12-06 06:05Z, P8; daedalus's proposals, #4432)"
+  },
+  {
+   "case": "F-2303-AC15-2",
+   "rule": "equivalent",
+   "path": "/dialog/dialogs[0]/detail",
+   "reference": "Could not establish connection to \"${SSH_HOST}\": Connecting was canceled.",
+   "ours": "Could not establish connection to \"${SSH_HOST}\": Permission denied (password).",
+   "why": "a dismissed credential follows F-2306 7.E2 and F-2306 AC-20, ruled (b) on remote-oss/remote#253. athena on #4364 (2026-12-06 06:05Z, P8; daedalus's proposals, #4432)"
+  },
+  {
+   "case": "F-2108-AC24-1",
+   "rule": "equivalent",
+   "path": "/failed/dialogs[0]/detail",
+   "reference": "Could not establish connection to \"${SSH_HOST}\": non-zero exit code null.",
+   "ours": "Could not establish connection to \"${SSH_HOST}\": ended by a signal.",
+   "why": "F-2108 AC-24: F-2108 7.E2 lets the reimplementation name the signal instead of `null`. athena on #4364 (2026-12-06 06:05Z, P8; daedalus's proposals, #4432)"
+  },
+  {
+   "case": "F-2301-AC23-8",
+   "rule": "equivalent",
+   "path": "/failed-window/dialogs[0]/detail",
+   "reference": "Could not establish connection to \"a b.invalid\": Hostname contains invalid characters.",
+   "ours": "Could not establish connection to \"a b.invalid\": SSH host name cannot include the character U+0009.",
+   "why": "F-2205 7.E5 and F-2205 AC-37 (R-93): a tab is a control character, refused with S120 before ssh starts. athena on #4364 (2026-12-06 06:05Z, P8; daedalus's proposals, #4432)"
+  },
+  {
+   "case": "F-2007-AC9-1",
+   "rule": "equivalent",
+   "path": "/c1-disabled/extension_page/tabs",
+   "reference": [
+    "Details",
+    "Features"
+   ],
+   "ours": [
+    "Details",
+    "Features",
+    "Changelog"
+   ],
+   "why": "F-2007 AC-9: our package carries its CHANGELOG (release notes, decision 2026-12-03), so the page adds a Changelog tab; AC-9's own assertions (both companions disabled and enabled with the extension) still compare as recorded. athena on #4364 (2026-12-06 07:52Z)"
+  },
+  {
+   "case": "F-2007-AC9-1",
+   "rule": "equivalent",
+   "path": "/c2-disabled/extension_page/tabs",
+   "reference": [
+    "Details",
+    "Features"
+   ],
+   "ours": [
+    "Details",
+    "Features",
+    "Changelog"
+   ],
+   "why": "F-2007 AC-9: our package carries its CHANGELOG (release notes, decision 2026-12-03), so the page adds a Changelog tab; AC-9's own assertions (both companions disabled and enabled with the extension) still compare as recorded. athena on #4364 (2026-12-06 07:52Z)"
+  },
+  {
+   "case": "F-2007-AC9-1",
+   "rule": "equivalent",
+   "path": "/c1-enabled/extension_page/tabs",
+   "reference": [
+    "Details",
+    "Features"
+   ],
+   "ours": [
+    "Details",
+    "Features",
+    "Changelog"
+   ],
+   "why": "F-2007 AC-9: our package carries its CHANGELOG (release notes, decision 2026-12-03), so the page adds a Changelog tab; AC-9's own assertions (both companions disabled and enabled with the extension) still compare as recorded. athena on #4364 (2026-12-06 07:52Z)"
+  },
+  {
+   "case": "F-2007-AC9-1",
+   "rule": "equivalent",
+   "path": "/c2-enabled/extension_page/tabs",
+   "reference": [
+    "Details",
+    "Features"
+   ],
+   "ours": [
+    "Details",
+    "Features",
+    "Changelog"
+   ],
+   "why": "F-2007 AC-9: our package carries its CHANGELOG (release notes, decision 2026-12-03), so the page adds a Changelog tab; AC-9's own assertions (both companions disabled and enabled with the extension) still compare as recorded. athena on #4364 (2026-12-06 07:52Z)"
   }
  ],
  "HOST_KEY_PROMPT": {
