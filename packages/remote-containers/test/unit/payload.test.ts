@@ -1,5 +1,4 @@
 import {deepStrictEqual} from 'node:assert';
-import path from 'node:path';
 import {type DecodedTarget, encodeAuthority} from 'lib-authority';
 import {
   type DevContainerFolder,
@@ -409,7 +408,7 @@ describe('the workspace file of a workspace window, at its origin (card containe
       {
         kind: 'local',
         folder: '/home/u/p',
-        workspaceFile: path.join('/home/u/p', 'proj.code-workspace'),
+        workspaceFile: '/home/u/p/proj.code-workspace',
       },
     );
   });
@@ -424,7 +423,7 @@ describe('the workspace file of a workspace window, at its origin (card containe
       {
         kind: 'local',
         folder: '/home/u/p',
-        workspaceFile: path.join('/home/u/p', 'sub/w.code-workspace'),
+        workspaceFile: '/home/u/p/sub/w.code-workspace',
       },
     );
   });

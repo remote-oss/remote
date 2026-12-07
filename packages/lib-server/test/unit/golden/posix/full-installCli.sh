@@ -172,9 +172,13 @@ take_lock_or_finish() {
     0) ;;
     1) fact server.lockPath "$LOCK_CANDIDATE"; finish LockBusy ;;
     *)
-      fact server.lockPath "$LOCK_CANDIDATE"
-      fact server.lockInTemporary "$LOCK_IN_TEMPORARY"
-      write_failed "$LOCK_CANDIDATE" "$LOCK_ERROR"
+      if [ "$LOCK_IN_TEMPORARY" = yes ] && [ -e "$LOCK_CANDIDATE" ] && [ ! -O "$LOCK_CANDIDATE" ]; then
+        fact server.lockPath "$LOCK_CANDIDATE"; finish LockBusy
+      else
+        fact server.lockPath "$LOCK_CANDIDATE"
+        fact server.lockInTemporary "$LOCK_IN_TEMPORARY"
+        write_failed "$LOCK_CANDIDATE" "$LOCK_ERROR"
+      fi
       ;;
   esac
 }
@@ -202,6 +206,8 @@ take_start_lock_or_finish() {
 }
 lock_release() {
   [ -n "${LOCK_HELD:-}" ] || return 0
+  [ -z "${FETCH_PID:-}" ] || kill "$FETCH_PID" 2>/dev/null
+  [ -z "${FETCH_RESPONSE:-}" ] || rm -f "$FETCH_RESPONSE"
   if [ "$(lock_method)" = flock ]; then
     exec 9>&-
   else
@@ -215,22 +221,49 @@ wget_is_busybox() {
 fetch_archive() {
   FETCH_ERROR=''
   FETCH_STATUS=0
+  FETCH_RESPONSE=$( (umask 077; mktemp "${TMPDIR:-/tmp}/remote-oss-fetch-response.XXXXXX") 2>/dev/null ) || FETCH_RESPONSE=$2.response
+  [ -f "$FETCH_RESPONSE" ] && [ ! -L "$FETCH_RESPONSE" ] || FETCH_RESPONSE=$2.response
   if have wget; then
     if wget_is_busybox; then
-      FETCH_ERROR=$(wget -q -T "$DOWNLOAD_SECONDS" -O "$2" "$1" </dev/null 2>&1) || FETCH_STATUS=$?
+      wget -q -S -T "$DOWNLOAD_SECONDS" -O "$2" "$1" </dev/null 2>"$FETCH_RESPONSE" 3>&- &
     elif [ "$USE_CONFIGURATION_FILES" = yes ]; then
-      FETCH_ERROR=$(wget -q -S -T "$DOWNLOAD_SECONDS" -O "$2" "$1" </dev/null 2>&1) || FETCH_STATUS=$?
+      wget -q -S -T "$DOWNLOAD_SECONDS" -O "$2" "$1" </dev/null 2>"$FETCH_RESPONSE" 3>&- &
     else
-      FETCH_ERROR=$(wget --no-config -q -S -T "$DOWNLOAD_SECONDS" -O "$2" "$1" </dev/null 2>&1) || FETCH_STATUS=$?
+      wget --no-config -q -S -T "$DOWNLOAD_SECONDS" -O "$2" "$1" </dev/null 2>"$FETCH_RESPONSE" 3>&- &
     fi
   elif have curl; then
     if [ "$USE_CONFIGURATION_FILES" = yes ]; then
-      FETCH_ERROR=$(curl -fsSL --max-time "$DOWNLOAD_SECONDS" -o "$2" "$1" </dev/null 2>&1) || FETCH_STATUS=$?
+      curl -fsSL --max-time "$DOWNLOAD_SECONDS" -D "$FETCH_RESPONSE" -o "$2" "$1" </dev/null 2>>"$FETCH_RESPONSE" 3>&- &
     else
-      FETCH_ERROR=$(curl -q -fsSL --max-time "$DOWNLOAD_SECONDS" -o "$2" "$1" </dev/null 2>&1) || FETCH_STATUS=$?
+      curl -q -fsSL --max-time "$DOWNLOAD_SECONDS" -D "$FETCH_RESPONSE" -o "$2" "$1" </dev/null 2>>"$FETCH_RESPONSE" 3>&- &
     fi
   else
+    rm -f "$FETCH_RESPONSE"
     return 127
+  fi
+  FETCH_PID=$!
+  if [ -n "${FETCH_PROGRESS:-}" ]; then
+    progress download 0
+    FETCH_LAST=0
+    while kill -0 "$FETCH_PID" 2>/dev/null; do
+      sleep 1
+      FETCH_TOTAL=$(grep -i 'content-length:' "$FETCH_RESPONSE" 2>/dev/null | tail -n 1 | tr -dc '0-9')
+      FETCH_BYTES=$(wc -c <"$2" 2>/dev/null | tr -d " ")
+      if [ -n "$FETCH_TOTAL" ] && [ "$FETCH_TOTAL" -gt 0 ]; then
+        FETCH_PERCENT=$(( ${FETCH_BYTES:-0} * 100 / FETCH_TOTAL ))
+        if [ "$FETCH_PERCENT" -le 95 ] && [ $((FETCH_PERCENT - FETCH_LAST)) -ge 5 ]; then
+          progress download "$FETCH_PERCENT"
+          FETCH_LAST=$FETCH_PERCENT
+        fi
+      fi
+    done
+  fi
+  wait "$FETCH_PID" || FETCH_STATUS=$?
+  FETCH_PID=
+  FETCH_ERROR=$(cat "$FETCH_RESPONSE" 2>/dev/null)
+  rm -f "$FETCH_RESPONSE"
+  if [ "$FETCH_STATUS" = 0 ] && [ -n "${FETCH_PROGRESS:-}" ]; then
+    progress download 100
   fi
   [ "$FETCH_STATUS" = 0 ] && return 0
   LAST_RESPONSE=$(printf '%s\n' "$FETCH_ERROR" | grep -o 'HTTP/1\.[01] [0-9][0-9][0-9]' | tail -n 1)
@@ -246,39 +279,97 @@ progress() {
 unpack_progress() {
   COUNT=0
   LAST=0
+  LAST_LINE=
+  LAST_ONE=
+  LAST_TWO=
+  ANY_LINE=
   while read -r ENTRY_NAME; do
     COUNT=$((COUNT + 1))
+    ANY_LINE=$ENTRY_NAME
+    case $ENTRY_NAME in
+      tar:* | bsdtar:*)
+        LAST_TWO=$LAST_ONE
+        LAST_ONE=$LAST_LINE
+        LAST_LINE=$ENTRY_NAME
+        ;;
+    esac
     PERCENT=$((COUNT * 100 / $1))
     if [ "$PERCENT" -lt 100 ] && [ $((PERCENT - LAST)) -ge 5 ]; then
       progress unpack "$PERCENT"
       LAST=$PERCENT
     fi
   done
+  if [ -n "$LAST_LINE" ]; then
+    [ -n "$LAST_TWO" ] && printf '%s\n' "$LAST_TWO" >"$2"
+    [ -n "$LAST_ONE" ] && printf '%s\n' "$LAST_ONE" >>"$2"
+    printf '%s\n' "$LAST_LINE" >>"$2"
+  elif [ -n "$ANY_LINE" ]; then
+    printf '%s\n' "$ANY_LINE" >"$2"
+  fi
+}
+unpack_step() {
+  UNPACK_STEP=$1
+}
+unpack_free() {
+  UNPACK_FREE=$(df -Pk "$1" 2>/dev/null | awk 'NR==2 {print $4}')
 }
 extract_tar() {
-  TOTAL=$(tar -tzf "$1" </dev/null 2>/dev/null | wc -l | tr -d " ")
-  [ "${TOTAL:-0}" -gt 0 ] || return 1
+  tar -tzf "$1" </dev/null 2>"$2/.unpack-err" >"$2/.unpack-list"
+  LIST_CODE=$?
+  TOTAL=$(wc -l <"$2/.unpack-list" | tr -d " ")
+  rm -f "$2/.unpack-list"
+  if [ "$LIST_CODE" != 0 ] || [ "${TOTAL:-0}" -lt 1 ]; then
+    [ "$LIST_CODE" = 0 ] || UNPACK_STATUS=$LIST_CODE
+    UNPACK_ERROR=$(tail -c 400 "$2/.unpack-err" 2>/dev/null)
+    rm -f "$2/.unpack-err"
+    unpack_step extract
+    return 1
+  fi
   progress unpack 0
-  { tar -xzvf "$1" -C "$2" </dev/null 2>&1; echo $? >"$2.status"; } | unpack_progress "$TOTAL"
-  EXTRACT_CODE=$(cat "$2.status" 2>/dev/null)
-  rm -f "$2.status"
-  [ "$EXTRACT_CODE" = 0 ] || return 1
+  { tar -xzvf "$1" -C "$2" </dev/null 2>&1; echo $? >"$2/.unpack-status"; } | unpack_progress "$TOTAL" "$2/.unpack-err"
+  EXTRACT_CODE=$(cat "$2/.unpack-status" 2>/dev/null)
+  rm -f "$2/.unpack-status"
+  if [ "$EXTRACT_CODE" != 0 ]; then
+    UNPACK_STATUS=$EXTRACT_CODE
+    UNPACK_ERROR=$(tail -c 400 "$2/.unpack-err" 2>/dev/null)
+    rm -f "$2/.unpack-err"
+    unpack_step extract
+    return 1
+  fi
+  rm -f "$2/.unpack-err"
   progress unpack 100
 }
 extract_zip() {
   progress unpack 0
-  unzip -q "$1" -d "$2" </dev/null || return 1
+  unzip -q "$1" -d "$2" </dev/null 2>"$2/.unpack-err"
+  ZIP_CODE=$?
+  if [ "$ZIP_CODE" != 0 ]; then
+    UNPACK_STATUS=$ZIP_CODE
+    UNPACK_ERROR=$(tail -c 400 "$2/.unpack-err" 2>/dev/null)
+    rm -f "$2/.unpack-err"
+    unpack_step extract
+    return 1
+  fi
+  rm -f "$2/.unpack-err"
   progress unpack 100
 }
 unpack_commands_present() {
   have tar || { UNPACK_MISSING=tar; return 1; }
   have gzip || { UNPACK_MISSING=gzip; return 1; }
 }
+unpack_facts() {
+  unpack_free "${UNPACK_FOLDER:-}"
+  [ -n "${UNPACK_STEP:-}" ] && fact install.unpackStep "$UNPACK_STEP"
+  [ -n "${UNPACK_STATUS:-}" ] && fact install.unpackStatus "$UNPACK_STATUS"
+  [ -n "${UNPACK_FREE:-}" ] && fact install.unpackFree "$UNPACK_FREE"
+  [ -n "${UNPACK_ERROR:-}" ] && fact install.unpackError "$UNPACK_ERROR"
+}
 leave_unpack_failed() {
   if [ -n "${UNPACK_MISSING:-}" ]; then
     fact install.missing "$UNPACK_MISSING"
     leave CommandMissing
   fi
+  unpack_facts
   leave UnpackFailed
 }
 finish_unpack_failed() {
@@ -286,12 +377,13 @@ finish_unpack_failed() {
     fact install.missing "$UNPACK_MISSING"
     finish CommandMissing
   fi
+  unpack_facts
   finish UnpackFailed
 }
 unpack_into() {
   UNPACK_STAGE=$2.stage.$$
   rm -rf "$UNPACK_STAGE"
-  mkdir -p "$UNPACK_STAGE" "$2" || return 1
+  mkdir -p "$UNPACK_STAGE" "$2" || { unpack_step stage; return 1; }
   case $ARCHIVE_FORMAT in
     zip) extract_zip "$1" "$UNPACK_STAGE" || return 1 ;;
     *) unpack_commands_present && extract_tar "$1" "$UNPACK_STAGE" || return 1 ;;
@@ -313,7 +405,7 @@ unpack_move_top() {
   MOVED=0
   for ENTRY in "$SOURCE"/* "$SOURCE"/.[!.]*; do
     [ -e "$ENTRY" ] || continue
-    mv "$ENTRY" "$2"/ || return 1
+    mv "$ENTRY" "$2"/ || { unpack_step move; return 1; }
     MOVED=1
   done
   rm -rf "$1"
@@ -329,7 +421,7 @@ clear_staging() {
 }
 STARTED_AT=$(now_seconds)
 [ -n "$DATA_ROOT" ] && [ -n "$CLI_NAME" ] || finish CreateInstallDirFailed
-MKDIR_ERROR=$(mkdir -p "$INSTALL_DIR" 2>&1) || write_failed "$INSTALL_DIR" "$MKDIR_ERROR"
+MKDIR_ERROR=$(mkdir -p "$DATA_DIR" 2>&1) || write_failed "$DATA_DIR" "$MKDIR_ERROR"
 if [ -x "$CLI_FILE" ]; then
   fact cli.path "$CLI_FILE"
   leave Ok
@@ -341,6 +433,7 @@ if [ -n "$ARCHIVE_PATH" ]; then
 else
   have wget || have curl || { clear_staging; leave NoDownloaderAvailable; }
   ARCHIVE=$CLI_STAGING.archive.$$
+  FETCH_PROGRESS=yes
   fetch_archive "$ARCHIVE_URL" "$ARCHIVE" || { rm -f "$ARCHIVE"; clear_staging; leave ServerDownloadFailed; }
 fi
 DOWNLOADED_AT=$(now_seconds)

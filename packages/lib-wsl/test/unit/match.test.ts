@@ -157,9 +157,15 @@ describe('matchDistro (card wsl-04)', () => {
 });
 
 describe('filterDockerDesktop (card wsl-04)', () => {
-  it('F-6701.BR-3: both Docker Desktop distros are hidden, the rest in order', () => {
+  it('F-6101.BR-3: only the distro named docker-desktop is hidden; docker-desktop-data stays, in order', () => {
     deepStrictEqual(filterDockerDesktop(docker, false), [
       {name: 'Ubuntu', isDefault: true, state: 'running', version: 2},
+      {
+        name: 'docker-desktop-data',
+        isDefault: false,
+        state: 'running',
+        version: 2,
+      },
     ]);
   });
 

@@ -1,12 +1,15 @@
 import {deepStrictEqual} from 'node:assert';
+import path from 'node:path';
 import {REGISTER_WAIT_MILLISECONDS} from '../../src/shutdown/helper-request.ts';
 import type {CliTarget} from '../../src/cli/cli-arguments.ts';
 import type {EngineRunOutcome} from '../../src/engine/engine-host.ts';
+import {containerSetupFailed} from '../../src/connect/failures.ts';
 import {volumePayloadOf} from '../../src/volumes/volume-payload.ts';
 import {
   inputOf,
   preparedAroundRegister,
   leaveRebuildIntent,
+  READY,
   type Scene,
   sceneOf,
 } from './connector.fixture.ts';
@@ -54,12 +57,13 @@ function plainPass(
   };
 }
 
-/** A scene with the volume dependencies, its bootstrap answering by `answer`. */
+/** A scene with the volume dependencies on a client of `clientPlatform`, its bootstrap answering by `answer`. */
 function volumeScene(
   answer = plainPass(),
   overrides: Partial<Pick<Scene, 'dockerPath'>> = {},
+  clientPlatform = 'linux',
 ): Scene {
-  const scene = sceneOf(overrides, {volumes: true});
+  const scene = sceneOf(overrides, {volumes: true, clientPlatform});
   scene.bootstrapAnswer = answer;
   return scene;
 }
@@ -70,14 +74,23 @@ function linesOf(scene: Scene): string[] {
 }
 
 describe('the connector of a clone in a volume (card containers-151)', () => {
-  it('F-0416 AC-41: a clone into a volume asks for its container with the account id update defaulting to off', async () => {
-    const scene = volumeScene();
+  /** The account id update a clone into a volume asks for on a client of `clientPlatform`. */
+  async function uidUpdateOn(clientPlatform: string): Promise<unknown[]> {
+    const scene = volumeScene(plainPass(), {}, clientPlatform);
     await scene.connector.connect(inputOf(VOLUME_PAYLOAD));
     await new Promise(setImmediate);
     scene.backgroundStages[0]?.ended();
+    return scene.prepared.map(request => request.updateRemoteUserUidDefault);
+  }
+
+  it('F-0416 AC-41, platform table (#4107): a clone into a volume asks for no account id update at all, even when its configuration asks for one, on Windows, macOS and Linux clients alike', async () => {
     deepStrictEqual(
-      scene.prepared.map(request => request.updateRemoteUserUidDefault),
-      ['off'],
+      [
+        await uidUpdateOn('win32'),
+        await uidUpdateOn('darwin'),
+        await uidUpdateOn('linux'),
+      ],
+      [['never'], ['never'], ['never']],
     );
   });
 
@@ -165,7 +178,7 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
           'buildContext',
           'clearTyped',
           'hostBridge {"image": "alpine"} type=volume,source=VOLUME,target=/workspaces',
-          'bootstrapBridge boot1 /workspaces/r docker',
+          'bootstrapBridge boot1 node /workspaces/r docker',
           'hostBridge {"image": "alpine"} type=volume,source=VOLUME,target=/workspaces',
           'standIn disposed',
         ],
@@ -180,7 +193,7 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
         read: [
           [
             '/tmp/stand-in',
-            '/tmp/stand-in/.devcontainer/devcontainer.json',
+            path.join('/tmp/stand-in', '.devcontainer', 'devcontainer.json'),
             'docker',
           ],
         ],
@@ -204,6 +217,61 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
     );
   });
 
+  it('card #4183 (F-0704 6.1): a custom image gets the CLI placed over its bootstrap’s channel after the tool check and before the clone, builds no image, and up runs on the placed node', async () => {
+    const scene = volumeScene();
+    scene.bootstrapSettings = {
+      ...scene.bootstrapSettings,
+      image: 'example/custom:1',
+    };
+    await scene.connector.connect(inputOf(VOLUME_PAYLOAD));
+    const lines = linesOf(scene);
+    deepStrictEqual(
+      {
+        calls: scene.volumeCalls.filter(
+          call => !call.startsWith('hostBridge') && !call.startsWith('standIn'),
+        ),
+        placedBeforeClone:
+          lines.findIndex(line => line.includes(' clone ')) >
+          lines.findIndex(line => line.includes('command -v')),
+      },
+      {
+        calls: [
+          'consent',
+          'typed 7b227265',
+          'bootstrapCli boot1 true',
+          'clearTyped',
+          'bootstrapBridge boot1 /root/.server/node /workspaces/r docker',
+        ],
+        placedBeforeClone: true,
+      },
+    );
+  });
+
+  it('card #4183 (F-0704 7.E3, BR-9a): a CLI that can’t be placed ends the attempt with its failure, removes the bootstrap, and clones and prepares nothing', async () => {
+    const scene = volumeScene();
+    scene.bootstrapSettings = {
+      ...scene.bootstrapSettings,
+      image: 'example/custom:1',
+    };
+    scene.bootstrapCli = {kind: 'failed', failure: containerSetupFailed()};
+    const failed = await scene.connector.connect(inputOf(VOLUME_PAYLOAD));
+    const lines = linesOf(scene);
+    deepStrictEqual(
+      {
+        failure: 'kind' in failed && failed.kind,
+        removed: lines.includes('rm --force -- boot1'),
+        cloned: lines.some(line => line.includes(' clone ')),
+        prepared: scene.prepared.length,
+      },
+      {
+        failure: 'containerSetupFailed',
+        removed: true,
+        cloned: false,
+        prepared: 0,
+      },
+    );
+  });
+
   it("F-0417 BR-5, F-0701 AC-14: the clone counts for the shutdown helper before its container is looked up, so an earlier window's check cannot stop the container it reuses", async () => {
     const scene = volumeScene();
     const ready = scene.outcome;
@@ -221,6 +289,37 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
           .length,
       ],
       [['register'], 1],
+    );
+  });
+
+  it('F-1002 6.4 step 5 (card containers-181): the clone’s relay host runs in the bootstrap as root with the ipc kind, whatever the helper location, and only the clone’s git calls carry its socket', async () => {
+    const scene = volumeScene();
+    scene.personalization.gitCredentialHelperConfigLocation = 'none';
+    scene.relayHostStart = {
+      kind: 'started',
+      host: {
+        variables: {REMOTE_CONTAINERS_IPC: '/tmp/remote-oss-abc123/ipc.sock'},
+        dispose: () => undefined,
+      },
+    };
+    await scene.connector.connect(inputOf(VOLUME_PAYLOAD));
+    const inBootstrap = scene.relayHostRequests.filter(
+      request => request.containerId === 'boot1',
+    );
+    const [request] = inBootstrap;
+    const carrying = linesOf(scene).filter(line =>
+      line.includes('REMOTE_CONTAINERS_IPC='),
+    );
+    deepStrictEqual(
+      [
+        inBootstrap.length,
+        request?.containerId,
+        request?.remoteUser,
+        request?.kinds.map(kind => kind.kind),
+        carrying.map(line => line.includes(' git ')),
+        carrying.some(line => line.includes(' clone ')),
+      ],
+      [1, 'boot1', 'root', ['ipc'], [true, true], true],
     );
   });
 
@@ -445,6 +544,68 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
     );
   });
 
+  it('F-0705 BR-6, AC-15 (card #4200): with the bootstrap setting unset an explored volume makes no image ready and opens the default definition with no image in the variables of the run', async () => {
+    const scene = volumeScene();
+    await scene.connector.connect(inputOf(EXPLORED_PAYLOAD));
+    deepStrictEqual(
+      {
+        calls: scene.volumeCalls,
+        images: linesOf(scene).filter(
+          line => line.startsWith('build') || line.startsWith('pull'),
+        ),
+        variable: scene.cliEnvironments.at(-1)?.REMOTE_OSS_INSPECT_IMAGE,
+      },
+      {calls: ['exploreDefinition'], images: [], variable: undefined},
+    );
+  });
+
+  it('F-0705 BR-6, AC-15 (card #4200): with a configured bootstrap image an explored volume pulls it when the pull setting asks, then opens the custom definition with the image in the variables of the run', async () => {
+    const scene = volumeScene();
+    scene.bootstrapSettings = {
+      image: 'alpine:3.20',
+      pull: true,
+      socketPath: '/var/run/docker.sock',
+    };
+    await scene.connector.connect(inputOf(EXPLORED_PAYLOAD));
+    deepStrictEqual(
+      {
+        calls: scene.volumeCalls,
+        pulls: linesOf(scene).filter(line => line.startsWith('pull')),
+        variable: scene.cliEnvironments.at(-1)?.REMOTE_OSS_INSPECT_IMAGE,
+        prepared: scene.prepared.length,
+      },
+      {
+        calls: ['exploreDefinition alpine:3.20'],
+        pulls: ['pull -- alpine:3.20'],
+        variable: 'alpine:3.20',
+        prepared: 1,
+      },
+    );
+  });
+
+  it('F-0705 7.E, AC-15 (card #4200): a configured bootstrap image whose pull fails ends an explored volume with S034 before the definition or any container, and the log says why', async () => {
+    const scene = volumeScene(
+      plainPass(argv => (argv[0] === 'pull' ? exited(1) : undefined)),
+    );
+    scene.bootstrapSettings = {
+      image: '127.0.0.1:9/absent:1',
+      pull: true,
+      socketPath: '/var/run/docker.sock',
+    };
+    const failed = await scene.connector.connect(inputOf(EXPLORED_PAYLOAD));
+    deepStrictEqual(
+      {
+        reason: 'reason' in failed ? failed.reason : undefined,
+        calls: scene.volumeCalls,
+        prepared: scene.prepared.length,
+        logged: scene.sink.lines.some(line =>
+          line.message.startsWith('the explore image is not ready: '),
+        ),
+      },
+      {reason: {id: 'S034'}, calls: [], prepared: 0, logged: true},
+    );
+  });
+
   it('F-0705 5.0 (card containers-155): an explored volume that exists is said to exist, and one that does not is said to be created by the mount', async () => {
     const present = volumeScene(
       plainPass(argv =>
@@ -664,9 +825,122 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
     );
   });
 
+  /** The answers that tell the ids of the user `node`: 1000 and 1001. */
+  function idsOfNode(argv: readonly string[]): EngineRunOutcome | undefined {
+    if (argv[1] === '-u' && argv.includes('id')) {
+      return exited(0, argv.includes('-g') ? '1001\n' : '1000\n');
+    }
+    return undefined;
+  }
+
+  /** The calls the connect made as root in the dev container. */
+  function asRootLines(scene: Scene): string[] {
+    return linesOf(scene).filter(line => line.startsWith('exec -u root'));
+  }
+
+  it('F-0701 BR-19: a dev container made for the clone gives /workspaces and the clone to the remote user and its group, links not followed, before any lifecycle command runs', async () => {
+    const scene = volumeScene(plainPass(idsOfNode));
+    const result = await scene.connector.connect(inputOf(VOLUME_PAYLOAD));
+    deepStrictEqual(
+      [
+        'connectionToken' in result,
+        asRootLines(scene),
+        linesOf(scene).findLastIndex(line => line.startsWith('exec -u root')) <
+          (scene.callsBeforeBlocking[0] ?? 0),
+        scene.sink.lines
+          .map(line => line.message)
+          .filter(message => message.includes('now belongs')),
+      ],
+      [
+        true,
+        [
+          'exec -u root c1c1c1c1c1c1c1c1 id -u -- node',
+          'exec -u root c1c1c1c1c1c1c1c1 id -g -- node',
+          'exec -u root c1c1c1c1c1c1c1c1 chown -h 1000:1001 -- /workspaces',
+          'exec -u root c1c1c1c1c1c1c1c1 chown -hR 1000:1001 -- /workspaces/proj',
+        ],
+        true,
+        ['/workspaces/proj now belongs to node (1000:1001)'],
+      ],
+    );
+  });
+
+  it('F-0701 BR-19: a container the connect found and started is left as it is, with no call as root', async () => {
+    const scene = volumeScene(plainPass(idsOfNode));
+    scene.outcome = {...READY, created: false};
+    await scene.connector.connect(inputOf(VOLUME_PAYLOAD));
+    deepStrictEqual(asRootLines(scene), []);
+  });
+
+  it('F-0701 BR-19: ids that can’t be read, or a chown that fails, are logged and the connect still goes on', async () => {
+    const unread = volumeScene(
+      plainPass(argv => (argv.includes('id') ? exited(1, '') : undefined)),
+    );
+    const refused = volumeScene(
+      plainPass(argv =>
+        argv.includes('chown')
+          ? {kind: 'ran', status: 1, stdout: '', stderr: 'read-only'}
+          : idsOfNode(argv),
+      ),
+    );
+    const results = [
+      await unread.connector.connect(inputOf(VOLUME_PAYLOAD)),
+      await refused.connector.connect(inputOf(VOLUME_PAYLOAD)),
+    ];
+    // The scene's relay host has no credential socket, which is the relay's own line and not this row's.
+    const warnings = [unread, refused].map(scene =>
+      scene.sink.lines
+        .filter(
+          line =>
+            line.level === 'warn' && !line.message.startsWith('the relay host'),
+        )
+        .map(line => line.message),
+    );
+    deepStrictEqual(
+      [results.map(result => 'connectionToken' in result), warnings],
+      [
+        [true, true],
+        [
+          [
+            'the owner of /workspaces/proj was not changed: the ids of node could not be read: docker exec exited with 1',
+          ],
+          ['the owner of /workspaces was not changed: read-only'],
+        ],
+      ],
+    );
+  });
+
   it('without the volume dependencies a volume payload is no authority the connector reads', async () => {
     const scene = sceneOf();
     const failed = await scene.connector.connect(inputOf(VOLUME_PAYLOAD));
     deepStrictEqual('kind' in failed && failed.kind, 'malformedAuthority');
+  });
+
+  it('coverage-4387: the prepared connect supplies a channelAs that runs a script as the owner it is given, over the prepared container', async () => {
+    const scene = volumeScene();
+    scene.outcome = {...READY, volumeMounted: true};
+    await scene.connector.connect(inputOf(VOLUME_PAYLOAD));
+    await new Promise(setImmediate);
+    scene.backgroundStages[0]?.ended();
+    const request = scene.serverRequests[0];
+    const owner = request?.channelAs?.('1000:1000');
+    const outcome = await owner?.runScript(
+      {
+        script: 'true\n',
+        interpreter: 'posixShell',
+        environment: {},
+        input: {kind: 'text', text: ''},
+        cancellation: new AbortController().signal,
+      },
+      () => undefined,
+    );
+    const spawned = scene.engineCalls.filter(call => call.argv[0] === 'exec');
+    deepStrictEqual(
+      [spawned.at(-1)?.argv.slice(0, 5), outcome],
+      [
+        ['exec', '-i', '--user', '1000:1000', 'c1c1c1c1c1c1c1c1'],
+        {kind: 'exited', status: 0},
+      ],
+    );
   });
 });
