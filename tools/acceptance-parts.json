@@ -234,7 +234,8 @@
       "rebuild.test.ts": 0.2,
       "repository-configurations.test.ts": 1.3,
       "row-open.test.ts": 0.5,
-      "volume.test.ts": 0.1
+      "volume.test.ts": 0.1,
+      "worktree-trust.test.ts": 0.6
     },
     "containers-view": {
       "clean-up.test.ts": 0.8,
