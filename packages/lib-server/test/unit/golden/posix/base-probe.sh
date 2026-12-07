@@ -114,6 +114,8 @@ fact host.libc "$HOST_LIBC"
 fact host.kernel "$(uname -r 2>/dev/null)"
 RELEASE_ID=$(. /etc/os-release >/dev/null 2>&1 </dev/null; echo "${ID:-}")
 fact host.release "${RELEASE_ID:-$OS_NAME}"
+PRETTY_NAME_TEXT=$(. /etc/os-release >/dev/null 2>&1 </dev/null; echo "${PRETTY_NAME:-}")
+fact host.prettyName "$PRETTY_NAME_TEXT"
 for TOOL in wget curl tar unzip flock gzip; do
   if have "$TOOL"; then
     fact "host.tool.$TOOL" yes
