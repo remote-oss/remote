@@ -49,11 +49,11 @@ describe('the notification-centre read leaves the centre as it found it (card #4
       deepStrictEqual(
         {
           notice: shown.some(each => each.message === `${TITLE} toast`),
-          bar: shown.find(
+          progress: shown.find(
             each => each.message === `${TITLE} notification progress`,
           )?.progress,
         },
-        {notice: true, bar: 'infinite'},
+        {notice: true, progress: 'infinite'},
       );
     } finally {
       await closeWindow(name).catch(() => undefined);

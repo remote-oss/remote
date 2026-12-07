@@ -3183,7 +3183,8 @@ export async function openNotificationCentre(name: string): Promise<boolean> {
 async function closeNotificationCentre(name: string): Promise<void> {
   await settled(
     () => `the notification centre of window ${name} to close`,
-    async () => ((await evaluate<boolean>(name, CENTRE_CLOSES)) ? true : undefined),
+    async () =>
+      (await evaluate<boolean>(name, CENTRE_CLOSES)) ? true : undefined,
   );
 }
 
