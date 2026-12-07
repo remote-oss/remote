@@ -9,7 +9,6 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 import {
-  attachedWindow,
   attachedWindowOpening,
   attachFileNameOf as fileNameOf,
   attachStorage as storage,
@@ -315,7 +314,6 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
       imageFile,
       '// start here\n{\n  "workspaceFolder": "/root",\n  "remoteUser": "root"\n}\n',
     );
-    const before = windowNames();
     const open = openWindowNames();
     // The file is replaced by each save and by the folder write: it is never missing in between.
     let missing = 0;
@@ -325,7 +323,7 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
       }
     }, 1);
     try {
-      const attached = await attachedWindow(NAME, before);
+      const attached = await attachedWindowOpening(NAME, open);
       await inWindow(attached, 'workbench.action.openRemoteSettingsFile');
       await waitFor(
         'the title to name the folder /root',
@@ -404,10 +402,9 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
     );
     const imageFile = path.join(storage('imageConfigs'), fileNameOf(image));
     const namedFile = path.join(storage('nameConfigs'), `${NAME}.json`);
-    const before = windowNames();
     const open = openWindowNames();
     try {
-      const attached = await attachedWindow(NAME, before);
+      const attached = await attachedWindowOpening(NAME, open);
       await openFolderIn(attached, '/tmp');
       await waitFor(
         'the image file to hold /tmp',

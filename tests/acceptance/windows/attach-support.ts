@@ -29,8 +29,10 @@ import {
   dialogOf,
   editorTabNames,
   notificationCentre,
+  pageAddresses,
   quickPickRows,
   rememberPage,
+  rememberPageAt,
   terminalText,
   typeInTerminal,
   waitForDialog,
@@ -171,6 +173,7 @@ export async function attachedWindowOpening(
   name: string,
   open: readonly string[],
 ): Promise<string> {
+  const pagesBefore = await pageAddresses();
   await pickedContainer(`/${name}`);
   let attached = '';
   await waitFor(
@@ -187,7 +190,18 @@ export async function attachedWindowOpening(
       (await windowState(attached)).remoteName === 'attached-container',
     240_000,
   );
-  await rememberPage(attached);
+  // A window with no folder is titled `[]` like the local window and any other folder-less page the list holds, and
+  // the page choice cannot tell them apart, so the page this attach opened is the one the list did not hold before,
+  // and the window remembers it by its address.
+  const fresh = (await pageAddresses()).filter(
+    address => !pagesBefore.includes(address),
+  );
+  const [freshPage] = fresh;
+  if (fresh.length === 1 && freshPage !== undefined) {
+    await rememberPageAt(attached, freshPage);
+  } else {
+    await rememberPage(attached);
+  }
   return attached;
 }
 
