@@ -24,24 +24,10 @@ import {
 } from '../windows/harness.ts';
 import {portsRows, type PortsRow} from '../windows/renderer.ts';
 
+export {freePort} from './free-ports.ts';
+
 /** The command that focuses core's Ports view. */
 const FOCUS_PORTS = '~remote.forwardedPorts.focus';
-
-/** A port nothing on this machine listens on, from the range the system hands out. */
-export async function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const probe = createServer();
-    probe.once('error', reject);
-    probe.listen(0, '127.0.0.1', () => {
-      const address = probe.address();
-      const port =
-        typeof address === 'object' && address !== null ? address.port : 0;
-      probe.close(() => {
-        resolve(port);
-      });
-    });
-  });
-}
 
 /** Whether a connection to `address` (`host:port`) is answered with what it sent. */
 export function echoes(address: string): Promise<boolean> {
