@@ -12,7 +12,7 @@ import {
   underDevContainers,
   VIEW,
 } from '../windows/dev-containers-view.ts';
-import {rowTooltip} from '../windows/renderer.ts';
+import {rowTooltipAfterRebuild} from '../windows/renderer.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -54,7 +54,7 @@ describe('the menus of dev containers Docker made without the extension (card co
     deepStrictEqual(
       [
         rowDetails.icon,
-        (await rowTooltip('local', VIEW, 'c62-ac8')).startsWith(
+        (await rowTooltipAfterRebuild('local', VIEW, 'c62-ac8')).startsWith(
           'c62-ac8 (c62-ac8-box) Created',
         ),
         menu.includes('Start Container'),
@@ -91,12 +91,12 @@ describe('the menus of dev containers Docker made without the extension (card co
           underDevContainers(rows, 'c62-ac30-missing'),
         ],
         [presentRow.icon, missingRow.icon],
-        (await rowTooltip('local', VIEW, 'c62-ac30-present')).startsWith(
-          'c62-ac30-present (c62-ac30-a) Exited',
-        ),
-        (await rowTooltip('local', VIEW, 'c62-ac30-missing')).startsWith(
-          'c62-ac30-missing (c62-ac30-b) Exited',
-        ),
+        (
+          await rowTooltipAfterRebuild('local', VIEW, 'c62-ac30-present')
+        ).startsWith('c62-ac30-present (c62-ac30-a) Exited'),
+        (
+          await rowTooltipAfterRebuild('local', VIEW, 'c62-ac30-missing')
+        ).startsWith('c62-ac30-missing (c62-ac30-b) Exited'),
         await menuOf('c62-ac30-present'),
         await menuOf('c62-ac30-missing'),
       ],

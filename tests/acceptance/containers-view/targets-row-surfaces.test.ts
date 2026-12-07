@@ -31,7 +31,7 @@ import {
   rowMenuAction,
   terminalText,
   titleAction,
-  rowTooltip,
+  rowTooltipAfterRebuild,
 } from '../windows/renderer.ts';
 import {VIEW} from '../windows/dev-containers-view.ts';
 import {
@@ -42,15 +42,6 @@ import {
 } from '../windows/folder-windows.ts';
 
 /** Closes the active editor without asking about its unsaved changes: the untitled tabs a row opened. */
-/** The tooltip of the row labelled `label`; a rebuild of the row by the events takes the hover away, so it is asked again. */
-async function tooltipOfRebuiltRow(label: string): Promise<string> {
-  let tooltip = '';
-  for (let attempt = 0; attempt < 6 && tooltip === ''; attempt += 1) {
-    tooltip = await rowTooltip('local', VIEW, label);
-  }
-  return tooltip;
-}
-
 async function discardTabs(count: number): Promise<void> {
   for (let closed = 0; closed < count; closed += 1) {
     await inWindow('local', 'workbench.action.revertAndCloseActiveEditor');
@@ -252,7 +243,7 @@ describe('Show Details, Inspect and Show Container Log from a row (card containe
         menus,
         running?.icon,
         running?.ariaLabel,
-        await rowTooltip('local', VIEW, 'rs-menu-running'),
+        await rowTooltipAfterRebuild('local', VIEW, 'rs-menu-running'),
       ],
       [
         [
@@ -297,7 +288,7 @@ describe('Show Details, Inspect and Show Container Log from a row (card containe
       const menu = (await rowContextMenu('local', VIEW, base)).filter(
         item => item !== '',
       );
-      const tooltip = await tooltipOfRebuiltRow(base);
+      const tooltip = await rowTooltipAfterRebuild(base);
       deepStrictEqual(
         [
           found?.icon,
@@ -335,7 +326,7 @@ describe('Show Details, Inspect and Show Container Log from a row (card containe
       const before = (await rowDetails('local', VIEW))?.find(
         entry => entry.label === base,
       );
-      const beforeTooltip = await tooltipOfRebuiltRow(base);
+      const beforeTooltip = await rowTooltipAfterRebuild(base);
       async function cleaned(label: string): Promise<string[]> {
         return (await rowContextMenu('local', VIEW, label)).filter(
           item => item !== '',
@@ -406,7 +397,7 @@ describe('Show Details, Inspect and Show Container Log from a row (card containe
       const withoutMenu = await cleaned(base);
       const rowsAfterMove = await rowDetails('local', VIEW);
       const afterMove = rowsAfterMove?.find(entry => entry.label === base);
-      const afterTooltip = await tooltipOfRebuiltRow(base);
+      const afterTooltip = await rowTooltipAfterRebuild(base);
       renameSync(away, folder);
       movedAway = false;
       await titleAction('local', VIEW, 'Refresh');

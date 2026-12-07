@@ -1172,6 +1172,19 @@ export async function rowTooltip(
   return text.replaceAll('\u00a0', ' ');
 }
 
+/** The tooltip of the row labelled `rowLabel`; a rebuild of the row by the events takes the hover away, so it is asked again. */
+export async function rowTooltipAfterRebuild(
+  name: string,
+  viewName: string,
+  rowLabel: string,
+): Promise<string> {
+  let tooltip = '';
+  for (let attempt = 0; attempt < 6 && tooltip === ''; attempt += 1) {
+    tooltip = await rowTooltip(name, viewName, rowLabel);
+  }
+  return tooltip;
+}
+
 /**
  * The titles of the inline actions of the one row labelled `rowLabel` in view `viewName` of window `name`, in the
  * order shown. It waits for the row to be drawn, so a row that is not drawn yet, or is mid-render, is found.
