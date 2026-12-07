@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import {execFile} from 'node:child_process';
 import {
   chmodSync,
   existsSync,
@@ -7,7 +8,10 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import {mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {promisify} from 'node:util';
 import {
   activations,
   openFolderWindow,
@@ -64,12 +68,19 @@ import {
 import {answerNativeFolderDialog} from './native-folder-dialog.ts';
 import {folderProgram, recordedCalls} from '../windows/folder-wrapper.ts';
 import {closeLeftoverWindows} from '../windows/maintenance.ts';
+import {registryRequests} from '../windows/registry-log.ts';
+
+const execFileAsync = promisify(execFile);
 
 /** The question core asks of a folder, F-0106 5.0 step 2. */
 /** The button of the Workspace Trust editor that trusts the folder. */
 const TRUST_BUTTON = 'Trust';
 
 const TRUST_QUESTION = 'Do you trust the authors of the files in this folder?';
+
+/** The host requirements dialog's text, STR:S244. */
+const S244 =
+  'Not all host requirements in devcontainer.json are met by the Docker daemon.';
 
 /** The start of the discovery notification, which F-0301 5.0 step 2 shows in Restricted Mode as well. */
 const DISCOVERY = 'Folder contains a Dev Container configuration file.';
@@ -970,6 +981,99 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
       remoteName: 'dev-container',
       indicator: 'Opening Remote...',
     });
+  });
+
+  it('F-0206 AC-53 (c3714-label-only): Open Folder in Container onto a folder whose not-local image alone records CPUs above the daemon’s makes no registry request and no pull before the trust dialog, shows no host requirements dialog, and the window switches to the folder and asks for trust first', async () => {
+    const reference = `${variable('HARNESS_REGISTRY').replace('127.0.0.1', 'localhost')}/c3714-label-only:${String(Date.now())}`;
+    const context = await mkdtemp(path.join(tmpdir(), 'c3714-'));
+    await writeFile(
+      path.join(context, 'Dockerfile'),
+      `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}\nLABEL devcontainer.metadata='[{"hostRequirements":{"cpus":1024}}]'\n`,
+    );
+    await execFileAsync('docker', ['build', '--tag', reference, context]);
+    await execFileAsync('docker', ['push', reference]);
+    await execFileAsync('docker', ['image', 'rm', reference]);
+    const folder = devContainerFolder('c3714-label', {
+      name: 'c3714-label',
+      image: reference,
+    });
+    try {
+      const from = await openFolderWindow(
+        devContainerFolder('c3714-label-from'),
+      );
+      const before = await registryRequests('c3714-label-only');
+      await openFolderFrom(from, folder);
+      const asked = await waitForDialog('c3714-label');
+      const shown = {
+        first: asked.message,
+        requests: (await registryRequests('c3714-label-only')) - before,
+        local: await execFileAsync('docker', [
+          'image',
+          'inspect',
+          '--format',
+          '{{.Id}}',
+          reference,
+        ]).then(
+          () => true,
+          () => false,
+        ),
+        remoteName: (await windowState('c3714-label')).remoteName,
+      };
+      await answerDialog('c3714-label', 'Cancel');
+      await dialogAfter('c3714-label', asked.message);
+      await answerDialog('c3714-label', 'OK');
+      await closeWindow('c3714-label');
+      deepStrictEqual(shown, {
+        first: TRUST_QUESTION,
+        requests: 0,
+        local: false,
+        remoteName: 'dev-container',
+      });
+    } finally {
+      await removeContainers(folder);
+      await execFileAsync('docker', [
+        'image',
+        'rm',
+        '--force',
+        reference,
+      ]).catch(() => undefined);
+      await rm(context, {recursive: true, force: true});
+    }
+  });
+
+  it('F-0206 AC-31, AC-53 (c3714-own-file): Open Folder in Container onto a folder whose own file asks for CPUs above the daemon’s shows the host requirements dialog in the calling window while it still shows its own folder, and the target’s trust dialog only after Continue', async () => {
+    const folder = devContainerFolder('c3714-own', {
+      name: 'c3714-own',
+      hostRequirements: {cpus: 1024},
+    });
+    try {
+      const from = await openFolderWindow(devContainerFolder('c3714-own-from'));
+      await openFolderFrom(from, folder);
+      const shown = await waitForDialog(from);
+      const seen = {
+        message: shown.message,
+        buttons: [...shown.buttons].sort(),
+        stillFrom: (await windowTitle(from)).includes('c3714-own-from'),
+      };
+      await answerDialog(from, 'Continue');
+      const asked = await waitForDialog('c3714-own');
+      const afterContinue = asked.message;
+      await answerDialog('c3714-own', 'Cancel');
+      await dialogAfter('c3714-own', asked.message);
+      await answerDialog('c3714-own', 'OK');
+      await closeWindow('c3714-own');
+      deepStrictEqual(
+        {...seen, afterContinue},
+        {
+          message: S244,
+          buttons: ['Cancel', 'Continue'],
+          stillFrom: true,
+          afterContinue: TRUST_QUESTION,
+        },
+      );
+    } finally {
+      await removeContainers(folder);
+    }
   });
 
   it('F-0106 AC-50 (c123-native-dialog): with the editor’s own folder dialog off, Open Folder in Container on an untrusted folder switches the window and shows Opening Remote... before core asks, as with the in-window dialog', async function () {
