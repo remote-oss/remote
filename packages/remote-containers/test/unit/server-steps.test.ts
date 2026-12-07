@@ -57,12 +57,14 @@ function hostFacts(
   libc: string,
   treeComplete: boolean | undefined,
   installed = false,
+  prettyName = '',
 ): string[] {
   return [
     'host.os=linux',
     'host.arch=x64',
     `host.libc=${libc}`,
     'host.release=debian',
+    `host.prettyName=${prettyName}`,
     'host.home=/home/node',
     'host.tmp=/tmp',
     'host.shell=/bin/sh',
@@ -138,6 +140,10 @@ function isSettingsRead(script: string): boolean {
   return script.includes('echo marker:present');
 }
 
+function isToolsProbe(script: string): boolean {
+  return script.includes('for TOOL in git curl wget ssh make gcc');
+}
+
 function isSettingsMark(script: string): boolean {
   return script.includes('.writeMachineSettingsMarker.part');
 }
@@ -146,9 +152,10 @@ function isSettingsWrite(script: string): boolean {
   return script.includes('Machine/settings.json.part');
 }
 
-/** The machine settings of a first start: no marker and no file, then the file written and the marker made. */
+/** The machine settings of a first start: no marker and no file, the PATH probed, then the file written and the marker made. */
 const FIRST_START: readonly ScriptAnswer[] = [
   answer(isSettingsRead, []),
+  answer(isToolsProbe, ['git', 'node']),
   answer(isSettingsWrite, []),
   answer(isSettingsMark, []),
 ];
@@ -167,6 +174,7 @@ function channelOf(
     install?: readonly string[];
     extra?: ScriptAnswer[];
     copies?: CopyAnswer[];
+    prettyName?: string;
   } = {},
 ): RecordingChannel {
   const libc = options.libc ?? 'glibc';
@@ -177,7 +185,15 @@ function channelOf(
     scripts: [
       answer(
         isFirstProbe,
-        blockOf('Ok', ...hostFacts(libc, volume ? false : undefined)),
+        blockOf(
+          'Ok',
+          ...hostFacts(
+            libc,
+            volume ? false : undefined,
+            false,
+            options.prettyName,
+          ),
+        ),
       ),
       ...(volume
         ? [
@@ -367,9 +383,10 @@ async function runSteps(
   const request: ServerRequest = {
     channel,
     rootChannel: options.root ?? rootChannelOf(),
-    channelAs: () => rootChannelOf(),
+    ...(options.volume === true
+      ? {volumeMounted: true, channelAs: () => rootChannelOf()}
+      : {volumeMounted: false}),
     remoteUser: 'node',
-    volumeMounted: options.volume ?? false,
     defaultExtensions: options.defaultExtensions ?? [],
     devPort: options.devPort ?? '',
     created: options.created ?? false,
@@ -770,6 +787,7 @@ describe('the server steps of a connect (card containers-08)', () => {
       'none',
       'none',
       'none',
+      'none',
       TREE,
     ]);
   });
@@ -779,6 +797,7 @@ describe('the server steps of a connect (card containers-08)', () => {
     await runSteps(channel);
     deepStrictEqual(treesOf(channel), [
       '',
+      'none',
       'none',
       'none',
       'none',
@@ -1831,6 +1850,44 @@ describe('the server steps write the machine settings once (card containers-73, 
     );
   });
 
+  /** The text of the settings file the steps wrote on `channel`. */
+  function writtenText(channel: RecordingChannel): string {
+    const request = channel.calls.flatMap(call =>
+      call.operation === 'runScript' &&
+      call.request.script.includes('Machine/settings.json.part')
+        ? [call.request]
+        : [],
+    )[0];
+    return request?.input.kind === 'text' ? request.input.text : '';
+  }
+
+  it('F-0506 BR-7, AC-9: the generated entry names the host’s pretty name and the tools its PATH holds, the release when it names none', async () => {
+    const named = channelOf({prettyName: 'Debian GNU/Linux 12 (bookworm)'});
+    const unnamed = channelOf();
+    await runSteps(named);
+    await runSteps(unnamed);
+    function entryOf(channel: RecordingChannel): unknown {
+      return (JSON.parse(writtenText(channel)) as Record<string, unknown>)[
+        'github.copilot.chat.codeGeneration.instructions'
+      ];
+    }
+    deepStrictEqual(
+      [entryOf(named), entryOf(unnamed)],
+      [
+        [
+          {
+            text: 'This workspace runs in a dev container on Debian GNU/Linux 12 (bookworm). Command-line tools on its PATH: git, node.',
+          },
+        ],
+        [
+          {
+            text: 'This workspace runs in a dev container on debian. Command-line tools on its PATH: git, node.',
+          },
+        ],
+      ],
+    );
+  });
+
   it('F-0506 BR-13, 7.E5: a write that fails logs one line and fails the connect with the setup failure, before the server starts', async () => {
     const channel = channelOf({
       extra: [
@@ -2017,7 +2074,7 @@ describe("the server steps with the volume's root step (card containers-25)", ()
       [
         'started',
         [],
-        [false, false, false, false, false, false, false],
+        [false, false, false, false, false, false, false, false],
         [
           "the server is installed in node's own folder, not the volume's shared tree, since the container ran no command as root: the root step gave no result (exit 126: unable to find user root)",
         ],
@@ -2142,6 +2199,28 @@ describe("the server steps with the volume's root step (card containers-25)", ()
         'unpack',
         'noResultBlock',
         'cancelled',
+      ],
+    );
+  });
+
+  it('F-0503 7.E2 (card #4322): each unpack failure logs what the script named', () => {
+    deepStrictEqual(
+      [
+        transferredDetail({kind: 'unpack', missing: 'tar'}),
+        transferredDetail({kind: 'unpack', step: 'extract'}),
+        transferredDetail({
+          kind: 'unpack',
+          step: 'extract',
+          status: 2,
+          freeKilobytes: 18432,
+        }),
+        transferredDetail({kind: 'unpack', step: 'move', error: 'mv: denied'}),
+      ],
+      [
+        'unpack (missing tar)',
+        'unpack (extract)',
+        'unpack (extract, exit 2, 18432 KiB free)',
+        'unpack (move): mv: denied',
       ],
     );
   });

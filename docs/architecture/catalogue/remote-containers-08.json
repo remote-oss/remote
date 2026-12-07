@@ -7,7 +7,7 @@
   "label": "spec:reviewed",
   "title": "Clone Repository in Container Volume",
   "epic": "E07",
-  "acCount": 75,
+  "acCount": 78,
   "surfaces": {
    "commands": [
     "remote-containers.openRepositoryInUniqueVolume"
@@ -334,7 +334,7 @@
   "label": "spec:reviewed",
   "title": "Clone GitHub Pull Request in Container Volume",
   "epic": "E07",
-  "acCount": 28,
+  "acCount": 30,
   "surfaces": {
    "commands": [
     "remote-containers.openPullRequestInVolume",
@@ -448,7 +448,7 @@
   "label": "spec:reviewed",
   "title": "\"Open in Dev Containers\" URI handler",
   "epic": "E07",
-  "acCount": 22,
+  "acCount": 23,
   "surfaces": {
    "commands": [],
    "settings": [],
@@ -519,7 +519,7 @@
   "label": "spec:reviewed",
   "title": "Explore a Volume in a Dev Container",
   "epic": "E07",
-  "acCount": 40,
+  "acCount": 41,
   "surfaces": {
    "commands": [
     "remote-containers.inspectVolume",
@@ -613,7 +613,7 @@
    "devcontainers-cli",
    "docker"
   ],
-  "errorPaths": 10,
+  "errorPaths": 11,
   "notes": "Mounts any named volume at /volume in a generated basic dev container and connects in Restricted Mode. Container is stopped, not removed, on leaving; reuse on re-explore. Does not use bootstrap settings. Spec lists four commands, two only referenced.",
   "questions": [
    "Do inspectVolumeFromViewlet and inspectDockerResource belong to this feature or to F-0904?",

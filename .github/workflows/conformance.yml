@@ -36,7 +36,8 @@ concurrency:
 
 env:
   # the extensions a window of the package needs besides the one under test, packaged with it from this commit and
-  # installed as its companions (the runner's ENCODE_COMPANIONS): an SSH window needs the Remote - SSH extensions (#3785)
+  # installed as its companions (the runner's ENCODE_COMPANIONS): an SSH window needs the Remote - SSH extensions
+  # (#3785), listed in the suite's companion order (the replay step's ENCODE_COMPANION_IDS)
   COMPANIONS: ${{ inputs.package == 'remote-ssh' && 'remote-ssh-edit remote-explorer' || '' }}
   # the VS Code the suite was recorded on (recorded.vscode_version); the list job refuses a suite recorded on another
   # version. A Fedora runner installs the rpm from vars.VSCODE_RPM_BASE_URL (the editor's own yum repository) and an
@@ -231,7 +232,11 @@ jobs:
             grep -qE " $1@[0-9a-f]+ .*: ok$" "$RUNNER_TEMP/verify-$1.txt"
           }
           conformance=tests/conformance/runner/bin/conformance
-          verified encode-registry || $conformance build mirror --pull
+          # the image mirror, when the suite defines one: the Remote - SSH suite has none, and fixture.py refuses to build
+          # a mirror without its definition (#4329)
+          if compgen -G "$CONFORMANCE_SUITE/fixtures/mirror/*.yaml" > /dev/null; then
+            verified encode-registry || $conformance build mirror --pull
+          fi
           # every engine, editor and git fixture this suite defines, and no other
           for kind in engine editor git; do
             for definition in "$CONFORMANCE_SUITE"/fixtures/"$kind"/*/fixture.yaml; do
@@ -257,13 +262,18 @@ jobs:
       - name: The SSH targets' images, for the systems the suite's profiles name
         id: targets
         run: |
-          systems=$(python3 -c 'import glob, sys, yaml; print(" ".join(sorted({e["variant"].split("+")[0] for f in glob.glob(sys.argv[1] + "/*.yaml") for e in yaml.safe_load(open(f)).get("environments") or [] if e.get("kind") == "sshtarget"})))' \
-            "$CONFORMANCE_SUITE/suite/profiles")
+          # each profile's system as the runner reads its variant (classify in encode/sshtarget.py): the variant's
+          # element that is one of the runner's systems, else debian; the variant fish is a shell on debian (#4372)
+          systems=$(python3 -c 'import glob, sys, yaml; sys.path.insert(0, sys.argv[1]); import sshtarget; print(" ".join(sorted({sshtarget.classify(e["variant"].split("+"))[0] for f in glob.glob(sys.argv[2] + "/*.yaml") for e in yaml.safe_load(open(f)).get("environments") or [] if e.get("kind") == "sshtarget"})))' \
+            tests/conformance/runner/encode "$CONFORMANCE_SUITE/suite/profiles")
           echo "systems=$systems" >> "$GITHUB_OUTPUT"
           [ -n "$systems" ] || exit 0
           # shellcheck disable=SC2086 # the systems are a space-separated list
           tests/conformance/runner/bin/sshtarget build $systems
-          docker images --filter 'reference=sshlab-*' --format '{{.Repository}} {{.ID}} {{.Labels}}'
+          # each image with its labels, which record the base images' digests: `docker images` has no labels field,
+          # and its format refused .Labels on every shard (replay 47588711970), so inspect lists the images (#4372)
+          # shellcheck disable=SC2046 # the image ids are a list
+          docker image inspect --format '{{index .RepoTags 0}} {{.Id}} {{json .Config.Labels}}' $(docker images -q --filter 'reference=sshlab-*')
           sudo sysctl --write net.ipv4.ip_nonlocal_bind=1
         env:
           CONFORMANCE_SUITE: ${{ github.workspace }}/suite/tests/conformance
@@ -300,6 +310,23 @@ jobs:
           node tools/conformance-licence.ts "$editor/resources/app/product.json" > "$file"
           cat "$file"
           echo "ENCODE_GLOBAL_STATE=$file" >> "$GITHUB_ENV"
+      # The suite was recorded with OpenSSH 10.2p1's client, and the Ubuntu image has 9.6p1; some recorded outcomes turn on
+      # the client's version. tools/install-openssh-replay builds the recorded release from its tarball, checked against
+      # its pinned sha256, into a folder named by its version and digest, which is cached; where the runner's own client
+      # is that release already, it names the runner's own. The replay step puts the folder first on its PATH.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/remote-oss
+          key: openssh-replay-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/install-openssh-replay') }}
+      - name: The OpenSSH client the suite was recorded with
+        run: |
+          # the build's compiler and headers, on an Ubuntu runner whose image lacks them
+          if ! command -v dnf >/dev/null && ! dpkg -s build-essential libssl-dev libkrb5-dev >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y build-essential libssl-dev libkrb5-dev
+          fi
+          bin=$(tools/install-openssh-replay)
+          echo "OPENSSH_REPLAY_BIN=$bin" >> "$GITHUB_ENV"
       - name: Replay this shard's cases
         run: |
           vsix=$(realpath vsix/*.vsix)
@@ -308,10 +335,20 @@ jobs:
             [ ! -f "$file" ] || companions="$companions $(realpath "$file")"
           done
           export ENCODE_COMPANIONS="${companions# }"
+          # their ids in the suite's companion order (ENCODE_COMPANION_IDS): the n-th is a case's ${COMPANION_<n>_ID},
+          # and the suite's cases name the edit companion first, as COMPANIONS lists it (#4372)
+          ids=""
+          for name in $COMPANIONS; do
+            ids="$ids $(python3 -c 'import json, sys; manifest = json.load(open(sys.argv[1])); print(manifest["publisher"] + "." + manifest["name"])' "packages/$name/package.json")"
+          done
+          export ENCODE_COMPANION_IDS="${ids# }"
           args=""
           for feature in $FEATURES; do args="$args --feature $feature"; done
           for id in $IDS; do args="$args --case $id"; done
           display() { if command -v xvfb-run >/dev/null; then xvfb-run --auto-servernum --server-args='-screen 0 1920x1080x24' "$@"; else DISPLAY=${DISPLAY:-:99} "$@"; fi; }
+          # the recorded OpenSSH client ahead of the runner's own, for the editor's windows and the runner alike; where the
+          # runner's own is that release, the PATH stays as it is
+          [ "$OPENSSH_REPLAY_BIN" = "$(dirname "$(command -v ssh)")" ] || export PATH="$OPENSSH_REPLAY_BIN:$PATH"
           # shellcheck disable=SC2086 # args is a list of options
           ENCODE_EXTENSION="$vsix" display tests/conformance/runner/bin/conformance run $args --slots "$ENCODE_SLOTS" || rc=$?
           echo "rc=${rc:-0}" >> "$GITHUB_ENV"

@@ -1,8 +1,9 @@
 /**
  * @fileoverview Starts a connection's relay host in the container: it writes the script beside the server, runs it with
  * the server's `node` through one long-lived `docker exec -i` as the remote user, and drives its frames until the
- * connection's lease ends. Each kind gets a fresh socket path, which its variable carries to the lifecycle commands and
- * the extension host. With no kind set up, nothing runs.
+ * connection's lease ends. The relay host makes the connection's folder of sockets and names it once they listen; each
+ * kind's socket is `<kind>.sock` in it, and its variable carries that path to the lifecycle commands and the extension
+ * host. With no kind set up, nothing runs.
  */
 
 import type {HostChannel} from 'lib-host';
@@ -44,8 +45,6 @@ export interface RelayHostRequest {
 /** What the relay host needs of its surroundings. */
 export interface RelayHostDependencies {
   logger: Logger;
-  /** A fresh random name part for a socket path. */
-  randomName(): string;
   /** Calls `callback` after `milliseconds`; the result stops the wait. */
   setTimer(milliseconds: number, callback: () => void): () => void;
 }
@@ -66,10 +65,8 @@ const NO_RELAY_HOST: RelayHost = {
   dispose: () => undefined,
 };
 
-/** The socket path of `kind` for one connection. */
-function socketPathOf(kind: string, randomName: string): string {
-  return `/tmp/remote-oss-${kind}-${randomName}.sock`;
-}
+/** The folder the relay host names: one the relay host makes under `/tmp`, in a form no path of a frame can bend. */
+const SOCKET_FOLDER = /^\/tmp\/remote-oss-[A-Za-z0-9]{6}$/u;
 
 /** Starts the relay host of `request`'s kinds, and waits until its sockets listen, within the connect bound. */
 export async function startRelayHost(
@@ -87,10 +84,6 @@ export async function startRelayHost(
   if (installed.kind === 'failed') {
     return {kind: 'failed', detail: installed.detail};
   }
-  const sockets = request.kinds.map(relay => ({
-    relay,
-    path: socketPathOf(relay.kind, dependencies.randomName()),
-  }));
   const lease = new AbortController();
   const spawned = await request.engine.spawn(
     relayHostArguments(
@@ -98,7 +91,7 @@ export async function startRelayHost(
       request.remoteUser,
       request.nodePath,
       relayHostScriptPath(request.dataFolder),
-      sockets.map(socket => `${socket.relay.kind}=${socket.path}`),
+      request.kinds.map(relay => relay.kind),
     ),
     {cancellation: lease.signal},
   );
@@ -107,8 +100,8 @@ export async function startRelayHost(
   }
   const {process} = spawned;
   process.stdin.on('error', () => undefined);
-  let tellReady: (listening: boolean) => void;
-  const readiness = new Promise<boolean>(resolve => {
+  let tellReady: (directory: string | undefined) => void;
+  const readiness = new Promise<string | undefined>(resolve => {
     tellReady = resolve;
   });
   const session = relaySession({
@@ -133,8 +126,8 @@ export async function startRelayHost(
     endHost: () => {
       lease.abort();
     },
-    ready: () => {
-      tellReady(true);
+    ready: directory => {
+      tellReady(SOCKET_FOLDER.test(directory) ? directory : undefined);
     },
     setTimer: (milliseconds, callback) =>
       dependencies.setTimer(milliseconds, callback),
@@ -146,32 +139,36 @@ export async function startRelayHost(
     session.receive(chunk);
   });
   void process.exited.then(status => {
-    tellReady(false);
+    tellReady(undefined);
     session.ended();
     dependencies.logger.info(
       `the relay host's process ended (${status === undefined ? 'signal' : String(status)})`,
     );
   });
   const stopTimer = dependencies.setTimer(HOST_CONNECT_MILLISECONDS, () => {
-    tellReady(false);
+    tellReady(undefined);
   });
   function cancelled(): void {
-    tellReady(false);
+    tellReady(undefined);
   }
   request.cancellation.addEventListener('abort', cancelled, {once: true});
   if (request.cancellation.aborted) {
     cancelled();
   }
-  const listening = await readiness;
+  const directory = await readiness;
   stopTimer();
   request.cancellation.removeEventListener('abort', cancelled);
-  if (!listening) {
+  if (directory === undefined) {
     lease.abort();
     return {
       kind: 'failed',
       detail: 'its sockets were not listening within the bound',
     };
   }
+  const sockets = request.kinds.map(relay => ({
+    relay,
+    path: `${directory}/${relay.kind}.sock`,
+  }));
   dependencies.logger.info(
     `the relay host listens for ${sockets.map(socket => `${socket.relay.kind} at ${socket.path}`).join(', ')}`,
   );
