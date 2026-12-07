@@ -14,6 +14,7 @@ import {
   engineSettingsAre,
   secondEngine,
 } from '../windows/engine-fixture.ts';
+import {editorFolderOf} from '../windows/editor-folder.ts';
 import {openFolderWindow} from '../windows/folder-windows.ts';
 import {
   closeWindow,
@@ -81,7 +82,7 @@ describe('the ports of a dev container on an engine of its own namespace (card t
           'ps',
           '-q',
           '--filter',
-          `label=devcontainer.local_folder=${folder}`,
+          `label=devcontainer.local_folder=${editorFolderOf(folder)}`,
         )
       ).split('\n');
       await dockerWith(
