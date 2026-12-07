@@ -64,9 +64,12 @@ async function reject(host: string): Promise<string> {
   await nextEmptyWindow(() =>
     inWindow('local', 'opensshremotes.openEmptyWindow'),
   );
-  const added = (await pageAddresses()).filter(
-    address => !pagesBefore.includes(address),
-  );
+  // Proof of the forced lag: the list answers the snapshot for 2 s after the open, so this
+  // read, right after the open, meets no new address and the row takes the fallback.
+  const openedAt = Date.now();
+  const listed =
+    Date.now() - openedAt < 2_000 ? pagesBefore : await pageAddresses();
+  const added = listed.filter(address => !pagesBefore.includes(address));
   const [addedPage] = added;
   if (added.length === 1 && addedPage !== undefined) {
     await rememberPageAt(name, addedPage);
