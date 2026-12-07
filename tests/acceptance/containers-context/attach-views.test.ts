@@ -93,6 +93,7 @@ describe('The views of attached containers (card containers-165, #2032)', functi
       group,
       variable('HARNESS_DEVCONTAINER_IMAGE'),
       [],
+      [],
       extra,
     );
     await setUserSetting('dev.containers.dockerPath', listingOnly(name, group));

@@ -55,8 +55,8 @@ export async function started(
   group: string,
   image = variable('HARNESS_DEVCONTAINER_IMAGE'),
   labels: readonly string[] = [],
-  extra: readonly string[] = [],
   envs: readonly string[] = [],
+  extra: readonly string[] = [],
 ): Promise<string> {
   return docker(
     'run',
@@ -67,8 +67,8 @@ export async function started(
     '--label',
     `${GROUP}=${group}`,
     ...labels.flatMap(label => ['--label', label]),
-    ...extra,
     ...envs.flatMap(env => ['-e', env]),
+    ...extra,
     image,
     'sleep',
     'infinity',
