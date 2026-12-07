@@ -208,6 +208,8 @@ export interface Scene {
   relayKinds: RelayKind[];
   /** Where the machine's SSH agent is, or none. */
   hostAgentPath: string | undefined;
+  /** The bytes of the machine's `known_hosts`, or none. */
+  hostKnownHosts: Buffer | undefined;
   /** How many random names the connector asked for. */
   names: number;
   /** The relay host requests, and how starting one ends: started with no variables by default. */
@@ -285,6 +287,8 @@ export interface Scene {
   hostMainUnreadable: boolean;
   /** The probe and write scripts of the Git configuration copy, in order, with the input each was given. */
   copyScripts: string[];
+  /** The scripts that copied the machine's `known_hosts` into the container. */
+  knownHostsScripts: string[];
   /** The command line of the docker exec of each probe, which carries its environment. */
   copyEnvironments: string[];
   /** What `id -u` prints for the remote user. */
@@ -512,6 +516,7 @@ export function sceneOf(
     markerScripts: [],
     relayKinds: [],
     hostAgentPath: undefined,
+    hostKnownHosts: undefined,
     names: 0,
     relayHostRequests: [],
     relayHostStart: {
@@ -570,6 +575,7 @@ export function sceneOf(
     hostSourcesFail: false,
     hostMainUnreadable: false,
     copyScripts: [],
+    knownHostsScripts: [],
     copyEnvironments: [],
     remoteUserId: '1000',
     remoteGroups: '1000 27',
@@ -640,6 +646,11 @@ export function sceneOf(
       if (script.includes('put() {')) {
         scene.copyScripts.push(script);
         process.print('wrote main\n');
+        process.exit(0);
+        return;
+      }
+      if (script.includes('target="$home/.ssh/known_hosts"')) {
+        scene.knownHostsScripts.push(script);
         process.exit(0);
         return;
       }
@@ -1064,6 +1075,7 @@ export function sceneOf(
     },
     relayKinds: () => scene.relayKinds,
     credentialRelayKind: () => IPC_KIND,
+    hostKnownHosts: () => Promise.resolve(scene.hostKnownHosts),
     agentRelay: () => ({kind: AGENT_KIND, hostAgentPath: scene.hostAgentPath}),
     randomName: () => `n${String((scene.names += 1))}`,
     hostGitConfig: () => {

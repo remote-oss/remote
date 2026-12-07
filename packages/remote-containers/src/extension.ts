@@ -207,6 +207,7 @@ import {configurationAdded} from './volumes/volume-configuration.ts';
 import {containerCliHost} from './cli/container-cli-host.ts';
 import {harnessRelayKindsOf} from './relays/echo-relay.ts';
 import {hostGitConfigOf} from './personalization/host-git-config.ts';
+import {readHostKnownHosts} from './personalization/known-hosts-copy.ts';
 import {agentRelayKind, hostAgentPath} from './relays/agent-relay.ts';
 import {connectAgentSocket} from './relays/agent-socket.ts';
 import {credentialRelayKind} from './relays/credential-relay.ts';
@@ -3506,6 +3507,7 @@ export async function activate(
               environment: process.env,
             }),
         }),
+      hostKnownHosts: () => readHostKnownHosts(os.homedir()),
       randomName: () => randomBytes(8).toString('hex'),
       hostGitConfig: () =>
         hostGitConfigOf({

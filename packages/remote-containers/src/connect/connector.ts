@@ -215,6 +215,7 @@ import {
   type HostGitConfig,
 } from '../personalization/git-config-copy.ts';
 import {setGlobalHelper} from '../personalization/git-global-helper.ts';
+import {copyKnownHosts} from '../personalization/known-hosts-copy.ts';
 import {
   credentialWrapperText,
   remoteUserId,
@@ -582,6 +583,8 @@ export interface ContainerConnectorDependencies {
   credentialRelayKind(): RelayKind;
   /** The relay kind of the SSH agent and where this machine's agent is, which is undefined with none (`relays/agent-relay.ts`). */
   agentRelay(): {kind: RelayKind; hostAgentPath: string | undefined};
+  /** The host's `~/.ssh/known_hosts`, or `undefined` when there is none or it can't be read. */
+  hostKnownHosts(): Promise<Buffer | undefined>;
   /** A fresh random name part, for a file of one connection. */
   randomName(): string;
   /** This machine's Git configuration files and Git, which the personalization copies from. */
@@ -2432,6 +2435,31 @@ export function containerConnectorOf(
       cancellation,
     );
     relays.personalization = personalization;
+    if (tail.relayHost !== undefined) {
+      await startEarlyRelays(
+        tail,
+        files,
+        relays,
+        personalization,
+        cancellation,
+      );
+    }
+    await copyKnownHosts({
+      channel: tail.channel,
+      hostFile: () => dependencies.hostKnownHosts(),
+      logger,
+      cancellation,
+    });
+  }
+
+  /** The connection's relay host, for the kinds this connect sets up, and the steps that need its sockets. */
+  async function startEarlyRelays(
+    tail: ChannelTarget,
+    files: ServerFiles,
+    relays: RelayLease,
+    personalization: PersonalizationSettings,
+    cancellation: AbortSignal,
+  ): Promise<void> {
     if (tail.relayHost === undefined) {
       return;
     }

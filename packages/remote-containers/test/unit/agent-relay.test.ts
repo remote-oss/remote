@@ -1,4 +1,4 @@
-import {deepStrictEqual, rejects} from 'node:assert';
+import {deepStrictEqual} from 'node:assert';
 import {createLogger} from 'lib-log';
 import {
   type AgentConnection,
@@ -100,16 +100,29 @@ describe('the ssh-agent relay kind (F-1003)', () => {
 
   it('fails the connect, naming no bytes, when the agent does not accept', async () => {
     const host = hostOf({SSH_AUTH_SOCK: '/dead'}, 'linux', true);
-    await rejects(host.kind.connect(NEVER), /refused/u);
-    deepStrictEqual(host.lines, [
-      'the SSH agent at /dead did not accept a connection',
-    ]);
+    const failure = await host.kind.connect(NEVER).then(
+      () => 'connected',
+      (error: unknown) => String(error),
+    );
+    deepStrictEqual(
+      [failure, host.lines],
+      [
+        'Error: refused',
+        ['the SSH agent at /dead did not accept a connection'],
+      ],
+    );
   });
 
   it('fails the connect when the process has no agent, and connects nowhere (7.E3)', async () => {
     const host = hostOf({});
-    await rejects(host.kind.connect(NEVER), /no SSH agent/u);
-    deepStrictEqual(host.asked, []);
+    const failure = await host.kind.connect(NEVER).then(
+      () => 'connected',
+      (error: unknown) => String(error),
+    );
+    deepStrictEqual(
+      [failure, host.asked],
+      ['Error: there is no SSH agent on this machine', []],
+    );
   });
 });
 
@@ -141,25 +154,25 @@ describe('where the host’s agent is (F-1003 5.0 step 3, 6.1 step 2, 6.4)', () 
 describe('the variables of a connection for the container (F-1003 5.0 steps 3 and 5, 6.1 step 3, BR-6)', () => {
   const variables = {
     SSH_AUTH_SOCK: '/tmp/remote-oss-abc123/ssh-agent.sock',
-    X: '1',
+    OTHER: '1',
   };
 
   it('names the relay in both variables when the host has an agent, and leaves the others', () => {
     deepStrictEqual(agentVariablesOf(variables, true), {
       SSH_AUTH_SOCK: '/tmp/remote-oss-abc123/ssh-agent.sock',
-      X: '1',
+      OTHER: '1',
       [SOCKETS_VARIABLE]: '["/tmp/remote-oss-abc123/ssh-agent.sock"]',
     });
   });
 
   it('leaves SSH_AUTH_SOCK out when the host has none, and still lists the socket', () => {
     deepStrictEqual(agentVariablesOf(variables, false), {
-      X: '1',
+      OTHER: '1',
       [SOCKETS_VARIABLE]: '["/tmp/remote-oss-abc123/ssh-agent.sock"]',
     });
   });
 
   it('changes nothing for a relay host that set up no agent relay', () => {
-    deepStrictEqual(agentVariablesOf({X: '1'}, true), {X: '1'});
+    deepStrictEqual(agentVariablesOf({OTHER: '1'}, true), {OTHER: '1'});
   });
 });

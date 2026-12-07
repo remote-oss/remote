@@ -3870,6 +3870,24 @@ describe('the container connector: the extensions cache after the start (#1810)'
     );
   });
 
+  it('F-1003 AC-15, AC-16, 5.0 step 4: a machine with a known_hosts file has it copied once, whatever the agent, and one with none runs no copy', async () => {
+    const withFile = sceneOf();
+    withFile.hostKnownHosts = Buffer.from('host key\n');
+    const without = sceneOf();
+    await connected(withFile);
+    await connected(without);
+    deepStrictEqual(
+      [
+        withFile.knownHostsScripts.length,
+        withFile.knownHostsScripts[0]?.includes(
+          Buffer.from('host key\n').toString('base64'),
+        ),
+        without.knownHostsScripts.length,
+      ],
+      [1, true, 0],
+    );
+  });
+
   /** The info lines of a connect, which say the Git credential helper is not enabled. */
   function notEnabledLines(scene: Scene): string[] {
     return scene.sink.lines

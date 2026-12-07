@@ -1,7 +1,7 @@
 /**
- * @fileoverview The `ssh-agent` relay kind (F-1003): a stream of the container's socket is piped to the agent of the
+ * @fileoverview The `ssh-agent` relay kind: a stream of the container's socket is piped to the agent of the
  * process that starts the editor, which is its `SSH_AUTH_SOCK`, or on Windows the agent's default named pipe. The host
- * end connects when a stream opens, so a dead or absent agent shows on first use only (F-1003 BR-5, 7.E3). Bytes are
+ * end connects when a stream opens, so a dead or absent agent shows on first use only. Bytes are
  * never logged: the log names the paths, and a failure.
  */
 
@@ -15,7 +15,7 @@ export const AGENT_VARIABLE = 'SSH_AUTH_SOCK';
 /** The variable that lists the container-side socket paths, a JSON array whose first entry is the agent relay's. */
 export const SOCKETS_VARIABLE = 'REMOTE_CONTAINERS_SOCKETS';
 
-/** The Windows ssh-agent service's named pipe (ADR-0013). */
+/** The Windows ssh-agent service's named pipe. */
 export const WINDOWS_AGENT_PIPE = '\\\\.\\pipe\\openssh-ssh-agent';
 
 /** A connection to the agent: what a stream needs of it. */
@@ -101,8 +101,8 @@ export function agentRelayKind(
 
 /**
  * The variables of a started relay host for the container: `SSH_AUTH_SOCK` only when the host has an agent to name
- * (F-1003 6.1 step 3, where it's unset), and `REMOTE_CONTAINERS_SOCKETS` always, as a JSON array whose first entry is
- * the relay's path (5.0 step 3). The socket exists either way (AC-8).
+ * (where the container leaves it unset), and `REMOTE_CONTAINERS_SOCKETS` always, as a JSON array whose first entry is
+ * the relay's path. The socket exists either way.
  */
 export function agentVariablesOf(
   variables: Readonly<Record<string, string>>,
