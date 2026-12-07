@@ -31,7 +31,6 @@ import {
 import type {InputBoxFacts} from './settled-answer.ts';
 import {
   connectDiagnosis,
-  environmentOf,
   inWindow,
   isOpen,
   variable,
@@ -1710,14 +1709,7 @@ export async function extensionContextMenu(
  * does not on macOS, and the language core resolved is `en` when no language pack is installed.
  */
 export async function displayLanguageOf(name: string): Promise<string> {
-  const configuration = await environmentOf(name, 'VSCODE_NLS_CONFIG');
-  const {userLocale} = JSON.parse(configuration ?? '{}') as {
-    userLocale?: string;
-  };
-  if (userLocale === undefined) {
-    throw new Error(`window ${name}: its NLS configuration has no userLocale`);
-  }
-  return userLocale;
+  return evaluate<string>(name, 'navigator.language');
 }
 
 /** The language the editor's own strings of window `name` are in: the one an installed language pack gave it, else `en`. */
