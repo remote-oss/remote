@@ -15,7 +15,6 @@ import {
   variable,
   waitFor,
   closeWindow,
-  inWindow,
   openWindowNames,
   windowNames,
   windowState,
