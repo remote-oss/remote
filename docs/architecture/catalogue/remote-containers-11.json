@@ -110,7 +110,7 @@
   "label": "spec:reviewed",
   "title": "Dev Containers view",
   "epic": "E09",
-  "acCount": 58,
+  "acCount": 59,
   "surfaces": {
    "commands": [
     "remote-containers.explorerTargetsRefresh"
@@ -229,7 +229,7 @@
   "label": "spec:draft",
   "title": "Container and folder actions",
   "epic": "E09",
-  "acCount": 55,
+  "acCount": 51,
   "surfaces": {
    "commands": [
     "remote-containers.openFolderInContainerInCurrentWindow",
@@ -336,7 +336,7 @@
   "label": "spec:reviewed",
   "title": "Details (Containers) view",
   "epic": "E09",
-  "acCount": 36,
+  "acCount": 37,
   "surfaces": {
    "commands": [
     "remote-containers.explorerDetailsRefresh"

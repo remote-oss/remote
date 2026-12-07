@@ -46,17 +46,6 @@ export function licenceTexts(): {message: string; details: string} {
   };
 }
 
-/** The state of container `containerId` (`running`, `exited`, …). */
-export async function statusOf(containerId: string): Promise<string> {
-  const {stdout} = await execFileAsync('docker', [
-    'inspect',
-    '--format',
-    '{{.State.Status}}',
-    containerId,
-  ]);
-  return stdout.trim();
-}
-
 /** The commit folders the `vscode` volume holds, as `/vscode/<server>/bin/<platform>/<commit>` lists them. */
 export async function volumeCommits(): Promise<string[]> {
   const {stdout} = await execFileAsync('docker', [

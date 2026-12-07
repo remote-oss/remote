@@ -232,6 +232,17 @@ const CONNECTED: Connected = {
   trusted: false,
 };
 
+/** The registration with the resolver granted and a connect to a host that has started, and is not over. */
+async function registeredResolving() {
+  const registration = await registered(true);
+  void registration.recording
+    .registered()
+    ?.resolve('ssh-remote+alex@devbox:22', {resolveAttempt: 1})
+    .catch(() => undefined);
+  await Promise.resolve();
+  return registration;
+}
+
 describe("the connect's registration", () => {
   it('contracts §3.2: the resolver of ssh-remote is registered when the editor grants the proposal', async () => {
     const {seen, registration} = await registered(true);
@@ -450,20 +461,21 @@ describe("the connect's registration", () => {
   });
 
   it('connect-21: the active-host command opens nothing while the connection is still resolving', async () => {
-    const {seen, recording} = await registered(true);
-    void recording
-      .registered()
-      ?.resolve('ssh-remote+alex@devbox:22', {resolveAttempt: 1})
-      .catch(() => undefined);
-    await Promise.resolve();
+    const {seen} = await registeredResolving();
     await seen.commands.get('opensshremotes.openEmptyWindowOnCurrentHost')?.();
     deepStrictEqual(seen.remote, []);
   });
 
-  it("F-2304: the details command reveals the connection's log", async () => {
-    const {seen} = await registered(true);
+  it("F-2304: the details command reveals the connection's log while a connect is in progress", async () => {
+    const {seen} = await registeredResolving();
     seen.commands.get('opensshremotes.showDetails')?.();
     deepStrictEqual(seen.revealed, 1);
+  });
+
+  it('F-2304 AC-34: the details command reveals nothing when no connect is in progress', async () => {
+    const {seen} = await registered(true);
+    seen.commands.get('opensshremotes.showDetails')?.();
+    deepStrictEqual(seen.revealed, 0);
   });
 
   it("F-2002: Open Web UI opens the server's address of the connection the window holds", async () => {

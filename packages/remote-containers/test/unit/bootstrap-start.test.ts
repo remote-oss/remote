@@ -87,7 +87,7 @@ const TOOL_CHECKS = [
 ];
 
 describe('the bootstrap start (card containers-151)', () => {
-  it('F-0704: an absent volume is created, our image built from a fresh context, and the container checked', async () => {
+  it('F-0704: an absent volume is created, our image built from a fresh context, and the container checked, with the tools it was found to have', async () => {
     const scene = await sceneOf(absentVolume);
     deepStrictEqual(scene, {
       calls: [
@@ -101,7 +101,11 @@ describe('the bootstrap start (card containers-151)', () => {
         "the bootstrap container's tools: docker found, git found, node found, ssh found, git-lfs found",
       ],
       context: ['written', 'disposed'],
-      outcome: {kind: 'started', container: 'c1'},
+      outcome: {
+        kind: 'started',
+        container: 'c1',
+        found: new Set(['docker', 'git', 'node', 'ssh', 'git-lfs']),
+      },
     });
   });
 

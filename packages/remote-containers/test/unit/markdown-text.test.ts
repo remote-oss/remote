@@ -31,4 +31,11 @@ describe('a text as the markdown that shows it as it is (card #3769)', () => {
       ],
     );
   });
+
+  it('F-0901 AC-6 (c3769-ampersand): an ampersand is escaped, so a literal &nbsp; or &amp; in a name is shown as written and not read as an entity', () => {
+    deepStrictEqual(
+      [markdownOfText('a&nbsp;b'), markdownOfText('R&D &amp; co')],
+      ['a\\&nbsp;b', 'R\\&D&nbsp;\\&amp;&nbsp;co'],
+    );
+  });
 });
