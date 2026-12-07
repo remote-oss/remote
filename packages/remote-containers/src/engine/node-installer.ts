@@ -38,7 +38,7 @@ async function* chunksOf(
 }
 
 /**
- * The download over `fetchResource`, which in the editor's extension host follows its proxy settings (`http.proxy`), and
+ * The download over `fetchResource`, which in the editor's extension host follows its proxy settings, and
  * the files over the disk. A redirect is left to the caller, which checks where it leads.
  */
 export function nodeDownloadHost(
