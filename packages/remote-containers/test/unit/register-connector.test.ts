@@ -584,33 +584,31 @@ describe('the registration of the container connector (card containers-08)', () 
     );
   });
 
-  it('F-0705 AC-30 (card #4638): a label that a connected resolve put in place of the explored one stays when a later settle fails', async () => {
+  /** What a window that connected as an exploring window shows after a second resolve, of an exploring authority or not, fails. */
+  async function afterConnectedThenFailed(
+    secondExplores: boolean,
+  ): Promise<[string[], string[]]> {
     const seen = await registered({
       answers: [CONNECTED, containerSetupFailed()],
       dialog: {button: 'More Actions...'},
     });
     await settledResolve(seen, 1, volumeAuthorityOf(true));
-    await settledResolve(seen, 2, volumeAuthorityOf(false));
-    deepStrictEqual(
-      [suffixesOf(seen), seen.disposed],
-      [['Inspect Volume', 'Dev Container'], ['label']],
-    );
+    await settledResolve(seen, 2, volumeAuthorityOf(secondExplores));
+    return [suffixesOf(seen), seen.disposed];
+  }
+
+  it('F-0705 AC-30 (card #4638): a label that a connected resolve put in place of the explored one stays when a later settle fails', async () => {
+    deepStrictEqual(await afterConnectedThenFailed(false), [
+      ['Inspect Volume', 'Dev Container'],
+      ['label'],
+    ]);
   });
 
   it('F-0705 AC-38 (card #4638): an exploring window that connected keeps Inspect Volume when core’s reconnect resolves it again and the resolve fails', async () => {
-    const seen = await registered({
-      answers: [CONNECTED, containerSetupFailed()],
-      dialog: {button: 'More Actions...'},
-    });
-    await settledResolve(seen, 1, volumeAuthorityOf(true));
-    await settledResolve(seen, 2, volumeAuthorityOf(true));
-    deepStrictEqual(
-      [suffixesOf(seen), seen.disposed],
-      [
-        ['Inspect Volume', 'Dev Container', 'Inspect Volume'],
-        ['label', 'label'],
-      ],
-    );
+    deepStrictEqual(await afterConnectedThenFailed(true), [
+      ['Inspect Volume', 'Dev Container', 'Inspect Volume'],
+      ['label', 'label'],
+    ]);
   });
 
   it('F-0705 AC-30 (card #4638): a volume window that does not explore registers no label either, and disposes none, so the manifest formatter titles it', async () => {
