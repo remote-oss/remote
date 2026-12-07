@@ -1347,9 +1347,10 @@ export async function connectedToContainer(
       milliseconds,
     );
   } catch (caught) {
+    const message = caught instanceof Error ? caught.message : String(caught);
     throw new Error(
       withLogTail(
-        caught instanceof Error ? caught.message : String(caught),
+        `${message}; the windows open now: ${JSON.stringify(openWindowNames().sort())}`,
         containersLogSince(mark),
       ),
       {cause: caught},

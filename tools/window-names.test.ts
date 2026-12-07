@@ -8,6 +8,7 @@ import {
   processRuns,
   recordedWindowNames,
   recordWindowName,
+  releaseWindowName,
   windowNameOf,
 } from '../tests/acceptance/window-agent/src/window-name.ts';
 import {TemporaryWorkspace} from './temporary-workspace.ts';
@@ -122,6 +123,39 @@ describe('window-names', () => {
 
   it('tooling-91: a folder with no pid files has no names', () => {
     deepStrictEqual([...recordedWindowNames(pids)], []);
+  });
+
+  it('card-4624: a released name is the base again for the window that reloads, though the old process still runs', () => {
+    recordWindowName(pids, 12, 'proj');
+    releaseWindowName(pids, 12);
+    strictEqual(
+      folderWindowName('proj', recordedWindowNames(pids), () => true, 99),
+      'proj',
+    );
+  });
+
+  it('card-4624: a name that was not released is held while its process runs, the crash fallback', () => {
+    recordWindowName(pids, 12, 'proj');
+    strictEqual(
+      folderWindowName('proj', recordedWindowNames(pids), () => true, 99),
+      'proj-2',
+    );
+  });
+
+  it('card-4624: releasing keeps the other windows’ names and the authority files, and a missing file is no error', () => {
+    recordWindowName(pids, 12, 'proj');
+    recordWindowName(pids, 13, 'other');
+    workspace.write('agent/pids/12.authority', 'x');
+    releaseWindowName(pids, 12);
+    releaseWindowName(pids, 12);
+    releaseWindowName(pids, 14);
+    deepStrictEqual(
+      {
+        names: [...recordedWindowNames(pids)],
+        authority: readFileSync(path.join(pids, '12.authority'), 'utf8'),
+      },
+      {names: [[13, 'other']], authority: 'x'},
+    );
   });
 
   it('tooling-91: a running process runs, the init process runs whoever may signal it, and one that ended does not', () => {
