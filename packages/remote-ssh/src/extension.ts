@@ -243,6 +243,14 @@ export async function activate(
     openSettings: filter =>
       vscode.commands.executeCommand('workbench.action.openSettings', filter),
     openIssueReporter: extensionId => {
+      if (result.kind === 'serving') {
+        result.logger.info(
+          `c2488 diag storage ${context.globalStorageUri.fsPath}`,
+        );
+        result.logger.info(
+          `c2488 diag env ${process.env.HARNESS_USER_DATA ?? 'unset'} path ${process.env.PATH ?? 'unset'}`,
+        );
+      }
       void context.globalState.update(
         'remote-oss.remote-ssh',
         JSON.stringify({c2488Proof: 1}),
@@ -256,6 +264,9 @@ export async function activate(
       const storageFolder = context.globalStorageUri.fsPath;
       mkdirSync(storageFolder, {recursive: true});
       writeFileSync(path.join(storageFolder, 'c2488-proof.txt'), 'proof');
+      void vscode.env.openExternal(
+        vscode.Uri.parse('https://example.invalid/c2488-proof'),
+      );
       return vscode.commands.executeCommand(
         'workbench.action.openIssueReporter',
         {extensionId},

@@ -231,6 +231,25 @@ function readFolder(
   }
 }
 
+/** The names in `folder`, sorted, or the text of the failure when the folder cannot be read. */
+function listingOf(folder: string): string[] | string {
+  try {
+    return readdirSync(folder).sort();
+  } catch (caught) {
+    return String(caught);
+  }
+}
+
+/** The text of the run's browser-urls file, or that it is absent. */
+function browserUrlsText(): string {
+  const file = path.join(variable('HARNESS_RUN_FOLDER'), 'browser-urls');
+  try {
+    return readFileSync(file, 'utf8');
+  } catch {
+    return 'absent';
+  }
+}
+
 /** The manifest's name and version, as the extension's own log names them. */
 function manifestOf(): {name: string; version: string} {
   return JSON.parse(
@@ -285,6 +304,9 @@ async function kindFacts(name: string) {
     .filter(entry => entry !== 'state.vscdb-journal')
     .sort();
   const storageDigestBefore = extensionStorageDigest();
+  print(
+    `c2488-diag before ${JSON.stringify(name)} the user data ${variable('HARNESS_USER_DATA')} the run folder ${variable('HARNESS_RUN_FOLDER')} the storage folder ${JSON.stringify(listingOf(path.join(variable('HARNESS_USER_DATA'), 'User', 'globalStorage')))} the browser urls ${JSON.stringify(browserUrlsText())}`,
+  );
   const settingsBefore = readUserSettings();
   const configBefore = sshConfigText();
   const stateBefore = await extensionState();
@@ -298,6 +320,9 @@ async function kindFacts(name: string) {
     .filter(entry => entry !== 'state.vscdb-journal')
     .sort();
   const storageDigestAfter = extensionStorageDigest();
+  print(
+    `c2488-diag after ${JSON.stringify(name)} the storage folder ${JSON.stringify(listingOf(path.join(variable('HARNESS_USER_DATA'), 'User', 'globalStorage')))} the extension folder ${JSON.stringify(listingOf(path.join(variable('HARNESS_USER_DATA'), 'User', 'globalStorage', SSH_EXTENSION)))} the browser urls ${JSON.stringify(browserUrlsText())}`,
+  );
   const settingsAfter = readUserSettings();
   const configAfter = sshConfigText();
   const stateAfter = await extensionState();
