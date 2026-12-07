@@ -169,7 +169,7 @@ export function rowOpenOf(ports: RowOpenPorts): RowOpen {
         folder,
         dockerFile: executable.file,
         chosen:
-          subFolder === undefined
+          subFolder === undefined || target === 'new'
             ? choice
             : {...choice, workspaceFolder: subFolder},
         progress,
