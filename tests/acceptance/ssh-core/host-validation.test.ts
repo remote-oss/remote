@@ -22,7 +22,11 @@ import {
   waitFor,
   windowEvents,
 } from '../windows/harness.ts';
-import {statusBarText} from '../windows/renderer.ts';
+import {
+  statusBarText,
+  windowTitle,
+  withoutAdministratorMark,
+} from '../windows/renderer.ts';
 import {
   cellsOf,
   firstRowOf,
@@ -239,13 +243,18 @@ describe('host and user name validation (card coverage-120)', function () {
     try {
       const table = await tableOf(name);
       deepStrictEqual(
-        [cellsOf(table[1]), firstRowOf(table)],
+        [
+          cellsOf(table[1]),
+          firstRowOf(table),
+          withoutAdministratorMark(await windowTitle(name)),
+        ],
         [
           ['Status', 'Message'],
           [
             'InvalidHostName',
             'Error: InvalidHostName (SSH host name cannot begin with -)',
           ],
+          '[]',
         ],
       );
     } finally {
