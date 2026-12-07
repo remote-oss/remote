@@ -1047,7 +1047,7 @@ function obsPanel() {
     visible: true, position: ["bottom", "right", "left", "top"].find((c) => part.classList.contains(c)) || null,
     maximized: !shown(document.querySelector(".part.editor")), focused: !!(ae && part.contains(ae)),
     probe: (() => { const bar = part.querySelector(".composite-bar"), r = (e) => { const b = e.getBoundingClientRect(); return [Math.round(b.width), Math.round(b.height)]; };
-      return { part: r(part), window: [window.innerWidth, window.innerHeight], bar: bar ? r(bar) : null,
+      return { parts: Object.fromEntries([".part.sidebar", ".part.auxiliarybar", ".part.activitybar", ".part.editor", ".part.panel"].map((q) => { const e = document.querySelector(q); return [q.slice(6), e ? { shown: shown(e), size: r(e), title: norm(((e.querySelector(".title-label") || {}).textContent) || "") } : null]; })), part: r(part), window: [window.innerWidth, window.innerHeight], bar: bar ? r(bar) : null,
         items: [...part.querySelectorAll(".composite-bar .action-item")].map((it) => ({ text: norm(it.textContent) || norm((it.querySelector(".action-label") || it).getAttribute("aria-label")), cls: it.className.replace(/\s+/g, " "), size: r(it), shown: shown(it) })) }; })(),
     tabs, front: front ? front.label : null,
     terminals: terminals.length ? terminals : null, terminalFocused: !!(ae && ae.closest && ae.closest(".terminal-wrapper")),
