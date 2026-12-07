@@ -1,11 +1,10 @@
 /**
- * @fileoverview What a window does once its first resolve has settled with the connection up: it enables core's Ports
- * view under the window's context key. Nothing sets the key back: core drops a window's context keys with the window,
+ * @fileoverview What a window does as it registers its resolver: it enables core's Ports view under the window's
+ * context key. Nothing sets the key back: core drops a window's context keys with the window,
  * and a reconnection keeps the view.
  */
 
 import type {Logger} from 'lib-log';
-import type {ResolverHandle} from './host.ts';
 
 /**
  * The window context key under which core registers its Ports view: `forwardedPortsViewEnabled`
@@ -20,23 +19,16 @@ export interface PortsViewHost {
 }
 
 /**
- * Enables core's Ports view once the window's first resolve has settled with the connection up, on the same condition
- * as the label. Nothing sets the key back: core drops a window's context keys with the window, and a reconnection
- * keeps the view. A refusal of the editor is logged and changes nothing else.
+ * Enables core's Ports view as the window registers its resolver, before any resolve: a window whose resolve fails
+ * or is reloaded has the view too. A refusal of the editor is logged and changes nothing else.
  */
-export function enablePortsViewWhenConnected(
-  resolver: Pick<ResolverHandle, 'currentConnection' | 'onFirstResolveSettled'>,
+export function enablePortsViewAtActivation(
   host: PortsViewHost,
   logger: Pick<Logger, 'warn'>,
 ): void {
-  resolver.onFirstResolveSettled(() => {
-    const connection = resolver.currentConnection();
-    if (connection?.state === 'connected') {
-      void Promise.resolve(host.enablePortsView()).catch((caught: unknown) => {
-        logger.warn(
-          `the Ports view could not be enabled: ${caught instanceof Error ? caught.message : String(caught)}`,
-        );
-      });
-    }
+  void Promise.resolve(host.enablePortsView()).catch((caught: unknown) => {
+    logger.warn(
+      `the Ports view could not be enabled: ${caught instanceof Error ? caught.message : String(caught)}`,
+    );
   });
 }
