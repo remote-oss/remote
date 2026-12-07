@@ -10,6 +10,10 @@ import {dockerWrapper} from './dev-containers-view.ts';
 import {newlyOpenWindows} from './new-windows.ts';
 import {chosenUntilClosed, resolveBegan} from './pick-retry.ts';
 import {
+  dockerExeStandIn,
+  type DockerExeStandIn,
+} from './docker-exe-stand-in.ts';
+import {
   containersLog,
   containersLogSince,
   containersLogStampedSince,
@@ -44,6 +48,26 @@ const execFileAsync = promisify(execFile);
 /** The label every container of these rows carries, so that a listing sees these alone. */
 const GROUP = 'remote-oss.c162';
 
+/** The stand-ins compiled so far, by name: a stand-in the editor has started cannot be compiled over. */
+const standIns = new Map<string, DockerExeStandIn>();
+
+/** The same for a Windows client, where node cannot spawn a shell script: the compiled stand-in, steered to list the group only and to wait `delaySeconds` before each answer. */
+function windowsListingOnly(
+  name: string,
+  group: string,
+  delaySeconds: number,
+): string {
+  const standIn =
+    standIns.get(name) ??
+    dockerExeStandIn(path.join(variable('HARNESS_RUN_FOLDER'), name));
+  standIns.set(name, standIn);
+  standIn.steer({
+    psfilter: `label=${GROUP}=${group}`,
+    delay: delaySeconds > 0 ? String(delaySeconds) : undefined,
+  });
+  return standIn.program;
+}
+
 /**
  * A program for the Docker setting that lists the running containers of the group `group` and nothing else, and waits
  * `delaySeconds` before each answer.
@@ -53,6 +77,9 @@ export function listingOnly(
   group: string,
   delaySeconds = 0,
 ): string {
+  if (process.platform === 'win32') {
+    return windowsListingOnly(name, group, delaySeconds);
+  }
   return dockerWrapper(
     name,
     `sleep ${String(delaySeconds)}\nif [ "$1" = ps ]; then shift; exec docker ps --filter label=${GROUP}=${group} "$@"; fi`,

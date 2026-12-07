@@ -49,6 +49,16 @@ describe('the Windows docker stand-in of the Dev Containers rows (card #4111)', 
     ]);
   });
 
+  it('#4635: steering writes the listing filter the stand-in gives a docker ps, and removes it when it is not named', () => {
+    steerFolder(folder, {psfilter: 'label=remote-oss.c162=stale'});
+    const named = existsSync(path.join(folder, 'psfilter'));
+    steerFolder(folder, {});
+    deepStrictEqual(
+      [named, existsSync(path.join(folder, 'psfilter'))],
+      [true, false],
+    );
+  });
+
   it('#4111: the recorded calls are read oldest first, each with its time and its arguments, and none when there is no record', () => {
     const none = callsIn(folder);
     writeFileSync(
