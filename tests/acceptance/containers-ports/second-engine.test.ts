@@ -55,7 +55,6 @@ describe('the ports of a dev container on an engine of its own namespace (card t
         name: 'Ports Elsewhere',
         image: variable('HARNESS_DEVCONTAINER_IMAGE'),
         runArgs: runLabelArguments(),
-        workspaceMount: `source=${runScopedName('c205ports-workspace')},target=/workspaces/c205-ports,type=volume`,
         workspaceFolder: '/workspaces/c205-ports',
         forwardPorts: [forwarded],
         appPort: [published, `${String(host)}:${String(container)}`],
