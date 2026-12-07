@@ -356,7 +356,9 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
           outcome,
           sameId: objects.join() === created.join(),
           objects: objects.length,
-          startedSame: lines.some(line => line.includes(created.join())),
+          startedSame: lines.some(line =>
+            line.includes(`docker start ${created.join()}`),
+          ),
           created: lines.some(line => /docker (run|create)\b/.test(line)),
           ...ends,
         },
@@ -470,6 +472,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     deepStrictEqual(
       {
         again: await waitForDialog(name, DIALOG_MILLISECONDS),
+        before: noContainer,
         containers: await devContainersOf(folder),
         title: await windowTitle(name),
         state: {
@@ -479,7 +482,8 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
       },
       {
         again: dialog,
-        containers: noContainer,
+        before: [],
+        containers: [],
         title,
         state: {remoteName: state.remoteName, folders: state.folders},
       },
