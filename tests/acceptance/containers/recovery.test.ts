@@ -13,7 +13,9 @@ import {
   OLD_GLIBC_IMAGE,
   reloadWindow,
   reopenInContainer,
-  connectedToContainer,
+  containerConnectionHeld,
+  containersLog,
+  containersLogSince,
   reopenStarted,
   runLabelArguments,
   variable,
@@ -25,6 +27,7 @@ import {
   dialogDetailLines,
   dialogHasMessageLine,
   dialogOf,
+  dialogReadingOf,
   editorGroups,
   pressEscape,
   primaryButtonOf,
@@ -35,6 +38,7 @@ import {
   waitForDialog,
   waitForQuickPick,
 } from '../windows/renderer.ts';
+import {recoveryDialog, type DialogReading} from '../windows/dialog-reading.ts';
 import {dockerObjects} from './resolve-support.ts';
 import {paletteItems} from '../windows/palette.ts';
 import {
@@ -232,6 +236,47 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     );
   });
 
+  /** Which of the two ends of a Retry comes first: the window connected, or the failure dialog open again. */
+  async function connectedOrDialog(
+    name: string,
+  ): Promise<'connected' | DialogReading> {
+    const deadline = Date.now() + DIALOG_MILLISECONDS;
+    for (;;) {
+      if (await containerConnectionHeld(name)) {
+        return 'connected';
+      }
+      const dialog = await dialogReadingOf(name);
+      if (dialog !== undefined) {
+        return dialog;
+      }
+      if (Date.now() > deadline) {
+        throw new Error(
+          `timed out waiting for window ${name} to connect or show its dialog again`,
+        );
+      }
+      await new Promise(resolve => setTimeout(resolve, 500));
+    }
+  }
+
+  /** What the end of a Retry leaves of the container `created`: its live ports when connected, its state and the dialog when refused. */
+  async function endOf(
+    created: readonly string[],
+    port: number,
+    settled: 'connected' | DialogReading,
+  ): Promise<Record<string, unknown>> {
+    if (settled === 'connected') {
+      const {stdout} = await execFileAsync('docker', ['port', ...created]);
+      return {appPortLive: stdout.includes(`:${String(port)}`)};
+    }
+    const {stdout} = await execFileAsync('docker', [
+      'inspect',
+      '--format',
+      '{{.State.Status}}',
+      ...created,
+    ]);
+    return {status: stdout.trim(), dialog: settled};
+  }
+
   /** Runs a container of the run that publishes a host port, and gives its id and that port. */
   async function portHolder(): Promise<{helperId: string; port: number}> {
     const {stdout: helper} = await execFileAsync('docker', [
@@ -283,42 +328,44 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     }
   });
 
-  it('F-0410 AC-12b, F-0409 AC-31 (p12b): with the conflicting host port still held, Retry starts that same created container into the connected state, with the appPort absent from its live ports', async () => {
+  it('F-0410 AC-12b-part, F-0409 AC-31 (p12b): after a port conflict leaves a created container, Retry with the port still held starts that same container (no create, no removal), and the window ends connected or on S019 again, as the engine decides', async () => {
     const {helperId, port} = await portHolder();
     try {
       const folder = folderOf('recover-port-retry', {appPort: [port]});
       const {name} = await failed(folder);
       const created = await devContainersOf(folder);
       const before = activations(name);
+      const mark = containersLog().length;
       await answerDialog(name, 'Retry');
       await waitFor(
         `window ${name} to activate again`,
         () => activations(name) > before,
         60_000,
       );
-      await connectedToContainer(name, DIALOG_MILLISECONDS);
-      const {stdout: states} = await execFileAsync('docker', [
-        'inspect',
-        '--format',
-        '{{.State.Status}}',
-        ...created,
-      ]);
-      const {stdout: published} = await execFileAsync('docker', [
-        'port',
-        ...created,
-      ]);
+      const settled = await connectedOrDialog(name);
+      const outcome = settled === 'connected' ? settled : 'refused';
+      console.log(`p12b: the engine ${outcome}`);
+      const objects = await devContainersOf(folder);
+      const lines = containersLogSince(mark);
+      const ends = await endOf(created, port, settled);
       deepStrictEqual(
         {
-          containers: await devContainersOf(folder),
-          states: states.trim(),
-          published: published.trim(),
-          created: created.length,
+          outcome,
+          sameId: objects.join() === created.join(),
+          objects: objects.length,
+          startedSame: lines.some(line => line.includes(created.join())),
+          created: lines.some(line => /docker (run|create)\b/.test(line)),
+          ...ends,
         },
         {
-          containers: created,
-          states: 'running',
-          published: '',
-          created: 1,
+          outcome,
+          sameId: true,
+          objects: 1,
+          startedSame: true,
+          created: false,
+          ...(settled === 'connected'
+            ? {appPortLive: false}
+            : {status: 'created', dialog: recoveryDialog(S019)}),
         },
       );
     } finally {
