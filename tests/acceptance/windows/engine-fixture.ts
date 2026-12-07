@@ -372,6 +372,17 @@ export function sshClientEnvironment(): Record<string, string> {
   return {PATH: pathWithFirst(sshWrapperFolder(), process.env.PATH ?? '')};
 }
 
+/**
+ * The `ssh` that a test of this process runs itself through the run's own client: the real program and the run's
+ * `ssh_config`. A program started without a shell finds no `ssh.cmd` on Windows, so the wrapper is not the way.
+ */
+export function sshClientInvocation(): {program: string; leading: string[]} {
+  return {
+    program: realProgram('ssh'),
+    leading: ['-F', path.join(sshClientFolder(), 'ssh_config')],
+  };
+}
+
 /** Where `program` is on this process's `PATH`, outside the run's own folders, so that it is never the run's wrapper. */
 function realProgram(program: string): string {
   const found = programOnPath(
