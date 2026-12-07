@@ -13,6 +13,7 @@ import {
 } from '../../src/authority/payload.ts';
 import {
   FIXTURE_STORAGE,
+  AGENT_KIND,
   IPC_KIND,
   FOLDER,
   containerReadsFail,
@@ -3492,7 +3493,7 @@ describe('the container connector: the extensions cache after the start (#1810)'
         request?.dataFolder,
       ],
       [
-        [echo, IPC_KIND],
+        [AGENT_KIND, echo, IPC_KIND],
         'c1c1c1c1c1c1c1c1',
         'node',
         '/home/node/.server/bin/abc/node',
@@ -3529,7 +3530,7 @@ describe('the container connector: the extensions cache after the start (#1810)'
       scenes.map(scene =>
         scene.relayHostRequests[0]?.kinds.map(kind => kind.kind),
       ),
-      [['ipc'], [], []],
+      [['ssh-agent', 'ipc'], ['ssh-agent'], ['ssh-agent']],
     );
   });
 
@@ -3804,6 +3805,69 @@ describe('the container connector: the extensions cache after the start (#1810)'
       'server start',
       'background {"ECHO_SOCK":"/tmp/e.sock"}',
     ]);
+  });
+
+  /** A scene whose relay host started with the agent relay's socket, and whose machine has an agent at `hostAgentPath`. */
+  function withAgentRelay(hostAgentPath: string | undefined): Scene {
+    const scene = sceneOf();
+    scene.hostAgentPath = hostAgentPath;
+    scene.relayHostStart = {
+      kind: 'started',
+      host: {
+        variables: {SSH_AUTH_SOCK: '/tmp/remote-oss-abc123/ssh-agent.sock'},
+        dispose: () => undefined,
+      },
+    };
+    return scene;
+  }
+
+  it('F-1003 AC-1, AC-20, 5.0 steps 3 and 5: with a host agent the relay path is SSH_AUTH_SOCK and the first of REMOTE_CONTAINERS_SOCKETS, in the lifecycle runs and the extension host, and the log says what it forwards to', async () => {
+    const scene = withAgentRelay('/run/user/1000/agent.sock');
+    const result = await connected(scene);
+    const variables =
+      '{"SSH_AUTH_SOCK":"/tmp/remote-oss-abc123/ssh-agent.sock","REMOTE_CONTAINERS_SOCKETS":"[\\"/tmp/remote-oss-abc123/ssh-agent.sock\\"]"}';
+    deepStrictEqual(
+      [
+        result.extensionHostEnv,
+        scene.lifecycleRuns.filter(entry => entry.startsWith('blocking')),
+        scene.sink.lines
+          .map(line => line.message)
+          .filter(message => message.startsWith('ssh-agent:')),
+      ],
+      [
+        {
+          ALPHA: 'probe',
+          BRAVO: 'probe',
+          SSH_AUTH_SOCK: '/tmp/remote-oss-abc123/ssh-agent.sock',
+          REMOTE_CONTAINERS_SOCKETS:
+            '["/tmp/remote-oss-abc123/ssh-agent.sock"]',
+        },
+        [`blocking ${variables}`],
+        [
+          'ssh-agent: SSH_AUTH_SOCK in container (/tmp/remote-oss-abc123/ssh-agent.sock) forwarded to local host (/run/user/1000/agent.sock).',
+        ],
+      ],
+    );
+  });
+
+  it('F-1003 AC-4, AC-8, 6.1 step 3: with no host agent SSH_AUTH_SOCK is not given, the socket is still listed first in REMOTE_CONTAINERS_SOCKETS, and nothing says it forwards', async () => {
+    const scene = withAgentRelay(undefined);
+    const result = await connected(scene);
+    deepStrictEqual(
+      [
+        result.extensionHostEnv,
+        scene.sink.lines.filter(line => line.message.startsWith('ssh-agent:')),
+      ],
+      [
+        {
+          ALPHA: 'probe',
+          BRAVO: 'probe',
+          REMOTE_CONTAINERS_SOCKETS:
+            '["/tmp/remote-oss-abc123/ssh-agent.sock"]',
+        },
+        [],
+      ],
+    );
   });
 
   /** The info lines of a connect, which say the Git credential helper is not enabled. */

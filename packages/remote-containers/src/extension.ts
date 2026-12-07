@@ -207,6 +207,8 @@ import {configurationAdded} from './volumes/volume-configuration.ts';
 import {containerCliHost} from './cli/container-cli-host.ts';
 import {harnessRelayKindsOf} from './relays/echo-relay.ts';
 import {hostGitConfigOf} from './personalization/host-git-config.ts';
+import {agentRelayKind, hostAgentPath} from './relays/agent-relay.ts';
+import {connectAgentSocket} from './relays/agent-socket.ts';
 import {credentialRelayKind} from './relays/credential-relay.ts';
 import {runHostGitCredential} from './relays/host-git-credential.ts';
 import {startRelayHost} from './relays/relay-host.ts';
@@ -3486,6 +3488,15 @@ export async function activate(
       },
       preflight: served.preflight,
       relayKinds: () => harnessRelayKindsOf(process.env),
+      agentRelay: () => ({
+        kind: agentRelayKind({
+          logger: served.logger,
+          platform: process.platform,
+          environment: process.env,
+          connect: connectAgentSocket,
+        }),
+        hostAgentPath: hostAgentPath(process.env, process.platform),
+      }),
       credentialRelayKind: () =>
         credentialRelayKind({
           logger: served.logger,

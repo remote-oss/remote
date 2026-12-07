@@ -207,6 +207,7 @@ import type {
   ServerResult,
   StartedContainerServer,
 } from './server-steps.ts';
+import {AGENT_VARIABLE, agentVariablesOf} from '../relays/agent-relay.ts';
 import {IPC_VARIABLE} from '../relays/credential-relay.ts';
 import {
   copyGitConfig,
@@ -257,6 +258,8 @@ import {
 /** The relay host one connect started, if any: held while the connect runs, then by the connection. */
 interface RelayLease {
   host?: RelayHost;
+  /** Where this machine's SSH agent is, once phase E has set the agent relay up; undefined when there is none. */
+  hostAgentPath?: string | undefined;
   /** The machine settings this connection's personalization follows, once phase E has read them. */
   personalization?: PersonalizationSettings;
   /** The `credential.helper` value that names this connection's helper, once phase E has installed it. */
@@ -269,7 +272,10 @@ interface RelayLease {
 function relayVariablesOf(
   relays: RelayLease,
 ): Readonly<Record<string, string>> {
-  return relays.host?.variables ?? {};
+  return agentVariablesOf(
+    relays.host?.variables ?? {},
+    relays.hostAgentPath !== undefined,
+  );
 }
 /** The CLI's levels for an info, a warning and an error event. */
 const CLI_INFO_LEVEL = 3;
@@ -574,6 +580,8 @@ export interface ContainerConnectorDependencies {
   relayKinds(): readonly RelayKind[];
   /** The relay kind of Git credential requests, answered by this machine's Git (`relays/credential-relay.ts`). */
   credentialRelayKind(): RelayKind;
+  /** The relay kind of the SSH agent and where this machine's agent is, which is undefined with none (`relays/agent-relay.ts`). */
+  agentRelay(): {kind: RelayKind; hostAgentPath: string | undefined};
   /** A fresh random name part, for a file of one connection. */
   randomName(): string;
   /** This machine's Git configuration files and Git, which the personalization copies from. */
@@ -2428,6 +2436,7 @@ export function containerConnectorOf(
       return;
     }
     const credentials = personalization.credentialHelperLocation !== 'none';
+    const agent = dependencies.agentRelay();
     const started = await dependencies.startRelayHost({
       ...tail.relayHost,
       channel: tail.channel,
@@ -2435,6 +2444,7 @@ export function containerConnectorOf(
       nodePath: files.nodePath,
       dataFolder: files.dataFolder,
       kinds: [
+        agent.kind,
         ...dependencies.relayKinds(),
         ...(credentials ? [dependencies.credentialRelayKind()] : []),
       ],
@@ -2445,6 +2455,13 @@ export function containerConnectorOf(
       return;
     }
     relays.host = started.host;
+    relays.hostAgentPath = agent.hostAgentPath;
+    const relayPath = started.host.variables[AGENT_VARIABLE];
+    if (relayPath !== undefined && agent.hostAgentPath !== undefined) {
+      logger.info(
+        `ssh-agent: SSH_AUTH_SOCK in container (${relayPath}) forwarded to local host (${agent.hostAgentPath}).`,
+      );
+    }
     if (credentials && IPC_VARIABLE in started.host.variables) {
       await systemCredentialHelper(tail, files, relays, cancellation);
     }

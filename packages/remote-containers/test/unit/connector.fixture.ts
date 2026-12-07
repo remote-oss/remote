@@ -141,6 +141,13 @@ export const IPC_KIND: RelayKind = {
   connect: () => Promise.reject(new Error('unused')),
 };
 
+/** The relay kind of the SSH agent, as the fixture's dependencies give it. */
+export const AGENT_KIND: RelayKind = {
+  kind: 'ssh-agent',
+  variable: 'SSH_AUTH_SOCK',
+  connect: () => Promise.reject(new Error('unused')),
+};
+
 /** What a test steers and reads: the fakes, their answers and what they recorded. */
 export interface Scene {
   /** The path of the window's own root folder, or none. */
@@ -199,6 +206,8 @@ export interface Scene {
   markerScripts: string[];
   /** The relay kinds the connector sets up; none by default. */
   relayKinds: RelayKind[];
+  /** Where the machine's SSH agent is, or none. */
+  hostAgentPath: string | undefined;
   /** How many random names the connector asked for. */
   names: number;
   /** The relay host requests, and how starting one ends: started with no variables by default. */
@@ -502,6 +511,7 @@ export function sceneOf(
     markersRan: false,
     markerScripts: [],
     relayKinds: [],
+    hostAgentPath: undefined,
     names: 0,
     relayHostRequests: [],
     relayHostStart: {
@@ -1054,6 +1064,7 @@ export function sceneOf(
     },
     relayKinds: () => scene.relayKinds,
     credentialRelayKind: () => IPC_KIND,
+    agentRelay: () => ({kind: AGENT_KIND, hostAgentPath: scene.hostAgentPath}),
     randomName: () => `n${String((scene.names += 1))}`,
     hostGitConfig: () => {
       scene.hostConfigAsked += 1;

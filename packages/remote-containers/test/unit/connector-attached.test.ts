@@ -81,7 +81,7 @@ describe('the connector of an attached container (card containers-163, #2030)', 
           line.message.includes('credential helper is not enabled'),
         ),
       ],
-      [['ipc'], 2, []],
+      [['ssh-agent', 'ipc'], 2, []],
     );
   });
 
