@@ -28,6 +28,7 @@ import {endingChannel} from './ending-channel.fixture.ts';
 import {
   addToolTo,
   CONTAINER_VARIABLES,
+  restoreVariables,
   setVariable,
 } from './container-tools.fixture.ts';
 import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
@@ -91,9 +92,7 @@ describe('the Git configuration copy into the container (card containers-181, F-
     });
 
     afterEach(() => {
-      for (const name of CONTAINER_VARIABLES) {
-        setVariable(name, saved.get(name));
-      }
+      restoreVariables(saved);
       rmSync(folder, {recursive: true, force: true});
     });
 

@@ -21,6 +21,7 @@ import {
 import {
   addToolTo,
   CONTAINER_VARIABLES,
+  restoreVariables,
   setVariable,
 } from './container-tools.fixture.ts';
 import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
@@ -66,9 +67,7 @@ describe('the known_hosts copy into the container (F-1003 5.0 step 4, BR-11, BR-
     });
 
     afterEach(() => {
-      for (const name of CONTAINER_VARIABLES) {
-        setVariable(name, saved.get(name));
-      }
+      restoreVariables(saved);
       rmSync(folder, {recursive: true, force: true});
     });
 
