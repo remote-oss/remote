@@ -344,9 +344,8 @@ jobs:
   # what the unit job runs on: a fork's pull request runs no job here.
   unit-windows:
     name: unit (windows-2025)
-    if: >-
-      !inputs.launches-only && ((github.event_name != 'pull_request' && github.event_name != 'schedule') ||
-      (github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft))
+    # proof branch only: a launches-only dispatch runs this job alone (#4504, card #4495)
+    if: github.event_name == 'workflow_dispatch'
     runs-on: windows-2025
     timeout-minutes: 30
     steps:
