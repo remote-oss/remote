@@ -6,7 +6,9 @@ import {
   attachedWindow,
   closedWindowsBut,
   docker,
+  forwardedWhen,
   listingOnly,
+  noticesOf,
   removeGroup,
   started,
 } from '../windows/attach-support.ts';
@@ -19,10 +21,10 @@ import {
   windowNames,
 } from '../windows/harness.ts';
 import {
+  notificationButtons,
   notificationCentre,
   pressEscape,
   rememberPage,
-  statusItem,
 } from '../windows/renderer.ts';
 import {
   ensureListening,
@@ -81,24 +83,32 @@ async function lowPort(taken: readonly number[] = []): Promise<number> {
   throw new Error('no free port below 10000');
 }
 
-/** The text of the notice that a port is available, with the number of the port. */
-function availableOf(port: number): string {
-  return `Your application running on port ${String(port)} is available.`;
+/** The text of the notice that a port is available, with the number of the port and, when it has one, its label. */
+function availableOf(port: number, label?: string): string {
+  return `Your application${label === undefined ? '' : ` (${label})`} running on port ${String(port)} is available.`;
 }
 
-/** Whether the notification centre of `window` holds the notice for `port`. */
-async function noticeShown(window: string, port: number): Promise<boolean> {
+/** Whether the notification centre of `window` holds the notice for `port`, with `label` when given. */
+async function noticeShown(
+  window: string,
+  port: number,
+  label?: string,
+): Promise<boolean> {
   return (await notificationCentre(window)).some(text =>
-    text.includes(availableOf(port)),
+    text.includes(availableOf(port, label)),
   );
 }
 
-/** Waits for the notice for `port` in `window`; the error that a timeout throws says what the notification centre held. */
-async function noticeWaited(window: string, port: number): Promise<void> {
+/** Waits for the notice for `port` (with `label` when given) in `window`; the error that a timeout throws says what the notification centre held. */
+async function noticeWaited(
+  window: string,
+  port: number,
+  label?: string,
+): Promise<void> {
   try {
     await waitFor(
       `the notice for port ${String(port)}`,
-      () => noticeShown(window, port),
+      () => noticeShown(window, port, label),
       60_000,
     );
   } catch (caught) {
@@ -107,30 +117,6 @@ async function noticeWaited(window: string, port: number): Promise<void> {
       {cause: caught},
     );
   }
-}
-
-/** The ports the status bar says are forwarded in `window`, once `ready` holds for them. */
-async function forwardedWhen(
-  window: string,
-  ready: (ports: string[]) => boolean,
-): Promise<string[]> {
-  let ports: string[] = [];
-  await waitFor(
-    'the status bar to list the forwarded ports',
-    async () => {
-      const label = (await statusItem(window, 'status.forwardedPorts'))
-        .ariaLabel;
-      ports = label.includes(':')
-        ? label
-            .slice(label.indexOf(':') + 1)
-            .split(',')
-            .map(text => text.trim())
-        : [];
-      return ready(ports);
-    },
-    60_000,
-  );
-  return ports;
 }
 
 describe('The port attributes of an attach file (card #3829, F-0602)', function () {
@@ -323,6 +309,151 @@ describe('The port attributes of an attach file (card #3829, F-0602)', function 
       deepStrictEqual(
         [forwarded.sort(), after.includes('forwardPorts'), after === before],
         [[String(manual), String(automatic)].sort(), false, true],
+      );
+    } finally {
+      await closedWindowsBut(open);
+      await removeGroup('ports');
+    }
+  });
+
+  it('F-0602 AC-52 (c3829-port-label-merge): a file’s entry for a port replaces the image label’s whole: its label is in the notice, which the label’s silent no longer holds back, while a port the file does not name keeps the label’s own; with a file {} the first port is forwarded with no notice and the label’s label', async () => {
+    const first = await lowPort();
+    const second = await lowPort([first]);
+    const label = [
+      {
+        portsAttributes: {
+          [String(first)]: {label: 'image-one', onAutoForward: 'silent'},
+          [String(second)]: {label: 'image-two'},
+        },
+      },
+    ];
+    const open = openWindowNames();
+    try {
+      const withFile = await attachedWith(label, {
+        portsAttributes: {[String(first)]: {label: 'file-one'}},
+      });
+      const attributes = await portsAttributes();
+      // One port at a time: core keeps a single "available" notice, which the next port's replaces.
+      await ensureListening(withFile.containerId, first, () =>
+        listenInTerminal(withFile.window, withFile.containerId, first),
+      );
+      await noticeWaited(withFile.window, first, 'file-one');
+      const noticeOne = [
+        await noticeShown(withFile.window, first, 'file-one'),
+        await noticeShown(withFile.window, first, 'image-one'),
+      ];
+      await ensureListening(withFile.containerId, second, () =>
+        listenInTerminal(withFile.window, withFile.containerId, second),
+      );
+      await forwardedWhen(withFile.window, ports =>
+        [first, second].every(port => ports.includes(String(port))),
+      );
+      await showPorts(withFile.window);
+      const rows = await rowsWhen(withFile.window, shown =>
+        [first, second].every(port =>
+          portsOf(shown).some(text => text.endsWith(`(${String(port)})`)),
+        ),
+      );
+      const replaced = [attributes, ...noticeOne, portsOf(rows).sort()];
+      await closedWindowsBut(open);
+      await removeGroup('ports');
+      const emptyFile = await attachedWith(label, {});
+      await ensureListening(emptyFile.containerId, first, () =>
+        listenInTerminal(emptyFile.window, emptyFile.containerId, first),
+      );
+      await forwardedWhen(emptyFile.window, ports =>
+        ports.includes(String(first)),
+      );
+      await showPorts(emptyFile.window);
+      const emptyRows = await rowsWhen(emptyFile.window, shown =>
+        portsOf(shown).some(text => text.endsWith(`(${String(first)})`)),
+      );
+      await new Promise(resolve => setTimeout(resolve, 10_000));
+      deepStrictEqual(
+        [
+          replaced,
+          (await notificationCentre(emptyFile.window)).some(text =>
+            text.includes(`running on port ${String(first)} is available`),
+          ),
+          portsOf(emptyRows),
+        ],
+        [
+          [
+            {
+              [String(first)]: {label: 'file-one'},
+              [String(second)]: {label: 'image-two'},
+            },
+            true,
+            false,
+            [
+              `file-one (${String(first)})`,
+              `image-two (${String(second)})`,
+            ].sort(),
+          ],
+          false,
+          [`image-one (${String(first)})`],
+        ],
+      );
+    } finally {
+      await closedWindowsBut(open);
+      await removeGroup('ports');
+    }
+  });
+
+  it('F-0602 AC-53 (c3829-port-range-and-pattern): a range key and a pattern key with ignore keep the ports they cover out of the forwards, a port they do not cover is forwarded, and no error is shown', async () => {
+    const open = openWindowNames();
+    try {
+      // The pattern is matched against the process's command line as /proc gives it, with a NUL between the arguments.
+      const {window, containerId} = await attachedWith([], {
+        portsAttributes: {
+          '41880-41882': {onAutoForward: 'ignore'},
+          'p.41883': {onAutoForward: 'ignore'},
+        },
+      });
+      for (const port of [41881, 41883, 41885]) {
+        await ensureListening(containerId, port, () =>
+          listenInTerminal(window, containerId, port),
+        );
+      }
+      await forwardedWhen(window, ports => ports.includes('41885'));
+      await new Promise(resolve => setTimeout(resolve, 10_000));
+      deepStrictEqual(
+        [
+          (await forwardedWhen(window, () => true)).sort(),
+          (await noticesOf(window)).dialog,
+          (await notificationCentre(window)).some(text =>
+            /error|invalid/i.test(text),
+          ),
+        ],
+        [['41885'], undefined, false],
+      );
+    } finally {
+      await closedWindowsBut(open);
+      await removeGroup('ports');
+    }
+  });
+
+  it('F-0602 AC-54 (c3829-port-label-notice): a file’s label for a port with no label in the image is in the notice, which offers Open in Browser and Preview in Editor, and on the port’s row of the Ports view', async () => {
+    const port = await lowPort();
+    const open = openWindowNames();
+    try {
+      const {window, containerId} = await attachedWith([], {
+        portsAttributes: {[String(port)]: {label: 'web'}},
+      });
+      await ensureListening(containerId, port, () =>
+        listenInTerminal(window, containerId, port),
+      );
+      await noticeWaited(window, port, 'web');
+      await showPorts(window);
+      const rows = await rowsWhen(window, shown =>
+        portsOf(shown).some(text => text.endsWith(`(${String(port)})`)),
+      );
+      deepStrictEqual(
+        [
+          await notificationButtons(window, availableOf(port, 'web')),
+          portsOf(rows),
+        ],
+        [['Open in Browser', 'Preview in Editor'], [`web (${String(port)})`]],
       );
     } finally {
       await closedWindowsBut(open);

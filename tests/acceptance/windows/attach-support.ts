@@ -31,6 +31,7 @@ import {
   notificationCentre,
   quickPickRows,
   rememberPage,
+  statusItem,
   terminalText,
   typeInTerminal,
   waitForDialog,
@@ -421,4 +422,28 @@ export function inContainer(
   user = 'root',
 ): Promise<string> {
   return docker('exec', '--user', user, name, 'sh', '-c', script);
+}
+
+/** The ports the status bar says are forwarded in `window`, once `ready` holds for them. */
+export async function forwardedWhen(
+  window: string,
+  ready: (ports: string[]) => boolean,
+): Promise<string[]> {
+  let ports: string[] = [];
+  await waitFor(
+    'the status bar to list the forwarded ports',
+    async () => {
+      const label = (await statusItem(window, 'status.forwardedPorts'))
+        .ariaLabel;
+      ports = label.includes(':')
+        ? label
+            .slice(label.indexOf(':') + 1)
+            .split(',')
+            .map(text => text.trim())
+        : [];
+      return ready(ports);
+    },
+    60_000,
+  );
+  return ports;
 }
