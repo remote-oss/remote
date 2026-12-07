@@ -31,6 +31,7 @@ import {
   windowTitle,
 } from '../windows/renderer.ts';
 import {recoveryDialog, type DialogReading} from '../windows/dialog-reading.ts';
+import {editorFolderOf} from '../windows/editor-folder.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
 
 const execFileAsync = promisify(execFile);
@@ -70,9 +71,14 @@ function nameOf(folder: string): string {
     .replaceAll(/[^a-z0-9_.-]/g, '');
 }
 
+/** The hash the CLI puts in the tag of the image it builds for `folder`: of the folder as the editor names it. */
+function hashOf(folder: string): string {
+  return createHash('sha256').update(editorFolderOf(folder)).digest('hex');
+}
+
 /** The tag the CLI gives the image it builds for `folder`, without `-uid`. */
 function tagOf(folder: string): string {
-  return `vsc-${nameOf(folder)}-${createHash('sha256').update(folder).digest('hex')}`;
+  return `vsc-${nameOf(folder)}-${hashOf(folder)}`;
 }
 
 /** Removes the containers of `folder` and the images the CLI made for it, and `extra` ones. */
@@ -996,11 +1002,7 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
               'repository name must not be more than 255 characters',
             ),
           ),
-          fullHash: lines.some(line =>
-            line.includes(
-              `-${createHash('sha256').update(folder).digest('hex')}`,
-            ),
-          ),
+          fullHash: lines.some(line => line.includes(`-${hashOf(folder)}`)),
           containers: await devContainersOf(folder),
           images: await repositoriesStarting(`vsc-${nameOf(folder)}-`),
         },
