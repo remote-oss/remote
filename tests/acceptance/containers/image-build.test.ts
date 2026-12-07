@@ -16,6 +16,7 @@ import {
   waitFor,
 } from '../windows/harness.ts';
 import {folderHashOf} from '../windows/editor-folder.ts';
+import {userIdSyncs} from '../windows/platform-forms.ts';
 import {
   acceptQuickPick,
   dialogOf,
@@ -195,6 +196,9 @@ function base(): string {
   return variable('HARNESS_DEVCONTAINER_IMAGE');
 }
 
+/** Whether the CLI makes the `-uid` image of a configuration: where it syncs the account to the host's ids. */
+const SYNCS = userIdSyncs();
+
 describe('F-0412 the image and Dockerfile paths (card containers-52)', function () {
   this.timeout(900_000);
 
@@ -218,7 +222,7 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
     }
   });
 
-  it('F-0412 AC-3, AC-7 (i3): a non-root image runs a -uid image built on it, and a built image keeps its unsuffixed tag beside the -uid one', async () => {
+  it('F-0412 AC-3, AC-7 (i3): where the CLI syncs the account to the host’s ids a non-root image runs a -uid image built on it and a built image keeps its unsuffixed tag beside the -uid one, and where it does not the image and the built image run as they are', async () => {
     const nonRoot = 'c52-nonroot:1';
     await buildTag(nonRoot, `FROM ${base()}\nUSER node\n`);
     const imageFolder = devContainerFolder('c52-nonroot-image', {
@@ -257,11 +261,13 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
       await closeWindow(second);
       deepStrictEqual(
         [imageRun, builtRun, builtImages],
-        [
-          `${tagOf(imageFolder)}-uid`,
-          `${tagOf(builtFolder)}-uid`,
-          [tagOf(builtFolder), `${tagOf(builtFolder)}-uid`],
-        ],
+        SYNCS
+          ? [
+              `${tagOf(imageFolder)}-uid`,
+              `${tagOf(builtFolder)}-uid`,
+              [tagOf(builtFolder), `${tagOf(builtFolder)}-uid`],
+            ]
+          : [nonRoot, tagOf(builtFolder), [tagOf(builtFolder)]],
       );
     } finally {
       await cleanUp(imageFolder);
