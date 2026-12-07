@@ -369,11 +369,8 @@ export async function openLocalWindow(
 export async function closeLeftoverWindows(
   step: DisplayStep = launchDisplayStep(),
 ): Promise<void> {
-  for (const name of windowNames()) {
-    if (name !== 'local' && isOpen(name)) {
-      await closeContained(name, dismissClosing);
-    }
-  }
+  // proof (#4560 mut-1): the closeContained loop is removed, so a window a row left stays open
+  void windowNames; void isOpen; void closeContained; void dismissClosing;
   await closeUnownedDisplayWindows(step);
   const left = await leftoverPagesNote();
   if (left !== undefined) {
