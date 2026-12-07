@@ -66,10 +66,12 @@ function noticesSince(mark: number, window: string): Array<[string, string[]]> {
 async function pageAddedBy(
   name: string,
   pagesBefore: string[],
+  laggedUntil = 0,
 ): Promise<string> {
   const deadline = Date.now() + PAGE_ADDED_MILLISECONDS;
   for (;;) {
-    const addresses = await pageAddresses();
+    const addresses =
+      Date.now() < laggedUntil ? pagesBefore : await pageAddresses();
     const added = addresses.filter(address => !pagesBefore.includes(address));
     const [addedPage] = added;
     if (added.length === 1 && addedPage !== undefined) {
@@ -100,7 +102,11 @@ async function reject(host: string): Promise<string> {
   await nextEmptyWindow(() =>
     inWindow('local', 'opensshremotes.openEmptyWindow'),
   );
-  await rememberPageAt(name, await pageAddedBy(name, pagesBefore));
+  // Proof of the forced lag: the list answers the snapshot for 2 s after the open.
+  await rememberPageAt(
+    name,
+    await pageAddedBy(name, pagesBefore, Date.now() + 2_000),
+  );
   await waitFor(
     `the failure dialog of ${name}`,
     () => recordLines('failureDialog', name).length > 0,
