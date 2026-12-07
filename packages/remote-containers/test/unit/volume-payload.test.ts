@@ -1,10 +1,12 @@
 import {deepStrictEqual} from 'node:assert';
+import {encodeAuthority} from 'lib-authority';
 import {devContainerTargetOf} from '../../src/authority/payload.ts';
 import {
   type DevContainerVolume,
   UNIQUE_VOLUME,
   volumePayloadOf,
   volumeTargetOf,
+  windowExplores,
 } from '../../src/volumes/volume-payload.ts';
 
 /** The JSON text a payload holds. */
@@ -56,6 +58,38 @@ describe('the volume payload (card containers-151)', () => {
     deepStrictEqual(volumeTargetOf(volumePayloadOf(plain)), plain);
   });
 
+  it('F-0703 BR-2: a pull request’s segment, as typed, is part of the clone request and reads back', () => {
+    const pull: DevContainerVolume = {
+      ...CLONE,
+      repositoryPath: 'github.com/o/r/pull/1abc',
+      cloneInfo: {urlToClone: 'https://github.com/o/r', pullRequestId: '1abc'},
+    };
+    deepStrictEqual(
+      [
+        textOf(volumePayloadOf(pull)).includes(
+          '"cloneInfo":{"urlToClone":"https://github.com/o/r","pullRequestId":"1abc"}',
+        ),
+        volumeTargetOf(volumePayloadOf(pull)),
+        volumeTargetOf(
+          hexOf({
+            ...pull,
+            cloneInfo: {
+              urlToClone: 'https://github.com/o/r',
+              pullRequestId: '',
+            },
+          }),
+        ),
+        volumeTargetOf(
+          hexOf({
+            ...pull,
+            cloneInfo: {urlToClone: 'https://github.com/o/r', pullRequestId: 1},
+          }),
+        ),
+      ],
+      [true, pull, undefined, undefined],
+    );
+  });
+
   it('an explored volume carries no clone request', () => {
     const explored: DevContainerVolume = {
       kind: 'volume',
@@ -90,5 +124,39 @@ describe('the volume payload (card containers-151)', () => {
     deepStrictEqual(devContainerTargetOf(volumePayloadOf(CLONE)), {
       malformed: 'shape',
     });
+  });
+
+  it('F-0705 AC-28 (card #3988): only a dev-container authority whose payload is an explored volume explores', () => {
+    function authorityOf(
+      family: 'dev-container' | 'attached-container',
+      payload: string,
+    ): string {
+      return encodeAuthority({
+        family,
+        target: {payload},
+        rawHostString: payload,
+      });
+    }
+    deepStrictEqual(
+      [
+        windowExplores(
+          authorityOf(
+            'dev-container',
+            volumePayloadOf({...CLONE, inspectVolume: true}),
+          ),
+        ),
+        windowExplores(authorityOf('dev-container', volumePayloadOf(CLONE))),
+        windowExplores(
+          authorityOf(
+            'attached-container',
+            volumePayloadOf({...CLONE, inspectVolume: true}),
+          ),
+        ),
+        windowExplores(authorityOf('dev-container', '7b7d')),
+        windowExplores('not an authority'),
+        windowExplores(undefined),
+      ],
+      [true, false, false, false, false, false],
+    );
   });
 });

@@ -223,6 +223,7 @@ function portsOf(scene: Scene): TargetsViewPorts {
     held: () => scene.held,
     dockerPath: () => scene.dockerPath,
     folders: () => scene.folders,
+    folderHistory: () => Promise.resolve({}),
     engineFor: file => {
       scene.engineFiles.push(file);
       return engineOf(scene, 'setting');
@@ -327,6 +328,8 @@ function connectionOf(scene: Scene, containerId: string): HeldConnection {
     hostPath: FOLDER,
     remoteWorkspaceFolder: '/workspaces/proj',
     engine: engineOf(scene, 'held'),
+    shell: engineOf(scene, 'held'),
+    remoteUser: 'vscode',
     configFile: `${FOLDER}/.devcontainer/devcontainer.json`,
     created: false,
   };
@@ -900,13 +903,13 @@ describe('the Dev Containers view (card containers-30)', () => {
     );
   });
 
-  it('F-0901 AC-37: the folder row of a Compose dev container has the codicon folder, and the package icon folder-active while it is the window’s own', () => {
+  it('F-0901 AC-38, AC-13 (c165-recent-icon): the folder row that is not the window’s own, a recent folder of an attached container or the folder of a Compose dev container, has the package icon folder.svg, and the package icon folder-active.svg while it is the window’s own', () => {
     deepStrictEqual(
       (['folder', 'folderActive'] as const).map(
         icon => specOf(rowOf({icon})).icon,
       ),
       [
-        {kind: 'theme', id: 'folder'},
+        {kind: 'resource', file: 'folder.svg'},
         {kind: 'resource', file: 'folder-active.svg'},
       ],
     );
@@ -993,6 +996,42 @@ describe('the Dev Containers view (card containers-30)', () => {
     hold.resolve({kind: 'ran', status: 0, stdout: `${OTHER}\n`, stderr: ''});
     await refreshes;
     deepStrictEqual(scene.runs, ['setting ps', 'setting inspect']);
+  });
+
+  it('F-0901 AC-13 (c165-changed-registered): a change before core registers the view reads nothing, and once it is registered the change reads the list again', async () => {
+    const scene = sceneOf();
+    scene.commands = [];
+    const view = showTargetsWhenRegistered(portsOf(scene));
+    await settled();
+    await view.changed();
+    const before = [...scene.runs];
+    scene.commands = [`${views.targetsContainers}.focus`];
+    scene.timers[0]?.callback();
+    await settled();
+    scene.runs.length = 0;
+    await view.changed();
+    view.dispose();
+    deepStrictEqual([before, scene.runs], [[], ['setting ps']]);
+  });
+
+  it('F-0901 AC-13 (c165-changed): a change during a read makes another read follow it, which two refreshes do not, and without a read it is one read', async () => {
+    const scene = sceneOf();
+    const {view, hold} = await populatedThenHeld(scene);
+    scene.runs.length = 0;
+    const during = Promise.all([view.refresh(), view.changed()]);
+    await settled();
+    hold.resolve({kind: 'ran', status: 0, stdout: `${OTHER}\n`, stderr: ''});
+    await during;
+    const afterChange = [...scene.runs];
+    scene.runs.length = 0;
+    await view.changed();
+    deepStrictEqual(
+      [afterChange, scene.runs],
+      [
+        ['setting ps', 'setting inspect', 'setting ps', 'setting inspect'],
+        ['setting ps', 'setting inspect'],
+      ],
+    );
   });
 
   it('F-0901 7.E1: each welcome key is set for its welcome, and no key for a tree with containers', async () => {
