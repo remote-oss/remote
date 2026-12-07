@@ -35,6 +35,7 @@ import {
   type ShownDialog,
   statusItem,
   windowTitle,
+  withoutAdministratorMark,
   waitForDialog,
   waitForQuickPick,
 } from '../windows/renderer.ts';
@@ -348,8 +349,10 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
       const settled = await connectedOrDialog(name);
       const outcome = settled === 'connected' ? settled : 'refused';
       const objects = await devContainersOf(folder);
-      const start = containersLogSince(mark).find(line =>
-        line.includes(`docker start ${created.join()}`),
+      const start = containersLogSince(mark).find(
+        line =>
+          line.includes(`docker start ${created.join()}`) ||
+          line.includes(`container ${created.join()} was newly started`),
       );
       console.log(
         `p12b: the engine ${outcome}; the start line: ${start ?? 'none'}`,
@@ -463,7 +466,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     });
     const {name, dialog} = await failed(folder);
     const before = activations(name);
-    const title = await windowTitle(name);
+    const title = withoutAdministratorMark(await windowTitle(name));
     const state = await windowState(name);
     const noContainer = await devContainersOf(folder);
     await answerDialog(name, 'Retry');
@@ -477,7 +480,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
         again: await waitForDialog(name, DIALOG_MILLISECONDS),
         before: noContainer,
         containers: await devContainersOf(folder),
-        title: await windowTitle(name),
+        title: withoutAdministratorMark(await windowTitle(name)),
         state: {
           remoteName: (await windowState(name)).remoteName,
           folders: (await windowState(name)).folders,
@@ -656,12 +659,12 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
         runArgs: [...runLabelArguments(), '--no-such-flag'],
       }),
     );
-    const title = await windowTitle(name);
+    const title = withoutAdministratorMark(await windowTitle(name));
     await new Promise(resolve => setTimeout(resolve, IDLE_MILLISECONDS));
     deepStrictEqual(
       {
         dialog: await dialogOf(name),
-        title: await windowTitle(name),
+        title: withoutAdministratorMark(await windowTitle(name)),
         indicator: (await statusItem(name, 'status.host')).text,
       },
       {dialog, title, indicator: 'Opening Remote...'},
