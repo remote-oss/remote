@@ -164,7 +164,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     );
     const primary = await primaryButtonOf(name);
     const whileOpen = {
-      title: await windowTitle(name),
+      title: withoutAdministratorMark(await windowTitle(name)),
       indicator: (await statusItem(name, 'status.host')).text,
     };
     await pressEscape(name);
@@ -191,7 +191,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     await pressEscape(name);
     deepStrictEqual(
       {
-        title: await windowTitle(name),
+        title: withoutAdministratorMark(await windowTitle(name)),
         indicator: (await statusItem(name, 'status.host')).text,
       },
       {
@@ -212,7 +212,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     await pressEscape(name);
     deepStrictEqual(
       {
-        title: await windowTitle(name),
+        title: withoutAdministratorMark(await windowTitle(name)),
         indicator: (await statusItem(name, 'status.host')).text,
         containers: (await devContainersOf(folder)).length,
       },
@@ -270,7 +270,16 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
   ): Promise<Record<string, unknown>> {
     if (settled === 'connected') {
       const {stdout} = await execFileAsync('docker', ['port', ...held]);
-      return {appPortLive: stdout.includes(`:${String(port)}`)};
+      const {stdout: states} = await execFileAsync('docker', [
+        'inspect',
+        '--format',
+        '{{.State.Status}}',
+        ...held,
+      ]);
+      return {
+        status: states.trim(),
+        appPortLive: stdout.includes(`:${String(port)}`),
+      };
     }
     const {stdout} = await execFileAsync('docker', [
       'inspect',
@@ -349,10 +358,12 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
       const settled = await connectedOrDialog(name);
       const outcome = settled === 'connected' ? settled : 'refused';
       const objects = await devContainersOf(folder);
+      const containerId = created.join();
       const start = containersLogSince(mark).find(
         line =>
-          line.includes(`docker start ${created.join()}`) ||
-          line.includes(`container ${created.join()} was newly started`),
+          line.includes(`docker start ${containerId}`) ||
+          line.endsWith(`container ${containerId} was newly started`) ||
+          line.endsWith(`container ${containerId} was already running`),
       );
       console.log(
         `p12b: the engine ${outcome}; the start line: ${start ?? 'none'}`,
@@ -375,7 +386,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
           startedSame: true,
           created: false,
           ...(settled === 'connected'
-            ? {appPortLive: false}
+            ? {status: 'running', appPortLive: false}
             : {status: 'created', dialog: recoveryDialog(S019)}),
         },
       );
@@ -587,7 +598,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
           dialog.message,
           dialog.details,
           String((await windowState(name)).remoteName),
-          await windowTitle(name),
+          withoutAdministratorMark(await windowTitle(name)),
           (await dockerObjects()) === before,
         ]);
       }
@@ -634,7 +645,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
           messageLine,
           [...dialog.buttons],
           String((await windowState(name)).remoteName),
-          await windowTitle(name),
+          withoutAdministratorMark(await windowTitle(name)),
           (await dockerObjects()) === before,
         ]);
       }
