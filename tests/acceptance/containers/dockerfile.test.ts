@@ -247,7 +247,7 @@ describe('Dev Containers: the Dockerfile path and the lifecycle (card containers
   it('F-0415 AC-7, AC-8, AC-9 (gate-row-6): the create hooks run once, a restart runs the start and attach hooks and initializeCommand again, and a reload runs the attach hook and initializeCommand but not the start hook', async () => {
     const folder = devContainerFolder('gate-lifecycle', {
       name: 'Gate Lifecycle',
-      initializeCommand: 'date +%s%N >> .gate-init.log',
+      initializeCommand: 'echo init >> .gate-init.log',
       onCreateCommand: 'date +%s%N >> /tmp/oncreate.log',
       updateContentCommand: 'date +%s%N >> /tmp/update.log',
       postCreateCommand: 'date +%s%N >> /tmp/create.log',
