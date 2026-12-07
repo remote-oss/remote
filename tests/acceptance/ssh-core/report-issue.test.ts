@@ -270,6 +270,10 @@ describe('the Issue Reporter the Report Issue... command opens (card #2488)', fu
     await evaluateAt(main, 'c2488-classic', 'window.c2488Marker = 1; true');
     await logSettles();
     const logMark = connectionLog().length;
+    // The targets listed before the command, so the wait answers only for a reporter this command opens.
+    const targetsBefore = (await editorTargets())
+      .map(target => target.id)
+      .sort();
     let address: string | undefined;
     try {
       const sent = Date.now();
@@ -278,7 +282,7 @@ describe('the Issue Reporter the Report Issue... command opens (card #2488)', fu
       const mark = await watchProgress(main, 'c2488-classic');
       const sampler = progressSampler(main, 'c2488-classic');
       await startInWindow('c2488-classic', 'opensshremotes.reportIssue');
-      const reporter = await reporterAppears(10_000);
+      const reporter = await reporterAppears(10_000, targetsBefore);
       const samples = await sampler.stop();
       const recorded = await progressRecord(main, 'c2488-classic', mark);
       const {progress, statusProgress} = progressOf(recorded);
