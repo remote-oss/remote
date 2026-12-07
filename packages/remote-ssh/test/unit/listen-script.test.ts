@@ -7,6 +7,7 @@ import {
   LISTEN_ANYWHERE_SCRIPT,
   LISTEN_REACHABLE_SCRIPT,
 } from '../../src/pipeline/tunnel-step.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 
 const PORT = 41873;
 const HEADER =
@@ -77,89 +78,87 @@ function anywhere(
   return says(LISTEN_ANYWHERE_SCRIPT, ipv4Table, ipv6Table, port);
 }
 
-describe('the script that asks whether the server listens where the relay reaches it (card #3806)', () => {
-  if (process.platform === 'win32') {
-    // The script runs on the host over ssh, in a POSIX shell: a Windows machine has none to run it in.
-    return;
-  }
+describeHostScriptRuns(
+  'the script that asks whether the server listens where the relay reaches it (card #3806)',
+  () => {
+    it('F-2104 AC-48: a listener on the IPv4 loopback or the IPv4 wildcard is one the forward reaches', () => {
+      deepStrictEqual(
+        [
+          reaches([tableRow(LOOPBACK, PORT)], []),
+          reaches([tableRow(WILDCARD, PORT)], []),
+          reaches([tableRow(ROUTED, PORT), tableRow(LOOPBACK, PORT)], []),
+        ],
+        [
+          'remote-oss-listening=yes',
+          'remote-oss-listening=yes',
+          'remote-oss-listening=yes',
+        ],
+      );
+    });
 
-  it('F-2104 AC-48: a listener on the IPv4 loopback or the IPv4 wildcard is one the forward reaches', () => {
-    deepStrictEqual(
-      [
-        reaches([tableRow(LOOPBACK, PORT)], []),
-        reaches([tableRow(WILDCARD, PORT)], []),
-        reaches([tableRow(ROUTED, PORT), tableRow(LOOPBACK, PORT)], []),
-      ],
-      [
-        'remote-oss-listening=yes',
-        'remote-oss-listening=yes',
-        'remote-oss-listening=yes',
-      ],
-    );
-  });
+    it('F-2104 AC-48: a listener on the routed address alone, which is what remote.SSH.bindHost makes, is not counted', () => {
+      deepStrictEqual(
+        [
+          reaches([tableRow(ROUTED, PORT)], []),
+          reaches([tableRow(ROUTED, PORT)], [tableRow(LINK_LOCAL, PORT)]),
+        ],
+        ['remote-oss-listening=no', 'remote-oss-listening=no'],
+      );
+    });
 
-  it('F-2104 AC-48: a listener on the routed address alone, which is what remote.SSH.bindHost makes, is not counted', () => {
-    deepStrictEqual(
-      [
-        reaches([tableRow(ROUTED, PORT)], []),
-        reaches([tableRow(ROUTED, PORT)], [tableRow(LINK_LOCAL, PORT)]),
-      ],
-      ['remote-oss-listening=no', 'remote-oss-listening=no'],
-    );
-  });
+    it('F-2104 AC-48: in the IPv6 table the wildcard and the IPv4-mapped loopback are reached, the IPv6 loopback and another address are not', () => {
+      deepStrictEqual(
+        [
+          reaches([], [tableRow(WILDCARD_6, PORT)]),
+          reaches([], [tableRow(MAPPED_LOOPBACK, PORT)]),
+          reaches([], [tableRow(LOOPBACK_6, PORT)]),
+          reaches([], [tableRow(LINK_LOCAL, PORT)]),
+        ],
+        [
+          'remote-oss-listening=yes',
+          'remote-oss-listening=yes',
+          'remote-oss-listening=no',
+          'remote-oss-listening=no',
+        ],
+      );
+    });
 
-  it('F-2104 AC-48: in the IPv6 table the wildcard and the IPv4-mapped loopback are reached, the IPv6 loopback and another address are not', () => {
-    deepStrictEqual(
-      [
-        reaches([], [tableRow(WILDCARD_6, PORT)]),
-        reaches([], [tableRow(MAPPED_LOOPBACK, PORT)]),
-        reaches([], [tableRow(LOOPBACK_6, PORT)]),
-        reaches([], [tableRow(LINK_LOCAL, PORT)]),
-      ],
-      [
-        'remote-oss-listening=yes',
-        'remote-oss-listening=yes',
-        'remote-oss-listening=no',
-        'remote-oss-listening=no',
-      ],
-    );
-  });
+    it('F-2104 AC-48: another port, a socket that does not listen, and a table that is not there are not the server listening', () => {
+      deepStrictEqual(
+        [
+          reaches([tableRow(LOOPBACK, PORT + 1)], []),
+          reaches([tableRow(LOOPBACK, PORT, '01')], []),
+          reaches([], [tableRow(WILDCARD_6, PORT, '06')]),
+          reaches(undefined, undefined),
+        ],
+        [
+          'remote-oss-listening=no',
+          'remote-oss-listening=no',
+          'remote-oss-listening=no',
+          'remote-oss-listening=no',
+        ],
+      );
+    });
 
-  it('F-2104 AC-48: another port, a socket that does not listen, and a table that is not there are not the server listening', () => {
-    deepStrictEqual(
-      [
-        reaches([tableRow(LOOPBACK, PORT + 1)], []),
-        reaches([tableRow(LOOPBACK, PORT, '01')], []),
-        reaches([], [tableRow(WILDCARD_6, PORT, '06')]),
-        reaches(undefined, undefined),
-      ],
-      [
-        'remote-oss-listening=no',
-        'remote-oss-listening=no',
-        'remote-oss-listening=no',
-        'remote-oss-listening=no',
-      ],
-    );
-  });
-
-  it('F-2104 AC-48: the script that asks whether the server is up at all counts a listener on any address, and still not another port or state', () => {
-    deepStrictEqual(
-      [
-        anywhere([tableRow(ROUTED, PORT)], []),
-        anywhere([], [tableRow(LOOPBACK_6, PORT)]),
-        anywhere([], [tableRow(LINK_LOCAL, PORT)]),
-        anywhere([tableRow(ROUTED, PORT + 1)], []),
-        anywhere([tableRow(ROUTED, PORT, '01')], []),
-        anywhere(undefined, undefined),
-      ],
-      [
-        'remote-oss-listening=yes',
-        'remote-oss-listening=yes',
-        'remote-oss-listening=yes',
-        'remote-oss-listening=no',
-        'remote-oss-listening=no',
-        'remote-oss-listening=no',
-      ],
-    );
-  });
-});
+    it('F-2104 AC-48: the script that asks whether the server is up at all counts a listener on any address, and still not another port or state', () => {
+      deepStrictEqual(
+        [
+          anywhere([tableRow(ROUTED, PORT)], []),
+          anywhere([], [tableRow(LOOPBACK_6, PORT)]),
+          anywhere([], [tableRow(LINK_LOCAL, PORT)]),
+          anywhere([tableRow(ROUTED, PORT + 1)], []),
+          anywhere([tableRow(ROUTED, PORT, '01')], []),
+          anywhere(undefined, undefined),
+        ],
+        [
+          'remote-oss-listening=yes',
+          'remote-oss-listening=yes',
+          'remote-oss-listening=yes',
+          'remote-oss-listening=no',
+          'remote-oss-listening=no',
+          'remote-oss-listening=no',
+        ],
+      );
+    });
+  },
+);

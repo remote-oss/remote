@@ -27,11 +27,11 @@ on:
       windows-launches:
         description: The launches of the Windows jobs, joined by commas, in groups separated by semicolons with one job per group; none skips them
         type: string
-        default: local,remote,wsl,windows-host;containers-a;containers-b;containers-trust;containers-wsl;containers-desktop;containers-standdown,containers-no-proposals,containers-nodocker;containers-killed-35,containers-killed-43;containers-env-host,containers-env-ctx,containers-ssh-env-host;containers-ssh-noclient,containers-ssh-engine,ssh-containers;extensionpack,extensionpack-german,extensionpack-partial;containers-volume-trust,containers-config,containers-explorer;containers-context,containers-view;containers-volume;containers-ports,containers-features;containers-shutdown
+        default: local,remote,wsl,windows-host,explorer-stand-in,ssh-win-bundled;containers-a;containers-b;containers-trust;containers-wsl;containers-desktop;containers-standdown,containers-no-proposals,containers-nodocker;containers-killed-35,containers-killed-43;containers-env-host,containers-env-ctx,containers-ssh-env-host;containers-ssh-noclient,containers-ssh-engine,ssh-containers;extensionpack,extensionpack-german,extensionpack-partial;containers-volume-trust,containers-config,containers-explorer;containers-context,containers-view;containers-volume,containers-first-clone,ssh-containers-engine;containers-ports,containers-features;containers-shutdown
       macos-launches:
         description: The launches of the macOS jobs, joined by commas, in groups separated by semicolons with one job per group; none skips them
         type: string
-        default: local,remote;containers-a;containers-b;containers-trust;containers-standdown,containers-no-proposals,containers-nodocker;containers-killed-23,containers-killed-35,containers-killed-43;containers-env-host,containers-env-ctx,containers-ssh-env-host;containers-ssh-noclient,containers-ssh-engine,ssh-containers;extensionpack,extensionpack-german,extensionpack-partial;containers-volume-trust,containers-config,containers-explorer;containers-context,containers-view;containers-volume;containers-ports,containers-features;containers-shutdown
+        default: local,remote,mac-host,explorer-stand-in;containers-a;containers-b;containers-trust;containers-standdown,containers-no-proposals,containers-nodocker;containers-killed-23,containers-killed-35,containers-killed-43;containers-env-host,containers-env-ctx,containers-ssh-env-host;containers-ssh-noclient,containers-ssh-engine,ssh-containers;extensionpack,extensionpack-german,extensionpack-partial;containers-volume-trust,containers-config,containers-explorer;containers-context,containers-view;containers-ports-ctx;containers-volume,containers-first-clone,ssh-containers-engine;containers-ports,containers-features,containers-env-socket;containers-shutdown
       platform-target:
         description: The measured minutes a job's part of a long launch aims at, a whole number from 10 to 120; empty takes the default (40)
         type: string
@@ -54,8 +54,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - id: groups
         env:
-          WINDOWS_TEXT: ${{ inputs.windows-launches || 'local,remote,wsl,windows-host;containers-a;containers-b;containers-trust;containers-wsl;containers-desktop;containers-standdown,containers-no-proposals,containers-nodocker;containers-killed-35,containers-killed-43;containers-env-host,containers-env-ctx,containers-ssh-env-host;containers-ssh-noclient,containers-ssh-engine,ssh-containers;extensionpack,extensionpack-german,extensionpack-partial;containers-volume-trust,containers-config,containers-explorer;containers-context,containers-view;containers-volume;containers-ports,containers-features;containers-shutdown' }}
-          MACOS_TEXT: ${{ inputs.macos-launches || 'local,remote;containers-a;containers-b;containers-trust;containers-standdown,containers-no-proposals,containers-nodocker;containers-killed-23,containers-killed-35,containers-killed-43;containers-env-host,containers-env-ctx,containers-ssh-env-host;containers-ssh-noclient,containers-ssh-engine,ssh-containers;extensionpack,extensionpack-german,extensionpack-partial;containers-volume-trust,containers-config,containers-explorer;containers-context,containers-view;containers-volume;containers-ports,containers-features;containers-shutdown' }}
+          WINDOWS_TEXT: ${{ inputs.windows-launches || 'local,remote,wsl,windows-host,explorer-stand-in,ssh-win-bundled;containers-a;containers-b;containers-trust;containers-wsl;containers-desktop;containers-standdown,containers-no-proposals,containers-nodocker;containers-killed-35,containers-killed-43;containers-env-host,containers-env-ctx,containers-ssh-env-host;containers-ssh-noclient,containers-ssh-engine,ssh-containers;extensionpack,extensionpack-german,extensionpack-partial;containers-volume-trust,containers-config,containers-explorer;containers-context,containers-view;containers-volume,containers-first-clone,ssh-containers-engine;containers-ports,containers-features;containers-shutdown' }}
+          MACOS_TEXT: ${{ inputs.macos-launches || 'local,remote,mac-host,explorer-stand-in;containers-a;containers-b;containers-trust;containers-standdown,containers-no-proposals,containers-nodocker;containers-killed-23,containers-killed-35,containers-killed-43;containers-env-host,containers-env-ctx,containers-ssh-env-host;containers-ssh-noclient,containers-ssh-engine,ssh-containers;extensionpack,extensionpack-german,extensionpack-partial;containers-volume-trust,containers-config,containers-explorer;containers-context,containers-view;containers-ports-ctx;containers-volume,containers-first-clone,ssh-containers-engine;containers-ports,containers-features,containers-env-socket;containers-shutdown' }}
           PLATFORM_TARGET: ${{ inputs.platform-target }}
         run: |
           groups_of() { if [ "$1" = none ]; then echo '[]'; else node tools/acceptance-parts.ts --platform-groups "$1" "$PLATFORM_TARGET"; fi; }
@@ -355,7 +355,38 @@ jobs:
           docker buildx version
           docker compose version
           docker-compose version
+      # The machine's own sshd, for the mac-host launch (#4112): the image has Remote Login on and sshd on port 22
+      # (probe 47446691604), so the step only makes sure of it and gives the job's account a key of the run. The launch's
+      # windows reach it as `mac-self` with HARNESS_MACHOST_*. The step after the launches takes the key out again.
+      - name: The machine's own sshd, for the mac-host launch
+        if: contains(env.LAUNCHES, 'mac-host')
+        run: |
+          key="$RUNNER_TEMP/machost/id_ed25519"
+          mkdir -p "$(dirname "$key")"
+          ssh-keygen -q -t ed25519 -N '' -C mac-host-launch -f "$key"
+          # the image's ~/.ssh is 0777 (probe 47446691604), and sshd's StrictModes refuses a key under it
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          # a file that doesn't end in a newline would join the key to its last line
+          if [ -s ~/.ssh/authorized_keys ] && [ -n "$(tail -c 1 ~/.ssh/authorized_keys)" ]; then echo >> ~/.ssh/authorized_keys; fi
+          cat "$key.pub" >> ~/.ssh/authorized_keys
+          chmod 600 ~/.ssh/authorized_keys
+          sudo systemsetup -setremotelogin on
+          nc -z -w 5 localhost 22
+          # what a refused key depends on, for the log
+          ls -ld ~ ~/.ssh ~/.ssh/authorized_keys
+          sudo sshd -T | grep -iE '^(authorizedkeysfile|pubkeyauthentication|strictmodes|allowusers|allowgroups|authenticationmethods) ' || true
+          echo "HARNESS_MACHOST_USER=$(id -un)" >> "$GITHUB_ENV"
+          echo "HARNESS_MACHOST_IDENTITY=$key" >> "$GITHUB_ENV"
       - name: The launches
         run: pnpm test:acceptance:vscodium --launches "$LAUNCHES"
+      # the job's key out of the account's authorized_keys again, after the mac-host launch
+      - name: The mac-host launch's key is taken out
+        if: always() && contains(env.LAUNCHES, 'mac-host')
+        run: |
+          if [ -f ~/.ssh/authorized_keys ]; then
+            grep -v ' mac-host-launch$' ~/.ssh/authorized_keys > "$RUNNER_TEMP/authorized_keys" || true
+            cat "$RUNNER_TEMP/authorized_keys" > ~/.ssh/authorized_keys
+          fi
       - if: always()
         run: pnpm acceptance:clean

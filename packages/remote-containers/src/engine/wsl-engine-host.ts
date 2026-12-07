@@ -18,7 +18,9 @@ import type {RegisteredDistro} from './wsl-distro-check.ts';
 type Done = (error?: Error | null) => void;
 
 /** The engine process over a live process of the distro: its streams, and how it ended. */
-function processOf(live: LiveProcess): EngineProcess {
+export function liveProcessOf(
+  live: LiveProcess,
+): EngineProcess & {stdin: Writable} {
   const stdout = new PassThrough();
   const stderr = new PassThrough();
   const stdin = new Writable({
@@ -69,10 +71,11 @@ function processOf(live: LiveProcess): EngineProcess {
   };
 }
 
-/** The `docker` of the registered distro `distro`, started in its home folder through `runner`. */
+/** The program `program` (`docker` by default) of the registered distro `distro`, started in its home folder through `runner`. */
 export function wslEngineHost(
   runner: WslRunner,
   distro: RegisteredDistro,
+  program = 'docker',
 ): EngineHost {
   async function spawn(
     argv: readonly string[],
@@ -81,7 +84,7 @@ export function wslEngineHost(
     const started = await runner.start({
       distro,
       folder: '~',
-      program: 'docker',
+      program,
       programArguments: argv,
       environment: options.environment ?? {},
       cancellation: options.cancellation,
@@ -91,7 +94,7 @@ export function wslEngineHost(
           kind: 'failed',
           detail: `${started.failure.kind}: ${started.failure.detail}`,
         }
-      : {kind: 'spawned', process: processOf(started.process)};
+      : {kind: 'spawned', process: liveProcessOf(started.process)};
   }
   return spawnedEngineHost(spawn);
 }

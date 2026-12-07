@@ -93,6 +93,14 @@
  },
  "CASE_RULES": [
   {
+   "case": "F-0201-AC50-2",
+   "rule": "equivalent",
+   "path": "/switch-picker/quickpick/title",
+   "reference": null,
+   "ours": "Select Configuration",
+   "why": "F-0407 AC-19: in the reimplementation the Switch Container quick pick's title reads S299 \"Select Configuration\"; the reference's has none. The rule of F-0409-AC15-7, for the same picker and observation: athena on #4394, 2026-12-06"
+  },
+  {
    "case": "F-0201-AC56-1",
    "rule": "alternative",
    "step": 9,
