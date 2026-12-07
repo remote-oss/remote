@@ -214,7 +214,11 @@ export function editorArguments(
         )
       : []),
     ...(launch?.kind === 'plain' && launch.locale !== undefined
-      ? [`--locale=${launch.locale}`]
+      ? [
+          `--locale=${launch.locale}`,
+          // The editor gives Electron its language only on Windows and Linux, so the macOS page keeps the system's.
+          ...(platform === 'darwin' ? [`--lang=${launch.locale}`] : []),
+        ]
       : []),
     ...(launch?.kind === 'plain' && launch.workspaceTrust === true
       ? []
