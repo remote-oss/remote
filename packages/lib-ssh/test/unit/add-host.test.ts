@@ -336,13 +336,19 @@ describe('parseAddHostCommand (the Host block of a typed command)', () => {
     deepStrictEqual(parse('host:abc'), block('host', [['Port', 'abc']]));
   });
 
-  it('F-2204.BR-10: a user and a port at the destination', () => {
+  it('F-2204.BR-10: a user and a port at the destination are written port first, user last', () => {
     deepStrictEqual(
-      parse('user@host:2222'),
-      block('host', [
-        ['User', 'user'],
-        ['Port', '2222'],
-      ]),
+      [parse('user@host:2222'), parse('ssh://user@host:2222')],
+      [
+        block('host', [
+          ['Port', '2222'],
+          ['User', 'user'],
+        ]),
+        block('host', [
+          ['Port', '2222'],
+          ['User', 'user'],
+        ]),
+      ],
     );
   });
 
@@ -483,12 +489,12 @@ describe('parseAddHostCommand (the Host block of a typed command)', () => {
         block('h', [['Port', '2222']]),
         block('h', [['Port', '2222']]),
         block('h', [
-          ['User', 'user'],
           ['Port', '2222'],
+          ['User', 'user'],
         ]),
         block('h', [
-          ['User', 'user'],
           ['Port', '2222'],
+          ['User', 'user'],
         ]),
       ],
     );

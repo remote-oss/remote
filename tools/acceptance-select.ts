@@ -300,11 +300,48 @@ function changedFiles(base: string, head: string): string[] {
     .filter(line => line !== '');
 }
 
+/**
+ * The plan of a pull request's acceptance run for `base`...`head` in this repository, as acceptance-launches.yml runs it:
+ * the table's parts as `planOfChange` picks them. Each line of the selection's reasons goes to `report`.
+ */
+export async function repositoryPlan(
+  base: string,
+  head: string,
+  full: boolean,
+  report: (line: string) => void,
+): Promise<PullRequestPlan> {
+  const launches = launchesOf(REPOSITORY_ROOT);
+  const {changed, measured} = await measuredChange(base, head, launches);
+  for (const line of selectLaunches(changed, launches, measured).reasons) {
+    report(`selected ${line}`);
+  }
+  const table = JSON.parse(readFileSync(PARTS_TABLE, 'utf8')) as PartsTable;
+  return planOfChange(
+    changed,
+    launches,
+    partsOfTable(launches, table, suiteFilesIn(REPOSITORY_ROOT)),
+    full,
+    file => existsSync(path.join(REPOSITORY_ROOT, file)),
+    measured,
+    heldTogether(table),
+  );
+}
+
 const SELECT_USAGE =
   'usage: node tools/acceptance-select.ts --base <sha> --head <sha> [--pull-request [--full]]';
 
-if (isMainModule(import.meta.url)) {
-  const commandArguments = process.argv.slice(2);
+/** What the program is asked for: the two commits, and whether it plans a pull request's run, with every part. */
+export interface SelectRequest {
+  base: string;
+  head: string;
+  forPullRequest: boolean;
+  full: boolean;
+}
+
+/** The request `commandArguments` make, or nothing when they are not the usage's. */
+export function selectRequestOf(
+  commandArguments: readonly string[],
+): SelectRequest | undefined {
   const base = commandArguments[commandArguments.indexOf('--base') + 1];
   const head = commandArguments[commandArguments.indexOf('--head') + 1];
   const forPullRequest = commandArguments.includes('--pull-request');
@@ -318,32 +355,35 @@ if (isMainModule(import.meta.url)) {
     base === undefined ||
     head === undefined
   ) {
+    return undefined;
+  }
+  return {base, head, forPullRequest, full};
+}
+
+if (isMainModule(import.meta.url)) {
+  const request = selectRequestOf(process.argv.slice(2));
+  if (request === undefined) {
     console.error(SELECT_USAGE);
     process.exitCode = 2;
+  } else if (request.forPullRequest) {
+    console.log(
+      JSON.stringify(
+        await repositoryPlan(request.base, request.head, request.full, line => {
+          console.error(line);
+        }),
+      ),
+    );
   } else {
     const launches = launchesOf(REPOSITORY_ROOT);
-    const {changed, measured} = await measuredChange(base, head, launches);
+    const {changed, measured} = await measuredChange(
+      request.base,
+      request.head,
+      launches,
+    );
     const selection = selectLaunches(changed, launches, measured);
     for (const line of selection.reasons) {
       console.error(`selected ${line}`);
     }
-    if (forPullRequest) {
-      const table = JSON.parse(readFileSync(PARTS_TABLE, 'utf8')) as PartsTable;
-      console.log(
-        JSON.stringify(
-          planOfChange(
-            changed,
-            launches,
-            partsOfTable(launches, table, suiteFilesIn(REPOSITORY_ROOT)),
-            full,
-            file => existsSync(path.join(REPOSITORY_ROOT, file)),
-            measured,
-            heldTogether(table),
-          ),
-        ),
-      );
-    } else {
-      console.log(launchesInput(selection, launches));
-    }
+    console.log(launchesInput(selection, launches));
   }
 }

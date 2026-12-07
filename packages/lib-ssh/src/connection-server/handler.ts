@@ -101,7 +101,6 @@ export class ConnectionHandler implements MessageHandler {
   private control!: HelperControl;
   private wait: ConnectWait | undefined;
   private runs: ShellRuns | undefined;
-  private leaseCount = 0;
   private state: ConnectionState = 'idle';
   private session: SshSession | undefined;
   private feed: SshLineFeed | undefined;
@@ -148,13 +147,6 @@ export class ConnectionHandler implements MessageHandler {
   /** Passes the live leases to the login ownership. */
   onLeasesChanged(leaseIds: readonly number[]): void {
     this.ownership.leasesChanged(leaseIds);
-    if (leaseIds.length > this.leaseCount) {
-      // A window that joined has not seen the questions that are open; windows that have seen them ignore the repeat.
-      for (const prompt of this.askpass.pending()) {
-        this.tell({type: 'prompt', ...prompt});
-      }
-    }
-    this.leaseCount = leaseIds.length;
   }
 
   /** The helper ends: `ssh` ends with it and the open questions close, whichever way the helper came to its end. */
@@ -231,6 +223,11 @@ export class ConnectionHandler implements MessageHandler {
     const request = readConnectionRequest(body);
     switch (request?.type) {
       case 'connect':
+        // The open questions go to a window when it asks: by then it listens, which it does not yet do when it joins.
+        // A window that has seen them ignores the repeat.
+        for (const prompt of this.askpass.pending()) {
+          context.notify(plainEvent({type: 'prompt', ...prompt}));
+        }
         return this.connect(context.lease);
       case 'sharedRecord':
         return {
@@ -652,7 +649,12 @@ export class ConnectionHandler implements MessageHandler {
   }
 
   private tell(event: ConnectionEvent): void {
-    // The events are plain data; the round trip gives them the type of one.
-    this.control.broadcast(JSON.parse(JSON.stringify(event)) as PlainData);
+    this.control.broadcast(plainEvent(event));
   }
+}
+
+/** An event as the plain data a message carries. */
+function plainEvent(event: ConnectionEvent): PlainData {
+  // The events are plain data; the round trip gives them the type of one.
+  return JSON.parse(JSON.stringify(event)) as PlainData;
 }

@@ -2,7 +2,7 @@
 # self-hosted runners named by vars.CI_RUNS_ON with the X64 label (the recordings and the editor are x86_64, and the
 # arm64 Mac mini runners carry the runners' shared label too, 2026-10-20). A workflow of its own, so it never shares
 # ci.yml's concurrency groups or slows pull requests. Dispatch only. The suite is a private repository;
-# CONFORMANCE_SUITES_TOKEN reads remote-oss/remote-containers only (contents, read-only).
+# CONFORMANCE_SUITES_TOKEN reads remote-oss/remote-containers and remote-oss/remote-ssh (contents, read-only).
 name: conformance
 
 on:
@@ -11,7 +11,7 @@ on:
       package:
         description: The package under test
         type: choice
-        options: [remote-containers]
+        options: [remote-containers, remote-ssh]
         default: remote-containers
       suite_ref:
         description: The commit of remote-oss/<package> whose tests/conformance is replayed (a full sha, never a branch)
@@ -35,6 +35,10 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  # the extensions a window of the package needs besides the one under test, packaged with it from this commit and
+  # installed as its companions (the runner's ENCODE_COMPANIONS): an SSH window needs the Remote - SSH extensions
+  # (#3785), listed in the suite's companion order (the replay step's ENCODE_COMPANION_IDS)
+  COMPANIONS: ${{ inputs.package == 'remote-ssh' && 'remote-ssh-edit remote-explorer' || '' }}
   # the VS Code the suite was recorded on (recorded.vscode_version); the list job refuses a suite recorded on another
   # version. A Fedora runner installs the rpm from vars.VSCODE_RPM_BASE_URL (the editor's own yum repository) and an
   # Ubuntu runner the deb of the same build from the editor's download site, each checked against its sha256 first;
@@ -54,11 +58,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm package "$PACKAGE"
+      - run: |
+          # shellcheck disable=SC2086 # the companions are a space-separated list
+          pnpm package "$PACKAGE" $COMPANIONS
         env:
           PACKAGE: ${{ inputs.package }}
+      # the package's own file at the artifact's top, each companion's in companions/
       - id: vsix
         run: |
+          mkdir -p dist/companions
+          for name in $COMPANIONS; do
+            set -- dist/"$name"-*.vsix
+            [ "$#" -eq 1 ] && [ -f "$1" ] || { echo "expected one dist/$name-*.vsix, found: $*" >&2; exit 1; }
+            mv "$1" dist/companions/
+          done
           set -- dist/"$PACKAGE"-*.vsix
           [ "$#" -eq 1 ] && [ -f "$1" ] || { echo "expected one dist/$PACKAGE-*.vsix, found: $*" >&2; exit 1; }
           echo "path=$1" >> "$GITHUB_OUTPUT"
@@ -67,7 +80,9 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: vsix
-          path: ${{ steps.vsix.outputs.path }}
+          path: |
+            ${{ steps.vsix.outputs.path }}
+            dist/companions/
           if-no-files-found: error
 
   list:
@@ -115,7 +130,7 @@ jobs:
       ENCODE_SLOTS: '31-31' # one slot: each runner has 2 CPUs
       LAB_SLOT: '31' # the fixture builds run in this slot
       # the stand-in host of the editor's server (tools/conformance-server.ts): the port the package's identity file names
-      # in remote.serverDownloadBaseUrl, below the slots' client ports (30000 and up) and the kernel's ephemeral range
+      # in its server download setting, below the slots' client ports (30000 and up) and the kernel's ephemeral range
       CONFORMANCE_SERVER_PORT: '28473'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -217,7 +232,11 @@ jobs:
             grep -qE " $1@[0-9a-f]+ .*: ok$" "$RUNNER_TEMP/verify-$1.txt"
           }
           conformance=tests/conformance/runner/bin/conformance
-          verified encode-registry || $conformance build mirror --pull
+          # the image mirror, when the suite defines one: the Remote - SSH suite has none, and fixture.py refuses to build
+          # a mirror without its definition (#4329)
+          if compgen -G "$CONFORMANCE_SUITE/fixtures/mirror/*.yaml" > /dev/null; then
+            verified encode-registry || $conformance build mirror --pull
+          fi
           # every engine, editor and git fixture this suite defines, and no other
           for kind in engine editor git; do
             for definition in "$CONFORMANCE_SUITE"/fixtures/"$kind"/*/fixture.yaml; do
@@ -235,10 +254,34 @@ jobs:
           CONFORMANCE_SUITE: ${{ github.workspace }}/suite/tests/conformance
           # fixture.py's verify reads the package's rules as the replay does; without them every verify fails and rebuilds
           ENCODE_RULES: ${{ github.workspace }}/tests/conformance/packages/${{ inputs.package }}/rules.json
+      # A case of an SSH profile connects to a per-run target the runner makes (bin/sshtarget) from the image of the
+      # system its profile names. The images are built here from the runner's definitions (tests/conformance/runner/sshlab),
+      # never pulled ready-made, and removed when the job ends (athena on #3785). A target reaches the stand-in host below
+      # at the runner's own address on the targets' network, which exists only while a case's target is up, so the host
+      # may bind it before (ip_nonlocal_bind).
+      - name: The SSH targets' images, for the systems the suite's profiles name
+        id: targets
+        run: |
+          # each profile's system as the runner reads its variant (classify in encode/sshtarget.py): the variant's
+          # element that is one of the runner's systems, else debian; the variant fish is a shell on debian (#4372)
+          systems=$(python3 -c 'import glob, sys, yaml; sys.path.insert(0, sys.argv[1]); import sshtarget; print(" ".join(sorted({sshtarget.classify(e["variant"].split("+"))[0] for f in glob.glob(sys.argv[2] + "/*.yaml") for e in yaml.safe_load(open(f)).get("environments") or [] if e.get("kind") == "sshtarget"})))' \
+            tests/conformance/runner/encode "$CONFORMANCE_SUITE/suite/profiles")
+          echo "systems=$systems" >> "$GITHUB_OUTPUT"
+          [ -n "$systems" ] || exit 0
+          # shellcheck disable=SC2086 # the systems are a space-separated list
+          tests/conformance/runner/bin/sshtarget build $systems
+          # each image with its labels, which record the base images' digests: `docker images` has no labels field,
+          # and its format refused .Labels on every shard (replay 47588711970), so inspect lists the images (#4372)
+          # shellcheck disable=SC2046 # the image ids are a list
+          docker image inspect --format '{{index .RepoTags 0}} {{.Id}} {{json .Config.Labels}}' $(docker images -q --filter 'reference=sshlab-*')
+          sudo sysctl --write net.ipv4.ip_nonlocal_bind=1
+        env:
+          CONFORMANCE_SUITE: ${{ github.workspace }}/suite/tests/conformance
       # Our build has no built-in download location for the recorded editor's server. The recorded commit's archives are
       # fetched once from the editor's update service and checked against their pinned sha256, then served on this runner
       # by a stand-in host that answers their paths only: any other commit, platform or path gets 404, and the host never
-      # fetches (tools/conformance-server.ts). The package's identity file points remote.serverDownloadBaseUrl at it.
+      # fetches (tools/conformance-server.ts). The package's identity file points its server download setting at it.
+      # A case's SSH target reaches the host at the runner's own address on the targets' network (--targets).
       - name: The editor's server, from a stand-in host on this runner
         run: |
           folder="$CONFORMANCE_WORK/server"
@@ -246,7 +289,7 @@ jobs:
           # IPv4 connect slower than that failed the fetch (connect ETIMEDOUT). The attempt gets 10 s here.
           node --network-family-autoselection-attempt-timeout=10000 tools/conformance-server.ts fetch "$folder"
           nohup node tools/conformance-server.ts serve "$folder" "$CONFORMANCE_SERVER_PORT" "$RUNNER_TEMP/server-host.log" \
-            > "$RUNNER_TEMP/server-host.out" 2>&1 &
+            ${SYSTEMS:+--targets} > "$RUNNER_TEMP/server-host.out" 2>&1 &
           for attempt in $(seq 30); do
             grep -q '^serving ' "$RUNNER_TEMP/server-host.out" && break
             echo "waiting for the stand-in host ($attempt)"
@@ -254,6 +297,8 @@ jobs:
           done
           cat "$RUNNER_TEMP/server-host.out"
           grep -q '^serving ' "$RUNNER_TEMP/server-host.out"
+        env:
+          SYSTEMS: ${{ steps.targets.outputs.systems }}
       # The stand-in host's server comes under the server licence terms, so a fresh profile asks for their acceptance on
       # its first connect. The package's identity file names ENCODE_GLOBAL_STATE: the entry this commit's own store
       # records on "Accept and Continue" for the editor's product.json, which the runner puts in each slot's profile
@@ -265,13 +310,45 @@ jobs:
           node tools/conformance-licence.ts "$editor/resources/app/product.json" > "$file"
           cat "$file"
           echo "ENCODE_GLOBAL_STATE=$file" >> "$GITHUB_ENV"
+      # The suite was recorded with OpenSSH 10.2p1's client, and the Ubuntu image has 9.6p1; some recorded outcomes turn on
+      # the client's version. tools/install-openssh-replay builds the recorded release from its tarball, checked against
+      # its pinned sha256, into a folder named by its version and digest, which is cached; where the runner's own client
+      # is that release already, it names the runner's own. The replay step puts the folder first on its PATH.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/remote-oss
+          key: openssh-replay-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/install-openssh-replay') }}
+      - name: The OpenSSH client the suite was recorded with
+        run: |
+          # the build's compiler and headers, on an Ubuntu runner whose image lacks them
+          if ! command -v dnf >/dev/null && ! dpkg -s build-essential libssl-dev libkrb5-dev >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y build-essential libssl-dev libkrb5-dev
+          fi
+          bin=$(tools/install-openssh-replay)
+          echo "OPENSSH_REPLAY_BIN=$bin" >> "$GITHUB_ENV"
       - name: Replay this shard's cases
         run: |
           vsix=$(realpath vsix/*.vsix)
+          companions=""
+          for file in vsix/companions/*.vsix; do
+            [ ! -f "$file" ] || companions="$companions $(realpath "$file")"
+          done
+          export ENCODE_COMPANIONS="${companions# }"
+          # their ids in the suite's companion order (ENCODE_COMPANION_IDS): the n-th is a case's ${COMPANION_<n>_ID},
+          # and the suite's cases name the edit companion first, as COMPANIONS lists it (#4372)
+          ids=""
+          for name in $COMPANIONS; do
+            ids="$ids $(python3 -c 'import json, sys; manifest = json.load(open(sys.argv[1])); print(manifest["publisher"] + "." + manifest["name"])' "packages/$name/package.json")"
+          done
+          export ENCODE_COMPANION_IDS="${ids# }"
           args=""
           for feature in $FEATURES; do args="$args --feature $feature"; done
           for id in $IDS; do args="$args --case $id"; done
           display() { if command -v xvfb-run >/dev/null; then xvfb-run --auto-servernum --server-args='-screen 0 1920x1080x24' "$@"; else DISPLAY=${DISPLAY:-:99} "$@"; fi; }
+          # the recorded OpenSSH client ahead of the runner's own, for the editor's windows and the runner alike; where the
+          # runner's own is that release, the PATH stays as it is
+          [ "$OPENSSH_REPLAY_BIN" = "$(dirname "$(command -v ssh)")" ] || export PATH="$OPENSSH_REPLAY_BIN:$PATH"
           # shellcheck disable=SC2086 # args is a list of options
           ENCODE_EXTENSION="$vsix" display tests/conformance/runner/bin/conformance run $args --slots "$ENCODE_SLOTS" || rc=$?
           echo "rc=${rc:-0}" >> "$GITHUB_ENV"
@@ -304,8 +381,16 @@ jobs:
           [ ! -f "$RUNNER_TEMP/server-host.log" ] || sed 's/^/stand-in host: /' "$RUNNER_TEMP/server-host.log"
           left=$(docker ps -aq --filter label=encode.run)
           [ -z "$left" ] || { echo "the run left containers behind:"; docker ps -a --filter label=encode.run; docker rm -f $left; }
+          # the SSH targets (each case's own, removed at its end) and their images (this job's, removed now), all named
+          # sshlab-…: the containers sshlab-<run>-<name>, the networks sshlab-<run>[-inner], the images sshlab-<system>
+          targets=$(docker ps -aq --filter 'name=^sshlab-')
+          [ -z "$targets" ] || { echo "the run left SSH targets behind:"; docker ps -a --filter 'name=^sshlab-'; docker rm -f $targets; }
+          networks=$(docker network ls -q --filter 'name=sshlab-')
+          [ -z "$networks" ] || { echo "the run left target networks behind:"; docker network rm $networks; }
+          images=$(docker images -q --filter 'reference=sshlab-*')
+          [ -z "$images" ] || docker image rm -f $images
           rm -rf "$CONFORMANCE_WORK"/slots/* "$CONFORMANCE_WORK"/workspaces/* "$CONFORMANCE_WORK"/results/*
-          [ -z "$left" ]
+          [ -z "$left" ] && [ -z "$targets" ] && [ -z "$networks" ]
       - name: The shard's verdict (the runner's exit status)
         run: exit "${rc:-1}"
 
