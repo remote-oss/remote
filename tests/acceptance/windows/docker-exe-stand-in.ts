@@ -56,7 +56,7 @@ static class StandIn {
     string[] quoted = Array.ConvertAll(arguments, new Converter<string, string>(Quote));
     string listing = Read(folder, "psfilter");
     if (listing != null && arguments.Length > 0 && arguments[0] == "ps") {
-      string[] kept = new string[arguments.Length + 1];
+      string[] kept = new string[arguments.Length + 2];
       kept[0] = "ps";
       kept[1] = "--filter";
       kept[2] = listing;
