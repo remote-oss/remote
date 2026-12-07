@@ -19,6 +19,7 @@ import path from 'node:path';
 import {promisify} from 'node:util';
 import {SECOND_ENGINE_IMAGE} from '../../../tools/acceptance-second-engine.ts';
 import {rowsWhen, VIEW} from './dev-containers-view.ts';
+import {enginePublication} from './engine-publish.ts';
 import {pulledWithRetries, retryablePull} from './image-pull.ts';
 import {
   environmentOf,
@@ -225,8 +226,7 @@ export async function secondEngine(
   const marker = runScopedName(`c133${kind}only`);
   const port = withTls ? '2376' : '2375';
   const distro = distroAddress();
-  const fixedPort =
-    options.hostPort === undefined ? '' : `${String(options.hostPort)}:`;
+  const publication = enginePublication(distro, options.hostPort, port);
   await engineImageHeld();
   await ownEngineDocker(
     'run',
@@ -243,9 +243,7 @@ export async function secondEngine(
       : []),
     ...(shared === undefined ? [] : ['-v', `${shared}:${shared}`]),
     '-p',
-    distro === undefined
-      ? `127.0.0.1:${fixedPort}${port}`
-      : `${fixedPort}${port}`,
+    publication.publish,
     SECOND_ENGINE_IMAGE,
   );
   const hostPort =
@@ -256,7 +254,7 @@ export async function secondEngine(
     ? path.join(variable('HARNESS_RUN_FOLDER'), `${name}-certs`)
     : undefined;
   const engine = {
-    address: `tcp://${distro ?? '127.0.0.1'}:${hostPort}`,
+    address: `tcp://${publication.address}:${hostPort}`,
     certificates,
   };
   async function stop(): Promise<void> {
