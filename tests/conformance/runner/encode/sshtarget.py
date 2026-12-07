@@ -17,6 +17,13 @@ usage: sshtarget.py up <run> <slot> <variant>[+<variant>...] [<name>] ...   prin
        sshtarget.py gc <active-run>...             removes every sshlab object of this room whose run is not active
        sshtarget.py status                         images, targets per run, address pools in use
        sshtarget.py exec <run> <name> '<command>'  a command on the target, as lab
+       sshtarget.py put <run> <name> <path> [mode]  stdin into a file under the lab HOME or /tmp, as lab
+       sshtarget.py mkdir <run> <name> <path> [mode]  a folder there; rm <run> <name> <path> removes one
+       sshtarget.py put-root <run> <name> <path> [mode]  stdin into a file directly in /tmp owned by root (another user's
+                                                    file, F-2408); rm-root <run> <name> <path> removes such a file
+       sshtarget.py touch <run> <name> <path> <age>  a file's or folder's modification time set <age> seconds back
+       sshtarget.py lock <run> <name> <path> hold|release   an exclusive flock on a file there, held by a process on
+                                                   the target until released (or the target goes)
        sshtarget.py log <run> <name>               the target's sshd log (VERBOSE; never session data)
        sshtarget.py logins <run> <name>            the number of logins sshd accepted so far, and nothing else (K3)
        sshtarget.py files <run> <name> <path>      JSON: the names, types and sizes under <path> (depth 3, under the lab
@@ -28,6 +35,10 @@ usage: sshtarget.py up <run> <slot> <variant>[+<variant>...] [<name>] ...   prin
        sshtarget.py free <run> <name>              a `filled` target: remove the filler that keeps its HOME full
        sshtarget.py hostkeys <run> <name>          the target's host key fingerprints, one line per key:
                                                    <type> SHA256:<base64> MD5:<hex pairs> (read inside the target)
+       sshtarget.py jump <run> <name> stop|start|cut|heal|rekey   the first bastion of the target's route: stopped,
+                                                   started again (same addresses and host keys), its network dropped /
+                                                   restored, new host keys
+       sshtarget.py jump <run> <name> hostkeys|hostkeyart|otp   as for a target, of that bastion
        sshtarget.py commit <run> <name>            snapshots a target after a black-box connect as the `preinstalled`
                                                    image of its system (R-05: labelled, never inspected)
        sshtarget.py installer <id>@<version> [<editor cli>]
@@ -149,23 +160,42 @@ class units:
                 continue
             break
         os.remove(units.pid_file(unit))
-SYSTEMS = ["debian", "ubuntu", "fedora", "alpine", "alpine-bare", "oldglibc", "busybox"]
-AUTHS = ["key", "password", "passphrase", "agent", "otp", "cert", "pwchange", "challenges"]
-ROUTES = ["jump", "jump2", "proxycmd", "offline", "proxy", "unreachable", "refused", "nodns"]  # how the target is reached
+SYSTEMS = ["debian", "ubuntu", "fedora", "alpine", "alpine-bare", "oldglibc", "busybox", "nodl", "notar", "debian-docker"]
+# debian-docker (kit #447): the debian image plus Docker's CLI, Compose and buildx, for an SSH window whose target's
+# Docker is the run's private engine (`up --docker-socket`); plain debian stays as the SSH cases recorded it
+# nodl: the debian image with no downloader (no curl, no wget, no busybox wget applet), tar present; notar: the debian
+# image with tar removed, curl present. Each lacks one thing a server install may need on the target.
+AUTHS = ["key", "password", "passphrase", "agent", "otp", "cert", "pwchange", "challenges",
+         "passphrase2", "passcert"]   # 2026-12-03 (F-2307 AC-27, AC-28): a passphrase key plus a second key; a passphrase key with a certificate
+ROUTES = ["jump", "jump2", "proxycmd", "offline", "proxy", "unreachable", "refused", "nodns",
+          "loopback"]   # loopback (2026-12-03, F-2305 AC-27, AC-40): published on this machine's 127.0.0.1, reached as localhost  # how the target is reached
 SHELLS = ["zsh", "fish", "sh", "csh", "tcsh", "ksh"]   # csh: BSD csh on debian/ubuntu, tcsh on fedora
-OTHER = ["amd64", "port", "slow", "noforward", "nostreamlocal", "noexec-tmp", "smallhome", "filled", "noisy", "preinstalled",
-         "shortgrace"]
-VARIANTS = set(SYSTEMS + AUTHS + ROUTES + SHELLS + OTHER)
+OTHER = ["amd64", "port", "slow", "noforward", "nopf", "nostreamlocal", "noexec-tmp", "smallhome", "filled", "noisy", "preinstalled",
+         "shortgrace", "locale-de"]
+# the first bastion of a jump, jump2 or proxycmd route (2026-12-03, F-2310): `jumppw` accepts the run's own bastion
+# password only (no key), `jumpotp` keyboard-interactive with that password and then a time-based code, `jumpdrop` drops
+# TCP to its sshd port (a jump host that never answers). The bastion's password is its own per-run lab value (R-26).
+JUMP_MODS = ["jumppw", "jumpotp", "jumpdrop"]
+JUMP_ROUTES = ("jump", "jump2", "proxycmd")
+JUMP_ACTIONS = ("stop", "start", "cut", "heal", "rekey")   # `jump <run> <name> <action>`, on the first bastion
+VARIANTS = set(SYSTEMS + AUTHS + ROUTES + SHELLS + OTHER + JUMP_MODS)
 INNER = ("jump", "jump2", "proxycmd", "offline", "proxy")   # the target sits on the run's --internal network only
 # What an image cannot do: no PAM TOTP module, no zsh, fish, csh, tcsh or ksh, no tc for netem; busybox runs dropbear, which has no user
-# certificates and no forwarding switches in sshd_config form.
+# certificates and no forwarding switches in sshd_config form. `locale-de`: only the debian image generates de_DE.UTF-8.
 NOT_ON = {
-    "alpine": {"otp", "pwchange", "challenges", "zsh", "fish", "csh", "tcsh", "ksh"},
-    "alpine-bare": {"otp", "pwchange", "challenges", "zsh", "fish", "csh", "tcsh", "ksh", "slow", "unreachable"},
-    "oldglibc": {"otp", "pwchange", "challenges", "zsh", "fish", "csh", "tcsh", "ksh"},
-    "busybox": {"otp", "pwchange", "challenges", "cert", "zsh", "fish", "csh", "tcsh", "ksh", "slow", "unreachable",
-                "noforward", "nostreamlocal", "shortgrace"},
+    "alpine": {"otp", "pwchange", "challenges", "zsh", "fish", "csh", "tcsh", "ksh", "locale-de"},
+    "alpine-bare": {"otp", "pwchange", "challenges", "zsh", "fish", "csh", "tcsh", "ksh", "slow", "unreachable", "locale-de"},
+    "oldglibc": {"otp", "pwchange", "challenges", "zsh", "fish", "csh", "tcsh", "ksh", "locale-de"},
+    "busybox": {"otp", "pwchange", "challenges", "cert", "passcert", "zsh", "fish", "csh", "tcsh", "ksh", "slow", "unreachable",
+                "noforward", "nopf", "nostreamlocal", "shortgrace", "locale-de"},
+    "ubuntu": {"locale-de"},
+    "fedora": {"locale-de"},
+    "nodl": {"locale-de"},
+    "notar": {"locale-de"},
 }
+# `locale-de` (kit #328, F-2002): a German login environment. sshd's SetEnv overrides what the client sends, and the
+# session wrapper keeps both variables; the window under test stays English.
+LOCALE_DE = "SetEnv LANG=de_DE.UTF-8 LANGUAGE=de"
 # athena on kit #218 (item 4): `pwchange` = the lab password expired at login (chage -d 0), so PAM's change prompts reach
 # the client as keyboard-interactive challenges; `shortgrace` = LoginGraceTime 10, so sshd drops a connection still
 # unauthenticated after 10 s (the case sets remote.SSH.connectTimeout well above it); `challenges` = keyboard-interactive
@@ -187,7 +217,7 @@ FORWARD_DESTINATIONS = ("localhost", "127.0.0.1", "::1", "${SSH_TARGET_ADDR}")
 # committed `preinstalled` image never carry over from the run that made it.
 ENV_KEYS = ("LAB_INSTANCE", "LAB_ROLE", "LAB_SSH_PORT", "LAB_SSHD_OPTIONS", "LAB_AUTHORIZED_KEYS", "LAB_PASSWORD",
             "LAB_OTP_SECRET", "LAB_USER_CA", "LAB_SHELL", "LAB_NOISY", "LAB_NETEM", "LAB_PROXY_ALLOW", "LAB_PWCHANGE", "LAB_FILLER", "LAB_FILLER_FREE",
-            "LAB_CHALLENGES")
+            "LAB_CHALLENGES", "LAB_KEY_OPTIONS")
 # What installed a `preinstalled` image's server (athena on kit #216): the extension under test's id@version, the editor's
 # product@commit (they decide the server's folder and commit) and the kit head, as the recorder passes it in
 # SSHTARGET_INSTALLER ("ext=<id>@<version>,editor=<product>@<commit>,kit=<head>"). `commit` labels the image with the
@@ -197,6 +227,9 @@ INSTALLER_LABEL = "lab.preinstalled.by"
 # What an image was built from, so a difference that traces to the target shows (athena on remote-oss/remote#3785): the
 # digests of the registry images its Dockerfile starts from, and its SSH server's version line (`sshd -V`, or dropbear's).
 BASE_LABEL, SSHD_LABEL = "lab.base", "lab.sshd"
+# kit #421: an image whose entrypoint puts LAB_KEY_OPTIONS on each key line; `nopf` refuses an older one, which would
+# ignore it silently and record a target that forwards
+KEYOPTS_LABEL = "lab.keyopts"
 COMMIT_ATTEMPTS, COMMIT_PAUSE = 3, 15
 INSTALLER_RE = re.compile(r"ext=[\w.-]+@[\w.+-]+,editor=[\w.-]+@[0-9a-f]{7,40},kit=[0-9a-f]{7,40}")
 NETEM = {"slow": "delay 400ms 100ms", "unreachable": "drop-ssh"}   # unreachable: the target drops TCP to its sshd port on
@@ -396,9 +429,17 @@ def classify(variants):
     system, auth = one(SYSTEMS, "debian"), one(AUTHS, "key")
     shell, route = one(SHELLS, None), one(ROUTES, None)
     one(["slow", "unreachable"], None)
+    one(["jumppw", "jumpotp"], None)
+    mods = [x for x in variants if x in JUMP_MODS]
+    if mods and route not in JUMP_ROUTES:
+        die(f"{', '.join(mods)}: a bastion variant needs a route through one ({', '.join(JUMP_ROUTES)})")
     bad = set(variants) & NOT_ON.get(system, set())
     if bad:
         die(f"the {system} image cannot do {', '.join(sorted(bad))}")
+    if "nopf" in variants and "noforward" in variants:   # kit #421: the per-key refusal, against sshd's own
+        die("nopf (no-port-forwarding on the key line) means nothing with noforward (sshd refuses forwarding itself)")
+    if "nopf" in variants and auth in ("cert", "passcert"):
+        die(f"nopf: a {auth} target reads no authorized_keys (AuthorizedKeysFile none), so a key-line option never applies")
     return system, auth, shell, route
 
 
@@ -541,6 +582,11 @@ def image(system, variants):
     if p.returncode:
         die(f"no image {name} here: " + ("make it with `sshtarget commit <run> <name>` after a black-box connect to a "
                                          f"{system} target" if "preinstalled" in variants else f"sshtarget build {system}"))
+    if "nopf" in variants:
+        keyopts = docker("image", "inspect", "--format", f'{{{{index .Config.Labels "{KEYOPTS_LABEL}"}}}}', name).stdout.strip()
+        if keyopts != "1":
+            die(f"{name} was built before key-line options (kit #421): its target would ignore nopf; rebuild it with "
+                f"`sshtarget build {system}`")
     if "preinstalled" in variants:
         want, got = installer(), p.stdout.strip()
         if not want:
@@ -577,10 +623,18 @@ def run_keys(st, auth):
     comment = f"lab-{run}@example.invalid"
     k = {"key": f"{ssh}/sshtarget-{run}"}
     k["key_pub"] = keygen(k["key"], comment)
-    if auth == "passphrase":
+    if auth in ("passphrase", "passphrase2"):   # passphrase2: the run's plain key is offered and accepted too
         st.setdefault("passphrase", secrets.token_urlsafe(12))
         k["identity"] = f"{ssh}/sshtarget-{run}-passphrase"
         k["pub"] = keygen(k["identity"], comment, st["passphrase"])
+    elif auth == "passcert":   # a passphrase-protected key with a user certificate; the host trusts only the CA
+        st.setdefault("passphrase", secrets.token_urlsafe(12))
+        k["ca_pub"] = keygen(f"{priv}/user-ca", f"lab-ca-{run}@example.invalid")
+        k["identity"] = f"{ssh}/sshtarget-{run}-passcert"
+        keygen(k["identity"], comment, st["passphrase"])
+        if not os.path.exists(k["identity"] + "-cert.pub"):
+            subprocess.run(["ssh-keygen", "-q", "-s", f"{priv}/user-ca", "-I", f"sshtarget-{run}", "-n", "lab",
+                            "-V", "-5m:+30d", k["identity"] + ".pub"], check=True, stdin=subprocess.DEVNULL)
     elif auth == "agent":
         # only the agent holds the private key; IdentityFile names the public half, so ssh uses the agent's copy
         k["pub"] = keygen(f"{priv}/agent-key", comment)
@@ -601,7 +655,7 @@ def run_keys(st, auth):
 
 # key files `down` removes from LAB_HOME/.ssh (exact names: a run F-1 must not take F-10's files)
 CLIENT_FILES = ["", ".pub", "-passphrase", "-passphrase.pub", "-agent.pub", "-certkey", "-certkey.pub",
-                "-certkey-cert.pub", ".agent", ".known_hosts"]
+                "-certkey-cert.pub", "-passcert", "-passcert.pub", "-passcert-cert.pub", ".agent", ".known_hosts"]
 
 
 def known_hosts(home, run):
@@ -699,24 +753,51 @@ def make_target(st, name, variants):
     k = run_keys(st, auth)
     port = 2222 if "port" in v else 22
 
+    if route == "loopback" and plat:
+        die("loopback: a target on this machine's own loopback, for a client on this machine; not for a platform slot")
+
     def entry(cname, ips, p):
         """Where the client dials a container on the outer network: its address, or the published port on this host's
-        LAN name for a platform client (a macOS or Windows client host)."""
+        LAN name for a platform client (a macOS or Windows client host), or on this machine's loopback as `localhost`
+        (loopback)."""
+        if route == "loopback":
+            return ("localhost", st["ports"][cname])
         return (socket.gethostname(), st["ports"][cname]) if plat else (ips[outer], p)
 
     def pub(cname, nets, p):
+        if route == "loopback" and nets[0] == outer:   # only on 127.0.0.1: nothing else on the network reaches it
+            return f"127.0.0.1:{publish_port(st, cname)}:{p}"
         if plat and nets[0] == outer:
             hp = publish_port(st, cname)
             print(f"sshtarget: {cname} published on {socket.gethostname()}:{hp} for a platform client", file=sys.stderr)
             return f"{hp}:{p}"
         return None
 
-    def bastion(suffix, nets):
+    def bastion(suffix, nets, first=False):
         cname = f"{prefix}-{suffix}"
-        ips = start(st, cname, f"{name}-{suffix}", image("debian", v & {"amd64"}), nets,
-                    {"LAB_AUTHORIZED_KEYS": k["key_pub"], "LAB_SSH_PORT": "22"}, publish=pub(cname, nets, 22))
+        benv, bopts, bextra = {"LAB_AUTHORIZED_KEYS": k["key_pub"], "LAB_SSH_PORT": "22"}, [], []
+        if first and v & {"jumppw", "jumpotp"}:   # no authorized key: only the bastion's own password (and code)
+            t.setdefault("jump_password", secrets.token_urlsafe(12))
+            benv.update(LAB_AUTHORIZED_KEYS="", LAB_PASSWORD=t["jump_password"])
+            out["JUMPPASSWORD"] = t["jump_password"]
+            if "jumpotp" in v:
+                t.setdefault("jump_otp_secret", base64.b32encode(secrets.token_bytes(20)).decode())
+                benv["LAB_OTP_SECRET"] = t["jump_otp_secret"]
+                bopts += ["AuthenticationMethods keyboard-interactive", "KbdInteractiveAuthentication yes",
+                          "PasswordAuthentication no", "PubkeyAuthentication no"]
+            else:
+                bopts += ["PasswordAuthentication yes", "PubkeyAuthentication no"]
+        if first and "jumpdrop" in v:
+            benv["LAB_NETEM"] = NETEM["unreachable"]
+            bextra += ["--cap-add", "NET_ADMIN"]
+        benv["LAB_SSHD_OPTIONS"] = "\n".join(bopts)
+        ips = start(st, cname, f"{name}-{suffix}", image("debian", v & {"amd64"}), nets, benv, bextra,
+                    publish=pub(cname, nets, 22))
         host, p = entry(cname, ips, 22) if nets[0] == outer else (ips[inner], 22)
         blocks.append(block(cname, host, p, known_hosts(home, run), f"IdentityFile {k['key']}"))
+        if first:   # ${SSH_JUMP_ADDR} / ${SSH_JUMP_PORT}: where the client dials it (a case writes literal ProxyJump forms)
+            t["jump"] = cname
+            out["JUMPADDR"], out["JUMPPORT"] = host, str(p)
         return cname
 
     # the target's sshd configuration, from its variants; the entrypoint puts these lines before its own defaults
@@ -724,6 +805,9 @@ def make_target(st, name, variants):
     ident = [f"IdentityFile {k['identity']}"]
     if auth in ("key", "passphrase", "agent"):
         env["LAB_AUTHORIZED_KEYS"] = k["pub"]
+    if auth == "passphrase2":   # both keys accepted; the alias offers the passphrase key first, then the plain one
+        env["LAB_AUTHORIZED_KEYS"] = k["pub"] + "\n" + k["key_pub"]
+        ident.append(f"IdentityFile {k['key']}")
     if auth in ("password", "otp", "pwchange"):   # no authorized key at all, so only the password (and code) can log in
         t.setdefault("password", secrets.token_urlsafe(12))
         env["LAB_PASSWORD"] = out["PASSWORD"] = t["password"]
@@ -748,9 +832,13 @@ def make_target(st, name, variants):
         env["LAB_OTP_SECRET"] = t["otp_secret"]
         opts += ["AuthenticationMethods keyboard-interactive", "KbdInteractiveAuthentication yes",
                  "PasswordAuthentication no", "PubkeyAuthentication no"]
-    if auth == "passphrase":
+    if auth in ("passphrase", "passphrase2", "passcert"):
         out["PASSPHRASE"] = st["passphrase"]
-    if auth == "cert":
+    # the client key's path, under the run's lab HOME (not secret): a case sets its mode (F-2307 AC-22);
+    # and the run's own known hosts file, which a case may seed (F-2305 AC-40: a key for the address, another for the name)
+    out["IDENTITY"] = "~/.ssh/" + os.path.basename(k["identity"])
+    out["KNOWN_HOSTS"] = "~/.ssh/" + os.path.basename(known_hosts(home, run))
+    if auth in ("cert", "passcert"):
         env["LAB_USER_CA"] = k["ca_pub"]
         opts += ["TrustedUserCAKeys /etc/lab/user_ca.pub", "AuthorizedKeysFile none"]
         ident.append(f"CertificateFile {k['identity']}-cert.pub")
@@ -758,8 +846,12 @@ def make_target(st, name, variants):
         opts.append(f"LoginGraceTime {GRACE_SECONDS}")
     if "noforward" in v:
         opts.append("AllowTcpForwarding no")
+    if "nopf" in v:   # kit #421: forwarding refused for the run's key alone; sshd still allows it
+        env["LAB_KEY_OPTIONS"] = "no-port-forwarding"
     if "nostreamlocal" in v:
         opts.append("AllowStreamLocalForwarding no")
+    if "locale-de" in v:
+        opts.append(LOCALE_DE)
     env["LAB_SSHD_OPTIONS"] = "\n".join(opts)
     if shell:
         env["LAB_SHELL"] = shell
@@ -785,9 +877,9 @@ def make_target(st, name, variants):
 
     jump = []
     if route in ("jump", "proxycmd"):
-        jump = [bastion("jump", [outer, inner])]
+        jump = [bastion("jump", [outer, inner], first=True)]
     elif route == "jump2":
-        jump = [bastion("jump1", [outer, inner]), bastion("jump2", [inner])]
+        jump = [bastion("jump1", [outer, inner], first=True), bastion("jump2", [inner])]
     if route == "proxy":   # an HTTP proxy on both networks, the target's only way out
         pname = f"{prefix}-proxy"
         ips = start(st, pname, f"{name}-proxy", image("debian", v & {"amd64"}), [outer, inner],
@@ -800,6 +892,8 @@ def make_target(st, name, variants):
         nets = [inner] if route in INNER else [outer]
         if st.get("workspace"):   # the one mount (R-103): the case workspace, same path, on the target itself only
             extra = [*extra, "--mount", f"type=bind,source={st['workspace']},target={st['workspace']}"]
+        if st.get("docker_socket"):   # kit #447: the run's private engine, as the target's own Docker socket
+            extra = [*extra, "--mount", f"type=bind,source={st['docker_socket']},target=/var/run/docker.sock"]
         img = image(system, v)
         out.update(image_record(img), NETWORK=st.get("inner" if route in INNER else "outer") or "")
         ips = start(st, prefix, name, img, nets, env, extra, publish=pub(prefix, nets, port),
@@ -923,13 +1017,28 @@ def client_down(run, st, homes=()):
     return left + glob.glob(pattern) + ([state_dir(run)] if os.path.exists(state_dir(run)) else [])
 
 
+AGENT_NAME = re.compile(r"^[a-z][a-z0-9-]{0,20}$")   # an extra agent's name (F-2307 AC-29): ~/.ssh/agent-<name>.sock
+
+
 def stop_agent(run):
     units.stop(f"sshlab-agent-{run}")
+    st = load(run) or {}
+    for name in st.get("agents") or []:   # the case's extra agents (`agent --socket`), their sockets with them
+        units.stop(f"sshlab-agent-{run}-{name}")
+        sock = os.path.join(st.get("lab_home", ""), ".ssh", f"agent-{name}.sock")
+        if st.get("lab_home") and os.path.lexists(sock):
+            os.remove(sock)
 
 
 # ---------------------------------------------------------------------------------------------- verbs
 
-def up(run, slot, words, workspace=None, challenges=None, host_options=None):
+def docker_socket_ok(specs):
+    """kit #447: only a debian-docker target has a Docker client to use a mounted engine socket with."""
+    if not all(classify(v)[0] == "debian-docker" for _, v in specs):
+        die("--docker-socket: the target needs a Docker client, which only the debian-docker system has")
+
+
+def up(run, slot, words, workspace=None, challenges=None, host_options=None, docker_socket=None):
     if workspace is not None:
         bad = workspace_refusal(workspace)
         if bad:
@@ -944,11 +1053,15 @@ def up(run, slot, words, workspace=None, challenges=None, host_options=None):
     fresh = not st
     if fresh:
         home = os.environ.get("LAB_HOME") or default_lab_home(run)
-        st = {"run": run, "slot": slot, "lab_home": os.path.abspath(home), "targets": {}, "containers": {}}
+        st = {"run": run, "slot": slot, "lab_home": os.path.abspath(home), "targets": {}, "containers": {},
+              "owner": owner_of(os.getppid())}   # the recorder that started the run: gc spares it while it lives
     if workspace and st.get("workspace") not in (None, workspace):
         die(f"run {run} is up with another workspace ({st['workspace']})")
     if workspace:
         st["workspace"] = workspace
+    if docker_socket:
+        docker_socket_ok(specs)
+        st["docker_socket"] = docker_socket
     st.pop("challenges", None)
     if challenges is not None:   # for a `challenges` target of this call; kept on the target, not the run
         st["challenges"] = read_challenges(challenges)
@@ -1005,10 +1118,36 @@ def down(run):
         sys.exit(1)
 
 
+def proc_start(pid):
+    """When process `pid` started (field 22 of /proc/<pid>/stat, clock ticks since boot), or None when it is gone."""
+    try:
+        with open(f"/proc/{pid}/stat") as fh:
+            return int(fh.read().rsplit(")", 1)[1].split()[19])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def owner_of(pid):
+    """{pid, start} of the process that owns a run (the recorder that ran its first `up`)."""
+    return {"pid": pid, "start": proc_start(pid)}
+
+
+def owner_alive(st):
+    """Whether the process that started a run still runs (the same pid AND start time: a reused pid is not it)."""
+    o = (st or {}).get("owner") or {}
+    return bool(o.get("pid")) and o.get("start") is not None and proc_start(o["pid"]) == o["start"]
+
+
 def gc(active):
+    """Remove every run but `active` and the runs whose owner still runs (2026-12-04: a second queue's gc
+    removed the first queue's live target)."""
     keep = set(active)
-    left = [f"{kind} {name}" for kind, name in sweep(lambda r: r in keep)]
     d = lab_dir("sshtarget")
+    for run in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+        if run not in keep and RUN_RE.fullmatch(run) and owner_alive(load(run)):
+            keep.add(run)
+            print(f"sshtarget: gc keeps run {run}: its owner (pid {load(run)['owner']['pid']}) still runs", file=sys.stderr)
+    left = [f"{kind} {name}" for kind, name in sweep(lambda r: r in keep)]
     for run in sorted(os.listdir(d)) if os.path.isdir(d) else []:
         if run not in keep:
             stop_agent(run)
@@ -1043,20 +1182,29 @@ def status():
         print("  none")
 
 
-def agent(run):
+def agent(run, name=None, confirm=False):
     """The run's throwaway agent (R-42), with its socket under LAB_HOME so lab-code hands it to the window; it holds only
-    the run's keys. A user unit, as lab-code's slot agent, so it outlives this command; `down` stops it."""
+    the run's keys. A user unit, as lab-code's slot agent, so it outlives this command; `down` stops it.
+    `name` (2026-12-03, F-2307 AC-29): another agent of the run, on ~/.ssh/agent-<name>.sock in its lab HOME, started
+    whenever the case asks (also after the window started). `confirm` (AC-31): the keys go in with ssh-add's confirm
+    constraint, so the agent asks before each use (through its own SSH_ASKPASS, which it does not have: it refuses)."""
     st = load(run) or die(f"run {run} has no targets (sshtarget up first)")
-    sock = os.path.join(st["lab_home"], ".ssh", f"sshtarget-{run}.agent")
+    if name is not None and not AGENT_NAME.match(name):
+        die(f"agent --socket: a name of lowercase letters, digits and '-', not {name!r}")
+    sock = os.path.join(st["lab_home"], ".ssh", f"agent-{name}.sock" if name else f"sshtarget-{run}.agent")
+    unit = f"sshlab-agent-{run}-{name}" if name else f"sshlab-agent-{run}"
     bad = labiso.socket_path_refusal(sock)
     if bad:
         die(bad)
+    if name and name not in (st.setdefault("agents", [])):
+        st["agents"].append(name)
+        save(st)
     env = dict(os.environ, SSH_AUTH_SOCK=sock)
     if subprocess.run(["ssh-add", "-l"], env=env, capture_output=True).returncode == 2:   # 2: no agent behind it
-        stop_agent(run)
+        units.stop(unit)
         if os.path.lexists(sock):
             os.remove(sock)
-        units.start(f"sshlab-agent-{run}", [shutil.which("ssh-agent") or "/usr/bin/ssh-agent", "-D", "-a", sock],
+        units.start(unit, [shutil.which("ssh-agent") or "/usr/bin/ssh-agent", "-D", "-a", sock],
                     {"PATH": "/usr/bin:/bin"}, "/")
         for _ in range(50):
             if os.path.exists(sock):
@@ -1065,7 +1213,8 @@ def agent(run):
     ssh = os.path.join(st["lab_home"], ".ssh")
     for key in (f"{ssh}/sshtarget-{run}", f"{state_dir(run)}/agent-key", f"{ssh}/sshtarget-{run}-certkey"):
         if os.path.exists(key):   # the passphrase key stays out: typing its passphrase is that variant's point
-            subprocess.run(["ssh-add", "-q", key], env=env, stdin=subprocess.DEVNULL, capture_output=True)
+            subprocess.run(["ssh-add", "-q", *(["-c"] if confirm else []), key], env=env, stdin=subprocess.DEVNULL,
+                           capture_output=True)
     print(f"SSH_AUTH_SOCK={sock}")
 
 
@@ -1130,6 +1279,27 @@ def files(run, name, path):
                       "processes": sorted({n.strip() for n in names if n.strip()} - {"ps"})}))   # not our own ps
 
 
+def machine_settings(run, name):
+    """The remote's Machine settings on the target (F-2506): each server data folder's
+    data/Machine/settings.json under the lab HOME, as {"files": [{"server": <folder>, "text": <its text>}]}. The caller
+    keeps only the keys a case names; nothing else of the file is recorded."""
+    st, t = need(run, name)
+    c = own_container(run, st, t)
+    found = subprocess.run(["docker", "exec", "-u", "lab", c, "sh", "-c",
+                            'for f in /home/lab/.*/data/Machine/settings.json; do [ -f "$f" ] && echo "$f"; done; true'],
+                           capture_output=True, text=True, env=labiso.HOST_ENV, timeout=60)
+    out = []
+    for f in found.stdout.splitlines():
+        m = re.fullmatch(r"/home/lab/(\.[A-Za-z0-9._-]+)/data/Machine/settings\.json", f.strip())
+        if not m:
+            continue
+        r = subprocess.run(["docker", "exec", "-u", "lab", c, "cat", "--", f.strip()], capture_output=True, text=True,
+                           env=labiso.HOST_ENV, timeout=60)
+        if r.returncode == 0:
+            out.append({"server": m.group(1), "text": r.stdout})
+    print(json.dumps({"files": out}))
+
+
 def log(run, name):
     st, t = need(run, name)
     r = subprocess.run(["docker", "exec", container(st, t), "cat", "/var/log/lab/sshd.log"], env=labiso.HOST_ENV)
@@ -1164,19 +1334,26 @@ def totp(secret, now=None, step=30, digits=6):
     return f"{(struct.unpack('>I', mac[o:o + 4])[0] & 0x7FFFFFFF) % 10 ** digits:0{digits}d}"
 
 
-def otp(run, name):
+def otp(run, name, jump=False):
     st, t = need(run, name)
-    if not t.get("otp_secret"):
-        die(f"{t['alias']} is not an otp target")
-    print(totp(t["otp_secret"]))
+    secret = t.get("jump_otp_secret" if jump else "otp_secret")
+    if not secret:
+        die(f"{t['alias']} is not an otp target" if not jump else f"{t['alias']}'s bastion is not a jumpotp one")
+    print(totp(secret))
 
 
-def hostkeys(run, name):
+def jump_container(st, t):
+    if not t.get("jump"):
+        die(f"target {t['alias']} has no bastion (routes {', '.join(JUMP_ROUTES)})")
+    return t["jump"]
+
+
+def hostkeys(run, name, jump=False):
     """The target's own host key fingerprints, read inside it (any route: port, jump, proxy, inner network), for a case
     that names them (athena and triton on kit #198). One line per key: <type> SHA256:<base64> MD5:<hex pairs>. A dropbear
     target (busybox) makes its keys at the first connection and has none to read: refused."""
     st, t = need(run, name)
-    c = container(st, t)
+    c = jump_container(st, t) if jump else container(st, t)
     script = ('set -e; ls /etc/ssh/ssh_host_*_key.pub >/dev/null 2>&1 || { echo "no OpenSSH host keys" >&2; exit 3; }; '
               'for k in /etc/ssh/ssh_host_*_key.pub; do t=$(cut -d" " -f1 "$k"); '
               'echo "$t $(ssh-keygen -lf "$k" | cut -d" " -f2) $(ssh-keygen -l -E md5 -f "$k" | cut -d" " -f2)"; done')
@@ -1186,25 +1363,70 @@ def hostkeys(run, name):
     print(r.stdout, end="")
 
 
-def rekey(run, name):
+def hostkeyart(run, name, jump=False):
+    """The target's own host keys as VisualHostKey draws them (2026-12-03, F-2305 AC-25): every key's randomart, with the
+    SHA256 and the MD5 hash, as ssh-keygen -lv prints it, read inside the target. JSON: a list of the pictures (each the
+    11 lines from the top border to the bottom one), so normalize can bind exactly these, as it binds the fingerprints."""
     st, t = need(run, name)
-    docker("exec", container(st, t), "/usr/local/sbin/lab-entrypoint", "rekey", check=True)
+    script = ('set -e; for k in /etc/ssh/ssh_host_*_key.pub; do for e in sha256 md5; do '
+              'ssh-keygen -lv -E $e -f "$k" | tail -n 11; echo "--"; done; done')
+    r = subprocess.run(["docker", "exec", jump_container(st, t) if jump else container(st, t), "sh", "-c", script],
+                       capture_output=True, text=True, env=labiso.HOST_ENV)
+    if r.returncode != 0:
+        die(f"hostkeyart {name}: {(r.stderr or r.stdout).strip()[-200:]}")
+    arts = [b.strip("\n") for b in r.stdout.split("--\n") if b.strip()]
+    if not arts or any(len(a.split("\n")) != 11 for a in arts):
+        die(f"hostkeyart {name}: not ssh-keygen's pictures")
+    print(json.dumps(arts))
 
 
-def cut(run, name):
+def rekey(run, name, jump=False):
     st, t = need(run, name)
-    c = container(st, t)
+    docker("exec", jump_container(st, t) if jump else container(st, t), "/usr/local/sbin/lab-entrypoint", "rekey",
+           check=True)
+
+
+def cut(run, name, jump=False):
+    st, t = need(run, name)
+    c = jump_container(st, t) if jump else container(st, t)
     for net in addresses(c):
         docker("network", "disconnect", net, c, check=True)
 
 
-def heal(run, name):
+def heal(run, name, jump=False):
     st, t = need(run, name)
-    c = container(st, t)
+    reattach(st, jump_container(st, t) if jump else container(st, t))
+
+
+def reattach(st, c):
+    """Every network the container had at `up`, on the same address, so the aliases and known hosts still fit."""
     now = addresses(c)
     for net, ip in st["containers"][c]["ips"].items():
-        if net not in now:   # back on the same address, so the alias and known hosts still fit
-            docker("network", "connect", "--ip", ip, net, c, check=True)
+        if now.get(net) == ip:
+            continue
+        if net in now:   # back on another address (a restart): off again, then on at its own
+            docker("network", "disconnect", net, c, check=True)
+        docker("network", "connect", "--ip", ip, net, c, check=True)
+
+
+def jump_action(run, name, action):
+    """The first bastion of the target's route (2026-12-03, F-2310 AC-25, AC-30, AC-31, 7.E8, AC-19): `stop` ends it
+    (its sshd and every connection through it), `start` runs it again with the same host keys on the same addresses;
+    `cut` / `heal` / `rekey` as for a target; `hostkeys`, `hostkeyart`, `otp` read it."""
+    if action in ("hostkeys", "hostkeyart", "otp", "rekey", "cut", "heal"):
+        return {"hostkeys": hostkeys, "hostkeyart": hostkeyart, "otp": otp, "rekey": rekey, "cut": cut,
+                "heal": heal}[action](run, name, jump=True)
+    st, t = need(run, name)
+    c = jump_container(st, t)
+    if action == "stop":
+        docker("stop", "-t", "1", c, check=True)
+    elif action == "start":
+        if docker("inspect", "--format", "{{.State.Running}}", c).stdout.strip() != "true":
+            docker("start", c, check=True)
+        reattach(st, c)
+        wait(c, "sshd")
+    else:
+        die(f"jump: one of {', '.join(JUMP_ACTIONS + ('hostkeys', 'hostkeyart', 'otp'))}")
 
 
 # athena on kit #232 (A): a `filled` HOME holds a fresh server install once freed: 1.5 x the install's peak
@@ -1300,11 +1522,154 @@ def build(systems):
                                    "--label", f"{BASE_LABEL}={' '.join(bases)}", *labels, *extra, "-t", f"sshlab-{s}",
                                    "-f", dockerfile, FIXTURES])],
                                   env=dict(labiso.HOST_ENV, **{k: os.environ[k] for k in ("DOCKER_BUILDKIT",) if k in os.environ}))
-        if docker_build().returncode:
+        if docker_build("--label", f"{KEYOPTS_LABEL}=1").returncode:
             die(f"building sshlab-{s} failed")
         sshd = sshd_version(f"sshlab-{s}")   # then the same layers again from the cache, labelled with it
-        if docker_build("--label", f"{SSHD_LABEL}={sshd}").returncode:
+        if docker_build("--label", f"{KEYOPTS_LABEL}=1", "--label", f"{SSHD_LABEL}={sshd}").returncode:
             die(f"labelling sshlab-{s} with its SSH server's version failed")
+
+
+# `put`, `mkdir`, `rm` (F-2413: a server install or a lock file seeded on the case's target):
+# as `lab`, only under the lab HOME or /tmp (files_path), the path an argument and never shell text, content on stdin
+MODE_RE = re.compile(r"0?[0-7]{3}")
+
+
+def put(run, name, path, mode=None):
+    p = files_path(path)
+    if not p or p in FILES_ROOTS:
+        die(f"put: {path!r} is not a file under the lab HOME or /tmp (no '.' or '..')")
+    if mode is not None and not MODE_RE.fullmatch(mode):
+        die(f"put: mode {mode!r} is not an octal mode such as 0644")
+    st, t = need(run, name)
+    c = container(st, t)
+    r = subprocess.run(["docker", "exec", "-i", "-u", "lab", c, "sh", "-c", 'mkdir -p -- "${1%/*}" && cat > "$1"', "put", p],
+                       input=sys.stdin.buffer.read(), capture_output=True, env=labiso.HOST_ENV, timeout=60)
+    if r.returncode == 0 and mode:
+        r = subprocess.run(["docker", "exec", "-u", "lab", c, "chmod", mode, "--", p], capture_output=True,
+                           env=labiso.HOST_ENV, timeout=60)
+    if r.returncode != 0:
+        die(f"put {p}: {r.stderr.decode(errors='replace').strip()[-300:]}")
+
+
+def mkdir(run, name, path, mode=None):
+    p = files_path(path)
+    if not p or p in FILES_ROOTS:
+        die(f"mkdir: {path!r} is not a folder under the lab HOME or /tmp (no '.' or '..')")
+    if mode is not None and not MODE_RE.fullmatch(mode):
+        die(f"mkdir: mode {mode!r} is not an octal mode such as 0755")
+    st, t = need(run, name)
+    c = container(st, t)
+    r = subprocess.run(["docker", "exec", "-u", "lab", c, "mkdir", "-p", "--", p], capture_output=True, env=labiso.HOST_ENV, timeout=60)
+    if r.returncode == 0 and mode:
+        r = subprocess.run(["docker", "exec", "-u", "lab", c, "chmod", mode, "--", p], capture_output=True,
+                           env=labiso.HOST_ENV, timeout=60)
+    if r.returncode != 0:
+        die(f"mkdir {p}: {r.stderr.decode(errors='replace').strip()[-300:]}")
+
+
+def rm(run, name, path):
+    p = files_path(path)
+    if not p or p in FILES_ROOTS:
+        die(f"rm: {path!r} is not under the lab HOME or /tmp, or is one of them")
+    st, t = need(run, name)
+    r = subprocess.run(["docker", "exec", "-u", "lab", container(st, t), "rm", "-rf", "--", p], capture_output=True,
+                       env=labiso.HOST_ENV, timeout=60)
+    if r.returncode != 0:
+        die(f"rm {p}: {r.stderr.decode(errors='replace').strip()[-300:]}")
+
+
+def root_tmp_path(path, verb):
+    """A file directly in /tmp, for a root-owned file the lab user cannot change (kit #495): never under the lab HOME."""
+    p = files_path(path)
+    if not p or not re.fullmatch(r"/tmp/[^/]+", p):
+        die(f"{verb}: {path!r} is not a file directly in /tmp")
+    return p
+
+
+def put_root(run, name, path, mode=None):
+    """stdin into a file directly in /tmp, owned by root (mode, default 0644): a file of another user the lab user can
+    read but not change or remove (/tmp is sticky), such as a lock file left by someone else (F-2408)."""
+    p = root_tmp_path(path, "put-root")
+    if mode is not None and not MODE_RE.fullmatch(mode):
+        die(f"put-root: mode {mode!r} is not an octal mode such as 0644")
+    st, t = need(run, name)
+    r = subprocess.run(["docker", "exec", "-i", "-u", "root", container(st, t), "sh", "-c",
+                        'rm -rf -- "$1" && cat > "$1" && chown 0:0 -- "$1" && chmod "$2" -- "$1"', "put-root", p,
+                        mode or "0644"], input=sys.stdin.buffer.read(), capture_output=True, env=labiso.HOST_ENV, timeout=60)
+    if r.returncode != 0:
+        die(f"put-root {p}: {r.stderr.decode(errors='replace').strip()[-300:]}")
+
+
+def rm_root(run, name, path):
+    p = root_tmp_path(path, "rm-root")
+    st, t = need(run, name)
+    r = subprocess.run(["docker", "exec", "-u", "root", container(st, t), "rm", "-f", "--", p], capture_output=True,
+                       env=labiso.HOST_ENV, timeout=60)
+    if r.returncode != 0:
+        die(f"rm-root {p}: {r.stderr.decode(errors='replace').strip()[-300:]}")
+
+
+def touch(run, name, path, age):
+    """The modification time of a file or folder under the lab HOME or /tmp set `age` seconds before now (the dirty
+    side, 2026-12-03, F-2413 AC-29/AC-30: server installs ranked by modification time). Not following a link."""
+    p = files_path(path)
+    if not p or p in FILES_ROOTS:
+        die(f"touch: {path!r} is not under the lab HOME or /tmp, or is one of them")
+    if not re.fullmatch(r"\d{1,9}", str(age)):
+        die(f"touch: age {age!r} is not a whole number of seconds")
+    st, t = need(run, name)
+    when = int(time.time()) - int(age)   # the target shares the recording machine's clock (a container)
+    r = subprocess.run(["docker", "exec", "-u", "lab", container(st, t), "sh", "-c",
+                        'test -e "$2" || { echo "no such file or folder" >&2; exit 1; }; touch -h -c -d "@$1" "$2"',
+                        "touch", str(when), p], capture_output=True, env=labiso.HOST_ENV, timeout=60)
+    if r.returncode != 0:
+        die(f"touch {p}: {r.stderr.decode(errors='replace').strip()[-300:]}")
+
+
+def lock_pidfile(p):
+    """Where the holder of a lock on `p` keeps its pid: /dev/shm, outside the lab HOME and /tmp a case can list."""
+    return "/dev/shm/lab-lock-" + hashlib.sha256(p.encode()).hexdigest()[:16] + ".pid"
+
+
+def lock(run, name, path, how):
+    """An exclusive flock(2) on a file under the lab HOME or /tmp (made empty when missing), held by a process on the
+    target as another program's would be (F-2413 AC-29: a server install's lock held by another process), until
+    `release` or the target goes. Each is checked: held means a second taker is refused."""
+    p = files_path(path)
+    if not p or p in FILES_ROOTS:
+        die(f"lock: {path!r} is not a file under the lab HOME or /tmp")
+    if how not in ("hold", "release"):
+        die("lock: hold or release")
+    st, t = need(run, name)
+    c, pf = container(st, t), lock_pidfile(p)
+
+    def ex(*cmd, timeout=60):
+        return subprocess.run(["docker", "exec", "-u", "lab", c, *cmd], capture_output=True, env=labiso.HOST_ENV,
+                              timeout=timeout)
+
+    def held():   # a second, non-blocking taker is refused while the lock is held
+        return ex("sh", "-c", 'exec 9>>"$1" && flock -n -x 9', "probe", p).returncode != 0
+    if how == "hold":
+        if ex("sh", "-c", 'test -s "$1" && kill -0 "$(cat "$1")" 2>/dev/null', "pid", pf).returncode == 0:
+            die(f"lock {p}: already held")
+        if ex("sh", "-c", 'command -v flock >/dev/null').returncode != 0:
+            die(f"lock {p}: the target has no flock")
+        r = subprocess.run(["docker", "exec", "-d", "-u", "lab", c, "sh", "-c",
+                            'mkdir -p "${1%/*}" && exec 9>>"$1" && flock -x 9 && echo $$ > "$2" && exec sleep 2147483647',
+                            "holder", p, pf], capture_output=True, env=labiso.HOST_ENV, timeout=60)
+        for _ in range(50):
+            if r.returncode == 0 and held():
+                return
+            time.sleep(0.2)
+        die(f"lock {p}: not held: {r.stderr.decode(errors='replace').strip()[-300:]}")
+    r = ex("sh", "-c", 'test -s "$1" && kill "$(cat "$1")" && rm -f "$1"', "release", pf)
+    if r.returncode != 0:
+        die(f"lock {p}: not held by sshtarget")
+    for _ in range(50):
+        if not held():
+            return
+        time.sleep(0.2)
+    die(f"lock {p}: still held after the release")
 
 
 def main(a):
@@ -1313,8 +1678,8 @@ def main(a):
         if not RUN_RE.fullmatch(a[1]):
             die(f"bad run id {a[1]!r}")
         return files(a[1], a[2], a[3])
-    one = {"exec": None, "log": log, "logins": logins, "otp": otp, "rekey": rekey, "cut": cut, "heal": heal, "free": free,
-           "commit": commit, "hostkeys": hostkeys}
+    one = {"exec": None, "log": log, "logins": logins, "machine-settings": machine_settings, "otp": otp, "rekey": rekey, "cut": cut, "heal": heal, "free": free,
+           "commit": commit, "hostkeys": hostkeys, "hostkeyart": hostkeyart}
     if verb == "build":
         return build(a[1:])
     for run in a[1:2] if verb in ("up", "down", "agent", *one) else a[1:] if verb == "gc" else []:
@@ -1331,17 +1696,38 @@ def main(a):
         if i + 1 >= len(a):
             die("--challenges needs a file")
         challenges, a = a[i + 1], a[:i] + a[i + 2:]
+    docker_socket = None
+    if verb == "up" and "--docker-socket" in a:   # kit #447: the run's engine socket, mounted as the target's Docker
+        i = a.index("--docker-socket")
+        if i + 1 >= len(a):
+            die("--docker-socket needs the engine's socket path")
+        docker_socket, a = a[i + 1], a[:i] + a[i + 2:]
+        import stat as _stat
+        if not os.path.isabs(docker_socket) or not os.path.exists(docker_socket) \
+                or not _stat.S_ISSOCK(os.stat(docker_socket).st_mode):
+            die(f"--docker-socket {docker_socket!r} is not a socket")
     if verb == "up" and "--workspace" in a:
         i = a.index("--workspace")
         if i + 1 >= len(a):
             die("--workspace needs a path")
         ws, a = a[i + 1], a[:i] + a[i + 2:]
         if len(a) >= 4 and a[2].isdigit():
-            return up(a[1], int(a[2]), a[3:], workspace=ws, challenges=challenges, host_options=host_options)
+            return up(a[1], int(a[2]), a[3:], workspace=ws, challenges=challenges, host_options=host_options,
+                      docker_socket=docker_socket)
     if verb == "up" and len(a) >= 4 and a[2].isdigit():
-        return up(a[1], int(a[2]), a[3:], challenges=challenges, host_options=host_options)
-    if verb in ("down", "agent") and len(a) == 2:
-        return down(a[1]) if verb == "down" else agent(a[1])
+        return up(a[1], int(a[2]), a[3:], challenges=challenges, host_options=host_options, docker_socket=docker_socket)
+    if verb == "agent" and len(a) >= 2:   # agent <run> [--socket <name>] [--confirm]
+        rest, name, confirm = a[2:], None, False
+        while rest:
+            if rest[0] == "--confirm":
+                confirm, rest = True, rest[1:]
+            elif rest[0] == "--socket" and len(rest) >= 2:
+                name, rest = rest[1], rest[2:]
+            else:
+                die("usage: sshtarget agent <run> [--socket <name>] [--confirm]")
+        return agent(a[1], name, confirm)
+    if verb == "down" and len(a) == 2:
+        return down(a[1])
     if verb == "gc":
         return gc(a[1:])
     if verb == "installer" and len(a) in (2, 3):
@@ -1351,6 +1737,18 @@ def main(a):
         return status()
     if verb == "exec" and len(a) == 4:
         return exec_(a[1], a[2], a[3])
+    if verb in ("put", "mkdir") and len(a) in (4, 5) and RUN_RE.fullmatch(a[1]):
+        return (put if verb == "put" else mkdir)(a[1], a[2], a[3], a[4] if len(a) == 5 else None)
+    if verb == "rm" and len(a) == 4 and RUN_RE.fullmatch(a[1]):
+        return rm(a[1], a[2], a[3])
+    if verb == "put-root" and len(a) in (4, 5) and RUN_RE.fullmatch(a[1]):
+        return put_root(a[1], a[2], a[3], a[4] if len(a) == 5 else None)
+    if verb == "rm-root" and len(a) == 4 and RUN_RE.fullmatch(a[1]):
+        return rm_root(a[1], a[2], a[3])
+    if verb in ("touch", "lock") and len(a) == 5 and RUN_RE.fullmatch(a[1]):
+        return (touch if verb == "touch" else lock)(a[1], a[2], a[3], a[4])
+    if verb == "jump" and len(a) == 4 and RUN_RE.fullmatch(a[1]):
+        return jump_action(a[1], a[2], a[3])
     if verb in one and verb != "exec" and len(a) == 3:
         return one[verb](a[1], a[2])
     sys.exit(__doc__)

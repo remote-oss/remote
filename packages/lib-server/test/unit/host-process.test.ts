@@ -331,7 +331,14 @@ describeHostScriptRuns(
           )
           .map(([member]) => member ?? '');
       }
-      const before = (await membersOf()).length;
+      /** How long the count waits for the shell's second sleep to start, bounded so a host that never does fails the row. */
+      const COUNT_MILLISECONDS = 5_000;
+      const began = Date.now();
+      let before = (await membersOf()).length;
+      while (before < 3 && Date.now() - began < COUNT_MILLISECONDS) {
+        await new Promise(resolve => setTimeout(resolve, 50));
+        before = (await membersOf()).length;
+      }
       await endTree(server, processId);
       const status = await spawned.process.exited;
       const after = await membersOf();

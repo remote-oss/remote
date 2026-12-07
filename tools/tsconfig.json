@@ -15,6 +15,7 @@
     "../tests/acceptance/window-agent/src/window-name.ts",
     "../tests/acceptance/window-agent/src/terminal-selection.ts",
     "../tests/acceptance/containers-features/build-failure.ts",
+    "../tests/acceptance/containers-ports/free-ports.ts",
     "../tests/acceptance/containers-ports/mismatch-report.ts",
     "../tests/acceptance/containers-shutdown/stop-order.ts",
     "../tests/acceptance/ssh-agents/stored-scan.ts",
@@ -66,6 +67,7 @@
     "../tests/acceptance/windows/stored-hints.ts",
     "../tests/acceptance/windows/unreadable.ts",
     "../tests/acceptance/windows/user-settings.ts",
+    "../tests/acceptance/windows/stored-platform.ts",
     "../tests/acceptance/windows/write-access.ts",
     "../tests/acceptance/extensionpack/obsolete-folders.ts",
     "../packages/lib-companion/src/payloads.ts"
