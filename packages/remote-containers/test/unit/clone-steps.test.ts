@@ -26,9 +26,6 @@ import {
 const COMMIT_SHA = '45f5e33e47f4b113804ea808b7ce4c90a6823867';
 const REPOSITORY_URL = 'https://github.com/o/r';
 
-/** The option that keeps the path of the repository's URL in the credential requests of a git call. */
-const PATH_KEPT = ['-c', `credential.${REPOSITORY_URL}.useHttpPath=true`];
-
 /** The short form of a clone step: the folder checks by what they do, git by its subcommand, a lookup by its file. */
 function shortOf(argv: readonly string[]): string {
   const script = argv.at(-2) ?? '';
@@ -131,7 +128,6 @@ describe('the clone in the bootstrap container (card containers-151)', () => {
           'umask 022 && exec "$@"',
           'sh',
           'git',
-          ...PATH_KEPT,
           'clone',
           '--depth=1',
           '--no-single-branch',
@@ -152,7 +148,6 @@ describe('the clone in the bootstrap container (card containers-151)', () => {
           'git',
           '-c',
           'safe.directory=/w/r',
-          ...PATH_KEPT,
           '-C',
           '/w/r',
           'fetch',
@@ -197,7 +192,7 @@ describe('the clone in the bootstrap container (card containers-151)', () => {
     deepStrictEqual([carried, stray], [['clone', 'fetch', 'deepen'], []]);
   });
 
-  it('F-1002 6.4 step 5 (card containers-181): the arguments with a relay are the plain ones with the entry after the prompt variable and the helper after git; none is the plain arguments', () => {
+  it('F-1002 6.4 step 5 (card containers-181): the arguments with a relay are the plain ones with the entry after the prompt variable and the helper and the URL’s path option after git; none is the plain arguments', () => {
     const plain = cloneArguments(
       'c1',
       {urlToClone: REPOSITORY_URL},
@@ -236,6 +231,8 @@ describe('the clone in the bootstrap container (card containers-151)', () => {
           'git',
           '-c',
           'credential.helper=!node /x/relay-ipc.js git-credential',
+          '-c',
+          `credential.${REPOSITORY_URL}.useHttpPath=true`,
           ...plain.slice(9),
         ],
         plain,
@@ -276,15 +273,7 @@ describe('the clone in the bootstrap container (card containers-151)', () => {
       ],
       [
         false,
-        [
-          ...PATH_KEPT,
-          '-C',
-          '/w/r',
-          'fetch',
-          '--depth=1',
-          'origin',
-          COMMIT_SHA,
-        ],
+        ['-C', '/w/r', 'fetch', '--depth=1', 'origin', COMMIT_SHA],
         ['-C', '/w/r', 'checkout', '--detach', COMMIT_SHA],
       ],
     );

@@ -579,7 +579,7 @@ describe('the resolve of a clone in a volume (card containers-151)', () => {
     });
     deepStrictEqual(
       [
-        plain.argv.some(call => call.join(' ').includes('credential.helper')),
+        plain.argv.some(call => call.join(' ').includes('credential')),
         failed.calls.slice(-2),
       ],
       [false, ['relay ended', 'rm --force']],

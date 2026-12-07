@@ -25,10 +25,11 @@ function protocolOptions(origin: CloneOrigin): string[] {
 
 /**
  * The option that keeps the path of `url` in the credential requests of a git call that reaches it, so the host's git
- * matches its URL-scoped sections as its own clone would; none for a URL that is not http(s).
+ * matches its URL-scoped sections as its own clone would; none for a URL that is not http(s), or that holds an `=` or
+ * a line break, since git splits a `-c` option at its first `=`.
  */
 export function pathKeptOptions(url: string): string[] {
-  return /^https?:\/\//iu.test(url)
+  return /^https?:\/\/[^=\r\n]*$/iu.test(url)
     ? ['-c', `credential.${url}.useHttpPath=true`]
     : [];
 }
@@ -104,7 +105,7 @@ export function cloneArguments(
     container,
     [
       ...protocolOptions(origin),
-      ...pathKeptOptions(request.urlToClone),
+      ...(relay === undefined ? [] : pathKeptOptions(request.urlToClone)),
       'clone',
       '--depth=1',
       '--no-single-branch',
@@ -130,7 +131,7 @@ export function commitFetchArguments(
     container,
     [
       ...protocolOptions(origin),
-      ...pathKeptOptions(remoteUrl),
+      ...(relay === undefined ? [] : pathKeptOptions(remoteUrl)),
       '-C',
       folder,
       'fetch',
@@ -174,7 +175,7 @@ export function deepenArguments(
       '-c',
       `safe.directory=${folder}`,
       ...protocolOptions(origin),
-      ...pathKeptOptions(remoteUrl),
+      ...(relay === undefined ? [] : pathKeptOptions(remoteUrl)),
       '-C',
       folder,
       'fetch',
