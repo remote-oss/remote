@@ -22,7 +22,12 @@ import {
   waitFor,
   windowEvents,
 } from '../windows/harness.ts';
-import {statusBarText} from '../windows/renderer.ts';
+import {
+  pageAddresses,
+  rememberPage,
+  rememberPageAt,
+  statusBarText,
+} from '../windows/renderer.ts';
 import {
   closeAllButLocal,
   dismissals,
@@ -52,9 +57,22 @@ function noticesSince(mark: number, window: string): Array<[string, string[]]> {
 async function reject(host: string): Promise<string> {
   const name = nextEmptyName();
   appendScript([hostAnswer('local', {typed: host}), ...dismissals(name)]);
+  // The new folder-less window carries the local window's `[]` title, and at the front of a launch no
+  // page is remembered, so the page choice cannot tell the two apart; the page this open added is the
+  // window's own, and the row remembers it by its address.
+  const pagesBefore = await pageAddresses();
   await nextEmptyWindow(() =>
     inWindow('local', 'opensshremotes.openEmptyWindow'),
   );
+  const added = (await pageAddresses()).filter(
+    address => !pagesBefore.includes(address),
+  );
+  const [addedPage] = added;
+  if (added.length === 1 && addedPage !== undefined) {
+    await rememberPageAt(name, addedPage);
+  } else {
+    await rememberPage(name);
+  }
   await waitFor(
     `the failure dialog of ${name}`,
     () => recordLines('failureDialog', name).length > 0,
