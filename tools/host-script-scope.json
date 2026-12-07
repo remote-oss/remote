@@ -3,7 +3,7 @@
     "packages/lib-host/test/unit/channel-rules.test.ts": 6,
     "packages/lib-server/test/unit/bootstrap-script-identity.test.ts": 5,
     "packages/lib-server/test/unit/bootstrap-script-lock.test.ts": 59,
-    "packages/lib-server/test/unit/bootstrap-script-maintenance.test.ts": 24,
+    "packages/lib-server/test/unit/bootstrap-script-maintenance.test.ts": 25,
     "packages/lib-server/test/unit/bootstrap-script-probe-install.test.ts": 98,
     "packages/lib-server/test/unit/bootstrap-script-start.test.ts": 63,
     "packages/lib-server/test/unit/cli-script.test.ts": 43,
