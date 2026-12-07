@@ -123,7 +123,8 @@ function certificateScript(address: string): string {
     'openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.pem -days 2 -subj /CN=acceptance-run-ca -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign',
     'openssl req -newkey rsa:2048 -nodes -keyout server.key -out server.csr -subj /CN=fixture',
     `printf 'subjectAltName=IP:${address}\\nbasicConstraints=CA:FALSE\\n' > extension`,
-    'openssl x509 -req -in server.csr -CA ca.pem -CAkey ca.key -CAcreateserial -out server.pem -days 2 -extfile extension',
+    'openssl x509 -req -in server.csr -CA ca.pem -CAkey ca.key -CAcreateserial -out server.tmp -days 2 -extfile extension',
+    'mv server.tmp server.pem',
   ].join('; ');
 }
 
