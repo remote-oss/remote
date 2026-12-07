@@ -16,6 +16,7 @@
  */
 
 import childProcess from 'node:child_process';
+import {existsSync} from 'node:fs';
 import module from 'node:module';
 import path from 'node:path';
 import {NODE_GROUP_SYSTEM} from 'lib-host';
@@ -55,6 +56,32 @@ if (noEngine !== undefined && noEngine !== '') {
           ...rest,
         )) as typeof childProcess.spawn;
   childProcess.spawn = patched;
+}
+
+{
+  const original = childProcess.spawn.bind(childProcess);
+  // A proof, not for merge (#4617): a spawn that fails says its working directory, whether it exists, and whether the
+  // extended-length form of it exists and starts a program.
+  const measured = ((command: string, ...rest: unknown[]) => {
+    const child = (
+      original as (...all: unknown[]) => childProcess.ChildProcess
+    )(command, ...rest);
+    const options = rest.find(
+      (each): each is {cwd?: string} =>
+        typeof each === 'object' && each !== null && !Array.isArray(each),
+    );
+    child.once('error', error => {
+      const cwd = options?.cwd ?? process.cwd();
+      const extended = `\\\\?\\${cwd}`;
+      const probe = childProcess.spawnSync(process.execPath, ['-e', ''], {
+        cwd: extended,
+        env: {...process.env, ELECTRON_RUN_AS_NODE: '1'},
+      });
+      error.message += ` (cwd ${cwd}, exists ${String(existsSync(cwd))}, extended ${extended}, extended exists ${String(existsSync(extended))}, extended spawn ${probe.error === undefined ? `status ${String(probe.status)}` : probe.error.message})`;
+    });
+    return child;
+  }) as typeof childProcess.spawn;
+  childProcess.spawn = measured;
 }
 
 /** The marker: whether `node-pty` loads in this process, and which copy did. */
