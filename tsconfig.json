@@ -215,6 +215,9 @@
       "path": "tests/acceptance/ssh-containers"
     },
     {
+      "path": "tests/acceptance/ssh-containers-engine"
+    },
+    {
       "path": "tests/acceptance/terminal-pick"
     },
     {

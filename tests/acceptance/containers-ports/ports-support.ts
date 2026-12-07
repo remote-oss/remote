@@ -17,7 +17,7 @@ import {
   devContainerFolder,
   inWindow,
   reloadWindow,
-  reopenInContainer,
+  reopenStarted,
   runLabelArguments,
   variable,
   waitFor,
@@ -322,6 +322,8 @@ export function portsWindows(): {
   connectedWith: (
     name: string,
     configuration: Readonly<Record<string, unknown>>,
+    /** Runs once the window has reloaded into its container's authority and before it is connected, to watch what the connect does. */
+    whileConnecting?: (window: string) => Promise<void>,
   ) => Promise<string>;
   /** Closes `window` now, so that the clean-up after the row does not. */
   closeNow: (window: string) => Promise<void>;
@@ -337,7 +339,7 @@ export function portsWindows(): {
     }
   });
   return {
-    connectedWith: async (name, configuration) => {
+    connectedWith: async (name, configuration, whileConnecting) => {
       const folder = devContainerFolder(name, {
         name: 'Forwards',
         ...configuration,
@@ -345,7 +347,9 @@ export function portsWindows(): {
       folders.push(folder);
       const window = await openFolderWindow(folder);
       opened.push(window);
-      await reopenInContainer(window);
+      await reopenStarted(window);
+      await whileConnecting?.(window);
+      await connectedToContainer(window);
       return window;
     },
     closeNow: async window => {
