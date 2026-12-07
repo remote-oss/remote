@@ -65,7 +65,7 @@ export function pathWithFirst(
   searchPath: string,
   platform: string = process.platform,
 ): string {
-  return `${folder}${platform === 'win32' ? ';' : ':'}${searchPath}`;
+  return `${folder}:${searchPath}`;
 }
 
 /**

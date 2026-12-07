@@ -725,7 +725,7 @@ export function withRunTokens<Value>(
       .replaceAll(DOCKER_FOLDER_TOKEN, without.folder)
       .replaceAll(
         `:${RUN_PATH_TOKEN}`,
-        `${platform === 'win32' ? ';' : ':'}${searchPath}`,
+        `${'win32' === '' ? ';' : ':'}${searchPath}`,
       )
       .replaceAll(RUN_PATH_TOKEN, searchPath),
   );
