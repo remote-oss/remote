@@ -16,6 +16,8 @@ import type {
   PlanFailure,
   ProbeOutcome,
   ProbedHost,
+  RelayOutcome,
+  RelaySink,
   ServerLogLine,
   StartedServer,
   StartOutcome,
@@ -32,6 +34,7 @@ import type {
   ConnectionNotice,
   FailureHint,
   SessionCheck,
+  SharedCliStore,
   SharedRecord,
 } from 'lib-ssh';
 import type {FailureDetail} from './failure.ts';
@@ -113,6 +116,14 @@ export interface ConnectionLease {
   /** Leaves what a later window needs to reuse the server; true when the connection took it. */
   storeSharedRecord(record: SharedRecord): Promise<boolean>;
   /**
+   * Offers the command-line program this window started in place of the one it found, named by its control token, or
+   * of none; the connection keeps a program that replaced the one the window found, and names it.
+   */
+  storeSharedCli(
+    record: SharedRecord,
+    replacing: string | null,
+  ): Promise<SharedCliStore>;
+  /**
    * Asks the connection whether its session still answers, when the window's transport was lost: a session that does
    * not is ended. A connection with no helper to ask, the terminal mode's own session, is `unchecked`.
    */
@@ -140,6 +151,15 @@ export interface TunnelOpening {
    * ended), at once if it already has. A `close()` the caller asked for never calls it.
    */
   onClosed(listener: (detail: string) => void): void;
+}
+
+/** The server archive a connect downloads for the CLI: its address, and its relay, which reports each share received. */
+export interface DelegatedArchive {
+  address: string;
+  relay(
+    sink: RelaySink,
+    onPercent: (percent: number) => void,
+  ): Promise<RelayOutcome>;
 }
 
 /** The steps of one connect, each over the real thing in the extension and over a fake in a test. */
@@ -295,11 +315,27 @@ export interface ConnectSteps {
     plan: Extract<Plan, {kind: 'cli'}>,
     processId: number,
   ): Promise<void>;
+  /** The script that stops the CLI of `processId`, which the connection server runs when it ends. */
+  stopCliScript(
+    input: ConnectInput,
+    lease: ConnectionLease,
+    host: ProbedHost,
+    plan: Extract<Plan, {kind: 'cli'}>,
+    processId: number,
+  ): string;
+  /**
+   * The server archive the CLI may ask the window to download, as the plan resolved it; nothing when the plan
+   * resolved no source.
+   */
+  delegatedArchive(
+    input: ConnectInput,
+    cancellation: AbortSignal,
+  ): DelegatedArchive | undefined;
   /** Connects to the CLI's control port through a local port the tunnel opened; nothing when it refused. */
   connectControl(localPort: number): Promise<ByteStream | undefined>;
   /**
    * Opens the window's bridge over the authenticated control connection; the configured range when every port of it
-   * was busy, and nothing when no other local port could be had.
+   * was busy, and nothing when no other local port could be had. The first `serve` may delegate `archive`'s download.
    */
   openBridge(
     control: CliControl,
@@ -308,6 +344,8 @@ export interface ConnectSteps {
       onServeLog(line: ServerLogLine): void;
       onControlEnded(listener: () => void): void;
     },
+    cliDataFolder: string,
+    archive?: DelegatedArchive,
   ): Promise<CliBridge | {busyRange: PortRange} | undefined>;
   /** A secret no earlier connect used: a control token, a server's connection token, or a token the CLI must refuse. */
   newSecret(): string;

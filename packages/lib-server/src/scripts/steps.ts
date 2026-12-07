@@ -108,6 +108,16 @@ export interface ScriptParameters {
    * folder.
    */
   installTree: string;
+  /**
+   * Whether an install into `installTree` only puts the tree in place: it makes no data folder and no link, takes its
+   * lock in the temporary folder, and leaves every file of the tree the installing user's, writable by no other and readable by every user.
+   */
+  treeOnly?: boolean;
+  /**
+   * The SHA-256 the archive at `archivePath` has on the client, which a tree-only install checks right before it unpacks
+   * the archive; a tree-only install with none unpacks nothing.
+   */
+  archiveSha256?: string;
   proxy: ProxyVariables;
   downloader: {
     /** Whether `curl` and `wget` read their configuration files. */
@@ -155,6 +165,14 @@ const LOCK_FACTS: ReadonlyArray<StepOutcome<string>> = [
   {key: 'server.lockHeld', only: POSIX_ONLY},
 ];
 
+/** What a failed unpack of the archive reports: the step that failed, the tool's status, its text and the free space. */
+const UNPACK_FACTS: ReadonlyArray<StepOutcome<string>> = [
+  {key: 'install.unpackStep', only: POSIX_ONLY},
+  {key: 'install.unpackStatus', only: POSIX_ONLY},
+  {key: 'install.unpackFree', only: POSIX_ONLY},
+  {key: 'install.unpackError', only: POSIX_ONLY},
+];
+
 /** What an install of the server or the CLI reports: its lock, its download and its times. */
 const INSTALL_OUTCOMES: StepOutcomes = {
   statuses: [
@@ -169,6 +187,7 @@ const INSTALL_OUTCOMES: StepOutcomes = {
   facts: [
     ...LOCK_FACTS,
     {key: 'install.missing', only: POSIX_ONLY},
+    ...UNPACK_FACTS,
     'server.downloadStatus',
     'timing.download',
     'timing.install',
@@ -192,6 +211,7 @@ export const STEP_OUTCOMES: Readonly<
       'host.libc',
       'host.kernel',
       'host.release',
+      'host.prettyName',
       'host.tool.<tool>',
       'host.wgetBusybox',
       'host.shell',
@@ -230,11 +250,19 @@ export const STEP_OUTCOMES: Readonly<
     statuses: ['Ok', 'UnpackFailed', {key: 'CommandMissing', only: POSIX_ONLY}],
     facts: [
       {key: 'install.missing', only: POSIX_ONLY},
+      ...UNPACK_FACTS,
       {key: 'server.identityFrom', only: POSIX_ONLY},
       {key: 'server.identityTo', only: POSIX_ONLY},
     ],
   },
-  activate: {statuses: ['Ok', 'UnpackFailed'], facts: ['server.installDir']},
+  activate: {
+    statuses: ['Ok', 'UnpackFailed', {key: 'CommandMissing', only: POSIX_ONLY}],
+    facts: [
+      'server.installDir',
+      {key: 'install.missing', only: POSIX_ONLY},
+      ...UNPACK_FACTS,
+    ],
+  },
   start: {
     statuses: [
       'Ok',
@@ -260,6 +288,7 @@ export const STEP_OUTCOMES: Readonly<
       {key: 'server.prerequisitesHelper', only: POSIX_ONLY},
       {key: 'server.prerequisites.<line>', only: POSIX_ONLY},
       {key: 'host.note', only: POWERSHELL_ONLY},
+      {key: 'server.startDetached', only: POWERSHELL_ONLY},
     ],
   },
   installExtensions: {
@@ -276,6 +305,7 @@ export const STEP_OUTCOMES: Readonly<
       'cli.tokenMissing',
       'cli.tokenInvalid',
       {key: 'cli.parent', only: POWERSHELL_ONLY},
+      {key: 'cli.startDetached', only: POWERSHELL_ONLY},
     ],
   },
   stopCli: {statuses: ['Ok'], facts: ['cli.stopped']},
@@ -338,7 +368,7 @@ const STEP_ROLES: Readonly<
   discard: ['common'],
   prepare: ['common'],
   unpack: ['common', 'unpack', 'identity'],
-  activate: ['common'],
+  activate: ['common', 'unpack'],
   start: ['common', 'environment', 'lock', 'process', 'secretToken', 'leave'],
   installExtensions: ['common', 'environment'],
   installCli: [

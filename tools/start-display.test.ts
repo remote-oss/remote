@@ -5,22 +5,18 @@
  */
 
 import {deepStrictEqual} from 'node:assert';
-import {spawnSync} from 'node:child_process';
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs';
+import {existsSync, readdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {createServer, type Server} from 'node:net';
-import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {describePosixClientPaths} from './platform-scope.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
+import {
+  buildMachine,
+  type Machine,
+  removeMachine,
+  runOnMachine,
+  type ScriptRun,
+} from './script-machine.ts';
 
 /** The script the rows run. */
 const SCRIPT = path.join(REPOSITORY_ROOT, 'tools', 'start-display');
@@ -60,54 +56,18 @@ const STAND_INS: Readonly<Record<string, string>> = {
   sleep: 'echo "sleep $*" >>"$STAND_IN_CALLS"',
 };
 
-/** A machine for one row: its apt folder, its release file, the logs folder and the call log. */
-interface Machine {
-  base: string;
-  aptFolder: string;
-  release: string;
-  logs: string;
-  calls: string;
-}
-
-/** What one run of the script gave. */
-interface DisplayRun {
-  status: number | null;
-  output: string;
-  calls: string[];
-}
-
 /** The machine of a row, with the files of its apt folder (`sources.list.d/<name>` and the like) as given. */
 function machineWith(
   aptFiles: Readonly<Record<string, string>>,
   release = 'ID=ubuntu\nVERSION_CODENAME=noble\n',
 ): Machine {
-  const base = mkdtempSync(path.join(tmpdir(), 'start-display-'));
-  const programs = path.join(base, 'bin');
-  mkdirSync(programs);
-  for (const program of MACHINE_PROGRAMS) {
-    const found = spawnSync('bash', ['-c', `command -v ${program}`], {
-      encoding: 'utf8',
-    }).stdout.trim();
-    symlinkSync(found, path.join(programs, program));
-  }
-  for (const [name, text] of Object.entries(STAND_INS)) {
-    writeFileSync(path.join(programs, name), `#!/bin/bash\n${text}\n`);
-    chmodSync(path.join(programs, name), 0o755);
-  }
-  const aptFolder = path.join(base, 'apt');
-  mkdirSync(path.join(aptFolder, 'sources.list.d'), {recursive: true});
-  for (const [name, text] of Object.entries(aptFiles)) {
-    writeFileSync(path.join(aptFolder, name), text.replaceAll('<base>', base));
-  }
-  writeFileSync(path.join(base, 'os-release'), release);
-  mkdirSync(path.join(base, 'logs'));
-  return {
-    base,
-    aptFolder,
-    release: path.join(base, 'os-release'),
-    logs: path.join(base, 'logs'),
-    calls: path.join(base, 'calls.log'),
-  };
+  return buildMachine(
+    'start-display-',
+    MACHINE_PROGRAMS,
+    STAND_INS,
+    aptFiles,
+    release,
+  );
 }
 
 /** Starts a listener on a socket in the machine's folder, so the script finds its display served. */
@@ -123,28 +83,15 @@ async function servedDisplay(machine: Machine): Promise<Server> {
 async function displayRun(
   machine: Machine,
   failedUpdates = 0,
-): Promise<DisplayRun> {
+): Promise<ScriptRun> {
   const server = await servedDisplay(machine);
   try {
-    const outcome = spawnSync('bash', [SCRIPT], {
-      encoding: 'utf8',
-      env: {
-        PATH: path.join(machine.base, 'bin'),
-        RUNNER_TEMP: machine.logs,
-        START_DISPLAY_SOCKET: path.join(machine.base, 'X99'),
-        START_DISPLAY_APT_SOURCES: machine.aptFolder,
-        START_DISPLAY_OS_RELEASE: machine.release,
-        STAND_IN_CALLS: machine.calls,
-        STAND_IN_FAILED_UPDATES: String(failedUpdates),
-      },
+    return runOnMachine(SCRIPT, machine, {
+      START_DISPLAY_SOCKET: path.join(machine.base, 'X99'),
+      START_DISPLAY_APT_SOURCES: machine.aptFolder,
+      START_DISPLAY_OS_RELEASE: machine.release,
+      STAND_IN_FAILED_UPDATES: String(failedUpdates),
     });
-    return {
-      status: outcome.status,
-      output: `${outcome.stdout}${outcome.stderr}`,
-      calls: existsSync(machine.calls)
-        ? readFileSync(machine.calls, 'utf8').trim().split('\n')
-        : [],
-    };
   } finally {
     server.close();
   }
@@ -170,7 +117,7 @@ function ownOptions(machine: Machine): string {
 function aptCall(machine: Machine, command: string): string {
   const fixed =
     '-o DPkg::Lock::Timeout=300 -o Acquire::Retries=3 -o Dpkg::Use-Pty=0';
-  return `apt-get ${command} ${fixed} ${ownOptions(machine)}${command === 'install' ? ' -y xdotool x11-utils' : ''}`;
+  return `apt-get ${command} ${fixed} ${ownOptions(machine)}${command === 'install' ? ' -y xdotool x11-utils wmctrl' : ''}`;
 }
 
 /** A hosted image's Ubuntu source, which names its archive through the mirror list in the machine's folder. */
@@ -185,12 +132,12 @@ const MIRROR_SOURCE = [
 const MICROSOFT_SOURCE =
   'deb [arch=amd64,arm64,armhf signed-by=/usr/share/keyrings/microsoft-prod.gpg] https://packages.microsoft.com/ubuntu/24.04/prod noble main\n';
 
-describe('start-display (card #3235)', () => {
+describePosixClientPaths('start-display (card #3235)', () => {
   let machine: Machine | undefined;
 
   afterEach(() => {
     if (machine !== undefined) {
-      rmSync(machine.base, {recursive: true, force: true});
+      removeMachine(machine);
       machine = undefined;
     }
   });
@@ -255,7 +202,7 @@ describe('start-display (card #3235)', () => {
           path.join(machine.aptFolder, 'sources.list.d'),
         ),
       });
-      rmSync(machine.base, {recursive: true, force: true});
+      removeMachine(machine);
       machine = undefined;
     }
     const standard = {
@@ -301,8 +248,8 @@ describe('start-display (card #3235)', () => {
           aptCall(machine, 'install'),
         ],
         attempts: [
-          'start-display: installing xdotool x11-utils failed (attempt 1 of 3)',
-          'start-display: installing xdotool x11-utils failed (attempt 2 of 3)',
+          'start-display: installing xdotool x11-utils wmctrl failed (attempt 1 of 3)',
+          'start-display: installing xdotool x11-utils wmctrl failed (attempt 2 of 3)',
         ],
       },
     );
@@ -321,13 +268,15 @@ describe('start-display (card #3235)', () => {
           .length,
         policy: outcome.calls.filter(call => call.startsWith('apt-cache')),
         last: outcome.output.includes(
-          'start-display: could not install xdotool x11-utils; their candidates and the sources:',
+          'start-display: could not install xdotool x11-utils wmctrl; their candidates and the sources:',
         ),
       },
       {
         status: 1,
         updates: 3,
-        policy: [`apt-cache ${ownOptions(machine)} policy xdotool x11-utils`],
+        policy: [
+          `apt-cache ${ownOptions(machine)} policy xdotool x11-utils wmctrl`,
+        ],
         last: true,
       },
     );
@@ -349,7 +298,7 @@ describe('start-display (card #3235)', () => {
         status: 0,
         calls: [
           'apt-get update -o DPkg::Lock::Timeout=300 -o Acquire::Retries=3 -o Dpkg::Use-Pty=0',
-          'apt-get install -o DPkg::Lock::Timeout=300 -o Acquire::Retries=3 -o Dpkg::Use-Pty=0 -y xdotool x11-utils',
+          'apt-get install -o DPkg::Lock::Timeout=300 -o Acquire::Retries=3 -o Dpkg::Use-Pty=0 -y xdotool x11-utils wmctrl',
         ],
         ownFolder: false,
       },

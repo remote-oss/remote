@@ -3,6 +3,10 @@
 Each entry is worded for users, then cites where it comes from. A deviation from the spec lives here and nowhere else:
 the catalogue allows a reason only on `core` and `deferred` rows (dike on #931).
 
+Ships as 0.1.0 (#3368). The user-facing text is `packages/remote-ssh/CHANGELOG.md` (ruling-3366-release-notes): each
+entry's headline, worded as a product fact under "Known limits", with no id, ruling or comparison. The mapping to the
+rulings stays here.
+
 ## Deviations
 
 - **The Extensions view's "Install Local Extensions in …" action names the host by its label, "SSH: <host>"**; the
@@ -23,7 +27,7 @@ the catalogue allows a reason only on `core` and `deferred` rows (dike on #931).
 - **Remote - SSH installs in VS Code and VSCodium from version 1.125.0 on**, eight minor versions earlier than 1.133.0.
   - F-2001 AC-19 asks for an `engines.vscode` range whose minimum is 1.133.0 or higher. Ours is `^1.125.0`, the
     family's floor (ADR-0007 as amended, the user's decision D-102 on #1368). The proposed APIs it uses read the same
-    at 1.125.0 (athena on #1373). Spec question on remote-oss/remote-ssh#11.
+    at 1.125.0 (athena on #1373). Spec question on remote-oss/remote-ssh#11. Rows: `ruling-d102-floor`.
 
 - **In VS Code without the proposed APIs Remote - SSH needs, "Connect to Host..." opens no window.** The window you ran
   it from shows the notification that says how to enable them. A window opened directly on an SSH host shows the same
@@ -32,20 +36,21 @@ the catalogue allows a reason only on `core` and `deferred` rows (dike on #931).
     offer. The window opened from "Connect to Host..." can't connect without the proposals, and it took the focus
     from the notification. VS Code shows its own offer whenever no extension resolves the host, which no extension can
     change (athena on #737; spec question on remote-oss/remote-ssh#11).
+    Rows: `ruling-1171-calling-window`, `ruling-1171-direct`.
 
 - **"Open Setting" in the dialog that says the editor names no server source opens your user settings file at the
   setting**, not the Settings editor. Nothing is written to the file.
   - F-3902 AC-9 describes the Settings editor on the User tab, searching for the setting. The Settings editor can't
     open in a window whose remote authority did not resolve, which is the window this dialog belongs to (measured on
     VS Code 1.139.1 and VSCodium); the settings file opens there (athena on #737; spec question on
-    remote-oss/remote-ssh#79).
+    remote-oss/remote-ssh#79). Rows: `ruling-ac9-json`.
 
 - **A password you dismiss in the window that New Window on Active Host opens fails that window with "Permission denied
   (password,keyboard-interactive)"**, not with "Connecting was canceled".
   - F-2303 AC-15 describes the cancel message. F-2306 7.E2 and AC-20 govern every first connection, the new window's
     included, so the dismissed question reaches ssh as an empty answer and the connect reports the authentication
     failure; the window that ran the command is unchanged (athena on #253; spec question on
-    remote-oss/remote-ssh#36).
+    remote-oss/remote-ssh#36). Rows: `ruling-253-dismiss`.
 - **A pre-connection script that a signal ends fails the connect with "ended by a signal"**, in the dialog and the log.
   - F-2108 7.E2 leaves the detail to us when there is no exit status (remote-oss/remote-ssh#26; card connect-87).
 - **A pre-connection script that is still running when the connect gives up waiting is left to finish.** The five-minute
@@ -54,14 +59,14 @@ the catalogue allows a reason only on `core` and `deferred` rows (dike on #931).
 - **`remote.SSH.serverInstallPath` accepts `~` and a path that starts with `~/`**, meaning the remote user's home.
   - F-2407 AC-7 describes the reference refusing such a value with "Provided: …". Ours installs under the home
     folder, and every other value that doesn't start with `/` is still refused (athena on #1277, D-99; spec question
-    on remote-oss/remote-ssh#52).
+    on remote-oss/remote-ssh#52). Rows: `ruling-1277-tilde`.
 - **A startup file that reads a line from the terminal fails the connect within a few seconds with "Could not establish
   connection to <host>."**, not after the connect timeout with "Connecting with SSH timed out".
   - F-2704 AC-11 describes the timeout dialog for a `.bash_profile` that runs `read`. Ours starts the login shell with no
     terminal and no input, so the `read` ends at once and the session ends before the host reports its platform; the
     dialog is AC-13's, and the log's cause line is "the SSH session ended before the host reported its platform" (athena
     on #1221; spec question on remote-oss/remote-ssh#77). A startup file that sleeps past the connect timeout still gets
-    the timeout dialog.
+    the timeout dialog. Rows: `ruling-1221-read`.
 - **Remote - SSH's socket mode keeps one server socket per host and reuses it across reloads and windows**; the
   reference creates a new `/tmp/code-<uuid>` socket per connect.
   - F-2410 AC-8, AC-11, AC-26 and AC-27 describe the per-connect socket, which belongs to the reference's per-connect
@@ -82,17 +87,6 @@ the catalogue allows a reason only on `core` and `deferred` rows (dike on #931).
     included, logs the refused-channel lines the helper relays but not that line (BR-2, 6.5; `ruling-1773-joiner-lines`,
     athena on #1773). Each connect still keeps its own hint.
     Rows: (ruling-1773-joiner-lines)
-
-- **With pty allocation permitted and no RequestTTY, ssh writes no pseudo-terminal warning in local-server mode on a host decided as Windows.**
-  - F-2106 AC-14 expects ssh's "Pseudo-terminal will not be allocated…" warning in the log when the setting is on and the
-    host entry has no `RequestTTY`. On a host decided as Windows (a `windows` entry or a `windowsRemotes` listing) our
-    connection command carries the PowerShell loop as its remote command, so with `RequestTTY` unset ssh asks for no
-    terminal and writes no warning. `-T` is still present exactly when the setting is falsy and no terminal is allocated
-    (athena's ruling on #1606; `ruling-1606-no-tty-warning`, narrowed by athena on #1835).
-  - Every other host in local-server mode, with or without a `linux` or `macOS` entry, opens with no remote command, so
-    that its own shell can answer the platform probe, and ssh writes the warning as F-2106 AC-14 expects (row
-    `c1835-unknown-warning`, which is the criterion's, not this deviation's).
-    Rows: (ruling-1606-no-tty-warning)
 
 - **In terminal mode with pty allocation permitted and `RequestTTY yes`, the session gets a pseudo-terminal and ssh writes no warning.**
   - F-2106 AC-14 expects ssh's warning in the log in terminal mode too, as the reference gives ssh a non-terminal standard

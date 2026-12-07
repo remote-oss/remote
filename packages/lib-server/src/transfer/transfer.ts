@@ -14,7 +14,7 @@ import {
   powershellQuote,
 } from 'lib-host';
 import type {Logger} from 'lib-log';
-import {redirectAllows} from 'lib-product';
+import {type RedirectRule, redirectAllows} from 'lib-product';
 import type {Plan} from '../install/plan.ts';
 import {runStep, type StepRun} from '../lifecycle/run-step.ts';
 import {releaseSessionLock, sessionLockPath} from '../locks/session-lock.ts';
@@ -38,6 +38,8 @@ import type {
   DownloadBounds,
   DownloadPort,
   DownloadResult,
+  RelayOutcome,
+  RelaySink,
 } from './ports.ts';
 import {authorizationOf, parseNetrc} from './netrc.ts';
 import {verifyArchive} from './verify.ts';
@@ -119,6 +121,27 @@ export interface TransferDependencies {
   sessionLock?: boolean;
 }
 
+/** The log text of an unpack failure: the step, the tool's exit and the free space, then the tool's own text. */
+export function unpackDetailOf(
+  failure: Extract<TransferFailure, {kind: 'unpack'}>,
+): string {
+  if (failure.missing !== undefined) {
+    return `unpack (missing ${failure.missing})`;
+  }
+  if (failure.step === undefined) {
+    return 'unpack';
+  }
+  const held = [failure.step];
+  if (failure.status !== undefined) {
+    held.push(`exit ${String(failure.status)}`);
+  }
+  if (failure.freeKilobytes !== undefined) {
+    held.push(`${String(failure.freeKilobytes)} KiB free`);
+  }
+  const head = `unpack (${held.join(', ')})`;
+  return failure.error === undefined ? head : `${head}: ${failure.error}`;
+}
+
 /** Why the server is not installed. */
 export type TransferFailure =
   | {
@@ -136,7 +159,19 @@ export type TransferFailure =
     }
   | {kind: 'downloadTimeout'; reason: 'deadline' | 'stalled'}
   | {kind: 'verification'; mismatch: 'checksum' | 'length'}
-  | {kind: 'unpack'; missing?: string}
+  | {
+      kind: 'unpack';
+      /** The program the unpack needs that the host lacks. */
+      missing?: string;
+      /** The step of the unpack that failed, as the script named it. */
+      step?: string;
+      /** The exit status of the tool that failed, when it gave one. */
+      status?: number;
+      /** The KiB the file system of the install folder held free at the failure. */
+      freeKilobytes?: number;
+      /** The text the failing tool wrote, at most its last 400 bytes. */
+      error?: string;
+    }
   /** A manual bootstrap's archive is not at its path, or could not be staged; `detail` is the file system's text. */
   | {kind: 'localBootstrap'; cause: 'missing'; path: string}
   | {kind: 'localBootstrap'; cause: 'unreadable'; detail: string}
@@ -175,6 +210,7 @@ interface Delivery {
   archivePath: string;
   removeArchive: boolean;
   archiveIntoInstall?: boolean;
+  archiveSha256?: string;
 }
 
 function failed(failure: TransferFailure): TransferOutcome {
@@ -231,8 +267,19 @@ function outcomeOf(
     }
     case 'NoDownloaderAvailable':
       return failed({kind: 'serverDownload', cause: 'noDownloader'});
-    case 'UnpackFailed':
-      return failed({kind: 'unpack'});
+    case 'UnpackFailed': {
+      const {unpackStep, unpackStatus, unpackFree, unpackError} =
+        block.installFacts;
+      const status = Number(unpackStatus);
+      const freeKilobytes = Number(unpackFree);
+      return failed({
+        kind: 'unpack',
+        ...(unpackStep === undefined ? {} : {step: unpackStep}),
+        ...(Number.isInteger(status) ? {status} : {}),
+        ...(Number.isInteger(freeKilobytes) ? {freeKilobytes} : {}),
+        ...(unpackError === undefined ? {} : {error: unpackError}),
+      });
+    }
     case 'CommandMissing': {
       // The program `tar` or `gzip` the unpack needs, which the script found missing before it unpacked.
       const {missing} = block.installFacts;
@@ -465,6 +512,9 @@ async function deliver(
     archivePath: remotePath,
     removeArchive: true,
     archiveIntoInstall: intoInstall,
+    ...(input.parameters.treeOnly === true
+      ? {archiveSha256: await dependencies.files.sha256(localFile)}
+      : {}),
   });
   if (leftArchive(outcome)) {
     await discardCopy(input, dependencies, remotePath);
@@ -696,7 +746,7 @@ export function addressForLog(address: string): string {
 
 /** The `Authorization` value of each address, from the client's netrc; a file that cannot be read gives none, and is logged without its text. */
 async function authorizationsOf(
-  dependencies: TransferDependencies,
+  dependencies: Pick<TransferDependencies, 'credentials' | 'logger'>,
 ): Promise<(address: string) => string | undefined> {
   const {credentials, logger} = dependencies;
   try {
@@ -711,6 +761,45 @@ async function authorizationsOf(
     );
     return () => undefined;
   }
+}
+
+/** One archive the client relays instead of downloading it to a file: where it is, and its bounds. */
+export interface ArchiveRelay {
+  address: string;
+  redirect: RedirectRule;
+  downloadBounds: DownloadBounds;
+  cancellation: AbortSignal;
+}
+
+/**
+ * Relays the archive of `relay` to `sink`, as the transfer would download it: with the netrc's authorization, the
+ * request's bounds and its deadline, and redirects only to the hosts its rule allows. Each share of the body received
+ * goes to `onPercent`.
+ */
+export async function relayArchive(
+  relay: ArchiveRelay,
+  dependencies: Pick<
+    TransferDependencies,
+    'download' | 'credentials' | 'logger'
+  >,
+  sink: RelaySink,
+  onPercent: (percent: number) => void,
+): Promise<RelayOutcome> {
+  const authorizationFor = await authorizationsOf(dependencies);
+  return dependencies.download.relay(
+    {
+      address: relay.address,
+      cancellation: AbortSignal.any([
+        relay.cancellation,
+        AbortSignal.timeout(relay.downloadBounds.deadlineMilliseconds),
+      ]),
+      redirect: relay.redirect,
+      authorizationFor,
+      ...relay.downloadBounds,
+      onPercent,
+    },
+    sink,
+  );
 }
 
 /**

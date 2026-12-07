@@ -16,7 +16,7 @@ import path from 'node:path';
 import {promisify} from 'node:util';
 import {openFolderWindow} from './folder-windows.ts';
 import {
-  closeWindow,
+  closeContained,
   inWindow,
   startInWindow,
   variable,
@@ -28,6 +28,7 @@ import {
   chooseQuickPickRow,
   type DetailedQuickPickRow,
   detailedQuickPickRows,
+  dismissClosing,
   moveQuickPickFocus,
   notificationCentre,
   pressEscape,
@@ -193,7 +194,12 @@ async function removeContainersAt(folder: string): Promise<void> {
   }
 }
 
-/** Runs `body` over a window with the files, closes the window after, and removes the containers made for its folder. */
+/**
+ * Runs `body` over a window with the files, closes the window after, and removes the containers made for its folder. A
+ * window that a row left with unsaved changes is closed through core's save prompt with Don't Save, so it does not stay
+ * open for the rows after it. `closeContained` waits as long as `closeWindow` did for each close, and ends the window's
+ * extension host when two closes fail; it throws only for a host it refuses to end, which this catch swallows.
+ */
 export async function withWindow(
   name: string,
   contents: Readonly<Record<string, string>>,
@@ -203,7 +209,7 @@ export async function withWindow(
   try {
     await body(window, folder);
   } finally {
-    await closeWindow(window).catch(() => undefined);
+    await closeContained(window, dismissClosing).catch(() => undefined);
     await removeContainersAt(folder).catch(() => undefined);
   }
 }
@@ -378,12 +384,15 @@ export async function writeToStore(
   await takeFeatureScreen(window);
 }
 
-/** The files under `folder`, relative and sorted. */
+/** The files under `folder`, named with `/` separators, relative and sorted. */
 export function filesIn(folder: string): string[] {
   return readdirSync(folder, {recursive: true, withFileTypes: true})
     .filter(entry => entry.isFile())
     .map(entry =>
-      path.relative(folder, path.join(entry.parentPath, entry.name)),
+      path
+        .relative(folder, path.join(entry.parentPath, entry.name))
+        .split(path.sep)
+        .join('/'),
     )
     .sort();
 }
@@ -398,7 +407,9 @@ export async function indicatorMenu(name: string): Promise<string[]> {
   );
   await waitFor(
     'the indicator menu',
-    async () => (await quickPickRows(name).catch(() => [])).length > 0,
+    async () =>
+      (await quickPickOf(name)) !== undefined &&
+      (await quickPickRows(name).catch(() => [])).length > 0,
     30_000,
   );
   const labels = (await quickPickRows(name)).map(entry => entry.label);

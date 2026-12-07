@@ -1,6 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
 import type {Registration} from 'lib-companion';
 import type * as vscode from 'vscode';
+import {CONNECTED_MARKER} from '../../src/model/connected-marker.ts';
 import {buildSshRows} from '../../src/model/ssh-group.ts';
 import type {TargetItem, TargetNode, Targets} from '../../src/view/targets.ts';
 import {
@@ -109,6 +110,7 @@ const ITEMS = new Map<TargetNode, TargetItem>([
       tooltip: 'live',
       description: 'connected',
       iconId: 'vm-active',
+      iconColourId: CONNECTED_MARKER.colour,
       contextValue: 'host',
       collapsibleState: 'none',
     },
@@ -129,10 +131,19 @@ class FakeTreeItem {
   }
 }
 
+class FakeThemeColor {
+  id: string;
+  constructor(colourId: string) {
+    this.id = colourId;
+  }
+}
+
 class FakeThemeIcon {
   id: string;
-  constructor(iconId: string) {
+  color: FakeThemeColor | undefined;
+  constructor(iconId: string, color?: FakeThemeColor) {
     this.id = iconId;
+    this.color = color;
   }
 }
 
@@ -202,6 +213,7 @@ function setup(commands: string[]): Setup {
     },
     TreeItem: FakeTreeItem,
     ThemeIcon: FakeThemeIcon,
+    ThemeColor: FakeThemeColor,
     EventEmitter: TrackedEmitter,
     TreeItemCollapsibleState: {None: 0, Collapsed: 1, Expanded: 2},
   } as unknown as TreeEditor;
@@ -308,7 +320,13 @@ describe('the tree of the Remotes view (card explorer-04)', () => {
     )) as unknown as FakeTreeItem;
     deepStrictEqual(
       [item.iconPath, item.description],
-      [new FakeThemeIcon('vm-active'), 'connected'],
+      [
+        new FakeThemeIcon(
+          'vm-active',
+          new FakeThemeColor(CONNECTED_MARKER.colour),
+        ),
+        'connected',
+      ],
     );
   });
 

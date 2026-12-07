@@ -9,6 +9,7 @@ import {
   channelContractCases,
   LARGE_COPY_LENGTH,
   LONG_LINE_LENGTH,
+  ruleScriptOf,
   stagedInputOf,
   type ChannelHarness,
   type ContractScenario,
@@ -21,6 +22,7 @@ import {
   type ExecServer,
   ExecServerFailure,
 } from '../../src/cli-control/exec-server.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 
 /** The members of an exec server the channel uses. */
 type ChannelServer = Pick<ExecServer, 'spawn' | 'fs'>;
@@ -49,6 +51,9 @@ function localExecServer(): ChannelServer {
       const child = spawn(command, argumentList, {
         env: {...process.env, ...options?.env},
       });
+      // A script may end before it reads its input; the exec server drops what is written after the stream closed, and
+      // this pipe's EPIPE then is that drop.
+      child.stdin.on('error', () => undefined);
       return Promise.resolve({
         stdin: {
           write: data => {
@@ -156,8 +161,8 @@ function scriptOf(scenario: ContractScenario): string {
       return "sha256sum | cut -d ' ' -f 1";
     case 'backgroundsThenWaits':
       return `sleep 40 & printf '%s\\n' "$!"; wait`;
-    case 'detachesThenWaits':
-      return `(sleep 40 >/dev/null 2>&1 & printf '%s\\n' "$!"); sleep 30`;
+    case 'startsDetached':
+      return ruleScriptOf(scenario) ?? 'true';
     case 'printsBothStreams':
       return "printf 'out one\\n'; printf 'err one\\n' >&2; printf 'out two\\n'";
     case 'printsLongLine':
@@ -167,80 +172,87 @@ function scriptOf(scenario: ContractScenario): string {
   }
 }
 
-describe('host channel over an exec server: the lib-host contract', function () {
-  this.timeout(20000);
-  let folder: string;
-  let localFile: string;
+describeHostScriptRuns(
+  'host channel over an exec server: the lib-host contract',
+  function () {
+    this.timeout(20000);
+    let folder: string;
+    let localFile: string;
 
-  before(async () => {
-    folder = await mkdtemp(path.join(tmpdir(), 'exec-channel-'));
-    // The contract copies one folder in; the channel no longer makes that folder.
-    await mkdir(path.join(folder, 'copied'));
-  });
+    before(async () => {
+      folder = await mkdtemp(path.join(tmpdir(), 'exec-channel-'));
+      // The contract copies one folder in; the channel no longer makes that folder.
+      await mkdir(path.join(folder, 'copied'));
+    });
 
-  after(async () => {
-    await rm(folder, {recursive: true, force: true});
-  });
+    after(async () => {
+      await rm(folder, {recursive: true, force: true});
+    });
 
-  const harness: ChannelHarness = {
-    scriptFailures: ['channelClosed', 'spawnFailed'],
-    copyFailures: ['copyFailed', 'channelClosed'],
-    reachesClientFiles: false,
-    processes: localProcesses,
-    boundedCopy: {
-      kind: 'notApplicable',
-      reason: "the exec server's write stream gives no drain signal",
-    },
-    stage: async (scenario): Promise<StagedChannel> => {
-      localFile = path.join(folder, `input-${String(Math.random())}`);
-      const content =
-        scenario.kind === 'digestsInput' && scenario.input.kind === 'file'
-          ? scenario.input.content
-          : new Uint8Array(
-              scenario.kind === 'copiesLarge' ? LARGE_COPY_LENGTH : 4096,
-            );
-      if (scenario.kind !== 'missingInputFile') {
-        await writeFile(localFile, content);
-      }
-      let server = localExecServer();
-      if (scenario.kind === 'scriptFails') {
-        server = failingSpawns(
-          server,
-          scenario.failure === 'channelClosed' ? closed() : new Error('EMFILE'),
-        );
-      } else if (scenario.kind === 'failsThenSucceeds') {
-        server = failingSpawns(
-          server,
-          scenario.failure === 'channelClosed' ? closed() : new Error('EMFILE'),
-        );
-      } else if (scenario.kind === 'copyFails') {
-        server =
-          scenario.failure === 'channelClosed'
-            ? failingFiles(server, 'write', closed())
-            : failingFiles(server, 'write', new Error('EACCES'));
-      }
-      return {
-        channel: execServerChannel(server, 'ssh-remote+host', 'linux'),
-        script: {
-          script: scriptOf(scenario),
-          interpreter: 'posixShell',
-          environment: {},
-          input: stagedInputOf(scenario, localFile),
-        },
-        copy: {localFile, remotePath: path.join(folder, 'copied', 'archive')},
-      };
-    },
-  };
+    const harness: ChannelHarness = {
+      scriptFailures: ['channelClosed', 'spawnFailed'],
+      copyFailures: ['copyFailed', 'channelClosed'],
+      reachesClientFiles: false,
+      processes: localProcesses,
+      boundedCopy: {
+        kind: 'notApplicable',
+        reason: "the exec server's write stream gives no drain signal",
+      },
+      stage: async (scenario): Promise<StagedChannel> => {
+        localFile = path.join(folder, `input-${String(Math.random())}`);
+        const content =
+          scenario.kind === 'digestsInput' && scenario.input.kind === 'file'
+            ? scenario.input.content
+            : new Uint8Array(
+                scenario.kind === 'copiesLarge' ? LARGE_COPY_LENGTH : 4096,
+              );
+        if (scenario.kind !== 'missingInputFile') {
+          await writeFile(localFile, content);
+        }
+        let server = localExecServer();
+        if (scenario.kind === 'scriptFails') {
+          server = failingSpawns(
+            server,
+            scenario.failure === 'channelClosed'
+              ? closed()
+              : new Error('EMFILE'),
+          );
+        } else if (scenario.kind === 'failsThenSucceeds') {
+          server = failingSpawns(
+            server,
+            scenario.failure === 'channelClosed'
+              ? closed()
+              : new Error('EMFILE'),
+          );
+        } else if (scenario.kind === 'copyFails') {
+          server =
+            scenario.failure === 'channelClosed'
+              ? failingFiles(server, 'write', closed())
+              : failingFiles(server, 'write', new Error('EACCES'));
+        }
+        return {
+          channel: execServerChannel(server, 'ssh-remote+host', 'linux'),
+          script: {
+            script: scriptOf(scenario),
+            interpreter: 'posixShell',
+            environment: {},
+            input: stagedInputOf(scenario, localFile),
+          },
+          copy: {localFile, remotePath: path.join(folder, 'copied', 'archive')},
+        };
+      },
+    };
 
-  for (const contractCase of channelContractCases(harness)) {
-    it(
-      contractCase.name,
-      contractCase.pending === true ? undefined : contractCase.check,
-    );
-  }
-});
+    for (const contractCase of channelContractCases(harness)) {
+      it(
+        contractCase.name,
+        contractCase.pending === true ? undefined : contractCase.check,
+      );
+    }
+  },
+);
 
-describe('host channel over an exec server', () => {
+describeHostScriptRuns('host channel over an exec server', () => {
   let folder: string;
 
   beforeEach(async () => {
@@ -282,6 +294,24 @@ describe('host channel over an exec server', () => {
       }),
       [['hello there|sh'], {kind: 'exited', status: 0}],
     );
+  });
+
+  it('#3455: a script that ends before it reads its input ends the run as exited, with no error left behind by the input it never read', async () => {
+    const outcome = await execServerChannel(
+      localExecServer(),
+      'ssh-remote+host',
+      'linux',
+    ).runScript(
+      {
+        script: 'exit 0',
+        interpreter: 'posixShell',
+        environment: {},
+        input: {kind: 'text', text: 'x'.repeat(4 * 1024 * 1024)},
+        cancellation: new AbortController().signal,
+      },
+      () => undefined,
+    );
+    deepStrictEqual(outcome, {kind: 'exited', status: 0});
   });
 
   it('keeps every line of the output, a CR LF end read as a line end', async () => {
@@ -436,27 +466,37 @@ describe('host channel over an exec server', () => {
   it("kills the run's shell on the host when it is cancelled, so the rest of the script never runs", async () => {
     const marker = path.join(folder, 'after-cancel');
     const controller = new AbortController();
+    let shell = 0;
     const running = execServerChannel(
       localExecServer(),
       'host',
       'linux',
     ).runScript(
       {
-        script: `printf 'started\\n'; sleep 0.5; touch '${marker}'`,
+        script: `printf '%s\\n' "$$"; sleep 5; touch '${marker}'`,
         interpreter: 'posixShell',
         environment: {},
         input: {kind: 'text', text: ''},
         cancellation: controller.signal,
       },
-      () => {
+      line => {
+        shell = Number(line);
         controller.abort();
       },
     );
     const outcome = await running;
-    await new Promise(resolve => setTimeout(resolve, 900));
+    // The script's shell sleeps far longer than any kill takes: one still running after the cancel was never killed.
+    let alive = true;
+    for (let tries = 0; alive && tries < 40; tries += 1) {
+      alive = await localProcesses.alive(shell);
+      if (alive) {
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+    }
     deepStrictEqual(
       [
         outcome,
+        alive,
         await readFile(marker).then(
           () => 'written',
           () => 'absent',
@@ -467,6 +507,7 @@ describe('host channel over an exec server', () => {
           kind: 'failed',
           failure: {kind: 'cancelled', detail: 'the run was cancelled'},
         },
+        false,
         'absent',
       ],
     );
@@ -662,6 +703,52 @@ describe('host channel over an exec server', () => {
         ),
       ]),
       'ended',
+    );
+  });
+
+  it('ends a run cancelled as its shell reported its process id, given no program', async () => {
+    const marker = path.join(folder, 'late-report');
+    const controller = new AbortController();
+    const server = localExecServer();
+    const lateReport: ChannelServer = {
+      ...server,
+      spawn: (...spawnArguments) =>
+        server.spawn(...spawnArguments).then(command => {
+          let heldBack = true;
+          return {
+            ...command,
+            stdout: {
+              ...command.stdout,
+              onDidReceiveMessage: listener => {
+                const inner = command.stdout.onDidReceiveMessage(data => {
+                  if (heldBack) {
+                    heldBack = false;
+                    setTimeout(() => {
+                      listener(data);
+                      controller.abort();
+                    }, 100);
+                    return;
+                  }
+                  listener(data);
+                });
+                return {
+                  dispose: () => {
+                    inner.dispose();
+                  },
+                };
+              },
+            },
+          };
+        }),
+    };
+    const outcome = await runWith(
+      lateReport,
+      {script: `touch '${marker}'`, cancellation: controller.signal},
+      () => undefined,
+    );
+    deepStrictEqual(
+      [outcome, await markerAfterCancel(marker)],
+      [CANCELLED, 'absent'],
     );
   });
 

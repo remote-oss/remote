@@ -17,6 +17,7 @@ import {
   type CopyAnswer,
   type ScriptAnswer,
 } from 'lib-host/testing/recording-channel';
+import {decodeAuthority} from 'lib-authority';
 import {CONTAINERS_CLI_FOLDER} from 'lib-identifiers';
 import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
@@ -24,11 +25,14 @@ import {RESULT_BEGIN, RESULT_END} from 'lib-server';
 import {FakeClock} from 'lib-server/testing/fake-clock';
 import type {ServerStepDependencies} from '../../src/connect/server-steps.ts';
 import {
+  packagedClientCli,
+  installRootOf,
   packagedHashesOf,
   placeCli,
   placeCliFiles,
   type PlaceRequest,
 } from '../../src/cli/placed-cli.ts';
+import {COPIED_FILES} from '../../../../tools/build.ts';
 import {localHostChannel} from './local-host-channel.fixture.ts';
 import {answer, PROFILE} from './server-profile.fixture.ts';
 
@@ -82,10 +86,11 @@ function dependenciesOf(seen: Seen): ServerStepDependencies {
     profile: PROFILE,
     override: undefined,
     downloadFolder: undefined,
+    redirectHosts: undefined,
     temporaryFolder: '/tmp',
     store: {isAccepted: () => false, accept: () => Promise.resolve()},
     modal: {askUser: () => Promise.resolve('accept')},
-    download: {download: unused},
+    download: {download: unused, relay: unused},
     credentials: {readNetrc: () => Promise.resolve(undefined)},
     files: {
       remove: () => Promise.resolve(),
@@ -255,6 +260,7 @@ function requestOf(channel: RecordingChannel, seen: Seen): PlaceRequest {
     channel,
     remoteUser: 'dev',
     version: '2.0.0',
+    installRoot: '',
     client: CLIENT,
     newToken: () => 'tok',
     onPhase: phase => seen.phases.push(phase),
@@ -370,22 +376,36 @@ describe('the dev container CLI placed on the SSH host (card #3244)', () => {
     ]);
   });
 
-  it('known limitation: the probe is told no install root, so a host with a server in a folder of the SSH setting gets its own under the default data folder', async () => {
-    const seen = seenOf();
-    const channel = channelOf();
-    const result = await placeCli(
-      dependenciesOf(seen),
-      requestOf(channel, seen),
-    );
-    const [probed] = channel.calls;
-    deepStrictEqual(
-      [
+  it('ruling-3268-install-root: the probe is told the install root of the SSH host, and the CLI goes under that server, a leading ~ the host user’s home', async () => {
+    const placements = [];
+    for (const installRoot of ['/opt/vs', '~/vs', '']) {
+      const seen = seenOf();
+      const channel = channelOf();
+      const result = await placeCli(dependenciesOf(seen), {
+        ...requestOf(channel, seen),
+        installRoot,
+      });
+      const [probed] = channel.calls;
+      placements.push([
         probed?.operation === 'runScript' &&
-          probed.request.script.includes("INSTALL_ROOT=''"),
-        result.kind === 'placed' ? result.placed.node : result.kind,
+          probed.request.script.includes(`INSTALL_ROOT='${installRoot}'`),
+        result.kind === 'placed' ? result.placed.entry : result.kind,
+      ]);
+    }
+    deepStrictEqual(placements, [
+      [
+        true,
+        `/opt/vs/.fixture-server/${CONTAINERS_CLI_FOLDER}/2.0.0/devcontainer.js`,
       ],
-      [true, '/home/dev/.fixture-server/bin/abc123/node'],
-    );
+      [
+        true,
+        `/home/dev/vs/.fixture-server/${CONTAINERS_CLI_FOLDER}/2.0.0/devcontainer.js`,
+      ],
+      [
+        true,
+        `/home/dev/.fixture-server/${CONTAINERS_CLI_FOLDER}/2.0.0/devcontainer.js`,
+      ],
+    ]);
   });
 
   it('the names of the folders and files, and the version, reach the scripts as variables, never in their text', async () => {
@@ -431,6 +451,30 @@ describe('the dev container CLI placed on the SSH host (card #3244)', () => {
         callsOf(unreadable).filter(call => call.startsWith('copy')),
       ],
       [['noServerSource', 'serverFailed'], [], []],
+    );
+  });
+
+  it('F-0704 BR-9a, F-1402 AC-2: a host with no server whose licence the user declines ends the placement as cancelled, with nothing downloaded and the CLI not copied', async () => {
+    const seen = seenOf();
+    const channel = channelOf({installed: false});
+    const result = await placeCli(
+      {
+        ...dependenciesOf(seen),
+        profile: {...PROFILE, serverLicense: ['terms']},
+        override: {
+          value: 'https://update.code.visualstudio.com/x/${os}-${arch}.tar.gz',
+          layer: 'defaultProfileUser',
+        },
+        modal: {askUser: () => Promise.resolve('cancel')},
+      },
+      requestOf(channel, seen),
+    );
+    deepStrictEqual(
+      [
+        result.kind === 'failed' ? result.failure.kind : result.kind,
+        callsOf(channel).filter(call => call.startsWith('copy')),
+      ],
+      ['cancelled', []],
     );
   });
 
@@ -628,6 +672,21 @@ describe('the list of hashes the extension was packaged with (card #3244)', () =
       ],
       [HASHES, ...Array.from({length: 10}, () => undefined)],
     );
+  });
+
+  it('accepts the names the build ships: the copied files and the built ones, each with a sha256', () => {
+    const remoteContainers = COPIED_FILES['remote-containers'];
+    if (remoteContainers?.hashes === undefined) {
+      throw new Error('the build no longer ships the remote-containers files');
+    }
+    const names = [
+      ...remoteContainers.files,
+      ...Object.keys(remoteContainers.hashes.built),
+    ];
+    const packaged = Object.fromEntries(
+      names.map(name => [name, sha256Of(name)]),
+    );
+    deepStrictEqual(packagedHashesOf(JSON.stringify(packaged)), packaged);
   });
 });
 
@@ -854,5 +913,168 @@ describe('the CLI folder on a host with a real shell (card #3244)', () => {
     utimesSync(path.join(host, '9.9.9.part-old'), longAgo, longAgo);
     await placedOn('1.0.0');
     deepStrictEqual(readdirSync(host).sort(), ['1.0.0', '9.9.9.part-new']);
+  });
+});
+
+describe('the version folder placeCliFiles works in (card #3316)', () => {
+  const cliFolder = '/home/dev/.remote-containers/cli';
+  const refusedFolders = [
+    `${cliFolder}/`,
+    `${cliFolder}/.`,
+    `${cliFolder}/..`,
+    `${cliFolder}/a/b`,
+    `${cliFolder}/a\\b`,
+    `${cliFolder}/a\nb`,
+    `${cliFolder}/1.0\0`,
+    `${cliFolder}/1.0/`,
+    `${cliFolder}/-1.0`,
+    `${cliFolder}/1.0 `,
+    '/elsewhere/0.80.0',
+  ];
+
+  /** What `placeCliFiles` did for `versionFolder`, on a channel that records every call it gets. */
+  async function inFolder(versionFolder: string) {
+    const seen = seenOf();
+    const channel = new RecordingChannel({
+      identity: 'c1',
+      platformHint: 'linux',
+    });
+    const failure = await placeCliFiles(
+      createLogger(seen.sink, {minimumLevel: () => 'info'}),
+      {
+        channel,
+        remoteUser: 'dev',
+        version: path.posix.basename(versionFolder),
+        client: {
+          cliFolder,
+          preload: `${cliFolder}/cli-preload.js`,
+          hashes: {},
+        },
+        newToken: () => 'tok',
+        onPhase: () => undefined,
+        onDownloadPercent: () => undefined,
+        cancellation: NEVER,
+      },
+      {cliFolder, versionFolder},
+    );
+    return {
+      kind: failure?.kind ?? 'none',
+      calls: callsOf(channel),
+      logged: loggedOf(seen),
+    };
+  }
+
+  it('a version folder that is not of its own under the CLI folder is refused, with nothing run on the channel', async () => {
+    const refused = await Promise.all(
+      refusedFolders.map(async folder => inFolder(folder)),
+    );
+    deepStrictEqual(
+      refused.map(each => [each.kind, each.calls]),
+      refusedFolders.map(() => ['cliNotPlaced', []]),
+    );
+  });
+
+  it('the refused folder is named in the log, word for word', async () => {
+    const refused = await inFolder(`${cliFolder}/`);
+    deepStrictEqual(refused.logged, [
+      `the CLI's version folder ${cliFolder}/ is not a folder of its own under ${cliFolder}: nothing is placed`,
+    ]);
+  });
+});
+
+/** The outer hop of the nested authority of a container over `outer`, as lib-authority decodes it. */
+function outerOf(outer: string) {
+  const payload = Buffer.from('{"hostPath":"/x"}').toString('hex');
+  const decoded = decodeAuthority(`dev-container+${payload}${outer}`);
+  return 'malformed' in decoded || !('payload' in decoded.target)
+    ? undefined
+    : decoded.target.outer;
+}
+
+/** The structured outer hop to `devbox` as `alex` on port 2222. */
+const STRUCTURED = `@ssh-remote+${Buffer.from('{"hostName":"devbox","user":"alex","port":2222}').toString('hex')}`;
+
+describe('the install root of the SSH host the CLI runs on (ruling-3268-install-root)', () => {
+  it('is the folder remote.SSH.serverInstallPath names for the outer hop’s alias, written plain or structured', () => {
+    const setting = {devbox: '/opt/vs'};
+    deepStrictEqual(
+      ['@ssh-remote+alex@devbox', '@ssh-remote+devbox:2222', STRUCTURED].map(
+        outer =>
+          installRootOf(
+            outerOf(outer),
+            setting,
+            createLogger(seenOf().sink, {minimumLevel: () => 'info'}),
+          ),
+      ),
+      ['/opt/vs', '/opt/vs', '/opt/vs'],
+    );
+  });
+
+  it('is the default with no entry for the alias, with no outer hop, and with a hop that is no SSH host', () => {
+    const setting = {other: '/opt/vs', mybox: '/opt/vs'};
+    deepStrictEqual(
+      ['@ssh-remote+devbox', '', '@tunnel+mybox'].map(outer =>
+        installRootOf(
+          outerOf(outer),
+          setting,
+          createLogger(seenOf().sink, {minimumLevel: () => 'info'}),
+        ),
+      ),
+      ['', '', ''],
+    );
+  });
+
+  it('is the default for a value the setting does not allow, and the log names the alias and the value', () => {
+    const seen = seenOf();
+    const root = installRootOf(
+      outerOf('@ssh-remote+devbox'),
+      {devbox: 'relative/vs'},
+      createLogger(seen.sink, {minimumLevel: () => 'info'}),
+    );
+    deepStrictEqual(
+      [root, loggedOf(seen)],
+      [
+        '',
+        [
+          'remote.SSH.serverInstallPath for devbox is no folder a server can be installed in (relative/vs): the CLI runs beside the server in the default folder',
+        ],
+      ],
+    );
+  });
+});
+
+describe('the CLI the extension carries (card containers-203, #2156)', () => {
+  it('ADR-0009: the folder and the preload under the extension’s dist, with the packaged hashes; none when the list can’t be read or is not the packaged one', async () => {
+    const hash = 'b'.repeat(64);
+    const files = new Map([
+      [
+        path.join('/ext', 'dist', 'cli-hashes.json'),
+        JSON.stringify({'devcontainer.js': hash}),
+      ],
+      [path.join('/bad', 'dist', 'cli-hashes.json'), '{"../escape": "x"}'],
+    ]);
+    async function readText(file: string): Promise<string> {
+      const text = files.get(file);
+      if (text === undefined) {
+        throw new Error(`no ${file}`);
+      }
+      return Promise.resolve(text);
+    }
+    deepStrictEqual(
+      [
+        await packagedClientCli('/ext', readText),
+        await packagedClientCli('/bad', readText),
+        await packagedClientCli('/missing', readText),
+      ],
+      [
+        {
+          cliFolder: path.join('/ext', 'dist', 'devcontainers-cli'),
+          preload: path.join('/ext', 'dist', 'cli-preload.js'),
+          hashes: {'devcontainer.js': hash},
+        },
+        undefined,
+        undefined,
+      ],
+    );
   });
 });

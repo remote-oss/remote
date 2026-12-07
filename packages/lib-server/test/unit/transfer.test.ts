@@ -161,6 +161,8 @@ interface Setup {
   token?: string;
   /** Replaces the commit of the script parameters. */
   commit?: string;
+  /** Makes the install a tree-only one into a tree. */
+  treeOnly?: boolean;
   bounds?: DownloadBounds;
   /** Makes the download port take the request and never answer. */
   downloadNever?: boolean;
@@ -219,6 +221,9 @@ async function runTransfer(setup: Setup = {}): Promise<TransferRun> {
       parameters: {
         ...parametersFor(),
         ...(setup.commit === undefined ? {} : {commit: setup.commit}),
+        ...(setup.treeOnly === true
+          ? {installTree: '/v/bin/linux-x64/abc', treeOnly: true}
+          : {}),
       },
       clientFolder: CLIENT_FOLDER,
       downloadBounds: setup.bounds ?? BOUNDS,
@@ -246,6 +251,7 @@ async function runTransfer(setup: Setup = {}): Promise<TransferRun> {
         },
       },
       download: {
+        relay: () => Promise.reject(new Error('not relayed')),
         download: request => {
           downloads.push(request);
           if (setup.downloadNever === true) {
@@ -634,6 +640,39 @@ describe('the fallback from the host to the client (F-2405.BR-2, BR-4)', () => {
     deepStrictEqual(failureOf(outcome), {kind: 'unpack'});
   });
 
+  it('F-0503 7.E2 (card #4322): an unpack failure maps the facts the install script wrote, and drops the ones that are not integers', async () => {
+    const outcomes = await Promise.all(
+      [
+        block(
+          'UnpackFailed',
+          'install.unpackStep=extract',
+          'install.unpackStatus=2',
+          'install.unpackFree=18432',
+          'install.unpackError=gzip: stdin: unexpected end of file',
+        ),
+        block(
+          'UnpackFailed',
+          'install.unpackStatus=abc',
+          'install.unpackFree=18.5',
+        ),
+        block('UnpackFailed'),
+      ].map(async answers =>
+        failureOf((await runTransfer({installs: [answers]})).outcome),
+      ),
+    );
+    deepStrictEqual(outcomes, [
+      {
+        kind: 'unpack',
+        step: 'extract',
+        status: 2,
+        freeKilobytes: 18432,
+        error: 'gzip: stdin: unexpected end of file',
+      },
+      {kind: 'unpack'},
+      {kind: 'unpack'},
+    ]);
+  });
+
   it('F-2405.AC-1: the phases of a fallback are downloading, downloading locally, copying, installing', async () => {
     const {phases} = await runTransfer({
       plan: FALLBACK,
@@ -740,6 +779,27 @@ describe('a download on the client (F-2405.BR-3, BR-5)', () => {
     deepStrictEqual(
       scriptsOf(channel).map(script => script.includes("ARCHIVE_PATH=''")),
       [false],
+    );
+  });
+
+  it('#3700: a tree-only install is given the client’s SHA-256 of the file it copied, and another install is given none', async () => {
+    const digest = 'd'.repeat(64);
+    const treeOnly = await runTransfer({
+      plan: CLIENT,
+      treeOnly: true,
+      digests: {[LOCAL_FILE]: digest},
+    });
+    const plain = await runTransfer({
+      plan: CLIENT,
+      digests: {[LOCAL_FILE]: digest},
+    });
+    deepStrictEqual(
+      [treeOnly.channel, plain.channel].map(channel =>
+        installsOf(channel).map(script =>
+          script.includes(`ARCHIVE_SHA256='${digest}'`),
+        ),
+      ),
+      [[true], [false]],
     );
   });
 

@@ -23,6 +23,7 @@ import {
   windowTitle,
 } from '../windows/renderer.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -232,7 +233,7 @@ describe('Dev Containers: the Dockerfile path and the lifecycle (card containers
       },
       {
         detail: `"${path.join(folder, '.devcontainer', 'Missing')}" does not exist.`,
-        buttons: ['Cancel', 'Open devcontainer.json'],
+        buttons: coreButtons(['Cancel', 'Open devcontainer.json']),
         primary: 'Open devcontainer.json',
         remoteName: null,
         opened: true,

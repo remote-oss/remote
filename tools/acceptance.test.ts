@@ -5,6 +5,7 @@ import {
   strictEqual,
   throws,
 } from 'node:assert';
+import type {FixtureLicence} from './acceptance-cli-editor.ts';
 import {PASSKEY_VARIANTS, passkeyCopies} from './acceptance-keys.ts';
 import type {PortHolder} from './acceptance-occupy.ts';
 import {spawnSync} from 'node:child_process';
@@ -21,6 +22,7 @@ import {
 } from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {resolveCliPathFromVSCodeExecutablePath} from '@vscode/test-electron';
 import {
   acceptanceConfiguration,
   type AttemptResult,
@@ -71,6 +73,7 @@ import {
   vscodiumConfigurations,
   vscodiumCliOf,
   vscodiumExecutableOf,
+  waitForHost,
   withRetries,
   markDownloadRequests,
   writeUserSettings,
@@ -88,6 +91,7 @@ import {
   settingsOfLaunch,
   type Launch,
   type RunnerLaunch,
+  UNREACHABLE_GALLERY,
   WINDOW_PORT_RANGE,
 } from './acceptance-launches.ts';
 import {
@@ -97,9 +101,11 @@ import {
   suiteFilesIn,
 } from './acceptance-parts.ts';
 import type {RunRegistry} from './acceptance-registry.ts';
+import type {RunCluster} from './acceptance-kubernetes.ts';
 import {runDistros, type RunWslDistros} from './acceptance-wsl.ts';
 import {STOP_PROGRAM} from './acceptance-helper-stop.ts';
-import {acceptanceRunId} from './acceptance-run.ts';
+import {acceptanceRunId, devContainerImageOf} from './acceptance-run.ts';
+import {processListingCommand} from './browser-stand-in.ts';
 import type {CommandRunner} from './command-runner.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
 import {TemporaryWorkspace} from './temporary-workspace.ts';
@@ -161,6 +167,7 @@ class FakeHarness implements HarnessDependencies {
 
   /** The `XDG_STATE_HOME` in effect at each install of an extension. */
   readonly installState: Array<string | undefined> = [];
+  readonly installGallery: Array<string | undefined> = [];
 
   readonly command = (
     program: string,
@@ -169,6 +176,7 @@ class FakeHarness implements HarnessDependencies {
     this.calls.push([program, ...programArguments].join(' '));
     if (programArguments.includes('--install-extension')) {
       this.installState.push(process.env.XDG_STATE_HOME);
+      this.installGallery.push(process.env.VSCODE_GALLERY_SERVICE_URL);
     }
     const answer = this.answers.get(`${program} ${programArguments[0] ?? ''}`);
     if (answer !== undefined) {
@@ -267,6 +275,22 @@ class FakeHarness implements HarnessDependencies {
     });
   };
 
+  readonly startCluster = (
+    runId: string,
+    runFolder: string,
+    image: string | undefined,
+  ): Promise<RunCluster> => {
+    this.calls.push(
+      `cluster started ${runId} ${path.basename(runFolder)} ${String(image)}`,
+    );
+    return Promise.resolve({
+      stop: () => {
+        this.calls.push('cluster stopped');
+        return Promise.resolve();
+      },
+    });
+  };
+
   readonly prepareWslDistros = (
     runId: string,
     runFolder: string,
@@ -286,6 +310,21 @@ class FakeHarness implements HarnessDependencies {
   readonly windowsHostBlock = (runFolder: string): Promise<string> => {
     this.calls.push(`windows host block ${path.basename(runFolder)}`);
     return Promise.resolve('\nHost winhost\n  HostName 127.0.0.1\n');
+  };
+
+  readonly macHostBlock = (
+    environment: unknown,
+    platform: unknown,
+    knownHosts: string,
+  ): Promise<string> => {
+    this.calls.push(
+      `mac host block ${path.basename(path.dirname(knownHosts))}`,
+    );
+    return Promise.resolve('\nHost mac-self\n  HostName localhost\n');
+  };
+
+  readonly macHostLogin = (configFile: string): void => {
+    this.calls.push(`mac host login ${path.basename(configFile)}`);
   };
 
   readonly pinnedSshClient = (): string => {
@@ -315,6 +354,9 @@ class FakeHarness implements HarnessDependencies {
   /** Whether each start of the download host was asked for a stand-in CLI archive. */
   readonly standInAsked: boolean[] = [];
 
+  /** Whether each start of the download host was asked for the macOS server. */
+  readonly macHostAsked: boolean[] = [];
+
   readonly startDownloads = (
     ...asked: [
       root?: string,
@@ -322,11 +364,13 @@ class FakeHarness implements HarnessDependencies {
       earlier?: boolean,
       cli?: boolean,
       standIn?: boolean,
+      macHost?: boolean,
     ]
   ): Promise<RunDownloads> => {
     this.earlierAsked.push(asked[2] ?? false);
     this.cliAsked.push(asked[3] ?? false);
     this.standInAsked.push(asked[4] ?? false);
+    this.macHostAsked.push(asked[5] ?? false);
     this.calls.push('downloads started');
     return Promise.resolve({
       variables: {
@@ -399,9 +443,18 @@ class FakeHarness implements HarnessDependencies {
     executable: string,
     runFolder: string,
     template: string,
+    licence?: FixtureLicence,
   ): string => {
-    this.calls.push(`cli editor of ${executable}: ${template}`);
-    return path.join(runFolder, 'cli-editor', executable);
+    this.calls.push(
+      licence === undefined
+        ? `cli editor of ${executable}: ${template}`
+        : `licence editor of ${executable}: ${template} (terms ${licence.url})`,
+    );
+    return path.join(
+      runFolder,
+      licence === undefined ? 'cli-editor' : 'licence-editor',
+      executable,
+    );
   };
 
   readonly vscodeExecutable = (version: string): Promise<string> => {
@@ -518,6 +571,7 @@ const CONFIGURATION_LABELS = [
   'slow',
   'remote-ubuntu',
   'client-unset',
+  'ssh-config',
   'ports-probe',
   'install-probe',
   'platform-probe',
@@ -545,7 +599,9 @@ const LAUNCH_ORDER = [
   'terminal-odd',
   'passphrase-late',
   'login-shells',
+  'login-shells-ubuntu',
   'preconnect',
+  'ssh-config',
   'config-files',
   'secrets',
   'agent-notmp',
@@ -563,7 +619,9 @@ const LAUNCH_ORDER = [
   'ssh-locks',
   'ssh-downloaders',
   'ssh-containers',
+  'ssh-containers-engine',
   'no-proposals',
+  'ssh-standdown',
   'wsl-linux',
   'wsl-linux-web',
   'wsl-linux-standdown',
@@ -580,6 +638,7 @@ const LAUNCH_ORDER = [
   'explorer-stand-in',
   'trust',
   'trust-terminal',
+  'trust-terminal-drawn',
   'web-ui',
   'web-ui-trust',
   ...['containers-a', 'containers-b', 'containers-standdown'],
@@ -588,19 +647,28 @@ const LAUNCH_ORDER = [
     'containers-trust',
     'containers-nodocker',
     'containers-volume',
+    'containers-first-clone',
     'containers-volume-trust',
     'containers-config',
   ],
   'containers-explorer',
-  ...['containers-ports', 'containers-features', 'containers-shutdown'],
+  ...[
+    'containers-ports',
+    'containers-ports-ctx',
+    'containers-features',
+    'containers-shutdown',
+  ],
   ...['containers-index-broken', 'containers-index-down'],
   ...['containers-killed-23', 'containers-killed-35', 'containers-killed-43'],
   'containers-context',
   'containers-env-host',
   'containers-env-ctx',
+  'containers-env-socket',
+  'containers-git',
   'containers-ssh-engine',
   'containers-ssh-env-host',
   'containers-ssh-noclient',
+  'containers-k8s',
   'extensionpack',
   'extensionpack-german',
   'extensionpack-partial',
@@ -1087,6 +1155,36 @@ describe('acceptance', () => {
     );
   });
 
+  it('#3856: on a Windows client Host proxy-ask-terminal runs the harness’s Node relay on the console, in place of bash, and proxy-ask keeps the bash form for the local server', () => {
+    const windows = harnessSshConfig(
+      49153,
+      'C:\\run',
+      'C:\\run\\agent.sock',
+      ROUTED_ADDRESS,
+      'C:\\run',
+      'win32',
+    );
+    function proxyOf(alias: string): string {
+      return (
+        windows
+          .split('\n\n')
+          .find(block => block.startsWith(`Host ${alias}\n`))
+          ?.split('\n')
+          .find(line => line.trimStart().startsWith('ProxyCommand')) ?? ''
+      );
+    }
+    deepStrictEqual(
+      [
+        /^\s+ProxyCommand "[^"]*node[^"]*" "[^"]*\/tools\/proxy-ask-relay\.ts" 49153$/u.test(
+          proxyOf('proxy-ask-terminal'),
+        ),
+        proxyOf('proxy-ask-terminal').includes('bash'),
+        proxyOf('proxy-ask').includes('setsid bash -c'),
+      ],
+      [true, false, true],
+    );
+  });
+
   it('coverage-96: the passkey aliases offer the passphrase key alone, under the names passkey-1 to the last copy', () => {
     const aliases = ['passkey', ...passkeyCopies()];
     deepStrictEqual(
@@ -1481,7 +1579,7 @@ describe('acceptance', () => {
         writeUserSettings(
           workspace.root,
           '/run/ssh_config',
-          settingsOfLaunch(launch) ?? {},
+          settingsOfLaunch(launch),
           launch,
           '32768\t60999',
         );
@@ -1494,7 +1592,7 @@ describe('acceptance', () => {
         failures,
         launches.some(
           launch =>
-            settingsOfLaunch(launch)?.['remote.SSH.preferredLocalPortRange'] ===
+            settingsOfLaunch(launch)['remote.SSH.preferredLocalPortRange'] ===
             '41060-41061',
         ),
       ],
@@ -1684,6 +1782,12 @@ describe('acceptance', () => {
             client: 'vscodium',
           },
           containersOnly('ssh-containers'),
+          containersOnly('ssh-containers-engine'),
+          {
+            folder: path.join('/run', 'extensions-ssh-standdown'),
+            files: ['/dist/remote-ssh.vsix', '/run/window-agent.vsix'],
+            client: 'vscodium',
+          },
           ...['wsl-linux', 'wsl-linux-web', 'wsl'].map(wslOnly),
           containersOnly('containers-wsl'),
           containersOnly('containers-desktop'),
@@ -1717,6 +1821,7 @@ describe('acceptance', () => {
             'containers-trust',
             'containers-nodocker',
             'containers-volume',
+            'containers-first-clone',
             'containers-volume-trust',
             'containers-config',
           ].map(containersOnly),
@@ -1732,6 +1837,15 @@ describe('acceptance', () => {
           },
           {
             folder: path.join('/run', 'extensions-containers-ports'),
+            files: [
+              '/dist/remote-ssh.vsix',
+              '/run/window-agent.vsix',
+              path.join(workspace.root, 'dist', 'remote-containers-0.1.0.vsix'),
+            ],
+            client: 'vscodium',
+          },
+          {
+            folder: path.join('/run', 'extensions-containers-ports-ctx'),
             files: [
               '/dist/remote-ssh.vsix',
               '/run/window-agent.vsix',
@@ -1812,9 +1926,12 @@ describe('acceptance', () => {
             'containers-context',
             'containers-env-host',
             'containers-env-ctx',
+            'containers-env-socket',
+            'containers-git',
             'containers-ssh-engine',
             'containers-ssh-env-host',
             'containers-ssh-noclient',
+            'containers-k8s',
           ].map(containersOnly),
           ...['extensionpack', 'extensionpack-german'].map(label => ({
             folder: path.join('/run', `extensions-${label}`),
@@ -1950,6 +2067,30 @@ describe('acceptance', () => {
       );
     });
 
+    it('#4112: a run with mac-host asks for the mac-self block once, for its ssh_config, a login through that file and the macOS server from the download host; a run without asks for none of them', async () => {
+      await runAcceptance(workspace.root, harness, 'vscodium', ['local']);
+      const without = [
+        harness.calls.filter(call => call.startsWith('mac host ')),
+        [...harness.macHostAsked],
+      ];
+      await runAcceptance(workspace.root, harness, 'vscodium', ['mac-host']);
+      deepStrictEqual(
+        [
+          without,
+          harness.calls.filter(call => call.startsWith('mac host ')),
+          harness.macHostAsked.slice(1),
+        ],
+        [
+          [[], [false]],
+          [
+            `mac host block ${path.basename(harness.runFolder)}`,
+            'mac host login ssh_config',
+          ],
+          [true],
+        ],
+      );
+    });
+
     it('#2600: a run whose chosen launches ask for no pinned OpenSSH client builds none and passes no HARNESS_SSH_CLIENT', async () => {
       await runAcceptance(workspace.root, harness, 'vscodium', ['ssh-core']);
       deepStrictEqual(
@@ -2008,6 +2149,30 @@ describe('acceptance', () => {
       );
     });
 
+    it('#3773: a run whose chosen launches ask for no Kubernetes cluster starts none', async () => {
+      await runAcceptance(workspace.root, harness, 'vscodium', ['containers']);
+      deepStrictEqual(
+        harness.calls.filter(call => call.startsWith('cluster')),
+        [],
+      );
+    });
+
+    it("#3773: a run with containers-k8s starts the cluster once on the run's dev container image, and deletes it at the end", async () => {
+      await runAcceptance(workspace.root, harness, 'vscodium', [
+        'containers-k8s',
+      ]);
+      const runId = acceptanceRunId(process.env, process.pid);
+      deepStrictEqual(
+        harness.calls
+          .filter(call => call.startsWith('cluster'))
+          .map(call => call.replace(/ acceptance-\S+ /u, ' <run> ')),
+        [
+          `cluster started ${runId} <run> ${devContainerImageOf(runId)}`,
+          'cluster stopped',
+        ],
+      );
+    });
+
     it('tooling-57: a run with the containers launch publishes its templates into the registry and passes the index and the templates registry', async () => {
       await runAcceptance(workspace.root, harness, 'vscodium', ['containers']);
       deepStrictEqual(
@@ -2042,6 +2207,9 @@ describe('acceptance', () => {
 
     it('tooling-51: a run given the genuine label makes it, with VS Code downloaded once and its folder installed with VS Code’s CLI', async () => {
       await runAcceptance(workspace.root, harness, 'vscodium', ['genuine']);
+      // The CLI's form is the resolver's on the platform: on Windows the resolved path names the current drive with
+      // it, which no fixed text can, so the row reads the form from the resolver itself.
+      const vscodeCli = resolveCliPathFromVSCodeExecutablePath('/vscode/code');
       deepStrictEqual(
         [
           harness.launched,
@@ -2049,7 +2217,7 @@ describe('acceptance', () => {
             .length,
           harness.calls.filter(
             call =>
-              call.startsWith('/vscode/bin/code ') &&
+              call.startsWith(`${vscodeCli} `) &&
               call.includes(
                 `--extensions-dir=${path.join(harness.runFolder, 'extensions-genuine')}`,
               ),
@@ -2212,6 +2380,31 @@ describe('acceptance', () => {
       );
     });
 
+    it('#3545: a run in which a web browser started fails and names it, and a run with none does not', async () => {
+      const listing = processListingCommand(process.platform);
+      harness.answers.set(
+        `${listing.program} ${listing.programArguments[0] ?? ''}`,
+        {
+          status: 0,
+          stdout:
+            ' 4242       00:03 chrome\n 4300       00:03 codium-insiders\n',
+          stderr: '',
+        },
+      );
+      const {result, lines} = await withErrorLines(() =>
+        runAcceptance(workspace.root, harness),
+      );
+      deepStrictEqual(
+        [result, lines.filter(line => line.includes('real browser'))],
+        [
+          1,
+          [
+            'acceptance: a real browser started during the run, so a link reached it past the recording one: 4242 chrome',
+          ],
+        ],
+      );
+    });
+
     it('builds the host, starts it with the run key, waits for SSH, bundles and runs the tests', async () => {
       await runAcceptance(workspace.root, harness);
       deepStrictEqual(
@@ -2228,8 +2421,11 @@ describe('acceptance', () => {
           'docker inspect',
           'ssh -F',
           'bundle suite',
+          `${processListingCommand(process.platform).program} ${processListingCommand(process.platform).programArguments[0] ?? ''}`,
           `docker rm`,
-          // the clean-up of what the run's label holds: containers, networks, volumes, editors, images, then the check
+          // the clean-up of what the run's label holds: containers, its cluster's nodes (#3773), networks, volumes, editors,
+          // images, then the check
+          'docker ps',
           'docker ps',
           'docker ps',
           'docker network',
@@ -2583,10 +2779,97 @@ describe('acceptance', () => {
     });
   });
 
+  describe('waitForHost', () => {
+    /** A harness for the rows of `waitForHost`: its command and sleep from the row, every other dependency throws. */
+    function onlyHostSteps(
+      command: CommandRunner,
+      sleep: Sleeper,
+    ): HarnessDependencies {
+      function unreachable(): never {
+        throw new Error('waitForHost reached a dependency it does not use');
+      }
+      return {
+        command,
+        sleep,
+        bundleSuite: unreachable,
+        editorCli: unreachable,
+        vscodiumExecutable: unreachable,
+        cliEditor: unreachable,
+        vscodeExecutable: unreachable,
+        runTests: unreachable,
+        windowAgentVsix: unreachable,
+        languagePackVsix: unreachable,
+        runPlain: unreachable,
+        startDownloads: unreachable,
+        startAgent: unreachable,
+        startRegistry: unreachable,
+        startCluster: unreachable,
+        prepareWslDistros: unreachable,
+        pinnedSshClient: unreachable,
+        windowsHostBlock: unreachable,
+        macHostBlock: unreachable,
+        macHostLogin: unreachable,
+        prepareTemplates: unreachable,
+      };
+    }
+
+    it('#4062: every ssh attempt is given the timeout that ends a wait for the host', async () => {
+      const timeouts: Array<number | undefined> = [];
+      const harness = onlyHostSteps(
+        (program, programArguments, timeoutMilliseconds) => {
+          timeouts.push(timeoutMilliseconds);
+          return {status: 0, stdout: '', stderr: ''};
+        },
+        () => Promise.resolve(),
+      );
+      await waitForHost(harness, '/run/ssh_config');
+      deepStrictEqual(timeouts, [12_000]);
+    });
+
+    it('#4062: an attempt that timed out counts as failed and is retried, half a second apart', async () => {
+      const waits: number[] = [];
+      let attempts = 0;
+      const harness = onlyHostSteps(
+        () => {
+          attempts += 1;
+          return attempts < 3
+            ? {status: 1, stdout: '', stderr: 'spawnSync ssh ETIMEDOUT'}
+            : {status: 0, stdout: '', stderr: ''};
+        },
+        milliseconds => {
+          waits.push(milliseconds);
+          return Promise.resolve();
+        },
+      );
+      await waitForHost(harness, '/run/ssh_config');
+      deepStrictEqual([attempts, waits], [3, [500, 500]]);
+    });
+
+    it('#4062: a host that never answers fails after the last attempt, naming the timeout', async () => {
+      let attempts = 0;
+      const harness = onlyHostSteps(
+        () => {
+          attempts += 1;
+          return {status: 1, stdout: '', stderr: 'spawnSync ssh ETIMEDOUT'};
+        },
+        () => Promise.resolve(),
+      );
+      const failure = await waitForHost(harness, '/run/ssh_config').catch(
+        (error: unknown) =>
+          error instanceof Error ? error.message : String(error),
+      );
+      deepStrictEqual(
+        [attempts, failure],
+        [40, 'the host did not accept SSH: spawnSync ssh ETIMEDOUT'],
+      );
+    });
+  });
+
   describe('runLaunches', () => {
     const BASE = {
       'remote.SSH.configFile': '/run/ssh_config',
       'remote.SSH.preferredLocalPortRange': WINDOW_PORT_RANGE,
+      'terminal.integrated.gpuAcceleration': 'off',
     };
     const TERMINAL: Launch = {
       label: 'terminal',
@@ -3699,6 +3982,37 @@ describe('acceptance', () => {
       );
     });
 
+    it('#3902 AC-23: only a run that chooses cli-licence makes the licence editor, with its template and its terms on the client’s loopback base, asks for no CLI archive and gives the launch the copy', async () => {
+      await runAcceptance(workspace.root, harness, 'vscodium');
+      const plainRun = harness.calls.filter(call => call.includes('editor of'));
+      harness.calls.length = 0;
+      await runAcceptance(workspace.root, harness, 'vscodium', ['cli-licence']);
+      deepStrictEqual(
+        [
+          plainRun,
+          harness.cliAsked,
+          harness.standInAsked,
+          harness.calls.filter(call => call.includes('editor of')),
+          harness.variables?.HARNESS_LICENCE_EDITOR_EXECUTABLE,
+          harness.variables?.HARNESS_CLI_EDITOR_EXECUTABLE,
+        ],
+        [
+          [],
+          [false, false],
+          [false, false],
+          [
+            'licence editor of codium-insiders: http://127.0.0.1:8080/cli/${os}-${arch}/${commit}/cli-${os}-${arch}.tar.gz (terms http://127.0.0.1:8080/licence/terms)',
+          ],
+          path.join(
+            harness.variables?.HARNESS_RUN_FOLDER ?? '',
+            'licence-editor',
+            'codium-insiders',
+          ),
+          undefined,
+        ],
+      );
+    });
+
     /** Makes the workspace's install cases one, `standin`, whose launch starts the CLI-source copy against a stand-in CLI. */
     function writeStandInCase(): void {
       workspace.write(
@@ -4002,6 +4316,77 @@ describe('acceptance', () => {
       );
     });
 
+    it('#3444: no install of the harness reaches the network for an extension: every one runs with the gallery unreachable, and the variable is back to the value it had before', async () => {
+      workspace.write('dist/remote-ssh-0.0.0.vsix', '');
+      const saved = process.env.VSCODE_GALLERY_SERVICE_URL;
+      process.env.VSCODE_GALLERY_SERVICE_URL = 'http://gallery.example';
+      try {
+        await runAcceptance(workspace.root, harness, 'vscodium');
+        deepStrictEqual(
+          [
+            harness.installGallery.length ===
+              harness.calls.filter(call => call.includes('--install-extension'))
+                .length,
+            [...new Set(harness.installGallery)],
+            process.env.VSCODE_GALLERY_SERVICE_URL,
+          ],
+          [
+            true,
+            [UNREACHABLE_GALLERY.VSCODE_GALLERY_SERVICE_URL],
+            'http://gallery.example',
+          ],
+        );
+      } finally {
+        if (saved === undefined) {
+          Reflect.deleteProperty(process.env, 'VSCODE_GALLERY_SERVICE_URL');
+        } else {
+          process.env.VSCODE_GALLERY_SERVICE_URL = saved;
+        }
+      }
+    });
+
+    it("#3961: every VSCodium window launch's settings turn the editor's own update check off, so that no newer editor replaces the run's pinned one", () => {
+      deepStrictEqual(
+        launchesOf(REPOSITORY_ROOT)
+          .filter(
+            launch =>
+              launch.kind === 'plain' &&
+              launch.client !== 'vscode' &&
+              settingsOfLaunch(launch)['update.mode'] !== 'none',
+          )
+          .map(launch => launch.label),
+        [],
+      );
+    });
+
+    it("#3444: every VSCodium window launch's settings turn the extension update check off, unless the launch's own settings say otherwise, and a genuine launch's own settings are not changed", () => {
+      const windows = launchesOf(REPOSITORY_ROOT).filter(
+        launch => launch.kind === 'plain' && launch.client !== 'vscode',
+      );
+      deepStrictEqual(
+        [
+          windows.length > 0,
+          windows.filter(launch => {
+            const settings = settingsOfLaunch(launch);
+            return settings['extensions.autoCheckUpdates'] !== false;
+          }),
+          settingsOfLaunch({
+            kind: 'plain',
+            label: 'own',
+            suite: 'own',
+            settings: {'extensions.autoCheckUpdates': true},
+          })['extensions.autoCheckUpdates'],
+          settingsOfLaunch({
+            kind: 'plain',
+            label: 'genuine-own',
+            suite: 'own',
+            client: 'vscode',
+          }),
+        ],
+        [true, [], true, {'terminal.integrated.gpuAcceleration': 'off'}],
+      );
+    });
+
     it('#253 Q14: the VSIX files are installed with the command-line wrapper in the bin folder beside the executable', async () => {
       workspace.write('dist/remote-ssh-0.0.0.vsix', '');
       await runAcceptance(workspace.root, harness, 'vscodium');
@@ -4219,7 +4604,7 @@ describe('acceptance', () => {
         configurations().map(
           configuration => configuration.useInstallation.fromPath,
         ),
-        Array.from({length: 17}, () => EXECUTABLE),
+        Array.from({length: 18}, () => EXECUTABLE),
       );
     });
 
@@ -4230,7 +4615,7 @@ describe('acceptance', () => {
             '--enable-proposed-api=remote-oss.remote-ssh',
           ),
         ),
-        Array.from({length: 17}, () => true),
+        Array.from({length: 18}, () => true),
       );
     });
 
@@ -4255,6 +4640,7 @@ describe('acceptance', () => {
           ['slow', 'dist-slow/**/*.test.cjs'],
           ['remote-ubuntu', 'dist-remote/**/*.test.cjs'],
           ['client-unset', 'dist-client/**/*.test.cjs'],
+          ['ssh-config', 'dist-ssh-config/**/*.test.cjs'],
           ['ports-probe', 'dist-ports/**/*.test.cjs'],
           ['install-probe', 'dist-install/**/*.test.cjs'],
           ['platform-probe', 'dist-platform/**/*.test.cjs'],
@@ -4278,6 +4664,42 @@ describe('acceptance', () => {
           {...LAUNCH, environment: {EXTRA: '1'}},
         ).env.EXTRA,
         '1',
+      );
+    });
+
+    it('#4217: a launch that drops a variable gives its editor none of it, and a launch that drops none keeps the run’s', () => {
+      const environment = {
+        ...CONFIGURATION_ENVIRONMENT,
+        DOCKER_HOST: 'tcp://127.0.0.1:2375',
+      };
+      const dropped = vscodiumConfiguration(
+        workspace.root,
+        environment,
+        EXECUTABLE,
+        {...LAUNCH, withoutVariables: ['DOCKER_HOST']},
+      ).env;
+      const kept = vscodiumConfiguration(
+        workspace.root,
+        environment,
+        EXECUTABLE,
+        LAUNCH,
+      ).env;
+      deepStrictEqual(
+        ['DOCKER_HOST' in dropped, dropped.DOCKER_HOST, kept.DOCKER_HOST],
+        [true, undefined, 'tcp://127.0.0.1:2375'],
+      );
+    });
+
+    it('#4217: a launch that drops a variable drops the spelling of its name the run carries, as Windows writes names', () => {
+      const dropped = vscodiumConfiguration(
+        workspace.root,
+        {...CONFIGURATION_ENVIRONMENT, Docker_Host: 'tcp://127.0.0.1:2375'},
+        EXECUTABLE,
+        {...LAUNCH, withoutVariables: ['DOCKER_HOST']},
+      ).env;
+      deepStrictEqual(
+        [dropped.Docker_Host, dropped.DOCKER_HOST],
+        [undefined, undefined],
       );
     });
 
@@ -4370,6 +4792,7 @@ describe('acceptance', () => {
           HARNESS_USER_DATA: path.join('/run', 'user-data'),
           XDG_STATE_HOME: path.join('/run', 'extra', 'state'),
           HARNESS_EDITOR_LOGS: path.join('/run', 'extra', 'state'),
+          PATH: path.join('/run', 'browser-bin'),
         },
       );
     });
@@ -4531,7 +4954,11 @@ describe('acceptance', () => {
     it('#253 Q14: every remote launch uses the workspace-kind runner', () => {
       deepStrictEqual(
         configurations()
-          .slice(1)
+          .filter(
+            configuration =>
+              configuration.label !== 'local' &&
+              configuration.label !== 'ssh-config',
+          )
           .map(
             configuration => [configuration.extensionDevelopmentPath].flat()[0],
           ),
@@ -5258,15 +5685,16 @@ describe('acceptance', () => {
       );
     });
 
-    it('tooling-51, tooling-111: the executable of a launch is VS Code’s for a launch of that client, the CLI-source copy’s for cli-path and VSCodium’s for any other', () => {
+    it('tooling-51, tooling-111: the executable of a launch is VS Code’s for a launch of that client, the CLI-source copy’s for cli-path, the licence copy’s for cli-licence and VSCodium’s for any other', () => {
       const variables: Partial<HarnessVariables> = {
         HARNESS_VSCODE_EXECUTABLE: '/vscode/code',
         HARNESS_VSCODIUM_EXECUTABLE: '/vscodium/codium',
         HARNESS_CLI_EDITOR_EXECUTABLE: '/run/cli-editor/codium',
+        HARNESS_LICENCE_EDITOR_EXECUTABLE: '/run/licence-editor/codium',
       };
       const launches = launchesOf(REPOSITORY_ROOT);
       deepStrictEqual(
-        ['genuine', 'cli-path', 'windows', 'local'].map(label =>
+        ['genuine', 'cli-path', 'cli-licence', 'windows', 'local'].map(label =>
           editorExecutableOf(
             variables as HarnessVariables,
             launchLabelled(launches, label),
@@ -5275,6 +5703,7 @@ describe('acceptance', () => {
         [
           '/vscode/code',
           '/run/cli-editor/codium',
+          '/run/licence-editor/codium',
           '/vscodium/codium',
           '/vscodium/codium',
         ],
@@ -5553,6 +5982,7 @@ describe('acceptance', () => {
       workspace.write('tests/acceptance/suite-terminal/window.test.ts', '');
       workspace.write('tests/acceptance/suite-socket/window.test.ts', '');
       workspace.write('tests/acceptance/suite-socket-prime/window.test.ts', '');
+      workspace.write('tests/acceptance/suite-ssh-config/window.test.ts', '');
       workspace.write('tests/acceptance/suite-slow/window.test.ts', '');
       workspace.write('tests/acceptance/suite-ports/window.test.ts', '');
       workspace.write('tests/acceptance/suite-platform/window.test.ts', '');

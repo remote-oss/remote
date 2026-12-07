@@ -72,7 +72,15 @@ export {
   type PlanFailure,
   type PlanInput,
   type PlanNote,
+  serverDataFolderOf,
 } from './install/plan.ts';
+export {
+  exactEntry,
+  hostAlias,
+  type HostTarget,
+  type InstallFolder,
+  installFolderFor,
+} from './install/install-folder.ts';
 export {
   type ExtensionResult,
   type ExtensionsNotRun,
@@ -83,6 +91,7 @@ export {
 } from './lifecycle/extensions.ts';
 export {
   type HostLockLoop,
+  insideSessionLine,
   isAcceptedBindHost,
   rangeProblem,
   type RuntimeDependencies,
@@ -106,6 +115,10 @@ export {
   type ModalAnswer,
 } from './gate/licence-gate.ts';
 export {
+  type AcceptanceState,
+  acceptanceStoreOf,
+} from './gate/acceptance-store.ts';
+export {
   type Clock,
   type ClientLockOptions,
   clientLockPath,
@@ -124,26 +137,34 @@ export type {
   DownloadPort,
   DownloadRequest,
   DownloadResult,
+  RelayOutcome,
+  RelayRequest,
+  RelaySink,
 } from './transfer/ports.ts';
 export {
   addressForLog,
   type ArchiveCache,
+  type ArchiveRelay,
   DISCARD_DEADLINE_MILLISECONDS,
   type DownloadPlan,
+  relayArchive,
   transfer,
   type TransferDependencies,
   type TransferFailure,
   type TransferInput,
   type TransferOutcome,
   type TransferPhase,
+  unpackDetailOf,
 } from './transfer/transfer.ts';
 export {
   type CliInstallOutcome,
   type CliPlacement,
+  type CliServerSource,
   type CliStopOutcome,
   installCli,
   startCli,
   stopCli,
+  stopCliScript,
 } from './lifecycle/cli.ts';
 export {proxyVariableText} from './proxy-variable-text.ts';
 export {
@@ -173,6 +194,7 @@ export {
   type CliControlFailure,
   type CliServeParams,
   type CliSocket,
+  type DelegatedDownload,
   openCliControl,
   type ServerLogLine,
 } from './cli-control/client.ts';
@@ -216,7 +238,10 @@ export {
   spawnOnHost,
 } from './cli-control/host-process.ts';
 export {
+  agentHostLogOf,
   cliServerFolderOf,
   type S045Event,
   s045EventOf,
+  s045EventOfAgentHostLine,
+  s045EventOfPhase,
 } from './cli-control/progress.ts';

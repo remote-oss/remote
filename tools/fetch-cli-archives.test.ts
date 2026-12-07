@@ -1,9 +1,18 @@
 import {createHash} from 'node:crypto';
-import {mkdtempSync, readFileSync, writeFileSync} from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {deepStrictEqual, rejects, throws} from 'node:assert';
 import {privateAssetDownload} from './acceptance.ts';
+import {cliArchivesFolderOf} from './acceptance-downloads.ts';
 import {
   type FetchDependencies,
   cliArchivesMarked,
@@ -196,5 +205,218 @@ describe('fetch-cli-archives', () => {
         ]),
       /no-such-launch/u,
     );
+  });
+});
+
+describe('HARNESS_CLI_ARCHIVES_DIR (card #3900)', () => {
+  const created: string[] = [];
+
+  afterEach(() => {
+    for (const folder of created.splice(0)) {
+      chmodSync(folder, 0o755);
+      rmSync(folder, {recursive: true, force: true});
+    }
+  });
+
+  /**
+   * A folder holding `files` that this user cannot write: the files 0444 in a folder 0555. On Windows the modes give no
+   * read-only folder, so the rows that need one are the clean Windows target's own.
+   */
+  function readOnlyFolder(
+    context: Mocha.Context,
+    files: Record<string, Uint8Array>,
+  ): string {
+    if (process.platform === 'win32') {
+      context.skip();
+    }
+    const folder = mkdtempSync(path.join(tmpdir(), 'cli-archives-dir-'));
+    created.push(folder);
+    for (const [name, bytes] of Object.entries(files)) {
+      writeFileSync(path.join(folder, name), bytes);
+      chmodSync(path.join(folder, name), 0o444);
+    }
+    chmodSync(folder, 0o555);
+    return folder;
+  }
+
+  /** What a fetch from `archivesFolder` gives: the lines, or the failure's message, and the downloads it asked for. */
+  async function fetchedFrom(
+    archivesFolder: string,
+    token: string | undefined,
+  ) {
+    const {asked, dependencies} = fresh(() => Promise.resolve(BYTES));
+    const outcome = await fetchCliArchives(
+      REPOSITORY_ROOT,
+      ['--launches', 'cli-path'],
+      token,
+      {...dependencies, archivesFolder},
+    ).then(
+      lines => lines,
+      (caught: unknown) =>
+        caught instanceof Error ? caught.message : String(caught),
+    );
+    return {outcome, asked, cache: String(dependencies.cacheFolder)};
+  }
+
+  it('a pinned archive with the right sha256 runs without the token, copied into the run, and nothing is downloaded', function () {
+    const folder = readOnlyFolder(this, {'cli-alpine-x64.tar.gz': BYTES});
+    return fetchedFrom(folder, undefined).then(({outcome, asked, cache}) => {
+      deepStrictEqual(
+        [
+          outcome,
+          asked,
+          [...readFileSync(path.join(cache, 'cli-alpine-x64.tar.gz'))],
+        ],
+        [
+          [
+            'alpine-x64: cli-alpine-x64.tar.gz matches its pin',
+            'linux-x64: no CLI archive is pinned',
+          ],
+          [],
+          [1, 2, 3],
+        ],
+      );
+    });
+  });
+
+  it('a pinned archive with a wrong sha256 refuses the run naming the file, and leaves no copy', function () {
+    const folder = readOnlyFolder(this, {
+      'cli-alpine-x64.tar.gz': Uint8Array.of(9),
+    });
+    return fetchedFrom(folder, 'token').then(({outcome, asked, cache}) => {
+      deepStrictEqual(
+        [outcome, asked, existsSync(path.join(cache, 'cli-alpine-x64.tar.gz'))],
+        [
+          `${path.join(folder, 'cli-alpine-x64.tar.gz')}: the pinned CLI archive does not match its sha256`,
+          [],
+          false,
+        ],
+      );
+    });
+  });
+
+  it('the sha256 is checked at every use: a file swapped between two runs is refused, and a copy kept from the first is not trusted', function () {
+    const folder = readOnlyFolder(this, {'cli-alpine-x64.tar.gz': BYTES});
+    const file = path.join(folder, 'cli-alpine-x64.tar.gz');
+    const {dependencies} = fresh(() => Promise.resolve(BYTES));
+    function fetchAgain(): Promise<string> {
+      return fetchCliArchives(
+        REPOSITORY_ROOT,
+        ['--launches', 'cli-path'],
+        undefined,
+        {...dependencies, archivesFolder: folder},
+      ).then(
+        () => 'ok',
+        (caught: unknown) =>
+          caught instanceof Error ? caught.message : String(caught),
+      );
+    }
+    return fetchAgain().then(async first => {
+      chmodSync(folder, 0o755);
+      chmodSync(file, 0o644);
+      writeFileSync(file, Uint8Array.of(7, 7));
+      chmodSync(file, 0o444);
+      chmodSync(folder, 0o555);
+      deepStrictEqual(
+        [first, await fetchAgain()],
+        ['ok', `${file}: the pinned CLI archive does not match its sha256`],
+      );
+    });
+  });
+
+  it('a missing pinned archive refuses the run naming the file, with no token asked for', function () {
+    const folder = readOnlyFolder(this, {});
+    return fetchedFrom(folder, undefined).then(({outcome, asked}) => {
+      deepStrictEqual(
+        [outcome, asked],
+        [
+          `${path.join(folder, 'cli-alpine-x64.tar.gz')}: the pinned CLI archive is missing from HARNESS_CLI_ARCHIVES_DIR`,
+          [],
+        ],
+      );
+    });
+  });
+
+  it('only the pinned names are read: another file of the folder is not', function () {
+    const folder = readOnlyFolder(this, {
+      'cli-alpine-x64.tar.gz': BYTES,
+      'cli-linux-x64.tar.gz': Uint8Array.of(0),
+      'other.bin': Uint8Array.of(0),
+    });
+    return fetchedFrom(folder, undefined).then(({outcome}) => {
+      deepStrictEqual(outcome, [
+        'alpine-x64: cli-alpine-x64.tar.gz matches its pin',
+        'linux-x64: no CLI archive is pinned',
+      ]);
+    });
+  });
+
+  it('a pinned archive this user can write is refused naming the file', function () {
+    const folder = readOnlyFolder(this, {'cli-alpine-x64.tar.gz': BYTES});
+    const file = path.join(folder, 'cli-alpine-x64.tar.gz');
+    chmodSync(file, 0o644);
+    return fetchedFrom(folder, undefined).then(({outcome}) => {
+      deepStrictEqual(
+        outcome,
+        `${file}: the pinned CLI archive is writable by this user`,
+      );
+    });
+  });
+
+  it('the variable names the folder, and nothing when it is unset or empty', function () {
+    const folder = readOnlyFolder(this, {});
+    deepStrictEqual(
+      [
+        cliArchivesFolderOf({HARNESS_CLI_ARCHIVES_DIR: folder}),
+        cliArchivesFolderOf({}),
+        cliArchivesFolderOf({HARNESS_CLI_ARCHIVES_DIR: ''}),
+      ],
+      [folder, undefined, undefined],
+    );
+  });
+
+  it('a folder this user can write is refused naming it, and the probe leaves nothing in it', () => {
+    const folder = mkdtempSync(path.join(tmpdir(), 'cli-archives-dir-'));
+    created.push(folder);
+    let message = 'accepted';
+    try {
+      cliArchivesFolderOf({HARNESS_CLI_ARCHIVES_DIR: folder});
+    } catch (caught) {
+      message = caught instanceof Error ? caught.message : String(caught);
+    }
+    deepStrictEqual(
+      [message, readdirSync(folder)],
+      [
+        `HARNESS_CLI_ARCHIVES_DIR=${folder}: the folder is writable by this user, which would make the pins moot`,
+        [],
+      ],
+    );
+  });
+
+  it('the variable together with CI or GITHUB_ACTIONS is refused, and a path that is not an absolute folder is refused', function () {
+    const folder = readOnlyFolder(this, {});
+    const file = path.join(folder, 'file');
+    const relative = path.relative(process.cwd(), folder);
+    const messages = [
+      {HARNESS_CLI_ARCHIVES_DIR: folder, CI: 'true'},
+      {HARNESS_CLI_ARCHIVES_DIR: folder, GITHUB_ACTIONS: 'true'},
+      {HARNESS_CLI_ARCHIVES_DIR: 'relative/folder'},
+      {HARNESS_CLI_ARCHIVES_DIR: relative},
+      {HARNESS_CLI_ARCHIVES_DIR: file},
+    ].map(environment => {
+      try {
+        cliArchivesFolderOf(environment);
+        return 'accepted';
+      } catch (caught) {
+        return caught instanceof Error ? caught.message : String(caught);
+      }
+    });
+    deepStrictEqual(messages, [
+      'HARNESS_CLI_ARCHIVES_DIR is set on an Actions run: the CLI archives come from their repository there',
+      'HARNESS_CLI_ARCHIVES_DIR is set on an Actions run: the CLI archives come from their repository there',
+      'HARNESS_CLI_ARCHIVES_DIR=relative/folder: not the absolute path of a folder',
+      `HARNESS_CLI_ARCHIVES_DIR=${relative}: not the absolute path of a folder`,
+      `HARNESS_CLI_ARCHIVES_DIR=${file}: not the absolute path of a folder`,
+    ]);
   });
 });

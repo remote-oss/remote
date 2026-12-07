@@ -13,12 +13,10 @@ import type {RebuildOptions} from './rebuild-intent.ts';
 import {invocationGuardOf} from './invocation-guard.ts';
 import {reloadIntoContainer} from './reload.ts';
 import type {ReopenPorts} from './reopen-ports.ts';
-import {workspaceFoldersAccepted} from './workspace-folders.ts';
-
-/** The English text of the modal an unsaved multi-root workspace gets, by its string id. */
-const WORKSPACE_TEMPLATES = {
-  S415: 'You need to first save your workspace in a folder containing all its workspace folders.',
-} as const;
+import {
+  untitledWorkspaceRefusal,
+  workspaceFoldersAccepted,
+} from './workspace-folders.ts';
 
 /** What the command reopens: a folder, or a saved workspace by the folder that holds its file and the file's path in it. */
 interface Target {
@@ -90,7 +88,7 @@ export function reopenHandlersOf(
       };
     }
     if (workspaceFile?.scheme === 'untitled') {
-      await ports.informModal(ports.translate(WORKSPACE_TEMPLATES.S415));
+      await untitledWorkspaceRefusal(ports);
       return undefined;
     }
     if (
@@ -133,6 +131,7 @@ export function reopenHandlersOf(
     const executable = executableOf(
       ports.settings.dockerPath(),
       folder,
+      ports.platform,
     ) as Extract<Executable, {kind: 'spawn'}>;
     const {choice, progress} = await chooseOrAuthor(
       ports,
@@ -156,11 +155,12 @@ export function reopenHandlersOf(
         },
       },
     );
+    let reloaded = false;
     try {
       if (choice.kind !== 'chosen') {
         return;
       }
-      await reloadIntoContainer(ports, {
+      reloaded = await reloadIntoContainer(ports, {
         title,
         target: 'current',
         folder,
@@ -178,6 +178,9 @@ export function reopenHandlersOf(
       });
     } finally {
       progress.close();
+      if (!reloaded) {
+        await ports.shutdown.releaseHandOver();
+      }
     }
   }
 

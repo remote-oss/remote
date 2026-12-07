@@ -52,14 +52,15 @@ with no surface (`reading-2348-table-only`).
    `--accept-server-license-terms` exactly when the licence applied (F-6304 BR-15).
 
 **The cache, `ruling-2348-cache-product-level`.** ADR-0006 decision 4 governs the folder: `%USERPROFILE%\vscode-remote-wsl\`,
-then `<applicationName>\` for products other than `code` and `code-insiders`, then `<quality>\<commit>\<entry>`. So F-7902
-rule 4's layout holds on genuine VS Code, and VSCodium gets the product level (the deviation). WSL keys every archive by
+then `<applicationName>\` for products other than `code` and `code-insiders`, then `<quality>\<commit>\<entry>`. F-7902
+rule 4 and AC-34 carry the same layout (remote-wsl#44 item 5), so it's no longer a deviation. WSL keys every archive by
 commit (F-7902 AC-8, AC-15), not by lib-server's version-and-release key. The entry name is D7a's (pure): F-7902 rule 4's
 name, built from `[A-Za-z0-9._-]` only, with unit rows for `..`, `%2e%2e`, a drive letter, NUL, spaces, a query, `.tgz`
 and an unknown quality.
 
 **The partial download** keeps lib-server's name `<final>_<epoch ms>-<token>`, since the token keeps two windows'
-downloads apart, `ruling-2348-partial-name` (F-7902 AC-16 says `<final>_<epoch ms>`).
+downloads apart, `ruling-2348-partial-name`. F-7902 rule 4 and AC-16 allow the `-<token>` suffix (remote-wsl#44
+item 19), so it's no longer a deviation.
 
 **Verification:** SHA-256 when an `X-SHA256` header was sent by any hop, else the length, else none (F-7902 rule 4
 governs F-6301 BR-6, `reading-2348-verification`). **TLS** stays verified even with `http.proxyStrictSSL` false, extra CAs
@@ -95,6 +96,9 @@ start command's line in the "WSL" terminal.
   and falls back to wget in the distro. The start step always sources `server-env-setup`; the install step sources it
   only when it downloads in the distro, which needs its proxy variables. So a connect reads it once unless the fallback
   runs (`reading-2348-setup-once`, F-6303 BR-2, AC-1).
+  - **The start step doesn't end its run before the server reports ready.** On real WSL, a `nohup` process whose
+    `wsl.exe` run ends at once survives 0 of 10 times, and one whose run waits about 1 s or for readiness survives 10
+    of 10 times. The distro never restarted (#3312, W63). lib-server's start already waits for the listening line.
 - **Script-less start** (`remote.WSL.experimental.scriptLessStartup`, the stepwise driver): no in-distro fallback, so a
   failed client download fails the connect (F-6304 Q2 answered (a), `reading-2348-scriptless-no-fallback`; AC-11 and
   F-7902 AC-14 hold as written). Its requirements check follows the mode (AC-7, AC-24). Only its start step sources the
