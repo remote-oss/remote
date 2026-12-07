@@ -20,6 +20,7 @@ import {
 } from '../windows/attach-support.ts';
 import {setUserSetting} from '../windows/folder-windows.ts';
 import {
+  activeEditorOf,
   callCommand,
   inWindow,
   closeWindow,
@@ -296,7 +297,6 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
     const open = openWindowNames();
     try {
       const attached = await attachedWindow(NAME, before);
-      // The remote settings open in a window that has its folder, as in c3829-write-back.
       await waitFor(
         'the title to name the folder /root',
         async () => (await windowTitle(attached)).includes('[root '),
@@ -304,13 +304,14 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
       );
       await startInWindow(attached, 'remote-containers.openDevContainerFile');
       await previewOf(attached, fileNameOf(image));
+      // Kept open, so the settings editor opens beside it rather than in its place.
+      await inWindow(attached, 'workbench.action.keepEditor');
       await inWindow(attached, 'workbench.action.openRemoteSettingsFile');
+      // The settings editor shows no tab of its own in the page; the window reports it as its active editor.
       await waitFor(
         'the remote machine settings to open',
         async () =>
-          (await editorTabNames(attached)).some(([label = '']) =>
-            label.startsWith('settings.json'),
-          ),
+          (await activeEditorOf(attached))?.endsWith('settings.json') ?? false,
         60_000,
       );
       await inWindow(attached, 'editor.action.selectAll');
