@@ -23,7 +23,7 @@ export function openStandIn(systemOpen: string = SYSTEM_OPEN): string {
   return [
     '#!/bin/sh',
     `if [ "$1" = -a ] && [ "$2" = ${BROWSER_NAME} ]; then`,
-    '  printf \'%s\\n\' "$3" >> "$(dirname "$0")/../browser-urls"',
+    '  printf \'%s\\n\' "$3" >> "$(dirname "$0")/../browser-urls-dropped"',
     'else',
     `  exec '${systemOpen}' "$@"`,
     'fi',
@@ -33,7 +33,7 @@ export function openStandIn(systemOpen: string = SYSTEM_OPEN): string {
 
 /** The text of the recording `xdg-open`, which appends the addresses it is asked to open to the run's `browser-urls`. */
 export function xdgOpenStandIn(): string {
-  return '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$(dirname "$0")/../browser-urls"\n';
+  return '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$(dirname "$0")/../browser-urls-dropped"\n';
 }
 
 /** The file name of the recording browser on Windows, where `open` starts the application the setting names through PowerShell and finds it by its extension on the PATH. */
@@ -49,7 +49,7 @@ export function windowsBrowserStandIn(): string {
     '@echo off',
     'setlocal EnableDelayedExpansion',
     'set "link=%~1"',
-    '>> "%~dp0..\\browser-urls" echo(!link!',
+    '>> "%~dp0..\\browser-urls-dropped" echo(!link!',
     '',
   ].join('\r\n');
 }
