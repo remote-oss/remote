@@ -11,6 +11,9 @@
 - **New developer command "Dev Containers Developer: Test Connection".** In a window connected to a dev container or an
   attached container it logs three timed round trips to the container and three to the host in the Dev Containers log.
   It shows nothing and changes nothing.
+- **An attached container's `postAttachCommand` runs in the remote user's home when the attach file's
+  `workspaceFolder` doesn't start with `/`.** The window already opened no folder for such a value; the command now runs
+  too, instead of failing on the folder, and the Dev Containers log names the ignored value.
 
 ## 0.1.2
 
