@@ -69,6 +69,7 @@
         "ssh-locks/*.test.ts",
         "ssh-downloaders/*.test.ts",
         "ssh-containers/*.test.ts",
+        "ssh-containers-engine/*.test.ts",
         "terminal-pick/*.test.ts",
         "preconnect/*.test.ts",
         "explorer/*.test.ts",
