@@ -140,6 +140,7 @@ import {
 } from '../extensions/extension-list.ts';
 import {portAttributeSettings} from '../ports/port-attributes.ts';
 import {configurationSettings} from '../settings/configuration-settings.ts';
+import {layeredMcp} from '../settings/layer-settings.ts';
 import {devPortOf} from './dev-port.ts';
 import {idLabels} from '../lifecycle/labels.ts';
 import {
@@ -2495,6 +2496,7 @@ export function containerConnectorOf(
           : {}),
         devPort: devPortOf(merged),
         machineSettings: configurationSettings(merged),
+        mcpConfiguration: layeredMcp(merged),
         created: tail.created,
         beforeStart: async files => {
           startingServerTold = true;
