@@ -377,11 +377,11 @@ finish_unpack_failed() {
   finish UnpackFailed
 }
 unpack_into() {
-  mkdir -p "$2" || return 1
+  mkdir -p "$2" || { unpack_step stage; return 1; }
   UNPACK_TRIES=1
   UNPACK_STAGE=$2.stage.$$
   until mkdir "$UNPACK_STAGE" 2>/dev/null; do
-    [ "$UNPACK_TRIES" -lt 100 ] || return 1
+    [ "$UNPACK_TRIES" -lt 100 ] || { unpack_step stage; return 1; }
     UNPACK_TRIES=$((UNPACK_TRIES + 1))
     UNPACK_STAGE=$2.stage.$$.$UNPACK_TRIES
   done
