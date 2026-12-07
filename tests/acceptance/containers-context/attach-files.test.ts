@@ -383,6 +383,7 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
         ).catch(() => undefined);
         titles.push(await windowTitle(window));
         await closedWindowsBut(open);
+        await removeGroup('files');
       }
       deepStrictEqual(titles, expected);
     } finally {
