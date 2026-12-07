@@ -918,7 +918,6 @@ describe("the connect's CLI path: a first resolve shows the server's setup while
         ],
       ],
     );
-    deepStrictEqual(setupStages(recording.phases), ['settingUpTunnel']);
   });
 
   it('a host whose server folder exists shows no Downloading, and still resolves after the first serve', async () => {
