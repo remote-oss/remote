@@ -2,9 +2,9 @@
  * @fileoverview The extensions cache of a new container: each extension the server is to install is taken
  * as a package from the shared cache when it is there, else downloaded once from the product's gallery, checked
  * against the checksum the gallery publishes beside it, and kept for every later container. The container's own
- * cache entry links to the shared package on the `vscode` volume, or is a copy of the client's when no volume is
- * mounted; the server then installs from that file. A package that can't be cached is left to the server's own
- * download, as without a cache.
+ * cache entry is a copy: of the shared package on the `vscode` volume, whose copy is checked against the published
+ * checksum before the server is given it, or of the client's when no volume is mounted; the server then installs from
+ * that file. A package that can't be cached or doesn't match is left to the server's own download, as without a cache.
  */
 
 import type {HostChannel} from 'lib-host';
@@ -184,18 +184,39 @@ export function checksumAddressOf(packageAddress: string): string | undefined {
 }
 
 /**
- * The fixed script of the container side, by `CACHE_ACTION`: `own` makes the container's cache folder; `link` links
- * the shared package into it when the package is there; `publish` gives the copied part its final name in the shared
- * cache without replacing a package another container published first, then links it; `present` only looks. A link
- * is made only where the container's cache has no entry of that name, so an entry the server wrote stays. It reports
- * `server.cached` and `server.present`.
+ * The fixed script of the container side, by `CACHE_ACTION`: `own` makes the container's cache folder; `copy` gives the
+ * container's cache a copy of the shared package whose SHA-256 is `EXPECTED_SHA256`, checked on the copy itself, and
+ * keeps an entry that already matches; `publish` gives the copied part its final name in the shared cache without
+ * replacing a package another container published first; `present` only looks. A link in the container's cache is
+ * removed by `copy`, so the server never installs through one. It reports `server.cached`, `server.present`,
+ * `server.mismatch` and `server.hashTool`.
  */
 export const CACHE_SCRIPT = [
   'set -u',
   'mkdir -p -- "$OWN_FOLDER" 2>/dev/null',
+  'own_file=$OWN_FOLDER/$FILE_NAME',
   'cached=no',
+  'mismatch=no',
+  'hash_tool=yes',
+  'command -v sha256sum >/dev/null 2>&1 || hash_tool=no',
+  'matches() {',
+  '  [ "$hash_tool" = yes ] && [ "$(sha256sum -- "$1" 2>/dev/null | cut -d " " -f 1)" = "$EXPECTED_SHA256" ]',
+  '}',
   'case $CACHE_ACTION in',
-  '  link) [ -f "$SHARED_FOLDER/$FILE_NAME" ] && cached=yes ;;',
+  '  copy)',
+  '    [ ! -L "$own_file" ] || rm -f -- "$own_file"',
+  '    if [ -f "$own_file" ] && matches "$own_file"; then',
+  '      cached=yes',
+  '    elif [ -f "$SHARED_FOLDER/$FILE_NAME" ]; then',
+  '      part=$own_file.$$.part',
+  '      if cp -- "$SHARED_FOLDER/$FILE_NAME" "$part" 2>/dev/null && matches "$part"; then',
+  '        mv -f -- "$part" "$own_file" && cached=yes',
+  '      else',
+  '        mismatch=yes',
+  '      fi',
+  '      rm -f -- "$part"',
+  '    fi',
+  '    ;;',
   '  publish)',
   '    ln -- "$PART_FILE" "$SHARED_FOLDER/$FILE_NAME" 2>/dev/null',
   '    rm -f -- "$PART_FILE"',
@@ -203,11 +224,8 @@ export const CACHE_SCRIPT = [
   '    ;;',
   'esac',
   'present=no',
-  '{ [ -e "$OWN_FOLDER/$FILE_NAME" ] || [ -L "$OWN_FOLDER/$FILE_NAME" ]; } && present=yes',
-  'if [ "$cached" = yes ] && [ "$present" = no ]; then',
-  '  ln -s -- "$SHARED_FOLDER/$FILE_NAME" "$OWN_FOLDER/$FILE_NAME" || cached=no',
-  'fi',
-  `printf '%s\\n' '${RESULT_BEGIN}' 'status=Ok' "server.cached=$cached" "server.present=$present" '${RESULT_END}'`,
+  '{ [ -e "$own_file" ] || [ -L "$own_file" ]; } && present=yes',
+  `printf '%s\\n' '${RESULT_BEGIN}' 'status=Ok' "server.cached=$cached" "server.present=$present" "server.mismatch=$mismatch" "server.hashTool=$hash_tool" '${RESULT_END}'`,
   '',
 ].join('\n');
 
@@ -247,10 +265,15 @@ export interface ExtensionCacheRequest {
   cancellation: AbortSignal;
 }
 
-/** What the container side found: whether the shared package is there, and whether the container's cache had an entry. */
+/**
+ * What the container side found: whether the container's cache has the package, whether it had an entry of its name,
+ * whether a shared package was there that didn't match, and whether the container has the tool that checks it.
+ */
 interface ContainerFacts {
   cached: boolean;
   present: boolean;
+  mismatch: boolean;
+  hashTool: boolean;
 }
 
 /** Runs the container side with `variables`, and gives what it found. */
@@ -269,6 +292,7 @@ async function containerSide(
         SHARED_FOLDER: request.sharedFolder ?? '',
         FILE_NAME: '',
         PART_FILE: '',
+        EXPECTED_SHA256: '',
         CACHE_ACTION: 'own',
         ...variables,
       },
@@ -284,7 +308,12 @@ async function containerSide(
     parsed !== undefined && 'block' in parsed
       ? parsed.block.serverFacts
       : undefined;
-  return {cached: facts?.cached === 'yes', present: facts?.present === 'yes'};
+  return {
+    cached: facts?.cached === 'yes',
+    present: facts?.present === 'yes',
+    mismatch: facts?.mismatch === 'yes',
+    hashTool: facts?.hashTool !== 'no',
+  };
 }
 
 /** Downloads `address` into the client file `destination`; gives whether it worked, logging why when it didn't. */
@@ -310,8 +339,9 @@ async function downloaded(
 }
 
 /**
- * The path of `pick`'s package in the container when a cache already holds it: linked from the shared cache, or copied
- * from the client's own folder when no volume is mounted. None when no cache has it yet.
+ * The path of `pick`'s package in the container when a cache already holds it: copied from the shared cache and matched
+ * against the gallery's published checksum, or copied from the client's own folder when no volume is mounted. None
+ * when no cache has it yet, or when the shared package can't be shown to match.
  */
 async function existingPackage(
   ports: ExtensionCachePorts,
@@ -320,15 +350,33 @@ async function existingPackage(
 ): Promise<string | undefined> {
   const ownFile = `${request.ownFolder}/${pick.fileName}`;
   if (request.sharedFolder !== undefined) {
+    const expected = await publishedChecksum(ports, request, pick);
+    if (expected === undefined) {
+      return undefined;
+    }
     const facts = await containerSide(ports, request, {
-      CACHE_ACTION: 'link',
+      CACHE_ACTION: 'copy',
       FILE_NAME: pick.fileName,
+      EXPECTED_SHA256: expected,
     });
+    const label = `${pick.id}@${pick.version}`;
+    if (!facts.hashTool) {
+      ports.logger.info(
+        `the container has no sha256sum to check the shared cache's package of ${label}; the server installs it from the gallery`,
+      );
+      return undefined;
+    }
+    if (facts.mismatch) {
+      ports.logger.info(
+        `the shared cache's package of ${label} doesn't match its published checksum; the server installs it from the gallery`,
+      );
+      return undefined;
+    }
     if (!facts.cached) {
       return undefined;
     }
     ports.logger.info(
-      `the extension ${pick.id}@${pick.version} is taken from the shared cache`,
+      `the extension ${label} is copied from the shared cache and matches its published checksum`,
     );
     return ownFile;
   }
@@ -353,25 +401,11 @@ async function storedPackage(
 ): Promise<void> {
   const {logger, files} = ports;
   const label = `${pick.id}@${pick.version}`;
-  const checksumAddress = checksumAddressOf(pick.packageAddress);
   const token = ports.newTemporaryToken();
-  const checksumFile = `${request.clientFolder}/.${pick.fileName}.${token}.sha256`;
   const partFile = `${request.clientFolder}/.${pick.fileName}.${token}.part`;
   try {
-    const checksumRead =
-      checksumAddress === undefined
-        ? 'missing'
-        : await downloaded(
-            ports,
-            checksumAddress,
-            checksumFile,
-            request.cancellation,
-          );
-    const expected =
-      checksumRead === true
-        ? (await ports.readText(checksumFile))?.trim().toLowerCase()
-        : undefined;
-    if (expected === undefined || !/^[0-9a-f]{64}$/.test(expected)) {
+    const expected = await publishedChecksum(ports, request, pick);
+    if (expected === undefined) {
       logger.info(`no checksum is published for ${label}; it isn't cached`);
       return;
     }
@@ -405,8 +439,37 @@ async function storedPackage(
       });
     }
   } finally {
-    await files.remove(checksumFile);
     await files.remove(partFile);
+  }
+}
+
+/** The SHA-256 the gallery publishes beside `pick`'s package, in lower case; none when it publishes none that reads as one. */
+async function publishedChecksum(
+  ports: ExtensionCachePorts,
+  request: ExtensionCacheRequest,
+  pick: GalleryPick,
+): Promise<string | undefined> {
+  const checksumAddress = checksumAddressOf(pick.packageAddress);
+  if (checksumAddress === undefined) {
+    return undefined;
+  }
+  const checksumFile = `${request.clientFolder}/.${pick.fileName}.${ports.newTemporaryToken()}.sha256`;
+  try {
+    const read = await downloaded(
+      ports,
+      checksumAddress,
+      checksumFile,
+      request.cancellation,
+    );
+    const expected =
+      read === true
+        ? (await ports.readText(checksumFile))?.trim().toLowerCase()
+        : undefined;
+    return expected !== undefined && /^[0-9a-f]{64}$/.test(expected)
+      ? expected
+      : undefined;
+  } finally {
+    await ports.files.remove(checksumFile);
   }
 }
 
@@ -446,7 +509,7 @@ async function keptOnClient(
   }
 }
 
-/** Copies a checked package into the shared cache under a part name, then publishes it there and links it. */
+/** Copies a checked package into the shared cache under a part name and publishes it there, then gives the container its own copy. */
 async function publishedShared(
   ports: ExtensionCachePorts,
   request: ExtensionCacheRequest,
@@ -470,6 +533,7 @@ async function publishedShared(
       PART_FILE: sharedPart,
     });
   }
+  await copiedToContainer(ports, request, place.pick, place.partFile);
 }
 
 /** What the server's start gets, and what the cache keeps for after it. */

@@ -337,7 +337,7 @@ describe('F-0301 workspace folders and Open Folder in Container (card containers
     );
   });
 
-  it('F-0301 AC-69 (o5): before the window connects, the connect shows the Connecting to Dev Container (show log) notification with an indeterminate bar and the status Opening Remote..., and the same window then reloads in place', async () => {
+  it('F-0101 AC-5, F-0301 AC-69 (o5): before the window connects, the connect shows the Connecting to Dev Container (show log) notification with an indeterminate bar and the status Opening Remote..., and the same window then reloads in place', async () => {
     // The progress opens half a second into the connect, with the latest stage: a connect that is long enough in its
     // building stage keeps the plain title on screen to be sampled.
     const folder = configFolder('c50-connecting', {

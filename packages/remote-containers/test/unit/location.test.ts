@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import path from 'node:path';
 import type {RootEntry} from '../../src/authoring/curated-templates.ts';
 import {
   askLocation,
@@ -10,6 +11,18 @@ import {FakeLocationPicker} from './template-picker.fixture.ts';
 const NEVER = new AbortController().signal;
 
 const FOLDER = '/home/a/app';
+
+/** The configs folder of the fake store, and the marker file of a slot in it, as the client's path module writes them. */
+const STORE_CONFIGS = path.join('/store', 'configs');
+
+function markerFileOf(slot: string): string {
+  return path.join(
+    STORE_CONFIGS,
+    slot,
+    '.devcontainer',
+    '.devcontainer-internal.json',
+  );
+}
 
 const EXISTS = 'Configuration already exists';
 const WORKSPACE = 'Add configuration to workspace';
@@ -34,13 +47,16 @@ async function asked(
   const markers = scene.markers ?? {};
   const location: LocationPorts = {
     createQuickPick: () => picker,
-    storeRoot: '/store/configs',
+    storeRoot: STORE_CONFIGS,
     store: {
       folderNames: () =>
         Promise.resolve([
           ...new Set(
             Object.keys(markers).map(file =>
-              file.slice('/store/configs/'.length).split('/', 1).join(''),
+              file
+                .slice(STORE_CONFIGS.length + 1)
+                .split(path.sep, 1)
+                .join(''),
             ),
           ),
         ]),
@@ -77,8 +93,7 @@ function markerOf(folder: string): string {
 }
 
 const OWN_MARKER = {
-  '/store/configs/app/.devcontainer/.devcontainer-internal.json':
-    markerOf('/home/a/app'),
+  [markerFileOf('app')]: markerOf('/home/a/app'),
 };
 
 describe('the location stage of the wizard (card containers-91)', () => {
@@ -216,8 +231,7 @@ describe('the location stage of the wizard (card containers-91)', () => {
 
   it('F-0302 AC-15: the user data row gives a new slot, -2 when the name is taken by another folder', async () => {
     const taken = {
-      '/store/configs/app/.devcontainer/.devcontainer-internal.json':
-        markerOf('/home/b/app'),
+      [markerFileOf('app')]: markerOf('/home/b/app'),
     };
     const fresh = await asked({}, each => {
       each.accept(USER_DATA);

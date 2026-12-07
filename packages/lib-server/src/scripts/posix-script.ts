@@ -80,6 +80,8 @@ const PROBE_BODY: readonly string[] = [
   'fact host.kernel "$(uname -r 2>/dev/null)"',
   'RELEASE_ID=$(. /etc/os-release >/dev/null 2>&1 </dev/null; echo "${ID:-}")',
   'fact host.release "${RELEASE_ID:-$OS_NAME}"',
+  'PRETTY_NAME_TEXT=$(. /etc/os-release >/dev/null 2>&1 </dev/null; echo "${PRETTY_NAME:-}")',
+  'fact host.prettyName "$PRETTY_NAME_TEXT"',
   'for TOOL in wget curl tar unzip flock gzip; do',
   '  if have "$TOOL"; then',
   '    fact "host.tool.$TOOL" yes',
@@ -131,18 +133,19 @@ const BOOTSTRAP_INTO_INSTALL_LINES: readonly string[] = [
   `  BOOTSTRAP_ARCHIVE=$INSTALL_DIR/${MANUAL_BOOTSTRAP_ARCHIVE}`,
   '  rm -f "$BOOTSTRAP_ARCHIVE.done"',
   '  if [ "$ARCHIVE_REMOVE" = yes ]; then',
-  '    mv -f "$ARCHIVE_PATH" "$BOOTSTRAP_ARCHIVE" || leave UnpackFailed',
+  '    mv -f "$ARCHIVE_PATH" "$BOOTSTRAP_ARCHIVE" || { unpack_step stage; leave_unpack_failed; }',
   '  else',
-  '    cp "$ARCHIVE_PATH" "$BOOTSTRAP_ARCHIVE.part.$$" && mv -f "$BOOTSTRAP_ARCHIVE.part.$$" "$BOOTSTRAP_ARCHIVE" || leave UnpackFailed',
+  '    cp "$ARCHIVE_PATH" "$BOOTSTRAP_ARCHIVE.part.$$" && mv -f "$BOOTSTRAP_ARCHIVE.part.$$" "$BOOTSTRAP_ARCHIVE" || { unpack_step stage; leave_unpack_failed; }',
   '  fi',
-  '  printf \'complete\\n\' >"$BOOTSTRAP_ARCHIVE.done" || leave UnpackFailed',
+  '  printf \'complete\\n\' >"$BOOTSTRAP_ARCHIVE.done" || { unpack_step stage; leave_unpack_failed; }',
   '  ARCHIVE_PATH=$BOOTSTRAP_ARCHIVE',
   '  ARCHIVE_REMOVE=no',
-  '  [ -f "$BOOTSTRAP_ARCHIVE.done" ] || leave UnpackFailed',
+  '  [ -f "$BOOTSTRAP_ARCHIVE.done" ] || { unpack_step stage; leave_unpack_failed; }',
   'fi',
 ];
 
 const INSTALL_BODY: readonly string[] = [
+  'UNPACK_FOLDER=$DATA_DIR/bin',
   'STARTED_AT=$(now_seconds)',
   '[ -n "$DATA_ROOT" ] || finish CreateInstallDirFailed',
   'MKDIR_ERROR=$(mkdir -p "$DATA_DIR" 2>&1) || write_failed "$DATA_DIR" "$MKDIR_ERROR"',
@@ -177,23 +180,16 @@ const INSTALL_BODY: readonly string[] = [
   'fi',
   '[ -n "$ARCHIVE_PATH" ] || rm -f "$ARCHIVE"',
   '[ -z "${UNPACK_FAILED:-}" ] || leave_unpack_failed',
-  '[ -x "$INSTALL_DIR/$LAUNCHER" ] || leave UnpackFailed',
-  'rewrite_identity "$INSTALL_DIR" || leave UnpackFailed',
+  '[ -x "$INSTALL_DIR/$LAUNCHER" ] || { unpack_step launcherMissing; leave_unpack_failed; }',
+  'rewrite_identity "$INSTALL_DIR" || { unpack_step identity; leave_unpack_failed; }',
   'fact server.installDir "$INSTALL_DIR"',
   'fact timing.download "$(( ( DOWNLOADED_AT - STARTED_AT ) * 1000 ))"',
   'fact timing.install "$(elapsed_milliseconds "$DOWNLOADED_AT")"',
   'leave Ok',
 ];
 
-/**
- * The install into a tree: the lock is the container's own, in the temporary folder; a complete tree is not
- * touched, and the link `bin/<commit>` is made whether the tree was installed now or by another container.
- */
-const INSTALL_TREE_BODY: readonly string[] = [
-  'STARTED_AT=$(now_seconds)',
-  '[ -n "$DATA_ROOT" ] || finish CreateInstallDirFailed',
-  'MKDIR_ERROR=$(mkdir -p "$DATA_DIR/bin" "${INSTALL_TREE%/*}" 2>&1) || write_failed "$DATA_DIR/bin" "$MKDIR_ERROR"',
-  'take_lock_or_finish "$COMMIT"',
+/** The tree's install under the lock: a complete tree is not touched, and an incomplete one is fetched and unpacked. */
+const TREE_INSTALL_LINES: readonly string[] = [
   'if [ -x "$INSTALL_TREE/$LAUNCHER" ]; then',
   '  fact server.treeInstalled no',
   'else',
@@ -206,19 +202,52 @@ const INSTALL_TREE_BODY: readonly string[] = [
   '    fetch_archive "$ARCHIVE_URL" "$ARCHIVE" || leave ServerDownloadFailed',
   '  fi',
   '  DOWNLOADED_AT=$(now_seconds)',
-  '  install_tree "$ARCHIVE" || UNPACK_FAILED=yes',
+  '  archive_checked "$ARCHIVE" && install_tree "$ARCHIVE" || UNPACK_FAILED=yes',
   '  [ -n "$ARCHIVE_PATH" ] || rm -f "$ARCHIVE"',
   '  [ -z "${UNPACK_FAILED:-}" ] || leave_unpack_failed',
-  '  rewrite_identity "$INSTALL_TREE" || leave UnpackFailed',
+  '  rewrite_identity "$INSTALL_TREE" || { unpack_step identity; leave_unpack_failed; }',
   '  fact server.treeInstalled yes',
   '  fact timing.download "$(( ( DOWNLOADED_AT - STARTED_AT ) * 1000 ))"',
   '  fact timing.install "$(elapsed_milliseconds "$DOWNLOADED_AT")"',
   'fi',
+];
+
+/**
+ * The install into a tree: the lock is the container's own, in the temporary folder; a complete tree is not
+ * touched, and the link `bin/<commit>` is made whether the tree was installed now or by another container.
+ */
+const INSTALL_TREE_BODY: readonly string[] = [
+  'UNPACK_FOLDER=${INSTALL_TREE%/*}',
+  'STARTED_AT=$(now_seconds)',
+  '[ -n "$DATA_ROOT" ] || finish CreateInstallDirFailed',
+  'MKDIR_ERROR=$(mkdir -p "$DATA_DIR/bin" "${INSTALL_TREE%/*}" 2>&1) || write_failed "$DATA_DIR/bin" "$MKDIR_ERROR"',
+  'take_lock_or_finish "$COMMIT"',
+  ...TREE_INSTALL_LINES,
   'ensure_install_link',
-  '[ -x "$INSTALL_DIR/$LAUNCHER" ] || leave UnpackFailed',
+  '[ -x "$INSTALL_DIR/$LAUNCHER" ] || { unpack_step link; leave_unpack_failed; }',
   'fact server.installDir "$INSTALL_DIR"',
   'leave Ok',
 ];
+
+/**
+ * The install of the tree alone: its lock is in the temporary folder and no data folder or link is made, so no home is
+ * written; the archive is unpacked only when it has the hash the client gave, and the tree is sealed before it is named.
+ */
+function installTreeOnlyBody(archiveSha256: string): readonly string[] {
+  return [
+    'UNPACK_FOLDER=${INSTALL_TREE%/*}',
+    'STARTED_AT=$(now_seconds)',
+    'LOCK_IN_TEMPORARY=yes',
+    'TREE_SEALED=yes',
+    'ARCHIVE_CHECK=yes',
+    `ARCHIVE_SHA256=${shellQuote(archiveSha256)}`,
+    'MKDIR_ERROR=$(mkdir -p "${INSTALL_TREE%/*}" 2>&1) || write_failed "${INSTALL_TREE%/*}" "$MKDIR_ERROR"',
+    'take_lock_or_finish "$COMMIT"',
+    ...TREE_INSTALL_LINES,
+    'fact server.installDir "$INSTALL_TREE"',
+    'leave Ok',
+  ];
+}
 
 const INSTALL_CLI_BODY: readonly string[] = [
   'clear_staging() {',
@@ -227,7 +256,7 @@ const INSTALL_CLI_BODY: readonly string[] = [
   '}',
   'STARTED_AT=$(now_seconds)',
   '[ -n "$DATA_ROOT" ] && [ -n "$CLI_NAME" ] || finish CreateInstallDirFailed',
-  'MKDIR_ERROR=$(mkdir -p "$INSTALL_DIR" 2>&1) || write_failed "$INSTALL_DIR" "$MKDIR_ERROR"',
+  'MKDIR_ERROR=$(mkdir -p "$DATA_DIR" 2>&1) || write_failed "$DATA_DIR" "$MKDIR_ERROR"',
   'if [ -x "$CLI_FILE" ]; then',
   '  fact cli.path "$CLI_FILE"',
   '  leave Ok',
@@ -239,6 +268,7 @@ const INSTALL_CLI_BODY: readonly string[] = [
   'else',
   '  have wget || have curl || { clear_staging; leave NoDownloaderAvailable; }',
   '  ARCHIVE=$CLI_STAGING.archive.$$',
+  '  FETCH_PROGRESS=yes',
   '  fetch_archive "$ARCHIVE_URL" "$ARCHIVE" || { rm -f "$ARCHIVE"; clear_staging; leave ServerDownloadFailed; }',
   'fi',
   'DOWNLOADED_AT=$(now_seconds)',
@@ -297,7 +327,7 @@ const START_CLI_BODY: readonly string[] = [
   'fact cli.connectionToken "$(cat "$TOKEN_FILE")"',
   'LOG_FILE=$DATA_DIR/.cli.$COMMIT.log',
   '(umask 077; printf \'\' >"$LOG_FILE") || finish ServerFailedToStart',
-  'nohup "$CLI_FILE" command-shell --on-host 127.0.0.1 --on-port 0 --cli-data-dir "$CLI_DATA" --parent-process-id "$PPID" </dev/null >"$LOG_FILE" 2>&1 9>&- &',
+  'nohup "$CLI_FILE" command-shell --on-host 127.0.0.1 --on-port 0 --cli-data-dir "$CLI_DATA" --parent-process-id "$PPID" </dev/null >"$LOG_FILE" 2>&1 3>&- 9>&- &',
   'CLI_PID=$!',
   'if sleep 0.2 2>/dev/null; then TICK=0.2; TICKS=$((READY_SECONDS * 5)); else TICK=1; TICKS=$READY_SECONDS; fi',
   'WAITED=0',
@@ -327,29 +357,31 @@ const STEPWISE_BODIES: Readonly<Record<StepwiseAction, readonly string[]>> = {
   ],
   unpack: [
     'STAGING=$DATA_DIR/bin/$COMMIT-$STAGING_SUFFIX',
-    'cat >"$STAGING.archive" || finish UnpackFailed',
+    'UNPACK_FOLDER=${STAGING%/*}',
+    'cat >"$STAGING.archive" || { unpack_step stage; finish_unpack_failed; }',
     'unpack_into "$STAGING.archive" "$STAGING" || UNPACK_FAILED=yes',
     'rm -f "$STAGING.archive"',
     '[ -z "${UNPACK_FAILED:-}" ] || finish_unpack_failed',
-    '[ -x "$STAGING/$LAUNCHER" ] || finish UnpackFailed',
-    'rewrite_identity "$STAGING" || finish UnpackFailed',
+    '[ -x "$STAGING/$LAUNCHER" ] || { unpack_step launcherMissing; finish_unpack_failed; }',
+    'rewrite_identity "$STAGING" || { unpack_step identity; finish_unpack_failed; }',
     'finish Ok',
   ],
   activate: [
     'STAGING=$DATA_DIR/bin/$COMMIT-$STAGING_SUFFIX',
+    'UNPACK_FOLDER=${STAGING%/*}',
     'if [ -x "$INSTALL_DIR/$LAUNCHER" ]; then',
     '  rm -rf "$STAGING"',
     '  fact server.installDir "$INSTALL_DIR"',
     '  finish Ok',
     'fi',
-    '[ -x "$STAGING/$LAUNCHER" ] || finish UnpackFailed',
+    '[ -x "$STAGING/$LAUNCHER" ] || { unpack_step launcherMissing; finish_unpack_failed; }',
     'ASIDE=$INSTALL_DIR.old.$$',
     'if [ -d "$INSTALL_DIR" ]; then',
-    '  mv "$INSTALL_DIR" "$ASIDE" || finish UnpackFailed',
+    '  mv "$INSTALL_DIR" "$ASIDE" || { unpack_step rename; finish_unpack_failed; }',
     'fi',
     'if ! mv "$STAGING" "$INSTALL_DIR"; then',
     '  [ ! -d "$ASIDE" ] || mv "$ASIDE" "$INSTALL_DIR"',
-    '  finish UnpackFailed',
+    '  { unpack_step rename; finish_unpack_failed; }',
     'fi',
     'rm -rf "${ASIDE:?}"',
     'fact server.installDir "$INSTALL_DIR"',
@@ -480,7 +512,7 @@ function startBody(start: StartParameters, installTree: string): string[] {
     '  WRITE_ERROR=$( (umask 077; printf \'\' >"$LOG_FILE") 2>&1 ) || write_failed_leave "$LOG_FILE" "$WRITE_ERROR"',
     `  printf '%s\\n' ${shellQuote(LAUNCHING_LINE)}`,
     '  fact server.launching yes',
-    '  nohup "$INSTALL_DIR/$LAUNCHER" "$@" </dev/null >"$LOG_FILE" 2>&1 8>&- 9>&- &',
+    '  nohup "$INSTALL_DIR/$LAUNCHER" "$@" </dev/null >"$LOG_FILE" 2>&1 3>&- 8>&- 9>&- &',
     '  SERVER_PID=$!',
     '  WRITE_ERROR=$( { echo "$SERVER_PID" >"$PID_FILE"; } 2>&1 ) || { kill "$SERVER_PID" 2>/dev/null; write_failed_leave "$PID_FILE" "$WRITE_ERROR"; }',
     '  LAUNCHED=yes',
@@ -645,6 +677,16 @@ function bodyOf(step: BodyStep): readonly string[] {
   }
 }
 
+/** The install's body: into the data folder, into a tree and its link, or into the tree alone. */
+function installBodyOf(parameters: ScriptParameters): readonly string[] {
+  if (parameters.installTree === '') {
+    return INSTALL_BODY;
+  }
+  return parameters.treeOnly === true
+    ? installTreeOnlyBody(parameters.archiveSha256 ?? '')
+    : INSTALL_TREE_BODY;
+}
+
 function stepBody(
   request: BootstrapRequest,
   parameters: ScriptParameters,
@@ -657,7 +699,7 @@ function stepBody(
     case 'probe':
       return probeBody(parameters.installTree);
     case 'install':
-      return parameters.installTree === '' ? INSTALL_BODY : INSTALL_TREE_BODY;
+      return installBodyOf(parameters);
     default:
       return bodyOf(request.step);
   }

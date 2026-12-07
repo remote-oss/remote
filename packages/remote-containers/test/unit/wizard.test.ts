@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import path from 'node:path';
 import type {CatalogueTemplate} from '../../src/authoring/catalogue.ts';
 import type {RootEntry} from '../../src/authoring/curated-templates.ts';
 import {
@@ -28,6 +29,16 @@ import {
   takeDefaults,
 } from './option-picker.fixture.ts';
 import {FakeLocationPicker, FakePicker} from './template-picker.fixture.ts';
+
+/** The configs folder of the fake store, as the client's path module writes it, and a path below it. */
+const STORE_CONFIGS = path.join('/store', 'configs');
+
+function stored(...segments: string[]): string {
+  return path.join(STORE_CONFIGS, ...segments);
+}
+
+/** The name an outcome gives the file of the workspace or of a slot: the client's own path form. */
+const CONFIG_FILE = path.join('.devcontainer', 'devcontainer.json');
 
 const NEVER = new AbortController().signal;
 const PREFIX = 'ghcr.io/devcontainers/templates/';
@@ -248,6 +259,8 @@ interface Scene {
   ports: WizardPorts;
   outcome: WriteOutcome;
   root: RootEntry[];
+  /** The folder the write's adjustment runs in. */
+  scratch: string;
 }
 
 /** The wizard's ports over fakes; `answer` is what the index download gives. */
@@ -265,6 +278,7 @@ function sceneOf(
     writes: [],
     outcome: {kind: 'written', files: ['.devcontainer/devcontainer.json']},
     root: [],
+    scratch: '/scratch',
     ports: undefined as never,
   };
   scene.ports = {
@@ -312,7 +326,7 @@ function sceneOf(
     options: repeatedInput(takeDefaults),
     write: async request => {
       scene.written.push(request);
-      await request.adjust?.('/scratch');
+      await request.adjust?.(scene.scratch);
       return scene.outcome;
     },
     files: {
@@ -324,7 +338,7 @@ function sceneOf(
         return Promise.resolve();
       },
     },
-    slotFolder: slot => `/store/configs/${slot}`,
+    slotFolder: slot => stored(slot),
     record: (line, level) => {
       (level === 'warn' ? scene.warned : scene.logged).push(line);
     },
@@ -341,7 +355,7 @@ function locationOf(scene: Scene): LocationPorts {
       scene.locationPickers.push(picker);
       return picker;
     },
-    storeRoot: '/store/configs',
+    storeRoot: STORE_CONFIGS,
     store: {
       folderNames: () => Promise.resolve([]),
       readText: () => Promise.resolve(undefined),
@@ -361,12 +375,15 @@ function stagesWithoutFeatures(scene: Scene): ReturnType<typeof stagesOf> {
 }
 
 /** Starts the wizard and gives the first quick pick it makes, once the catalogue and the folder were read. */
-async function started(scene: Scene): Promise<{
+async function started(
+  scene: Scene,
+  folder = '/work/ws',
+): Promise<{
   picker: FakePicker;
   result: ReturnType<typeof runWizard>;
 }> {
   const result = runWizard(
-    {title: 'Add Dev Container Configuration Files', folder: '/work/ws'},
+    {title: 'Add Dev Container Configuration Files', folder},
     scene.ports,
     NEVER,
   );
@@ -481,7 +498,7 @@ describe('the wizard (card containers-80)', () => {
     );
   });
 
-  it('F-0801 AC-19: Escape on the pick cancels and writes nothing', async () => {
+  it('F-0802 AC-19: Escape on the template pick cancels the wizard and writes nothing', async () => {
     const scene = sceneOf();
     const {picker, result} = await started(scene);
     picker.hide();
@@ -547,6 +564,23 @@ describe('the wizard (card containers-80)', () => {
         '{\n  // keep\n  "build": {"dockerfile": "../api.Dockerfile"}\n}',
       ],
     ]);
+  });
+
+  it('F-0802 AC-22 (c3709-entry-win): the entry is referred to in the configuration of a scratch folder of a Windows host, at its backslash path', async () => {
+    const scene = sceneOf();
+    scene.scratch = 'C:\\tmp\\scratch';
+    scene.root = [{name: 'api.Dockerfile', kind: 'file'}];
+    scene.files.set(
+      'C:\\tmp\\scratch\\.devcontainer\\devcontainer.json',
+      '{"build": {"dockerfile": "../Dockerfile"}}',
+    );
+    const {picker, result} = await started(scene, 'C:\\work\\ws');
+    picker.accept("From 'api.Dockerfile'");
+    await result;
+    deepStrictEqual(
+      scene.writes.map(([file]) => file),
+      ['C:\\tmp\\scratch\\.devcontainer\\devcontainer.json'],
+    );
   });
 
   it('F-0802 AC-22: the written configuration is left as it is when it already names the entry', async () => {
@@ -981,10 +1015,10 @@ describe('the wizard (card containers-80)', () => {
         workspace.writes,
       ],
       [
-        ['~/configs/ws/x/y.json'],
+        [path.join('~', 'configs', 'ws', 'x', 'y.json')],
         [
           [
-            '/store/configs/ws/.devcontainer/.devcontainer-internal.json',
+            stored('ws', '.devcontainer', '.devcontainer-internal.json'),
             '// Maintained by the Dev Container extension\n{"rootFolder":"/home/a/ws"}\n',
           ],
         ],
@@ -1066,11 +1100,11 @@ describe('the wizard (card containers-80)', () => {
         ['From a predefined container configuration template...', COPY],
         {
           kind: 'written',
-          files: ['.devcontainer/devcontainer.json'],
+          files: [CONFIG_FILE],
           target: '/home/a/ws',
           place: 'workspace',
         },
-        ['/store/configs/ws'],
+        [stored('ws')],
         0,
       ],
     );
@@ -1088,7 +1122,7 @@ describe('the wizard (card containers-80)', () => {
       [
         {
           kind: 'openStored',
-          file: '/store/configs/ws/.devcontainer/devcontainer.json',
+          file: stored('ws', '.devcontainer', 'devcontainer.json'),
         },
         0,
       ],
@@ -1155,10 +1189,10 @@ describe('the wizard (card containers-80)', () => {
         {
           kind: 'written',
           files: ['.devcontainer/devcontainer.json'],
-          target: '/store/configs/one',
+          target: stored('one'),
           place: 'userData',
         },
-        ['/store/configs/one'],
+        [stored('one')],
       ],
     );
   });
@@ -1197,7 +1231,7 @@ describe('the wizard (card containers-80)', () => {
     );
     deepStrictEqual(
       [
-        outcome.startsWith('refused /store/configs/'),
+        outcome.startsWith(`refused ${STORE_CONFIGS}${path.sep}`),
         scene.pickers.length,
         scene.writes,
         scene.written,
@@ -1255,16 +1289,25 @@ describe('the wizard’s Compose path (card containers-145)', () => {
     "version: '3.8'\nservices:\n  # Update this to the name of the service\n  your-service-name-here:\n    command: sleep infinity\n";
 
   /** A scene whose root holds `entry` with `text`, the template's two files written in the scratch folder, and the screens played by `steps`. */
-  function composeScene(entry: string, text: string, steps: Step[]) {
+  function composeScene(
+    entry: string,
+    text: string,
+    steps: Step[],
+    windows = false,
+  ) {
     const scene = sceneOf(() => Promise.resolve(COMPOSE_INDEX));
     scene.root = [{name: entry, kind: 'file'}];
-    scene.files.set(`/work/ws/${entry}`, text);
+    // A Windows host writes its folders with backslashes, the editor's folder and the scratch folder alike.
+    scene.scratch = windows ? 'C:\\tmp\\scratch' : '/scratch';
+    const separator = windows ? '\\' : '/';
+    const folder = windows ? 'C:\\work\\ws' : '/work/ws';
+    scene.files.set(`${folder}${separator}${entry}`, text);
     scene.files.set(
-      '/scratch/.devcontainer/devcontainer.json',
+      `${scene.scratch}${separator}.devcontainer${separator}devcontainer.json`,
       TEMPLATE_CONFIGURATION,
     );
     scene.files.set(
-      '/scratch/.devcontainer/docker-compose.yml',
+      `${scene.scratch}${separator}.devcontainer${separator}docker-compose.yml`,
       TEMPLATE_COMPOSE,
     );
     const input = scriptedInput([
@@ -1312,6 +1355,62 @@ describe('the wizard’s Compose path (card containers-145)', () => {
         '  db:',
         [`${PREFIX}docker-existing-docker-compose`],
       ],
+    );
+  });
+
+  it('F-0413 AC-54 (c3709-compose-win): the compose file of a Windows folder is read at its backslash path, and the configuration and the generated file are written in the Windows scratch folder at theirs', async () => {
+    const {scene} = composeScene(
+      'compose.yaml',
+      'services:\n  app: {}\n',
+      [],
+      true,
+    );
+    const {picker, result} = await started(scene, 'C:\\work\\ws');
+    picker.accept("From 'compose.yaml'");
+    await result;
+    deepStrictEqual(
+      [
+        scene.writes.map(([file]) => file),
+        (
+          JSON.parse(
+            writtenText(
+              scene,
+              'C:\\tmp\\scratch\\.devcontainer\\devcontainer.json',
+            ) ?? '{}',
+          ) as Record<string, unknown>
+        ).service,
+      ],
+      [
+        [
+          'C:\\tmp\\scratch\\.devcontainer\\devcontainer.json',
+          'C:\\tmp\\scratch\\.devcontainer\\docker-compose.yml',
+        ],
+        'app',
+      ],
+    );
+  });
+
+  it('F-0302 AC-4 (c3709-display-win): the display path of a write to the user data of a Windows host is joined with backslashes', async () => {
+    const scene = sceneOf();
+    scene.ports = {
+      ...scene.ports,
+      slotFolder: slot => `C:\\store\\configs\\${slot}`,
+      // A home that holds no slot on any drive, so the display path stays whole where the checkout is on C:.
+      location: {...locationOf(scene), home: '/home/a'},
+    };
+    const result = runWizard(
+      {title: 'T', folder: '/home/a/ws'},
+      scene.ports,
+      NEVER,
+    );
+    await new Promise(resolve => setTimeout(resolve, 0));
+    scene.locationPickers[0]?.accept('Add configuration to user data folder');
+    await new Promise(resolve => setTimeout(resolve, 0));
+    scene.pickers[0]?.accept('Alpine');
+    await result;
+    deepStrictEqual(
+      scene.written.map(each => each.displayPath?.('x/y.json')),
+      ['C:\\store\\configs\\ws\\x\\y.json'],
     );
   });
 

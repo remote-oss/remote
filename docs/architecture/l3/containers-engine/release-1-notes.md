@@ -62,12 +62,12 @@ the rulings stays here.
     forwarded rows; the order is the one our resolver gives (athena on #1334; spec question on
     remote-oss/remote-containers#42). Rows: `ruling-1334`.
 
-- **A dev container whose setup failed is stopped about ten seconds after the failure dialog**, unless its
+- **Fixed after 0.1.0 (#3779, #3817): a dev container whose setup failed is stopped about ten seconds after the failure dialog**, unless its
   `shutdownAction` is `none`; it is not left running. The dialog stays, and Retry or a reload starts the container
   again.
   - F-0415 AC-18b has the container keep running after the failure; F-0417 BR-5 stops a container whose window's
     connection ended, and a failed connect ends it (athena's ruling on #1331; spec question on
-    remote-oss/remote-containers#32). Rows: `ruling-1331`.
+    remote-oss/remote-containers#32). Rows in 0.1.0: `ruling-1331`; since #3817, `c44-failure-stops` proves the container stays running until the window ends.
 
 - **Picking a Recent entry of a dev container whose folder was deleted shows the setup failure, not "The 'docker'
   command was not found."** The window shows the remembered title and "Opening Remote...", then "An error occurred
@@ -91,6 +91,13 @@ the rulings stays here.
     `{commit}_{epoch-ms}` directory on the volume, both left behind (athena on #1591: `ruling-1591-no-partials`; spec
     question on remote-oss/remote-containers#34). Rows: `ruling-1591-no-partials` (AC-21), `ruling-1591-no-leftovers`
     (AC-23).
+
+- **"Learn More" in the dialog that says the container doesn't meet the server's requirements opens our own
+  requirements page, and "Open Documentation" opens our own documentation page.**
+  - F-0503 AC-48 has "Learn More" open the reference's old-Linux FAQ and "Open Documentation" its resolve-failed page,
+    both `aka.ms` addresses; the pick and the disconnected status it leaves are the ones the row proves. Ours opens
+    the requirements section of our README and our documentation instead (athena on #892, rulings 2 and 3; R-31, ADR-0008).
+    Rows: `c163-requirements-learn-more`.
 
 - **Add Files..., Add Dev Container Configuration Files... and Open Container Configuration File name a virtual
   folder in a saved workspace as the problem.** In a saved workspace whose first folder is not on the local file
@@ -128,6 +135,12 @@ the rulings stays here.
     the label doesn't find that entry (athena on #737, 2026-10-19, "acceptable, no pre-pass"; athena on #1609).
     Rows: `ruling-13`.
 
+- **The "Configuring..." terminal is listed by "Terminal: Switch Active Terminal".** F-0415 AC-35 says it is not. The
+  stable extension API has no option that keeps a terminal the user can see out of that picker: `isTransient`,
+  `hideFromUser` followed by `show`, and the editor and panel locations were each measured on the pinned VSCodium, and
+  core lists every terminal it shows. Every other clause of AC-35 holds (athena on #941 and #3614; Editor limitation
+  #3618).
+
 - **When you copy a configuration from the user data folder into the workspace, the copy is made before the question
   "Delete the configuration from the user data folder?", so it stays when you choose Keep.** If the workspace already
   has a configuration, the Overwrite, Cancel or Skip question comes first, with Skip as the primary button.
@@ -148,8 +161,54 @@ the rulings stays here.
     Remote... before core asks, and the product acts on the answer. The chooser itself is core's and the operating
     system's. `reading-2831-native-dialog-linux` (athena on #2831), card #2831.
 
+- **The shared `vscode` volume's server folders are closed to every user but root, and a server never runs from a
+  folder that isn't root's sealed install.** Every commit folder is checked before a server runs from it. One that
+  isn't a complete install of root's, closed to writes by any other user, is moved aside and installed again. A
+  container that runs nothing as root installs the server in the user's own folder.
+  - F-0419 AC-37 has the server folders 0777 and BR-16 uses existing content as it is. On a volume that every container
+    of the daemon mounts, either lets one container's user plant the server another container runs. The volume root and
+    the server folders are root 0755, root installs each commit folder sealed, and a volume 0.1.0 laid out is repaired
+    on its first connect (athena on #3604, `ruling-3604-server-tree`). Rows: `v1`, `v2`, `v3`, `v4`, `s25`, and the root
+    step's unit rows.
+
+- **A cached extension package from the shared volume is checked before it is installed, and the container keeps its
+  own copy of it.**
+  - F-0419 AC-37 has the shared extensions cache 0777 and AC-5 has the container's entry link to the shared package. The
+    cache is 1777, and a shared package is copied into the container's own cache, its copy checked against the SHA-256
+    the gallery publishes for that version, and installed only when it matches; otherwise the extension comes from the
+    gallery (athena on #3604, `ruling-3604-extension-cache`). Rows: `c105-shared`, `c105-planted`, `glibc-then-alpine`,
+    and the cache's unit rows.
+
+- **A value in a container's own settings (the Remote tab) can only narrow what sends your Git configuration and
+  credentials into that container, and never widen it.** This holds for `dev.containers.copyGitConfig` and
+  `dev.containers.gitCredentialHelperConfigLocation`: `false` in either place stops the copy. The location is the
+  narrower of your value and the container's, ordered `none`, `system`, `global` (`global` writes the helper to the
+  system file and to your own `~/.gitconfig`, `system` only to the system file): the container's value can move it
+  toward `none`, and a `global` there never widens your `system`.
+  - F-1001 and F-1002 BR-6 have the container's value win over the user's in both directions. A container can write its
+    own settings file, so a value there that widens what the host sends into it would let the container take host
+    data (dike on #2044, athena on #4192; `ruling-2044-machine-narrows`, card containers-181). Rows:
+    `ruling-2044-machine-narrows`.
+
 ## Interim behaviour
 
 - **"show log" in the progress notification, and the log commands, open the Dev Containers log in the Output panel.**
   They do not open a terminal named "Dev Containers". The log terminal (F-0104) comes in a later release.
   - F-0408 AC-17 and F-0301 AC-53 describe the terminal and stay deferred (athena on #737, ruling 5 as amended).
+
+## How 0.1.0 was tested
+
+Kept here, in the repository, and not in the packaged CHANGELOG, whose text is the registry's Changelog tab (#3833).
+
+- 0.1.0 was built from `bcfa0916` and published before its Windows and macOS test runs were green (#3368).
+- **Linux:** the full acceptance suite passed.
+- **Windows and macOS:** both ran with known failures, most of them in the test harness rather than the extension.
+  The ones still being read could hide product issues (#3368).
+- **The conformance comparison** against the reference recordings (#3696, #3697) had no result yet at 0.1.0.
+- **Not covered by the hosted runners:**
+  - Docker Desktop: the Windows and macOS runners have none, so macOS was tested on colima (#3720, #3588).
+  - podman off Linux (#3560).
+  - Apple's container tool (#3589).
+  - The native folder choosers (#3482).
+- **Editor limitations:** #3618, #3547, #3703.
+- 0.1.1 (`release/remote-containers-0.1.1`, #3833) changes only the shutdown helper's two container listings (`--no-trunc`) and the CHANGELOG.

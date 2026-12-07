@@ -2,6 +2,7 @@ import {deepStrictEqual} from 'node:assert';
 import {
   type ConnectPhase,
   type Connected,
+  type DecodedTarget,
   encodeAuthority,
   type Failed,
   type ProgressRequest,
@@ -14,6 +15,7 @@ import {MemorySink} from 'lib-log/testing/memory-sink';
 import {k8sPayloadOf} from '../../src/attach/k8s-payload.ts';
 import {attachedPayloadOf} from '../../src/attach/payload.ts';
 import {devContainerPayloadOf} from '../../src/authority/payload.ts';
+import {volumePayloadOf} from '../../src/volumes/volume-payload.ts';
 import {
   containerSetupFailed,
   containerUnusable,
@@ -80,6 +82,8 @@ async function registered(
   const requests: ProgressRequest[] = [];
   let portsViewCalls = 0;
   const formatters: ResourceLabelFormatter[] = [];
+  /** The suffixes registered when each connect began. */
+  const suffixesAtConnect: string[][] = [];
   const disposed: string[] = [];
   const recentAdded: string[] = [];
   const commands = new Map<string, () => unknown>();
@@ -89,6 +93,9 @@ async function registered(
   const connector: ContainerConnector = {
     connect: () => {
       connectCount += 1;
+      suffixesAtConnect.push(
+        formatters.map(formatter => formatter.formatting.workspaceSuffix),
+      );
       for (const listener of listeners) {
         listener({name: 'installing'});
       }
@@ -244,6 +251,7 @@ async function registered(
   });
   return {
     connects: () => connectCount,
+    suffixesAtConnect,
     thrown,
     result,
     events,
@@ -492,6 +500,52 @@ describe('the registration of the container connector (card containers-08)', () 
     );
   });
 
+  /** The authority of a volume window; `inspectVolume` says whether it explores the volume. */
+  function volumeAuthorityOf(inspectVolume: boolean): string {
+    const payload = volumePayloadOf({
+      kind: 'volume',
+      repositoryPath: '',
+      volumeName: 'data',
+      folder: 'volume',
+      inspectVolume,
+    });
+    return encodeAuthority({
+      family: 'dev-container',
+      target: {payload},
+      rawHostString: payload,
+    });
+  }
+
+  it('F-0705 AC-7 (card #3988): a window that explores a volume is labelled Inspect Volume when its resolve begins, before the connect reports anything', async () => {
+    const seen = await registered();
+    await settledResolve(seen, 1, volumeAuthorityOf(true));
+    deepStrictEqual(seen.suffixesAtConnect, [['Inspect Volume']]);
+  });
+
+  it('F-0705 AC-7 (card #3988): a volume window that does not explore, and a folder window, have no label when their resolve begins', async () => {
+    const clone = await registered();
+    await settledResolve(clone, 1, volumeAuthorityOf(false));
+    const folder = await registered();
+    await settledResolve(folder, 1, FOLDER_AUTHORITY);
+    deepStrictEqual(
+      [clone.suffixesAtConnect, folder.suffixesAtConnect],
+      [[[]], [[]]],
+    );
+  });
+
+  it('F-0705 AC-7 (card #3988): a second resolve of an exploring window removes the label of the first before it registers its own', async () => {
+    const seen = await registered({failure: containerSetupFailed()});
+    await settledResolve(seen, 1, volumeAuthorityOf(true));
+    await settledResolve(seen, 2, volumeAuthorityOf(true));
+    deepStrictEqual(
+      [
+        seen.formatters.length,
+        seen.disposed.filter(each => each === 'label').length,
+      ],
+      [2, 1],
+    );
+  });
+
   it('F-0504 AC-3: a connection with no name gets the plain suffix', async () => {
     const seen = await registered();
     await seen.recording.registered()?.resolve(AUTHORITY, {resolveAttempt: 1});
@@ -575,6 +629,40 @@ describe('the registration of the container connector (card containers-08)', () 
       ?.resolve(FOLDER_AUTHORITY, {resolveAttempt: 1})
       .catch(() => undefined);
     deepStrictEqual(seen.shown, [
+      ['Retry', 'Edit devcontainer.json Locally', 'More Actions...'],
+    ]);
+  });
+
+  it('F-0202 AC-27: a failed connect of a folder reached through an SSH host shows Edit in SSH in Edit Locally’s place, and one reached through another outer hop does not', async () => {
+    function nested(outer: DecodedTarget): string {
+      return encodeAuthority({
+        family: 'dev-container',
+        target: {payload: FOLDER_PAYLOAD, outer},
+        rawHostString: FOLDER_PAYLOAD,
+      });
+    }
+    const shown: string[][] = [];
+    for (const outer of [
+      {
+        family: 'ssh-remote',
+        target: {kind: 'plain', text: 'devbox'},
+        rawHostString: 'devbox',
+      },
+      {
+        family: 'wsl',
+        target: {distro: 'Ubuntu'},
+        rawHostString: 'Ubuntu',
+      },
+    ] as const satisfies readonly DecodedTarget[]) {
+      const seen = await registered({failure: containerSetupFailed()});
+      await seen.recording
+        .registered()
+        ?.resolve(nested(outer), {resolveAttempt: 1})
+        .catch(() => undefined);
+      shown.push(...seen.shown);
+    }
+    deepStrictEqual(shown, [
+      ['Retry', 'Edit devcontainer.json in SSH', 'More Actions...'],
       ['Retry', 'Edit devcontainer.json Locally', 'More Actions...'],
     ]);
   });

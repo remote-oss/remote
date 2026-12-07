@@ -6,6 +6,7 @@
  */
 
 import {HARNESS_SUITE_VARIABLE} from './acceptance-display-reporter.ts';
+import {LAUNCH_VARIABLE} from './acceptance-file-times.ts';
 import {OUTCOME_VARIABLE, outcomeFileOf} from './known-reds.ts';
 import {spawn, spawnSync} from 'node:child_process';
 import {
@@ -18,16 +19,21 @@ import {
   writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
 import {build} from 'esbuild';
 import {
   needsDevContainerImage,
   withHarnessBases,
   withRunTokens,
+  withoutVariablesOf,
   type Launch,
 } from './acceptance-launches.ts';
+import {withBrowserStandIn} from './browser-stand-in.ts';
+import {type CommandRunner, runCommand} from './command-runner.ts';
 import {productFileOf} from './acceptance-cli-editor.ts';
-import {resolveBinary} from './repository.ts';
+import {REPOSITORY_ROOT, resolveBinary} from './repository.ts';
 import {windowNameOf} from '../tests/acceptance/window-agent/src/window-name.ts';
+import type {HostHistory} from '../packages/lib-companion/src/payloads.ts';
 
 /** The extensions under test that use proposed API, enabled for them on the command line. */
 const PROPOSED_API_EXTENSIONS: readonly string[] = [
@@ -63,14 +69,22 @@ export function stateFolderOf(runFolder: string, label: string): string {
 
 /**
  * The variables that put the logs of an editor in a folder of the run: `XDG_STATE_HOME`, the launch's own state folder
- * unless the launch's `environment` names one, and `HARNESS_EDITOR_LOGS`, the one in effect, which the rows read.
+ * unless the launch's `environment` names one, and `HARNESS_EDITOR_LOGS`, the folder the rows read the logs from. On
+ * Linux the editor writes its logs under the state folder; on Windows and macOS it ignores `XDG_STATE_HOME` and writes
+ * them under `logs` of its user-data folder (`userDataFolder`), where the platform runs of #2828 found them.
  */
 export function editorLogsEnvironment(
   stateFolder: string,
   launchEnvironment: Readonly<Record<string, string | undefined>> | undefined,
+  userDataFolder: string,
+  platform: string = process.platform,
 ): {XDG_STATE_HOME: string; HARNESS_EDITOR_LOGS: string} {
   const state = launchEnvironment?.XDG_STATE_HOME ?? stateFolder;
-  return {XDG_STATE_HOME: state, HARNESS_EDITOR_LOGS: state};
+  return {
+    XDG_STATE_HOME: state,
+    HARNESS_EDITOR_LOGS:
+      platform === 'linux' ? state : path.join(userDataFolder, 'logs'),
+  };
 }
 
 /** An entry of an extensions folder's `extensions.json`, as far as a stand-in's copy reads it. */
@@ -186,6 +200,7 @@ export function editorArguments(
   runFolder: string,
   proposedApi = true,
   launch?: Launch,
+  platform: string = process.platform,
 ): string[] {
   const ownExtensions =
     launch?.kind === 'plain' ? (launch.withExtensions ?? []) : [];
@@ -208,6 +223,15 @@ export function editorArguments(
     // VS Code reports crashes to its publisher when ~/.vscode/argv.json enables it, as its first run writes; the switch
     // wins over the file, which stays the user's own. VSCodium's build has no reporter and accepts the switch.
     '--disable-crash-reporter',
+    // On macOS a window another window covers counts as hidden, and a hidden page's timers run once in 20 s or more,
+    // which stalls the walk of a list in a window the test is not looking at.
+    ...(platform === 'darwin'
+      ? [
+          '--disable-renderer-backgrounding',
+          '--disable-backgrounding-occluded-windows',
+          '--disable-background-timer-throttling',
+        ]
+      : []),
   ];
 }
 
@@ -500,6 +524,8 @@ export function plainTestsOf(
     ],
     environment: {
       ...environment,
+      // the launch whose entry in the parts table the reporter warns against (#4406)
+      [LAUNCH_VARIABLE]: launch.label,
       ...(measuresDisplay ? {[HARNESS_SUITE_VARIABLE]: launch.suite} : {}),
     },
   };
@@ -563,10 +589,93 @@ async function waitUntil(
   return true;
 }
 
-/** Starts a program detached, in a group of its own, so that stopping it stops the processes it started too. */
+/** What stopping a program's process tree takes on Windows, where signals do not reach a group. */
+export interface WindowsTree {
+  /** The ids of every process below `processId`, as they are now. */
+  descendants(processId: number): number[];
+  /** Asks `processId` to close its windows and quit, or with `force` ends it at once. */
+  end(processId: number, force: boolean): void;
+  /** Whether `processId` is still a process. */
+  alive(processId: number): boolean;
+}
+
+/** The ids and parents of the processes there are, read by PowerShell as `<id> <parent>` lines. */
+const PROCESS_LISTING =
+  'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId)" }';
+
+/**
+ * The tree over `command`, the runner of programs: `taskkill` and PowerShell's `Get-CimInstance`, which every Windows
+ * machine has. A `taskkill` that fails means the process is gone already.
+ */
+export function windowsTreeOver(
+  command: CommandRunner = runCommand,
+): WindowsTree {
+  return {
+    descendants: processId => {
+      const listing = command('powershell', [
+        '-NoProfile',
+        '-Command',
+        PROCESS_LISTING,
+      ]);
+      if (listing.status !== 0) {
+        throw new Error(
+          `the process listing failed (${String(listing.status)}): ${listing.stderr.trim()}`,
+        );
+      }
+      const parents = new Map<number, number[]>();
+      for (const line of listing.stdout.split(/\r?\n/)) {
+        const [child, parent] = line.trim().split(' ').map(Number);
+        if (
+          child !== undefined &&
+          parent !== undefined &&
+          !Number.isNaN(child)
+        ) {
+          parents.set(parent, [...(parents.get(parent) ?? []), child]);
+        }
+      }
+      const found: number[] = [];
+      const pending = [processId];
+      for (const current of pending) {
+        for (const child of parents.get(current) ?? []) {
+          if (child !== processId && !found.includes(child)) {
+            found.push(child);
+            pending.push(child);
+          }
+        }
+      }
+      return found;
+    },
+    end: (processId, force) => {
+      command('taskkill', [
+        '/PID',
+        String(processId),
+        ...(force ? ['/F'] : []),
+      ]);
+    },
+    alive: processId => {
+      try {
+        process.kill(processId, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  };
+}
+
+/** The tree of this machine. */
+const WINDOWS_TREE = windowsTreeOver();
+
+/**
+ * Starts a program detached, in a group of its own, so that stopping it stops the processes it started too. Where
+ * processes have no group (Windows), the tree below the program as it is when it is stopped stands for the group.
+ */
 export function startDetached(
   program: Program,
   timing: StopTiming = STOP_TIMING,
+  windows: WindowsTree | undefined = process.platform === 'win32'
+    ? WINDOWS_TREE
+    : undefined,
 ): Started {
   // The editor's state folder exists before it starts.
   const logsFolder = program.environment.HARNESS_EDITOR_LOGS;
@@ -593,12 +702,26 @@ export function startDetached(
       if (groupId === undefined) {
         return;
       }
+      const group: number = groupId;
+      // The tree is read while the program is there to be read from: its children outlive it, and nothing then says whose they were.
+      const tree = windows?.descendants(group) ?? [];
+      // The ones the program left standing are found again before they are ended: a number that is no longer a
+      // descendant by then belongs to another process, which the system gave it after its first owner ended.
+      let standing = tree;
+      function ended(): boolean {
+        return (
+          exited &&
+          (windows === undefined
+            ? !timing.groupAlive(group)
+            : !standing.some(each => windows.alive(each)))
+        );
+      }
       // The program first, alone: an editor whose GPU and zygote processes go down with it aborts instead of quitting,
       // and leaves its main socket behind. Its group follows it when it quits.
-      signal(groupId, 'SIGTERM', false);
-      const group: number = groupId;
-      function ended(): boolean {
-        return exited && !timing.groupAlive(group);
+      if (windows === undefined) {
+        signal(groupId, 'SIGTERM', false);
+      } else {
+        windows.end(groupId, false);
       }
       if (
         await waitUntil(
@@ -609,7 +732,15 @@ export function startDetached(
       ) {
         return;
       }
-      signal(groupId, 'SIGKILL', true);
+      if (windows === undefined) {
+        signal(groupId, 'SIGKILL', true);
+      } else {
+        const found = windows.descendants(group);
+        standing = tree.filter(each => found.includes(each));
+        for (const each of [groupId, ...standing]) {
+          windows.end(each, true);
+        }
+      }
       if (
         !(await waitUntil(
           ended,
@@ -636,6 +767,88 @@ export interface RelaunchRequest {
   id: string;
   /** The variables to set; a `null` removes the launch's own. */
   environment: Record<string, string | null>;
+  /** The entries to write into the extension's entry of the profile's global state, between the stop and the start. */
+  globalState?: {extension: string; entries: Record<string, unknown>};
+  /** The hosts to seed into the SSH companion's folder history between the stop and the start, in order, each with its entries most recent first, as the store's `stored()` holds them. */
+  history?: HostHistory[];
+}
+
+/**
+ * Writes `entries` into the entry `extension` holds in the profile's global state, `state.vscdb` under `userData`,
+ * while no editor runs: it reads the entry's JSON (or starts from none), sets the entries, and writes it back in one
+ * transaction. It fails when the launch names no user data folder or the state database is not there.
+ */
+function seedGlobalState(
+  userData: string | undefined,
+  globalState: {extension: string; entries: Record<string, unknown>},
+): void {
+  if (userData === undefined) {
+    throw new Error('the relaunch names no user data folder to seed');
+  }
+  const file = path.join(userData, 'User', 'globalStorage', 'state.vscdb');
+  if (!existsSync(file)) {
+    throw new Error(`the profile's state database ${file} is not there`);
+  }
+  const database = new DatabaseSync(file);
+  try {
+    database.exec('BEGIN');
+    try {
+      const record = database
+        .prepare('SELECT value FROM ItemTable WHERE key = ?')
+        .get(globalState.extension) as {value: string} | undefined;
+      const stored =
+        record === undefined
+          ? {}
+          : (JSON.parse(record.value) as Record<string, unknown>);
+      for (const [key, value] of Object.entries(globalState.entries)) {
+        stored[key] = value;
+      }
+      database
+        .prepare('INSERT OR REPLACE INTO ItemTable (key, value) VALUES (?, ?)')
+        .run(globalState.extension, JSON.stringify(stored));
+      database.exec('COMMIT');
+    } catch (caught) {
+      database.exec('ROLLBACK');
+      throw caught;
+    }
+  } finally {
+    database.close();
+  }
+}
+
+/** The seed of a relaunch's folder history, run in its own process: the process that imports the product's store, which the driver must not. */
+const HISTORY_SEED_SCRIPT = path.join(
+  REPOSITORY_ROOT,
+  'tests',
+  'acceptance',
+  'windows',
+  'history-seed.ts',
+);
+
+/**
+ * Runs the seed of the companion's folder history in the relaunch's gap: the seed's own process reads the request
+ * from `folder` and writes it through the product's own store, keeping or clearing the earlier version's key as the
+ * request asks. It fails the answer with the seed's error when the seed does not stand.
+ */
+function seedFolderHistory(folder: string, userData: string | undefined): void {
+  if (userData === undefined) {
+    throw new Error(
+      'the relaunch names no user data folder to seed the history in',
+    );
+  }
+  const result = spawnSync(
+    process.execPath,
+    [HISTORY_SEED_SCRIPT, folder, userData],
+    {
+      stdio: 'pipe',
+    },
+  );
+  if (result.status !== 0) {
+    const output = String(result.stderr).trim();
+    throw new Error(
+      `the history seed failed${output === '' ? '' : `: ${output}`}`,
+    );
+  }
 }
 
 /** The harness's answer to a request. */
@@ -690,7 +903,17 @@ export async function answerRelaunch(
   try {
     const before = steps.activations(steps.ownWindow);
     await current.editor.stop();
-    current.editor = steps.start(programOf(request));
+    const program = programOf(request);
+    if (request.globalState !== undefined) {
+      seedGlobalState(
+        program.environment.HARNESS_USER_DATA,
+        request.globalState,
+      );
+    }
+    if (request.history !== undefined) {
+      seedFolderHistory(folder, program.environment.HARNESS_USER_DATA);
+    }
+    current.editor = steps.start(program);
     const activated = await waitUntil(
       () => steps.activations(steps.ownWindow) > before,
       steps.activationMilliseconds,
@@ -767,14 +990,23 @@ export async function runPlainLaunch(
   steps: PlainSteps,
 ): Promise<{exitCode: number; output: string}> {
   const files = launchFiles(session.runFolder, launch.label);
-  const launchEnvironment = withRunTokens(
-    withHarnessBases(launch.environment, session.environment),
+  // The folder a launch names as its Program Files, when it wants Git's default place to be empty.
+  mkdirSync(path.join(session.runFolder, 'program-files-empty'), {
+    recursive: true,
+  });
+  const launchEnvironment = withBrowserStandIn(
+    withRunTokens(
+      withHarnessBases(launch.environment, session.environment),
+      session.runFolder,
+      session.environment.PATH ?? '',
+    ),
     session.runFolder,
     session.environment.PATH ?? '',
   );
   const logs = editorLogsEnvironment(
     stateFolderOf(session.runFolder, launch.label),
     launchEnvironment,
+    userDataFolderOf(session.runFolder, launch),
   );
   const environment = {
     ...session.environment,
@@ -809,6 +1041,7 @@ export async function runPlainLaunch(
     ),
     ...launchEnvironment,
   };
+  withoutVariablesOf(environment, launch.withoutVariables);
   // A port file an earlier attempt left would name a port nobody listens on, and its outcome would be that attempt's.
   rmSync(debuggingPortFile(session.runFolder, launch), {force: true});
   rmSync(outcomeFileOf(session.runFolder, launch.label), {force: true});

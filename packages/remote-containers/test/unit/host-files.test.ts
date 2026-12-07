@@ -2,6 +2,9 @@ import {deepStrictEqual} from 'node:assert';
 import {chmodSync, mkdtempSync, rmSync, symlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {localChannel} from 'lib-host';
+import {KEEPS_MODES} from '../../../../tools/platform-scope.ts';
+import {writeHostFile} from '../../src/exec/host-file.ts';
 import {hostFiles} from '../../src/authoring/window-files.ts';
 
 /** Runs `body` over a folder of its own and removes it after. */
@@ -61,7 +64,7 @@ describe('the files of the machine the extension runs on (card coverage-118)', (
           .map(each => [each.name, each.kind] as const)
           .sort((left, right) => (left[0] < right[0] ? -1 : 1));
         deepStrictEqual(
-          [listed, await files.list(locked)],
+          [listed, KEEPS_MODES ? await files.list(locked) : []],
           [
             [
               ['broken', 'other'],
@@ -107,13 +110,69 @@ describe('the files of the machine the extension runs on (card coverage-118)', (
         deepStrictEqual(
           [
             await files.creationProblem(path.join(open, 'sub')),
-            await files.creationProblem(path.join(locked, 'sub')),
+            KEEPS_MODES
+              ? await files.creationProblem(path.join(locked, 'sub'))
+              : undefined,
           ],
-          [undefined, `EACCES: permission denied, access '${locked}'`],
+          [
+            undefined,
+            KEEPS_MODES
+              ? `EACCES: permission denied, access '${locked}'`
+              : undefined,
+          ],
         );
       } finally {
         chmodSync(locked, 0o755);
       }
+    });
+  });
+});
+
+describe('the shared host-file writer (card containers-73)', () => {
+  const channel = localChannel({identity: 'unit', platform: process.platform});
+
+  it('F-0506 BR-13: a folder where the file belongs refuses the write, and nothing is moved into it', async () => {
+    await inFolder(async folder => {
+      const files = hostFiles();
+      const target = path.join(folder, 'Machine');
+      const file = path.join(target, 'settings.json');
+      await files.makeFolder(file);
+      const written = await writeHostFile(
+        channel,
+        file,
+        '{}',
+        undefined,
+        new AbortController().signal,
+      );
+      deepStrictEqual(
+        [
+          written,
+          await files.list(file),
+          await files.exists(path.join(target, 'settings.json.part')),
+        ],
+        [{kind: 'refused', status: 3}, [], false],
+      );
+    });
+  });
+
+  it('F-0506 BR-13: a link to a folder where the file belongs refuses the write', async () => {
+    await inFolder(async folder => {
+      const files = hostFiles();
+      const target = path.join(folder, 'target');
+      const file = path.join(folder, 'settings.json');
+      await files.makeFolder(target);
+      symlinkSync(target, file);
+      const written = await writeHostFile(
+        channel,
+        file,
+        '{}',
+        undefined,
+        new AbortController().signal,
+      );
+      deepStrictEqual(
+        [written, await files.list(target)],
+        [{kind: 'refused', status: 3}, []],
+      );
     });
   });
 });

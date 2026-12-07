@@ -10,6 +10,7 @@ import {
   pinnedSettingsOf,
 } from '../authority/payload.ts';
 import type {PinnedEngine} from '../engine/effective-engine.ts';
+import {windowDistroOf} from '../engine/engine-host-of.ts';
 
 /** An attached container: its name with the slash Docker keeps, the engine, and a WSL window's working folder. */
 export interface AttachedTarget extends PinnedEngine {
@@ -62,7 +63,6 @@ export function attachedTargetOf(
 
 /** The UNC root of the distro a WSL window runs in, from its authority `wsl+<distro>`; none for any other window. */
 export function wslRootOf(authority: string | undefined): string | undefined {
-  const distro =
-    authority?.startsWith('wsl+') === true ? authority.slice(4) : '';
-  return distro === '' ? undefined : `\\\\wsl.localhost\\${distro}`;
+  const distro = windowDistroOf(authority);
+  return distro === undefined ? undefined : `\\\\wsl.localhost\\${distro}`;
 }

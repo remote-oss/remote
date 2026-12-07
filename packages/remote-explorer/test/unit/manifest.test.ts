@@ -301,7 +301,7 @@ describe('the manifest of the Remote Explorer package', () => {
     ]);
   });
 
-  it('F-5001.AC-24, F-5103.AC-1, AC-8, AC-26: F-5103.3.1: the connect commands are inline and in the context menu of the host and folder rows, the removal is in the menu of the folder rows, and the two hand-overs are inline and in the menu of the SSH group row', () => {
+  it('F-5001.AC-24, F-5103.AC-1, AC-8, AC-26, F-5104.AC-34: F-5103.3.1: the connect commands are inline and in the context menu of the host and folder rows, the removal is in the menu of the folder rows, and the two hand-overs are inline and in the menu of the SSH group row', () => {
     deepStrictEqual(MENUS['view/item/context'], [
       {
         command: 'remote-explorer.connectToRemoteInCurrentWindow',
@@ -591,7 +591,7 @@ describe('the manifest of the Remote Explorer package', () => {
       .toLowerCase();
     const bullets = [
       '- Remote Explorer collects no telemetry.',
-      "- Running it beside another Remote Explorer extension isn't supported: when one is installed and enabled, this one stands down and shows a warning.",
+      "- Running it beside another publisher's Remote Explorer extension isn't supported: when that one is enabled, this one steps aside and shows a warning.",
       "- Extension packs that list another Remote Explorer extension don't install this one. Install it directly.",
     ];
     deepStrictEqual(

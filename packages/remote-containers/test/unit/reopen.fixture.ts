@@ -67,7 +67,7 @@ export interface Setup {
   shown: string[];
   contents: Record<string, string>;
   remoteName: string | undefined;
-  folders: Array<{scheme: string; fsPath: string}>;
+  folders: Array<{scheme: string; fsPath: string; path?: string}>;
   /** The window's workspace file; none for a folder window. */
   workspaceFile: {scheme: string; fsPath: string} | undefined;
   /** The details of the modal information dialogs the command showed. */
@@ -93,6 +93,8 @@ export interface Setup {
   waitOnCheck: Promise<void>;
   /** What the first reading of a configuration waits for; later readings do not wait. */
   waitOnRead: Promise<void>;
+  /** Holds the engine's answer to the question of which engine the window is pinned to. */
+  waitOnEngine: Promise<void>;
   /** How the wizard ends, and the configuration files it leaves in the folder when it runs. */
   wizard: WizardOutcome;
   wizardLeaves: string[];
@@ -148,6 +150,7 @@ export function setup(): Setup {
     mountGitWorktreeCommonDir: undefined,
     waitOnCheck: Promise.resolve(),
     waitOnRead: Promise.resolve(),
+    waitOnEngine: Promise.resolve(),
     daemon: {cpus: 4096, memory: 1024 ** 5, nvidia: false},
     containerRequired: undefined,
     configText: undefined,
@@ -181,7 +184,7 @@ export const WRITTEN_IN_FOLDER: WizardOutcome = {
 
 /** The ports over a setup; each call that reaches a port is recorded in `calls`. */
 export function portsOf(state: Setup): {ports: ReopenPorts; sink: MemorySink} {
-  const held = rebuildHandoffsOn(new MemoryFiles());
+  const held = rebuildHandoffsOn(new MemoryFiles(), undefined, 'host');
   const sink = new MemorySink();
   const ports: ReopenPorts = {
     platform: 'linux',
@@ -323,12 +326,11 @@ export function portsOf(state: Setup): {ports: ReopenPorts; sink: MemorySink} {
         await state.waitOnCheck;
         return cancellation?.aborted === true ? 'stopped' : state.check;
       },
-      pinnedEngine: () => {
+      pinnedEngine: async () => {
         state.calls.push('pinnedEngine');
+        await state.waitOnEngine;
         return state.engineFailure === undefined
-          ? Promise.resolve(
-              state.context === undefined ? {} : {context: state.context},
-            )
+          ? {...(state.context === undefined ? {} : {context: state.context})}
           : Promise.reject(state.engineFailure);
       },
     },
