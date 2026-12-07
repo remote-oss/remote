@@ -17,11 +17,6 @@ Where the reimplementation departs from a published spec line on purpose. Each e
 - **Reopen in WSL refuses an untitled workspace before the picker** (`ruling-2348-untitled-workspace`,
   brief-wsl-commands §3). F-6204 Q3 option (a), AC-30 and AC-31 reopen the workspace file core's save prompt wrote; that
   prompt runs as the window unloads, after our command has passed its target, so the path never comes back.
-- **VSCodium's kept archives sit under a product folder** (`ruling-2348-cache-product-level`, brief-wsl-connect §2).
-  ADR-0006 decision 4 adds `<applicationName>\` for products other than `code` and `code-insiders`, where F-7902 rule 4's
-  layout is flat. Genuine VS Code's layout is rule 4's.
 - **The README describes the other WSL extension without naming it** (`ruling-2348-readme-voice`,
   brief-wsl-package §5). F-7904 B-3's items are said in ADR-0008's neutral voice ("another extension that provides the
   `wsl` authority").
-- **A partial download keeps a token in its name** (`ruling-2348-partial-name`, brief-wsl-connect §2). lib-server writes
-  `<final>_<epoch ms>-<token>` so two windows' downloads stay apart; F-7902 AC-16 names `<final>_<epoch ms>`.

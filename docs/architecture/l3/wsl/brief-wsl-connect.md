@@ -52,14 +52,15 @@ with no surface (`reading-2348-table-only`).
    `--accept-server-license-terms` exactly when the licence applied (F-6304 BR-15).
 
 **The cache, `ruling-2348-cache-product-level`.** ADR-0006 decision 4 governs the folder: `%USERPROFILE%\vscode-remote-wsl\`,
-then `<applicationName>\` for products other than `code` and `code-insiders`, then `<quality>\<commit>\<entry>`. So F-7902
-rule 4's layout holds on genuine VS Code, and VSCodium gets the product level (the deviation). WSL keys every archive by
+then `<applicationName>\` for products other than `code` and `code-insiders`, then `<quality>\<commit>\<entry>`. F-7902
+rule 4 and AC-34 carry the same layout (remote-wsl#44 item 5), so it's no longer a deviation. WSL keys every archive by
 commit (F-7902 AC-8, AC-15), not by lib-server's version-and-release key. The entry name is D7a's (pure): F-7902 rule 4's
 name, built from `[A-Za-z0-9._-]` only, with unit rows for `..`, `%2e%2e`, a drive letter, NUL, spaces, a query, `.tgz`
 and an unknown quality.
 
 **The partial download** keeps lib-server's name `<final>_<epoch ms>-<token>`, since the token keeps two windows'
-downloads apart, `ruling-2348-partial-name` (F-7902 AC-16 says `<final>_<epoch ms>`).
+downloads apart, `ruling-2348-partial-name`. F-7902 rule 4 and AC-16 allow the `-<token>` suffix (remote-wsl#44
+item 19), so it's no longer a deviation.
 
 **Verification:** SHA-256 when an `X-SHA256` header was sent by any hop, else the length, else none (F-7902 rule 4
 governs F-6301 BR-6, `reading-2348-verification`). **TLS** stays verified even with `http.proxyStrictSSL` false, extra CAs

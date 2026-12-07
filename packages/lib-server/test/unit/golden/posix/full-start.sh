@@ -172,9 +172,13 @@ take_lock_or_finish() {
     0) ;;
     1) fact server.lockPath "$LOCK_CANDIDATE"; finish LockBusy ;;
     *)
-      fact server.lockPath "$LOCK_CANDIDATE"
-      fact server.lockInTemporary "$LOCK_IN_TEMPORARY"
-      write_failed "$LOCK_CANDIDATE" "$LOCK_ERROR"
+      if [ "$LOCK_IN_TEMPORARY" = yes ] && [ -e "$LOCK_CANDIDATE" ] && [ ! -O "$LOCK_CANDIDATE" ]; then
+        fact server.lockPath "$LOCK_CANDIDATE"; finish LockBusy
+      else
+        fact server.lockPath "$LOCK_CANDIDATE"
+        fact server.lockInTemporary "$LOCK_IN_TEMPORARY"
+        write_failed "$LOCK_CANDIDATE" "$LOCK_ERROR"
+      fi
       ;;
   esac
 }
@@ -202,6 +206,8 @@ take_start_lock_or_finish() {
 }
 lock_release() {
   [ -n "${LOCK_HELD:-}" ] || return 0
+  [ -z "${FETCH_PID:-}" ] || kill "$FETCH_PID" 2>/dev/null
+  [ -z "${FETCH_RESPONSE:-}" ] || rm -f "$FETCH_RESPONSE"
   if [ "$(lock_method)" = flock ]; then
     exec 9>&-
   else
@@ -231,12 +237,27 @@ leave() {
 }
 archive_checked() {
   [ "${ARCHIVE_CHECK:-}" = yes ] || return 0
-  [ -n "$ARCHIVE_SHA256" ] || return 1
-  [ "$(sha256sum <"$1" 2>/dev/null | cut -d " " -f 1)" = "$ARCHIVE_SHA256" ]
+  [ -n "$ARCHIVE_SHA256" ] || { unpack_step archiveCheck; return 1; }
+  [ "$(sha256sum <"$1" 2>/dev/null | cut -d " " -f 1)" = "$ARCHIVE_SHA256" ] || { unpack_step archiveCheck; return 1; }
 }
 seal_tree() {
-  chown -R -h "$(id -u):$(id -g)" "$1" || return 1
-  find "$1" ! -type l -exec chmod go-w {} + || return 1
+  chown -R -h "$(id -u):$(id -g)" "$1" 2>"$1/.unpack-seal-err"
+  SEAL_CODE=$?
+  if [ "$SEAL_CODE" != 0 ]; then
+    UNPACK_ERROR=$(tail -c 400 "$1/.unpack-seal-err" 2>/dev/null)
+    rm -f "$1/.unpack-seal-err"
+    unpack_step seal
+    return 1
+  fi
+  find "$1" ! -type l -exec chmod go-w,a+rX {} + 2>"$1/.unpack-seal-err"
+  SEAL_CODE=$?
+  if [ "$SEAL_CODE" != 0 ]; then
+    UNPACK_ERROR=$(tail -c 400 "$1/.unpack-seal-err" 2>/dev/null)
+    rm -f "$1/.unpack-seal-err"
+    unpack_step seal
+    return 1
+  fi
+  rm -f "$1/.unpack-seal-err"
 }
 ensure_install_link() {
   if [ -L "$INSTALL_DIR" ]; then
@@ -262,26 +283,33 @@ ensure_install_link() {
   }
   fact server.installLink made
 }
+fill_tree_staging() {
+  unpack_into "$1" "$TREE_STAGING" || return 1
+  [ -x "$TREE_STAGING/$LAUNCHER" ] || { unpack_step launcherMissing; return 1; }
+  [ "${TREE_SEALED:-}" != yes ] || seal_tree "$TREE_STAGING"
+}
 install_tree() {
   TREE_SUFFIX=$STAGING_SUFFIX
   TREE_TRIES=1
   until mkdir "${INSTALL_TREE}_$TREE_SUFFIX" 2>/dev/null; do
-    [ "$TREE_TRIES" -lt 100 ] || return 1
+    [ "$TREE_TRIES" -lt 100 ] || { unpack_step sibling; return 1; }
     TREE_TRIES=$((TREE_TRIES + 1))
     TREE_SUFFIX=$((TREE_SUFFIX + 1))
   done
   TREE_STAGING=${INSTALL_TREE}_$TREE_SUFFIX
-  unpack_into "$1" "$TREE_STAGING" || return 1
-  [ -x "$TREE_STAGING/$LAUNCHER" ] || return 1
-  [ "${TREE_SEALED:-}" != yes ] || seal_tree "$TREE_STAGING" || return 1
+  fill_tree_staging "$1" || {
+    rm -rf "$TREE_STAGING" "$TREE_STAGING.stage.$$"
+    return 1
+  }
   if [ -x "$INSTALL_TREE/$LAUNCHER" ]; then
     rm -rf "$TREE_STAGING"
     return 0
   fi
   mv "$TREE_STAGING" "$INSTALL_TREE" || {
-    [ -x "$INSTALL_TREE/$LAUNCHER" ] || return 1
     rm -rf "$TREE_STAGING"
-    return 0
+    unpack_step rename
+    [ -x "$INSTALL_TREE/$LAUNCHER" ]
+    return
   }
   rm -rf "${INSTALL_TREE:?}/${TREE_STAGING##*/}"
   [ -x "$INSTALL_TREE/$LAUNCHER" ]
@@ -395,7 +423,7 @@ fi
   WRITE_ERROR=$( (umask 077; printf '' >"$LOG_FILE") 2>&1 ) || write_failed_leave "$LOG_FILE" "$WRITE_ERROR"
   printf '%s\n' 'server.launching=yes'
   fact server.launching yes
-  nohup "$INSTALL_DIR/$LAUNCHER" "$@" </dev/null >"$LOG_FILE" 2>&1 8>&- 9>&- &
+  nohup "$INSTALL_DIR/$LAUNCHER" "$@" </dev/null >"$LOG_FILE" 2>&1 3>&- 8>&- 9>&- &
   SERVER_PID=$!
   WRITE_ERROR=$( { echo "$SERVER_PID" >"$PID_FILE"; } 2>&1 ) || { kill "$SERVER_PID" 2>/dev/null; write_failed_leave "$PID_FILE" "$WRITE_ERROR"; }
   LAUNCHED=yes

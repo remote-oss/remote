@@ -5,13 +5,14 @@
 
 import type {ErrorButton} from './choose.ts';
 import type {RecoveryPorts} from './recovery-presenter.ts';
+import {modalArguments} from './modal-arguments.ts';
 
 /** The parts of the editor's API the adapters use; the `vscode` namespace has them. */
 export interface RecoveryEditor<Address> {
   window: {
     showErrorMessage(
       message: string,
-      options: {modal: boolean; detail: string},
+      options: {modal: boolean; detail?: string},
       ...items: ErrorButton[]
     ): PromiseLike<ErrorButton | undefined>;
     showQuickPick(
@@ -26,7 +27,11 @@ export interface RecoveryEditor<Address> {
     ): PromiseLike<unknown>;
   };
   env: {openExternal(address: Address): PromiseLike<unknown>};
-  Uri: {file(path: string): Address; parse(address: string): Address};
+  Uri: {
+    file(path: string): Address;
+    parse(address: string): Address;
+    from(parts: {scheme: string; authority: string; path: string}): Address;
+  };
 }
 
 /** The ports of the presenter over the editor; the ones that touch the window's own state are handed in. */
@@ -48,8 +53,7 @@ export function recoveryPortsOf<Address>(
     showError: async (message, detail, buttons) =>
       (
         await editor.window.showErrorMessage(
-          message,
-          {modal: true, detail},
+          ...modalArguments(message, detail),
           ...buttons,
         )
       )?.title,
@@ -59,6 +63,12 @@ export function recoveryPortsOf<Address>(
       editor.commands.executeCommand(
         'vscode.openFolder',
         editor.Uri.file(folder),
+        {forceReuseWindow: true},
+      ),
+    openInSsh: (authority, folder) =>
+      editor.commands.executeCommand(
+        'vscode.openFolder',
+        editor.Uri.from({scheme: 'vscode-remote', authority, path: folder}),
         {forceReuseWindow: true},
       ),
     reloadWindow: () =>

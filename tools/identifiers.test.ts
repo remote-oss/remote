@@ -9,8 +9,8 @@ import {
 } from './identifiers.ts';
 import {TemporaryWorkspace} from './temporary-workspace.ts';
 
-const INVENTORY_NOTE =
-  'reference inventory comparison skipped: no spec repository publishes tests/conformance/identity-inventory.json yet';
+const REFERENCE_NOTE =
+  "every manifest identifier is the reference's (the catalogue, joined by the package's published inventory test/fixtures/identity-inventory.json where one ships) or in the invented ledger";
 
 const DECLARED = {
   source: 'remote-oss/remote-x#1 (F-0001)',
@@ -114,11 +114,11 @@ describe('identifiers', () => {
   });
 
   describe('check', () => {
-    it('passes packages without code or identifiers.json, noting the skipped inventory', () => {
+    it('passes packages without code or identifiers.json, noting the reference rule', () => {
       workspace.writeManifest('remote-x');
       deepStrictEqual(checkIdentifiers(workspace.root), {
         problems: [],
-        notes: [INVENTORY_NOTE],
+        notes: [REFERENCE_NOTE],
       });
     });
 
@@ -148,16 +148,87 @@ describe('identifiers', () => {
           "packages/remote-x: infoLineCommands names 'remote-x.gone', which is not a contributed command",
         ],
         notes: [
-          INVENTORY_NOTE,
+          REFERENCE_NOTE,
           'packages/remote-x: stand-down gating pending: standingDownKey is empty',
         ],
       });
     });
 
-    it('reports a source that cannot be read and goes on', () => {
-      workspace.write('packages/remote-x/package.json', '{');
+    it('passes a manifest identifier the catalogue records', () => {
+      writeCodePackage('remote-x', {
+        commands: [{command: 'remote-x.open', title: 'Open'}],
+      });
+      workspace.write('docs/architecture/catalogue/remote-x-01.json', [
+        {surfaces: {commands: ['remote-x.open']}},
+      ]);
+      deepStrictEqual(checkIdentifiers(workspace.root).problems, []);
+    });
+
+    it('passes a manifest identifier that is only in the invented ledger', () => {
+      workspace.writeManifest('remote-x', {
+        contributes: {
+          configuration: {
+            properties: {
+              'remote.x.new': {type: 'string', default: ''},
+            },
+          },
+        },
+      });
+      workspace.write('packages/remote-x/identifiers.json', {
+        ...DECLARED,
+        namespaces: {settings: ['remote.x.']},
+        invented: [
+          {
+            id: 'remote.x.new',
+            kind: 'settings',
+            spec: 'F-0001',
+            date: '2026-10-06',
+          },
+        ],
+      });
+      workspace.write('packages/remote-x/src/extension.ts', '');
+      deepStrictEqual(checkIdentifiers(workspace.root).problems, []);
+    });
+
+    it('fails a manifest identifier that is in neither the catalogue nor the invented ledger', () => {
+      writeCodePackage('remote-x', {
+        commands: [{command: 'remote-x.open', title: 'Open'}],
+      });
+      deepStrictEqual(checkIdentifiers(workspace.root), {
+        problems: [
+          "packages/remote-x: manifest commands id 'remote-x.open' is in neither the reference (the catalogue and the published inventory) nor the invented ledger",
+        ],
+        notes: [REFERENCE_NOTE],
+      });
+    });
+
+    it('passes a manifest identifier the published inventory records', () => {
+      writeCodePackage('remote-x', {
+        commands: [{command: 'remote-x.open', title: 'Open'}],
+      });
+      workspace.write(
+        'packages/remote-x/test/fixtures/identity-inventory.json',
+        {
+          commands: [{id: 'remote-x.open', title: 'Open'}],
+        },
+      );
+      deepStrictEqual(checkIdentifiers(workspace.root).problems, []);
+    });
+
+    it('reports an unreadable catalogue file and goes on', () => {
+      writeCodePackage('remote-x', {
+        commands: [{command: 'remote-x.open', title: 'Open'}],
+      });
+      workspace.write('docs/architecture/catalogue/remote-x-01.json', '{');
       workspace.writeManifest('remote-y');
-      deepStrictEqual(checkIdentifiers(workspace.root).problems.length, 1);
+      deepStrictEqual(
+        checkIdentifiers(workspace.root).problems.map(problem =>
+          problem.includes(
+            'packages/remote-x: docs/architecture/catalogue/remote-x-01.json:',
+          ),
+        ),
+        [true],
+      );
     });
   });
 

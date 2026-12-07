@@ -44,3 +44,14 @@ export interface EngineHost {
   ): Promise<EngineRunOutcome>;
   spawn(argv: readonly string[], options: EngineOptions): Promise<EngineSpawn>;
 }
+
+/** The entries of `environment` that have a value. */
+export function definedEntries(
+  environment: Readonly<Record<string, string | undefined>>,
+): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(environment).filter(
+      (entry): entry is [string, string] => entry[1] !== undefined,
+    ),
+  );
+}
