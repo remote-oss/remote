@@ -4,6 +4,8 @@ import {
   applicableConfigOf,
   attachConfigFilesOf,
   imageFileNameOf,
+  ignoredWorkspaceFolderOf,
+  withoutWorkspaceFolderOf,
   workspaceFolderOf,
 } from '../../src/attach/config-files.ts';
 
@@ -86,6 +88,54 @@ describe('the attach configuration files an attach reads (card containers-162, b
         workspaceFolderOf(''),
       ],
       [undefined, undefined, undefined, undefined, undefined],
+    );
+  });
+
+  it('F-0602 AC-40 (c4505-ignored-folder): the working folder the window ignores is given as JSON text: a relative path, an unexpanded variable, a nested relative path, a number and null', () => {
+    deepStrictEqual(
+      [
+        ignoredWorkspaceFolderOf('{"workspaceFolder": "tmp"}'),
+        ignoredWorkspaceFolderOf(
+          '{"workspaceFolder": "${containerEnv:DIR}", // here\n}',
+        ),
+        ignoredWorkspaceFolderOf('{"workspaceFolder": "tmp/enc"}'),
+        ignoredWorkspaceFolderOf('{"workspaceFolder": 3}'),
+        ignoredWorkspaceFolderOf('{"workspaceFolder": null}'),
+      ],
+      ['"tmp"', '"${containerEnv:DIR}"', '"tmp/enc"', '3', 'null'],
+    );
+  });
+
+  it('F-0602 AC-40 (c4505-kept-folder): an absolute working folder, none, or a file that is no object is nothing ignored', () => {
+    deepStrictEqual(
+      [
+        ignoredWorkspaceFolderOf('{"workspaceFolder": "/abs"}'),
+        ignoredWorkspaceFolderOf('{"name": "x"}'),
+        ignoredWorkspaceFolderOf('[]'),
+        ignoredWorkspaceFolderOf(''),
+      ],
+      [undefined, undefined, undefined, undefined],
+    );
+  });
+
+  it('F-0602 AC-40 (c4505-copy-text): the copy drops only workspaceFolder and keeps every other property; a file that is no object gives an empty object', () => {
+    deepStrictEqual(
+      [
+        JSON.parse(
+          withoutWorkspaceFolderOf(
+            '// note\n{"workspaceFolder": "tmp", "postAttachCommand": ["pwd"], "remoteEnv": {"NAMED": "1"}, "remoteUser": "root",}',
+          ),
+        ),
+        withoutWorkspaceFolderOf('[1]'),
+      ],
+      [
+        {
+          postAttachCommand: ['pwd'],
+          remoteEnv: {NAMED: '1'},
+          remoteUser: 'root',
+        },
+        '{}',
+      ],
     );
   });
 });

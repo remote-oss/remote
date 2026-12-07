@@ -10,7 +10,10 @@ import {
   devContainerPayloadOf,
   type DevContainerFolder,
 } from '../../src/authority/payload.ts';
-import type {CliTarget} from '../../src/cli/cli-arguments.ts';
+import type {
+  AttachedCliTarget,
+  CliTarget,
+} from '../../src/cli/cli-arguments.ts';
 import type {BootstrapCli} from '../../src/cli/bootstrap-cli.ts';
 import type {CliBridge} from '../../src/cli/cli-bridge.ts';
 import {markerInspectArguments} from '../../src/cli/cli-markers.ts';
@@ -60,6 +63,8 @@ import {spawnedFrom} from './engine-script.fixture.ts';
 /** The extension's global storage folder of the fixture: nothing is ever created in it. */
 export const FIXTURE_STORAGE = '/storage-of-the-fixture';
 
+/** The configuration copy an attached run is given, below the fixture's storage. */
+export const ATTACH_RUN_COPY = `${FIXTURE_STORAGE}/attach-runs/copy.json`;
 /** The connection token of the fixture's server, a secret no log may hold. */
 export const SECRET_TOKEN = 'tok-s3cret';
 
@@ -185,6 +190,14 @@ export interface Scene {
   callsBeforeBlocking: number[];
   /** The `postStartStage` flags `adopt` was called with, in order. */
   adoptedStages: boolean[];
+  /** The attach file that applies to an attached container and its text, none when it can't be read; none by default. */
+  attachConfig: {file: string; text: string | undefined} | undefined;
+  /** The bridges the lifecycles were made with, in order. */
+  lifecycleBridges: CliBridge[];
+  /** The targets of the attached lifecycle runs, in order. */
+  attachedRuns: AttachedCliTarget[];
+  /** The configuration copies the attached runs were given (`copy <text>`) and their removals (`removed`), in order. */
+  copySteps: string[];
   /** What the blocking run gives; done by default. */
   blockingResult: Awaited<ReturnType<ContainerLifecycle['runBlocking']>>;
   /** What the engine answers the inspect that reads the container's creation time and environment; `fails` for an error. */
@@ -491,6 +504,10 @@ export function sceneOf(
     lifecycleRuns: [],
     callsBeforeBlocking: [],
     adoptedStages: [],
+    attachConfig: undefined,
+    lifecycleBridges: [],
+    attachedRuns: [],
+    copySteps: [],
     blockingResult: {kind: 'done'},
     markerInspect: '"2026-11-12T00:00:00.5Z"\n["PATH=/bin"]',
     markersRan: false,
@@ -794,10 +811,10 @@ export function sceneOf(
       scene.setUps.push(target.containerId);
       return Promise.resolve(scene.setUpResult);
     },
-    runAttachedUserCommands: () =>
-      Promise.reject(
-        new Error('the connector fixture runs through the lifecycle'),
-      ),
+    runAttachedUserCommands: target => {
+      scene.attachedRuns.push(target);
+      return Promise.resolve({kind: 'done'});
+    },
     applyTemplate: () =>
       Promise.reject(new Error('the connector never applies a template')),
     outdated: () =>
@@ -894,6 +911,7 @@ export function sceneOf(
     },
     lifecycleFor: (lifecycleEngine, lifecycleBridge, presenter, stage) => {
       scene.backgroundStages.push(stage);
+      scene.lifecycleBridges.push(lifecycleBridge);
       return lifecycle;
     },
     ...(options.pods === undefined
@@ -916,7 +934,16 @@ export function sceneOf(
                 return Promise.resolve();
               },
             },
-            configFileOf: () => Promise.resolve(undefined),
+            configFileOf: () => Promise.resolve(scene.attachConfig?.file),
+            readConfig: () => Promise.resolve(scene.attachConfig?.text),
+            withCopyOf: text => async lifecycleRun => {
+              scene.copySteps.push(`copy ${text}`);
+              try {
+                return await lifecycleRun(ATTACH_RUN_COPY);
+              } finally {
+                scene.copySteps.push('removed');
+              }
+            },
           },
         }
       : {}),
