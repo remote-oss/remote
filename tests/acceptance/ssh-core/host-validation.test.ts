@@ -23,6 +23,7 @@ import {
   windowEvents,
 } from '../windows/harness.ts';
 import {
+  indicatorDisconnects,
   pageAddresses,
   rememberPage,
   rememberPageAt,
@@ -125,6 +126,7 @@ describe('host and user name validation (card coverage-120)', function () {
     const name = await reject('-oProxyCommand=x');
     try {
       const dialog = failureDialog(name);
+      await indicatorDisconnects(name);
       deepStrictEqual(
         [
           dialog.detail,
