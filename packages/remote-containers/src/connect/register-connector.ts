@@ -114,6 +114,8 @@ export async function registerContainerResolver(
   let label: {dispose(): void} | undefined;
   /** Whether the held `label` is the one an exploring window registers when its resolve begins. */
   let exploredLabel = false;
+  /** Whether a resolve of this extension host has connected: set once, never cleared. */
+  let connectedBefore = false;
   let disposed = false;
   let recentLabelStored = false;
   let dialogs = 0;
@@ -122,13 +124,17 @@ export async function registerContainerResolver(
    * configuration, kept once its container was ready, or the name this profile last connected the folder with; never
    * while a dialog is open. With neither a name nor a context the manifest's formatter labels the window, since the
    * editor keeps every formatter it is given and would show a registered one in the next window while its resolve
-   * runs. An exploring window's own label is dropped for the same reason, and nothing takes its place.
+   * runs. An exploring window's own label is dropped for the same reason, and nothing takes its place, but only when
+   * no resolve of the window has connected: a connected Explore window that is stopped from outside keeps Inspect
+   * Volume through core's reconnect.
    */
   function registerDisconnectedLabel(): void {
     if (exploredLabel) {
-      label?.dispose();
-      label = undefined;
-      exploredLabel = false;
+      if (!connectedBefore) {
+        label?.dispose();
+        label = undefined;
+        exploredLabel = false;
+      }
       return;
     }
     const target = handle?.currentConnection()?.decodedTarget;
@@ -251,6 +257,7 @@ export async function registerContainerResolver(
         return;
       }
       if (connection.state === 'connected') {
+        connectedBefore = true;
         void host.forwarder.forward(connector.heldPorts());
         label?.dispose();
         label = registerAuthorityLabel(

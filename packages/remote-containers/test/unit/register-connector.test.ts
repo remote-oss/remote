@@ -597,6 +597,22 @@ describe('the registration of the container connector (card containers-08)', () 
     );
   });
 
+  it('F-0705 AC-38 (card #4638): an exploring window that connected keeps Inspect Volume when core’s reconnect resolves it again and the resolve fails', async () => {
+    const seen = await registered({
+      answers: [CONNECTED, containerSetupFailed()],
+      dialog: {button: 'More Actions...'},
+    });
+    await settledResolve(seen, 1, volumeAuthorityOf(true));
+    await settledResolve(seen, 2, volumeAuthorityOf(true));
+    deepStrictEqual(
+      [suffixesOf(seen), seen.disposed],
+      [
+        ['Inspect Volume', 'Dev Container', 'Inspect Volume'],
+        ['label', 'label'],
+      ],
+    );
+  });
+
   it('F-0705 AC-30 (card #4638): a volume window that does not explore registers no label either, and disposes none, so the manifest formatter titles it', async () => {
     const seen = await registered({
       failure: containerSetupFailed(),
