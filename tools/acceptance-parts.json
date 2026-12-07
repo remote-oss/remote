@@ -151,6 +151,7 @@
       "attach-files.test.ts": 5.4,
       "attach-ports.test.ts": 3.2,
       "attach-states.test.ts": 3.6,
+      "attach-window.test.ts": 20.3,
       "config-watch-reuse.test.ts": 1.3,
       "context-follow.test.ts": 0.3,
       "context.test.ts": 0.5,
@@ -198,6 +199,7 @@
       "compose-ports.test.ts": 1.5,
       "forward-ports.test.ts": 4.3,
       "mount-performance.test.ts": 0.6,
+      "one-row.test.ts": 22.5,
       "readout.test.ts": 0.2,
       "second-engine.test.ts": 0.6
     },
@@ -234,7 +236,8 @@
       "rebuild.test.ts": 0.2,
       "repository-configurations.test.ts": 1.3,
       "row-open.test.ts": 0.5,
-      "volume.test.ts": 0.1
+      "volume.test.ts": 0.1,
+      "worktree-trust.test.ts": 0.6
     },
     "containers-view": {
       "clean-up.test.ts": 0.8,
