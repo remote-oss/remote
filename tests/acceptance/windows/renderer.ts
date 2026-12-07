@@ -3142,31 +3142,71 @@ export interface CentreNotification {
   buttons: string[];
 }
 
+/** Opens the notification centre of the page when it is closed, and gives whether it is open. */
+const CENTRE_OPENS = `(() => {
+  if (document.querySelector('${OPEN_CENTRE}') !== null) {
+    return true;
+  }
+  document.querySelector('${CENTRE_BELL}')?.click();
+  return false;
+})()`;
+
+/** Closes the notification centre of the page when it is open, and gives whether it is closed. */
+const CENTRE_CLOSES = `(() => {
+  if (document.querySelector('${OPEN_CENTRE}') === null) {
+    return true;
+  }
+  document.querySelector('${CENTRE_BELL}')?.click();
+  return false;
+})()`;
+
 /**
- * Each notification of window `name`, newest first, read in the notification centre, which this opens when it is
- * closed. Unlike the toasts, the centre holds a notification core did not raise as a toast.
+ * Opens the notification centre of window `name` and leaves it open, for a read that takes the centre's notifications
+ * with the toasts; gives whether the centre was closed, so the caller can close it again.
+ */
+export async function openNotificationCentre(name: string): Promise<boolean> {
+  let wasClosed = false;
+  await settled(
+    () => `the notification centre of window ${name} to open`,
+    async () => {
+      if (await evaluate<boolean>(name, CENTRE_OPENS)) {
+        return true;
+      }
+      wasClosed = true;
+      return undefined;
+    },
+  );
+  return wasClosed;
+}
+
+/** Closes the notification centre of window `name`, which shows the window's new notifications as toasts again. */
+async function closeNotificationCentre(name: string): Promise<void> {
+  await settled(
+    () => `the notification centre of window ${name} to close`,
+    async () => ((await evaluate<boolean>(name, CENTRE_CLOSES)) ? true : undefined),
+  );
+}
+
+/**
+ * Each notification of window `name`, newest first, read in the notification centre, which holds a notification core
+ * did not raise as a toast. The read leaves the centre as it found it: a centre it opened is closed again, since an open
+ * centre keeps core from raising new notifications as toasts.
  */
 export async function centreNotifications(
   name: string,
 ): Promise<CentreNotification[]> {
-  return settled(
-    () => `the notification centre of window ${name}`,
-    async () =>
-      (await evaluate<CentreNotification[] | null>(
-        name,
-        `(() => {
-  const centre = document.querySelector('${OPEN_CENTRE}');
-  if (centre === null) {
-    document.querySelector('${CENTRE_BELL}')?.click();
-    return null;
-  }
-  return [...centre.querySelectorAll('.notification-list-item')].map(item => ({
-    message: item.querySelector('.notification-list-item-message')?.textContent ?? '',
-    buttons: [...item.querySelectorAll('.notification-list-item-buttons-container .monaco-button')].map(each => each.textContent ?? ''),
-  }));
-})()`,
-      )) ?? undefined,
+  const opened = await openNotificationCentre(name);
+  const read = await evaluate<CentreNotification[]>(
+    name,
+    `[...document.querySelectorAll('${OPEN_CENTRE} .notification-list-item')].map(item => ({
+  message: item.querySelector('.notification-list-item-message')?.textContent ?? '',
+  buttons: [...item.querySelectorAll('.notification-list-item-buttons-container .monaco-button')].map(each => each.textContent ?? ''),
+}))`,
   );
+  if (opened) {
+    await closeNotificationCentre(name);
+  }
+  return read;
 }
 
 /** Whether a notice is the editor's own startup progress: it shows while a window starts, later on a slower machine, and is the notice of no extension. */
@@ -3198,7 +3238,7 @@ export async function noticesOnceSettled(
 
 /**
  * The toasts of window `name` once the editor's own progress has gone, for a row that asserts that no toast shows. It
- * reads the toasts only: reading the notification centre opens it, which hides the toasts the row reads next.
+ * reads the toasts only.
  */
 export async function toastsOnceSettled(
   name: string,

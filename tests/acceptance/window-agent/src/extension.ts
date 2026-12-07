@@ -308,6 +308,31 @@ export function activate(context: vscode.ExtensionContext): void {
           setTimeout(resolve, milliseconds);
         }),
     ),
+    vscode.commands.registerCommand(
+      'acceptance.agent.probeNotices',
+      async (title: string, milliseconds: number) => {
+        function held(): Promise<void> {
+          return new Promise<void>(resolve => {
+            setTimeout(resolve, milliseconds);
+          });
+        }
+        void vscode.window.showInformationMessage(`${title} toast`);
+        await vscode.window.withProgress(
+          {
+            location: vscode.ProgressLocation.Notification,
+            title: `${title} notification progress`,
+          },
+          held,
+        );
+        await vscode.window.withProgress(
+          {
+            location: vscode.ProgressLocation.Window,
+            title: `${title} window progress`,
+          },
+          held,
+        );
+      },
+    ),
     vscode.commands.registerCommand('acceptance.agent.state', () => {
       report(agentFolder, name, {
         event: 'state',
