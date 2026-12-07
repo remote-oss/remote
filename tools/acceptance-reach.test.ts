@@ -1222,12 +1222,18 @@ describe('acceptance-reach: what a change of the known-red list reaches (card #3
     {label: 'alpha-one', kind: 'plain', suite: 'alpha'},
     {label: 'beta-one', kind: 'plain', suite: 'beta'},
   ];
-  /** A known-red entry of launch `launch` for the row titled `title`, with `owner`. */
-  function entry(launch: string, title: string, owner = 'dike'): object {
+  /** A known-red entry of launch `launch` for the row titled `title`, with `owner`, on `platform`. */
+  function entry(
+    launch: string,
+    title: string,
+    owner = 'dike',
+    platform = 'linux',
+  ): object {
     return {
       launch,
       file: `${launch}/rows.test.ts`,
       title,
+      platform,
       card: 1,
       owner,
       evidence: 2,
@@ -1261,6 +1267,38 @@ describe('acceptance-reach: what a change of the known-red list reaches (card #3
         knownRedsEditReach(before, listOf(), LAUNCHES),
       ],
       [[], ['alpha-one'], ['beta-one'], ['alpha-one', 'beta-one']],
+    );
+  });
+
+  it('#4616: a windows or macos entry added, removed or changed reaches no launch, while a linux entry removed, or moved to another platform, reaches its own', () => {
+    const before = listOf(
+      entry('alpha-one', 'a1', 'dike', 'windows'),
+      entry('alpha-one', 'a2', 'dike', 'macos'),
+      entry('beta-one', 'b1'),
+    );
+    deepStrictEqual(
+      [
+        knownRedsEditReach(
+          before,
+          listOf(
+            entry('alpha-one', 'a1', 'triton', 'windows'),
+            entry('beta-one', 'b1'),
+            entry('beta-one', 'b2', 'dike', 'windows'),
+          ),
+          LAUNCHES,
+        ),
+        knownRedsEditReach(before, listOf(), LAUNCHES),
+        knownRedsEditReach(
+          before,
+          listOf(
+            entry('alpha-one', 'a1', 'dike', 'windows'),
+            entry('alpha-one', 'a2', 'dike', 'macos'),
+            entry('beta-one', 'b1', 'dike', 'windows'),
+          ),
+          LAUNCHES,
+        ),
+      ],
+      [[], ['beta-one'], ['beta-one']],
     );
   });
 
