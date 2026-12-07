@@ -19,6 +19,7 @@ import path from 'node:path';
 import {promisify} from 'node:util';
 import {SECOND_ENGINE_IMAGE} from '../../../tools/acceptance-second-engine.ts';
 import {rowsWhen, VIEW} from './dev-containers-view.ts';
+import {dockerExeOf} from './folder-wrapper.ts';
 import {pulledWithRetries, retryablePull} from './image-pull.ts';
 import {
   environmentOf,
@@ -384,7 +385,8 @@ export async function sshStandIn(
 /**
  * Writes the run's SSH client for the engine, once: an `ssh_config` that names each account's key and the run's known
  * hosts file, with no agent, so that the run never reads the account's real `~/.ssh` (OpenSSH takes it from the password
- * database, not `HOME`); an `ssh` wrapper that runs the real one with that file; and the folder with `docker` alone.
+ * database, not `HOME`); an `ssh` wrapper that runs the real one with that file; and the folder with `docker` alone,
+ * which on Windows holds a copy of the run's `docker.exe`, since Windows cannot start an extensionless link.
  */
 export async function writeSshClient(): Promise<void> {
   const folder = sshClientFolder();
@@ -418,10 +420,17 @@ export async function writeSshClient(): Promise<void> {
   writeFileSync(wrapper, await wrapperText());
   chmodSync(wrapper, 0o755);
   mkdirSync(dockerOnlyFolder(), {recursive: true});
-  symlinkSync(
-    await realProgram('docker'),
-    path.join(dockerOnlyFolder(), 'docker'),
-  );
+  if (process.platform === 'win32') {
+    copyFileSync(
+      dockerExeOf(process.env.PATH ?? ''),
+      path.join(dockerOnlyFolder(), 'docker.exe'),
+    );
+  } else {
+    symlinkSync(
+      await realProgram('docker'),
+      path.join(dockerOnlyFolder(), 'docker'),
+    );
+  }
 }
 
 /**

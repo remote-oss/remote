@@ -1,6 +1,6 @@
 /**
  * @fileoverview The launch whose editor's PATH holds `docker` and no `ssh` (card tooling-123), for the rows that need a
- * client with no SSH program: its folder holds `docker` alone, and that `docker` answers.
+ * client with no SSH program: its folder holds `docker` alone (on Windows its `docker.exe`), and that `docker` answers.
  */
 
 import {deepStrictEqual} from 'node:assert';
@@ -23,7 +23,10 @@ describe('the launch with docker and no ssh (card tooling-123)', function () {
     );
     deepStrictEqual(
       {programs: readdirSync(dockerOnlyFolder()), server: stdout.trim()},
-      {programs: ['docker'], server: 'linux'},
+      {
+        programs: [process.platform === 'win32' ? 'docker.exe' : 'docker'],
+        server: 'linux',
+      },
     );
   });
 });
