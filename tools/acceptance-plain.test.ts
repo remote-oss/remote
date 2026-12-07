@@ -43,6 +43,7 @@ import {
   writeStandIns,
 } from './acceptance-plain.ts';
 import {HARNESS_SUITE_VARIABLE} from './acceptance-display-reporter.ts';
+import {LAUNCH_VARIABLE} from './acceptance-file-times.ts';
 import {
   launchesOf,
   launchLabelled,
@@ -514,6 +515,13 @@ describe('the Node tests of a plain launch', () => {
     ]);
   });
 
+  it('#4406: they name their launch to the reporter, for its entry in the parts table', () => {
+    strictEqual(
+      plainTestsOf('/repo', LAUNCH, {}).environment[LAUNCH_VARIABLE],
+      LAUNCH.label,
+    );
+  });
+
   it('#3534: a Dev Containers launch requires the root hooks that close a failed row’s windows, before its specs, and no other launch does', () => {
     const hooks = path.join(
       '/repo',
@@ -580,6 +588,7 @@ describe('the Node tests of a plain launch', () => {
       plainTestsOf('/repo', LAUNCH, {EXTRA_VARIABLE: '1'}).environment,
       {
         EXTRA_VARIABLE: '1',
+        [LAUNCH_VARIABLE]: 'windows',
       },
     );
   });
@@ -597,7 +606,7 @@ describe('the Node tests of a plain launch', () => {
           '--reporter',
           path.join('/repo', 'tools', 'acceptance-display-reporter.ts'),
         ],
-        {[HARNESS_SUITE_VARIABLE]: 'ssh-core'},
+        {[LAUNCH_VARIABLE]: 'ssh-core', [HARNESS_SUITE_VARIABLE]: 'ssh-core'},
       ],
     );
   });

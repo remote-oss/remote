@@ -2733,13 +2733,99 @@ describe('the container connector: the canonical path (card containers-22)', () 
     scene: Scene,
     paths: readonly string[],
     authority = AUTHORITY,
-  ): Promise<Array<string | undefined>> {
-    const answers: Array<string | undefined> = [];
+  ): Promise<unknown[]> {
+    const answers: unknown[] = [];
     for (const path of paths) {
       answers.push(await scene.connector.canonicalPathOf(authority, path));
     }
     return answers;
   }
+
+  /** The canonical URI of the extension's own scheme for `path` in the fixture's container. */
+  function trustedUri(path: string): unknown {
+    return {
+      scheme: 'dev-container-trust',
+      authority: READY.containerId,
+      path,
+    };
+  }
+
+  it('F-0411 AC-10 (#4421): a window the user trusted over its local folder records its container, and a path of it with no local path then names the container in the extension’s own scheme, while a mapped path keeps its local path', async () => {
+    const scene = sceneOf();
+    scene.windowRoot = '/workspaces/proj';
+    await connected(scene);
+    deepStrictEqual(
+      [
+        scene.trustStore,
+        await pathsOf(scene, [
+          '/tmp',
+          '/workspaces/main',
+          '/workspaces/proj/a',
+        ]),
+      ],
+      [
+        {trustedContainers: {[READY.containerId]: PAYLOAD}},
+        [trustedUri('/tmp'), trustedUri('/workspaces/main'), '/work/proj/a'],
+      ],
+    );
+  });
+
+  it('F-0411 AC-10 (#4421): a record the store refuses to write leaves the connect connected, with one warning, and the container’s paths answer nothing', async () => {
+    const scene = sceneOf();
+    scene.windowRoot = '/workspaces/proj';
+    scene.trustWriteError = new Error('store gone');
+    const result = await connected(scene);
+    await Promise.resolve();
+    deepStrictEqual(
+      [
+        result.address.port,
+        messages(scene).filter(line =>
+          line.startsWith('the trusted container could not be recorded'),
+        ),
+        await pathsOf(scene, ['/tmp']),
+      ],
+      [
+        41000,
+        ['the trusted container could not be recorded: store gone'],
+        [undefined],
+      ],
+    );
+  });
+
+  it('F-0411 AC-10 (#4421): a window whose folder has no local path records nothing, and its paths answer nothing', async () => {
+    const scene = sceneOf();
+    scene.windowRoot = '/tmp';
+    await connected(scene);
+    deepStrictEqual(
+      [scene.trustStore, await pathsOf(scene, ['/tmp'])],
+      [{}, [undefined]],
+    );
+  });
+
+  it('F-0411 AC-10 (#4421): a window that starts untrusted drops its container’s record and keeps the others, and the container’s paths answer nothing', async () => {
+    const scene = sceneOf();
+    scene.trustStore = {
+      trustedContainers: {[READY.containerId]: PAYLOAD, other: 'elsewhere'},
+    };
+    scene.trusted = false;
+    scene.trustAnswer = false;
+    await scene.connector.connect(inputOf(PAYLOAD));
+    deepStrictEqual(
+      [scene.trustStore, await pathsOf(scene, ['/tmp'])],
+      [{trustedContainers: {other: 'elsewhere'}}, [undefined]],
+    );
+  });
+
+  it('F-0411 AC-10 (#4421): a recorded container the engine no longer has, or an engine that doesn’t answer, gives nothing', async () => {
+    const answers: unknown[] = [];
+    for (const answer of ['missing', 'unreachable'] as const) {
+      const scene = sceneOf();
+      scene.trustStore = {trustedContainers: {[READY.containerId]: PAYLOAD}};
+      scene.inspect = {answer};
+      answers.push(...(await pathsOf(scene, ['/tmp'])));
+    }
+    deepStrictEqual(answers, [undefined, undefined]);
+  });
 
   it('F-0106 6.11: the workspace folder and a file under it map to the local folder; a sibling and a path outside don’t', async () => {
     const scene = sceneOf();
@@ -3158,10 +3244,6 @@ describe('the container connector: the declared ports (card containers-72)', () 
       forwardPorts: [3000, 'side:4000'],
       portsAttributes: {'3000': {label: 'web'}},
       otherPortsAttributes: {onAutoForward: 'silent'},
-      attributeSettings: {
-        'remote.portsAttributes': {'3000': {label: 'web'}},
-        'remote.otherPortsAttributes': {onAutoForward: 'silent'},
-      },
     });
   });
 
@@ -3187,7 +3269,6 @@ describe('the container connector: the declared ports (card containers-72)', () 
           forwardPorts: undefined,
           portsAttributes: undefined,
           otherPortsAttributes: undefined,
-          attributeSettings: {},
         },
       ],
     );

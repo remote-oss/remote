@@ -318,6 +318,34 @@ describe('the Git configuration copy into the container (card containers-181, F-
       );
     });
 
+    it('F-1001 AC-24 (c181-copy-part): with no ssh in the container the host’s allow-list file is neither asked for nor read, so its bytes are never sent', async () => {
+      rmSync(path.join(toolsFolder(), 'ssh'));
+      const asked: string[] = [];
+      const host = hostOf(
+        {main: read(RICH), xdgFile: {kind: 'absent'}},
+        {path: '/host/home/.ssh/allowed_signers', text: 'key one\n'},
+      );
+      await copy({
+        ...host,
+        allowedSignersFile: cancellation => {
+          asked.push('named');
+          return host.allowedSignersFile(cancellation);
+        },
+        readAllowList: file => {
+          asked.push('read');
+          return host.readAllowList(file);
+        },
+      });
+      deepStrictEqual(
+        [
+          asked,
+          existsSync(path.join(remote, '.ssh')),
+          textOf('.gitconfig') !== undefined,
+        ],
+        [[], false, true],
+      );
+    });
+
     it('F-1001 AC-24, AC-33, AC-36 (c181-copy-part): without ssh, with no allow-list file on the host, or with no gitconfig file copied, the allow-list is not copied and no .ssh is made', async () => {
       const noSsh = path.join(toolsFolder(), 'ssh');
       rmSync(noSsh);
