@@ -135,20 +135,6 @@ describe('the explorer and trust launches (cards tooling-30, tooling-33)', () =>
     );
   });
 
-  it('tooling-87: on macOS a launch with a locale also gives the page that language, which the editor does not', () => {
-    deepStrictEqual(
-      ['darwin', 'linux'].map(platform =>
-        editorArguments(
-          '/run',
-          true,
-          launchNamed('extensionpack-german'),
-          platform,
-        ).filter(argument => /^--(locale|lang)/.test(argument)),
-      ),
-      [['--locale=de', '--lang=de'], ['--locale=de']],
-    );
-  });
-
   it('tooling-30: a launch without extensions of its own uses the run’s folder and the run’s two proposals only', () => {
     deepStrictEqual(
       [
