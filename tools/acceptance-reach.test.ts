@@ -42,9 +42,11 @@ import {
   PR_LAUNCH_WORKFLOW,
   sourceGraph,
   sourcesNaming,
+  suiteFilesAt,
   tableImports,
   type TableModule,
   testsOfHelper,
+  tsconfigEditReach,
   withDeletedAsImporters,
   withHelpersAsTests,
   workflowEditReach,
@@ -256,6 +258,23 @@ let root = '';
 function write(file: string, text: string): void {
   mkdirSync(path.join(root, path.dirname(file)), {recursive: true});
   writeFileSync(path.join(root, file), text);
+}
+
+/** Runs git in the fixture repository and gives its output. */
+function gitOf(...gitArguments: string[]): string {
+  return execFileSync(
+    'git',
+    [
+      '-c',
+      'user.name=rows',
+      '-c',
+      'user.email=rows@example.invalid',
+      '-c',
+      'commit.gpgsign=false',
+      ...gitArguments,
+    ],
+    {cwd: root, encoding: 'utf8'},
+  );
 }
 
 describe("acceptance-reach: a suite's own helper (card tooling-169)", () => {
@@ -705,6 +724,173 @@ describe('acceptance-reach: what a change to the parts table reaches (card tooli
       [[], undefined],
     );
   });
+
+  const FIXTURE: Launch[] = [
+    {label: 'alpha', kind: 'plain', suite: 'alpha'},
+    {label: 'beta', kind: 'plain', suite: 'beta'},
+  ];
+  const BEFORE: PartsTable = {
+    targetMinutes: 15,
+    minutes: {alpha: {'a.test.ts': 5}, beta: 20},
+  };
+  const AFTER: PartsTable = {
+    ...BEFORE,
+    minutes: {alpha: {'a.test.ts': 5, 'b.test.ts': 10}, beta: 20},
+  };
+
+  it("#4692: a table that adds one file's entry, beside the new file, reaches the launches of that file's part and nothing else", () => {
+    /** The suite files of a tree that holds `alpha`'s `files`. */
+    function filesOf(...files: string[]): (suite: string) => string[] {
+      return suite => (suite === 'alpha' ? files : []);
+    }
+    deepStrictEqual(
+      labelsOfChangedParts(
+        BEFORE,
+        AFTER,
+        FIXTURE,
+        filesOf('a.test.ts'),
+        filesOf('a.test.ts', 'b.test.ts'),
+      ),
+      ['alpha'],
+    );
+  });
+
+  it("#4692: a launch that lists its files, beside a file new in its list and its entry, reaches its part's launches", () => {
+    const listed: Launch[] = [
+      {
+        label: 'alpha',
+        kind: 'plain',
+        suite: 'alpha',
+        files: ['a.test.ts', 'b.test.ts'],
+      },
+      {label: 'beta', kind: 'plain', suite: 'beta'},
+    ];
+    deepStrictEqual(
+      labelsOfChangedParts(
+        BEFORE,
+        AFTER,
+        listed,
+        suite => (suite === 'alpha' ? ['a.test.ts'] : []),
+        suite => (suite === 'alpha' ? ['a.test.ts', 'b.test.ts'] : []),
+      ),
+      ['alpha'],
+    );
+  });
+
+  it("#4692: since a commit whose tree lacks the new file, the table that adds its entry reaches that file's part's launches", () => {
+    root = mkdtempSync(path.join(tmpdir(), 'table-since-'));
+    try {
+      gitOf('init', '-q');
+      write('tests/acceptance/alpha/a.test.ts', 'const one = 1;\n');
+      write('tests/acceptance/beta/x.test.ts', 'const two = 2;\n');
+      write(PARTS_TABLE_FILE, JSON.stringify(BEFORE));
+      gitOf('add', '.');
+      gitOf('commit', '-q', '-m', 'base');
+      write('tests/acceptance/alpha/b.test.ts', 'const three = 3;\n');
+      write(PARTS_TABLE_FILE, JSON.stringify(AFTER));
+      deepStrictEqual(labelsOfTableSince('HEAD', FIXTURE, root), ['alpha']);
+    } finally {
+      rmSync(root, {recursive: true, force: true});
+    }
+  });
+
+  it("#4692: a commit's suite files are those of its tree, as the files on disk give them at HEAD; a commit that doesn't exist throws", () => {
+    /** The containers suite's files at `base`, or `throws`. */
+    function filesAt(base: string): string[] | 'throws' {
+      try {
+        return suiteFilesAt(base, REPOSITORY_ROOT)('containers');
+      } catch {
+        return 'throws';
+      }
+    }
+    deepStrictEqual(
+      [filesAt('HEAD'), filesAt('no-such-commit')],
+      [suiteFilesIn(REPOSITORY_ROOT)('containers'), 'throws'],
+    );
+  });
+});
+
+describe("acceptance-reach: what a change of a type checker's configuration reaches (#4692)", () => {
+  const BEFORE = JSON.stringify({
+    extends: '../tsconfig.json',
+    compilerOptions: {strict: true},
+    include: ['a.ts'],
+  });
+
+  it('#4692: a change of the file lists alone (include, exclude, files, references) reaches no launch, comments allowed', () => {
+    deepStrictEqual(
+      tsconfigEditReach(
+        BEFORE,
+        `// the lists only\n${JSON.stringify({
+          extends: '../tsconfig.json',
+          compilerOptions: {strict: true},
+          include: ['a.ts', 'b.ts'],
+          exclude: ['c.ts'],
+          files: ['d.ts'],
+          references: [{path: '../tools'}],
+        })}`,
+      ),
+      [],
+    );
+  });
+
+  it('#4692: a change of the compiler options or of what it extends reaches every launch', () => {
+    deepStrictEqual(
+      [
+        tsconfigEditReach(
+          BEFORE,
+          JSON.stringify({
+            extends: '../tsconfig.json',
+            compilerOptions: {strict: false},
+            include: ['a.ts'],
+          }),
+        ),
+        tsconfigEditReach(
+          BEFORE,
+          JSON.stringify({compilerOptions: {strict: true}, include: ['a.ts']}),
+        ),
+      ],
+      [undefined, undefined],
+    );
+  });
+
+  it("#4692: a side that doesn't parse, that isn't an object, or that is missing reaches every launch", () => {
+    deepStrictEqual(
+      [
+        tsconfigEditReach(BEFORE, '{"include": ['),
+        tsconfigEditReach('[]', BEFORE),
+        tsconfigEditReach('null', BEFORE),
+        tsconfigEditReach(undefined, BEFORE),
+        tsconfigEditReach(BEFORE, undefined),
+      ],
+      Array.from({length: 5}, () => undefined),
+    );
+  });
+
+  it("#4692: the repository's configurations measured against themselves at HEAD reach no launch, and a base that doesn't exist leaves them unmeasured", () => {
+    const launches = launchesOf(REPOSITORY_ROOT);
+    const changed = ['tools/tsconfig.json', 'tests/acceptance/tsconfig.json'];
+    deepStrictEqual(
+      [
+        [...measuredPaths(changed, 'HEAD', launches, REPOSITORY_ROOT)],
+        [
+          ...measuredPaths(
+            changed,
+            'no-such-commit',
+            launches,
+            REPOSITORY_ROOT,
+          ),
+        ],
+      ],
+      [
+        [
+          ['tools/tsconfig.json', []],
+          ['tests/acceptance/tsconfig.json', []],
+        ],
+        [],
+      ],
+    );
+  });
 });
 
 describe('acceptance-reach: the names other sources import from the launch table (card tooling-169)', () => {
@@ -1070,22 +1256,6 @@ describe('acceptance-reach: a source deleted or moved since the base (card tooli
     {label: 'beta-one', kind: 'plain', suite: 'beta'},
   ];
   let base = '';
-  /** Runs git in the fixture repository and gives its output. */
-  function gitOf(...gitArguments: string[]): string {
-    return execFileSync(
-      'git',
-      [
-        '-c',
-        'user.name=rows',
-        '-c',
-        'user.email=rows@example.invalid',
-        '-c',
-        'commit.gpgsign=false',
-        ...gitArguments,
-      ],
-      {cwd: root, encoding: 'utf8'},
-    );
-  }
 
   beforeEach(() => {
     root = mkdtempSync(path.join(tmpdir(), 'deleted-sources-'));

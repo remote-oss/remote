@@ -44,8 +44,10 @@ export const KNOWN_REDS_FILE = 'tools/known-reds.json';
 /**
  * Paths no launch can reach: documentation, unit tests, and the selection's own three modules (acceptance-select.ts,
  * acceptance-plan.ts, which picks a dispatch's parts, and this one), which only the plan runs: no source of the harness
- * imports them, as a row checks, so a run of the launches cannot show a change to them right or wrong. A closed list:
- * any other path runs more, never less.
+ * imports them, as a row checks, so a run of the launches cannot show a change to them right or wrong; and the list of
+ * the unit rows that may run a host script (tools/host-script-scope.json) with its check
+ * (tools/check-host-script-scope.ts), which only that check's step reads and runs (#4692). A closed list: any other
+ * path runs more, never less.
  */
 export const NO_LAUNCH = [
   /^docs\//,
@@ -53,6 +55,8 @@ export const NO_LAUNCH = [
   /^packages\/[^/]+\/test\/unit\//,
   /^tools\/.*\.test\.ts$/,
   /^tools\/acceptance-(select|reach|plan)\.ts$/,
+  /^tools\/host-script-scope\.json$/,
+  /^tools\/check-host-script-scope\.ts$/,
 ];
 
 /** A suite's own test file, directly in its folder: `[suite, file]`. */
@@ -707,7 +711,7 @@ function labelsWhere(
  * runs in no launch. A source that no test imports (the hold every suite loads, an extension's entry point), or that a
  * file outside the acceptance tests imports, reaches every launch.
  */
-function testReach(
+export function testReach(
   graph: SourceGraph,
   source: string,
   launches: readonly Launch[],
@@ -1016,8 +1020,9 @@ function imageFolderOf(file: string): string | undefined {
  * The reach measured at `root`, the head, for the changed paths it can place: each path in a package's folder that is
  * not a unit test, by its package; each test of a folder of its own job, by the launch tests that import it (none
  * when nothing does: its own job runs it); the parts table, by the parts it makes otherwise than at `base`; each
- * workflow file, by the jobs it changes (workflowReach); and the known-red list, by the entries it removes or changes
- * (knownRedsReach). The graph is read once, and only when such a path changed.
+ * workflow file, by the jobs it changes (workflowReach); the known-red list, by the entries it removes or changes
+ * (knownRedsReach); and a type checker's configuration, by the keys that differ (tsconfigEditReach). The graph is
+ * read once, and only when such a path changed.
  */
 export function measuredPaths(
   changed: readonly string[],
@@ -1090,6 +1095,12 @@ export function measuredPaths(
     : undefined;
   if (knownReds !== undefined) {
     measured.set(KNOWN_REDS_FILE, knownReds);
+  }
+  for (const file of changed.filter(each => TSCONFIG_FILE.test(each))) {
+    const reach = tsconfigReach(file, base, root);
+    if (reach !== undefined) {
+      measured.set(file, reach);
+    }
   }
   return measured;
 }
@@ -1174,26 +1185,118 @@ function knownRedsReach(
     : undefined;
 }
 
+/** A type checker's configuration file, in any folder. */
+const TSCONFIG_FILE = /(^|\/)tsconfig[^/]*\.json$/;
+
+/**
+ * The keys of a type checker's configuration that only list the files it checks. No launch reads them: the bundler
+ * gives esbuild no configuration and esbuild ignores them, and the runner runs under Node's type stripping.
+ */
+const FILE_LIST_KEYS: ReadonlySet<string> = new Set([
+  'include',
+  'exclude',
+  'files',
+  'references',
+]);
+
+/** The object a configuration's text holds, comments allowed as the type checker allows them, or undefined. */
+function configurationOf(
+  text: string | undefined,
+): Record<string, unknown> | undefined {
+  if (text === undefined) {
+    return undefined;
+  }
+  const parsed = typescript.parseConfigFileTextToJson('tsconfig.json', text);
+  const config: unknown = parsed.config;
+  return parsed.error === undefined &&
+    typeof config === 'object' &&
+    config !== null &&
+    !Array.isArray(config)
+    ? (config as Record<string, unknown>)
+    : undefined;
+}
+
+/**
+ * What a change of a type checker's configuration from the text `before` to `after` reaches: no launch when the only
+ * keys that differ list files (`include`, `exclude`, `files`, `references`), every launch (undefined) when any other
+ * key differs (`compilerOptions`, `extends`) or when a side is missing or doesn't parse (#4692).
+ */
+export function tsconfigEditReach(
+  before: string | undefined,
+  after: string | undefined,
+): string[] | undefined {
+  const earlier = configurationOf(before);
+  const later = configurationOf(after);
+  if (earlier === undefined || later === undefined) {
+    return undefined;
+  }
+  const keys = new Set([...Object.keys(earlier), ...Object.keys(later)]);
+  return [...keys].every(
+    key =>
+      FILE_LIST_KEYS.has(key) ||
+      JSON.stringify(earlier[key]) === JSON.stringify(later[key]),
+  )
+    ? []
+    : undefined;
+}
+
+/** What the change of the configuration `file` since `base` reaches (tsconfigEditReach), the head read at `root`. */
+function tsconfigReach(
+  file: string,
+  base: string,
+  root: string,
+): string[] | undefined {
+  const before = gitOutput(root, ['show', `${base}:${file}`]);
+  const absolute = path.join(root, file);
+  return tsconfigEditReach(
+    before,
+    existsSync(absolute) ? readFileSync(absolute, 'utf8') : undefined,
+  );
+}
+
 /** A part as a run makes it: its launches, in their order, and its time limit. */
 function madeAs(part: Part): string {
   return `${part.launches} ${String(part.minutes)}`;
 }
 
 /**
+ * `launches` as the tree whose suites hold `suiteFiles` has them: a launch that lists its files keeps those the tree
+ * holds, so a file the head adds to a list is not asked of the base's table.
+ */
+function launchesWithin(
+  launches: readonly Launch[],
+  suiteFiles: (suite: string) => string[],
+): Launch[] {
+  return launches.map(launch => {
+    if (launch.kind !== 'plain' || launch.files === undefined) {
+      return launch;
+    }
+    const held = new Set(suiteFiles(launch.suite));
+    return {...launch, files: launch.files.filter(file => held.has(file))};
+  });
+}
+
+/**
  * The labels of the launches in the parts that differ between the table `before` and the table `after`, both packed
- * from `launches`: a part of `after` that `before` has not, with the same launches in the same order and the same
- * limit. A launch held with another is in its part, so it comes with it. Only the plan reads the table, so a part made
- * as before runs as before.
+ * from `launches`, each with its own tree's suite files (`suiteFiles` for `before`, `suiteFilesAfter` for `after`),
+ * the lists of `before`'s launches kept to its tree's files: a part of `after` that `before` has not, with the same
+ * launches in the same order and the same limit. A launch held with another is in its part, so it comes with it. Only
+ * the plan reads the table, so a part made as before runs as before.
  */
 export function labelsOfChangedParts(
   before: PartsTable,
   after: PartsTable,
   launches: readonly Launch[],
   suiteFiles: (suite: string) => string[],
+  suiteFilesAfter: (suite: string) => string[] = suiteFiles,
 ): string[] {
-  const made = new Set(partsOfTable(launches, before, suiteFiles).map(madeAs));
+  const made = new Set(
+    partsOfTable(launchesWithin(launches, suiteFiles), before, suiteFiles).map(
+      madeAs,
+    ),
+  );
   const labels = new Set(
-    partsOfTable(launches, after, suiteFiles)
+    partsOfTable(launches, after, suiteFilesAfter)
       .filter(part => !made.has(madeAs(part)))
       .flatMap(part =>
         part.launches.split(',').map(entry => entry.split(':')[0] ?? ''),
@@ -1205,9 +1308,35 @@ export function labelsOfChangedParts(
 }
 
 /**
+ * The test files directly in a suite's folder at the commit `base`, by name, as `suiteFilesIn` gives them for a tree on
+ * disk, read with one `git ls-tree` of the acceptance tests; it throws when `git` can't read `base`.
+ */
+export function suiteFilesAt(
+  base: string,
+  root: string,
+): (suite: string) => string[] {
+  const bySuite = new Map<string, string[]>();
+  for (const file of execFileSync(
+    'git',
+    ['ls-tree', '-r', '--name-only', base, `${ACCEPTANCE}/`],
+    {cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore']},
+  ).split('\n')) {
+    if (file.endsWith('.test.ts')) {
+      const suite = path.posix.relative(ACCEPTANCE, path.posix.dirname(file));
+      bySuite.set(suite, [
+        ...(bySuite.get(suite) ?? []),
+        path.posix.basename(file),
+      ]);
+    }
+  }
+  return suite => [...(bySuite.get(suite) ?? [])].sort();
+}
+
+/**
  * The labels whose parts a change of the parts table since `base` makes otherwise, both tables packed from the head's
- * launches so that only the table's change counts; undefined, so every launch, when the base's table can't be read or
- * packed.
+ * launches so that only the table's change counts, each with its own tree's suite files: a test file new at the head
+ * has no minutes in the base's table, and the base's tree has no such file (#4692). Undefined, so every launch, when the
+ * base's table can't be read or packed.
  */
 export function labelsOfTableSince(
   base: string,
@@ -1227,6 +1356,7 @@ export function labelsOfTableSince(
         readFileSync(path.join(root, PARTS_TABLE_FILE), 'utf8'),
       ) as PartsTable,
       launches,
+      suiteFilesAt(base, root),
       suiteFilesIn(root),
     );
   } catch {

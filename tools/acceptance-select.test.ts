@@ -17,6 +17,8 @@ import {
 import {
   FILE_PART_MINUTES,
   FILE_PARTS,
+  harnessReach,
+  harnessReachLines,
   launchesInput,
   measuredChange,
   narrowedParts,
@@ -26,7 +28,11 @@ import {
   selectRequestOf,
   SMOKE_PART,
 } from './acceptance-select.ts';
-import {measuredPaths} from './acceptance-reach.ts';
+import {
+  measuredPaths,
+  type SourceGraph,
+  sourcesNaming,
+} from './acceptance-reach.ts';
 import {chosenLaunches} from './acceptance.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
 
@@ -210,6 +216,18 @@ describe('acceptance-select', () => {
         'tools/acceptance-plan.ts',
       ),
       [],
+    );
+  });
+
+  it('#4692: a change to the host-script scope or its check alone reaches no launch, and no launch source names them', () => {
+    deepStrictEqual(
+      [
+        labelsFor('tools/host-script-scope.json'),
+        labelsFor('tools/check-host-script-scope.ts'),
+        sourcesNaming(REPOSITORY_ROOT, 'host-script-scope.json'),
+        sourcesNaming(REPOSITORY_ROOT, 'check-host-script-scope'),
+      ],
+      [[], [], [], []],
     );
   });
 
@@ -542,15 +560,42 @@ describe('acceptance-select: the measured reach (card tooling-169)', () => {
         ['--base', 'HEAD', 'x', 'y'],
         ['x', '--head', 'HEAD', '--base'],
         ['--base', 'HEAD', 'x', '--head'],
+        ['--base', 'one', '--head', 'two', '--harness-reach', '--pull-request'],
         ['--base', 'one', '--head', 'two'],
         ['--head', 'two', '--base', 'one', '--pull-request'],
         ['--base', 'one', '--head', 'two', '--pull-request', '--full'],
+        ['--base', 'one', '--head', 'two', '--harness-reach'],
       ].map(selectRequestOf),
       [
-        ...Array.from({length: 6}, () => undefined),
-        {base: 'one', head: 'two', forPullRequest: false, full: false},
-        {base: 'one', head: 'two', forPullRequest: true, full: false},
-        {base: 'one', head: 'two', forPullRequest: true, full: true},
+        ...Array.from({length: 7}, () => undefined),
+        {
+          base: 'one',
+          head: 'two',
+          forPullRequest: false,
+          full: false,
+          harness: false,
+        },
+        {
+          base: 'one',
+          head: 'two',
+          forPullRequest: true,
+          full: false,
+          harness: false,
+        },
+        {
+          base: 'one',
+          head: 'two',
+          forPullRequest: true,
+          full: true,
+          harness: false,
+        },
+        {
+          base: 'one',
+          head: 'two',
+          forPullRequest: false,
+          full: false,
+          harness: true,
+        },
       ],
     );
   });
@@ -566,14 +611,168 @@ describe('acceptance-select: the measured reach (card tooling-169)', () => {
       return [result.status, result.stderr.split('\n')[0], result.stdout];
     }
     const usage =
-      'usage: node tools/acceptance-select.ts --base <sha> --head <sha> [--pull-request [--full]]';
+      'usage: node tools/acceptance-select.ts --base <sha> --head <sha> [--pull-request [--full] | --harness-reach]';
     deepStrictEqual(
-      [[], ['--base', 'HEAD', '--head', 'HEAD', '--pull-request']].map(
-        outcomeOf,
-      ),
+      [
+        [],
+        ['--base', 'HEAD', '--head', 'HEAD', '--pull-request'],
+        ['--base', 'HEAD', '--head', 'HEAD', '--harness-reach'],
+      ].map(outcomeOf),
       [
         [2, usage, ''],
         [0, '', '{"parts":[]}\n'],
+        [0, '', 'launches=none\n'],
+      ],
+    );
+  });
+});
+
+describe("acceptance-select: a harness change's reach by the import graph (#4692)", () => {
+  /** A graph whose sources import, per stem, the sources listed. */
+  function graphOf(importers: Record<string, string[]>): SourceGraph {
+    return {
+      dependents: new Map(),
+      users: new Map(),
+      importers: new Map(
+        Object.entries(importers).map(([stem, sources]) => [
+          stem,
+          new Set(sources),
+        ]),
+      ),
+      acceptanceByName: false,
+    };
+  }
+  const GRAPH = graphOf({
+    'tests/acceptance/windows/trust-helper': [
+      'tests/acceptance/suite-trust/a.test.ts',
+    ],
+    'tests/acceptance/windows/tooled': ['tools/run.ts'],
+    'tests/acceptance/windows/named': [
+      'tests/acceptance/suite-trust/a.test.ts',
+    ],
+    'tests/acceptance/windows/stem': ['tests/acceptance/suite-trust/a.test.ts'],
+  });
+  /** The reach of `changed` with GRAPH, `tools/build.ts` naming `named.ts`, and `stem` without its extension. */
+  function reachOf(...changed: string[]) {
+    return harnessReach(changed, LAUNCHES, new Map(), GRAPH, name =>
+      name === 'named.ts' || name === 'stem' ? ['tools/build.ts'] : [],
+    ).map(({labels, reason}) => [labels, reason]);
+  }
+
+  it("#4692: a new harness module imported by one suite's test reaches that suite's launches", () => {
+    deepStrictEqual(reachOf('tests/acceptance/windows/trust-helper.ts'), [
+      [['trust-one'], 'the import graph'],
+    ]);
+  });
+
+  it('#4692: a module with an importer outside the acceptance tests, or with none, reaches every launch, unplaced', () => {
+    const unplaced =
+      'unplaced: an importer outside tests/acceptance, no importer, or the acceptance package imported by its name';
+    deepStrictEqual(
+      reachOf(
+        'tests/acceptance/windows/tooled.ts',
+        'tests/acceptance/windows/orphan.ts',
+      ),
+      [
+        [undefined, unplaced],
+        [undefined, unplaced],
+      ],
+    );
+  });
+
+  it('#4692: a module a source names as a string, with or without its extension, reaches every launch', () => {
+    deepStrictEqual(
+      reachOf(
+        'tests/acceptance/windows/named.ts',
+        'tests/acceptance/windows/stem.ts',
+      ),
+      [
+        [undefined, 'named as a string by tools/build.ts'],
+        [undefined, 'named as a string by tools/build.ts'],
+      ],
+    );
+  });
+
+  it('#4692: renderer.ts, harness.ts, the walk, the runner, a workflow and release tooling reach every launch', () => {
+    deepStrictEqual(
+      reachOf(
+        'tests/acceptance/windows/renderer.ts',
+        'tests/acceptance/windows/harness.ts',
+        'tools/acceptance-reach.ts',
+        'tools/acceptance.ts',
+        '.github/workflows/ci.yml',
+        'tools/release-tag.ts',
+        'tools/publish/package.json',
+      ),
+      [
+        ...Array.from({length: 4}, () => [undefined, 'the walk or the runner']),
+        [undefined, 'a workflow'],
+        [undefined, 'release tooling'],
+        [undefined, 'release tooling'],
+      ],
+    );
+  });
+
+  it("#4692: any other path keeps the selector's reach: a suite's test its launches, a unit test none, a tool every launch", () => {
+    deepStrictEqual(
+      reachOf(
+        'tests/acceptance/suite-trust/b.test.ts',
+        'tools/acceptance-select.test.ts',
+        'tools/build.ts',
+        'tests/acceptance/no-launch/c.test.ts',
+      ),
+      [
+        [['trust-one'], "the selector's plan"],
+        [[], "the selector's plan"],
+        [undefined, 'the selector sends it to every launch'],
+        [undefined, 'the selector sends it to every launch'],
+      ],
+    );
+  });
+
+  it("#4692: a workspace whose graph can't be read leaves every harness module at every launch", () => {
+    deepStrictEqual(
+      harnessReach(
+        ['tests/acceptance/windows/trust-helper.ts'],
+        LAUNCHES,
+        new Map(),
+        undefined,
+        () => [],
+      ).map(({labels, reason}) => [labels, reason]),
+      [[undefined, "the workspace's graph can't be read"]],
+    );
+  });
+
+  it('#4692: the lines name each path, its reach and reason, then the launches input of the union in the run order', () => {
+    deepStrictEqual(
+      [
+        harnessReachLines(
+          [
+            {file: 'b.ts', labels: ['trust-one'], reason: 'the import graph'},
+            {file: 'a.md', labels: [], reason: "the selector's plan"},
+            {
+              file: 'c.ts',
+              labels: ['remote', 'local'],
+              reason: 'the import graph',
+            },
+          ],
+          LAUNCHES,
+        ),
+        harnessReachLines(
+          [{file: 'd.ts', labels: undefined, reason: 'a workflow'}],
+          LAUNCHES,
+        ),
+        harnessReachLines([], LAUNCHES),
+      ],
+      [
+        [
+          'b.ts: trust-one (the import graph)',
+          "a.md: no launch (the selector's plan)",
+          'c.ts: remote,local (the import graph)',
+          'launches=local,remote,trust-one',
+        ],
+        ['d.ts: every launch (a workflow)', 'launches=all'],
+        ['launches=none'],
       ],
     );
   });

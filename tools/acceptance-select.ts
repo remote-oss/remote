@@ -21,12 +21,16 @@ import {
   labelsChangedSince,
   measuredPaths,
   NO_LAUNCH,
+  type SourceGraph,
+  sourceGraph,
+  sourcesNaming,
+  testReach,
   withDeletedAsImporters,
   SUITE_TEST,
   withHelpersAsTests,
 } from './acceptance-reach.ts';
 import {chosenLaunches} from './acceptance.ts';
-import {isMainModule, REPOSITORY_ROOT} from './repository.ts';
+import {isInside, isMainModule, REPOSITORY_ROOT} from './repository.ts';
 
 /** What the selection gives: the labels in the run's order, and per label the changed path that selected it. */
 export interface Selection {
@@ -110,6 +114,138 @@ export function launchesInput(
   return selection.labels.length === launches.length
     ? 'all'
     : selection.labels.join(',');
+}
+
+/**
+ * The walk and the runner: a change to one of them runs every launch in a harness change's run (#3874, comment
+ * 7496190756), since it decides what the graph and the bundles hold.
+ */
+export const WALK_AND_RUNNER: readonly string[] = [
+  'tools/acceptance-reach.ts',
+  'tools/acceptance-select.ts',
+  'tools/acceptance.ts',
+  'tools/acceptance-run.ts',
+  'tests/acceptance/windows/harness.ts',
+  'tests/acceptance/windows/renderer.ts',
+];
+
+/** The release tooling: the publisher, the release and tag tools, which keep a run of every launch. */
+export const RELEASE_TOOLING: readonly RegExp[] = [
+  /^tools\/publish\//,
+  /^tools\/publish-proof\.ts$/,
+  /^tools\/release-[^/]+$/,
+  /^tools\/tag-scope\.ts$/,
+];
+
+/** What one changed path reaches in a harness change's run: its labels (undefined: every launch) and reason. */
+export interface HarnessReachOfFile {
+  file: string;
+  labels: readonly string[] | undefined;
+  reason: string;
+}
+
+/** The reach of a harness file by the import graph, or every launch with the reason the graph can't narrow it. */
+function harnessFileReach(
+  file: string,
+  launches: readonly Launch[],
+  graph: SourceGraph | undefined,
+  naming: (name: string) => string[],
+): Omit<HarnessReachOfFile, 'file'> {
+  if (graph === undefined) {
+    return {labels: undefined, reason: "the workspace's graph can't be read"};
+  }
+  const base = path.posix.basename(file);
+  const namers = [
+    ...new Set([
+      ...naming(base),
+      ...naming(base.replace(/\.(ts|mts|cts|js|mjs|cjs)$/, '')),
+    ]),
+  ].sort();
+  if (namers.length > 0) {
+    return {
+      labels: undefined,
+      reason: `named as a string by ${namers.join(', ')}`,
+    };
+  }
+  const reach = testReach(graph, file, launches);
+  return reach === undefined
+    ? {
+        labels: undefined,
+        reason:
+          'unplaced: an importer outside tests/acceptance, no importer, or the acceptance package imported by its name',
+      }
+    : {
+        labels: launches
+          .map(launch => launch.label)
+          .filter(label => reach.includes(label)),
+        reason: 'the import graph',
+      };
+}
+
+/**
+ * The reach of each changed path in a harness change's run (#3874, comment 7496190756): every launch for a change to
+ * the walk or the runner, a workflow or release tooling; for a source of the acceptance tests that is not a test and
+ * that the selector sends to every launch, its reach by the import graph (testReach), unless the graph can't place it
+ * or a source names it as a string; for any other path, the selector's own reach.
+ */
+export function harnessReach(
+  changed: readonly string[],
+  launches: readonly Launch[],
+  measured: ReadonlyMap<string, readonly string[]>,
+  graph: SourceGraph | undefined,
+  naming: (name: string) => string[],
+): HarnessReachOfFile[] {
+  return changed.map(file => {
+    if (WALK_AND_RUNNER.includes(file)) {
+      return {file, labels: undefined, reason: 'the walk or the runner'};
+    }
+    if (file.startsWith('.github/')) {
+      return {file, labels: undefined, reason: 'a workflow'};
+    }
+    if (RELEASE_TOOLING.some(pattern => pattern.test(file))) {
+      return {file, labels: undefined, reason: 'release tooling'};
+    }
+    const selected = reachedBy(file, launches, measured);
+    if (selected !== undefined) {
+      return {file, labels: selected, reason: "the selector's plan"};
+    }
+    if (!isInside('tests/acceptance', file) || file.endsWith('.test.ts')) {
+      return {
+        file,
+        labels: undefined,
+        reason: 'the selector sends it to every launch',
+      };
+    }
+    return {file, ...harnessFileReach(file, launches, graph, naming)};
+  });
+}
+
+/**
+ * The lines a harness change's run quotes: per changed path, its reach and reason, then the dispatch's `launches=` input
+ * for the union, in the run's order.
+ */
+export function harnessReachLines(
+  reaches: readonly HarnessReachOfFile[],
+  launches: readonly Launch[],
+): string[] {
+  const every = reaches.some(reach => reach.labels === undefined);
+  const reached = new Set(reaches.flatMap(reach => reach.labels ?? []));
+  const labels = launches
+    .map(launch => launch.label)
+    .filter(label => every || reached.has(label));
+  return [
+    ...reaches.map(
+      reach =>
+        `${reach.file}: ${
+          reach.labels === undefined
+            ? 'every launch'
+            : reach.labels.length === 0
+              ? 'no launch'
+              : reach.labels.join(',')
+        } (${reach.reason})`,
+    ),
+    `launches=${launchesInput({labels, reasons: []}, launches)}`,
+  ];
 }
 
 /** What a pull request's acceptance run does for its change: its parts, each a job of its own, run side by side. */
@@ -328,14 +464,18 @@ export async function repositoryPlan(
 }
 
 const SELECT_USAGE =
-  'usage: node tools/acceptance-select.ts --base <sha> --head <sha> [--pull-request [--full]]';
+  'usage: node tools/acceptance-select.ts --base <sha> --head <sha> [--pull-request [--full] | --harness-reach]';
 
-/** What the program is asked for: the two commits, and whether it plans a pull request's run, with every part. */
+/**
+ * What the program is asked for: the two commits, and whether it plans a pull request's run, with every part, or
+ * prints a harness change's reach.
+ */
 export interface SelectRequest {
   base: string;
   head: string;
   forPullRequest: boolean;
   full: boolean;
+  harness: boolean;
 }
 
 /** The request `commandArguments` make, or nothing when they are not the usage's. */
@@ -346,10 +486,13 @@ export function selectRequestOf(
   const head = commandArguments[commandArguments.indexOf('--head') + 1];
   const forPullRequest = commandArguments.includes('--pull-request');
   const full = commandArguments.includes('--full');
-  const expected = 4 + (forPullRequest ? 1 : 0) + (full ? 1 : 0);
+  const harness = commandArguments.includes('--harness-reach');
+  const expected =
+    4 + (forPullRequest ? 1 : 0) + (full ? 1 : 0) + (harness ? 1 : 0);
   if (
     commandArguments.length !== expected ||
     (full && !forPullRequest) ||
+    (harness && forPullRequest) ||
     !commandArguments.includes('--base') ||
     !commandArguments.includes('--head') ||
     base === undefined ||
@@ -357,7 +500,7 @@ export function selectRequestOf(
   ) {
     return undefined;
   }
-  return {base, head, forPullRequest, full};
+  return {base, head, forPullRequest, full, harness};
 }
 
 if (isMainModule(import.meta.url)) {
@@ -373,6 +516,25 @@ if (isMainModule(import.meta.url)) {
         }),
       ),
     );
+  } else if (request.harness) {
+    const launches = launchesOf(REPOSITORY_ROOT);
+    const {changed, measured} = await measuredChange(
+      request.base,
+      request.head,
+      launches,
+    );
+    for (const line of harnessReachLines(
+      harnessReach(
+        changed,
+        launches,
+        measured,
+        sourceGraph(REPOSITORY_ROOT),
+        name => sourcesNaming(REPOSITORY_ROOT, name),
+      ),
+      launches,
+    )) {
+      console.log(line);
+    }
   } else {
     const launches = launchesOf(REPOSITORY_ROOT);
     const {changed, measured} = await measuredChange(
