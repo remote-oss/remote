@@ -80,6 +80,11 @@ function commandsOf(
   return {commands, asked, programs};
 }
 
+/** The commands and the addresses of the opens the setup recorded. */
+function addressOf(state: Setup): unknown[] {
+  return state.commands.map(each => [each.command, each.parameters[0]]);
+}
+
 /** The window options and the configuration file of the open the setup recorded. */
 function openedOf(state: Setup): unknown[] {
   return state.commands.map(each => each.parameters[1]);
@@ -198,21 +203,17 @@ describe('the open commands of the Dev Containers rows (card containers-103)', (
     await settled();
     deepStrictEqual(
       [
-        current.commands.map(each => [each.command, each.parameters[0]]),
-        opened.commands.map(each => [each.command, each.parameters[0]]),
+        addressOf(current),
         openedOf(current),
         openedOf(opened),
+        (current.commands[0]?.parameters[0] as {path: string}).path,
       ],
       [
-        opened.commands.map(each => [each.command, each.parameters[0]]),
-        current.commands.map(each => [each.command, each.parameters[0]]),
+        addressOf(opened),
         [{forceNewWindow: false, forceReuseWindow: true}],
         [{forceNewWindow: true, forceReuseWindow: false}],
+        '/workspaces/p/inner',
       ],
-    );
-    deepStrictEqual(
-      current.commands.map(each => (each.parameters[0] as {path: string}).path),
-      ['/workspaces/p/inner'],
     );
   });
 
