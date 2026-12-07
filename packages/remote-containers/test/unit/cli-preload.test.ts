@@ -4,12 +4,14 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {buildSync} from 'esbuild';
+import {movedCwdOf} from '../../src/programs/spawn-cwd.ts';
 
 /** A folder that holds the bundled preload, and the fake `node-pty` copies the rows ask for; removed after. */
 interface Scene {
@@ -177,6 +179,44 @@ describe('the CLI preload (card containers-04)', () => {
           {},
         ).stdout,
         'absent',
+      );
+    });
+  });
+
+  it('#4617: on Windows a spawn whose working directory ends in a dot runs from the temporary folder, and the preload says so once', () => {
+    withScene(scene => {
+      const dotted = path.join(scene.folder, 'f412end.');
+      mkdirSync(dotted);
+      const temporary = path.join(scene.folder, 'temporary');
+      mkdirSync(temporary);
+      const platform = path.join(scene.folder, 'platform.js');
+      writeFileSync(
+        platform,
+        "Object.defineProperty(process, 'platform', {value: 'win32'});",
+      );
+      const script = `const {spawn} = require('node:child_process');
+let seen = '';
+let closed = 0;
+for (let count = 0; count < 2; count += 1) {
+  const child = spawn(process.execPath, ['-e', 'process.stdout.write(process.cwd())'], {cwd: ${JSON.stringify(dotted)}});
+  child.stdout.on('data', data => { seen += data + ';'; });
+  child.on('close', () => { closed += 1; if (closed === 2) { console.log(seen); } });
+}`;
+      const finished = spawnSync(
+        process.execPath,
+        ['--require', platform, '--require', scene.preload, '-e', script],
+        {encoding: 'utf8', env: {...process.env, TEMP: temporary}},
+      );
+      const moved = finished.stderr
+        .split('\n')
+        .map(line => movedCwdOf(line))
+        .filter(line => line !== undefined);
+      deepStrictEqual(
+        [finished.stdout.trim(), moved],
+        [
+          `${realpathSync(temporary)};${realpathSync(temporary)};`,
+          [{folder: dotted, temporary}],
+        ],
       );
     });
   });
