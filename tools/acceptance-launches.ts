@@ -2161,6 +2161,7 @@ export function launchesOf(root: string): Launch[] {
       environment: {
         DOCKER_CONFIG: `${RUN_FOLDER_TOKEN}/docker-config`,
         PATH: `${RUN_FOLDER_TOKEN}/docker-only-bin`,
+        HARNESS_RUN_PATH: RUN_PATH_TOKEN,
       },
     },
     // A Kubernetes cluster of the run's own (#3773): the editor's KUBECONFIG is the cluster's, and its PATH
