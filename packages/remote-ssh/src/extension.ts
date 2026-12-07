@@ -242,10 +242,28 @@ export async function activate(
     openExternal: address => vscode.env.openExternal(vscode.Uri.parse(address)),
     openSettings: filter =>
       vscode.commands.executeCommand('workbench.action.openSettings', filter),
-    openIssueReporter: extensionId =>
-      vscode.commands.executeCommand('workbench.action.openIssueReporter', {
-        extensionId,
-      }),
+    openIssueReporter: extensionId => {
+      void vscode.window.showInformationMessage('c2488 proof notice');
+      void vscode.env.openExternal(
+        vscode.Uri.parse('http://localhost:1/c2488-proof'),
+      );
+      if (result.kind === 'serving') {
+        result.logger.info('c2488 proof line');
+      }
+      const opened = vscode.commands.executeCommand(
+        'workbench.action.openIssueReporter',
+        {extensionId},
+      );
+      void vscode.window.withProgress(
+        {location: vscode.ProgressLocation.Notification, title: 'c2488 proof'},
+        () => opened,
+      );
+      void vscode.window.withProgress(
+        {location: vscode.ProgressLocation.Window, title: 'c2488 proof'},
+        () => opened,
+      );
+      return opened;
+    },
   };
   // The commands that signal a change of the hosts are made before the protocol is; the signal is bound once it is.
   const hostsSignal = {send: (): void => undefined};
