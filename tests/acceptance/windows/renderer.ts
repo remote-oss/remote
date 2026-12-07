@@ -4565,6 +4565,22 @@ export async function hasStatusItem(
   );
 }
 
+/** The text of the status bar of window `name`, item by item as the bar shows them. */
+export async function statusBarContents(name: string): Promise<string> {
+  return evaluate<string>(
+    name,
+    "document.querySelector('.part.statusbar')?.innerText ?? ''",
+  );
+}
+
+/** The text the Output panel of window `name` shows now: the lines of the channel it has open. */
+export async function outputPanelText(name: string): Promise<string> {
+  return evaluate<string>(
+    name,
+    "document.querySelector('.part.panel .view-lines')?.innerText ?? ''",
+  );
+}
+
 /** The text of the window `name`'s page, as a reader sees it: the editors, the views and the status bar. */
 export async function pageText(name: string): Promise<string> {
   return evaluate<string>(name, 'document.body.innerText');

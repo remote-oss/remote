@@ -33,7 +33,9 @@ import {
   clickButton,
   dialogOf,
   hasStatusItem,
+  outputPanelText,
   pageText,
+  statusBarContents,
   waitForDialog,
 } from '../windows/renderer.ts';
 
@@ -124,6 +126,22 @@ async function trustOf(name: string, expected: boolean): Promise<TrustReading> {
     : reading;
 }
 
+/**
+ * What the window `name` shows of core's Git extension when its Git item has not shown the branch: the status bar's text
+ * and what core's Git output channel holds, whatever each is, so a job's artifacts say whether Git ran in the window.
+ */
+async function gitReading(name: string): Promise<string> {
+  const statusBar = await statusBarContents(name).catch(
+    (failed: unknown) => `no read: ${String(failed)}`,
+  );
+  await inWindow(name, 'git.showOutput').catch(() => undefined);
+  await new Promise(resolve => setTimeout(resolve, 2_000));
+  const output = await outputPanelText(name).catch(
+    (failed: unknown) => `no read: ${String(failed)}`,
+  );
+  return JSON.stringify({statusBar, gitOutput: output.slice(-3_000)});
+}
+
 /** The authority of the container window `name`, from its folder. */
 async function authorityOf(name: string): Promise<string> {
   const [folder = ''] = (await windowState(name)).folders;
@@ -199,11 +217,18 @@ describe('F-0411 the rebuilt worktree window and its container folders under wor
   });
 
   it('F-0411 AC-10 (c4421-trusted): the rebuilt window is trusted with no trust dialog and no Restricted Mode, also once core’s Git extension works with the main repository and shows the branch', async () => {
-    await waitFor(
-      'core’s Git item to show the branch',
-      async () => (await pageText(window)).includes(BRANCH),
-      120_000,
-    );
+    try {
+      await waitFor(
+        'core’s Git item to show the branch',
+        async () => (await pageText(window)).includes(BRANCH),
+        120_000,
+      );
+    } catch (caught) {
+      throw new Error(
+        `${caught instanceof Error ? caught.message : String(caught)}; ${await gitReading(window)}`,
+        {cause: caught},
+      );
+    }
     deepStrictEqual(await trustOf(window, true), {
       trusted: true,
       dialog: undefined,
