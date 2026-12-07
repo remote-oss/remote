@@ -1,10 +1,11 @@
 /**
- * @fileoverview What a window does as it registers its resolver: it enables core's Ports view under the window's
- * context key. Nothing sets the key back: core drops a window's context keys with the window,
+ * @fileoverview What a window does to enable core's Ports view under the window's context key: once its first resolve has
+ * settled with the connection up, or as it registers its resolver. Nothing sets the key back: core drops a window's context keys with the window,
  * and a reconnection keeps the view.
  */
 
 import type {Logger} from 'lib-log';
+import type {ResolverHandle} from './host.ts';
 
 /**
  * The window context key under which core registers its Ports view: `forwardedPortsViewEnabled`
@@ -18,11 +19,8 @@ export interface PortsViewHost {
   enablePortsView(): PromiseLike<unknown>;
 }
 
-/**
- * Enables core's Ports view as the window registers its resolver, before any resolve: a window whose resolve fails
- * or is reloaded has the view too. A refusal of the editor is logged and changes nothing else.
- */
-export function enablePortsViewAtActivation(
+/** Enables core's Ports view now. A refusal of the editor is logged and changes nothing else. */
+function enablePortsView(
   host: PortsViewHost,
   logger: Pick<Logger, 'warn'>,
 ): void {
@@ -31,4 +29,33 @@ export function enablePortsViewAtActivation(
       `the Ports view could not be enabled: ${caught instanceof Error ? caught.message : String(caught)}`,
     );
   });
+}
+
+/**
+ * Enables core's Ports view once the window's first resolve has settled with the connection up, on the same condition
+ * as the label. Nothing sets the key back: core drops a window's context keys with the window, and a reconnection
+ * keeps the view. A refusal of the editor is logged and changes nothing else.
+ */
+export function enablePortsViewWhenConnected(
+  resolver: Pick<ResolverHandle, 'currentConnection' | 'onFirstResolveSettled'>,
+  host: PortsViewHost,
+  logger: Pick<Logger, 'warn'>,
+): void {
+  resolver.onFirstResolveSettled(() => {
+    if (resolver.currentConnection()?.state === 'connected') {
+      enablePortsView(host, logger);
+    }
+  });
+}
+
+/**
+ * Enables core's Ports view as the window registers its resolver, before any resolve: a window whose resolve fails or
+ * is reloaded has the view too (Remote - SSH). The key also starts core's URL finder and candidate
+ * listener, which is why Dev Containers keeps the connected timing.
+ */
+export function enablePortsViewAtActivation(
+  host: PortsViewHost,
+  logger: Pick<Logger, 'warn'>,
+): void {
+  enablePortsView(host, logger);
 }

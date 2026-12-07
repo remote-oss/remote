@@ -12,7 +12,7 @@ import {
   type DecodedTarget,
   type LabelFormatterHost,
   type LastResolve,
-  enablePortsViewAtActivation,
+  enablePortsViewWhenConnected,
   type PortsViewHost,
   type Registration,
   registerAuthorityLabel,
@@ -233,7 +233,7 @@ export async function registerContainerResolver(
   if (registration.kind === 'registered') {
     const {resolver} = registration;
     handle = resolver;
-    enablePortsViewAtActivation(host.portsView, served.logger);
+    enablePortsViewWhenConnected(resolver, host.portsView, served.logger);
     resolver.onResolveSettled(() => {
       const connection = resolver.currentConnection();
       if (connection === undefined || disposed) {
@@ -474,7 +474,11 @@ export async function registerAttachedResolver(
   );
   if (registration.kind === 'registered') {
     handle = registration.resolver;
-    enablePortsViewAtActivation(host.portsView, served.logger);
+    enablePortsViewWhenConnected(
+      registration.resolver,
+      host.portsView,
+      served.logger,
+    );
   }
   return {
     registration: registration.kind,

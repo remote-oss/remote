@@ -371,7 +371,7 @@ describe('the registration of the container connector (card containers-08)', () 
     deepStrictEqual(seen.forwarded, []);
   });
 
-  it('F-1102 duty 2: the resolver gives core no tunnel factory, no tunnel features and no candidatePortSource, and the window sets forwardedPortsViewEnabled at activation, a failed resolve leaving it set', async () => {
+  it('F-1102 duty 2: the resolver gives core no tunnel factory, no tunnel features and no candidatePortSource, and the window sets forwardedPortsViewEnabled once connected', async () => {
     const connectedRow = await registered();
     await settledResolve(connectedRow, 1);
     const failedRow = await registered({
@@ -381,7 +381,7 @@ describe('the registration of the container connector (card containers-08)', () 
     await settledResolve(failedRow, 1);
     deepStrictEqual(
       [connectedRow.portsViewCalls(), failedRow.portsViewCalls()],
-      [1, 1],
+      [1, 0],
     );
   });
 

@@ -265,7 +265,7 @@ describe('the registration of the attached families (card containers-163, ruling
     );
   });
 
-  it('F-1102 duty 2 (c3829-ports-view): an attached window sets forwardedPortsViewEnabled at activation, as the container window does, and a resolve that fails leaves it set', async () => {
+  it('F-1102 duty 2 (c3829-ports-view): an attached window sets forwardedPortsViewEnabled once its first resolve settles connected, as the container window does, and a resolve that fails sets none', async () => {
     const connected = await registeredWith({picks: [PICK_KEY]});
     await connected.resolve(authorityOf('attached-container', PAYLOAD), 1);
     const failed = await registeredWith({
@@ -275,7 +275,7 @@ describe('the registration of the attached families (card containers-163, ruling
     await failed.resolve(authorityOf('attached-container', PAYLOAD), 1);
     deepStrictEqual(
       [connected.portsViewCalls(), failed.portsViewCalls()],
-      [1, 1],
+      [1, 0],
     );
   });
 
