@@ -288,7 +288,7 @@ describe('Show Details, Inspect and Show Container Log from a row (card containe
       const menu = (await rowContextMenu('local', VIEW, base)).filter(
         item => item !== '',
       );
-      const tooltip = await rowTooltipAfterRebuild(base);
+      const tooltip = await rowTooltipAfterRebuild('local', VIEW, base);
       deepStrictEqual(
         [
           found?.icon,
@@ -326,7 +326,7 @@ describe('Show Details, Inspect and Show Container Log from a row (card containe
       const before = (await rowDetails('local', VIEW))?.find(
         entry => entry.label === base,
       );
-      const beforeTooltip = await rowTooltipAfterRebuild(base);
+      const beforeTooltip = await rowTooltipAfterRebuild('local', VIEW, base);
       async function cleaned(label: string): Promise<string[]> {
         return (await rowContextMenu('local', VIEW, label)).filter(
           item => item !== '',
@@ -397,7 +397,7 @@ describe('Show Details, Inspect and Show Container Log from a row (card containe
       const withoutMenu = await cleaned(base);
       const rowsAfterMove = await rowDetails('local', VIEW);
       const afterMove = rowsAfterMove?.find(entry => entry.label === base);
-      const afterTooltip = await rowTooltipAfterRebuild(base);
+      const afterTooltip = await rowTooltipAfterRebuild('local', VIEW, base);
       renameSync(away, folder);
       movedAway = false;
       await titleAction('local', VIEW, 'Refresh');
