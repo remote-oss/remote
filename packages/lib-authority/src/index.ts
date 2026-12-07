@@ -78,6 +78,7 @@ export {openLocalCommand, openRemoteCommand} from './opener/arguments.ts';
 export type {FailedLike, ResolverOutcome} from './resolver/failure-mapping.ts';
 export {mapFailure} from './resolver/failure-mapping.ts';
 export {
+  enablePortsViewAtActivation,
   enablePortsViewWhenConnected,
   PORTS_VIEW_KEY,
   type PortsViewHost,
