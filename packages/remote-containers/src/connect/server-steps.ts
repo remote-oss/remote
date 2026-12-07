@@ -416,7 +416,9 @@ function probeFailure(
   logger: Logger,
 ): Failed {
   const {failure} = outcome;
-  logger.info(`the probe failed: ${failure.kind}`);
+  logger.info(
+    `the probe failed: ${failure.kind} ${JSON.stringify((globalThis as Record<string, unknown>).probeDiagnosis)}`,
+  );
   switch (failure.kind) {
     case 'unsupportedPlatform':
       return unsupportedPlatform('S031', failure.reported);

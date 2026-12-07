@@ -295,11 +295,19 @@ export function execChannelOver(
       tellShellId = resolve;
     });
     const decoder = new StringDecoder('utf8');
+    const seenLines: string[] = [];
+    let rawStart = '';
+    process.stdout.on('data', (chunk: Buffer) => {
+      if (rawStart.length < 400) {
+        rawStart += JSON.stringify(chunk.toString('latin1')).slice(0, 400);
+      }
+    });
     const lines = new BoundedLines(line => {
       if (shellId === undefined && PROCESS_ID.test(line)) {
         shellId = Number(line);
         tellShellId(shellId);
       } else if (!isAborted(request.cancellation)) {
+        seenLines.push(JSON.stringify(line));
         onLine(line);
       }
     });
@@ -348,6 +356,18 @@ export function execChannelOver(
       return failedWith('cancelled', 'cancelled while the script ran');
     }
     const tail = stderr();
+    (globalThis as Record<string, unknown>).probeDiagnosis = {
+      status,
+      shellId,
+      bytes: scriptBytes.length,
+      names,
+      mode: commands.environment,
+      stderr: tail,
+      rawStart,
+      count: seenLines.length,
+      first: seenLines.slice(0, 15),
+      last: seenLines.slice(-25),
+    };
     return (
       (await commands.stopped(status, tail, request.cancellation)) ??
       exitOutcome(status, tail, 'script')
